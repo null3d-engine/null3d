@@ -12,6 +12,7 @@ import { SHADER_FEATURES, type ShaderFeature } from '../generated/shader-feature
 import { SHIPPED_GPU_PATHS } from '../generated/shader-permutations';
 import {
 	receiveMissingVariants,
+	receiveUnavailableShaders,
 	recordPermutations,
 	reportPermutations,
 	stopRecordingPermutations,
@@ -709,13 +710,30 @@ function publishMissingWord(pipeline: string, word: number): void {
 		(a, b) => a - b,
 	);
 	console.warn(
-		`null3D: ${pipeline} asks for the permutation word 0x${word.toString(16).padStart(8, '0')}, which the shader list lacks. Its draws are skipped. Record the pages again with bunx @null3d/cli shaders record.`,
+		`null3D: ${pipeline} asks for the permutation word 0x${word.toString(16).padStart(8, '0')}, which the shader list lacks. The engine draws without it. Record the pages again with bunx @null3d/cli shaders record.`,
+	);
+}
+
+/** The shader files that did not load on this page, by the pipeline that needed one. */
+const unavailableShaders = new Set<string>();
+
+/**
+ * Warns about a pipeline or pass whose shader file did not load, once for each cause. The engine
+ * draws without it, so the rest of the scene stays.
+ */
+function publishUnavailableShader(pipeline: string, reason: string): void {
+	const key = `${pipeline}\n${reason}`;
+	if (unavailableShaders.has(key)) return;
+	unavailableShaders.add(key);
+	console.warn(
+		`null3D: ${pipeline} needs a shader file that did not load, so the engine draws without it: ${reason}`,
 	);
 }
 
 /** Starts a new engine's record of missing words, and publishes an empty list for its check. */
 function resetMissingWords(): void {
 	missingWords.clear();
+	unavailableShaders.clear();
 	(globalThis as { __null3dMissingWords?: number[] }).__null3dMissingWords = [];
 }
 
@@ -1278,6 +1296,9 @@ export class EngineWorker {
 						return;
 					case 'missing-word':
 						publishMissingWord(reply.pipeline, reply.word);
+						return;
+					case 'unavailable-shader':
+						publishUnavailableShader(reply.pipeline, reply.reason);
 						return;
 					case 'sketch-message':
 						events.sketchMessage(reply.name, reply.data);
@@ -2903,6 +2924,7 @@ async function startEngine(
 			(globalThis as { __null3dStopRecording?: () => void }).__null3dStopRecording = stopRecording;
 		if (recording && renderThread === 'main') recordPermutations((word) => recording.heard(word));
 		if (renderThread === 'main') receiveMissingVariants(publishMissingWord);
+		if (renderThread === 'main') receiveUnavailableShaders(publishUnavailableShader);
 		// The dev server compares each word that the page draws with against the project's list.
 		if (DEV && renderThread === 'main') reportPermutations(announcePermutationWord);
 		// What the thread that draws needs besides its canvas, whichever thread that is.

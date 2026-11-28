@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import {
 	listedWord,
+	MissingShaderError,
 	MissingVariantError,
 	missingShader,
+	missingShaderError,
 	missingVariant,
 	receiveMissingVariants,
+	receiveUnavailableShaders,
 	recordPermutations,
 	reportMissingVariant,
 	reportPermutations,
+	reportUnavailableShader,
 	stopRecordingPermutations,
 	variantFor,
 } from './variants';
@@ -23,6 +27,7 @@ afterEach(() => {
 	// A recording that a test leaves running collects the words of later tests' lookups.
 	stopRecordingPermutations();
 	receiveMissingVariants();
+	receiveUnavailableShaders();
 });
 
 describe('the live recording sink', () => {
@@ -56,6 +61,15 @@ describe('a missing variant', () => {
 		receiveMissingVariants((pipeline, word) => heard.push([pipeline, word]));
 		reportMissingVariant('engine template 7', 0x124);
 		expect(heard).toEqual([['engine template 7', 0x124]]);
+	});
+});
+
+describe('a shader file that did not load', () => {
+	it('reaches the sink that the drawing thread sets, with the pipeline and the reason', () => {
+		const heard: [string, string][] = [];
+		receiveUnavailableShaders((pipeline, reason) => heard.push([pipeline, reason]));
+		reportUnavailableShader('engine template 7', 'the download failed');
+		expect(heard).toEqual([['engine template 7', 'the download failed']]);
 	});
 });
 
@@ -121,5 +135,20 @@ describe('missingShader', () => {
 		const message = missingShader('culling', 0, true);
 		expect(message).toStartWith('the culling shader is missing');
 		expect(message).toContain('asks for 0x00000000, which the list lacks');
+	});
+
+	it('makes an error that carries the shader name and the word that a list writes', () => {
+		const error = missingShaderError('skinning', 2 | 16, true);
+		expect(error).toBeInstanceOf(MissingShaderError);
+		expect(error.shader).toBe('skinning');
+		// The tone mapping bit belongs to the device, so it leaves the word.
+		expect(error.word).toBe(16);
+		expect(error.message).toContain('the skinning shader is missing');
+	});
+
+	it('makes an error with the word itself when no list narrows the set', () => {
+		const error = missingShaderError('culling', 16, false);
+		expect(error.word).toBe(16);
+		expect(error.message).toBe("the device's shader modules have no culling shader");
 	});
 });

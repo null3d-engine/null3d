@@ -238,7 +238,7 @@ import { pipelineName } from '../pipeline-name';
 import {
 	listedWord,
 	MissingVariantError,
-	missingShader,
+	missingShaderError,
 	missingVariant,
 	variantFor,
 } from '../variants';
@@ -2309,7 +2309,7 @@ export class Pipelines {
 		entry: 'main' | 'scale',
 	): GPURenderPipelineDescriptor {
 		const shader = this.mipmap;
-		if (!shader) throw new Error(missingShader('mip level', 0));
+		if (!shader) throw missingShaderError('mip level', 0);
 		const module = this.module('mipmaps', shader);
 		const entryPoints = shader.pipelines[entry];
 		return {
@@ -2360,7 +2360,7 @@ export class Pipelines {
 			const tangent = (permutation & PERMUTATION_VERTEX_TANGENT) !== 0 ? ' tangent' : '';
 			const color = (permutation & PERMUTATION_VERTEX_COLOR) !== 0 ? ' color' : '';
 			const shader = variantFor(this.skin, permutation, 'wgsl')?.wgsl;
-			if (!shader) throw new Error(missingShader('skinning', permutation));
+			if (!shader) throw missingShaderError('skinning', permutation);
 			const constants = this.floatSkinnedDirections ? { [NARROW_DIRECTIONS_ID]: 0 } : undefined;
 			return {
 				label: `skin${tangent}${color}`,
@@ -2370,7 +2370,7 @@ export class Pipelines {
 		}
 		if (template === TEMPLATE_CULL && permutation & PERMUTATION_MOTION) {
 			const shader = variantFor(this.cullMotion, permutation, 'wgsl')?.wgsl;
-			if (!shader) throw new Error(missingShader('motion culling', permutation));
+			if (!shader) throw missingShaderError('motion culling', permutation);
 			return {
 				label: 'cull motion',
 				layout: this.cullLayout,
@@ -2378,7 +2378,7 @@ export class Pipelines {
 			};
 		}
 		if (template === TEMPLATE_CULL) {
-			if (!this.cull) throw new Error(missingShader('culling', 0));
+			if (!this.cull) throw missingShaderError('culling', 0);
 			return {
 				label: 'cull',
 				layout: this.cullLayout,
@@ -2388,7 +2388,7 @@ export class Pipelines {
 		const phase = OCCLUSION_ENTRY_POINTS[template];
 		if (phase) {
 			const shader = variantFor(this.occlusion, 0, 'wgsl')?.wgsl;
-			if (!shader) throw new Error(missingShader('occlusion culling', 0));
+			if (!shader) throw missingShaderError('occlusion culling', 0);
 			return {
 				label: `occlusion ${phase}`,
 				layout: this.cullLayout,
@@ -2397,7 +2397,7 @@ export class Pipelines {
 		}
 		if (template === TEMPLATE_CLUSTER) {
 			const shader = this.cluster ? variantFor(this.cluster, 0, 'wgsl')?.wgsl : undefined;
-			if (!shader) throw new Error(missingShader('cluster', 0));
+			if (!shader) throw missingShaderError('cluster', 0);
 			return {
 				label: 'cluster cull',
 				layout: this.clusterLayout,
@@ -2406,7 +2406,7 @@ export class Pipelines {
 		}
 		if (template === TEMPLATE_DEPTH_PYRAMID) {
 			const shader = variantFor(this.pyramid, 0, 'wgsl')?.wgsl;
-			if (!shader) throw new Error(missingShader('depth pyramid', 0));
+			if (!shader) throw missingShaderError('depth pyramid', 0);
 			return {
 				label: 'depth pyramid',
 				layout: this.pyramidLayout,
@@ -2415,7 +2415,7 @@ export class Pipelines {
 		}
 		if (template === TEMPLATE_FEATURE_ROWS) {
 			const shader = variantFor(this.featureRows, 0, 'wgsl')?.wgsl;
-			if (!shader) throw new Error(missingShader('feature rows', 0));
+			if (!shader) throw missingShaderError('feature rows', 0);
 			this.featureRowsLayout ??= this.device.createPipelineLayout({
 				bindGroupLayouts: [this.layout(LAYOUT_FEATURE_ROWS)],
 			});
@@ -2428,7 +2428,7 @@ export class Pipelines {
 		const exposureEntry = EXPOSURE_ENTRY_POINTS[template];
 		if (exposureEntry) {
 			const shader = variantFor(this.exposureHistogram, 0, 'wgsl')?.wgsl;
-			if (!shader) throw new Error(missingShader('exposure histogram', 0));
+			if (!shader) throw missingShaderError('exposure histogram', 0);
 			this.exposureLayout ??= this.device.createPipelineLayout({
 				bindGroupLayouts: [this.layout(LAYOUT_EXPOSURE)],
 			});
@@ -2449,7 +2449,7 @@ export class Pipelines {
 			const clear =
 				template === TEMPLATE_LIGHT_DEPTH_CLEAR || template === TEMPLATE_LIGHT_DEPTH_CLEAR_MS;
 			const shader = multisampled ? this.lightDepthMs : this.lightDepth;
-			if (!shader) throw new Error(missingShader('light depth', 0));
+			if (!shader) throw missingShaderError('light depth', 0);
 			return {
 				label: clear ? 'light depth clear' : 'light depth',
 				layout: multisampled ? this.lightDepthMsLayout : this.lightDepthLayout,
@@ -2462,7 +2462,7 @@ export class Pipelines {
 		const entryPoint = LIGHT_ENTRY_POINTS[template];
 		if (!entryPoint) throw new Error(`unknown compute template ${template}`);
 		const shader = this.lightClusters;
-		if (!shader) throw new Error(missingShader('light clustering', 0));
+		if (!shader) throw missingShaderError('light clustering', 0);
 		return {
 			label: entryPoint,
 			layout: this.lightLayout,

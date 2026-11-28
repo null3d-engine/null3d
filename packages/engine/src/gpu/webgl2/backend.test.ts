@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it } from 'bun:test';
 import * as G from '../../generated/gpu';
-import { loadGlslShaders, type ShaderVariants } from '../../generated/shaders';
+import { type DeviceShaders, loadGlslShaders, type ShaderVariants } from '../../generated/shaders';
 import { MemoryViews } from '../../shared/memory-views';
+import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { ReadSink } from '../readback';
+import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
 import { WebGL2Backend, WebGL2TargetRefused } from './backend';
 
 /**
@@ -702,5 +704,115 @@ describe('WebGL2Backend, when the driver refuses to link a program', () => {
 		const { reports, replay } = await refusingBackend(2, true, true);
 		expect(() => replay()).toThrow('a WebGL2 program failed to link');
 		expect(reports).toEqual([]);
+	});
+});
+
+/** A shader file whose load failed, as the device set reports it. */
+const loadFailure = () =>
+	new ShaderLoadError(
+		new Error('404 Not Found'),
+		'the engine could not download the shaders that a pipeline needs: 404 Not Found',
+	);
+
+/** A draw list that creates pipeline 1 of `template` and draws with it once. */
+function pipelineList(template: number, permutation: number): Uint32Array {
+	const words: number[] = [];
+	const push = (op: number, operands: number[]) =>
+		words.push(op | ((operands.length + 1) << 8), ...operands);
+	const usage = G.TEXTURE_USAGE_RENDER_ATTACHMENT | G.TEXTURE_USAGE_TEXTURE_BINDING;
+	push(G.OP_CREATE_RENDER_PIPELINE, [
+		...[1, template, permutation, G.FORMAT_RGBA16_FLOAT, G.FORMAT_NONE, 1, 0, G.VERTEX_ALL],
+		...[0, 0],
+	]);
+	push(G.OP_CREATE_TEXTURE, [1, 4, 4, 1, G.FORMAT_RGBA16_FLOAT, usage, 1, 1, G.VIEW_2D]);
+	push(G.OP_BEGIN_RENDER_PASS, [1, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
+	push(G.OP_SET_PIPELINE, [1]);
+	push(G.OP_DRAW, [3, 1, 0, 0]);
+	push(G.OP_END_RENDER_PASS, []);
+	return new Uint32Array(words);
+}
+
+describe('WebGL2Backend, when a shader is missing or failed to load', () => {
+	afterEach(() => {
+		receiveMissingVariants();
+		receiveUnavailableShaders();
+	});
+
+	it('skips a full-screen pass whose variant the loaded set lacks, and reports the word', async () => {
+		// A copy of the device's set, so that a later test reads the whole set again.
+		const shaders = { ...(await loadGlslShaders(0)) } as Record<string, ShaderVariants>;
+		const builds = shaders.final as ShaderVariants;
+		const plain = Object.entries(builds).find(([, build]) => build.permutation === 0)?.[1];
+		// A build of the final pass with the words the scene uses, and no other.
+		shaders.final = plain ? { plain } : {};
+		const { gl } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(
+			gl,
+			canvas,
+			shaders as unknown as DeviceShaders,
+			true,
+			'reversed',
+		);
+		const reports: [string, number][] = [];
+		receiveMissingVariants((pipeline, word) => reports.push([pipeline, word]));
+		const list = pipelineList(G.TEMPLATE_FINAL, G.PERMUTATION_BLOOM);
+		backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
+		expect(backend.counts.skippedDraws).toBe(1);
+		expect(reports).toEqual([['engine template 7, its pick build', G.PERMUTATION_BLOOM]]);
+	});
+
+	it('draws without a pipeline whose shader file failed to load, and reports the failure', async () => {
+		const { gl } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		backend.moreShaders = {
+			ready: () => {
+				throw loadFailure();
+			},
+		} as unknown as DeviceShaderSet;
+		const reports: [string, string][] = [];
+		receiveUnavailableShaders((pipeline, reason) => reports.push([pipeline, reason]));
+		const list = pipelineList(G.TEMPLATE_INSTANCED_LIT, 0);
+		backend.replay(list, new Float32Array(list.buffer), 0, list.length, new ArrayBuffer(64));
+		expect(backend.counts.skippedDraws).toBe(1);
+		expect(backend.building).toBe(false);
+		expect(reports).toEqual([
+			[
+				'engine template 1',
+				'the engine could not download the shaders that a pipeline needs: 404 Not Found',
+			],
+		]);
+	});
+
+	it('drops a parked pipeline when its shader file fails, and skips its draws', async () => {
+		const { gl } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		let calls = 0;
+		backend.moreShaders = {
+			ready: () => {
+				if (calls++ === 0) return false;
+				throw loadFailure();
+			},
+		} as unknown as DeviceShaderSet;
+		const reports: [string, string][] = [];
+		receiveUnavailableShaders((pipeline, reason) => reports.push([pipeline, reason]));
+		const list = pipelineList(G.TEMPLATE_INSTANCED_LIT, 0);
+		const memory = new ArrayBuffer(64);
+		const replay = (start: number) =>
+			backend.replay(list, new Float32Array(list.buffer), start, list.length, memory);
+		// The first replay parks the pipeline; the getter then drops it, and the frame stops waiting.
+		replay(0);
+		expect(backend.building).toBe(false);
+		backend.resetCounts();
+		replay(backend.restStart(list, 0, list.length));
+		expect(backend.counts.skippedDraws).toBe(1);
+		expect(reports).toEqual([
+			[
+				'engine template 1',
+				'the engine could not download the shaders that a pipeline needs: 404 Not Found',
+			],
+		]);
 	});
 });

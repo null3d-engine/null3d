@@ -24,7 +24,7 @@ import type { DeviceShaders, FirstUseShaders, ShaderVariants } from '../../gener
 import type { DepthMode } from '../../page/switches';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
-import type { DeviceShaderSet } from '../device-shaders';
+import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { EarlyBuilds, PipelineListing } from '../early-builds';
 import { JoinedBuilds, joinedReady } from '../effect-join';
 import {
@@ -37,7 +37,12 @@ import { floatOfBits } from '../float-bits';
 import { GpuMemory, textureBytes } from '../memory';
 import { pipelineName } from '../pipeline-name';
 import type { ReadSink } from '../readback';
-import { MissingVariantError, reportMissingVariant, variantFor } from '../variants';
+import {
+	MissingVariantError,
+	reportMissingVariant,
+	reportUnavailableShader,
+	variantFor,
+} from '../variants';
 import {
 	forEachFallbackAttribute,
 	forEachVertexAttribute,
@@ -514,6 +519,8 @@ export class WebGL2Backend {
 	private readonly pipelines: (Pipeline | undefined)[] = [];
 	/** The programs of the templates and permutations in use, which their pipelines share. */
 	private readonly programs = new Map<string, Program>();
+	/** The spare programs whose shader variant the loaded set lacks, by key. */
+	private readonly spareMissing = new Set<string>();
 	private readonly templates: (GlslTemplate | undefined)[];
 	/** The template of the program that draws mip levels. */
 	private readonly mipTemplate: GlslTemplate;
@@ -1024,10 +1031,26 @@ export class WebGL2Backend {
 		return this.listing.take();
 	}
 
-	/** Creates each parked pipeline whose custom material's shader has arrived. */
+	/**
+	 * Creates each parked pipeline whose custom material's shader has arrived. A pipeline whose
+	 * shader file failed to load is dropped, with a drawer that draws nothing, so no frame waits
+	 * for it.
+	 */
 	private unpark(): void {
 		for (const [id, operands] of this.parked) {
-			if (!this.templateReady(operands[1] as number, operands[2] as number)) continue;
+			const template = operands[1] as number;
+			const permutation = operands[2] as number;
+			let ready: boolean;
+			try {
+				ready = this.templateReady(template, permutation);
+			} catch (error) {
+				if (!(error instanceof ShaderLoadError)) throw error;
+				this.parked.delete(id);
+				this.counts.pipelines--;
+				this.installPipeline(operands, 0, this.unavailableProgram(template, permutation, error));
+				continue;
+			}
+			if (!ready) continue;
 			this.parked.delete(id);
 			this.counts.pipelines--;
 			this.createPipeline(operands, 0, true);
@@ -1055,19 +1078,34 @@ export class WebGL2Backend {
 	 */
 	private createPipeline(words: Uint32Array, a: number, background: boolean): void {
 		const template = words[a + 1] as number;
-		const flags = words[a + 6] as number;
-		if (!this.templateReady(template, words[a + 2] as number)) {
-			// The command's header, before its operands, gives its length in words.
-			this.parked.set(words[a] as number, words.slice(a, a - 1 + ((words[a - 1] as number) >>> 8)));
-			this.counts.pipelines++;
-			return;
+		const permutation = words[a + 2] as number;
+		try {
+			if (!this.templateReady(template, permutation)) {
+				// The command's header, before its operands, gives its length in words.
+				this.parked.set(
+					words[a] as number,
+					words.slice(a, a - 1 + ((words[a - 1] as number) >>> 8)),
+				);
+				this.counts.pipelines++;
+				return;
+			}
+			this.installPipeline(words, a, this.programOf(template, permutation, background));
+		} catch (error) {
+			if (!(error instanceof ShaderLoadError)) throw error;
+			this.installPipeline(words, a, this.unavailableProgram(template, permutation, error));
 		}
+	}
+
+	/** Stores the pipeline of a create command that draws with `program`. */
+	private installPipeline(words: Uint32Array, a: number, program: Program): void {
+		const template = words[a + 1] as number;
+		const flags = words[a + 6] as number;
 		const depth = words[a + 4] !== G.FORMAT_NONE;
 		// The list's bias is in reversed depth. Standard depth stores the near plane as 0, so a bias
 		// toward the camera turns negative there.
 		const sign = this.depth.standard ? -1 : 1;
 		this.pipelines[words[a] as number] = {
-			program: this.programOf(template, words[a + 2] as number, background),
+			program,
 			cull: this.cullOf(flags),
 			depth,
 			depthWrite: depth && (flags & (G.STATE_NO_DEPTH_WRITE | G.STATE_NO_DEPTH_TEST)) === 0,
@@ -1079,9 +1117,23 @@ export class WebGL2Backend {
 			offsetFactor: sign * floatOfBits(words[a + 9] as number),
 			vertexFormat: words[a + 7] as number,
 			mode: flags & G.STATE_LINE_LIST ? this.gl.LINES : this.gl.TRIANGLES,
-			vertices: this.need(this.templates, template, 'render pipeline template').vertices,
+			vertices: this.templates[template]?.vertices,
 		};
 		this.counts.pipelines++;
+	}
+
+	/**
+	 * A stand-in for a pipeline whose shader file did not load. Its draws draw nothing, as a
+	 * pipeline that the driver refused twice does, and the engine warns once.
+	 */
+	private unavailableProgram(
+		template: number,
+		permutation: number,
+		error: ShaderLoadError,
+	): Program {
+		reportUnavailableShader(pipelineName(template, permutation), error.message);
+		if (this.joins.joined(template)) this.joins.failed(template, error);
+		return refusedProgram(this.gl, template, permutation);
 	}
 
 	resetCounts(): void {
@@ -1405,14 +1457,33 @@ export class WebGL2Backend {
 
 	/**
 	 * The program that draws mip levels, or the one that copies a layer, in use. Its first use
-	 * waits for its link when the driver has not finished it.
+	 * waits for its link when the driver has not finished it. Undefined when the loaded set lacks
+	 * its shader, which skips the pass.
 	 */
 	private spareProgram(
 		key: typeof MIP_PROGRAM | typeof COPY_PROGRAM | typeof SCALE_PROGRAM,
-	): Program {
-		const program = this.spareProgramOf(key);
-		this.useProgram(program);
+	): Program | undefined {
+		const program = this.spareProgramFor(key);
+		if (program) this.useProgram(program);
 		return program;
+	}
+
+	/**
+	 * The program that draws mip levels, copies a layer or scales a texture, or undefined when the
+	 * loaded set lacks its variant, which the engine reports once.
+	 */
+	private spareProgramFor(
+		key: typeof MIP_PROGRAM | typeof COPY_PROGRAM | typeof SCALE_PROGRAM,
+	): Program | undefined {
+		if (this.spareMissing.has(key)) return undefined;
+		try {
+			return this.spareProgramOf(key);
+		} catch (error) {
+			if (!(error instanceof MissingVariantError)) throw error;
+			this.spareMissing.add(key);
+			reportMissingVariant(`the ${key} shader`, error.word);
+			return undefined;
+		}
 	}
 
 	/**
@@ -1488,11 +1559,12 @@ export class WebGL2Backend {
 			try {
 				program = createProgram(this.gl, glsl, permutation);
 			} catch (error) {
-				// A mesh pipeline whose word the loaded set lacks skips its draws, as one the driver
-				// refused twice does. A full-screen pass has no draws to skip, so it stays fatal.
-				if (!(error instanceof MissingVariantError) || !glsl.meshPrepass) throw error;
+				// A pipeline whose word the loaded set lacks skips its draws, as one the driver
+				// refused twice does. A joined shader's effects fall back to a pass each.
+				if (!(error instanceof MissingVariantError)) throw error;
 				program = refusedProgram(this.gl, template, permutation);
 				reportMissingVariant(pipelineName(template, permutation), error.word);
+				if (this.joins.joined(template)) this.joins.failed(template, error);
 				this.programs.set(key, program);
 				return program;
 			}
@@ -2119,6 +2191,7 @@ export class WebGL2Backend {
 			texture.width,
 			texture.height,
 		);
+		if (!program) return;
 		const count = levels === 0 ? texture.mips : Math.min(levels, texture.mips);
 		for (let level = 1; level < count; level++) {
 			const width = Math.max(1, texture.width >> level);
@@ -2145,6 +2218,7 @@ export class WebGL2Backend {
 		const source = this.textureOf(sourceId);
 		const dest = this.textureOf(destId);
 		const program = this.beginSpareDraws(SCALE_PROGRAM, source, dest.format, size, size);
+		if (!program) return;
 		this.drawScaleIntoSpare(program, source, size | (sourceLayer << SCALE_SIZE_BITS), size, size);
 		this.copyFromSpare(dest, 0, 0, 0, destLayer, 0, 0, size, size);
 		this.endSpareDraws(source, dest.format);
@@ -2266,10 +2340,11 @@ export class WebGL2Backend {
 		format: GlFormat,
 		width: number,
 		height: number,
-	): Program {
+	): Program | undefined {
+		const program = this.spareProgram(key);
+		if (!program) return undefined;
 		const gl = this.gl;
 		const spare = this.spareOf(format, width, height);
-		const program = this.spareProgram(key);
 		if (!this.mipFramebuffer) this.mipFramebuffer = gl.createFramebuffer();
 		if (!this.mipSampler) {
 			this.mipSampler = gl.createSampler();
@@ -2444,12 +2519,14 @@ export class WebGL2Backend {
 			const right = sourceX + width;
 			const top = sourceY + height;
 			const program = this.beginSpareDraws(COPY_PROGRAM, source, source.format, right, top);
-			for (let k = 0; k < layers; k++) {
-				this.drawIntoSpare(program, source, sourceLevel, sourceLayer + k, right, top);
-				this.copyFromSpare(destination, level, x, y, layer + k, sourceX, sourceY, width, height);
+			if (program) {
+				for (let k = 0; k < layers; k++) {
+					this.drawIntoSpare(program, source, sourceLevel, sourceLayer + k, right, top);
+					this.copyFromSpare(destination, level, x, y, layer + k, sourceX, sourceY, width, height);
+				}
+				this.endSpareDraws(source, source.format);
+				return;
 			}
-			this.endSpareDraws(source, source.format);
-			return;
 		}
 		if (!this.copyFramebuffer) this.copyFramebuffer = gl.createFramebuffer();
 		gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.copyFramebuffer);

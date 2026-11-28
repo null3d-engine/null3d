@@ -537,7 +537,7 @@ Build such an app without a list. The build copies the whole set, and each page 
 An app whose content is all in the build can ship a list. Keep the list complete:
 
 - Run `bunx @null3d/cli shaders verify` against the production build with the list. It drives every page on both GPU paths and fails when the engine reports a missing word. [Check the production build](#check-the-production-build) shows the command.
-- Run your browser tests against the production build with the list too. A missing word leaves a mesh pipeline's draws drawing nothing, and the engine reports the word. [Record from your browser tests](#record-from-your-browser-tests) shows how the same tests can write the list.
+- Run your browser tests against the production build with the list too. A missing word leaves the pipeline or pass without its shader, and the engine reports the word. [Record from your browser tests](#record-from-your-browser-tests) shows how the same tests can write the list.
 - Record again after you add a feature, a material or a level. The dev server also warns about a word that the list lacks, as [When the list lacks a word](#when-the-list-lacks-a-word) says.
 
 ### Record the list
@@ -649,12 +649,14 @@ With null3D 0.1.0's shader set, the builds copied these shader files:
 
 A listed word that no shader build of the project holds stops the build, and the message names the word. The builds are those of the engine's set and of the project's own shaders, such as its custom materials and its add-ons' shaders. Such a word comes from a typing mistake, or from a list that another version of the engine recorded. Record the list again.
 
-A page that asks for a word that the list lacks draws without it. A mesh pipeline's draws draw nothing, and the engine reports the word once, with the rest of the scene still drawing. A full-screen pass has no draw to skip, so its missing word stops the page with an error that names it.
+A page that asks for a word that the list lacks draws without it. A pipeline whose word is missing draws nothing, and an engine pass whose shader is missing does nothing. The engine reports the word once, with the rest of the scene still drawing.
+
+A shader file that fails to load leaves the pipeline or pass without its shader. The engine warns once and draws without it.
 
 The engine publishes each missing word on `window.__null3dMissingWords`, and logs it once:
 
 ```text
-null3D: engine template 7 asks for the permutation word 0x00000010, which the shader list lacks. Its draws are skipped. Record the pages again with bunx @null3d/cli shaders record.
+null3D: engine template 7 asks for the permutation word 0x00000010, which the shader list lacks. The engine draws without it. Record the pages again with bunx @null3d/cli shaders record.
 ```
 
 ### Check the production build
@@ -670,7 +672,7 @@ bunx @null3d/cli shaders verify --live / --live /game.html --steps ./steps.mjs
 The dev server names such a word before a build ships the page. It still draws with the whole set. When a page first draws with a word that the list lacks, the terminal and the browser's console show a warning:
 
 ```text
-null3D: /level.html draws with the permutation word 0x00000010, which the shader list shader-permutations.txt lacks. The dev server draws it, but a production build with this list skips a mesh pipeline's draws and reports the word, and a full-screen pass stops with the word in its error. Record the page again with bunx @null3d/cli shaders record, add the word by hand with bunx @null3d/cli shaders record --extra 0x00000010, or check the build with bunx @null3d/cli shaders verify.
+null3D: /level.html draws with the permutation word 0x00000010, which the shader list shader-permutations.txt lacks. The dev server draws it, but a production build with this list skips the pipeline or pass that asks for the word and reports it. Record the page again with bunx @null3d/cli shaders record, add the word by hand with bunx @null3d/cli shaders record --extra 0x00000010, or check the build with bunx @null3d/cli shaders verify.
 ```
 
 The terminal shows each word once, until the list changes. The dev server reads the list again after each change, so a word that a new recording adds stops the warning at once. A recording run shows no warning, because it adds its words to the list.

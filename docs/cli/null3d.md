@@ -623,7 +623,7 @@ With `--manual`, the command opens one page in a window on your screen. Play thr
 
 A production build ignores the recording switch, so a page that `--base` names must come from a development build: the dev server, or `vite build --mode development`. The plugin's `urlSwitches` option also lets a production build read it.
 
-Record again after the project gains a feature that draws with a new word, or a state that arrives later. A build whose list lacks a word skips a mesh pipeline's draws and reports the word. A full-screen pass stops with the word in its error. Check the build with [`shaders verify`](#shaders-verify).
+Record again after the project gains a feature that draws with a new word, or a state that arrives later. A build whose list lacks a word skips the pipeline or pass that asks for it and reports the word. Check the build with [`shaders verify`](#shaders-verify).
 
 A `--steps` module drives the page in the recorder's own browser. Its function takes the Playwright page, so it can press, wait and read the page as a browser test does:
 
@@ -646,7 +646,7 @@ flowchart LR
 
 `shaders verify` builds your project for production with the shader list that the Vite plugin names. It serves the build and drives each page on both GPU paths. The engine reports each word that the list lacks, and the command fails when a page asks for one. A missed word then fails in CI, not in front of a player.
 
-A mesh pipeline whose word is missing draws nothing, so the rest of the page still draws. A full-screen pass stops with the word in its error.
+A pipeline or pass whose word is missing is skipped, so the rest of the page still draws.
 
 ```sh
 bunx @null3d/cli shaders verify

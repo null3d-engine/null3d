@@ -110,11 +110,10 @@ Options:
   --preset <name>           With --manual: low, medium, high or ultra (the engine's own choice)
 
 Record again after the project gains a feature that draws with a new word, or after a state that
-arrives with time. A production build that lacks a word skips the draws of a mesh pipeline and
-reports the word, and a full-screen pass stops with the word in its error. Check the build with
-bunx @null3d/cli shaders verify. It draws with Chrome for Testing on this computer's GPU, and
-downloads it on first use. When the CI variable is set, it draws with Playwright's Chromium on
-SwiftShader, the software GPU of machines without a GPU.`;
+arrives with time. A production build that lacks a word skips the pipeline or pass that asks for it
+and reports the word. Check the build with bunx @null3d/cli shaders verify. It draws with Chrome for
+Testing on this computer's GPU, and downloads it on first use. When the CI variable is set, it draws
+with Playwright's Chromium on SwiftShader, the software GPU of machines without a GPU.`;
 
 /**
  * @typedef {object} RecordOptions
