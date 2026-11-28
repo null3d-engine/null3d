@@ -262,7 +262,9 @@ Over HTTP/1.1 a browser opens at most six connections to one server, and each la
 
 Vite names its own files in `assets/` with a hash of their content. The null3D plugin does the same for the shader copies and the tables of shared shader paragraphs that it emits. Such a file under a given name never changes, and a changed file has a new name.
 
-Vite names a page or worker chunk before the plugin edits a copy name inside it. A chunk may therefore keep its name when only a copy changes. Serve one build's files together. Serve them with a long cache lifetime, and serve the HTML page so that browsers check it each time:
+Vite names a page or worker chunk before the plugin edits a copy name inside it. A chunk may therefore keep its name when only a copy changes. A browser that kept an old chunk can then ask for a copy that the new build removed. The engine warns and draws without that shader.
+
+Serve one build's files together. Serve them with a long cache lifetime, and serve the HTML page so that browsers check it each time:
 
 ```text
 /assets/*

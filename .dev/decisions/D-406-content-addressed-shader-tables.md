@@ -31,7 +31,7 @@ The hash follows a dash, as the names of the copied device modules do. The size 
 
 The plan follows a measured run. `bun test packages/vite-plugin/src` ran 253 tests on this Mac: 213 pass, 40 skip and 0 fail. The test runner took 7.56 s of its own time, and 7.57 s of real time. The 1-minute load average was 31.00 at the start and 30.43 at the end.
 
-A fixture build with a two-word list and two device modules wrote its narrowed and rewritten files in 3 temp files, 1,000 bytes together. A whole build reads one importing module at a time. Its temp volume therefore follows the largest module, not the set.
+A fixture build with a two-word list and two device modules wrote its narrowed and rewritten files in 3 temp files, 1,000 bytes together. A whole build reads one importing module at a time, so its memory follows the largest module. The temp folder keeps one rewritten copy of every module that imports a table until `closeBundle`, so its disk follows the sum. The final tree's set holds 7,391 such modules, 4,058 MB together, and the largest is 1.83 MB.
 
 ## Look
 
