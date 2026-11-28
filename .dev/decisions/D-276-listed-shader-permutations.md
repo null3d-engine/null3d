@@ -60,6 +60,6 @@ The variants that load on a feature's first use stay in modules of their own. Th
 
 - `crates/null3d-shaders` filters each variant's builds to the list, and the list joins the cache key.
 - `tools/shader-modules.ts` reads `NULL3D_SHADER_PERMUTATIONS`. `tools/shader-permutations.ts` records the demos' list with the recorder of the command-line tool, `packages/cli/src/shader-record.js`.
-- `packages/engine` records the words, streams them as they arrive, skips a mesh pipeline whose word the loaded set lacks, and publishes the word ([D-405](D-405-shader-word-missing.md)).
+- `packages/engine` records the words, streams them as they arrive, skips any pipeline or pass whose shader the loaded set lacks or cannot load, and publishes the word ([D-405](D-405-shader-word-missing.md)).
 - `examples/vite.build.config.ts` reads `examples/shader-permutations.txt`; a full build sets the variable empty.
 - `guides/assets-pipeline` describes the recording, the plugin's list and the build. D-162 describes the model's own list, which is a different list.

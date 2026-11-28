@@ -649,7 +649,7 @@ With null3D 0.1.0's shader set, the builds copied these shader files:
 
 A listed word that no shader build of the project holds stops the build, and the message names the word. The builds are those of the engine's set and of the project's own shaders, such as its custom materials and its add-ons' shaders. Such a word comes from a typing mistake, or from a list that another version of the engine recorded. Record the list again.
 
-A page that asks for a word that the list lacks draws without it. A pipeline whose word is missing draws nothing, and an engine pass whose shader is missing does nothing. The engine reports the word once, with the rest of the scene still drawing.
+A page that asks for a word that the list lacks draws without it. A pipeline whose word is missing draws nothing, and an engine pass whose shader is missing does nothing. A later pass that reads a skipped pass's target draws from a blank target, so that part of the scene can be lost. The engine reports the word once and keeps drawing.
 
 A shader file that fails to load leaves the pipeline or pass without its shader. The engine warns once and draws without it.
 

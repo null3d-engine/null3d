@@ -2035,8 +2035,8 @@ export class Pipelines {
 
 	/**
 	 * True when the pipelines of a template draw objects of the scene: meshes, or a custom material's
-	 * draw shader. A frame can go without such a pipeline's draws, while a pass of the frame's own
-	 * cannot.
+	 * draw shader. A driver's refusal of such a pipeline is retried, and then its draws skip. A
+	 * missing shader or a failed load skips any pipeline or pass (D-405).
 	 */
 	drawsObjects(id: number): boolean {
 		const template = this.templates[id];
