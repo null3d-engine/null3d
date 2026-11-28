@@ -876,11 +876,13 @@ jobs:
     # judges them together ([Benchmarks](.dev/benchmarks.md#download-size)). A part compresses only
     # the files whose bytes the size memo lacks, which are the files that changed since the run that
     # kept the memo. The build job runs one part when that memo was measured from these shader
-    # modules, and four otherwise.
+    # modules, and four otherwise. The one part is still cold when a change rewrites many page files
+    # without changing the shader modules, as a change to the tables' names does: it then measures
+    # the whole part, about 28 minutes on one machine, so the timeout holds that run.
     name: size-parts (${{ matrix.part }} of ${{ strategy.job-total }})
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
