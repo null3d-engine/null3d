@@ -13,8 +13,8 @@
 // records the permutation words that the page draws with, and a build with that list must copy only
 // those words' shader builds, and start on both GPU paths. A build of the list with the WebGPU path
 // alone must copy no WebGL2 shader file, start on WebGPU, and stop a page that forces WebGL2 with
-// the engine's message that names the plugin's option. A build with a shorter list must stop the
-// page with the engine's message that names a word the list lacks, and the dev server with that
+// the engine's message that names the plugin's option. A build with a shorter list must start,
+// draw without the missing shader, and report the word that the list lacks. The dev server with that
 // list must name such a word in the browser's console and its own output. Once the
 // production build has ended, the project also builds a page of its own layout around a copy of
 // this repository's examples folder, as a website that holds the repository as a submodule does.
@@ -233,6 +233,7 @@ type Page = Awaited<ReturnType<Browser['newPage']>>;
 type PageGlobals = {
 	document: { documentElement: { dataset: { start?: string; demo?: string; tier?: string } } };
 	crossOriginIsolated: boolean;
+	__null3dMissingWords?: number[];
 	navigator: { serviceWorker: { ready: Promise<unknown> } };
 	caches: {
 		keys(): Promise<string[]>;
@@ -602,8 +603,8 @@ function copiedShaderFiles(dist: string): { files: number; bytes: number; words:
  * Records the words that the project's page draws with, with the installed command's
  * `shaders record`, then builds the project with that list. The build must copy only the builds of
  * listed words, far fewer bytes than the build without a list, and its page must start on both GPU
- * paths. A build with a list that leaves out a word the page draws with must stop the page with the
- * engine's message that names it.
+ * paths. A build with a list that leaves out a word the page draws with must start, draw without
+ * that shader, and report the word.
  */
 async function narrowsShaders(project: string, cli: string): Promise<void> {
 	step('Record the shader words that the page draws with', project, cli, [
@@ -666,28 +667,29 @@ async function narrowsShaders(project: string, cli: string): Promise<void> {
 	await withBrowser(join(project, 'dist-short'), true, async (browser, server) => {
 		const page = await browser.newPage();
 		const errors = pageErrors(page);
+		/** The console's warnings, where the engine reports the word it draws without. */
+		const warnings: string[] = [];
+		page.on('console', (message) => {
+			if (message.type() === 'warning') warnings.push(message.text());
+		});
 		await page.goto(server.url.href);
-		const named = await within(
-			page
-				.waitForFunction(
-					() => (globalThis as unknown as PageGlobals).document.documentElement.dataset.start,
-					undefined,
-					{ timeout: PAGE_LIMIT_MS },
-				)
-				.then((handle) => handle.jsonValue())
-				.catch(() => undefined),
-			PAGE_LIMIT_MS + 5_000,
-			() => 'the page whose list lacks a word neither started nor failed',
+		// The page draws without the missing shader, so it starts and reports the word.
+		const { start } = await startOf(page, 'the page whose list lacks a word', errors);
+		const missing = await page.evaluate(
+			() => (globalThis as unknown as PageGlobals).__null3dMissingWords ?? [],
 		);
-		// The message names a word that the recording holds and the shorter list lacks.
-		const said = [String(named), ...errors].find((text) => text.includes('which the list lacks'));
-		const word = /asks for (0x[0-9a-f]{8}), which the list lacks/.exec(said ?? '')?.[1];
-		const value = word === undefined ? undefined : Number.parseInt(word.slice(2), 16);
-		if (value === undefined || value === 0 || !list.words.has(value))
+		const reported = missing.filter((value) => value !== 0 && list.words.has(value));
+		if (reported.length === 0)
 			throw new Error(
-				`the page whose list lacks a word did not name one that the recording holds: start ${named}, page errors ${JSON.stringify(errors)}`,
+				`the page whose list lacks a word started ${start} but reported no word that the recording holds: console ${JSON.stringify(warnings.slice(0, 3))}, published ${JSON.stringify(missing.slice(0, 5))}`,
 			);
-		console.log(`  the engine said: ${said?.slice(0, 300)}`);
+		// The warning names a word that the recording holds and the shorter list lacks.
+		const said = warnings.find((text) => text.includes('which the shader list lacks'));
+		const word = /asks for (0x[0-9a-f]{8}), which the shader list lacks/.exec(said ?? '')?.[1];
+		const named = word === undefined ? undefined : Number.parseInt(word.slice(2), 16);
+		if (named !== undefined && (named === 0 || !list.words.has(named)))
+			throw new Error(`the page named ${word}, which the recording does not hold`);
+		console.log(`  the engine said: ${(said ?? '').slice(0, 300)}`);
 	});
 	await devServerWarns(project, vite, list);
 }

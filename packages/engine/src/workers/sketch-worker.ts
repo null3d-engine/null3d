@@ -12,6 +12,7 @@ import { DEV } from '../errors/checks';
 import { messageOf } from '../errors/message';
 import {
 	receiveMissingVariants,
+	receiveUnavailableShaders,
 	recordPermutations,
 	reportPermutations,
 	stopRecordingPermutations,
@@ -192,6 +193,9 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					);
 				receiveMissingVariants((pipeline, word) =>
 					replyToPage({ type: 'missing-word', role: 'sketch', pipeline, word }),
+				);
+				receiveUnavailableShaders((pipeline, reason) =>
+					replyToPage({ type: 'unavailable-shader', role: 'sketch', pipeline, reason }),
 				);
 				if (DEV) reportPermutations((word) => replyToPage({ type: 'permutation', word }));
 				step('renderer loaded');

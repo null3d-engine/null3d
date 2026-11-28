@@ -204,6 +204,11 @@ export type WorkerReply =
 	 */
 	| { type: 'missing-word'; role: 'sketch' | 'render'; pipeline: string; word: number }
 	/**
+	 * A pipeline or pass whose shader file failed to load. The engine draws without it, and the
+	 * page warns once.
+	 */
+	| { type: 'unavailable-shader'; role: 'sketch' | 'render'; pipeline: string; reason: string }
+	/**
 	 * In a development build, a permutation word that the drawing thread's pipelines found for the
 	 * first time, which the page hands to the dev server to compare with the project's shader list.
 	 */

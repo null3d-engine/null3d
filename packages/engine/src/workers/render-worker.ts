@@ -8,6 +8,7 @@ import { DEV } from '../errors/checks';
 import { messageOf } from '../errors/message';
 import {
 	receiveMissingVariants,
+	receiveUnavailableShaders,
 	recordPermutations,
 	reportPermutations,
 	stopRecordingPermutations,
@@ -68,6 +69,9 @@ startWorker(
 					);
 				receiveMissingVariants((pipeline, word) =>
 					replyToPage({ type: 'missing-word', role: 'render', pipeline, word }),
+				);
+				receiveUnavailableShaders((pipeline, reason) =>
+					replyToPage({ type: 'unavailable-shader', role: 'render', pipeline, reason }),
 				);
 				if (DEV) reportPermutations((word) => replyToPage({ type: 'permutation', word }));
 				host = new DrawingHost();

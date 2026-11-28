@@ -1,8 +1,7 @@
 // null3d shaders verify: builds the project for production with its shader list, serves the
 // build, drives each live page on the GPU paths, and fails when the engine reports a word that the
-// list lacks. A mesh pipeline whose word is missing draws nothing, so the check finds the word
-// without the page losing its whole scene. A full-screen pass has no draw to skip, so its missing
-// word stops the page, and the page's error names it.
+// list lacks. A pipeline or pass whose word is missing is skipped, so the scene stays and the
+// check finds the word.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { readArguments, readMilliseconds, UsageError } from './args.js';
 import { defaultEnvironment, launchBrowser } from './browser.js';
@@ -39,7 +38,7 @@ export const HELP = `Usage: bunx @null3d/cli shaders verify [options]
 
 Builds the project for production with the shader list that the Vite plugin's shaders.list option
 names, serves the build, drives each live page on both GPU paths, and fails when the engine reports
-a permutation word that the list lacks. A mesh pipeline whose word is missing draws nothing, so the
+a permutation word that the list lacks. A pipeline or pass whose word is missing is skipped, so the
 scene stays, and this check names the state that reached it. Record the pages again with
 bunx @null3d/cli shaders record, or add the word with --extra, and build again.
 
@@ -189,9 +188,8 @@ async function missingOnPage(page, options) {
 }
 
 /**
- * The words that a page lacked: those that it published for its mesh pipelines, and those that a
- * full-screen pass named in a page error. A word from an error is negative, because the error
- * carries the text and not the number.
+ * The words that a page lacked: those that it published, and those that a page error named. A word
+ * from an error is negative, because the error carries the text and not the number.
  *
  * @param {readonly number[]} reported
  * @param {readonly string[]} problems
@@ -200,7 +198,7 @@ async function missingOnPage(page, options) {
 export function missingWordsOf(reported, problems) {
 	const named = problems.filter((text) => /permutation word/.test(text));
 	return [
-		...reported.map((word) => ({ pipeline: 'an object pipeline', word })),
+		...reported.map((word) => ({ pipeline: 'a pipeline or pass', word })),
 		...named.map((text) => ({ pipeline: text.split('.')[0] ?? text, word: -1 })),
 	];
 }

@@ -1,8 +1,8 @@
-# D-405: A missing shader word skips a mesh pipeline, and fails a full-screen pass
+# D-405: A missing shader word skips its pipeline or pass
 
-Status: decided and built. A production build whose shader list lacks a word skips the draws of a mesh pipeline and publishes the word. A full-screen pass stops with the word in its error. `bunx @null3d/cli shaders verify` fails on the word before the build ships. Task: none.
+Status: decided and built. A production build whose shader list lacks a word skips the pipeline or pass that asks for it, and publishes the word. A shader file that fails to load warns once and is skipped the same way. `bunx @null3d/cli shaders verify` fails on the word before the build ships. Task: none.
 
-Summary: A narrowed build that met a word its list lacked stopped the render worker, and the page lost its scene. The engine now reports the word once and skips the affected mesh draws, so the rest of the scene draws. The new `shaders verify` command drives a production build on both GPU paths and fails on a missing word.
+Summary: A narrowed build that met a word its list lacked stopped the render worker, and the page lost its scene. The engine now reports the word once and skips the pipeline or pass that asks for it, so the rest of the scene draws. The new `shaders verify` command drives a production build on both GPU paths and fails on a missing word.
 
 ## Question
 
@@ -14,29 +14,39 @@ How does a missed word fail safely, and how does a project find it before the bu
 
 ## Rule
 
-- A mesh pipeline whose variant the loaded shader set lacks draws nothing. Its objects are absent, and every other object in the frame draws. This holds on WebGPU and on WebGL2.
+- A pipeline whose variant the loaded shader set lacks draws nothing. A mesh pipeline's objects are absent, and every other object in the frame draws. This holds for a mesh pipeline and a full-screen pass, on WebGPU and on WebGL2.
+- A later pass that reads a skipped pass's target draws from a blank target. The frame can lose that part of the scene. The engine keeps drawing and warns.
+- An engine pass whose shader the loaded set lacks does nothing. The frame goes on without it. The passes are the mip level, skinning, culling, occlusion culling, cluster, depth pyramid, feature rows, exposure histogram, light depth and light clustering.
+- A shader file that fails to load leaves its pipeline or pass without a shader. The engine warns once and draws without it. A pipeline that waited for the file is dropped, so the first frame and every later frame go on.
 - The engine publishes each missing word on `window.__null3dMissingWords`, once per word. It logs one warning too. A production build keeps the report, because a narrowed production build is where it matters.
-- A full-screen pass has no draw to skip. Its missing word stays fatal, and the error names the word and the list. The page's own recovery, such as a replacement element, stays the page's.
+- A joined effect whose pipeline cannot build falls back to one pass for each effect, as it does after a build failure.
 - `bunx @null3d/cli shaders verify` builds the project for production with its list and serves the build. It drives each page on both GPU paths, and fails when a page reports a missing word.
 - A recording streams the drawing thread's growing word set to the page, and the recorder stops a live page after a quiet window. A fixed time is a sample; a set that stopped growing is evidence.
+- The start shader module, a custom material's E1424 build set, a driver or validation refusal, and a download that never settles stay fatal. Each is a different fault from a missing or failed shader file.
 
 ## Data
 
 The incident's word was `0x00080124`, in the level of detail and car-paint family. The site's list grew from 93 words to 99 after a longer recording, which reached the states that the first run missed.
 
-A mesh pipeline's missing variant is the common case. A material, a mesh or a level of detail in a state that the recording did not reach asks for it. A full-screen pass's missing variant is rare. The engine's own passes load with the start, so their words are in the list.
+A mesh pipeline's missing variant is the common case. A material, a mesh or a level of detail that the recording did not reach asks for it. A full-screen pass's missing variant is rare. An engine pass's missing shader is rarer still: a pass draws only in a state that the scene reaches, and a recording reaches it.
 
 ## Look
 
-A complete list draws the same pixels as before. A list with a missing mesh word draws every other object, and the affected objects are absent. A missing full-screen word draws no frame after the pass fails, as before.
+A complete list draws the same pixels as before. A list with a missing mesh word draws every other object, and the affected objects are absent. A missing full-screen word draws no frame from that pass. A later pass that reads its target draws from a blank target, so that part of the scene can be lost. A missing engine pass draws the frame without its effect.
+
+A shader file that fails to load leaves the same gaps, with one warning that names the pipeline or pass and the failed download.
 
 ## Decision
 
-The engine catches a missing variant at the pipeline build, where it knows the template. A template that draws meshes becomes a pipeline whose draws skip, as a pipeline that the driver refused twice does. The backend reports the word through a page sink. A template of a full-screen pass has no draw to skip, so its error goes on to the frame's fault.
+The engine catches a missing variant at the pipeline build, where it knows the template. A template that draws meshes or a full-screen pass becomes a pipeline whose draws skip, as a pipeline that the driver refused twice does. Both backends report the word through a page sink.
+
+An engine pass throws a typed error when the loaded set lacks its shader. The backend catches that error where it builds the pass, warns once, and leaves the pass's draws or dispatches with nothing. The frame, and the wait for its first pipelines, continue.
+
+A module that fails to download throws its own error type, with the reason. The same backend sites catch it, warn once, and skip the pipeline or pass that needed it. A pipeline parked on the failed module leaves the parked list, so no frame waits for it again.
 
 The page publishes the words on a global array, so a tool reads the same report in a release build without a console. A development build also logs the word once, with the command that records it.
 
-`shaders verify` reuses the command-line tool's production build server, its browser and its page-driving options. It reads the published words after the page's states are driven. It also reads a page error that names a word, which covers a full-screen pass.
+`shaders verify` reuses the command-line tool's production build server, its browser and its page-driving options. It reads the published words after the page's states are driven. It also reads a page error that names a word.
 
 A recorder's live page now streams its words as the drawing thread finds them. It stops after `--settle-ms` with no new word, within `--max-ms`. `--steps` gives a project's own Playwright steps a first-class path. An action-gated state then needs no `--extra` word by hand. `--scroll-dwell` rests each scroll step for a state that arrives with time.
 
@@ -48,8 +58,9 @@ Options rejected:
 
 ## Consequences
 
-- `packages/engine/src/gpu/variants.ts` carries the missing-variant error, the page sink and the live recording sink.
-- The WebGPU backend skips a mesh pipeline's draws; the WebGL2 backend uses a refused program for the same rule.
-- `packages/engine/src/page/engine.ts` publishes `window.__null3dMissingWords` and warns once per word.
+- `packages/engine/src/gpu/variants.ts` carries the missing-variant error, the missing-pass error, the page sinks and the live recording sink.
+- `packages/engine/src/gpu/device-shaders.ts` carries the failed-load error and its reason.
+- The WebGPU backend skips a pipeline of any template, and an engine pass whose shader is missing or failed to load. The WebGL2 backend uses a refused program for the same rule, and skips a mip or copy pass whose shader is missing.
+- `packages/engine/src/page/engine.ts` publishes `window.__null3dMissingWords`, warns once per word, and warns once for each failed shader download.
 - `packages/cli/src/shader-verify.js` holds the check, and `packages/cli/src/shader-record.js` holds the stable-set wait and the steps module.
-- `guides/assets-pipeline`, `cli/null3d` and `guides/deterministic-simulation` describe the check and the new recording options.
+- `guides/assets-pipeline`, `cli/null3d` and `guides/deterministic-simulation` describe the check and the recording options.

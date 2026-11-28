@@ -8,7 +8,7 @@ import {
 	PERMUTATION_TONE_MAP,
 } from '../generated/gpu';
 import type { DeviceShaders, FirstUseShaders, ShaderVariant } from '../generated/shaders';
-import { DeviceShaderSet } from './device-shaders';
+import { DeviceShaderSet, ShaderLoadError } from './device-shaders';
 
 /** A WGSL build with the permutation word `permutation`. */
 const build = (permutation: number): ShaderVariant<'main'> => ({
@@ -68,6 +68,7 @@ describe('DeviceShaderSet', () => {
 		expect(() => set.ready(sprite, 0, 'wgsl')).toThrow(
 			'the engine could not download the shaders that a pipeline needs: 404 Not Found',
 		);
+		expect(() => set.ready(sprite, 0, 'wgsl')).toThrow(ShaderLoadError);
 		expect(asked).toEqual(['sprites 0']);
 	});
 

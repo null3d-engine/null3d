@@ -55,11 +55,11 @@ export class MissingVariantError extends Error {
 	}
 }
 
-/** Hears each object pipeline whose variant the loaded shader set lacks, so its draws can skip. */
+/** Hears each pipeline or pass whose variant the loaded shader set lacks, so it can skip. */
 let missingSink: ((pipeline: string, word: number) => void) | undefined;
 
 /**
- * @internal Hears each object pipeline whose shader variant the loaded set lacks. The drawing
+ * @internal Hears each pipeline or pass whose shader variant the loaded set lacks. The drawing
  * thread sets this to publish the word, and the page logs one warning for it. A production build
  * keeps the report, because a narrowed production build is where it matters.
  */
@@ -67,9 +67,25 @@ export function receiveMissingVariants(sink?: (pipeline: string, word: number) =
 	missingSink = sink;
 }
 
-/** Reports an object pipeline whose shader variant the loaded set lacks, for its draws to skip. */
+/** Reports a pipeline or pass whose shader variant the loaded set lacks, for it to skip. */
 export function reportMissingVariant(pipeline: string, word: number): void {
 	missingSink?.(pipeline, word);
+}
+
+/** Hears each pipeline or pass whose shader file failed to load, so it can skip. */
+let unavailableSink: ((pipeline: string, reason: string) => void) | undefined;
+
+/**
+ * @internal Hears each pipeline or pass whose shader file failed to load. The drawing thread sets
+ * this to report the failure, and the page logs one warning for it.
+ */
+export function receiveUnavailableShaders(sink?: (pipeline: string, reason: string) => void): void {
+	unavailableSink = sink;
+}
+
+/** Reports a pipeline or pass whose shader file failed to load, for it to skip. */
+export function reportUnavailableShader(pipeline: string, reason: string): void {
+	unavailableSink?.(pipeline, reason);
 }
 
 /**
@@ -163,4 +179,29 @@ export function missingShader(
 	return listed
 		? `the ${name} shader is missing: ${missingVariant(permutation, true)}`
 		: `the device's shader modules have no ${name} shader`;
+}
+
+/**
+ * The error for an engine pass whose shader the loaded set lacks. Its `word` is the word as a list
+ * writes it, and `shader` names the pass's shader for a report.
+ */
+export class MissingShaderError extends Error {
+	constructor(
+		readonly shader: string,
+		readonly word: number,
+		message: string,
+	) {
+		super(message);
+		this.name = 'MissingShaderError';
+	}
+}
+
+/** The error for the engine pass of `name` whose shader the loaded set lacks. */
+export function missingShaderError(
+	name: string,
+	permutation: number,
+	listed = LISTED_PERMUTATIONS !== null,
+): MissingShaderError {
+	const word = listed ? listedWord(permutation) : permutation >>> 0;
+	return new MissingShaderError(name, word, missingShader(name, permutation, listed));
 }

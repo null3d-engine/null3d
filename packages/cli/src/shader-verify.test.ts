@@ -62,7 +62,7 @@ describe('parseVerifyArgs', () => {
 });
 
 describe('missingWordsOf', () => {
-	it('reads the published mesh words and a full-screen pass error', () => {
+	it('reads the published words and a word that a page error names', () => {
 		const words = missingWordsOf(
 			[0x124],
 			[
@@ -71,7 +71,7 @@ describe('missingWordsOf', () => {
 			],
 		);
 		expect(words).toEqual([
-			{ pipeline: 'an object pipeline', word: 0x124 },
+			{ pipeline: 'a pipeline or pass', word: 0x124 },
 			{
 				pipeline:
 					"null3D: the shader set holds only the permutation words of the project's shader list, and this pipeline asks for 0x00080124, which the list lacks",

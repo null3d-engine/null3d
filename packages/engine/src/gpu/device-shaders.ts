@@ -53,6 +53,17 @@ export type DeviceModuleLoader = (
 	file: string | undefined,
 ) => Promise<FirstUseShaders>;
 
+/** The error for a shader file that did not load, which a pipeline needs. Its cause is the load's. */
+export class ShaderLoadError extends Error {
+	constructor(
+		readonly reason: unknown,
+		message: string,
+	) {
+		super(message, { cause: reason });
+		this.name = 'ShaderLoadError';
+	}
+}
+
 /** The device shaders that a backend reads, which grow by another module when a pipeline needs it. */
 export class DeviceShaderSet {
 	/**
@@ -106,9 +117,9 @@ export class DeviceShaderSet {
 		const key = this.loadModule(file, bits);
 		if (this.failures.has(key)) {
 			const reason = this.failures.get(key);
-			throw new Error(
+			throw new ShaderLoadError(
+				reason,
 				`the engine could not download the shaders that a pipeline needs: ${reason instanceof Error ? reason.message : String(reason)}. Check the network, and that the page's build is deployed whole`,
-				{ cause: reason },
 			);
 		}
 		return this.settled.has(key);

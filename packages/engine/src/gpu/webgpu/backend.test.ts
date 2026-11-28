@@ -1,10 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { SHADING_CUSTOM_FIRST } from '../../generated/core';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders } from '../../generated/shaders';
 import { ImageTable } from '../../shared/images';
 import { MemoryViews } from '../../shared/memory-views';
+import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { ReadSink } from '../readback';
+import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
 import { WebGPUBackend } from './backend';
 import { needsOwnArguments } from './indirect-arguments';
 
@@ -1012,5 +1014,143 @@ describe('WebGPUBackend, when the GPU driver refuses a pipeline', () => {
 			);
 			expect(reports).toEqual([]);
 		}
+	});
+});
+
+/** The device's shaders with the named shaders replaced, for a build that a narrowed set lacks. */
+function shadersWith(replacements: Record<string, unknown>): DeviceShaders {
+	return new Proxy({} as DeviceShaders, {
+		get(_, name) {
+			if (typeof name !== 'string') return undefined;
+			return name in replacements ? replacements[name] : SHADER;
+		},
+	});
+}
+
+/** A pipeline that its shader file's failed load leaves without draws. */
+const loadFailure = () =>
+	new ShaderLoadError(
+		new Error('404 Not Found'),
+		'the engine could not download the shaders that a pipeline needs: 404 Not Found',
+	);
+
+describe('WebGPUBackend, when a shader is missing or failed to load', () => {
+	afterEach(() => {
+		receiveMissingVariants();
+		receiveUnavailableShaders();
+	});
+
+	it('skips a full-screen pass whose variant the loaded set lacks, and reports the word', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
+		await settle();
+		const reports: [string, number][] = [];
+		receiveMissingVariants((pipeline, word) => reports.push([pipeline, word]));
+		const words = drawList(
+			[
+				G.OP_CREATE_RENDER_PIPELINE,
+				...[1, G.TEMPLATE_FINAL, G.PERMUTATION_BLOOM, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE],
+				...[1, 0, G.VERTEX_ALL, 0, 0],
+			],
+			[G.OP_BEGIN_RENDER_PASS, ...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR]],
+			[G.OP_SET_PIPELINE, 1],
+			[G.OP_DRAW, 3, 1, 0, 0],
+			[G.OP_END_RENDER_PASS],
+		);
+		const from = backend.prepare(words, 0, words.length);
+		// The frame does not wait for the pass, and its draw draws nothing.
+		expect(backend.building).toBe(false);
+		replayFrom(backend, words, from);
+		expect(backend.counts.skippedDraws).toBe(1);
+		expect(reports).toEqual([['engine template final, its pick build', G.PERMUTATION_BLOOM]]);
+	});
+
+	it('skips an engine pass whose shader the loaded set lacks, and reports the shader name', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', shadersWith({ skin: {} }));
+		await settle();
+		const reports: [string, number][] = [];
+		receiveMissingVariants((pipeline, word) => reports.push([pipeline, word]));
+		const words = drawList(
+			[G.OP_CREATE_COMPUTE_PIPELINE, 1, G.TEMPLATE_SKIN, 0],
+			[G.OP_BEGIN_COMPUTE_PASS],
+			[G.OP_SET_COMPUTE_PIPELINE, 1],
+			[G.OP_DISPATCH, 2, 1, 1],
+			[G.OP_END_COMPUTE_PASS],
+		);
+		const from = backend.prepare(words, 0, words.length);
+		replayFrom(backend, words, from);
+		expect(backend.counts.dispatches).toBe(0);
+		expect(backend.building).toBe(false);
+		expect(reports).toEqual([['the skinning shader', 0]]);
+	});
+
+	it('draws without a pass whose shader file failed to load, and reports the failure', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		backend.moreShaders = {
+			ready: () => {
+				throw loadFailure();
+			},
+		} as unknown as DeviceShaderSet;
+		const reports: [string, string][] = [];
+		receiveUnavailableShaders((pipeline, reason) => reports.push([pipeline, reason]));
+		const words = drawList(
+			[G.OP_CREATE_COMPUTE_PIPELINE, 1, G.TEMPLATE_DEPTH_PYRAMID, 0],
+			[G.OP_BEGIN_COMPUTE_PASS],
+			[G.OP_SET_COMPUTE_PIPELINE, 1],
+			[G.OP_DISPATCH, 1, 1, 1],
+			[G.OP_END_COMPUTE_PASS],
+		);
+		const from = backend.prepare(words, 0, words.length);
+		replayFrom(backend, words, from);
+		expect(backend.counts.dispatches).toBe(0);
+		expect(backend.building).toBe(false);
+		expect(reports).toEqual([
+			[
+				'compute pass 28',
+				'the engine could not download the shaders that a pipeline needs: 404 Not Found',
+			],
+		]);
+	});
+
+	it('drops a parked pipeline when its shader file fails, and skips its draws', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
+		await settle();
+		let calls = 0;
+		backend.moreShaders = {
+			ready: () => {
+				if (calls++ === 0) return false;
+				throw loadFailure();
+			},
+		} as unknown as DeviceShaderSet;
+		const reports: [string, string][] = [];
+		receiveUnavailableShaders((pipeline, reason) => reports.push([pipeline, reason]));
+		const words = drawList(
+			[
+				G.OP_CREATE_RENDER_PIPELINE,
+				...[1, G.TEMPLATE_INSTANCED_LIT, 0, G.FORMAT_RGBA8_UNORM, G.FORMAT_NONE],
+				...[1, 0, G.VERTEX_ALL, 0, 0],
+			],
+			[G.OP_BEGIN_RENDER_PASS, ...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR]],
+			[G.OP_SET_PIPELINE, 1],
+			[G.OP_DRAW, 3, 1, 0, 0],
+			[G.OP_END_RENDER_PASS],
+		);
+		const from = backend.prepare(words, 0, words.length);
+		// The getter sees the parked pipeline, drops it, and the frame stops waiting.
+		expect(backend.building).toBe(false);
+		replayFrom(backend, words, from);
+		expect(backend.counts.skippedDraws).toBe(1);
+		expect(reports).toEqual([
+			[
+				'engine template mesh lit',
+				'the engine could not download the shaders that a pipeline needs: 404 Not Found',
+			],
+		]);
 	});
 });

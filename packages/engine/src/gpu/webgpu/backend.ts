@@ -9,7 +9,7 @@ import type { DeviceShaders, FirstUseShaders } from '../../generated/shaders';
 import { DEV } from '../../shared/dev';
 import { ImageTable } from '../../shared/images';
 import { DROP_COUNTED_LABEL } from '../../shared/metrics';
-import type { DeviceShaderSet } from '../device-shaders';
+import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { type EarlyBuild, EarlyBuilds, keyOf, PipelineListing } from '../early-builds';
 import { JoinedBuilds, joinedReady } from '../effect-join';
 import {
@@ -21,7 +21,13 @@ import {
 import { floatOfBits } from '../float-bits';
 import { GpuMemory, textureBytes } from '../memory';
 import type { ReadSink } from '../readback';
-import { MissingVariantError, reportMissingVariant, variantFor } from '../variants';
+import {
+	MissingShaderError,
+	MissingVariantError,
+	reportMissingVariant,
+	reportUnavailableShader,
+	variantFor,
+} from '../variants';
 import { BufferReads } from './buffer-reads';
 import type { CulledCounts } from './culled-counts';
 import type { CubeGenerator } from './environment';
@@ -188,6 +194,10 @@ export class WebGPUBackend {
 	private readonly ownsImages: boolean;
 	/** The sampler that mip levels read the level before them with. */
 	private mipSampler: GPUSampler | undefined;
+	/** True once the loaded set showed that it lacks the shader that makes mip levels. */
+	private mipMissing = false;
+	/** True once the loaded set showed that it lacks the shader that scales a texture into another. */
+	private scaleMissing = false;
 	/** What making each texture's mip levels draws with, by texture id, once it made them. */
 	private readonly mipChains: (MipChain | undefined)[] = [];
 	/**
@@ -645,6 +655,36 @@ export class WebGPUBackend {
 	}
 
 	/**
+	 * The pipeline that makes mip levels of textures of `format`, or undefined when its shader is
+	 * absent, which leaves the levels as they are. The engine reports the cause once.
+	 */
+	private mipPipeline(format: GPUTextureFormat): GPURenderPipeline | undefined {
+		if (this.mipMissing) return undefined;
+		try {
+			return this.pipelines.mipmaps(format);
+		} catch (error) {
+			if (!this.reportUnavailable(error, 'the mip level shader')) throw error;
+			this.mipMissing = true;
+			return undefined;
+		}
+	}
+
+	/**
+	 * The pipeline that draws a texture into the corner of another, or undefined when its shader is
+	 * absent, which leaves the image as it is. The engine reports the cause once.
+	 */
+	private scalePipeline(format: GPUTextureFormat): GPURenderPipeline | undefined {
+		if (this.scaleMissing) return undefined;
+		try {
+			return this.pipelines.mipScale(format);
+		} catch (error) {
+			if (!this.reportUnavailable(error, 'the mip scale shader')) throw error;
+			this.scaleMissing = true;
+			return undefined;
+		}
+	}
+
+	/**
 	 * Makes mip levels 1 and up of one layer of a texture array, a render pass per level. Each pass
 	 * draws into its level of the layer, and reads the level before it through a view of every
 	 * layer, as compatibility mode binds whole arrays only. The views, bind groups and pass
@@ -654,7 +694,8 @@ export class WebGPUBackend {
 	 */
 	private generateMipmaps(id: number, layer: number, levels = 0): void {
 		const texture = this.need(this.textures, id, 'texture');
-		const pipeline = this.pipelines.mipmaps(texture.format);
+		const pipeline = this.mipPipeline(texture.format);
+		if (!pipeline) return;
 		let chain = this.mipChains[id];
 		if (!chain || chain.layer !== layer || chain.pipeline !== pipeline)
 			chain = this.mipChains[id] = this.mipChain(texture, pipeline, layer);
@@ -685,7 +726,8 @@ export class WebGPUBackend {
 		const levels = words[a + 5] as number;
 		const source = this.need(this.textures, sourceId, 'texture');
 		const dest = this.need(this.textures, destId, 'texture');
-		const pipeline = this.pipelines.mipScale(dest.format);
+		const pipeline = this.scalePipeline(dest.format);
+		if (!pipeline) return;
 		this.mipSampler ??= this.device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
 		const sourceView = source.createView({
 			dimension: '2d-array',
@@ -1152,10 +1194,15 @@ export class WebGPUBackend {
 			for (const [name, builds] of Object.entries(module))
 				for (const build of Object.values(builds))
 					if (build.wgsl) this.pipelines.prepareModule(name, build.wgsl);
-		for (const [template, bits] of compute ?? [])
-			this.device
-				.createComputePipelineAsync(this.pipelines.compute(template, bits))
-				.catch(() => undefined);
+		for (const [template, bits] of compute ?? []) {
+			try {
+				this.device
+					.createComputePipelineAsync(this.pipelines.compute(template, bits))
+					.catch(() => undefined);
+			} catch (error) {
+				if (!this.reportUnavailable(error, `compute pass ${template}`)) throw error;
+			}
+		}
 	}
 
 	/**
@@ -1255,7 +1302,17 @@ export class WebGPUBackend {
 	): void {
 		for (let k = parked.length - 1; k >= 0; k--) {
 			const operands = parked[k] as Uint32Array;
-			if (!ready(operands)) continue;
+			let isReady: boolean;
+			try {
+				isReady = ready(operands);
+			} catch (error) {
+				if (!this.unavailable(error, op, operands)) throw error;
+				parked.splice(k, 1);
+				this.builds--;
+				this.counts.pipelines--;
+				continue;
+			}
+			if (!isReady) continue;
 			parked.splice(k, 1);
 			this.builds--;
 			this.counts.pipelines--;
@@ -1271,12 +1328,21 @@ export class WebGPUBackend {
 		this.counts.pipelines++;
 		const id = words[a] as number;
 		const device = this.device;
+		const template = words[a + 1] as number;
+		const permutation = words[a + 2] as number;
 		if (op === G.OP_CREATE_COMPUTE_PIPELINE) {
-			if (!this.computeReady(words[a + 1] as number, words[a + 2] as number)) {
-				// Its dispatches do nothing until its shader file arrives and the pipeline builds.
-				this.computePipelines[id] = null;
-				this.builds++;
-				this.parkedCompute.push(words.slice(a, a - 1 + ((words[a - 1] as number) >>> 8)));
+			let descriptor: GPUComputePipelineDescriptor;
+			try {
+				if (!this.computeReady(template, permutation)) {
+					// Its dispatches do nothing until its shader file arrives and the pipeline builds.
+					this.computePipelines[id] = null;
+					this.builds++;
+					this.parkedCompute.push(words.slice(a, a - 1 + ((words[a - 1] as number) >>> 8)));
+					return;
+				}
+				descriptor = this.pipelines.compute(template, permutation);
+			} catch (error) {
+				if (!this.unavailable(error, op, words.subarray(a))) throw error;
 				return;
 			}
 			const early = background ? this.early?.take(op, words, a) : undefined;
@@ -1287,12 +1353,9 @@ export class WebGPUBackend {
 			if (!background) {
 				this.computePipelines[id] =
 					(this.takeAhead(op, words, a) as GPUComputePipeline | undefined) ??
-					device.createComputePipeline(
-						this.pipelines.compute(words[a + 1] as number, words[a + 2] as number),
-					);
+					device.createComputePipeline(descriptor);
 				return;
 			}
-			const descriptor = this.pipelines.compute(words[a + 1] as number, words[a + 2] as number);
 			this.computePipelines[id] = null;
 			this.builds++;
 			this.running++;
@@ -1309,17 +1372,21 @@ export class WebGPUBackend {
 			return;
 		}
 		this.lineLists[id] = ((words[a + 6] as number) & G.STATE_LINE_LIST) !== 0;
-		if (!this.templateReady(words[a + 1] as number, words[a + 2] as number)) {
-			// Its draws draw nothing until the shader arrives and the pipeline builds.
-			this.renderPipelines[id] = null;
-			this.builds++;
-			// The command's header, before its operands, gives its length in words.
-			this.parked.push(words.slice(a, a - 1 + ((words[a - 1] as number) >>> 8)));
+		try {
+			if (!this.templateReady(template, permutation)) {
+				// Its draws draw nothing until the shader arrives and the pipeline builds.
+				this.renderPipelines[id] = null;
+				this.builds++;
+				// The command's header, before its operands, gives its length in words.
+				this.parked.push(words.slice(a, a - 1 + ((words[a - 1] as number) >>> 8)));
+				return;
+			}
+		} catch (error) {
+			if (!this.unavailable(error, op, words.subarray(a))) throw error;
 			return;
 		}
 		// A joined shader always builds in the background, so a frame never waits for it and its
 		// failure only sends its effects back to a pass each.
-		const template = words[a + 1] as number;
 		const joined = this.joins.joined(template);
 		if (DEV && !joined && this.images.shaders.has(template))
 			this.customOperands.set(id, words.slice(a, a + RENDER_PIPELINE_OPERANDS));
@@ -1345,7 +1412,6 @@ export class WebGPUBackend {
 		this.builds++;
 		this.running++;
 		const start = performance.now();
-		const permutation = words[a + 2] as number;
 		device.createRenderPipelineAsync(descriptor).then(
 			(pipeline) => {
 				this.running--;
@@ -1362,22 +1428,61 @@ export class WebGPUBackend {
 	}
 
 	/**
-	 * The render pipeline's descriptor, or null when a narrowed shader set lacks the word of a
-	 * template that draws the scene's meshes. Its draws then draw nothing, as a pipeline that the
-	 * driver refused twice does. A full-screen pass has no draw to skip, so its missing shader
-	 * stays fatal.
+	 * The render pipeline's descriptor, or null when the loaded shader set lacks its variant, for a
+	 * template that draws the scene's meshes or a full-screen pass. Its draws then draw nothing, as
+	 * a pipeline that the driver refused twice does. A joined shader's effects fall back to a pass
+	 * each.
 	 */
 	private describedRender(words: Uint32Array, a: number): GPURenderPipelineDescriptor | null {
 		const template = words[a + 1] as number;
 		try {
 			return this.renderDescriptor(words, a);
 		} catch (error) {
-			if (!(error instanceof MissingVariantError) || !this.pipelines.drawsObjects(template))
-				throw error;
+			if (!(error instanceof MissingVariantError)) throw error;
 			this.renderPipelines[words[a] as number] = null;
 			reportMissingVariant(this.pipelines.describe(template, words[a + 2] as number), error.word);
+			if (this.joins.joined(template)) this.joins.failed(template, error);
 			return null;
 		}
+	}
+
+	/**
+	 * Reports a shader that is absent or that failed to load, and returns true for either. A word
+	 * that the loaded set lacks goes to the page's report, and a file that did not load goes to its
+	 * warning. Any other error returns false, and the caller rethrows it as the engine fault it is.
+	 */
+	private reportUnavailable(error: unknown, name: string): boolean {
+		if (error instanceof MissingShaderError) {
+			reportMissingVariant(`the ${error.shader} shader`, error.word);
+			return true;
+		}
+		if (error instanceof ShaderLoadError) {
+			reportUnavailableShader(name, error.message);
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Marks the pipeline of a create command as unavailable when its shader is absent or did not
+	 * load: its draws or dispatches do nothing, and the engine reports the cause once. A joined
+	 * shader's effects fall back to a pass each. Returns false for any other error.
+	 */
+	private unavailable(error: unknown, op: number, operands: Uint32Array): boolean {
+		const compute = op === G.OP_CREATE_COMPUTE_PIPELINE;
+		const id = operands[0] as number;
+		const template = operands[1] as number;
+		const permutation = operands[2] as number;
+		const name = compute
+			? `compute pass ${template}`
+			: this.pipelines.describe(template, permutation);
+		if (!this.reportUnavailable(error, name)) return false;
+		if (compute) this.computePipelines[id] = null;
+		else {
+			this.renderPipelines[id] = null;
+			if (this.joins.joined(template)) this.joins.failed(template, error);
+		}
+		return true;
 	}
 
 	/**
