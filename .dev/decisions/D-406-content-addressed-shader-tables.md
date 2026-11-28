@@ -41,9 +41,9 @@ Two `/usr/bin/time -l` runs of it gave 1,294 MiB and 1,491 MiB. The reviewer's t
 
 The peak belongs to the bundler's own bundle of the page, not to the table plan. The plan keeps each name once, and a copy's rewrite streams its head and 1 MiB chunks. The heavy check samples `process.memoryUsage.rss()` from a JavaScript timer. The native Rolldown build blocks that thread, so the sample misses the peak.
 
-The sample sees the JavaScript phases, which include the plan, at 955 MiB. The higher peak comes from the native phase, before the plan exists.
+The plan runs after the native bundling, so the higher peak comes from a phase before the plan exists.
 
-Three of the four real readings exceed the 1,280 MiB ceiling, although the check passes. The ceiling therefore does not see a native build's peak, which is a caveat of the check.
+Three of the four `/usr/bin/time -l` readings exceed the 1,280 MiB ceiling, although the check passes. The ceiling therefore does not see a native build's peak, which is a caveat of the check.
 
 ## Look
 
