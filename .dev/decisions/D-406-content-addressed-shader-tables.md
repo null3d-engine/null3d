@@ -35,7 +35,15 @@ A fixture build with a two-word list and two device modules wrote its narrowed a
 
 The temp folder keeps one rewritten copy of every module that imports a table until `closeBundle`, so its disk follows the sum. The final tree's set holds 7,391 such modules, 4,058 MB together, and the largest is 1.83 MB.
 
-The add-on page build copies the whole set. Under the heavy check's 1,280 MiB ceiling it peaks at 955 MiB, sampled every 20 ms. The run is `NULL3D_TEST_MEMORY_MIB=1280 bun test --preload ./tests/lib/memory-ceiling.ts --conditions=null3d-source packages/cli/src/add-on-page-build.test.ts`. The table names live once in a union, not once per copied module.
+The add-on page build copies the whole set, and its real peak is higher than the heavy check reports. The command is `NULL3D_TEST_MEMORY_MIB=1280 bun test --preload ./tests/lib/memory-ceiling.ts --conditions=null3d-source packages/cli/src/add-on-page-build.test.ts`.
+
+Two `/usr/bin/time -l` runs of it gave 1,294 MiB and 1,491 MiB. The reviewer's two runs gave 1,252 MiB and 1,652 MiB. A 20 ms process-tree sampler gave 1,296 MiB and 1,333 MiB.
+
+The peak belongs to the bundler's own bundle of the page, not to the table plan. The plan keeps each name once, and a copy's rewrite streams its head and 1 MiB chunks. The heavy check samples `process.memoryUsage.rss()` from a JavaScript timer. The native Rolldown build blocks that thread, so the sample misses the peak.
+
+The sample sees the JavaScript phases, which include the plan, at 955 MiB. The higher peak comes from the native phase, before the plan exists.
+
+Three of the four real readings exceed the 1,280 MiB ceiling, although the check passes. The ceiling therefore does not see a native build's peak, which is a caveat of the check.
 
 ## Look
 
