@@ -72,10 +72,9 @@ import {
 import { narrowShaderPack, ShaderPack, UNPACK } from './pack.ts';
 import { null3dPackages } from './package-files.ts';
 import {
-	contentHash,
 	emitParagraphTables,
-	rewriteTableImports,
-	type TableUse,
+	rewriteCopyFile,
+	type TableModuleFile,
 	tableImportsOfFile,
 } from './paragraphs.ts';
 import { ShaderCache, shaderCacheOff } from './shader-cache.ts';
@@ -490,8 +489,6 @@ interface ShaderCopy {
 	readonly bytes: string;
 	/** The set's file that it comes from, beside which its tables of paragraphs sit. */
 	readonly source: string;
-	/** The tables of shared paragraphs that its head imports, with the names it takes from each. */
-	readonly imports: ReturnType<typeof tableImportsOfFile>;
 }
 
 /** A number of bytes in megabytes, as the build's report gives it. */
@@ -638,15 +635,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		const name = `${stem}-${createHash('sha256').update(text).digest('hex').slice(0, 8)}.js`;
 		const bytes = join(narrowedFolder, name);
 		if (!existsSync(bytes)) writeFileSync(bytes, text);
-		return { name, stem, bytes, source: source ?? bytes, imports: tableImportsOfFile(bytes) };
-	};
-	/** Writes a copy's final bytes into this build's folder, named by their hash. */
-	const rewrittenCopy = (stem: string, text: Buffer): { name: string; bytes: string } => {
-		narrowedFolder ??= mkdtempSync(join(tmpdir(), 'null3d-shaders-'));
-		const name = `${stem}-${contentHash(text)}.js`;
-		const bytes = join(narrowedFolder, name);
-		if (!existsSync(bytes)) writeFileSync(bytes, text);
-		return { name, bytes };
+		return { name, stem, bytes, source: source ?? bytes };
 	};
 	/**
 	 * The copy of a generated shader file. A file of a GPU path that this build does not ship gives
@@ -666,24 +655,12 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		}
 		const list = shaderList;
 		if (list === undefined)
-			return {
-				name: `${stem}-${await hasher.hash(file)}.js`,
-				stem,
-				bytes: file,
-				source: file,
-				imports: tableImportsOfFile(file),
-			};
+			return { name: `${stem}-${await hasher.hash(file)}.js`, stem, bytes: file, source: file };
 		const { hash, words } = await hasher.scan(file);
 		for (const word of words) holdWord(heldWords, word);
 		const kept = words.filter((word) => list.holds(word)).length;
 		if (kept === words.length)
-			return {
-				name: `${stem}-${hash}.js`,
-				stem,
-				bytes: file,
-				source: file,
-				imports: tableImportsOfFile(file),
-			};
+			return { name: `${stem}-${hash}.js`, stem, bytes: file, source: file };
 		if (kept === 0) return narrowedCopy(UNLISTED_STEM, UNLISTED_MODULE);
 		const narrowed = narrowShaderModule(
 			readFileSync(file, 'utf8'),
@@ -1141,27 +1118,17 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				// Each table takes its final content and name first, from every module that imports
 				// one: the copies that the streamed shader step made, and the bundle's own assets.
 				// Its name hashes that content, so a changed paragraph always has a new address.
-				const uses: TableUse[] = [];
-				for (const copy of copiedShaders.values()) {
-					for (const { stem, names } of copy.imports) {
-						const file = join(dirname(copy.source), `${stem}.js`);
-						if (!existsSync(file))
-							this.error(
-								`null3D: ${assetPath(copy.name)} imports ${stem}.js, which the engine's shader modules do not hold. Run \`bun run shaders\` again, and reinstall @null3d/engine if the build still fails.`,
-							);
-						uses.push({
-							module: projectPath(root, copy.source),
-							path: file,
-							names,
-							folder: assetsDir,
-						});
-					}
-				}
+				const moduleCopies: TableModuleFile[] = [...copiedShaders.values()].map((copy) => ({
+					file: copy.bytes,
+					source: copy.source,
+					folder: assetsDir,
+					module: projectPath(root, copy.source),
+				}));
 				const paragraphs = emitParagraphTables.call(this, bundle, {
 					root,
 					narrow: shaderList !== undefined,
 					workerFiles,
-					uses,
+					copies: moduleCopies,
 				});
 				// A worker's copied file reaches this bundle without its build's records, so a
 				// renamed entry takes the record that the worker build kept for it.
@@ -1172,8 +1139,9 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					workerFiles.set(to, worker);
 				}
 				// A copied module that imports a table takes the name of its final bytes, after the
-				// table's new address replaces the old one. A module that imports no table keeps the
-				// name that the pool gave its bytes.
+				// table's new address replaces the old one. The import head is read once and rewritten,
+				// and the rest of the source streams to a temp file. A module that imports no table
+				// keeps the name that the pool gave its bytes.
 				const tableNameOf = (source: string, stem: string): string => {
 					const table = paragraphs.plan.get(join(dirname(source), `${stem}.js`));
 					if (table === undefined)
@@ -1184,36 +1152,33 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				};
 				const renamedCopies = new Map<string, string>();
 				const copies = new Map<string, ShaderCopy>();
+				const loads = new Map<string, string[]>();
 				for (const [name, copy] of copiedShaders) {
-					if (copy.imports.length === 0) {
+					const imports = tableImportsOfFile(copy.bytes);
+					if (imports.length === 0) {
 						copies.set(name, copy);
 						continue;
 					}
-					const names = new Map(
-						copy.imports.map(({ stem }) => [stem, tableNameOf(copy.source, stem)]),
-					);
-					const before = readFileSync(copy.bytes);
-					const after = Buffer.from(rewriteTableImports(before.toString('utf8'), names));
-					if (after.equals(before)) {
-						copies.set(name, copy);
-						continue;
-					}
-					const rewritten = rewrittenCopy(copy.stem, after);
-					copies.set(rewritten.name, { ...copy, name: rewritten.name, bytes: rewritten.bytes });
-					renamedCopies.set(name, rewritten.name);
+					const names = new Map(imports.map(({ stem }) => [stem, tableNameOf(copy.source, stem)]));
+					narrowedFolder ??= mkdtempSync(join(tmpdir(), 'null3d-shaders-'));
+					const temp = join(narrowedFolder, `rewrite-${name}`);
+					const hash =
+						rewriteCopyFile(copy.bytes, temp, names) ??
+						this.error(
+							`null3D: ${projectPath(root, copy.source)} names no import, so the build cannot give it a table address. Run \`bun run shaders\` again, and reinstall @null3d/engine if the build still fails.`,
+						);
+					const finalName = `${copy.stem}-${hash}.js`;
+					copies.set(finalName, { ...copy, name: finalName, bytes: temp });
+					renamedCopies.set(name, finalName);
+					loads.set(finalName, [
+						...new Set(imports.map(({ stem }) => assetPath(tableNameOf(copy.source, stem)))),
+					]);
 				}
 				copiedShaders.clear();
 				for (const [name, copy] of copies) copiedShaders.set(name, copy);
 				for (const table of paragraphs.tables.values()) {
 					copiedTables.files++;
 					copiedTables.bytes += table.source.length;
-				}
-				// The copied device modules are not in the bundle, so each copy's module names the
-				// tables that it loads. Every build that copies the files needs them.
-				const loads = new Map<string, string[]>();
-				for (const [name, copy] of copiedShaders) {
-					const own = copy.imports.map(({ stem }) => assetPath(tableNameOf(copy.source, stem)));
-					loads.set(name, [...new Set(own)]);
 				}
 				// Each file that names a copy now knows where it sits, so the mark becomes the
 				// address from there to the copy's own place in the output. A worker's files reach
