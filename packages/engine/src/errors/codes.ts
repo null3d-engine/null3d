@@ -379,6 +379,12 @@ const DOCS = {
 		cause:
 			'An engine thread, or the drawing on the page, hit an error it could not handle, such as a trap in the engine core. After the start, the thread stops its loop: the engine draws no new frames, and engine.onFailure receives this error. During the start, createEngine() stops the engine and rejects with this error.',
 		example: 'E1404: the render worker failed: out of memory.',
+		cases: [
+			"The message may quote a failed import of a table of shared shader paragraphs. An older build's module names a fixed table file, so a deploy that mixes builds can pair it with a table from another build. The browser reports that the module does not provide an export that it imports, such as AREA_LIGHTS_SHARED_126.",
+		],
+		fixCases: [
+			"If an older build's page shows this, rebuild it with this version of the plugin. That version names each table after its content, so the page cannot ask for an old table. A cache purge also removes the old files.",
+		],
 	},
 	E1405: {
 		title: 'Engine thread did not start',

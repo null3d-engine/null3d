@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -475,6 +476,10 @@ describe('the streamed shader files', () => {
 		});
 	}
 
+	/** The first eight hexadecimal digits of a file's SHA-256, as a name carries them. */
+	const hashOf = (source: string | Uint8Array) =>
+		createHash('sha256').update(source).digest('hex').slice(0, 8);
+
 	/** Every file under a folder, by its path. */
 	function filesIn(folder: string): string[] {
 		return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
@@ -504,7 +509,11 @@ describe('the streamed shader files', () => {
 			/^shaders-glsl-[0-9a-f]{8}\.js$/.test(name),
 		);
 		expect(copy).toBeDefined();
-		expect(readdirSync(join(out, 'assets'))).toContain('shader-paragraphs-glsl.js');
+		const table = readdirSync(join(out, 'assets')).find((name) =>
+			/^shader-paragraphs-glsl-[0-9a-f]{8}\.js$/.test(name),
+		) as string;
+		expect(table).toBeDefined();
+		expect(readFileSync(join(out, 'assets', copy as string), 'utf8')).toContain(`./${table}`);
 		const scripts = filesIn(out).filter((path) => path.endsWith('.js'));
 		const naming = scripts
 			.filter((path) => readFileSync(path, 'utf8').includes(copy as string))
@@ -527,7 +536,7 @@ describe('the streamed shader files', () => {
 		};
 		const listed = [...list.start, ...Object.values(list.features).flat()];
 		expect(listed).toContain(`assets/${copy as string}`);
-		expect(listed).toContain('assets/shader-paragraphs-glsl.js');
+		expect(listed).toContain(`assets/${table}`);
 	});
 
 	it('writes the copies and their tables in a library build, at an address that resolves', async () => {
@@ -543,7 +552,7 @@ describe('the streamed shader files', () => {
 		const assets = readdirSync(join(out, 'assets'));
 		const copy = assets.find((name) => /^shaders-glsl-[0-9a-f]{8}\.js$/.test(name)) as string;
 		expect(copy).toBeDefined();
-		expect(assets).toContain('shader-paragraphs-glsl.js');
+		expect(assets.some((name) => /^shader-paragraphs-glsl-[0-9a-f]{8}\.js$/.test(name))).toBe(true);
 		const chunk = filesIn(out).find(
 			(path) => /\.m?js$/.test(path) && !path.includes(`${sep}assets${sep}`),
 		) as string;
@@ -661,7 +670,13 @@ export const FILES = {
 			expect(start?.[1]).toContain('permutation: 18,');
 			expect(start?.[1]).not.toContain('permutation: 4,');
 			// The table keeps the paragraphs that the kept builds import.
-			const table = assets.get('shader-paragraphs-glsl.js') ?? '';
+			const tableName = [...assets.keys()].find((name) =>
+				/^shader-paragraphs-glsl-[0-9a-f]{8}\.js$/.test(name),
+			) as string;
+			expect(tableName).toBeDefined();
+			const table = assets.get(tableName) ?? '';
+			// The narrowed table's name hashes its final bytes.
+			expect(tableName).toBe(`shader-paragraphs-glsl-${hashOf(table)}.js`);
 			expect(table).toContain('SHARED_16');
 			expect(table).toContain('SHARED_18');
 			expect(table).not.toContain('SHARED_4 ');
@@ -736,6 +751,97 @@ export const FILES = {
 			await buildOnce();
 			await buildOnce();
 		});
+	});
+
+	it('names one table for the client build and the worker build', async () => {
+		const root = streamedProject();
+		await build({ root, logLevel: 'silent', configFile: false, plugins: [null3d()] });
+		const out = join(root, 'dist');
+		const assets = readdirSync(join(out, 'assets'));
+		const tables = assets.filter((name) => /^shader-paragraphs-glsl-[0-9a-f]{8}\.js$/.test(name));
+		expect(tables).toHaveLength(1);
+		const copy = assets.find((name) => /^shaders-glsl-[0-9a-f]{8}\.js$/.test(name)) as string;
+		// Each name hashes the file's final bytes, after the table's address replaced the old one.
+		const tableText = readFileSync(join(out, 'assets', tables[0] as string));
+		expect(tables[0]).toBe(`shader-paragraphs-glsl-${hashOf(tableText)}.js`);
+		const copyText = readFileSync(join(out, 'assets', copy));
+		expect(copy).toBe(`shaders-glsl-${hashOf(copyText)}.js`);
+		expect(copyText.toString('utf8')).toContain(`./${tables[0]}`);
+		// The page's chunk and the worker's chunk both name the copy, so both builds reach the
+		// table by the same address.
+		const naming = filesIn(out).filter(
+			(path) => path.endsWith('.js') && readFileSync(path, 'utf8').includes(copy),
+		);
+		expect(naming.length).toBeGreaterThanOrEqual(2);
+	});
+
+	it('gives a changed table and its importers new names, and other names stay', async () => {
+		const paragraph = (text: string) => `export const TABLE = \`${text}\`;\n`;
+		const project = (text: string) =>
+			fixture({
+				'package.json': '{"name":"demo","private":true}',
+				'index.html': '<script type="module" src="/main.js"></script>',
+				'shaders.ts': `export const glsl = () => new URL('./shaders-glsl.js', import.meta.url);
+export const other = () => new URL('./shaders-other.js', import.meta.url);
+`,
+				'shaders-glsl.js':
+					"import { TABLE } from './shader-paragraphs-glsl.js';\nexport const value = TABLE;\n",
+				'shaders-other.js':
+					"import { OTHER } from './shader-paragraphs-other.js';\nexport const value = OTHER;\n",
+				'shader-paragraphs-glsl.js': paragraph(text),
+				'shader-paragraphs-other.js': 'export const OTHER = `stable`;\n',
+				'main.js': "import { glsl, other } from './shaders.ts';\nconsole.log(glsl(), other());\n",
+			});
+		const built = async (text: string) => {
+			const root = project(text);
+			await build({ root, logLevel: 'silent', configFile: false, plugins: [null3d()] });
+			const folder = join(root, 'dist/assets');
+			const names = readdirSync(folder);
+			return {
+				names,
+				text: (pattern: RegExp) => readFileSync(join(folder, nameOf(names, pattern)), 'utf8'),
+			};
+		};
+		const nameOf = (names: string[], pattern: RegExp) => {
+			const name = names.find((entry) => pattern.test(entry));
+			if (name === undefined) throw new Error(`no file matches ${pattern}`);
+			return name;
+		};
+		const before = await built('first');
+		const after = await built('second');
+		const table = /^shader-paragraphs-glsl-[0-9a-f]{8}\.js$/;
+		const otherTable = /^shader-paragraphs-other-[0-9a-f]{8}\.js$/;
+		const copy = /^shaders-glsl-[0-9a-f]{8}\.js$/;
+		const otherCopy = /^shaders-other-[0-9a-f]{8}\.js$/;
+		// The table's name hashes its content, and the module that imports it takes a new name.
+		const hash = createHash('sha256').update(paragraph('second')).digest('hex').slice(0, 8);
+		expect(nameOf(after.names, table)).toBe(`shader-paragraphs-glsl-${hash}.js`);
+		expect(nameOf(after.names, table)).not.toBe(nameOf(before.names, table));
+		expect(nameOf(after.names, copy)).not.toBe(nameOf(before.names, copy));
+		// Each name hashes the file's final bytes.
+		const finalText = after.text(copy);
+		expect(finalText).toContain(`./${nameOf(after.names, table)}`);
+		expect(nameOf(after.names, copy)).toBe(
+			`shaders-glsl-${createHash('sha256').update(finalText).digest('hex').slice(0, 8)}.js`,
+		);
+		// The other table and the module that imports it keep their names.
+		expect(nameOf(after.names, otherTable)).toBe(nameOf(before.names, otherTable));
+		expect(nameOf(after.names, otherCopy)).toBe(nameOf(before.names, otherCopy));
+	});
+
+	it('fails the build when a module imports a name that its table does not export', async () => {
+		const root = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'index.html': '<script type="module" src="/main.js"></script>',
+			'shaders.ts': "export const glsl = () => new URL('./shaders-glsl.js', import.meta.url);\n",
+			'shaders-glsl.js':
+				"import { MISSING } from './shader-paragraphs-glsl.js';\nexport const value = MISSING;\n",
+			'shader-paragraphs-glsl.js': 'export const TABLE = 1;\n',
+			'main.js': "import { glsl } from './shaders.ts';\nconsole.log(glsl());\n",
+		});
+		await expect(
+			build({ root, logLevel: 'silent', configFile: false, plugins: [null3d()] }),
+		).rejects.toThrow(/shaders-glsl\.js imports MISSING from shader-paragraphs-glsl\.js/);
 	});
 
 	it('runs in the worker builds, which name the copies they load', () => {

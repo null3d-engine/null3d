@@ -653,6 +653,10 @@ A page that asks for a word that the list lacks draws without it. A pipeline who
 
 A shader file that fails to load leaves the pipeline or pass without its shader. The engine warns once and draws without it.
 
+A table of shared shader paragraphs can also fail to load, and that fault is not a missing word. The browser reports that the module "does not provide an export named ...". This happens to a page that an older version of the plugin built: its modules name a fixed table file. A mixed deploy can then pair that page with a table from another build.
+
+Recording the list again does not fix it. Rebuild the page with this version of the plugin, or purge those files from the host's cache. Each table's name carries a hash of its content, so a current build never asks for an old table.
+
 The engine publishes each missing word on `window.__null3dMissingWords`, and logs it once:
 
 ```text

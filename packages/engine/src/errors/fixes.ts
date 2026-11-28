@@ -91,7 +91,7 @@ export const ERROR_FIXES = {
 	E1403:
 		'Create objects in the setup function you pass to defineSketch, or later, never when the sketch module loads.',
 	E1404:
-		'This is an engine bug. Report it with the message and the browser, then destroy the engine and start it again.',
+		"When the message quotes a failed import of a shader table, rebuild the page with this version of the plugin. Or purge the host's cache. Otherwise this is an engine bug: report it with the message and the browser, then destroy the engine and start it again.",
 	E1405:
 		"Read the message: it names the worker that did not start, and why. The sketch worker also reports an error that your sketch's setup function threw: fix the setup function. Otherwise, check that the page is served with the isolation headers and that the engine files load. Allow the workers in the `worker-src` of a Content-Security-Policy, and report the error if it repeats.",
 	E1406:
