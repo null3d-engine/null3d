@@ -161,6 +161,80 @@ export function transient(rows: Rows): number {
 		]);
 	});
 
+	test("follows a stored view's locals, and a buffer taken by destructuring or a local", () => {
+		const problems = problemsOf(`
+import { MemoryViews } from '../shared/memory-views';
+const wordsOf = (f: Float32Array) => new Int32Array(f.buffer, f.byteOffset, f.length);
+interface Rows { readonly positions: Float32Array }
+export class Keeps {
+	private view = new Float32Array(0);
+	private words = new Int32Array(0);
+	private count = 0;
+	constructor(private readonly views: MemoryViews, private readonly rows: Rows) {}
+	refresh(): void {
+		const view = this.views.f32(0, 4);
+		this.view = view;
+		const words = wordsOf(this.rows.positions);
+		this.words = words;
+		const { buffer } = this.rows.positions;
+		this.words = new Int32Array(buffer);
+		const taken = this.rows.positions.buffer;
+		this.words = new Int32Array(taken, 0, 4);
+		this.count = view.length;
+	}
+}
+`);
+		expect(problems).toEqual([
+			'scene/code.ts:12 keeps',
+			'scene/code.ts:14 keeps',
+			'scene/code.ts:16 keeps',
+			'scene/code.ts:18 keeps',
+		]);
+	});
+
+	test('finds a view kept in an element, a field, an array, a map or a set of the class', () => {
+		const problems = problemsOf(`
+import { MemoryViews, type ViewHolder } from '../shared/memory-views';
+const wordsOf = (f: Float32Array) => new Int32Array(f.buffer, f.byteOffset, f.length);
+interface Rows { readonly positions: Float32Array }
+export class Keeps {
+	private readonly list: Int32Array[] = [];
+	private readonly named = new Map<string, Float32Array>();
+	private readonly kept = new Set<Float32Array>();
+	private readonly state = { view: new Float32Array(0) };
+	private readonly copy = new Float32Array(4);
+	private readonly counts = new Int32Array(2);
+	constructor(private readonly views: MemoryViews, private readonly rows: Rows) {}
+	refresh(): void {
+		this.list.push(wordsOf(this.rows.positions));
+		this.named.set('rows', this.views.f32(0, 4));
+		this.kept.add(this.views.f32(0, 4));
+		this.list[1] = wordsOf(this.rows.positions);
+		this.state.view = this.views.f32(0, 4);
+		this.copy.set(this.views.f32(0, 4));
+		this.counts[0] = this.views.f32(0, 4).length;
+	}
+}
+export class Holds implements ViewHolder {
+	private readonly list: Int32Array[] = [];
+	constructor(private readonly views: MemoryViews, private readonly rows: Rows) {
+		views.holdViews(this);
+	}
+	dropViews(): void {}
+	refresh(): void {
+		this.list.push(wordsOf(this.rows.positions));
+	}
+}
+`);
+		expect(problems).toEqual([
+			'scene/code.ts:14 keeps',
+			'scene/code.ts:15 keeps',
+			'scene/code.ts:16 keeps',
+			'scene/code.ts:17 keeps',
+			'scene/code.ts:18 keeps',
+		]);
+	});
+
 	test('finds a class that marks a needed dropViews as internal', () => {
 		const problems = problemsOf(`
 import { MemoryViews, type ViewHolder } from '../shared/memory-views';

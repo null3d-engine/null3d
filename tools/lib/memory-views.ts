@@ -15,6 +15,22 @@
 //   reached the class through another object, where the types no longer say so. A view around the
 //   buffer of an array that the class keeps itself, in a property or a constructor's parameter
 //   property, passes: it keeps no buffer that the class's own array does not.
+//
+// A class stores a value on itself when it assigns it to a property or gives it as a property's
+// initializer. Any view, or call that makes one, in such a value fails. It also stores a value when
+// it assigns it to an element or a field of a property, or adds it to an array, a map or a set that
+// a property holds. Such a value fails only when it is a view, an array of views or an object with a
+// view in a property, since an element of a typed array takes numbers. A stored value of those
+// kinds is followed through the locals that it names, to their initializers. A buffer taken from a
+// view by destructuring, or through a local, counts as that view's buffer.
+//
+// The check cannot see these. The browser test finds them at run time, and the unit test that walks
+// the scene after a growth finds them in what the scene reaches:
+// - views inside an object that another object hands over, such as the scene's set of views, whose
+//   types do not show that they view the memory;
+// - a view that a closure keeps in a variable, such as one that a factory function makes;
+// - a value that a local takes after its initializer, since only the initializer is followed;
+// - a view around a buffer that a parameter or another object's property gives.
 import ts from 'typescript';
 
 /** The module that makes every view of the engine's memory, from the engine's source folder. */
@@ -70,11 +86,44 @@ function isViewCall(node: ts.Node, checker: ts.TypeChecker): node is ts.CallExpr
 	});
 }
 
-/** True when `node`, outside nested functions, holds a call that returns a view. */
-function holdsViewCall(node: ts.Node, checker: ts.TypeChecker): boolean {
+/**
+ * True when `node`, outside nested functions, holds a call that returns a view. With `followed`,
+ * each local that it names stands for its initializer, and `followed` holds the locals already read.
+ */
+function holdsViewCall(node: ts.Node, checker: ts.TypeChecker, followed?: Set<ts.Node>): boolean {
 	if (isViewCall(node, checker)) return true;
 	if (ts.isFunctionLike(node)) return false;
-	return ts.forEachChild(node, (child) => holdsViewCall(child, checker) || undefined) ?? false;
+	const initializer = followed && localInitializer(node, checker, followed);
+	if (initializer) return holdsViewCall(initializer, checker, followed);
+	return (
+		ts.forEachChild(node, (child) => holdsViewCall(child, checker, followed) || undefined) ?? false
+	);
+}
+
+/**
+ * The initializer of the local variable that `node` names, or undefined. `followed` holds the
+ * variables already read, so each is read once.
+ */
+function localInitializer(
+	node: ts.Node,
+	checker: ts.TypeChecker,
+	followed: Set<ts.Node>,
+): ts.Expression | undefined {
+	if (!ts.isIdentifier(node)) return undefined;
+	const symbol =
+		ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node
+			? checker.getShorthandAssignmentValueSymbol(node.parent)
+			: checker.getSymbolAtLocation(node);
+	const declaration = symbol?.valueDeclaration;
+	if (
+		declaration === undefined ||
+		!ts.isVariableDeclaration(declaration) ||
+		declaration.initializer === undefined ||
+		followed.has(declaration)
+	)
+		return undefined;
+	followed.add(declaration);
+	return declaration.initializer;
 }
 
 /** True when `type`, less null and undefined, is a typed array or a `DataView`. */
@@ -90,14 +139,65 @@ function isBufferView(type: ts.Type, checker: ts.TypeChecker): boolean {
 function isViewAroundBuffer(node: ts.Node, checker: ts.TypeChecker): boolean {
 	if (!ts.isNewExpression(node) || !isBufferView(checker.getTypeAtLocation(node), checker))
 		return false;
-	const source = node.arguments?.[0];
-	return (
-		source !== undefined &&
-		ts.isPropertyAccessExpression(source) &&
-		source.name.text === 'buffer' &&
-		!isOwnArray(source.expression, checker) &&
-		isBufferView(checker.getTypeAtLocation(source.expression), checker)
-	);
+	const buffer = node.arguments?.[0];
+	const source = buffer && viewOfBuffer(buffer, checker, new Set());
+	return source !== undefined && !isOwnArray(source, checker);
+}
+
+/**
+ * The view whose buffer `node` is, or undefined: `view` in `view.buffer`, in a local that holds
+ * `view.buffer`, or in a local destructured as `const { buffer } = view`. `followed` holds the
+ * locals already read.
+ */
+function viewOfBuffer(
+	node: ts.Expression,
+	checker: ts.TypeChecker,
+	followed: Set<ts.Node>,
+): ts.Expression | undefined {
+	if (ts.isPropertyAccessExpression(node) && node.name.text === 'buffer')
+		return isBufferView(checker.getTypeAtLocation(node.expression), checker)
+			? node.expression
+			: undefined;
+	const initializer = localInitializer(node, checker, followed);
+	if (initializer) return viewOfBuffer(initializer, checker, followed);
+	const declaration = ts.isIdentifier(node)
+		? checker.getSymbolAtLocation(node)?.valueDeclaration
+		: undefined;
+	if (
+		declaration === undefined ||
+		!ts.isBindingElement(declaration) ||
+		!ts.isObjectBindingPattern(declaration.parent) ||
+		(declaration.propertyName ?? declaration.name).getText() !== 'buffer'
+	)
+		return undefined;
+	const holder = declaration.parent.parent;
+	return ts.isVariableDeclaration(holder) &&
+		holder.initializer !== undefined &&
+		isBufferView(checker.getTypeAtLocation(holder.initializer), checker)
+		? holder.initializer
+		: undefined;
+}
+
+/**
+ * True when `type`, less null and undefined, is a view, an array of views, or an object with a view
+ * in a property: a value that keeps a view when stored.
+ */
+function holdsBufferView(type: ts.Type, checker: ts.TypeChecker): boolean {
+	const value = checker.getNonNullableType(type);
+	if (value.isUnion()) return value.types.some((member) => holdsBufferView(member, checker));
+	if (isBufferView(value, checker)) return true;
+	if (checker.isArrayType(value) || checker.isTupleType(value))
+		return checker
+			.getTypeArguments(value as ts.TypeReference)
+			.some((element) => isBufferView(element, checker));
+	if (value.getCallSignatures().length > 0) return false;
+	return value.getProperties().some((property) => {
+		const declaration = property.valueDeclaration;
+		return (
+			declaration !== undefined &&
+			isBufferView(checker.getTypeOfSymbolAtLocation(property, declaration), checker)
+		);
+	});
 }
 
 /** True when `node` is an array that the class keeps: a property of `this`, or a parameter property. */
@@ -114,26 +214,34 @@ function isOwnArray(node: ts.Expression, checker: ts.TypeChecker): boolean {
 
 /**
  * True when `node`, outside nested functions, makes a view around another array's buffer, or calls
- * a function whose returned value holds one. `seen` holds the functions already followed.
+ * a function whose returned value holds one. With `follow`, each local that it names stands for its
+ * initializer. `seen` holds the functions and locals already followed.
  */
 function holdsViewAroundBuffer(
 	node: ts.Node,
 	checker: ts.TypeChecker,
+	follow = false,
 	seen = new Set<ts.Node>(),
 ): boolean {
 	if (isViewAroundBuffer(node, checker)) return true;
 	if (ts.isFunctionLike(node)) return false;
+	const initializer = follow && localInitializer(node, checker, seen);
+	if (initializer) return holdsViewAroundBuffer(initializer, checker, follow, seen);
 	if (ts.isCallExpression(node)) {
 		const callee = checker.getResolvedSignature(node)?.declaration;
 		if (callee !== undefined && !ts.isJSDocSignature(callee) && !seen.has(callee)) {
 			seen.add(callee);
-			if (returnedValues(callee).some((value) => holdsViewAroundBuffer(value, checker, seen)))
+			if (
+				returnedValues(callee).some((value) => holdsViewAroundBuffer(value, checker, follow, seen))
+			)
 				return true;
 		}
 	}
 	return (
-		ts.forEachChild(node, (child) => holdsViewAroundBuffer(child, checker, seen) || undefined) ??
-		false
+		ts.forEachChild(
+			node,
+			(child) => holdsViewAroundBuffer(child, checker, follow, seen) || undefined,
+		) ?? false
 	);
 }
 
@@ -158,6 +266,63 @@ function isOwnProperty(node: ts.Node): boolean {
 		(ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
 		node.expression.kind === ts.SyntaxKind.ThisKeyword
 	);
+}
+
+/** True when `node` is a place that the class keeps: a property, or an element or field of one. */
+function isOwnStore(node: ts.Node): boolean {
+	return (
+		isOwnProperty(node) ||
+		((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
+			isOwnProperty(node.expression))
+	);
+}
+
+/** The methods of an array that keep their arguments, and the index of the first one kept. */
+const ARRAY_ADDS = new Map([
+	['push', 0],
+	['unshift', 0],
+	['splice', 2],
+]);
+
+/** A value that the class stores, and whether it goes into a property itself. */
+interface Stored {
+	readonly value: ts.Expression;
+	/** True for an assignment to a property, or a property's initializer. */
+	readonly property: boolean;
+}
+
+/**
+ * The values that `node` stores on the class: the value of an assignment to a place that it keeps,
+ * a property's initializer, or what a call adds to an array, a map or a set that a property holds.
+ */
+function storedValues(node: ts.Node, checker: ts.TypeChecker): readonly Stored[] {
+	if (
+		ts.isBinaryExpression(node) &&
+		ASSIGNMENTS.has(node.operatorToken.kind) &&
+		isOwnStore(node.left)
+	)
+		return [{ value: node.right, property: isOwnProperty(node.left) }];
+	if (ts.isPropertyDeclaration(node))
+		return node.initializer ? [{ value: node.initializer, property: true }] : [];
+	if (
+		!ts.isCallExpression(node) ||
+		!ts.isPropertyAccessExpression(node.expression) ||
+		!isOwnStore(node.expression.expression)
+	)
+		return [];
+	const kept = checker.getNonNullableType(checker.getTypeAtLocation(node.expression.expression));
+	const method = node.expression.name.text;
+	const first = ARRAY_ADDS.get(method);
+	const collection = kept.getSymbol()?.getName();
+	const added =
+		first !== undefined && checker.isArrayType(kept)
+			? node.arguments.slice(first)
+			: method === 'set' && (collection === 'Map' || collection === 'WeakMap')
+				? node.arguments.slice(1, 2)
+				: method === 'add' && (collection === 'Set' || collection === 'WeakSet')
+					? node.arguments.slice(0, 1)
+					: [];
+	return added.map((value) => ({ value, property: false }));
 }
 
 /** True when `node` is a class that implements the holder interface and registers itself. */
@@ -247,21 +412,17 @@ function problemsOf(file: ts.SourceFile, checker: ts.TypeChecker, accessor: bool
 				isViewCall(node.expression, checker)
 			)
 				add(node, "reads the buffer of the accessor's view, which makes views around it");
-			const stored =
-				ts.isBinaryExpression(node) &&
-				ASSIGNMENTS.has(node.operatorToken.kind) &&
-				isOwnProperty(node.left)
-					? node.right
-					: ts.isPropertyDeclaration(node)
-						? node.initializer
-						: undefined;
-			if (stored !== undefined && !holders.at(-1)) {
-				if (holdsViewCall(stored, checker))
+			for (const { value, property } of holders.at(-1) ? [] : storedValues(node, checker)) {
+				// A value that keeps a view is followed through the locals that it names. Other values
+				// are judged only where they go into a property itself.
+				const follow = holdsBufferView(checker.getTypeAtLocation(value), checker);
+				if (!follow && !property) continue;
+				if (holdsViewCall(value, checker, follow ? new Set() : undefined))
 					add(
 						node,
 						`keeps a view of the memory in a class that does not implement ${HOLDER} and call ${REGISTER}(this)`,
 					);
-				else if (holdsViewAroundBuffer(stored, checker))
+				else if (holdsViewAroundBuffer(value, checker, follow))
 					add(
 						node,
 						`keeps a view around another array's buffer, which may be the memory's, in a class that does not implement ${HOLDER} and call ${REGISTER}(this)`,
