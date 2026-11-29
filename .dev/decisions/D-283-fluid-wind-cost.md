@@ -501,21 +501,24 @@ addendum changes the owner's ruling; it records how the ruling reaches the engin
 
 | Setting | Low | Medium | High | Ultra | Governor |
 | --- | --- | --- | --- | --- | --- |
-| `windStepMs` | 0 | 33 | 33 | 16 | `double`, up to 133 ms |
-| `windPressureSteps` | 0 | 16 | 24 | 40 | `scale` |
+| `windStepMs` | 66 | 33 | 33 | 16 | `double`, up to 133 ms |
+| `windPressureSteps` | 8 | 16 | 24 | 40 | `scale` |
 | `windSpringTrees` | 0 | 8 | 32 | 64 | `scale` |
 | `windGrid` | 0, no grid | 64 | 128 | 256 | `none` |
 | Budget, ms a frame | 0.5 | 1.2 | 4.9 | 6.25 | floor 0.25 |
 
 - The `webgl2` row gives 66 ms at Medium and above, which is 15 cycles a second. That is the row
   this record already proposes for WebGL2, where each run costs about 0.16 ms whatever its cells.
-- Low keeps the formula field on every path. Its settings are zero and it makes no pass. The owner
-  has not judged the side-by-side with a small grid. No phone measured the grid's cost either. So
-  the record's Low row stays the analytic field.
+- Low keeps the formula field on every path: its grid is zero, so it makes no pass. The owner has
+  not judged the side-by-side with a small grid. No phone measured the grid's cost either. So the
+  record's Low row stays the analytic field. Its step and pressure values are the decision table's
+  smallest grid row, 15 steps a second with 8 pressure steps, and they step only a grid that a page
+  names ([D-411](D-411-wind-on-a-slow-device.md)).
 - High and Ultra name the flat 128 and 256 grids. The layered and volume grids are not built. The
   interface already takes a grid size, so the row moves to them when the solver does.
 - A page that gives `grid` keeps it, on every preset. The record's rows then set only the interval
-  and the pressure count for that page.
+  and the pressure count for that page. At Low that is the cheapest field of any row, which the
+  governor lightens as it does the others ([D-411](D-411-wind-on-a-slow-device.md)).
 - The governor's floor is a quarter of the budget. At that step the interval is 133 ms at most, and
   the cycle keeps at least one pressure iteration. So the air still moves and still keeps its
   volume. A still valley does not meet the bar.

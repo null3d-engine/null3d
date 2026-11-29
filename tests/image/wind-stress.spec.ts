@@ -112,9 +112,10 @@ for (const gpu of gpus) {
 			const light = result.light;
 			const heavy = result.heavy;
 			const settle = result.settle;
-			// Low keeps no field, so its wind settings are zero at every phase. The governor still
-			// steps the scene, and the page reports that.
-			const hasField = Number(setting(light, 'windPressureSteps') ?? 0) > 0;
+			// Low keeps no grid, so the page has no field to drive there. Low's step and pressure rows
+			// serve only a grid that a page names, which this page does not. The governor still steps
+			// the scene, and the page reports that.
+			const hasField = Number(setting(light, 'windGrid') ?? 0) > 0;
 			if (!hasField) {
 				console.log(`  ${result.preset} keeps no field, so there is no wind setting to drive`);
 				return;

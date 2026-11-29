@@ -268,7 +268,9 @@ fourth sat in the check that judges the wake.
   pushes and the gust that it sends therefore turn the air inside the box only.
 - **A stall skips the air that it missed.** A frame that owes more cycles than one frame runs sets the
   solved time to now. Crediting only the cycles that ran would leave a debt that every later frame
-  pays, which is the fault the fixed step exists to avoid.
+  pays, which is the fault the fixed step exists to avoid. A held frame runs up to ten seconds of
+  air. A live frame runs at most the cycles that a frame of a fifteenth of a second can owe, so a
+  slow frame never makes the next one owe more ([D-411](D-411-wind-on-a-slow-device.md)).
 
 ## Addendum: the step and the pressure count become settings
 
