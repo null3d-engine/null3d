@@ -90,3 +90,52 @@ describe('the frame-rate checks of the engine page', () => {
 		}
 	});
 });
+
+describe('the start stage checks of the engine page', () => {
+	/** The problems that the result's stage sequence gives. */
+	const stageProblems = (stages: string[]) => {
+		const result = slowResult(MAC_GPU, 16);
+		result.stages = stages;
+		return engineProblems(result, ENGINE_MODES[0], 'webgl2').filter((problem) =>
+			problem.startsWith('the start reported the stages'),
+		);
+	};
+
+	it('accepts the optional stages among the start stages, and after them', () => {
+		expect(stageProblems(['core-download', 'core', 'sketch', 'first-frame'])).toEqual([]);
+		expect(
+			stageProblems(['core-download', 'core', 'texture-decode', 'sketch', 'first-frame']),
+		).toEqual([]);
+		expect(
+			stageProblems([
+				'core-download',
+				'core',
+				'texture-decode',
+				'sketch',
+				'first-frame',
+				'texture-upload',
+			]),
+		).toEqual([]);
+		expect(
+			stageProblems(['core-download', 'memory-wait', 'core', 'sketch', 'first-frame']),
+		).toEqual([]);
+	});
+
+	it('rejects a start stage that is missing, out of order or unknown', () => {
+		expect(stageProblems(['core-download', 'core', 'first-frame']).length).toBe(1);
+		expect(stageProblems(['core', 'core-download', 'sketch', 'first-frame']).length).toBe(1);
+		expect(stageProblems(['core-download', 'core', 'sketch', 'texture-upload']).length).toBe(1);
+		expect(stageProblems(['core-download', 'core', 'sketch', 'warm-up', 'first-frame'])).toEqual([
+			'the start reported the stages core-download, core, sketch, warm-up, first-frame',
+		]);
+	});
+
+	it('rejects an optional stage where the engine cannot report it', () => {
+		expect(
+			stageProblems(['texture-decode', 'core-download', 'core', 'sketch', 'first-frame']).length,
+		).toBe(1);
+		expect(
+			stageProblems(['core-download', 'core', 'sketch', 'first-frame', 'memory-wait']).length,
+		).toBe(1);
+	});
+});
