@@ -856,7 +856,7 @@
 	},
 	{
 		"id": "guides/loading-screens/loading-card",
-		"pages": ["guides/loading-screens#Show progress on the page"],
+		"pages": ["guides/loading-screens#Draw the bar on the page"],
 		"source": "scripted",
 		"steps": "Playwright Chromium with CDP Network.emulateNetworkConditions (about 150 ms, 200 KB/s). Open ?demo=gltf-model live. Wait until .loader__task-text reads \"Downloading scene files\" and .loader__fill is between 20% and 80%. Screenshot the canvas's parent.",
 		"alt": "A loading card over the canvas, with the row 'Downloading scene files', its byte count and a bar partway across.",

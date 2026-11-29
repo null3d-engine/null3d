@@ -298,70 +298,210 @@ The engine moves a plane's element into a container of its own inside the elemen
 
 To show a page under the drawn scene, start the engine with `createEngine({ transparent: true })`, put the labels' layer below the canvas, and set no background. A plane at the page writes its depth and no color with `materials.unlit({ colorWrite: false })`, so the scene behind the page never draws over it, while a glass object in front still shows the page through itself. Size the plane like the label: an element's CSS pixels are the scene's units. Docs: `guides/ui-overlays#a-page-under-the-scene`, `api/materials#invisible-surfaces-that-hide`.
 
-## 8. Loading screen with progress and warm-up
+## 8. Progress loader, loading screen and warm-up
+
+Every scene ships with a progress loader. It covers the canvas until the engine draws its first frame. It names each phase and shows a value only when the phase has a measured total.
+
+The loader reports these phases, in this order:
+
+| Phase | Signal | Measure |
+| --- | --- | --- |
+| Start the engine | `onProgress` reports `core-download`, `memory-wait` and `core` | `core-download` has a total while the server announces a length |
+| Download the assets | `assets.onProgress` gives the bytes loaded and the bytes expected | Has a total while the server announces a length |
+| Decode the assets | The sketch posts a phase before it decodes | Indeterminate, or a count of files that the sketch knows |
+| Build the scene | The sketch posts a phase before it creates the objects | Indeterminate, or a count of steps that the sketch knows |
+| Prepare the GPU | The sketch posts a phase before `await scene.warmUp()` | Indeterminate: the call reports no count |
+| Ready | The sketch posts its last message | The loader still waits for `engine.firstFrame` |
+
+A determinate phase has a total, so its bar fills by the share done. An indeterminate phase has no total, so its bar moves and the phase name carries the meaning. Never make a number from a timer or from the phase's place in the start.
+
+The loader hides at `engine.firstFrame`, not at the last message. The message says that the scene is built. The promise says that the GPU has finished the first frame.
+
+### Sketch: name the phases
+
+The `downloads` option starts the first view's files as the module loads. The setup counts their bytes, waits for them, then decodes and builds. It posts each phase with `page.post('loading', ...)`.
 
 ```ts
-// sketch.ts: the module names the setup's files, which start to download as soon as it loads
-const LEVEL = '/levels/one.json';
-const TERRAIN = '/tex/terrain.png';
-// defineSketch(setup, { downloads: [LEVEL, TERRAIN] }); then, in the setup:
+// sketch.ts, in the setup
+// const LEVEL = '/scene/level.json';
+// const GROUND = '/textures/ground.ktx2';
+// defineSketch(setup, { downloads: [LEVEL, GROUND] });
+const phase = (text: string) => page.post('loading', { text });
+
+phase('Downloading the scene files');
 assets.onProgress((loaded, total) =>
-  // With no length announced there is no total, so the page shows the count and no fraction.
+  // With no length announced there is no total, so the page shows no fraction.
   // The listed files count too, also the bytes that arrived before this handler.
   page.post('loading', {
     text: 'Downloading the scene files',
     value: total > 0 ? loaded / Math.max(total, loaded) : undefined,
   }),
 );
-const [level, terrain] = await Promise.all([   // both loads start before either is awaited
-  assets.loadJson<Level>(LEVEL),               // takes the list's download: nothing downloads twice
-  assets.loadTexture(TERRAIN, { wrap: 'repeat', anisotropy: 8 }),
+await assets.preload([LEVEL, GROUND]);        // the list started them; this waits for the bytes
+
+phase('Decoding the scene files');
+const [level, ground] = await Promise.all([
+  assets.loadJson(LEVEL),                     // takes the bytes from memory, then parses
+  assets.loadTexture(GROUND),                 // takes the bytes from memory, then decodes
 ]);
-buildLevel(scene, level, terrain);
-await scene.warmUp();                          // build every pipeline before the first frame
+
+phase('Building the scene');
+// Create the scene's objects from the level and its textures here.
+
+phase('Preparing the GPU');
+await scene.warmUp();                         // build every pipeline before the first frame
+
+page.post('loading', { text: 'Ready' });
+```
+
+- A percentage comes from measured work. `onProgress` reports the engine core's bytes, and `assets.onProgress` reports the scene's files. Keep the largest value shown within a phase. A new phase starts a new measure.
+- A file that fails counts as done, so the bar still reaches its end. The failed load rejects with an error that says what went wrong.
+- `onProgress` reports `memory-wait` when the browser has refused the engine's memory for 10 s. The engine then tries for about 35 s more before E1109. Show a message that the start takes longer than usual.
+
+### Page: draw the bar
+
+Pass `onSketchMessage` to `createEngine`, so it hears the setup's messages. A handler added after `createEngine` resolves hears them only once the setup ends, which is too late for a progress bar. Set `aria-valuenow` only on a determinate phase.
+
+```html
+<div id="loading" class="loader">
+  <p id="loading-label" aria-live="polite">Starting the scene</p>
+  <div id="loading-bar" role="progressbar" aria-labelledby="loading-label"
+       aria-valuemin="0" aria-valuemax="100">
+    <div id="loading-fill"></div>
+  </div>
+  <button id="loading-retry" type="button" hidden>Try again</button>
+</div>
 ```
 
 ```ts
 // page.ts
+// import { createEngine, type Engine } from '@null3d/engine';
+const loading = document.querySelector<HTMLElement>('#loading')!;
+const label = document.querySelector<HTMLElement>('#loading-label')!;
+const bar = document.querySelector<HTMLElement>('#loading-bar')!;
+const fill = document.querySelector<HTMLElement>('#loading-fill')!;
+const retry = document.querySelector<HTMLButtonElement>('#loading-retry')!;
 let phase = '';
 let shown = 0;
+let visibleSince = 0;
+let run = 0;
+let engine: Engine | undefined;
+
 const show = (text: string, value?: number) => {
   if (text !== phase) { phase = text; shown = 0; } // a new phase is a new measure
   label.textContent = text;
-  if (value === undefined) return;             // no total: hold the bar moving
-  shown = Math.max(shown, value);              // the number never moves back within a phase
-  bar.style.width = `${Math.round(shown * 100)}%`;
+  bar.setAttribute('aria-valuetext', text);
+  if (value === undefined) {                      // no total: a moving bar
+    bar.removeAttribute('aria-valuenow');
+    fill.classList.add('moving');
+    fill.style.width = '100%';
+    return;
+  }
+  shown = Math.max(shown, value);                 // the value never moves back within a phase
+  bar.setAttribute('aria-valuenow', String(Math.round(shown * 100)));
+  fill.classList.remove('moving');
+  fill.style.width = `${shown * 100}%`;
 };
-try {
-  const engine = await createEngine({
-    canvas,
-    sketch: new URL('./sketch.ts', import.meta.url),
-    onProgress: (stage, progress) => {
-      if (stage === 'core-download' && progress?.total)
-        show('Downloading the engine', progress.done / progress.total);
-    },
-    onSketchMessage: (type, data) => {
-      const message = data as { text?: string; value?: number };
-      if (type === 'loading') show(message.text ?? '', message.value);
-    },
-  });
-  engine.onFailure((error) => showMessage(`The scene stopped: ${error.message}`));
-  await engine.firstFrame;                     // the GPU has finished the first frame
-  loadingScreen.remove();
-} catch (error) {
-  // createEngine rejected, or the engine stopped before its first frame (engine.firstFrame rejected)
-  showMessage(`The scene did not start: ${(error as Error).message}`);
-}
+
+const fail = (error: Error) => {                  // the real error, never a stuck bar
+  loading.hidden = false;
+  label.textContent = error.message;
+  bar.setAttribute('aria-valuetext', error.message);
+  bar.removeAttribute('aria-valuenow');
+  fill.classList.remove('moving');
+  fill.style.width = '0%';
+  retry.hidden = false;
+};
+
+const start = async () => {
+  const id = ++run;
+  phase = '';
+  shown = 0;
+  visibleSince = performance.now();
+  loading.hidden = false;
+  retry.hidden = true;
+  show('Starting the scene');
+  try {
+    await engine?.destroy();                      // a new scene, tab or model starts clean
+    engine = undefined;
+    engine = await createEngine({
+      canvas: document.querySelector('canvas')!,
+      sketch: new URL('./sketch.ts', import.meta.url),
+      onProgress: (stage, progress) => {
+        if (id !== run) return;
+        if (stage === 'core-download')
+          show('Downloading the engine', progress?.total ? progress.done / progress.total : undefined);
+        if (stage === 'memory-wait') show('Waiting for graphics memory');
+        if (stage === 'core') show('Preparing the engine');
+      },
+      onSketchMessage: (type, data) => {
+        if (id !== run || type !== 'loading') return;
+        const message = data as { text?: string; value?: number };
+        show(message.text ?? '', message.value);
+      },
+    });
+    engine.onFailure((error) => { if (id === run) fail(error); });
+    await engine.firstFrame;
+    if (id !== run) return;
+    const left = Math.max(0, 400 - (performance.now() - visibleSince));
+    if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
+    if (id !== run) return;
+    loading.hidden = true;
+  } catch (error) {
+    if (id === run) fail(error as Error);
+  }
+};
 ```
 
-- A percentage comes from measured work. `onProgress` reports the engine core's bytes, and `assets.onProgress` reports the scene's files. A phase with no total has no percentage: keep its bar moving instead of taking a number from a timer or from the stage's place in the start. The label names the phase, so the number always measures the work that it names. The figure never falls within a phase, but it can fall across the whole start, because a later phase that counts starts a new measure.
-- `onProgress` reports `memory-wait` when the browser has refused the engine's memory for 10 s. The engine then tries for about 35 s more before E1109, so show a "taking longer than usual" message.
-- Pass `onSketchMessage` to `createEngine`. A handler added after `createEngine` resolves hears the setup's messages only once setup is over, which is too late for a progress bar.
-- Remove the loading screen when `engine.firstFrame` resolves, not when setup ends. Until the GPU finishes the first frame, the canvas is blank. When the engine stops drawing before that frame, `engine.firstFrame` rejects with the failure that ended the frames: show its message on the loading screen.
+- A shader file that a pipeline needs and did not download fails the thread that draws with E1424. A GPU that is lost and not replaced fails with E1302, and a failed engine thread with E1404. `engine.onFailure` hears each. After E1302, E1404 or E1424 the engine draws no new frames, so destroy it before the retry.
 - `createEngine` rejects when the browser cannot run the engine. Examples are Safari before 18 and every iPhone or iPad browser before iOS 18 (E1306), and a browser without WebAssembly SIMD (E1303). Show a message or a still image in place of the canvas.
-- `warmUp` resolves once every pipeline that the scene needs is built, hidden objects included. For a later loading stage, create its objects hidden, await it, then show them, so nothing appears late or stalls a frame. The Godot browser port measured seconds of such stalls.
+- A `firstFrame` rejection means that the engine stopped before its first frame. Destroy the engine, then retry.
+- `warmUp` resolves once every pipeline that the scene needs is built, hidden objects included. For a later loading stage, create its objects hidden, await it, then show them, so nothing appears late or stalls a frame.
+- A new scene, tab or model resets the loader. When it starts a new engine, destroy the old one first. Ignore a failure or a message from the old engine.
+- A hidden browser tab draws no frames, so `engine.firstFrame` waits until the page shows again. Keep the loader and its phase; do not restart the engine.
 
-Docs: `guides/loading-screens`, `api/engine`.
+### Sub-bars for streams that run together
+
+A single bar cannot show work that runs at the same time. The demos draw a main bar for the whole start. They draw one sub-bar for each stream: the engine's start, the scene's files and the scene's build.
+
+The main bar moves through fixed shares. A counted stream fills its share, and an uncounted stream eases toward its share. Hold the main bar just below full until the first frame. The ease is a summary, not a measurement.
+
+Each stream holds one phase at a time. A new phase replaces the old one. A counted phase that reaches its end disappears, so a finished bar never stays. A phase has a key, the text, an optional detail line and an optional value.
+
+The sketch marks the stream in an app-level field. The demos use `kind: 'files'` for downloads and `kind: 'build'` for counted build work. A message without a kind names an uncounted scene phase. The page sends engine stages to the engine stream and sketch messages to their stream.
+
+```ts
+page.post('loading', {
+  kind: 'files',
+  text: 'Downloading the scene files',
+  detail: `${loaded} of ${total} bytes`,
+  value: total > 0 ? loaded / Math.max(total, loaded) : undefined,
+});
+page.post('loading', { kind: 'build', text: 'Building the scene', value: built / steps });
+page.post('loading', { text: 'Preparing the GPU' }); // uncounted
+```
+
+A stream without a total keeps its bar moving. A counted phase shows whole percent, and the figure never falls within a phase. A scene's total can grow as it starts more files, so hold the last percentage.
+
+The demos hide the visual bars and percentage from assistive technology. One live line names the start, the main percentage rounded to ten, and the active phase names. A reader hears a few updates, not every chunk.
+
+### Small duties
+
+- Hold the loader for a short minimum, such as 400 ms after the start. A fast load then does not flash. The trade-off is that every fast scene waits that minimum.
+- Give the fill a CSS transition on its width, so a determinate value does not jump. Show no determinate bar until its phase reports a value. A bar that sits empty and then paints full in the same frame looks like a fault.
+- Keep the canvas covered until `engine.firstFrame` resolves. A canvas that shows earlier draws nothing until that frame.
+- The bar is a `progressbar`, with `aria-valuemin`, `aria-valuemax` and a phase name. A determinate phase sets `aria-valuenow`, and an indeterminate phase removes it. When figures change often, announce a coarse percentage and the active phases in one live line. Under `prefers-reduced-motion`, stop the moving stripe.
+- A file whose server announces no length needs a manifest or a size request for a total, which is one extra round trip.
+
+### Tests the loader needs
+
+- A unit test of the message shape. The `loading` message holds a text string and an optional value. The value is a finite number from 0 to 1, or absent.
+- A unit test of the phase handling. A new phase resets the value to 0. A value never falls within a phase. An absent value removes the fraction.
+- A unit test of the stream routing. A `files` message goes to the files stream, and a `build` message goes to the scene stream. A new phase replaces the old one. A counted phase at its end leaves no bar.
+- A browser test that the loader appears, advances, and disappears at the first frame. Read the `progressbar` role and the phase name, not a screenshot. Wait for the app's first-frame hook, never a fixed sleep.
+- A browser test of a failed asset. Fail one asset's request, then check that the loader shows the error and the retry, and that no bar stays stuck.
+
+Docs: `guides/loading-screens#the-progress-loader`, `api/engine`, `api/sketch`.
 
 ## 9. HTML settings panel that controls the scene
 
