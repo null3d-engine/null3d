@@ -468,8 +468,8 @@
 				"reversed depth tells the surfaces apart on a real GPU, and fights less than standard depth": 8
 			},
 			"destroy-memory.spec.ts": {
-				"loading and destroying models 400 times keeps the memory flat, on webgl2": 161,
-				"loading and destroying models 400 times keeps the memory flat, on webgpu": 375
+				"loading and destroying models 400 times keeps the memory flat, on webgl2": 93,
+				"loading and destroying models 400 times keeps the memory flat, on webgpu": 129
 			},
 			"destroy.spec.ts": {
 				"the meshes that stay draw the same after others are destroyed, on compat": 9,
@@ -4458,14 +4458,5 @@
 				"a sketch changes the pixel ratio cap during play on webgpu, sketch on the main thread": 5
 			}
 		}
-	},
-	"pinned": [
-		{
-			"project": "chromium-swiftshader",
-			"file": "destroy-memory.spec.ts",
-			"title": "loading and destroying models 400 times keeps the memory flat, on webgpu",
-			"seconds": 402,
-			"reason": "The median of its runs as the first test of a shard on CI, where it ran 7.1, 2.4, 6.3 and 10.3 minutes (runs 46198823219, 46245968808, 46250230324 and 46254359238), against 2.0 to 2.4 after other tests. The Mac does not show the cold cost; the test logs its rounds' times to find it."
-		}
-	]
+	}
 }

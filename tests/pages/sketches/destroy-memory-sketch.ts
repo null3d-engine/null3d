@@ -20,7 +20,13 @@ const FRAMES = 2;
 const FOX = '/samples/sources/khronos/Fox/glTF-Binary/Fox.glb';
 const TREES = 'assets/models/optimized/asset-scene-trees.glb';
 
-export default defineSketch(({ scene, assets, geometry, textures, page }) => {
+export default defineSketch(({ scene, assets, geometry, textures, page, quality }) => {
+	// The whole render scale, with the governor off. The governor judges its first steps while the
+	// start-up still loads models, so on a software GPU a step below the whole scale can pass its
+	// trial against seconds that were already slow, and then stay for the page's life: the step's
+	// two-step upscale makes every frame several times slower, and frames that never reach the
+	// target rate never step back up (D-237). The test measures memory, not the governor.
+	quality.set({ minRenderScale: 1, governor: false });
 	scene.setActiveCamera(
 		scene.createPerspectiveCamera({ position: [0, 3, 12], target: [0, 1, 0], far: 500 }),
 	);
