@@ -307,7 +307,7 @@ export function shardsOf(
 	return parts;
 }
 
-/** The times file's layout: the hand-set times, then each file's setup and each test's time. */
+/** The times file's layout: each file's setup and each test's time, then the hand-set times. */
 interface TimesFile {
 	pinned?: PinnedTime[];
 	setup: Record<string, Record<string, number>>;
@@ -315,9 +315,9 @@ interface TimesFile {
 }
 
 /**
- * The times file's text: the hand-set times, and each file's setup and each test's measured time
- * in whole seconds, by project, file and title, in sorted order so that a refresh changes only the
- * lines of the times that moved. A setup under half a second is left out.
+ * The times file's text: each file's setup and each test's measured time in whole seconds, by
+ * project, file and title, then the hand-set times, all in sorted order so that a refresh changes
+ * only the lines of the times that moved. A setup under half a second is left out.
  */
 export function encodeShardTimes(times: ShardTimes): string {
 	const layout: TimesFile = { setup: {}, tests: {} };
