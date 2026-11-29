@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import {
@@ -290,6 +290,23 @@ describe('textures.fromImageBitmap', () => {
 describe('textures.fromCanvas and texture.refresh', () => {
 	/** A texel whose red channel names its place, so a test can tell the rows and columns apart. */
 	const place = (x: number, y: number) => [y * 10 + x + 1, 0, 0, 255];
+	/** Bun has no `ImageData`, and a canvas texture makes one to keep the class alive. */
+	class StandInImageData {
+		readonly data: Uint8ClampedArray;
+		constructor(
+			readonly width: number,
+			readonly height: number,
+		) {
+			this.data = new Uint8ClampedArray(width * height * 4);
+		}
+	}
+	const native: unknown = Reflect.get(globalThis, 'ImageData');
+	beforeAll(() => Reflect.set(globalThis, 'ImageData', StandInImageData));
+	afterAll(() =>
+		native === undefined
+			? Reflect.deleteProperty(globalThis, 'ImageData')
+			: Reflect.set(globalThis, 'ImageData', native),
+	);
 
 	test('makes a texture of the canvas, with its rows turned over so it stands upright', () => {
 		const { textures, created, data, memory } = fakeCore();
@@ -304,24 +321,25 @@ describe('textures.fromCanvas and texture.refresh', () => {
 		expect([texture.width, texture.height, texture.format]).toEqual([2, 2, 'rgba8unorm']);
 	});
 
-	test("keeps a read of one texel, so the refreshes' image class outlives a garbage collection", () => {
+	test("keeps a one-texel image, so the refreshes' image class outlives a garbage collection", () => {
 		const { textures } = fakeCore();
 		const drawn = canvas(4, 4, place);
 		const context = drawn.getContext('2d') as OffscreenCanvasRenderingContext2D;
-		const reads: unknown[][] = [];
+		const reads: number[][] = [];
 		const read = context.getImageData.bind(context);
 		context.getImageData = (...args: [number, number, number, number]) => {
-			const image = read(...args);
-			reads.push([...args, image]);
-			return image;
+			reads.push(args);
+			return read(...args);
 		};
 		const texture = textures.fromCanvas(drawn);
-		const tiny = reads.find(([x, y, w, h]) => x === 0 && y === 0 && w === 1 && h === 1);
-		expect(tiny).toBeDefined();
-		expect(texture.canvas?.keeper).toBe(tiny?.[4] as ImageData);
-		// A refresh reads the canvas again and keeps the same one-texel read.
+		const keeper = texture.canvas?.keeper;
+		expect(keeper).toBeInstanceOf(ImageData);
+		expect([keeper?.width, keeper?.height]).toEqual([1, 1]);
+		// The texture reads the whole canvas once, and makes its keeper with no read of it.
+		expect(reads).toEqual([[0, 0, 4, 4]]);
+		// A refresh reads the canvas again and keeps the same image.
 		texture.refresh({ x: 1, y: 1, width: 2, height: 2 });
-		expect(texture.canvas?.keeper).toBe(tiny?.[4] as ImageData);
+		expect(texture.canvas?.keeper).toBe(keeper);
 	});
 
 	test('refreshes only the rectangle that changed, with its rows turned over', () => {

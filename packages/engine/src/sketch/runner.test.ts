@@ -1163,6 +1163,7 @@ describe("SketchRunner and the sketch's first frame", () => {
 		const { runner, context, metrics } = await start(() => ({}));
 		const resolver = () => (runner as unknown as { firstFrameResolve: unknown }).firstFrameResolve;
 		const armed = resolver();
+		expect(typeof armed).toBe('function');
 		let reached = 0;
 		void context.engine.firstFrame.then(() => {
 			reached++;

@@ -211,10 +211,11 @@ interface CanvasSource {
 	sentRight: number;
 	sentBottom: number;
 	/**
-	 * A read of one texel of the canvas, kept while the texture follows it. Each refresh reads the
+	 * A one-texel `ImageData`, kept while the texture follows the canvas. Each refresh reads the
 	 * canvas into a new `ImageData`, whose hidden class V8 holds only weakly. With no `ImageData`
 	 * alive, a full garbage collection frees the class, and V8 discards the optimized code of the
-	 * refresh, which then compiles again over the next seconds. This one keeps the class.
+	 * refresh, which then compiles again over the next seconds. Any live `ImageData` keeps the
+	 * class, so this one is made without a read of the canvas.
 	 */
 	readonly keeper: ImageData;
 }
@@ -760,7 +761,7 @@ export class Textures {
 			sentTop: 0,
 			sentRight: 0,
 			sentBottom: 0,
-			keeper: context.getImageData(0, 0, 1, 1),
+			keeper: new ImageData(1, 1),
 		};
 		this.setData(texture, this.canvasRows(context, 0, 0, width, height), call, true);
 		return texture;

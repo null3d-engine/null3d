@@ -26,12 +26,12 @@ The engine's hot paths stay allocation-free with these habits (hard rule 1):
   - The function runs unoptimized and compiles again over the next seconds. Each new compile leaves its code objects in the first function of the next task. In the sketch worker, that function is V8's built-in that resumes the frame loop after its wait.
   - `bench:allocation` names that built-in `(anonymous) < (root)`, with a budget of 4 bytes a frame. Chrome's inspector runs a full collection whenever a heap sample stops, so the second sample always follows one. The check sets aside one burst per place in each sample, but the compiles of several functions make several bursts.
   - The place failed 3 of 9 runs on this Mac's SwiftShader. CI's worst sample read 170.4 bytes a frame.
-  - Five such objects reached frame code. The fix for each keeps the hidden class alive:
+  - Four such objects reached frame code. The fix for each keeps the hidden class alive:
     - The result of `Atomics.waitAsync`, which `slotChange` and the job worker's waits read. The one wait helper (`waitAsync` in `shared/wake.ts`) keeps the thread's latest result.
     - The data of a task's request and answer. They are arrays, whose hidden classes V8 holds for the life of the page.
     - The page's posts to the sketch, a video's frames among them. They are arrays too.
-    - The canvas's `ImageData`, which a canvas texture's refresh reads. The texture keeps a read of one texel.
-    - The resolver of `engine.firstFrame`, which the frame step calls once. Optimized code checks the function that a call reached. The runner keeps the resolver until the next setup arms another.
+    - The canvas's `ImageData`, which a canvas texture's refresh reads. Any live `ImageData` keeps the class, so the texture keeps a one-texel one that it makes with `new ImageData`.
+  - Optimized code also checks the function that a call reached, and a freed function discards that code in the same way. The frame step calls the resolver of `engine.firstFrame` once. A runner that let the resolver go lost the step's code once, at the first full collection after the first frame. The runner keeps the resolver until the next setup arms another.
   - A test page in Playwright's Chromium 153 showed each case. A worker optimized a reader, let go of the object and ran two full collections. A reader of a dropped object was back in the interpreter in 5 of 5 rounds. A reader of a kept object, or of an array, stayed optimized in 5 of 5.
   - The sketch worker's code log of a failing run held these lines at the end of the first sample. They are the task answer handler, `slotChange` and the frame loop. The same three came again at the end of the second sample.
 

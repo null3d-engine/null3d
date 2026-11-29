@@ -1899,7 +1899,8 @@ jobs:
     # gate keeps the full count on a real GPU. On SwiftShader the browser optimizes after fewer
     # calls, so the warm-up is 1,200 frames. Each GPU path has two jobs, so that no job holds the
     # run's end. The plain job samples S1, and then samples it again with `--canvas`, so S1's own
-    # places keep their own budgets and a canvas texture's refresh is judged by its budgets too. The wind job runs `--wind`, whose field the check draws at 16 texels across on
+    # places keep their own budgets and a canvas texture's refresh is judged by its budgets too.
+    # The wind job runs `--wind`, whose field the check draws at 16 texels across on
     # SwiftShader: S1 runs at Low there, where a frame runs every cycle of the field that its time
     # owes, and the processor draws each run, so a longer frame owes more. At the page's own 64
     # texels the wind run takes many times as long as the plain one (.dev/benchmarks.md,
