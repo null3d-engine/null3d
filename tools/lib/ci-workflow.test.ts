@@ -511,6 +511,8 @@ describe("CI's workflow", () => {
 		const baseMemo = cacheStep('size-base', 'actions/cache/restore@v4');
 		expect(baseMemo?.with?.path).toBe(save?.with?.path);
 		expect(baseMemo?.with?.['restore-keys']).toBe(prefix);
+		// Only a base that no run kept needs it; a hit builds nothing and downloads no memo.
+		expect(baseMemo?.if).toBe("steps.kept.outputs.cache-hit != 'true'");
 		const baseBuilds = baseSteps.filter(({ name }) => name?.startsWith('Build the base'));
 		expect(baseBuilds.length).toBeGreaterThan(0);
 		for (const step of baseBuilds)

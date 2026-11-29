@@ -978,8 +978,9 @@ jobs:
           merge-multiple: true
       - name: Check the sizes of the build job's files against the base's build
         run: bun tools/build-wasm.ts --check-size --prebuilt --judge-parts target/size-parts
-      # The check writes the parts' memo entries before it judges the sizes, and only when a part
-      # compressed a file that the memo lacked, so a run that changed no file keeps no new memo.
+      # The check writes the parts' memo entries before it judges the sizes. This job restores no
+      # memo, so the check has none to compare them with and writes them in every run, also when no
+      # part compressed a file. Each run therefore keeps its build's entries as the newest memo.
       - name: Find a new size memo
         id: memo
         if: "!cancelled()"
