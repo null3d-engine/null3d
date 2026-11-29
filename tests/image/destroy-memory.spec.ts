@@ -43,11 +43,10 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 	test(`loading and destroying models 400 times keeps the memory flat, on ${gpu}`, async ({
 		page,
 	}) => {
-		test.setTimeout(690_000);
+		test.setTimeout(330_000);
 		await page.goto(`destroy-memory.html?gpu=${gpu}`);
-		// 400 rounds cost 229 seconds for both paths here, where 240 rounds took 216 to 330 on CI's
-		// software GPU before; the wait still allows a run twice as slow as the first of those, and
-		// the test's limit clears the wait.
+		// The wait allows a machine twice as slow as the slowest of CI's runs at the whole render
+		// scale (.dev/image-tests.md, "Tests on slow machines"), and the test's limit clears the wait.
 		// Where the run's time went: the page's trail notes when each round's checkpoint came, in ms
 		// since the page started, so a slow run shows whether its start or its rounds took the time.
 		// It logs a run that runs out of time too.
@@ -64,7 +63,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		};
 		let result: MemoryResult;
 		try {
-			result = await pageResult<MemoryResult>(page, 660_000);
+			result = await pageResult<MemoryResult>(page, 300_000);
 		} finally {
 			await logRounds().catch(() => {});
 		}
