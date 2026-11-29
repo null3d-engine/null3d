@@ -1893,7 +1893,7 @@ export interface StandardValues extends MaterialOptions {
 	 * share of `displacementScale`, in the mesh's units. The default is 0.
 	 */
 	displacementBias?: number;
-	/** How much the occlusion map darkens ambient light, from 0 to 1. The default is 1. */
+	/** How much the occlusion map darkens ambient light, 0 or more. The default is 1. */
 	aoMapIntensity?: number;
 	/** The factor of the light map's light: 0 or more. The default is 1. */
 	lightMapIntensity?: number;
@@ -2634,7 +2634,7 @@ const RANGED: readonly (readonly [Ranged, number])[] = [
 	['metalness', 1],
 	['roughness', 1],
 	['emissiveIntensity', Number.POSITIVE_INFINITY],
-	['aoMapIntensity', 1],
+	['aoMapIntensity', Number.POSITIVE_INFINITY],
 	['lightMapIntensity', Number.POSITIVE_INFINITY],
 	['specularIntensity', 1],
 	['envIntensity', Number.POSITIVE_INFINITY],
