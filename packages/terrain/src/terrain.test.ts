@@ -140,7 +140,7 @@ function terrain(options: Partial<TerrainOptions> = {}) {
 			maxLevel: 5,
 			...options,
 		},
-		(builder) => new ReferenceTerrainBuilder(builder),
+		(builder, listener) => new ReferenceTerrainBuilder(builder, listener),
 	);
 	return { ...fake, ground };
 }
@@ -462,5 +462,19 @@ describe('the rock on steep faces', () => {
 		expect(before).toContain('dpdy(input.worldPosition)');
 		expect(branch).toContain('textureSampleGrad(');
 		expect(branch).not.toContain('textureSample(');
+	});
+});
+
+describe('the ask for a selection', () => {
+	// A camera that crosses a cell asks for a selection from `update`, a frame step. An async call,
+	// or a `then` with arrow functions of its own, would leave its promise, its state and its
+	// closures there at every ask, which `bun run bench:allocation --terrain` charges to the frame.
+	test('runs no async function and hands each answer to a handler made once', () => {
+		for (const name of ['terrain.ts', 'terrain-builder.ts']) {
+			const source = readFileSync(join(import.meta.dirname, name), 'utf8');
+			expect(source).not.toMatch(/\basync\s+\w+\s*\(/);
+			for (const call of source.matchAll(/\.then\(([^)]*)\)/g))
+				expect(call[1]).toMatch(/^this\.\w+, this\.\w+$/);
+		}
 	});
 });

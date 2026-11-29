@@ -5,7 +5,12 @@
 import { type ChunkShape, chunkShape } from './chunk';
 import { writeChunkVertices, writeParentHeights } from './chunk-vertices';
 import { Quadtree } from './quadtree';
-import type { BuildSlot, TerrainBuilder, TerrainBuilderOptions } from './terrain-builder';
+import type {
+	BuildSlot,
+	TerrainBuilder,
+	TerrainBuilderListener,
+	TerrainBuilderOptions,
+} from './terrain-builder';
 
 /** The builder that runs in the thread that runs the sketch, for the unit tests. */
 export class ReferenceTerrainBuilder implements TerrainBuilder {
@@ -15,6 +20,7 @@ export class ReferenceTerrainBuilder implements TerrainBuilder {
 	batch: number;
 	slots: BuildSlot[] = [];
 	private readonly options: TerrainBuilderOptions;
+	private readonly listener: TerrainBuilderListener;
 	private readonly tree: Quadtree;
 	private readonly shape: ChunkShape;
 	private readonly outPositions: Float32Array;
@@ -23,8 +29,9 @@ export class ReferenceTerrainBuilder implements TerrainBuilder {
 	/** The parent heights of the block being written, which no caller reads. */
 	private readonly parents: Float32Array;
 
-	constructor(options: TerrainBuilderOptions) {
+	constructor(options: TerrainBuilderOptions, listener: TerrainBuilderListener) {
 		this.options = options;
+		this.listener = listener;
 		// The tree reads the field itself: a tree made from another's settings alone would bound
 		// every block at zero height, and its selection would differ from the module's.
 		this.tree = new Quadtree({
@@ -53,7 +60,7 @@ export class ReferenceTerrainBuilder implements TerrainBuilder {
 			});
 	}
 
-	async select(x: number, y: number, z: number, scale: number): Promise<number> {
+	select(x: number, y: number, z: number, scale: number): void {
 		const count = this.tree.selectWithScale([x, y, z], scale);
 		if (count > this.capacity) this.grow(count);
 		for (let i = 0; i < count; i++) {
@@ -61,10 +68,11 @@ export class ReferenceTerrainBuilder implements TerrainBuilder {
 			this.leaves[i * 3 + 1] = this.tree.columns[i] as number;
 			this.leaves[i * 3 + 2] = this.tree.rows[i] as number;
 		}
-		return count;
+		// A job worker answers after the call returns, so the reference answers then too.
+		queueMicrotask(() => this.listener.selected(count));
 	}
 
-	async build(count: number): Promise<void> {
+	build(count: number): void {
 		const { tree, shape, options } = this;
 		const { field, quads, skirt } = options;
 		for (let i = 0; i < count; i++) {
@@ -108,6 +116,7 @@ export class ReferenceTerrainBuilder implements TerrainBuilder {
 				slot.record[v * 4 + 3] = high;
 			}
 		}
+		queueMicrotask(() => this.listener.built());
 	}
 
 	/** Makes the leaves' array big enough for `count` leaves. */

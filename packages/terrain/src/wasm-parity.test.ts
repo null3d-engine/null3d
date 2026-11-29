@@ -128,12 +128,28 @@ async function fromModule(module: WebAssembly.Module) {
 /** The same view and build from the TypeScript reference. */
 async function fromReference() {
 	const options = optionsFor();
-	const reference = new ReferenceTerrainBuilder(options);
-	const count = await reference.select(EYE[0], EYE[1], EYE[2], SCALE);
+	// The reference tells its listener when a call ends: each wait resolves with what it said.
+	let answer: ((count: number) => void) | undefined;
+	const next = () =>
+		new Promise<number>((resolve) => {
+			answer = resolve;
+		});
+	const reference = new ReferenceTerrainBuilder(options, {
+		selected: (count) => answer?.(count),
+		built: () => answer?.(0),
+		failed: (error) => {
+			throw error;
+		},
+	});
+	const selected = next();
+	reference.select(EYE[0], EYE[1], EYE[2], SCALE);
+	const count = await selected;
 	const leaves = Array.from(reference.leaves.subarray(0, count * 3));
 	const blocks = Math.min(count, reference.batch);
 	reference.buildLeaves.set(reference.leaves.subarray(0, blocks * 3));
-	await reference.build(blocks);
+	const built = next();
+	reference.build(blocks);
+	await built;
 	return { count, blocks, leaves, slots: reference.slots, vertices: options.vertices };
 }
 
