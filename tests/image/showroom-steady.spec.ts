@@ -86,19 +86,23 @@ function meanOf(
 }
 
 /**
- * The floor's means less a centred moving average of themselves: a slow drift of the scene cancels,
- * while a pulse that alternates frame to frame stays. A frame near either end averages the frames it
- * has, so a short capture keeps its own mean at its ends.
+ * The floor's means less a centred moving average of themselves, for each frame whose whole window
+ * lies inside the capture: a drift of the scene cancels, while a pulse that alternates frame to frame
+ * stays. A frame near either end has neighbours on one side only, so its average lags the drift, and
+ * a fast part of the car's route there reads as a swing. On a software GPU each frame advances the
+ * sketch by the engine's longest step, so the capture runs on past the turn into the car's settle and
+ * drive-out, where the floor changes fast. A pulse shows in every frame, and most in the frames that
+ * have neighbours on both sides, so leaving the ends out keeps it.
  */
 function withoutDrift(means: readonly number[]): number[] {
 	const half = Math.floor(DRIFT_FRAMES / 2);
-	return means.map((mean, at) => {
-		const from = Math.max(0, at - half);
-		const to = Math.min(means.length, at + half + 1);
+	const about: number[] = [];
+	for (let at = half; at + half < means.length; at++) {
 		let sum = 0;
-		for (let k = from; k < to; k++) sum += means[k]!;
-		return mean - sum / (to - from);
-	});
+		for (let k = at - half; k <= at + half; k++) sum += means[k]!;
+		about.push(means[at]! - sum / DRIFT_FRAMES);
+	}
+	return about;
 }
 
 test('the showroom floor holds still on a still camera', async ({ page, context }) => {
