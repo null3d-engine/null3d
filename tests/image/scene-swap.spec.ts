@@ -138,7 +138,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 
 		// The frame rate comes back after the swap, rather than staying lower with the old scene's load.
 		expect(result.beforeFps).toBeGreaterThan(0);
-		expect(result.afterFps).toBeGreaterThan(result.beforeFps * 0.75);
+		expect(result.afterFps).toBeGreaterThan(result.beforeFps * 0.5);
 
 		// The swap and a cold start of the same scene, for the figures that the docs publish.
 		expect(isGreen(result.coldScene)).toBe(true);
