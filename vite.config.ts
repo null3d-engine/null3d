@@ -15,6 +15,7 @@ import {
 	servesHttp2,
 	servesHttps,
 } from './tools/lib/dev-https.ts';
+import { generatedModulesWithoutMaps } from './tools/lib/generated-modules.ts';
 import { sampleEnvironmentsServer } from './tools/lib/sample-environments.ts';
 import { sampleTexturesServer } from './tools/lib/sample-textures.ts';
 import { samplesServer } from './tools/lib/samples.ts';
@@ -101,6 +102,7 @@ function devConfig(https: boolean): UserConfig {
 			splatStreamServer(),
 			checkoutServer(import.meta.dirname),
 			indexRedirect,
+			generatedModulesWithoutMaps(),
 		],
 		// The pages take the packages' source, not the files that their pack step builds.
 		resolve: sourceResolve,

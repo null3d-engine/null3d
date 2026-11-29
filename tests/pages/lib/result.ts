@@ -60,6 +60,32 @@ export function progressTrail(): readonly string[] {
 	return trail;
 }
 
+/** How often a page that waits on its downloads notes how many files have arrived. */
+const DOWNLOAD_NOTE_MS = 10_000;
+
+/**
+ * Waits for `work`, and notes in the trail how many files the page has downloaded so far, every
+ * few seconds while that count grows. The real-browser runner counts a page as getting on only
+ * when its trail grows. A page that downloads hundreds of modules at once, as a shader page does,
+ * then shows that it is getting on through a slow download, and a page whose downloads stop goes
+ * quiet as before.
+ */
+export async function noteDownloads<T>(work: Promise<T>, what: string): Promise<T> {
+	const files = () => performance.getEntriesByType('resource').length;
+	let seen = files();
+	const timer = setInterval(() => {
+		const count = files();
+		if (count <= seen) return;
+		seen = count;
+		progress(`${what}: ${count} files downloaded so far`);
+	}, DOWNLOAD_NOTE_MS);
+	try {
+		return await work;
+	} finally {
+		clearInterval(timer);
+	}
+}
+
 /**
  * The shared memories that the page's thread made, the engine's included, those refused, and the
  * last one made, which the page does not keep alive.
