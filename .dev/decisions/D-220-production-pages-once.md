@@ -24,7 +24,7 @@ In full CI run 39554447893, most browser shards took 15 to 25 minutes. Their mod
 | The slowest shard with weights untuned since the test list grew, modelled over the test list without the production build | 60.5 minutes of tests |
 | The slowest shard with weights from this run | 10.4 minutes of tests |
 
-How the data was produced: the logs of the run's browser jobs, from the line that starts the browser run to the line that starts the first test, and the times of the production build projects' tests in them. `bun run test:browser-weights --run 39554447893 --shards 40` modelled the shards.
+How the data was produced: the logs of the run's browser jobs, from the line that starts the browser run to the line that starts the first test, and the times of the production build projects' tests in them. The shard model of `bun run test:browser-times`, over run 39554447893 with 40 shards, modelled the shards.
 
 ## Decision
 
@@ -60,6 +60,6 @@ Measured on the owner's Mac at `02528d7dd` with the side-by-side build: one page
 
 ## Consequences
 
-- `tests/playwright.config.ts` reads the switch, whose name `tests/lib/server.ts` holds. `tools/shard-weights.ts` lists the tests with the switch at `skip`, as the shards run them.
+- `tests/playwright.config.ts` reads the switch, whose name `tests/lib/server.ts` holds. `tools/shard-times.ts` lists the tests with the switch at `skip`, as the shards run them.
 - `tools/lib/ci-workflow.test.ts` checks that only `browser-production` builds the pages, and that every other job that runs the browser tests sets the switch to `skip`. It also checks that each production build test file runs in one part, and that the part builds every page whose HTML the file names. `tests/lib/server.ts` holds the lists of pages and test files.
 - [Image tests](../image-tests.md#ci) describes the job, and AGENTS.md names the command.

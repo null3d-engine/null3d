@@ -1245,33 +1245,28 @@ jobs:
         run: bun run test:packages
 
   browser:
-    # The browser tests, the image test manifest among them, in shards at once. Playwright splits
-    # them by count, in its order of the tests, and the weights below give each shard its share, so
-    # that the shards take about the same time. `bun run test:browser-weights` works out the
-    # weights, and .dev/image-tests.md says when to retune them and when to add a shard. The tests
-    # that run alone, the heavy tests and S6's image tests have jobs of their own below.
+    # The browser tests, the image test manifest among them, in shards at once. Each shard splits
+    # the job's tests by the times in tests/shard-times.json, each group of tests whole and the
+    # longest first to the shard that ends soonest with it, each file's setup counted once in a
+    # shard, and runs its own part
+    # (tests/lib/time-shards-reporter.ts). Every shard makes the same split from the same tests and
+    # times, and a new test adds its own time to the split rather than moving every boundary after
+    # it. `bun run test:browser-times` refreshes the times and models the split, and
+    # .dev/image-tests.md says when. The tests that run alone, the heavy tests and S6's image tests
+    # have jobs of their own below, and browser-shards checks that every test ran in one shard.
     name: browser (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: [build, sketch-shaders]
     runs-on: ubuntu-latest
-    # The weights give each shard about the same time, and each shard runs one worker: two workers
-    # on two cores made pages wait, and a page that waits out its own limit fails where its work
-    # was never slow. With these weights the split models its slowest shard at 14.3 minutes over
-    # the five full runs it was tuned from, against 25.6 for the weights before them. No weights
-    # can go below the longest group alone: a test group stays whole in one shard and runs in
-    # order, and that group sets the floor under the slowest shard.
-    # A slow machine runs the tests twice as slowly but pays the setup once, so a shard needs
-    # about 26 minutes of room. The limit keeps headroom above that and above the observed
-    # outliers: in run 45801609473 shards 31 and 34 took 26m21s and 24m09s, and shard 29 was
-    # cancelled at the 27-minute cap, as in main's run 45793390771; main's run 45779576200
-    # finished shard 29 at 26m54s. The room is for a slow machine, not for a hang.
-    # The model reads low. The weights before these modelled their slowest shard at 25.6 minutes,
-    # and that shard spent the whole room and was cancelled at 27.9. If that gap moves again, the
-    # model's absolute reading is what to revisit, not the split. In run 39306888159 a shard
-    # modelled at 11 minutes ran 71 of its 74 tests in 19.6.
-    # A run asked for its drawings writes every picture it draws, which the weights do not model,
-    # and the drawings that a late test draws matter most: a shard that ends at its limit before
-    # them has drawn nothing. So a drawing run takes more room, and an ordinary run keeps the
-    # tighter limit that ends a hang early.
+    # Each shard runs one worker: two workers on two cores made pages wait, and a page that waits
+    # out its own limit fails where its work was never slow. A group of tests stays whole in one
+    # shard, so the longest group sets the floor under the slowest shard. A slow machine runs the
+    # tests up to twice as slowly but pays the job's setup once, so a shard needs room for twice
+    # its modelled time and the setup, and the limit keeps headroom above that for the shards
+    # that run past the model; the room is for a slow machine, not for a hang. A run asked for its
+    # drawings writes every picture it draws, which the times do not hold, and the drawings that a
+    # late test draws matter most: a shard that ends at its limit before them has drawn nothing.
+    # So a drawing run takes more room, and an ordinary run keeps the tighter limit that ends a
+    # hang early.
     timeout-minutes: ${{ inputs['drawn-images'] && 40 || 35 }}
     strategy:
       fail-fast: false
@@ -1323,18 +1318,22 @@ jobs:
       - uses: ./.github/actions/samples
       - name: Browser tests on SwiftShader, WebGPU and WebGL2
         env:
-          # One weight for each shard of the matrix, in its order: `bun run test:browser-weights
-          # --target 12` over runs 45751361118, 45734542038 and 45718154917. Each shard models at
-          # 12 minutes or less at the median times, and 13.8 to 17.7 at the slowest of each run,
-          # where one slow group holds a shard. Those runs left 20 tests without a time, which took
-          # their file's mean. The island's two harbour tests hold a shard to themselves, since each
-          # runs for minutes on SwiftShader. The shard before theirs gives a few of its groups to
-          # the shard after theirs, so the tests that land before them do not push them into the
-          # shard before.
-          PWTEST_SHARD_WEIGHTS: "65:32:80:45:18:102:101:64:89:92:97:82:63:154:155:158:118:88:111:90:94:80:90:13:27:89:38:2:70:21:51:37:82:9:74:52:12:18:95:28:45:69:25:300:57:58:58:53:55:65:58:69"
+          # The job whose times split the shards, which turns the split by time on.
+          NULL3D_TIME_SHARDS: browser
           # Set only by a run started by hand that asked for the drawings.
           NULL3D_TAKE_IMAGES: ${{ inputs['drawn-images'] && '1' || '' }}
         run: bun run test:browser --grep-invert "@alone|$CITY_TESTS|$HEAVY_TESTS" --shard=${{ matrix.shard }}/${{ strategy.job-total }} --workers=1
+      # The shard's record of its split and of the tests that it ran, for browser-shards. A shard
+      # whose tests fail hands it on too, and one that wrote none fails here. A shard run again
+      # replaces its record.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: &shard-record
+          name: shard-tests-${{ github.job }}-${{ matrix.shard }}
+          path: test-results/shard-tests/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
       # The images that differ from their references, or have none yet, with their diffs:
       # bun run images:review --ci <run> fetches them. The drawings, which the run keeps only when
       # it was asked for them, have an artifact of their own.
@@ -1345,6 +1344,7 @@ jobs:
           path: |
             test-results/
             !test-results/drawn/**
+            !test-results/shard-tests/**
           if-no-files-found: ignore
       # Every picture that the shard drew, when the run asked for them. The name carries the head
       # and the shard, because a reference holds only for the tree and the renderer that drew it.
@@ -1413,14 +1413,7 @@ jobs:
   browser-heavy:
     # The heavy browser tests that HEAVY_TESTS names, one at a time on each machine. Side by side, two
     # of them each ran 3 to 4 times as long as alone, so the pair took longer than the two one after
-    # the other: in test run 40075672720, demo-forest on WebGPU took 58 s alone and 180 s beside
-    # another demo, and the shards of the demo tests took 5.0 and 4.6 minutes with one worker against
-    # 7.9 and 6.9 with two. The weights split them by their measured times, as the browser job's do,
-    # from at least two runs: one runner took the moving-shadow presets in 17 to 36 s each, and
-    # others in 90 to 96, so the weights of one run put all six in one shard (12.1 minutes in full
-    # run 40080490543). These weights come from the same five full runs as the browser job's, and
-    # their times model the slowest heavy shard at 13.8 minutes, against 16.4 for the ones before
-    # them.
+    # the other. The shards split them by time, as the browser job's do, from the same times file.
     # A picture test sits late in its shard, so a drawing run takes the room that the pictures it
     # keeps add; an ordinary run keeps the tighter limit.
     name: browser (heavy tests, ${{ matrix.shard }} of ${{ strategy.job-total }})
@@ -1465,12 +1458,14 @@ jobs:
       - uses: ./.github/actions/samples
       - name: The heavy browser tests, one at a time, on SwiftShader, WebGPU and WebGL2
         env:
-          # One weight for each shard of the matrix, in its order: from the same runs, `--target
-          # 12` fills 9 shards, each modelled at 11.6 minutes or less, 12.0 at the slowest run.
-          PWTEST_SHARD_WEIGHTS: "14:13:39:44:62:28:3:16:14"
+          # The job whose times split the shards, which turns the split by time on.
+          NULL3D_TIME_SHARDS: browser-heavy
           # Set only by a run started by hand that asked for the drawings.
           NULL3D_TAKE_IMAGES: ${{ inputs['drawn-images'] && '1' || '' }}
         run: bun run test:browser --grep "$HEAVY_TESTS" --grep-invert "@alone" --workers=1 --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: *shard-record
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -1478,6 +1473,7 @@ jobs:
           path: |
             test-results/
             !test-results/drawn/**
+            !test-results/shard-tests/**
           if-no-files-found: ignore
       # Every picture that the shard drew, when the run asked for them. The name carries the head
       # and the shard, because a reference holds only for the tree and the renderer that drew it.
@@ -1491,6 +1487,33 @@ jobs:
           name: drawn-images-${{ github.sha }}-heavy-shard-${{ matrix.shard }}
           path: test-results/drawn/
           if-no-files-found: ignore
+
+  browser-shards:
+    # Checks that the shards of the browser job and of the heavy tests, which each make their split
+    # by time themselves, ran every test that their job selects, each in exactly one shard, from
+    # the records that they hand on (tools/check-shards.ts). A test that no shard runs would
+    # otherwise pass unseen. A failing shard still records its split, so the check runs after a
+    # failure too. It starts after the last shard, off the path of every other job. The records
+    # last one day: a re-run of the failed jobs after that finds the other shards' records gone,
+    # and this check fails, so re-run every job of a run older than a day.
+    needs: [browser, browser-heavy]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 2
+        with: *without-references
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard-tests-*
+          path: target/shard-tests
+          merge-multiple: true
+      - run: bun tools/check-shards.ts target/shard-tests browser browser-heavy
+
   browser-production:
     # The production build projects' tests, which serve the production build of the test pages: the
     # engine and its errors after bundling, the start under a strict Content-Security-Policy and from
@@ -2306,6 +2329,7 @@ jobs:
       - browser
       - browser-alone
       - browser-heavy
+      - browser-shards
       - browser-production
       - browser-city
       - showcase

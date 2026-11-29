@@ -39,7 +39,7 @@
 		"build:test-pages": "bun tools/build-test-pages.ts",
 		"test:browser": "bun run --cwd tests test",
 		"test:images": "bun run --cwd tests test images.spec.ts",
-		"test:browser-weights": "bun tools/shard-weights.ts",
+		"test:browser-times": "bun tools/shard-times.ts",
 		"images:review": "bun tests/review-images.ts",
 		"test:packages": "bun tests/fresh-project.ts",
 		"test:shader-compiler": "bun run test:shader-compiler:build && bun tools/shaders.ts && bun run test:shader-compiler:plugin && bun run test:shader-compiler:pack",

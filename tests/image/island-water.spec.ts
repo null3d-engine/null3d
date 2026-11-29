@@ -5,6 +5,10 @@
 import { expect, type Page, test } from '@playwright/test';
 import { differentShare } from '../lib/images.ts';
 
+// Each case opens a page of its own and shares nothing with the other, and each takes minutes on a
+// software GPU, so the two may run on different workers and in different shards.
+test.describe.configure({ mode: 'parallel' });
+
 /**
  * The route's time in its low pass over the harbour, in seconds, and one frame later. There the
  * frame's bottom rows show the harbour's water and its boats alone. At other times they take in the

@@ -60,4 +60,4 @@ A longer limit alone was rejected for both tests. The slowest machines take 84 s
 - On the Mac's GPU and on devices, the moving shadow test reads 60 frames.
 - `swiftShaderSwitches` is open to other heavy tests, but each use needs a record like this one.
 - The engine draws a held or captured frame twice for its readback. Drawing it once would save about a third of S5's time on SwiftShader. That changes hold mode and captures on every device, so it is not part of this fix.
-- The model of these shard weights takes the measured savings as estimates. `bun run test:browser-weights` fits the weights again from real run times.
+- The model of these shard weights takes the measured savings as estimates. The shards now split by each test's time, which `bun run test:browser-times` refreshes from real runs.
