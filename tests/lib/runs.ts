@@ -4,6 +4,12 @@
 // move everything in between.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+	exportsName,
+	isLoadFault,
+	missingExport,
+	WORKER_NOT_LOADED,
+} from '../pages/lib/load-faults.ts';
 import { MEMORY_REFUSED } from '../pages/lib/room.ts';
 import { HEARTBEAT_NAME, MOST_TIME_SHARE } from '../pages/lib/runner-rules.ts';
 import { type DeviceFacts, webKitOnIos } from './device-record.ts';
@@ -143,11 +149,23 @@ export function rerunsInNewTab(
 	);
 }
 
+/** A module that a failure names, and the export that a thread read it without, if that is how. */
+export interface UnloadedModule {
+	url: string;
+	missingExport?: string;
+}
+
 /**
- * The address of the module that a failure names as not loaded, if any: a sketch module (E1410), or
- * a module that a worker could not import (E1405).
+ * The module that a failure names as broken, if any: a module that a thread read without an
+ * export that its importer names, under any error code, or else a sketch module that did not load
+ * (E1410), or a module that a worker could not import (E1405). The missing export comes first: in
+ * an E1410 for it, the sketch module is only the importer.
  */
-export function unloadedModule(verdict: readonly string[]): string | undefined {
+export function unloadedModule(verdict: readonly string[]): UnloadedModule | undefined {
+	for (const problem of verdict) {
+		const missing = missingExport(problem);
+		if (missing) return { url: missing.url, missingExport: missing.name };
+	}
 	for (const problem of verdict) {
 		const loadFailure =
 			/\bE1405: the \w+(?: \d+)? worker did not start: (?:error loading dynamically imported module: (\S+?)\.?(?:\s|$)|its script at (\S+?), or a file that it imports, did not load)/.exec(
@@ -157,7 +175,7 @@ export function unloadedModule(verdict: readonly string[]): string | undefined {
 			/\bE1410: the sketch module (\S+) did not load/.exec(problem)?.[1] ??
 			loadFailure?.[1] ??
 			loadFailure?.[2];
-		if (url) return url;
+		if (url) return { url };
 	}
 	return undefined;
 }
@@ -168,18 +186,40 @@ const MODULE_NOTE_MS = 60_000;
 /**
  * A note that names a module that a page could not import, with what the test server sends for it
  * now: its size and time, or the server's own failure. A module that the server sends in full
- * points at the browser, and its size shows whether the module was too large.
+ * points at the browser, and its size shows whether the module was too large. For a module that a
+ * thread read without an export, the note says whether the server's text has that export: when it
+ * has, the thread read another copy than the server's.
  */
-export async function moduleNote(url: string): Promise<string> {
+export async function moduleNote({ url, missingExport }: UnloadedModule): Promise<string> {
 	const start = performance.now();
+	const what = missingExport
+		? `module ${url} reached a thread without its export ${missingExport}`
+		: `module import failed: ${url}`;
 	try {
 		const response = await fetch(url, { signal: AbortSignal.timeout(MODULE_NOTE_MS) });
-		const bytes = (await response.arrayBuffer()).byteLength;
+		const body = await response.arrayBuffer();
 		const ms = Math.round(performance.now() - start);
-		return `module import failed: ${url}. The test server now answers ${response.status} with ${(bytes / 1e6).toFixed(2)} MB in ${ms} ms`;
+		const served = `The test server now answers ${response.status} with ${(body.byteLength / 1e6).toFixed(2)} MB in ${ms} ms`;
+		if (!missingExport) return `${what}. ${served}`;
+		const has = exportsName(new TextDecoder().decode(body), missingExport) ? 'has' : 'lacks';
+		return `${what}. ${served}, and its text ${has} the export`;
 	} catch (e) {
-		return `module import failed: ${url}. The test server does not send it now either: ${(e as Error).message}`;
+		return `${what}. The test server does not send it now either: ${(e as Error).message}`;
 	}
+}
+
+/**
+ * The steps of a page's trail that name a module that did not load at first: a worker whose
+ * script, or a module it imports, did not load, or a sketch module that the engine imports again.
+ * The engine starts a second copy of such a worker and imports such a sketch once more, so a page
+ * that passes can hold them. A sketch worker reports its second import as a progress step, and a
+ * sketch on the page's thread only as the engine's console warning, so each fault appears once.
+ */
+export function loadFaults(result: ItemResult): string[] {
+	const trail = Array.isArray(result.trail) ? result.trail : [];
+	return trail
+		.filter((step): step is string => typeof step === 'string' && isLoadFault(step))
+		.map((step) => (step.includes(WORKER_NOT_LOADED) ? (step.split(';')[0] as string) : step));
 }
 
 /** The run that waiting runner pages start, and the runners that may start it now. */

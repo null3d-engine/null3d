@@ -355,7 +355,7 @@ Every reader takes the field as a plain texture and its box, so it needs no code
 
 ## What the field is
 
-The field keeps its state between frames. One pass holds two states and steps the air forward by the preset's step interval at a time. It runs as many steps as the sketch time owes.
+The field keeps its state between frames. One pass holds two states and steps the air forward by the preset's step interval at a time. It runs as many steps as the sketch time owes, up to a few in one live frame.
 
 Each cycle pulls the air toward an analytic field of place and time. It injects the pushes and the gust, and keeps the eddies with vorticity confinement. It solves the pressure, and takes the pressure's slope out of the air, so the air never piles up. A wake therefore lasts after the body that made it has gone, and a gust sent upwind crosses the scene.
 
@@ -367,7 +367,11 @@ Beyond its box the field carries on. The box sets the detail, not the field's ex
 
 The far field is the steady field: the base wind, the swirl and the field's own traveling gust, at the height that the grid samples at. The box's edge takes that field, so the grid and the far field meet there instead of stepping where a push reached the edge. A cell beside the edge carries advected air, which lags a push. A page's pushes and a gust that the page sends turn the air inside the box only, so a place outside the box reads the steady field alone.
 
-The preset gives the field's step interval, its pressure count and its grid. A frame runs the cycles that the sketch time owes at that interval, so the air keeps the sketch's pace however slow the frame is. One frame runs at most ten seconds of air, and a longer stall in a page skips the air that it missed.
+The preset gives the field's step interval, its pressure count and its grid. A frame runs the cycles that the sketch time owes at that interval. A live frame runs at most the cycles that a frame of a fifteenth of a second can owe. That is 2 at a 66 ms step, 3 at 33 ms and 5 at 16 ms.
+
+A device whose frames all stay under a fifteenth of a second runs all of its air. A device that holds the preset check's target frame rate draws such frames, apart from a hitch. Any frame longer than that runs at most those cycles and drops the rest, so a slow frame never makes the next frame owe more.
+
+A hitch is such a frame, for example a garbage collection or a first shader build. So is every slow frame of a page that chooses its own preset, because the preset check then does not run. A held frame runs at most ten seconds of air, and a longer hold skips the air before that.
 
 ## Presets and the governor
 
@@ -375,12 +379,14 @@ The add-on declares its work to the engine as one feature. The preset gives its 
 
 | Setting | Low | Medium | High | Ultra | Governor |
 | --- | --- | --- | --- | --- | --- |
-| `windStepMs`, the time between field steps | 0 | 33 | 33 | 16 | `double`, up to 133 ms |
-| `windPressureSteps`, the pressure iterations of a cycle | 0 | 16 | 24 | 40 | `scale` |
+| `windStepMs`, the time between field steps | 66 | 33 | 33 | 16 | `double`, up to 133 ms |
+| `windPressureSteps`, the pressure iterations of a cycle | 8 | 16 | 24 | 40 | `scale` |
 | `windSpringTrees`, the trees that keep branch springs | 0 | 8 | 32 | 64 | `scale` |
 | `windGrid`, the grid's texels across each way | 0, no grid | 64 | 128 | 256 | `none` |
 
-Low keeps no grid: every reader works the air out from the steady field. A page that gives `grid` keeps it, whatever the preset says. At Low, that page still gets a field, at the add-on's own step and pressure count. WebGL2 takes its own step row, 66 ms at Medium and above, because a step costs far more there.
+Low keeps no grid: every reader works the air out from the steady field. A page that gives `grid` keeps it, whatever the preset says. At Low, that grid steps at Low's own rows: 15 times a second, with 8 pressure steps, on both GPU paths.
+
+That is the cheapest field of any preset, and the governor lightens it as it lightens the others. WebGL2 takes its own step row, 66 ms at every preset, because a step costs far more there.
 
 The grid is one flat slice at the crown's height, with no layered or volume grid. High and Ultra use the flat 128 and 256 grids.
 
@@ -395,6 +401,7 @@ A preset change that changes the grid makes the grid again at the new size. The 
 
 - The pass fills one `rgba16float` texture of `grid` by `grid` texels, and holds two states of it. A reader spends one texture slot on it.
 - One cycle takes the preset's pressure steps and two more runs, the advection and the projection. The add-on runs one cycle for each step interval that the sketch time owes, so a page at sixty frames a second runs one cycle a frame at a 16 ms step.
+- On a device whose frames take longer than a fifteenth of a second, the grid's air runs slower than the sketch's time. The grid follows the pushes and the gusts more loosely there. A push leaves a fainter wake, which travels and fades more slowly. The steady field, and every reader past the box, keep the sketch's time. A frame there runs at most 2 cycles at Low's step, so the field adds at most 20 runs of the pass to it.
 - A vertex inside the box costs one texture read. A vertex outside it costs the steady field's arithmetic instead: four reads of the engine's value noise, with a few trigonometric and exponential calls.
 - A WebGL2 device whose float targets fail the engine's probe cannot hold the grid, so it keeps no pass. There `field.size` is zero and a reader's samples are the steady field worked out, so a plant still moves. The texture it declares holds a single black texel that it never reaches.
 - With no grid, every reader works the steady field out: the base wind, the swirl, the preset's own traveling gust and the gust that a page sends. A reader takes that gust in the fourth vector of its settings, so the surface, the leaves or the blades it draws answer it. The sent gust travels from the place it was sent and fades over 8 s. A push reaches readers only through the grid, so a point with no grid, or beyond the box, reads no push.

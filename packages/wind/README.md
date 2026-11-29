@@ -74,7 +74,11 @@ on the CPU, which suits a test and a read outside a frame. The solved air is on 
 - The pass fills one texture of `grid` by `grid` texels in each frame, and a reader spends one
   texture slot on it. A page that gives `grid` keeps it; otherwise the preset's row sets it.
 - The pass holds two states, so it costs twice the texture's memory, and one cycle takes the
-  preset's pressure steps and two more runs.
+  preset's pressure steps and two more runs. A live frame runs a few cycles at most. On a device
+  whose frames take longer than a fifteenth of a second, the grid's air then runs slower than the
+  sketch's time. The frames there do not grow with the field's work.
+- A page that gives `grid` at Low gets the cheapest field of any preset. Low's rows run a cycle 15
+  times a second, with 8 pressure steps.
 - A device without float render targets keeps no grid. There `field.size` is zero, so a reader
   works the air out from the steady field and a plant still moves.
 - A place outside the box reads the steady field at its own place, at the height that the texture

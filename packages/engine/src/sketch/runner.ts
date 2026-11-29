@@ -689,10 +689,10 @@ export class SketchRunner {
 	/** True while screen-space reflections draw: the sketch has them on, and their scale is above 0. */
 	private ssrDrawn = false;
 	/**
-	 * True once the core draws HDR color for an effect or the subsurface blur, on a device that
-	 * started on the 8-bit path.
+	 * The format of the scene color that the device draws now: the start's, or HDR color once an
+	 * effect or the subsurface blur moved a device that started on the 8-bit path.
 	 */
-	private hdrForEffects = false;
+	private canvasSceneColor = FORMAT_CANVAS;
 	/** The anti-aliasing mode that the device draws with now, which is at most the start's. */
 	private canvasAntialias = 0;
 	/** True while the scene's fog is volumetric, as the governor knows it. */
@@ -792,6 +792,7 @@ export class SketchRunner {
 		);
 		const { glue, device } = sketch;
 		const { slots } = sketch.control;
+		this.canvasSceneColor = device.sceneColor;
 		this.canvasAntialias = device.antialias;
 		glue.setMemoryMaximum(device.memoryMaximumMiB ?? 0);
 		const status = glue.initEngine(
@@ -1794,7 +1795,9 @@ export class SketchRunner {
 	 * mode when it starts, so a lower preset keeps the start's MSAA unless the canvas moves: the
 	 * preset check lowers a tablet from Medium to Low that way, and MSAA draws the low preset at
 	 * twice the cost of its own FXAA. The scene colour draws with either mode, and the frame's
-	 * passes and pipelines follow the change. No mode heavier than the start's can begin.
+	 * passes and pipelines follow the change. No mode heavier than the start's can begin. The
+	 * scene colour stays the one the device draws now, so HDR color that an effect moved an 8-bit
+	 * start to outlasts the lowering.
 	 */
 	private followAntialias(settings: QualitySettings): void {
 		const wanted =
@@ -1804,10 +1807,10 @@ export class SketchRunner {
 					? ANTIALIAS_FXAA
 					: ANTIALIAS_NONE;
 		if (wanted === this.canvasAntialias || wanted === ANTIALIAS_MSAA) return;
-		const { device, glue } = this.sketch;
+		const { glue } = this.sketch;
 		this.canvasAntialias = wanted;
 		this.preloads.setUsable('coverage', false);
-		if (glue.setCanvasOutput(device.sceneColor, wanted) !== 0)
+		if (glue.setCanvasOutput(this.canvasSceneColor, wanted) !== 0)
 			this.report(coreFailure(glue, 'quality.set'));
 	}
 
@@ -1994,7 +1997,7 @@ export class SketchRunner {
 			this.governor.setBloom(on, this.bloomSetting);
 		}
 		const { device, glue } = this.sketch;
-		if (this.hdrForEffects || device.sceneColor !== FORMAT_CANVAS) return false;
+		if (this.canvasSceneColor !== FORMAT_CANVAS) return false;
 		const { quality } = this;
 		const blur = quality.settings.subsurfaceSamples > 0 && quality.chose('subsurfaceSamples');
 		const fog = this.context.scene.needsHdr && this.fogSetting > 0;
@@ -2002,7 +2005,8 @@ export class SketchRunner {
 		// it again.
 		if (!this.post.needsHdr && !fog && !blur && !this.render.hasReflection) return false;
 		if (device.effectsSceneColor === FORMAT_CANVAS) return false;
-		this.hdrForEffects = true;
+		this.canvasSceneColor = device.effectsSceneColor;
+		this.canvasAntialias = device.effectsAntialias;
 		this.preloads.setUsable('coverage', device.effectsAntialias === ANTIALIAS_MSAA);
 		if (glue.setCanvasOutput(device.effectsSceneColor, device.effectsAntialias) !== 0)
 			this.report(coreFailure(glue, 'post.set'));
