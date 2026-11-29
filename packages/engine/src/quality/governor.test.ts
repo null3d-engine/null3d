@@ -388,6 +388,31 @@ describe('the trial of a step down', () => {
 		expect(controller.scale).toBeLessThan(FULL_SCALE);
 	});
 
+	it('takes back a step that doubles the frames on a software device, after two slow windows', () => {
+		// Half a second of slow frames at the end of the second that gives the step reads as a load
+		// on a real GPU. On a software device the scale's step is kept for the page's life if it
+		// passes, so its trial takes the faster of the second's mean and its last half.
+		const { controller, judge, run } = controlled();
+		controller.setSoftware(true);
+		for (const frame of [20, 20, 40]) expect(judge({ frame, delay: frame / 2 })).toBe(false);
+		expect(judge({ frame: 40, delay: 20 })).toBe(true);
+		expect(controller.scale).toBe(FULL_SCALE - SCALE_STEP);
+		run({ frame: 40, delay: 20 }, SETTLE_MS + DROP_AFTER_MS);
+		expect(controller.scale).toBe(FULL_SCALE);
+	});
+
+	it('takes back a step that doubles the frames on a software device, after a load', () => {
+		// A second of CI's memory test on its software GPU: the oldest window carried the frame that
+		// waited through a load, so the second's mean was seven times the frames of play.
+		const { controller, judge, run } = controlled();
+		controller.setSoftware(true);
+		for (const frame of [908, 49, 360]) expect(judge({ frame, delay: frame / 2 })).toBe(false);
+		expect(judge({ frame: 47, delay: 23.5 })).toBe(true);
+		expect(controller.scale).toBe(FULL_SCALE - SCALE_STEP);
+		run({ frame: 96, delay: 48 }, SETTLE_MS + DROP_AFTER_MS);
+		expect(controller.scale).toBe(FULL_SCALE);
+	});
+
 	it('takes back a step down after which no second could be judged in the trial', () => {
 		const { controller, untilStep } = controlled();
 		const stepped = untilStep(SLOW);
