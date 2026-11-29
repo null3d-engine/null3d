@@ -33,13 +33,15 @@ interface FieldExports {
 	response_length(): number;
 }
 
-/** One request, which the sketch fills and the worker reads. */
-interface FieldInput {
-	/** The count, the settings, the ring and the places, as the layout gives them. */
-	readonly request: Float32Array;
-	/** The answer, three numbers a place, which the worker writes or gives back. */
-	readonly answer: Float32Array;
-}
+/**
+ * One request, which the sketch fills and the worker reads: the count, the settings, the ring and
+ * the places, as the layout gives them, then the answer's array, three numbers a place, which the
+ * worker writes or gives back. An array, not an object: the worker receives a copy of each input,
+ * and V8 gives a copied object a hidden class that it holds only weakly. A full garbage collection
+ * with no such object alive frees the class and discards the optimized code that read it. V8 holds
+ * an array's hidden class for the life of the page.
+ */
+export type FieldInput = [request: Float32Array, answer: Float32Array];
 
 /** What the worker gives back: the answer, unless the page shares the memory it wrote. */
 interface FieldOutput {
@@ -64,7 +66,8 @@ export function run(
 	input: unknown,
 	wasm: (name: string) => WebAssembly.Module,
 ): FieldOutput | Promise<FieldOutput> {
-	const { request, answer } = input as FieldInput;
+	const request = (input as FieldInput)[0];
+	const answer = (input as FieldInput)[1];
 	const field = start(wasm('field'));
 	const { exports } = field;
 	// The module keeps its buffers and never grows its memory, so its view stays valid. A newer

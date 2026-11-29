@@ -414,8 +414,9 @@ export async function createSplats(ctx: SketchContext, options: SplatsOptions): 
 		asking = undefined;
 		if (stop || !asked) return;
 		// Without shared memory, the worker answered with a copy, which the sketch writes in.
-		if (answer.counts) asked.counts.set(answer.counts);
-		const total = answer.total;
+		const counts = answer[1];
+		if (counts) asked.counts.set(counts);
+		const total = answer[0];
 		const changed =
 			total !== lastTotal || version !== packedVersion || differs(asked.counts, lastCounts);
 		if (changed) {

@@ -7,7 +7,7 @@
 import { runTask, type Task } from '@null3d/engine';
 import type { WindReading } from './analytic';
 import { fillRequest, MAX_PLACES, POINTS, STEP } from './field-layout';
-import { FIELD_TASK } from './field-task';
+import { FIELD_TASK, type FieldInput } from './field-task';
 
 /** The first code that the add-on's own errors use. */
 export const WIND_CODES = 2400;
@@ -31,7 +31,7 @@ export class WindProbes {
 	/** The buffer that a call fills. The other buffer is the ask that is on its way. */
 	private fill = 0;
 	/** The task's input, which keeps its shape so a call makes no object. */
-	private readonly input: { request: Float32Array; answer: Float32Array };
+	private readonly input: FieldInput;
 	/** The answer array of the ask that is on its way. */
 	private out: Float32Array | undefined;
 	private nextOut: Float32Array | undefined;
@@ -46,7 +46,7 @@ export class WindProbes {
 	/** `run` sends a task, which a test replaces to run one without a worker. */
 	constructor(private readonly run: (task: Task, input: unknown) => Promise<unknown> = runTask) {
 		this.requests = [this.make(2 * POINTS), this.make(2 * POINTS)];
-		this.input = { request: this.requests[0] as Float32Array, answer: new Float32Array(3) };
+		this.input = [this.requests[0] as Float32Array, new Float32Array(3)];
 	}
 
 	/**
@@ -118,8 +118,8 @@ export class WindProbes {
 		this.out = out;
 		// The worker writes into the page's array where the memory is shared, and gives the answer
 		// back otherwise, which the engine moves rather than copies.
-		this.input.request = this.requests[sent] as Float32Array;
-		this.input.answer = out;
+		this.input[0] = this.requests[sent] as Float32Array;
+		this.input[1] = out;
 		this.run(FIELD_TASK, this.input).then(this.answered, this.refused);
 	}
 

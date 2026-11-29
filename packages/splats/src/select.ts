@@ -8,6 +8,9 @@ import { runTask, type Task } from '@null3d/engine';
 import type { SplatChunk } from './chunks';
 import {
 	BUDGET,
+	CALL_BUDGET,
+	CALL_EYE,
+	CALL_NUMBERS,
 	CHUNK_COUNT,
 	CLOUD_RADIUS,
 	type DropInput,
@@ -36,7 +39,7 @@ export const SELECT_TASK: Task = {
 };
 
 /** The input that starts the task's module in a worker. */
-const START: StartInput = { op: 'start' };
+const START: StartInput = ['start'];
 
 /** The task's start while it runs, which the next selection follows. */
 let starting: Promise<void> | undefined;
@@ -70,6 +73,8 @@ export class SplatSelector {
 	private readonly view: Float32Array;
 	/** The task's input, which keeps its shape so a call makes no object. */
 	private readonly input: SelectInput;
+	/** The input's numbers, which each call writes: the budget and the camera. */
+	private readonly numbers = new Float64Array(CALL_NUMBERS);
 	/** How many splats draw of each chunk, which the task writes in the shared buffer. */
 	readonly counts: Float32Array;
 	/** This selector's number, which a grown cloud hands to its next selector. */
@@ -88,17 +93,7 @@ export class SplatSelector {
 				: new SharedArrayBuffer(floats * 4);
 		this.view = new Float32Array(buffer);
 		this.id = previousId ?? ++lastId;
-		this.input = {
-			op: 'select',
-			id: this.id,
-			version: ++lastVersion,
-			chunks: chunks.length,
-			budget: 0,
-			eyeX: 0,
-			eyeY: 0,
-			eyeZ: 0,
-			view: this.view,
-		};
+		this.input = ['select', this.id, ++lastVersion, chunks.length, this.numbers, this.view];
 		this.view[CHUNK_COUNT] = chunks.length;
 		this.view[CLOUD_RADIUS] = cloudRadiusOf(chunks);
 		this.counts = this.view.subarray(HEADER + chunks.length * STRIDE, floats);
@@ -124,10 +119,10 @@ export class SplatSelector {
 		this.view[EYE] = eye[0] as number;
 		this.view[EYE + 1] = eye[1] as number;
 		this.view[EYE + 2] = eye[2] as number;
-		this.input.budget = budget;
-		this.input.eyeX = eye[0] as number;
-		this.input.eyeY = eye[1] as number;
-		this.input.eyeZ = eye[2] as number;
+		this.numbers[CALL_BUDGET] = budget;
+		this.numbers[CALL_EYE] = eye[0] as number;
+		this.numbers[CALL_EYE + 1] = eye[1] as number;
+		this.numbers[CALL_EYE + 2] = eye[2] as number;
 		if (starting) return starting.then(() => runTask<SelectAnswer>(SELECT_TASK, this.input));
 		return runTask<SelectAnswer>(SELECT_TASK, this.input);
 	}
@@ -137,9 +132,8 @@ export class SplatSelector {
 	 * cloud does, so a page that makes and frees clouds does not grow the module's memory.
 	 */
 	drop(): void {
-		void runTask<SelectAnswer>(SELECT_TASK, { op: 'drop', id: this.id } as DropInput).catch(
-			() => undefined,
-		);
+		const input: DropInput = ['drop', this.id];
+		void runTask<SelectAnswer>(SELECT_TASK, input).catch(() => undefined);
 	}
 }
 

@@ -22,8 +22,8 @@ export const SELECT_TASK: Task = {
 };
 
 export async function selectChunks(view: Int32Array): Promise<number[]> {
-  const answer = await runTask<{ chosen: number[] }>(SELECT_TASK, { view });
-  return answer.chosen;
+  const answer = await runTask<[chosen: number[]]>(SELECT_TASK, [view]);
+  return answer[0];
 }
 ```
 
@@ -35,13 +35,20 @@ The module that the task's address names looks like this:
 export function run(input, wasm) {
   const module = wasm('splats'); // the compiled WebAssembly module, by the name the task gives it
   const selector = startSelector(module); // the add-on's own start of its WebAssembly
-  const chosen = selector.select(input.view); // reads the caller's shared buffer
+  const chosen = selector.select(input[0]); // reads the caller's shared buffer
   // ... write the chosen chunks into the shared buffer ...
-  return { output: { chosen } };
+  return { output: [chosen] };
 }
 ```
 
 `run` returns an object with the answer in `output`, and the promise of `runTask` resolves with that `output`. A `run` that returns its answer directly resolves the promise with `undefined`.
+
+Send a task's input and its answer as arrays or typed arrays, not as objects:
+
+- The worker gets a copy of each input, and the thread that called `runTask` gets a copy of each answer.
+- Chrome keeps the shape of a copied object only while such an object is alive. A full garbage collection then throws away the optimized code that read it, and that code compiles again over the next seconds.
+- Chrome keeps an array's shape for the life of the page, so the code that reads it stays fast.
+- An array element that holds a fraction becomes a new number object at each write. Keep the numbers that change at each call in a typed array.
 
 <details>
 <summary>Technical details: what can pass to a worker, and moving buffers</summary>
@@ -77,7 +84,7 @@ const view = new Int32Array(shared);
 // view[0] holds the count, view[1] to view[count] the values, and the task writes the chosen
 // indices after them.
 Atomics.store(view, 0, count);
-const answer = await runTask(SELECT_TASK, { view });
+const answer = await runTask(SELECT_TASK, [view]);
 const chosen = view.subarray(count + 1, count + 1 + count);
 ```
 

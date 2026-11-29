@@ -107,28 +107,20 @@ function compare(
 	view[EYE + 2] = eye[2];
 	const reference = new Float32Array(view);
 	const expected = runSelection(reference);
-	const input: SelectInput = {
-		id,
-		version,
-		chunks,
-		budget,
-		eyeX: eye[0],
-		eyeY: eye[1],
-		eyeZ: eye[2],
-		view,
-	};
+	const numbers = new Float64Array([budget, eye[0], eye[1], eye[2]]);
+	const input: SelectInput = ['select', id, version, chunks, numbers, view];
 	const answer = run(input, () => module).output;
 	if (shared) {
 		// The module writes the counts into the caller's buffer, and answers no copy.
-		expect(answer.counts).toBeUndefined();
+		expect(answer).toEqual([expected]);
 		expect(countsOf(view, chunks)).toEqual(countsOf(reference, chunks));
 	} else {
 		// Without shared memory, the worker answers with a copy of the counts.
-		const counts = answer.counts as Float32Array;
+		const counts = answer[1] as Float32Array;
 		expect(countsOf(view, chunks).every((value) => value === 0)).toBe(true);
 		expect(Array.from(counts)).toEqual(countsOf(reference, chunks));
 	}
-	expect(answer.total).toBe(expected);
+	expect(answer[0]).toBe(expected);
 	expect(reference[TOTAL]).toBe(expected);
 }
 
@@ -151,22 +143,13 @@ describe.skipIf(!built)('the built module against the TypeScript reference', () 
 			asked++;
 			return module;
 		};
-		expect(run({ op: 'start' }, modules).output).toEqual({ total: 0 });
+		expect(run(['start'], modules).output).toEqual([0]);
 		expect(asked).toBe(1);
 		const view = buffer(8, 25_000, 2);
 		view[BUDGET] = 50_000;
 		const expected = runSelection(new Float32Array(view));
-		const input: SelectInput = {
-			id: 40,
-			version: 0,
-			chunks: 8,
-			budget: 50_000,
-			eyeX: 0,
-			eyeY: 0,
-			eyeZ: 0,
-			view,
-		};
-		expect(run(input, modules).output.total).toBe(expected);
+		const input: SelectInput = ['select', 40, 0, 8, new Float64Array([50_000, 0, 0, 0]), view];
+		expect(run(input, modules).output[0]).toBe(expected);
 		expect(asked).toBe(1);
 	});
 
@@ -214,7 +197,7 @@ describe.skipIf(!built)('the built module against the TypeScript reference', () 
 		compare(module, buffer(3, 1000, 8, true), 3, 400, [0, 0, 0], 70, true, 1);
 		compare(module, buffer(5, 1000, 9, true), 5, 400, [0, 0, 0], 70, true, 2);
 		// A drop frees that selector's arrays, and a later cloud takes them for its own.
-		expect(run({ op: 'drop', id: 70 }, () => module).output.total).toBe(0);
+		expect(run(['drop', 70], () => module).output).toEqual([0]);
 		compare(module, buffer(3, 1000, 10, true), 3, 400, [0, 0, 0], 71, true, 3);
 	});
 });

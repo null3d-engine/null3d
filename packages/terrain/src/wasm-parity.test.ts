@@ -12,7 +12,27 @@ import { chunkShape } from './chunk';
 import { createHeightfield } from './heightfield';
 import { ReferenceTerrainBuilder } from './reference-builder';
 import type { TerrainBuilderOptions } from './terrain-builder';
-import { run, type TerrainInput } from './terrain-task';
+import {
+	BATCH,
+	BOUND_LEVEL,
+	CAPACITY,
+	COUNT,
+	EYE as EYE_AT,
+	ID,
+	MAX_LEVEL as MAX_LEVEL_AT,
+	NUMBERS,
+	QUADS as QUADS_AT,
+	RESOLUTION as RESOLUTION_AT,
+	run,
+	SCALE as SCALE_AT,
+	SIZE as SIZE_AT,
+	SKIRT,
+	type TerrainBuildAnswer,
+	type TerrainInput,
+	type TerrainSelectAnswer,
+	VERSION,
+	VERTICES,
+} from './terrain-task';
 
 const WASM = fileURLToPath(new URL('../dist/terrain.wasm', import.meta.url));
 const built = existsSync(WASM);
@@ -71,56 +91,59 @@ function inputFor(options: TerrainBuilderOptions): TerrainInput {
 	const lows = new Float32Array(boxes);
 	const highs = new Float32Array(boxes);
 	options.blocks.packBounds(lows, highs);
-	return {
-		op: 'select',
-		id: 1,
-		version: 0,
-		size: options.size,
-		resolution: options.field.resolution,
-		quads: options.quads,
-		maxLevel: options.maxLevel,
-		boundLevel: options.blocks.boundLevel,
-		vertices: options.vertices,
-		scale: SCALE,
-		eyeX: EYE[0],
-		eyeY: EYE[1],
-		eyeZ: EYE[2],
-		capacity,
-		batch: Math.min(capacity, BUILDS),
-		count: 0,
-		skirt: -1,
-		buildLeaves: new Int32Array(Math.min(capacity, BUILDS) * 3),
-		heights: options.field.heights,
+	const batch = Math.min(capacity, BUILDS);
+	const numbers = new Float64Array(NUMBERS);
+	numbers[ID] = 1;
+	numbers[VERSION] = 0;
+	numbers[SIZE_AT] = options.size;
+	numbers[RESOLUTION_AT] = options.field.resolution;
+	numbers[QUADS_AT] = options.quads;
+	numbers[MAX_LEVEL_AT] = options.maxLevel;
+	numbers[BOUND_LEVEL] = options.blocks.boundLevel;
+	numbers[VERTICES] = options.vertices;
+	numbers[SCALE_AT] = SCALE;
+	numbers[EYE_AT] = EYE[0];
+	numbers[EYE_AT + 1] = EYE[1];
+	numbers[EYE_AT + 2] = EYE[2];
+	numbers[CAPACITY] = capacity;
+	numbers[BATCH] = batch;
+	numbers[COUNT] = 0;
+	numbers[SKIRT] = -1;
+	return [
+		'select',
+		numbers,
+		new Int32Array(batch * 3),
+		options.field.heights,
 		lows,
 		highs,
-		ring: options.ring,
-		leaves: new Int32Array(capacity * 3),
-		outPositions: new Float32Array(Math.min(capacity, BUILDS) * options.vertices * 3),
-		outNormals: new Float32Array(Math.min(capacity, BUILDS) * options.vertices * 3),
-		outRecord: new Float32Array(Math.min(capacity, BUILDS) * options.vertices * 4),
-	};
+		options.ring,
+		new Int32Array(capacity * 3),
+		new Float32Array(batch * options.vertices * 3),
+		new Float32Array(batch * options.vertices * 3),
+		new Float32Array(batch * options.vertices * 4),
+	];
 }
 
 /** A view's leaves and a build's vertices from the built module, as numbers. */
 async function fromModule(module: WebAssembly.Module) {
 	const options = optionsFor();
 	const input = inputFor(options);
-	const selected = run(input, () => module).output;
-	const count = selected.count;
-	const leaves = Array.from(selected.leaves as Int32Array);
+	const selected = run(input, () => module).output as TerrainSelectAnswer;
+	const count = selected[0];
+	const leaves = Array.from(selected[1] as Int32Array);
 	// A build writes at most one batch, as the add-on's own pipeline asks for them.
-	const blocks = Math.min(count, input.batch);
-	input.op = 'build';
-	input.count = blocks;
-	input.buildLeaves.set((selected.leaves as Int32Array).subarray(0, blocks * 3));
-	const built = run(input, () => module).output;
+	const blocks = Math.min(count, input[1][BATCH] as number);
+	input[0] = 'build';
+	input[1][COUNT] = blocks;
+	input[2].set((selected[1] as Int32Array).subarray(0, blocks * 3));
+	const built = run(input, () => module).output as TerrainBuildAnswer;
 	return {
 		count,
 		blocks,
 		leaves,
-		positions: built.positions as Float32Array,
-		normals: built.normals as Float32Array,
-		record: built.record as Float32Array,
+		positions: built[1] as Float32Array,
+		normals: built[2] as Float32Array,
+		record: built[3] as Float32Array,
 		vertices: options.vertices,
 	};
 }

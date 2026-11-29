@@ -895,12 +895,13 @@ const sort: Task = {
   script: new URL('./sort-task.ts', import.meta.url),   // a module that exports run(input, wasm)
   wasm: [{ name: 'sort', url: new URL('./sort.wasm', import.meta.url), what: 'the sorter' }],
 };
-const answer = await runTask<{ order: number[] }>(sort, { view }, []);  // view: a SharedArrayBuffer
+const answer = await runTask<[order: number[]]>(sort, [view], []);  // view: a SharedArrayBuffer
 ```
 
 - The task runs in a job worker, never in the thread that runs the sketch. A frame never waits for it.
 - An answer arrives between two frames, so its `then` callback runs before the next `onUpdate`, and that frame draws what the task wrote.
 - A `SharedArrayBuffer` in the input is shared with the worker, not copied. Write it with `Atomics` while the task runs, and read it once the promise resolves.
 - Tasks run at the same time in different job workers. Their answers come back in no fixed order.
+- Send the input and the answer as arrays or typed arrays, never as objects. Each side reads a copy, and Chrome keeps a copied object's shape only while one is alive. A garbage collection then throws away the optimized code that read it, which compiles again. Keep numbers that change at each call in a typed array: an array element boxes a fraction at each write.
 - The build bundles the module that the task names, so it may be TypeScript. A browser cannot import raw TypeScript, so do not copy the file yourself.
 - A failed task rejects with a `TaskFailure` whose `stage` is `'load'`, `'run'` or `'stopped'`. A WebAssembly file that does not download or compile rejects with an engine error.

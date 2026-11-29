@@ -30,6 +30,13 @@ export const TOTAL = 6;
 /** The number of detail levels of a chunk: every splat, then half, a quarter and an eighth. */
 export const LEVELS = 4;
 
+/** The place of the budget among a call's numbers. */
+export const CALL_BUDGET = 0;
+/** The place of the camera's first number among a call's numbers. */
+export const CALL_EYE = 1;
+/** The count of a call's numbers: the budget and the camera's world position. */
+export const CALL_NUMBERS = 4;
+
 /** The module's exports, as the build writes them. */
 interface SplatWasm {
 	readonly memory: WebAssembly.Memory;
@@ -38,36 +45,35 @@ interface SplatWasm {
 }
 
 /**
- * One call's input, which the add-on reuses and refills so a call makes no object. `view` is
- * shared with the worker where the page allows a `SharedArrayBuffer`, so its counts land in the
- * add-on's buffer; without one, the worker answers with a copy.
+ * One call's input, which the add-on reuses and refills so a call makes no object: the operation;
+ * the selector's number, which names its table and scratch in this worker; the version, which
+ * changes when the chunk table changes (a new selector, or a new number of chunks); the number of
+ * chunks; the call's numbers, the most splats that draw and the camera's world position at
+ * `CALL_BUDGET` and `CALL_EYE`; and the whole buffer, which holds the header, the chunk table and
+ * the counts. `view` is shared with the worker where the page allows a `SharedArrayBuffer`, so its
+ * counts land in the add-on's buffer; without one, the worker answers with a copy.
+ *
+ * Inputs and answers are arrays, not objects. A worker receives a copy of each, and V8 gives a
+ * copied object a hidden class that it holds only weakly. A full garbage collection with no such
+ * object alive frees the class and discards the optimized code that read it, which then compiles
+ * again. V8 holds an array's hidden class for the life of the page. The numbers that change at each
+ * call sit in a `Float64Array`, since an array element that holds a fraction makes a new number
+ * object at each write.
  */
-export interface SelectInput {
-	/** `select` chooses the counts; `drop` frees the selector's arrays. */
-	readonly op?: 'select';
-	/** The selector's number, which names its table and scratch in this worker. */
-	readonly id: number;
-	/** Changes when the chunk table changes: a new selector, or a new number of chunks. */
-	readonly version: number;
-	/** The number of chunks. */
-	readonly chunks: number;
-	/** The most splats that draw. */
-	budget: number;
-	/** The camera's world position. */
-	eyeX: number;
-	eyeY: number;
-	eyeZ: number;
-	/** The whole buffer: the header, the chunk table and the counts. */
-	readonly view: Float32Array;
-}
+export type SelectInput = [
+	op: 'select',
+	id: number,
+	version: number,
+	chunks: number,
+	numbers: Float64Array,
+	view: Float32Array,
+];
 
-/** A call's answer: the total that draws, and the counts when the page shares no memory. */
-export interface SelectAnswer {
-	/** The number of splats that draw. */
-	readonly total: number;
-	/** The chosen count of each chunk, when the worker could not write into `view` itself. */
-	readonly counts?: Float32Array;
-}
+/**
+ * A call's answer: the number of splats that draw, then the chosen count of each chunk when the
+ * worker could not write into `view` itself.
+ */
+export type SelectAnswer = [total: number, counts?: Float32Array];
 
 /** The module's memory and the arrays that one selector keeps in it. */
 interface SelectState {
@@ -84,19 +90,14 @@ interface SelectState {
 	scratch: number;
 }
 
-/** An input that frees the arrays of a selector, which a cloud leaves behind. */
-export interface DropInput {
-	readonly op: 'drop';
-	readonly id: number;
-}
+/** An input that frees the arrays of a selector, which a cloud leaves behind: its number. */
+export type DropInput = [op: 'drop', id: number];
 
 /**
  * An input that only starts the module in the worker, which a cloud sends before it knows its
  * chunks, so its first selection finds the task loaded.
  */
-export interface StartInput {
-	readonly op: 'start';
-}
+export type StartInput = [op: 'start'];
 
 /** The module, which the worker instantiates at its first task and keeps. */
 let wasm: SplatWasm | undefined;
@@ -203,21 +204,25 @@ const PARAMS = 12;
  * state's arrays behind for each chunk.
  */
 function stateFor(input: SelectInput): SelectState {
-	const kept = states.get(input.id);
-	if (kept && kept.capacity >= input.chunks) {
+	const id = input[1];
+	const version = input[2];
+	const chunks = input[3];
+	const view = input[5];
+	const kept = states.get(id);
+	if (kept && kept.capacity >= chunks) {
 		// The caller names a new version when the chunk table changes, so a moved frame keeps the
 		// copy that the worker already holds and copies no table.
-		if (kept.version === input.version && kept.chunks === input.chunks) return kept;
-		kept.version = input.version;
-		kept.chunks = input.chunks;
-		writeBytes(kept.table, input.view.subarray(HEADER, HEADER + input.chunks * STRIDE));
+		if (kept.version === version && kept.chunks === chunks) return kept;
+		kept.version = version;
+		kept.chunks = chunks;
+		writeBytes(kept.table, view.subarray(HEADER, HEADER + chunks * STRIDE));
 		return kept;
 	}
-	const capacity = kept ? Math.max(input.chunks, kept.capacity * 2) : input.chunks;
+	const capacity = kept ? Math.max(chunks, kept.capacity * 2) : chunks;
 	if (kept) drop(kept);
 	const state: SelectState = {
-		version: input.version,
-		chunks: input.chunks,
+		version,
+		chunks,
 		capacity,
 		params: alloc(PARAMS * FLOAT_BYTES),
 		table: alloc(capacity * STRIDE * 4),
@@ -227,21 +232,24 @@ function stateFor(input: SelectInput): SelectState {
 		order: alloc(capacity * 4),
 		scratch: alloc(capacity * 4),
 	};
-	writeBytes(state.table, input.view.subarray(HEADER, HEADER + input.chunks * STRIDE));
-	states.set(input.id, state);
+	writeBytes(state.table, view.subarray(HEADER, HEADER + chunks * STRIDE));
+	states.set(id, state);
 	return state;
 }
 
 /** Chooses each chunk's count, writes it into the caller's buffer, and answers the total. */
 function select(module: SplatWasm, state: SelectState, input: SelectInput): SelectAnswer {
+	const chunks = input[3];
+	const numbers = input[4];
+	const view = input[5];
 	// The parameter block, written in place so a call makes no array.
 	const params = new Float64Array(module.memory.buffer, state.params, PARAMS);
-	params[0] = input.chunks;
-	params[1] = input.budget;
-	params[2] = input.eyeX;
-	params[3] = input.eyeY;
-	params[4] = input.eyeZ;
-	params[5] = input.view[CLOUD_RADIUS] as number;
+	params[0] = chunks;
+	params[1] = numbers[CALL_BUDGET] as number;
+	params[2] = numbers[CALL_EYE] as number;
+	params[3] = numbers[CALL_EYE + 1] as number;
+	params[4] = numbers[CALL_EYE + 2] as number;
+	params[5] = view[CLOUD_RADIUS] as number;
 	params[6] = state.table;
 	params[7] = state.counts;
 	params[8] = state.distances;
@@ -250,14 +258,14 @@ function select(module: SplatWasm, state: SelectState, input: SelectInput): Sele
 	params[11] = state.scratch;
 	const total = module.splat_select(state.params);
 	// The counts follow the chunk table in the buffer that the sketch reads.
-	if (shared(input.view)) {
-		const offset = (HEADER + input.chunks * STRIDE) * 4;
-		readBytes(state.counts, new Float32Array(input.view.buffer, offset, input.chunks));
-		return { total };
+	if (shared(view)) {
+		const offset = (HEADER + chunks * STRIDE) * 4;
+		readBytes(state.counts, new Float32Array(view.buffer, offset, chunks));
+		return [total];
 	}
-	const copy = new Float32Array(input.chunks);
+	const copy = new Float32Array(chunks);
 	readBytes(state.counts, copy);
-	return { total, counts: copy };
+	return [total, copy];
 }
 
 /**
@@ -269,16 +277,17 @@ export function run(
 	modules: (name: string) => WebAssembly.Module,
 ): { output: SelectAnswer } {
 	const request = input as SelectInput | DropInput | StartInput;
-	if (request.op === 'drop') {
-		const state = states.get(request.id);
+	if (request[0] === 'drop') {
+		const id = request[1];
+		const state = states.get(id);
 		if (state) {
 			drop(state);
-			states.delete(request.id);
+			states.delete(id);
 		}
-		return { output: { total: 0 } };
+		return { output: [0] };
 	}
 	const module = wasm ?? start(modules('splats'));
-	if (request.op === 'start') return { output: { total: 0 } };
+	if (request[0] === 'start') return { output: [0] };
 	const state = stateFor(request);
 	return { output: select(module, state, request) };
 }
