@@ -2,7 +2,8 @@
 // installs a sky layer that covers the sky in green, and later removes it. Both spheres show the
 // layer only once the sky's environment map holds it: the mirror from the map's texels, and the
 // rough sphere from the diffuse light that the map gives the scene. The page reports both spheres'
-// colors for every capture, so a test can tell whether the layer reached both places together.
+// colors for every capture, so a test can tell whether the layer reached both places together. On
+// the page's 'state' message the sketch posts what it draws with, so a failure names the settings.
 import { defineFeature, defineSketch } from '@null3d/engine';
 import layer from './sky-layer-light.wgsl';
 
@@ -45,6 +46,15 @@ export default defineSketch(async ({ scene, assets, geometry, materials, post, p
 		} else if (name === 'clear' && installed) {
 			scene.clearSkyLayer();
 			installed = false;
+		} else if (name === 'state') {
+			page.post('state', {
+				preset: quality.preset,
+				renderScale: quality.renderScale,
+				antialias: quality.settings.antialias,
+				probeSize: quality.settings.probeSize,
+				governorSteps: quality.governor.steps,
+				layer: installed,
+			});
 		}
 	});
 	return {};
