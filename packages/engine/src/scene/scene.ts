@@ -3729,6 +3729,11 @@ export class Scene implements ViewHolder {
 	private readonly passCameras: ({ camera: Camera; layers: number | undefined } | undefined)[] = [];
 	/** The views of the canvas that `createView` made and that still live, for `viewAt`. */
 	private readonly canvasViews: SceneView[] = [];
+	/**
+	 * The scene's own resources that are not objects or instance batches, such as particle buffers,
+	 * vertex draws and feature draws, which a teardown frees before it frees the objects.
+	 */
+	private readonly disposables = new Set<{ destroy(): void }>();
 	/** @internal Scratch arrays, so rotations and reads allocate nothing. */
 	readonly scratch = new Float32Array(4);
 	/** @internal */
@@ -3830,6 +3835,70 @@ export class Scene implements ViewHolder {
 			this.unmarkedRows = new UnmarkedRows(core);
 		}
 		core.holdViews(this);
+	}
+
+	/** @internal Lets a call that makes a scene resource outside the object table free it at teardown. */
+	trackResource(resource: { destroy(): void }): void {
+		this.disposables.add(resource);
+	}
+
+	/**
+	 * @internal Frees everything the scene holds, as a swap does before another setup builds its
+	 * scene into the same engine: the scene's own resources, its objects and batches, its views and
+	 * probes, and its look, so none of it shows under the next scene or leaks its engine or GPU
+	 * memory. The sketch's geometry, materials and textures go apart, after every user of them.
+	 */
+	destroyContents(): void {
+		for (const resource of [...this.disposables]) {
+			try {
+				resource.destroy();
+			} catch (error) {
+				console.error(error);
+			}
+		}
+		this.disposables.clear();
+		// The objects first, so every mesh and material has no user when the runner frees them.
+		for (const object of this.objectSlots)
+			if (object !== undefined && object.destroyedFrame < 0) object.destroy();
+		for (const batch of new Set(this.batchSlots))
+			if (batch !== undefined && batch.destroyedFrame < 0) batch.destroy();
+		for (const view of [...this.canvasViews]) if (view.live) view.destroy();
+		this.reflectionProbes?.removeAll();
+		// The look, so a scene that sets none of it draws as a new engine's does.
+		this.sceneBackground?.clear();
+		this.sceneEnvironment?.set(null, undefined);
+		this.skyLayer?.clear();
+		this.sceneProbeGrid?.set(null);
+		this.setFog(null);
+		this.overrideMaterial = null;
+		this.setDecalLayers(C.LAYERS_DEFAULT);
+		this.activeCamera = undefined;
+		this.shadowCamera = undefined;
+		this.passCameras.fill(undefined);
+		this.objectSlots.length = 0;
+		this.batchSlots.length = 0;
+		this.names.clear();
+		this.canvasViews.length = 0;
+		this.spriteQuads.clear();
+		this.particleMesh = undefined;
+		this.vertexDrawMesh = undefined;
+		this.lineMesh = undefined;
+		this.particleBuffers = 0;
+		this.vertexDraws = 0;
+		this.batchRows = 0;
+		this.sceneQueries = undefined;
+		this.scenePicks = undefined;
+		this.pickRay = undefined;
+		this.pickHit = undefined;
+		this.pickPoint = undefined;
+		this.settledCommands = -1;
+		this.fogVolume = false;
+		this.readiness.length = 0;
+		this.animations = undefined;
+		this.properties = undefined;
+		this.morphed = false;
+		this.morphTable = NO_FLOATS;
+		this.morphGeneration = -1;
 	}
 
 	/** Forgets the views of the scene's arrays and of the morph weights. */
@@ -5021,7 +5090,7 @@ export class Scene implements ViewHolder {
 		const { makers } = this;
 		if (!makers) throw new Error(`${call}() needs a scene that the engine made`);
 		const draws = await loadFeatureDraws(call);
-		return draws.createFeatureDraw(
+		const draw = await draws.createFeatureDraw(
 			description,
 			options,
 			{
@@ -5034,6 +5103,8 @@ export class Scene implements ViewHolder {
 			},
 			call,
 		);
+		this.trackResource(draw);
+		return draw;
 	}
 
 	/**
@@ -5060,7 +5131,7 @@ export class Scene implements ViewHolder {
 		// rather than one round trip after it. A failure waits for the call that needs the code.
 		import('./chunk-rows').catch(() => {});
 		const draws = await loadFeatureDraws(call);
-		return draws.createFeatureInstances(
+		const instances = await draws.createFeatureInstances(
 			description,
 			options,
 			{
@@ -5073,6 +5144,8 @@ export class Scene implements ViewHolder {
 			},
 			call,
 		);
+		this.trackResource(instances);
+		return instances;
 	}
 
 	/**
@@ -5101,7 +5174,7 @@ export class Scene implements ViewHolder {
 		const { makers, core } = this;
 		if (!makers) throw new Error(`${call}() needs a scene that the engine made`);
 		const draws = await loadFeatureInstances(call);
-		return draws.createComputeInstances(
+		const draw = await draws.createComputeInstances(
 			description,
 			options,
 			{
@@ -5116,6 +5189,8 @@ export class Scene implements ViewHolder {
 			},
 			call,
 		);
+		this.trackResource(draw);
+		return draw;
 	}
 
 	/**
@@ -5190,6 +5265,7 @@ export class Scene implements ViewHolder {
 		if (DEV && !options.dynamic) this.unmarkedRows?.watch(instances, SPRITE_ROW_FIELDS);
 		if (options.origin) instances.setOrigin(options.origin, call);
 		const batch = new sprites.SpriteBatch(core, id, count, parts.material, instances);
+		this.trackResource(batch);
 		instances.face = batch;
 		if (layers !== undefined) batch.setLayers(layers);
 		return [sprites, batch, instances];
@@ -5298,6 +5374,7 @@ export class Scene implements ViewHolder {
 		}
 		this.vertexDraws++;
 		const draw = new VertexDraw(core, id, object, material, call, vertices, instances);
+		this.trackResource(draw);
 		return draw.setBounds(bounds.center ?? [0, 0, 0], bounds.radius);
 	}
 
@@ -5355,6 +5432,7 @@ export class Scene implements ViewHolder {
 		this.particleBuffers++;
 		const linear = (color: ColorInput) => linearColor(color, call);
 		const buffer = new particles.ParticleBuffer(core, id, capacity, object, additive, linear);
+		this.trackResource(buffer);
 		buffer.reset(options);
 		return buffer;
 	}

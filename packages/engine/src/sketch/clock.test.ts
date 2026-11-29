@@ -39,6 +39,17 @@ describe('FrameClock', () => {
 		expect(step(clock, 2000, 0)).toBe(MAX_STEP_SECONDS);
 	});
 
+	it('starts the sketch time at 0 again after a reset, with no time on the next frame', () => {
+		const clock = new FrameClock();
+		step(clock, 1000, 0);
+		step(clock, 1016, 0);
+		clock.reset();
+		expect(clock.now).toBe(0);
+		expect(clock.dt).toBe(0);
+		expect(step(clock, 5000, 0)).toBe(0);
+		expect(step(clock, 5016, 0)).toBeCloseTo(0.016);
+	});
+
 	it('never steps backwards', () => {
 		const clock = new FrameClock();
 		step(clock, 100, 0);

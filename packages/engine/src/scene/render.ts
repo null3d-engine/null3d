@@ -1018,6 +1018,24 @@ export class Render {
 	}
 
 	/**
+	 * @internal Removes every pass, as a scene's teardown does before it builds another. A pass that
+	 * reads another's texture goes first, so the removal repeats until none is left.
+	 */
+	removeAll(): void {
+		while (this.passes.length > 0) {
+			let removed = false;
+			for (let k = this.passes.length - 1; k >= 0; k--) {
+				try {
+					this.removePass(this.passes[k] as RenderPass);
+					removed = true;
+					break;
+				} catch {}
+			}
+			if (!removed) return;
+		}
+	}
+
+	/**
 	 * Removes a pass from the next frame on, and destroys the textures that `textures.fromPass`
 	 * made of it. Throws E1101 for a pass that was removed, and E1502 while another pass reads its
 	 * texture: remove that pass first.

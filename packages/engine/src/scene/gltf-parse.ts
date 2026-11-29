@@ -1705,9 +1705,12 @@ export function parseGltf(
 				(material.normalTexture as Entry | undefined)?.scale ?? 1,
 				`${what}'s normal scale`,
 			),
+			// Files in the wild use a strength above 1 to deepen the map. It darkens more, as three.js
+			// does, so only a negative value is refused.
 			aoMapIntensity: unit(
 				(material.occlusionTexture as Entry | undefined)?.strength ?? 1,
 				`${what}'s occlusion strength`,
+				Number.POSITIVE_INFINITY,
 			),
 			ior: indexOfRefraction(extensions.KHR_materials_ior as Entry | undefined, what),
 			specularIntensity: unit(specular.specularFactor ?? 1, `${what}'s specularFactor`),

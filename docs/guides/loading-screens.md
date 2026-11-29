@@ -30,7 +30,8 @@ The loader reports these phases, in this order:
 | --- | --- | --- |
 | Start the engine | `onProgress` reports `core-download`, `memory-wait` and `core` | `core-download` has a total while the server announces a length |
 | Download the assets | `assets.onProgress` gives the bytes loaded and the bytes expected | Has a total while the server announces a length |
-| Decode the assets | The sketch posts a phase before it decodes | Indeterminate, or a count of files that the sketch knows |
+| Decode the assets | `onProgress` reports `texture-decode` with counts, and the sketch may post a phase of its own | A count of the texture loads that started, which grows as the sketch starts more. It covers the loads of files; a texture made from data is not a load |
+| Upload the textures | `onProgress` reports `texture-upload` with counts | A count of the textures the GPU holds, out of those that decoded |
 | Build the scene | The sketch posts a phase before it creates the objects | Indeterminate, or a count of steps that the sketch knows |
 | Prepare the GPU | The sketch posts a phase before `await scene.warmUp()` | Indeterminate: the call reports no count |
 | Ready | The sketch posts its last message | The loader still waits for `engine.firstFrame` |
@@ -39,7 +40,7 @@ A determinate phase has a total, so its bar fills by the share done. An indeterm
 
 The loader hides at `engine.firstFrame`, not at the last message. The last message says that the scene is built. The promise says that the GPU has finished the first frame, so the canvas has a picture. A loader that hides at the message shows a blank canvas; [the first frame](#the-first-frame) gives the promise's failures.
 
-`onProgress` also reports `sketch` after the setup and `first-frame` when the GPU finishes the first frame. The page uses `engine.firstFrame` to hide the loader, so a handler for those stages is optional.
+`onProgress` also reports `sketch` after the setup and `first-frame` when the GPU finishes the first frame. The page uses `engine.firstFrame` to hide the loader, so a handler for those stages is optional. The `texture-decode` and `texture-upload` stages count textures rather than bytes, so a page can show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself. The upload stage can report after `engine.firstFrame`, because textures upload over the frames that follow.
 
 Two trade-offs apply. A file whose server announces no length needs a manifest or a size request for a total, which is one extra round trip. A minimum visible time holds the loader for a short moment after a fast start.
 
@@ -274,7 +275,7 @@ An asset, shader or engine failure shows the real error and a retry, and never l
 - A shader file that a pipeline needs and did not download fails the thread that draws with E1424. A GPU that is lost and not replaced fails with E1302, and a failed engine thread with E1404. `engine.onFailure` hears each of them. After E1302, E1404 or E1424 the engine draws no new frames, so destroy it before the retry.
 - A `firstFrame` rejection means that the engine stopped before its first frame. Destroy the engine, then retry.
 
-A new scene, tab or model resets the loader. When it starts a new engine, reset the phase and the bar before the start, and destroy the old engine first. Ignore a failure or a message from the old engine, so the loader never shows the previous scene's progress. The reference page tags each start with a number and checks it in the handlers.
+A new scene, tab or model resets the loader. A change of scene in the same page should call `engine.swapScene` instead of destroying the engine: [Change the scene without a cold start](#change-the-scene-without-a-cold-start) shows its loader. When the page does start a new engine, reset the phase and the bar before the start, and destroy the old engine first. Ignore a failure or a message from the old engine, so the loader never shows the previous scene's progress. The reference page tags each start with a number and checks it in the handlers.
 
 The browser tab itself is different. A hidden tab draws no frames, so `engine.firstFrame` waits until the page shows again. Keep the loader and its phase; do not restart the engine. When the page comes back, the first frame follows ([A fast start](start-time.md) gives the numbers).
 
@@ -456,6 +457,53 @@ page.onMessage(async (name, preset) => {
 ```
 
 [Quality API](../api/quality.md#switching-presets) says what the call changes. The [Island](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island), [Creek](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek) and [Skyway](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/skyway) showcases change preset from a Quality menu while the last frame stays on screen.
+
+## Change the scene without a cold start
+
+A page that switches between venues, models or sketch modules can replace the scene of a running engine. `engine.swapScene` keeps the engine's workers, core, GPU device, texture decoder and canvas, and frees the old scene before the new setup runs. The call resolves once the new scene's first frame has drawn. [Page API](../api/engine.md#change-the-scene-without-a-cold-start) gives the contract; this section shows the loader.
+
+```ts
+// page.ts
+const PHASES: Record<string, string> = {
+  prepare: 'Opening the next scene',
+  dispose: 'Closing the scene before it',
+  setup: 'Building the scene',
+  'first-frame': 'Drawing the scene',
+};
+
+async function changeScene(sketch: URL, sketchData?: unknown): Promise<void> {
+  showLoader();
+  showPhase(PHASES.prepare ?? 'Preparing the next scene');
+  try {
+    await engine.swapScene({
+      sketch,
+      sketchData,
+      onProgress: (stage, figures) => {
+        if ((stage === 'texture-decode' || stage === 'texture-upload') && figures) {
+          const verb = stage === 'texture-decode' ? 'Decoding' : 'Uploading';
+          showPhase(
+            `${verb} textures ${figures.done} of ${figures.total}`,
+            figures.total > 0 ? figures.done / figures.total : undefined,
+          );
+          return;
+        }
+        showPhase(PHASES[stage] ?? stage);
+      },
+    });
+    hideLoader(); // the new scene's first frame is on the canvas
+  } catch (error) {
+    showError(error as Error);
+  }
+}
+```
+
+The stage order is `prepare`, `dispose`, `setup`, then `first-frame`, with the texture counts during the setup. `prepare` loads the new sketch module while the old scene still draws. An abort through the call's `signal` before `dispose` keeps the old scene; a new scene is the only one after `dispose` begins, so an abort then is ignored and the swap finishes.
+
+A failure before `dispose` shows the same scene that was on screen: the module did not load, or the call was cancelled. A setup that throws frees what it made and draws an empty scene, so the loader should offer a retry or a full restart. The engine keeps running, so another `swapScene` can succeed.
+
+The texture counts can keep reporting after `swapScene` resolves, because the last textures upload over the frames that follow. Hide the loader at the promise; keep a secondary bar, or a line of text, for the remaining uploads if the scene needs them to look right.
+
+Restart the engine instead when the page needs a different engine option, such as the quality preset, the canvas, the antialias mode or the memory maximum. Restart it too when it must unload the old sketch's code or its add-ons: a swap keeps the old sketch's module loaded, and its module-level timers and listeners end only when its `onDestroy` ends them. A page that swaps through many sketches with distinct custom shaders also pays a little memory for each on the thread that draws.
 
 ## Measure the warm-up
 

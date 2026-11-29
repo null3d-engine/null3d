@@ -58,6 +58,16 @@ export class FrameClock {
 	}
 
 	/**
+	 * Starts the sketch's time at 0 again, as a scene swap does. The next step counts no time, as
+	 * after a pause.
+	 */
+	reset(): void {
+		this.now = 0;
+		this.dt = 0;
+		this.last = -1;
+	}
+
+	/**
 	 * Sets the clock for step `step` of hold mode's `steps` to `seconds`. Step 0 is the first
 	 * frame, at time 0. Each later step adds one fixed step, and the last lands on `seconds`
 	 * exactly. The time comes from the step's number, not from a sum of steps, so it never drifts.

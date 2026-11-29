@@ -2,6 +2,7 @@
 
 import type { InspectReply } from '../debug/channel';
 import type { StatsRequest } from '../debug/stats-options';
+import type { ErrorCode } from '../errors/fixes';
 import { messageOf } from '../errors/message';
 import type { PowerPreference } from '../page/capabilities';
 import type { EngineCapabilities } from '../page/engine';
@@ -17,6 +18,7 @@ import type { ReplayProgram, ReplayResult } from '../shared/recording';
 import type { WAKE } from '../shared/wake';
 import type { WgslUpdate } from '../shared/wgsl-updates';
 import type { QualityStart, QualityUpdate } from '../sketch/quality';
+import type { SceneSwapStage } from '../sketch/runner';
 
 export interface CoreHandoff {
 	build: Build;
@@ -263,6 +265,22 @@ export type WorkerReply =
 	| { type: 'replay-done'; result: ReplayResult }
 	/** The recording of the session so far, which the page saves as a file. */
 	| { type: 'recording'; bytes: Uint8Array }
+	/**
+	 * How many of the setup's texture loads have decoded, or have reached the GPU, out of the loads
+	 * that started. The counts move as loads start and finish, coalesced to a few messages a second.
+	 */
+	| { type: 'asset-progress'; phase: 'decode' | 'upload'; done: number; total: number }
+	/**
+	 * A scene swap's stage: the new sketch module loading before the old scene goes, the old scene
+	 * being freed, the new setup running, or the new scene's first frame drawing.
+	 */
+	| { type: 'swap-stage'; id: number; stage: 'prepare' | SceneSwapStage }
+	/** The new scene's first frame has drawn with its pipelines, so the swap is done. */
+	| { type: 'swap-done'; id: number }
+	/** The swap failed; the message holds the error, and the old scene may be gone. */
+	| { type: 'swap-error'; id: number; message: string; code?: ErrorCode }
+	/** The page cancelled the swap before the old scene was freed, so the old scene stays. */
+	| { type: 'swap-cancelled'; id: number }
 	/** The answer to a development build's inspection call: its value, or why it failed. */
 	| ({ type: 'inspect-reply'; id: number } & InspectReply)
 	| ({ type: 'captured' } & CapturedFrame)
@@ -295,7 +313,15 @@ export type SketchWorkerMessage =
 	 */
 	| { type: 'job-workers'; running: readonly number[] }
 	/** Ends the sketch worker's waits, where the threads wake each other with messages. */
-	| typeof WAKE;
+	| typeof WAKE
+	/**
+	 * Replaces the scene of the running engine with the one that the sketch module at `url` sets up.
+	 * The worker loads the module while the old scene runs, then frees the old scene and runs the
+	 * new setup over the same core. `data` is the new start data as JSON text.
+	 */
+	| { type: 'swap'; id: number; url: string; data?: string }
+	/** Cancels a swap that has not freed the old scene yet, which then stays. */
+	| { type: 'swap-cancel'; id: number };
 
 /** Sends a reply from a worker to the page, moving the `transfer` objects instead of copying them. */
 export function replyToPage(message: WorkerReply, transfer: Transferable[] = []): void {

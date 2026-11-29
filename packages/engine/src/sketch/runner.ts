@@ -68,11 +68,13 @@ import { GltfExtensions } from '../scene/gltf-extensions';
 import { GradeTable } from '../scene/grade-table';
 import { CoreMemory } from '../scene/memory';
 import { Post } from '../scene/post';
+import type { Prefab } from '../scene/prefab';
 import { Render } from '../scene/render';
 import { Geometry, Materials } from '../scene/resources';
 import { Camera, Light, type Object3D, Scene } from '../scene/scene';
 import { ShaderPreloads } from '../scene/shader-preloads';
 import { ShaderTemplates } from '../scene/shader-templates';
+import { TextureLoadProgress } from '../scene/texture-progress';
 import { Textures } from '../scene/textures';
 import { awaitLater } from '../shared/await-later';
 import {
@@ -173,6 +175,12 @@ const COMMAND_CAPACITY = 1 << 16;
 const MAIN_POINTER = 1;
 const MAIN_BUTTON = 1;
 
+/**
+ * The stage of a scene swap that the page reports: freeing the old scene, running the new setup,
+ * and drawing the new scene's first frame.
+ */
+export type SceneSwapStage = 'dispose' | 'setup' | 'first-frame';
+
 export interface SketchCore {
 	glue: CoreGlue;
 	memory: WebAssembly.Memory;
@@ -226,6 +234,11 @@ export interface SketchCore {
 	wantJobs(count: number): number;
 	/** Tells the page the slot in the label table of each label's id. */
 	sendLabelSlot: LabelSlotSender;
+	/**
+	 * Reports the setup's texture loads to the page as they decode and reach the GPU, coalesced, so
+	 * a host can show a finer bar than the setup's stage.
+	 */
+	textureProgress?(phase: 'decode' | 'upload', done: number, total: number): void;
 	/**
 	 * Tells the page of an error that the sketch's own code threw in a frame, once for each distinct
 	 * message. The engine keeps drawing; the page reports it through `onSketchError`, and counts the
@@ -392,6 +405,8 @@ function lazyAssets(
 	listed: () => Promise<Downloads> | undefined,
 	watching: () => boolean,
 	inOrder: boolean,
+	progress?: TextureLoadProgress,
+	prefabs?: Set<Prefab>,
 ): Assets {
 	const extensions = new GltfExtensions();
 	// The loader's file starts downloading at the first call that reads a file, or with the
@@ -404,7 +419,7 @@ function lazyAssets(
 			import('../scene/assets').then(({ Assets, Downloads }) => {
 				const make = (downloads: Downloads) => {
 					if (DEV) downloads.watch(watching);
-					return new Assets(textures, base, makers, extensions, downloads);
+					return new Assets(textures, base, makers, extensions, downloads, progress, prefabs);
 				};
 				// Without a list the loader is ready within the import's own promise steps, so its
 				// calls keep their place among the setup's other promises, as hold mode, a replay
@@ -506,6 +521,10 @@ export async function runPipelined(
 				if (change) await change;
 				continue;
 			}
+			if (sketch.swapping) {
+				await sketch.settledSwap();
+				continue;
+			}
 			const taken = Atomics.load(slots, Slot.FramesTaken);
 			if (frameAfter(Atomics.load(slots, Slot.FramesPublished), taken)) {
 				const change = slotChange(slots, Slot.FramesTaken, taken);
@@ -527,6 +546,8 @@ export class SketchRunner {
 	/** The motion preference as the sketch last saw it. */
 	private reducedMotion: number;
 	private callbacks: SketchCallbacks = {};
+	/** The setup's texture loads, while a host reads their counts. */
+	private readonly textureLoads: TextureLoadProgress | undefined;
 	/** True once the setup function has returned. */
 	private setUp = false;
 	/** The downloads of the sketch's list, once a live setup began or took them. */
@@ -702,7 +723,23 @@ export class SketchRunner {
 	/** True when the page records this session's frames and input. */
 	private readonly records: boolean;
 	/** The start data as JSON text: a replay's own, or the page's. A recording keeps it. */
-	private readonly dataText: string | undefined;
+	private dataText: string | undefined;
+	/** The start data that `ctx.data` gives the current setup, parsed once. */
+	private contextData: unknown;
+	/** The promise that `ctx.engine.firstFrame` gives the current setup. */
+	private currentFirstFrame: Promise<void> = Promise.resolve();
+	/** True while a swap frees the old scene and builds the new one, when no frame steps. */
+	private swappingNow = false;
+	/** Settles when the swap in progress has ended, which a frame loop that waits reads. */
+	private swapBarrier: Promise<void> = Promise.resolve();
+	private releaseSwapBarrier: (() => void) | undefined;
+	/**
+	 * True while a swap's first frame has not drawn, when the frame step must not resolve the
+	 * sketch's `engine.firstFrame` on an earlier frame's completion.
+	 */
+	private waitingSwapFirstFrame = false;
+	/** The models that this session's loads made, which a teardown destroys. */
+	private readonly swapPrefabs = new Set<Prefab>();
 	/**
 	 * True when the session runs fixed frames rather than the page's: hold mode, which steps to a
 	 * time, or a replay, which steps through a recording.
@@ -809,6 +846,7 @@ export class SketchRunner {
 		}
 		this.reducedMotion = Atomics.load(slots, Slot.ReducedMotion);
 		this.input = new InputReader(sketch.control, sketch.keyCodes);
+		if (sketch.textureProgress) this.textureLoads = new TextureLoadProgress(sketch.textureProgress);
 		const textures = new Textures(
 			this.core,
 			sketch.sendImage,
@@ -820,6 +858,7 @@ export class SketchRunner {
 			device.derivedCache,
 			() => this.quality.own('textureMemoryMiB'),
 			post,
+			this.textureLoads,
 		);
 		// The core takes every texture setting of the preset before the setup runs, so a sketch's own
 		// budget wins until the setting changes. The page applies the settings it owns.
@@ -1001,16 +1040,22 @@ export class SketchRunner {
 			this.inspect = (call, args) => channel.inspect(call, args);
 		}
 		const holdsFrames = this.holdsFrames;
+		this.contextData = this.dataText === undefined ? undefined : JSON.parse(this.dataText);
+		const runner = this;
+		const firstFrame = this.armFirstFrame();
+		this.currentFirstFrame = firstFrame;
 		this.context = {
-			data: this.dataText === undefined ? undefined : JSON.parse(this.dataText),
+			get data() {
+				return runner.contextData;
+			},
 			time: this.time,
 			engine: {
 				viewport: this.viewport,
 				capabilities: sketch.capabilities,
 				held: this.holdsFrames,
-				firstFrame: new Promise<void>((resolve) => {
-					this.firstFrameReached = resolve;
-				}),
+				get firstFrame() {
+					return runner.currentFirstFrame;
+				},
 			},
 			scene,
 			materials,
@@ -1023,6 +1068,8 @@ export class SketchRunner {
 				() => this.listed,
 				() => this.watchesLoads,
 				this.holdsFrames,
+				this.textureLoads,
+				this.swapPrefabs,
 			),
 			input: this.input,
 			post: this.post,
@@ -1082,6 +1129,7 @@ export class SketchRunner {
 	 */
 	async setup(sketch: SketchDefinition): Promise<void> {
 		const { options } = sketch;
+		this.textureLoads?.begin();
 		try {
 			// The page's switch keeps no data, whatever store the sketch names. A store set here is
 			// ready before the setup's first load.
@@ -1134,6 +1182,191 @@ export class SketchRunner {
 			// add-ons now.
 			if (DEV) this.stopAddonNotes?.();
 			throw error;
+		} finally {
+			this.textureLoads?.end();
+		}
+	}
+
+	/** True while a scene swap frees the old scene and builds the new one, when no frame steps. */
+	get swapping(): boolean {
+		return this.swappingNow;
+	}
+
+	/** Settles when the swap in progress has ended, or at once when none runs. */
+	async settledSwap(): Promise<void> {
+		await this.swapBarrier;
+	}
+
+	/**
+	 * Replaces the scene in place: frees everything the old setup made, then runs `sketch`'s setup
+	 * over the same engine core, GPU device and managers, and resolves once the new scene's first
+	 * frame has drawn with every pipeline built. The definition must have loaded already, so its
+	 * download fails before the old scene goes. A swap refused or cancelled before this call leaves
+	 * the old scene untouched. A setup that throws leaves no scene: what it made is freed, the
+	 * frame loop draws the empty scene, and the error rejects the call.
+	 */
+	async swap(
+		sketch: SketchDefinition,
+		dataText: string | undefined,
+		hooks: { stage(stage: SceneSwapStage): void },
+	): Promise<void> {
+		if (this.swappingNow)
+			throw new EngineError(
+				'E1427',
+				'engine.swapScene() found another swap of this engine still running. Wait for the one before it to settle.',
+			);
+		if (this.holdsFrames || this.records || this.replayProgram !== undefined)
+			throw new EngineError(
+				'E1427',
+				'engine.swapScene() cannot replace the scene of hold mode, a replay or a recording, whose scene is the one that the hold, the replay or the recording draws.',
+			);
+		if (this.checking)
+			throw new EngineError(
+				'E1427',
+				'engine.swapScene() cannot replace the scene while the preset check measures it. Wait for engine.presetChecked, then swap.',
+			);
+		if (Atomics.load(this.sketch.control.slots, Slot.Paused) !== 0)
+			throw new EngineError(
+				'E1427',
+				'engine.swapScene() cannot replace the scene while the engine is paused, because the new scene needs a frame to draw. Call engine.setPaused(false), then swap.',
+			);
+		this.swappingNow = true;
+		this.swapBarrier = new Promise<void>((resolve) => {
+			this.releaseSwapBarrier = resolve;
+		});
+		try {
+			// The drawing thread must take the last frame that the old scene recorded before its
+			// resources go, so it never reads a list that names freed objects.
+			await this.waitForLastFrame();
+			hooks.stage('dispose');
+			this.disposeScene();
+			hooks.stage('setup');
+			this.prepareSwap(dataText);
+			await this.runSwapSetup(sketch);
+			hooks.stage('first-frame');
+			if (!(await this.drawSetupFrame()))
+				throw new EngineError('E1420', 'a call reached the engine after it stopped.');
+			// The setup frame is the new scene's first: wait until the thread that draws built every
+			// pipeline that it needs, so the picture is complete when the swap resolves.
+			await reached(this.sketch.control.slots, Slot.PipelinesBuilt, this.recorded.frame);
+			this.waitingSwapFirstFrame = false;
+			this.reachFirstFrame();
+		} catch (error) {
+			// A setup that failed leaves no half-built scene: free what it made and draw nothing.
+			try {
+				this.disposeScene();
+				// Draw the empty scene once, so the canvas does not keep the half-built picture, or the
+				// old scene's, after the swap failed.
+				await this.drawSetupFrame();
+			} catch (teardown) {
+				console.error(teardown);
+			}
+			this.setUp = false;
+			this.waitingSwapFirstFrame = false;
+			throw error;
+		} finally {
+			this.swappingNow = false;
+			const release = this.releaseSwapBarrier;
+			this.releaseSwapBarrier = undefined;
+			release?.();
+		}
+	}
+
+	/** Waits until the drawing thread has taken the frame that was published last. */
+	private async waitForLastFrame(): Promise<void> {
+		const { slots } = this.sketch.control;
+		if (Atomics.load(slots, Slot.Running) === 0) return;
+		await reached(slots, Slot.FramesTaken, Atomics.load(slots, Slot.FramesPublished));
+	}
+
+	/**
+	 * Frees the current setup's scene while its callbacks still work: its own `onDestroy` first,
+	 * then its objects and passes, then the meshes, materials, models and textures that no object
+	 * uses any more.
+	 */
+	private disposeScene(): void {
+		try {
+			this.callbacks.onDestroy?.();
+		} catch (error) {
+			console.error(error);
+		}
+		this.callbacks = {};
+		this.setUp = false;
+		this.messageHandlers.clear();
+		this.preferenceHandlers.clear();
+		this.quality.handlers.clear();
+		if (DEV) {
+			this.stopAddonNotes?.();
+			this.stopAddonNotes = undefined;
+		}
+		this.watchesLoads = false;
+		this.textureLoads?.abandon();
+		this.ui.clear();
+		this.render.removeAll();
+		this.context.scene.destroyContents();
+		for (const prefab of [...this.swapPrefabs]) {
+			if (!prefab.live) continue;
+			try {
+				prefab.destroy();
+			} catch (error) {
+				console.error(error);
+			}
+		}
+		this.swapPrefabs.clear();
+		this.context.geometry.destroyAll('geometry.destroy');
+		this.context.materials.destroyAll();
+		this.textures.destroyAll();
+		this.context.scene.stopPicks();
+		this.render.stopReads();
+		this.listed = undefined;
+	}
+
+	/** Starts the new setup's sketch time, first frame and data, before its setup runs. */
+	private prepareSwap(dataText: string | undefined): void {
+		this.dataText = dataText;
+		this.contextData = dataText === undefined ? undefined : JSON.parse(dataText);
+		this.currentFirstFrame = this.armFirstFrame();
+		this.waitingSwapFirstFrame = true;
+		this.time.now = 0;
+		this.time.dt = 0;
+		this.time.frame = 0;
+		this.time.held = false;
+		this.time.drawn = true;
+		this.recorded.held = false;
+		this.input.reset();
+		this.input.resetActions();
+		this.clock.reset();
+		this.setupFrames = Promise.resolve(this.recorded.frame);
+		this.setUp = false;
+	}
+
+	/**
+	 * Runs the new sketch's setup over the managers that the old scene used, without the preset
+	 * check, a hold or a replay. Its options' fixed step, lowest tier and download list apply as a
+	 * start's do.
+	 */
+	private async runSwapSetup(sketch: SketchDefinition): Promise<void> {
+		const { options } = sketch;
+		this.textureLoads?.begin();
+		try {
+			this.fixed = new FixedClock(options.fixedRate, options.maxFixedSteps);
+			this.governor.setLowestTier(options.lowestTier !== false);
+			if (options.downloads !== undefined) {
+				const { pageUrl, listed = {} } = this.sketch;
+				listedAddresses(options.downloads, pageUrl);
+				startListedFiles(listed, sketch, pageUrl);
+				this.listed = listed.downloads;
+			}
+			this.record.markSetupStart();
+			const growing = performance.now();
+			if (DEV) this.watchesLoads = options.serialLoadWarning !== false;
+			this.callbacks = (await sketch.setup(this.context)) ?? {};
+			if (DEV) this.watchesLoads = false;
+			this.record.markSetupDone(performance.now() - growing);
+			await this.setupFrames;
+			this.setUp = true;
+		} finally {
+			this.textureLoads?.end();
 		}
 	}
 
@@ -1215,6 +1448,16 @@ export class SketchRunner {
 			},
 			checkStart(quality.preset, this.setupRefreshHz, maxTargetFps, this.sketch.quality.resume),
 		);
+	}
+
+	/** Makes the promise that the current setup's `ctx.engine.firstFrame` gives, and returns it. */
+	private armFirstFrame(): Promise<void> {
+		let reached: () => void = () => {};
+		const promise = new Promise<void>((resolve) => {
+			reached = resolve;
+		});
+		this.firstFrameReached = reached;
+		return promise;
 	}
 
 	/** Resolves the sketch's `engine.firstFrame`, once. */
@@ -1772,7 +2015,12 @@ export class SketchRunner {
 	step(timestamp: number): number {
 		// A live sketch's `firstFrame` resolves at the first step after the GPU finished the first
 		// frame, which the thread that draws records; the check ends once it has.
-		if (this.firstFrameReached !== undefined && !this.holdsFrames && this.record.firstFrameDone)
+		if (
+			this.firstFrameReached !== undefined &&
+			!this.holdsFrames &&
+			!this.waitingSwapFirstFrame &&
+			this.record.firstFrameDone
+		)
 			this.reachFirstFrame();
 		const resumes = Atomics.load(this.sketch.control.slots, Slot.Resumes);
 		this.resumed = this.resumes >= 0 && resumes !== this.resumes;
@@ -2370,6 +2618,7 @@ export class SketchRunner {
 		// The texture memory budget dropped levels or asks for some again: the loads again start
 		// now, and the quality change handlers hear of it in the next frame.
 		if (this.textures.pollBudget()) this.quality.governed();
+		if (this.textureLoads?.uploading) this.textures.pollProgress();
 		const built = Atomics.load(slots, Slot.PipelinesBuilt);
 		const joinFailed = Atomics.exchange(slots, Slot.JoinFailed, 0);
 		if (joinFailed !== 0) this.post.dropJoin(joinFailed);

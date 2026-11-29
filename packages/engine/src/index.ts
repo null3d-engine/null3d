@@ -63,8 +63,10 @@ export type {
 	EngineMode,
 	EngineOptions,
 	RenderFallback,
+	SceneSwapOptions,
 	StartupProgress,
 	StartupStage,
+	SwapStage,
 } from './page/engine';
 export { createEngine } from './page/engine';
 export type {

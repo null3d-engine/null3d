@@ -24,6 +24,7 @@ import type { CoreMemory } from './memory';
 import type { Prefab } from './prefab';
 import type { Geometry, Material, Materials, MeshGeometry } from './resources';
 import type { Scene } from './scene';
+import type { TextureLoadProgress } from './texture-progress';
 import type { Texture, TextureColorSpace, TextureOptions, Textures } from './textures';
 
 /**
@@ -260,6 +261,13 @@ export class Assets {
 		private readonly extensions = new GltfExtensions(),
 		/** The downloads, which may have started before the loader, for the sketch's list. */
 		private readonly downloads = new Downloads(base),
+		/** The setup's texture loads, which this reports to the host as they decode. */
+		private readonly progress?: TextureLoadProgress,
+		/**
+		 * The models that loads made, which a scene's teardown destroys after its copies. A runner
+		 * that never swaps leaves it out.
+		 */
+		private readonly prefabs?: Set<Prefab>,
 	) {
 		// The cache's code loads with the loader's file. A sketch that passes a store of its own,
 		// or turns the cache off, keeps that answer.
@@ -281,17 +289,24 @@ export class Assets {
 	async loadTexture(url: string | URL, options: LoadTextureOptions = {}): Promise<Texture> {
 		const call = 'assets.loadTexture';
 		const address = this.resolve(url);
-		const blob = await this.downloads.load(address, call);
-		const texture = (await isKtx2(blob))
-			? await loadKtx2(this.textures, blob, address, options, call)
-			: this.textures.fromImage(
-					await decode(blob, address, options, call, this.textures.maxSize),
-					options,
-					options.premultipliedAlpha ? 1 : 0,
-					call,
-				);
-		this.reloadsFrom(texture, { url: address }, options, call);
-		return texture;
+		this.progress?.expect();
+		try {
+			const blob = await this.downloads.load(address, call);
+			const texture = (await isKtx2(blob))
+				? await loadKtx2(this.textures, blob, address, options, call)
+				: this.textures.fromImage(
+						await decode(blob, address, options, call, this.textures.maxSize),
+						options,
+						options.premultipliedAlpha ? 1 : 0,
+						call,
+					);
+			this.progress?.decodedTexture(texture);
+			this.reloadsFrom(texture, { url: address }, options, call);
+			return texture;
+		} catch (error) {
+			this.progress?.failedTexture();
+			throw error;
+		}
 	}
 
 	/**
@@ -367,10 +382,11 @@ export class Assets {
 			() => {},
 		);
 		const [file, gltf] = await Promise.all([this.downloads.load(address, call), loader]);
-		return gltf.loadGltf(
+		const prefab = await gltf.loadGltf(
 			{
 				...makers,
 				textures: this.textures,
+				textureProgress: this.progress,
 				download: (at, during) =>
 					this.downloads.file(rewritten(at, address, options, during), during),
 				decode: (blob, at, colorSpace, during) =>
@@ -393,6 +409,8 @@ export class Assets {
 			call,
 			options,
 		);
+		this.prefabs?.add(prefab);
+		return prefab;
 	}
 
 	/**
@@ -425,25 +443,33 @@ export class Assets {
 				`${call}() got ${String(urls)}, which takes the addresses of six images: +X, -X, +Y, -Y, +Z and -Z.`,
 			);
 		const limit = Math.min(this.textures.maxSize, CUBE_FACE_LIMIT);
-		const faces = await Promise.all(
-			urls.map(async (url) => {
-				const address = this.resolve(url);
-				const blob = await this.downloads.load(address, call);
-				// A face keeps its first row at the top, as three.js uploads a cube texture's images.
-				return decode(blob, address, { flipY: false }, call, limit);
-			}),
-		);
-		const size = (faces[0] as ImageBitmap).width;
-		const odd = faces.findIndex((face) => face.width !== size || face.height !== size);
-		if (odd >= 0) {
-			const face = faces[odd] as ImageBitmap;
-			for (const image of faces) image.close();
-			throw new EngineError(
-				'E1412',
-				`${call}() got a face of ${face.width} x ${face.height} pixels at ${urls[odd]}, after a first face of ${size} x ${(faces[0] as ImageBitmap).height}. Give six square faces of one size.`,
+		this.progress?.expect();
+		try {
+			const faces = await Promise.all(
+				urls.map(async (url) => {
+					const address = this.resolve(url);
+					const blob = await this.downloads.load(address, call);
+					// A face keeps its first row at the top, as three.js uploads a cube texture's images.
+					return decode(blob, address, { flipY: false }, call, limit);
+				}),
 			);
+			const size = (faces[0] as ImageBitmap).width;
+			const odd = faces.findIndex((face) => face.width !== size || face.height !== size);
+			if (odd >= 0) {
+				const face = faces[odd] as ImageBitmap;
+				for (const image of faces) image.close();
+				throw new EngineError(
+					'E1412',
+					`${call}() got a face of ${face.width} x ${face.height} pixels at ${urls[odd]}, after a first face of ${size} x ${(faces[0] as ImageBitmap).height}. Give six square faces of one size.`,
+				);
+			}
+			const texture = this.textures.fromCubeImages(faces, call);
+			this.progress?.decodedTexture(texture);
+			return new Cubemap(texture, size);
+		} catch (error) {
+			this.progress?.failedTexture();
+			throw error;
 		}
-		return new Cubemap(this.textures.fromCubeImages(faces, call), size);
 	}
 
 	/**

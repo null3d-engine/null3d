@@ -378,6 +378,8 @@ The files that the setup loads start sooner when `defineSketch`'s `downloads` op
 
 A download that fails counts as finished too, so a loading bar reaches its end. It counts the bytes its response announced, or one byte when it announced none. Each call names the address whose bytes moved. The files of the download list count too, also the bytes that arrived before the setup added the handler.
 
+`onProgress` counts downloads, not decodes. The engine also reports a setup's texture decodes and uploads through `createEngine`'s `onProgress`, as `texture-decode` and `texture-upload` with counts in textures. A page that shows "Decoding textures 37 of 69" needs no counter of its own. The same counts arrive during a scene swap through `engine.swapScene`'s `onProgress`.
+
 ```ts
 assets.onProgress((loaded, total, url) => page.post('loading', { loaded, total, url }));
 await assets.preload(['/tex/a.png', '/tex/b.png', '/tex/c.png']);

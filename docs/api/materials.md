@@ -77,7 +77,7 @@ Roughness and metalness.
 | `bumpScale` | A finite number | 1 | How strongly the bump map bends normals. Negative values turn bumps into dents |
 | `displacementScale` | A finite number | 1 | How far the displacement map's white moves a vertex, in the mesh's units |
 | `displacementBias` | A finite number | 0 | How far the displacement map moves every vertex, added to its height's share |
-| `aoMapIntensity` | 0 to 1 | 1 | How much the occlusion map darkens ambient light |
+| `aoMapIntensity` | 0 or more | 1 | How much the occlusion map darkens ambient light |
 | `lightMapIntensity` | 0 or more | 1 | The factor of the light map's light |
 | `lightMapOffset` | Two numbers | `[0, 0]` | Where the light map's texture coordinates start. It is fixed when the material is created |
 | `lightMapRepeat` | Two numbers | `[1, 1]` | How the light map's texture coordinates stretch. It is fixed when the material is created |

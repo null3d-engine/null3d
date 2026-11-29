@@ -476,6 +476,15 @@ describe('materials, textures and lights', () => {
 		return b;
 	}
 
+	test('takes an occlusion strength above 1, as files in the wild use', () => {
+		for (const strength of [1.5, 1.6, 2]) {
+			const builder = texturedBuilder();
+			const material = builder.json.materials[0] as { occlusionTexture: { strength: number } };
+			material.occlusionTexture.strength = strength;
+			expect(parse(builder.glb()).materials[0]?.aoMapIntensity).toBe(strength);
+		}
+	});
+
 	test('a material becomes the engine options, with its maps as texture uses', () => {
 		const data = parse(texturedBuilder().glb());
 		const [painted, unlit] = data.materials;

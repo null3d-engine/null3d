@@ -552,6 +552,13 @@ const DOCS = {
 		example:
 			'E1426: engine.requestPointerLock() was called on an engine started with input: false, which reads no pointer movement.',
 	},
+	E1427: {
+		title: 'Scene swap refused',
+		cause:
+			"engine.swapScene() was called when the engine could not replace its scene: another swap of the engine still ran, the engine was paused, the preset check still measured the scene, or the engine ran hold mode, a replay or a recording, whose scene is the one it draws. A swap also fails when the new sketch's setup throws; the engine then draws an empty scene, and the call rejects with the setup's error.",
+		example:
+			'E1427: engine.swapScene() found another swap of this engine still running. Wait for the one before it to settle.',
+	},
 	E1430: {
 		title: 'Too many reflection probes',
 		cause:
