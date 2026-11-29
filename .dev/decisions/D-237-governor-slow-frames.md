@@ -2,11 +2,15 @@
 
 Status: decided, and every rule built. Rules 1, 2 and 3 are in `packages/engine/src/quality/governor.ts`. `page/capabilities.ts` reads the software renderer's name, and `sketch/runner.ts` gives it to the governor. Rule 2 is task M3-R2. Rules 1 and 3 are task M3-R20, with the page test in every thread mode and the governor's stress test. Tasks: M3-R2, M3-R20.
 
-Summary: The governor counts a gap between frames as a pause only while no frame was drawing, and a held frame counts as a frame of its length. A step down whose frames come a tenth slower is undone, and its level closes for a wait that starts at 10 s. A device that draws on the CPU keeps the whole render scale once a step below it does not pay.
+Rule 4 is built in the same file. It came from CI's memory test, whose pages kept a render scale below the whole for life. The owner may revisit it.
+
+Summary: The governor counts a gap between frames as a pause only while no frame was drawing, and a held frame counts as a frame of its length. A step down whose frames come a tenth slower is undone, and its level closes for a wait that starts at 10 s. A device that draws on the CPU keeps the whole render scale once a step below it does not pay. A held frame of the start or of a load is a pause.
 
 ## Question
 
 With D-236's faster final pass, the pixel ratio test of `tests/image/resize.spec.ts` fails on CI's software GPU. A resize back at the screen's ratio of 2 waits past its 30 s. One runner timed browser shard 30 at the commit before D-236 and at the commit after, in turn. It logged the page's render scale and frame rate once a second. Why does the faster commit make this test slower, when its shard runs faster as a whole?
+
+Later, the memory test of `tests/image/destroy-memory.spec.ts` loads and destroys models 400 times. On CI's software GPU, about one page in five kept a render scale of 0.95 for its whole life, and took two to four times as long. Why did rule 2 not take that step back?
 
 ## Data
 
@@ -27,6 +31,19 @@ Each of the ten tests at 16628a5dd stepped to 0.95 once and never stepped again.
 
 How the data was produced: a patch to the resize page made the quality sketch post `quality.renderScale`, its frame rate and its longest frame once a second. The test wrote them beside the time of each resize. The page used the build files of each commit's own CI run, 40019735250 and 40022423739.
 
+### The held frames of the start
+
+Trials on branch `ci/governor-trial`, which never lands, ran the memory test alone in each of 20 CI jobs, with the governor on. Each run drew 40 pages, on both GPU paths, each first in a fresh browser. A log in the governor recorded each step down with the frames that gave it, each trial's verdict, and the scene's loading state.
+
+| Run | Governor | Pages kept below the whole scale | Seconds a round, WebGPU | Seconds a round, WebGL2 |
+| --- | --- | --- | --- | --- |
+| 46289273975 | main's | 8 of 40 | 0.23 to 0.34, and 0.59 to 1.52 in the 6 kept below | 0.19 to 0.23, and 0.55 to 0.56 in the 2 kept below |
+| 46291501310 | the grace and the load's end rules of rule 4 | 0 of 40 | 0.21 to 0.34 | 0.18 to 0.24 |
+| 46292638314 | the above, with the load's end on every window too | 2 of 40 | 0.23 to 0.43, and 0.62 and 0.83 in 2 whose trials waited on loads | 0.18 to 0.33, and 0.56 in 1 |
+| 46294727813 | rule 4 | 0 of 40 | 0.28 to 0.34 | 0.21 to 0.24 |
+
+Two other runs held the scale with the governor off. At 0.95, 20 of 20 pages were slow (run 46286548419). At the whole scale, 20 of 20 were normal (run 46286346007).
+
 ## Findings
 
 - Without rule 1, `GovernorLoop.frame` starts the windows again when a frame comes `GAP_MS` or more after the one before (`packages/engine/src/quality/governor.ts`). That is half a second, and the rule is right after a pause in play. But a gap alone cannot tell a pause from a frame that took that long. So a page below about two frames a second is never judged. It never steps down, and once it is there, it never steps up.
@@ -34,6 +51,11 @@ How the data was produced: a patch to the resize page made the quality sketch po
 - The step to 0.95 turns on the two-step pass. On the software GPU, its upscale costs several times what a twentieth of the canvas's width and height saves. Without rule 2, the governor assumes that each step down makes the frames cheaper, and it never checks that a step helped. Its steps up are on trial (`FAILED_RAISE_MS`), and without rule 2 its steps down are not.
 - CI's software GPU shows the fault, and it stands for the case that matters to users: a browser that draws on its software renderer, as Chrome does where it blocks a GPU. The same trap also waits on any device where one step costs more than it saves.
 - The resize test checks buffer sizes, which no render scale changes. So it keeps the whole scale and turns the governor off, and the rules below deal with the fault itself.
+- In each of the 8 pages that main's governor kept below the whole scale, the first step came from one held frame of 0.75 to 2.3 s. That frame filled the second that the step judged, so it was the trial's reference. The next second at 0.95 averaged 0.12 to 1.0 s, shorter than it, so the trial passed. Yet the two-step upscale made the frames of play two to four times slower.
+- The step to 0.90 then failed, rule 3 closed the scale, and the undo left it at 0.95. In the other 32 pages the first trial failed, and the scale closed at the whole.
+- Five of those 8 held frames began in the grace after the first frame. The grace kept back every window that ended in it, but it judged a held frame that ended after it as a whole. Two began while textures waited to upload, and the check at the gap's end came after the load had ended. One began at the frame that saw the load end, which carries the finished uploads.
+- With the grace rule and the check at the gap's end (run 46291501310), 17 WebGPU pages still stepped first from a held frame, of 0.75 to 1.33 s. Each of the 17 began at the frame that saw the load end. The thread that draws was building pipelines at only 1 of them.
+- The memory test loads textures in every round. With the load's end applied to every window as well (run 46292638314), most windows fell in a load, and a window of a load started the windows again without checking a step's trial. So 21 of 40 pages kept a step on trial for 6 to 326 s, and 2 never decided it and ended at 0.95. In run 46291501310 no trial took over 6 s.
 
 ## Decision
 
@@ -49,16 +71,28 @@ How the data was produced: a patch to the resize page made the quality sketch po
 
    The first step below the whole scale is tried, since only a measurement says whether it pays. When the trial takes it back, the render scale closes for the page's life. A software renderer whose step pays keeps walking down, and the levels below it stay open.
 
+4. The frames of the start and of a load are pauses. A held frame that began before the governor judges frames, in the grace after the first frame or in the settle time after a step, starts the windows again, as a window there does. So does a held frame that began while the scene loaded or at the frame that saw the load end. A window while the scene loads is a pause too, so a step on trial still ends at the trial's bound. The trial of a step then compares frames of play with frames of play. Rules 2 and 3 stand as they were. The owner may revisit this rule.
+
 Rule 1 rests on the busy time telling a slow frame from a pause in every thread mode. The modes are pipelined, low latency, single-threaded, drawing on the main thread, and the sketch on the main thread. A worker that draws into the canvas reports its time differently from one that hands the frame back. The trap page below checks every mode. Without that proof, rule 2 would hold alone, with its rule for a trial in which no second is judged.
 
 ## Options rejected
 
 A bound on the step in time alone. A scale below the whole that lasts longer than the window that justified it, with no gain in frame time, steps back, and the scene never steps down again. But the comparison needs the frame times that rule 1 makes visible, so a time bound alone cannot see the gain. A scene can also grow heavier later, when a step down would help. A floor whose wait grows fits a real GPU better than a ban for the scene's life. The software renderer closes the scale, because there the upscale's cost is a property of the device and not of the scene.
 
+A software device that never steps below the whole scale. It would end the trap on CI, but it would replace rule 3's measured policy with a new one, and the fault lay in what the measurement compared, not in the policy.
+
+A trial against the shortest or the median of the recent seconds. Before the first step the page has judged no second of play, so the start's frames are all there is to compare with.
+
+A longer grace. On CI's runners the start lasted about 2.4 s after the first frame on WebGL2 and up to 8 s on WebGPU. A fixed time long enough for the slowest would leave a fast device without the governor for seconds, and a load later in play would still give a step.
+
+Pipeline builds as a load. The thread that draws was building pipelines at 1 of the 17 held frames that gave a first step in run 46291501310, and the load's end explains all 17.
+
+The load's end on every window, not only on held frames. In a scene that loads in every round, it left most windows unjudged and kept steps on trial for minutes (run 46292638314). Only a held frame can give a step on its own, so only a held frame needs the rule.
+
 ## Tests
 
 - Unit tests in `packages/engine/src/quality/governor.test.ts`:
-  - Frames 3.3 s apart with a busy GPU are judged, and step down.
+  - Frames 3.3 s apart with a busy GPU are judged, and step down. The frame that began in the grace is not; the one after it is.
   - A gap of 3.3 s with an idle GPU still starts the windows again, so a pause stays a pause.
   - A single held frame under a second takes no step, since the fast windows of that second save it.
   - A step down is taken back at the first held frame after it, before the trial's time runs out.
@@ -72,6 +106,12 @@ A bound on the step in time alone. A scale below the whole that lasts longer tha
   - A step down whose next second is no slower is kept.
   - A step into a level that held sets its wait to the shortest again.
   - A step down after which no second of frames is judged before the trial ends is undone.
+  - A held frame of the start takes no step, so the step goes on trial against frames of play. On a software device whose step doubles the frame time, the trial takes it back and the scale stays whole.
+  - No held frame while the scene loads, nor one that began while it loaded or at the frame that saw it end, takes a step; the next held frame does.
+  - A held frame that began while the scene loaded, and ended after it, takes no step.
+  - A step on trial when the scene starts to load comes back at the trial's bound, with no second judged.
+- The memory test's trials on CI (the data above). With rule 4 (run 46294727813), every page's first step came from frames of play, against a second of 18 to 96 ms, and no trial lasted over 4.5 s. Each of the 40 trials failed, 3 on a slower second and 37 at the bound while textures loaded, and the scale closed at the whole.
+- The governor's stress test on the Mac's GPU with rule 4, in a quiet slot of the job queue. The hold stage passed on both GPU paths: the render scale fell until the frames held their rate. The walk stage failed on both paths, with an extra undo and retake of its first budget step. Main's governor failed the walk the same way, with the same steps, in the next quiet slot, so that failure is not rule 4's.
 - The trap page (`tests/pages/governor-trap.ts`, `tests/image/governor-trap.spec.ts`): a light scene whose canvas the page tunes until its whole scale draws over the target rate. It runs in every thread mode, on both GPU paths of a software renderer. The governor must step below the whole scale once, judge the slow frames after it, and return to the whole scale without another step down.
 
   All ten runs passed on the Mac's software renderer, in 5.7 minutes. The canvas tuned to 2560 by 1440 pixels. There the whole scale drew 4.5 to 9.9 frames a second, or 101 to 223 ms a frame. The governor stepped about 3 s after it came on. The first frame after the step took 1.25 to 2.42 s, so each trial read a held frame rather than a judged second. The frame counts agree: the return came two or three sketch frames after the step. No run stepped below 0.95, and none changed the scale again in the 16 s that followed.
@@ -93,4 +133,5 @@ No sooner return would change what the user sees: the next frame cannot begin be
 
 - Rule 1 changes `GovernorLoop.frame`, which measures the longest busy time of the frames that finished in a gap, and reads a frame presented with no completion after it as a held frame. It also changes `Governor.gap`, which judges a held frame as the windows it spans, and takes a resume of the page for a pause. `SketchRunner` passes the page's resume count to the loop. A held frame after a step down fails the trial at once, before any further step. Ten unit tests in `governor.test.ts` check rules 1 and 3, beside the six of the trial.
 - Rule 3 adds `Governor.setSoftware` and the whole scale's closure in `Governor.lower` and `Governor.undoLower`, the name test in `shared/software.ts`, and the device flag that `page/limits.ts` and `sketch/runner.ts` carry to the governor. The draw-path probe reads the same name test, so one place decides what a software renderer is.
+- Rule 4 changes `Governor.gap`, which compares a held frame's start with the time from which the governor judges, and `GovernorLoop.frame`, which reads the scene's loading at every frame and keeps it for the two frames after. Four unit tests check it, and one test of rule 1 now judges the frame after the grace. A window while the scene loads now goes through `Governor.gap` as a pause, so the trial's bound applies there.
 - `.dev/implementation-notes.md` describes the gap rule in its governor paragraph.
