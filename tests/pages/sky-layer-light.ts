@@ -17,7 +17,7 @@ const ROUGH: [number, number] = [1.2, 0];
 const CAPTURES = 32;
 /** A pixel of the sky alone, above the spheres, which the layer covers as soon as it draws. */
 const SKY: [number, number] = [20, 20];
-/** How long the page waits for the sketch to report what it draws with. */
+/** How long the page waits, after its last capture, for the sketch's answers about what it draws with. */
 const STATE_WAIT_MS = 5000;
 
 /** The pixel of a point of the spheres' plane. */
@@ -72,24 +72,22 @@ run('sky-layer-light', async () => {
 			: 'none',
 		thread: `${engine.mode.renderThread}, ${engine.mode.latency}`,
 	};
+	// The page asks for the sketch's state without waiting for it, so the captures and the layer's
+	// arrival keep their timing. The sketch takes its messages in order, so each answer shows its
+	// state just before the message that follows it, and the page waits for the answers at the end.
 	const states: string[] = [];
-	const state = async (when: string) => {
-		const answer = await new Promise<unknown>((resolve) => {
-			const off = engine.onSketchMessage((name, data) => {
-				if (name !== 'state') return;
-				clearTimeout(timer);
-				off();
-				resolve(data);
-			});
-			const timer = setTimeout(() => {
-				off();
-				resolve('no answer');
-			}, STATE_WAIT_MS);
-			engine.postToSketch('state');
-		});
-		states.push(`${when}: ${JSON.stringify(answer)}`);
+	let asked = 0;
+	let allAnswered = () => {};
+	const offState = engine.onSketchMessage((name, data) => {
+		if (name !== 'state') return;
+		states.push(JSON.stringify(data));
+		if (states.length === asked) allAnswered();
+	});
+	const state = (when: string) => {
+		asked++;
+		engine.postToSketch('state', when);
 	};
-	await state('start');
+	state('start');
 	const frames: Capture[] = [];
 	const capture = async (stretch: number, frame: number) => {
 		const { width, height, pixels, frame: engineFrame } = await engine.captureFrame();
@@ -105,13 +103,20 @@ run('sky-layer-light', async () => {
 		progress(`stretch ${stretch}, capture ${frame}`);
 	};
 	for (let k = 0; k < CAPTURES; k++) await capture(0, k);
-	await state('before the layer');
+	state('before the layer');
 	engine.postToSketch('layer');
 	for (let k = 0; k < CAPTURES; k++) await capture(1, k);
-	await state('with the layer');
+	state('with the layer');
 	engine.postToSketch('clear');
 	for (let k = 0; k < CAPTURES; k++) await capture(2, k);
-	await state('after the layer');
+	state('after the layer');
+	if (states.length < asked)
+		await new Promise<void>((resolve) => {
+			allAnswered = resolve;
+			setTimeout(resolve, STATE_WAIT_MS);
+		});
+	offState();
+	if (states.length < asked) states.push(`${asked - states.length} of ${asked} without an answer`);
 	await engine.destroy();
 	return { tier: engine.capabilities.tier, frames, start, states };
 });

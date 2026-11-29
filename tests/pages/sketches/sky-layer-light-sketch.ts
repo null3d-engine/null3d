@@ -38,7 +38,7 @@ export default defineSketch(async ({ scene, assets, geometry, materials, post, p
 	scene.createMesh({ mesh: sphere, material: mirror, position: [-1.2, 0, 0] });
 	scene.createMesh({ mesh: sphere, material: rough, position: [1.2, 0, 0] });
 	let installed = false;
-	page.onMessage((name) => {
+	page.onMessage((name, data) => {
 		if (name === 'layer' && !installed) {
 			// A layer that stands still: its map fills once, when the layer arrives.
 			scene.setSkyLayer(DESCRIPTION, { wgsl: layer, refresh: 0 });
@@ -48,6 +48,7 @@ export default defineSketch(async ({ scene, assets, geometry, materials, post, p
 			installed = false;
 		} else if (name === 'state') {
 			page.post('state', {
+				when: data,
 				preset: quality.preset,
 				renderScale: quality.renderScale,
 				antialias: quality.settings.antialias,
