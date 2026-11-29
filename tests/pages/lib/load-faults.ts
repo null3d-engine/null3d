@@ -27,11 +27,14 @@ export function missingExport(message: string): MissingExport | undefined {
 	return { url: match[1] as string, name: match[2] as string };
 }
 
-/** Whether a module's text, as the dev server sends it, exports `name`. */
+/**
+ * Whether a module's text, as the dev server sends it, exports `name`: as a declaration, or as an
+ * entry of an export list, where the name after `as` is the one exported.
+ */
 export function exportsName(text: string, name: string): boolean {
 	const id = `(?<![\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`;
 	return new RegExp(
-		`\\bexport\\s+(?:async\\s+)?(?:function\\s*\\*?|class|const|let|var)\\s+${id}|\\bexport\\s*\\{[^}]*${id}`,
+		`\\bexport\\s+(?:async\\s+)?(?:function\\s*\\*?|class|const|let|var)\\s+${id}|\\bexport\\s*\\{(?:[^}]*?(?:,|\\bas))?\\s*${id}\\s*[,}]`,
 	).test(text);
 }
 

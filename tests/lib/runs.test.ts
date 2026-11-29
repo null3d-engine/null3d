@@ -507,6 +507,10 @@ describe('waitForRunners', () => {
 		expect(
 			exportsName('const a = 1, b = 2;\nexport { a, b as ktx2TooLarge };', 'ktx2TooLarge'),
 		).toBe(true);
+		expect(exportsName('export { RefreshMeter };', 'RefreshMeter')).toBe(true);
+		// An entry renamed on export exports the name after `as`, not the local one.
+		expect(exportsName('export { RefreshMeter as Meter };', 'RefreshMeter')).toBe(false);
+		expect(exportsName('export { RefreshMeter as Meter };', 'Meter')).toBe(true);
 		// A longer name that starts with the export's name is another export.
 		expect(exportsName('export class RefreshMeterSet {}', 'RefreshMeter')).toBe(false);
 		expect(exportsName('class RefreshMeter {}', 'RefreshMeter')).toBe(false);

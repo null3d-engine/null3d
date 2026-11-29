@@ -116,10 +116,11 @@ function devConfig(https: boolean): UserConfig {
 			// NULL3D_BROWSER_CACHE=0 tells the browser to keep no copy of the files that Vite serves, the
 			// real-browser runner's choice. Several threads of a page import the same module at once.
 			// Firefox then downloads it once, and gives the others its kept copy once the server says
-			// that the file has not changed. In CI's Firefox, that copy can come back without the
-			// module's text, and the page fails on a module that lacks an export (.dev/image-tests.md,
-			// "Modules that reach Firefox broken"). With no copy kept, each import downloads the module
-			// in full. The routes that plugins answer themselves set their own headers.
+			// that the file has not changed. In CI's Firefox, just after pages that pushed large modules
+			// through its cache, a thread can then fail to load its files or read a module without its
+			// exports (.dev/image-tests.md, "Modules that reach Firefox broken"). With no copy kept,
+			// each import downloads the module in full, and no module passes through the cache. The
+			// routes that plugins answer themselves set their own headers.
 			...(process.env.NULL3D_BROWSER_CACHE === '0'
 				? { headers: { 'Cache-Control': 'no-store' } }
 				: {}),
