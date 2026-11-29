@@ -35,12 +35,13 @@ How the data was produced: a patch to the resize page made the quality sketch po
 
 Trials on branch `ci/governor-trial`, which never lands, ran the memory test alone in each of 20 CI jobs, with the governor on. Each run drew 40 pages, on both GPU paths, each first in a fresh browser. A log in the governor recorded each step down with the frames that gave it, each trial's verdict, and the scene's loading state.
 
-| Run | Governor | Pages kept below the whole scale | Seconds a round, WebGPU | Seconds a round, WebGL2 |
+| Run | Governor | Pages kept below the whole scale | Seconds a round from round 10 to 400, WebGPU | Seconds a round from round 10 to 400, WebGL2 |
 | --- | --- | --- | --- | --- |
 | 46289273975 | main's | 8 of 40 | 0.23 to 0.34, and 0.59 to 1.52 in the 6 kept below | 0.19 to 0.23, and 0.55 to 0.56 in the 2 kept below |
 | 46291501310 | the grace and the load's end rules of rule 4 | 0 of 40 | 0.21 to 0.34 | 0.18 to 0.24 |
 | 46292638314 | the above, with the load's end on every window too | 2 of 40 | 0.23 to 0.43, and 0.62 and 0.83 in 2 whose trials waited on loads | 0.18 to 0.33, and 0.56 in 1 |
-| 46294727813 | rule 4 | 0 of 40 | 0.28 to 0.34 | 0.21 to 0.24 |
+| 46294727813 | rule 4, with the settle time after a step skipped too | 0 of 40 | 0.28 to 0.34 | 0.21 to 0.24 |
+| 46305318884 | rule 4 | 0 of 40 | 0.23 to 0.35 | 0.18 to 0.25 |
 
 Two other runs held the scale with the governor off. At 0.95, 20 of 20 pages were slow (run 46286548419). At the whole scale, 20 of 20 were normal (run 46286346007).
 
@@ -56,6 +57,8 @@ Two other runs held the scale with the governor off. At 0.95, 20 of 20 pages wer
 - Five of those 8 held frames began in the grace after the first frame. The grace kept back every window that ended in it, but it judged a held frame that ended after it as a whole. Two began while textures waited to upload, and the check at the gap's end came after the load had ended. One began at the frame that saw the load end, which carries the finished uploads.
 - With the grace rule and the check at the gap's end (run 46291501310), 17 WebGPU pages still stepped first from a held frame, of 0.75 to 1.33 s. Each of the 17 began at the frame that saw the load end. The thread that draws was building pipelines at only 1 of them.
 - The memory test loads textures in every round. With the load's end applied to every window as well (run 46292638314), most windows fell in a load, and a window of a load started the windows again without checking a step's trial. So 21 of 40 pages kept a step on trial for 6 to 326 s, and 2 never decided it and ended at 0.95. In run 46291501310 no trial took over 6 s.
+- A version of rule 4 also skipped a held frame that began in the settle time after a step. The first frame after a step begins at the step, so the trial's verdict then came from the second frame. A page whose frames took over about 2 s reached the 4 s bound with no judged second, and lost every step, even one that made each frame faster. A software device then closed its scale.
+- The review's replay of held frames that each step makes a tenth faster showed it. Main walked down to 0.5 with frames of up to 3.5 s; that version only with frames of up to 1.9 s. The trap needs no such skip: each of its steps came from a frame of the grace or of a load.
 
 ## Decision
 
@@ -71,7 +74,9 @@ Two other runs held the scale with the governor off. At 0.95, 20 of 20 pages wer
 
    The first step below the whole scale is tried, since only a measurement says whether it pays. When the trial takes it back, the render scale closes for the page's life. A software renderer whose step pays keeps walking down, and the levels below it stay open.
 
-4. The frames of the start and of a load are pauses. A held frame that began before the governor judges frames, in the grace after the first frame or in the settle time after a step, starts the windows again, as a window there does. So does a held frame that began while the scene loaded or at the frame that saw the load end. A window while the scene loads is a pause too, so a step on trial still ends at the trial's bound. The trial of a step then compares frames of play with frames of play. Rules 2 and 3 stand as they were. The owner may revisit this rule.
+4. The frames of the start and of a load are pauses. A held frame that began in the grace after the first frame starts the windows again, as a window there does. So does a held frame during which a load began, one that began while the scene loaded, and one that began at the frame that saw the load end. A window while the scene loads is a pause too, so a step on trial still ends at the trial's bound. The trial of a step then compares frames of play with frames of play.
+
+   The first held frame after a step is judged, as before rule 4. So a frame that ends within the trial's bound, 4 s after the step (`LOWER_TRIAL_MS`), still gives the verdict, and a page of such frames keeps a step that pays. Rules 2 and 3 stand as they were. The owner may revisit this rule.
 
 Rule 1 rests on the busy time telling a slow frame from a pause in every thread mode. The modes are pipelined, low latency, single-threaded, drawing on the main thread, and the sketch on the main thread. A worker that draws into the canvas reports its time differently from one that hands the frame back. The trap page below checks every mode. Without that proof, rule 2 would hold alone, with its rule for a trial in which no second is judged.
 
@@ -88,6 +93,8 @@ A longer grace. On CI's runners the start lasted about 2.4 s after the first fra
 Pipeline builds as a load. The thread that draws was building pipelines at 1 of the 17 held frames that gave a first step in run 46291501310, and the load's end explains all 17.
 
 The load's end on every window, not only on held frames. In a scene that loads in every round, it left most windows unjudged and kept steps on trial for minutes (run 46292638314). Only a held frame can give a step on its own, so only a held frame needs the rule.
+
+Held frames of the settle time after a step as pauses too. It halved the frame time up to which a slow device keeps a step that pays, from about 4 s to about 2 s, and the trap needs only the grace and the loads.
 
 ## Tests
 
@@ -110,7 +117,9 @@ The load's end on every window, not only on held frames. In a scene that loads i
   - No held frame while the scene loads, nor one that began while it loaded or at the frame that saw it end, takes a step; the next held frame does.
   - A held frame that began while the scene loaded, and ended after it, takes no step.
   - A step on trial when the scene starts to load comes back at the trial's bound, with no second judged.
-- The memory test's trials on CI (the data above). With rule 4 (run 46294727813), every page's first step came from frames of play, against a second of 18 to 96 ms, and no trial lasted over 4.5 s. Each of the 40 trials failed, 3 on a slower second and 37 at the bound while textures loaded, and the scale closed at the whole.
+  - On a page of 3 s frames whose every step makes the frames a tenth faster, the governor walks down on a real GPU and on a software device.
+- The memory test's trials on CI (the data above). With rule 4 as first built (run 46294727813), every page's first step came from frames of play, against a second of 18 to 96 ms, and no trial lasted over 4.5 s. Each of the 40 trials failed, 3 on a slower second and 37 at the bound while textures loaded, and the scale closed at the whole.
+  With rule 4 as it stands (run 46305318884), 0 of 40 pages kept a scale below the whole. All 37 first steps came from windows of play, against a second of 18 to 91 ms, and no trial lasted over 4.7 s.
 - The governor's stress test on the Mac's GPU with rule 4, in a quiet slot of the job queue. The hold stage passed on both GPU paths: the render scale fell until the frames held their rate. The walk stage failed on both paths, with an extra undo and retake of its first budget step. Main's governor failed the walk the same way, with the same steps, in the next quiet slot, so that failure is not rule 4's.
 - The trap page (`tests/pages/governor-trap.ts`, `tests/image/governor-trap.spec.ts`): a light scene whose canvas the page tunes until its whole scale draws over the target rate. It runs in every thread mode, on both GPU paths of a software renderer. The governor must step below the whole scale once, judge the slow frames after it, and return to the whole scale without another step down.
 
@@ -133,5 +142,5 @@ No sooner return would change what the user sees: the next frame cannot begin be
 
 - Rule 1 changes `GovernorLoop.frame`, which measures the longest busy time of the frames that finished in a gap, and reads a frame presented with no completion after it as a held frame. It also changes `Governor.gap`, which judges a held frame as the windows it spans, and takes a resume of the page for a pause. `SketchRunner` passes the page's resume count to the loop. A held frame after a step down fails the trial at once, before any further step. Ten unit tests in `governor.test.ts` check rules 1 and 3, beside the six of the trial.
 - Rule 3 adds `Governor.setSoftware` and the whole scale's closure in `Governor.lower` and `Governor.undoLower`, the name test in `shared/software.ts`, and the device flag that `page/limits.ts` and `sketch/runner.ts` carry to the governor. The draw-path probe reads the same name test, so one place decides what a software renderer is.
-- Rule 4 changes `Governor.gap`, which compares a held frame's start with the time from which the governor judges, and `GovernorLoop.frame`, which reads the scene's loading at every frame and keeps it for the two frames after. Four unit tests check it, and one test of rule 1 now judges the frame after the grace. A window while the scene loads now goes through `Governor.gap` as a pause, so the trial's bound applies there.
+- Rule 4 changes `Governor.gap`, which compares a held frame's start with the end of the grace that `Governor.startGrace` keeps, and `GovernorLoop.frame`, which reads the scene's loading at every frame and keeps it for the two frames after. Five unit tests check it, and one test of rule 1 now judges the frame after the grace. A window while the scene loads now goes through `Governor.gap` as a pause, so the trial's bound applies there.
 - `.dev/implementation-notes.md` describes the gap rule in its governor paragraph.
