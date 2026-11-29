@@ -114,6 +114,8 @@ export interface GltfContext {
 	scene: Scene;
 	/** Downloads a file through `assets`, which counts it and gives failures their codes. */
 	download(address: URL, call: string): Promise<Blob>;
+	/** The setup's texture loads, which the model's images report as they decode. */
+	textureProgress?: import('./texture-progress').TextureLoadProgress;
 	/** Decodes an image file, as `assets.loadImageBitmap` does. */
 	decode(
 		blob: Blob,
@@ -1262,6 +1264,9 @@ export async function makeTextures(
 		if (!bytes) return undefined;
 		return { texels: await ktx2Texels(context, bytes.slice().buffer, source, use, call) };
 	};
+	const progress = context.textureProgress;
+	const uses = data.textures.length;
+	for (let k = 0; k < uses; k++) progress?.expect();
 	const sources = await Promise.allSettled(
 		data.textures.map((use, k) => sourceOf(use, bitmaps[k])),
 	);
@@ -1275,6 +1280,7 @@ export async function makeTextures(
 	};
 	const failed = sources.find((r): r is PromiseRejectedResult => r.status === 'rejected');
 	if (failed) {
+		for (let k = 0; k < uses; k++) progress?.failedTexture();
 		closeFrom(0);
 		throw failed.reason;
 	}
@@ -1295,6 +1301,8 @@ export async function makeTextures(
 							)
 						: context.textures.fromTexels(source.texels, options, call);
 			textures.push(texture);
+			if (texture) progress?.decodedTexture(texture);
+			else progress?.failedTexture();
 			// The texture memory budget may drop the levels of a texture whose file the engine can
 			// read again: an image file, or an image inside a buffer of a file.
 			const image = data.images[use.image];
@@ -1304,6 +1312,7 @@ export async function makeTextures(
 			if (texture && file) context.reloadsFrom(texture, file, use.colorSpace, call);
 		}
 	} catch (error) {
+		for (let k = textures.length; k < uses; k++) progress?.failedTexture();
 		for (const texture of textures) texture?.destroy();
 		closeFrom(textures.length);
 		throw error;

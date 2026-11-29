@@ -6,6 +6,7 @@
 import type { StatsOverlayOptions, StatsRequest } from '../debug/stats-options';
 import { DEV } from '../errors/checks';
 import { EngineError, errorFixesReady, errorOfMessage } from '../errors/engine-error';
+import type { ErrorCode } from '../errors/fixes';
 import { messageOf } from '../errors/message';
 import { FORMAT_CANVAS, PERMUTATION_HALF } from '../generated/gpu';
 import { SHADER_FEATURES, type ShaderFeature } from '../generated/shader-features';
@@ -82,7 +83,7 @@ import {
 } from '../shared/worker-start';
 import { loadSketch } from '../sketch/define-sketch';
 import type { QualityStart, QualityUpdate } from '../sketch/quality';
-import type { ListedFiles, SketchRunner } from '../sketch/runner';
+import type { ListedFiles, SceneSwapStage, SketchRunner } from '../sketch/runner';
 import type { LabelSlotSender } from '../sketch/ui';
 import type {
 	CapturedFrame,
@@ -420,6 +421,12 @@ export interface EngineOptions {
 	 * engine then tries for about 35 seconds more before it fails with E1109. `progress` gives a
 	 * stage's figures while it has some: the bytes of a download, measured against the length that
 	 * the server announced.
+	 *
+	 * While the sketch's setup loads textures, `texture-decode` reports how many of its loads have
+	 * decoded or failed, and `texture-upload` how many of those textures the GPU holds. Both count
+	 * textures, and either can come after `sketch`, because uploads finish over the frames that
+	 * follow the setup. Their totals grow as the sketch starts more loads, and a load that fails
+	 * still counts as done.
 	 */
 	onProgress?: (stage: StartupStage, progress?: StartupProgress) => void;
 	/**
@@ -520,7 +527,14 @@ export interface EngineOptions {
  *
  * @category api/engine
  */
-export type StartupStage = 'core-download' | 'memory-wait' | 'core' | 'sketch' | 'first-frame';
+export type StartupStage =
+	| 'core-download'
+	| 'memory-wait'
+	| 'core'
+	| 'sketch'
+	| 'texture-decode'
+	| 'texture-upload'
+	| 'first-frame';
 
 /**
  * What a start stage has done, as `onProgress` reports it.
@@ -536,7 +550,56 @@ export interface StartupProgress {
 	 */
 	total: number;
 	/** What `done` and `total` count. */
-	unit: 'bytes';
+	unit: 'bytes' | 'textures';
+}
+
+/**
+ * A stage of a scene swap, as `engine.swapScene`'s `onProgress` reports it. `prepare` loads the new
+ * sketch module while the old scene still runs; `dispose` frees the old scene; `setup` runs the new
+ * sketch's setup; `texture-decode` and `texture-upload` count the new setup's textures; and
+ * `first-frame` marks the frame that the swap waits for.
+ *
+ * @category api/engine
+ */
+export type SwapStage =
+	| 'prepare'
+	| 'dispose'
+	| 'setup'
+	| 'texture-decode'
+	| 'texture-upload'
+	| 'first-frame';
+
+/**
+ * What `engine.swapScene` replaces the scene with, and how the page follows it.
+ *
+ * @category api/engine
+ */
+export interface SceneSwapOptions {
+	/**
+	 * The sketch module of the new scene, as `createEngine`'s `sketch` option takes it: a URL or a
+	 * string relative to the page. Its setup builds the new scene, and its draw functions replace
+	 * the old sketch's from the swap on.
+	 */
+	sketch: URL | string;
+	/**
+	 * The new scene's start data, which its setup reads as `ctx.data`, with the same forms and limit
+	 * as `createEngine`'s `sketchData` option. Without it, `ctx.data` is undefined.
+	 */
+	sketchData?: unknown;
+	/**
+	 * Called as the swap reaches each stage. `progress` gives the texture counts of
+	 * `texture-decode` and `texture-upload`, in textures: how many of the new setup's loads have
+	 * decoded or failed, and how many of those textures the GPU holds. The upload stage can report
+	 * after `swapScene` resolves, because textures upload over the frames that follow. A handler
+	 * that throws reaches the console, and the swap goes on.
+	 */
+	onProgress?: (stage: SwapStage, progress?: StartupProgress) => void;
+	/**
+	 * Cancels the swap until it frees the old scene. An abort before that leaves the old scene
+	 * running, and the call rejects with the signal's reason. An abort after the old scene went is
+	 * ignored: the new scene finishes, and the call resolves as usual.
+	 */
+	signal?: AbortSignal;
 }
 
 /**
@@ -927,6 +990,29 @@ export interface Engine {
 	 */
 	requestPointerLock(options?: PointerLockOptions): Promise<void>;
 	/**
+	 * Replaces the scene in place, without starting the engine again: the engine's workers, its
+	 * WebAssembly core, its GPU device, its texture decoder, its canvas and the pipelines that the
+	 * new scene's shaders share stay as they are. The old sketch's `onDestroy` runs, its scene's
+	 * objects, geometry, materials, textures, render targets, shadow casters and models are freed,
+	 * and then the new sketch's setup builds its scene over the same engine. `swapScene` resolves
+	 * once the new scene's first frame has drawn with every pipeline that it needs.
+	 *
+	 * The old scene stays if the new sketch's module does not load, or if `signal` aborts before
+	 * the swap frees it. A setup that throws leaves no scene: the engine draws an empty scene, and
+	 * the call rejects with the error. The old sketch's code is not unloaded: its module-level
+	 * timers and listeners end only if its `onDestroy` ends them, and a custom shader's module stays
+	 * on the drawing thread, so a page that swaps through many sketches with custom shaders pays a
+	 * little memory for each. A page that must unload a sketch's code, or change the engine's
+	 * options such as the preset, the canvas, the antialias or the memory, destroys the engine and
+	 * starts a new one instead.
+	 *
+	 * The call runs swaps one at a time: a second call waits for the first. It fails with E1427
+	 * while the engine is paused, while the preset check measures the scene, in hold mode, a replay
+	 * or a recording, or if a swap already runs. Texture progress can arrive after the call
+	 * resolves. The returned promise rejects if the engine stops during the swap.
+	 */
+	swapScene(options: SceneSwapOptions): Promise<void>;
+	/**
 	 * Stops the engine and its workers. The engine cannot start again. The sketch's `onDestroy` runs
 	 * first, and later calls from the sketch's code fail with E1420. The thread that draws destroys
 	 * the engine's GPU textures and buffers and its GPU device, so the GPU's memory comes back at
@@ -1162,6 +1248,16 @@ interface WorkerEvents {
 	holdScript?(result: HoldScriptResult | undefined): void;
 	/** The recording of the session so far, which the page saves as a file. */
 	recording?(bytes: Uint8Array): void;
+	/** How many of the setup's texture loads have decoded, or reached the GPU. */
+	assetProgress?(phase: 'decode' | 'upload', done: number, total: number): void;
+	/** A scene swap reached a stage: loading its module, freeing the old scene, or its first frame. */
+	swapStage?(id: number, stage: 'prepare' | SceneSwapStage): void;
+	/** A scene swap finished, with the new scene's first frame drawn. */
+	swapDone?(id: number): void;
+	/** A scene swap failed, for the message's reason and its engine code. */
+	swapError?(id: number, message: string, code?: ErrorCode): void;
+	/** A scene swap was cancelled before it freed the old scene, which then stays. */
+	swapCancelled?(id: number): void;
 	/** What a replay gave, after the sketch thread ran the recording's frames. */
 	replay?(result: ReplayResult): void;
 	/** The pipeline list of the pipelines that the first frame built, which the page stores. */
@@ -1326,6 +1422,21 @@ export class EngineWorker {
 						return;
 					case 'recording':
 						events.recording?.(reply.bytes);
+						return;
+					case 'asset-progress':
+						events.assetProgress?.(reply.phase, reply.done, reply.total);
+						return;
+					case 'swap-stage':
+						events.swapStage?.(reply.id, reply.stage);
+						return;
+					case 'swap-done':
+						events.swapDone?.(reply.id);
+						return;
+					case 'swap-error':
+						events.swapError?.(reply.id, reply.message, reply.code);
+						return;
+					case 'swap-cancelled':
+						events.swapCancelled?.(reply.id);
 						return;
 					case 'inspect-reply':
 						this.answerInspect(reply);
@@ -2268,6 +2379,25 @@ async function startEngine(
 	const firstFrameDone = () => (header?.firstFrameDoneTime ?? 0) > 0;
 	/** True once the engine draws no new frames, which each stop handler hears once. */
 	let drawingEnded = false;
+	/**
+	 * The progress handler of the latest swap, which the sketch thread's texture counts reach until
+	 * another swap replaces it. Uploads can report after the swap's promise has resolved.
+	 */
+	let swapProgress: ((stage: SwapStage, progress?: StartupProgress) => void) | undefined;
+	/** The swap that waits for the sketch worker's replies, if one runs. */
+	let swapWaiter:
+		| {
+				id: number;
+				stage(stage: 'prepare' | SceneSwapStage): void;
+				done(): void;
+				error(error: Error): void;
+				cancelled(): void;
+		  }
+		| undefined;
+	/** The number of the next swap that the page asks a worker to run. */
+	let nextSwap = 1;
+	/** The swaps that wait for the one before them, so two calls run in order. */
+	let swapChain: Promise<void> = Promise.resolve();
 	/** Runs a stop handler. One that throws is the page's error, which the console shows. */
 	const runStopHandler = (handler: () => void) => {
 		try {
@@ -2283,6 +2413,9 @@ async function startEngine(
 	const endDrawing = (failure?: EngineError) => {
 		if (drawingEnded) return;
 		drawingEnded = true;
+		swapWaiter?.error(
+			failure ?? new EngineError('E1420', 'a call reached the engine after it stopped.'),
+		);
 		endCheck();
 		firstFrame.stopped(firstFrameDone(), failure);
 		const handlers = [...stopHandlers];
@@ -2353,6 +2486,26 @@ async function startEngine(
 		sketchMessage: onSketchMessage,
 		sketchError: onSketchError,
 		failure: onFailure,
+		assetProgress: (phase, done, total) => {
+			const stage = phase === 'decode' ? 'texture-decode' : 'texture-upload';
+			const progress = { done, total, unit: 'textures' } as const;
+			if (swapProgress) swapProgress(stage, progress);
+			else onProgress(stage, progress);
+		},
+		swapStage: (id, stage) => {
+			if (swapWaiter?.id === id) swapWaiter.stage(stage);
+		},
+		swapDone: (id) => {
+			if (swapWaiter?.id === id) swapWaiter.done();
+		},
+		swapError: (id, message, code) => {
+			if (swapWaiter?.id !== id) return;
+			// The worker's message carries its code and fix; rebuild the error from it when possible.
+			swapWaiter.error(errorOfMessage(message) ?? new EngineError(code ?? 'E1405', message));
+		},
+		swapCancelled: (id) => {
+			if (swapWaiter?.id === id) swapWaiter.cancelled();
+		},
 		// The page applies the settings that it owns: the pixel ratio cap sizes the canvas. The
 		// engine's mode reports the preset and the preset check's result, which the page stores for
 		// later starts. It also stores the check's rounds at each lowering, so a page that closes
@@ -3255,6 +3408,7 @@ async function startEngine(
 					showStats: events.stats,
 					wantJobs,
 					sendLabelSlot: events.labelSlot,
+					textureProgress: (phase, done, total) => events.assetProgress?.(phase, done, total),
 					reportSketchError: (message) => events.sketchError(new Error(message)),
 					listed: sketchModule ? listed : undefined,
 					// What the sketch's module loaded before the runner existed, then each later load.
@@ -3434,12 +3588,116 @@ async function startEngine(
 				}
 			: undefined;
 
+		/**
+		 * Replaces the scene of the running engine: loads the new sketch module while the old scene
+		 * runs, then frees the old scene and runs the new setup over the same core and device, and
+		 * resolves once the new scene's first frame has drawn.
+		 */
+		const runSwap = async (swap: SceneSwapOptions): Promise<void> => {
+			if (
+				swap === null ||
+				typeof swap !== 'object' ||
+				!(swap.sketch instanceof URL || typeof swap.sketch === 'string')
+			)
+				throw new EngineError(
+					'E1213',
+					"engine.swapScene() got no sketch. Give the new scene's sketch module as a URL or a string.",
+				);
+			if (drawingEnded)
+				throw new EngineError('E1420', 'a call reached the engine after it stopped.');
+			const url = new URL(swap.sketch, pageUrl).href;
+			const data = sketchDataText(swap.sketchData);
+			const { signal } = swap;
+			signal?.throwIfAborted();
+			const report = (stage: SwapStage, progress?: StartupProgress) => {
+				try {
+					swap.onProgress?.(stage, progress);
+				} catch (error) {
+					console.error(error);
+				}
+			};
+			// The texture counts of the new setup reach this swap, and keep reaching it after the
+			// call resolves, while the last uploads finish.
+			swapProgress = report;
+			if (localRunner) {
+				report('prepare');
+				const sketch = await loadSketch(url);
+				signal?.throwIfAborted();
+				try {
+					await localRunner.swap(sketch, data, { stage: (stage) => report(stage) });
+				} catch (error) {
+					throw error instanceof EngineError
+						? error
+						: new EngineError(
+								'E1405',
+								`the new sketch on the page did not start: ${messageOf(error)}.`,
+							);
+				}
+				return;
+			}
+			const worker = threads?.sketch;
+			if (worker === undefined)
+				throw new EngineError(
+					'E1427',
+					'engine.swapScene() found no sketch thread to run the scene.',
+				);
+			const id = nextSwap++;
+			const settled = new Promise<void>((resolve, reject) => {
+				let committed = false;
+				const waiter = {
+					id,
+					stage(stage: 'prepare' | SceneSwapStage) {
+						if (stage === 'dispose') committed = true;
+						report(stage);
+					},
+					done() {
+						finish(resolve);
+					},
+					error(error: Error) {
+						finish(() => reject(error));
+					},
+					cancelled() {
+						finish(() =>
+							reject(
+								signal?.reason ??
+									new EngineError('E1427', 'engine.swapScene() was cancelled before it began.'),
+							),
+						);
+					},
+				};
+				const finish = (run: () => void) => {
+					signal?.removeEventListener('abort', abort);
+					if (swapWaiter === waiter) swapWaiter = undefined;
+					run();
+				};
+				const abort = () => {
+					// Once the old scene goes, a new scene is the only one; the swap finishes.
+					if (!committed) worker.send({ type: 'swap-cancel', id });
+				};
+				signal?.addEventListener('abort', abort, { once: true });
+				swapWaiter = waiter;
+			});
+			worker.send({ type: 'swap', id, url, data });
+			await settled;
+		};
+		/** Runs swaps one at a time, so a second call waits for the first. */
+		const swapScene = (swap: SceneSwapOptions): Promise<void> => {
+			const run = () => runSwap(swap);
+			const next = swapChain.then(run, run);
+			swapChain = next.then(
+				() => {},
+				() => {},
+			);
+			return next;
+		};
+
 		const engine: Engine = {
 			capabilities,
 			report,
 			mode,
 			firstFrame: firstFrame.promise,
 			presetChecked,
+			swapScene,
 			labels,
 			postToSketch: sendToSketch,
 			...(inspectCall === undefined ? {} : { inspect: inspectCall }),

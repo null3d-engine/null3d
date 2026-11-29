@@ -214,6 +214,12 @@ export class ReflectionProbes {
 			);
 	}
 
+	/** @internal Removes every probe that still lives, as a scene's teardown does. */
+	removeAll(): void {
+		for (const probe of [...this.slots])
+			if (probe !== undefined && probe.destroyedFrame < 0) this.remove(probe);
+	}
+
 	/** Removes `probe` from its slot. */
 	remove(probe: ReflectionProbe): void {
 		if (this.host.floatTargets) this.core.glue.removeReflectionProbe(probe.slot);

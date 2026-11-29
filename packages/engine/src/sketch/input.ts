@@ -725,6 +725,30 @@ export class InputReader implements Input, PointerInput {
 	}
 
 	/** Releases every key, button and finger, as when events were lost. */
+	/**
+	 * @internal Releases every control, so a scene that replaces another sees no key or button held,
+	 * and drops the page's events that the frame before wrote, which the new scene never saw.
+	 */
+	reset(): void {
+		this.releaseAll();
+		this.next = Atomics.load(this.control.slots, Slot.InputWrite);
+		this.frame = -1;
+	}
+
+	/**
+	 * @internal Drops the actions that the scene defined, keeping the keys and buttons, so the next
+	 * scene's actions stand alone.
+	 */
+	resetActions(): void {
+		for (const [name, control] of [...this.names])
+			if (control >= this.controls) this.names.delete(name);
+		this.bindings.length = 0;
+		this.actionDown.length = 0;
+		this.actionPressedAt.length = 0;
+		this.actionReleasedAt.length = 0;
+		for (const actions of this.bound) actions.length = 0;
+	}
+
 	private releaseAll(): void {
 		for (let control = 0; control < this.controls; control++) this.setDown(control, false);
 		this.values.fill(0);
