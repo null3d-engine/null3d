@@ -1901,10 +1901,9 @@ jobs:
     # run's end. The plain job samples S1, and on WebGPU samples it again with `--canvas`, so S1's
     # own places keep their own budgets and a canvas texture's refresh is judged by its budgets
     # too. The wind job runs `--wind`, whose field the check draws at 16 texels across on
-    # SwiftShader: S1 runs at Low there, where a frame runs every cycle of the field that its time
-    # owes, and the processor draws each run, so a longer frame owes more. At the page's own 64
-    # texels the wind run takes many times as long as the plain one (.dev/benchmarks.md,
-    # "Allocation and profiling"). The limit is about twice the slowest job's time on a slow runner.
+    # SwiftShader, because the processor draws each run of the field's pass, and a run at the
+    # page's own 64 texels covers 16 times the texels (.dev/benchmarks.md, "Allocation and
+    # profiling"). The limit is about twice the slowest job's time on a slow runner.
     name: allocation (${{ matrix.gpu }}, ${{ matrix.part }})
     needs: [build, sketch-shaders, load-pages]
     runs-on: ubuntu-latest

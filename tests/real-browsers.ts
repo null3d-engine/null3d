@@ -284,6 +284,7 @@ import {
 	type ItemResult,
 	inLanes,
 	keepsRefusingMemory,
+	loadFaults,
 	moduleNote,
 	OOM_WINDOW_PAGES,
 	outOfMemory,
@@ -332,6 +333,7 @@ import {
 	HTTP_PORT,
 	HTTPS_PORT,
 	onStopSignal,
+	REAL_BROWSER_SERVER,
 	REPO_ROOT,
 	startServer,
 } from './lib/server.ts';
@@ -1644,6 +1646,11 @@ async function runPlan(
 				: [NO_RESULT];
 			const unloaded = verdict === 'skip' ? undefined : unloadedModule(verdict);
 			if (unloaded) note(await moduleNote(unloaded));
+			// A worker or sketch module that did not load at first prints even when the engine's second
+			// copy or second import saved the page, so that a run's log counts those load faults.
+			const faults = result && verdict !== 'skip' ? loadFaults(result) : [];
+			if (faults.length > 0)
+				note(`a module did not load at first, and the engine tried again: ${faults.join('; ')}`);
 			// Facts the runner page could not record go into the result itself.
 			const facts = {
 				...(braveShields !== undefined && { braveShields }),
@@ -1983,8 +1990,11 @@ async function main(): Promise<void> {
 	for (const load of builds) makeLoadBuild(load);
 	// The plain server carries the phone's USB-forwarded port and the browser apps on this machine,
 	// which reach the loopback, a secure origin already. The secure server serves the devices that
-	// reach this Mac over the local network and through the cloud tunnel.
-	const local = await startServer(false);
+	// reach this Mac over the local network and through the cloud tunnel. The plain server tells
+	// the browser to keep no copy of the modules, so that every import downloads its module in full,
+	// and logs each answer (.dev/image-tests.md, "Modules that reach Firefox broken"). Over the
+	// network a kept copy saves the devices' downloads, so the secure server keeps them.
+	const local = await startServer(false, undefined, REAL_BROWSER_SERVER);
 	const lan =
 		options.lan.length > 0 || options.cloud.length > 0 ? await startServer(true) : undefined;
 	const forgetCloud = cloud && onStopSignal(() => cloud.closeAll());

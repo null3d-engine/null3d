@@ -1,7 +1,9 @@
 // Starts the engine with the sky layer light sketch, live, on the GPU tier that the URL's switches
 // ask for, and captures the mirror sphere's middle and the rough sphere's front over three stretches
 // of frames: before a sky layer arrives, with the layer installed, and after it is removed. Each
-// capture also reports the stage of the stretch, so a test can tell when each place took the layer.
+// capture also reports the stage of the stretch, so a test can tell when each place took the layer,
+// with the engine's frame and a pixel of the sky itself. The page also reports the start's preset
+// and path, and what the sketch draws with at the start and at the end of each stretch.
 import { createEngine } from '@null3d/engine';
 import { progress, run } from './lib/result';
 
@@ -13,6 +15,10 @@ const MIRROR: [number, number] = [-1.2, 0];
 const ROUGH: [number, number] = [1.2, 0];
 /** The captures of each stretch: enough for a map's refresh, its light, and a settle. */
 const CAPTURES = 32;
+/** A pixel of the sky alone, above the spheres, which the layer covers as soon as it draws. */
+const SKY: [number, number] = [20, 20];
+/** How long the page waits, after its last capture, for the sketch's answers about what it draws with. */
+const STATE_WAIT_MS = 5000;
 
 /** The pixel of a point of the spheres' plane. */
 function pixel([x, y]: [number, number]): [number, number] {
@@ -40,6 +46,9 @@ interface Capture {
 	frame: number;
 	mirror: number[];
 	rough: number[];
+	/** The engine's frame that the capture read. */
+	engineFrame: number;
+	sky: number[];
 }
 
 run('sky-layer-light', async () => {
@@ -53,23 +62,61 @@ run('sky-layer-light', async () => {
 	await engine.firstFrame;
 	await engine.presetChecked;
 	progress('the first frame');
+	const check = engine.mode.presetCheck;
+	const start = {
+		tier: engine.capabilities.tier,
+		hdr: engine.capabilities.hdr,
+		preset: engine.mode.preset,
+		check: check
+			? `${check.rounds.map((round) => `${round.preset} ${round.presentedFps.toFixed(1)}`).join(', ')} against ${check.targetFps}${check.reused ? ', reused' : ''}`
+			: 'none',
+		thread: `${engine.mode.renderThread}, ${engine.mode.latency}`,
+	};
+	// The page asks for the sketch's state without waiting for it, so the captures and the layer's
+	// arrival keep their timing. The sketch takes its messages in order, so each answer shows its
+	// state just before the message that follows it, and the page waits for the answers at the end.
+	const states: string[] = [];
+	let asked = 0;
+	let allAnswered = () => {};
+	const offState = engine.onSketchMessage((name, data) => {
+		if (name !== 'state') return;
+		states.push(JSON.stringify(data));
+		if (states.length === asked) allAnswered();
+	});
+	const state = (when: string) => {
+		asked++;
+		engine.postToSketch('state', when);
+	};
+	state('start');
 	const frames: Capture[] = [];
 	const capture = async (stretch: number, frame: number) => {
-		const { width, height, pixels } = await engine.captureFrame();
+		const { width, height, pixels, frame: engineFrame } = await engine.captureFrame();
 		if (width !== WIDTH || height !== HEIGHT) throw new Error(`a capture of ${width} x ${height}`);
 		frames.push({
 			stretch,
 			frame,
 			mirror: mean(pixels, pixel(MIRROR)),
 			rough: mean(pixels, pixel(ROUGH)),
+			engineFrame,
+			sky: mean(pixels, SKY),
 		});
 		progress(`stretch ${stretch}, capture ${frame}`);
 	};
 	for (let k = 0; k < CAPTURES; k++) await capture(0, k);
+	state('before the layer');
 	engine.postToSketch('layer');
 	for (let k = 0; k < CAPTURES; k++) await capture(1, k);
+	state('with the layer');
 	engine.postToSketch('clear');
 	for (let k = 0; k < CAPTURES; k++) await capture(2, k);
+	state('after the layer');
+	if (states.length < asked)
+		await new Promise<void>((resolve) => {
+			allAnswered = resolve;
+			setTimeout(resolve, STATE_WAIT_MS);
+		});
+	offState();
+	if (states.length < asked) states.push(`${asked - states.length} of ${asked} without an answer`);
 	await engine.destroy();
-	return { tier: engine.capabilities.tier, frames };
+	return { tier: engine.capabilities.tier, frames, start, states };
 });

@@ -1,13 +1,14 @@
 // The wind feature's preset settings, as the sketch's quality gives them: the preset picks each
 // row, and the frame-budget governor's steps lengthen the step interval while they scale the
-// pressure iterations and the spring trees. The field keeps moving at the lowest step, because the
-// owner ruled that a still valley does not meet the bar. The wind's own budget is smaller than the
-// room that D-241 leaves beside the vegetation's own budget. D-241's ceilings are whole
-// frames that already hold the vegetation and the scene, so the check does not say a frame holds
-// both; the governor is what holds the frame when both are spent.
+// pressure iterations and the spring trees. Low keeps no grid, and its step and pressure rows step
+// a grid that a page names there, at the cheapest field of any row. The field keeps moving at the
+// lowest step, because the owner ruled that a still valley does not meet the bar. The wind's own
+// budget is smaller than the room that D-241 leaves beside the vegetation's own budget. D-241's
+// ceilings are whole frames that already hold the vegetation and the scene, so the check does not
+// say a frame holds both; the governor is what holds the frame when both are spent.
 import { describe, expect, test } from 'bun:test';
 import type { Camera, FeatureStats, QualityPreset, SketchContext } from '@null3d/engine';
-import { CYCLE_STEPS, createWind, type Wind } from './wind';
+import { createWind, type Wind } from './wind';
 
 /** A camera that stands at the world's origin. */
 const camera = {
@@ -162,7 +163,7 @@ function windOn(context: ReturnType<typeof fakeContext>, options = {}): Wind {
 describe('the presets', () => {
 	test('give each setting its row', () => {
 		const rows = [
-			{ windStepMs: 0, windPressureSteps: 0, windSpringTrees: 0, windGrid: 0 },
+			{ windStepMs: 66, windPressureSteps: 8, windSpringTrees: 0, windGrid: 0 },
 			{ windStepMs: 33, windPressureSteps: 16, windSpringTrees: 8, windGrid: 64 },
 			{ windStepMs: 33, windPressureSteps: 24, windSpringTrees: 32, windGrid: 128 },
 			{ windStepMs: 16, windPressureSteps: 40, windSpringTrees: 64, windGrid: 256 },
@@ -205,12 +206,38 @@ describe('the presets', () => {
 		});
 		wind.destroy();
 	});
+
+	test('give Low the cheapest field of any row on each GPU path', () => {
+		// A page that names a grid keeps it at Low, so Low's step and pressure rows set what that
+		// field costs. Low is the preset of the slowest devices, so its field runs fewer solver
+		// runs a second than any other row on the same path.
+		for (const tier of ['webgpu', 'webgl2']) {
+			/** The solver's runs a second at each preset: a cycle's runs at the row's step rate. */
+			const rates = PRESETS.map((preset) => {
+				const context = fakeContext(preset, tier);
+				const wind = windOn(context);
+				const settings = settingsOf(context);
+				wind.destroy();
+				return (
+					((settings.windPressureSteps as number) + 2) * (1000 / (settings.windStepMs as number))
+				);
+			});
+			const [low, ...others] = rates as [number, ...number[]];
+			expect(low, `Low on ${tier}`).toBeLessThan(Math.min(...others));
+		}
+	});
 });
 
 describe('the frame-budget governor', () => {
 	test('moves the step interval, the pressure steps and the spring trees at each step', () => {
 		/** Each preset's settings at the governor's steps, from none to its lowest share. */
 		const steps: Record<string, readonly [number, number, number][]> = {
+			low: [
+				[66, 8, 0],
+				[132, 6, 0],
+				[133, 4, 0],
+				[133, 2, 0],
+			],
 			medium: [
 				[33, 16, 8],
 				[66, 12, 6],
@@ -230,7 +257,7 @@ describe('the frame-budget governor', () => {
 				[128, 10, 16],
 			],
 		};
-		for (const preset of ['medium', 'high', 'ultra'] as const) {
+		for (const preset of PRESETS) {
 			const context = fakeContext(preset);
 			const wind = windOn(context);
 			for (const [level, row] of (steps[preset] as readonly (readonly number[])[]).entries()) {
@@ -285,7 +312,7 @@ describe('the frame-budget governor', () => {
 	});
 
 	test('keeps the field moving at its lowest step', () => {
-		for (const preset of ['medium', 'high', 'ultra'] as const) {
+		for (const preset of PRESETS) {
 			const context = fakeContext(preset);
 			const wind = windOn(context);
 			context.step(3);
@@ -341,21 +368,33 @@ describe('a preset change', () => {
 		// Low keeps no grid, so the field has no width and every reader works out the steady field.
 		expect(context.passes.length).toBe(1);
 		expect(wind.field.size).toBe(0);
-		expect(settingsOf(context)).toMatchObject({ windGrid: 0, windStepMs: 0 });
+		expect(settingsOf(context)).toMatchObject({ windGrid: 0 });
 		wind.destroy();
 	});
 
-	test('gives a page that keeps a grid at a preset with no field the add-on’s own field', () => {
-		const context = fakeContext('low');
-		const wind = windOn(context, { grid: 8 });
-		// Low names no field, but the page asked for a grid, so the add-on's own step and pressure
-		// count run the cycle. Air that never steps would never move.
-		expect(context.passes.map((pass) => pass.options.size)).toEqual([[8, 8]]);
-		expect(context.passes[0]?.options.steps).toBe(CYCLE_STEPS);
-		(context.ctx.time as { now: number }).now = 1 + 1 / 60;
-		wind.update();
-		expect(context.steps.at(-1)).toBe(CYCLE_STEPS);
-		wind.destroy();
+	test('steps a grid that a page keeps at Low at Low’s own rows, which the governor lightens', () => {
+		for (const tier of ['webgpu', 'webgl2']) {
+			const context = fakeContext('low', tier);
+			// A WebGL2 device whose float targets pass the engine's probe holds the grid.
+			(context.ctx.engine.capabilities as { hdr: boolean }).hdr = true;
+			const wind = windOn(context, { grid: 8 });
+			const time = context.ctx.time as { now: number };
+			// Low names no grid, but the page asked for one. Its cycle is Low's 8 pressure steps,
+			// the advection and the projection, once every 66 ms on both paths.
+			expect(context.passes.map((pass) => pass.options.size)).toEqual([[8, 8]]);
+			expect(context.passes[0]?.options.steps).toBe(10);
+			time.now = 1 + 0.066;
+			wind.update();
+			expect(context.steps.at(-1), tier).toBe(10);
+			// At the governor's lowest share the field steps every 133 ms with 2 pressure steps, so a
+			// frame 133 ms on runs one cycle of 4 runs. The air still moves.
+			context.step(3);
+			expect(settingsOf(context)).toMatchObject({ windStepMs: 133, windPressureSteps: 2 });
+			time.now += 0.133;
+			wind.update();
+			expect(context.steps.at(-1), tier).toBe(4);
+			wind.destroy();
+		}
 	});
 
 	test('leaves a page’s own grid alone', () => {

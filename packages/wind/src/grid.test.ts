@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { CURL_STEP, GROUND_HEIGHT, GUST_SLOT, PUSH_LIFE, PUSH_SLOTS, RING_SLOTS } from './analytic';
-import { CYCLE_STEPS, GROUND_PACK, PRESSURE_STEPS } from './wind';
+import { GROUND_PACK } from './wind';
 
 /** The text between two markers of a file, trimmed. */
 function marked(file: URL, name: string): string {
@@ -70,10 +70,8 @@ describe('the shaders of the grid', () => {
 		}
 		// The add-on packs the same two values, so its divisor must match the shaders'.
 		expect(readFileSync(new URL('./wind.ts', import.meta.url), 'utf8')).toContain(
-			'values[3] = solverPressureSteps() + air.ground / GROUND_PACK;',
+			'values[3] = pressureSteps + air.ground / GROUND_PACK;',
 		);
-		// The default cycle still adds the advection and the projection to the pressure's iterations.
-		expect(CYCLE_STEPS).toBe(PRESSURE_STEPS + 2);
 	});
 
 	test('both forms write the wind the same way', () => {
