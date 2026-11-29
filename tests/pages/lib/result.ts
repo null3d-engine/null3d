@@ -4,6 +4,7 @@
 // each worker the page starts and each reply or failure of one, the errors the page logs, and the
 // steps the page notes itself.
 
+import { keptCopyNote, missingExport, WORKER_NOT_LOADED } from './load-faults';
 import { MEMORY_REFUSED } from './room';
 import { startCalibration, watchStartTimings } from './start-timings';
 
@@ -155,7 +156,7 @@ globalThis.Worker = class extends BrowserWorker {
 				return;
 			}
 			progress(
-				`${name}: failed: its script or a file it imports did not load; ${workerCounts.live} workers running, ${workerCounts.stopped} stopped`,
+				`${name}: ${WORKER_NOT_LOADED}; ${workerCounts.live} workers running, ${workerCounts.stopped} stopped`,
 			);
 			reloadWorker(name, url, options);
 		});
@@ -184,8 +185,11 @@ export function toBase64(bytes: Uint8Array): string {
 
 export async function publish(name: string, result: Record<string, unknown>): Promise<void> {
 	// An engine that draws on the page when a worker was meant to keeps the page's steps, which show
-	// how its probe worker went.
-	const fellBack = (result.mode as { renderFallback?: unknown } | undefined)?.renderFallback;
+	// how its probe worker went. So does a page whose worker did not load at first, so that a run
+	// counts the load faults that a second copy of the worker hid.
+	const keepTrail =
+		(result.mode as { renderFallback?: unknown } | undefined)?.renderFallback ||
+		trail.some((step) => step.includes(WORKER_NOT_LOADED));
 	const report = {
 		page: name,
 		userAgent: navigator.userAgent,
@@ -193,7 +197,7 @@ export async function publish(name: string, result: Record<string, unknown>): Pr
 		// The page's own speed, which the run's results keep so a page that stood out names itself.
 		calibrationMs: startCalibration(),
 		...result,
-		...(fellBack && !('trail' in result) ? { trail: [...trail] } : {}),
+		...(keepTrail && !('trail' in result) ? { trail: [...trail] } : {}),
 	};
 	window.__null3dResult = report;
 	const status = document.getElementById('status');
@@ -229,6 +233,11 @@ export async function run(
 	try {
 		await publish(name, { ok: true, ...(await body()) });
 	} catch (e) {
-		await publish(name, { ok: false, error: (e as Error).message, trail: [...trail] });
+		const error = (e as Error).message;
+		// A thread that read a module without an export: the trail notes the copy that the browser
+		// keeps of that module, which tells a broken kept copy from a broken answer.
+		const missing = missingExport(error);
+		if (missing) progress(await keptCopyNote(missing));
+		await publish(name, { ok: false, error, trail: [...trail] });
 	}
 }
