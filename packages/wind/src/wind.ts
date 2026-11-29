@@ -260,13 +260,13 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 		// hair under it.
 		const owed = Math.floor((ctx.time.now - (solved[0] as number)) / stepSeconds + 1e-6);
 		if (owed <= 0) return 0;
-		// A live frame runs at most the cycles of a frame that a device keeping its preset draws. On
-		// a device where a cycle takes longer than its step, each cycle a frame ran would make the
-		// next frame longer and owe it more, until every frame ran the most that the clock allows.
-		const most =
-			ctx.time.held || ctx.engine.held
-				? Math.max(1, Math.floor(MAX_AIR_SECONDS / stepSeconds + 1e-6))
-				: liveCycles(stepSeconds);
+		// The engine steps the sketch itself in hold mode and in a replay, so their drawn frame runs
+		// the air of the frames before it. A live frame runs at most the live cap's cycles. On a
+		// device where a cycle takes longer than its step, each cycle a frame ran would make the next
+		// frame longer and owe it more, until every frame ran the most that the clock allows.
+		const most = ctx.engine.held
+			? Math.max(1, Math.floor(MAX_AIR_SECONDS / stepSeconds + 1e-6))
+			: liveCycles(stepSeconds);
 		const cycles = Math.min(owed, most);
 		// Air that a frame cannot run is dropped, not owed. Crediting only the cycles that ran would
 		// leave a debt, and every later frame would pay it.

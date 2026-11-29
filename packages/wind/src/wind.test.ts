@@ -34,7 +34,7 @@ function context(
 	const pass = { enabled: true, live: true, name: 'wind-field', writes: 'wind', place: 1 };
 	return {
 		time: { now: 1, held: false, drawn: true },
-		engine: { capabilities: { tier, hdr } },
+		engine: { capabilities: { tier, hdr }, held: false },
 		// The feature host reads the preset, the budget and the page's stats channel.
 		quality: {
 			preset: 'medium',
@@ -68,6 +68,12 @@ function context(
 			},
 		},
 	} as unknown as SketchContext;
+}
+
+/** Puts a context in hold mode as the engine does: the sketch time and the engine read as held. */
+function holdMode(ctx: SketchContext): void {
+	(ctx.time as { held: boolean }).held = true;
+	(ctx.engine as { held: boolean }).held = true;
 }
 
 describe('the device that holds the field', () => {
@@ -132,12 +138,12 @@ describe('the field that a reader samples', () => {
 	test('a held page runs the whole hold in its first drawn frame, and only once', () => {
 		const steps: number[] = [];
 		const ctx = context('webgpu', true, undefined, steps);
-		const time = ctx.time as { now: number; held: boolean; drawn: boolean };
+		const time = ctx.time as { now: number; drawn: boolean };
 		// Hold mode steps the sketch to the held time, and the thread that draws draws only the
 		// frames at the end. The steps before them run no pass, so they owe the air to the first
 		// frame that draws, and a second frame at the same time owes nothing more.
 		time.now = 0;
-		time.held = true;
+		holdMode(ctx);
 		const wind = createWind(ctx, { camera, grid: 8 });
 		for (let step = 0; step <= 60; step++) {
 			time.now = step * MEDIUM_STEP;
@@ -155,11 +161,11 @@ describe('the field that a reader samples', () => {
 	test('a held frame drawn after the frame before it adds only the step between them', () => {
 		const steps: number[] = [];
 		const ctx = context('webgpu', true, undefined, steps);
-		const time = ctx.time as { now: number; held: boolean; drawn: boolean };
+		const time = ctx.time as { now: number; drawn: boolean };
 		// A held frame whose passes read the frame before it, as motion vectors do, draws that
 		// frame too. Each drawn frame then runs only its own share of the hold.
 		time.now = 0;
-		time.held = true;
+		holdMode(ctx);
 		const wind = createWind(ctx, { camera, grid: 8 });
 		for (let step = 0; step <= 60; step++) {
 			time.now = step * MEDIUM_STEP;
@@ -174,9 +180,9 @@ describe('the field that a reader samples', () => {
 	test('a held frame runs at most ten seconds of air, and leaves no debt behind it', () => {
 		const steps: number[] = [];
 		const ctx = context('webgpu', true, undefined, steps);
-		const time = ctx.time as { now: number; held: boolean };
+		const time = ctx.time as { now: number };
 		time.now = 0;
-		time.held = true;
+		holdMode(ctx);
 		const wind = createWind(ctx, { camera, grid: 8 });
 		// A held frame twenty sketch seconds in runs the cycles that fit in ten seconds of air at
 		// Medium's step, and drops the rest.
@@ -226,7 +232,7 @@ describe('the field that a reader samples', () => {
 		wind.destroy();
 	});
 
-	test('a live frame of a device that keeps its preset runs all of its air', () => {
+	test('a live frame of a fifteenth of a second or less runs all of its air', () => {
 		// Frames from a 120 Hz frame to the longest that the cap covers, with the jitter of a busy
 		// page, at each preset's step on both paths. The cap must never cut such a frame, so the
 		// cycles that ran add up to every step that the sketch time held.

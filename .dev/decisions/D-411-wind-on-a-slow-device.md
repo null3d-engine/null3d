@@ -124,7 +124,7 @@ A fifteenth of a second is a quarter of a 60 Hz target. Below that rate the engi
 
 The check runs only when the engine chooses the preset. A page that names its own preset keeps it on a slow device. Its frames meet the cap whenever they pass a fifteenth of a second.
 
-A frame that owes more runs the cap and drops the rest: the solved time moves to now, as D-265's stall rule did. A held frame runs up to ten seconds of air, as before. So does a replay's drawn frame, which the engine's `held` flag names, because a replay draws only its end.
+A frame that owes more runs the cap and drops the rest: the solved time moves to now, as D-265's stall rule did. A held frame runs up to ten seconds of air, as before. So does a replay's drawn frame, since a replay draws only its end. The engine's `held` flag, true in hold mode and in a replay, decides it.
 
 On a device whose frames take longer than the cap covers, the grid's air advances by the cap times the step in each frame. It runs at that share of the sketch's pace.
 
