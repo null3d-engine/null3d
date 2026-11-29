@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.3 - 2026-11-29
+
+### Features
+
+#### @null3d/cli
+
+- Verify a shader list and record late states ([#600](https://github.com/null3d-engine/null3d/pull/600), [f3c6a2d7a](https://github.com/null3d-engine/null3d/commit/f3c6a2d7ae07fd9864377d39e80317d59f7b81ff))
+
+### Bug fixes
+
+#### @null3d/engine
+
+- Keep drawing when a shader is missing or fails to load ([#601](https://github.com/null3d-engine/null3d/pull/601), [c2e6d7366](https://github.com/null3d-engine/null3d/commit/c2e6d736662ee53dd62fa86db0bd329a9422f0b2))
+
+#### @null3d/vite-plugin
+
+- Give shader paragraph tables content addresses ([#602](https://github.com/null3d-engine/null3d/pull/602), [2269f3617](https://github.com/null3d-engine/null3d/commit/2269f3617226d99a7e5398c62ab4fd8337416751))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.1.2...0.1.3
+
 ## 0.1.2 - 2026-11-28
 
 ### Features
