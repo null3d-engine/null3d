@@ -84,6 +84,8 @@ function fakeTextures() {
 	const volumes: [number, number, number, string, TextureDataArray, string][] = [];
 	const textures = {
 		maxSize: 4096,
+		useDefaultCacheStore() {},
+		cacheNamespace: async () => undefined,
 		fromImage(image: ImageBitmap, options: TextureOptions, premultiplied: number) {
 			made.push([image, options, premultiplied]);
 			return { width: image.width } as Texture;
@@ -184,7 +186,7 @@ describe('assets', () => {
 
 	test('gives a namespace of the cache of derived data, which keeps nothing with the switch off', async () => {
 		const assets = new Assets(
-			{ ...fakeTextures().textures, derivedCache: false } as Textures,
+			{ ...fakeTextures().textures, cacheNamespace: async () => undefined } as unknown as Textures,
 			PAGE,
 		);
 		const cache = assets.cache('@game/terrain', 3);

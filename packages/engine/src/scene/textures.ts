@@ -54,6 +54,7 @@ import {
 import type { QualitySettingName, QualitySettings } from '../quality/presets';
 import type { GeneratorSource, ImageSender } from '../shared/images';
 import { VIDEO_FOLLOW, type VideoFollowMessage, type VideoFrameMessage } from '../shared/videos';
+import type { CacheStore, DerivedCache } from './derived-cache';
 import type { EnvironmentFormat } from './environment';
 import { toHalfFloats } from './half-float';
 import type { CoreMemory } from './memory';
@@ -562,6 +563,11 @@ export class Textures {
 	private readonly counted = new Set<Texture>();
 	/** The full-level bytes that those textures take, which `decodedBytes` reports. */
 	private decodedTotal = 0;
+	/**
+	 * The store that loads keep derived data in: undefined for the engine's own store, false for
+	 * none, or the store that a sketch passed to `defineSketch`.
+	 */
+	private cacheStore: CacheStore | false | undefined;
 	/** The textures that this made and that a destroy has not freed. */
 	private readonly made = new Set<Texture>();
 
@@ -584,13 +590,14 @@ export class Textures {
 		 * @internal True unless the page switch turns the cache of derived data off: loads then keep
 		 * what they make, such as transcoded KTX2 textures, in the browser's storage across visits.
 		 */
-		readonly derivedCache = false,
+		derivedCache = false,
 		private readonly ownMemory: () => void = () => {},
 		/** @internal Sends a message from the sketch to the page, as `ctx.page.post` does. */
 		private readonly page: PageSender = () => {},
 		/** @internal The setup's texture loads, whose uploads it counts each frame. */
 		private readonly progress?: TextureLoadProgress,
 	) {
+		this.cacheStore = derivedCache ? undefined : false;
 		const stat = (field: number) => this.stat(field);
 		this.memory = {
 			get bytes() {
@@ -606,6 +613,32 @@ export class Textures {
 				return stat(TEXTURE_STAT_DROPPED_TEXTURES);
 			},
 		};
+	}
+
+	/**
+	 * @internal Sets where loads keep derived data: a store, false for none, or undefined for the
+	 * engine's own store.
+	 */
+	setCacheStore(store: CacheStore | false | undefined): void {
+		this.cacheStore = store;
+	}
+
+	/**
+	 * @internal Gives the engine's own store to loads when the sketch named none and the page's
+	 * switch allows the cache. The assets loader calls this as it loads, so a page that loads no
+	 * file downloads none of the cache's code.
+	 */
+	useDefaultCacheStore(store: CacheStore): void {
+		if (this.cacheStore === undefined) this.cacheStore = store;
+	}
+
+	/**
+	 * @internal The namespace `name` at `version` of the cache of derived data that loads use, or
+	 * undefined when the page's switch or the sketch turns the cache off.
+	 */
+	async cacheNamespace(name: string, version: string): Promise<DerivedCache | undefined> {
+		if (this.cacheStore === undefined || this.cacheStore === false) return undefined;
+		return this.cacheStore.namespace(name, version);
 	}
 
 	/**

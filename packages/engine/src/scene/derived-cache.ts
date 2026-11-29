@@ -59,6 +59,48 @@ export interface DerivedCache {
 	put(key: string, bytes: Uint8Array): Promise<void>;
 }
 
+/**
+ * A namespace that waits for its store to arrive, as `assets.cache` answers before the loader that
+ * holds the store has loaded. The calls never reject: a store that does not arrive is no entry.
+ */
+export function deferredNamespace(
+	namespace: () => Promise<DerivedCache | undefined>,
+	name: string,
+	version: string,
+): DerivedCache {
+	return {
+		name,
+		version,
+		get: async (key) => (await namespace())?.get(key),
+		put: async (key, bytes) => {
+			const own = await namespace();
+			if (own) await own.put(key, bytes);
+		},
+	};
+}
+
+/**
+ * A store of the cache of derived data. The engine uses one for its own data, such as transcoded
+ * KTX2 textures, and `assets.cache` gives a sketch a namespace of it. Pass one as `defineSketch`'s
+ * `cache` option to keep that data in a place of your own, or `false` to keep none.
+ *
+ * A store answers with a namespace per producer and version. Its calls never reject: a miss, a
+ * failed read and a refused write all mean no entry, and the caller makes its data again. A store
+ * that keeps entries across visits must check each entry on read and cap how much it keeps, as the
+ * engine's stores do.
+ *
+ * @category api/assets
+ */
+export interface CacheStore {
+	/**
+	 * The namespace `name` at `version`. A namespace that the store already gave for the same name
+	 * and version comes back, and another version deletes the entries of the others.
+	 */
+	namespace(name: string, version: string): DerivedCache;
+	/** Deletes every entry that the store keeps. */
+	clear(): Promise<void>;
+}
+
 /** The layout of the entries and their folders. A new layout deletes the folders of older ones. */
 const LAYOUT = 1;
 /** The start of the root folder's name of every layout. */
@@ -70,7 +112,7 @@ const OLD_CACHE_PREFIX = 'null3d-ktx2-';
 /** The share of the storage that the browser allows the origin that the cache may take. */
 export const BUDGET_SHARE = 0.1;
 /** The cache's budget in bytes for the storage that the browser allows the origin. */
-const budgetOf = (quota: number) => Math.floor(quota * BUDGET_SHARE);
+export const budgetOf = (quota: number) => Math.floor(quota * BUDGET_SHARE);
 /** How long the cache waits for the storage to open before it works without it on this thread. */
 export const OPEN_LIMIT_MS = 2000;
 /**
@@ -81,7 +123,7 @@ export const WRITING_MAX_BYTES = 128 * 2 ** 20;
 /** The writes that run at once. */
 const WRITERS = 4;
 /** How old an entry's hour must be, in hours, before a hit writes the hour again. */
-const TOUCH_HOURS = 24;
+export const TOUCH_HOURS = 24;
 
 /** The first word of every entry. */
 const MARK = 0x4e334443;
@@ -208,18 +250,30 @@ export function readEntry(
 	return { bytes, hour: words.getUint32(HOUR_AT, true) };
 }
 
-/** Resolves to `promise`'s value, or to undefined once `ms` milliseconds pass first. */
-function withinTime<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+/**
+ * Resolves to `promise`'s value, or to undefined once `ms` milliseconds pass first. `late` takes a
+ * value that arrives after the wait, so a resource that the wait gave up on can be released.
+ */
+export function withinTime<T>(
+	promise: Promise<T>,
+	ms: number,
+	late?: (value: T) => void,
+): Promise<T | undefined> {
 	return new Promise((resolve) => {
-		const timer = setTimeout(() => resolve(undefined), ms);
+		let settled = false;
+		const timer = setTimeout(() => {
+			settled = true;
+			resolve(undefined);
+		}, ms);
 		promise.then(
 			(value) => {
 				clearTimeout(timer);
-				resolve(value);
+				if (settled) late?.(value);
+				else resolve(value);
 			},
 			() => {
 				clearTimeout(timer);
-				resolve(undefined);
+				if (!settled) resolve(undefined);
 			},
 		);
 	});
@@ -577,6 +631,12 @@ export function derivedCache(name: string, version: string, on: boolean): Derive
 	return store.namespace(name, version, on);
 }
 
+/** The engine's own store: the cache of derived data in the origin private file system. */
+export const defaultCacheStore: CacheStore = {
+	namespace: (name, version) => derivedCache(name, version, true),
+	clear: clearDerivedCache,
+};
+
 /**
  * The whole entries of a namespace's version, for test pages: how many files the storage holds
  * whose header gives the file's own size, or null where the page has no origin private file system.
@@ -605,7 +665,7 @@ export async function derivedEntries(
 	}
 }
 
-/** Deletes every entry of the cache of derived data, for test pages that start as a first visit. */
+/** Deletes every entry of the engine's store, for test pages that start as a first visit. */
 export async function clearDerivedCache(): Promise<void> {
 	const host = browserHost();
 	try {

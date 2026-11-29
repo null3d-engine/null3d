@@ -10,6 +10,7 @@ import { EngineError } from '../errors/engine-error';
 import { reasonOf } from '../errors/message';
 import type { EngineCapabilities } from '../page/engine';
 import type { Assets } from '../scene/assets';
+import type { CacheStore } from '../scene/derived-cache';
 import type { Post } from '../scene/post';
 import type { Render } from '../scene/render';
 import type { Geometry, Materials } from '../scene/resources';
@@ -232,6 +233,16 @@ export interface SketchOptions {
 	 * default is true, and the page's `?tier=off` switch keeps the tier out too.
 	 */
 	lowestTier?: boolean;
+	/**
+	 * Where loads keep data that the engine and the sketch make from their inputs, such as
+	 * transcoded KTX2 textures and the namespaces that `assets.cache` gives. A store of your own
+	 * keeps that data in a place of your choosing, and `false` keeps none. Without this option, the
+	 * engine keeps the data in the origin private file system. The store's calls run in the
+	 * sketch's thread, so create it in the sketch module with `indexedDbCache` from
+	 * `@null3d/engine/cache`, or with your own implementation. The page's `?derived-cache=off`
+	 * switch keeps none, whatever this option says.
+	 */
+	cache?: CacheStore | false;
 	/**
 	 * The files that the setup loads, as addresses that resolve against the page's address, as the
 	 * loading calls' do. A live start begins to download them as soon as the sketch's module has

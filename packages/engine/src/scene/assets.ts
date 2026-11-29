@@ -12,7 +12,7 @@ import type { ErrorCode } from '../errors/fixes';
 import { reasonOf } from '../errors/message';
 import { Cubemap, writeSkyDefaults } from './background';
 import type { BakedLight, LightMapData } from './baked-light';
-import { type DerivedCache, derivedCache } from './derived-cache';
+import { type DerivedCache, defaultCacheStore, deferredNamespace } from './derived-cache';
 import { Downloads } from './downloads';
 import { type BuiltinEnvironmentName, Environment } from './environment';
 import { FILE_LIMITS, imageSize, imageTooLarge } from './file-limits';
@@ -245,6 +245,9 @@ export type ProgressHandler = (loaded: number, total: number, url: string) => vo
  * @category api/assets
  */
 export class Assets {
+	/** The namespaces that `cache` gave, by producer and version, so a call gets the same one. */
+	private readonly caches = new Map<string, DerivedCache>();
+
 	/** @internal */
 	constructor(
 		private readonly textures: Textures,
@@ -265,7 +268,11 @@ export class Assets {
 		 * that never swaps leaves it out.
 		 */
 		private readonly prefabs?: Set<Prefab>,
-	) {}
+	) {
+		// The cache's code loads with the loader's file. A sketch that passes a store of its own,
+		// or turns the cache off, keeps that answer.
+		this.textures.useDefaultCacheStore?.(defaultCacheStore);
+	}
 
 	/**
 	 * Downloads an image file or a KTX2 file, decodes it off the sketch's frames, and makes a
@@ -797,9 +804,19 @@ export class Assets {
 	 * Key each entry by every input that the bytes depend on, such as a hash of their content. The
 	 * calls never reject, and answer no entry when the cache is off or the storage fails, so the
 	 * caller makes its data again. The same name and version give the same namespace.
+	 *
+	 * The namespace comes from the store that `defineSketch`'s `cache` option names, or from the
+	 * engine's own store when it names none.
 	 */
 	cache(name: string, version: string | number): DerivedCache {
-		return derivedCache(name, String(version), this.textures.derivedCache);
+		const at = String(version);
+		const id = `${name}\n${at}`;
+		let cache = this.caches.get(id);
+		if (!cache) {
+			cache = deferredNamespace(() => this.textures.cacheNamespace(name, at), name, at);
+			this.caches.set(id, cache);
+		}
+		return cache;
 	}
 
 	/**
