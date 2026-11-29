@@ -748,12 +748,15 @@ interface PageSwitch {
  * - `--transmission`: the pass that copies the opaque color, with the passes of its mip levels;
  * - `--ssr`: the depth prepass, the depth copy, the six levels of the depth pyramid, the trace and
  *   the copy of the opaque colors, with the passes of the copy's mip levels;
- * - `--wind`: the wind add-on's field, one compute pass that fills its grid. On SwiftShader the
- *   switch names a grid of 16 texels across, where the page's own is 64. S1 runs at Low there, at
- *   which the field takes the add-on's own step and pressure count, and a frame runs every cycle
- *   that its step owes. Each run is drawn on the processor, and a longer frame owes more cycles,
- *   so at 64 texels every frame outlasts the clock's longest step and runs the most cycles. The
- *   page's calls on the field are the same at any grid;
+ * - `--wind`: the wind add-on's field, one compute pass that fills its grid. A WebGPU frame that
+ *   owes the field no cycle still opens the pass and sets its pipeline, so the pass counts in
+ *   every frame. On SwiftShader its runs happen in every WebGL2 frame and in most WebGPU frames,
+ *   and the switch names a grid of 16 texels across, where the page's own is 64. S1 runs at Low
+ *   there, at which the field takes the add-on's own step and pressure count, and a frame runs
+ *   every cycle that its step owes. Each run is drawn on the processor, and a longer frame owes
+ *   more cycles, so at 64 texels a frame on CI's machines averages longer than the clock's
+ *   longest step, which allows the most cycles. The page's calls on the field are the same at
+ *   any grid;
  * - `--particles`: the pass that copies the opaque depth for the soft particles;
  * - `--decals`: the decal pass;
  * - `--splats`: the pass that copies the opaque depth, which the splats' soft mix with meshes reads.
