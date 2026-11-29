@@ -629,7 +629,11 @@ export class Governor {
 	 *
 	 * A held frame counts as a frame of its length. It fills the windows it spans, so one 3 s frame
 	 * makes a whole second of windows that missed, and a page that draws a few frames a second is
-	 * judged like any other (D-237).
+	 * judged like any other (D-237). A held frame that began before the governor judges frames, in
+	 * the grace after the first frame or the settle time after a step, belongs to that time, as a
+	 * window there does, and starts the windows again. The start's frames wait on its loads and
+	 * pipelines, so they say nothing of the setting, and a step taken from one would go on trial
+	 * against a second that was slow already.
 	 */
 	gap(now: number, heldUs = 0, budgetUs = 0): void {
 		const { state } = this;
@@ -650,7 +654,9 @@ export class Governor {
 				return;
 			}
 		}
-		if (heldUs > 0 && budgetUs > 0) this.fillWindows(now, heldUs, budgetUs);
+		const began = now - Math.round(heldUs / 1000);
+		if (heldUs > 0 && budgetUs > 0 && began >= (state[JUDGE_FROM] as number))
+			this.fillWindows(now, heldUs, budgetUs);
 		else this.restart(now);
 	}
 
@@ -1251,9 +1257,10 @@ export class GovernorLoop {
 		else if (now - last >= GAP_MS) {
 			// The first frame after a pause, or after a frame that took as long. A pause starts the
 			// windows again; a frame that was drawing through the gap counts as a frame of its
-			// length, which the governor judges (D-237).
+			// length, which the governor judges (D-237). While the scene loads, a gap is a pause, as
+			// the windows then are: the frame waited on the load, not on the setting.
 			const gap = now - last;
-			const held = this.heldFrame(gap, resumed);
+			const held = !this.scene.loading() && this.heldFrame(gap, resumed);
 			governor.gap(this.clock(now), held ? Math.round(gap * 1000) : 0, this.budgetUs());
 		} else {
 			if (now - (times[0] as number) < WINDOW_MS) return;

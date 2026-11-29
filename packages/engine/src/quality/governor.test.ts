@@ -1057,9 +1057,35 @@ describe('the governor in the frame loop', () => {
 
 		it('judges a frame that held the drawing thread, and takes a step down', () => {
 			const { run } = loop();
-			// The first frame starts the grace. The frame behind the next gap is a frame of its length,
-			// and fills the second that a step needs.
-			expect(run(HELD, HELD, HELD + GRACE_MS + 1)).toBe(FULL_SCALE - SCALE_STEP);
+			// The first frame starts the grace, and the frame behind the next gap began within it. The
+			// frame after that is a frame of its length, and fills the second that a step needs.
+			expect(run(HELD, HELD, 2 * HELD + GRACE_MS + 1)).toBe(FULL_SCALE - SCALE_STEP);
+		});
+
+		it('takes no step from a held frame of the start, so a step goes on trial against play', () => {
+			// CI's software GPU on the memory test's page: the start's last frame waits on its loads and
+			// pipelines and ends just after the grace. A step from it went on trial against that frame,
+			// so the slower frames of the two-step upscale passed, and the page kept the lower scale.
+			const { run, resolution } = loop();
+			resolution.governor.setSoftware(true);
+			run(BUDGET, BUDGET / 2, GRACE_MS - 300);
+			expect(run(800, 800, 800)).toBe(FULL_SCALE);
+			// The frames of play miss the budget, and the governor steps from them.
+			expect(run(120, 120, DROP_AFTER_MS + 2 * WINDOW_MS)).toBe(FULL_SCALE - SCALE_STEP);
+			// The two-step upscale doubles the frame time: the trial takes the step back, and the
+			// software device keeps the whole scale.
+			expect(run(240, 240, SETTLE_MS + 2 * DROP_AFTER_MS)).toBe(FULL_SCALE);
+			for (let k = 0; k < 20; k++) expect(run(240, 240, DROP_AFTER_MS)).toBe(FULL_SCALE);
+		});
+
+		it('takes no held-frame step while the scene loads', () => {
+			const { run, scene } = loop();
+			run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
+			scene.loading = true;
+			expect(run(HELD, HELD, 2 * HELD)).toBe(FULL_SCALE);
+			// Loading ends: the next held frame is judged, and takes the step.
+			scene.loading = false;
+			expect(run(HELD, HELD, HELD)).toBe(FULL_SCALE - SCALE_STEP);
 		});
 
 		it('starts its windows again after a pause as long, when no frame was drawing', () => {
