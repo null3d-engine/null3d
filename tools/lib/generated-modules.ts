@@ -10,7 +10,9 @@ const GENERATED_MODULE = /\/packages\/engine\/src\/generated\/[^/?]+\.(?:js|ts)(
  * full source map into each answer of a module that has none, with the whole source inside it,
  * which makes a shader module's answer about five times its file. A shader page downloads
  * hundreds of these modules at once. Nobody steps through the generated text, so its answers carry
- * the code alone. An empty map tells the server that the module has one. Vite keeps a transform's
+ * the code alone. The generated TypeScript modules, such as core.ts, gpu.ts and shaders.ts, also
+ * lose the map that stripping their types makes, with their source inside it; the stripping keeps
+ * their lines. An empty map tells the server that the module has one. Vite keeps a transform's
  * map only when the transform changed the code, and a module that imports nothing comes back from
  * every other plugin unchanged, so the code gains a final line break.
  */
