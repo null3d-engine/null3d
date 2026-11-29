@@ -1083,9 +1083,22 @@ describe('the governor in the frame loop', () => {
 			run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
 			scene.loading = true;
 			expect(run(HELD, HELD, 2 * HELD)).toBe(FULL_SCALE);
-			// Loading ends: the next held frame is judged, and takes the step.
+			// Loading ends. The held frame that began while it lasted, and the one that began at the
+			// frame that saw it end and carried its uploads, belong to the load. The next is judged.
 			scene.loading = false;
+			expect(run(HELD, HELD, 2 * HELD)).toBe(FULL_SCALE);
 			expect(run(HELD, HELD, HELD)).toBe(FULL_SCALE - SCALE_STEP);
+		});
+
+		it('takes no step from a held frame that began while the scene loaded', () => {
+			// CI's software GPU on the memory test's page: textures loaded for seconds at the start,
+			// and the frame that began while they did ended after the load, in 0.75 to 0.9 s.
+			const { run, scene } = loop();
+			run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
+			scene.loading = true;
+			run(BUDGET, BUDGET / 2, 100);
+			scene.loading = false;
+			expect(run(900, 900, 900)).toBe(FULL_SCALE);
 		});
 
 		it('starts its windows again after a pause as long, when no frame was drawing', () => {
