@@ -35,7 +35,7 @@ try {
 
 When the engine chose the preset itself, its [preset check](../concepts/quality-presets.md#the-preset-check) measures the first frames of play, and `engine.presetChecked` resolves once the check has ended. With the `presetCheck` option's `before-play`, the check runs before play, and `createEngine` waits for it. The first frame is then on the screen before `createEngine` resolves. On a repeat visit, the engine takes the check's stored result instead, and runs no check.
 
-`onProgress` reports each stage of the start, in this order:
+`onProgress` reports each stage of the start:
 
 - `core-download`, as the engine core's file downloads, with the bytes that have arrived and the
   length that the server announced;
@@ -43,6 +43,8 @@ When the engine chose the preset itself, its [preset check](../concepts/quality-
 - `sketch`, after the sketch's setup, and after the preset check when the `presetCheck` option is `before-play`;
 - `texture-decode` and `texture-upload`, while the setup's texture loads decode and reach the GPU;
 - `first-frame`, once the GPU has finished the first frame after the setup. It does not wait for a preset check during play.
+
+The texture stages report as the loads progress, so a decode can come before `sketch`.
 
 The handler's second argument carries a stage's figures: `done` and `total`, in bytes, for
 `core-download`, and in textures for `texture-decode` and `texture-upload`. The handler gets it only

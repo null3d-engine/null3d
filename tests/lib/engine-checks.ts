@@ -202,6 +202,13 @@ const MIN_FRAME_SHARE = 0.5;
 /** A measured refresh rate outside this range is a measuring fault, not a display. */
 const REFRESH_HZ_RANGE = [20, 500] as const;
 /**
+ * The stages that a start reports besides its own four: a texture load's decode and upload, with the
+ * counts of the textures that decoded and reached the GPU, and the memory wait that a browser's
+ * refusal of the engine's memory adds before the core. They come among the start's own stages, not at
+ * a place of their own.
+ */
+const OPTIONAL_STAGES = new Set(['texture-decode', 'texture-upload', 'memory-wait']);
+/**
  * A clean stop takes milliseconds. A stop that takes longer ran into the engine's time limit, which
  * means a job worker never left the job system and was stopped inside its wait.
  */
@@ -315,7 +322,10 @@ export function engineProblems(
 		problems.push('the time the GPU finished the first frame is missing');
 	if (!(stats.load.probeMs > 0 && stats.load.coreMs > 0))
 		problems.push('the probe or core load time is missing');
-	if (result.stages.join(',') !== 'core-download,core,sketch,first-frame')
+	// The texture and memory-wait stages report while a load decodes or the browser refuses memory,
+	// so they sit among the start's own stages, and the upload stage can come after the start resolves.
+	const startStages = result.stages.filter((stage) => !OPTIONAL_STAGES.has(stage));
+	if (startStages.join(',') !== 'core-download,core,sketch,first-frame')
 		problems.push(`the start reported the stages ${result.stages.join(', ')}`);
 	if (result.messages.join(',') !== 'setup,count')
 		problems.push(`the page received the sketch's messages ${result.messages.join(', ')}`);
