@@ -52,6 +52,16 @@ const OFFICIAL_OUTPUT: Record<string, string> = {
 		'a62f4ee5f22a241f5a970aa3604a6330a98d7593c4018bd1abd5891dea4677bd',
 	'budget-checker-etc1s.ktx2/cTFRGBA32':
 		'e4e3c06d43add27e61cc9410c52dcc9807a2928ee36ddac53dca6a215882ddd3',
+	'checker-4096-uastc.ktx2/cTFASTC_4x4_RGBA':
+		'5f52219e934d0edcffb48051d2b574660a006e8dea39c1e513c0b4f7dbc91f14',
+	'checker-4096-uastc.ktx2/cTFBC7_RGBA':
+		'e358876519d43a04968c23e8c7b4e6b929ac1e6241c9e6edd02fec5d5efb23e2',
+	'checker-4096-uastc.ktx2/cTFETC1_RGB':
+		'879c9a81145d2ec091d28a771189974aa2a135fd132f80a0f5b9da27bbefe53f',
+	'checker-4096-uastc.ktx2/cTFETC2_RGBA':
+		'420ebd1a1d817b38d32b60743aff9f589429db1c46548bc8c3bd552d2a94aeb2',
+	'checker-4096-uastc.ktx2/cTFRGBA32':
+		'80a42b519d73bb596bb29f6f882ad3f166dba3b373f771c0f548ef5d066be6c0',
 	'quarters-etc1s.ktx2/cTFASTC_4x4_RGBA':
 		'fbeb66dd5d9d269870472622c85a96c8af43840f8f41c35bbb53a4ec2de2b53c',
 	'quarters-etc1s.ktx2/cTFBC7_RGBA':
@@ -302,7 +312,10 @@ describe('ktx2TooLarge', () => {
 
 	test("refuses sides past the device's limit, too many layers or levels, and too many bytes", () => {
 		expect(ktx2TooLarge(header, 'rgba8unorm', 1024)).toBe(
-			"it is 2048 x 1024 texels, larger than the 1024 a side that this device's textures hold",
+			'it is 2048 x 1024 texels, larger than the 1024 a side that this device holds for rgba8unorm textures',
+		);
+		expect(ktx2TooLarge({ ...header, width: 4096, height: 4096 }, 'bc7-rgba-unorm', 2048)).toBe(
+			'it is 4096 x 4096 texels, larger than the 2048 a side that this device holds for bc7-rgba-unorm textures',
 		);
 		expect(ktx2TooLarge({ ...header, layers: 257 }, 'bc7-rgba-unorm', 4096)).toContain(
 			'257 layers, more than the 256',
@@ -342,7 +355,7 @@ describe('ktx2TooLarge', () => {
 			await expect(refused).rejects.toMatchObject({
 				code: 'E1412',
 				message:
-					"assets.loadTexture() could not load https://example.com/huge.ktx2 as a KTX2 texture: it is 16384 x 16384 texels, larger than the 4096 a side that this device's textures hold.",
+					'assets.loadTexture() could not load https://example.com/huge.ktx2 as a KTX2 texture: it is 16384 x 16384 texels, larger than the 4096 a side that this device holds for rgba8unorm textures.',
 			});
 			expect(started).toBe(0);
 		} finally {

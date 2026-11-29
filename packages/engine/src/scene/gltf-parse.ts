@@ -15,7 +15,7 @@
 // The module imports only its sibling modules of the glTF worker, so the worker's bundle holds no
 // engine code.
 
-import { FILE_LIMITS, FileBudget, imageSize, imageTooLarge } from './file-limits';
+import { FILE_LIMITS, FileBudget, type FileLimits, imageSize, imageTooLarge } from './file-limits';
 import {
 	type AnimationData,
 	type MorphTargetsData,
@@ -1170,6 +1170,7 @@ export function parseGltf(
 	url: string,
 	decoders: GltfDecoders = {},
 	handled: readonly string[] = [],
+	limits: FileLimits = FILE_LIMITS,
 ): GltfData {
 	const { json } = container;
 	const decode = decoders.meshopt;
@@ -1177,7 +1178,7 @@ export function parseGltf(
 	const unread = unreadExtensions(json, handled);
 	let sourceBytes = container.bytes;
 	for (const bytes of externalBuffers.values()) sourceBytes += bytes.length;
-	const budget = new FileBudget(sourceBytes, broken);
+	const budget = new FileBudget(sourceBytes, broken, limits);
 	const buffers = list(json.buffers, 'buffers').map((value, k) => {
 		const buffer = entry(value, `buffer ${k}`);
 		const byteLength = count(buffer.byteLength, `buffer ${k}'s byteLength`);
@@ -1756,7 +1757,7 @@ export function parseGltf(
 	});
 	// The Needle light maps add texture uses of their own, which the checks cover too.
 	const lightMaps = parseNeedleLightMaps(json, useTexture);
-	checkImages(images, textureUses);
+	checkImages(images, textureUses, limits);
 
 	const lightDefs = list(json.extensions?.KHR_lights_punctual?.lights, 'lights');
 	const lights = lightDefs.map((value, k): LightData => {
@@ -1842,8 +1843,12 @@ export function parseShaders(
  * take a budget of their own: a photo compresses far more than a mesh, so a ratio to the file's
  * bytes would refuse real models.
  */
-function checkImages(images: readonly ImageData[], uses: readonly TextureUse[]): void {
-	const pixels = new FileBudget(Number.POSITIVE_INFINITY, broken);
+function checkImages(
+	images: readonly ImageData[],
+	uses: readonly TextureUse[],
+	limits: FileLimits,
+): void {
+	const pixels = new FileBudget(Number.POSITIVE_INFINITY, broken, limits);
 	for (const use of uses) {
 		const bytes = images[use.image]?.bytes;
 		if (!bytes) continue;

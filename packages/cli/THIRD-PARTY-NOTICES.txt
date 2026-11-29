@@ -9,9 +9,12 @@ their own licences.
 Basis Universal: the KTX2 encoder (vendor/basis/basis_encoder.js, basis_encoder.wasm)
 ==============================================================================
 
-Basis Universal v2.50, from https://github.com/BinomialLLC/basis_universal, the official
-build, unchanged. Apache License 2.0, in vendor/basis/LICENSE. It holds Zstandard, under the
-BSD licence in vendor/basis/LICENSE-zstd. Its NOTICE file:
+Basis Universal v2.50, from https://github.com/BinomialLLC/basis_universal, built from the
+official encoder sources by tools/build-basis-encoder.ts with one change: the cap on a simple
+compressor's source texels is raised for a 4096 x 4096 image. vendor/basis/MODIFICATIONS.txt
+states the change. Every texture under the release's cap encodes to the same bytes as the
+release's own build. Apache License 2.0, in vendor/basis/LICENSE. It holds Zstandard, under
+the BSD licence in vendor/basis/LICENSE-zstd. Its NOTICE file:
 
 NOTICE
 

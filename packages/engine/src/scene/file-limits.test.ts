@@ -5,7 +5,15 @@ import {
 	pngHeader,
 	webpHeader,
 } from '../../../../tests/pages/lib/image-headers';
-import { FILE_LIMITS, FileBudget, imageSize, imageTooLarge, modelAllowance } from './file-limits';
+import {
+	DECODED_MEMORY_MIB,
+	FILE_LIMITS,
+	FileBudget,
+	fileLimitsWithCap,
+	imageSize,
+	imageTooLarge,
+	modelAllowance,
+} from './file-limits';
 
 describe('imageSize', () => {
 	test("reads a PNG's IHDR and a JPEG's frame header after the segments before it", () => {
@@ -89,6 +97,14 @@ describe('the shared limits', () => {
 			'the second array would bring what the file decodes to 64 MiB, more than the 64 MiB that a file of its size may decode to',
 		);
 		expect(budget.used).toBe(FILE_LIMITS.modelFloorBytes - 10);
+	});
+
+	test('a cap in MiB replaces the engine cap and leaves every other limit as it is', () => {
+		expect(fileLimitsWithCap(undefined)).toBe(FILE_LIMITS);
+		const raised = fileLimitsWithCap(2048);
+		expect(raised.modelCapBytes).toBe(2048 * 1024 * 1024);
+		expect({ ...raised, modelCapBytes: 0 }).toEqual({ ...FILE_LIMITS, modelCapBytes: 0 });
+		expect(DECODED_MEMORY_MIB).toEqual({ min: 64, max: 16384 });
 	});
 
 	test('a decoded block answers to the allowance alone, not to the item limit', () => {

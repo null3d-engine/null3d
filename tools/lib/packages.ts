@@ -209,6 +209,7 @@ export const PACKAGES: Readonly<Record<string, PackageBuild>> = {
 			'vendor/basis/package.json',
 			'vendor/basis/LICENSE',
 			'vendor/basis/NOTICE',
+			'vendor/basis/MODIFICATIONS.txt',
 			'vendor/ufbx/ufbx.wasm',
 			'vendor/ufbx/LICENSE',
 			'THIRD-PARTY-NOTICES.txt',

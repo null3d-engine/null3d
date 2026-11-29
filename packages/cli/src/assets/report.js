@@ -19,6 +19,17 @@ import { BLOCK } from './images.js';
  */
 
 /**
+ * @typedef {object} TextureBytes One texture's GPU memory on each family of devices.
+ * @property {string} name The texture's name in the model, or its image's address.
+ * @property {number} width
+ * @property {number} height
+ * @property {'etc1s' | 'uastc'} codec
+ * @property {number} etc2
+ * @property {number} bc7
+ * @property {number} rgba8
+ */
+
+/**
  * @typedef {object} ModelReport
  * @property {string} name The model's file name.
  * @property {number} inputBytes The source file with the files it names.
@@ -47,6 +58,7 @@ import { BLOCK } from './images.js';
  * @property {string[]} partialBlocks Textures that the model had as KTX2 files whose sides are
  *   not whole blocks of 4 texels, which the engine loads uncompressed.
  * @property {TextureGroup[]} textureGroups
+ * @property {TextureBytes[]} textureBytes Each texture's GPU memory, in the order of `textures`.
  * @property {{ etc2: number, bc7: number, rgba8: number }} textureMemory The textures' GPU
  *   memory in bytes with every mip level: where the GPU takes ETC2 and ASTC, as phones, tablets
  *   and Macs do; where it takes only BC7, as most Windows PCs do; and with no compressed format.
@@ -110,21 +122,35 @@ export function mipBytes(width, height, blockBytes) {
 export const wholeBlocks = ({ width, height }) => width % BLOCK === 0 && height % BLOCK === 0;
 
 /**
- * The GPU memory of textures on each family of devices. The engine transcodes ETC1S data to ETC2,
- * at 8 bytes a block without alpha, where the GPU has it, and UASTC data to ASTC or BC7, at 16.
- * It loads a texture whose sides are not whole blocks uncompressed.
+ * One texture's GPU memory on each family of devices, with every mip level. The engine transcodes
+ * ETC1S data to ETC2, at 8 bytes a block without alpha, where the GPU has it, and UASTC data to
+ * ASTC or BC7, at 16. It loads a texture whose sides are not whole blocks uncompressed.
+ *
+ * @param {Pick<TextureRecord, 'width' | 'height' | 'codec' | 'alpha'>} texture
+ */
+export function textureBytesOf(texture) {
+	const { width, height, codec, alpha } = texture;
+	const blocks = wholeBlocks(texture);
+	const rgba8 = mipBytes(width, height, 0);
+	return {
+		etc2: blocks ? mipBytes(width, height, codec === 'etc1s' && !alpha ? 8 : 16) : rgba8,
+		bc7: blocks ? mipBytes(width, height, 16) : rgba8,
+		rgba8,
+	};
+}
+
+/**
+ * The GPU memory of a set of textures on each family of devices.
  *
  * @param {readonly TextureRecord[]} textures
  */
 export function textureMemory(textures) {
 	const memory = { etc2: 0, bc7: 0, rgba8: 0 };
 	for (const texture of textures) {
-		const { width, height, codec, alpha } = texture;
-		const blocks = wholeBlocks(texture);
-		const rgba8 = mipBytes(width, height, 0);
-		memory.etc2 += blocks ? mipBytes(width, height, codec === 'etc1s' && !alpha ? 8 : 16) : rgba8;
-		memory.bc7 += blocks ? mipBytes(width, height, 16) : rgba8;
-		memory.rgba8 += rgba8;
+		const bytes = textureBytesOf(texture);
+		memory.etc2 += bytes.etc2;
+		memory.bc7 += bytes.bc7;
+		memory.rgba8 += bytes.rgba8;
 	}
 	return memory;
 }
@@ -432,6 +458,13 @@ export function modelReport(
 	const memory = textureMemory(textures);
 	return {
 		name,
+		textureBytes: textures.map((texture) => ({
+			name: texture.name,
+			width: texture.width,
+			height: texture.height,
+			codec: texture.codec,
+			...textureBytesOf(texture),
+		})),
 		inputBytes,
 		outputBytes: modelBytes + fileBytes,
 		modelBytes,
@@ -535,6 +568,9 @@ function textureNotes({ textures, unbaked, partialBlocks }) {
 /** The most stage files whose bytes the terminal lists. */
 const LISTED_STAGES = 12;
 
+/** The textures whose own memory the report lists: the largest, so a scene's cost is clear. */
+const LISTED_TEXTURES = 8;
+
 /**
  * The report's lines for the files that the model downloads after itself: how many there are, the
  * bytes they take, their share of the model's whole download after the first picture, and each
@@ -553,6 +589,28 @@ function stageLines({ stages, modelBytes }) {
 	for (const stage of stages.slice(0, LISTED_STAGES))
 		lines.push(`    ${stage.name}: ${shownBytes(stage.bytes)} (${stage.kind})`);
 	if (stages.length > LISTED_STAGES) lines.push(`    and ${stages.length - LISTED_STAGES} more`);
+	return lines;
+}
+
+/**
+ * The report's lines for each texture's own memory, largest first.
+ *
+ * @param {readonly TextureBytes[]} textures
+ * @returns {string[]}
+ */
+function textureMemoryLines(textures) {
+	if (textures.length === 0) return [];
+	const listed = [...textures]
+		.sort((a, b) => b.etc2 - a.etc2 || b.bc7 - a.bc7)
+		.slice(0, LISTED_TEXTURES);
+	const lines = listed.map((texture) => {
+		const memory = wholeBlocks(texture)
+			? `${shownBytes(texture.etc2)} with ETC2 and ASTC, ${shownBytes(texture.bc7)} with BC7`
+			: `${shownBytes(texture.rgba8)} uncompressed`;
+		return `    ${texture.name}: ${texture.width}x${texture.height} ${texture.codec}, ${memory}`;
+	});
+	if (textures.length > LISTED_TEXTURES)
+		lines.push(`    and ${textures.length - LISTED_TEXTURES} more`);
 	return lines;
 }
 
@@ -621,6 +679,7 @@ export function reportLines(report) {
 			`  ${counted(report.textures.length, 'texture')}: ${report.textureGroups.map((g) => `${g.count} of ${g.key}`).join(', ')}`,
 			`  texture memory: ${shownBytes(m.etc2)} with ETC2 and ASTC, ${shownBytes(m.bc7)} with BC7 only, ${shownBytes(m.rgba8)} uncompressed`,
 		);
+		lines.push(...textureMemoryLines(report.textureBytes));
 	}
 	lines.push(...textureNotes(report));
 	lines.push(...stageLines(report));

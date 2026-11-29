@@ -2,7 +2,7 @@
 
 Status: decided by the owner and built, with the clip step, and measured on S6's content. Near-constant tracks keep one key, by the owner's ruling. A mesh's extras can keep its positions as floats, as the owner approved for S6's merged towers. Tasks: M2-B1, M2-B7.
 
-Summary: JavaScript on the official WebAssembly encoders, with the formats that the engine also reads from its Rust core built to WebAssembly, and the Vite plugin running the same steps with a cache. Every machine writes the same bytes. One encoder per thread did S6's 144 textures in 18 to 26 s on the Mac, against 130 s for the native encoder with all cores on one texture at a time.
+Summary: JavaScript on the WebAssembly encoder built from Basis Universal's sources and the pinned meshoptimizer encoder, with the formats that the engine also reads from its Rust core built to WebAssembly, and the Vite plugin running the same steps with a cache. Every machine writes the same bytes. One encoder per thread did S6's 144 textures in 18 to 26 s on the Mac, against 130 s for the native encoder with all cores on one texture at a time.
 
 ## Question
 
@@ -41,7 +41,7 @@ Single textures, MacBook Pro (Apple M5 Max, 18 cores), Node 24.2, default settin
 | meshopt, a 38 MB model | 1.38 s | | 1.64 s | 14,471,728 bytes in both |
 
 - Bytes: native ETC1S on all cores and on one thread wrote different bytes. Native and WebAssembly wrote different bytes for ETC1S and UASTC. Two WebAssembly runs wrote the same bytes.
-- The 32-bit WebAssembly encoder refuses more than 12,582,912 source texels. 4096 x 2048 works, and 4096 x 4096 fails.
+- The release's 32-bit WebAssembly encoder refuses more than 12,582,912 source texels. The shipped build raises that cap to 33,554,432 texels for ETC1S and UASTC LDR. A 4096 x 4096 image then encodes with 13 mip levels, which the build script checks. Under the release cap, both builds write the same bytes at 512 and 2048.
 
 ### The built tool on S6's content
 
@@ -118,13 +118,13 @@ The owner chose option A with D, for three reasons:
 - Native code is faster on one large texture, but writes different bytes on each CPU and thread count.
 - Only one WebAssembly build gives the same bytes on every machine.
 
-Textures are capped at 2048 x 2048, which the 32-bit encoder takes. A 64-bit build for Node is the way to lift the cap.
+Textures are capped at 4096 x 4096, the engine's largest, and the tool's default stays 2048. A cap above the default keeps a source that fits at its own size in whole blocks, so it never enlarges a source. The 32-bit encoder takes the raised cap because the cap counts source texels, and a 4096-square is 16,777,216 of them.
 
 ### What the tool is
 
 - The command-line tool is plain JavaScript with JSDoc types, which TypeScript checks, as the rest of `@null3d/cli` is. It ships unbuilt, so it needs no build step.
 - glTF-Transform's `core` and `extensions` packages read and write the files. Its `functions` package is left out: it depends on `sharp`, a native image library of about 27 MB, which breaks the rule. The tool's own passes do the work with meshoptimizer: reorder, simplify and quantize.
-- Textures: the official Basis Universal 2.50 encoder for JavaScript, unchanged in `packages/cli/vendor/basis`. It comes from the same release as the engine's transcoder, and a test pins its SHA-256.
+- Textures: the Basis Universal 2.50 encoder for JavaScript, built by `tools/build-basis-encoder.ts`. It comes from the official sources, with the simple compressors' source cap raised for a 4096-square. `vendor/basis/MODIFICATIONS.txt` states the change, and a test pins the build's SHA-256.
 - Pure JavaScript decoders read PNG (fast-png) and JPEG (jpeg-js), and the tool resizes in its own code. That code only adds, multiplies, divides and rounds. It reads sRGB values from a written table, not from `Math.pow`. So every JavaScript engine computes the same pixels.
 - Each texture encodes on a worker thread of its own, on one thread inside the encoder. The output does not depend on the thread count, and a set of textures uses every core.
 - The formats shared with the engine come from the engine's Rust core. The `null3d-assets-wasm` crate builds them to WebAssembly, as the shader compiler is built. Its first format is the stored mesh BVH of [D-27](D-27-bvh.md): `meshBvh` in `packages/cli/src/assets/formats.js` returns `MeshBvh::to_bytes()`. M2-B4 writes it into model files for large static meshes, through this function.

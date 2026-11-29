@@ -252,7 +252,7 @@ It drops its specular intensity map first, then its specular color map, then its
 
 </details>
 
-A texture can be at most 4096 texels wide and tall, the most that every WebGPU device allows. On a WebGL2 device that allows less, the device's own limit applies: at least 2048 texels. `textures.maxSize` gives the limit, and a larger image throws E1208.
+A texture can be at most 4096 texels wide and tall, the most that every GPU path holds. On a WebGL2 device that allows less, the device's own limit applies: at least 2048 texels. `textures.maxSize` gives the limit, and a larger image throws E1208. A KTX2 file larger than the limit throws E1412 before it transcodes, and the message names the format and the limit. The engine never loads such a file at a smaller size.
 
 ## From texels to GPU
 
@@ -262,7 +262,7 @@ The engine spreads uploads over frames, so loading many textures does not make o
 
 The engine frees its copy of data once the upload is done. Texels from a KTX2 file go into the engine's memory as data does. They go up in bands of rows of blocks, each mip level in turn.
 
-Until its texels are on the GPU, a texture draws as if the material had no map. A material then shows its base color alone.
+Until its texels are on the GPU, a texture draws as if the material had no map. A material then shows its base color alone. `texture.uploaded` is true once its texels are on the GPU, and `textures.pendingUploads` counts the textures that still wait. A page that shows progress reads this as its upload phase. A 4096 x 4096 texture takes several frames to upload, because each frame takes only its share of the upload budget.
 
 ## Mip levels
 
@@ -302,7 +302,11 @@ A texture takes the GPU memory of its layers, with every mip level.
 | Compressed | 1 |
 | `etc2-rgb8unorm` | 0.5 |
 
-The mip levels add a third to the image: a texture of 1024 x 1024 texels, at 4 bytes each, takes about 5.3 MiB. The same texture from a KTX2 file then takes about 1.3 MiB or 0.7 MiB. An array also holds its free layers. The count in `textures.memoryBytes` holds them too. It also holds an array's old GPU texture after the array grows or shrinks, until the next frame frees it.
+The mip levels add a third to the image: a texture of 1024 x 1024 texels, at 4 bytes each, takes about 5.3 MiB. The same texture from a KTX2 file then takes about 1.3 MiB or 0.7 MiB. A 4096 x 4096 texture takes sixteen times as much. It takes about 85.3 MiB at 4 bytes a texel, or about 21.3 MiB compressed with BC7 or UASTC.
+
+Each texture's `decodedBytes` estimates the GPU bytes of all its levels. It takes the level count from its format, size and file. `textures.decodedBytes` adds those estimates up. `bytes` is the allocation that the GPU holds, and the two are equal when the budget dropped no level.
+
+The asset tool's report gives the cost of each texture that it writes. An array also holds its free layers. The count in `textures.memoryBytes` holds them too. It also holds an array's old GPU texture after the array grows or shrinks, until the next frame frees it.
 
 The quality preset's texture memory budget, `textureMemoryMiB`, caps the GPU memory of every texture. Past it, the engine drops the largest mip levels of textures from files, and loads them again when room returns. Each texture's `droppedLevels` gives the levels that it lost, from 0 to 3. Its `width` and `height` keep its own size, and its `bytes` give the memory that it takes now. [Quality presets](../concepts/quality-presets.md#texture-memory) explains the order of the drops.
 

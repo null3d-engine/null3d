@@ -65,7 +65,7 @@ export function deviceFamilies(
  * both, since desktop drivers may emulate ETC2 and ASTC. HDR data goes to BC6H with BC, and to
  * shared-exponent floats without.
  */
-function expectedFormats(
+export function expectedFormats(
 	families: readonly CompressionFamily[],
 	webgl2: boolean,
 ): Record<'etc1s' | 'uastc' | 'hdr', string> {
@@ -86,7 +86,12 @@ function expectedFormats(
 }
 
 /** GPU bytes of `levels` mip levels of a texture of one layer. */
-function textureBytes(format: string, width: number, height: number, levels: number): number {
+export function textureBytes(
+	format: string,
+	width: number,
+	height: number,
+	levels: number,
+): number {
 	const block = format === 'etc2-rgb8unorm' ? 8 : 16;
 	const texels = format === 'rgba8unorm' || format === 'rgb9e5ufloat';
 	let bytes = 0;

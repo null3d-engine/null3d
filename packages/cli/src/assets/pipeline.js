@@ -20,7 +20,7 @@ import { NULL3D_CLUSTERS, Null3dClusters } from './cluster-extension.js';
 import { bandClusters, clusterSummary, planClusters, storeClusters } from './clusters.js';
 import { dedup, dedupAccessors } from './dedup.js';
 import { quantizeMeshes, reorderMeshes } from './geometry.js';
-import { MAX_TEXTURE_SIDE } from './images.js';
+import { DEFAULT_TEXTURE_SIDE } from './images.js';
 import {
 	orderLevels,
 	planLevels,
@@ -59,7 +59,7 @@ import { encodeTextures, TEXTURE_FOLDER } from './textures.js';
  *   as the error limit allows. 1 keeps them all.
  * @property {number} simplifyError The largest error of that simplification, as a share of each
  *   mesh's longest side.
- * @property {number} maxTextureSize The largest side of a texture, a power of two up to 2048.
+ * @property {number} maxTextureSize The largest side of a texture, a power of two up to 4096.
  * @property {TextureQuality} textureQuality
  * @property {boolean} roughnessBake Add the detail of each material's normal map to the roughness
  *   levels of its metal-rough map, which then takes UASTC. The default is true.
@@ -79,7 +79,7 @@ export const DEFAULT_OPTIONS = /** @type {const} */ ({
 	clusters: false,
 	simplify: 1,
 	simplifyError: SIMPLIFY_MAX_ERROR,
-	maxTextureSize: MAX_TEXTURE_SIDE,
+	maxTextureSize: DEFAULT_TEXTURE_SIDE,
 	textureQuality: 'size',
 	roughnessBake: true,
 	meshopt: true,

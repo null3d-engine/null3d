@@ -483,7 +483,7 @@ bunx @null3d/cli assets optimize models/ public/models/ --lod --max-texture-size
 | `--clusters` | Adds a tree of cluster patches to each large static mesh of 20,000 triangles or more, and gives that mesh the levels that `--lod` makes | No trees |
 | `--simplify <share>` | Keeps this share of each mesh's triangles, from 0 to 1, as far as `--simplify-error` allows | 1: every triangle |
 | `--simplify-error <share>` | The most that `--simplify` may move a mesh's surface, as a share of the mesh's size | 0.01 |
-| `--max-texture-size <pixels>` | The largest side of a texture: a power of two up to 2048 | 2048 |
+| `--max-texture-size <pixels>` | The largest side of a texture: a power of two up to 4096 | 2048 |
 | `--texture-quality <size\|high>` | `high` encodes color and data maps in UASTC instead of ETC1S | `size` |
 | `--no-roughness-bake` | Leaves the roughness levels of metal-rough maps as plain averages, with no detail from the normal maps | The roughness levels of each metal-rough map whose material has a normal map take the normal map's detail, in UASTC |
 | `--compression <none\|meshopt>` | `none` leaves the buffers uncompressed, without `EXT_meshopt_compression` | `meshopt` |
@@ -535,7 +535,7 @@ bunx @null3d/cli assets pack-orm textures/brick_orm.ktx2 --occlusion brick_ao.pn
 | `--occlusion <image>` | The occlusion map, read from its red channel | White |
 | `--roughness <image>` | The roughness map | White |
 | `--metalness <image>` | The metalness map | Black |
-| `--max-texture-size <pixels>` | The largest side of a `.ktx2` texture: a power of two up to 2048 | 2048 |
+| `--max-texture-size <pixels>` | The largest side of a `.ktx2` texture: a power of two up to 4096 | 2048 |
 
 `assets normal-from-bump` makes a normal map from a height map, such as a bump map.
 
@@ -547,7 +547,7 @@ bunx @null3d/cli assets normal-from-bump textures/stone_bump.png textures/stone_
 | --- | --- | --- |
 | `--scale <number>` | The strength of the slopes, as the standard material's [`bumpScale`](../api/materials.md) | 1 |
 | `--clamp` | The map does not tile, so the edge texels take no neighbors from the opposite edge | The map tiles |
-| `--max-texture-size <pixels>` | The largest side of a `.ktx2` texture: a power of two up to 2048 | 2048 |
+| `--max-texture-size <pixels>` | The largest side of a `.ktx2` texture: a power of two up to 4096 | 2048 |
 
 Both exit with 1 when an image cannot be read. [The asset pipeline](../guides/assets-pipeline.md#pack-occlusion-roughness-and-metalness) says what each makes.
 

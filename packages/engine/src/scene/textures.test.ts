@@ -15,6 +15,7 @@ import {
 	TEXTURE_STAT_RELOAD_TEXTURE,
 	TEXTURE_STAT_TEXTURE_BYTES,
 	TEXTURE_STAT_UPLOADING,
+	TEXTURE_STAT_WAITING,
 	TEXTURE_WRAP_CLAMP,
 	TEXTURE_WRAP_MIRROR,
 	TEXTURE_WRAP_REPEAT,
@@ -114,7 +115,9 @@ function fakeCore(
 					? 64
 					: field === TEXTURE_STAT_UPLOADING
 						? Number(uploading)
-						: 0,
+						: field === TEXTURE_STAT_WAITING
+							? Number(uploading) * 2
+							: 0,
 		textureLayer: (texture: number) => (texture === 7 ? 3 : 0),
 		destroyTexture: (texture: number) => {
 			destroyed.push(texture);
@@ -342,6 +345,31 @@ describe('textures.fromCanvas and texture.refresh', () => {
 		expect(texture.refresh({ x: 4, y: 4, width: 2, height: 2 })).toBe(true);
 		expect(regions.length).toBe(2);
 		expect(regions[1]).toEqual([7, 0, 1, 7, 7]);
+	});
+
+	test('reports the textures that wait to upload, and when one is on the GPU', () => {
+		const { textures, setUploading } = fakeCore();
+		const texture = textures.fromData({ width: 1, height: 1, data: new Uint8Array(4) });
+		expect([textures.pendingUploads, texture.uploaded]).toEqual([0, true]);
+		setUploading(true);
+		expect([textures.pendingUploads, texture.uploaded]).toEqual([2, false]);
+		setUploading(false);
+		expect(texture.uploaded).toBe(true);
+	});
+
+	test('reports the bytes that every level takes, before the budget drops any', () => {
+		const { textures } = fakeCore();
+		const picture = textures.fromImageBitmap(image(32, 16), {});
+		// A full chain of 32 x 16: levels 0 to 5, down to one texel, at 4 bytes a texel.
+		const chain = (32 * 16 + 16 * 8 + 8 * 4 + 4 * 2 + 2 * 1 + 1 * 1) * 4;
+		expect(picture.decodedBytes).toBe(chain);
+		const data = textures.fromData({ width: 32, height: 16, data: new Uint8Array(32 * 16 * 4) });
+		expect(data.decodedBytes).toBe(32 * 16 * 4);
+		expect(textures.decodedBytes).toBe(chain + 32 * 16 * 4);
+		picture.destroy();
+		expect(textures.decodedBytes).toBe(32 * 16 * 4);
+		data.destroy();
+		expect(textures.decodedBytes).toBe(0);
 	});
 
 	test('sends the whole canvas when the texture holds no texels yet', () => {

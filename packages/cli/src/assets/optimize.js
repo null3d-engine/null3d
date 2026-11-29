@@ -6,7 +6,7 @@ import { basename, dirname, extname, join, relative, resolve, sep } from 'node:p
 import { readArguments, UsageError } from '../args.js';
 import { counted, shownPath } from '../text.js';
 import { defaultJobs, encodeOnce, encoderPool } from './encoder-pool.js';
-import { MAX_TEXTURE_SIDE } from './images.js';
+import { DEFAULT_TEXTURE_SIDE, MAX_TEXTURE_SIDE } from './images.js';
 import { DEFAULT_OPTIONS, optimizeModel } from './pipeline.js';
 import { reportLines, shownBytes } from './report.js';
 import { TEXTURE_FOLDER } from './textures.js';
@@ -20,7 +20,7 @@ const OPTIONS = /** @type {const} */ ({
 	clusters: { type: 'boolean', default: false },
 	simplify: { type: 'string', default: String(DEFAULT_OPTIONS.simplify) },
 	'simplify-error': { type: 'string', default: String(DEFAULT_OPTIONS.simplifyError) },
-	'max-texture-size': { type: 'string', default: String(MAX_TEXTURE_SIDE) },
+	'max-texture-size': { type: 'string', default: String(DEFAULT_TEXTURE_SIDE) },
 	'texture-quality': { type: 'string', default: DEFAULT_OPTIONS.textureQuality },
 	'no-roughness-bake': { type: 'boolean', default: false },
 	compression: { type: 'string', default: DEFAULT_OPTIONS.meshopt ? 'meshopt' : 'none' },
@@ -71,7 +71,8 @@ Options:
                                --simplify-error allows (1)
   --simplify-error <share>     The most that --simplify may move the surface, as a share of each
                                mesh's size (0.01)
-  --max-texture-size <pixels>  The largest side of a texture: a power of two up to 2048 (2048)
+  --max-texture-size <pixels>  The largest side of a texture: a power of two up to 4096,
+                               such as 2048 for most surfaces or 4096 for a hero (2048)
   --texture-quality <size|high> ETC1S for color and data maps, or UASTC, several times
                                larger with less loss (size)
   --no-roughness-bake          Leave roughness levels as plain averages of the metal-rough map

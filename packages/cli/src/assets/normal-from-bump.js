@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { readArguments, UsageError } from '../args.js';
 import { counted, shownPath } from '../text.js';
 import { readHeights } from './image-files.js';
-import { MAX_TEXTURE_SIDE } from './images.js';
+import { DEFAULT_TEXTURE_SIDE } from './images.js';
 import { mapFile, mapFormat, normalsFromHeights, readInput, readMaxSide } from './maps.js';
 import { shownBytes } from './report.js';
 
@@ -15,7 +15,7 @@ export const DEFAULT_SCALE = 1;
 const OPTIONS = /** @type {const} */ ({
 	scale: { type: 'string', default: String(DEFAULT_SCALE) },
 	clamp: { type: 'boolean', default: false },
-	'max-texture-size': { type: 'string', default: String(MAX_TEXTURE_SIDE) },
+	'max-texture-size': { type: 'string', default: String(DEFAULT_TEXTURE_SIDE) },
 	help: { type: 'boolean', short: 'h', default: false },
 });
 
@@ -34,7 +34,7 @@ Options:
                                (${DEFAULT_SCALE})
   --clamp                      The map does not tile: the edge texels take no neighbors from the
                                opposite edge
-  --max-texture-size <pixels>  The largest side of a .ktx2 texture: a power of two up to 2048
+  --max-texture-size <pixels>  The largest side of a .ktx2 texture: a power of two up to 4096
                                (2048)`;
 
 /**

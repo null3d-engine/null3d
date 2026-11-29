@@ -46,6 +46,17 @@ export const FILE_LIMITS: FileLimits = {
 	imageSide: 16384,
 };
 
+/** The range of a page's cap on what one file may decode to, in MiB. */
+export const DECODED_MEMORY_MIB = { min: 64, max: 16384 } as const;
+
+/**
+ * The limits with another cap on what one file may decode to, which a page sets for a scene of
+ * large textures. Undefined keeps the engine's own cap.
+ */
+export function fileLimitsWithCap(capMiB: number | undefined): FileLimits {
+	return capMiB === undefined ? FILE_LIMITS : { ...FILE_LIMITS, modelCapBytes: capMiB * MIB };
+}
+
 /**
  * The decoded bytes that a model file of `sourceBytes` bytes, its buffers included, may make:
  * the floor, plus the ratio times the file's bytes, up to the cap.

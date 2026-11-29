@@ -240,7 +240,7 @@ export function ktx2TooLarge(
 ): string | undefined {
 	const { width, height, layers, levels } = header;
 	if (width > maxSize || height > maxSize)
-		return `it is ${width} x ${height} texels, larger than the ${maxSize} a side that this device's textures hold`;
+		return `it is ${width} x ${height} texels, larger than the ${maxSize} a side that this device holds for ${format} textures`;
 	if (layers > limits.textureLayers)
 		return `it holds ${layers} layers, more than the ${limits.textureLayers} that a texture may hold`;
 	const chain = Math.floor(Math.log2(Math.max(width, height))) + 1;

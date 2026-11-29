@@ -7,10 +7,12 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { EngineError } from '../errors/engine-error';
 import {
 	FileMaterials,
 	fileLevelMeasure,
 	type GltfContext,
+	loadGltf,
 	makeTextures,
 	readStage,
 	readStageBand,
@@ -33,6 +35,19 @@ const use = (image: number): TextureUse => ({
 	wrap: ['repeat', 'repeat'],
 	filter: 'linear',
 	mipmaps: true,
+});
+
+test('a load refuses a decoded memory budget outside its range before it starts a worker', async () => {
+	const context = {
+		error: (code: string, message: string) => new EngineError(code as 'E1208', message),
+	} as unknown as GltfContext;
+	for (const cap of [32, 17_000, 1.5]) {
+		await expect(
+			loadGltf(context, new Blob([]), new URL('https://example.com/a.glb'), 'assets.loadGltf', {
+				decodedMemoryMiB: cap,
+			}),
+		).rejects.toThrow('not a whole number of MiB from 64 to 16384');
+	}
 });
 
 test("a load makes its textures in the file's order, whatever order its images decode in", async () => {

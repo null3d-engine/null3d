@@ -11,7 +11,7 @@ import {
 	pngHeader,
 	webpHeader,
 } from '../../../../tests/pages/lib/image-headers';
-import { modelAllowance } from './file-limits';
+import { fileLimitsWithCap, modelAllowance } from './file-limits';
 import {
 	CLUSTERS_VERSION,
 	type GltfData,
@@ -302,5 +302,20 @@ describe('images that claim more pixels than a texture holds', () => {
 		);
 		expect(code).toBe('E1416');
 		expect(message).toContain("image 16's pixels would bring what the file decodes to 1,088 MiB");
+	});
+
+	test('a page may raise the cap on decoded pixels for a scene of large textures', () => {
+		// Twenty images of 64 MiB decode to 1,280 MiB. The default cap refuses the seventeenth.
+		const file = textured(Array.from({ length: 20 }, () => pngHeader(4096, 4096)));
+		expect(() => parse(file)).toThrow('1,088 MiB');
+		const data = parseGltf(
+			readContainer(file, URL_OF),
+			new Map(),
+			URL_OF,
+			{},
+			[],
+			fileLimitsWithCap(2048),
+		);
+		expect(data.textures).toHaveLength(20);
 	});
 });

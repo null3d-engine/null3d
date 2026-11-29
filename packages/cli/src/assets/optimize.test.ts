@@ -34,7 +34,7 @@ import {
 	optimizeModel,
 	refuseWhatTheEngineRefuses,
 } from './pipeline.js';
-import { reportLines } from './report.js';
+import { reportLines, shownBytes } from './report.js';
 
 // Texture encodes take seconds each on a busy machine or a CI runner of four cores.
 setDefaultTimeout(scaledBudget(60_000));
@@ -517,6 +517,19 @@ describe('assets optimize on the test scene', () => {
 			bc7: mips(128, 64, 16) + mips(32, 32, 16) + mips(64, 64, 16),
 			rgba8: mips(128, 64, 0) + mips(32, 32, 0) + mips(64, 64, 0),
 		});
+		// The report gives each texture's own cost, and names it in the terminal.
+		expect(report.textureBytes.find((t) => t.name === 'stripes')).toEqual({
+			name: 'stripes',
+			width: 128,
+			height: 64,
+			codec: 'etc1s',
+			etc2: mips(128, 64, 8),
+			bc7: mips(128, 64, 16),
+			rgba8: mips(128, 64, 0),
+		});
+		expect(lines).toContain(
+			`    stripes: 128x64 etc1s, ${shownBytes(mips(128, 64, 8))} with ETC2 and ASTC`,
+		);
 	});
 });
 
@@ -614,8 +627,12 @@ describe('the command', () => {
 		expect(() => parseOptimizeArgs(['in.glb'])).toThrow(
 			'it takes an input file or folder and an output folder, not 1 argument',
 		);
-		expect(() => parseOptimizeArgs(['a', 'b', '--max-texture-size', '4096'])).toThrow(
-			'a power of two from 1 to 2048',
+		expect(parseOptimizeArgs(['a', 'b']).options.maxTextureSize).toBe(2048);
+		expect(parseOptimizeArgs(['a', 'b', '--max-texture-size', '4096']).options.maxTextureSize).toBe(
+			4096,
+		);
+		expect(() => parseOptimizeArgs(['a', 'b', '--max-texture-size', '8192'])).toThrow(
+			'a power of two from 1 to 4096',
 		);
 		expect(() => parseOptimizeArgs(['a', 'b', '--max-texture-size', '1000'])).toThrow('not "1000"');
 		expect(() => parseOptimizeArgs(['a', 'b', '--texture-quality', 'best'])).toThrow(

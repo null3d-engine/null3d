@@ -40,7 +40,7 @@ export const ENCODER_FILES = {
  * @property {string} mimeType `image/png` or `image/jpeg`.
  * @property {TextureKind} kind
  * @property {Codec} codec
- * @property {number} maxSide The largest side, a power of two up to 2048.
+ * @property {number} maxSide The largest side, a power of two up to 4096.
  * @property {RoughnessBake} [bake] For a metal-rough map, the normal map whose detail its
  *   roughness levels take. A baked map takes UASTC.
  */
