@@ -1225,6 +1225,50 @@ describe('screenToRay and worldToScreen', () => {
 		expectClose(rayOf(ray), threeRay(theirs, matrix, 600, 40), 9);
 	});
 
+	test('setFov reaches the core at once, changes the extent as its tangent says, and keeps the last set', () => {
+		const { scene, setWorld, lenses } = setup();
+		const camera = scene.createPerspectiveCamera({ fov: 50 });
+		scene.setActiveCamera(camera);
+		setWorld(camera, world([0, 0, 0], [0, 0, 0]));
+		const ray = newRay();
+		/** The view's half-height at one unit of depth, from a vertical field of view in degrees. */
+		const halfHeight = (degrees: number) => Math.tan((degrees * Math.PI) / 360);
+		/** The half-height that a ray to the top middle of the canvas measures. */
+		const measured = () => {
+			camera.screenToRay(CSS[0] / 2, 0, ray);
+			return (ray.direction[1] as number) / -(ray.direction[2] as number);
+		};
+
+		// Setting the camera active sends its lens, and the ray agrees with the field of view.
+		expect(camera.fov).toBe(50);
+		expect(lenses.at(-1)?.slice(0, 4)).toEqual([
+			C.CAMERA_TARGET_VIEW,
+			camera.handle,
+			camera.layers,
+			50,
+		]);
+		expect(measured()).toBeCloseTo(halfHeight(50), 9);
+
+		// The setter writes the lens at once, so the next frame draws the new view.
+		camera.setFov(90);
+		expect(camera.fov).toBe(90);
+		expect(lenses.at(-1)?.[3]).toBe(90);
+		expect(measured()).toBeCloseTo(halfHeight(90), 9);
+
+		// Several sets before the frame leave the last value, so no frame draws a stale lens.
+		for (const degrees of [20, 70, 35]) camera.setFov(degrees);
+		expect(lenses.at(-1)?.[3]).toBe(35);
+		expect(camera.fov).toBe(35);
+		expect(measured()).toBeCloseTo(halfHeight(35), 9);
+
+		// A value outside the range throws, and the last good lens stands.
+		for (const degrees of [0, 180, -20])
+			expect(thrown(() => camera.setFov(degrees)).code).toBe('E1108');
+		expect(thrown(() => camera.setFov(Number.NaN)).code).toBe('E1203');
+		expect(camera.fov).toBe(35);
+		expect(measured()).toBeCloseTo(halfHeight(35), 9);
+	});
+
 	test('worldToScreen matches three.js project, and inverts screenToRay', () => {
 		const { scene, setWorld } = setup();
 		const matrix = world([2, 1, 10], [-0.2, 0.3, 0.05]);
