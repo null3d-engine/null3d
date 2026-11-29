@@ -1869,26 +1869,31 @@ jobs:
 
   allocation:
     # The per-frame allocation check, `bun run bench:allocation`, on S1 with each GPU path, by the
-    # owner's ruling. Each GPU path takes a machine of its own, and the check is
-    # the only work there, since a busy machine moves the figures. CI's Chromium draws on
-    # SwiftShader, which draws S1's 100,000 boxes at under one frame a second, so the check draws
-    # fewer boxes here, counts the frames that S1 steps, and judges them by CI's own budgets
-    # (bench/allocation.ts). The Mac's gate keeps the full count on a real GPU. On SwiftShader the
-    # browser optimizes after fewer calls, so the warm-up is 1,200 frames. The WebGPU job runs a
-    # second time with `--canvas`, so S1's own places keep their own budgets and a canvas texture's
-    # refresh is judged by its budgets too. The wind add-on's field made the run far dearer: in run
-    # 41374295180 it took 15.6 minutes on WebGPU, where it failed on the lattice budget, and run
-    # 41443464419 ended both paths at the twenty-minute limit with the WebGL2 warm-up about
-    # three-quarters done. At that rate the warm-up alone takes about 23 minutes, and the plain run
-    # and four and a half minutes of setup follow it, so the limit allows for the whole wind run.
-    name: allocation (${{ matrix.gpu }})
+    # owner's ruling. Each job takes a machine of its own, and the check is the only work there,
+    # since a busy machine moves the figures. CI's Chromium draws on SwiftShader, which draws S1's
+    # 100,000 boxes at under one frame a second, so the check draws fewer boxes here, counts the
+    # frames that S1 steps, and judges them by CI's own budgets (bench/allocation.ts). The Mac's
+    # gate keeps the full count on a real GPU. On SwiftShader the browser optimizes after fewer
+    # calls, so the warm-up is 1,200 frames. Each GPU path has two jobs, so that no job holds the
+    # run's end. The plain job samples S1, and on WebGPU samples it again with `--canvas`, so S1's
+    # own places keep their own budgets and a canvas texture's refresh is judged by its budgets
+    # too. The wind job runs `--wind`, whose field the check draws at 16 texels across on
+    # SwiftShader: S1 runs at Low there, where a frame runs every cycle of the field that its time
+    # owes, and the processor draws each run, so a longer frame owes more. At the page's own 64
+    # texels the wind run takes many times as long as the plain one (.dev/benchmarks.md,
+    # "Allocation and profiling"). The limit is about twice the slowest job's time on a slow runner.
+    name: allocation (${{ matrix.gpu }}, ${{ matrix.part }})
     needs: [build, sketch-shaders, load-pages]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        gpu: [webgpu, webgl2]
+        include:
+          - { gpu: webgpu, part: plain }
+          - { gpu: webgpu, part: wind }
+          - { gpu: webgl2, part: plain }
+          - { gpu: webgl2, part: wind }
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       # The load pages job built the benchmark pages that these pages serve.
@@ -1933,16 +1938,20 @@ jobs:
         with:
           mode: download
       - name: Per-frame allocation in S1 on SwiftShader
+        if: matrix.part == 'plain'
         run: bun run bench:allocation --gpu ${{ matrix.gpu }}
-      # The wind add-on's field: its own budgets judge the per-frame calls of its sketch-side
-      # field, and no other job runs this switch. Each GPU path runs it, as the base run does.
-      - name: Per-frame allocation with the wind add-on's field
-        run: bun run bench:allocation --wind --gpu ${{ matrix.gpu }}
       # Only on WebGPU: on the software GPU's WebGL2 path the heap profiler charges bursts of
       # compiled canvas code to a place at the root that no budget can name.
       - name: Per-frame allocation with a canvas texture's refresh
-        if: matrix.gpu == 'webgpu'
+        if: matrix.part == 'plain' && matrix.gpu == 'webgpu'
         run: bun run bench:allocation --canvas --gpu webgpu
+      # The wind add-on's field: its own budgets judge the per-frame calls of its sketch-side
+      # field, and no other job runs this switch. Each GPU path runs it, as the plain job does.
+      # The field slows a frame on a slow runner, so each sample lasts 7 s, and two samples reach
+      # the check's floor of frames without a second round.
+      - name: Per-frame allocation with the wind add-on's field
+        if: matrix.part == 'wind'
+        run: bun run bench:allocation --wind --gpu ${{ matrix.gpu }} --seconds 7
 
   load-pages:
     # The production build of the benchmark pages, which the bench shards and the allocation jobs

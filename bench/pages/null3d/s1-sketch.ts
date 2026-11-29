@@ -149,7 +149,9 @@ export default defineSketch(async (context) => {
 		switches.has('inertial'),
 	);
 	const followTerrain = switches.has('terrain') ? createTerrainGround(context) : undefined;
-	const blowWind = switches.has('wind') ? createWindAir(context, camera) : undefined;
+	const blowWind = switches.has('wind')
+		? createWindAir(context, camera, Number(switches.get('wind')) || undefined)
+		: undefined;
 	if (switches.has('impostors')) await createImpostorField(context);
 	const followSplats = switches.has('splats')
 		? await createSplatCloud(context, Number(switches.get('splats')) || undefined)
