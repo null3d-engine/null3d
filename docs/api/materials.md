@@ -86,6 +86,7 @@ Roughness and metalness.
 | `specularIntensity` | 0 to 1 | 1 | The strength of the non-metallic part's specular reflection, at every angle |
 | `specularColor` | A [color](#color), or linear components of 0 or more | White | Tints the non-metallic part's specular reflection head on |
 | `envIntensity` | 0 or more | 1 | The factor of the scene environment's light on the surface. It multiplies the intensity that `scene.setEnvironment` gives |
+| `probeReflections` | `true` or `false` | `true` | Whether the surface takes the reflections and diffuse light of the scene's [reflection probes](../concepts/lighting.md#reflection-probes) where it lies in their boxes. `false` leaves it the environment's light alone. It is fixed when the material is created |
 | `transmission` | 0 to 1 | 0 | How much of the light behind the surface passes through it, for glass and clear water. See "Transmission" |
 | `thickness` | 0 or more | 0 | The thickness of the volume under a surface that lets light through, in the mesh's own units |
 | `attenuationColor` | A [color](#color) | White | The color that white light takes inside the volume over `attenuationDistance` |

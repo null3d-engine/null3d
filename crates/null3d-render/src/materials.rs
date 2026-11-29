@@ -513,6 +513,9 @@ pub mod flag {
     /// texel is multiplied by its alpha times 8 before the sRGB transfer turns it linear. The
     /// texture is uploaded as linear texels, so the build makes that decode itself.
     pub const LIGHT_MAP_RGBM: u32 = 1 << 24;
+    /// The surface takes no light from the scene's reflection probes. It reads the environment's
+    /// light alone where it lies inside a probe's box.
+    pub const NO_PROBES: u32 = 1 << 25;
 }
 
 /// The row flags (`flag::*` bits) of a material with `features` (`feature::*` bits). The base
@@ -1673,6 +1676,18 @@ impl MaterialTable {
     /// A material's row flags.
     fn flags(&self, id: u32) -> u32 {
         self.rows[id as usize * MATERIAL_FLOATS + param::FLAGS] as u32
+    }
+
+    /// True when a material with `id` exists.
+    pub fn exists(&self, id: u32) -> bool {
+        self.rows
+            .get(id as usize * MATERIAL_FLOATS + param::FLAGS)
+            .is_some()
+    }
+
+    /// Sets or clears one row flag of a material after its creation.
+    pub fn set_flag(&mut self, id: u32, bit: u32, on: bool) {
+        self.set_flags(id, bit, if on { bit } else { 0 });
     }
 
     /// Sets the row flags of `mask` to `bits` and keeps the others.

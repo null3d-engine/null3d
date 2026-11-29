@@ -75,6 +75,7 @@ import {
 	MATERIAL_FEATURE_VERTEX_COLORS,
 	MATERIAL_FEATURE_WEIGHTED,
 	MATERIAL_FEATURE_WIREFRAME,
+	MATERIAL_FLAG_NO_PROBES,
 	MATERIAL_PARAM_ALPHA_CUTOFF,
 	MATERIAL_PARAM_ANISOTROPY,
 	MATERIAL_PARAM_ANISOTROPY_ROTATION,
@@ -1943,6 +1944,13 @@ export interface StandardValues extends MaterialOptions {
 	 * intensity that `scene.setEnvironment` gives. The default is 1.
 	 */
 	envIntensity?: number;
+	/**
+	 * True, the default, takes the light of the scene's reflection probes where the surface lies in
+	 * their boxes: their reflections and their diffuse light. False leaves the surface the
+	 * environment's light alone, for a surface that should not show a room's reflection, such as a
+	 * matte painted panel. It is fixed when the material is created.
+	 */
+	probeReflections?: boolean;
 	/** Where the maps sit on the texture coordinates. The default leaves them as they are. */
 	uvTransform?: UvTransform;
 	/**
@@ -4652,6 +4660,8 @@ export class Materials {
 		const values = { ...options, color: undefined, opacity: undefined };
 		const colors = [undefined, emissive, specular, attenuation, through, scatter, sheen] as const;
 		writeValues(core, id, call, values, ...colors);
+		if (options.probeReflections === false)
+			core.check(core.glue.setMaterialFlag(id, MATERIAL_FLAG_NO_PROBES, 1), call, undefined, true);
 		// A map whose file gives it a transform of its own keeps it over the material's, as three.js
 		// gives each texture its own. Only the map that fills a slot may place it.
 		const owners = slotOwners(options, features, layered);

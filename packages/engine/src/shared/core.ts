@@ -576,6 +576,8 @@ export interface CoreGlue extends CoreErrors {
 	 * The value takes as many of the first three call values as it has numbers. Colors are linear.
 	 */
 	setMaterialValue(material: number, param: number): number;
+	/** Sets or clears one row flag (`MATERIAL_FLAG_*`) of a material after its creation. */
+	setMaterialFlag(material: number, bit: number, enabled: number): number;
 	/**
 	 * Changes `count` custom values of a material, the first call values, from float `at` of its row
 	 * of custom values: a custom material's uniform, as the shader compiler placed it.

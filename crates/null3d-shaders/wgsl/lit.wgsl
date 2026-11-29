@@ -165,7 +165,7 @@ enable draw_index;
 #import null3d::mesh::{Morphed, morph_vertex}
 #endif
 #import null3d::mesh::{Instance, InstanceIn, clip_of, find_instance, finish_exposed_material, finish_material, fogged, fragment_color}
-#import null3d::mesh::{BLEND_FLAG, ambient_light, custom_value, frame as engine_frame, keeps_display_color, material_of}
+#import null3d::mesh::{BLEND_FLAG, NO_PROBES_FLAG, ambient_light, custom_value, frame as engine_frame, keeps_display_color, material_of}
 #import null3d::mesh::{relative_position, world_normal}
 #ifndef DECAL
 #import null3d::probes::{has_probes, probe_light}
@@ -2113,7 +2113,7 @@ fn probe_surrounding(
     // A decal modulates the surface under it, which reflects the probes already, so the decal
     // build reads none: that keeps its fragment stage within WebGL2's texture units.
 #ifndef DECAL
-    if has_probes() {
+    if has_probes() && (u32(material_row.strengths.z) & NO_PROBES_FLAG) == 0u {
         let reflected = reflected_direction(to_view, radiance_normal, roughness);
 #ifdef CUSTOM_AMBIENT_NORMAL
         // The probes' irradiance takes the normal of the sky's light, as the environment's does,

@@ -3092,6 +3092,22 @@ pub fn set_material_value(material: u32, param: u32) -> u32 {
     })
 }
 
+/// Sets or clears one row flag of a material after its creation, by a `MATERIAL_FLAG` bit.
+#[wasm_bindgen(js_name = setMaterialFlag)]
+pub fn set_material_flag(material: u32, bit: u32, on: bool) -> u32 {
+    with_engine(|e| {
+        let id = material.wrapping_sub(1);
+        if !e.renderer.settings().materials().exists(id) {
+            return material_failure(MaterialError::Unknown(id.saturating_add(1)));
+        }
+        e.renderer
+            .settings_mut()
+            .materials_mut()
+            .set_flag(id, bit, on);
+        0
+    })
+}
+
 /// Changes `count` custom values of a material, the first 1 to 4 call values, from float `at` of
 /// its row of custom values, and keeps the others: a custom material's uniform, as the shader
 /// compiler placed it.
