@@ -1190,9 +1190,9 @@ export class GovernorLoop {
 	/** True once a completion record has come: the engine's first frames leave none. */
 	private completionsSeen = false;
 	/**
-	 * Whether the scene loaded at the last frame, and at the frame before it. A frame that began
-	 * while the scene loaded, or at the frame that saw the load end and so carried its uploads,
-	 * belongs to the load.
+	 * Whether the scene loaded at the last frame, and at the frame before it. A held frame that
+	 * began while the scene loaded, or at the frame that saw the load end and so carried its
+	 * uploads, belongs to the load.
 	 */
 	private loadingBefore = false;
 	private loadingTwoBefore = false;
@@ -1258,20 +1258,20 @@ export class GovernorLoop {
 		completed.add();
 		if (!this.completionsSeen && (completed.sums[SUM_RECORDS] as number) > 0)
 			this.completionsSeen = true;
-		const loadingNow = this.scene.loading();
-		const loading = loadingNow || this.loadingBefore || this.loadingTwoBefore;
+		const loading = this.scene.loading();
+		const heldByLoad = loading || this.loadingBefore || this.loadingTwoBefore;
 		this.loadingTwoBefore = this.loadingBefore;
-		this.loadingBefore = loadingNow;
+		this.loadingBefore = loading;
 		const last = times[1] as number;
 		times[1] = now;
 		if (last < 0) governor.restart(this.clock(now) + GRACE_MS);
 		else if (now - last >= GAP_MS) {
 			// The first frame after a pause, or after a frame that took as long. A pause starts the
 			// windows again; a frame that was drawing through the gap counts as a frame of its
-			// length, which the governor judges (D-237). A gap of the load is a pause, as the
-			// windows then are: the frame waited on the load, not on the setting.
+			// length, which the governor judges (D-237). A gap of the load is a pause: the frame
+			// waited on the load, not on the setting.
 			const gap = now - last;
-			const held = !loading && this.heldFrame(gap, resumed);
+			const held = !heldByLoad && this.heldFrame(gap, resumed);
 			governor.gap(this.clock(now), held ? Math.round(gap * 1000) : 0, this.budgetUs());
 		} else {
 			if (now - (times[0] as number) < WINDOW_MS) return;
@@ -1287,7 +1287,9 @@ export class GovernorLoop {
 			const done = completed.sums;
 			const shownFrames = shown[SUM_RECORDS] as number;
 			const doneFrames = done[SUM_RECORDS] as number;
-			if (loading) governor.restart(this.clock(now));
+			// A window while the scene loads is a pause too, so a step on trial still ends at the
+			// trial's bound when no second can be judged.
+			if (loading) governor.gap(this.clock(now));
 			else if (shownFrames > 0) {
 				const window = governor.window;
 				const shownMs = (shown[SUM_INTERVAL_MS] as number) / shownFrames;

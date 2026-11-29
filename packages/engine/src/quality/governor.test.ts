@@ -1023,6 +1023,17 @@ describe('the governor in the frame loop', () => {
 		expect([governor.steps, governor.farInterval]).toEqual([1, 4]);
 	});
 
+	it('ends the trial of a step at its bound while the scene loads', () => {
+		// The memory test's page loads textures in every round: a step taken just before a load
+		// stayed on trial for minutes, since every window of the load started the windows again.
+		const { run, scene } = loop();
+		expect(run(2 * BUDGET, BUDGET, GRACE_MS + DROP_AFTER_MS + WINDOW_MS)).toBe(
+			FULL_SCALE - SCALE_STEP,
+		);
+		scene.loading = true;
+		expect(run(2 * BUDGET, BUDGET, LOWER_TRIAL_MS + 2 * WINDOW_MS)).toBe(FULL_SCALE);
+	});
+
 	it('judges nothing while off, and starts with the grace when turned on again', () => {
 		const { run, resolution } = loop();
 		const { governor } = resolution;
