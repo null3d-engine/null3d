@@ -670,6 +670,33 @@ describe('SketchRunner', () => {
 		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA]]);
 	});
 
+	it("keeps the HDR color that an effect moved an 8-bit start to when the check lowers the preset to FXAA's", async () => {
+		const { runner, context, calls } = await start(
+			({ quality }) => {
+				quality.set({ subsurfaceSamples: 11 });
+				return {};
+			},
+			undefined,
+			{
+				device: {
+					sceneColor: FORMAT_CANVAS,
+					antialias: C.ANTIALIAS_MSAA,
+					effectsSceneColor: FORMAT_RGBA16_FLOAT,
+					effectsAntialias: C.ANTIALIAS_FXAA,
+				},
+			},
+		);
+		const moves = () => calls.filter((call) => call[0] === 'setCanvasOutput');
+		runner.step(0);
+		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA]]);
+		const quality = context.quality as unknown as { lower(): Promise<void> };
+		await quality.lower();
+		expect(context.quality.settings.antialias).toBe('fxaa');
+		runner.step(1000 / 60);
+		runner.step(2000 / 60);
+		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA]]);
+	});
+
 	it('moves an 8-bit device to HDR color for the subsurface blur only once the page or the sketch gives it taps', async () => {
 		const eightBit = { sceneColor: FORMAT_CANVAS, antialias: C.ANTIALIAS_MSAA };
 		const high: QualityStart = { ...MEDIUM, preset: 'high', settings: presetSettings('high') };
