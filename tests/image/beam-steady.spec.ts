@@ -90,18 +90,26 @@ async function open(
 		null,
 		{ timeout: 180_000 },
 	);
+	// The engine chooses the page's preset itself, and its preset check lowers that preset in the
+	// first seconds of play, a step at a time. After a step the fog draws at the lighter preset's
+	// settings, and its blend takes dozens of frames to settle again, so frames taken across a step
+	// move far more than a pulse would. Settle frames counted from the first frame can end before
+	// the check does on a fast machine, so the settle starts once the check has ended, as the
+	// showroom's steadiness test does.
 	const settleFrames = await page.evaluate(
 		async ({ limit, ms, settle }) => {
 			const engine = (
 				globalThis as {
 					__null3dEngine?: {
 						firstFrame?: Promise<unknown>;
+						presetChecked?: Promise<unknown>;
 						measure(s: number): Promise<{ frames: number }>;
 					};
 				}
 			).__null3dEngine;
 			if (!engine) return 0;
 			await engine.firstFrame;
+			await engine.presetChecked;
 			if (!settle) return 0;
 			const started = performance.now();
 			let frames = 0;
