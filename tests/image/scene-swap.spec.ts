@@ -146,3 +146,20 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			`${gpu}: swap ${Math.round(result.swapMs)} ms, cold start ${Math.round(result.coldMs)} ms; wasm ${result.swapWasmBytes} vs ${result.coldWasmBytes} bytes`,
 		);
 	});
+
+for (const [note, switches] of [
+	['with the sketch on the page', 'gpu=webgpu&sketch-thread=main'],
+	['in low-latency mode', 'gpu=webgpu&latency=low'],
+] as const)
+	test(`a running engine swaps its scene in place, ${note}`, async ({ page }) => {
+		test.setTimeout(240_000);
+		await page.goto(`scene-swap.html?${switches}`);
+		const result = await pageResult<SwapResult>(page, 200_000);
+		expect(result.error).toBeUndefined();
+		expect(result.ok).toBe(true);
+		expect(result.creations).toBe(1);
+		expect(isRed(result.red)).toBe(true);
+		expect(isGreen(result.green)).toBe(true);
+		expect(isRed(result.finalCenter)).toBe(true);
+		expect(result.order).toEqual(['prepare', 'dispose', 'setup', 'first-frame']);
+	});
