@@ -146,31 +146,41 @@ export class WasmTerrainBuilder implements TerrainBuilder {
 
 	/**
 	 * Reads a selection's answer. One more leaf than the capacity says the selection outgrew the
-	 * buffer: the builder makes it again, once, and asks again with the same view.
+	 * buffer: the builder makes it again, once, and asks again with the same view. A handler of a
+	 * `then` has no promise of its own for a throw to reject, so it catches the throw itself and
+	 * reports it through the listener's failure.
 	 */
 	private readonly takeSelection = (answer: TerrainAnswer): void => {
 		if (this.ended) return;
-		if (answer.count > this.capacity) {
-			this.grow(answer.count);
-			this.askSelection();
-			return;
+		try {
+			if (answer.count > this.capacity) {
+				this.grow(answer.count);
+				this.askSelection();
+				return;
+			}
+			if (answer.leaves) this.leaves.set(answer.leaves);
+			this.listener.selected(answer.count);
+		} catch (error) {
+			this.listener.failed(error);
 		}
-		if (answer.leaves) this.leaves.set(answer.leaves);
-		this.listener.selected(answer.count);
 	};
 
 	/**
 	 * Reads a build's answer. A page that shares no memory gets the arrays back, and writes them in
-	 * itself.
+	 * itself. As the selection's handler does, it catches its own throw and reports it.
 	 */
 	private readonly takeBuild = (answer: TerrainAnswer): void => {
 		if (this.ended) return;
-		if (answer.positions) {
-			this.outPositions.set(answer.positions);
-			this.outNormals.set(answer.normals as Float32Array);
-			this.outRecord.set(answer.record as Float32Array);
+		try {
+			if (answer.positions) {
+				this.outPositions.set(answer.positions);
+				this.outNormals.set(answer.normals as Float32Array);
+				this.outRecord.set(answer.record as Float32Array);
+			}
+			this.listener.built();
+		} catch (error) {
+			this.listener.failed(error);
 		}
-		this.listener.built();
 	};
 
 	/** Passes a failed call on to the terrain, which reports it. */
