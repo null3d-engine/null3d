@@ -96,6 +96,14 @@ export interface LoadGltfOptions {
 	 * the option.
 	 */
 	maxLevels?: number;
+	/**
+	 * The most memory that one file may decode to, in MiB: a whole number from 64 to 16384. It
+	 * covers the images that its materials decode and the model's arrays, each group apart. The
+	 * default is 1024, which holds about sixteen images of 4096 x 4096 texels. Raise it for a
+	 * scene whose images need more, such as four material sets at 4096. Each image side is still
+	 * at most 4096 texels. Throws E1416 when the file decodes to more than the budget.
+	 */
+	decodedMemoryMiB?: number;
 }
 
 /**
@@ -330,7 +338,8 @@ export class Assets {
 	 * `scene.instantiate` copies. A worker parses the file off the sketch's frames, and the first
 	 * call downloads the loader and its worker. The first file with meshopt compression also
 	 * downloads the meshopt decoder. The loads count for `onProgress`, the files the model names too,
-	 * and they take files that `preload` downloaded. Throws E1411 when a file does not download,
+	 * and they take files that `preload` downloaded. Throws E1208 for an option's value, E1411 when
+	 * a file does not download,
 	 * E1413 when a server of another origin does not allow the page to read it, E1416 for a file
 	 * that is not a glTF model the engine reads or that passes a limit on what one file may decode
 	 * to, E1417 for a file that requires an extension the engine does not read, E1412 when an image

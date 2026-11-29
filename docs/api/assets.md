@@ -83,6 +83,10 @@ The loader holds back a level that the camera never draws, and fetches it once t
 
 A model with a cluster tree streams the tree's bands the same way, and a band counts as a level. [Levels of detail](../concepts/lod.md#levels-from-the-asset-tool) explains the files. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) loads models with levels and far cards.
 
+A model's images may decode to more than the default 1 GiB. Set `decodedMemoryMiB` in the options to give the file a larger budget, from 64 to 16384 MiB. A scene of four 4096 material sets needs 2048 MiB, which leaves room for its arrays.
+
+The budget caps two groups apart: each image that a material uses, at 4 bytes a pixel, and each array of the model. Each group may reach the budget. A file over the budget fails with E1416 before it decodes, and its message names the image and the total.
+
 A worker parses the file outside the sketch's frames, and decodes the images that the file holds there. The files that a `.gltf` file names download through `assets`, so `preload` and `onProgress` cover them too.
 
 <details>
@@ -436,6 +440,7 @@ Each call rejects with an engine error that says how to fix the problem:
 | --- | --- |
 | [E1411](../errors/E1411.md) | The file did not download: the server answered with an error, such as 404, or the network failed |
 | [E1412](../errors/E1412.md) | The file downloaded, but the browser could not decode the image, the file was not a KTX2 file that the engine loads, the file was not valid JSON, it held no color grading table that the engine reads, or it was not an environment map of `bunx @null3d/cli assets env`. A KTX2 file also fails before it transcodes when it passes a limit, such as a side larger than `textures.maxSize` |
+| [E1208](../errors/E1208.md) | `loadGltf` got an option with a value it does not take, such as a `decodedMemoryMiB` outside 64 to 16,384 |
 | [E1416](../errors/E1416.md) | `loadGltf` got a file that is not a glTF 2.0 model it can read: broken JSON, an offset or a count past the data, a missing buffer or image, or a loop of nodes. Or its Draco data does not decode to what its accessors say. Or the file passes a limit on what one file may decode to, as [Assets and prefabs](../concepts/assets.md#limits-on-each-file) lists |
 | [E1109](../errors/E1109.md) | `loadGltf` made a mesh too large for engine memory |
 | [E1417](../errors/E1417.md) | `loadGltf` got a file that requires an extension the engine does not read |

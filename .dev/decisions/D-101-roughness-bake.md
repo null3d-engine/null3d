@@ -12,7 +12,7 @@ How should the asset tool bake normal map detail into roughness, as [D-53](D-53-
 
 - Distant normal-mapped surfaces lose the spread of their normals when the GPU filters the normal map. The roughness at the same distance must take that spread, so the highlight widens instead of flickering.
 - The same input gives the same bytes on every machine, as for every other texture of the tool.
-- The tool runs the official Basis Universal 2.50 encoder build unchanged, as the encoder's unit test checks.
+- The tool runs a Basis Universal 2.50 build from the official sources. Its simple compressors' source cap is raised for a 4096-square, as the encoder's unit test checks.
 - Up close, the material looks as its author made it.
 
 ## The formula

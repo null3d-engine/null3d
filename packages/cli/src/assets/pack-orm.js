@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { readArguments, UsageError } from '../args.js';
 import { counted, shownPath } from '../text.js';
 import { readPixels } from './image-files.js';
-import { MAX_TEXTURE_SIDE } from './images.js';
+import { DEFAULT_TEXTURE_SIDE } from './images.js';
 import { mapFile, mapFormat, packChannels, packedSize, readInput, readMaxSide } from './maps.js';
 import { shownBytes } from './report.js';
 
@@ -17,7 +17,7 @@ const OPTIONS = /** @type {const} */ ({
 	occlusion: { type: 'string' },
 	roughness: { type: 'string' },
 	metalness: { type: 'string' },
-	'max-texture-size': { type: 'string', default: String(MAX_TEXTURE_SIDE) },
+	'max-texture-size': { type: 'string', default: String(DEFAULT_TEXTURE_SIDE) },
 	help: { type: 'boolean', short: 'h', default: false },
 });
 
@@ -46,7 +46,7 @@ Maps (at least one):
   --metalness <image>          White for metal. Without it: black, for no metal
 
 Options:
-  --max-texture-size <pixels>  The largest side of a .ktx2 texture: a power of two up to 2048
+  --max-texture-size <pixels>  The largest side of a .ktx2 texture: a power of two up to 4096
                                (2048)`;
 
 /**

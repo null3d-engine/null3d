@@ -18,13 +18,15 @@ import {
 setDefaultTimeout(scaledBudget(60_000));
 
 /**
- * The files of the official Basis Universal v2.50 encoder build (tag v2_50, commit 9bebe16, the
- * folder webgl/encoder/build), by SHA-256: the same release as the transcoder that the engine
- * ships. The tool runs them unchanged.
+ * The files of the Basis Universal v2.50 encoder build that the tool ships, by SHA-256: the
+ * official release's sources (tag v2_50, commit 9bebe16), built by `tools/build-basis-encoder.ts`
+ * with the cap on a simple compressor's source texels raised for a 4096-pixel square. Every
+ * texture under the release's cap encodes to the same bytes as the release's own build, which the
+ * tool checks.
  */
-const OFFICIAL_BUILD = {
-	glue: 'd225ce1e7012609bcfbe338351c8778d95eb1c19d404314d513b2b2df94a6ffb',
-	wasm: '48d4e39ccaa1e290a17d00c13b353a728227bb439108d5e6c944fe6ab80552db',
+const SHIPPED_BUILD = {
+	glue: 'c76a0df08f9f89e44ce5f436114796135333c36ed95cac83e4b24dc833b07284',
+	wasm: '8bd001bcbd01680bb3c776cb8c866ecc5e9acf42d5eef446fb42b3797f224211',
 };
 
 /** A picture of 64 x 64 texels: soft color bands, with a dark ring. */
@@ -49,10 +51,10 @@ function meanError(a: Uint8Array, b: Uint8Array) {
 }
 
 describe('the encoder', () => {
-	it('is the official Basis Universal 2.50 build, unchanged', () => {
+	it('is the Basis Universal 2.50 build that raises the source cap for 4096', () => {
 		const hash = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
 		expect({ glue: hash(ENCODER_FILES.glue), wasm: hash(ENCODER_FILES.wasm) }).toEqual(
-			OFFICIAL_BUILD,
+			SHIPPED_BUILD,
 		);
 	});
 
@@ -125,6 +127,15 @@ describe('the images', () => {
 			1, 4, 512, 512, 1024, 1024, 4096,
 		]);
 		expect(textureSize(4096, 1024, 2048)).toEqual([2048, 512]);
+		expect(textureSize(4096, 4096, 4096)).toEqual([4096, 4096]);
+		// A source that fits a cap above the default keeps its own size, in whole blocks.
+		expect(textureSize(2048, 2048, 4096)).toEqual([2048, 2048]);
+		expect(textureSize(3840, 2160, 4096)).toEqual([3840, 2160]);
+		expect(textureSize(3200, 3200, 4096)).toEqual([3200, 3200]);
+		expect(textureSize(1002, 599, 4096)).toEqual([1000, 596]);
+		// The default cap keeps the nearest power of two, so existing models write the same files.
+		expect(textureSize(3840, 2160, 2048)).toEqual([2048, 1024]);
+		expect(textureSize(1002, 599, 2048)).toEqual([1024, 512]);
 		expect(textureSize(96, 48, 2048)).toEqual([128, 64]);
 		expect(textureSize(8, 4000, 512)).toEqual([4, 512]);
 		// Each side is a whole number of the compressed formats' 4 x 4 blocks.

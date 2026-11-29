@@ -9,6 +9,7 @@
 // A file it refuses comes back as an error with the engine's code, so no load ever waits for an
 // answer that does not come.
 
+import { fileLimitsWithCap } from '../scene/file-limits';
 import type { DracoDecoder } from '../scene/gltf-draco';
 import {
 	type GltfContainer,
@@ -30,7 +31,14 @@ export type GltfRequest =
 	 * A new file. `extensions` names the glTF extensions that the add-ons' handlers read, which a
 	 * file may require as it requires the engine's own.
 	 */
-	| { id: number; file: ArrayBuffer; url: string; extensions?: string[] }
+	| {
+			id: number;
+			file: ArrayBuffer;
+			url: string;
+			extensions?: string[];
+			/** The MiB that one file may decode to, in place of the engine's own cap. */
+			decodedMemoryMiB?: number;
+	  }
 	| {
 			id: number;
 			buffers: [number, ArrayBuffer][];
@@ -47,7 +55,15 @@ export type GltfAnswer =
 const KTX2_IDENTIFIER = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
 
 /** Files that wait for their buffers, by request, with the extensions that the handlers read. */
-const waiting = new Map<number, { container: GltfContainer; url: string; extensions: string[] }>();
+const waiting = new Map<
+	number,
+	{
+		container: GltfContainer;
+		url: string;
+		extensions: string[];
+		decodedMemoryMiB?: number;
+	}
+>();
 
 /** The meshopt decoder, once a file has needed it. A failed start lets the next file try again. */
 let meshopt: Promise<MeshoptDecode> | undefined;
@@ -109,11 +125,16 @@ self.onmessage = (event: MessageEvent<GltfRequest>) => {
 			if (usesMeshopt(container) && !meshopt) decoders.push('meshopt');
 			if (usesDraco(container) && !dracoModule) decoders.push('draco');
 			if (container.external.size > 0 || decoders.length > 0) {
-				waiting.set(id, { container, url: request.url, extensions });
+				waiting.set(id, {
+					container,
+					url: request.url,
+					extensions,
+					decodedMemoryMiB: request.decodedMemoryMiB,
+				});
 				answer({ id, needs: [...container.external], decoders });
 				return;
 			}
-			void finish(id, container, new Map(), request.url, extensions);
+			void finish(id, container, new Map(), request.url, extensions, request.decodedMemoryMiB);
 			return;
 		}
 		for (const [name, compiled] of request.decoders ?? [])
@@ -123,7 +144,7 @@ self.onmessage = (event: MessageEvent<GltfRequest>) => {
 		waiting.delete(id);
 		if (!file) return;
 		const buffers = new Map(request.buffers.map(([k, bytes]) => [k, new Uint8Array(bytes)]));
-		void finish(id, file.container, buffers, file.url, file.extensions);
+		void finish(id, file.container, buffers, file.url, file.extensions, file.decodedMemoryMiB);
 	} catch (error) {
 		fail(id, error);
 	}
@@ -139,6 +160,7 @@ async function finish(
 	buffers: Map<number, Uint8Array>,
 	url: string,
 	extensions: readonly string[],
+	decodedMemoryMiB?: number,
 ): Promise<void> {
 	try {
 		const meshoptDecode = usesMeshopt(container)
@@ -152,6 +174,7 @@ async function finish(
 			url,
 			{ meshopt: meshoptDecode, draco: dracoDecode },
 			extensions,
+			fileLimitsWithCap(decodedMemoryMiB),
 		);
 		const bitmaps = await Promise.all(
 			data.textures.map((use) => decode(data, use.image, use.colorSpace)),

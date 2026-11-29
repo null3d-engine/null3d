@@ -1,0 +1,10 @@
+Modifications to Basis Universal 2.50 in this package
+
+The files basis_encoder.js and basis_encoder.wasm are a build of Basis Universal v2.50's
+official encoder sources, as tools/build-basis-encoder.ts compiles them. That build raises
+BASISU_ENCODER_MAX_SOURCE_IMAGE_PIXELS_HIGHER_LIMIT in webgl/transcoder/basis_wrappers.cpp
+from twelve million to thirty-two million source texels, so that a 4096 x 4096 image encodes.
+The file states the cap for its 32-bit and 64-bit builds; both lines are raised, and this build
+uses the 32-bit one.
+No other source file is changed. Every image under the release's cap encodes to the same
+bytes as the release's own build, which the build script checks before it copies this build.

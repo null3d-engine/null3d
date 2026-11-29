@@ -73,6 +73,10 @@ export const HEAVY_CHECKS: readonly HeavyCheck[] = [
 	// block and each list's copy, 540 MiB of arrays. 625 MiB measured on the Mac, and the ceiling
 	// leaves room for a busier machine.
 	{ file: 'packages/engine/src/scene/gltf-meshopt-block.test.ts', ceilingMiB: 1024 },
+	// A 4096-pixel texture in ETC1S and UASTC. The encoder holds the source image, its mip chain
+	// and the encoder's work, about a gigabyte measured on the Mac, so the ceiling leaves room for
+	// a busier machine.
+	{ file: 'packages/cli/src/assets/encoder-large.test.ts', ceilingMiB: 3072 },
 	// A page of the add-on check's fixture, built with the source maps that the allocation gate reads.
 	// The build links the engine's compiled shader files from the shared shader build instead of
 	// bundling copies of them, so it holds the page's own code and the maps alone. When this figure

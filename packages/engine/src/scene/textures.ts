@@ -329,6 +329,52 @@ export interface FileTexels {
 	texels: Uint8Array;
 }
 
+/** Bytes that each texel of an uncompressed format takes. */
+const TEXEL_BYTES: Partial<Record<AnyTextureFormat, number>> = {
+	rgba8unorm: 4,
+	rgba16float: 8,
+	rgb9e5ufloat: 4,
+};
+
+/** Bytes that each 4 x 4 block of a compressed format takes. */
+const BLOCK_BYTES: Partial<Record<AnyTextureFormat, number>> = {
+	'astc-4x4-unorm': 16,
+	'bc6h-rgb-ufloat': 16,
+	'bc7-rgba-unorm': 16,
+	'etc2-rgb8unorm': 8,
+	'etc2-rgba8unorm': 16,
+};
+
+/** The mip levels of a full chain down to one texel. */
+function mipLevels(width: number, height: number): number {
+	return Math.floor(Math.log2(Math.max(1, width, height))) + 1;
+}
+
+/**
+ * The bytes that a texture's texels take when the GPU holds every level: each level in whole
+ * blocks of a compressed format, or in texels of an uncompressed one, times its layers.
+ */
+function textureMemoryBytes(
+	format: AnyTextureFormat,
+	width: number,
+	height: number,
+	depth: number,
+	levels: number,
+): number {
+	const texel = TEXEL_BYTES[format];
+	const block = BLOCK_BYTES[format] ?? 16;
+	let bytes = 0;
+	for (let level = 0; level < levels; level++) {
+		const across = Math.max(1, width >> level);
+		const down = Math.max(1, height >> level);
+		bytes +=
+			texel === undefined
+				? Math.ceil(across / 4) * Math.ceil(down / 4) * block * depth
+				: across * down * depth * texel;
+	}
+	return bytes;
+}
+
 /**
  * A texture: an image or data on the GPU, which materials sample. Its texels upload in the
  * frames after the call that makes it, a band of rows per frame. A material draws with its color
@@ -366,6 +412,10 @@ export class Texture {
 		readonly fromFile = false,
 		/** @internal The render pass whose texture this is, whose texels come from the pass alone. */
 		readonly pass?: RenderPass,
+		/** @internal The levels that a file holds, or 1. A chain that the GPU makes ignores it. */
+		private readonly levelCount = 1,
+		/** @internal True when the GPU makes a full mip chain, as for an image. */
+		private readonly makeMips = false,
 	) {
 		this.size = [width, height];
 	}
@@ -389,11 +439,30 @@ export class Texture {
 	}
 
 	/**
+	 * The GPU bytes that the texture's texels take when the GPU holds every level, which the
+	 * engine estimates from its format, size and levels. The memory budget may drop the largest
+	 * levels, so `bytes` can be less. For a texture with no drops, the two are equal.
+	 */
+	get decodedBytes(): number {
+		const levels = this.makeMips ? mipLevels(this.width, this.height) : this.levelCount;
+		return textureMemoryBytes(this.format, this.width, this.height, this.depth, levels);
+	}
+
+	/**
 	 * The largest mip levels that the GPU does not hold, which the texture memory budget dropped:
 	 * 0 to 3. `width` and `height` stay the texture's own size.
 	 */
 	get droppedLevels(): number {
 		return this.textures.droppedLevelsOf(this);
+	}
+
+	/**
+	 * True once the texture's texels are on the GPU, so its materials sample it. False while they
+	 * wait their turn within the frame upload budget, which a large texture may take several
+	 * frames to pass. A page that shows progress reads this as its upload phase.
+	 */
+	get uploaded(): boolean {
+		return !this.destroyed && !this.textures.uploading(this);
 	}
 
 	/**
@@ -451,7 +520,9 @@ export class Texture {
 
 	/** @internal Takes the size that an image of another size gave the texture. */
 	resize(width: number, height: number): void {
+		const before = this.decodedBytes;
 		this.size = [width, height];
+		this.textures.resizedDecoded(this, before);
 	}
 
 	/**
@@ -486,6 +557,10 @@ export class Textures {
 	private reloading = 0;
 	/** The texture that follows each video on the page, by the video's name. */
 	private readonly videos = new Map<string, Texture>();
+	/** The textures made from images, data or files, whose estimates `decodedTotal` counts. */
+	private readonly counted = new Set<Texture>();
+	/** The full-level bytes that those textures take, which `decodedBytes` reports. */
+	private decodedTotal = 0;
 
 	/** @internal The texture memory, as `quality.textureMemory` reports it. */
 	readonly memory: TextureMemory;
@@ -857,7 +932,7 @@ export class Textures {
 	}
 
 	/** @internal True while a texture waits for texels to upload. */
-	private uploading(texture: Texture): boolean {
+	uploading(texture: Texture): boolean {
 		return this.core.glue.textureStat(TEXTURE_STAT_UPLOADING, texture.handle) !== 0;
 	}
 
@@ -1150,7 +1225,7 @@ export class Textures {
 			),
 			call,
 		);
-		return new Texture(
+		const texture = new Texture(
 			handle,
 			width,
 			height,
@@ -1160,7 +1235,13 @@ export class Textures {
 			uvSet,
 			this,
 			source === 'file',
+			undefined,
+			source === 'file' ? levels : 1,
+			mipmaps === true,
 		);
+		this.counted.add(texture);
+		this.decodedTotal += texture.decodedBytes;
+		return texture;
 	}
 
 	/**
@@ -1222,6 +1303,20 @@ export class Textures {
 		else core.view(Uint8Array, address, values).set(data);
 		// A canvas has one layer, so its depth is 1 and the rows are its height alone.
 		if (fromCanvas) core.glue.turnRows(address, width * 4, height);
+	}
+
+	/**
+	 * The GPU bytes that textures from images, data and files take when the GPU holds every level,
+	 * which the engine estimates from each texture's format, size and levels. The memory budget may
+	 * drop levels, so `memoryBytes` can be less. A texture's own `decodedBytes` gives its share.
+	 */
+	get decodedBytes(): number {
+		return this.decodedTotal;
+	}
+
+	/** @internal Keeps `decodedBytes` right when an image of another size gives a texture its size. */
+	resizedDecoded(texture: Texture, before: number): void {
+		if (this.counted.has(texture)) this.decodedTotal += texture.decodedBytes - before;
 	}
 
 	/** @internal */
@@ -1336,6 +1431,7 @@ export class Textures {
 			texture.video = undefined;
 		}
 		this.reloaders.delete(texture.handle);
+		if (this.counted.delete(texture)) this.decodedTotal -= texture.decodedBytes;
 		this.core.checkGrowth(
 			this.core.glue.destroyTexture(texture.handle, this.time.frame),
 			'texture.destroy',
@@ -1367,6 +1463,15 @@ export class Textures {
 	/** @internal The last image id sent to the thread that draws, or 0 before the first. */
 	get imagesSent(): number {
 		return this.stat(TEXTURE_STAT_IMAGES_SENT);
+	}
+
+	/**
+	 * The textures whose texels still wait to upload. A load finishes when its texels reach engine
+	 * memory; the GPU takes them over the frames that follow, within the upload budget. A page that shows
+	 * progress reads this as its upload phase.
+	 */
+	get pendingUploads(): number {
+		return this.stat(TEXTURE_STAT_WAITING);
 	}
 
 	/** @internal */

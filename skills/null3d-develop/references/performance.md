@@ -128,6 +128,8 @@ The lower of `presentedFps` and `completedFps` is the rate users see. The engine
 - The loader also holds back a level that the camera never draws. A phone then saves the downloads that its preset would not show, and fetches the level once the camera comes close.
 - `assets.loadGltf(url, { maxLevels })` stops after that many levels, so a page whose camera never shows the finest level downloads none of it (`concepts/lod`).
 - Memory is tight: a 4 GB iPad reports a 256 MB largest buffer and closes tabs that use too much. Share materials, destroy textures you no longer need, and load large textures from KTX2 files, which stay compressed on the GPU. Between levels, destroy the old level's copies, then `prefab.destroy()`: the next level reuses the memory (`api/assets`).
+- 4096 x 4096 textures cost sixteen times the texels of 2048. Give them only to the hero surfaces that the camera comes close to, and keep the set within the preset's `textureMemoryMiB` budget.
+- A 4096 texture takes about 21.3 MiB with BC7 or ASTC, so four material sets of three maps take about 256 MiB. Raise the page's budget only for a scene that needs it.
 - Texture memory budget: the preset's `textureMemoryMiB` caps the GPU memory of textures. It is 256 MiB on Low, and at most 1,008 MiB on any phone or tablet. Past it, the engine drops up to 3 of the largest mip levels of textures from files (`assets.loadTexture`, glTF). It drops first where no view needs the detail, then from the textures unseen the longest, then from the largest. It loads the levels again from the file once room returns. Textures from `fromImageBitmap` or `fromData` never drop, so keep big ones in files. Do not raise the budget on phones to stop the drops: the cap stays under half the memory at which an iPad's tab died (`concepts/quality-presets`).
 - Repeat visits: the engine keeps transcoded KTX2 textures in its cache of derived data, so a repeat visit skips the transcoder. Keep data that the sketch generates at load, such as a terrain, in a namespace of the same cache: `assets.cache(name, version)`. A miss costs only the work it saves, so make the data on every miss (`api/assets`, `getting-started/hosting` "Caches between visits").
 - For comparison runs, fix the refresh rate at 60 Hz and start with a cool, charged device (engine docs `guides/phones`).
@@ -138,6 +140,8 @@ The lower of `presentedFps` and `completedFps` is the rate users see. The engine
 | --- | --- | --- |
 | 2048 x 2048 RGBA8 texture with mipmaps | about 22 MB on the GPU | A KTX2 file, 4 to 8 times smaller on the GPU |
 | Same texture as ASTC, BC7 or ETC2 | about 3 to 6 MB | Encode with `basisu -mipmap`, or `bunx @null3d/cli assets optimize` |
+| 4096 x 4096 RGBA8 texture with mipmaps | about 85.3 MiB on the GPU | A KTX2 file, about 10.7 MiB with ETC2 or 21.3 MiB with ASTC or BC7 |
+| 4096 x 4096 KTX2 texture | about 10.7 MiB with ETC2, about 21.3 MiB with ASTC or BC7 | Set `--max-texture-size 4096` for a hero surface only; keep the other maps at 2048 |
 | One static object | a few hundred bytes of engine data | Instances for many copies |
 | One instance row | About 210 bytes of engine memory, 300 with per-row colors or values (plus 32 bytes of GPU memory), plus your own arrays | Only the columns you need; colors and values only where the batch needs them |
 | A new mesh, instance batch, or mesh drawn with a new material, during play | A one-time growth of engine memory in the next frame | Create them during setup; size a batch for its most rows and show fewer with `setActiveCount` |

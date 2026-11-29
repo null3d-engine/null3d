@@ -15,8 +15,14 @@ import { decodePngFile } from '../png.js';
  * @property {Uint8Array} data
  */
 
-/** The largest side that the encoder takes: its 32-bit WebAssembly build refuses 4096 x 4096. */
-export const MAX_TEXTURE_SIDE = 2048;
+/**
+ * The largest side that the encoder takes: the engine's largest texture, which both GPU paths
+ * hold. A scene of scanned materials at physical scale may need all of it.
+ */
+export const MAX_TEXTURE_SIDE = 4096;
+
+/** The side that the tool takes when a command asks for none: four times the memory of 2048. */
+export const DEFAULT_TEXTURE_SIDE = 2048;
 
 /**
  * Each 8-bit sRGB value as linear light, scaled to 0 to 65535. The values are written out, not
@@ -186,8 +192,10 @@ export function nearestPowerOfTwo(length) {
 export const BLOCK = 4;
 
 /**
- * The size that a texture takes: each side at its nearest power of two, then both halved together
- * until the longer side fits `maxSide`, so the shape stays. Each side is at least one block.
+ * The size that a texture takes. With the default cap, each side takes its nearest power of two,
+ * and both halve together until the longer side fits `maxSide`. A cap above the default keeps a
+ * source that fits at its own size, in whole blocks, so the larger cap never enlarges a source.
+ * Each side is at least one block.
  *
  * @param {number} width
  * @param {number} height
@@ -195,6 +203,12 @@ export const BLOCK = 4;
  * @returns {[number, number]}
  */
 export function textureSize(width, height, maxSide) {
+	// A cap above the default lets a source that fits keep its own size, in whole blocks. So the
+	// larger cap never enlarges a source, and a photo of 3840 x 2160 texels keeps that size.
+	if (maxSide > DEFAULT_TEXTURE_SIDE && width <= maxSide && height <= maxSide) {
+		const blocks = (/** @type {number} */ length) => Math.max(BLOCK, length - (length % BLOCK));
+		return [blocks(width), blocks(height)];
+	}
 	let w = nearestPowerOfTwo(width);
 	let h = nearestPowerOfTwo(height);
 	while (w > maxSide || h > maxSide) {

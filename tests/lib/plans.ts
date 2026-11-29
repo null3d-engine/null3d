@@ -166,6 +166,7 @@ import {
 	storageSpeedProblems,
 } from './storage-speed.ts';
 import { progressName, REST_AFTER_TAB_END_SECONDS } from './tab-end.ts';
+import { type Texture4096Result, texture4096Problems } from './texture-4096-checks.ts';
 import {
 	type TextureCacheCheck,
 	type TextureCacheResult,
@@ -213,6 +214,8 @@ export type Check =
 	| { kind: 'capture'; tier: Tier; mode: EngineMode }
 	/** The KTX2 page: each file becomes the compressed format that the device supports. */
 	| { kind: 'ktx2'; tier: Tier }
+	/** The 4096 texture page: its size, format, levels, contrast and upload frames. */
+	| { kind: 'texture-4096'; tier: Tier }
 	/**
 	 * The shared memory page: engines that start and stop on the page, or that start in frames
 	 * that the page removes while they run, more of them than the browser has room for at once.
@@ -738,6 +741,14 @@ export function checksPlan({ shaders = 'all' }: PlanSettings = {}): PlanItem<Che
 				'ktx2-files',
 				{ kind: 'ktx2', tier },
 				{ switches: [`gpu=${tier}`], timeoutSeconds: 60 },
+			),
+		),
+		...TIERS.map((tier) =>
+			pageItem(
+				`texture-4096-${tier}`,
+				'texture-4096',
+				{ kind: 'texture-4096', tier },
+				{ switches: [`gpu=${tier}`], timeoutSeconds: 120 },
 			),
 		),
 		...TIERS.flatMap((tier) =>
@@ -4196,6 +4207,11 @@ export function judge(
 			const ktx2 = result as unknown as Ktx2Result;
 			context?.note?.(ktx2FormatsNote(ktx2, check.tier));
 			return ktx2Problems(ktx2, {});
+		}
+		case 'texture-4096': {
+			const texture = result as unknown as Texture4096Result;
+			context?.note?.(`a 4096 texture as ${texture.texture.format}`);
+			return texture4096Problems(texture);
 		}
 		case 'warm-up':
 			return warmUpProblems(result as unknown as WarmUpResult, check.tier);

@@ -41,7 +41,7 @@ export interface AssetOptions {
 	 * default is 0.01.
 	 */
 	simplifyError?: number;
-	/** The largest side of a texture: a power of two up to 2048, the default. */
+	/** The largest side of a texture: a power of two up to 4096. The default is 2048. */
 	maxTextureSize?: number;
 	/** `size` encodes color and data maps in ETC1S, the default; `high` in UASTC. */
 	textureQuality?: 'size' | 'high';

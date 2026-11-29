@@ -47,6 +47,7 @@ import type {
 	GltfExtensionPart,
 	LoadGltfOptions,
 } from './assets';
+import { DECODED_MEMORY_MIB } from './file-limits';
 import type { RigJoint, RigPropertyTarget } from './gltf-animation';
 import { affineOf, growBox, multiplyAffine } from './gltf-math';
 import type {
@@ -132,7 +133,15 @@ export interface GltfContext {
 	): void;
 	/** Makes one of the engine's coded errors: the caller's `EngineError`. */
 	error(
-		code: Parameters<WasmError>[0] | 'E1213' | 'E1411' | 'E1412' | 'E1416' | 'E1417' | 'E1420',
+		code:
+			| Parameters<WasmError>[0]
+			| 'E1208'
+			| 'E1213'
+			| 'E1411'
+			| 'E1412'
+			| 'E1416'
+			| 'E1417'
+			| 'E1420',
 		message: string,
 	): EngineError;
 	/** The handlers that add-ons registered for glTF extensions, if the page loaded any. */
@@ -240,6 +249,7 @@ function parse(
 	file: ArrayBuffer,
 	address: URL,
 	call: string,
+	options: LoadGltfOptions,
 ): Promise<{ data: GltfData; bitmaps: (ImageBitmap | undefined)[] }> {
 	const worker = startGltfWorker(context.error);
 	return new Promise((resolve, reject) => {
@@ -301,13 +311,14 @@ function parse(
 				file,
 				url: address.href,
 				extensions: [...new Set(context.extensionHandlers.flatMap((h) => h.extensions))],
+				decodedMemoryMiB: options.decodedMemoryMiB,
 			},
 			[file],
 		);
 	});
 }
 
-/** Loads a glTF file into a prefab. Throws E1416, E1417, E1411, E1412, E1413 or E1406. */
+/** Loads a glTF file into a prefab. Throws E1208 for an option's value, E1416, E1417, E1411, E1412, E1413 or E1406. */
 export async function loadGltf(
 	context: GltfContext,
 	file: Blob,
@@ -315,7 +326,16 @@ export async function loadGltf(
 	call: string,
 	options: LoadGltfOptions = {},
 ): Promise<Prefab> {
-	const { data, bitmaps } = await parse(context, await file.arrayBuffer(), address, call);
+	const cap = options.decodedMemoryMiB;
+	if (
+		cap !== undefined &&
+		(!Number.isInteger(cap) || cap < DECODED_MEMORY_MIB.min || cap > DECODED_MEMORY_MIB.max)
+	)
+		throw context.error(
+			'E1208',
+			`${call}() got decodedMemoryMiB ${cap}, which is not a whole number of MiB from ${DECODED_MEMORY_MIB.min} to ${DECODED_MEMORY_MIB.max}.`,
+		);
+	const { data, bitmaps } = await parse(context, await file.arrayBuffer(), address, call, options);
 	return makePrefab(context, data, bitmaps, address, call, options);
 }
 

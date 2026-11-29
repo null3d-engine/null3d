@@ -47,7 +47,7 @@ BoomBox.glb: 10.1 MB to 2.2 MB (the model 107.0 KB), in 9.6 s
     standard_maps uv0+tangent VERTEX_TANGENT: 1 object
 ```
 
-That is Khronos's BoomBox sample model, whose four PNG textures of 2048 x 2048 made most of its 10.1 MB. The [glTF model demo](https://github.com/null3d-engine/null3d/tree/main/examples/gltf-model) loads the same BoomBox from a file.
+That is Khronos's BoomBox sample model, whose four PNG textures of 2048 x 2048 made most of its 10.1 MB. Under the set's total, the report lists each texture's own cost, largest first, so a model with a 4096 hero surface names it. The [glTF model demo](https://github.com/null3d-engine/null3d/tree/main/examples/gltf-model) loads the same BoomBox from a file.
 
 Each `.glb` and `.gltf` file in the input folder and its subfolders becomes one `.glb` file in the output folder, at the same place. The textures of every model go into one `textures` folder in the output folder. Each texture file takes its name from its contents. So models that share a texture share its file, and a host can let browsers keep the files for good. Then load a model as any other:
 
@@ -64,7 +64,7 @@ scene.instantiate(ship);
 | `--clusters` | Adds a tree of cluster patches to each large static mesh, and gives that mesh the levels that `--lod` makes. [Cluster levels](#cluster-levels) says which meshes get a tree | No trees |
 | `--simplify <share>` | Keeps this share of each mesh's triangles, from 0 to 1, as far as `--simplify-error` allows | 1: every triangle |
 | `--simplify-error <share>` | The most that `--simplify` may move a mesh's surface, as a share of the mesh's size | 0.01 |
-| `--max-texture-size <pixels>` | The largest side of a texture: a power of two up to 2048 | 2048 |
+| `--max-texture-size <pixels>` | The largest side of a texture: a power of two up to 4096 | 2048 |
 | `--texture-quality <size\|high>` | `high` encodes color and data maps in UASTC, several times larger than ETC1S, with less loss | `size` |
 | `--no-roughness-bake` | Leaves the roughness levels of metal-rough maps as plain averages, with no detail from the normal maps | [The roughness bake](#the-roughness-bake) |
 | `--compression <none\|meshopt>` | `none` leaves the file's buffers uncompressed | `meshopt` |
@@ -185,11 +185,26 @@ The command encodes each PNG and JPEG texture of a model as a KTX2 file of Basis
 | Metal-rough maps of materials with normal maps | UASTC, with [the roughness bake](#the-roughness-bake) | Linear |
 | Other metal-rough, occlusion and other maps | ETC1S, or UASTC with `--texture-quality high` | Linear |
 
-Each side of a texture becomes its nearest power of two, and then both halve together until the longer side fits `--max-texture-size`. A 1000 x 600 image becomes 1024 x 512. Every level of a mip chain then halves exactly. A side is never less than 4 texels, so each texture is whole blocks of 4 x 4 texels. A texture in part blocks would load uncompressed, at 4 to 8 times the GPU memory.
+With the default cap, each side of a texture becomes its nearest power of two, and then both halve together until the longer side fits `--max-texture-size`. A 1000 x 600 image becomes 1024 x 512. Every level of a mip chain then halves exactly. A side is never less than 4 texels, so each texture is whole blocks of 4 x 4 texels.
+
+A texture in part blocks would load uncompressed, at 4 to 8 times the GPU memory.
+
+A cap above 2048 keeps a source that fits at its own size, in whole blocks. A 3840 x 2160 photo stays 3840 x 2160, and a 4096 x 4096 source stays 4096. A source that fits is never enlarged. A source larger than the cap takes its nearest power of two, and both sides halve until they fit, which can enlarge its shorter side.
 
 The command cannot resize a KTX2 image that the model already had. When such an image is not whole blocks, the report names it and counts it as uncompressed. Give the command its PNG or JPEG source instead.
 
-Textures are at most 2048 x 2048. The encoder is a 32-bit WebAssembly build, which refuses 4096 x 4096 images.
+Textures are at most 4096 x 4096, the largest that every GPU path holds. The option raises the cap. The default stays 2048, because four times the side is sixteen times the texels and the GPU memory.
+
+Each texture's cost depends on its size, its format and each device's compressed format. One 4096 x 4096 texture takes the following GPU memory, with every mip level:
+
+| Texture | ETC2 or ASTC (MiB) | BC7 (MiB) | Uncompressed (MiB) |
+| --- | --- | --- | --- |
+| ETC1S color, without alpha | 10.7 | 21.3 | 85.3 |
+| UASTC data, or ETC1S with alpha | 21.3 | 21.3 | 85.3 |
+
+The report lists the largest textures' costs, and the whole set's cost on each family of devices. Spend 4096 on the hero surfaces that the camera comes close to: a wall, a floor or a prop at play distance. Smaller surfaces stay at 2048 or less. Load a hero texture with `anisotropy: 16` when the camera sees it at a slant, as for a floor or a wall.
+
+Compare the set's cost with the texture memory budget of the quality preset that the scene runs, which starts at 256 MiB. A scene that passes the budget drops the largest mip levels of its textures during play.
 
 In 40 sets of photographed materials at 1024 x 1024, each ETC1S color map took about 110 KB to download. Each UASTC normal map took about 670 KB. On the GPU, ETC1S takes an eighth of the memory of RGBA8 where the device has ETC2, and UASTC takes a quarter.
 
@@ -223,7 +238,7 @@ The bake skips a material, and the report says why, when:
 
 ### Encode time
 
-Each texture encodes on its own worker thread, so a set of textures uses every CPU core. The same 40 sets, 144 textures in all, took 18 to 26 seconds on a MacBook Pro with 18 cores. A texture of 2048 x 2048 takes several seconds on its core. The command prints each model's time.
+Each texture encodes on its own worker thread, so a set of textures uses every CPU core. The same 40 sets, 144 textures in all, took 18 to 26 seconds on a MacBook Pro with 18 cores. A texture of 2048 x 2048 takes several seconds on its core. A 4096 x 4096 texture takes about four times as long. The command prints each model's time.
 
 ## Levels of detail
 
@@ -441,7 +456,7 @@ const brick = materials.standard({ metalnessRoughnessMap: orm, aoMap: orm });
 | `--occlusion <image>` | The occlusion map | White |
 | `--roughness <image>` | The roughness map | White |
 | `--metalness <image>` | The metalness map | Black |
-| `--max-texture-size <pixels>` | The largest side of a `.ktx2` texture: a power of two up to 2048 | 2048 |
+| `--max-texture-size <pixels>` | The largest side of a `.ktx2` texture: a power of two up to 4096 | 2048 |
 
 ## Normal maps from bump maps
 
@@ -461,7 +476,7 @@ The map tiles: the texels at each edge take their neighbors from the opposite ed
 | --- | --- | --- |
 | `--scale <number>` | The strength of the slopes, as a material's `bumpScale` | 1 |
 | `--clamp` | The edge texels take no neighbors from the opposite edge | The map tiles |
-| `--max-texture-size <pixels>` | The largest side of a `.ktx2` texture: a power of two up to 2048 | 2048 |
+| `--max-texture-size <pixels>` | The largest side of a `.ktx2` texture: a power of two up to 4096 | 2048 |
 
 A `.ktx2` output is UASTC with every mip level, as `assets optimize` encodes normal maps. A `.png` output keeps the height map's size.
 

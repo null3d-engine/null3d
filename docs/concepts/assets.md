@@ -137,17 +137,23 @@ A model or texture file can come from a user, or be broken. So the loaders check
 | What | Limit | Error |
 | --- | --- | --- |
 | One array of a model: an accessor, an array of decoded Draco data, or the triangles of a strip or a fan | 256 MiB, the largest buffer that every WebGPU device takes | E1416 |
-| All the arrays and images that one model file decodes to, with each block of meshopt data | 64 MiB, plus 32 bytes for each byte of the file and its buffers, up to 1 GiB | E1416 |
+| All the arrays and images that one model file decodes to, with each block of meshopt data | 64 MiB, plus 32 bytes for each byte of the file and its buffers, up to the `decodedMemoryMiB` budget, 1 GiB by default | E1416 |
 | One animation clip | 4,194,304 keys, its frames times its tracks, at the clip's key rate | E1416 from `loadGltf`, E1218 elsewhere |
 | A mesh that the engine builds from a file or from arrays | What engine memory holds. The call fails, and the engine runs on | E1109 |
 | The sides of a KTX2 texture | `textures.maxSize`, checked before the transcoder runs | E1412 |
 | The layers of a KTX2 texture, and its texels | 256 layers, and 256 MiB of texels in the format that the device gets | E1412 |
 | The sides of a PNG, JPEG, WebP or AVIF image inside a model, from its header before it decodes | 4,096, the largest texture of the engine | E1416 |
-| The pixels of every image that a model's materials decode | 1 GiB in all, 4 bytes per pixel | E1416 |
+| The pixels of every image that a model's materials decode | The `decodedMemoryMiB` budget, 1 GiB by default, 4 bytes per pixel | E1416 |
 | The sides of an image that `loadTexture` decodes, or that a model names by address | `textures.maxSize`, from the header before it decodes | E1412 |
 | The sides of an image that `loadImageBitmap` decodes | 16,384, the largest canvas of browsers | E1412 |
 
 The model limit grows with the file, because compressed data decodes to several times its size. The sample models decode to at most 3 times their bytes, so a real model stays far below the limit. A model that does pass it is broken, or holds more than a scene can draw. Split it into several files.
+
+A scene of large textures may need a larger budget. One 4096 x 4096 image decodes to 64 MiB. Four material sets of four such images decode to 1 GiB, which is the default.
+
+The `decodedMemoryMiB` option of `loadGltf` sets the budget, as a whole number of MiB from 64 to 16384. The default 1 GiB holds exactly sixteen 4096 images, so a scene at that size also needs room for its arrays: set 2048.
+
+The option changes no image's own limit: each side stays at most 4096 texels. An image that a material uses twice counts twice, because each use decodes its own copy. The budget caps two groups apart: the model's arrays, and the images that its materials decode. Each group may reach the budget.
 
 A block of meshopt data can hold many arrays. Each array that the engine reads from the block must still stay within 256 MiB. `bunx @null3d/cli assets optimize` writes no model that passes either limit. Its error tells you to split the scene into several files.
 
@@ -164,6 +170,8 @@ A primitive that names an accessor another primitive also names shares that acce
 
 Each frame sends at most the preset's texture upload budget to the GPU: 2 MiB on Low, up to 16 MiB on Ultra. A larger texture goes up over several frames, and the engine then makes its mip levels on the GPU. A mesh goes up whole in the frame after the call that makes it. [Quality presets](quality-presets.md) lists the budget of each preset, and `quality.set({ uploadBytesPerFrame })` changes it.
 
-Each texture reports its GPU memory in `bytes`, and `textures.memoryBytes` counts every texture. The quality preset's texture memory budget holds textures under `textureMemoryMiB`. Past it, the engine drops the largest mip levels of textures from files. It loads them again from the file once room returns, as [Quality presets](quality-presets.md#texture-memory) explains. `geometry.memoryBytes` gives the GPU memory of all meshes.
+Each texture reports its GPU memory in `bytes`, and `textures.memoryBytes` counts every texture. Its `decodedBytes` estimates the bytes of all its levels, and `textures.decodedBytes` adds the estimates up. A texture whose budget dropped no level has equal `bytes` and `decodedBytes`.
+
+The quality preset's texture memory budget holds textures under `textureMemoryMiB`. Past it, the engine drops the largest mip levels of textures from files. It loads them again from the file once room returns, as [Quality presets](quality-presets.md#texture-memory) explains. `geometry.memoryBytes` gives the GPU memory of all meshes.
 
 `prefab.destroy()` frees a model with its meshes, materials, textures, skeleton and clips, and `mesh.destroy()` frees one mesh. The next models and meshes take the memory that they gave back. [Freeing a model](../api/assets.md#freeing-a-model) gives the order of the calls.
