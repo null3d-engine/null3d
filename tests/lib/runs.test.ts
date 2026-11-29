@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { IMAGE_RUNS } from '../image/manifest.ts';
 import { PRECISION } from '../pages/lib/depth-precision.ts';
-import { exportsName, WORKER_NOT_LOADED } from '../pages/lib/load-faults.ts';
+import { exportsName, SKETCH_IMPORTED_AGAIN, WORKER_NOT_LOADED } from '../pages/lib/load-faults.ts';
 import { HEARTBEAT_NAME, MOST_TIME_SHARE } from '../pages/lib/runner-rules.ts';
 import { inShaderSet, type ShaderSet, variantInShaderSet } from '../pages/lib/shader-list.ts';
 import {
@@ -57,6 +57,7 @@ import {
 	handovers,
 	type ItemResult,
 	inLanes,
+	loadFaults,
 	moduleNote,
 	PAGES_PER_TAB,
 	type Plan,
@@ -72,7 +73,6 @@ import {
 	turnBatches,
 	unloadedModule,
 	waitForRunners,
-	workerLoadFaults,
 	writePlan,
 	writeRunnerFile,
 } from './runs.ts';
@@ -518,19 +518,31 @@ describe('waitForRunners', () => {
 		expect(exportsName('export const $scale = 1;', '$scale')).toBe(true);
 	});
 
-	it("lists the steps of a page's trail where a worker's files did not load", () => {
+	it("lists the steps of a page's trail where a module did not load at first", () => {
+		const again = `the sketch module http://localhost:5173/sketch.ts did not load (Importing a module script failed.), ${SKETCH_IMPORTED_AGAIN}`;
 		const trail = [
 			'251 ms null3d-sketch: started',
 			`716 ms null3d-render: ${WORKER_NOT_LOADED}; 2 workers running, 1 stopped`,
 			'717 ms console.warn: null3D: the render worker did not load its script, so the engine started a second copy.',
 			`900 ms null3d-job-0: ${WORKER_NOT_LOADED}; 3 workers running, 2 stopped`,
+			// On the main thread the engine's console warning repeats the step, which counts once.
+			`1077 ms console.warn: null3D: ${again}`,
+			`1077 ms null3d-sketch: progress (${again})`,
 		];
-		expect(workerLoadFaults({ ok: true, trail })).toEqual([
+		expect(loadFaults({ ok: true, trail })).toEqual([
 			`716 ms null3d-render: ${WORKER_NOT_LOADED}`,
 			`900 ms null3d-job-0: ${WORKER_NOT_LOADED}`,
+			`1077 ms null3d-sketch: progress (${again})`,
 		]);
-		expect(workerLoadFaults({ ok: true })).toEqual([]);
-		expect(workerLoadFaults({ ok: true, trail: ['10 ms page: started'] })).toEqual([]);
+		expect(loadFaults({ ok: true })).toEqual([]);
+		expect(loadFaults({ ok: true, trail: ['10 ms page: started'] })).toEqual([]);
+		// The words come from the engine's sketch loader, which must still write them.
+		expect(
+			readFileSync(
+				join(import.meta.dir, '../../packages/engine/src/sketch/define-sketch.ts'),
+				'utf8',
+			),
+		).toContain(SKETCH_IMPORTED_AGAIN);
 	});
 
 	it('ends the turn of a runner whose handover found no new runner page', () =>

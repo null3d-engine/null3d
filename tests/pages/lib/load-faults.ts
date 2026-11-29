@@ -6,6 +6,21 @@
 export const WORKER_NOT_LOADED = 'failed: its script or a file it imports did not load';
 
 /**
+ * The engine's words, in the sketch thread's start trail, for a sketch module whose first import
+ * failed and which it imports once more (`importAgain` in the engine's sketch loader).
+ */
+export const SKETCH_IMPORTED_AGAIN = 'so the engine imports it once more';
+
+/**
+ * Whether a step of a page's trail names a module that did not load at first: a worker's script
+ * or one of its imports, or a sketch module that the engine imports again. A page can pass after
+ * either, through the engine's second copy of the worker or its second import.
+ */
+export function isLoadFault(step: string): boolean {
+	return step.includes(WORKER_NOT_LOADED) || step.includes(SKETCH_IMPORTED_AGAIN);
+}
+
+/**
  * A browser's message for a module that a thread read without an export that its importer names,
  * with the module and the export. Firefox writes "The requested module '<address>' doesn't provide
  * an export named: '<name>'", and Chrome "does not provide an export named '<name>'" with the
@@ -42,7 +57,9 @@ export function exportsName(text: string, name: string): boolean {
  * A note of the copy that the browser keeps of a module that a thread read without an export: its
  * size, and whether its text holds the export. A copy without the export shows that the thread
  * read the browser's kept copy, not the server's answer. Read from the browser's cache alone, so
- * the lookup itself downloads nothing.
+ * the lookup itself downloads nothing. A server that tells the browser to keep no copy, as the
+ * real-browser runner's does, makes the note say that the browser keeps none: a failure then did
+ * not come from a kept copy.
  */
 export async function keptCopyNote({ url, name }: MissingExport): Promise<string> {
 	try {

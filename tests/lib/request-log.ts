@@ -1,8 +1,11 @@
 // A log of every answer that the dev server sends, one line each, for the real-browser runner: when
-// the request came, how long the answer took, its status, the bytes of its body, whether it went
-// out whole, whether the browser asked if its own copy was still current, what the browser loads
-// it as, and the file that asked for it. A page that reads a module without an export, or a worker
-// whose files do not load, can then be held against what the server sent at that moment.
+// the request came, how long the answer took, its status, the bytes of its body, whether the server
+// wrote all of it, whether the browser asked if its own copy was still current, what the browser
+// loads it as, and the file that asked for it. A page that reads a module without an export, or a
+// worker whose files do not load, can then be held against what the server sent at that moment.
+// "whole" says only that the server handed every byte to the connection. A small answer fits in
+// the socket's buffer at once, so a connection that the browser's side cut still logs as whole.
+// "CUT" catches a server that ended an answer early.
 import { createWriteStream, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Plugin } from 'vite';
@@ -13,6 +16,7 @@ export interface AnswerLine {
 	ms: number;
 	status: number;
 	bytes: number;
+	/** The server handed every byte of the answer to the connection; not proof that it arrived. */
 	whole: boolean;
 	revalidates: boolean;
 	dest: string;

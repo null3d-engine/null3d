@@ -4,7 +4,7 @@
 // each worker the page starts and each reply or failure of one, the errors the page logs, and the
 // steps the page notes itself.
 
-import { keptCopyNote, missingExport, WORKER_NOT_LOADED } from './load-faults';
+import { isLoadFault, keptCopyNote, missingExport, WORKER_NOT_LOADED } from './load-faults';
 import { MEMORY_REFUSED } from './room';
 import { startCalibration, watchStartTimings } from './start-timings';
 
@@ -185,11 +185,11 @@ export function toBase64(bytes: Uint8Array): string {
 
 export async function publish(name: string, result: Record<string, unknown>): Promise<void> {
 	// An engine that draws on the page when a worker was meant to keeps the page's steps, which show
-	// how its probe worker went. So does a page whose worker did not load at first, so that a run
-	// counts the load faults that a second copy of the worker hid.
+	// how its probe worker went. So does a page whose worker or sketch module did not load at first,
+	// so that a run counts the load faults that the engine's second copy or second import hid.
 	const keepTrail =
 		(result.mode as { renderFallback?: unknown } | undefined)?.renderFallback ||
-		trail.some((step) => step.includes(WORKER_NOT_LOADED));
+		trail.some(isLoadFault);
 	const report = {
 		page: name,
 		userAgent: navigator.userAgent,

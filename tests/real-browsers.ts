@@ -284,6 +284,7 @@ import {
 	type ItemResult,
 	inLanes,
 	keepsRefusingMemory,
+	loadFaults,
 	moduleNote,
 	OOM_WINDOW_PAGES,
 	outOfMemory,
@@ -308,7 +309,6 @@ import {
 	turnBatches,
 	unloadedModule,
 	waitForRunners,
-	workerLoadFaults,
 	writePlan,
 	writeRunnerFile,
 } from './lib/runs.ts';
@@ -1646,13 +1646,11 @@ async function runPlan(
 				: [NO_RESULT];
 			const unloaded = verdict === 'skip' ? undefined : unloadedModule(verdict);
 			if (unloaded) note(await moduleNote(unloaded));
-			// A worker whose files did not load at first prints even when its second copy saved the
-			// page, so that a run's log counts every load fault.
-			const loadFaults = result && verdict !== 'skip' ? workerLoadFaults(result) : [];
-			if (loadFaults.length > 0)
-				note(
-					`a worker's files did not load, and the page started it again: ${loadFaults.join('; ')}`,
-				);
+			// A worker or sketch module that did not load at first prints even when the engine's second
+			// copy or second import saved the page, so that a run's log counts those load faults.
+			const faults = result && verdict !== 'skip' ? loadFaults(result) : [];
+			if (faults.length > 0)
+				note(`a module did not load at first, and the engine tried again: ${faults.join('; ')}`);
 			// Facts the runner page could not record go into the result itself.
 			const facts = {
 				...(braveShields !== undefined && { braveShields }),

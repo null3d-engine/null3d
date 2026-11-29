@@ -4,7 +4,12 @@
 // move everything in between.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { exportsName, missingExport, WORKER_NOT_LOADED } from '../pages/lib/load-faults.ts';
+import {
+	exportsName,
+	isLoadFault,
+	missingExport,
+	WORKER_NOT_LOADED,
+} from '../pages/lib/load-faults.ts';
 import { MEMORY_REFUSED } from '../pages/lib/room.ts';
 import { HEARTBEAT_NAME, MOST_TIME_SHARE } from '../pages/lib/runner-rules.ts';
 import { type DeviceFacts, webKitOnIos } from './device-record.ts';
@@ -204,14 +209,20 @@ export async function moduleNote({ url, missingExport }: UnloadedModule): Promis
 }
 
 /**
- * The steps of a page's trail that name a worker whose script, or a module it imports, did not
- * load. The engine starts a second copy of such a worker, so a page that passes can hold them.
+ * The steps of a page's trail that name a module that did not load at first: a worker whose
+ * script, or a module it imports, did not load, or a sketch module that the engine imports again.
+ * The engine starts a second copy of such a worker and imports such a sketch once more, so a page
+ * that passes can hold them. A console line that repeats a step is left out, so each fault counts
+ * once.
  */
-export function workerLoadFaults(result: ItemResult): string[] {
+export function loadFaults(result: ItemResult): string[] {
 	const trail = Array.isArray(result.trail) ? result.trail : [];
 	return trail
-		.filter((step): step is string => typeof step === 'string' && step.includes(WORKER_NOT_LOADED))
-		.map((step) => step.split(';')[0] as string);
+		.filter(
+			(step): step is string =>
+				typeof step === 'string' && isLoadFault(step) && !step.includes('console.'),
+		)
+		.map((step) => (step.includes(WORKER_NOT_LOADED) ? (step.split(';')[0] as string) : step));
 }
 
 /** The run that waiting runner pages start, and the runners that may start it now. */
