@@ -254,6 +254,7 @@ export type {
 	PostSettings,
 	SplitToningSettings,
 	SsrSettings,
+	TaaSettings,
 	ToneCurve,
 	ToneMapping,
 	VignetteSettings,

@@ -24,7 +24,7 @@ Do not draw a three.js canvas over the null3D canvas to keep one effect. Two GPU
 | `material.envMap` on one material | One environment lights the whole scene | `scene.setEnvironment`, with `envIntensity` on each material ([Lighting](../concepts/lighting.md)) |
 | A `CubeTexture` as a material's map | Materials do not sample cube maps | A cube map can be a background with `assets.loadCubemap`. For reflections, load an environment with `assets.loadEnvironment` |
 | `AfterimagePass` | Effects cannot read the previous frame | No port |
-| `TAARenderPass` with a moving camera | A still view blends jittered frames, but a moving view does not | Use MSAA or FXAA |
+| `TAARenderPass` with a moving camera | A still view blends jittered frames. A moving view takes the opt-in temporal anti-aliasing. | `post.set({ taa: {} })`, with MSAA or FXAA |
 | `OITPass`'s `weightNode` | The weighted blending uses three.js's default weight | No change of weight |
 
 ## Materials and shaders

@@ -5049,7 +5049,7 @@ pub fn set_auto_exposure(on: bool) -> u32 {
     })
 }
 
-/// Turns temporal anti-aliasing on, a prototype, or off with a `feedback` of 0, from the next
+/// Turns temporal anti-aliasing on, or off with a `feedback` of 0, from the next
 /// frame on. `feedback` is the history's share in thousandths, `jitter` moves the camera by the
 /// sequence's sub-pixel offsets, `phone` picks the path whose reads cost less per pixel,
 /// `reactive` names the transparency signals that lower the history, as bits, and `exposure`
