@@ -12,7 +12,7 @@ import type { ErrorCode } from '../errors/fixes';
 import { reasonOf } from '../errors/message';
 import { Cubemap, writeSkyDefaults } from './background';
 import type { BakedLight, LightMapData } from './baked-light';
-import { type DerivedCache, deferredNamespace } from './derived-cache';
+import { type DerivedCache, defaultCacheStore, deferredNamespace } from './derived-cache';
 import { Downloads } from './downloads';
 import { type BuiltinEnvironmentName, Environment } from './environment';
 import { FILE_LIMITS, imageSize, imageTooLarge } from './file-limits';
@@ -260,7 +260,11 @@ export class Assets {
 		private readonly extensions = new GltfExtensions(),
 		/** The downloads, which may have started before the loader, for the sketch's list. */
 		private readonly downloads = new Downloads(base),
-	) {}
+	) {
+		// The cache's code loads with the loader's file. A sketch that passes a store of its own,
+		// or turns the cache off, keeps that answer.
+		this.textures.useDefaultCacheStore?.(defaultCacheStore);
+	}
 
 	/**
 	 * Downloads an image file or a KTX2 file, decodes it off the sketch's frames, and makes a

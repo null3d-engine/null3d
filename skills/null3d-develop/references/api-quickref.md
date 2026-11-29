@@ -511,7 +511,7 @@ const data = await assets.loadJson('/level.json');             // also loadBinar
 const tiles = assets.cache('my-game/terrain', 3);             // a namespace of the cache of derived data, kept across visits
 const stored = await tiles.get(key);                          // Uint8Array or undefined; never rejects. Make the data on every miss
 void tiles.put(key, new Uint8Array(heights.buffer));          // writes after the call; a new version deletes the old version's entries
-// defineSketch(setup, { cache: indexedDbCache() }) keeps the engine's data in IndexedDB; false keeps none. Your own CacheStore also works
+// defineSketch(setup, { cache: indexedDbCache() }) keeps the engine's data in IndexedDB; false keeps none. Your own CacheStore also works. Import indexedDbCache from '@null3d/engine/cache'
 
 const bitmap = await assets.loadImageBitmap('/ui/logo.png', { colorSpace, flipY, premultipliedAlpha });
 // relative addresses resolve against the page; errors: E1411 download, E1412 decode, E1413 CORS

@@ -436,12 +436,13 @@ The engine keeps the cache in the origin private file system. Pass a store to `d
 
 ```ts
 // sketch.ts
-import { defineSketch, indexedDbCache } from '@null3d/engine';
+import { defineSketch } from '@null3d/engine';
+import { indexedDbCache } from '@null3d/engine/cache';
 
 export default defineSketch(setup, { cache: indexedDbCache({ maxBytes: 512 * 2 ** 20 }) });
 ```
 
-`indexedDbCache(options)` returns a store in IndexedDB. `maxBytes` caps the bytes that all its namespaces share. Without it, the store keeps a tenth of the storage that the browser allows the page's origin. Past the cap, it deletes the entries used longest ago. A damaged entry is a miss, and the load makes it again.
+`indexedDbCache(options)` returns a store in IndexedDB. It comes from `@null3d/engine/cache`, so a page that names no store downloads none of it. `maxBytes` caps the bytes that all its namespaces share; without it, the store keeps a tenth of the storage that the browser allows the page's origin. Past the cap, it deletes the entries used longest ago, and a damaged entry is a miss that the load makes again.
 
 The browser reads the engine's own store faster on most devices. Choose IndexedDB when the data must sit beside a host's own records, or where the origin private file system is missing.
 
@@ -482,7 +483,7 @@ This store keeps its entries in memory, so they last one visit. A store that kee
 - `get` and `put` never reject. A miss, a failed read and a refused write all answer `undefined` or end.
 - `put` returns at once. Leave the bytes unchanged until its promise ends.
 - A new version of a name starts empty. The store deletes the entries of the other versions.
-- `clear` deletes every entry. `clearDerivedCache()` clears the engine's own store.
+- `clear` deletes every entry, so a user's request to free space can call it.
 
 The `?derived-cache=off` switch turns every store off, so every load makes its data again, as on a first visit ([Testing](../guides/testing.md#switches-for-tests)).
 

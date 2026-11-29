@@ -665,13 +665,7 @@ export async function derivedEntries(
 	}
 }
 
-/**
- * Deletes every entry of the engine's store of derived data, so the next load makes its data as a
- * first visit does. A sketch that passes its own store to `defineSketch` clears that store instead,
- * through the store's own `clear`.
- *
- * @category api/assets
- */
+/** Deletes every entry of the engine's store, for test pages that start as a first visit. */
 export async function clearDerivedCache(): Promise<void> {
 	const host = browserHost();
 	try {

@@ -238,8 +238,9 @@ export interface SketchOptions {
 	 * transcoded KTX2 textures and the namespaces that `assets.cache` gives. A store of your own
 	 * keeps that data in a place of your choosing, and `false` keeps none. Without this option, the
 	 * engine keeps the data in the origin private file system. The store's calls run in the
-	 * sketch's thread, so create it in the sketch module with `indexedDbCache` or your own
-	 * implementation. The page's `?derived-cache=off` switch keeps none, whatever this option says.
+	 * sketch's thread, so create it in the sketch module with `indexedDbCache` from
+	 * `@null3d/engine/cache`, or with your own implementation. The page's `?derived-cache=off`
+	 * switch keeps none, whatever this option says.
 	 */
 	cache?: CacheStore | false;
 	/**

@@ -619,14 +619,21 @@ export class Textures {
 	}
 
 	/**
+	 * @internal Gives the engine's own store to loads when the sketch named none and the page's
+	 * switch allows the cache. The assets loader calls this as it loads, so a page that loads no
+	 * file downloads none of the cache's code.
+	 */
+	useDefaultCacheStore(store: CacheStore): void {
+		if (this.cacheStore === undefined) this.cacheStore = store;
+	}
+
+	/**
 	 * @internal The namespace `name` at `version` of the cache of derived data that loads use, or
-	 * undefined when the page's switch or the sketch turns the cache off. The engine's own store
-	 * loads with the first call, so a page that loads no derived data downloads none of its code.
+	 * undefined when the page's switch or the sketch turns the cache off.
 	 */
 	async cacheNamespace(name: string, version: string): Promise<DerivedCache | undefined> {
-		if (this.cacheStore === false) return undefined;
-		const store = this.cacheStore ?? (await import('./derived-cache')).defaultCacheStore;
-		return store.namespace(name, version);
+		if (this.cacheStore === undefined || this.cacheStore === false) return undefined;
+		return this.cacheStore.namespace(name, version);
 	}
 
 	/**

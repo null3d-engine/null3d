@@ -84,6 +84,8 @@ function fakeTextures() {
 	const volumes: [number, number, number, string, TextureDataArray, string][] = [];
 	const textures = {
 		maxSize: 4096,
+		useDefaultCacheStore() {},
+		cacheNamespace: async () => undefined,
 		fromImage(image: ImageBitmap, options: TextureOptions, premultiplied: number) {
 			made.push([image, options, premultiplied]);
 			return { width: image.width } as Texture;
