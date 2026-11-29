@@ -505,6 +505,21 @@ describe("CI's workflow", () => {
 		const prefix = String(restore?.with?.['restore-keys']);
 		expect(String(save?.with?.key).startsWith(prefix)).toBe(true);
 		expect(needsOf(jobNamed('wasm-checks'))).toContain('size-parts');
+		// The base build reads the same memo before it builds, so a base that no run kept compresses
+		// only the files whose bytes the memo lacks, not the whole page.
+		const baseSteps = jobNamed('size-base').steps ?? [];
+		const baseMemo = cacheStep('size-base', 'actions/cache/restore@v4');
+		expect(baseMemo?.with?.path).toBe(save?.with?.path);
+		expect(baseMemo?.with?.['restore-keys']).toBe(prefix);
+		// Only a base that no run kept needs it; a hit builds nothing and downloads no memo.
+		expect(baseMemo?.if).toBe("steps.kept.outputs.cache-hit != 'true'");
+		const baseBuilds = baseSteps.filter(({ name }) => name?.startsWith('Build the base'));
+		expect(baseBuilds.length).toBeGreaterThan(0);
+		for (const step of baseBuilds)
+			expect(baseSteps.indexOf(baseMemo as Step)).toBeLessThan(baseSteps.indexOf(step));
+		// It keeps no memo: a save under the run's key would take that key before the judge's save of
+		// the whole build's entries, and the cache refuses a second save under a key.
+		expect(cacheStep('size-base', 'actions/cache/save@v4')).toBeUndefined();
 		// The build job reads the same memo and picks the count of parts, which
 		// tools/lib/size-memo.ts numbers from 1, and the matrix takes it.
 		const build = jobNamed('build');

@@ -445,7 +445,7 @@ The ways to reuse work:
 | Shader entries and module sets | `.github/actions/shaders` and the `shader-entries` jobs ([Builds](#builds)) |
 | A test that reads the whole shader set, and the workspace's Rust tests | A pass marker in the Actions cache, under a key of the files that the part reads |
 | The size check's base | The `size-base` cache, by commit |
-| The size check's compressed sizes | The size memo, by the hash of each file's bytes: each `size-parts` job restores the newest, and `wasm-checks` keeps the parts' entries when a part compressed a file ([Download size](benchmarks.md#download-size)) |
+| The size check's compressed sizes | The size memo, by the hash of each file's bytes: each `size-parts` job restores the newest, and so does `size-base` before it builds a base. `wasm-checks` keeps the parts' entries as the next memo in every run ([Download size](benchmarks.md#download-size)) |
 | The city's files | The `load-pages` job's artifacts, built there or taken from the city cache |
 | Packages, Playwright's Chromium and the sample content | `.github/actions/bun-install`, `.github/actions/playwright-chromium` and `.github/actions/samples` |
 
