@@ -758,6 +758,11 @@ export class RingSums {
 	laterRecords = 0;
 	/** The window's sum of the later passes' figure over those records. */
 	laterSums = 0;
+	/**
+	 * The window's records whose interval reached the span given at construction: frames that
+	 * spanned a gap. The sums leave them out, apart from the longest busy time.
+	 */
+	spans = 0;
 	private readonly views: MetricsViews;
 	private next: number;
 	/** The greatest common divisor of `stepCounter`'s values over the records added, or 0. */
@@ -772,6 +777,8 @@ export class RingSums {
 	 * each phase and each counter. With `stepCounter`, `commonStep` keeps the greatest common
 	 * divisor of those counter values, for a figure that the records measure as a step. With
 	 * `keep`, `last` and `phaseRecords` keep the newest record's counters and each phase's count.
+	 * A record whose interval reaches `spanMs` counts in `spans` instead of the sums, apart from the
+	 * longest busy time.
 	 */
 	constructor(
 		buffer: ArrayBufferLike,
@@ -779,6 +786,7 @@ export class RingSums {
 		detail = false,
 		stepCounter = -1,
 		private readonly keep = false,
+		private readonly spanMs = Number.POSITIVE_INFINITY,
 	) {
 		this.views = new MetricsViews(buffer);
 		this.next = Atomics.load(this.views.header, WRITTEN + ring);
@@ -827,9 +835,13 @@ export class RingSums {
 					this.laterSums += later;
 				}
 			}
+			sums[SUM_LONGEST_BUSY_MS] = Math.max(sums[SUM_LONGEST_BUSY_MS] as number, busy);
+			if (interval >= this.spanMs) {
+				this.spans++;
+				continue;
+			}
 			sums[SUM_RECORDS] = (sums[SUM_RECORDS] as number) + 1;
 			sums[SUM_BUSY_MS] = (sums[SUM_BUSY_MS] as number) + busy;
-			sums[SUM_LONGEST_BUSY_MS] = Math.max(sums[SUM_LONGEST_BUSY_MS] as number, busy);
 			sums[SUM_INTERVAL_MS] = (sums[SUM_INTERVAL_MS] as number) + interval;
 			if (detail)
 				for (let k = 0; k < DETAIL_VALUES; k++)
@@ -846,6 +858,7 @@ export class RingSums {
 		this.last.fill(0);
 		this.laterRecords = 0;
 		this.laterSums = 0;
+		this.spans = 0;
 		this.step = 0;
 	}
 }

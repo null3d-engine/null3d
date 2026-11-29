@@ -1262,8 +1262,12 @@ export class GovernorLoop {
 		private readonly scene: GovernorScene,
 		maxTargetHz = CHECK_MAX_FPS,
 	) {
-		this.presented = new RingSums(metrics, Role.Render);
-		this.completed = new RingSums(metrics, Role.Completion);
+		// A record whose interval reaches the gap is of a frame that spanned a gap, which the loop
+		// judges at the frame after it, as a held frame or as a pause. The thread that presents and
+		// the GPU's completion can write that record after the frame that judged the gap, so the
+		// windows leave it out wherever it lands, and the frame counts once.
+		this.presented = new RingSums(metrics, Role.Render, false, -1, false, GAP_MS);
+		this.completed = new RingSums(metrics, Role.Completion, false, -1, false, GAP_MS);
 		this.refresh = new RefreshRate(metrics);
 		this.maxTargetHz = maxTargetHz;
 	}
@@ -1304,7 +1308,7 @@ export class GovernorLoop {
 		const now = this.now[0] as number;
 		presented.add();
 		completed.add();
-		if (!this.completionsSeen && (completed.sums[SUM_RECORDS] as number) > 0)
+		if (!this.completionsSeen && (completed.sums[SUM_RECORDS] as number) + completed.spans > 0)
 			this.completionsSeen = true;
 		const loading = this.scene.loading();
 		const heldByLoad = loading || this.loadingBefore || this.loadingTwoBefore;
@@ -1379,9 +1383,11 @@ export class GovernorLoop {
 		// that no completion has followed, was drawing through the whole gap.
 		// The engine's first frames leave no completion record, so the absence says nothing until
 		// one has come.
+		const { presented, completed } = this;
 		return (
 			this.completionsSeen &&
-			(this.presented.sums[SUM_RECORDS] as number) > (this.completed.sums[SUM_RECORDS] as number)
+			(presented.sums[SUM_RECORDS] as number) + presented.spans >
+				(completed.sums[SUM_RECORDS] as number) + completed.spans
 		);
 	}
 
