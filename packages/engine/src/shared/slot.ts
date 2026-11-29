@@ -75,9 +75,10 @@ export const PipelinesBuilt = 24;
  */
 export const PixelRatio = 25;
 /**
- * The first frame of a quality preset change, whose pipelines and targets may all be new. From
- * that frame on, the thread that draws holds each frame until its pipelines are built, as it does
- * the first frame, and the previous frame stays on screen meanwhile.
+ * The first frame from which the scene's pipelines and targets may all be new: a quality preset
+ * change, a change of effects, or a setup frame, as a swap's or a warm-up's. From that frame on,
+ * the thread that draws holds each frame until its pipelines are built, as it does the first
+ * frame, and the previous frame stays on screen meanwhile.
  */
 export const PipelineHold = 26;
 /**

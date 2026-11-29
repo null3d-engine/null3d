@@ -129,4 +129,13 @@ describe('the start stage checks of the engine page', () => {
 			'the start reported the stages core-download, core, sketch, warm-up, first-frame',
 		]);
 	});
+
+	it('rejects an optional stage where the engine cannot report it', () => {
+		expect(
+			stageProblems(['texture-decode', 'core-download', 'core', 'sketch', 'first-frame']).length,
+		).toBe(1);
+		expect(
+			stageProblems(['core-download', 'core', 'sketch', 'first-frame', 'memory-wait']).length,
+		).toBe(1);
+	});
 });

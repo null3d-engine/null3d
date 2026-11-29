@@ -411,8 +411,8 @@ export interface EngineOptions {
 	 */
 	expectedObjects?: number;
 	/**
-	 * Called as the start reaches each stage, in this order: `core-download` as the engine core's
-	 * file downloads, with the bytes that have arrived; `core` once the engine core is compiled and
+	 * Called as the start reaches each stage: `core-download` as the engine core's file
+	 * downloads, with the bytes that have arrived; `core` once the engine core is compiled and
 	 * the GPU paths are tested; `sketch` once the sketch's setup has run; and `first-frame` once the
 	 * GPU has finished the first frame after the setup. The preset check does not hold up either
 	 * stage, unless the `presetCheck` option is `before-play`: `sketch` then comes after the check
@@ -424,9 +424,9 @@ export interface EngineOptions {
 	 *
 	 * While the sketch's setup loads textures, `texture-decode` reports how many of its loads have
 	 * decoded or failed, and `texture-upload` how many of those textures the GPU holds. Both count
-	 * textures, and either can come after `sketch`, because uploads finish over the frames that
-	 * follow the setup. Their totals grow as the sketch starts more loads, and a load that fails
-	 * still counts as done.
+	 * textures. They report as their loads progress, so a decode can come before `sketch`, and an
+	 * upload can come after it, because uploads finish over the frames that follow the setup. Their
+	 * totals grow as the sketch starts more loads, and a load that fails still counts as done.
 	 */
 	onProgress?: (stage: StartupStage, progress?: StartupProgress) => void;
 	/**

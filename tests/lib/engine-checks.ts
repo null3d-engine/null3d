@@ -323,9 +323,17 @@ export function engineProblems(
 	if (!(stats.load.probeMs > 0 && stats.load.coreMs > 0))
 		problems.push('the probe or core load time is missing');
 	// The texture and memory-wait stages report while a load decodes or the browser refuses memory,
-	// so they sit among the start's own stages, and the upload stage can come after the start resolves.
+	// so they sit among the start's own stages: the texture stages after the core, and the memory
+	// wait before it. The upload stage can come after the start resolves.
 	const startStages = result.stages.filter((stage) => !OPTIONAL_STAGES.has(stage));
-	if (startStages.join(',') !== 'core-download,core,sketch,first-frame')
+	const at = (stage: string) => result.stages.indexOf(stage);
+	const core = at('core');
+	const misplaced =
+		core >= 0 &&
+		((at('memory-wait') >= 0 && at('memory-wait') > core) ||
+			(at('texture-decode') >= 0 && at('texture-decode') < core) ||
+			(at('texture-upload') >= 0 && at('texture-upload') < core));
+	if (startStages.join(',') !== 'core-download,core,sketch,first-frame' || misplaced)
 		problems.push(`the start reported the stages ${result.stages.join(', ')}`);
 	if (result.messages.join(',') !== 'setup,count')
 		problems.push(`the page received the sketch's messages ${result.messages.join(', ')}`);

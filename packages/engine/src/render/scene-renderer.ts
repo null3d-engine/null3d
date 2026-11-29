@@ -86,8 +86,9 @@ export function recordCounts(record: FrameRecorder, backend: SceneBackend): void
  * The replay of each frame's draw list, as the sketch thread published it, which both scene
  * renderers share. Its views of engine memory are made again only when the memory grows. A frame's
  * pipelines start to build the first time the frame is prepared or replayed. Until a frame has
- * drawn with every pipeline built, a frame waits for its pipelines. A change of quality preset
- * starts that wait again, from the frame that the control block's hold names.
+ * drawn with every pipeline built, a frame waits for its pipelines. A frame from which the
+ * pipelines and targets may all be new starts that wait again: a preset change, a change of
+ * effects, or a setup frame, from the frame that the control block's hold names.
  */
 export class FrameReplay {
 	/** The engine memory's views, which it makes again when the memory grows. */
