@@ -59,8 +59,8 @@ run('fog-live', async () => {
 	await engine.destroy();
 	return {
 		tier: engine.capabilities.tier,
-		// The path the engine started on. The volumetric fog draws on the HDR path alone, so a
-		// compatibility path that stays 8-bit draws none, and its frame cannot be compared.
+		// The path the engine started on. The volumetric fog draws on the HDR path alone, and
+		// compatibility mode with MSAA starts on the 8-bit path, then moves to HDR color for it.
 		hdr: engine.capabilities.hdr,
 		width: frame.width,
 		height: frame.height,
