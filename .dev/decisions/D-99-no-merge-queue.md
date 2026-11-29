@@ -37,7 +37,7 @@ Both real faults show on a full run of the change itself. The Firefox fault of #
 - Every push to main runs every job, on the code that landed. The Rust jobs, `docs-and-tools`, `packages` and the size check run there too. The size check compares with main's commit before the push and reads the trailers of the commits that main keeps. Its job keeps the commit's sizes for the runs that build on it.
 - `tools/hooks/check-trailers.ts` and the size check read their commits through one function, `keptCommits`, which leaves out merge commits.
 - Main's runs share one concurrency group with `cancel-in-progress`. A burst of pushes then runs every job once, on the newest main, which holds every change. Without it, a burst of pushes can leave 3 full runs of main waiting more than 30 minutes for runners.
-- A commit whose run was cancelled has no full run of its own. So a release or gate on exactly that commit starts a run by hand, which the Release workflow and the exit gate accept. `bun run test:browser-weights` reads only main's runs that passed and ran the browser job, so cancelled runs drop out of it.
+- A commit whose run was cancelled has no full run of its own. So a release or gate on exactly that commit starts a run by hand, which the Release workflow and the exit gate accept. `bun run test:browser-times` reads only main's runs that passed and ran the browser job, so cancelled runs drop out of it.
 - CI's Chrome tests draw on SwiftShader only, and Firefox on Linux draws with a software renderer. The Mac's real GPU gets no run in CI, apart from Safari. So a branch runs the browser and image tests of the areas that it touches on the Mac's GPU before it lands ([D-157](D-157-direct-pushes-to-main.md)).
 
 ## Playwright's install on a stalled package mirror

@@ -32,6 +32,12 @@ const ci = Boolean(process.env.CI);
  */
 const neighbourReporter = join(import.meta.dirname, 'lib/neighbour-reporter.ts');
 /**
+ * The reporter that splits a sharded run's tests by their recorded times when the run names its CI
+ * job, as CI's browser shards do (`tests/lib/time-shards-reporter.ts`). Other runs keep Playwright's
+ * own split.
+ */
+const timeShardsReporter = join(import.meta.dirname, 'lib/time-shards-reporter.ts');
+/**
  * The main project's environment, which names the references that its image tests compare with:
  * SwiftShader in CI, and the real GPU through the pinned Chrome for Testing elsewhere.
  */
@@ -110,7 +116,12 @@ export default defineConfig({
 		join(import.meta.dirname, 'lib/checkout-setup.ts'),
 	],
 	forbidOnly: ci,
-	reporter: ci ? [['list'], ['github'], [neighbourReporter]] : [['list'], [neighbourReporter]],
+	reporter: [
+		['list'],
+		...(ci ? [['github'] as const] : []),
+		[neighbourReporter],
+		[timeShardsReporter],
+	],
 	use: {
 		baseURL: `http://localhost:${HTTP_PORT}/tests/pages/`,
 		headless: true,

@@ -9,6 +9,7 @@ import { describe, expect, it } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { PRODUCTION_BUILD_PAGES, PRODUCTION_BUILD_TESTS } from '../../tests/lib/server.ts';
+import { SHARD_RECORDS_DIR, TIME_SHARDS_ENV } from '../../tests/lib/time-shards-reporter.ts';
 import { HEARTBEAT_SECONDS } from '../../tests/pages/lib/runner-rules.ts';
 import { PASS_KEYED } from './ci-passes.ts';
 import { withImports } from './script-imports.ts';
@@ -111,6 +112,10 @@ function commandsOf(job: Job): Command[] {
 	);
 }
 
+/** The browser jobs whose shards split their tests by time, and the job that checks their split. */
+const TIME_SPLIT_JOBS = ['browser', 'browser-heavy'];
+const SHARD_CHECK = 'browser-shards';
+
 /** The archive action, which hands the build job's files and the load builds on (D-222). */
 const ARCHIVE = './.github/actions/archive';
 
@@ -212,9 +217,13 @@ describe("CI's workflow", () => {
 		expect(step?.env?.PASSED).toBe(expression("needs.passes.outputs.passed || '[]'"));
 		expect(step?.run).toContain('(.key | IN($passed[]))');
 		// Every other job that ci-passed waits for runs in every run, a pull request's run included.
+		// The check of the browser shards' split runs after a shard's failure too, since a failing
+		// shard still records its split.
 		for (const name of needsOf(jobs['ci-passed']))
 			if (name !== 'commits' && !(name in PASS_KEYED))
-				expect(jobNamed(name).if, name).toBeUndefined();
+				expect(jobNamed(name).if, name).toBe(
+					name === SHARD_CHECK ? expression('!cancelled()') : undefined,
+				);
 	});
 
 	it('runs every shard of each numbered matrix once', () => {
@@ -244,13 +253,38 @@ describe("CI's workflow", () => {
 		expect(jobNamed('real-browsers-firefox').steps).toEqual(jobNamed('real-browsers').steps);
 	});
 
-	it('gives each browser shard one weight', () => {
-		for (const name of ['browser', 'browser-heavy']) {
-			const weights = jobNamed(name)
-				.steps?.map(({ env }) => env?.PWTEST_SHARD_WEIGHTS)
-				.find(Boolean);
-			expect(weights?.split(':').length, name).toBe((matrixOf(name).shard as number[]).length);
+	it('splits each browser job by time, and checks that every test ran in exactly one shard', () => {
+		for (const name of TIME_SPLIT_JOBS) {
+			const steps = jobNamed(name).steps ?? [];
+			const tests = steps.find(({ run }) => run?.includes('bun run test:browser'));
+			// The reporter turns the split on for the job that this names, and takes the shard from
+			// Playwright's --shard; weights would only feed the count split that it turns off.
+			expect(tests?.env?.[TIME_SHARDS_ENV], name).toBe(name);
+			expect(tests?.env?.PWTEST_SHARD_WEIGHTS, name).toBeUndefined();
+			expect(tests?.run, name).toContain(
+				`--shard=${expression('matrix.shard')}/${expression('strategy.job-total')}`,
+			);
+			// Each shard hands its record on, also when its tests fail.
+			const upload = steps.find(({ with: given }) => given?.path === `${SHARD_RECORDS_DIR}/`);
+			expect(upload?.uses, name).toBe('actions/upload-artifact@v4');
+			expect(upload?.if, name).toBe(expression('!cancelled()'));
+			expect(upload?.with?.name, name).toBe(
+				`shard-tests-${expression('github.job')}-${expression('matrix.shard')}`,
+			);
+			expect(upload?.with?.['if-no-files-found'], name).toBe('error');
 		}
+		const check = jobNamed(SHARD_CHECK);
+		expect(needsOf(check).sort()).toEqual([...TIME_SPLIT_JOBS].sort());
+		const download = check.steps?.find(({ uses }) => uses === 'actions/download-artifact@v4');
+		expect(download?.with?.pattern).toBe('shard-tests-*');
+		const command = check.steps?.find(({ run }) => run?.includes('tools/check-shards.ts'))?.run;
+		expect(command).toBe(
+			`bun tools/check-shards.ts ${download?.with?.path} ${TIME_SPLIT_JOBS.join(' ')}`,
+		);
+		// The Playwright config loads the reporter that makes the split.
+		expect(readFileSync(join(ROOT, 'tests/playwright.config.ts'), 'utf8')).toContain(
+			"'lib/time-shards-reporter.ts'",
+		);
 	});
 
 	it('runs the heavy browser tests one at a time in a job of their own, which the shards leave out', () => {

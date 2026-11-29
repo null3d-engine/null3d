@@ -48,7 +48,26 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		// 400 rounds cost 229 seconds for both paths here, where 240 rounds took 216 to 330 on CI's
 		// software GPU before; the wait still allows a run twice as slow as the first of those, and
 		// the test's limit clears the wait.
-		const result = await pageResult<MemoryResult>(page, 660_000);
+		// Where the run's time went: the page's trail notes when each round's checkpoint came, in ms
+		// since the page started, so a slow run shows whether its start or its rounds took the time.
+		// It logs a run that runs out of time too.
+		const logRounds = async () => {
+			const trail = await page.evaluate(
+				() => (globalThis as { __null3dProgress?: string[] }).__null3dProgress ?? [],
+			);
+			const at = (round: number) =>
+				trail.find((line) => line.endsWith(` checkpoint after round ${round}`))?.split(' ')[0] ??
+				'?';
+			console.log(
+				`${gpu}: rounds 1, 10, 100 and ${ROUNDS} ended at ${[1, 10, 100, ROUNDS].map((round) => `${at(round)} ms`).join(', ')} after the page started`,
+			);
+		};
+		let result: MemoryResult;
+		try {
+			result = await pageResult<MemoryResult>(page, 660_000);
+		} finally {
+			await logRounds().catch(() => {});
+		}
 		expect(result.error).toBeUndefined();
 		expect(result.done.error).toBeUndefined();
 		expect(result.failures).toEqual([]);

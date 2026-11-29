@@ -161,7 +161,7 @@ The browser shards load no city page but S6's 3 image tests. The benchmark job n
 | (b) Build the city only in the shard that runs S6's tests | One build | Playwright picks the shard by the test count, and the benchmark build needs the files in both shards |
 | (c) One job builds the files once and hands them over as artifacts (chosen) | One build per run; the other jobs only download | The jobs that load S6 start after it, up to 7 minutes later on a miss |
 
-The `load-pages` job builds the files. It needs them for the benchmark pages anyway, and every job that loads S6 waits for it. A separate job for the city would add 3.8 minutes to the longest chain of a full run. The browser shards leave S6's image tests out, by the pattern `CITY_TESTS` in `ci.yml`, and the `browser-city` job runs them after `load-pages`. The benchmark and real-browser jobs wait for `load-pages` too. `bun run test:browser-weights` leaves those tests out of the shards' times. The coordinator asked for a fix that keeps the time limits, so the limits stay.
+The `load-pages` job builds the files. It needs them for the benchmark pages anyway, and every job that loads S6 waits for it. A separate job for the city would add 3.8 minutes to the longest chain of a full run. The browser shards leave S6's image tests out, by the pattern `CITY_TESTS` in `ci.yml`, and the `browser-city` job runs them after `load-pages`. The benchmark and real-browser jobs wait for `load-pages` too. `bun run test:browser-times` leaves those tests out of the shards' split. The coordinator asked for a fix that keeps the time limits, so the limits stay.
 
 ### A CI check of the streamed load
 
