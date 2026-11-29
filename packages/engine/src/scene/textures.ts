@@ -210,6 +210,13 @@ interface CanvasSource {
 	sentTop: number;
 	sentRight: number;
 	sentBottom: number;
+	/**
+	 * A read of one texel of the canvas, kept while the texture follows it. Each refresh reads the
+	 * canvas into a new `ImageData`, whose hidden class V8 holds only weakly. With no `ImageData`
+	 * alive, a full garbage collection frees the class, and V8 discards the optimized code of the
+	 * refresh, which then compiles again over the next seconds. This one keeps the class.
+	 */
+	readonly keeper: ImageData;
 }
 
 /**
@@ -753,6 +760,7 @@ export class Textures {
 			sentTop: 0,
 			sentRight: 0,
 			sentBottom: 0,
+			keeper: context.getImageData(0, 0, 1, 1),
 		};
 		this.setData(texture, this.canvasRows(context, 0, 0, width, height), call, true);
 		return texture;
@@ -799,13 +807,14 @@ export class Textures {
 	 * for a video that no texture follows here is closed.
 	 */
 	receiveVideoFrame(frame: VideoFrameMessage): void {
-		if (!frame?.image) return;
-		const texture = this.videos.get(frame.name);
+		const image = frame?.[1];
+		if (!image) return;
+		const texture = this.videos.get(frame[0]);
 		if (!texture?.live || this.uploading(texture)) {
-			frame.image.close();
+			image.close();
 			return;
 		}
-		this.setImage(texture, frame.image, 0, 'textures.fromVideo');
+		this.setImage(texture, image, 0, 'textures.fromVideo');
 	}
 
 	/** @internal Reads a canvas's rectangle, with its rows turned over so that the last comes first. */
@@ -913,8 +922,11 @@ export class Textures {
 		source.sent = false;
 		const width = right - left;
 		const height = bottom - top;
-		// A whole canvas fills a texture that waits for all its texels too.
-		if (left === 0 && top === 0 && width === source.width && height === source.height) {
+		// A whole canvas fills a texture that waits for all its texels too. The test reads all four
+		// edges at every refresh, with no comparison skipped. V8's optimized code throws itself away
+		// the first time it meets a comparison that it has never seen run, as when a rectangle
+		// first touches the canvas's edge, and V8 then takes many seconds to optimize it again.
+		if ((left | top | (width ^ source.width) | (height ^ source.height)) === 0) {
 			this.setData(texture, this.canvasRows(source.context, left, top, width, height), call, true);
 			return true;
 		}

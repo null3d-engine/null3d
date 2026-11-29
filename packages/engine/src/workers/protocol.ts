@@ -287,6 +287,16 @@ export type WorkerReply =
 	| { type: 'captured-image'; image: Blob }
 	| { type: 'capture-failed'; message: string };
 
+/**
+ * A message that the page posts to the sketch with `engine.postToSketch`, a video's frames among
+ * them: its name and its data. An array, not an object: the sketch worker receives a copy of each
+ * message, and V8 gives a copied object a hidden class that it holds only weakly. A full garbage
+ * collection with no such object alive frees the class and discards the optimized code that read
+ * it, so the handler would compile again after every collection while a video plays. V8 holds an
+ * array's hidden class for the life of the page.
+ */
+export type SketchPost = [kind: 'post', name: string, data: unknown];
+
 export type SketchWorkerMessage =
 	| SketchWorkerInit
 	/** Sent before the core in low-latency mode, where the sketch worker draws: load the renderer. */
@@ -300,7 +310,7 @@ export type SketchWorkerMessage =
 	| { type: 'load-sketch'; url: string; pageUrl: string }
 	| ShaderPreload
 	| RendererRequest
-	| { type: 'post'; name: string; data: unknown }
+	| SketchPost
 	/** A development build's inspection call, which the worker answers with `inspect-reply`. */
 	| { type: 'inspect'; id: number; call: string; args?: unknown }
 	/** Asks the sketch worker to save the recording of the session so far. */

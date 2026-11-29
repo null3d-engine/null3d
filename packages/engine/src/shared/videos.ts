@@ -12,11 +12,15 @@ export const VIDEO_FRAME = 'null3d:video-frame';
 /** The sketch's message that asks the page for a video's frames, or stops them. */
 export const VIDEO_FOLLOW = 'null3d:video-follow';
 
-/** A video's frame, as the page sends it: the video's name, and the image of the frame. */
-export interface VideoFrameMessage {
-	readonly name: string;
-	readonly image: ImageBitmap;
-}
+/**
+ * A video's frame, as the page sends it: the video's name, and the image of the frame. An array,
+ * not an object: the sketch's thread receives a copy of each message, and V8 gives a copied object
+ * a hidden class that it holds only weakly. A full garbage collection with no such object alive
+ * frees the class and discards the optimized code that read it, so the code that takes each frame
+ * would compile again after every collection. V8 holds an array's hidden class for the life of the
+ * page.
+ */
+export type VideoFrameMessage = readonly [name: string, image: ImageBitmap];
 
 /** A video that the sketch follows, or stops following, by name. */
 export interface VideoFollowMessage {

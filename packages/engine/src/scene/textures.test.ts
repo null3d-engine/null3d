@@ -304,6 +304,26 @@ describe('textures.fromCanvas and texture.refresh', () => {
 		expect([texture.width, texture.height, texture.format]).toEqual([2, 2, 'rgba8unorm']);
 	});
 
+	test("keeps a read of one texel, so the refreshes' image class outlives a garbage collection", () => {
+		const { textures } = fakeCore();
+		const drawn = canvas(4, 4, place);
+		const context = drawn.getContext('2d') as OffscreenCanvasRenderingContext2D;
+		const reads: unknown[][] = [];
+		const read = context.getImageData.bind(context);
+		context.getImageData = (...args: [number, number, number, number]) => {
+			const image = read(...args);
+			reads.push([...args, image]);
+			return image;
+		};
+		const texture = textures.fromCanvas(drawn);
+		const tiny = reads.find(([x, y, w, h]) => x === 0 && y === 0 && w === 1 && h === 1);
+		expect(tiny).toBeDefined();
+		expect(texture.canvas?.keeper).toBe(tiny?.[4] as ImageData);
+		// A refresh reads the canvas again and keeps the same one-texel read.
+		texture.refresh({ x: 1, y: 1, width: 2, height: 2 });
+		expect(texture.canvas?.keeper).toBe(tiny?.[4] as ImageData);
+	});
+
 	test('refreshes only the rectangle that changed, with its rows turned over', () => {
 		const { textures, data, regions, memory } = fakeCore();
 		const texture = textures.fromCanvas(canvas(4, 4, place));
@@ -452,12 +472,12 @@ describe('textures.fromVideo', () => {
 		const { textures, created, images, sent } = fakeCore();
 		const texture = textures.fromVideo('intro');
 		const first = image(512, 288);
-		textures.receiveVideoFrame({ name: 'intro', image: first });
+		textures.receiveVideoFrame(['intro', first]);
 		expect(images).toEqual([[7, 512, 288, 0]]);
 		expect(sent).toEqual([[1, first]]);
 		expect([texture.width, texture.height]).toEqual([512, 288]);
 		const second = image(512, 288);
-		textures.receiveVideoFrame({ name: 'intro', image: second });
+		textures.receiveVideoFrame(['intro', second]);
 		// A frame of the same size goes into the same texture, with no new texture for it.
 		expect(created.length).toBe(1);
 		expect(sent).toEqual([
@@ -469,23 +489,23 @@ describe('textures.fromVideo', () => {
 	test('drops a frame that comes while the one before it uploads, and closes it', () => {
 		const { textures, images, setUploading } = fakeCore();
 		textures.fromVideo('intro');
-		textures.receiveVideoFrame({ name: 'intro', image: image(64, 64) });
+		textures.receiveVideoFrame(['intro', image(64, 64)]);
 		setUploading(true);
 		const dropped = image(64, 64);
-		textures.receiveVideoFrame({ name: 'intro', image: dropped });
+		textures.receiveVideoFrame(['intro', dropped]);
 		expect(images.length).toBe(1);
 		// A closed image has no pixels, which the next test can see.
 		expect([dropped.width, dropped.height]).toEqual([0, 0]);
 		// The upload lands, and the next frame goes in its turn.
 		setUploading(false);
-		textures.receiveVideoFrame({ name: 'intro', image: image(64, 64) });
+		textures.receiveVideoFrame(['intro', image(64, 64)]);
 		expect(images.length).toBe(2);
 	});
 
 	test('closes a frame for a video that no texture follows', () => {
 		const { textures, images, posts } = fakeCore();
 		const frame = image(64, 64);
-		textures.receiveVideoFrame({ name: 'gone', image: frame });
+		textures.receiveVideoFrame(['gone', frame]);
 		expect(images).toEqual([]);
 		expect(posts).toEqual([]);
 		expect(frame.width).toBe(0);
@@ -500,7 +520,7 @@ describe('textures.fromVideo', () => {
 			[VIDEO_FOLLOW, { name: 'intro', follow: false }],
 		]);
 		const late = image(64, 64);
-		textures.receiveVideoFrame({ name: 'intro', image: late });
+		textures.receiveVideoFrame(['intro', late]);
 		expect(late.width).toBe(0);
 	});
 

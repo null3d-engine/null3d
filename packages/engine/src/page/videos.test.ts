@@ -146,10 +146,10 @@ describe('engine.registerVideo', () => {
 		expect(posts.length).toBe(1);
 		expect(posts[0]?.[0]).toBe(VIDEO_FRAME);
 		const first = posts[0]?.[1] as VideoFrameMessage;
-		expect(first.name).toBe('intro');
+		expect(first[0]).toBe('intro');
 		// The frame takes the widest side that the options allow, with the video's shape.
 		expect(asked[0]).toEqual({ resizeWidth: 512, resizeHeight: 288, imageOrientation: 'flipY' });
-		expect(posts[0]?.[2]).toEqual([first.image]);
+		expect(posts[0]?.[2]).toEqual([first[1]]);
 		video.present();
 		await settle();
 		expect(posts.length).toBe(2);

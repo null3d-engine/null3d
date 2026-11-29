@@ -2697,7 +2697,7 @@ async function startEngine(
 	/** Sends the sketch a message, here where the page runs it, or through its worker. */
 	const sendToSketch = (name: string, data: unknown, transfer: Transferable[] = []) => {
 		if (localRunner) localRunner.receive(name, data);
-		else threads?.sketch?.send({ type: 'post', name, data }, transfer);
+		else threads?.sketch?.send(['post', name, data], transfer);
 	};
 	// The sketch asks for a video's frames from its setup, before the page registers the video, so
 	// the calls wait for the code and then run in the order that the page and the sketch made them.

@@ -1159,6 +1159,22 @@ describe("SketchRunner and the sketch's first frame", () => {
 		}
 	});
 
+	it("keeps engine.firstFrame's resolver after it resolved, so the frame step's code that checks it stays", async () => {
+		const { runner, context, metrics } = await start(() => ({}));
+		const resolver = () => (runner as unknown as { firstFrameResolve: unknown }).firstFrameResolve;
+		const armed = resolver();
+		let reached = 0;
+		void context.engine.firstFrame.then(() => {
+			reached++;
+		});
+		new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+		runner.step(16);
+		runner.step(32);
+		await settle();
+		expect(reached).toBe(1);
+		expect(resolver()).toBe(armed);
+	});
+
 	it('hold mode resolves engine.firstFrame once the held frame is stepped, never during the setup', async () => {
 		let duringSetup: boolean | undefined;
 		let reached = false;

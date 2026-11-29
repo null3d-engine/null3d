@@ -441,40 +441,31 @@ describe('the transcoder', () => {
 		const send = (request: TaskRequest) =>
 			source.onmessage?.(new MessageEvent('message', { data: request }));
 		const uastc = file('quarters-uastc');
-		send({
-			id: 1,
-			task: 'ktx2',
-			modules: [['basis', module]],
-			input: {
-				file: uastc.buffer,
-				format: 'cTFASTC_4x4_RGBA',
-				levels: 7,
-				layers: 1,
-				maxSize: 4096,
-			},
-		});
+		send([
+			1,
+			'ktx2',
+			{ file: uastc.buffer, format: 'cTFASTC_4x4_RGBA', levels: 7, layers: 1, maxSize: 4096 },
+			undefined,
+			[['basis', module]],
+		]);
 		const broken = file('quarters-etc1s').slice(0, 300);
-		send({
-			id: 2,
-			task: 'ktx2',
-			input: { file: broken.buffer, format: 'cTFETC1_RGB', levels: 7, layers: 1, maxSize: 4096 },
-		});
-		send({ id: 3, task: 'draco', input: {} });
+		send([
+			2,
+			'ktx2',
+			{ file: broken.buffer, format: 'cTFETC1_RGB', levels: 7, layers: 1, maxSize: 4096 },
+			undefined,
+			undefined,
+		]);
+		send([3, 'draco', {}, undefined, undefined]);
 		await tasks.whenIdle(() => answers.length === 3);
-		const byId = (id: number) => answers.find((answer) => answer.id === id);
-		expect(((byId(1) as { output: ArrayBuffer }).output as ArrayBuffer).byteLength).toBe(
+		const byId = (id: number) => answers.find((answer) => answer[0] === id);
+		expect((byId(1)?.[1] as ArrayBuffer | undefined)?.byteLength).toBe(
 			transcodedBytes('astc-4x4-unorm', 64, 64, 7, 1),
 		);
 		// The file's own reader refuses it, before the transcoder sees the bytes: the cut file's
 		// level index names data that is not in the file.
-		expect(byId(2)).toEqual({
-			id: 2,
-			failed: { stage: 'run', message: "its level 0's data lies outside the file" },
-		});
-		expect(byId(3)).toEqual({
-			id: 3,
-			failed: { stage: 'load', message: 'the engine has no task draco' },
-		});
+		expect(byId(2)).toEqual([2, undefined, 'run', "its level 0's data lies outside the file"]);
+		expect(byId(3)).toEqual([3, undefined, 'load', 'the engine has no task draco']);
 	});
 
 	test('refuses a file whose level index asks for more than the transcoder may allocate', async () => {
@@ -495,28 +486,22 @@ describe('the transcoder', () => {
 		// the loader's own message instead of this one.
 		source.onmessage?.(
 			new MessageEvent('message', {
-				data: {
-					id: 1,
-					task: 'ktx2',
-					input: {
-						file: greedy.buffer,
-						format: 'cTFASTC_4x4_RGBA',
-						levels: 7,
-						layers: 1,
-						maxSize: 4096,
-					},
-				} satisfies TaskRequest,
+				data: [
+					1,
+					'ktx2',
+					{ file: greedy.buffer, format: 'cTFASTC_4x4_RGBA', levels: 7, layers: 1, maxSize: 4096 },
+					undefined,
+					undefined,
+				] satisfies TaskRequest,
 			}),
 		);
 		await tasks.whenIdle(() => answers.length === 1);
-		expect(answers[0]).toEqual({
-			id: 1,
-			failed: {
-				stage: 'run',
-				message:
-					'its level 0 says it decompresses to 256 MiB, more than the 1 MiB that its texels hold',
-			},
-		});
+		expect(answers[0]).toEqual([
+			1,
+			undefined,
+			'run',
+			'its level 0 says it decompresses to 256 MiB, more than the 1 MiB that its texels hold',
+		]);
 	});
 
 	test('is the build that tools/build-basis-transcoder.ts makes, and makes no code from strings', () => {
