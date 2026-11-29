@@ -12,8 +12,8 @@ A page that names its own wind grid keeps it at Low, the preset of the slowest d
 
 - Low is the cheapest preset. Its field costs no more than the cheapest row that keeps a field, within Low's 0.5 ms a frame ([D-283](D-283-fluid-wind-cost.md)).
 - The frame-budget governor can lighten every field that runs.
-- A device whose frames stay under a fifteenth of a second runs all of its air. That is every frame of a device that holds the preset check's target. A 30 Hz display at Ultra owes 2 to 4 cycles a frame and keeps all of them.
-- A longer frame runs at most the cap and drops the rest. That covers a hitch on a healthy device, and any frame of a page whose preset the check did not choose.
+- A device whose frames all stay under a fifteenth of a second runs all of its air. A device that holds the preset check's target draws such frames, apart from a hitch. A 30 Hz display at Ultra owes 2 to 4 cycles a frame and keeps all of them.
+- Any frame longer than that runs at most the cap and drops the rest. That covers a hitch on a healthy device, and a slow frame of a page whose preset the check did not choose.
 - Air that a frame cannot run is dropped, never owed ([D-265](D-265-wind-field-first-stage.md)).
 - A held frame still runs the air of the whole hold, up to ten seconds, so held pictures keep their air.
 

@@ -369,9 +369,9 @@ The far field is the steady field: the base wind, the swirl and the field's own 
 
 The preset gives the field's step interval, its pressure count and its grid. A frame runs the cycles that the sketch time owes at that interval. A live frame runs at most the cycles that a frame of a fifteenth of a second can owe. That is 2 at a 66 ms step, 3 at 33 ms and 5 at 16 ms.
 
-A device whose frames stay under a fifteenth of a second runs all of its air. That is every frame of a device that holds the preset check's target frame rate. A longer frame runs at most those cycles and drops the rest, so a slow frame never makes the next frame owe more.
+A device whose frames all stay under a fifteenth of a second runs all of its air. A device that holds the preset check's target frame rate draws such frames, apart from a hitch. Any frame longer than that runs at most those cycles and drops the rest, so a slow frame never makes the next frame owe more.
 
-That covers a hitch, such as a garbage collection or a first shader build. It also covers every slow frame of a page that chooses its own preset, because the preset check then does not run. A held frame runs at most ten seconds of air, and a longer hold skips the air before that.
+A hitch is such a frame, for example a garbage collection or a first shader build. So is every slow frame of a page that chooses its own preset, because the preset check then does not run. A held frame runs at most ten seconds of air, and a longer hold skips the air before that.
 
 ## Presets and the governor
 
