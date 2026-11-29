@@ -10,7 +10,7 @@
 // builds without the coat and sheen bit, a sample of those with it, the builds of the features that
 // load on first use, or a sample of those.
 import { everyShader } from '@null3d/engine/internal';
-import { progress, run } from './lib/result';
+import { noteDownloads, progress, run } from './lib/result';
 import { checkGlslPrograms, checkWgslModules, type ShaderFailure } from './lib/shader-checks';
 import {
 	glslProgramsOf,
@@ -33,7 +33,7 @@ run('shaders', async () => {
 	// This part's share of the shaders of the main module and of the device modules, kept to the
 	// set that the page checks. The trail notes the download, which can outlast the compiles.
 	progress(`downloading part ${part} of ${parts} of the shader modules`);
-	const shaders = await everyShader(part, parts);
+	const shaders = await noteDownloads(everyShader(part, parts), 'the shader modules');
 	progress('downloaded the shader modules');
 	const failures: ShaderFailure[] = [];
 	const glslStart = performance.now();

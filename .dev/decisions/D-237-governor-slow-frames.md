@@ -4,13 +4,17 @@ Status: decided, and every rule built. Rules 1, 2 and 3 are in `packages/engine/
 
 Rule 4 is built in the same file. It came from CI's memory test, whose pages kept a render scale below the whole for life. The owner may revisit it.
 
-Summary: The governor counts a gap between frames as a pause only while no frame was drawing, and a held frame counts as a frame of its length. A step down whose frames come a tenth slower is undone, and its level closes for a wait that starts at 10 s. A device that draws on the CPU keeps the whole render scale once a step below it does not pay. A held frame of the start or of a load is a pause.
+Rule 2's reference, the frame time just before a step, came from the stress test's walk on the Mac. The owner may revisit it.
+
+Summary: The governor counts a gap between frames as a pause only while no frame was drawing, and a held frame counts as a frame of its length. A step down whose frames come a tenth slower than the frames just before it is undone, and its level closes for a wait that starts at 10 s. A device that draws on the CPU keeps the whole render scale once a step below it does not pay. A held frame of the start or of a load is a pause.
 
 ## Question
 
 With D-236's faster final pass, the pixel ratio test of `tests/image/resize.spec.ts` fails on CI's software GPU. A resize back at the screen's ratio of 2 waits past its 30 s. One runner timed browser shard 30 at the commit before D-236 and at the commit after, in turn. It logged the page's render scale and frame rate once a second. Why does the faster commit make this test slower, when its shard runs faster as a whole?
 
 Later, the memory test of `tests/image/destroy-memory.spec.ts` loads and destroys models 400 times. On CI's software GPU, about one page in five kept a render scale of 0.95 for its whole life, and took two to four times as long. Why did rule 2 not take that step back?
+
+Later again, the governor's stress test failed its walk on the Mac's GPU on both paths: the first step down was undone and taken again. Why did a step that changes nothing fail its trial?
 
 ## Data
 
@@ -42,8 +46,22 @@ Trials on branch `ci/governor-trial`, which never lands, ran the memory test alo
 | 46292638314 | the above, with the load's end on every window too | 2 of 40 | 0.23 to 0.43, and 0.62 and 0.83 in 2 whose trials waited on loads | 0.18 to 0.33, and 0.56 in 1 |
 | 46294727813 | rule 4, with the settle time after a step skipped too | 0 of 40 | 0.28 to 0.34 | 0.21 to 0.24 |
 | 46305318884 | rule 4 | 0 of 40 | 0.23 to 0.35 | 0.18 to 0.25 |
+| 46307553799 | rule 4, with rule 2's reference the median of the four windows | 0 of 40 | 0.23 to 0.34 | 0.19 to 0.24 |
+| 46310550837 | rule 4, with rule 2's reference the capped mean of the last three windows | 0 of 40 | 0.22 to 0.34 | 0.18 to 0.24 |
+| 46312239838 | rule 4, with rule 2's reference as built | 0 of 40 | 0.23 to 0.34 | 0.18 to 0.24 |
 
 Two other runs held the scale with the governor off. At 0.95, 20 of 20 pages were slow (run 46286548419). At the whole scale, 20 of 20 were normal (run 46286346007).
+
+### The walk's first step
+
+The walk loads the sketch's thread with a spin of two frame budgets in every frame, a load that no setting lightens. Its first step is a step of the sketch's budget, which changes nothing in the frame time. A log in the governor recorded every judged window and every step on this Mac's GPU, in a quiet slot of the job queue, on main's code.
+
+| Path | Windows of the second that gave the step, ms | Its mean | The trial's second | Verdict |
+| --- | --- | --- | --- | --- |
+| WebGL2 | 27.4, 47.2, 47.2, 42.0 | 41.0 ms | 46.2 ms, 12.8% slower | undone, and taken again 10.7 s later |
+| WebGPU | 21.5, 47.2, 47.2, 44.4 | 40.1 ms | 42.5 ms, 5.9% slower | kept |
+
+The first window of each second began before the load did. Under the steady load, the walk's 25 pairs of a second and the second judged after the settle time differed by at most 8.6% (WebGL2).
 
 ## Findings
 
@@ -60,6 +78,17 @@ Two other runs held the scale with the governor off. At 0.95, 20 of 20 pages wer
 - A version of rule 4 also skipped a held frame that began in the settle time after a step. The first frame after a step begins at the step, so the trial's verdict then came from the second frame. A page whose frames took over about 2 s reached the 4 s bound with no judged second, and lost every step, even one that made each frame faster. A software device then closed its scale.
 - The review's replay of held frames that each step makes a tenth faster showed it. Main walked down to 0.5 with frames of up to 3.5 s; that version only with frames of up to 1.9 s. The trap needs no such skip: each of its steps came from a frame of the grace or of a load.
 
+- A load that starts within the second that gives a step fills only part of that second. Its mean then understates the load, and the first second after the step, as heavy as the load, reads as the step's cost. The walk's undone step changed nothing, yet its trial read 12.8%. The undo closes the level for 10 s, so a device whose scene grows heavier at once waits that long for the step it needs.
+- The mean of that second's last two windows holds the load. In each of the walk's 22 logged first steps that chose the rule, the load filled at least the second's last half. In 20 only the first window came before the load. In 2, the first two windows did: their frames were just over the budget, so the second missed with the load in its last half alone. The slower of the second's mean and the mean of its last two windows, the slower of the two counted at no more than five fourths of the faster, gave 44.6 ms in the WebGL2 walk, so the trial's 46.2 ms read 3.6% and held. Over the 22 first steps the worst trial read 6.3%, and the cap changed none of them.
+- Under the steady load, 74 of the walk's 75 logged pairs of a second and the second judged after the settle time read under 10% against this reference. The other read 110.0%, and 110.2% against the second's mean alone, so the pair fails on main too. A replay of a 45 ms load starting at 13 phases of a window undid the step in 9 with the whole second's mean, and in none with this reference.
+- The cap keeps one slow window, as a hitch makes, from raising the reference by more than an eighth of the faster window, so the second's mean decides a hitch, as on main. In the review's probe, base windows of 20 ms with a hitch in the last, a step that doubles the frames on a software device was kept only from a hitch of 100 ms, as on main, and a step that triples them never.
+- The rule was picked from those 22 first steps, the 75 steady pairs and the probe, after three other picks on the same data. Runs that played no part in the pick then tested it: a batch on the Mac's GPU, where the walk passed 4 of 4 runs and the hold 4 of 4, and the memory test's CI trial. That batch's log held 4 first steps, each with at most one window before the load: the worst trial read 6.7% against this reference, and 3 of the 4 read over 10% against the second's mean alone. None of its 24 trials failed. No first step there filled only the last half, so that case rests on the 2 steps that chose the rule and on a unit test.
+- Four versions of this rule came before it. The mean of the second's last half, uncapped, rises by half of any one slow window. In the review's probe, a step that doubled the frames on a software device was kept from a hitch of 60 ms, and rule 3 then kept it for the page's life, the memory test's trap by another door.
+- The median of the four windows takes, in a load's first second, the load's faster windows. 3 of the 22 first steps read over 10% against it, and on the Mac's GPU it passed 4 of 6 walks. The faster of the last two windows is biased low the same way: 2 of the 22 read over 10%, up to 15.5%.
+- The mean of the last three windows, each counted at no more than five fourths of their median, takes in a window from before the load when the load fills only the last half. 2 of the 22 read over 10%, up to 25.3%, and it passed 3 of 5 walks on the Mac's GPU. Those 2 first steps came from that batch.
+- On a software device, the review then found two seconds that still keep a step that doubles the frames, and rule 3 keeps such a step for life. In one, the last two windows are slow (20, 20, 40 and 40 ms): the cap limits one slow window, not two, so the last half reads as a load. Main takes that step back. In the other, the oldest window carries the frame that waited through a load. In the memory test's trial with this rule (run 46312239838), 7 of 36 first steps had a reference 1.3 to 17 times the frames of play. One page's windows were 1766, 194, 417 and 35 ms, against frames of about 35 ms. Main keeps that step too.
+- Those trials came back only because the memory test loads in every round, so they ran out at the 4 s bound. Taking the faster of the second's mean and its capped last half undoes the doubling step in both seconds. In the review's probe it changed no verdict for a step that costs nothing, and no first verdict of run 46312239838 depends on it: 2 failed on a slower second and 34 ran out at the bound.
+
 ## Decision
 
 1. A gap counts as a pause only when no frame was drawing during it. A frame that the GPU or the thread that draws held for half a second or more counts as a frame of that length. It fills the windows it spans, so one 3 s frame makes a whole second of windows that missed. The completed frames' busy time, which the metrics rings hold, tells the two cases apart. After a pause, the frame that ends the gap was quick; after a slow frame, it was not. This holds in every thread mode, though the wait can fall before the submit as well as after it.
@@ -67,12 +96,12 @@ Two other runs held the scale with the governor off. At 0.95, 20 of 20 pages wer
    A frame that the GPU still holds has no busy time. No completion is recorded until the GPU finishes the frame. A frame held far longer than the recent ones is given up without one. So a frame presented since the last call, with no completion after it, was drawing through the whole gap. The engine's own first frames leave no completion record, so the absence says nothing until one has come. CI's software renderer needs the absence signal. It gives up the completion of its first slow frame, so the busy time alone reads the gap as a pause. A resume of the page also explains a gap, and is no frame of the page's. The page's visibility listener counts resumes, and the governor treats the first gap after one as a pause.
 
    The records of a frame that spanned a gap, an interval of half a second or more, stay out of the windows. The thread that presents and the GPU's completion can write them after the frame that judged the gap. Then they fell in the next window, which counted a held frame twice and a frame that waited through a load as a frame of play. In the memory test's trial (run 46312239838), the first window after one load read 1766 ms, the load's gap, with a GPU delay of 2.1 s. The loop leaves such a record out wherever it lands, and still reads its busy time and its count for the absence signal. Four trials before the fix had 12 to 15 windows of play that read half a second or more, 54 of the 56 the first window after a gap. The trial with it (run 46317791968, which also carried the stress test walk's change to rule 2's reference) had none, and 0 of 40 pages kept a scale below the whole.
-2. A step down is on trial, as a step up is. When the governor judges again after the settle time, it compares the mean frame time of the new setting's first second with that of the second that caused the step. If the new frames came a tenth slower or more (`LOWER_LOSS_PERCENT`), it takes the step back at once. A step that changes nothing stays: a step that saves little shows no gain within one second's noise, and the walk down passes through such steps. The level below then closes: no step down into it until a wait has passed. The wait starts at 10 s (`FLOOR_AFTER_MS`) and doubles with each failed step into it, up to the longest wait of a step up. A step that held is kept, and its level's wait starts again from the shortest.
+2. A step down is on trial, as a step up is. When the governor judges again after the settle time, it compares the mean frame time of the new setting's first second with the frame time just before the step: the slower of the mean of the second that caused the step and the mean of that second's last two windows, the slower of the two counted at no more than five fourths of the faster (`REFERENCE_CAP_PERCENT`). A load that starts within that second fills its last half, so the reference holds the load, while one slow window, as a hitch makes, raises it by an eighth at most. If the new frames came a tenth slower or more (`LOWER_LOSS_PERCENT`), it takes the step back at once. A step that changes nothing stays: a step that saves little shows no gain within one second's noise, and the walk down passes through such steps. The level below then closes: no step down into it until a wait has passed. The wait starts at 10 s (`FLOOR_AFTER_MS`) and doubles with each failed step into it, up to the longest wait of a step up. A step that held is kept, and its level's wait starts again from the shortest.
 
    During a trial the page draws at the new setting for the settle time and one second of frames, about two seconds at the target rate, before the governor judges it. On a page whose frames take seconds, the trial lasts as long as those first frames. If the step made the frames slower, the user sees that slower setting for the trial's length, and the governor then takes the step back.
 
    A trial in which no second of frames is judged within 4 s (`LOWER_TRIAL_MS`: the settle time and three seconds) also fails: the frames before the step were judged, so they came faster than the frames after it. The frame loop checks the bound at each gap, through `Governor.gap`. A pause in play during a trial fails it too, and the short first wait lets the governor try the step again soon. This needs no change to the gap rule, and it frees the page in the data above.
-3. A device that draws on the CPU keeps the whole render scale once a step below it failed. A software renderer's upscale is a full pass over the canvas. One step of scale saves a twentieth of the width and height. On CI's software GPU the upscale costs several times what the step saves (the data above). Rule 2 alone would still try that step after each wait. Each try costs the slow frames that the trial must watch. The device's reported names say that it draws on the CPU, which rule 14 of AGENTS.md allows for a software renderer.
+3. A device that draws on the CPU keeps the whole render scale once a step below it failed. A software renderer's upscale is a full pass over the canvas. One step of scale saves a twentieth of the width and height. On CI's software GPU the upscale costs several times what the step saves (the data above). Rule 2 alone would still try that step after each wait. Each try costs the slow frames that the trial must watch. The device's reported names say that it draws on the CPU, which rule 14 of AGENTS.md allows for a software renderer. Since a kept step stays there for the page's life, a step of the render scale goes on trial against the faster of the cause second's mean and its capped last half, not the slower. An error that keeps a costly step would last the page's life. An error that takes back a step that pays only keeps the whole scale, the usual right answer for a software renderer.
 
    The first step below the whole scale is tried, since only a measurement says whether it pays. When the trial takes it back, the render scale closes for the page's life. A software renderer whose step pays keeps walking down, and the levels below it stay open.
 
@@ -98,6 +127,18 @@ The load's end on every window, not only on held frames. In a scene that loads i
 
 Held frames of the settle time after a step as pauses too. It halved the frame time up to which a slow device keeps a step that pays, from about 4 s to about 2 s, and the trap needs only the grace and the loads.
 
+The slowest window of the second as the reference. It holds the load too, but under the walk's steady load it sat a median 6.3% over the mean, so a step that costs up to about 17% would pass. The walk's steady pairs read at most 2.3% against it.
+
+The mean of the second's last half, uncapped. It holds a load, but one slow window raises it by half its length, so after a hitch of 60 ms on 20 ms windows a step that doubled the frames on a software device passed its trial. Alone, without the second's mean, it was noisier as well: one of the walk's first 25 steady pairs read 13.2% against it.
+
+The median of the four windows. One slow window does not move it, but in a load's first second it takes the load's faster windows. 3 of the walk's 22 first steps read over 10% against it, and the walk passed 4 of 6 runs on the Mac's GPU.
+
+The faster of the last two windows. One slow window cannot raise it, but it takes the faster of two windows of the load: 2 of the 22 first steps read over 10% against it.
+
+The mean of the last three windows, each capped at five fourths of their median. It holds a load that fills three windows, but when the load fills only the last half, it takes in a window from before the load: 2 of the 22 first steps read over 10%, and the walk passed 3 of 5 runs on the Mac's GPU.
+
+A looser threshold. A trial at 125% would keep the walk's step, but it would also keep every step that costs a tenth to a quarter, under a steady load as well.
+
 ## Tests
 
 - Unit tests in `packages/engine/src/quality/governor.test.ts`:
@@ -113,6 +154,12 @@ Held frames of the settle time after a step as pauses too. It halved the frame t
   - A software device steps below the whole scale while the steps pay.
   - A step down whose next second is slower is undone, and its level closes. The wait doubles on a second failure.
   - A step down whose next second is no slower is kept.
+  - A step taken as a load starts, whose next second is as heavy as the load, is kept, and the next step follows.
+  - On a software device, a step that doubles the frames is taken back, though the second that gave it ended on a slow window.
+  - A step taken as a load starts is kept, though the load's three windows lie a fifth apart. The median of the four windows and the faster of the last two fail this test.
+  - A step taken as a load starts half-way through the second is kept. The median of the four windows and the capped mean of the last three fail this test.
+  - On a software device, a step that doubles the frames is taken back, though the last two windows of the second that gave it were slow.
+  - On a software device, a step that doubles the frames is taken back, though the oldest window of the second that gave it carried a load's frame of 908 ms.
   - A step into a level that held sets its wait to the shortest again.
   - A step down after which no second of frames is judged before the trial ends is undone.
   - A held frame of the start takes no step, so the step goes on trial against frames of play. On a software device whose step doubles the frame time, the trial takes it back and the scale stays whole.
@@ -122,6 +169,7 @@ Held frames of the settle time after a step as pauses too. It halved the frame t
   - On a page of 3 s frames whose every step makes the frames a tenth faster, the governor walks down on a real GPU and on a software device.
 - The memory test's trials on CI (the data above). With rule 4 as first built (run 46294727813), every page's first step came from frames of play, against a second of 18 to 96 ms, and no trial lasted over 4.5 s. Each of the 40 trials failed, 3 on a slower second and 37 at the bound while textures loaded, and the scale closed at the whole.
   With rule 4 as it stands (run 46305318884), 0 of 40 pages kept a scale below the whole. All 37 first steps came from windows of play, against a second of 18 to 91 ms, and no trial lasted over 4.7 s.
+  With rule 2's reference as built as well (run 46312239838), 0 of 40 pages kept a scale below the whole. All 36 first steps came from windows of play, and no trial lasted over 4.7 s. Two earlier picks of that reference gave 0 of 40 too: the median of the four windows (run 46307553799) and the capped mean of the last three (run 46310550837).
 - The governor's stress test on the Mac's GPU with rule 4, in a quiet slot of the job queue. The hold stage passed on both GPU paths: the render scale fell until the frames held their rate. The walk stage failed on both paths, with an extra undo and retake of its first budget step. Main's governor failed the walk the same way, with the same steps, in the next quiet slot, so that failure is not rule 4's.
 - The trap page (`tests/pages/governor-trap.ts`, `tests/image/governor-trap.spec.ts`): a light scene whose canvas the page tunes until its whole scale draws over the target rate. It runs in every thread mode, on both GPU paths of a software renderer. The governor must step below the whole scale once, judge the slow frames after it, and return to the whole scale without another step down.
 
@@ -129,6 +177,8 @@ Held frames of the settle time after a step as pauses too. It halved the frame t
 
   CI's software renderer draws the whole scale at about 300 ms a frame and the new setting at about 1.44 s. Its trap runs at `40098254435` show the case that the absence signal covers. With the busy time alone, the return came 5.75 to 5.77 s after the step, four frames later. That is the trial's 4 s bound, not the held frame, because CI gives up the completion of the first slow frame. With the absence signal, the first slow frame is judged, and the return comes one frame after the step.
 - The governor's stress test (`tests/pages/governor.ts`): the render scale may change direction no more than twice in the last seconds of its hold. A setting that holds must not swing back and forth.
+
+  On the Mac's GPU, in quiet slots of the job queue, with the reference as built, the walk passed 4 of 4 runs and the hold 4 of 4, two of each on both GPU paths, in a batch that played no part in choosing it. With the uncapped mean of the last half, the walk passed 20 of 21 runs: 8 of 8 on WebGPU and 12 of 13 on WebGL2. With the capped mean of the last three windows it passed 3 of 5, with the median of the four windows 4 of 6, and with the whole second's mean 1 of 6. The governor's log of 15 of the last-half runs held 90 trials, none over 8.3%. Their one failure undid the far cascades' interval step once, in a run without the log. That step's 15 logged trials read a median of 0.7% and at most 7.5%, so the failure was the tail of one second's noise, not the step's cost.
 
   The check counts changes of direction, not every change of the render scale. The hold walks the scale down one step after another, and a monotone walk is not a flap. A check that called a settled walk a fault would push the next reader to weaken a governor that works.
 
@@ -145,4 +195,5 @@ No sooner return would change what the user sees: the next frame cannot begin be
 - Rule 1 changes `GovernorLoop.frame`, which measures the longest busy time of the frames that finished in a gap, and reads a frame presented with no completion after it as a held frame. It also changes `Governor.gap`, which judges a held frame as the windows it spans, and takes a resume of the page for a pause. `SketchRunner` passes the page's resume count to the loop. A held frame after a step down fails the trial at once, before any further step. Ten unit tests in `governor.test.ts` check rules 1 and 3, beside the six of the trial.
 - Rule 3 adds `Governor.setSoftware` and the whole scale's closure in `Governor.lower` and `Governor.undoLower`, the name test in `shared/software.ts`, and the device flag that `page/limits.ts` and `sketch/runner.ts` carry to the governor. The draw-path probe reads the same name test, so one place decides what a software renderer is.
 - Rule 4 changes `Governor.gap`, which compares a held frame's start with the end of the grace that `Governor.startGrace` keeps, and `GovernorLoop.frame`, which reads the scene's loading at every frame and keeps it for the two frames after. Five unit tests check it, and one test of rule 1 now judges the frame after the grace. A window while the scene loads now goes through `Governor.gap` as a pause, so the trial's bound applies there.
+- Rule 2's reference adds a state field that `Governor.missed` fills as it completes a second, and `Governor.reference` gives `Governor.lower` and `Governor.enterLowest` the trial's reference: the slower of the second's mean and that field, or on a software device, for a step of the render scale, the faster. Six unit tests check it.
 - `.dev/implementation-notes.md` describes the gap rule in its governor paragraph.
