@@ -19,8 +19,8 @@ The engine docs are the source of truth. This skill describes null3D 0.1.0. A pr
 2. Read docs pages by ID, in this order:
    - inside the null3D repository itself: `docs/<id>.md`;
    - in a null3D project: `node_modules/@null3d/engine/docs/<id>.md`.
-3. Use only the APIs that the installed engine's docs and type declarations show. A name that is absent there does not exist, so do not invent it. A page also names the limits of its feature. When a limit affects the task, tell the user and use the workaround that the page gives.
-4. If the docs and this skill disagree, follow the docs and report the difference, so the skill can be fixed.
+3. Use only the APIs that the installed engine's docs and type declarations show. Do not invent a name. When a page names a limit that affects the task, tell the user and use its workaround.
+4. When the docs and this skill disagree, follow the docs and report the difference.
 
 Doc IDs appear in backticks, for example `concepts/architecture`.
 
@@ -82,8 +82,8 @@ export default defineSketch(({ scene, geometry, materials }) => {
 
 1. Pin down the target when the request leaves it open: devices, frame rate and the WebGL2 path. Assume phones matter unless told otherwise.
 2. Read the doc pages for the features involved (section 1).
-3. Make the change in small steps. Scene logic and the scene's sounds go in `sketch.ts`; DOM, HTML UI and the audio's start go in `page.ts`.
-4. Look at the result. `bunx vite` serves the project, and the null3D Vite plugin adds the right headers. `bunx @null3d/cli shot --out shot.png` renders one frame headless. Open the image: code that compiles can still draw nothing. Read `references/testing-and-debugging.md` before trusting a picture. Its section 6 covers `?inspect` and `bunx @null3d/cli mcp` for a running scene.
+3. Make the change in small steps. Scene logic and sounds go in `sketch.ts`; DOM, HTML UI and the audio's start go in `page.ts`.
+4. Look at the result. `bunx vite` serves the project with the right headers. `bunx @null3d/cli shot --out shot.png` renders one frame. Open the image: code that compiles can still draw nothing. Read `references/testing-and-debugging.md`, whose section 6 covers `?inspect` and `bunx @null3d/cli mcp`.
 5. Check the cost of a production build with `bunx @null3d/cli bench`, or `await engine.measure(5)` on it. Compare the frame phases with the preset's budget (`references/performance.md`).
 6. Add or update a test. Anything visual gets a hold-mode image test in `null3d.json` (`references/testing-and-debugging.md`). Run `bunx @null3d/cli test`, and open each failed image. An app or a game also gets a browser suite that drives the real page (`references/e2e-testing.md`).
 7. If the change touches rendering, check the WebGL2 path: add `?gpu=webgl2` to the dev URL, or run `bunx @null3d/cli test --gpu webgl2`.
@@ -100,7 +100,7 @@ Each rule gives its reason, which covers cases the rule does not name.
 3. Move many objects by writing arrays, not by setters in a loop: each setter crosses into WebAssembly, a typed-array write does not.
 4. Create `dynamic: true` objects only for what changes most frames; write arrays for those and batches.
 5. Pool short-lived objects such as bullets in a batch with a fixed capacity and `setActiveCount`. A structural change (create, destroy, a new mesh or material) rebuilds the draw tables; `setVisible` and `setActiveCount` do not. Create meshes, materials and batches at setup, since the engine sizes memory for what the scene holds.
-6. Before play, list the first view's files in `defineSketch`'s `downloads`, start the rest after the first frame, and `await scene.warmUp()` behind a loading screen. A material's shader features, such as a normal map, are fixed at its creation. The first frame waits for its pipeline, so create every variant before play. (`guides/loading-screens`, `guides/start-time`)
+6. Every scene ships with a progress loader. Report these phases: start the engine, download assets, decode, build the scene, prepare the GPU, ready. A determinate phase shows its value, and an indeterminate one moves. Concurrent work gets its own sub-bar. Hide the loader at `engine.firstFrame`, not at the last message. Failure, reset and tests are in `references/recipes.md` section 8. List the first view's files in `defineSketch`'s `downloads`, start the rest after the first frame, and `await scene.warmUp()` behind the loader. A material's shader features are fixed at its creation, so create every variant before play. (`guides/loading-screens#the-progress-loader`, `guides/start-time`)
 7. Keep the DOM on the page and messages rare: send events, not per-frame state. Labels that follow objects use `ui.trackLabel`, which needs no messages. (`guides/ui-overlays`)
 8. Use layer masks to limit work. A camera with a mask draws fewer objects, and a raycast with a mask tests fewer. (`concepts/render-layers`)
 9. Respect the quality preset. Do not force a heavier preset on phones. When frames run long, the governor lowers a sketch's budgets and the render scale, then the shadow and effect settings once the scale floors, by itself. Keep your own values per preset, such as particle counts or AI update rates, in one table keyed by `quality.preset`, and apply them in `quality.onChange`. (`concepts/quality-presets`)
