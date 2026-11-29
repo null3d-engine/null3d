@@ -873,19 +873,22 @@ describe('the governor in the frame loop', () => {
 		 * Steps frames `interval` ms apart for `ms`, or with the intervals of a list in turn, the GPU
 		 * taking `delay` for each. `completion` false writes no completion record, as for a frame
 		 * that the GPU held until the tracker gave it up. `resumed` says that the page showed again
-		 * since the last call.
+		 * since the last call. `late` writes each frame's records after the loop has seen the frame,
+		 * as the thread that presents and the GPU's completion do.
 		 */
 		const run = (
 			interval: number | readonly number[],
 			delay: number,
 			ms: number,
-			options: { completion?: boolean; resumed?: boolean } = {},
+			options: { completion?: boolean; resumed?: boolean; late?: boolean } = {},
 		): number => {
 			const intervals = typeof interval === 'number' ? [interval] : interval;
 			for (const end = now + ms; now < end; ) {
 				const gap = intervals[frame % intervals.length] as number;
 				now += gap;
 				frame++;
+				resolution.now[0] = now;
+				if (options.late === true) resolution.frame(options.resumed === true);
 				render.begin(frame);
 				render.interval(gap);
 				render.commit(1);
@@ -894,8 +897,7 @@ describe('the governor in the frame loop', () => {
 					done.interval(gap);
 					done.commit(delay);
 				}
-				resolution.now[0] = now;
-				resolution.frame(options.resumed === true);
+				if (options.late !== true) resolution.frame(options.resumed === true);
 			}
 			return resolution.governor.scale;
 		};
@@ -1043,6 +1045,21 @@ describe('the governor in the frame loop', () => {
 		governor.setOn(true);
 		expect(run(2 * BUDGET, BUDGET, GRACE_MS)).toBe(FULL_SCALE);
 		expect(run(2 * BUDGET, BUDGET, DROP_AFTER_MS + WINDOW_MS)).toBe(FULL_SCALE - SCALE_STEP);
+	});
+
+	it('leaves the frame that waited through a load out of the window after it', () => {
+		// CI's memory test on its software GPU: the records of the frame that waited through a load
+		// came after the frame that ended the load's gap, so the window after the load read the
+		// load's length as a frame of play.
+		const { run, scene } = loop();
+		const steady = 1.04 * BUDGET;
+		run(steady, BUDGET / 2, GRACE_MS + 1000, { late: true });
+		scene.loading = true;
+		run(900, 900, 900, { late: true });
+		scene.loading = false;
+		expect(run(steady, BUDGET / 2, 2 * (DROP_AFTER_MS + WINDOW_MS), { late: true })).toBe(
+			FULL_SCALE,
+		);
 	});
 
 	it('takes back the step below the whole scale when it slows the frames past the windows', () => {
