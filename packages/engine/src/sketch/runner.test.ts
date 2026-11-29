@@ -1432,6 +1432,28 @@ describe('SketchRunner and quality presets', () => {
 		}
 	});
 
+	it("holds a swap's setup frame until the thread that draws built its pipelines", async () => {
+		const { runner, control, stopDrawing } = await start(() => ({}), undefined, {
+			drawing: { presentedMs: 16, completedMs: 16 },
+		});
+		try {
+			const played = runner.step(0);
+			Atomics.store(control.slots, Slot.FramesPublished, played);
+			await runner.swap(
+				defineSketch(() => ({})),
+				undefined,
+				{ stage: () => {} },
+			);
+			// A setup frame's pipelines can still build when the thread that draws takes the frame, as
+			// they do on WebGPU, so the frame waits for them. A frame taken before they are built would
+			// leave a wait for built pipelines with nothing to end it, since that thread reports them
+			// only while a frame waits.
+			expect(Atomics.load(control.slots, Slot.PipelineHold)).toBe(nextFrame(played));
+		} finally {
+			stopDrawing();
+		}
+	});
+
 	it('asks the page for the stats overlay at each call, and gives the sketch frame figures', async () => {
 		const { runner, context, control, log, stopDrawing } = await start(() => ({}), undefined, {
 			drawing: { presentedMs: 20, completedMs: 25 },

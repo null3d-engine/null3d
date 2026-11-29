@@ -1515,7 +1515,9 @@ export class SketchRunner {
 	 * Records a frame of the scene as the setup has built it so far, with no update, and publishes
 	 * it for the thread that draws. The frame before the last shares its list. The thread that
 	 * draws marks a frame taken before it replays the frame's list, so that list is free only once
-	 * the last frame is taken, as in the frame loop.
+	 * the last frame is taken, as in the frame loop. The frame holds until the thread that draws
+	 * built every pipeline that it needs, so the picture is complete when it takes the frame, and a
+	 * wait for the built pipelines then ends.
 	 */
 	private async publishSetupFrame(): Promise<number> {
 		const { slots } = this.sketch.control;
@@ -1525,6 +1527,7 @@ export class SketchRunner {
 		)
 			await reached(slots, Slot.FramesTaken, this.recorded.frame);
 		const frame = this.frame(false);
+		Atomics.store(slots, Slot.PipelineHold, frame);
 		Atomics.store(slots, Slot.FramesPublished, frame);
 		Atomics.notify(slots, Slot.FramesPublished);
 		return frame;
