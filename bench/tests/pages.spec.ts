@@ -96,6 +96,12 @@ const S5_SHORT_RUN_COUNT = 20;
 const PHONE_SCENES: readonly (typeof SCENES)[number][] = ['s4', 's5', 's6'];
 const isPhoneScene = (scene: (typeof SCENES)[number]) => PHONE_SCENES.includes(scene);
 /**
+ * The scenes that keep SwiftShader's processor busy, so that two runs of one side by side can
+ * measure no whole second: the phone scenes, and S7, whose reflection fills the ground to the
+ * horizon and whose null3D pages draw a few tenths of a frame a second there.
+ */
+const TURN_SCENES: readonly (typeof SCENES)[number][] = [...PHONE_SCENES, 's7'];
+/**
  * Pages that SwiftShader draws too slowly for the tests: S4's three.js twins take minutes over their
  * first frames, with shadows in cascades over 5,000 objects. S6's twin on WebGPURenderer held no
  * frame of the whole city in 90 seconds. On CI's runners, S6's null3D pages took 30 to 45 seconds
@@ -625,9 +631,8 @@ function s6OcclusionTurnsTest(): void {
 }
 
 for (const scene of SCENES) {
-	if (isPhoneScene(scene))
-		// S4, S5 and S6 keep SwiftShader's processor busy, so two runs of one side by side can measure no
-		// whole second. Each one's pages take turns in one worker, while other tests run beside them.
+	if (TURN_SCENES.includes(scene))
+		// Each busy scene's pages take turns in one worker, while other tests run beside them.
 		test.describe(`${scene.toUpperCase()}'s pages take turns`, () => {
 			test.describe.configure({ mode: 'default' });
 			sceneTests(scene);
