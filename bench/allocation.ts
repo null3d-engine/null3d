@@ -273,7 +273,10 @@ const WORKERS = ['sketch-worker', 'render-worker'] as const;
  *   readings at each frame's submit and completion, and at each check of the frames still in flight,
  *   including `giveUpStalled`, which reads the clock at each frame while frames stall;
  * - the staging ring's mapping, for uploads that go through it: the mapped range and the views that
- *   copy into it, and the promise of the request to map the buffer again;
+ *   copy into it, and the promise of the request to map the buffer again. The ring's `take` and
+ *   `afterSubmit` make them, and the browser counts them there or, where it inlines the two, in
+ *   `write` and in the backend's `submit`. So the check counts each in its caller
+ *   (`COUNTED_IN_CALLER`), whose budget is the sum of the two;
  * - the upload route timing, which reads the clock around the uploads of one submit in a few;
  * - the time the browser passes to each animation frame callback, between tasks;
  * - the benchmark sketch's camera path. With --dev, its numbers go to the engine's development
@@ -309,12 +312,12 @@ export const BUDGETS: Record<(typeof WORKERS)[number], Record<string, number>> =
 		'drawFrame render/webgl2-renderers.ts': 192,
 		'(IDLE)': 48,
 		'(JS)': 24,
-		'take webgpu/staging.ts': 160,
-		'write webgpu/staging.ts': 96,
-		'afterSubmit webgpu/staging.ts': 160,
+		// The ring's write, with the mapping that its `take` makes: 96 and 160.
+		'write webgpu/staging.ts': 96 + 160,
 		'then (built-in)': 128,
 		'Uint8Array (built-in)': 64,
-		'submit webgpu/backend.ts': 32,
+		// The submit, with the ring's request to map its buffers again: 32 and 160.
+		'submit webgpu/backend.ts': 32 + 160,
 		'start webgpu/buffer-reads.ts': 24,
 		'afterSubmit gpu/completion.ts': 160,
 		'push gpu/completion.ts': 24,
@@ -529,7 +532,8 @@ const CALL_BUDGETS: Readonly<Record<string, number>> = { '(IDLE)': 48, '(JS)': 2
  * bytes each may allocate per call. A task's input and answer cross to a job worker and back as
  * messages, and its promise settles between frames, so the engine's loader makes the browser's
  * message and promise objects at each call, in `shared/tasks.ts`. The add-on's own code makes one
- * promise for its `then`, which is `choose` here. A slow GPU steps fewer frames per task call, as on
+ * promise for its `then`, in the splats' `choose`, which the check counts in `pose` with the
+ * `select` that it calls (`COUNTED_IN_CALLER`). A slow GPU steps fewer frames per task call, as on
  * SwiftShader, so judging per frame would weigh one call many times; the check counts the thread's
  * tasks (`__null3dTaskCalls`) and judges these places per call. The frame step itself carries the
  * ask on SwiftShader, which keeps its sketch in the browser's middle tier: the profiler then charges
@@ -540,10 +544,10 @@ const CALL_BUDGETS: Readonly<Record<string, number>> = { '(IDLE)': 48, '(JS)': 2
  *
  * The wind's field sends its ask from `send`, whose `then` makes a promise's record on the sketch's
  * thread, and a fast runner charges that record, and the loader's async call's promise, to `ask`
- * instead, where the browser inlines the call. Both places are judged per call as well: CI's
- * SwiftShader read 35.0 bytes a frame at `send`, 66 an ask, and a run on this Mac's SwiftShader
- * charged the same call to `ask` at 95.1 bytes a frame, 191 an ask. `send`'s budget of 80 holds one
- * reaction record at 66 with less than one boxed number more. On this Mac's GPU the browser
+ * instead, where the browser inlines the call. The check counts `send` in `ask`
+ * (`COUNTED_IN_CALLER`), judged per call: CI's SwiftShader read 58.1 to 82.5 bytes a call at
+ * whichever of the two held it, and a run on this Mac's SwiftShader charged the same call to `ask`
+ * at 95.1 bytes a frame, 191 an ask. On this Mac's GPU the browser
  * keeps the `then` record in a place of its own, `then (built-in)`, at 40.6 bytes a frame and 82 an
  * ask. The answer's message makes more objects for the field's transferred array than for the
  * splats' answer: the Mac's GPU reads 309.3 bytes a call at the handler, and CI's SwiftShader
@@ -563,14 +567,11 @@ export const TASK_CALL_BUDGETS: Readonly<Record<string, number>> = {
 	'pose null3d/s1-sketch.ts': 128,
 	'run shared/tasks.ts': 560,
 	'answer shared/tasks.ts': 336,
-	'send src/field.ts': 80,
 	'ask src/field.ts': 208,
 	'then (built-in)': 96,
 	'Promise (built-in)': 160,
 	'delete (built-in)': 130,
 	'leastBusy shared/tasks.ts': 100,
-	'choose src/system.ts': 64,
-	'select src/select.ts': 64,
 	'runTask shared/run-task.ts': 64,
 	'(anonymous) shared/tasks.ts': 48,
 	'(JS)': 48,
@@ -633,12 +634,32 @@ const REPLAY = 'replay webgpu/backend.ts';
  * The canvas read's image data moves the same way: the browser may count it in `refresh` where it
  * inlines the region's copy into the caller. Counted in `setRegion`, the two read the same
  * whichever way the inlining falls, and the canvas budget holds their sum.
+ *
+ * The staging ring's mapping moves between the ring's `take` and its `write`, and the request to
+ * map its buffers again between `afterSubmit` and the backend's `submit`. With `--splats` on
+ * SwiftShader's WebGPU path, the transparent pass copies its sorted instances, 307,200 bytes, in
+ * every frame, and the ring takes them whenever the route timing finds it faster. Inlined, `write`
+ * read 132.4 to 183.6 bytes per frame against its own 96, and `submit` 113.9 to 196.5 against its
+ * own 32. With the browser's inlining off, `take` read 24.0, `write` 26.0, `afterSubmit` 83.0 and
+ * `submit` 0.0, each inside its own budget. Their callers' budgets are the sums.
+ *
+ * A task's call moves the same way on the sketch worker. The wind's `send` holds its `then` record
+ * where the browser keeps it apart, and `ask` holds it where the browser inlines `send`: CI's runs
+ * read 58.1 to 82.5 bytes a call at whichever place held it. The splats' `select` and `choose` hold
+ * theirs apart or in the benchmark's frame step, `pose`: `choose` read 63.2 and 74.5 a call apart,
+ * and `pose` 38.9 and 41.6 where it held them. Counted in `ask` and in `pose`, whose budgets of 208
+ * and 128 a call already held the inlined call, they read the same whichever way the inlining fell.
  */
 export const COUNTED_IN_CALLER: ReadonlyMap<string, string> = new Map([
 	['colorView webgpu/backend.ts', REPLAY],
 	['targetView webgpu/backend.ts', REPLAY],
 	['slotChange shared/wake.ts', 'runPipelined sketch/runner.ts'],
 	['refresh scene/textures.ts', 'setRegion scene/textures.ts'],
+	['take webgpu/staging.ts', 'write webgpu/staging.ts'],
+	['afterSubmit webgpu/staging.ts', 'submit webgpu/backend.ts'],
+	['send src/field.ts', 'ask src/field.ts'],
+	['select src/select.ts', 'pose null3d/s1-sketch.ts'],
+	['choose src/system.ts', 'pose null3d/s1-sketch.ts'],
 ]);
 
 /** Budgets of places by worker, in bytes per frame. */
@@ -1183,9 +1204,9 @@ async function main(): Promise<void> {
 			// Each worker allocates in every frame, the sketch worker's frame wait and the replay's
 			// browser objects at least. A worker whose samples hold nothing was not sampled at all.
 			if (!bytes.get(worker)) unsampled.push(worker);
-			for (const [name, { perFrame, most, callers }] of steadyPlaces(
-				countIn(workerSamples, COUNTED_IN_CALLER),
-			)) {
+			// Each callee that the check counts in its caller, in that caller's place.
+			const placed = countIn(workerSamples, COUNTED_IN_CALLER);
+			for (const [name, { perFrame, most, callers }] of steadyPlaces(placed)) {
 				const extra =
 					(name === REPLAY ? replayPasses * PASS_REPLAY_BYTES : 0) +
 					switchBudgets.reduce(
@@ -1196,7 +1217,7 @@ async function main(): Promise<void> {
 				// The render worker's browser calls and the sketch worker's tasks judge their own places.
 				const callBudget = callBudgetFor(worker, name, chosen);
 				if (callBudget !== undefined && worker === 'sketch-worker') {
-					const measured = perCall(workerSamples, name);
+					const measured = perCall(placed, name);
 					const figure = measured?.perCall ?? 0;
 					if (figure > callBudget) over.push(`${worker}: ${name}`);
 					console.log(
