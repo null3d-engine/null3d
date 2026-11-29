@@ -515,6 +515,9 @@ describe("CI's workflow", () => {
 		expect(baseBuilds.length).toBeGreaterThan(0);
 		for (const step of baseBuilds)
 			expect(baseSteps.indexOf(baseMemo as Step)).toBeLessThan(baseSteps.indexOf(step));
+		// It keeps no memo: a save under the run's key would take that key before the judge's save of
+		// the whole build's entries, and the cache refuses a second save under a key.
+		expect(cacheStep('size-base', 'actions/cache/save@v4')).toBeUndefined();
 		// The build job reads the same memo and picks the count of parts, which
 		// tools/lib/size-memo.ts numbers from 1, and the matrix takes it.
 		const build = jobNamed('build');
