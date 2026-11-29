@@ -114,8 +114,9 @@
 // objects count in its own place, not in its caller's; budgets then do not hold, so read the places,
 // not the verdict. `--warmup-frames 1200` sets the warm-up's frames, for a quick look whose code
 // the browser may not have optimized yet. With CI set, as on CI's machines, it runs Playwright's
-// Chromium without a window, on SwiftShader, and samples S1 with fewer boxes. It then counts the
-// frames that S1 steps, and judges a few places by budgets of SwiftShader's own.
+// Chromium without a window, on SwiftShader, and samples S1 with fewer boxes, a smaller splat cloud
+// and a smaller wind field. It then counts the frames that S1 steps, and judges a few places by
+// budgets of SwiftShader's own.
 // From the repository root:
 //   bun run bench:allocation
 //   bun run bench:allocation --n 30000 --seconds 5 --warmup 30
@@ -747,7 +748,12 @@ interface PageSwitch {
  * - `--transmission`: the pass that copies the opaque color, with the passes of its mip levels;
  * - `--ssr`: the depth prepass, the depth copy, the six levels of the depth pyramid, the trace and
  *   the copy of the opaque colors, with the passes of the copy's mip levels;
- * - `--wind`: the wind add-on's field, one compute pass that fills its grid;
+ * - `--wind`: the wind add-on's field, one compute pass that fills its grid. On SwiftShader the
+ *   switch names a grid of 16 texels across, where the page's own is 64. S1 runs at Low there, at
+ *   which the field takes the add-on's own step and pressure count, and a frame runs every cycle
+ *   that its step owes. Each run is drawn on the processor, and a longer frame owes more cycles,
+ *   so at 64 texels every frame outlasts the clock's longest step and runs the most cycles. The
+ *   page's calls on the field are the same at any grid;
  * - `--particles`: the pass that copies the opaque depth for the soft particles;
  * - `--decals`: the decal pass;
  * - `--splats`: the pass that copies the opaque depth, which the splats' soft mix with meshes reads.
@@ -826,6 +832,7 @@ export const PAGE_SWITCHES: readonly PageSwitch[] = [
 	{
 		flag: '--wind',
 		query: '&wind',
+		swiftShaderQuery: '&wind=16',
 		passes: 1,
 		budgets: WIND_BUDGETS,
 		callBudgets: WIND_CALL_BUDGETS,

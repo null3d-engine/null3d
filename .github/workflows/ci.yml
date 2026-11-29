@@ -1864,15 +1864,16 @@ jobs:
     # (bench/allocation.ts). The Mac's gate keeps the full count on a real GPU. On SwiftShader the
     # browser optimizes after fewer calls, so the warm-up is 1,200 frames. The WebGPU job runs a
     # second time with `--canvas`, so S1's own places keep their own budgets and a canvas texture's
-    # refresh is judged by its budgets too. The wind add-on's field made the run far dearer: in run
-    # 41374295180 it took 15.6 minutes on WebGPU, where it failed on the lattice budget, and run
-    # 41443464419 ended both paths at the twenty-minute limit with the WebGL2 warm-up about
-    # three-quarters done. At that rate the warm-up alone takes about 23 minutes, and the plain run
-    # and four and a half minutes of setup follow it, so the limit allows for the whole wind run.
+    # refresh is judged by its budgets too. Each path also runs `--wind`, whose field the check
+    # draws at 16 texels across on SwiftShader, so the wind run takes about as long as the plain
+    # one: S1 runs at Low there, where a frame runs every cycle of the field that its time owes,
+    # and the processor draws each run, so a longer frame owes more. At the page's 64 texels every
+    # frame runs the most cycles that the clock allows (.dev/benchmarks.md, "Allocation and
+    # profiling").
     name: allocation (${{ matrix.gpu }})
     needs: [build, sketch-shaders, load-pages]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

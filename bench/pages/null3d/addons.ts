@@ -177,15 +177,21 @@ function splatCloud(count: number): SplatData {
 /** The wind's box across the ground, and how often its step sends a gust, in seconds. */
 const WIND_BOX = 128;
 const WIND_GUST_SECONDS = 2;
+/** The field's texels across each way, unless the page names another grid. */
+const WIND_GRID = 64;
 
 /**
- * Adds the wind add-on's field about the swarm, and returns the step that sets its base wind, sends
- * a gust, pushes the air where a body passes, asks a job worker for the air there and places its
- * box. The places and the result are made once, here, so the step allocates nothing beyond the
- * task's own records, as a page's own frame does not.
+ * Adds the wind add-on's field about the swarm, with `grid` texels across each way, and returns the
+ * step that sets its base wind, sends a gust, pushes the air where a body passes, asks a job worker
+ * for the air there and places its box. The places and the result are made once, here, so the step
+ * allocates nothing beyond the task's own records, as a page's own frame does not.
  */
-export function createWindAir(context: SketchContext, camera: Camera): (t: number) => void {
-	const wind = createWind(context, { camera, box: WIND_BOX, grid: 64 });
+export function createWindAir(
+	context: SketchContext,
+	camera: Camera,
+	grid = WIND_GRID,
+): (t: number) => void {
+	const wind = createWind(context, { camera, box: WIND_BOX, grid });
 	const gustAt: [number, number] = [-S1_EXTENT, 0];
 	const pushAt: [number, number] = [0, 0];
 	// One place, asked of the field's job worker in each frame: the same work that a page does when
