@@ -1898,9 +1898,8 @@ jobs:
     # frames that S1 steps, and judges them by CI's own budgets (bench/allocation.ts). The Mac's
     # gate keeps the full count on a real GPU. On SwiftShader the browser optimizes after fewer
     # calls, so the warm-up is 1,200 frames. Each GPU path has two jobs, so that no job holds the
-    # run's end. The plain job samples S1, and on WebGPU samples it again with `--canvas`, so S1's
-    # own places keep their own budgets and a canvas texture's refresh is judged by its budgets
-    # too. The wind job runs `--wind`, whose field the check draws at 16 texels across on
+    # run's end. The plain job samples S1, and then samples it again with `--canvas`, so S1's own
+    # places keep their own budgets and a canvas texture's refresh is judged by its budgets too. The wind job runs `--wind`, whose field the check draws at 16 texels across on
     # SwiftShader: S1 runs at Low there, where a frame runs every cycle of the field that its time
     # owes, and the processor draws each run, so a longer frame owes more. At the page's own 64
     # texels the wind run takes many times as long as the plain one (.dev/benchmarks.md,
@@ -1963,11 +1962,9 @@ jobs:
       - name: Per-frame allocation in S1 on SwiftShader
         if: matrix.part == 'plain'
         run: bun run bench:allocation --gpu ${{ matrix.gpu }}
-      # Only on WebGPU: on the software GPU's WebGL2 path the heap profiler charges bursts of
-      # compiled canvas code to a place at the root that no budget can name.
       - name: Per-frame allocation with a canvas texture's refresh
-        if: matrix.part == 'plain' && matrix.gpu == 'webgpu'
-        run: bun run bench:allocation --canvas --gpu webgpu
+        if: matrix.part == 'plain'
+        run: bun run bench:allocation --canvas --gpu ${{ matrix.gpu }}
       # The wind add-on's field: its own budgets judge the per-frame calls of its sketch-side
       # field, and no other job runs this switch. Each GPU path runs it, as the plain job does.
       # The field slows a frame on a slow runner, so each sample lasts 7 s, and two samples reach
