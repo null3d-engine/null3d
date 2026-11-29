@@ -35,7 +35,7 @@
 // into that setting. Each setting keeps its own wait, so the settings settle below the point where
 // the frames fall behind instead of swinging across it, while steps up into other settings stay
 // quick. A step down is on trial too: when the first second judged after it came clearly slower
-// than the second that caused it, or no second could be judged in the time a trial lasts, the
+// than the frames just before it, or no second could be judged in the time a trial lasts, the
 // governor takes the step back and keeps that setting closed for a wait that doubles with each
 // failure. A step that changes nothing stays. A gap between frames is a pause, and starts the
 // windows again, unless a frame was drawing through it: a frame that the GPU or the thread that
@@ -162,8 +162,8 @@ export const SETTLE_MS = 1000;
 export const FAILED_RAISE_MS = 30_000;
 /**
  * A step down is on trial too. When the first second judged after it came this percentage of the
- * frame time of the second that caused it or more, the step made the frames slower, and the
- * governor takes it back. A step that changes nothing stays: a step that saves little shows no gain
+ * frame time just before the step or more (`REFERENCE_US`), the step made the frames slower, and
+ * the governor takes it back. A step that changes nothing stays: a step that saves little shows no gain
  * within one second's noise, and the walk down passes through such steps. On CI's software GPU the
  * step below the whole render scale turns on the two-step upscale, and the frames come about seven
  * times slower (D-237).
@@ -242,7 +242,7 @@ const RECENT_WINDOWS = 4;
 const RECENT_SLOT = 5;
 /** The time of the step down that is still on trial, or -1. */
 const LOWERED_AT = 6;
-/** The mean frame time of the second that caused that step, in µs. */
+/** The frame time that the step on trial is judged against, in µs (`REFERENCE_US`). */
 const LOWERED_FRAME_US = 7;
 /** The mean frame time of the second that the last window completed, in µs, or -1 before one. */
 const SECOND_US = 8;
@@ -252,7 +252,23 @@ const LOWERED_SCALE_STEP = 9;
 const LOWERED_TIER = 10;
 /** When the grace after the first frame ends, on the governor's clock. */
 const GRACE_UNTIL = 11;
-const STATE_SIZE = 12;
+/**
+ * The frame time that a step taken from the last second goes on trial against, in µs, or -1
+ * before one: the slower of that second's mean and the mean of its last two windows, the slower
+ * of the two counted at no more than `REFERENCE_CAP_PERCENT` of the faster. Frames that grew
+ * heavier during the second, as when a load starts, fill its last half, and the whole second's
+ * mean would understate them, so the trial would read the load as the step's cost.
+ */
+const REFERENCE_US = 12;
+const STATE_SIZE = 13;
+
+/**
+ * The most that the slower of a second's last two windows counts for in the trial's reference, as
+ * a percentage of the faster. Two windows of a load differ by less, while one slow window, as a
+ * hitch makes, can raise the reference by only a small share, so a step that slows the frames
+ * still fails its trial.
+ */
+const REFERENCE_CAP_PERCENT = 125;
 
 /**
  * The governor's levels: 0 at the highest scale with the settings as set, and one more for each
@@ -626,6 +642,7 @@ export class Governor {
 		state[JUDGE_FROM] = Math.max(from, state[JUDGE_FROM] as number);
 		state[RECENT_WINDOWS] = 0;
 		state[SECOND_US] = -1;
+		state[REFERENCE_US] = -1;
 	}
 
 	/**
@@ -652,7 +669,7 @@ export class Governor {
 		const lowered = state[LOWERED_AT] as number;
 		const tier = (state[LOWERED_TIER] as number) !== 0;
 		if (this.on && lowered >= 0) {
-			// A step down is on trial. A held frame that came clearly slower than the second before
+			// A step down is on trial. A held frame that came clearly slower than the frames before
 			// the step fails the trial at once, and no further step follows from it.
 			if (heldUs > 0) {
 				if (heldUs * 100 >= (state[LOWERED_FRAME_US] as number) * LOWER_LOSS_PERCENT) {
@@ -791,7 +808,7 @@ export class Governor {
 		this.floorWindows = 0;
 		this.tierChanges++;
 		state[LOWERED_AT] = now;
-		state[LOWERED_FRAME_US] = state[SECOND_US] as number;
+		state[LOWERED_FRAME_US] = state[REFERENCE_US] as number;
 		state[LOWERED_SCALE_STEP] = 0;
 		state[LOWERED_TIER] = 1;
 		this.settle(true, now);
@@ -879,6 +896,11 @@ export class Governor {
 			leastDelay = Math.min(leastDelay, recent[DROP_WINDOWS + k] as number);
 		}
 		state[SECOND_US] = Math.round(frames / DROP_WINDOWS);
+		const newest = recent[slot] as number;
+		const before = recent[(slot + DROP_WINDOWS - 1) % DROP_WINDOWS] as number;
+		const faster = Math.min(newest, before);
+		const slower = Math.min(Math.max(newest, before), (faster * REFERENCE_CAP_PERCENT) / 100);
+		state[REFERENCE_US] = Math.max(state[SECOND_US] as number, Math.round((faster + slower) / 2));
 		// The rate holds the target while it is at least the held share of it, so the mean frame
 		// time misses it once it is longer than the budget over that share.
 		const slow =
@@ -927,7 +949,7 @@ export class Governor {
 					: RAISE_AFTER_MS;
 			raisedAt[left] = -1;
 			state[LOWERED_AT] = now;
-			state[LOWERED_FRAME_US] = state[SECOND_US] as number;
+			state[LOWERED_FRAME_US] = state[REFERENCE_US] as number;
 			state[LOWERED_SCALE_STEP] = this.scale < scale ? 1 : 0;
 			state[LOWERED_TIER] = 0;
 		}
@@ -936,8 +958,8 @@ export class Governor {
 
 	/**
 	 * Ends the trial of the last step down once a second has been judged since it, and tells
-	 * whether the step failed: its frames came `LOWER_LOSS_PERCENT` of the frames before it or
-	 * slower, or no second was judged within `LOWER_TRIAL_MS`. A step that held is kept, and the
+	 * whether the step failed: its frames came `LOWER_LOSS_PERCENT` of the frame time just before
+	 * it or slower, or no second was judged within `LOWER_TRIAL_MS`. A step that held is kept, and the
 	 * level it went to opens again at the shortest wait.
 	 */
 	private lowerFailed(now: number): boolean {
