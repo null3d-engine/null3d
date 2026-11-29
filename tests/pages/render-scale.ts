@@ -10,11 +10,12 @@ import { run } from './lib/result';
 /** How long each measurement runs. */
 const SECONDS = 0.5;
 /**
- * How many measurements may pass before a resized canvas shows its new targets. A loaded software
- * GPU can take several seconds over a frame, so the window after the resize often holds none: the
- * measurement then runs again, so the check reads the resize rather than the machine's pace.
+ * How long the page waits for a resized canvas to show its new targets. A loaded software GPU can
+ * take several seconds over a frame, so a window after the resize often holds none: the page
+ * measures on until a window counts the new targets or this time has passed, so the check reads the
+ * resize rather than the machine's pace.
  */
-const RESIZE_MEASUREMENTS = 8;
+const RESIZE_SECONDS = 4;
 
 run('render-scale', async () => {
 	const canvas = document.querySelector('canvas');
@@ -42,10 +43,22 @@ run('render-scale', async () => {
 	engine.postToSketch('scales', SCALES);
 	const scales = await drawn;
 	const scaled = await scaling;
+	// A measurement counts only the records written after it opens, so a frame that lands between
+	// two windows in a row counts in neither. Two chains of windows run half a window apart. Each
+	// chain opens its next window in the task that closes the one before, so the other chain's window
+	// is open all through that step.
+	const deadline = performance.now() + RESIZE_SECONDS * 1000;
+	let resizedGpuObjects = 0;
+	const chain = async () => {
+		while (resizedGpuObjects === 0 && performance.now() < deadline) {
+			const figures = await engine.measure(SECONDS);
+			resizedGpuObjects = Math.max(resizedGpuObjects, figures.gpuObjects);
+		}
+	};
+	const first = chain();
 	canvas.style.width = '400px';
-	let resized = await engine.measure(SECONDS);
-	for (let tries = 1; resized.gpuObjects === 0 && tries < RESIZE_MEASUREMENTS; tries++)
-		resized = await engine.measure(SECONDS);
+	await new Promise((resolve) => setTimeout(resolve, (SECONDS * 1000) / 2));
+	await Promise.all([first, chain()]);
 	await engine.destroy();
 	return {
 		mode: engine.mode,
@@ -53,7 +66,7 @@ run('render-scale', async () => {
 		steadyGpuObjects: steady.gpuObjects,
 		scaledGpuObjects: scaled.gpuObjects,
 		scaledPipelines: scaled.pipelines,
-		resizedGpuObjects: resized.gpuObjects,
+		resizedGpuObjects,
 		scales,
 		failures,
 	};
