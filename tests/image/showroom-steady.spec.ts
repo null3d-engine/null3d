@@ -10,6 +10,7 @@
 import { expect, test } from '@playwright/test';
 import { defaultEnvironment } from '../../packages/cli/src/browser.js';
 import { decodePngRgba } from '../../packages/cli/src/png.js';
+import { MAX_STEP_SECONDS } from '../../packages/engine/src/sketch/clock.ts';
 
 /** True on the software GPU, where the page draws a smaller window. */
 const SOFTWARE_GPU = defaultEnvironment() === 'chromium-swiftshader';
@@ -41,17 +42,21 @@ const DRIFT_FRAMES = 5;
 const ALTERNATION = 1.5;
 /** The least step that counts as movement at all, so a still image's rounding does not divide out. */
 const FLOOR = 0.05;
-/** The frames wanted before the capture stops early, and the least that a capture must give. */
-const WANTED = 24;
+/** The least frames that a capture must give. */
 const LEAST = 8;
 /**
- * The least time that the capture runs, in ms, so the car's turn moves the frame. The car swings
- * 0.4 radians either way over a nine-second period, and half a second of frames by the widest point
- * of its swing, two and a quarter seconds into play, shows it nearly still: on this Mac's GPU those
- * frames changed the moving part by 0.4 to 0.8 levels. Three seconds of consecutive frames hold a
- * clear part of the turn wherever the capture starts.
+ * The sketch time that the capture spans, in seconds, so the car's turn moves the frame. The car
+ * swings 0.4 radians either way over a nine-second period, and half a second of frames by the widest
+ * point of its swing, two and a quarter seconds into play, shows it nearly still: on this Mac's GPU
+ * those frames changed the moving part by 0.4 to 0.8 levels. Three seconds of the sketch's time hold
+ * a clear part of the turn wherever the capture starts. Each frame moves the sketch by its own
+ * interval, up to the engine's longest step, so a software GPU's slow frames move it less than the
+ * clock. The capture ends by the sketch's time: ended by the clock, on such a GPU it ran on past the
+ * turn into the car's drive-out, where the floor changes fast from one frame to the next.
  */
-const SPAN_MS = 3000;
+const SPAN_SECONDS = 3;
+/** How often the capture reads the engine's frame, in ms. */
+const POLL_MS = 500;
 /**
  * How long the page may take to start, and the capture after it. The start publishes the engine,
  * draws the first frame and ends the preset check, which measures the first frames of play. CI's
@@ -86,23 +91,19 @@ function meanOf(
 }
 
 /**
- * The floor's means less a centred moving average of themselves, for each frame whose whole window
- * lies inside the capture: a drift of the scene cancels, while a pulse that alternates frame to frame
- * stays. A frame near either end has neighbours on one side only, so its average lags the drift, and
- * a fast part of the car's route there reads as a swing. On a software GPU each frame advances the
- * sketch by the engine's longest step, so the capture runs on past the turn into the car's settle and
- * drive-out, where the floor changes fast. A pulse shows in every frame, and most in the frames that
- * have neighbours on both sides, so leaving the ends out keeps it.
+ * The floor's means less a centred moving average of themselves: a slow drift of the scene cancels,
+ * while a pulse that alternates frame to frame stays. A frame near either end averages the frames it
+ * has, so a short capture keeps its own mean at its ends.
  */
 function withoutDrift(means: readonly number[]): number[] {
 	const half = Math.floor(DRIFT_FRAMES / 2);
-	const about: number[] = [];
-	for (let at = half; at + half < means.length; at++) {
+	return means.map((mean, at) => {
+		const from = Math.max(0, at - half);
+		const to = Math.min(means.length, at + half + 1);
 		let sum = 0;
-		for (let k = at - half; k <= at + half; k++) sum += means[k]!;
-		about.push(means[at]! - sum / DRIFT_FRAMES);
-	}
-	return about;
+		for (let k = from; k < to; k++) sum += means[k]!;
+		return mean - sum / (to - from);
+	});
 }
 
 test('the showroom floor holds still on a still camera', async ({ page, context }) => {
@@ -164,8 +165,15 @@ test('the showroom floor holds still on a still camera', async ({ page, context 
 	await session.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
 	const started = Date.now();
 	const deadline = started + CAPTURE_MS;
-	while ((frames.length < WANTED || Date.now() - started < SPAN_MS) && Date.now() < deadline)
-		await page.waitForTimeout(250);
+	// The sketch's time since the capture began is at most the clock's, and at most the engine's
+	// longest step for each frame drawn since. The capture runs until that bound reaches the span,
+	// and until it holds the least frames that the measure needs.
+	let span = 0;
+	while ((span < SPAN_SECONDS || frames.length < LEAST) && Date.now() < deadline) {
+		await page.waitForTimeout(POLL_MS);
+		const drawn = (await frameOf()) - frameBefore;
+		span = Math.min((Date.now() - started) / 1000, drawn * MAX_STEP_SECONDS);
+	}
 	await session.send('Page.stopScreencast');
 
 	const drawn = frames.map((base64) =>
