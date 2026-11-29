@@ -3203,7 +3203,8 @@ async function startEngine(
 		if (DEV && options.input === false) Atomics.store(slots, Slot.InputOff, 1);
 		stopPreferences = watchPreferences(slots);
 		// A worker that draws holds its frames to the display's rate, which only the page can measure.
-		stopDisplay = renderThread !== 'main' && hold === undefined ? watchDisplay(slots) : undefined;
+		stopDisplay =
+			renderThread !== 'main' && hold === undefined ? watchDisplay(slots, metrics) : undefined;
 
 		let userPaused = false;
 		let detached = false;
