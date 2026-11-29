@@ -10,13 +10,19 @@ import { runTask, type Task } from '@null3d/engine';
 import type { Blocks } from './blocks';
 import type { Heightfield } from './heightfield';
 import {
+	ANSWER_COUNT,
+	ANSWER_LEAVES,
+	ANSWER_NORMALS,
+	ANSWER_POSITIONS,
+	ANSWER_RECORD,
 	BATCH,
 	BOUND_LEVEL,
 	CAPACITY,
 	COUNT,
 	EYE,
 	ID,
-	LEAVES,
+	INPUT_LEAVES,
+	INPUT_OP,
 	MAX_LEVEL,
 	NUMBERS,
 	QUADS,
@@ -27,6 +33,7 @@ import {
 	type TerrainBuildAnswer,
 	type TerrainInput,
 	type TerrainSelectAnswer,
+	terrainInput,
 	VERSION,
 	VERTICES,
 } from './terrain-task';
@@ -181,19 +188,18 @@ export class WasmTerrainBuilder implements TerrainBuilder {
 		numbers[CAPACITY] = this.capacity;
 		numbers[BATCH] = this.batch;
 		numbers[SKIRT] = options.skirt ?? -1;
-		this.input = [
-			'select',
+		this.input = terrainInput({
 			numbers,
-			this.buildLeaves,
-			this.heights,
-			this.lows,
-			this.highs,
-			this.ring,
-			this.leaves,
-			this.outPositions,
-			this.outNormals,
-			this.outRecord,
-		];
+			buildLeaves: this.buildLeaves,
+			heights: this.heights,
+			lows: this.lows,
+			highs: this.highs,
+			ring: this.ring,
+			leaves: this.leaves,
+			positions: this.outPositions,
+			normals: this.outNormals,
+			record: this.outRecord,
+		});
 	}
 
 	/** One view of each block's place in the build buffers, made once and reused by every call. */
@@ -212,36 +218,36 @@ export class WasmTerrainBuilder implements TerrainBuilder {
 	async select(x: number, y: number, z: number, scale: number): Promise<number> {
 		if (this.ended) return 0;
 		const numbers = this.numbers;
-		this.input[0] = 'select';
+		this.input[INPUT_OP] = 'select';
 		numbers[SCALE] = scale;
 		numbers[EYE] = x;
 		numbers[EYE + 1] = y;
 		numbers[EYE + 2] = z;
 		const answer = await runTask<TerrainSelectAnswer>(BUILD_TASK, this.input);
 		if (this.ended) return 0;
-		const count = answer[0];
+		const count = answer[ANSWER_COUNT];
 		// One more than the capacity says the selection outgrew the buffer: make it again, once.
 		if (count > this.capacity) {
 			this.grow(count);
 			return this.select(x, y, z, scale);
 		}
-		const leaves = answer[1];
+		const leaves = answer[ANSWER_LEAVES];
 		if (leaves) this.leaves.set(leaves);
 		return count;
 	}
 
 	async build(count: number): Promise<void> {
 		if (this.ended || count === 0) return;
-		this.input[0] = 'build';
+		this.input[INPUT_OP] = 'build';
 		this.numbers[COUNT] = count;
 		const answer = await runTask<TerrainBuildAnswer>(BUILD_TASK, this.input);
 		if (this.ended) return;
 		// A page that shares no memory gets the arrays back, and writes them in itself.
-		const positions = answer[1];
+		const positions = answer[ANSWER_POSITIONS];
 		if (positions) {
 			this.outPositions.set(positions);
-			this.outNormals.set(answer[2] as Float32Array);
-			this.outRecord.set(answer[3] as Float32Array);
+			this.outNormals.set(answer[ANSWER_NORMALS] as Float32Array);
+			this.outRecord.set(answer[ANSWER_RECORD] as Float32Array);
 		}
 	}
 
@@ -251,7 +257,7 @@ export class WasmTerrainBuilder implements TerrainBuilder {
 		while (capacity < count) capacity *= 2;
 		this.capacity = capacity;
 		this.leaves = new Int32Array(bufferOf(capacity * 3 * 4));
-		this.input[LEAVES] = this.leaves;
+		this.input[INPUT_LEAVES] = this.leaves;
 		this.numbers[CAPACITY] = capacity;
 		this.numbers[VERSION] = ++this.version;
 	}
@@ -259,7 +265,7 @@ export class WasmTerrainBuilder implements TerrainBuilder {
 	destroy(): void {
 		if (this.ended) return;
 		this.ended = true;
-		this.input[0] = 'drop';
+		this.input[INPUT_OP] = 'drop';
 		// The worker frees the terrain's arrays. A page that stops the engine first has already
 		// freed every worker's memory, so a rejection here needs no report.
 		void runTask<TerrainSelectAnswer>(BUILD_TASK, this.input).catch(() => {});

@@ -7,7 +7,7 @@
 import { runTask, type Task } from '@null3d/engine';
 import type { WindReading } from './analytic';
 import { fillRequest, MAX_PLACES, POINTS, STEP } from './field-layout';
-import { FIELD_TASK, type FieldInput } from './field-task';
+import { FIELD_TASK, type FieldInput, INPUT_ANSWER, INPUT_REQUEST } from './field-task';
 
 /** The first code that the add-on's own errors use. */
 export const WIND_CODES = 2400;
@@ -118,8 +118,8 @@ export class WindProbes {
 		this.out = out;
 		// The worker writes into the page's array where the memory is shared, and gives the answer
 		// back otherwise, which the engine moves rather than copies.
-		this.input[0] = this.requests[sent] as Float32Array;
-		this.input[1] = out;
+		this.input[INPUT_REQUEST] = this.requests[sent] as Float32Array;
+		this.input[INPUT_ANSWER] = out;
 		this.run(FIELD_TASK, this.input).then(this.answered, this.refused);
 	}
 

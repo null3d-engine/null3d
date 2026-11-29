@@ -43,6 +43,11 @@ interface FieldExports {
  */
 export type FieldInput = [request: Float32Array, answer: Float32Array];
 
+/** The place of the request in an input. */
+export const INPUT_REQUEST = 0;
+/** The place of the answer's array in an input. */
+export const INPUT_ANSWER = 1;
+
 /** What the worker gives back: the answer, unless the page shares the memory it wrote. */
 interface FieldOutput {
 	output: Float32Array | null;
@@ -66,8 +71,8 @@ export function run(
 	input: unknown,
 	wasm: (name: string) => WebAssembly.Module,
 ): FieldOutput | Promise<FieldOutput> {
-	const request = (input as FieldInput)[0];
-	const answer = (input as FieldInput)[1];
+	const request = (input as FieldInput)[INPUT_REQUEST];
+	const answer = (input as FieldInput)[INPUT_ANSWER];
 	const field = start(wasm('field'));
 	const { exports } = field;
 	// The module keeps its buffers and never grows its memory, so its view stays valid. A newer

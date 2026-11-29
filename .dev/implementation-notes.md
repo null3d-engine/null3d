@@ -56,7 +56,7 @@ The engine's hot paths stay allocation-free with these habits (hard rule 1):
   - In each run of `bench:allocation --wind`, the first full collection threw away 8 KB of that code in the job worker that ran the field's task.
   - With the loop on its own, two runs threw nothing away in either job worker.
 - The held input keeps the record of each pointer that went up, and the next pointer down takes it again. A pointer goes down seldom, so V8 builds its record's class from a cache that only live records keep. With no pointer down, a full collection freed that class and threw away the optimized `pointerMove`.
-  - One run of `bench:allocation --splats` showed it at the first full collection.
+  - V8's code log of one run of `bench:allocation --splats` showed it on the page's main thread, at the first full collection. The check samples only the sketch and render workers, so no judged figure moved.
   - On the test page, a mover of a dropped record was back in the interpreter in 5 of 5 rounds. A mover of a record kept for the next press stayed optimized in 5 of 5.
 - In frame code, evaluate every part of a test whose parts a frame may first reach late. V8's optimized code throws itself away when it first meets a comparison or an operation that never ran. On SwiftShader, with the check's lower compile counts, V8 then took 15 to 40 seconds of frames to optimize the function again.
   - Two functions met such parts during the check's warm-up, and compiled again during its samples. The rotation helper `quat.fromMat4` met a new case when the orbiting camera turned, at about 12 seconds. A canvas texture's refresh met the canvas's edge at about 27 seconds.

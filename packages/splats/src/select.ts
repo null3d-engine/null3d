@@ -20,6 +20,7 @@ import {
 	type SelectInput,
 	STRIDE,
 	type StartInput,
+	selectInput,
 } from './select-task';
 
 /** What the selection needs of a chunk: its bounds and its count, before its data arrives. */
@@ -93,7 +94,13 @@ export class SplatSelector {
 				: new SharedArrayBuffer(floats * 4);
 		this.view = new Float32Array(buffer);
 		this.id = previousId ?? ++lastId;
-		this.input = ['select', this.id, ++lastVersion, chunks.length, this.numbers, this.view];
+		this.input = selectInput({
+			id: this.id,
+			version: ++lastVersion,
+			chunks: chunks.length,
+			numbers: this.numbers,
+			view: this.view,
+		});
 		this.view[CHUNK_COUNT] = chunks.length;
 		this.view[CLOUD_RADIUS] = cloudRadiusOf(chunks);
 		this.counts = this.view.subarray(HEADER + chunks.length * STRIDE, floats);

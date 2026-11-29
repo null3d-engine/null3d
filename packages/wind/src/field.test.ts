@@ -17,7 +17,7 @@ import {
 	MAX_PLACES,
 	POINTS,
 } from './field-layout';
-import { run } from './field-task';
+import { INPUT_ANSWER, INPUT_REQUEST, run } from './field-task';
 
 /** What the add-on's WebAssembly exports. */
 interface FieldExports {
@@ -272,8 +272,8 @@ describe('the read path through the task', () => {
 		expect(sent.length).toBe(1);
 		const input = sent[0] as unknown[];
 		expect(Array.isArray(input)).toBe(true);
-		expect(input[0]).toBeInstanceOf(Float32Array);
-		expect(input[1]).toBe(answer);
+		expect(input[INPUT_REQUEST]).toBeInstanceOf(Float32Array);
+		expect(input[INPUT_ANSWER]).toBe(answer);
 	});
 
 	test('keeps the places of an ask that is on its way', async () => {

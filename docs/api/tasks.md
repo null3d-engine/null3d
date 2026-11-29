@@ -43,12 +43,12 @@ export function run(input, wasm) {
 
 `run` returns an object with the answer in `output`, and the promise of `runTask` resolves with that `output`. A `run` that returns its answer directly resolves the promise with `undefined`.
 
-Send a task's input and its answer as arrays or typed arrays, not as objects:
+Send the input and the answer of a task that runs every frame as arrays or typed arrays, not as objects. A task that runs seldom, such as once at load, may pass objects.
 
 - The worker gets a copy of each input, and the thread that called `runTask` gets a copy of each answer.
 - Chrome keeps the shape of a copied object only while such an object is alive. A full garbage collection then throws away the optimized code that read it, and that code compiles again over the next seconds.
 - Chrome keeps an array's shape for the life of the page, so the code that reads it stays fast.
-- An array element that holds a fraction becomes a new number object at each write. Keep the numbers that change at each call in a typed array.
+- An array that also holds objects or strings keeps a fraction as a number object, and each write makes a new one. Keep the numbers that change at each call in a typed array.
 
 <details>
 <summary>Technical details: what can pass to a worker, and moving buffers</summary>

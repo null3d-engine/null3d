@@ -13,14 +13,23 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { runSelection } from './select-reference';
 import {
+	ANSWER_COUNTS,
+	ANSWER_TOTAL,
 	BUDGET,
 	CHUNK_COUNT,
 	CLOUD_RADIUS,
 	EYE,
 	HEADER,
+	INPUT_CHUNKS,
+	INPUT_ID,
+	INPUT_NUMBERS,
+	INPUT_OP,
+	INPUT_VERSION,
+	INPUT_VIEW,
 	run,
 	type SelectInput,
 	STRIDE,
+	selectInput,
 	TOTAL,
 } from './select-task';
 
@@ -108,7 +117,7 @@ function compare(
 	const reference = new Float32Array(view);
 	const expected = runSelection(reference);
 	const numbers = new Float64Array([budget, eye[0], eye[1], eye[2]]);
-	const input: SelectInput = ['select', id, version, chunks, numbers, view];
+	const input: SelectInput = selectInput({ id, version, chunks, numbers, view });
 	const answer = run(input, () => module).output;
 	if (shared) {
 		// The module writes the counts into the caller's buffer, and answers no copy.
@@ -116,11 +125,11 @@ function compare(
 		expect(countsOf(view, chunks)).toEqual(countsOf(reference, chunks));
 	} else {
 		// Without shared memory, the worker answers with a copy of the counts.
-		const counts = answer[1] as Float32Array;
+		const counts = answer[ANSWER_COUNTS] as Float32Array;
 		expect(countsOf(view, chunks).every((value) => value === 0)).toBe(true);
 		expect(Array.from(counts)).toEqual(countsOf(reference, chunks));
 	}
-	expect(answer[0]).toBe(expected);
+	expect(answer[ANSWER_TOTAL]).toBe(expected);
 	expect(reference[TOTAL]).toBe(expected);
 }
 
@@ -148,8 +157,9 @@ describe.skipIf(!built)('the built module against the TypeScript reference', () 
 		const view = buffer(8, 25_000, 2);
 		view[BUDGET] = 50_000;
 		const expected = runSelection(new Float32Array(view));
-		const input: SelectInput = ['select', 40, 0, 8, new Float64Array([50_000, 0, 0, 0]), view];
-		expect(run(input, modules).output[0]).toBe(expected);
+		const numbers = new Float64Array([50_000, 0, 0, 0]);
+		const input = selectInput({ id: 40, version: 0, chunks: 8, numbers, view });
+		expect(run(input, modules).output[ANSWER_TOTAL]).toBe(expected);
 		expect(asked).toBe(1);
 	});
 
@@ -199,5 +209,19 @@ describe.skipIf(!built)('the built module against the TypeScript reference', () 
 		// A drop frees that selector's arrays, and a later cloud takes them for its own.
 		expect(run(['drop', 70], () => module).output).toEqual([0]);
 		compare(module, buffer(3, 1000, 10, true), 3, 400, [0, 0, 0], 71, true, 3);
+	});
+});
+
+describe("a selection's input", () => {
+	test('holds each part at its named place, so the three whole numbers never trade places', () => {
+		const numbers = new Float64Array(4);
+		const view = new Float32Array(1);
+		const input = selectInput({ id: 7, version: 8, chunks: 9, numbers, view });
+		expect(input[INPUT_OP]).toBe('select');
+		expect(input[INPUT_ID]).toBe(7);
+		expect(input[INPUT_VERSION]).toBe(8);
+		expect(input[INPUT_CHUNKS]).toBe(9);
+		expect(input[INPUT_NUMBERS]).toBe(numbers);
+		expect(input[INPUT_VIEW]).toBe(view);
 	});
 });

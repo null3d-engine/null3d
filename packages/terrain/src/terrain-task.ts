@@ -88,8 +88,70 @@ export type TerrainInput = [
 	outRecord: Float32Array,
 ];
 
-/** The place of the leaves array in an input, which a grown selection replaces. */
-export const LEAVES = 7;
+/** The place of the operation in an input. */
+export const INPUT_OP = 0;
+/** The place of the numbers in an input. */
+export const INPUT_NUMBERS = 1;
+/** The place of the blocks that a build writes. */
+export const INPUT_BUILD_LEAVES = 2;
+/** The place of the height samples. */
+export const INPUT_HEIGHTS = 3;
+/** The place of the boxes' lowest heights. */
+export const INPUT_LOWS = 4;
+/** The place of the boxes' highest heights. */
+export const INPUT_HIGHS = 5;
+/** The place of the grid vertices that a skirt copies. */
+export const INPUT_RING = 6;
+/** The place of the leaves that a selection writes, which a grown selection replaces. */
+export const INPUT_LEAVES = 7;
+/** The place of the positions that a build writes. */
+export const INPUT_POSITIONS = 8;
+/** The place of the normals that a build writes. */
+export const INPUT_NORMALS = 9;
+/** The place of the vertex records that a build writes. */
+export const INPUT_RECORD = 10;
+
+/** The parts of an input, which `terrainInput` puts at their named places. */
+export interface TerrainInputParts {
+	readonly numbers: Float64Array;
+	readonly buildLeaves: Int32Array;
+	readonly heights: Float32Array;
+	readonly lows: Float32Array;
+	readonly highs: Float32Array;
+	readonly ring: Uint32Array;
+	readonly leaves: Int32Array;
+	readonly positions: Float32Array;
+	readonly normals: Float32Array;
+	readonly record: Float32Array;
+}
+
+/** A selection's input, made from its parts at their named places. */
+export function terrainInput(parts: TerrainInputParts): TerrainInput {
+	return [
+		'select',
+		parts.numbers,
+		parts.buildLeaves,
+		parts.heights,
+		parts.lows,
+		parts.highs,
+		parts.ring,
+		parts.leaves,
+		parts.positions,
+		parts.normals,
+		parts.record,
+	];
+}
+
+/** The place of the count in an answer. */
+export const ANSWER_COUNT = 0;
+/** The place of a selection's leaves in its answer, where the page shares no memory. */
+export const ANSWER_LEAVES = 1;
+/** The place of a build's positions in its answer, where the page shares no memory. */
+export const ANSWER_POSITIONS = 1;
+/** The place of a build's normals in its answer, where the page shares no memory. */
+export const ANSWER_NORMALS = 2;
+/** The place of a build's vertex records in its answer, where the page shares no memory. */
+export const ANSWER_RECORD = 3;
 
 /** A selection's answer: the count it wrote, and the leaves when the page shares no memory. */
 export type TerrainSelectAnswer = [count: number, leaves?: Int32Array];
@@ -203,7 +265,7 @@ function writeParams(state: TerrainState, values: readonly number[]): void {
 
 /** The state that this worker keeps for a terrain, which it makes at the first task that names it. */
 function stateFor(input: TerrainInput): TerrainState {
-	const numbers = input[1];
+	const numbers = input[INPUT_NUMBERS];
 	const id = numbers[ID] as number;
 	const version = numbers[VERSION] as number;
 	const capacity = numbers[CAPACITY] as number;
@@ -218,10 +280,10 @@ function stateFor(input: TerrainInput): TerrainState {
 		kept.vertices === vertices
 	)
 		return kept;
-	const heights = input[3];
-	const lows = input[4];
-	const highs = input[5];
-	const ring = input[6];
+	const heights = input[INPUT_HEIGHTS];
+	const lows = input[INPUT_LOWS];
+	const highs = input[INPUT_HIGHS];
+	const ring = input[INPUT_RING];
 	const state: TerrainState = {
 		version,
 		params: alloc(16 * FLOAT_BYTES),
@@ -252,7 +314,7 @@ function selectLeaves(
 	state: TerrainState,
 	input: TerrainInput,
 ): TerrainSelectAnswer {
-	const numbers = input[1];
+	const numbers = input[INPUT_NUMBERS];
 	const capacity = numbers[CAPACITY] as number;
 	writeParams(state, [
 		numbers[SIZE] as number,
@@ -272,7 +334,7 @@ function selectLeaves(
 	// One more than the capacity says the add-on must grow its arrays and ask again.
 	if (count > capacity) return [count];
 	const elements = count * 3;
-	const target = input[LEAVES];
+	const target = input[INPUT_LEAVES];
 	if (shared(target)) {
 		readBytes(state.leaves, new Int32Array(target.buffer, 0, elements));
 		return [count];
@@ -288,11 +350,11 @@ function buildBlocks(
 	state: TerrainState,
 	input: TerrainInput,
 ): TerrainBuildAnswer {
-	const numbers = input[1];
+	const numbers = input[INPUT_NUMBERS];
 	const count = Math.min(numbers[COUNT] as number, numbers[BATCH] as number);
 	const blockVertices = numbers[VERTICES] as number;
 	const elements = count * 3;
-	const buildLeaves = input[2];
+	const buildLeaves = input[INPUT_BUILD_LEAVES];
 	if (shared(buildLeaves)) writeBytes(state.leaves, buildLeaves);
 	else writeBytes(state.leaves, buildLeaves.subarray(0, elements));
 	writeParams(state, [
@@ -315,11 +377,11 @@ function buildBlocks(
 	]);
 	module.terrain_build(state.params);
 	const vertices = count * blockVertices;
-	const outPositions = input[8];
+	const outPositions = input[INPUT_POSITIONS];
 	if (shared(outPositions)) {
 		readBytes(state.positions, new Float32Array(outPositions.buffer, 0, vertices * 3));
-		readBytes(state.normals, new Float32Array(input[9].buffer, 0, vertices * 3));
-		readBytes(state.record, new Float32Array(input[10].buffer, 0, vertices * 4));
+		readBytes(state.normals, new Float32Array(input[INPUT_NORMALS].buffer, 0, vertices * 3));
+		readBytes(state.record, new Float32Array(input[INPUT_RECORD].buffer, 0, vertices * 4));
 		return [count];
 	}
 	const positions = new Float32Array(vertices * 3);
@@ -340,9 +402,9 @@ export function run(
 	modules: (name: string) => WebAssembly.Module,
 ): { output: TerrainAnswer } {
 	const request = input as TerrainInput;
-	const op = request[0];
+	const op = request[INPUT_OP];
 	if (op === 'drop') {
-		states.delete(request[1][ID] as number);
+		states.delete(request[INPUT_NUMBERS][ID] as number);
 		return { output: [0] };
 	}
 	const module = wasm ?? start(modules('terrain'));

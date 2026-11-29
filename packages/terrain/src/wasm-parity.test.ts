@@ -13,12 +13,28 @@ import { createHeightfield } from './heightfield';
 import { ReferenceTerrainBuilder } from './reference-builder';
 import type { TerrainBuilderOptions } from './terrain-builder';
 import {
+	ANSWER_COUNT,
+	ANSWER_LEAVES,
+	ANSWER_NORMALS,
+	ANSWER_POSITIONS,
+	ANSWER_RECORD,
 	BATCH,
 	BOUND_LEVEL,
 	CAPACITY,
 	COUNT,
 	EYE as EYE_AT,
 	ID,
+	INPUT_BUILD_LEAVES,
+	INPUT_HEIGHTS,
+	INPUT_HIGHS,
+	INPUT_LEAVES,
+	INPUT_LOWS,
+	INPUT_NORMALS,
+	INPUT_NUMBERS,
+	INPUT_OP,
+	INPUT_POSITIONS,
+	INPUT_RECORD,
+	INPUT_RING,
 	MAX_LEVEL as MAX_LEVEL_AT,
 	NUMBERS,
 	QUADS as QUADS_AT,
@@ -30,6 +46,7 @@ import {
 	type TerrainBuildAnswer,
 	type TerrainInput,
 	type TerrainSelectAnswer,
+	terrainInput,
 	VERSION,
 	VERTICES,
 } from './terrain-task';
@@ -84,8 +101,12 @@ function optionsFor(): TerrainBuilderOptions {
 	};
 }
 
-/** A call's input, with the arrays that the add-on hands the worker. */
-function inputFor(options: TerrainBuilderOptions): TerrainInput {
+/**
+ * A call's input, with the arrays that the add-on hands the worker. With `shared`, the arrays that
+ * the worker writes live in shared memory, as on a page that allows it, so the task writes into
+ * them and answers with none.
+ */
+function inputFor(options: TerrainBuilderOptions, shared = false): TerrainInput {
 	const capacity = Math.max(1024, options.maxBlocks * 4);
 	const boxes = options.blocks.boundsLength;
 	const lows = new Float32Array(boxes);
@@ -109,41 +130,47 @@ function inputFor(options: TerrainBuilderOptions): TerrainInput {
 	numbers[BATCH] = batch;
 	numbers[COUNT] = 0;
 	numbers[SKIRT] = -1;
-	return [
-		'select',
+	const buffer = (bytes: number) =>
+		shared ? new SharedArrayBuffer(bytes) : new ArrayBuffer(bytes);
+	return terrainInput({
 		numbers,
-		new Int32Array(batch * 3),
-		options.field.heights,
+		buildLeaves: new Int32Array(buffer(batch * 3 * 4)),
+		heights: options.field.heights,
 		lows,
 		highs,
-		options.ring,
-		new Int32Array(capacity * 3),
-		new Float32Array(batch * options.vertices * 3),
-		new Float32Array(batch * options.vertices * 3),
-		new Float32Array(batch * options.vertices * 4),
-	];
+		ring: options.ring,
+		leaves: new Int32Array(buffer(capacity * 3 * 4)),
+		positions: new Float32Array(buffer(batch * options.vertices * 3 * 4)),
+		normals: new Float32Array(buffer(batch * options.vertices * 3 * 4)),
+		record: new Float32Array(buffer(batch * options.vertices * 4 * 4)),
+	});
 }
 
 /** A view's leaves and a build's vertices from the built module, as numbers. */
-async function fromModule(module: WebAssembly.Module) {
+async function fromModule(module: WebAssembly.Module, shared = false) {
 	const options = optionsFor();
-	const input = inputFor(options);
+	const input = inputFor(options, shared);
 	const selected = run(input, () => module).output as TerrainSelectAnswer;
-	const count = selected[0];
-	const leaves = Array.from(selected[1] as Int32Array);
+	const count = selected[ANSWER_COUNT];
+	// A page that shares its memory reads the leaves where the task wrote them, and gets no copy.
+	const chosen = shared ? input[INPUT_LEAVES] : (selected[ANSWER_LEAVES] as Int32Array);
+	expect(selected[ANSWER_LEAVES] === undefined).toBe(shared);
+	const leaves = Array.from(chosen.subarray(0, count * 3));
 	// A build writes at most one batch, as the add-on's own pipeline asks for them.
-	const blocks = Math.min(count, input[1][BATCH] as number);
-	input[0] = 'build';
-	input[1][COUNT] = blocks;
-	input[2].set((selected[1] as Int32Array).subarray(0, blocks * 3));
+	const numbers = input[INPUT_NUMBERS];
+	const blocks = Math.min(count, numbers[BATCH] as number);
+	input[INPUT_OP] = 'build';
+	numbers[COUNT] = blocks;
+	input[INPUT_BUILD_LEAVES].set(chosen.subarray(0, blocks * 3));
 	const built = run(input, () => module).output as TerrainBuildAnswer;
+	expect(built[ANSWER_POSITIONS] === undefined).toBe(shared);
 	return {
 		count,
 		blocks,
 		leaves,
-		positions: built[1] as Float32Array,
-		normals: built[2] as Float32Array,
-		record: built[3] as Float32Array,
+		positions: shared ? input[INPUT_POSITIONS] : (built[ANSWER_POSITIONS] as Float32Array),
+		normals: shared ? input[INPUT_NORMALS] : (built[ANSWER_NORMALS] as Float32Array),
+		record: shared ? input[INPUT_RECORD] : (built[ANSWER_RECORD] as Float32Array),
 		vertices: options.vertices,
 	};
 }
@@ -166,21 +193,60 @@ function blockOf(array: Float32Array, index: number, stride: number, vertices: n
 	return Array.from(array.subarray(at, at + vertices * stride));
 }
 
+/** Compares the module's view and build with the reference's, value for value. */
+async function compare(shared: boolean): Promise<void> {
+	const module = await WebAssembly.compile(readFileSync(WASM));
+	const mine = await fromModule(module, shared);
+	const reference = await fromReference();
+	expect(mine.count).toBe(reference.count);
+	expect(mine.count).toBeGreaterThan(0);
+	expect(mine.leaves).toEqual(reference.leaves);
+	expect(mine.blocks).toBe(reference.blocks);
+	for (let i = 0; i < mine.blocks; i++) {
+		const slot = reference.slots[i];
+		if (!slot) throw new Error(`the reference wrote no slot for block ${i}`);
+		expect(blockOf(mine.positions, i, 3, mine.vertices)).toEqual(Array.from(slot.positions));
+		expect(blockOf(mine.normals, i, 3, mine.vertices)).toEqual(Array.from(slot.normals));
+		expect(blockOf(mine.record, i, 4, mine.vertices)).toEqual(Array.from(slot.record));
+	}
+}
+
 describe.skipIf(!built)('the built module against the TypeScript reference', () => {
 	test('picks the same leaves and writes the same vertices for one view', async () => {
-		const module = await WebAssembly.compile(readFileSync(WASM));
-		const mine = await fromModule(module);
-		const reference = await fromReference();
-		expect(mine.count).toBe(reference.count);
-		expect(mine.count).toBeGreaterThan(0);
-		expect(mine.leaves).toEqual(reference.leaves);
-		expect(mine.blocks).toBe(reference.blocks);
-		for (let i = 0; i < mine.blocks; i++) {
-			const slot = reference.slots[i];
-			if (!slot) throw new Error(`the reference wrote no slot for block ${i}`);
-			expect(blockOf(mine.positions, i, 3, mine.vertices)).toEqual(Array.from(slot.positions));
-			expect(blockOf(mine.normals, i, 3, mine.vertices)).toEqual(Array.from(slot.normals));
-			expect(blockOf(mine.record, i, 4, mine.vertices)).toEqual(Array.from(slot.record));
-		}
+		await compare(false);
+	});
+
+	test('writes the same leaves and vertices into shared arrays, and answers no copy', async () => {
+		await compare(true);
+	});
+});
+
+describe("a call's input", () => {
+	test('holds each part at its named place, so two parts of one type never trade places', () => {
+		const parts = {
+			numbers: new Float64Array(NUMBERS),
+			buildLeaves: new Int32Array(1),
+			heights: new Float32Array(1),
+			lows: new Float32Array(1),
+			highs: new Float32Array(1),
+			ring: new Uint32Array(1),
+			leaves: new Int32Array(1),
+			positions: new Float32Array(1),
+			normals: new Float32Array(1),
+			record: new Float32Array(1),
+		};
+		const input = terrainInput(parts);
+		expect(input[INPUT_OP]).toBe('select');
+		expect(input[INPUT_NUMBERS]).toBe(parts.numbers);
+		expect(input[INPUT_BUILD_LEAVES]).toBe(parts.buildLeaves);
+		expect(input[INPUT_HEIGHTS]).toBe(parts.heights);
+		expect(input[INPUT_LOWS]).toBe(parts.lows);
+		expect(input[INPUT_HIGHS]).toBe(parts.highs);
+		expect(input[INPUT_RING]).toBe(parts.ring);
+		expect(input[INPUT_LEAVES]).toBe(parts.leaves);
+		expect(input[INPUT_POSITIONS]).toBe(parts.positions);
+		expect(input[INPUT_NORMALS]).toBe(parts.normals);
+		expect(input[INPUT_RECORD]).toBe(parts.record);
+		expect(input.length as number).toBe(INPUT_RECORD + 1);
 	});
 });

@@ -75,6 +75,37 @@ export type SelectInput = [
  */
 export type SelectAnswer = [total: number, counts?: Float32Array];
 
+/** The place of the operation in an input. */
+export const INPUT_OP = 0;
+/** The place of the selector's number in an input. */
+export const INPUT_ID = 1;
+/** The place of the chunk table's version in a selection's input. */
+export const INPUT_VERSION = 2;
+/** The place of the number of chunks in a selection's input. */
+export const INPUT_CHUNKS = 3;
+/** The place of the call's numbers in a selection's input. */
+export const INPUT_NUMBERS = 4;
+/** The place of the whole buffer in a selection's input. */
+export const INPUT_VIEW = 5;
+/** The place of the total that draws in an answer. */
+export const ANSWER_TOTAL = 0;
+/** The place of the chosen counts in an answer, where the page shares no memory. */
+export const ANSWER_COUNTS = 1;
+
+/** The parts of a selection's input, which `selectInput` puts at their named places. */
+export interface SelectInputParts {
+	readonly id: number;
+	readonly version: number;
+	readonly chunks: number;
+	readonly numbers: Float64Array;
+	readonly view: Float32Array;
+}
+
+/** A selection's input, made from its parts at their named places. */
+export function selectInput(parts: SelectInputParts): SelectInput {
+	return ['select', parts.id, parts.version, parts.chunks, parts.numbers, parts.view];
+}
+
 /** The module's memory and the arrays that one selector keeps in it. */
 interface SelectState {
 	version: number;
@@ -204,10 +235,10 @@ const PARAMS = 12;
  * state's arrays behind for each chunk.
  */
 function stateFor(input: SelectInput): SelectState {
-	const id = input[1];
-	const version = input[2];
-	const chunks = input[3];
-	const view = input[5];
+	const id = input[INPUT_ID];
+	const version = input[INPUT_VERSION];
+	const chunks = input[INPUT_CHUNKS];
+	const view = input[INPUT_VIEW];
 	const kept = states.get(id);
 	if (kept && kept.capacity >= chunks) {
 		// The caller names a new version when the chunk table changes, so a moved frame keeps the
@@ -239,9 +270,9 @@ function stateFor(input: SelectInput): SelectState {
 
 /** Chooses each chunk's count, writes it into the caller's buffer, and answers the total. */
 function select(module: SplatWasm, state: SelectState, input: SelectInput): SelectAnswer {
-	const chunks = input[3];
-	const numbers = input[4];
-	const view = input[5];
+	const chunks = input[INPUT_CHUNKS];
+	const numbers = input[INPUT_NUMBERS];
+	const view = input[INPUT_VIEW];
 	// The parameter block, written in place so a call makes no array.
 	const params = new Float64Array(module.memory.buffer, state.params, PARAMS);
 	params[0] = chunks;
@@ -277,8 +308,8 @@ export function run(
 	modules: (name: string) => WebAssembly.Module,
 ): { output: SelectAnswer } {
 	const request = input as SelectInput | DropInput | StartInput;
-	if (request[0] === 'drop') {
-		const id = request[1];
+	if (request[INPUT_OP] === 'drop') {
+		const id = request[INPUT_ID];
 		const state = states.get(id);
 		if (state) {
 			drop(state);
@@ -287,7 +318,7 @@ export function run(
 		return { output: [0] };
 	}
 	const module = wasm ?? start(modules('splats'));
-	if (request[0] === 'start') return { output: [0] };
+	if (request[INPUT_OP] === 'start') return { output: [0] };
 	const state = stateFor(request);
 	return { output: select(module, state, request) };
 }
