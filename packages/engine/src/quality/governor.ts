@@ -250,7 +250,9 @@ const SECOND_US = 8;
 const LOWERED_SCALE_STEP = 9;
 /** 1 when the step down on trial entered the lowest quality tier, 0 otherwise. */
 const LOWERED_TIER = 10;
-const STATE_SIZE = 11;
+/** When the grace after the first frame ends, on the governor's clock. */
+const GRACE_UNTIL = 11;
+const STATE_SIZE = 12;
 
 /**
  * The governor's levels: 0 at the highest scale with the settings as set, and one more for each
@@ -604,10 +606,19 @@ export class Governor {
 	}
 
 	/**
+	 * Starts the grace after the first frame, which ends at `until`, a time in whole ms: no step
+	 * before it, and no held frame that began in it counts toward one.
+	 */
+	startGrace(until: number): void {
+		this.state[GRACE_UNTIL] = until;
+		this.restart(until);
+	}
+
+	/**
 	 * Forgets the frames before `from`, a time in whole ms: no step before it, and no window over or
-	 * under the budget yet. The frame loop calls it at the first frame, as the grace starts, after a
-	 * pause, and while the scene loads. It never moves the first judgement earlier: a stall within
-	 * the grace or the wait after a step leaves the rest of it.
+	 * under the budget yet. The frame loop calls it after a pause and while the scene loads, and
+	 * through `startGrace` at the first frame. It never moves the first judgement earlier: a stall
+	 * within the grace or the wait after a step leaves the rest of it.
 	 */
 	restart(from: number): void {
 		const { state } = this;
@@ -629,7 +640,12 @@ export class Governor {
 	 *
 	 * A held frame counts as a frame of its length. It fills the windows it spans, so one 3 s frame
 	 * makes a whole second of windows that missed, and a page that draws a few frames a second is
-	 * judged like any other (D-237).
+	 * judged like any other (D-237). A held frame that began in the grace after the first frame
+	 * belongs to the grace, as a window there does, and starts the windows again. The start's frames
+	 * wait on its loads and pipelines, so they say nothing of the setting, and a step taken from one
+	 * would go on trial against a second that was slow already. The first held frame after a step
+	 * is judged, though it began in the settle time: on a page whose frames take seconds, it gives
+	 * the trial's verdict within the trial's bound.
 	 */
 	gap(now: number, heldUs = 0, budgetUs = 0): void {
 		const { state } = this;
@@ -650,7 +666,9 @@ export class Governor {
 				return;
 			}
 		}
-		if (heldUs > 0 && budgetUs > 0) this.fillWindows(now, heldUs, budgetUs);
+		const began = now - Math.round(heldUs / 1000);
+		if (heldUs > 0 && budgetUs > 0 && began >= (state[GRACE_UNTIL] as number))
+			this.fillWindows(now, heldUs, budgetUs);
 		else this.restart(now);
 	}
 
@@ -678,6 +696,7 @@ export class Governor {
 		state[ROOM_SINCE] = earlier(state[ROOM_SINCE] as number, by);
 		state[JUDGE_FROM] = earlier(state[JUDGE_FROM] as number, by);
 		state[LOWERED_AT] = earlier(state[LOWERED_AT] as number, by);
+		state[GRACE_UNTIL] = earlier(state[GRACE_UNTIL] as number, by);
 		this.lowestWait = earlier(this.lowestWait, by);
 		for (let level = 0; level < LEVELS; level++) {
 			raisedAt[level] = earlier(raisedAt[level] as number, by);
@@ -1184,6 +1203,13 @@ export class GovernorLoop {
 	/** True once a completion record has come: the engine's first frames leave none. */
 	private completionsSeen = false;
 	/**
+	 * Whether the scene loaded at the last frame, and at the frame before it. A held frame that
+	 * began while the scene loaded, or at the frame that saw the load end and so carried its
+	 * uploads, belongs to the load.
+	 */
+	private loadingBefore = false;
+	private loadingTwoBefore = false;
+	/**
 	 * The window's start and the last frame's time, in ms, or -1 before the first frame, then the
 	 * origin of the governor's clock on the frame loop's clock.
 	 */
@@ -1245,15 +1271,20 @@ export class GovernorLoop {
 		completed.add();
 		if (!this.completionsSeen && (completed.sums[SUM_RECORDS] as number) > 0)
 			this.completionsSeen = true;
+		const loading = this.scene.loading();
+		const heldByLoad = loading || this.loadingBefore || this.loadingTwoBefore;
+		this.loadingTwoBefore = this.loadingBefore;
+		this.loadingBefore = loading;
 		const last = times[1] as number;
 		times[1] = now;
-		if (last < 0) governor.restart(this.clock(now) + GRACE_MS);
+		if (last < 0) governor.startGrace(this.clock(now) + GRACE_MS);
 		else if (now - last >= GAP_MS) {
 			// The first frame after a pause, or after a frame that took as long. A pause starts the
 			// windows again; a frame that was drawing through the gap counts as a frame of its
-			// length, which the governor judges (D-237).
+			// length, which the governor judges (D-237). A gap of the load is a pause: the frame
+			// waited on the load, not on the setting.
 			const gap = now - last;
-			const held = this.heldFrame(gap, resumed);
+			const held = !heldByLoad && this.heldFrame(gap, resumed);
 			governor.gap(this.clock(now), held ? Math.round(gap * 1000) : 0, this.budgetUs());
 		} else {
 			if (now - (times[0] as number) < WINDOW_MS) return;
@@ -1269,7 +1300,9 @@ export class GovernorLoop {
 			const done = completed.sums;
 			const shownFrames = shown[SUM_RECORDS] as number;
 			const doneFrames = done[SUM_RECORDS] as number;
-			if (this.scene.loading()) governor.restart(this.clock(now));
+			// A window while the scene loads is a pause too, so a step on trial still ends at the
+			// trial's bound when no second can be judged.
+			if (loading) governor.gap(this.clock(now));
 			else if (shownFrames > 0) {
 				const window = governor.window;
 				const shownMs = (shown[SUM_INTERVAL_MS] as number) / shownFrames;
