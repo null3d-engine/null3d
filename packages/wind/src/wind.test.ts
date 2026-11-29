@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { Camera, SketchContext } from '@null3d/engine';
 import ts from 'typescript';
-import { createWind, holdsField } from './wind';
+import { createWind, holdsField, LIVE_FRAME_SECONDS, liveCycles, MAX_AIR_SECONDS } from './wind';
 
 /** Medium's cycle: its 16 pressure steps, the advection and the projection. */
 const MEDIUM_CYCLE = 18;
@@ -171,20 +171,120 @@ describe('the field that a reader samples', () => {
 		wind.destroy();
 	});
 
-	test('a stall skips the air that it missed instead of paying for it later', () => {
+	test('a held frame runs at most ten seconds of air, and leaves no debt behind it', () => {
 		const steps: number[] = [];
 		const ctx = context('webgpu', true, undefined, steps);
-		(ctx.time as { now: number }).now = 0;
+		const time = ctx.time as { now: number; held: boolean };
+		time.now = 0;
+		time.held = true;
 		const wind = createWind(ctx, { camera, grid: 8 });
-		// A frame that arrives twenty sketch seconds late runs one frame's worth of air: the most
-		// that a frame runs is ten seconds of air, the cycles that fit in it at Medium's step.
-		(ctx.time as { now: number }).now = 20;
+		// A held frame twenty sketch seconds in runs the cycles that fit in ten seconds of air at
+		// Medium's step, and drops the rest.
+		time.now = 20;
 		wind.update();
-		expect(steps.at(-1)).toBe(Math.floor(10 / MEDIUM_STEP + 1e-6) * MEDIUM_CYCLE);
-		expect(Math.floor(10 / MEDIUM_STEP + 1e-6)).toBe(303);
-		// The next frame owes nothing extra, so the stall left no debt behind it.
+		expect(Math.floor(MAX_AIR_SECONDS / MEDIUM_STEP + 1e-6)).toBe(303);
+		expect(steps.at(-1)).toBe(303 * MEDIUM_CYCLE);
 		wind.update();
 		expect(steps.at(-1)).toBe(0);
+		wind.destroy();
+	});
+
+	test('a replay’s drawn frame runs the air of the frames it did not draw, as a held one does', () => {
+		const steps: number[] = [];
+		const ctx = context('webgpu', true, undefined, steps);
+		const time = ctx.time as { now: number; drawn: boolean };
+		// A replay steps the sketch itself and draws only its last frames, so the engine reads as
+		// held while the sketch time does not.
+		(ctx.engine as { held: boolean }).held = true;
+		time.now = 0;
+		const wind = createWind(ctx, { camera, grid: 8 });
+		for (let step = 1; step <= 60; step++) {
+			time.now = step * MEDIUM_STEP;
+			time.drawn = step === 60;
+			wind.update();
+		}
+		expect(steps.at(-1)).toBe(60 * MEDIUM_CYCLE);
+		wind.destroy();
+	});
+
+	test('a live frame runs at most the cycles of a fifteenth of a second, and drops the rest', () => {
+		const steps: number[] = [];
+		const ctx = context('webgpu', true, undefined, steps);
+		const time = ctx.time as { now: number };
+		time.now = 0;
+		const wind = createWind(ctx, { camera, grid: 8 });
+		// A frame of a quarter of a second, the longest step the engine gives a frame, owes seven
+		// Medium cycles. It runs the three that a frame of a fifteenth of a second can owe.
+		expect(liveCycles(MEDIUM_STEP)).toBe(3);
+		time.now = 0.25;
+		wind.update();
+		expect(steps.at(-1)).toBe(3 * MEDIUM_CYCLE);
+		// The four it could not run are dropped: the next frame owes only its own step.
+		time.now += MEDIUM_STEP;
+		wind.update();
+		expect(steps.at(-1)).toBe(MEDIUM_CYCLE);
+		wind.destroy();
+	});
+
+	test('a live frame of a device that keeps its preset runs all of its air', () => {
+		// Frames from a 120 Hz frame to the longest that the cap covers, with the jitter of a busy
+		// page, at each preset's step on both paths. The cap must never cut such a frame, so the
+		// cycles that ran add up to every step that the sketch time held.
+		/** A spread of frame lengths, the same on every run. */
+		const length = (frame: number): number =>
+			1 / 120 + (((frame * 7919) % 1000) / 1000) * (LIVE_FRAME_SECONDS - 1 / 120);
+		for (const tier of ['webgpu', 'webgl2'])
+			for (const preset of ['low', 'medium', 'ultra']) {
+				const steps: number[] = [];
+				const ctx = context(tier, true, undefined, steps);
+				(ctx.quality as { preset: string }).preset = preset;
+				const time = ctx.time as { now: number };
+				time.now = 0;
+				const wind = createWind(ctx, { camera, grid: 8 });
+				const step = (wind.settings.windStepMs as number) / 1000;
+				const cycle = (wind.settings.windPressureSteps as number) + 2;
+				for (let frame = 1; frame <= 600; frame++) {
+					time.now += length(frame);
+					wind.update();
+				}
+				const ran = steps.reduce((sum, runs) => sum + runs, 0) / cycle;
+				expect(ran, `${preset} on ${tier}`).toBe(Math.floor(time.now / step + 1e-6));
+				wind.destroy();
+			}
+		// The governor's longer steps hold the same, as the cap's own sum shows.
+		for (const stepMs of [32, 64, 128, 132, 133]) {
+			const step = stepMs / 1000;
+			let solved = 0;
+			let now = 0;
+			for (let frame = 1; frame <= 600; frame++) {
+				now += length(frame);
+				const owed = Math.floor((now - solved) / step + 1e-6);
+				expect(owed, `${stepMs} ms`).toBeLessThanOrEqual(liveCycles(step));
+				solved += owed * step;
+			}
+		}
+	});
+
+	test('a slow frame that the field makes longer does not owe the next frame more', () => {
+		// A device whose cycle takes longer than its step: each cycle a frame runs makes that frame
+		// longer, and a longer frame owes more cycles. Without a cap the frames grow until each
+		// runs the most that the engine's quarter-second step allows. With it they settle within
+		// the frame's own work and the capped cycles.
+		const steps: number[] = [];
+		const ctx = context('webgpu', true, undefined, steps);
+		const time = ctx.time as { now: number };
+		time.now = 0;
+		const wind = createWind(ctx, { camera, grid: 8 });
+		/** The frame's own work, and what one Medium cycle costs on this device, in seconds. */
+		const base = 0.05;
+		const cycle = 0.04;
+		let length = base;
+		for (let frame = 0; frame < 120; frame++) {
+			time.now += Math.min(length, 0.25);
+			wind.update();
+			length = base + ((steps.at(-1) as number) / MEDIUM_CYCLE) * cycle;
+		}
+		expect(length).toBeLessThanOrEqual(base + liveCycles(MEDIUM_STEP) * cycle + 1e-9);
 		wind.destroy();
 	});
 
@@ -324,7 +424,10 @@ interface Scanned {
 
 /** The functions that a frame runs, in each file of the ask path. */
 const FRAME_FILES: readonly Scanned[] = [
-	{ file: 'wind.ts', names: ['write', 'apply', 'turn', 'sample', 'read'] },
+	{
+		file: 'wind.ts',
+		names: ['write', 'apply', 'owedSteps', 'liveCycles', 'turn', 'sample', 'read'],
+	},
 	{ file: 'field.ts', names: ['ask', 'send', 'answered', 'refused', 'reportDrop'] },
 	{ file: 'field-layout.ts', names: ['fillRequest'] },
 ];

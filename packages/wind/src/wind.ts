@@ -142,12 +142,18 @@ export interface Wind {
 
 /** The presets in the order that a setting's row gives them. */
 const PRESETS = ['low', 'medium', 'high', 'ultra'] as const;
-/** The time between field steps at each preset, in ms. Low keeps the analytic field. */
-const STEP_MS = [0, 33, 33, 16] as const;
+/**
+ * The time between field steps at each preset, in ms. Low keeps no grid of its own, so its value
+ * steps only a grid that a page names, at the slowest rate of any row.
+ */
+const STEP_MS = [66, 33, 33, 16] as const;
 /** The same on WebGL2, where a run costs far more. */
-const STEP_MS_WEBGL2 = [0, 66, 66, 66] as const;
-/** The pressure iterations of one cycle at each preset. */
-const PRESSURE_ROW = [0, 16, 24, 40] as const;
+const STEP_MS_WEBGL2 = [66, 66, 66, 66] as const;
+/**
+ * The pressure iterations of one cycle at each preset. Low's value, like its step, serves only a
+ * grid that a page names.
+ */
+const PRESSURE_ROW = [8, 16, 24, 40] as const;
 /** The trees that keep branch springs at each preset. */
 const SPRING_ROW = [0, 8, 32, 64] as const;
 /**
@@ -167,18 +173,27 @@ const BUDGET_MIN = 0.25;
  */
 export const GROUND_PACK = 100;
 
-/** The Jacobi iterations that one cycle runs by default, before a preset applies. */
-export const PRESSURE_STEPS = 20;
-/** The runs that one cycle takes: the forces and the advection, the pressure, the projection. */
-export const CYCLE_STEPS = PRESSURE_STEPS + 2;
-/** The fixed time that one cycle steps the air by, in seconds, before a preset applies. */
-export const STEP_SECONDS = 1 / 60;
 /**
- * The most air that one frame runs, in seconds. A frame runs at most the cycles that fit in it at
- * the field's step. A longer stall in a page skips the air that it missed rather than spends one
- * frame solving it.
+ * The most air that a held frame runs, in seconds. The first frame that a held page draws runs the
+ * air of the whole hold, up to this much, so a held picture carries the air that the hold built.
  */
-const MAX_AIR_SECONDS = 10;
+export const MAX_AIR_SECONDS = 10;
+/**
+ * The longest frame, in seconds, whose air a live frame always runs in full. A live frame runs at
+ * most the cycles that a frame this long can owe at the field's step, and drops the rest. The
+ * engine's preset check moves a device this far below its target frame rate straight to Low, and a
+ * device that keeps a higher preset holds that target. A slower frame runs the same few cycles, so
+ * a frame that a slow field makes longer does not owe more air for the next.
+ */
+export const LIVE_FRAME_SECONDS = 1 / 15;
+
+/**
+ * The most cycles that one live frame runs at a step of `stepSeconds`: every cycle that a frame of
+ * `LIVE_FRAME_SECONDS` can owe, counting the part of a step that the frame before left over.
+ */
+export function liveCycles(stepSeconds: number): number {
+	return Math.floor(LIVE_FRAME_SECONDS / stepSeconds + 1e-6) + 1;
+}
 
 /** How strong a gust is when the page names no strength. */
 const GUST = 7;
@@ -222,7 +237,8 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 
 	// The solver runs one fixed step per cycle, and the pass takes eight value vectors: the step and
 	// the settings, the ring of pushes and gusts, and the box. A frame sets the runs that the sketch
-	// time owes, so the air keeps the same pace whatever the frame rate.
+	// time owes, so the air keeps the same pace whatever the frame rate, up to the most that a frame
+	// runs.
 	//
 	// The air starts when a page makes the wind. A held page's first drawn frame runs the air from
 	// then to the held time, up to ten seconds of it, so a held picture carries the air that the
@@ -232,26 +248,28 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	// a typed array, because a fraction written to a closure's variable makes a number object at each
 	// write.
 	const solved = new Float64Array([ctx.time.now]);
-	// The preset names no field at Low. A page that keeps its own grid there still gets a field, at
-	// the add-on's own step and pressure count, because air that never steps never moves.
-	const presetField = (): boolean => stepSeconds > 0;
-	const solverPressureSteps = (): number => (presetField() ? pressureSteps : PRESSURE_STEPS);
-	const cycleSteps = (): number => solverPressureSteps() + 2;
+	const cycleSteps = (): number => pressureSteps + 2;
 	const owedSteps = (): number => {
 		// A held page steps its sketch many times and draws only the frames at the end, so the pass
 		// of a step before them never runs. The time stays owed until a frame that draws, which runs
-		// the air for the whole hold. A second drawn frame runs only the time since the first.
+		// the air for the whole hold. A second drawn frame runs only the time since the first. A
+		// replay draws only its last frames in the same way.
 		if (!ctx.time.drawn) return 0;
-		const step = presetField() ? stepSeconds : STEP_SECONDS;
 		// The sketch time is a sum of frame times, so a frame that owes exactly one step can read a
 		// hair under it.
-		const owed = Math.floor((ctx.time.now - (solved[0] as number)) / step + 1e-6);
+		const owed = Math.floor((ctx.time.now - (solved[0] as number)) / stepSeconds + 1e-6);
 		if (owed <= 0) return 0;
-		const most = Math.max(1, Math.floor(MAX_AIR_SECONDS / step + 1e-6));
+		// A live frame runs at most the cycles of a frame that a device keeping its preset draws. On
+		// a device where a cycle takes longer than its step, each cycle a frame ran would make the
+		// next frame longer and owe it more, until every frame ran the most that the clock allows.
+		const most =
+			ctx.time.held || ctx.engine.held
+				? Math.max(1, Math.floor(MAX_AIR_SECONDS / stepSeconds + 1e-6))
+				: liveCycles(stepSeconds);
 		const cycles = Math.min(owed, most);
-		// A stall that owes more than one frame runs skips the air that it missed. Crediting only
-		// the cycles that ran would leave a debt, and every later frame would pay it.
-		solved[0] = owed > most ? ctx.time.now : (solved[0] as number) + cycles * step;
+		// Air that a frame cannot run is dropped, not owed. Crediting only the cycles that ran would
+		// leave a debt, and every later frame would pay it.
+		solved[0] = owed > most ? ctx.time.now : (solved[0] as number) + cycles * stepSeconds;
 		return cycles * cycleSteps();
 	};
 
@@ -266,14 +284,14 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 	const place: number[] = [0, 0, 0];
 	const write = (): void => {
 		// The first vector holds the solver's step, then the air's settings.
-		values[0] = presetField() ? stepSeconds : STEP_SECONDS;
+		values[0] = stepSeconds;
 		// The ring's slots keep the numbers that the page's pushes gave them.
 		values[1] = air.speed;
 		values[2] = air.heading;
 		// A pass takes eight value vectors and every field of them already has a meaning, so the
 		// cycle's pressure count rides in the ground setting's whole part and the ground's share in
 		// its fraction. The grid splits the two before it uses them.
-		values[3] = solverPressureSteps() + air.ground / GROUND_PACK;
+		values[3] = pressureSteps + air.ground / GROUND_PACK;
 		values[4] = air.gustStrength;
 		values[5] = air.gustRadius;
 		values[6] = air.gustWave;
@@ -360,12 +378,13 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 				windStepMs: {
 					presets: STEP_MS,
 					webgl2: STEP_MS_WEBGL2,
-					values: { min: 0, max: 133, whole: true },
+					// Every row steps the air, so a cycle always has a step and a pressure solve.
+					values: { min: 1, max: 133, whole: true },
 					governor: 'double',
 				},
 				windPressureSteps: {
 					presets: PRESSURE_ROW,
-					values: { min: 0, max: 80, whole: true },
+					values: { min: 1, max: 80, whole: true },
 					governor: 'scale',
 				},
 				windSpringTrees: {
