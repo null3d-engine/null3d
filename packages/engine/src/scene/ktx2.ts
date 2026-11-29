@@ -31,7 +31,6 @@ import { TaskFailure } from '../shared/task-failure';
 import { runTaskWithError, type Task } from '../shared/tasks';
 import type { WasmError } from '../shared/wasm';
 import type { LoadTextureOptions } from './assets';
-import { derivedCache } from './derived-cache';
 import { browserDigest, KTX2_CACHE_NAME, KTX2_CACHE_VERSION, TranscodeCache } from './ktx2-cache';
 import {
 	ASTC,
@@ -240,8 +239,14 @@ export async function transcodeKtx2(
 	const expected = transcodedBytes(target.format, width, height, levels, layers);
 	// With the cache off, the file is not hashed either, so a timing with the switch off pays
 	// nothing for the cache.
-	const cached = textures.derivedCache
-		? await cacheOf().lookup(file, target.transcoder, levels, expected)
+	const texturesCache = await textures.cacheNamespace(KTX2_CACHE_NAME, KTX2_CACHE_VERSION);
+	const cached = texturesCache
+		? await new TranscodeCache(texturesCache, browserDigest()).lookup(
+				file,
+				target.transcoder,
+				levels,
+				expected,
+			)
 		: undefined;
 	let texels = cached?.texels;
 	if (!texels) {
@@ -272,15 +277,4 @@ export async function transcodeKtx2(
 		colorSpace: header.colorSpace,
 		texels,
 	};
-}
-
-/** This thread's cache of transcoded textures, which opens with the first KTX2 file. */
-let transcodeCache: TranscodeCache | undefined;
-
-function cacheOf(): TranscodeCache {
-	transcodeCache ??= new TranscodeCache(
-		derivedCache(KTX2_CACHE_NAME, KTX2_CACHE_VERSION, true),
-		browserDigest(),
-	);
-	return transcodeCache;
 }

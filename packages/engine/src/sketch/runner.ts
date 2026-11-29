@@ -1083,6 +1083,9 @@ export class SketchRunner {
 	async setup(sketch: SketchDefinition): Promise<void> {
 		const { options } = sketch;
 		try {
+			// The page's switch keeps no data, whatever store the sketch names. A store set here is
+			// ready before the setup's first load.
+			this.textures.setCacheStore(this.sketch.device.derivedCache ? options.cache : false);
 			this.fixed = new FixedClock(options.fixedRate, options.maxFixedSteps);
 			// A sketch whose own thread limits its frames keeps the governor out of the lowest tier:
 			// its smaller render cannot speed the sketch work, so the cut only loses the picture.

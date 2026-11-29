@@ -13,6 +13,7 @@ import {
 	lowestTierSettings,
 	presetSettings,
 } from '../quality/presets';
+import type { CacheStore } from '../scene/derived-cache';
 import { callValueArguments } from '../scene/fake-call-values';
 import type { Material, MeshGeometry } from '../scene/resources';
 import {
@@ -1073,6 +1074,33 @@ describe('SketchRunner', () => {
 		expect(helperStopped).toBe(1);
 		expect(() => context.geometry.box()).toThrow('E1420');
 		expect(() => context.scene.createGroup()).toThrow('E1420');
+	});
+
+	it('keeps assets.cache namespaces in the store that the sketch names', async () => {
+		const entries = new Map<string, Uint8Array>();
+		const store: CacheStore = {
+			namespace(name, version) {
+				const at = (key: string) => `${name}\n${version}\n${key}`;
+				return {
+					name,
+					version,
+					async get(key) {
+						return entries.get(at(key))?.slice();
+					},
+					async put(key, bytes) {
+						entries.set(at(key), bytes.slice());
+					},
+				};
+			},
+			async clear() {
+				entries.clear();
+			},
+		};
+		const { context } = await start(() => ({}), { cache: store });
+		const cache = context.assets.cache('terrain', 2);
+		await cache.put('tile', new Uint8Array([1, 2, 3]));
+		expect([...((await cache.get('tile')) ?? [])]).toEqual([1, 2, 3]);
+		expect(entries.size).toBe(1);
 	});
 
 	it('refuses options out of range with E1214, before the setup function runs', async () => {

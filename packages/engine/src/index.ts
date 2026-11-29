@@ -136,7 +136,8 @@ export type {
 export type { LightMapData, LightMapEncoding } from './scene/baked-light';
 export type { ChunkRowData, ChunkRowWriter } from './scene/chunk-rows';
 export type { ColorInput } from './scene/color';
-export type { DerivedCache } from './scene/derived-cache';
+export type { CacheStore, DerivedCache } from './scene/derived-cache';
+export { clearDerivedCache } from './scene/derived-cache';
 export type { Effect, EffectOptions } from './scene/effects';
 export type {
 	BuiltinEnvironmentName,
@@ -188,6 +189,7 @@ export { defineFeature, FeatureRegistry } from './scene/features';
 export type { FogCurve, FogOptions, FogVolumeOptions } from './scene/fog';
 export type { Ray } from './scene/frame-cameras';
 export { registerGltfExtension } from './scene/gltf-extensions';
+export { type IndexedDbCacheOptions, indexedDbCache } from './scene/indexed-db-cache';
 export type {
 	LevelBounds,
 	LevelDistances,

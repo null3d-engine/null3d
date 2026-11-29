@@ -54,6 +54,7 @@ import {
 import type { QualitySettingName, QualitySettings } from '../quality/presets';
 import type { GeneratorSource, ImageSender } from '../shared/images';
 import { VIDEO_FOLLOW, type VideoFollowMessage, type VideoFrameMessage } from '../shared/videos';
+import type { CacheStore, DerivedCache } from './derived-cache';
 import type { EnvironmentFormat } from './environment';
 import { toHalfFloats } from './half-float';
 import type { CoreMemory } from './memory';
@@ -561,6 +562,11 @@ export class Textures {
 	private readonly counted = new Set<Texture>();
 	/** The full-level bytes that those textures take, which `decodedBytes` reports. */
 	private decodedTotal = 0;
+	/**
+	 * The store that loads keep derived data in: undefined for the engine's own store, false for
+	 * none, or the store that a sketch passed to `defineSketch`.
+	 */
+	private cacheStore: CacheStore | false | undefined;
 
 	/** @internal The texture memory, as `quality.textureMemory` reports it. */
 	readonly memory: TextureMemory;
@@ -581,11 +587,12 @@ export class Textures {
 		 * @internal True unless the page switch turns the cache of derived data off: loads then keep
 		 * what they make, such as transcoded KTX2 textures, in the browser's storage across visits.
 		 */
-		readonly derivedCache = false,
+		derivedCache = false,
 		private readonly ownMemory: () => void = () => {},
 		/** @internal Sends a message from the sketch to the page, as `ctx.page.post` does. */
 		private readonly page: PageSender = () => {},
 	) {
+		this.cacheStore = derivedCache ? undefined : false;
 		const stat = (field: number) => this.stat(field);
 		this.memory = {
 			get bytes() {
@@ -601,6 +608,25 @@ export class Textures {
 				return stat(TEXTURE_STAT_DROPPED_TEXTURES);
 			},
 		};
+	}
+
+	/**
+	 * @internal Sets where loads keep derived data: a store, false for none, or undefined for the
+	 * engine's own store.
+	 */
+	setCacheStore(store: CacheStore | false | undefined): void {
+		this.cacheStore = store;
+	}
+
+	/**
+	 * @internal The namespace `name` at `version` of the cache of derived data that loads use, or
+	 * undefined when the page's switch or the sketch turns the cache off. The engine's own store
+	 * loads with the first call, so a page that loads no derived data downloads none of its code.
+	 */
+	async cacheNamespace(name: string, version: string): Promise<DerivedCache | undefined> {
+		if (this.cacheStore === false) return undefined;
+		const store = this.cacheStore ?? (await import('./derived-cache')).defaultCacheStore;
+		return store.namespace(name, version);
 	}
 
 	/**
