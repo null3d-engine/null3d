@@ -10,7 +10,9 @@ const GENERATED_MODULE = /\/packages\/engine\/src\/generated\/[^/?]+\.(?:js|ts)(
  * full source map into each answer of a module that has none, with the whole source inside it,
  * which makes a shader module's answer about five times its file. A shader page downloads
  * hundreds of these modules at once. Nobody steps through the generated text, so its answers carry
- * the code alone. An empty map tells the server that the module has one.
+ * the code alone. An empty map tells the server that the module has one. Vite keeps a transform's
+ * map only when the transform changed the code, and a module that imports nothing comes back from
+ * every other plugin unchanged, so the code gains a final line break.
  */
 export function generatedModulesWithoutMaps(): Plugin {
 	return {
@@ -19,7 +21,7 @@ export function generatedModulesWithoutMaps(): Plugin {
 		enforce: 'post',
 		transform(code, id) {
 			if (!GENERATED_MODULE.test(id)) return null;
-			return { code, map: { mappings: '' } };
+			return { code: `${code}\n`, map: { mappings: '' } };
 		},
 	};
 }

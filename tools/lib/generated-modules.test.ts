@@ -8,13 +8,15 @@ describe('the generated modules on the dev server', () => {
 	const transform = plugin.transform as Transform;
 
 	it('serves the engine generated modules with an empty map, so the server writes none', () => {
+		// The code changes by a final line break: Vite drops the map of a transform that changed
+		// nothing, and then writes its own.
 		const code = 'export const SHADERS = {};';
 		for (const id of [
 			'/repo/packages/engine/src/generated/shaders-coat-sheen-glsl-tone-map.js',
 			'/repo/packages/engine/src/generated/shaders.ts',
 			'/repo/packages/engine/src/generated/core.ts?v=1',
 		])
-			expect(transform(code, id)).toEqual({ code, map: { mappings: '' } });
+			expect(transform(code, id)).toEqual({ code: `${code}\n`, map: { mappings: '' } });
 	});
 
 	it('leaves every other module alone', () => {
