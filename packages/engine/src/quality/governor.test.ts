@@ -1073,6 +1073,22 @@ describe('the governor in the frame loop', () => {
 			expect(run(HELD, HELD, 2 * HELD + GRACE_MS + 1)).toBe(FULL_SCALE - SCALE_STEP);
 		});
 
+		it('keeps the steps that pay on a page whose frames take seconds', () => {
+			// A device under half a frame a second, where each step of the render scale makes the
+			// frames a tenth faster. The first frame after a step gives the trial's verdict, so a frame
+			// that ends within the trial's bound keeps a step that pays, on either kind of device.
+			for (const software of [false, true]) {
+				const { run, resolution } = loop();
+				resolution.governor.setSoftware(software);
+				for (let k = 0; k < 60; k++) {
+					const steps = Math.round((FULL_SCALE - resolution.governor.scale) / SCALE_STEP);
+					const ms = Math.round(3000 * 0.9 ** steps);
+					run(ms, ms, ms);
+				}
+				expect(resolution.governor.scale).toBeLessThanOrEqual(FULL_SCALE - 3 * SCALE_STEP);
+			}
+		});
+
 		it('takes no step from a held frame of the start, so a step goes on trial against play', () => {
 			// CI's software GPU on the memory test's page: the start's last frame waits on its loads and
 			// pipelines and ends just after the grace. A step from it went on trial against that frame,
