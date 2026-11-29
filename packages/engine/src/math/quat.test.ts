@@ -65,6 +65,62 @@ describe('quat', () => {
 		}
 	});
 
+	it('gives every bit of the four cases taken one at a time, for rotations of every case', () => {
+		// The four cases as separate branches, the way three.js writes them.
+		const branched = (m: ArrayLike<number>): number[] => {
+			const [m11, m21, m31, m12, m22, m32, m13, m23, m33] = [0, 1, 2, 4, 5, 6, 8, 9, 10].map(
+				(k) => m[k] as number,
+			) as [number, number, number, number, number, number, number, number, number];
+			const trace = m11 + m22 + m33;
+			if (trace > 0) {
+				const s = 0.5 / Math.sqrt(trace + 1);
+				return [(m32 - m23) * s, (m13 - m31) * s, (m21 - m12) * s, 0.25 / s];
+			}
+			if (m11 > m22 && m11 > m33) {
+				const s = 2 * Math.sqrt(1 + m11 - m22 - m33);
+				return [0.25 * s, (m12 + m21) / s, (m13 + m31) / s, (m32 - m23) / s];
+			}
+			if (m22 > m33) {
+				const s = 2 * Math.sqrt(1 + m22 - m11 - m33);
+				return [(m12 + m21) / s, 0.25 * s, (m23 + m32) / s, (m13 - m31) / s];
+			}
+			const s = 2 * Math.sqrt(1 + m33 - m11 - m22);
+			return [(m13 + m31) / s, (m23 + m32) / s, 0.25 * s, (m21 - m12) / s];
+		};
+		let seed = 7;
+		const random = () => {
+			seed = (seed * 1103515245 + 12345) % 2147483648;
+			return seed / 2147483648;
+		};
+		const cases = new Set<number>();
+		const out = quat.create();
+		const matrices = Array.from({ length: 4000 }, () =>
+			new Matrix4().makeRotationFromEuler(
+				new Euler(random() * 7 - 3.5, random() * 7 - 3.5, random() * 7 - 3.5),
+			),
+		);
+		// Turns of a half circle about each axis put the trace at -1 and two diagonal values equal.
+		for (const axis of [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)])
+			matrices.push(new Matrix4().makeRotationAxis(axis, Math.PI));
+		for (const m of matrices) {
+			const e = m.elements;
+			const trace = (e[0] as number) + (e[5] as number) + (e[10] as number);
+			cases.add(
+				trace > 0
+					? 0
+					: (e[0] as number) > (e[5] as number) && (e[0] as number) > (e[10] as number)
+						? 1
+						: (e[5] as number) > (e[10] as number)
+							? 2
+							: 3,
+			);
+			const expected = branched(e);
+			quat.fromMat4(out, e);
+			for (let k = 0; k < 4; k++) expect(Object.is(out[k], expected[k])).toBe(true);
+		}
+		expect([...cases].sort()).toEqual([0, 1, 2, 3]);
+	});
+
 	it("matches three.js's lookAt, for meshes and, with eye and target swapped, for cameras", () => {
 		const out = quat.create();
 		const cases: [eye: number[], target: number[], up?: number[]][] = [

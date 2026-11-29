@@ -246,14 +246,14 @@ class Runners {
 			const id = ++this.next;
 			let request = runner.request;
 			if (!request) {
-				request = { id: 0, task: '', input: undefined };
+				request = [0, '', undefined, undefined, undefined];
 				runner.request = request;
 			}
-			request.id = id;
-			request.task = task.name;
-			request.input = input;
+			request[0] = id;
+			request[1] = task.name;
+			request[2] = input;
 			const script = task.script === undefined ? undefined : hrefOf(task.script);
-			request.script = script;
+			request[3] = script;
 			let newModules: [string, WebAssembly.Module][] | undefined;
 			if (alone !== undefined) {
 				const key = keyOf(task, script, alone.name);
@@ -272,7 +272,7 @@ class Runners {
 					for (const [key] of added) runner.modules.add(key);
 				}
 			}
-			request.modules = newModules;
+			request[4] = newModules;
 			runner.running++;
 			shared.calls++;
 			const waiting = this.free.pop() ?? { resolve: NO_SETTLE, reject: NO_SETTLE, runner };
@@ -436,14 +436,14 @@ class Runners {
 	/** Settles the task that a worker's message answers. */
 	private answer(event: MessageEvent<TaskAnswer>): void {
 		const answer = event.data;
-		const waiting = this.waiting.get(answer.id);
+		const id = answer[0];
+		const waiting = this.waiting.get(id);
 		if (!waiting) return;
-		this.waiting.delete(answer.id);
+		this.waiting.delete(id);
 		taskEnded();
 		waiting.runner.running--;
-		if ('failed' in answer)
-			waiting.reject(new TaskFailure(answer.failed.stage, answer.failed.message));
-		else waiting.resolve(answer.output);
+		if (answer.length === 4) waiting.reject(new TaskFailure(answer[2], answer[3]));
+		else waiting.resolve(answer[1]);
 		// The record goes back for a later task, so a call makes no record of its own.
 		waiting.resolve = NO_SETTLE;
 		waiting.reject = NO_SETTLE;

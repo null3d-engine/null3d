@@ -8,6 +8,7 @@ import {
 	slotChangeOrRecheck,
 	WAKE,
 	type WakeTarget,
+	waitAsync,
 	wakeWaiters,
 } from './wake';
 
@@ -72,6 +73,42 @@ describe('waits with Atomics.waitAsync', () => {
 		notifySlot(slots, Slot.FramesTaken, target);
 		await change;
 		expect(target.sent).toEqual([]);
+	});
+});
+
+describe("the browser's result of a wait", () => {
+	/** The result that the thread's wake state keeps. */
+	const kept = () =>
+		(globalThis as unknown as Record<symbol, { lastWait: unknown }>)[Symbol.for('null3d.wakes')]
+			?.lastWait;
+
+	test('stays alive until the next wait, so its hidden class outlives a garbage collection', () => {
+		const { slots } = controlViews(createControlBuffer(true));
+		const results: { async: boolean; value: Promise<'ok'> | 'not-equal' }[] = [];
+		const timeouts: (number | undefined)[] = [];
+		const browser = spyOn(Atomics, 'waitAsync').mockImplementation(((
+			_view: Int32Array,
+			_index: number,
+			_value: number,
+			timeout?: number,
+		) => {
+			timeouts.push(timeout);
+			const result =
+				results.length === 0
+					? { async: true, value: new Promise<'ok'>(() => {}) }
+					: { async: false, value: 'not-equal' as const };
+			results.push(result);
+			return result;
+		}) as typeof Atomics.waitAsync);
+		try {
+			expect(slotChange(slots, Slot.FramesTaken, 0)).toBe(results[0]?.value as Promise<'ok'>);
+			expect(kept()).toBe(results[0]);
+			expect(waitAsync(slots, Slot.FramesTaken, 0, 4)).toBeUndefined();
+			expect(kept()).toBe(results[1]);
+			expect(timeouts).toEqual([undefined, 4]);
+		} finally {
+			browser.mockRestore();
+		}
 	});
 });
 

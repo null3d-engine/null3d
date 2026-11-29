@@ -18,6 +18,8 @@ interface WakeState {
 	byMessage: boolean;
 	/** This thread's waits for a wake message. */
 	waiters: (() => void)[];
+	/** The result object of this thread's latest `Atomics.waitAsync`, which `waitAsync` keeps. */
+	lastWait: unknown;
 }
 
 /** The key of the thread's wake state on its global object. */
@@ -25,12 +27,31 @@ const STATE = Symbol.for('null3d.wakes');
 /** The thread's global object, which holds the wake state for every copy of this module. */
 const thread = globalThis as { [STATE]?: WakeState };
 /** The thread's wake state. The first copy of this module in the thread makes it. */
-const state: WakeState = thread[STATE] ?? { byMessage: false, waiters: [] };
+const state: WakeState = thread[STATE] ?? { byMessage: false, waiters: [], lastWait: undefined };
 thread[STATE] = state;
 
 /** Sets whether this thread's waits end at wake messages rather than at Atomics.notify. */
 export function setWakeByMessage(byMessage: boolean): void {
 	state.byMessage = byMessage;
+}
+
+/**
+ * Starts `Atomics.waitAsync` on `view[index]` while it holds `value`, for at most `timeout` ms, and
+ * returns the wait's promise, or undefined when the wait ended at once. The browser's result object
+ * stays alive until the thread's next wait. V8 reaches that object's hidden class from Object's by
+ * transitions, which it holds weakly, so a full garbage collection with no such object alive frees
+ * the class. V8 then discards every optimized function that checked it, the frame loop among them,
+ * and compiles them again over the next seconds. One live result keeps the class.
+ */
+export function waitAsync(
+	view: Int32Array,
+	index: number,
+	value: number,
+	timeout?: number,
+): Promise<unknown> | undefined {
+	const wait = Atomics.waitAsync(view, index, value, timeout);
+	state.lastWait = wait;
+	return wait.async ? wait.value : undefined;
 }
 
 /**
@@ -44,10 +65,7 @@ export function slotChange(
 	slot: number,
 	value: number,
 ): Promise<unknown> | undefined {
-	if (!state.byMessage) {
-		const wait = Atomics.waitAsync(slots, slot, value);
-		return wait.async ? wait.value : undefined;
-	}
+	if (!state.byMessage) return waitAsync(slots, slot, value);
 	if (Atomics.load(slots, slot) !== value) return undefined;
 	return new Promise<void>((resolve) => {
 		state.waiters.push(resolve);

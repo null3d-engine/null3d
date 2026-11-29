@@ -14,6 +14,7 @@ import { messageOf } from '../errors/message';
 import { controlViews, Slot } from '../shared/control';
 import { type CoreGlue, JOB_LOOP_STOPPED, JOB_LOOP_YIELDED } from '../shared/core';
 import { MemoryViews } from '../shared/memory-views';
+import { waitAsync } from '../shared/wake';
 import {
 	type JobWorkerInit,
 	replyToPage,
@@ -47,8 +48,8 @@ startWorker('job', step, async (event: MessageEvent<JobWorkerInit>) => {
 			// exists: nothing sends it a wake message, and a job worker may block.
 			if (message.wakeByMessage) Atomics.wait(slots, Slot.JobsReady, 0);
 			else {
-				const wait = Atomics.waitAsync(slots, Slot.JobsReady, 0);
-				if (wait.async) await wait.value;
+				const change = waitAsync(slots, Slot.JobsReady, 0);
+				if (change) await change;
 			}
 		}
 		if (Atomics.load(slots, Slot.Running) !== 0) {
@@ -100,6 +101,5 @@ function nextFrameJob(views: MemoryViews | undefined, wake: number): Promise<unk
 	}
 	// Return the wait itself, so no suspended function keeps this view across a memory growth.
 	const words = views.i32(wake, 1);
-	const wait = Atomics.waitAsync(words, 0, Atomics.load(words, 0), YIELD_WAIT_MS);
-	return wait.async ? wait.value : Promise.resolve();
+	return waitAsync(words, 0, Atomics.load(words, 0), YIELD_WAIT_MS) ?? Promise.resolve();
 }

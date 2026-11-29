@@ -552,8 +552,15 @@ export class SketchRunner {
 	private setUp = false;
 	/** The downloads of the sketch's list, once a live setup began or took them. */
 	private listed: Promise<Downloads> | undefined;
-	/** Resolves the sketch's `engine.firstFrame`, until it has. */
-	private firstFrameReached: (() => void) | undefined;
+	/**
+	 * Resolves the current setup's `engine.firstFrame`. It stays until the next setup arms another,
+	 * after the promise has resolved too. The frame step calls it, and V8's optimized code of the
+	 * step checks this very function: a resolver that a full garbage collection freed would throw
+	 * that code away, and the frame step would compile again.
+	 */
+	private firstFrameResolve: () => void = () => {};
+	/** True until the current setup's `engine.firstFrame` has resolved. */
+	private firstFramePending = false;
 	/**
 	 * True while a development build watches the sketch's loads for one that waits for another:
 	 * during the setup function of a live start.
@@ -1457,14 +1464,16 @@ export class SketchRunner {
 		const promise = new Promise<void>((resolve) => {
 			reached = resolve;
 		});
-		this.firstFrameReached = reached;
+		this.firstFrameResolve = reached;
+		this.firstFramePending = true;
 		return promise;
 	}
 
 	/** Resolves the sketch's `engine.firstFrame`, once. */
 	private reachFirstFrame(): void {
-		this.firstFrameReached?.();
-		this.firstFrameReached = undefined;
+		if (!this.firstFramePending) return;
+		this.firstFramePending = false;
+		this.firstFrameResolve();
 	}
 
 	/** True once the setup function has returned, so the frame loop may step the sketch. */
@@ -2023,7 +2032,7 @@ export class SketchRunner {
 		// A live sketch's `firstFrame` resolves at the first step after the GPU finished the first
 		// frame, which the thread that draws records; the check ends once it has.
 		if (
-			this.firstFrameReached !== undefined &&
+			this.firstFramePending &&
 			!this.holdsFrames &&
 			!this.waitingSwapFirstFrame &&
 			this.record.firstFrameDone
