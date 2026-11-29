@@ -782,7 +782,10 @@ jobs:
     # a run on main builds on main's commit before its push, which that commit's own run kept. Each
     # run on main keeps its own commit's sizes (wasm-checks below). So the sizes stay in the Actions
     # cache by commit, and a run that finds them builds nothing. Otherwise this job builds the base
-    # beside the build job, and the size check waits for both.
+    # beside the build job, and the size check waits for both. That happens on main whenever a newer
+    # merge cancelled the base's own run before wasm-checks. The base build then measures the engine
+    # test page's files with the size memo, as the size parts do, so it compresses only the files
+    # whose bytes the newest memo lacks ([Benchmarks](.dev/benchmarks.md#download-size)).
     runs-on: ubuntu-latest
     # A shader build that compiles every shader takes longer than 35 minutes on one core. The limit
     # comes down when the shader build runs on every core.
@@ -829,6 +832,14 @@ jobs:
         with:
           path: target/.size-base/${{ steps.base.outputs.sha }}.json
           key: size-base-${{ steps.base.outputs.sha }}
+      # The size memo that the size parts read: each file's sizes by the hash of its bytes, under a
+      # stamp of the compressors, so the newest memo of any run serves the base's files too.
+      - uses: actions/cache/restore@v4
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/null3d/size-memo
+          key: size-memo-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: size-memo-${{ runner.os }}-
       - name: Check out the base
         if: steps.kept.outputs.cache-hit != 'true'
         run: git checkout --force --detach ${{ steps.base.outputs.sha }}
