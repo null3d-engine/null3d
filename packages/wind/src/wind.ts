@@ -180,10 +180,11 @@ export const GROUND_PACK = 100;
 export const MAX_AIR_SECONDS = 10;
 /**
  * The longest frame, in seconds, whose air a live frame always runs in full. A live frame runs at
- * most the cycles that a frame this long can owe at the field's step, and drops the rest. The
- * engine's preset check moves a device this far below its target frame rate straight to Low, and a
- * device that keeps a higher preset holds that target. A slower frame runs the same few cycles, so
- * a frame that a slow field makes longer does not owe more air for the next.
+ * most the cycles that a frame this long can owe at the field's step, and drops the rest. Every
+ * frame of a device that holds the preset check's target is shorter than this, since the check
+ * moves a device this far below its target straight to Low. A longer frame, such as a hitch or a
+ * slow frame of a page that chose its own preset, runs the same few cycles, so a frame that a slow
+ * field makes longer does not owe more air for the next.
  */
 export const LIVE_FRAME_SECONDS = 1 / 15;
 

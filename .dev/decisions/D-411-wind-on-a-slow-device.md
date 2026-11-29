@@ -2,7 +2,7 @@
 
 Status: decided and built in `packages/wind/src/wind.ts`: Low's rows step a page's own grid, and a live frame's cycles have a cap. The rows are [D-283](D-283-fluid-wind-cost.md)'s smallest grid row, which the owner accepted; the cap is this record's choice. Pending: no CI run has drawn the allocation check's field at 64 texels with these rows.
 
-Summary: A page's own grid at Low runs 150 runs a second, where it ran 1,320, and the governor lightens it. A live frame runs at most 2 cycles at a 66 ms step, 3 at 33 ms and 5 at 16 ms. On this Mac's SwiftShader at Low, a 64-texel field's WebGL2 frame fell from 48.9 to 36.1 ms, and Medium, High and Ultra run as before.
+Summary: A page's own grid at Low makes 150 runs of the pass a second, where it made 1,320, and the governor lightens it. A live frame runs at most 2 cycles at a 66 ms step, 3 at 33 ms and 5 at 16 ms. On this Mac's SwiftShader at Low, a 64-texel field's WebGL2 frame fell from 48.9 to 36.1 ms, and Medium, High and Ultra run as before.
 
 ## Question
 
@@ -12,7 +12,8 @@ A page that names its own wind grid keeps it at Low, the preset of the slowest d
 
 - Low is the cheapest preset. Its field costs no more than the cheapest row that keeps a field, within Low's 0.5 ms a frame ([D-283](D-283-fluid-wind-cost.md)).
 - The frame-budget governor can lighten every field that runs.
-- A device that keeps Medium or a higher preset never meets the frame cap, so its air keeps the sketch's pace. A 30 Hz display at Ultra owes 2 to 4 cycles a frame and keeps all of them. A device at Low meets the cap only below the preset check's own floor.
+- A device whose frames stay under a fifteenth of a second runs all of its air. That is every frame of a device that holds the preset check's target. A 30 Hz display at Ultra owes 2 to 4 cycles a frame and keeps all of them.
+- A longer frame runs at most the cap and drops the rest. That covers a hitch on a healthy device, and any frame of a page whose preset the check did not choose.
 - Air that a frame cannot run is dropped, never owed ([D-265](D-265-wind-field-first-stage.md)).
 - A held frame still runs the air of the whole hold, up to ten seconds, so held pictures keep their air.
 
@@ -107,9 +108,9 @@ That record measured 2.77 ms for 22 runs on the iPhone's busiest thread. At that
 
 Low's own row is the cheaper form of the same field, so it keeps the look within the budget (hard rule 40). The governor lightens it further.
 
-The cap trades how the air moves against how fast the frames come. Without it, a device whose cycle takes longer than its step draws a few frames a second, and its air keeps the sketch's pace. With it, the frames keep coming, and the grid's air runs slower than the sketch's time on that device alone. A page at a few frames a second looks worse than a wake that drifts slowly, so the cap looks better.
+The cap trades how the air moves against how fast the frames come. Without it, a device whose cycle takes longer than its step draws a few frames a second, and its air keeps the sketch's pace. With it, the frames keep coming, and the grid's air runs slower than the sketch's time in each frame that passes the cap. A page at a few frames a second looks worse than a wake that drifts slowly, so the cap looks better.
 
-A device that keeps Medium or a higher preset does not reach the cap, so its air looks as it did.
+A device whose frames stay under a fifteenth of a second does not reach the cap, so its air looks as it did. A hitch drops a few cycles once. One frame of a quarter of a second at Medium on WebGPU owes 7 cycles and runs 3. One of a tenth of a second at Ultra owes 6 and runs 5.
 
 ## Decision
 
@@ -119,7 +120,9 @@ The governor lightens that field as it does every row. The step doubles to 132 m
 
 A live frame runs at most `liveCycles(step)` cycles: the most that a frame of a fifteenth of a second can owe. The count includes the part of a step that the frame before left. That is 2 at 66 ms, 3 at 33 ms, 5 at 16 ms and 1 at the governor's 128 to 133 ms.
 
-A fifteenth of a second is a quarter of a 60 Hz target. Below that rate the engine's preset check moves a device straight to Low. A device that keeps Medium or a higher preset holds the check's target itself, so its frames are far shorter.
+A fifteenth of a second is a quarter of a 60 Hz target. Below that rate the engine's preset check moves a device straight to Low. A device that holds the check's target draws far shorter frames, so only a hitch meets the cap there.
+
+The check runs only when the engine chooses the preset. A page that names its own preset keeps it on a slow device. Its frames meet the cap whenever they pass a fifteenth of a second.
 
 A frame that owes more runs the cap and drops the rest: the solved time moves to now, as D-265's stall rule did. A held frame runs up to ten seconds of air, as before. So does a replay's drawn frame, which the engine's `held` flag names, because a replay draws only its end.
 
