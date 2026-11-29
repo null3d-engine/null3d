@@ -39,6 +39,7 @@ export function runDirectLoop(
 				if (presenter.due(timestamp)) pending = published;
 			} else if (
 				runner.started &&
+				!runner.swapping &&
 				Atomics.load(slots, Slot.Paused) === 0 &&
 				presenter.due(timestamp)
 			) {

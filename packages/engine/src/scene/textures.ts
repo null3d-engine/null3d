@@ -58,6 +58,7 @@ import type { EnvironmentFormat } from './environment';
 import { toHalfFloats } from './half-float';
 import type { CoreMemory } from './memory';
 import { checkPass, type RenderPass } from './render';
+import type { TextureLoadProgress } from './texture-progress';
 
 /**
  * What texture coordinates outside 0 to 1 read. `clamp` reads the texel at the edge, `repeat`
@@ -561,6 +562,8 @@ export class Textures {
 	private readonly counted = new Set<Texture>();
 	/** The full-level bytes that those textures take, which `decodedBytes` reports. */
 	private decodedTotal = 0;
+	/** The textures that this made and that a destroy has not freed. */
+	private readonly made = new Set<Texture>();
 
 	/** @internal The texture memory, as `quality.textureMemory` reports it. */
 	readonly memory: TextureMemory;
@@ -585,6 +588,8 @@ export class Textures {
 		private readonly ownMemory: () => void = () => {},
 		/** @internal Sends a message from the sketch to the page, as `ctx.page.post` does. */
 		private readonly page: PageSender = () => {},
+		/** @internal The setup's texture loads, whose uploads it counts each frame. */
+		private readonly progress?: TextureLoadProgress,
 	) {
 		const stat = (field: number) => this.stat(field);
 		this.memory = {
@@ -601,6 +606,23 @@ export class Textures {
 				return stat(TEXTURE_STAT_DROPPED_TEXTURES);
 			},
 		};
+	}
+
+	/**
+	 * @internal Frees every live texture, as a scene's teardown does before it builds another. A
+	 * render pass's texture goes too; its pass then draws into a target without a reader.
+	 */
+	destroyAll(): void {
+		for (const texture of [...this.made]) if (texture.live) texture.destroy();
+		this.made.clear();
+	}
+
+	/**
+	 * @internal Counts the uploads of the setup's textures that finished since the last call, and
+	 * reports them. A frame calls it while the load has textures to wait for.
+	 */
+	pollProgress(): void {
+		this.progress?.poll();
 	}
 
 	/**
@@ -632,6 +654,7 @@ export class Textures {
 			pass,
 		);
 		pass.textures.push(texture);
+		this.made.add(texture);
 		return texture;
 	}
 
@@ -1043,6 +1066,7 @@ export class Textures {
 			call,
 		);
 		const texture = new Texture(handle, width, height, depth, format, 'linear', 0, this);
+		this.made.add(texture);
 		try {
 			this.setData(texture, texels, call);
 		} catch (error) {
@@ -1069,6 +1093,7 @@ export class Textures {
 			format === 'rgb9e5ufloat' ? TEXTURE_FORMAT_SHARED_EXPONENT : TEXTURE_FORMAT_HALF_FLOAT;
 		const handle = core.checkGrowth(core.glue.createCubeTexture(size, levels, code), call);
 		const texture = new Texture(handle, size, size, 6, format, 'linear', 0, this, true);
+		this.made.add(texture);
 		try {
 			let address = this.texelAddress(texture, size, size, call);
 			for (const level of texels) {
@@ -1095,6 +1120,7 @@ export class Textures {
 			call,
 		);
 		const texture = new Texture(handle, size, size, 6, 'rgba8unorm', 'srgb', 0, this, true);
+		this.made.add(texture);
 		try {
 			const first = core.checkGrowth(core.glue.setCubeImages(handle, 0), call, 'a texture');
 			for (let face = 0; face < faces.length; face++)
@@ -1124,6 +1150,7 @@ export class Textures {
 		const format = TEXTURE_FORMAT_SHARED_EXPONENT;
 		const handle = core.checkGrowth(core.glue.createCubeTexture(size, levels, format), call);
 		const texture = new Texture(handle, size, size, 6, 'rgb9e5ufloat', 'linear', 0, this, true);
+		this.made.add(texture);
 		let id: number;
 		try {
 			id = core.checkGrowth(core.glue.generateTexture(handle), call, 'a texture');
@@ -1241,6 +1268,7 @@ export class Textures {
 		);
 		this.counted.add(texture);
 		this.decodedTotal += texture.decodedBytes;
+		this.made.add(texture);
 		return texture;
 	}
 
@@ -1431,6 +1459,7 @@ export class Textures {
 			texture.video = undefined;
 		}
 		this.reloaders.delete(texture.handle);
+		this.made.delete(texture);
 		if (this.counted.delete(texture)) this.decodedTotal -= texture.decodedBytes;
 		this.core.checkGrowth(
 			this.core.glue.destroyTexture(texture.handle, this.time.frame),

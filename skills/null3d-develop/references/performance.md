@@ -384,7 +384,10 @@ Each layer keeps something different, and most are in place already:
 | Compiled shaders | Shaders that the browser compiled before | The browser alone: no page can store or read them |
 | Offline files | The build and your own files | Your service worker (`getting-started/hosting`) |
 | A view of a single-page app | The running engine | `engine.detach()` and `engine.attach()` (`references/content-pages.md`) |
+| A scene change in one page | The running engine: its workers, WebAssembly core, GPU device, texture decoder and shared pipelines | `engine.swapScene` (`api/engine`, "Change the scene without a cold start") |
 | Back and forward | The whole page | The browser (`references/content-pages.md`) |
+
+A page that switches between venues, models or sketches calls `engine.swapScene`, not `destroy` and `createEngine`. The swap keeps the engine's start, so a dev-build measurement of a small scene on a real GPU took 20 to 40 ms for a swap on either GPU path, against 110 to 170 ms for a cold start on the same page; the engine's WebAssembly memory stayed the same size. The scene's own files, decodes and build cost the same either way, so a heavy scene saves the same fixed start, not a share of its own build. Measure your scene by timing both. The old sketch's module, timers and listeners stay: end them in `onDestroy`, and restart the engine instead when it needs another engine option or must unload a sketch's code.
 
 Keep the data that your sketch generates at load in a namespace of the engine's cache. `guides/content-pages` shows the read path. Cache only what comes back exactly as it went in:
 

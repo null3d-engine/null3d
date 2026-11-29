@@ -9,6 +9,7 @@
 // starts it again.
 
 import { DEV } from '../errors/checks';
+import { EngineError } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
 import {
 	receiveMissingVariants,
@@ -27,7 +28,13 @@ import { clearJobTasks, type JobTaskHost, jobAsker, setJobTasks } from '../share
 import { type EarlyAddons, hearAddonsEarly, onAddonChecked } from '../shared/version';
 import { setWakeByMessage, wakeWaiters } from '../shared/wake';
 import { loadSketch, type SketchDefinition } from '../sketch/define-sketch';
-import { type ListedFiles, runPipelined, SketchRunner, startListedFiles } from '../sketch/runner';
+import {
+	type ListedFiles,
+	runPipelined,
+	type SceneSwapStage,
+	SketchRunner,
+	startListedFiles,
+} from '../sketch/runner';
 import { DrawingHost } from './drawing-host';
 import {
 	replyToPage,
@@ -61,6 +68,10 @@ let earlySketch:
 	| undefined;
 /** In a development build, the add-ons that the sketch's module loaded before the runner existed. */
 let earlyAddons: EarlyAddons | undefined;
+/** The swaps that wait for the one before them, so two calls run in order. */
+let swapQueue: Promise<void> = Promise.resolve();
+/** The swaps that the page cancelled before they had freed the old scene. */
+const swapCancelled = new Set<number>();
 
 const step = startSteps('sketch');
 
@@ -156,6 +167,8 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					wantJobs,
 					sendLabelSlot: (id, table, slot, generation) =>
 						replyToPage({ type: 'label', id, table, slot, generation }),
+					textureProgress: (phase, done, total) =>
+						replyToPage({ type: 'asset-progress', phase, done, total }),
 					reportSketchError: (message) => replyToPage({ type: 'sketch-error', message }),
 					listed: taken?.listed,
 					// What the sketch's module loaded before the runner existed, then each later load.
@@ -256,6 +269,13 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 				message: messageOf(e),
 			});
 		}
+	} else if (message.type === 'swap') {
+		swapQueue = swapQueue.then(
+			() => runSwap(message),
+			() => runSwap(message),
+		);
+	} else if (message.type === 'swap-cancel') {
+		swapCancelled.add(message.id);
 	} else if (message.type === 'wake') {
 		wakeWaiters();
 	} else if (message.type === 'job-workers') {
@@ -305,6 +325,49 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 		core = undefined;
 	}
 });
+
+/**
+ * Replaces the running engine's scene: loads the new sketch module while the old scene runs, then
+ * lets the runner free the old scene and run the new setup. A module that fails, or a page that
+ * cancels first, leaves the old scene. Replies describe each stage and the outcome.
+ */
+async function runSwap(message: { id: number; url: string; data?: string }): Promise<void> {
+	const { id } = message;
+	const reply = (stage: 'prepare' | SceneSwapStage) =>
+		replyToPage({ type: 'swap-stage', id, stage });
+	try {
+		if (swapCancelled.delete(id)) {
+			replyToPage({ type: 'swap-cancelled', id });
+			return;
+		}
+		if (!runner)
+			throw new EngineError(
+				'E1427',
+				'engine.swapScene() found no running engine. The engine stopped before the swap began.',
+			);
+		reply('prepare');
+		const sketch = await loadSketch(message.url, { step });
+		if (swapCancelled.delete(id)) {
+			replyToPage({ type: 'swap-cancelled', id });
+			return;
+		}
+		await runner.swap(sketch, message.data, { stage: reply });
+		replyToPage({ type: 'swap-done', id });
+	} catch (error) {
+		const reported =
+			error instanceof EngineError
+				? error
+				: new EngineError('E1405', `the new sketch did not start: ${messageOf(error)}.`);
+		replyToPage({
+			type: 'swap-error',
+			id,
+			message: messageOf(reported),
+			code: reported.code,
+		});
+	} finally {
+		swapCancelled.delete(id);
+	}
+}
 
 /** Ends a development build's hearing of add-ons for a runner that did not exist yet. */
 function endEarlyAddons(): void {

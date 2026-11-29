@@ -1290,11 +1290,18 @@ describe('Material.set', () => {
 		]);
 	});
 
+	test('takes an occlusion strength above 1, as files in the wild use', () => {
+		const { table, materials } = fakeCore();
+		const stone = materials.standard();
+		expect(() => stone.set({ aoMapIntensity: 1.5 })).not.toThrow();
+		expect(table[0]?.[MATERIAL_PARAM_OCCLUSION_STRENGTH]).toBe(1.5);
+	});
+
 	test('checks the map values before it changes any', () => {
 		const { table, materials } = fakeCore();
 		const stone = materials.standard();
 		const before = [...(table[0] as number[])];
-		expect(thrown(() => stone.set({ aoMapIntensity: 1.5 })).code).toBe('E1108');
+		expect(thrown(() => stone.set({ aoMapIntensity: -1 })).code).toBe('E1108');
 		expect(thrown(() => stone.set({ lightMapIntensity: -1 })).code).toBe('E1108');
 		expect(thrown(() => stone.set({ envIntensity: -0.5 })).code).toBe('E1108');
 		expect(thrown(() => stone.set({ normalScale: [Number.NaN, 1] })).code).toBe('E1108');

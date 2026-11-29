@@ -1,7 +1,7 @@
 ---
 id: api/engine
 title: "Page API: createEngine"
-summary: "createEngine options and start errors; memory; capabilities and mode; pausing, detaching, failures, measuring, captureFrame, messages, pointer lock and destroy."
+summary: "createEngine options and start errors; memory; capabilities and mode; pausing, detaching, failures, measuring, captureFrame, messages, pointer lock, swapping the scene and destroy."
 ---
 
 # Page API: createEngine
@@ -41,11 +41,16 @@ When the engine chose the preset itself, its [preset check](../concepts/quality-
   length that the server announced;
 - `core`, once the engine core is compiled and the GPU paths are tested;
 - `sketch`, after the sketch's setup, and after the preset check when the `presetCheck` option is `before-play`;
+- `texture-decode` and `texture-upload`, while the setup's texture loads decode and reach the GPU;
 - `first-frame`, once the GPU has finished the first frame after the setup. It does not wait for a preset check during play.
 
 The handler's second argument carries a stage's figures: `done` and `total`, in bytes, for
-`core-download`. The handler gets it only while the stage has figures. The total is 0 when the
-response announced no length, so a page shows no fraction then.
+`core-download`, and in textures for `texture-decode` and `texture-upload`. The handler gets it only
+while the stage has figures. The total is 0 when the response announced no length, so a page shows no
+fraction then. A texture total grows as the sketch starts more loads, and a load that fails counts as
+done. The upload stage can report after `createEngine` resolves, because textures upload over the
+frames that follow the setup. A page that shows these stages on a secondary bar draws "Decoding
+textures 37 of 69" without counting the sketch's loads itself.
 
 Before `core`, `memory-wait` comes when the browser has refused the engine's memory for 10 seconds. A browser can hold memory that an earlier engine used for a while after it stops, and Safari at times held it for 40 seconds. The engine keeps trying for about 45 seconds in all, then fails with E1109. Show the user that the start takes longer than usual.
 
@@ -256,6 +261,71 @@ Where the engine keeps texture copies, as phones and tablets do by default, it g
 </details>
 
 Each `on...` call returns a function that removes its handler.
+
+## Change the scene without a cold start
+
+`engine.swapScene(options)` replaces the scene of a running engine. It keeps the engine's workers,
+its WebAssembly core, its GPU device, its texture decoder and its canvas, so the new scene skips the
+core download and compile, the worker start, the device request and every pipeline that its shaders
+share with the old scene. Use it to switch between venues, models or sketch modules in one page.
+[Loading screens](../guides/loading-screens.md#change-the-scene-without-a-cold-start) shows a loader
+for it.
+
+```ts
+await engine.swapScene({
+  sketch: new URL('./venue.ts', import.meta.url),
+  sketchData: { venue: 'atrium' },
+  onProgress: (stage, progress) => {
+    if (stage === 'texture-decode' && progress) show('Decoding textures', progress.done, progress.total);
+  },
+});
+// The new scene's first frame is on the canvas.
+```
+
+The call frees the old scene, then runs the new sketch's setup over the same engine. The old sketch's
+`onDestroy` runs first, while its scene still exists; then the old objects, instance batches,
+geometry, materials, textures, render passes, lights and models are freed. The engine's own render
+targets and its shadow atlas stay, because the next scene reuses them; the old scene's lights give up
+their shadow casters and tiles as they are destroyed. `sketchData` becomes the new setup's `ctx.data`,
+the new sketch's `time` starts at 0, and its `engine.firstFrame` resolves at the new scene's first
+frame. The call resolves once that frame has drawn with every pipeline that it
+needs.
+
+`onProgress` reports `prepare` while the new sketch module loads before anything is freed, then
+`dispose`, `setup` and `first-frame`, and the `texture-decode` and `texture-upload` counts of the new
+setup. A handler that throws reaches the console, and the swap goes on.
+
+The old scene stays in two cases:
+
+- The new sketch's module does not load, or `signal` aborts before the swap frees the old scene. The
+  call rejects, and the old scene keeps drawing.
+- The new setup throws. The call rejects with the setup's error, and the engine draws an empty scene:
+  the half-built scene is freed, never shown. The engine still runs, so a later swap can succeed.
+
+The call runs swaps one at a time; a second call waits for the first. It fails with
+[E1427](../errors/E1427.md) while the engine is paused, while the preset check measures the scene, in
+hold mode, a replay or a recording, or when a swap already runs.
+
+A few things a swap cannot reuse or unload, so know when to restart instead:
+
+- The old sketch's JavaScript module stays loaded, and its module-level timers and listeners end only
+  if its `onDestroy` ends them. A sketch that registers event handlers, timers or
+  `assets.onProgress` handlers should remove them in `onDestroy`.
+- A custom shader's compiled module stays on the thread that draws. A page that swaps through many
+  sketches with distinct custom shaders pays a little memory for each. The pipelines of a sketch's
+  custom materials are freed when those materials go.
+- The engine's options stay as they were: the quality preset, the canvas, the antialias mode, the
+  memory maximum, the thread mode and the input mode. A scene that needs another value of one of
+  them destroys the engine and starts a new one.
+- The engine cannot unload a sketch's code or an add-on's code. A page that must free them restarts
+  the engine.
+
+A dev-build measurement of a small scene on a real GPU took 20 to 40 ms for a swap on either GPU
+path, against 110 to 170 ms for a cold start. The engine's WebAssembly memory stayed the same size in
+both. These figures name the fixed start that a swap skips, not a promise for a heavy scene:
+the new scene's own build, downloads and decodes cost the same in a swap and in a cold start. Measure
+your scene with `engine.measure` before and after a swap, or time `swapScene` beside a
+`destroy()` and a new `createEngine` on the same page.
 
 ## Screenshots
 

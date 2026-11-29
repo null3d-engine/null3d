@@ -308,7 +308,8 @@ The loader reports these phases, in this order:
 | --- | --- | --- |
 | Start the engine | `onProgress` reports `core-download`, `memory-wait` and `core` | `core-download` has a total while the server announces a length |
 | Download the assets | `assets.onProgress` gives the bytes loaded and the bytes expected | Has a total while the server announces a length |
-| Decode the assets | The sketch posts a phase before it decodes | Indeterminate, or a count of files that the sketch knows |
+| Decode the assets | `onProgress` reports `texture-decode` with counts, and the sketch may post a phase of its own | A count of texture loads started; it grows as the sketch starts more |
+| Upload the textures | `onProgress` reports `texture-upload` with counts | A count of the textures the GPU holds, out of those that decoded |
 | Build the scene | The sketch posts a phase before it creates the objects | Indeterminate, or a count of steps that the sketch knows |
 | Prepare the GPU | The sketch posts a phase before `await scene.warmUp()` | Indeterminate: the call reports no count |
 | Ready | The sketch posts its last message | The loader still waits for `engine.firstFrame` |
@@ -457,8 +458,32 @@ const start = async () => {
 - `createEngine` rejects when the browser cannot run the engine. Examples are Safari before 18 and every iPhone or iPad browser before iOS 18 (E1306), and a browser without WebAssembly SIMD (E1303). Show a message or a still image in place of the canvas.
 - A `firstFrame` rejection means that the engine stopped before its first frame. Destroy the engine, then retry.
 - `warmUp` resolves once every pipeline that the scene needs is built, hidden objects included. For a later loading stage, create its objects hidden, await it, then show them, so nothing appears late or stalls a frame.
-- A new scene, tab or model resets the loader. When it starts a new engine, destroy the old one first. Ignore a failure or a message from the old engine.
+- A new scene, tab or model resets the loader. For a scene change in the same page, call `engine.swapScene`; see [Change the scene in place](#change-the-scene-in-place). When the page does start a new engine, destroy the old one first, and ignore a failure or a message from the old engine.
 - A hidden browser tab draws no frames, so `engine.firstFrame` waits until the page shows again. Keep the loader and its phase; do not restart the engine.
+
+### Change the scene in place
+
+`engine.swapScene({ sketch, sketchData, onProgress, signal })` frees the old scene and runs the new sketch's setup over the same engine. The workers, WebAssembly core, GPU device, texture decoder, canvas and shared pipelines stay, so the reload skips the core download and compile, the worker start and the device request. The call resolves once the new scene's first frame has drawn with its pipelines. Show the loader, and hide it at the promise.
+
+```ts
+// page.ts
+await engine.swapScene({
+  sketch: new URL('./venue-b.ts', import.meta.url),
+  sketchData: { venue: 'atrium' },
+  onProgress: (stage, figures) => {
+    if ((stage === 'texture-decode' || stage === 'texture-upload') && figures)
+      showPhase(`${stage === 'texture-decode' ? 'Decoding' : 'Uploading'} textures ${figures.done} of ${figures.total}`, figures.done / Math.max(1, figures.total));
+    else showPhase(stage);
+  },
+});
+hideLoader();
+```
+
+- Stages: `prepare` loads the new module while the old scene draws; `dispose` frees the old scene; `setup` runs the new one; `texture-decode` and `texture-upload` count its textures; `first-frame` marks the frame the promise waits for. Upload counts can continue after the promise resolves.
+- A module that fails to load, or a `signal` abort before `dispose`, keeps the old scene and rejects. An abort after `dispose` is ignored, so the swap finishes.
+- A setup that throws frees what it made and leaves an empty scene; the engine keeps running, so retry or restart.
+- E1427 when the engine is paused, the preset check runs, the engine is in hold mode, a replay or a recording, or another swap runs. Swaps queue: a second call waits for the first.
+- The old sketch's module stays loaded, and its module-level timers, listeners and `assets.onProgress` handlers end only in its `onDestroy`. Custom shader modules also stay on the drawing thread. Restart the engine instead when it needs another engine option, or must unload the code.
 
 ### Sub-bars for streams that run together
 

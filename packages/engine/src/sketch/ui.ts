@@ -211,6 +211,14 @@ export class Ui {
 		this.billboards[slot] = transform === BILLBOARD ? 1 : 0;
 	}
 
+	/** @internal Stops every label, as a scene's teardown does, so the page hides its elements. */
+	clear(): void {
+		for (let slot = 0; slot < this.used; slot++)
+			if (this.ids[slot] !== undefined) this.release(slot);
+		for (let slot = 0; slot < this.used3d; slot++)
+			if (this.ids3d[slot] !== undefined) this.release3d(slot);
+	}
+
 	/** Stops the label with `id`, which the page then hides. An id that is not tracked does nothing. */
 	untrackLabel(id: string): void {
 		if (DEV) checkId('untrackLabel', id);

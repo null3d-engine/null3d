@@ -57,7 +57,7 @@ const engine = await createEngine({
   maxLabels: 4096,                       // the default; labels that ui.trackLabel holds at once, 1 to 65,536
   maxLabels3d: 256,                      // the default; labels that are planes of the scene, 0 to 65,536
   expectedObjects: 22000,                // the scene starts with room for this many objects (default 1,023) and never grows in play; it grows on its own past it
-  onProgress: (stage, progress) => {},   // 'core-download' with progress { done, total, unit: 'bytes' }, 'core', then 'sketch' after the setup (and the preset check with presetCheck: 'before-play'), then 'first-frame'; 'memory-wait' before 'core' if the browser refuses memory for 10 s
+  onProgress: (stage, progress) => {},   // 'core-download' with progress { done, total, unit: 'bytes' }, 'core', 'sketch' after the setup (and the preset check with presetCheck: 'before-play'), 'texture-decode' and 'texture-upload' with { done, total, unit: 'textures' } while the setup's textures decode and reach the GPU, then 'first-frame'; 'memory-wait' before 'core' if the browser refuses memory for 10 s
   onSketchMessage: (type, data) => {},     // sketch messages from the start of setup, such as load progress
   onSketchError: (error) => {},            // each distinct error the sketch's own code threw in a frame; the engine keeps drawing
   onWorkerRetry: (worker, script) => {},   // a worker's script did not load and the engine started a second copy; the console warns too
@@ -82,6 +82,7 @@ const stopFrames = engine.registerVideo(video, { name: 'intro', maxSize: 512 });
 engine.detach();                         // single-page apps: canvas off the page, engine paused, scene kept
 engine.attach(container);                // canvas back on the page; the engine resumes with no new start
 engine.setPaused(true);                  // the first step after resuming counts no time
+await engine.swapScene({ sketch, sketchData, onProgress, signal }); // replace the scene in place: workers, core, GPU device and canvas stay; resolves at the new scene's first frame. Stages: prepare, dispose, setup, texture-decode/upload, first-frame. A module that fails or an abort before dispose keeps the old scene; a setup that throws leaves an empty scene (E1427 while paused, checking the preset, in hold/replay/record, or during another swap)
 engine.capabilities;  // { tier: 'webgpu' | 'webgpu-compat' | 'webgl2', threaded, features, limits, hdr, halfPrecision, maxInstances, maxCanvasSize, depth, directDraws, drawPath }
 engine.mode;          // { build, latency, sketchThread, renderThread, jobWorkers, hold, preset, presetCheck, crashedStarts, memoryMaximumMiB, renderFallback, keepTextureCopies }
 const metrics = await engine.measure(5);          // CPU time per thread and phase, GPU time, frame rates, memory

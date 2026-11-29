@@ -531,6 +531,7 @@ export class MeshGeometry {
 			);
 		this.plans++;
 		destroyMeshes(this.core, meshes, call);
+		for (const mesh of meshes) this.maker?.forget(mesh);
 	}
 
 	/**
@@ -1622,8 +1623,25 @@ export interface MeshArrays {
 export class Geometry {
 	/** @internal The scene, which says which objects use a mesh that a destroy names. */
 	users: ResourceUsers | undefined;
+	/** The meshes that this geometry made and that a destroy has not freed. */
+	private readonly made = new Set<MeshGeometry>();
 
 	constructor(private readonly core: CoreMemory) {}
+
+	/** @internal Forgets a mesh that `destroy` freed. */
+	forget(mesh: MeshGeometry): void {
+		this.made.delete(mesh);
+	}
+
+	/**
+	 * @internal Frees every live mesh whose objects and batches are gone, as a scene's teardown
+	 * does before it builds another. A mesh that something still uses stays.
+	 */
+	destroyAll(call: string): void {
+		for (const mesh of [...this.made])
+			if (mesh.live && this.users?.userOf(new Set([mesh])) === undefined) mesh.destroy();
+		this.made.clear();
+	}
 
 	/**
 	 * The GPU bytes that every mesh holds: the shared vertex and index buffers, which keep room to
@@ -1668,6 +1686,7 @@ export class Geometry {
 	private mesh(id: number, call: string, levels?: LevelsOption): MeshGeometry {
 		this.core.checkGrowth(id, call);
 		const mesh = new MeshGeometry(id, this.core.glue.meshRadius(id), this.core, 0, [], this);
+		this.made.add(mesh);
 		// A generator's grid makes at most about two triangles a vertex; the plan reads the count.
 		mesh.startLevels(levels, 2 * this.core.glue.meshVertexCount(id), call);
 		return mesh;
@@ -1769,6 +1788,7 @@ export class Geometry {
 			morphTargets?.names?.slice() ?? [],
 			this,
 		);
+		this.made.add(mesh);
 		const corners = arrays.indices?.length ?? valuesOf(arrays.positions).array.length / 3;
 		mesh.startLevels(arrays.levels, corners / 3, call);
 		return mesh;
@@ -1786,7 +1806,9 @@ export class Geometry {
 		const call = 'geometry.fromLevel';
 		const id = meshFromLevel(this.core, base.id, indices, call);
 		if (id === undefined) return undefined;
-		return new MeshGeometry(id, this.core.glue.meshRadius(id), this.core, 0, [], this);
+		const mesh = new MeshGeometry(id, this.core.glue.meshRadius(id), this.core, 0, [], this);
+		this.made.add(mesh);
+		return mesh;
 	}
 }
 
@@ -1893,7 +1915,7 @@ export interface StandardValues extends MaterialOptions {
 	 * share of `displacementScale`, in the mesh's units. The default is 0.
 	 */
 	displacementBias?: number;
-	/** How much the occlusion map darkens ambient light, from 0 to 1. The default is 1. */
+	/** How much the occlusion map darkens ambient light, 0 or more. The default is 1. */
 	aoMapIntensity?: number;
 	/** The factor of the light map's light: 0 or more. The default is 1. */
 	lightMapIntensity?: number;
@@ -2634,7 +2656,7 @@ const RANGED: readonly (readonly [Ranged, number])[] = [
 	['metalness', 1],
 	['roughness', 1],
 	['emissiveIntensity', Number.POSITIVE_INFINITY],
-	['aoMapIntensity', 1],
+	['aoMapIntensity', Number.POSITIVE_INFINITY],
 	['lightMapIntensity', Number.POSITIVE_INFINITY],
 	['specularIntensity', 1],
 	['envIntensity', Number.POSITIVE_INFINITY],
@@ -4136,6 +4158,8 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		readonly shading: number = SHADING_LIT,
 		/** @internal The map that fills each row slot: see `slotOwners`. */
 		owners?: SlotOwners,
+		/** @internal The materials table that made this, which forgets it when it goes. */
+		private readonly maker?: Materials,
 	) {
 		this.owners = owners;
 		this.liveId = id;
@@ -4439,6 +4463,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		const call = `${this.call.replace(/\.set$/, '')}.destroy`;
 		core.check(core.glue.destroyMaterial(this.id), call, undefined, true);
 		this.liveId = 0;
+		this.maker?.forget(this);
 	}
 }
 
@@ -4451,8 +4476,9 @@ class ShaderMaterial extends Material<ShaderValues> {
 		/** The uniforms that the material's WGSL declares, by name. */
 		private readonly uniforms: ReadonlyMap<string, CompiledUniform>,
 		shading: number,
+		maker?: Materials,
 	) {
-		super(id, core, call, shading);
+		super(id, core, call, shading, undefined, maker);
 	}
 
 	/**
@@ -4499,6 +4525,9 @@ class ShaderMaterial extends Material<ShaderValues> {
  * @category api/materials
  */
 export class Materials {
+	/** The materials that this made and that a destroy has not freed. */
+	private readonly made = new Set<Material>();
+
 	/** @internal */
 	constructor(
 		private readonly core: CoreMemory,
@@ -4511,6 +4540,17 @@ export class Materials {
 	/** @internal The templates of compiled WGSL, which each shader a page writes goes to once. */
 	get shaderTemplates(): ShaderTemplates {
 		return this.templates;
+	}
+
+	/** @internal Forgets a material that `destroy` freed. */
+	forget(material: Material): void {
+		this.made.delete(material);
+	}
+
+	/** @internal Frees every live material, as a scene's teardown does before it builds another. */
+	destroyAll(): void {
+		for (const material of [...this.made]) if (material.live) material.destroy();
+		this.made.clear();
 	}
 
 	/**
@@ -4530,7 +4570,8 @@ export class Materials {
 			hasLayers(options),
 			features,
 		);
-		const material = new Material<Values>(id, this.core, `${call}.set`, shading, owners);
+		const material = new Material<Values>(id, this.core, `${call}.set`, shading, owners, this);
+		this.made.add(material);
 		material.wholeOnly = wholeOnly;
 		material.facesBoth = facesBoth;
 		if (DEV) material.recordInspector(options as Values, true);
@@ -4853,7 +4894,8 @@ export class Materials {
 		// The copy of the opaque depth draws with the particle depth shaders, so the file loads
 		// with the material, before its first frame.
 		if (sceneDepth) this.shaders.need('particles');
-		const material = new ShaderMaterial(id, this.core, `${call}.set`, uniforms, shading);
+		const material = new ShaderMaterial(id, this.core, `${call}.set`, uniforms, shading, this);
+		this.made.add(material);
 		material.shapesVertices = compiled.functions.includes('vertexOffset');
 		material.wholeOnly = wholeOnly || lets(compiled);
 		material.facesBoth = facesBoth;

@@ -262,7 +262,7 @@ The engine spreads uploads over frames, so loading many textures does not make o
 
 The engine frees its copy of data once the upload is done. Texels from a KTX2 file go into the engine's memory as data does. They go up in bands of rows of blocks, each mip level in turn.
 
-Until its texels are on the GPU, a texture draws as if the material had no map. A material then shows its base color alone. `texture.uploaded` is true once its texels are on the GPU, and `textures.pendingUploads` counts the textures that still wait. A page that shows progress reads this as its upload phase. A 4096 x 4096 texture takes several frames to upload, because each frame takes only its share of the upload budget.
+Until its texels are on the GPU, a texture draws as if the material had no map. A material then shows its base color alone. `texture.uploaded` is true once its texels are on the GPU, and `textures.pendingUploads` counts the textures that still wait. A page that shows progress reads this as its upload phase. `createEngine`'s `onProgress` reports it without any code in the sketch: `texture-decode` counts the setup's texture loads that decoded or failed, and `texture-upload` counts those that the GPU holds, both in textures. A 4096 x 4096 texture takes several frames to upload, because each frame takes only its share of the upload budget.
 
 ## Mip levels
 
