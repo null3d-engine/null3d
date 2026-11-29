@@ -74,7 +74,8 @@ const engine = await createEngine({
 });
 // createEngine rejects with an EngineError when the browser cannot run the engine (error.code)
 
-await engine.firstFrame;                 // the GPU finished the first frame: remove the loading screen; rejects with the failure when the engine stops drawing first
+await engine.firstFrame;                 // the GPU finished the first frame; rejects with the failure when the engine stops drawing first
+await engine.texturesResident;           // every material's map is on the GPU: now remove the loading screen
 engine.postToSketch('difficulty', { level: 2 });            // an optional third argument lists transferables
 const off = engine.onSketchMessage((type, data) => { /* ... */ }); // the first handler also gets earlier messages
 off();                                   // every on... call returns a function that removes its handler

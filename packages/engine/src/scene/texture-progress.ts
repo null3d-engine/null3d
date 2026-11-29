@@ -116,6 +116,14 @@ export class TextureLoadProgress {
 		return this.pending.size > 0;
 	}
 
+	/**
+	 * True once every load that started has decoded or failed and the GPU holds every texture that
+	 * decoded. A start with no texture load is settled from the first frame.
+	 */
+	get settled(): boolean {
+		return this.started === this.decoded + this.failed && this.pending.size === 0;
+	}
+
 	/** Counts one texture load that started. */
 	expect(): void {
 		if (!this.active) return;

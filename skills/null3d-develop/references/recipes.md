@@ -312,11 +312,11 @@ The loader reports these phases, in this order:
 | Upload the textures | `onProgress` reports `texture-upload` with counts | A count of the textures the GPU holds, out of those that decoded |
 | Build the scene | The sketch posts a phase before it creates the objects | Indeterminate, or a count of steps that the sketch knows |
 | Prepare the GPU | The sketch posts a phase before `await scene.warmUp()` | Indeterminate: the call reports no count |
-| Ready | The sketch posts its last message | The loader still waits for `engine.firstFrame` |
+| Ready | The sketch posts its last message | The loader still waits for `engine.firstFrame` and `engine.texturesResident` |
 
 A determinate phase has a total, so its bar fills by the share done. An indeterminate phase has no total, so its bar moves and the phase name carries the meaning. Never make a number from a timer or from the phase's place in the start.
 
-The loader hides at `engine.firstFrame`, not at the last message. The message says that the scene is built. The promise says that the GPU has finished the first frame.
+The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve, not at the last message. The message says that the scene is built. The promises say that the GPU has finished the first frame and that every map reached it.
 
 ### Sketch: name the phases
 
@@ -442,7 +442,7 @@ const start = async () => {
       },
     });
     engine.onFailure((error) => { if (id === run) fail(error); });
-    await engine.firstFrame;
+    await Promise.all([engine.firstFrame, engine.texturesResident]);
     if (id !== run) return;
     const left = Math.max(0, 400 - (performance.now() - visibleSince));
     if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));

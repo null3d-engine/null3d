@@ -240,6 +240,11 @@ export interface SketchCore {
 	 */
 	textureProgress?(phase: 'decode' | 'upload', done: number, total: number): void;
 	/**
+	 * Tells the page that every texture of the setup holds its texels on the GPU, so a host can wait
+	 * for the scene's materials before it reports the scene ready. It reports once for each setup.
+	 */
+	texturesResident?(): void;
+	/**
 	 * Tells the page of an error that the sketch's own code threw in a frame, once for each distinct
 	 * message. The engine keeps drawing; the page reports it through `onSketchError`, and counts the
 	 * frames whose update failed.
@@ -548,6 +553,8 @@ export class SketchRunner {
 	private callbacks: SketchCallbacks = {};
 	/** The setup's texture loads, while a host reads their counts. */
 	private readonly textureLoads: TextureLoadProgress | undefined;
+	/** True once the setup's textures all reached the GPU and the host heard of it. */
+	private residentSignalled = false;
 	/** True once the setup function has returned. */
 	private setUp = false;
 	/** The downloads of the sketch's list, once a live setup began or took them. */
@@ -1130,6 +1137,7 @@ export class SketchRunner {
 	async setup(sketch: SketchDefinition): Promise<void> {
 		const { options } = sketch;
 		this.textureLoads?.begin();
+		this.residentSignalled = false;
 		try {
 			// The page's switch keeps no data, whatever store the sketch names. A store set here is
 			// ready before the setup's first load.
@@ -1348,6 +1356,7 @@ export class SketchRunner {
 	private async runSwapSetup(sketch: SketchDefinition): Promise<void> {
 		const { options } = sketch;
 		this.textureLoads?.begin();
+		this.residentSignalled = false;
 		try {
 			this.fixed = new FixedClock(options.fixedRate, options.maxFixedSteps);
 			this.governor.setLowestTier(options.lowestTier !== false);
@@ -1464,6 +1473,19 @@ export class SketchRunner {
 	private reachFirstFrame(): void {
 		this.firstFrameReached?.();
 		this.firstFrameReached = undefined;
+	}
+
+	/**
+	 * Tells the host once every texture of the setup holds its texels on the GPU: every load that
+	 * started has decoded or failed, and no texture waits to upload. A scene whose sketch loads no
+	 * texture reports at its first frame, so a host that waits for it adds no delay there.
+	 */
+	private checkTexturesResident(): void {
+		if (this.residentSignalled || !this.setUp) return;
+		if (this.textureLoads !== undefined && !this.textureLoads.settled) return;
+		if (this.textures.pendingUploads > 0) return;
+		this.residentSignalled = true;
+		this.sketch.texturesResident?.();
 	}
 
 	/** True once the setup function has returned, so the frame loop may step the sketch. */
@@ -2622,6 +2644,7 @@ export class SketchRunner {
 		// now, and the quality change handlers hear of it in the next frame.
 		if (this.textures.pollBudget()) this.quality.governed();
 		if (this.textureLoads?.uploading) this.textures.pollProgress();
+		this.checkTexturesResident();
 		const built = Atomics.load(slots, Slot.PipelinesBuilt);
 		const joinFailed = Atomics.exchange(slots, Slot.JoinFailed, 0);
 		if (joinFailed !== 0) this.post.dropJoin(joinFailed);

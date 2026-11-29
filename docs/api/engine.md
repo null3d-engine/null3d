@@ -20,7 +20,8 @@ try {
     onProgress: (stage, progress) => console.log('start:', stage, progress), // core-download, core, sketch, first-frame
   });
   engine.onFailure((error) => console.error(error.code, error.message));
-  await engine.firstFrame; // the first frame is on the screen: remove the loading screen
+  await engine.firstFrame; // the first frame is on the screen
+  await engine.texturesResident; // every material's map is on the GPU: remove the loading screen
 } catch (error) {
   // The browser cannot run the engine, or the engine stopped before its first frame: show the page
   // without the scene.
@@ -32,6 +33,8 @@ try {
 `createEngine` tests what the browser offers, and picks the build and the GPU path (tier) from those tests, not from browser or GPU names. One later choice on WebGPU does read names: a start-up measurement of the draw path runs only on an Apple GPU in WebKit ([Never branch on GPU names](../concepts/backends.md#never-branch-on-gpu-names)). It starts the engine's threads, loads the sketch module and runs the sketch's setup. It resolves once the setup has run.
 
 `engine.firstFrame` resolves once the GPU has finished the first frame. If the engine stops drawing before that frame, `engine.firstFrame` rejects with the failure that ended its frames, such as [E1404](../errors/E1404.md) when the thread that draws fails. A destroy before the first frame rejects it with [E1420](../errors/E1420.md).
+
+`engine.texturesResident` resolves once every texture of the scene holds its texels on the GPU. A large compressed texture uploads a band of rows per frame, so its material draws with its base color alone until the upload ends, which can follow the first frame by several frames. Await both promises before the page reports the scene ready. A scene with no texture, or only small ones, resolves the second promise as the first frame arrives, so the wait adds nothing there. It rejects with the same failures as `engine.firstFrame`.
 
 When the engine chose the preset itself, its [preset check](../concepts/quality-presets.md#the-preset-check) measures the first frames of play, and `engine.presetChecked` resolves once the check has ended. With the `presetCheck` option's `before-play`, the check runs before play, and `createEngine` waits for it. The first frame is then on the screen before `createEngine` resolves. On a repeat visit, the engine takes the check's stored result instead, and runs no check.
 

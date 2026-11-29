@@ -271,6 +271,11 @@ export type WorkerReply =
 	 */
 	| { type: 'asset-progress'; phase: 'decode' | 'upload'; done: number; total: number }
 	/**
+	 * Every texture of the setup holds its texels on the GPU, so the scene's materials are complete.
+	 * A start with no texture reports it as soon as the setup has returned.
+	 */
+	| { type: 'textures-resident' }
+	/**
 	 * A scene swap's stage: the new sketch module loading before the old scene goes, the old scene
 	 * being freed, the new setup running, or the new scene's first frame drawing.
 	 */

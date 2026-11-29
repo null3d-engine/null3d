@@ -268,6 +268,7 @@ async function start(
 		hearAddons = onAddonChecked,
 		listed,
 		data,
+		resident,
 	}: {
 		quality?: QualityStart;
 		drawing?: FakeDrawing;
@@ -296,6 +297,8 @@ async function start(
 		listed?: ListedFiles;
 		/** The page's start data for the sketch, as JSON text. */
 		data?: string;
+		/** How the page hears that the setup's textures reached the GPU. */
+		resident?: () => void;
 	} = {},
 ) {
 	const log: string[] = [];
@@ -374,6 +377,7 @@ async function start(
 			hearAddons,
 			listed,
 			data,
+			texturesResident: resident,
 		},
 		holdSeconds,
 		holdScript,
@@ -429,6 +433,22 @@ describe('SketchRunner', () => {
 			'cullFrame',
 			'recordFrame',
 		]);
+	});
+
+	it('reports the setup’s textures as resident once the GPU holds them all, once', async () => {
+		let waiting = 2;
+		const heard: number[] = [];
+		const { runner } = await start(() => ({}), undefined, {
+			answers: { textureStat: (field) => (field === C.TEXTURE_STAT_WAITING ? waiting : 0) },
+			resident: () => heard.push(waiting),
+		});
+		runner.step(0);
+		expect(heard).toEqual([]);
+		waiting = 0;
+		runner.step(16);
+		expect(heard).toEqual([0]);
+		runner.step(32);
+		expect(heard).toEqual([0]);
 	});
 
 	it('asks for twice the job workers, up to the most, after each 30 frames that hand out 0.2 ms or more of parallel work', async () => {
