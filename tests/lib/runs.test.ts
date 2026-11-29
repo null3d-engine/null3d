@@ -520,19 +520,24 @@ describe('waitForRunners', () => {
 
 	it("lists the steps of a page's trail where a module did not load at first", () => {
 		const again = `the sketch module http://localhost:5173/sketch.ts did not load (Importing a module script failed.), ${SKETCH_IMPORTED_AGAIN}`;
-		const trail = [
+		// A pipelined page: the workers' faults, and the sketch worker's progress step for its second
+		// import. The worker's own console never reaches the page's trail.
+		const pipelined = [
 			'251 ms null3d-sketch: started',
 			`716 ms null3d-render: ${WORKER_NOT_LOADED}; 2 workers running, 1 stopped`,
 			'717 ms console.warn: null3D: the render worker did not load its script, so the engine started a second copy.',
 			`900 ms null3d-job-0: ${WORKER_NOT_LOADED}; 3 workers running, 2 stopped`,
-			// On the main thread the engine's console warning repeats the step, which counts once.
-			`1077 ms console.warn: null3D: ${again}`,
 			`1077 ms null3d-sketch: progress (${again})`,
 		];
-		expect(loadFaults({ ok: true, trail })).toEqual([
+		expect(loadFaults({ ok: true, trail: pipelined })).toEqual([
 			`716 ms null3d-render: ${WORKER_NOT_LOADED}`,
 			`900 ms null3d-job-0: ${WORKER_NOT_LOADED}`,
 			`1077 ms null3d-sketch: progress (${again})`,
+		]);
+		// A sketch on the page's thread: the engine's console warning is the only record.
+		const onPage = ['120 ms render: started', `640 ms console.warn: null3D: ${again}`];
+		expect(loadFaults({ ok: true, trail: onPage })).toEqual([
+			`640 ms console.warn: null3D: ${again}`,
 		]);
 		expect(loadFaults({ ok: true })).toEqual([]);
 		expect(loadFaults({ ok: true, trail: ['10 ms page: started'] })).toEqual([]);

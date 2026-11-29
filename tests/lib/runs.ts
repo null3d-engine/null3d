@@ -212,16 +212,13 @@ export async function moduleNote({ url, missingExport }: UnloadedModule): Promis
  * The steps of a page's trail that name a module that did not load at first: a worker whose
  * script, or a module it imports, did not load, or a sketch module that the engine imports again.
  * The engine starts a second copy of such a worker and imports such a sketch once more, so a page
- * that passes can hold them. A console line that repeats a step is left out, so each fault counts
- * once.
+ * that passes can hold them. A sketch worker reports its second import as a progress step, and a
+ * sketch on the page's thread only as the engine's console warning, so each fault appears once.
  */
 export function loadFaults(result: ItemResult): string[] {
 	const trail = Array.isArray(result.trail) ? result.trail : [];
 	return trail
-		.filter(
-			(step): step is string =>
-				typeof step === 'string' && isLoadFault(step) && !step.includes('console.'),
-		)
+		.filter((step): step is string => typeof step === 'string' && isLoadFault(step))
 		.map((step) => (step.includes(WORKER_NOT_LOADED) ? (step.split(';')[0] as string) : step));
 }
 
