@@ -4,11 +4,13 @@
 // template literal, and a full shader in a tagged template literal. Each edit must show in the
 // frame with no page reload, and the frames must draw every object meanwhile. WGSL that does not
 // compile shows in Vite's overlay while the old shader keeps drawing, and an edit that changes a
-// material's uniforms reloads the page.
+// material's uniforms reloads the page. A failure prints what each part of the update path saw,
+// with times: the server's file watcher, the plugin's messages, the page's console, where the hot
+// client notes each update that reaches it, and any page load.
 import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
-import { createServer } from 'vite';
+import { createLogger, createServer } from 'vite';
 import { TIERS } from '../../packages/cli/src/page.js';
 import null3d from '../../packages/vite-plugin/src/index.ts';
 import { sourceResolve } from '../../tools/lib/source-condition.ts';
@@ -100,7 +102,7 @@ function stopMeasuring(page: Page): Promise<HotStats> {
 }
 
 /** Replaces text in a file of the copy, which must hold it. */
-function edit(file: string, from: string, to: string): void {
+function editFile(file: string, from: string, to: string): void {
 	const text = readFileSync(file, 'utf8');
 	if (!text.includes(from)) throw new Error(`${file} does not hold ${from}`);
 	writeFileSync(file, text.replace(from, to));
@@ -115,10 +117,27 @@ for (const tier of TIERS) {
 		cpSync(join(REPO_ROOT, 'tests/fixtures/hot-reload'), root, { recursive: true });
 		// The copy imports the engine as the test pages do, from the packages that they install.
 		symlinkSync(join(REPO_ROOT, 'tests/node_modules'), join(root, 'node_modules'));
+		// What each part of the update path saw, with the time since the test began, for a failure.
+		const began = Date.now();
+		const seen: string[] = [];
+		const note = (what: string) =>
+			seen.push(
+				`${((Date.now() - began) / 1000).toFixed(2)} s ${what.replace(/\s+/g, ' ').slice(0, 240)}`,
+			);
+		const logger = createLogger('info', { allowClearScreen: false });
+		logger.info = (message) => note(`server: ${message}`);
+		logger.warn = (message) => note(`server warning: ${message}`);
+		logger.warnOnce = logger.warn;
+		logger.error = (message) => note(`server error: ${message}`);
+		page.on('console', (message) => note(`page ${message.type()}: ${message.text()}`));
+		page.on('pageerror', (error) => note(`page error: ${String(error)}`));
+		page.on('framenavigated', (frame) => {
+			if (frame === page.mainFrame()) note(`page load: ${frame.url()}`);
+		});
 		const server = await createServer({
 			root,
 			configFile: false,
-			logLevel: 'silent',
+			customLogger: logger,
 			cacheDir: join(root, '.vite'),
 			plugins: [null3d()],
 			resolve: sourceResolve,
@@ -126,6 +145,12 @@ for (const tier of TIERS) {
 			server: { host: 'localhost', port: 0 },
 		});
 		await server.listen();
+		server.watcher.on('change', (file) => note(`watcher: ${file.slice(root.length)} changed`));
+		const edit = (file: string, from: string, to: string) => {
+			note(`edit: ${file.slice(root.length)}, ${from} to ${to}`);
+			editFile(file, from, to);
+		};
+		let passed = false;
 		try {
 			await page.goto(`${server.resolvedUrls?.local[0]}?gpu=${tier}`);
 			await page.waitForFunction(() => '__hot' in globalThis, null, { timeout: 60_000 });
@@ -173,7 +198,9 @@ for (const tier of TIERS) {
 				'struct Uniforms { strength: f32, gain: f32 }',
 			);
 			await expect.poll(() => loadOf(page).catch(() => load), { timeout: 30_000 }).not.toBe(load);
+			passed = true;
 		} finally {
+			if (!passed) for (const line of seen) console.log(`hot update path on ${tier}: ${line}`);
 			await server.close();
 			rmSync(root, { recursive: true, force: true });
 		}
