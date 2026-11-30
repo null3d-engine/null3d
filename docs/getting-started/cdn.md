@@ -31,7 +31,7 @@ bun run build:cdn
 
 `bun run build` builds the WebAssembly core and the engine's shader modules. The first run builds the shader modules from scratch, which takes many minutes.
 
-`bun run build:cdn` then writes the folder `target/cdn` in a minute or two. The folder is large: most of it is the shader builds for each kind of device. Both [entries](#production-and-development-entries) share those builds, so the development entry adds only a few MB. Upload the folder to your CDN under one prefix, such as `https://cdn.example.com/null3d/`, and keep its layout. `--out <folder>` writes it somewhere else:
+`bun run build:cdn` ([build-cdn.ts](https://github.com/null3d-engine/null3d/blob/main/tools/build-cdn.ts)) then writes the folder `target/cdn` in a minute or two. The folder is large: most of it is the shader builds for each kind of device. Both [entries](#production-and-development-entries) share those builds, so the development entry adds only a few MB. Upload the folder to your CDN under one prefix, such as `https://cdn.example.com/null3d/`, and keep its layout ([lib/cdn.ts](https://github.com/null3d-engine/null3d/blob/main/tools/lib/cdn.ts)). `--out <folder>` writes it somewhere else:
 
 ```sh
 bun run build:cdn --out ~/sites/null3d
@@ -47,7 +47,7 @@ Send each `.wasm` file with `Content-Type: application/wasm`, with nothing after
 
 ## Production and development entries
 
-The build holds the engine's entry point twice. Both draw the same scene. They differ in the checks that run and in the switches that the page's address can set.
+The build holds the engine's entry point twice ([lib/cdn.ts](https://github.com/null3d-engine/null3d/blob/main/tools/lib/cdn.ts)). Both draw the same scene. They differ in the checks that run and in the switches that the page's address can set.
 
 | Entry | Import | Development checks | Address switches | Use it for |
 | --- | --- | --- | --- | --- |
@@ -73,7 +73,7 @@ A benchmark page may time a production build and still set switches, such as `?g
 
 ## One HTML file
 
-Save this page, change the CDN address to your own, and serve it from a web server. A browser refuses the modules and workers of a page opened from a file on disk. Serve it over HTTPS or open it as `localhost`. Playwright's default headless Chromium draws WebGL2 without `--enable-unsafe-webgpu` ([Testing your sketch](../guides/testing.md#the-browser-and-the-gpu-path)).
+Save this page, change the CDN address to your own, and serve it from a web server. A browser refuses the modules and workers of a page opened from a file on disk. Serve it over HTTPS or open it as `localhost`.
 
 ```html
 <!doctype html>
@@ -128,7 +128,7 @@ The engine core is the start's largest file. A page built with Vite and the null
 <script type="module" async src="https://cdn.example.com/null3d/lib/page/early-core.js"></script>
 ```
 
-The script picks the build that `createEngine` will pick, and starts its download. The engine takes that download when it starts, so the core does not wait for the page's own scripts. Take the script from the page's entry: `lib-dev/page/early-core.js` with the development entry.
+The script picks the build that `createEngine` will pick, and starts its download ([early-core.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/early-core.ts)). The engine takes that download when it starts, so the core does not wait for the page's own scripts. Take the script from the page's entry: `lib-dev/page/early-core.js` with the development entry.
 
 The build loads the engine as many small modules, and each thread finds them in several rounds of imports, one after another. So a page with no build step starts more slowly than a Vite build. Serve the folder over HTTP/2 or HTTP/3, as most CDNs do, so each round's requests go out at once.
 
@@ -194,44 +194,17 @@ A page with no build step draws with the engine's own materials, geometry and sh
 
 Every foundation add-on sits in the build under `addons/<name>/`, in the layout of its own package. A page imports it by its full address, as it imports the engine, so a sketch in a worker reaches it too. The add-on's built code imports the engine from the same build. So the two never come from different versions. `addons/<name>/lib/index.js` imports the production entry. `addons/<name>/lib-dev/index.js` imports the development entry.
 
-```html
-<script type="module">
-  const CDN = 'https://cdn.example.com/null3d/';
-  const sketch = `
+```js
+const sketch = `
 import { defineSketch } from "${CDN}lib/index.js";
 import { createTerrain, terrainTextures } from "${CDN}addons/terrain/lib/index.js";
-
-export default defineSketch((ctx) => {
-  const { scene, textures } = ctx;
-  scene.createAmbientLight({ intensity: 0.7 });
-  scene.createDirectionalLight({ direction: [0.4, -1, 0.3], intensity: 2.4 });
-  const camera = scene.createPerspectiveCamera({ position: [0, 180, 180], target: [0, 0, 0] });
-  scene.setActiveCamera(camera);
-  const layers = terrainTextures(textures, { size: 64 });
-  const terrain = createTerrain(ctx, {
-    size: 400,
-    height: (x, z) => 6 * Math.sin(x * 0.02) * Math.cos(z * 0.02),
-    layers: [{ map: layers.grass, tile: 8, roughness: 1 }],
-  });
-  const eye = [0, 0, 0];
-  return {
-    onUpdate() {
-      camera.getWorldPosition(eye);
-      terrain.update(eye);
-    },
-  };
-});
+// ... the scene, as in "One HTML file" above
 `;
-
-  const { createEngine } = await import(`${CDN}lib/index.js`);
-  await createEngine({
-    canvas: document.querySelector('#scene'),
-    sketch: URL.createObjectURL(new Blob([sketch], { type: 'text/javascript' })),
-  });
-</script>
 ```
 
-An import map can name an add-on for the page's own modules, but a worker reads no import map. Name the add-on by its full address in the sketch, as the example does.
+The rest of the page is as in [One HTML file](#one-html-file), with the same engine start and canvas. The [terrain demo](https://github.com/null3d-engine/null3d/tree/main/examples/terrain) shows a full terrain sketch.
+
+An import map can name an add-on for the page's own modules, but a worker reads no import map. Name the add-on by its full address in the sketch, as this shows.
 
 The build also writes `null3d-third-party-notices.txt`, with the license notices of the engine and of each add-on that ships other projects' code. Keep that file with the folder when you publish it, or show its text in your credits ([Third-party notices](third-party-notices.md)).
 

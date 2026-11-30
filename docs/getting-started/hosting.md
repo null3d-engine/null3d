@@ -26,7 +26,24 @@ Cross-Origin-Embedder-Policy: require-corp
 
 Chrome and Firefox also accept `Cross-Origin-Embedder-Policy: credentialless`, which loads files from other sites without cookies instead of requiring each file to opt in. Safari does not support `credentialless`, so a page that must run threaded in Safari uses `require-corp`.
 
+The null3D Vite plugin sends both headers on the dev server and on `vite preview` ([index.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/index.ts)).
+
 To check a page, open the browser console and read `crossOriginIsolated`. It is `true` on an isolated page. The engine also reports the mode in `engine.capabilities.threaded`.
+
+## Two builds
+
+A WebAssembly module built for shared memory cannot load on a page without it, so null3D ships two builds. The engine's loader reads `crossOriginIsolated` and fetches the matching one ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts), [loader.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/loader.ts)), so you never pick a build yourself.
+
+| Build | Loaded when | What you get |
+| --- | --- | --- |
+| Threaded | The page is isolated | Sketch code and rendering in workers, with parallel job workers |
+| Single-threaded | Any other case | The same API and features, with one engine at a time, on one thread |
+
+In the single-threaded build, a page runs one engine at a time. A second `createEngine` fails with [E1415](../errors/E1415.md) until the first stops. Draw several views with one engine ([Multiple views](../guides/multiple-views.md)).
+
+The single-threaded build is fully supported. Use it where you cannot set headers, such as some game portals and embeds.
+
+A game starts in either build. Do not gate its Play button on `crossOriginIsolated`, and do not offer a single-threaded mode of its own: the engine falls back by itself. Read `engine.capabilities.threaded` to record which build a run used.
 
 ## Headers on common hosts
 
@@ -78,7 +95,7 @@ Files from the page's own origin need nothing.
 
 ## Content-Security-Policy
 
-The engine starts under a strict policy. Send this one, or add its parts to your own:
+The engine starts under a strict policy ([wasm.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/wasm.ts), [worker-start.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/worker-start.ts)). Send this one, or add its parts to your own:
 
 ```http
 Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'
@@ -103,7 +120,7 @@ The production build's files, `dist/assets/`, may come from another origin than 
 export default defineConfig({ base: 'https://cdn.example.com/my-game/', plugins: [null3d()] });
 ```
 
-A browser starts a worker only from a script of the page's own origin. So for each worker, the engine makes a small script in the page's memory, at a `blob:` address, which has the page's origin. That script imports the worker's real script from the CDN. You copy no worker file to your own origin.
+A browser starts a worker only from a script of the page's own origin. So for each worker, the engine makes a small script in the page's memory, at a `blob:` address, which has the page's origin ([worker-start.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/worker-start.ts)). That script imports the worker's real script from the CDN. You copy no worker file to your own origin.
 
 The CDN must send this header on every file of the build: the scripts, the workers' scripts and the `.wasm` files.
 
@@ -135,21 +152,6 @@ When an item is missing, `createEngine` rejects with a code that names it, or a 
 | `'wasm-unsafe-eval'` in `script-src` | [E1418](../errors/E1418.md) |
 
 Without the CDN in `script-src`, the browser blocks the page's own script before the engine runs, and the browser's console names the directive.
-
-## Two builds
-
-A WebAssembly module built for shared memory cannot load on a page without it, so null3D ships two builds. The engine's loader reads `crossOriginIsolated` and fetches the matching one, so you never pick a build yourself.
-
-| Build | Loaded when | What you get |
-| --- | --- | --- |
-| Threaded | The page is isolated | Sketch code and rendering in workers, with parallel job workers |
-| Single-threaded | Any other case | The same API and features, with one engine at a time, on one thread |
-
-In the single-threaded build, a page runs one engine at a time. A second `createEngine` fails with [E1415](../errors/E1415.md) until the first stops. Draw several views with one engine ([Multiple views](../guides/multiple-views.md)).
-
-The single-threaded build is fully supported. Use it where you cannot set headers, such as some game portals and embeds.
-
-A game starts in either build. Do not gate its Play button on `crossOriginIsolated`, and do not offer a single-threaded mode of its own: the engine falls back by itself. Read `engine.capabilities.threaded` to record which build a run used.
 
 ## Desktop apps with Electron
 
@@ -209,12 +211,17 @@ The engine's shader text compresses well with Brotli, which finds text that repe
 | gzip at level 6, a common setting for compression on the fly | 429 KB | 829 KB | 1.2 MB |
 | Files as they are | 2.0 MB | 2.0 MB | 4.0 MB |
 
-The figures are for a pipelined page on WebGL2, the largest start:
+The figures are for a pipelined page on WebGL2, the largest start. They come from the repository's size report of a production build.
+
+<details>
+<summary>Technical details: what the start figures count</summary>
 
 - The JavaScript counts the engine's code for the page and its workers, the WebGL2 renderer, and the largest shader file that a start can load. A WebGPU start downloads about 14 KB less after Brotli, because its shader file is smaller.
 - The core counts the core's WebAssembly file, 602 KB after Brotli, and its JavaScript glue, 25 KB.
 - Neither counts the page's own code or the scene's files.
 - A kilobyte here is 1,024 bytes. The browser's network panel counts 1,000 bytes to the kB, so it shows figures about 2% larger.
+
+</details>
 
 The core's WebAssembly file is the start's largest file. Many servers compress only text, and send `.wasm` files as they are. To check a host, open the browser's network panel and compare the core's transferred size with its size.
 
@@ -222,12 +229,12 @@ Netlify, Cloudflare Pages and Vercel send Brotli to browsers that accept it. Git
 
 With nginx, compress the files once when you deploy them, with `brotli -q 11` on each file in `dist/assets/`, the `.wasm` files included. Then send the compressed files with `brotli_static on;`. nginx's own gzip compresses only the types that `gzip_types` lists, so add `application/wasm` there.
 
-The null3D Vite plugin's own servers compress with Brotli too, as [During development](#during-development) says. [A fast start](../guides/start-time.md) gives the other steps that shorten a start.
+The null3D Vite plugin's own servers compress with Brotli too ([compress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/compress.ts)), as [During development](#during-development) says. [A fast start](../guides/start-time.md) gives the other steps that shorten a start.
 
 
 ## Publish the third-party notices
 
-The engine and some add-ons ship code from other projects, under their licenses. A production build with the null3D Vite plugin collects every package's notices into `null3d-third-party-notices.txt` beside the page. Keep that file with the build when you publish it, or show its text in your game's credits.
+The engine and some add-ons ship code from other projects, under their licenses. A production build with the null3D Vite plugin collects every package's notices into `null3d-third-party-notices.txt` beside the page ([index.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/index.ts)). Keep that file with the build when you publish it, or show its text in your game's credits.
 
 [Third-party notices](third-party-notices.md) lists every part and its license.
 
@@ -240,7 +247,7 @@ A repeat visit starts sooner when the browser keeps what the first visit downloa
 | The HTTP cache | The build's files: the engine, its workers, the shaders and your own files | The host, with the headers below |
 | Chrome's code cache | The machine code that Chrome compiled from the engine core | Chrome, for each `.wasm` file that the host sends as `application/wasm` and that the HTTP cache keeps ([Let Chrome keep the compiled core](#let-chrome-keep-the-compiled-core)) |
 | A service worker's cache | Every file the game needs, so it plays with no network | Your game, as [Offline play](#offline-play) shows |
-| The cache of derived data | Data that the engine and add-ons make from files, such as transcoded KTX2 textures, and data that your sketch makes itself | The engine, with no setup. `assets.cache` gives your sketch its own namespace, and `defineSketch`'s `cache` option takes a store of your own or `false` ([Caching](../api/assets.md#caching)) |
+| The cache of derived data | Data that the engine and add-ons make from files, such as transcoded KTX2 textures, and data that your sketch makes itself | The engine, with no setup ([derived-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/derived-cache.ts), [indexed-db-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/indexed-db-cache.ts)). `assets.cache` gives your sketch its own namespace, and `defineSketch`'s `cache` option takes a store of your own or `false` ([Caching](../api/assets.md#caching)) |
 | The stored preset check | The quality preset that the device held | The engine, in `localStorage` ([Quality presets](../concepts/quality-presets.md#repeat-visits)) |
 | The stored pipeline list | Which GPU pipelines the first frame needed, so the next start builds them while it loads | The engine, in `localStorage` ([Loading screens](../guides/loading-screens.md#repeat-visits)) |
 | The back/forward cache | The whole running page, for the browser's back and forward buttons | The browser ([Content pages](../guides/content-pages.md#second-visits-and-navigation)) |
@@ -305,7 +312,7 @@ Chrome 156 and earlier have a fault in this wait, which can put the write off fo
 
 ## Offline play
 
-A game can play with no network after its first visit. Its own service worker caches the page and the build's files, and answers the page's requests from that cache. null3D ships no service worker. A production build with the null3D Vite plugin writes a list of the build's files for one, `null3d-files.json`, beside the page:
+A game can play with no network after its first visit. Its own service worker caches the page and the build's files, and answers the page's requests from that cache. null3D ships no service worker. A production build with the null3D Vite plugin writes a list of the build's files for one, `null3d-files.json`, beside the page ([offline.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/offline.ts)):
 
 ```json
 {
@@ -395,7 +402,7 @@ Put the game's own files that the build does not hold, such as its models in `pu
 
 The cache keeps each response with its headers, so the cached page keeps the two isolation headers and the engine starts threaded offline. A service worker that makes a new response for the page, instead of one from `fetch` or the cache, must copy those headers. Without them the page loses its isolation, and the engine starts its single-threaded build with no error.
 
-A development build of the engine warns in the console when a service worker controls a page that is not isolated. To check a production build, reload the page offline and read `crossOriginIsolated` in the console.
+A development build of the engine warns in the console when a service worker controls a page that is not isolated ([isolation-check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/isolation-check.ts)). To check a production build, reload the page offline and read `crossOriginIsolated` in the console.
 
 ### The preload list and the cache
 
@@ -409,9 +416,9 @@ The engine keeps its [cache of derived data](../api/assets.md#the-cache-of-deriv
 
 ## During development
 
-The null3D Vite plugin sends both isolation headers on every response from `vite` and `vite preview`. That includes the `.wasm` files and the worker scripts. `vite preview` also lets the browser keep the hashed files in `assets/`, as a well-set host does.
+The null3D Vite plugin sends both isolation headers on every response from `vite` and `vite preview` ([index.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/index.ts)). That includes the `.wasm` files and the worker scripts. `vite preview` also lets the browser keep the hashed files in `assets/`, as a well-set host does.
 
-Both servers compress what a phone or tablet on the network downloads, with Brotli, or with gzip for a browser that lacks Brotli.
+Both servers compress what a phone or tablet on the network downloads, with Brotli, or with gzip for a browser that lacks Brotli ([compress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/compress.ts)).
 
 <details>
 <summary>Technical details: what the dev server and the preview compress</summary>
@@ -445,7 +452,7 @@ Without `certDir`, the plugin reads `cert.pem` and `key.pem` from `target/dev-ce
 The plugin serves this HTTPS over HTTP/1.1, because Safari on an iPad sometimes stops over HTTP/2. For other browsers, the `http2: true` option serves HTTP/2, which sends every request at once.
 
 <details>
-<summary>Technical details: why HTTP/1.1 is the default</summary>
+<summary>Technical details: why HTTP/2 loads the dev server faster</summary>
 
 The dev server sends each module as its own file, and every engine thread loads its own copy of each. So a page asks for hundreds of files, and HTTP/1.1 sends six at a time.
 

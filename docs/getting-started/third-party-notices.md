@@ -6,7 +6,7 @@ summary: "The third-party code in each null3D package, with its version and lice
 
 # Third-party notices
 
-Some null3D packages ship code from other projects, as the original file or as a port of it. Each license asks a copy to carry its notice, so every such package ships a `THIRD-PARTY-NOTICES.txt` file with the full text. A production build with the Vite plugin collects these notices into `null3d-third-party-notices.txt` beside the page. Keep that file with the build when you publish it, or show its text in your game's credits ([Hosting](hosting.md#publish-the-third-party-notices)).
+Some null3D packages ship code from other projects, as the original file or as a port of it. Each license asks a copy to carry its notice, so every such package ships a `THIRD-PARTY-NOTICES.txt` file with the full text; the engine's copy is [here](https://github.com/null3d-engine/null3d/blob/main/packages/engine/THIRD-PARTY-NOTICES.txt). A production build with the Vite plugin collects these notices into `null3d-third-party-notices.txt` beside the page ([index.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/index.ts)). Keep that file with the build when you publish it, or show its text in your game's credits ([Hosting](hosting.md#publish-the-third-party-notices)).
 
 ## Each package
 
@@ -49,7 +49,7 @@ The null3D packages themselves are offered under the MIT License or the Apache L
 | SMAA 1x, the anti-aliasing of the optional [moment transparency layer](../api/materials.md#moment-transparency) | MIT | the renderer's moment layer tables and shaders |
 | The Rust crates of the core: the standard library, wasm-bindgen, cfg-if, once_cell and dlmalloc | MIT or Apache License 2.0 | `dist/wasm` |
 
-The full texts are in the engine's `THIRD-PARTY-NOTICES.txt`.
+The full texts are in the engine's [`THIRD-PARTY-NOTICES.txt`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/THIRD-PARTY-NOTICES.txt).
 
 ## The tools
 
@@ -81,7 +81,7 @@ The command-line tool and the Vite plugin put no code in a page. Their packages 
 
 ## The example add-ons
 
-`examples/addons/` holds aurora, car-paint, facades, lens-kit, screens, traffic-lanes and weather. No package publishes them. Each builds on the engine's public API and implements its techniques in its own code, so it carries the engine's license and no third-party notice.
+[`examples/addons/`](https://github.com/null3d-engine/null3d/tree/main/examples/addons) holds aurora, car-paint, facades, lens-kit, screens, traffic-lanes and weather. No package publishes them. Each builds on the engine's public API and implements its techniques in its own code, so it carries the engine's license and no third-party notice.
 
 ## Where the notices are
 
