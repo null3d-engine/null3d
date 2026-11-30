@@ -50,7 +50,7 @@ Cross-Origin-Embedder-Policy: require-corp
 
 [Headers on common hosts](../getting-started/hosting.md#headers-on-common-hosts) gives each file. Without the headers, the engine loads its single-threaded build. The page still runs, with the same API and features, on one thread.
 
-A page runs one engine at a time. A second fails with [E1415](../errors/E1415.md) until the first stops, so draw several views with one engine ([Multiple views](multiple-views.md)). Files from other sites need CORS or `Cross-Origin-Resource-Policy` headers under isolation ([Files from other sites](../getting-started/hosting.md#files-from-other-sites)).
+In the single-threaded build, a page runs one engine at a time. A second fails with [E1415](../errors/E1415.md) until the first stops, so draw several views with one engine ([Multiple views](multiple-views.md)). Files from other sites need CORS or `Cross-Origin-Resource-Policy` headers under isolation ([Files from other sites](../getting-started/hosting.md#files-from-other-sites)).
 
 Serve the page over HTTPS. WebGPU and shared memory need a secure page. Over plain HTTP, the engine draws with WebGL2. Playwright's default headless Chromium draws WebGL2 without `--enable-unsafe-webgpu`, and [Testing your sketch](testing.md#the-browser-and-the-gpu-path) says when a test needs WebGPU.
 

@@ -65,7 +65,7 @@ Every Vite build of a null3D project needs the plugin, for the dev server and fo
 | `http2` | Off | [During development](hosting.md#during-development) |
 | `certDir` | `target/dev-cert` | [During development](hosting.md#during-development) |
 | `wgslDeclarations` | On | [TypeScript](../guides/custom-shaders.md#typescript) |
-| `assets` | No `?optimized` imports | [In a Vite project](../guides/assets-pipeline.md#in-a-vite-project) |
+| `assets` | The asset tool's defaults | [In a Vite project](../guides/assets-pipeline.md#in-a-vite-project) |
 | `urlSwitches` | Production builds ignore the page's switches | [Switches for tests](../guides/testing.md#switches-for-tests) |
 | `shaders.list` | The full shader set | [Build only the shader permutations you draw with](../guides/assets-pipeline.md#build-only-the-shader-permutations-you-draw-with) |
 | `shaders.gpuPaths` | Both GPU paths | [Ship a subset of the GPU paths](../guides/assets-pipeline.md#ship-a-subset-of-the-gpu-paths) |
