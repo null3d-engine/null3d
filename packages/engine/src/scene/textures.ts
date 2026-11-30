@@ -517,7 +517,8 @@ export class Texture {
 	 * comes within the texture's `refreshHz` reads nothing: the next one covers its rectangle too.
 	 * Returns true when it read the canvas, and false when the refresh rate skipped it or a read
 	 * before it still waits to upload. In development builds, throws E1208 for a rectangle outside
-	 * the canvas, and for a texture that does not follow a canvas. Throws E1101 after `destroy`.
+	 * the canvas. Throws E1208 for a texture that does not follow a canvas, and E1101 after
+	 * `destroy`.
 	 */
 	refresh(rect?: CanvasRect): boolean {
 		if (this.destroyed)

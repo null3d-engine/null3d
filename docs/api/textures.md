@@ -91,7 +91,7 @@ The engine turns the file's data into the first format on its list that the devi
 | UASTC HDR | `bc6h-rgb-ufloat`, `rgb9e5ufloat` |
 
 - UASTC keeps the most detail in ASTC and BC7. ETC1S data is ETC1 data, which ETC2 takes as it is. Without alpha, ETC2 also takes half the memory of the other formats.
-- Phones and tablets have ASTC and ETC2. Desktop GPUs have BC7, and Macs with Apple chips have all three. A device with none gets `rgba8unorm`.
+- Phones and tablets have ASTC and ETC2. Desktop GPUs have BC7, and Macs with Apple chips have all three.
 - On WebGL2, a device with BC7 gets `bc7-rgba-unorm` for both kinds of data. Some desktop drivers, such as Mesa on Linux, offer ETC2 and ASTC on GPUs without them. They then decode those textures in software on the page's thread, which stalls the page. WebGPU offers a format only where the GPU has it.
 - UASTC HDR data holds colors brighter than white, with no alpha. A device with BC formats gets `bc6h-rgb-ufloat`, at 1 byte per texel. Devices without BC formats, such as the iPad and most phones, get `rgb9e5ufloat`: three 9-bit values with a shared exponent, at 4 bytes per texel. That is half the memory of `rgba16float`, and every device filters it. WebGPU and WebGL2 have no ASTC format for HDR data. The texture is always `linear`.
 
@@ -108,7 +108,9 @@ A KTX2 file takes the texture options above, with these differences:
 - A file whose sides pass `textures.maxSize` throws E1412 before the transcoder runs. So do files of more than 256 layers or more mip levels than the size has. A file of more than 256 MiB of texels in the device's format throws it too.
 - `texture.update` throws E1208 on a texture from a KTX2 file. Load the file again instead.
 
-The first KTX2 file starts the transcoder: a worker that runs the official build of Basis Universal. It downloads about 365 KB after Brotli, once. A page that loads no KTX2 file never downloads it. The worker transcodes outside the sketch's frames. A build copies the transcoder's files beside the engine's other files, and the host serves them all alike. When they do not download, the load throws [E1406](../errors/E1406.md), or [E1423](../errors/E1423.md) when they come from another origin without a CORS header, or [E1418](../errors/E1418.md) or [E1422](../errors/E1422.md) when the page's Content-Security-Policy blocks them.
+The first KTX2 file starts the transcoder: a worker that runs the official build of Basis Universal. It downloads about 365 KB after Brotli, once. A page that loads no KTX2 file never downloads it. The worker transcodes outside the sketch's frames.
+
+A build copies the transcoder's files beside the engine's other files, and the host serves them all alike. When they do not download, the load throws [E1406](../errors/E1406.md). It throws [E1423](../errors/E1423.md) when they come from another origin without a CORS header. A Content-Security-Policy that blocks them throws [E1418](../errors/E1418.md) or [E1422](../errors/E1422.md).
 
 ## Images
 
@@ -195,7 +197,7 @@ The video element's own settings, such as its file format and its cross-origin r
 
 A texture with `depth` above 1 holds that many layers, up to 256, one after another in `data`. Its layers are a texture array of their own. Materials read its first layer.
 
-In development builds, data of the wrong length or type for the size and format throws [E1208](../errors/E1208.md). A production build copies what fits and leaves the rest of the texture as it was. Data textures have no mip levels unless `mipmaps` is true. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) makes its ground maps with `textures.fromData`.
+In development builds, data of the wrong length or type for the size and format throws [E1208](../errors/E1208.md). A production build copies a shorter array and leaves the rest of the texture as it was. A longer `Uint8Array` or `Uint16Array` throws a `RangeError`. Data textures have no mip levels unless `mipmaps` is true. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) makes its ground maps with `textures.fromData`.
 
 ## Textures of render passes
 
@@ -254,7 +256,9 @@ It drops its specular intensity map first, then its specular color map, then its
 
 </details>
 
-A texture can be at most 4096 texels wide and tall, the most that every GPU path holds. On a WebGL2 device that allows less, the device's own limit applies: at least 2048 texels. `textures.maxSize` gives the limit. An image file larger than the limit throws [E1412](../errors/E1412.md) from `assets.loadTexture`, before it decodes. In development builds, `textures.fromImageBitmap` throws [E1208](../errors/E1208.md) for a larger image. A KTX2 file larger than the limit throws E1412 before it transcodes, and the message names the format and the limit. The engine never loads such a file at a smaller size.
+A texture can be at most 4096 texels wide and tall, the most that every GPU path holds. On a WebGL2 device that allows less, the device's own limit applies: at least 2048 texels. `textures.maxSize` gives the limit.
+
+An image file larger than the limit throws [E1412](../errors/E1412.md) from `assets.loadTexture`, before it decodes. In development builds, `textures.fromImageBitmap` throws [E1208](../errors/E1208.md) for a larger image. A KTX2 file larger than the limit throws [E1412](../errors/E1412.md) before it transcodes, and the message names the format and the limit. The engine never loads such a file at a smaller size.
 
 ## From texels to GPU
 

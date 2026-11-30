@@ -430,13 +430,15 @@ scene.createMesh({ mesh: box, material: cracks, position: [0, 1.5, -2], scale: [
 
 The box's z axis is the decal's direction: it points out of the surfaces that the decal marks. The maps lie across the box's x and y sides, with u along x and v along y. The box's z size sets how far into and out of a surface the decal reaches, so a deep box marks a bumpy or curved surface all over.
 
-A decal takes the standard material's values and maps. The table below lists every value a decal draws. A decal ignores the material layers (clear coat, sheen, iridescence and anisotropy), the light through the surface, the subsurface and the relief maps. They light it as they light any surface, at the place where the decal lies:
+A decal takes the standard material's values and maps. The table below lists every value a decal draws. A decal ignores the material layers (clear coat, sheen, iridescence and anisotropy), the reflection probes, the light through the surface, the subsurface and the relief maps. They light it as they light any surface, at the place where the decal lies:
 
 | Values | What they do |
 | --- | --- |
 | `map`, `color`, `opacity` | The decal's color. The map's alpha times the opacity sets how much of the decal covers the surface |
 | `metalnessRoughnessMap`, `metalness`, `roughness` | How the decal reflects light. A puddle is smooth, and scorch is rough |
 | `normalMap`, `normalScale` | Bumps of the decal, such as the edges of a crack or the grain of moss |
+| `specularIntensity`, `specularColor`, `specularIntensityMap`, `specularColorMap` | The strength and color of the decal's specular reflection, and their maps |
+| `envIntensity` | The factor of the scene environment's light on the decal |
 | `aoMap`, `aoMapIntensity`, `emissive`, `emissiveMap`, `emissiveIntensity` | Occlusion and light of the decal's own, such as glowing paint |
 | `angleFade` | The angles from the decal's direction at which it starts to fade and past which it shows nothing, in radians. Two angles from 0 to π, the first no larger than the second. The default, 60 and 80 degrees, keeps a decal on the ground from smearing up a wall |
 | `edgeFade` | The share of the box's depth, from 0 to 1, over which the decal fades toward each end along z. The default is 0.2 |
