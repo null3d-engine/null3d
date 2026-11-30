@@ -8,10 +8,7 @@ const params = new URL(import.meta.url).searchParams;
 const STILL = params.has('still');
 const ON = params.get('taa') !== '0';
 
-/** The frame at which the drag starts, and the one at which it ends. */
-const DRAG_START = 6;
-const DRAG_END = 26;
-/** Radians of yaw per frame: about a fifth of a pixel at the canvas, so fine detail shimmers. */
+/** Radians of yaw per drag step: about a fifth of a pixel at the canvas, so fine detail shimmers. */
 const STEP = 0.002;
 
 /** A floor square of side 120, with the stone repeated across it. */
@@ -93,12 +90,19 @@ export default defineSketch(({ scene, materials, geometry, textures, post, time,
 	);
 	for (let k = 0; k < 80; k++) pickets.positions.set([-3.5 + k * 0.09, 0.35, -5], k * 3);
 
+	// The page pins each drag step: it sets the camera, then captures the next published frame. A
+	// slow software GPU then cannot skip steps between captures, so every pair is one step apart.
+	const place = (step: number) => camera.setRotationEuler(-0.45, STILL ? 0 : step * STEP, 0);
+	place(0);
+	page.onMessage((type, data) => {
+		if (type !== 'step') return;
+		place(Number(data));
+		page.post('applied', Number(data));
+	});
 	const on = ON;
 	post.set({ taa: on ? { feedback: 0.98 } : false });
 	return {
 		onUpdate() {
-			const frame = Math.min(Math.max(time.frame - DRAG_START, 0), DRAG_END - DRAG_START);
-			camera.setRotationEuler(-0.45, STILL ? 0 : frame * STEP, 0);
 			page.post('frame', time.frame);
 		},
 	};
