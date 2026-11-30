@@ -197,7 +197,7 @@ The video element's own settings, such as its file format and its cross-origin r
 
 A texture with `depth` above 1 holds that many layers, up to 256, one after another in `data`. Its layers are a texture array of their own. Materials read its first layer.
 
-In development builds, data of the wrong length or type for the size and format throws [E1208](../errors/E1208.md). A production build copies a shorter array and leaves the rest of the texture as it was. A longer `Uint8Array` or `Uint16Array` throws a `RangeError`. Data textures have no mip levels unless `mipmaps` is true. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) makes its ground maps with `textures.fromData`.
+In development builds, data of the wrong length or type for the size and format throws [E1208](../errors/E1208.md). A production build copies a shorter array and leaves the rest of the texture as it was. A longer `Uint8Array`, `Uint8ClampedArray` or `Uint16Array` throws a `RangeError`, and a longer `Float32Array` writes the values that fit. Data textures have no mip levels unless `mipmaps` is true. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) makes its ground maps with `textures.fromData`.
 
 ## Textures of render passes
 

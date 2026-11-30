@@ -430,7 +430,7 @@ scene.createMesh({ mesh: box, material: cracks, position: [0, 1.5, -2], scale: [
 
 The box's z axis is the decal's direction: it points out of the surfaces that the decal marks. The maps lie across the box's x and y sides, with u along x and v along y. The box's z size sets how far into and out of a surface the decal reaches, so a deep box marks a bumpy or curved surface all over.
 
-A decal takes the standard material's values and maps. The table below lists every value a decal draws. A decal ignores the material layers (clear coat, sheen, iridescence and anisotropy), the reflection probes, the light through the surface, the subsurface and the relief maps. They light it as they light any surface, at the place where the decal lies:
+A decal takes the standard material's values and maps. The table below lists every value a decal draws. A decal ignores the material layers: clear coat, sheen, iridescence and anisotropy. It ignores the reflection probes, the light through the surface, the subsurface and the relief maps. They light it as they light any surface, at the place where the decal lies:
 
 | Values | What they do |
 | --- | --- |
