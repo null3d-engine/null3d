@@ -4,7 +4,17 @@
 // material, object and batch makers, so it reads no GPU and ships nothing.
 import { describe, expect, it } from 'bun:test';
 import { createFeatureDraw, createFeatureInstances, type FeatureDrawHost } from './feature-draws';
-import { defineFeature, type FeatureDescription } from './features';
+import { defineFeature, type FeatureDescription, type FeatureResource } from './features';
+
+/** Every scene resource that a description can name in its reads. */
+const RESOURCES: readonly FeatureResource[] = [
+	'sceneColor',
+	'sceneDepth',
+	'normals',
+	'motionVectors',
+	'history',
+	'shadowAtlas',
+];
 
 /** The vertex data of one square, which a stand-in geometry accepts. */
 const VERTICES = { positions: new Float32Array([0, 0, 0]) };
@@ -198,6 +208,17 @@ describe('createFeatureDraw', () => {
 		).toThrow('E1223');
 	});
 
+	it('refuses every scene resource read, which a draw does not bind', () => {
+		for (const resource of RESOURCES) {
+			const { host, calls } = standIns();
+			const reading = draw({ frame: 'transparent', reads: [resource] });
+			expect(() => createFeatureDraw(reading, { shader: WGSL, vertices: VERTICES }, host)).toThrow(
+				`E1223: addFeatureDraw() got the feature 'cloud' reading ["${resource}"]; a draw binds no scene resource.`,
+			);
+			expect(calls).toEqual(['fail']);
+		}
+	});
+
 	it('frees the object, the material and the vertices', () => {
 		const { host, calls } = standIns();
 		const made = createFeatureDraw(draw(), { shader: WGSL, vertices: VERTICES }, host);
@@ -274,6 +295,19 @@ describe('createFeatureInstances', () => {
 			expect(() =>
 				createFeatureInstances(draw(), { shader: WGSL, vertices: VERTICES, instances }, host),
 			).toThrow('E1223');
+	});
+
+	it('refuses every scene resource read, which a draw of many copies does not bind', () => {
+		for (const resource of RESOURCES) {
+			const { host, calls } = standIns();
+			const reading = draw({ frame: 'resolve', reads: [resource] });
+			expect(() =>
+				createFeatureInstances(reading, { shader: WGSL, vertices: VERTICES, instances: 4 }, host),
+			).toThrow(
+				`E1223: addFeatureInstances() got the feature 'cloud' reading ["${resource}"]; a draw binds no scene resource.`,
+			);
+			expect(calls).toEqual(['fail']);
+		}
 	});
 
 	it('frees the batch, the material and the shape', () => {

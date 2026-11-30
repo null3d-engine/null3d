@@ -7,7 +7,8 @@
 //
 // The shape that one instance draws is the add-on's vertices, so the adapter makes the mesh and
 // the material from the options, as the feature draw adapter does. The description places the
-// draw in the frame; this first version draws at the opaque point in the main view alone.
+// draw in the frame; this first version draws at the opaque point in the main view alone, and binds
+// no scene resource, so it refuses a description that reads one.
 
 import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
@@ -245,7 +246,9 @@ export class ComputeInstances<Wgsl extends string | CompiledWgsl = string | Comp
 /**
  * Makes the draw that `description` declares: checks the description and the capacity, builds the
  * mesh and the material, and creates the object that draws them or, on WebGL2, the instance batch
- * that the CPU fills.
+ * that the CPU fills. Throws E1223 for a description that is not a `'draw'` at `'opaque'` in the
+ * main view, for a scene resource in its reads, and for a capacity or a count that the draw cannot
+ * take.
  */
 export function createComputeInstances<const Wgsl extends string | CompiledWgsl>(
 	description: FeatureDescription,
@@ -266,6 +269,11 @@ export function createComputeInstances<const Wgsl extends string | CompiledWgsl>
 	if (views.length !== 1 || views[0] !== 'main')
 		throw invalid(
 			`got the feature '${description.name}' with the views ${JSON.stringify(views)}; an instance draw records in the main view alone.`,
+		);
+	const reads = description.reads ?? [];
+	if (reads.length > 0)
+		throw invalid(
+			`got the feature '${description.name}' reading ${JSON.stringify(reads)}; an instance draw binds no scene resource. It reads its own instances and its material's values, so leave reads out.`,
 		);
 	const { capacity, count = 0 } = options;
 	if (!Number.isInteger(capacity) || capacity < 1 || capacity > C.FEATURE_INSTANCE_MAX_CAPACITY)

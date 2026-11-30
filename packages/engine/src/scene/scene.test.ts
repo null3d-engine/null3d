@@ -25,6 +25,7 @@ import { PropertyPlayer } from './animation';
 import { Cubemap } from './background';
 import { Environment } from './environment';
 import { withCallValues } from './fake-call-values';
+import { defineFeature } from './features';
 import { FrameCameras } from './frame-cameras';
 import { propertyAnimation } from './gltf';
 import { parseGltf, readContainer } from './gltf-parse';
@@ -858,6 +859,14 @@ describe('scene.setSkyLayer', () => {
 		expect(skyLayers).toHaveLength(4);
 	});
 
+	test('a description that defineFeature made places a layer, with its empty reads', () => {
+		const { scene, skyLayers } = fakeCore();
+		const checked = defineFeature({ ...placed, views: [...placed.views], provides: ['sky'] });
+		expect(checked.reads).toEqual([]);
+		scene.setSkyLayer(checked, { wgsl: layer });
+		expect(skyLayers).toHaveLength(1);
+	});
+
 	test('a second install replaces the layer with a template of its own', () => {
 		const { scene, skyLayers } = fakeCore();
 		scene.setSkyLayer(placed, { wgsl: layer });
@@ -876,6 +885,8 @@ describe('scene.setSkyLayer', () => {
 			['kind', 'fullscreen', 'with the kind "fullscreen"; a sky layer draws'],
 			['provides', [], "with the provides []; a sky layer provides 'sky'"],
 			['views', ['main'], 'with the views ["main"]; a sky layer draws in'],
+			['reads', ['sceneDepth'], 'reading ["sceneDepth"]; a sky layer binds no scene resource.'],
+			['reads', ['history'], 'reading ["history"]; a sky layer binds no scene resource.'],
 		] as const)
 			expect(
 				thrown(() => scene.setSkyLayer({ ...placed, [key]: value } as never, options)).message,

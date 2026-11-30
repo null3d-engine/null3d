@@ -77,7 +77,7 @@ An opaque and a blended feature draw.
 
 ## The description
 
-`addFeatureDraw` reads these fields of the description. The [feature description page](features.md) gives the others: `name`, `reads`, `writes`, `outputs`, `provides` and the callbacks.
+`addFeatureDraw` reads these fields of the description. The [feature description page](features.md) gives the others: `name`, `writes`, `outputs`, `provides` and the callbacks.
 
 | Field | What a draw takes |
 | --- | --- |
@@ -86,6 +86,7 @@ An opaque and a blended feature draw.
 | `band` | `'before'`, `'normal'` or `'after'`. It places the draw against the pass's other blended objects. |
 | `order` | The place inside the band. A lower number draws first. |
 | `views` | `['main']`. The adapter refuses another view rather than drawing in the wrong one. |
+| `reads` | None. The draw binds no scene resource from its description, so a read throws E1223. Read the opaque scene's depth with the material's `sceneInputs`, as [The payload](#the-payload) says. |
 
 The frame point and the material's blending must agree. With `'opaque'`, the draw needs an `opaque` or `mask` alpha mode. With `'transparent'` or `'resolve'`, it needs the `blend` alpha mode, which is the default for those frames. A draw that names the other one throws E1223, because the engine would draw it in a pass that the description never named.
 
@@ -105,7 +106,7 @@ Geometries are shared, so the engine allocates the draw's buffers once and draws
 
 The uniforms that the add-on declares in `struct Uniforms` are the draw's payload. `uniforms` gives their first values, and `draw.setUniform(name, value)` or `draw.set(values)` changes them at any time without allocating. A uniform reaches the WGSL as `material.<name>`, in a surface function or a full shader. [Surface functions](../shaders/surface-functions.md#uniforms) gives the types and the 32-number limit.
 
-The draw also takes the material's values, such as `color`, `alphaMode`, `blending`, `depthWrite`, `doubleSided`, `map` and `sceneInputs`, with the same names and meanings as `materials.shader`. A texture that its WGSL declares comes from `textures`, as `materials.shader` takes it. `sceneInputs: ['sceneDepth']` lets a blended draw read the opaque scene's depth behind it ([Materials](materials.md#the-scene-behind-a-surface)).
+The draw also takes the material's values, such as `color`, `alphaMode`, `blending`, `depthWrite`, `doubleSided`, `map` and `sceneInputs`, with the same names and meanings as `materials.shader`. A texture that its WGSL declares comes from `textures`, as `materials.shader` takes it. `sceneInputs: ['sceneDepth']` lets a blended draw read the opaque scene's depth behind it ([Materials](materials.md#the-scene-behind-a-surface)). It is the one way that a draw reads a scene resource, and the description's `reads` stay empty.
 
 ## Where it sorts
 
@@ -154,13 +155,13 @@ values.set([...]); // four numbers of yours for each row, read as `object.values
 - The adapter places the main view alone. A scene pass and a reflection pass do not draw a feature draw, and a description that names one throws E1223.
 - A draw has one shape and one material, repeated once for each row. A scene that draws a different shape for each copy needs another hook.
 - An opaque set whose live count a compute pass writes on the GPU, such as grass that the GPU culls, needs [compute instances](feature-instances.md). Those draw at the opaque point only, so a blended set such as splats stays with this hook.
-- The feature description's `reads`, `writes`, `outputs` and `provides` stay with the [feature registry](features.md): this draw reads and writes no scene resource and provides no lighting slot.
+- The draw binds no scene resource from its description, so a description that names a read throws E1223. The description's `writes`, `outputs` and `provides` stay with the [feature registry](features.md): the draw provides no lighting slot.
 
 ## Errors
 
 | Code | Cause |
 | --- | --- |
-| E1223 | A description that the draw adapter cannot place: another kind, another frame point, another view, or an alpha mode that draws in the other pass. |
+| E1223 | A description that the draw adapter cannot place: another kind, another frame point, another view, a scene resource in `reads`, or an alpha mode that draws in the other pass. |
 | E1206 | Vertex data that makes no mesh, as `geometry.fromArrays` reports it. |
 | E1215, E1216, E1217 | WGSL that the plugin did not compile, a uniform or a texture that the WGSL does not declare, or an option that the material does not take. |
 | E1406 | The draw adapter did not download. |

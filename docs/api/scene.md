@@ -263,7 +263,7 @@ A value out of its range, `blur` on a background that is not an environment, `ro
 
 ### Sky layers
 
-`scene.setSkyLayer(description, { wgsl })` draws an add-on's own layer over the sky: the top of the sky, a second layer of clouds, an aurora or a space backdrop. The description is a [feature description](features.md): it names the feature and records at the `'background'` point, as a `'draw'`, provides `'sky'`, and draws in the `'main'`, `'scenePass'` and `'reflection'` views.
+`scene.setSkyLayer(description, { wgsl })` draws an add-on's own layer over the sky: the top of the sky, a second layer of clouds, an aurora or a space backdrop. The description is a [feature description](features.md): it names the feature and records at the `'background'` point, as a `'draw'`, provides `'sky'`, and draws in the `'main'`, `'scenePass'` and `'reflection'` views. The layer binds no scene resource, so a description that names a read throws E1223.
 
 ![Green aurora curtains over dark pines, mirrored in a frozen lake.](../images/api/scene/aurora-sky-layer.webp)
 

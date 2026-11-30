@@ -106,7 +106,9 @@ A custom material or an add-on feature can read scene resources that the frame m
 | `'normals'` | The surface normals | No pass makes them | No reader |
 | `'motionVectors'` | How far each pixel's surface moved since the last frame | The motion pass, while the motion debug view shows it | Only the motion debug view |
 
-A feature declares the inputs in its `reads` ([Add-on feature descriptions](../api/features.md#scene-resources)). The render graph then runs it after the passes that write them. No pass makes `'normals'`, so a feature that reads them gets a neutral value. No custom material, full-screen effect or add-on pass gets the motion vectors bound. A custom material declares `sceneInputs: ['sceneDepth']` and reads the depth with `sceneDepth` or `sceneDistance` ([Materials](../api/materials.md#the-scene-behind-a-surface)).
+A feature declares the inputs in its `reads` ([Add-on feature descriptions](../api/features.md#scene-resources)). The render graph then runs it after the passes that write them. Only a full-screen effect binds a read, of the scene's color and depth. Every adapter refuses a read that it does not bind with E1223, so a read of `'normals'` fails when the feature is placed.
+
+No custom material, full-screen effect or add-on pass gets the motion vectors bound. A custom material declares `sceneInputs: ['sceneDepth']` and reads the depth with `sceneDepth` or `sceneDistance` ([Materials](../api/materials.md#the-scene-behind-a-surface)).
 
 A blended material that reads the depth binds a copy of it, one texel for each pixel. The frame makes the copy after the opaque pass and before the transparent pass, so the material never samples the depth target that its own pass writes. While the copy does not exist, a draw binds one texel at the far plane and reads 0:
 

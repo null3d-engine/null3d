@@ -79,7 +79,7 @@ A description is data, apart from its callbacks. The engine can send the declara
 | `kind` | How the feature records: `'draw'`, `'compute'` or `'fullscreen'`. | Required with a frame |
 | `band` | Where the feature runs against the engine's own work: `'before'`, `'normal'` or `'after'`. | `'normal'` |
 | `order` | The feature's place inside its band. A lower number runs first. | The band's first place |
-| `reads` | The scene resources that the feature reads. | None |
+| `reads` | The scene resources that the feature reads. An adapter refuses a read that it does not bind, as [Scene resources](#scene-resources) says. | None |
 | `writes` | The scene resources that the feature writes. | None |
 | `outputs` | The textures that the feature publishes, by name, each with a neutral default. A compute pass publishes its one output as a texture that materials, effects and passes read through `textures.fromPass`. | None |
 | `provides` | The lighting slots that the feature claims. The registry keeps one owner for each slot, and no part of the engine reads the owner. | None |
@@ -124,20 +124,28 @@ A feature without an `order` takes the first place of its band, which is 0 for `
 
 ## Scene resources
 
-| Resource | Contents |
-| --- | --- |
-| `'sceneColor'` | The scene's color, before the tone curve. |
-| `'sceneDepth'` | The scene's depth. |
-| `'normals'` | The scene's surface normals. No pass makes them, so a feature that reads them gets the neutral value. |
-| `'motionVectors'` | How far each pixel's surface moved since the last frame. |
-| `'history'` | The image of an earlier frame, which a temporal effect keeps. |
-| `'shadowAtlas'` | The sun's cascades and the point and spot lights' shadow tiles. |
+A description can name six scene resources in `reads`, and only the full-screen effect binds a read. Every adapter refuses a read that it does not bind with E1223. The add-on then learns of the missing binding when it places the feature.
+
+| Resource | Contents | The adapter that binds a read of it |
+| --- | --- | --- |
+| `'sceneColor'` | The scene's color, before the tone curve. | The full-screen effect |
+| `'sceneDepth'` | The scene's depth. | The full-screen effect, when its WGSL reads the depth |
+| `'normals'` | The scene's surface normals. No pass makes them. | None |
+| `'motionVectors'` | How far each pixel's surface moved since the last frame. | None |
+| `'history'` | The image of an earlier frame, which a temporal effect keeps. | None |
+| `'shadowAtlas'` | The sun's cascades and the point and spot lights' shadow tiles. | None |
+
+The draw, instance, compute and sky-layer adapters bind no read, so their descriptions leave `reads` out:
+
+- A blended draw reads the opaque scene's depth through its material's `sceneInputs: ['sceneDepth']` ([Add-on draws](feature-draws.md#the-payload)).
+- A compute pass reads the textures of its `textures` option ([Compute passes](render.md#compute-passes)).
+- A sky layer's function reads its own input, `SkyLayerInput`.
 
 The render graph runs a feature after the passes that write the resources that it reads. It runs the readers of the resources that the feature writes after the feature. The graph keeps its order from these declarations.
 
-The first four are the scene inputs (`SceneInput`). `FeatureResource` adds `'history'` and `'shadowAtlas'` to them. Of the scene inputs, a custom material declares only `'sceneDepth'` ([Materials](materials.md#the-scene-behind-a-surface)). The engine binds a feature's reads when it places the feature in the frame.
+The first four are the scene inputs (`SceneInput`). `FeatureResource` adds `'history'` and `'shadowAtlas'` to them. Of the scene inputs, a custom material declares only `'sceneDepth'` ([Materials](materials.md#the-scene-behind-a-surface)).
 
-No pass makes a normals target, and the motion pass runs only while a reader wants the motion vectors.
+The motion pass runs only while one of the engine's own readers wants the motion vectors.
 
 ## Published outputs
 
@@ -296,11 +304,11 @@ A feature's `memory` callback runs when the engine reads the figures, which happ
 
 Adapters turn a checked description into work in the frame. Five exist:
 
-- **Draws:** [`scene.addFeatureDraw(description, options)`](feature-draws.md) draws the add-on's WGSL over its own vertices, with its uniforms, at the description's frame point. The band and order place a blended draw among the transparent pass's objects. The adapter places the main view alone.
-- **Instance draws:** [`scene.addComputeInstances(description, options)`](feature-instances.md) draws a capacity of instances from the add-on's own buffer. The count comes from the GPU on WebGPU, and from the sketch on WebGL2. The adapter places the main view alone, at the opaque point.
+- **Draws:** [`scene.addFeatureDraw(description, options)`](feature-draws.md) draws the add-on's WGSL over its own vertices, with its uniforms, at the description's frame point. The band and order place a blended draw among the transparent pass's objects. The adapter places the main view alone and binds no read.
+- **Instance draws:** [`scene.addComputeInstances(description, options)`](feature-instances.md) draws a capacity of instances from the add-on's own buffer. The count comes from the GPU on WebGPU, and from the sketch on WebGL2. The adapter places the main view alone, at the opaque point, and binds no read.
 - **Full-screen effects:** [`post.addFeatureEffect(description, options)`](feature-effects.md) runs the add-on's WGSL over the whole image, at the `'resolve'` point. The pass reads the scene's color, and its depth when the description declares it, and writes the color. The adapter draws it only while the feature is ready, and asks `ready` again when the quality changes.
 - **Compute passes:** [`render.addPass({ kind: 'compute', description, ... })`](render.md#compute-passes) runs the add-on's compute shader over a storage texture, which materials, effects and passes sample in the same frame. The adapter places the main view alone, binds no scene resource, and publishes the description's one output. A WebGL2 page runs the pass's fragment form, or the call throws.
-- **Sky layers:** [`scene.setSkyLayer(description, options)`](scene.md#sky-layers) draws the add-on's WGSL over the background, at the `'background'` point as a `'draw'`, with the `'sky'` slot and the three views. The engine places it itself, because the background draws it before the opaque objects. Its function reads the core sky's values.
+- **Sky layers:** [`scene.setSkyLayer(description, options)`](scene.md#sky-layers) draws the add-on's WGSL over the background, at the `'background'` point as a `'draw'`, with the `'sky'` slot and the three views. The engine places it itself, because the background draws it before the opaque objects. Its function reads the core sky's values, and the adapter binds no read.
 
 ## Limits
 
@@ -310,7 +318,8 @@ The descriptions serve the five adapters alone. Some kinds of add-on have no hoo
 | --- | --- |
 | Material lobes and glTF extension handlers | They are not frame features. A custom material declares its own lobe ([A material's own lobe](../shaders/surface-functions.md#a-materials-own-lobe)), and `assets.registerGltfExtension` takes a handler ([Assets](assets.md#extensions-that-add-ons-read)). |
 | Baked-data formats | They are not frame features, and no hook takes them. |
-| An effect after the tone curve, a pass in another view, and reads of the normals, motion, history or shadows | The adapters refuse them with E1223. |
+| An effect after the tone curve, and a pass in another view | The adapters refuse them with E1223. |
+| A read of the normals, the motion vectors, the history or the shadow atlas | Every adapter refuses it with E1223. Only the full-screen effect binds a read: the scene's color and depth ([Scene resources](#scene-resources)). |
 | A scene input behind a material | A custom material declares its depth input itself ([Materials](materials.md#the-scene-behind-a-surface)). |
 
 ## Checks
@@ -328,13 +337,15 @@ The descriptions serve the five adapters alone. Some kinds of add-on have no hoo
 - A budget whose four times are not above 0.
 - A GPU scope pass that `render.addPass` did not return.
 
+Each adapter then checks the fields that it reads. It throws E1223 for a description that it cannot place, such as a read that it does not bind.
+
 `FeatureRegistry.add` refuses a feature name that another feature has. It also refuses an output name that another feature publishes, a lighting slot that another feature provides, and a debug view name that another feature adds. `remove` gives those names back. A debug view name that names one of the engine's own views is refused too.
 
 ## Errors
 
 | Code | Cause |
 | --- | --- |
-| E1223 | A description that `defineFeature` or `FeatureRegistry.add` cannot take. [Checks](#checks) lists each case. |
+| E1223 | A description that `defineFeature` or `FeatureRegistry.add` cannot take, or that an adapter cannot place, such as a read that it does not bind. [Checks](#checks) lists each case. |
 
 ## Related pages
 
