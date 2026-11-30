@@ -638,10 +638,11 @@ const REPLAY = 'replay webgpu/backend.ts';
  * The staging ring's mapping moves between the ring's `take` and its `write`, and the request to
  * map its buffers again between `afterSubmit` and the backend's `submit`. With `--splats` on
  * SwiftShader's WebGPU path, the transparent pass copies its sorted instances, 307,200 bytes, in
- * every frame, and the ring takes them whenever the route timing finds it faster. Inlined, `write`
- * read 132.4 to 183.6 bytes per frame against its own 96, and `submit` 113.9 to 196.5 against its
- * own 32. With the browser's inlining off, `take` read 24.0, `write` 26.0, `afterSubmit` 83.0 and
- * `submit` 0.0, each inside its own budget. Their callers' budgets are the sums.
+ * every frame, and the ring takes them whenever the route timing finds it faster. On clean
+ * main, 3 of 3 runs failed: `write` read 132.4 to 183.6 bytes per frame against its own 96,
+ * and `submit` 113.9 to 175.3 against its own 32. With the browser's inlining off, `take` read
+ * 24.0, `write` 26.0, `afterSubmit` 83.0 and `submit` 0.0, each inside its own budget. The
+ * callers' budgets are the sums.
  *
  * A task's call moves the same way on the sketch worker. The wind's `send` holds its `then` record
  * where the browser keeps it apart, and `ask` holds it where the browser inlines `send`: CI's runs
