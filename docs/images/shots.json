@@ -348,7 +348,7 @@
 		"source": "reference",
 		"images": ["webgpu/demo-forest.png"],
 		"alt": "A dense mixed forest at golden hour, under a cloudy sky.",
-		"caption": "What you see. The levels view beside it shows what the engine picks.",
+		"caption": "The levels of detail demo. [See the levels](#see-the-levels) shows how to view the level that the engine picks.",
 		"files": ["examples/forest/", "tests/image/references/chrome-real-gpu/webgpu/demo-forest.png"],
 		"verdict": "shots-concepts__lod.md"
 	},

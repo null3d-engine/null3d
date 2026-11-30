@@ -1,7 +1,7 @@
 ---
 id: concepts/post-processing
 title: The post-processing chain
-summary: "HDR scene color, ambient occlusion and screen-space reflections at half size, custom effects, depth of field with near and far fields, bloom through a chain of mip levels, automatic exposure from a meter on the GPU, an outline mask, and the final pass for the vignette, tone mapping, FXAA, outlines, color grading and dithering, in two steps once the render scale can drop below the whole canvas; still views that blend and then rest the GPU."
+summary: "The passes after the scene: ambient occlusion, reflections, custom effects, depth of field, bloom, exposure, outlines and the final pass's tone mapping."
 ---
 
 # The post-processing chain

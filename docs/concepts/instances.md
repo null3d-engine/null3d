@@ -61,6 +61,8 @@ export default defineSketch(({ scene, geometry, materials }) => {
 
 `count` is the batch's capacity, which never changes. All rows draw at first. A new batch computes every row in its first frame, so rows that you write before that frame need no mark.
 
+`scene.createInstances(prefab, count, options)` draws many copies of a whole model that `assets.loadGltf` loaded. It takes no material, and makes one batch for each mesh of the model. The batches share one set of rows, so each row places a whole copy. [Models and copies](../api/scene.md#models-and-copies) shows it.
+
 ## The row arrays
 
 | Array | Floats per row | What each row holds | A new row holds |
@@ -73,6 +75,8 @@ export default defineSketch(({ scene, geometry, materials }) => {
 | `ranges` | 2 | A start and an end distance, with `ranges: true` only | 0 and infinity |
 
 Row `i` starts at index `i * 3` in an array of 3 floats per row, and at `i * 4` in an array of 4. Rows have no parent, so each position is in world space, relative to the batch's `origin`. Far from the world's origin, give the batch an origin near its rows, so their 32-bit positions stay small and precise.
+
+Write the `ranges` array at setup. On WebGPU, the GPU's culling reads it when the engine rebuilds its draw tables, which `setDrawRange` and a new object or batch cause. So a later write may not show until then. Row `i` starts at index `i * 2`.
 
 The arrays are `Float32Array` views of engine memory. The engine's memory can grow when the scene grows: new meshes, batches, materials and lights, and textures made or updated from data. In the single-threaded build, growth empties every older view, and a write to an empty view does nothing. So read the arrays from the batch each time you use them, such as at the start of `onUpdate`. Do not keep them from the setup. A read allocates nothing while the memory keeps its size.
 
@@ -177,7 +181,9 @@ Keep each row's own data, such as a velocity, in your own typed arrays in the sa
 
 ## Culling
 
-Each row has its own bounding sphere: its center is the row's position, and its radius is the mesh's radius times the row's largest scale. A vertex shader that moves rows far from their origins, as traffic along a lane does, needs `setBoundingRadius(r)`. Without it, the engine culls rows that are still on the screen. The call rebuilds the engine's draw tables, so make it at setup. [Culling](culling.md#how-each-path-culls) explains how each GPU path culls.
+Each row has its own bounding sphere. Its center is the mesh's own center (`mesh.center`), moved by the row's transform, and its radius is the mesh's radius times the row's largest scale. A vertex shader that moves rows far from their origins, as traffic along a lane does, needs `setBoundingRadius(r)`. Without it, the engine culls rows that are still on the screen. The call rebuilds the engine's draw tables, so make it at setup. [Culling](culling.md#how-each-path-culls) explains how each GPU path culls.
+
+`batch.setFrustumCulled(false)` turns culling off for a batch, so every row draws in every view. It suits a batch whose own count decides what draws, such as an add-on's. A change recomputes every row, so make it at setup.
 
 <details>
 <summary>Technical details: how rows are culled</summary>
@@ -196,6 +202,8 @@ Each row has its own bounding sphere: its center is the row's position, and its 
 The engine groups what it draws by mesh and material. Objects from `scene.createMesh` and batch rows that share a mesh and a material draw together. They share instanced or indirect draws. So 500 crates from `createMesh` with one mesh and one material draw as cheaply as a batch of 500 rows. Some groups split:
 
 - On WebGPU, an object with bounds of its own from `setBounds` draws apart from the others.
+- On WebGPU, an object with a level bias of its own from `setLevelBias` draws apart in the same way.
+- On WebGPU, each object that the skinning pass skins or that has morph targets draws apart. Its pose gives it bounds of its own ([Skinned meshes](../api/animation.md#skinned-meshes) and [Morph targets](../api/animation.md#morph-targets)).
 - Objects that are never culled draw apart from the culled ones, in a group of their own for each mesh and material.
 - Objects and rows that receive shadows draw with other pipelines than those that do not, so they draw apart from them.
 - On WebGL2, the rows of a dynamic batch and of a static batch at rest draw apart from objects with the same mesh and material.
@@ -210,27 +218,15 @@ The difference is the sketch's own work on the CPU:
 | Hierarchy | Parents and children | None: each row is in world space |
 | Identity | A name and a handle each | A row number |
 
-Some calls change the scene's structure. The next frame then rebuilds the engine's draw tables, which costs more than a normal frame. These calls rebuild:
-
-- creating or destroying a batch or an object of any kind, lights included
-- `setMaterial`, `setMesh`, `setParent`, `setDynamic`, `setBounds`, `setFrustumCulled`, `setCastShadows` and `setReceiveShadows`, on an object or a batch
-- `texture.destroy()`, and `texture.update()` with an image of another size
-- turning shadows on or off
-- in development builds, a new [debug view](../api/debug.md)
-
-They rebuild even when the value does not change, apart from a batch's `setCastShadows` and `setReceiveShadows`. These never rebuild the tables:
-
-- transform setters and row writes
-- `setVisible`, `setLayers`, `setActiveCount` and `setRenderOrder`
-- the other setters of lights and cameras, and `material.set`
+Some calls change the scene's structure. The next frame then rebuilds the engine's draw tables, which costs more than a normal frame. Creating or destroying a batch or an object rebuilds them, and so do a batch's `setDrawRange` and `setBoundingRadius`. A batch's `setCastShadows`, `setReceiveShadows` and `setOccluder` rebuild them when the value changes. Row writes, `setActiveCount` and `setLayers` never rebuild. [Objects during play](../guides/performance.md#objects-during-play) lists what each call costs, and which calls rebuild.
 
 So create batches in the setup, and pool rows during play instead of creating batches.
 
 ## Limits
 
 - Every row of a batch casts and receives shadows alike: give `castShadows` and `receiveShadows` to `createInstances`, or call `batch.setCastShadows(true)` and `batch.setReceiveShadows(true)`. Both are false by default. [Shadows](shadows.md) explains them. Sprite, point and line batches take no shadows.
-- An engine holds up to 512 instance batches, sprite, point and line batches included. One more throws [E1102](../errors/E1102.md).
-- Every row counts toward the device's limit of objects and instance rows, whether it draws or not. `engine.capabilities.maxInstances` gives the limit. The places in the scene's object tables count toward it too, used or not. They start at 1,024 and double as the scene grows. So the batches of a scene hold at most the limit less those places. A `createInstances` call that would pass it throws [E1501](../errors/E1501.md).
+- An engine holds up to 512 instance batches, sprite, point and line batches included. One more throws [E1102](../errors/E1102.md). A batch of a model takes one batch for each of its meshes.
+- Every row counts toward the device's limit of objects and instance rows, whether it draws or not. `engine.capabilities.maxInstances` gives the limit. Each batch of a model counts its rows, so 1,000 copies of a model of five meshes count 5,000 rows. The places in the scene's object tables count toward the limit too, used or not. They start at 1,024, or at one more than `expectedObjects` when `createEngine` sets it ([Engine options](../api/engine.md#options)). They double as the scene grows. So the batches of a scene hold at most the limit less those places. A `createInstances` call that would pass it throws [E1501](../errors/E1501.md).
 - Each row takes about 210 bytes of engine memory, or about 300 with colors or values. When the engine cannot get more memory, `createInstances` throws [E1109](../errors/E1109.md). Rows with colors or values also take 32 bytes each of GPU memory.
 - On WebGL2 the limit follows the largest texture the device allows. A device whose textures reach only 2,048 pixels, the least that WebGL2 allows, draws 1,048,576. That leaves 1,047,552 rows for batches beside a scene of up to 1,023 objects. [GPU tiers and backends](backends.md#the-portable-budget) gives the numbers.
 - Development builds warn once in the console when a scene passes the number that every device of its GPU path draws. On WebGPU that is 2,097,152, the most that devices with WebGPU's default limits draw. On WebGL2 it is 1,048,576. The engine picks the GPU path for each device, so test a scene past 1,048,576 on both paths.
@@ -317,8 +313,9 @@ An add-on can give the engine rows that arrive in pieces, such as the chunks of 
 1. `const writer = await batch.createChunkRows()` makes the writer. Its code loads on first use.
 2. `writer.reserve(count)` makes room for `count` chunks. Call it again when the cloud gets more chunks.
 3. `writer.write(slot, chunk)` stores one chunk when it arrives. Do not call it in a frame.
-4. `writer.pack(counts)`, in each frame where the chosen rows change, takes one count for each slot. It writes the first `counts[slot]` rows of each chunk into the batch, in slot order, sets the batch's active count and returns that count.
-5. `writer.destroy()` frees the chunks.
+4. `writer.pack(counts)`, in each frame where the chosen rows change, takes one count for each slot. It writes the first `counts[slot]` rows of each chunk into the batch, in slot order, sets the batch's active count and returns that count. Rows past the batch's capacity are left out with no error, so size the batch for the most rows that a frame packs.
+5. `writer.forget(slot)` drops one chunk, so it takes no row.
+6. `writer.destroy()` frees the chunks.
 
 The batch must own its rows' transforms. A part of a model, or a sprite or line batch, takes no chunked rows.
 

@@ -37,14 +37,14 @@ Each frame's values have a slot of their own. `buffer.frame` is a view of these 
 | --- | --- | --- |
 | 0 | The buffer's time in seconds. | The sketch, or the core's emitter. |
 | 1 | How many records from the first the draw reads. | The sketch, or the core's emitter. |
-| 2 | The first record that still counts from the old time base. | The core's emitter, when it moves the time base. |
-| 3 | The seconds to take off the birth times of those records. | The core's emitter, when it moves the time base. |
+| 2 | The first record that still counts from the old time base. | The core's emitter or the sketch, when it moves the time base. |
+| 3 | The seconds to take off the birth times of those records. | The core's emitter or the sketch, when it moves the time base. |
 | 4 | The wind texture's number. | `setWind`. |
 
 <details>
 <summary>Technical details: how the time base moves</summary>
 
-Birth times are 32-bit floats, so their precision falls as the buffer's clock grows. A buffer that runs for hours moves its time base. It rewrites the birth times at their new times and tells the shader how far that move has reached. The call `shiftRecords(from, to, seconds)` takes whole seconds off the birth times of rows `from` to `to`. That moves the time that they count from. An emitter does this after 1,024 seconds.
+Birth times are 32-bit floats, so their precision falls as the buffer's clock grows. Moving the time base rewrites the birth times on the new base, and `frame[2]` tells the shader how far that move has reached. The shader takes `frame[3]` off the birth time of each record from `frame[2]` up. So a record that the move has not reached still draws at its right age. The call `shiftRecords(from, to, seconds)` takes whole seconds off the birth times of rows `from` to `to`, and marks those rows for the next upload. The core's emitter moves its base after 1,024 seconds, by the seconds since the old base less its longest lifetime and one second, rounded down. It moves 16,384 records in each frame, so no frame uploads every record.
 
 </details>
 
@@ -137,6 +137,22 @@ Call `writeRecords(block, count, first)` to write many births in one call. The b
 
 The engine packs the records and marks them, so the sketch's loop fills the block and the call writes it. Pass a block that stays the same size from frame to frame, which keeps the engine's room for it.
 
+### Long runs
+
+Birth times are 32-bit floats, so their precision falls as the buffer's time grows. The core's emitter moves its time base by itself. A sketch that writes its own records moves its own, after about 1,024 seconds. The fountain example above does not, so its particles lose precision in a long run.
+
+To move the base, pick whole seconds `S`, at most `frame[0]` less the longest lifetime. A small buffer moves it in one frame, after the frame's births:
+
+1. Call `buffer.shiftRecords(0, count, S)`, where `count` is `frame[1]`.
+2. From then on, take `S` off the time that you write in `frame[0]` and in each birth.
+
+A large buffer spreads the move over frames, so no frame uploads every record:
+
+1. Set `frame[3]` to `S` and `frame[2]` to 0. Take `S` off `frame[0]` from then on.
+2. In each frame, call `shiftRecords(frame[2], end, S)` for a share of the records, then set `frame[2]` to `end`.
+3. A birth that you write at a row at or past `frame[2]` counts from the old base: add `S` to its time.
+4. When `frame[2]` reaches the count, set `frame[2]` and `frame[3]` to 0.
+
 ## Layout in practice
 
 The records are one table, with a row for each particle that the buffer holds at once. An index from 0 to `capacity - 1` names a row. The buffer keeps no list of live particles. The shader reads each record's birth time and lifetime, so a particle draws nothing before its birth and nothing after its death.
@@ -199,7 +215,7 @@ A frame's upload therefore grows with the births it writes. The number of partic
 - The engine's memory holds 32 bytes for each record, and the GPU holds a copy of the same bytes. A buffer that cannot get its memory throws [E1109](../errors/E1109.md).
 - The count is rounded down to a whole number, at most the capacity. A count that is not finite, or that is 0 or less, draws nothing.
 - The lifetime is a 16-bit float with about three digits of precision, rounded down. One above 65,504 seconds stores as 65,504. One below about 0.00003 seconds stores as zero, so the particle never draws.
-- Birth times are 32-bit floats, so their precision falls as the buffer's clock grows. A buffer that runs for hours moves its time base ([technical details](#what-the-buffer-holds)).
+- Birth times are 32-bit floats, so their precision falls as the buffer's time grows. The core's emitter moves its time base by itself. A sketch that writes its own records moves its own after about 1,024 seconds, as [Long runs](#long-runs) shows. The fountain example does not.
 - A buffer with a map draws nothing in a frame where the map's image is not yet on the GPU.
 - The `softness` value fades particles out over that distance, in meters, where they near the surfaces behind them ([Soft particles](../api/particles.md#soft-particles)). A value above 0 makes the camera copy its opaque depth in each frame, which is one full-screen pass. The Low preset turns soft particles off. The [particles demo](https://github.com/null3d-engine/null3d/tree/main/examples/particles) sets a softness of 0.25 on its campfire flames, so they meet the ground softly.
 - The particles cast no shadow and lights do not light them. A raycast against the object tests its one triangle at the origin, which has no area, so it never hits a particle.

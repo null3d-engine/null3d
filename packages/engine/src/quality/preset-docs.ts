@@ -35,6 +35,11 @@ export type AnySettingName = keyof typeof ALL_SETTINGS;
 interface SettingDocs<T> {
 	/** The setting's name in the preset table. */
 	label: string;
+	/**
+	 * The docs page and heading that explain the setting, as a path from the docs folder with an
+	 * anchor, such as `concepts/shadows.md#update-rates`. The table links the setting's name to it.
+	 */
+	page: string;
 	/** A value as the table prints it. Without it, the table prints the value as it is. */
 	print?: (value: T) => string;
 }
@@ -46,78 +51,143 @@ const everyNth = (frames: number) =>
 	frames === 1 ? 'every frame' : `every ${ordinals[frames] ?? `${frames}th`} frame`;
 
 /**
- * Each setting's name in the preset table, and how the table prints its values, in the order of
- * the table's rows.
+ * Each setting's name in the preset table, the page that explains it, and how the table prints its
+ * values, in the order of the table's rows.
  */
 export const SETTING_DOCS: {
 	[K in AnySettingName]: SettingDocs<(typeof ALL_SETTINGS)[K]['presets'][number]>;
 } = {
 	maxPixelRatio: {
 		label: 'Pixel ratio cap',
+		page: 'concepts/quality-presets.md#pixel-ratio-cap',
 		print: (value) => (value === Number.POSITIVE_INFINITY ? 'none' : String(value)),
 	},
-	minRenderScale: { label: 'Lowest render scale' },
-	maxRenderScale: { label: 'Highest render scale' },
+	minRenderScale: {
+		label: 'Lowest render scale',
+		page: 'concepts/quality-presets.md#dynamic-resolution',
+	},
+	maxRenderScale: {
+		label: 'Highest render scale',
+		page: 'concepts/quality-presets.md#dynamic-resolution',
+	},
 	antialias: {
 		label: 'Anti-aliasing',
+		page: 'concepts/quality-presets.md#anti-aliasing',
 		print: (value) => ({ none: 'none', fxaa: 'FXAA', msaa: 'MSAA 4x' })[value],
 	},
-	momentTransparency: { label: 'Moment transparency', print: yesNo },
-	shadowCascades: { label: 'Shadow cascades' },
-	shadowMapSize: { label: 'Shadow map size in texels' },
-	shadowFilter: { label: 'Shadow filter', print: (value) => `${value} x ${value} texels` },
-	farCascadeInterval: { label: 'Far cascade updates', print: everyNth },
-	followMovingCasters: { label: 'Far cascades follow moving casters', print: yesNo },
-	farAnimationInterval: { label: 'Far-animation updates', print: everyNth },
+	momentTransparency: {
+		label: 'Moment transparency',
+		page: 'concepts/quality-presets.md#moment-transparency',
+		print: yesNo,
+	},
+	shadowCascades: { label: 'Shadow cascades', page: 'concepts/shadows.md#settings' },
+	shadowMapSize: { label: 'Shadow map size in texels', page: 'concepts/shadows.md#settings' },
+	shadowFilter: {
+		label: 'Shadow filter',
+		page: 'concepts/shadows.md#filtering',
+		print: (value) => `${value} x ${value} texels`,
+	},
+	farCascadeInterval: {
+		label: 'Far cascade updates',
+		page: 'concepts/shadows.md#update-rates',
+		print: everyNth,
+	},
+	followMovingCasters: {
+		label: 'Far cascades follow moving casters',
+		page: 'concepts/shadows.md#update-rates',
+		print: yesNo,
+	},
+	farAnimationInterval: {
+		label: 'Far-animation updates',
+		page: 'api/animation.md#crowds',
+		print: everyNth,
+	},
 	shadowCascadeBlend: {
 		label: 'Blend between shadow cascades',
+		page: 'concepts/shadows.md#blending-between-cascades',
 		print: (value) => `${Math.round(Number(value) * 100)}% of each cascade`,
 	},
-	castShadows: { label: 'Sun cast shadows', print: yesNo },
-	shadowTiles: { label: 'Spot and point light shadow tiles' },
-	shadowTileSize: { label: 'Shadow tile size in texels' },
-	heroTileSize: { label: 'Hero shadow tile size in texels' },
-	pointLightShadows: { label: 'Point light shadows', print: yesNo },
-	bloomSize: { label: "Bloom's largest level in texels on the short side" },
-	bloom: { label: 'Bloom', print: yesNo },
+	castShadows: {
+		label: 'Sun cast shadows',
+		page: 'concepts/quality-presets.md#the-lowest-quality-tier',
+		print: yesNo,
+	},
+	shadowTiles: {
+		label: 'Spot and point light shadow tiles',
+		page: 'concepts/shadows.md#which-lights-get-tiles',
+	},
+	shadowTileSize: {
+		label: 'Shadow tile size in texels',
+		page: 'concepts/shadows.md#which-lights-get-tiles',
+	},
+	heroTileSize: {
+		label: 'Hero shadow tile size in texels',
+		page: 'concepts/shadows.md#a-hero-shadow',
+	},
+	pointLightShadows: {
+		label: 'Point light shadows',
+		page: 'concepts/shadows.md#spot-and-point-light-shadows',
+		print: yesNo,
+	},
+	bloomSize: {
+		label: "Bloom's largest level in texels on the short side",
+		page: 'concepts/post-processing.md#the-size-of-the-base',
+	},
+	bloom: {
+		label: 'Bloom',
+		page: 'concepts/post-processing.md#bloom',
+		print: yesNo,
+	},
 	aoScale: {
 		label: 'Ambient occlusion',
+		page: 'concepts/post-processing.md#where-ambient-occlusion-draws',
 		print: (value) =>
 			({ 0: 'off', 0.25: 'quarter resolution', 0.5: 'half resolution' })[Number(value)] ?? '',
 	},
 	contactShadowSteps: {
 		label: 'Contact shadows',
+		page: 'concepts/shadows.md#contact-shadows',
 		print: (value) => (Number(value) > 0 ? `${value} steps at half resolution` : 'off'),
 	},
 	dofSamples: {
 		label: 'Depth of field',
+		page: 'concepts/post-processing.md#where-depth-of-field-draws',
 		print: (value) => (Number(value) > 0 ? `${value} taps at half resolution` : 'off'),
 	},
 	subsurfaceSamples: {
 		label: 'Subsurface blur of skin',
+		page: 'api/materials.md#light-under-the-surface',
 		print: (value) => (Number(value) > 0 ? `${value} taps each way` : 'off'),
 	},
 	ssrScale: {
 		label: 'Screen-space reflections',
+		page: 'concepts/post-processing.md#where-screen-space-reflections-draw',
 		print: (value) =>
 			({ 0: 'off', 0.25: 'quarter resolution', 0.5: 'half resolution' })[Number(value)] ?? '',
 	},
-	ssrSteps: { label: 'Screen-space reflection steps per ray' },
+	ssrSteps: {
+		label: 'Screen-space reflection steps per ray',
+		page: 'concepts/post-processing.md#where-screen-space-reflections-draw',
+	},
 	bounceRays: {
 		label: 'Screen-space bounce light',
-		print: (value) => (Number(value) > 0 ? `${value} rays each way` : 'off'),
+		page: 'concepts/post-processing.md#screen-space-bounce-light',
+		print: (value) => (Number(value) > 0 ? `${value} rays per texel` : 'off'),
 	},
 	exposureMeter: {
 		label: "Automatic exposure's meter",
+		page: 'concepts/post-processing.md#where-the-meter-runs',
 		print: (value) =>
 			value === 'histogram' ? 'histogram on WebGPU, else 16 x 16 cells' : '16 x 16 cells',
 	},
 	fogSlices: {
 		label: 'Volumetric fog',
+		page: 'concepts/lighting.md#volumetric-fog',
 		print: (value) => (Number(value) > 0 ? `${value} slices` : 'off, sun glow only'),
 	},
 	reflectionScale: {
 		label: 'Reflection passes',
+		page: 'api/render.md#reflection-passes',
 		print: (value) =>
 			({ 0.25: 'quarter resolution', 0.5: 'half resolution', 1: 'full resolution' })[
 				Number(value)
@@ -125,51 +195,116 @@ export const SETTING_DOCS: {
 	},
 	probeSize: {
 		label: 'Reflection probe maps',
+		page: 'concepts/lighting.md#cost-of-probes',
 		print: (value) => `${value} x ${value}`,
 	},
-	areaLights: { label: 'Area lights per frame' },
-	lightFit: { label: 'Depth-fitted light clusters (WebGPU)', print: yesNo },
+	areaLights: { label: 'Area lights per frame', page: 'api/lights.md#area-lights' },
+	lightFit: {
+		label: 'Depth-fitted light clusters (WebGPU)',
+		page: 'concepts/lighting.md#clustered-forward-shading',
+		print: yesNo,
+	},
 	lodThreshold: {
 		label: 'Level of detail threshold',
+		page: 'concepts/lod.md#how-the-engine-picks-a-level',
 		print: (value) => (Number(value) > 0 ? `${value} px` : 'base levels only'),
 	},
 	lodShadowThreshold: {
 		label: 'Level of detail threshold in shadows',
+		page: 'concepts/lod.md#shadows',
 		print: (value) =>
 			Number(value) > 0 ? `${value} texel${Number(value) === 1 ? '' : 's'}` : 'base levels only',
 	},
-	lodFade: { label: 'Distance band fades', print: yesNo },
+	lodFade: {
+		label: 'Distance band fades',
+		page: 'concepts/lod.md#fading-between-levels',
+		print: yesNo,
+	},
 	physicalSky: {
 		label: 'Physical sky',
+		page: 'api/scene.md#the-physical-sky',
 		print: (value) => (value ? 'from its tables' : 'the analytic sky stands in'),
 	},
 	cloudSteps: {
 		label: 'Cloud march steps',
+		page: 'api/scene.md#environments-cube-maps-and-the-sky',
 		print: (value) => (Number(value) === 0 ? 'flat layer' : String(value)),
 	},
-	governor: { label: 'Frame-budget governor', print: (value) => (value ? 'on' : 'off') },
-	governorLevels: { label: 'Governor raises the level threshold', print: yesNo },
-	depthPrepass: { label: 'Depth prepass', print: yesNo },
-	gpuOcclusion: { label: 'GPU occlusion culling (WebGPU)', print: yesNo },
-	morphTargets: { label: 'Morph targets per object on WebGL2' },
-	softwareOcclusion: { label: 'Software occlusion culling (WebGL2)', print: yesNo },
-	parallax: { label: 'Parallax occlusion mapping', print: yesNo },
-	softParticles: { label: 'Soft particles', print: yesNo },
-	maxAnisotropy: { label: 'Anisotropic filtering cap', print: (value) => `${value}x` },
+	governor: {
+		label: 'Frame-budget governor',
+		page: 'concepts/quality-presets.md#the-frame-budget-governor',
+		print: (value) => (value ? 'on' : 'off'),
+	},
+	governorLevels: {
+		label: 'Governor raises the level threshold',
+		page: 'concepts/quality-presets.md#the-frame-budget-governor',
+		print: yesNo,
+	},
+	depthPrepass: {
+		label: 'Depth prepass',
+		page: 'concepts/quality-presets.md#the-depth-prepass',
+		print: yesNo,
+	},
+	gpuOcclusion: {
+		label: 'GPU occlusion culling (WebGPU)',
+		page: 'concepts/culling.md#gpu-occlusion-culling-on-webgpu',
+		print: yesNo,
+	},
+	morphTargets: {
+		label: 'Morph targets per object on WebGL2',
+		page: 'api/animation.md#morph-targets',
+	},
+	softwareOcclusion: {
+		label: 'Software occlusion culling (WebGL2)',
+		page: 'concepts/culling.md#software-occlusion-culling-on-webgl2',
+		print: yesNo,
+	},
+	parallax: {
+		label: 'Parallax occlusion mapping',
+		page: 'api/materials.md#relief',
+		print: yesNo,
+	},
+	softParticles: {
+		label: 'Soft particles',
+		page: 'api/particles.md#soft-particles',
+		print: yesNo,
+	},
+	maxAnisotropy: {
+		label: 'Anisotropic filtering cap',
+		page: 'concepts/quality-presets.md#texture-filtering-and-uploads',
+		print: (value) => `${value}x`,
+	},
 	uploadBytesPerFrame: {
 		label: 'Texture uploads per frame',
+		page: 'concepts/quality-presets.md#texture-filtering-and-uploads',
 		print: (value) => `${value / MIB} MiB`,
 	},
-	maxLights: { label: 'Point and spot lights per frame' },
-	maxLightsPerCluster: { label: 'Lights per cluster' },
-	textureMemoryMiB: { label: 'Texture memory budget', print: (value) => `${value} MiB` },
-	memoryMaximumMiB: { label: 'Engine memory maximum', print: (value) => `${value} MiB` },
+	maxLights: {
+		label: 'Point and spot lights per frame',
+		page: 'concepts/lighting.md#clustered-forward-shading',
+	},
+	maxLightsPerCluster: {
+		label: 'Lights per cluster',
+		page: 'concepts/lighting.md#clustered-forward-shading',
+	},
+	textureMemoryMiB: {
+		label: 'Texture memory budget',
+		page: 'concepts/quality-presets.md#texture-memory',
+		print: (value) => `${value} MiB`,
+	},
+	memoryMaximumMiB: {
+		label: 'Engine memory maximum',
+		page: 'api/engine.md#memory',
+		print: (value) => `${value} MiB`,
+	},
 };
 
 /** A row of the preset table as the docs print it. */
 export interface SettingRow {
 	name: AnySettingName;
 	label: string;
+	/** The docs page and heading that explain the setting, from the docs folder. */
+	page: string;
 	/** Each preset's value in words, from Low to Ultra, with WebGL2's own where it differs. */
 	values: string[];
 	changes: SettingChange;
@@ -187,6 +322,7 @@ export function settingRows(): SettingRow[] {
 		return {
 			name,
 			label: docs.label,
+			page: docs.page,
 			values: setting.presets.map((value, preset) => {
 				const webgl2 = setting.webgl2?.[preset] ?? value;
 				return webgl2 === value
