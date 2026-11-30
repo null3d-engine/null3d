@@ -113,11 +113,11 @@ Colors that you set in the scene's units take the exposure too: a background col
 
 A scene can hold hundreds of point, spot and area lights, but a surface only needs the few whose ranges reach it. The engine therefore cuts the camera's view into clusters. The screen splits into 16 tiles across and 9 up, and the depth splits into 24 slices. Slices grow with distance. Near the camera, where each meter covers more of the screen, slices are thin.
 
-On WebGPU at Medium and above, the slices fit the depth that the surfaces in view span. A small compute pass after the opaque pass samples the depth sparsely and keeps the nearest and farthest surface. The next frame fits its slices to that range, so a slice covers a shorter part of the view and lists fewer lights.
+On WebGPU at Medium and above, the quality setting `lightFit` fits the slices to the depth that the surfaces in view span ([Quality presets](quality-preset-tables.md#settings-of-each-preset)). A small compute pass after the opaque pass samples the depth sparsely and keeps the nearest and farthest surface. The next frame fits its slices to that range, so a slice covers a shorter part of the view and lists fewer lights.
 
 The first slice still starts at the near plane. The last still ends where the farthest light ends. A surface outside the measured range therefore keeps every light that reaches it. Low keeps the CPU's slicing, from the near plane to the farthest light's end. WebGL2 keeps that slicing at every preset.
 
-Each frame the engine lists, for each cluster, the lights whose range spheres reach it. Each pixel of a standard material then finds its cluster and loops over that cluster's lights alone. The test is conservative: a cluster may list a light that ends just before it, but never misses a light that reaches it. Each light fades smoothly to nothing at its range, so a listed light that does not reach a pixel adds nothing.
+Each frame the engine lists, for each cluster, the lights whose range spheres reach it. Each pixel of a standard material then finds its cluster and loops over that cluster's lights alone. Within the caps, the test is conservative. A cluster may list a light that ends just before it, but never misses a light that reaches it. Each light fades smoothly to nothing at its range, so a listed light that does not reach a pixel adds nothing.
 
 ```mermaid
 flowchart LR
@@ -143,7 +143,7 @@ The engine shades each surface in the pass that draws it. A deferred renderer wo
 - Forward shading works with MSAA directly, where deferred shading needs extra passes.
 - Transparent surfaces use the same lighting code as opaque ones.
 
-Both GPU paths light a scene the same way. WebGPU reads the lists from storage buffers, and WebGL2 from small data textures. The camera lists up to 1,024 lights in a frame, the ones nearest to it. Each cluster lists up to 128. Of those, the quality preset's `areaLights` caps the rectangle and tube lights, which cost more per pixel. [Performance guide](../guides/performance.md#point-and-spot-lights) gives the cost of lights. The [300 drones, each with its own point light](https://github.com/null3d-engine/null3d/tree/main/examples/math) fly over a landing pad at dusk.
+Both GPU paths light a scene the same way. WebGPU reads the lists from storage buffers, and WebGL2 from small data textures. The camera lists up to 1,024 lights in a frame, the ones nearest to it. Each cluster lists up to 128. The clusters share an index list of 65,536 entries. Past it, or past 128 lights in a cluster, a cluster keeps the lights that come first in the list. Clusters further from the camera lose lights first. Give large-range lights smaller ranges. Of those lights, the quality preset's `areaLights` caps the rectangle and tube lights, which cost more per pixel. [Performance guide](../guides/performance.md#point-and-spot-lights) gives the cost of lights. The [300 drones, each with its own point light](https://github.com/null3d-engine/null3d/tree/main/examples/math) fly over a landing pad at dusk.
 
 ## Lights as objects
 
@@ -219,9 +219,20 @@ Each frame moves the cells' sample points a little, and blends each cell's light
 
 The fog of the section above stays as it is: it dims each surface and mixes in the fog's color. The grid only adds the light that the sun and the lamps scatter toward the camera, and while it draws it replaces the sun glow. Past the grid's `distance`, the fog scatters the sun's light without shadows, in a closed formula, so no edge shows where the grid ends.
 
+The grid lights the camera's view. Scene passes and reflection passes draw the fog with its sun glow and no rays.
+
 The quality setting `fogSlices` sets the grid: 32 slices with 64 cells on the canvas's short side on Medium, 64 slices with 96 on High, and 96 slices with 128 on Ultra. On Low it is 0, and the fog keeps its sun glow, at no cost. The frame-budget governor's last step halves the slices that each frame draws. While the fog is not volumetric, nothing of it runs or downloads.
 
 Surfaces that blend or let light through, such as water and glass, draw before the apply step. They take the lit fog of the whole line of sight to the opaque surface behind them. The [light shafts demo](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts) shows volumetric fog at dusk, with sun rays between the trunks and a glowing cone from each lantern.
+
+<details>
+<summary>Technical details: what the volumetric fog keeps</summary>
+
+The grid keeps two `rgba16float` textures of its size, one for each of the last two frames. The sum step makes two more of the same size each frame. Each texel takes 8 bytes. The apply step adds an `rgba16float` target at the render size, 8 bytes a pixel.
+
+At 1080p the four grid textures take about 7 MB on Medium, 34 MB on High and 90 MB on Ultra. The apply target adds about 17 MB. A lower render scale leaves the grid whole.
+
+</details>
 
 ## Environment maps
 
@@ -292,6 +303,7 @@ A material's `envIntensity` scales the environment's light on that material alon
 - A map of the default size takes 2 MB of GPU memory. The scene draws without an environment until its map is on the GPU.
 - The environment is a value of each frame, not a build of the shaders. So setting one builds no pipeline.
 - On WebGL2 a custom material can use only the texture units that the lighting leaves; the engine refuses one with too many with [E1209](../errors/E1209.md). WebGPU has no such limit.
+- On WebGL2 a standard material samples at most six maps; [Textures](../api/textures.md) says which it drops past that.
 
 <details>
 <summary>Technical details: download sizes, memory and timings</summary>
@@ -307,7 +319,7 @@ A material's `envIntensity` scales the environment's light on that material alon
   Each stage takes about 1 ms of GPU time on a MacBook Pro. The scene draws with the old map until the last stage, so no frame waits for a whole map. A sun that turns in every frame pays a stage only while it crosses those steps.
 - The sky's environment keeps about 9 MB more for its steps. A file's map uploads in the frames after the load, within the frame's upload budget.
 - With an environment, each pixel of a standard material reads the cube map once and adds up the nine coefficients.
-- On WebGL2 the standard material uses at most 13 of the texture units that the device reports. The cube map, the area lights' tables and the reflection probes' maps share one array, and the copy of the opaque colors that screen-space reflections read is included, so three stay free on a device with 16. A material's maps share six units, and a material with more leaves out its specular intensity map first, then its specular color map, then its light map.
+- On WebGL2 the standard material uses at most 13 of the texture units that the device reports. The cube map, the area lights' tables and the reflection probes' maps share one array, and the copy of the opaque colors that screen-space reflections read is included, so three stay free on a device with 16.
 
 These times come from Chrome. The phones loaded a page with no shader cache. On WebGPU the map's time is the GPU's own. On WebGL2 it runs from the call until the GPU has finished.
 
@@ -361,6 +373,8 @@ Mirror reflections win over probes: a [reflection pass](../api/render.md#reflect
 ### Cost of probes
 
 - A captured probe costs only its surfaces' shading: each pixel inside a box reads two levels of the probe's map, and one more for the diffuse light. A scene without probes pays one test per pixel.
+- Each view reads at most 8 probes whose boxes it sees: the highest priority first, then the smallest box. Raise `priority` on the probes that must show.
+- The quality setting `probeSize` sets each probe's map: 128 x 128 on Low and 256 x 256 from Medium up.
 - Probes need half-float render targets. WebGPU always has them. WebGL2 devices without them keep the environment's light, and development builds warn once.
 - On the 8-bit path, which compatibility mode with antialiasing takes, the captures hold display color, so reflections in probes look a little grayer.
 
@@ -369,7 +383,7 @@ Mirror reflections win over probes: a [reflection pass](../api/render.md#reflect
 
 A capture draws the scene six times, at half the map's size. Its filter draws about 50 small passes in the same frame, before the camera's view draws. A probe that refreshes always pays this in turns with the other such probes.
 
-Each probe's map takes 0.7 MB of GPU memory at 256 x 256, the size from Medium up. At 128 x 128 on Low it takes 0.2 MB. The six views and the filter's chain take about 1.5 MB more while the scene has a probe. The quality setting `probeSize` sets the size.
+Each probe's map takes 0.7 MB of GPU memory at 256 x 256, the size from Medium up. At 128 x 128 on Low it takes 0.2 MB. The six views and the filter's chain take about 1.5 MB more while the scene has a probe.
 
 </details>
 
@@ -388,7 +402,7 @@ The coefficients are four RGB values. The first mask is the probe's validity: 1 
 
 A scene with a grid draws no [screen-space bounce light](post-processing.md#screen-space-bounce-light). The grid already holds one bounce, with the occlusion the screen cannot supply, and the two would count the same light twice.
 
-`bakeProbes` bakes a grid in the browser. Each probe casts directions with `scene.raycastBatch`, which tests both faces of every triangle here. A direction that reaches the sky counts toward the probe's sky visibility. A direction that meets a surface's back means geometry encloses the probe. The bake gives it no validity, and fills it from the probes around it. A direction that hits a surface's front takes that surface's color once, as a matte bounce.
+`bakeProbes` bakes a grid in the browser. Each probe casts directions with `scene.raycastBatch`, which tests both faces of every triangle here. A direction that reaches the sky counts toward the probe's sky visibility. A ray that meets a surface's back adds nothing to the probe. A probe that more than half of its rays leave through back faces stands inside geometry. The bake gives it no validity, and fills it from the probes around it. A direction that hits a surface's front takes that surface's color once, as a matte bounce.
 
 The bake counts no lamps, so the grid holds one colored bounce, the occlusion of the sky and which probes lie inside geometry. `step` bakes a few probes a frame, so a loading screen can show progress. `finish` bakes the rest at once.
 
@@ -402,7 +416,8 @@ A mesh draws with the grid's light unless it uses one of these features, which t
 - area lights
 - transmission
 - weighted blending
-- clear coat or sheen
+- clear coat, sheen, iridescence or anisotropy
+- a bump map, a displacement map or parallax
 - level-of-detail fades
 
 Such a mesh keeps the environment's diffuse light, and takes no light from the grid.
@@ -575,13 +590,21 @@ The sky's environment shows the physical sky too. When a refresh starts, the eng
 
 ### Background cost
 
-- Each background is one draw of at most 12 triangles. The analytic sky reads no texture. The physical sky reads its sky view table once a pixel, and its transmittance table for the sun's disc and the clouds.
+- Each background is one draw of at most 12 triangles. The analytic sky reads no texture below High. The physical sky reads its sky view table once a pixel, and its transmittance table for the sun's disc and the clouds.
+- On High and Ultra the sky's clouds add a second draw, which marches a noise volume through `cloudSteps` steps. Lower `cloudSteps`, or set `cloudCoverage: 0`, to cut it. [Scene](../api/scene.md#environments-cube-maps-and-the-sky) states the tiers.
 - A background costs only the pixels that no object covers. An opaque material with `depthWrite: false` or `depthTest: false` makes the background draw first, and then every pixel of the view pays for it.
 - An environment or a cube map reads one texel of its cube map per pixel. The sky computes its light in each pixel, and does more work above the horizon while it draws clouds. `cloudCoverage: 0` skips the clouds.
 - The shaders download with the first background of their kind: `'background'` for a texture, an environment or a cube map, `'sky'` for the analytic sky, and `'physical_sky'` for the physical sky. A page with none of them downloads none of them.
 - The physical sky's tables and panorama take 1.4 MB of GPU memory. A frame draws a table only when what it holds changes: the sky view, about 33,000 texels, when the sun moves. Without a physical sky, nothing runs, and the shaders' haze step stops at one value of the frame.
 - The settings are a small block of values that the GPU reads, and the engine writes them again only when they change. Setting or moving a background builds no pipeline. The first background of each kind builds one.
 - A cube map's six images upload in the frames after the load, within the frame's upload budget. Its faces have one level, so large faces seen small can shimmer.
+
+<details>
+<summary>Technical details: the clouds' noise volume</summary>
+
+The volume is 64 texels on each side, with four bytes a texel, so it takes 1 MB of GPU memory. The renderer makes it on the first frame that draws the tier, from no file. The flat layer that Low and Medium draw reads a two-dimensional noise instead.
+
+</details>
 
 ## Time of day
 
