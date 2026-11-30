@@ -899,6 +899,59 @@ describe('SketchRunner', () => {
 		expect(context.quality.settings.depthPrepass).toBe(true);
 	});
 
+	it("cuts the sun's shadows and bloom that the engine draws in the lowest tier", async () => {
+		const { runner, context } = await start(
+			({ scene, post }) => {
+				scene.createDirectionalLight({ castShadows: true, name: 'sun' });
+				post.set({ bloom: {} });
+				return {};
+			},
+			undefined,
+			{ answers: { createLight: () => 1 } },
+		);
+		runner.step(0);
+		const casts = () => (context.scene.find('sun')?.flags ?? 0) & C.FLAG_CAST_SHADOWS;
+		expect(casts()).toBeTruthy();
+		expect(context.post.bloomOn).toBe(true);
+		const governor = (
+			runner as unknown as {
+				governor: { enterLowest(now: number): void; exitLowest(now: number): void };
+			}
+		).governor;
+		governor.enterLowest(0);
+		runner.step(0);
+		expect(casts()).toBeFalsy();
+		expect(context.post.bloomOn).toBe(false);
+		governor.exitLowest(0);
+		runner.step(0);
+		expect(casts()).toBeTruthy();
+		expect(context.post.bloomOn).toBe(true);
+	});
+
+	it("starts a page in the lowest tier with the engine's cuts already on", async () => {
+		const tier = lowestTierSettings('webgpu');
+		const { runner, context } = await start(
+			({ scene, post }) => {
+				scene.createDirectionalLight({ castShadows: true, name: 'sun' });
+				post.set({ bloom: {} });
+				return {};
+			},
+			undefined,
+			{
+				quality: {
+					...MEDIUM,
+					settings: { ...MEDIUM.settings, ...tier },
+					options: tier,
+					lowest: true,
+				},
+				answers: { createLight: () => 1 },
+			},
+		);
+		runner.step(0);
+		expect((context.scene.find('sun')?.flags ?? 0) & C.FLAG_CAST_SHADOWS).toBeFalsy();
+		expect(context.post.bloomOn).toBe(false);
+	});
+
 	it('holds at the highest render scale, with the passes of its range', async () => {
 		const whole = await start(
 			({ quality }) => {

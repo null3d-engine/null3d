@@ -599,6 +599,8 @@ export class Post implements ViewHolder {
 	private exposure = 1;
 	private ev100: number | false = false;
 	private bloom = false;
+	/** False while the lowest quality tier cuts bloom, whatever the sketch asks for. */
+	private bloomAllowed = true;
 	private warnedNoBloom = false;
 	private ao = false;
 	private warnedNoAo = false;
@@ -862,14 +864,30 @@ export class Post implements ViewHolder {
 				for (let level = 0; level < BLOOM_LEVELS; level++)
 					values[C.POST_VALUE_BLOOM_WEIGHTS + level] = weights[level] ?? 0;
 		}
-		if (DEV && this.bloom && !this.hdrEffects && !this.warnedNoBloom) {
+		this.applyBloom();
+	}
+
+	/**
+	 * @internal Cuts bloom while the lowest quality tier applies, or gives the sketch's choice back.
+	 * The glow's values stay, so leaving the tier draws the glow that the sketch asked for.
+	 */
+	setQualityBloom(allowed: boolean): void {
+		if (allowed === this.bloomAllowed) return;
+		this.bloomAllowed = allowed;
+		this.applyBloom();
+	}
+
+	/** Applies bloom's effective state: the sketch's choice, cut by the lowest quality tier. */
+	private applyBloom(): void {
+		const on = this.bloom && this.bloomAllowed;
+		if (DEV && on && !this.hdrEffects && !this.warnedNoBloom) {
 			this.warnedNoBloom = true;
 			console.warn(
 				'null3D: bloom stays off on this device: it needs HDR color, and the device has no HDR target. See the post-processing concepts page.',
 			);
 		}
-		if (this.bloom && this.hdrEffects) this.shaders.need('bloom');
-		core.check(glue.setBloom(this.bloom), 'post.set', undefined, true);
+		if (on && this.hdrEffects) this.shaders.need('bloom');
+		this.core.check(this.core.glue.setBloom(on), 'post.set', undefined, true);
 	}
 
 	/**
@@ -1068,18 +1086,18 @@ export class Post implements ViewHolder {
 		return this.values;
 	}
 
-	/** @internal True while the sketch has bloom on. */
+	/** @internal True while the engine draws bloom's glow, which the tier's cut can turn off. */
 	get bloomOn(): boolean {
-		return this.bloom;
+		return this.bloom && this.bloomAllowed;
 	}
 
 	/**
-	 * @internal True while the sketch uses something that needs HDR color: bloom, depth of field,
+	 * @internal True while the engine uses something that needs HDR color: bloom, depth of field,
 	 * automatic exposure, a custom effect or a custom tone curve.
 	 */
 	get needsHdr(): boolean {
 		return (
-			this.bloom ||
+			(this.bloom && this.bloomAllowed) ||
 			this.dof ||
 			this.taa ||
 			this.autoExposure ||
