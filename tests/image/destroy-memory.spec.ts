@@ -60,6 +60,10 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			console.log(
 				`${gpu}: rounds 1, 10, 100 and ${ROUNDS} ended at ${[1, 10, 100, ROUNDS].map((round) => `${at(round)} ms`).join(', ')} after the page started`,
 			);
+			// TRIAL PROBE: the governor's log and each round's render scale.
+			for (const line of trail)
+				if (line.includes('trialgov') || line.includes('trialscale'))
+					console.log(`TRIAL ${gpu} ${line}`);
 		};
 		let result: MemoryResult;
 		try {
