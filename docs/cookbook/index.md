@@ -8,7 +8,7 @@ summary: "Recipes for one common task each: selection, cameras, characters, load
 
 Each recipe is a complete sketch for one common task. Copy it into your project's `sketch.ts` and change it from there.
 
-The engine's tests type check every recipe and draw it in [hold mode](../guides/testing.md) on every GPU tier: the [sketch library](https://github.com/null3d-engine/null3d/blob/main/tests/lib/skill-sketches.ts), its [type check](https://github.com/null3d-engine/null3d/blob/main/tests/lib/skill-sketches.test.ts) and the [drawing test](https://github.com/null3d-engine/null3d/blob/main/tests/image/skill-sketches.spec.ts). So each call that a recipe shows exists and runs in this version.
+The engine's tests type check every recipe and draw it in [hold mode](../guides/testing.md) on every GPU tier. The [sketch library](https://github.com/null3d-engine/null3d/blob/main/tests/lib/skill-sketches.ts), its [type check](https://github.com/null3d-engine/null3d/blob/main/tests/lib/skill-sketches.test.ts) and the [drawing test](https://github.com/null3d-engine/null3d/blob/main/tests/image/skill-sketches.spec.ts) do this. So each call that a recipe shows exists and runs in this version.
 
 The recipes that load files name them as a project serves them from its `public` folder, such as `/models/knight.glb`. Put your own files there. The tests serve these files at those addresses:
 
