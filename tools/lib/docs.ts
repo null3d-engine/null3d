@@ -41,7 +41,7 @@ import {
 	manifestFeatures,
 } from './first-use-docs';
 import { generatedFrontMatter, type PageText, parseFrontMatter } from './frontmatter';
-import { checkLinkTree, linkedFiles } from './links';
+import { checkLinkTree, linkedFiles, sourceLink } from './links';
 import { LIBRARY_PAGE_ID, libraryPage, readLibrary } from './shader-library';
 import { RECORD_TABLES_PAGE, readRecord, recordFiles, recordTablesPage } from './tested-devices';
 
@@ -371,6 +371,9 @@ export const MAPPING_SOURCE = 'docs/data/threejs-mapping.json';
 const MAPPING_PAGE_ID = 'porting/threejs-mapping';
 /** The generated list of every error code. */
 const ERROR_INDEX_ID = 'errors/index';
+/** The error table behind each page's cause and fix text. */
+const ERROR_CODES_SOURCE = 'packages/engine/src/errors/codes.ts';
+const ERROR_FIXES_SOURCE = 'packages/engine/src/errors/fixes.ts';
 const SKILL_MAPPING_DIR = 'skills/null3d-port-threejs/references';
 
 /** Docs areas: the first path segment of every page ID. */
@@ -555,6 +558,7 @@ export function errorPage(
 				entry.details,
 			),
 		);
+	parts.push('', `Source: ${sourceLink(ERROR_CODES_SOURCE)}.`);
 	parts.push('', '## How to fix it', '', entry.fix);
 	if (/\breport (it|the error)\b/i.test(entry.fix)) {
 		parts.push(
@@ -574,6 +578,7 @@ export function errorPage(
 				entry.fixDetails,
 			),
 		);
+	parts.push('', `Source: ${sourceLink(ERROR_FIXES_SOURCE)}.`);
 	parts.push(
 		'',
 		'[Where problems appear](../guides/debugging.md#where-problems-appear) says where each kind of error reaches your code.',
@@ -626,6 +631,8 @@ export function errorIndexPage(errors: Record<string, ErrorEntry>, text: PageTex
 		"Every error the engine reports is an `EngineError` with a code. Its message names the call and the object, says what failed and how to fix it, and links to the code's page here. [Where problems appear](../guides/debugging.md#where-problems-appear) says where each kind of error reaches your code.",
 		'',
 		"Codes from E2000 to E9999 belong to add-ons. An add-on's message starts with its name, such as `splats E2101`, and the add-on's page lists its codes: [Gaussian splats](../api/splats.md), [Sound](../api/sound.md).",
+		'',
+		`Source: ${sourceLink(ERROR_CODES_SOURCE)} and ${sourceLink(ERROR_FIXES_SOURCE)}.`,
 	];
 	const known = new Set(ERROR_GROUPS.map(([prefix]) => prefix));
 	for (const [prefix, title] of ERROR_GROUPS) {

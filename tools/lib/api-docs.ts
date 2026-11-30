@@ -3,8 +3,9 @@
 // `@category api/<page>` tag names. The reference therefore always matches the code: `bun run docs`
 // rewrites it, and the docs check fails when a committed page differs.
 import { existsSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import ts from 'typescript';
+import { sourceLink } from './links';
 
 /** A package whose public exports the API reference shows, by paths from the repository root. */
 export interface ApiPackage {
@@ -121,6 +122,11 @@ export interface ApiSymbol {
 	extends: string[];
 	/** The specifier that the page imports it by, such as `@null3d/engine`. */
 	import?: string;
+	/**
+	 * The repository-relative path to link for the export: the file that declares it, or the tracked
+	 * source that writes it when only a build produces the declaration.
+	 */
+	source?: string;
 	/** Its own public members, for classes and interfaces, and its functions, for a namespace. */
 	members: ApiMember[];
 	/** The parameter docs of a function export. */
@@ -139,6 +145,26 @@ const printer = ts.createPrinter({ removeComments: true });
 
 /** Text with its lines joined, so it fits a table cell. */
 const flat = (text: string) => text.replace(/\s*\n\s*/g, ' ').trim();
+
+/** The generated source files that git keeps, so a main link reaches them. */
+const GENERATED_ON_MAIN = new Set([
+	'packages/engine/src/generated/core.ts',
+	'packages/engine/src/generated/gpu.ts',
+]);
+
+/**
+ * The tracked file on main that writes each declaration which only a build produces. The built
+ * file has no copy on main, so its link names the source that makes it instead.
+ */
+const BUILT_SOURCES = new Map([
+	['packages/engine/src/generated/shader-features.ts', 'crates/null3d-shaders/src/typescript.rs'],
+]);
+
+/** The file to link for a declaration: its own file on main, or the source that builds it. */
+function sourceOf(path: string): string | undefined {
+	if (!path.startsWith('packages/engine/src/generated/')) return path;
+	return GENERATED_ON_MAIN.has(path) ? path : BUILT_SOURCES.get(path);
+}
 
 /**
  * A comment's text as Markdown: paragraphs stay apart, and lists, headings and fenced code keep
@@ -577,7 +603,8 @@ export function readApi(root: string): ApiReference {
 		listed.set(symbol, [...names, name]);
 		const declaration = symbol.declarations?.[0];
 		if (!declaration) continue;
-		const where = `${name} (${relative(root, declaration.getSourceFile().fileName)})`;
+		const declaredIn = relative(root, declaration.getSourceFile().fileName).split(sep).join('/');
+		const where = `${name} (${declaredIn})`;
 		const isNamespace = ts.isSourceFile(declaration);
 		const { summary, page } = isNamespace
 			? namespaceDocs(alias)
@@ -634,6 +661,7 @@ export function readApi(root: string): ApiReference {
 			summary,
 			extends: bases,
 			import: specifier,
+			source: sourceOf(declaredIn),
 			members,
 			...docs,
 		});
@@ -662,6 +690,7 @@ function memberDescription(member: ApiMember): string {
 /** One export as Markdown under a heading of the given level: its declaration or members, and its summary. */
 export function renderSymbol(symbol: ApiSymbol, heading = '###'): string {
 	const lines = [`${heading} \`${symbol.name}\``, ''];
+	if (symbol.source) lines.push(`Source: ${sourceLink(symbol.source)}.`, '');
 	if (symbol.signature) lines.push('```ts', symbol.signature, '```', '');
 	else {
 		const base = symbol.extends.map((name) => `\`${name}\``).join(', ');

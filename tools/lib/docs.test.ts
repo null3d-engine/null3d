@@ -425,6 +425,20 @@ describe('error pages', () => {
 		}
 		expect(parseFrontMatter(index)?.data.generated).toBe(true);
 	});
+
+	it('links the error table and fixes behind each page and the index', () => {
+		const out = generateDocs(repoRoot);
+		const index = out.get('docs/errors/index.md') ?? '';
+		expect(index).toContain(
+			'[packages/engine/src/errors/codes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/errors/codes.ts)',
+		);
+		expect(index).toContain(
+			'[packages/engine/src/errors/fixes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/errors/fixes.ts)',
+		);
+		const page = out.get('docs/errors/E1101.md') ?? '';
+		expect(page).toContain('Source: [packages/engine/src/errors/codes.ts]');
+		expect(page).toContain('Source: [packages/engine/src/errors/fixes.ts]');
+	});
 });
 
 describe('the repository docs', () => {
