@@ -18,7 +18,7 @@ flowchart LR
     frame --> later["Large models and the<br/>preset check during play"]
 ```
 
-A visitor waits from the moment the page's address loads until the first frame shows. Most of that wait is downloads, the round trips between them, and on a phone the GPU's pipeline builds. A round trip takes 150 to 560 ms on a phone's network, so each download that waits for another one adds that much. The host, the page and the sketch each decide part of the start. This guide gives the steps that shorten it, in the order of the start.
+A visitor waits from the moment the page's address loads until the first frame shows. Most of that wait is downloads, the round trips between them, and on a phone the GPU's pipeline builds. A round trip takes 150 to 560 ms on a phone's network, so each download that waits for another one adds that much. The host, the page and the sketch each decide part of the start.
 
 The steps that shorten a start, in the order of the start:
 
@@ -104,7 +104,7 @@ The host's compression decides the size of the start's largest downloads. Send e
 
 The engine core's `.wasm` file takes about 0.6 MB with Brotli ([Send the files with Brotli](../getting-started/hosting.md#send-the-files-with-brotli)).
 
-The null3D Vite plugin compresses in both of its servers. `vite preview` compresses the build's files and models with Brotli, `.wasm` included, for every visitor. The dev server compresses its answers to other devices, such as a phone on the network, and leaves `localhost` as it is.
+The null3D Vite plugin compresses in both of its servers ([compress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/compress.ts)). `vite preview` compresses the build's files and models with Brotli, `.wasm` included, for every visitor. The dev server compresses its answers to other devices, such as a phone on the network, and leaves `localhost` as it is.
 
 Models compress less, because their textures are compressed already. Brotli saved 0 to 25% on most of the demos' models, and 74% on one. The asset tool, `bunx @null3d/cli assets optimize`, makes models smaller to download before the host compresses them ([The asset pipeline](assets-pipeline.md)).
 
@@ -132,7 +132,7 @@ Over the simulated phone connection, HTTP/2 cut a small demo's first visit from 
 
 ## Keep the early core script
 
-A production build with the null3D Vite plugin adds a small script to the head of each page that starts the engine. The script starts the core's download as soon as the HTML arrives, before the page's own scripts have downloaded and run. It picks the build that `createEngine` will pick, and the engine takes its download. In the engine's startup benchmark on Slow 4G, the first frame came 0.2 seconds sooner on a MacBook Pro. On a Galaxy S24+ it came about 0.3 seconds sooner.
+A production build with the null3D Vite plugin adds a small script to the head of each page that starts the engine ([early-core.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/early-core.ts), [index.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/index.ts)). The script starts the core's download as soon as the HTML arrives, before the page's own scripts have downloaded and run. It picks the build that `createEngine` will pick, and the engine takes its download. In the engine's startup benchmark on Slow 4G, the first frame came 0.2 seconds sooner on a MacBook Pro. On a Galaxy S24+ it came about 0.3 seconds sooner.
 
 - Keep the script as the first tag in the page's head. A step that rewrites the built HTML must keep its `<script type="module" async>` tag.
 - Add no `<link rel="preload">` for the core. The HTML cannot know which build the device takes, and a wrong guess downloads 0.6 MB more. Safari can also download the core twice.
@@ -197,12 +197,12 @@ The engine's add-ons follow the same rule. The sound add-on downloads its record
 
 Post the first loading message on the setup's first line, so the loading screen names the scene's own work from the start.
 
-Name the first view's files in the `downloads` option of `defineSketch`, in the order that the setup needs them: `defineSketch(setup, { downloads: [...] })`. They start to download as soon as the sketch module loads, often before the core has arrived.
+Name the first view's files in the `downloads` option of `defineSketch`, in the order that the setup needs them: `defineSketch(setup, { downloads: [...] })` ([downloads.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/downloads.ts)). They start to download as soon as the sketch module loads, often before the core has arrived.
 
 <details>
 <summary>Technical details: how the download list is scheduled</summary>
 
-Two files download at a time, at a low priority, so the engine's own files still find free connections. A load that waits for a listed file moves it to the front, and up to four then download at once. Hold mode, replays and recordings ignore the list ([The download list](../api/sketch.md#the-download-list)).
+Two files download at a time, at a low priority, so the engine's own files still find free connections. A load that waits for a listed file moves it to the front, and up to four then download at once ([runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts)). Hold mode, replays and recordings ignore the list ([The download list](../api/sketch.md#the-download-list)).
 
 </details>
 
@@ -252,32 +252,13 @@ The same holds for work that the first view does not need. Light maps that a sce
 
 ## The preset check
 
-When the engine picks the quality preset itself, it checks the preset in the first frames of play on a first visit. The check can lower the preset in front of the viewer. On a Galaxy Tab A9 Plus, a check during play ran 12 to 38 seconds after the first frame. A check before play held the loading screen 8 to 18 seconds after it. `presetCheck: 'before-play'` hides the change behind the loading screen, and `createEngine` waits for it. The `?preset-check=` switch sets the same from the page's address ([The preset check](loading-screens.md#the-preset-check)).
+When the engine picks the quality preset itself, it checks the preset on a first visit, and the check can lower the preset in front of the viewer. On a Galaxy Tab A9 Plus, a check during play ran 12 to 38 seconds after the first frame. A check before play held the loading screen 8 to 18 seconds after it. `presetCheck: 'before-play'` hides the change behind the loading screen, and `createEngine` waits for it ([The preset check](../concepts/quality-presets.md#the-preset-check)).
 
-On a slow tablet the check takes many seconds, as each lighter preset builds its pipelines. It stores each round as it lowers the preset, so the next start begins at the preset that it reached. A page or a tool that measures steady play waits for `engine.presetChecked`, because the check can lower the preset inside the measured window. A repeat visit takes the stored result and runs no check, and a phone starts at Low, which has no check.
+A page or a tool that measures steady play waits for `engine.presetChecked`, because the check can lower the preset inside the measured window.
 
 ## Pipelines on phones
 
-Building the first frame's pipelines is the largest processor cost of a start on a phone. Each pipeline is one compile on the device's GPU driver. The demos built these pipelines for their first frame, on a first visit:
-
-| Device | Small demo | Skyway | Island | Creek |
-| --- | --- | --- | --- | --- |
-| Galaxy S25 | 0.4 s | 1.8 s | 4.1 s | 5.4 s |
-| Pixel 9 | 0.9 s | 3.1 s | 6.0 s | 6.7 s |
-| Galaxy Tab A9 Plus | 2.8 s | 10.9 s | 23.5 s | failed |
-| iPhone 17 | 2.4 s | 11.8 s | 13.1 s | 16.5 s |
-| MacBook Pro | 0.1 s | 0.2 s | 0.3 s | 0.7 s |
-
-The phones built 16 to 17, 53 to 55, 61 to 63 and 45 to 46 pipelines for the four demos. The MacBook Pro built 31, 73, 84 and 73 at its higher preset, in a fraction of the time.
-
-On a repeat visit, Safari reused its compiled shaders, and the iPhone 17 built each demo's pipelines in 0.2 seconds or less. In Chrome on Android, the small demo built its pipelines 4 to 5 times faster, and the larger demos built theirs no faster.
-
-<details>
-<summary>Technical details: Chrome's pipeline cache</summary>
-
-Chrome on Android keeps about 2 MB of a site's compiled WebGPU pipelines between visits, and 128 KB on a low-end phone. A computer keeps 6 MB. A scene with many large shaders overflows it, so the engine keeps a list of its own.
-
-</details>
+Building the first frame's pipelines is the largest processor cost of a start on a phone. Each pipeline is one compile on the device's GPU driver. A repeat visit builds them faster, because the browser and the engine keep what they compiled.
 
 - Keep the first view's pipelines few. A pipeline serves every object of one shading model, vertex format and set of material features, as the [Performance guide](performance.md#how-the-engine-batches-builds-pipelines-and-times-frames) lists. A new feature on one material, such as a normal map, makes a new pipeline.
 - Warm up behind the loading screen, so play builds no pipeline ([Loading screens and warm-up](loading-screens.md#pipelines-and-warm-up)).
@@ -298,16 +279,28 @@ The pipelines that the first frame leaves out build in the background once it sh
 
 A light that comes while they still build lights nothing until they are built. A lower render scale draws at the whole scale meanwhile. So create the lights of the first view in the setup.
 
-The engine keeps a list of the pipelines that a sketch's first frame built, in the page's `localStorage`. On the next start, the thread that draws builds each of those pipelines as soon as its shader arrives. The engine downloads and the setup runs meanwhile. Hold mode, replays and recordings neither read nor store the list, and `?builds=fresh` turns it off ([Repeat visits](loading-screens.md#repeat-visits)).
+The engine keeps a list of the pipelines that a sketch's first frame built, in the page's `localStorage` ([pipeline-store.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/pipeline-store.ts)). On the next start, the thread that draws builds each of those pipelines as soon as its shader arrives, while the engine downloads and the setup runs ([early-builds.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/early-builds.ts)). Hold mode, replays and recordings neither read nor store the list, and `?builds=fresh` turns it off ([Repeat visits](loading-screens.md#repeat-visits)).
 
 <details>
-<summary>Technical details: how the stored pipeline list works</summary>
+<summary>Technical details: pipeline builds on phones, and what the stored list saves</summary>
+
+The demos built these pipelines for their first frame, on a first visit:
+
+| Device | Small demo | Skyway | Island | Creek |
+| --- | --- | --- | --- | --- |
+| Galaxy S25 | 0.4 s | 1.8 s | 4.1 s | 5.4 s |
+| Pixel 9 | 0.9 s | 3.1 s | 6.0 s | 6.7 s |
+| Galaxy Tab A9 Plus | 2.8 s | 10.9 s | 23.5 s | failed |
+| iPhone 17 | 2.4 s | 11.8 s | 13.1 s | 16.5 s |
+| MacBook Pro | 0.1 s | 0.2 s | 0.3 s | 0.7 s |
+
+The phones built 16 to 17, 53 to 55, 61 to 63 and 45 to 46 pipelines for the four demos. The MacBook Pro built 31, 73, 84 and 73 at its higher preset, in a fraction of the time.
+
+On a repeat visit, Safari reused its compiled shaders, and the iPhone 17 built each demo's pipelines in 0.2 seconds or less. In Chrome on Android, the small demo built its pipelines 4 to 5 times faster, and the larger demos built theirs no faster.
+
+Chrome on Android keeps about 2 MB of a site's compiled WebGPU pipelines between visits, and 128 KB on a low-end phone. A computer keeps 6 MB. A scene with many large shaders overflows it, so the engine keeps a list of its own.
 
 The list is kept for each engine version, GPU path, set of the device's shader bits, preset and canvas format. A scene that changed since the last start builds some pipelines that no frame takes, and its first frame stores a new list. Before the first frame, the engine also builds in the background the pipelines that the frame's list asks for partway through. Identical pipelines share one build.
-
-</details>
-
-On a repeat visit, the stored list cut the island's time on a Galaxy S25 from 3.81 to 1.56 seconds. It measures from the setup's end to the first frame.
 
 These figures run from the setup's end to the first frame:
 
@@ -319,12 +312,13 @@ These figures run from the setup's end to the first frame:
 | Creek, Galaxy S25, repeat visit | 4.78 s | about 3.0 s |
 | Island, Galaxy Tab A9 Plus, repeat visit | 23.6 s | 8.8 to 11.2 s |
 
+</details>
 ## Cache for offline play after the first frame
 
 A service worker that caches the build for offline play downloads files of its own. When it starts at the page's load, its downloads share the connection with the start. A worker that caches every file of a large build makes every first visit slower, and every repeat visit too until its cache is complete. On the engine's demo page, a worker that cached every file sent about 1,570 requests and 820 MB over the start's connections.
 
 - Register the service worker once `engine.firstFrame` has resolved.
-- Cache only what the game needs: its pages, the start's files and the features that it uses, as [Offline play](../getting-started/hosting.md#offline-play) shows.
+- Cache only what the game needs: its pages, the start's files and the features that it uses, as [Offline play](../getting-started/hosting.md#offline-play) shows ([offline.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/offline.ts)).
 - Keep the list small. The call `cache.addAll` keeps nothing until every file of its list has arrived. A visitor who leaves early then starts the list again on the next visit.
 
 ## Test a production build
@@ -337,7 +331,7 @@ A browser that drives the test must draw WebGPU on the real GPU, or it measures 
 
 ## Measure a start
 
-`engine.measure()` gives the start's times in its `load` figures ([Performance guide](performance.md#measure)):
+`engine.measure()` gives the start's times in its `load` figures ([metrics.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/metrics.ts), [Performance guide](performance.md#measure)):
 
 | Figure | What it is |
 | --- | --- |
