@@ -9,7 +9,7 @@ import { createHeightfield } from './heightfield';
 import { ReferenceTerrainBuilder } from './reference-builder';
 import { Terrain, type TerrainOptions } from './terrain';
 import { type TerrainBuilderOptions, WasmTerrainBuilder } from './terrain-builder';
-import type { TerrainAnswer } from './terrain-task';
+import type { TerrainBuildAnswer, TerrainSelectAnswer } from './terrain-task';
 
 /** A block's mesh as the fake geometry keeps it: the ground it holds, and its life. */
 interface FakeMesh {
@@ -669,17 +669,22 @@ describe('a builder answer that it cannot take', () => {
 			},
 		});
 		const answer = builder as unknown as {
-			takeSelection(value: TerrainAnswer): void;
-			takeBuild(value: TerrainAnswer): void;
+			takeSelection(value: TerrainSelectAnswer): void;
+			takeBuild(value: TerrainBuildAnswer): void;
 		};
 		// A selection whose leaves are longer than the buffer makes the copy throw.
-		answer.takeSelection({ count: 1, leaves: new Int32Array(builder.leaves.length + 3) });
+		const tooManyLeaves: TerrainSelectAnswer = [1, new Int32Array(builder.leaves.length + 3)];
+		answer.takeSelection(tooManyLeaves);
 		expect(selected).toBe(0);
 		expect(failure).toBeInstanceOf(RangeError);
 		// A build whose arrays are longer than its buffers throws the same way.
 		failure = undefined;
 		const vertices = (builder.slots[0] as { positions: Float32Array }).positions.length;
-		answer.takeBuild({ count: 1, positions: new Float32Array(vertices * builder.batch + 3) });
+		const tooManyPositions: TerrainBuildAnswer = [
+			1,
+			new Float32Array(vertices * builder.batch + 3),
+		];
+		answer.takeBuild(tooManyPositions);
 		expect(built).toBe(0);
 		expect(failure).toBeInstanceOf(RangeError);
 	});

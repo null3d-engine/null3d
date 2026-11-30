@@ -3,8 +3,8 @@
 // memory, calls its exports, and copies the result back. The worker keeps each terrain's static
 // arrays between calls, so only the changing numbers and the result cross a call.
 //
-// The module holds no engine import, so a worker loads the builder alone. An input holds only
-// numbers, typed arrays and plain objects, so it crosses to the worker as it is.
+// The module holds no engine import, so a worker loads the builder alone. An input holds only a
+// string, typed arrays and arrays, so it crosses to the worker as it is.
 
 /** The module's exports, as the build writes them. */
 interface TerrainWasm {
@@ -18,73 +18,157 @@ interface TerrainWasm {
 /** What a call asks the worker to do: select leaves, build blocks, or forget a terrain. */
 export type TerrainOp = 'select' | 'build' | 'drop';
 
+/** The place of the terrain's number, which names its static arrays in this worker. */
+export const ID = 0;
 /**
- * One call's input, which the add-on reuses and refills so a call makes no object.
+ * The place of the version, which changes with the terrain's arrays: a new terrain, or a grown
+ * selection capacity.
+ */
+export const VERSION = 1;
+/** The place of the width and depth of the ground, in meters. */
+export const SIZE = 2;
+/** The place of the samples along each side of the height field. */
+export const RESOLUTION = 3;
+/** The place of the faces along each side of a block's grid. */
+export const QUADS = 4;
+/** The place of the finest level. */
+export const MAX_LEVEL = 5;
+/** The place of the deepest level whose height boxes the add-on keeps. */
+export const BOUND_LEVEL = 6;
+/** The place of the vertices of one block, the skirt's ring included. */
+export const VERTICES = 7;
+/** The place of the screen error's scale: device pixels per world meter of one cell. */
+export const SCALE = 8;
+/** The place of the camera's world position, three numbers. */
+export const EYE = 9;
+/** The place of the most leaves a selection may write. */
+export const CAPACITY = 12;
+/** The place of the most blocks one build writes. */
+export const BATCH = 13;
+/** The place of the blocks that a build writes, from the start of the build's leaves. */
+export const COUNT = 14;
+/** The place of the skirt's depth, or -1 for four of a block's cells. */
+export const SKIRT = 15;
+/** The count of a call's numbers. */
+export const NUMBERS = 16;
+
+/**
+ * One call's input, which the add-on reuses and refills so a call makes no object: the operation,
+ * then the call's numbers at the places above, then the arrays.
  *
- * `heights`, `lows`, `highs`, `ring`, `leaves` and the three output arrays are shared with the
+ * - The blocks that a build writes: their level, column and row, then the next block's.
+ * - The height samples, row by row from the ground's low z.
+ * - The lowest and the highest height of every block's box, packed level by level.
+ * - The grid vertices that a block's skirt copies, in draw order.
+ * - Where a selection writes its leaves: level, column and row.
+ * - Where a build writes its blocks' positions, normals and four-number vertex records.
+ *
+ * The arrays of heights, boxes, the ring, the leaves and the three outputs are shared with the
  * worker where the page allows a `SharedArrayBuffer`, so the worker's writes land in the add-on's
  * arrays. Without one, the worker answers with copies and the add-on writes them in.
+ *
+ * Inputs and answers are arrays, not objects. A worker receives a copy of each, and V8 gives a
+ * copied object a hidden class that it holds only weakly. A full garbage collection with no such
+ * object alive frees the class and discards the optimized code that read it, which then compiles
+ * again. V8 holds an array's hidden class for the life of the page. The numbers sit in a
+ * `Float64Array`, since an array element that holds a fraction makes a new number object at each
+ * write.
  */
-export interface TerrainInput {
-	op: TerrainOp;
-	/** The terrain's number, which names its static arrays in this worker. */
-	id: number;
-	/** Changes when the terrain's arrays change: a new terrain, or a grown selection capacity. */
-	version: number;
-	/** The width and depth of the ground, in meters. */
-	size: number;
-	/** The samples along each side of the height field. */
-	resolution: number;
-	/** The faces along each side of a block's grid. */
-	quads: number;
-	/** The finest level. */
-	maxLevel: number;
-	/** The deepest level whose height boxes the add-on keeps. */
-	boundLevel: number;
-	/** The vertices of one block, the skirt's ring included. */
-	vertices: number;
-	/** The screen error's scale: device pixels per world meter of one cell. */
-	scale: number;
-	/** The camera's world position. */
-	eyeX: number;
-	eyeY: number;
-	eyeZ: number;
-	/** The most leaves a selection may write. */
-	capacity: number;
-	/** The most blocks one build writes. */
-	batch: number;
-	/** The blocks that a build writes, from the start of `buildLeaves`. */
-	count: number;
-	/** The skirt's depth, or -1 for four of a block's cells. */
-	skirt: number;
-	/** The blocks that a build writes: their level, column and row, then the next block's. */
-	buildLeaves: Int32Array;
-	/** The height samples, row by row from the ground's low z. */
-	heights: Float32Array;
-	/** The lowest height of every block's box, packed level by level. */
-	lows: Float32Array;
-	/** The highest height of every block's box, packed level by level. */
-	highs: Float32Array;
-	/** The grid vertices that a block's skirt copies, in draw order. */
-	ring: Uint32Array;
-	/** Where a selection writes its leaves: level, column and row. */
-	leaves: Int32Array;
-	/** Where a build writes its blocks' positions. */
-	outPositions: Float32Array;
-	/** Where a build writes its blocks' normals. */
-	outNormals: Float32Array;
-	/** Where a build writes its blocks' four-number vertex records. */
-	outRecord: Float32Array;
+export type TerrainInput = [
+	op: TerrainOp,
+	numbers: Float64Array,
+	buildLeaves: Int32Array,
+	heights: Float32Array,
+	lows: Float32Array,
+	highs: Float32Array,
+	ring: Uint32Array,
+	leaves: Int32Array,
+	outPositions: Float32Array,
+	outNormals: Float32Array,
+	outRecord: Float32Array,
+];
+
+/** The place of the operation in an input. */
+export const INPUT_OP = 0;
+/** The place of the numbers in an input. */
+export const INPUT_NUMBERS = 1;
+/** The place of the blocks that a build writes. */
+export const INPUT_BUILD_LEAVES = 2;
+/** The place of the height samples. */
+export const INPUT_HEIGHTS = 3;
+/** The place of the boxes' lowest heights. */
+export const INPUT_LOWS = 4;
+/** The place of the boxes' highest heights. */
+export const INPUT_HIGHS = 5;
+/** The place of the grid vertices that a skirt copies. */
+export const INPUT_RING = 6;
+/** The place of the leaves that a selection writes, which a grown selection replaces. */
+export const INPUT_LEAVES = 7;
+/** The place of the positions that a build writes. */
+export const INPUT_POSITIONS = 8;
+/** The place of the normals that a build writes. */
+export const INPUT_NORMALS = 9;
+/** The place of the vertex records that a build writes. */
+export const INPUT_RECORD = 10;
+
+/** The parts of an input, which `terrainInput` puts at their named places. */
+export interface TerrainInputParts {
+	readonly numbers: Float64Array;
+	readonly buildLeaves: Int32Array;
+	readonly heights: Float32Array;
+	readonly lows: Float32Array;
+	readonly highs: Float32Array;
+	readonly ring: Uint32Array;
+	readonly leaves: Int32Array;
+	readonly positions: Float32Array;
+	readonly normals: Float32Array;
+	readonly record: Float32Array;
 }
 
-/** A call's answer: the count it wrote, and the arrays when the page shares no memory. */
-export interface TerrainAnswer {
-	count: number;
-	leaves?: Int32Array;
-	positions?: Float32Array;
-	normals?: Float32Array;
-	record?: Float32Array;
+/** A selection's input, made from its parts at their named places. */
+export function terrainInput(parts: TerrainInputParts): TerrainInput {
+	return [
+		'select',
+		parts.numbers,
+		parts.buildLeaves,
+		parts.heights,
+		parts.lows,
+		parts.highs,
+		parts.ring,
+		parts.leaves,
+		parts.positions,
+		parts.normals,
+		parts.record,
+	];
 }
+
+/** The place of the count in an answer. */
+export const ANSWER_COUNT = 0;
+/** The place of a selection's leaves in its answer, where the page shares no memory. */
+export const ANSWER_LEAVES = 1;
+/** The place of a build's positions in its answer, where the page shares no memory. */
+export const ANSWER_POSITIONS = 1;
+/** The place of a build's normals in its answer, where the page shares no memory. */
+export const ANSWER_NORMALS = 2;
+/** The place of a build's vertex records in its answer, where the page shares no memory. */
+export const ANSWER_RECORD = 3;
+
+/** A selection's answer: the count it wrote, and the leaves when the page shares no memory. */
+export type TerrainSelectAnswer = [count: number, leaves?: Int32Array];
+
+/**
+ * A build's answer: the count it wrote, and the positions, normals and records when the page
+ * shares no memory.
+ */
+export type TerrainBuildAnswer = [
+	count: number,
+	positions?: Float32Array,
+	normals?: Float32Array,
+	record?: Float32Array,
+];
+
+/** A call's answer. */
+export type TerrainAnswer = TerrainSelectAnswer | TerrainBuildAnswer;
 
 /** The module's memory and the arrays that one terrain keeps in it. */
 interface TerrainState {
@@ -181,36 +265,46 @@ function writeParams(state: TerrainState, values: readonly number[]): void {
 
 /** The state that this worker keeps for a terrain, which it makes at the first task that names it. */
 function stateFor(input: TerrainInput): TerrainState {
-	const kept = states.get(input.id);
+	const numbers = input[INPUT_NUMBERS];
+	const id = numbers[ID] as number;
+	const version = numbers[VERSION] as number;
+	const capacity = numbers[CAPACITY] as number;
+	const batch = numbers[BATCH] as number;
+	const vertices = numbers[VERTICES] as number;
+	const kept = states.get(id);
 	if (
 		kept &&
-		kept.version === input.version &&
-		kept.capacity >= input.capacity &&
-		kept.batch >= input.batch &&
-		kept.vertices === input.vertices
+		kept.version === version &&
+		kept.capacity >= capacity &&
+		kept.batch >= batch &&
+		kept.vertices === vertices
 	)
 		return kept;
+	const heights = input[INPUT_HEIGHTS];
+	const lows = input[INPUT_LOWS];
+	const highs = input[INPUT_HIGHS];
+	const ring = input[INPUT_RING];
 	const state: TerrainState = {
-		version: input.version,
+		version,
 		params: alloc(16 * FLOAT_BYTES),
-		heights: alloc(input.heights.byteLength),
-		lows: alloc(input.lows.byteLength),
-		highs: alloc(input.highs.byteLength),
-		ring: alloc(input.ring.byteLength),
-		leaves: alloc(input.capacity * 3 * 4),
-		positions: alloc(input.batch * input.vertices * 3 * 4),
-		normals: alloc(input.batch * input.vertices * 3 * 4),
-		parents: alloc(input.batch * input.vertices * 4),
-		record: alloc(input.batch * input.vertices * 4 * 4),
-		capacity: input.capacity,
-		batch: input.batch,
-		vertices: input.vertices,
+		heights: alloc(heights.byteLength),
+		lows: alloc(lows.byteLength),
+		highs: alloc(highs.byteLength),
+		ring: alloc(ring.byteLength),
+		leaves: alloc(capacity * 3 * 4),
+		positions: alloc(batch * vertices * 3 * 4),
+		normals: alloc(batch * vertices * 3 * 4),
+		parents: alloc(batch * vertices * 4),
+		record: alloc(batch * vertices * 4 * 4),
+		capacity,
+		batch,
+		vertices,
 	};
-	writeBytes(state.heights, input.heights);
-	writeBytes(state.lows, input.lows);
-	writeBytes(state.highs, input.highs);
-	writeBytes(state.ring, input.ring);
-	states.set(input.id, state);
+	writeBytes(state.heights, heights);
+	writeBytes(state.lows, lows);
+	writeBytes(state.highs, highs);
+	writeBytes(state.ring, ring);
+	states.set(id, state);
 	return state;
 }
 
@@ -219,47 +313,57 @@ function selectLeaves(
 	module: TerrainWasm,
 	state: TerrainState,
 	input: TerrainInput,
-): TerrainAnswer {
+): TerrainSelectAnswer {
+	const numbers = input[INPUT_NUMBERS];
+	const capacity = numbers[CAPACITY] as number;
 	writeParams(state, [
-		input.size,
-		input.scale,
-		input.eyeX,
-		input.eyeY,
-		input.eyeZ,
-		input.maxLevel,
-		input.quads,
-		input.boundLevel,
-		input.capacity,
+		numbers[SIZE] as number,
+		numbers[SCALE] as number,
+		numbers[EYE] as number,
+		numbers[EYE + 1] as number,
+		numbers[EYE + 2] as number,
+		numbers[MAX_LEVEL] as number,
+		numbers[QUADS] as number,
+		numbers[BOUND_LEVEL] as number,
+		capacity,
 		state.lows,
 		state.highs,
 		state.leaves,
 	]);
 	const count = module.terrain_select(state.params);
 	// One more than the capacity says the add-on must grow its arrays and ask again.
-	if (count > input.capacity) return { count };
+	if (count > capacity) return [count];
 	const elements = count * 3;
-	if (shared(input.leaves)) {
-		readBytes(state.leaves, new Int32Array(input.leaves.buffer, 0, elements));
-		return { count };
+	const target = input[INPUT_LEAVES];
+	if (shared(target)) {
+		readBytes(state.leaves, new Int32Array(target.buffer, 0, elements));
+		return [count];
 	}
 	const leaves = new Int32Array(elements);
 	readBytes(state.leaves, leaves);
-	return { count, leaves };
+	return [count, leaves];
 }
 
 /** Writes the vertices of the blocks that the input names, and answers their count. */
-function buildBlocks(module: TerrainWasm, state: TerrainState, input: TerrainInput): TerrainAnswer {
-	const count = Math.min(input.count, input.batch);
+function buildBlocks(
+	module: TerrainWasm,
+	state: TerrainState,
+	input: TerrainInput,
+): TerrainBuildAnswer {
+	const numbers = input[INPUT_NUMBERS];
+	const count = Math.min(numbers[COUNT] as number, numbers[BATCH] as number);
+	const blockVertices = numbers[VERTICES] as number;
 	const elements = count * 3;
-	if (shared(input.buildLeaves)) writeBytes(state.leaves, input.buildLeaves);
-	else writeBytes(state.leaves, input.buildLeaves.subarray(0, elements));
+	const buildLeaves = input[INPUT_BUILD_LEAVES];
+	if (shared(buildLeaves)) writeBytes(state.leaves, buildLeaves);
+	else writeBytes(state.leaves, buildLeaves.subarray(0, elements));
 	writeParams(state, [
-		input.size,
-		input.quads,
-		input.vertices,
-		input.resolution,
-		input.skirt,
-		input.boundLevel,
+		numbers[SIZE] as number,
+		numbers[QUADS] as number,
+		blockVertices,
+		numbers[RESOLUTION] as number,
+		numbers[SKIRT] as number,
+		numbers[BOUND_LEVEL] as number,
 		count,
 		state.heights,
 		state.lows,
@@ -272,12 +376,13 @@ function buildBlocks(module: TerrainWasm, state: TerrainState, input: TerrainInp
 		state.record,
 	]);
 	module.terrain_build(state.params);
-	const vertices = count * input.vertices;
-	if (shared(input.outPositions)) {
-		readBytes(state.positions, new Float32Array(input.outPositions.buffer, 0, vertices * 3));
-		readBytes(state.normals, new Float32Array(input.outNormals.buffer, 0, vertices * 3));
-		readBytes(state.record, new Float32Array(input.outRecord.buffer, 0, vertices * 4));
-		return { count };
+	const vertices = count * blockVertices;
+	const outPositions = input[INPUT_POSITIONS];
+	if (shared(outPositions)) {
+		readBytes(state.positions, new Float32Array(outPositions.buffer, 0, vertices * 3));
+		readBytes(state.normals, new Float32Array(input[INPUT_NORMALS].buffer, 0, vertices * 3));
+		readBytes(state.record, new Float32Array(input[INPUT_RECORD].buffer, 0, vertices * 4));
+		return [count];
 	}
 	const positions = new Float32Array(vertices * 3);
 	const normals = new Float32Array(vertices * 3);
@@ -285,7 +390,7 @@ function buildBlocks(module: TerrainWasm, state: TerrainState, input: TerrainInp
 	readBytes(state.positions, positions);
 	readBytes(state.normals, normals);
 	readBytes(state.record, record);
-	return { count, positions, normals, record };
+	return [count, positions, normals, record];
 }
 
 /**
@@ -297,15 +402,14 @@ export function run(
 	modules: (name: string) => WebAssembly.Module,
 ): { output: TerrainAnswer } {
 	const request = input as TerrainInput;
-	if (request.op === 'drop') {
-		states.delete(request.id);
-		return { output: { count: 0 } };
+	const op = request[INPUT_OP];
+	if (op === 'drop') {
+		states.delete(request[INPUT_NUMBERS][ID] as number);
+		return { output: [0] };
 	}
 	const module = wasm ?? start(modules('terrain'));
 	const state = stateFor(request);
 	const answer =
-		request.op === 'select'
-			? selectLeaves(module, state, request)
-			: buildBlocks(module, state, request);
+		op === 'select' ? selectLeaves(module, state, request) : buildBlocks(module, state, request);
 	return { output: answer };
 }

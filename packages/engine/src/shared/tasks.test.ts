@@ -457,6 +457,40 @@ describe('the public task hook', () => {
 	});
 });
 
+describe("a worker's task server", () => {
+	test('hands every run of a task module the same module getter, which a full collection leaves alive', async () => {
+		const answers: TaskAnswer[] = [];
+		let woken = () => {};
+		const source = {
+			onmessage: null as ((event: MessageEvent<TaskRequest>) => unknown) | null,
+			postMessage(answer: TaskAnswer) {
+				answers.push(answer);
+				woken();
+			},
+		};
+		serveTasks(source);
+		// Each module answers with the getter that its run was handed.
+		const task = (tag: string) =>
+			`data:text/javascript,export function run(input, wasm) { return { output: wasm }; }/*${tag}*/`;
+		const send = async (script: string) => {
+			const done = new Promise<void>((resolve) => (woken = resolve));
+			const request: TaskRequest = [answers.length + 1, script, undefined, script, undefined];
+			source.onmessage?.({ data: request } as MessageEvent<TaskRequest>);
+			await done;
+		};
+		const first = task('getter-a');
+		const second = task('getter-b');
+		await send(first);
+		await send(first);
+		await send(second);
+		const getters = answers.map((answer) => answer[1]);
+		expect(typeof getters[0]).toBe('function');
+		expect(getters[1]).toBe(getters[0]);
+		// Another module has a getter of its own, which reads that module's files.
+		expect(getters[2]).not.toBe(getters[0]);
+	});
+});
+
 describe("the task loader's caches", () => {
 	/** A file of its own for each test, so a cache that one test filled never answers another. */
 	const fileOf = (name: string): WasmFile => ({

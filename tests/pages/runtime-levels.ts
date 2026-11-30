@@ -2,7 +2,8 @@
 // (sketches/runtime-levels-sketch.ts). It waits for the levels that the sketch reports, then counts
 // the triangles that the frames draw with the camera near the bumpy grid and far from it, and at a
 // corner of the large grid with pieces and of the same grid without.
-import { createEngine } from '@null3d/engine';
+import { createEngine, type FrameMetrics } from '@null3d/engine';
+import { measureUntil } from './lib/measure';
 import { progress, run } from './lib/result';
 
 /** The camera's distances from the grid's middle, in metres: near, then far. */
@@ -21,6 +22,16 @@ const SETTLE_WAITS = 90;
 const SETTLE_FRAMES = 16;
 /** The most reads that a view takes to repeat its count. */
 const REPEAT_READS = 4;
+/** How many times a read's window may double while it holds no drawn frame. */
+const READ_DOUBLINGS = 3;
+
+/**
+ * The frames that a measurement saw drawn: the records of the thread that draws, one for each frame
+ * that it drew. A measurement's own frame count also needs the sketch's record of each frame inside
+ * the window, and in pipelined mode the sketch records a frame one frame ahead, so a window shorter
+ * than two frames counts none, however many the engine draws.
+ */
+const drawnFrames = (stats: FrameMetrics) => stats.triangles.count;
 
 run('runtime-levels', async () => {
 	const canvas = document.querySelector('canvas');
@@ -55,16 +66,30 @@ run('runtime-levels', async () => {
 	 * late, so a slow device still reports the count of the camera before this one. Waiting a
 	 * wall-clock time can pass no frames at all on such a device, so the page first draws enough
 	 * frames for a later sample to describe the view, then reads until a count differs from the
-	 * view before and repeats.
+	 * view before and repeats. A read whose window holds no drawn frame has no count, so its window
+	 * doubles until it holds one.
 	 */
 	let lastDrawn = -1;
+	const readCount = async () => {
+		let stats: FrameMetrics | undefined;
+		await measureUntil(
+			engine,
+			1,
+			READ_DOUBLINGS,
+			(more) => {
+				stats = more;
+			},
+			() => (stats ? drawnFrames(stats) : 0) > 0,
+		);
+		return stats?.triangles.median ?? 0;
+	};
 	const drawn = async () => {
 		let frames = 0;
 		for (let k = 0; k < SETTLE_WAITS && frames < SETTLE_FRAMES; k++)
-			frames += (await engine.measure(0.5)).frames;
+			frames += drawnFrames(await engine.measure(0.5));
 		let triangles = -1;
 		for (let k = 0; k < REPEAT_READS; k++) {
-			const read = (await engine.measure(1)).triangles.median;
+			const read = await readCount();
 			if (read > 0 && read !== lastDrawn && read === triangles) break;
 			triangles = read;
 		}
@@ -72,7 +97,7 @@ run('runtime-levels', async () => {
 		return triangles;
 	};
 	// The count of the camera before the first view, which a stale read can still repeat.
-	const before = (await engine.measure(1)).triangles.median;
+	const before = await readCount();
 	if (before > 0) lastDrawn = before;
 	const triangles: Record<string, number> = {};
 	for (const distance of DISTANCES) {

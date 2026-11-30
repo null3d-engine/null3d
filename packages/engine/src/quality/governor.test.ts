@@ -348,6 +348,71 @@ describe('the trial of a step down', () => {
 		expect(again - undoneAt(stepped)).toBeLessThan(FLOOR_AFTER_MS + DROP_AFTER_MS + WINDOW_MS);
 	});
 
+	it('takes back a step that doubles the frames on a software device, after a hitch', () => {
+		// One slow window at the end of the second that gives the step, as a hitch makes, must not
+		// raise the trial's reference to the step's cost: it counts for little more than the window
+		// before it.
+		const { controller, judge, run } = controlled();
+		controller.setSoftware(true);
+		for (let k = 0; k < 3; k++) judge(SLOW);
+		expect(judge({ frame: 6 * BUDGET, delay: 6 * BUDGET })).toBe(true);
+		expect(controller.scale).toBe(FULL_SCALE - SCALE_STEP);
+		run({ frame: 2 * SLOW.frame, delay: 2 * SLOW.delay }, SETTLE_MS + DROP_AFTER_MS);
+		expect(controller.scale).toBe(FULL_SCALE);
+	});
+
+	it("keeps a step taken as a load starts, though the load's windows vary", () => {
+		// A second of the stress test's walk on the Mac: the window in which the load began, then
+		// three of the load, a fifth apart. Against the load's faster windows alone, as the median of
+		// the four windows or the faster of the last two, the second after the step, no heavier,
+		// read over a tenth slower.
+		const { controller, judge, run } = controlled();
+		for (let k = 0; k < 4; k++) judge({ frame: BUDGET, delay: BUDGET / 2 });
+		for (const frame of [21.8, 41.7, 47.2]) expect(judge({ frame, delay: frame / 2 })).toBe(false);
+		expect(judge({ frame: 38.4, delay: 19.2 })).toBe(true);
+		expect(controller.scale).toBe(FULL_SCALE - SCALE_STEP);
+		run({ frame: 44.3, delay: 22.2 }, SETTLE_MS + DROP_AFTER_MS);
+		expect(controller.scale).toBeLessThan(FULL_SCALE);
+	});
+
+	it('keeps a step taken as a load starts half-way through the second', () => {
+		// A second of the stress test's walk on the Mac whose first two windows came before the
+		// load, both just over the budget. Against a reference that took in either, the second after
+		// the step, no heavier, read over a fifth slower.
+		const { controller, judge, run } = controlled();
+		for (let k = 0; k < 4; k++) judge({ frame: BUDGET, delay: BUDGET / 2 });
+		for (const frame of [17.8, 19.0, 42.9]) expect(judge({ frame, delay: frame / 2 })).toBe(false);
+		expect(judge({ frame: 40.6, delay: 20.3 })).toBe(true);
+		expect(controller.scale).toBe(FULL_SCALE - SCALE_STEP);
+		run({ frame: 42.8, delay: 21.4 }, SETTLE_MS + DROP_AFTER_MS);
+		expect(controller.scale).toBeLessThan(FULL_SCALE);
+	});
+
+	it('takes back a step that doubles the frames on a software device, after two slow windows', () => {
+		// Half a second of slow frames at the end of the second that gives the step reads as a load
+		// on a real GPU. On a software device the scale's step is kept for the page's life if it
+		// passes, so its trial takes the faster of the second's mean and its last half.
+		const { controller, judge, run } = controlled();
+		controller.setSoftware(true);
+		for (const frame of [20, 20, 40]) expect(judge({ frame, delay: frame / 2 })).toBe(false);
+		expect(judge({ frame: 40, delay: 20 })).toBe(true);
+		expect(controller.scale).toBe(FULL_SCALE - SCALE_STEP);
+		run({ frame: 40, delay: 20 }, SETTLE_MS + DROP_AFTER_MS);
+		expect(controller.scale).toBe(FULL_SCALE);
+	});
+
+	it('takes back a step that doubles the frames on a software device, after a load', () => {
+		// A second of CI's memory test on its software GPU: the oldest window carried the frame that
+		// waited through a load, so the second's mean was seven times the frames of play.
+		const { controller, judge, run } = controlled();
+		controller.setSoftware(true);
+		for (const frame of [908, 49, 360]) expect(judge({ frame, delay: frame / 2 })).toBe(false);
+		expect(judge({ frame: 47, delay: 23.5 })).toBe(true);
+		expect(controller.scale).toBe(FULL_SCALE - SCALE_STEP);
+		run({ frame: 96, delay: 48 }, SETTLE_MS + DROP_AFTER_MS);
+		expect(controller.scale).toBe(FULL_SCALE);
+	});
+
 	it('takes back a step down after which no second could be judged in the trial', () => {
 		const { controller, untilStep } = controlled();
 		const stepped = untilStep(SLOW);
@@ -873,19 +938,22 @@ describe('the governor in the frame loop', () => {
 		 * Steps frames `interval` ms apart for `ms`, or with the intervals of a list in turn, the GPU
 		 * taking `delay` for each. `completion` false writes no completion record, as for a frame
 		 * that the GPU held until the tracker gave it up. `resumed` says that the page showed again
-		 * since the last call.
+		 * since the last call. `late` writes each frame's records after the loop has seen the frame,
+		 * as the thread that presents and the GPU's completion do.
 		 */
 		const run = (
 			interval: number | readonly number[],
 			delay: number,
 			ms: number,
-			options: { completion?: boolean; resumed?: boolean } = {},
+			options: { completion?: boolean; resumed?: boolean; late?: boolean } = {},
 		): number => {
 			const intervals = typeof interval === 'number' ? [interval] : interval;
 			for (const end = now + ms; now < end; ) {
 				const gap = intervals[frame % intervals.length] as number;
 				now += gap;
 				frame++;
+				resolution.now[0] = now;
+				if (options.late === true) resolution.frame(options.resumed === true);
 				render.begin(frame);
 				render.interval(gap);
 				render.commit(1);
@@ -894,8 +962,7 @@ describe('the governor in the frame loop', () => {
 					done.interval(gap);
 					done.commit(delay);
 				}
-				resolution.now[0] = now;
-				resolution.frame(options.resumed === true);
+				if (options.late !== true) resolution.frame(options.resumed === true);
 			}
 			return resolution.governor.scale;
 		};
@@ -1043,6 +1110,35 @@ describe('the governor in the frame loop', () => {
 		governor.setOn(true);
 		expect(run(2 * BUDGET, BUDGET, GRACE_MS)).toBe(FULL_SCALE);
 		expect(run(2 * BUDGET, BUDGET, DROP_AFTER_MS + WINDOW_MS)).toBe(FULL_SCALE - SCALE_STEP);
+	});
+
+	it('keeps a step taken as a load starts, when the frames after it are as heavy as the load', () => {
+		// The stress test's walk on the Mac: the load started within the second that gave the first
+		// step, so that second's mean held frames from before it. The first second after the step,
+		// as heavy as the load, then read more than a tenth slower, though the step changed nothing.
+		const LOAD = 45;
+		const { run } = loop();
+		run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
+		expect(run(LOAD, LOAD, DROP_AFTER_MS + WINDOW_MS)).toBe(FULL_SCALE - SCALE_STEP);
+		// The step stays, and the frames still miss: the next second takes the next step.
+		expect(run(LOAD, LOAD, SETTLE_MS + DROP_AFTER_MS + WINDOW_MS)).toBe(
+			FULL_SCALE - 2 * SCALE_STEP,
+		);
+	});
+
+	it('leaves the frame that waited through a load out of the window after it', () => {
+		// CI's memory test on its software GPU: the records of the frame that waited through a load
+		// came after the frame that ended the load's gap, so the window after the load read the
+		// load's length as a frame of play.
+		const { run, scene } = loop();
+		const steady = 1.04 * BUDGET;
+		run(steady, BUDGET / 2, GRACE_MS + 1000, { late: true });
+		scene.loading = true;
+		run(900, 900, 900, { late: true });
+		scene.loading = false;
+		expect(run(steady, BUDGET / 2, 2 * (DROP_AFTER_MS + WINDOW_MS), { late: true })).toBe(
+			FULL_SCALE,
+		);
 	});
 
 	it('takes back the step below the whole scale when it slows the frames past the windows', () => {

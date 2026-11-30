@@ -22,7 +22,7 @@ import {
 	startWorker,
 	startWorkerCore,
 } from './protocol';
-import { serveTasks } from './tasks';
+import { serveTasks, type TaskServer } from './tasks';
 
 const step = startSteps('job');
 
@@ -55,12 +55,7 @@ startWorker('job', step, async (event: MessageEvent<JobWorkerInit>) => {
 		if (Atomics.load(slots, Slot.Running) !== 0) {
 			Atomics.add(slots, Slot.JobsServing, 1);
 			try {
-				for (;;) {
-					const exit = glue.jobWorkerLoop(index);
-					if (exit === JOB_LOOP_STOPPED) break;
-					if (exit === JOB_LOOP_YIELDED) await nextFrameJob(views, glue.jobsWakeAddress());
-					else await tasks.whenIdle(() => glue.jobWorkerCalls(index) === 0);
-				}
+				await serveJobs(glue, index, views, tasks);
 			} finally {
 				Atomics.sub(slots, Slot.JobsServing, 1);
 			}
@@ -82,6 +77,27 @@ startWorker('job', step, async (event: MessageEvent<JobWorkerInit>) => {
 		replyToPage({ type: 'fault', role: 'job', index: message.index, message: messageOf(e) });
 	}
 });
+
+/**
+ * Serves the job system until the engine stops, and runs the loader's tasks whenever the core lets
+ * this worker leave it. The loop is a function of its own because the browser optimizes it while
+ * it runs. Code optimized for the whole start handler would also check the hidden classes of the
+ * objects that the start read once and let go, and a full garbage collection that frees one of
+ * those classes would throw the loop's code away.
+ */
+async function serveJobs(
+	glue: CoreGlue,
+	index: number,
+	views: MemoryViews | undefined,
+	tasks: TaskServer,
+): Promise<void> {
+	for (;;) {
+		const exit = glue.jobWorkerLoop(index);
+		if (exit === JOB_LOOP_STOPPED) return;
+		if (exit === JOB_LOOP_YIELDED) await nextFrameJob(views, glue.jobsWakeAddress());
+		else await tasks.whenIdle(() => glue.jobWorkerCalls(index) === 0);
+	}
+}
 
 /**
  * The longest that a job worker that left the job system for the page's measurement waits for the
