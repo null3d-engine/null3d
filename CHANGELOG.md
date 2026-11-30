@@ -1,5 +1,95 @@
 # Changelog
 
+## 0.1.4 - 2026-11-30
+
+### Features
+
+#### @null3d/engine
+
+- Expose texture residency, temporal anti-aliasing and probe opt-out ([#615](https://github.com/null3d-engine/null3d/pull/615), [2ce9e7218](https://github.com/null3d-engine/null3d/commit/2ce9e7218755c09a6f10781958a6388103517f1c))
+- Let a sketch supply the cache store ([#605](https://github.com/null3d-engine/null3d/pull/605), [9a19a72f0](https://github.com/null3d-engine/null3d/commit/9a19a72f038c30db3e6be214e08fd333ad883205))
+- Swap a running engine's scene in place ([#606](https://github.com/null3d-engine/null3d/pull/606), [095fa0912](https://github.com/null3d-engine/null3d/commit/095fa0912f26f1cf45fb66e80880aa59d7716316))
+
+#### @null3d/cli
+
+- Support 4096-pixel textures ([#604](https://github.com/null3d-engine/null3d/pull/604), [07ba97246](https://github.com/null3d-engine/null3d/commit/07ba972463d4313c00c54d2d06d1db19dc1bccd7))
+
+### Bug fixes
+
+#### @null3d/engine
+
+- Skip a transparent pass rewrite of unchanged instances ([#635](https://github.com/null3d-engine/null3d/pull/635), [067a6dbaf](https://github.com/null3d-engine/null3d/commit/067a6dbaf89d640fe1650e4490a9f85b2a7b7bbf))
+- Keep a frame that spanned a governor gap out of the windows after it ([#632](https://github.com/null3d-engine/null3d/pull/632), [400a60488](https://github.com/null3d-engine/null3d/commit/400a604885874e2ebca58990c10addd5336cc348))
+- Judge a governor step against the frames just before it ([#626](https://github.com/null3d-engine/null3d/pull/626), [e6a9f59f2](https://github.com/null3d-engine/null3d/commit/e6a9f59f2ac0d5caaeff628651ba7067ff0dac1e))
+- Keep no view of the memory in the check of writes that skip a setter ([#627](https://github.com/null3d-engine/null3d/pull/627), [d446a8cb0](https://github.com/null3d-engine/null3d/commit/d446a8cb05b468ec3381e526e165862a19e94410))
+- Judge no held frame of the start or of a load for a governor step ([#624](https://github.com/null3d-engine/null3d/pull/624), [97df4d9ab](https://github.com/null3d-engine/null3d/commit/97df4d9abd00402367707ff464409ff8fb00c8f2))
+- Keep frame code optimized across full garbage collections ([#621](https://github.com/null3d-engine/null3d/pull/621), [75e7db993](https://github.com/null3d-engine/null3d/commit/75e7db993a4f76e5c3edd7387e11644f0a607f0c))
+- Keep compat's HDR color when the preset check lowers to FXAA ([#619](https://github.com/null3d-engine/null3d/pull/619), [eed6b7f69](https://github.com/null3d-engine/null3d/commit/eed6b7f694ae766d88b80f1902b17090199a4cf4))
+- Take no frame rate that a busy GPU forces for the display's ([#614](https://github.com/null3d-engine/null3d/pull/614), [d8ec7ccfa](https://github.com/null3d-engine/null3d/commit/d8ec7ccfa311c6f663032a71eb71e1e81590601b))
+- Hold a swap's setup frame until its pipelines are built ([#608](https://github.com/null3d-engine/null3d/pull/608), [52ef75ad1](https://github.com/null3d-engine/null3d/commit/52ef75ad10b10952c872afe655ec9d5c9cd71f23))
+
+#### @null3d/terrain
+
+- Ask for new ground without async calls or new closures in the frame ([#631](https://github.com/null3d-engine/null3d/pull/631), [1d41f3ebe](https://github.com/null3d-engine/null3d/commit/1d41f3ebef60454809dfcde4af8ea05047ae1654))
+
+#### @null3d/wind
+
+- Keep a page's own grid cheap at Low and cap the cycles a frame runs ([#618](https://github.com/null3d-engine/null3d/pull/618), [fa2f6ff0d](https://github.com/null3d-engine/null3d/commit/fa2f6ff0d451c3b7d58c0d0551d7ed42dac4885f))
+
+#### Other parts
+
+- **addons:** Send the add-ons' task data as arrays, so their code stays optimized ([#629](https://github.com/null3d-engine/null3d/pull/629), [0451ddf2c](https://github.com/null3d-engine/null3d/commit/0451ddf2c579165f76fda162f602b260d64aeb52))
+
+#### Repository and tooling
+
+- Count the staging ring's mapping and a task call where the browser inlines them ([#634](https://github.com/null3d-engine/null3d/pull/634), [4228aabb7](https://github.com/null3d-engine/null3d/commit/4228aabb7f74f0b916212bfd6caab4d2cbda371c))
+
+### Documentation
+
+#### @null3d/engine
+
+- Tell hosts how to set a camera's field of view at runtime ([#607](https://github.com/null3d-engine/null3d/pull/607), [fba06a57c](https://github.com/null3d-engine/null3d/commit/fba06a57cacce91119bc403fcf6b08a3d94e9251))
+
+#### Across the project
+
+- Require a progress loader for every scene ([#603](https://github.com/null3d-engine/null3d/pull/603), [b165458f4](https://github.com/null3d-engine/null3d/commit/b165458f4bfb3cedbde99ca29d7ede858be98740))
+
+### Tests
+
+#### @null3d/engine
+
+- Pin each step of the temporal resolve's drag ([#637](https://github.com/null3d-engine/null3d/pull/637), [ee0bae1d1](https://github.com/null3d-engine/null3d/commit/ee0bae1d1cd59f1da9938a1bd62ca8594f3516b3))
+
+#### Repository and tooling
+
+- Run the reflection scene's pages in turns on SwiftShader ([#633](https://github.com/null3d-engine/null3d/pull/633), [707db09ed](https://github.com/null3d-engine/null3d/commit/707db09ed92fb04f5d12e463ee6344715ea73206))
+
+#### Across the project
+
+- Print what the hot update path saw when the hot reload test fails ([#630](https://github.com/null3d-engine/null3d/pull/630), [88a320e6d](https://github.com/null3d-engine/null3d/commit/88a320e6de640dcef42a4ab4763ce7eb37f22243))
+- Keep a slow shader page from reading as a stopped runner page ([#625](https://github.com/null3d-engine/null3d/pull/625), [2a35ab08b](https://github.com/null3d-engine/null3d/commit/2a35ab08bab7c886dfa2b63dd51b6cdbb5206177))
+- Count the runtime levels page's drawn frames by the drawing thread's records ([#628](https://github.com/null3d-engine/null3d/pull/628), [1f80b474e](https://github.com/null3d-engine/null3d/commit/1f80b474e237cca0ceec8ae3fa927e1d089adfde))
+- Judge the showroom floor's swing only where its drift window is whole ([#620](https://github.com/null3d-engine/null3d/pull/620), [df73a4d77](https://github.com/null3d-engine/null3d/commit/df73a4d7767051c72fb2402fca3ed674a4942fc7))
+- Print what the sky layer light page drew with when the test fails ([#623](https://github.com/null3d-engine/null3d/pull/623), [c50e55145](https://github.com/null3d-engine/null3d/commit/c50e55145b47661df65d884f79939e8381f2f34e))
+- Keep no browser copies on the real-browser runner's server ([#617](https://github.com/null3d-engine/null3d/pull/617), [a522bab85](https://github.com/null3d-engine/null3d/commit/a522bab85b45a2f48f00f7535fa656489a617c9d))
+- Count the render scale page's resize in windows with no gap between them ([#622](https://github.com/null3d-engine/null3d/pull/622), [cda3fdc8f](https://github.com/null3d-engine/null3d/commit/cda3fdc8f207e67380ff208af5209ce63e34ee27))
+- Hold the render scale in the 400-model memory test ([#616](https://github.com/null3d-engine/null3d/pull/616), [6fdf2701b](https://github.com/null3d-engine/null3d/commit/6fdf2701b9254bc0450db4bc000bf2fe01fd4c88))
+- Let the beam test settle after the preset check ([#612](https://github.com/null3d-engine/null3d/pull/612), [39d64e2cd](https://github.com/null3d-engine/null3d/commit/39d64e2cd7dba41c421c5fbbf6f371ea3476fd9d))
+
+### Build and tooling
+
+#### Repository and tooling
+
+- Draw the wind field at 16 texels on SwiftShader in the allocation check ([#610](https://github.com/null3d-engine/null3d/pull/610), [68db55064](https://github.com/null3d-engine/null3d/commit/68db55064b2e766777f67a720e763ceb839023f7))
+
+#### Across the project
+
+- Refresh the browser shards' test times from main's runs ([#613](https://github.com/null3d-engine/null3d/pull/613), [cc7c724cc](https://github.com/null3d-engine/null3d/commit/cc7c724cc0491bcd91e4ed54aa237ad4c6a64b89))
+- Split the browser shards by measured time ([#609](https://github.com/null3d-engine/null3d/pull/609), [2ddc1217e](https://github.com/null3d-engine/null3d/commit/2ddc1217ef7d794d8b9ca606e7658e96152e91ce))
+- Build the size check's base with the size memo ([#611](https://github.com/null3d-engine/null3d/pull/611), [7dd49338d](https://github.com/null3d-engine/null3d/commit/7dd49338ded88e6a54efbe4018003ff8b44c992d))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.1.3...0.1.4
+
 ## 0.1.3 - 2026-11-29
 
 ### Features

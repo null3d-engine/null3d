@@ -12,7 +12,7 @@ import { DEV } from './dev';
  *
  * @category api/engine
  */
-export const VERSION = '0.1.3';
+export const VERSION = '0.1.4';
 
 /**
  * The version of the plugin interface that an add-on from another developer builds against. It is
