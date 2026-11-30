@@ -202,6 +202,10 @@ A system draws its quads from its own records, not from a mesh, so it has no lev
 
 `system.set(values)` changes the motion and the look at any time. `system.destroy()` removes the system and its particles.
 
+## Limits and errors
+
+`createParticles` throws [E1108](../errors/E1108.md) for a capacity or a system that the scene cannot take. The [particle buffer's limits](../concepts/particle-buffer.md#limits) give the capacity range and the systems a scene holds, sub-emitter systems included. It throws [E1406](../errors/E1406.md) when the particle code does not download.
+
 ## Speed
 
 Each live particle costs the GPU one quad, whose vertex shader works out its state. The core writes 32 bytes per birth, and the engine uploads only the records born in the frame. A system with a large capacity costs vertex work for every record, live or not, so size `capacity` for the particles you need.
