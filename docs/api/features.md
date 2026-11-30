@@ -6,7 +6,9 @@ summary: "One description for an add-on's render work: the frame point, the read
 
 # Add-on feature descriptions
 
-A description with `kind: 'draw'` can become a draw with [`scene.addFeatureDraw`](feature-draws.md). A description with `kind: 'fullscreen'` can become a pass over the scene's color with [`post.addFeatureEffect`](feature-effects.md). A description with `kind: 'compute'` can become a compute pass with [`render.addPass`](render.md#compute-passes). A registration checks the shape, and the adapters place the work that each kind declares.
+A feature description is one object that describes an add-on's part of a frame. It names the point where the feature records and the scene resources that it reads and writes. It also names the textures that it publishes, the lighting slot that it provides, and the callbacks that keep it in step with the engine.
+
+Every add-on hook that records frame work uses this one shape. An add-on learns one API, and the engine documents and versions one shape.
 
 ```mermaid
 flowchart LR
@@ -20,9 +22,7 @@ flowchart LR
     host --> overlay["The stats overlay<br/>one row for each feature"]
 ```
 
-A feature description is one object that describes an add-on's part of a frame. It names the point where the feature records and the scene resources that it reads and writes. It also names the textures that it publishes, the lighting slot that it provides, and the callbacks that keep it in step with the engine.
-
-Every add-on hook that records frame work uses this one shape. An add-on learns one API, and the engine documents and versions one shape.
+The kinds table gives the call that each kind of description becomes.
 
 | Kind | Frame point | Call | Page |
 | --- | --- | --- | --- |
@@ -212,7 +212,7 @@ An add-on from another developer also declares the range of plugin interfaces th
 
 ## Preset settings and the frame-budget governor
 
-A feature declares its own settings with a value on each preset, in the form of the engine's own [quality table](../concepts/quality-presets.md#the-settings-of-each-preset). `FeatureHost` resolves them for the preset in use. The frame-budget governor's steps reach them too.
+A feature declares its own settings with a value on each preset, in the form of the engine's own [quality table](../concepts/quality-presets.md#the-settings-of-each-preset). The engine's [feature-host.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/feature-host.ts) resolves them for the preset in use. The frame-budget governor's steps reach them too.
 
 ```ts
 import { defineFeature, FeatureHost } from '@null3d/engine';
@@ -329,7 +329,7 @@ The descriptions serve the five adapters alone. Some kinds of add-on have no hoo
 
 ## Checks
 
-`defineFeature` returns a frozen description with the defaults filled. It throws [E1223](../errors/E1223.md) for:
+The engine's [features.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/features.ts) checks a description to this list. `defineFeature` returns it frozen, with the defaults filled. It throws [E1223](../errors/E1223.md) for:
 
 - An option that a description does not take.
 - A frame point or kind that does not go together.
@@ -351,6 +351,8 @@ Each adapter then checks the fields that it reads. It throws E1223 for a descrip
 | Code | Cause |
 | --- | --- |
 | [E1223](../errors/E1223.md) | A description that `defineFeature` or `FeatureRegistry.add` cannot take, or that an adapter cannot place, such as a read or a write that it does not bind. [Checks](#checks) lists each case. |
+| [E1225](../errors/E1225.md) | A name, output, lighting slot or budget that two add-ons claim. |
+| [E1433](../errors/E1433.md) | An add-on whose plugin interface range does not hold the page's engine. |
 
 ## Related pages
 

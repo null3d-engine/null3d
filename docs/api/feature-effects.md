@@ -6,8 +6,6 @@ summary: "post.addFeatureEffect turns a full-screen feature description into a p
 
 # Add-on feature effects
 
-> A full-screen effect records at the resolve point, in the main view alone.
-
 ```mermaid
 flowchart LR
     description["defineFeature<br/>frame 'resolve', kind 'fullscreen'"] --> create["post.addFeatureEffect"]
@@ -17,7 +15,7 @@ flowchart LR
     chain --> gpu["WebGPU or WebGL2"]
 ```
 
-`post.addFeatureEffect` runs an add-on's pass over the whole image. The add-on gives the WGSL, its uniforms and its textures, as it would to [`post.addEffect`](post.md). The description says where the pass records. It says what the pass reads and writes, and whether it draws at all.
+`post.addFeatureEffect` runs an add-on's pass over the whole image, at the resolve point and in the main view alone. The add-on gives the WGSL, its uniforms and its textures, as it would to [`post.addEffect`](post.md). The description says where the pass records. It says what the pass reads and writes, and whether it draws at all.
 
 The engine places it in the chain of custom effects. That chain runs on the scene's high dynamic range color, after the exposure and before bloom and the tone curve. On a device with HDR color, the pass therefore reaches WebGPU and WebGL2, in every thread mode, with the same picture.
 
@@ -26,53 +24,30 @@ This is the adapter for a [feature description](features.md) with `kind: 'fullsc
 ## A depth of field
 
 ```ts
-import { declareAddonNamespace, defineFeature, defineSketch, FeatureHost } from '@null3d/engine';
-
-const NAMESPACE = declareAddonNamespace({ name: 'dof', package: '@acme/dof' });
+import { defineFeature, defineSketch } from '@null3d/engine';
 
 const dof = /* wgsl */ `
-struct Uniforms {
-  focus: f32,
-  strength: f32,
-}
+struct Uniforms { focus: f32, strength: f32 }
 
 fn effect(input: EffectInput) -> vec4f {
-  let distance = effectDistance(input.uv);
-  let away = abs(distance - uniforms.focus) / max(distance, 0.001);
-  let radius = away * uniforms.strength;
-  if (radius < 0.35) { return input.color; }
-  let step = radius / input.size.y;
-  var color = input.color.rgb;
-  for (var i = 1u; i < 16u; i = i + 1u) {
-    let angle = f32(i) * 2.39996323;
-    let uv = input.uv + vec2f(cos(angle), sin(angle)) * step;
-    color += effectColor(uv).rgb;
-  }
-  return vec4f(color / 16.0, input.color.a);
+  let away = abs(effectDistance(input.uv) - uniforms.focus);
+  return mix(input.color, vec4f(0.0, 0.0, 0.0, input.color.a), away * uniforms.strength);
 }
 `;
 
-export default defineSketch(async ({ post, quality, engine, page }) => {
-  let samples = 0;
+export default defineSketch(async ({ post }) => {
   const description = defineFeature({
     name: 'depth-of-field',
     frame: 'resolve',
     kind: 'fullscreen',
     reads: ['sceneColor', 'sceneDepth'],
     writes: ['sceneColor'],
-    ready: () => samples > 0,
-    quality: (_preset, settings) => {
-      samples = settings.dofSamples;
-    },
   });
-  const features = new FeatureHost({ quality, tier: engine.capabilities.tier, page, namespace: NAMESPACE });
-  features.add(description);
   const effect = await post.addFeatureEffect(description, {
     wgsl: dof,
     uniforms: { focus: 8, strength: 9 },
   });
-  // Later, from any frame: change a value of the pass.
-  effect.setUniform('focus', 12);
+  effect.setUniform('focus', 12); // Later, from any frame.
 });
 ```
 
