@@ -101,9 +101,9 @@ export interface Wind {
 	 * the solver pulls the air toward and the pushes and the gust it injects. The solved air itself
 	 * is on the GPU, so a page's own motion follows the forces rather than the wakes.
 	 *
-	 * This call works in TypeScript, which suits a test and a read outside a frame. A page that moves
-	 * its own objects with the air in every frame asks `read` instead, whose work runs in a job
-	 * worker.
+	 * This call works in TypeScript. A frame can use it for a level, such as a sound bed, and a test
+	 * or a read outside a frame can use it too. A page that moves its own objects with the solved
+	 * air asks `read` instead, whose work runs in a job worker.
 	 */
 	sample(x: number, y: number, z: number, out: [number, number, number]): [number, number, number];
 	/**
