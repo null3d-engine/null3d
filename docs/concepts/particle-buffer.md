@@ -44,7 +44,7 @@ Each frame's values have a slot of their own. `buffer.frame` is a view of these 
 <details>
 <summary>Technical details: how the time base moves</summary>
 
-Birth times are 32-bit floats, so their precision falls as the buffer's clock grows. Moving the time base rewrites the birth times on the new base, and `frame[2]` tells the shader how far that move has reached. The shader takes `frame[3]` off the birth time of each record from `frame[2]` up, so a record that the move has not reached still draws at its right age. `shiftRecords(from, to, seconds)` takes whole seconds off the birth times of rows `from` to `to`, and marks those rows for the next upload. The core's emitter moves its base after 1,024 seconds, by the seconds since the old base less its longest lifetime and one second, rounded down. It moves 16,384 records in each frame, so no frame uploads every record.
+Birth times are 32-bit floats, so their precision falls as the buffer's clock grows. Moving the time base rewrites the birth times on the new base, and `frame[2]` tells the shader how far that move has reached. The shader takes `frame[3]` off the birth time of each record from `frame[2]` up. So a record that the move has not reached still draws at its right age. `shiftRecords(from, to, seconds)` takes whole seconds off the birth times of rows `from` to `to`, and marks those rows for the next upload. The core's emitter moves its base after 1,024 seconds, by the seconds since the old base less its longest lifetime and one second, rounded down. It moves 16,384 records in each frame, so no frame uploads every record.
 
 </details>
 

@@ -183,7 +183,7 @@ Keep each row's own data, such as a velocity, in your own typed arrays in the sa
 
 Each row has its own bounding sphere. Its center is the mesh's own center (`mesh.center`), moved by the row's transform, and its radius is the mesh's radius times the row's largest scale. A vertex shader that moves rows far from their origins, as traffic along a lane does, needs `setBoundingRadius(r)`. Without it, the engine culls rows that are still on the screen. The call rebuilds the engine's draw tables, so make it at setup. [Culling](culling.md#how-each-path-culls) explains how each GPU path culls.
 
-`batch.setFrustumCulled(false)` turns culling off for a batch, so every row draws in every view. It suits a batch whose own count decides what draws, such as an add-on's. A change recomputes every row and changes the batch's bucket in the engine's draw tables on WebGPU, so make it at setup.
+`batch.setFrustumCulled(false)` turns culling off for a batch, so every row draws in every view. It suits a batch whose own count decides what draws, such as an add-on's. A change recomputes every row, so make it at setup.
 
 <details>
 <summary>Technical details: how rows are culled</summary>
@@ -203,7 +203,7 @@ The engine groups what it draws by mesh and material. Objects from `scene.create
 
 - On WebGPU, an object with bounds of its own from `setBounds` draws apart from the others.
 - On WebGPU, an object with a level bias of its own from `setLevelBias` draws apart in the same way.
-- On WebGPU, each mesh that the skinning pass skins or morphs draws apart, because its pose gives it vertices and bounds of its own ([Skinned meshes](../api/animation.md#skinned-meshes) and [morph targets](../api/animation.md#morph-targets)).
+- On WebGPU, each object that the skinning pass skins or that has morph targets draws apart. Its pose gives it bounds of its own ([Skinned meshes](../api/animation.md#skinned-meshes) and [Morph targets](../api/animation.md#morph-targets)).
 - Objects that are never culled draw apart from the culled ones, in a group of their own for each mesh and material.
 - Objects and rows that receive shadows draw with other pipelines than those that do not, so they draw apart from them.
 - On WebGL2, the rows of a dynamic batch and of a static batch at rest draw apart from objects with the same mesh and material.
