@@ -284,6 +284,8 @@ The engine keeps a list of the pipelines that a sketch's first frame built, in t
 <details>
 <summary>Technical details: pipeline builds on phones, and what the stored list saves</summary>
 
+In the engine's warm-up test, a scene of ten pipelines took up to 0.4 seconds to build in Chrome and Safari on a MacBook Pro, and 0.8 seconds on WebGPU in Firefox. The engine's benchmark scenes need 2 to 4 pipelines each.
+
 The demos built these pipelines for their first frame, on a first visit:
 
 | Device | Small demo | Skyway | Island | Creek |

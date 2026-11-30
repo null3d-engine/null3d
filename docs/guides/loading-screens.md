@@ -42,7 +42,7 @@ The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve,
 
 `onProgress` also reports `sketch` after the setup and `first-frame` when the GPU finishes the first frame. The page uses the promises to hide the loader, so a handler for those stages is optional. The `texture-decode` and `texture-upload` stages count textures rather than bytes ([texture-progress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/texture-progress.ts)), so a page can show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself. The upload stage can report after `engine.firstFrame`, because textures upload over the frames that follow.
 
-Two trade-offs apply. A file whose server announces no length needs a manifest or a size request for a total, which is one extra round trip. A minimum visible time holds the loader for a short moment after a fast start.
+Two trade-offs apply. A file whose server announces no length needs a manifest or a size request for a total, which is one extra round trip. A minimum visible time, such as 400 ms, holds the loader for a short moment after a fast start.
 
 ### Post the phases from the sketch
 
