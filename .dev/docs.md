@@ -16,13 +16,15 @@ A page is for a developer who uses the engine. It meets five aims:
 
 ## Order and flow
 
-The areas run from learning to reference. They are getting started, concepts, guides, cookbook, shaders, porting, the API, the command-line tool and errors. Groups inside an area follow D-401. `PAGES` in `tools/lib/docs.ts` sets the order, and the generator writes `docs/nav.json` from it.
+The areas run from learning to reference. They are getting started, concepts, guides, cookbook, shaders, porting, the API, the command-line tool and errors.
+
+Groups inside an area follow D-401. In `tools/lib/docs.ts`, `AREAS` sets the areas and their groups, and `PAGES` lists the pages in reading order. The generator writes `docs/nav.json` from both.
 
 Within a group, a page assumes only what the pages before it explain. A page that needs a later idea links to it where it needs it. One sentence says what the reader finds there.
 
 ### The order inside a page
 
-A feature page keeps this order, and leaves out a part that has nothing to say:
+Most feature pages follow this order, and leave out a part that has nothing to say:
 
 1. What the feature does, and when to use it. A concept page opens here with a Mermaid diagram.
 2. The smallest example that works.
@@ -32,7 +34,7 @@ A feature page keeps this order, and leaves out a part that has nothing to say:
 6. The demos and pages that relate to it.
 7. On an `api/` page, the link to the API reference under its "API reference" heading.
 
-Each heading answers one question that a reader asks, such as "Turn shadows on" or "What a cascade costs". A section that answers two questions splits in two.
+A page about a feature with several main calls or settings groups, such as some add-ons, may repeat parts 2 to 5 for each. Each heading answers one question that a reader asks, such as "Turn shadows on" or "What a cascade costs". A section that answers two questions splits in two.
 
 ### Split, merge and move
 
@@ -61,7 +63,7 @@ A block holds facts such as these:
 
 - How the feature works inside: its technique, the passes it adds and the data it keeps.
 - What it costs: CPU and GPU time, memory, download size and shader builds, with the benchmark behind each figure.
-- How WebGPU and WebGL2 differ, and what each quality preset changes.
+- How WebGPU, its compatibility mode and WebGL2 differ, and what each quality preset changes.
 - Edge cases, precision and the order of operations.
 - Longer code that the main text's example leaves out.
 
@@ -86,19 +88,23 @@ Each feature has one page that owns it. That page states:
 
 - What the feature does, and how to turn it on.
 - Its defaults.
-- Its support on WebGPU and on WebGL2, with any fallback.
+- Its support on WebGPU, WebGPU's compatibility mode and WebGL2, with any fallback.
 - What each quality preset changes.
 - Its limits, as present facts with workarounds (hard rule 19).
 - Its cost, and what to turn down when a frame runs long.
 - The error codes that it raises, linked to their pages.
 
-Other pages link to the owner page and keep a short summary, not its facts. D-401 names the owner of each topic that several pages tell. Settings tables live on API pages, and a concept page explains how a feature works and links its table. The [gaps guide](gaps.md) lists what the engine lacks, and a page states such a limit without a promise.
+Other pages link to the owner page and keep a short summary, not its facts. D-401 names the owner of each topic that several pages tell.
 
-A generated page takes its fixes at its source, never in the page. The API reference comes from the TSDoc comments and the error pages from `packages/engine/src/errors/codes.ts`. The three.js mapping comes from `docs/data/threejs-mapping.json`, and the shader library from its WGSL modules' doc comments. The page list, the quality preset tables and the first-use shaders page come from `tools/lib/docs.ts`.
+Settings tables live on API pages, and a concept page explains how a feature works and links its table. Instance batches are the one exception: `concepts/instances` owns their options. The [gaps guide](gaps.md) lists what the engine lacks, and a page states such a limit without a promise.
+
+A generated page takes its fixes at its source, never in the page. The API reference comes from the TSDoc comments and the error pages from `packages/engine/src/errors/codes.ts`. The three.js mapping comes from `docs/data/threejs-mapping.json`, and the shader library from its WGSL modules' doc comments.
+
+The page list comes from `tools/lib/docs.ts`. The quality preset tables come from `packages/engine/src/quality/preset-docs.ts`, and the first-use shaders page from `crates/null3d-shaders/shaders.toml`.
 
 ## Links to demos and code
 
-Link freely to the demos and to the source code. Coding agents read these pages as well as people, and an agent follows a link to the code to see how a feature works. Every link into the repository is absolute, because the pages ship inside the npm package and on the website.
+Link freely to the demos and to the source code. Coding agents read these pages as well as people, and an agent follows a link to the code to see how a feature works. A link between docs pages is relative, such as `../api/lights.md`, and a written API page links its reference as `reference/<page>.md`. A link into the repository's code or demos is absolute, because the pages ship inside the npm package and on the website.
 
 - A feature's page links to the demos that show it. `examples/demos.ts` lists every demo.
 - A link to one demo points at that demo's own folder: `https://github.com/null3d-engine/null3d/tree/main/examples/<demo>`.
@@ -107,7 +113,7 @@ Link freely to the demos and to the source code. Coding agents read these pages 
 - Link to the source behind each feature that a section describes. That can be its TypeScript module, Rust crate or WGSL module, an add-on's source, a starter template or a test page. The form is `https://github.com/null3d-engine/null3d/blob/main/<path>`.
 - Put a code link beside the fact that it backs. It can sit in the main text or in a technical details block.
 - Link to a file, not to a line number, because line numbers move with each change.
-- Link to main, except for a generated page. Git keeps generated pages, such as the error pages and the API reference, only on the `generated` branch, so a link to one points there. The engine's error messages link that branch for the same reason.
+- Link code and demos on main, never on another branch. Main keeps no generated page, so text outside the docs that links a generated page points at the `generated` branch. The engine's error messages do this.
 - Never link to `.dev/` or to the maintainers' private files. The docs style check refuses a mention of `.dev/` in a public page.
 
 The commit hook checks that each new external link answers.

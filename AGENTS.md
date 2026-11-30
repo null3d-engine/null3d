@@ -232,7 +232,7 @@ The owner set these rules. [D-52](.dev/decisions/D-52-intent-parity.md) gives th
 
 Published Markdown (every page under `docs/`, the skills, the README, the package READMEs, `CHANGELOG.md`, this file and the guides in `.dev/`) follows these rules.
 
-[Writing docs](.dev/docs.md) gives the detail for pages under `docs/`: the order of a page, how much code it shows, what its technical details blocks hold, what it must cover, and how it links to demos and code.
+[Writing docs](.dev/docs.md) gives the detail for pages under `docs/`: page order, code weight, technical details blocks, coverage and links.
 
 - Write plain English in short sentences, at most 25 words each, in the active voice. Simplified Technical English is the model.
 - Use sentence case in headings, with no emojis.

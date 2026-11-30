@@ -23,7 +23,7 @@ The owner decides. The website renders the docs from this repository, so the nav
 | Links from `skills/` to `api/materials` alone | 73 |
 | Review findings that held, of those checked | 677 of 685 |
 | Second review: findings that held, of those checked | 904 of 966 |
-| Second review: written pages that link no source file | 104 of 107 |
+| Second review: pages in the navigation that link no source file | 104 of 107 |
 | Second review: dense paragraphs outside blocks | 381 |
 
 How the data was produced: a multi-agent review of the docs on the `generated` branch. Two reviewers read each slice of about 50,000 words, one tree-wide reviewer read every outline, and a separate agent tried to disprove each finding. The second review measured the docs against the aims below. Four readers read every page, four auditors checked every feature against the code, and a checker tried to disprove each file of findings.
@@ -43,7 +43,7 @@ The options look the same. The change is text and navigation only.
 - **Technical details blocks.** A paragraph keeps to about 4 sentences or 90 words. Dense detail for implementers goes into a `<details>` block whose summary starts "Technical details:". The website shows it collapsed. The main text must stay correct with every block closed, so instructions, defaults, limits and errors stay outside. The docs style check refuses a block that breaks its form.
 - **Aims.** A page reads well for a person, and each part follows from the one before. Prose explains, and code shows use in short examples of about 25 lines or fewer. Facts for implementers sit in technical details blocks, used freely because the website shows them closed. Pages match the code, and cover each feature with its limits and costs. They link freely to the demos and the source code behind a feature, because coding agents read them too.
 - **One owner per topic.** Each topic that several pages tell has one owner page, which holds its facts. The others keep a short summary and a link. Settings tables live on API pages, and a concept page explains and links them. The owners are in the table below.
-- **Blocks before splits.** The blocks land first, area by area. Four splits follow. Sky, fog and environment leave `concepts/lighting` for `concepts/environment`, and leave `api/scene` for `api/environment`. The material layers leave `api/materials` for `api/material-layers`. The shader builds leave `guides/assets-pipeline` for `guides/shader-builds`. `guides/performance` moves its measuring part to its top, and `guides/loading-screens` keeps its warm-up part, with no split.
+- **Blocks before splits.** The blocks land first, area by area. Four splits follow. Sky, fog and environment leave `concepts/lighting` for `concepts/environment`, and leave `api/scene` for `api/environment`. The material layers leave `api/materials` for `api/material-layers`. The shader builds leave `guides/assets-pipeline` for `guides/shader-builds`. `guides/performance` moves its measuring part to its top, and `guides/loading-screens` keeps a summary of the warm-up that links `guides/start-time`, with no split.
 
 | Topic | Owner page | What the other pages keep |
 | --- | --- | --- |
