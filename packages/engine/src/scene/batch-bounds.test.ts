@@ -51,7 +51,7 @@ function fakeCore() {
 	const scene = new Scene(core, { frame: 1 }, false);
 	const box = new MeshGeometry(1, 1, core);
 	const paint = new Material(1, core, 'materials.standard');
-	return { scene, bounds, drawRanges, box, paint };
+	return { core, scene, bounds, drawRanges, box, paint };
 }
 
 /** The error that `call` throws. */
@@ -113,5 +113,25 @@ describe('a draw range', () => {
 		batch.setDrawRange(4, 60);
 		// The batch and each of its parts take the range.
 		expect(drawRanges.length).toBeGreaterThan(0);
+	});
+
+	test('an infinite end draws at every distance, as a mesh with no range does', () => {
+		const { scene, box, paint } = fakeCore();
+		const plain = scene.createMesh({ mesh: box, material: paint });
+		const object = scene.createMesh({ mesh: box, material: paint });
+		object.setDrawRange(0, Number.POSITIVE_INFINITY);
+		// The range is the default one, so the object draws as if it never set a range.
+		expect(object.drawRange).toEqual(plain.drawRange);
+		// A range with a near edge keeps its edges however far the far edge lies.
+		object.setDrawRange(8, Number.POSITIVE_INFINITY);
+		expect(object.drawRange).toEqual([8, Number.POSITIVE_INFINITY]);
+	});
+
+	test('a batch takes an infinite end, and writes it to the core', () => {
+		const { core, scene, box, paint } = fakeCore();
+		const batch = scene.createInstances(box, 3, { material: paint });
+		batch.setDrawRange(4, Number.POSITIVE_INFINITY);
+		// The core's own default range is 0 to infinity, so the batch draws at every distance.
+		expect([...core.callValues().slice(0, 2)]).toEqual([4, Number.POSITIVE_INFINITY]);
 	});
 });

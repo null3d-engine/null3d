@@ -41,7 +41,7 @@ describe('handOverToCards', () => {
 		const corner = Math.hypot(5, 6);
 		// That card stands whole at the distance where the meshes' own faded edge begins.
 		expect(start * (1 + EDGE_BAND) + corner).toBeCloseTo(200 / (1 + EDGE_BAND), 9);
-		expect(far).toBeGreaterThan(1e6);
+		expect(far).toBe(Number.POSITIVE_INFINITY);
 	});
 
 	test('a card larger than the switch distance starts at the camera', () => {

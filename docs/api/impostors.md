@@ -280,7 +280,7 @@ The mesh and the card are different sources, so their dither phases differ. If b
 
 </details>
 
-To draw every tree as its mesh again, call `trees.batch.setActiveCount(0)` and `meshes.setDrawRange(0, 1e9)`. The demo's L key does this.
+To draw every tree as its mesh again, call `trees.batch.setActiveCount(0)` and `meshes.setDrawRange(0, Infinity)`. `Infinity` as the far edge means no far edge. The demo's L key does this.
 
 ## The surface atlas
 

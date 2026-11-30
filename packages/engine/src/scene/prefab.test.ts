@@ -498,6 +498,23 @@ describe('scene.clone', () => {
 		]);
 	});
 
+	test('a mesh given an infinite far edge draws at every distance, so its copy needs no range', () => {
+		const { core, scene, take } = fakeCore();
+		const mesh = new MeshGeometry(3, 1, core);
+		const paint = new Material(2, core, 'materials.standard.set');
+		const tree = scene.createGroup({ name: 'tree' });
+		const plain = scene.createMesh({ name: 'plain', mesh, material: paint, parent: tree });
+		const open = scene.createMesh({ name: 'open', mesh, material: paint, parent: tree });
+		open.setDrawRange(0, Number.POSITIVE_INFINITY);
+		take();
+		const copy = scene.clone(tree);
+		const [plainCopy, openCopy] = [...(copy.childObjects ?? [])] as [Mesh, Mesh];
+		// The copy draws at every distance, as the mesh with no range does: neither needs a record.
+		expect(take().filter((record) => record[0] === C.COMMAND_SET_DRAW_RANGE)).toEqual([]);
+		expect(openCopy.drawRange).toEqual(plainCopy.drawRange);
+		expect(plain.drawRange).toEqual([0, Number.POSITIVE_INFINITY]);
+	});
+
 	test('an object whose parent was destroyed is a root, so a clone of the parent leaves it out', () => {
 		const { scene, take } = fakeCore();
 		const top = scene.createGroup();
