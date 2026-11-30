@@ -105,7 +105,7 @@ The page list comes from `tools/lib/docs.ts`. The quality preset tables come fro
 
 ## Give the reasons for design choices
 
-null3D is built for two things: speed, and scenes that work on every current device. The docs home page says so in its first paragraph. A reader who meets a choice that costs them something should learn which goal it serves. Examples are a required setup step, a limit, a default or a rule such as "no allocation in the frame loop".
+null3D is built for two things: high performance, and scenes that work in every browser on every current device. The docs home page says so in its first paragraph. A reader who meets a choice that costs them something should learn which goal it serves. Examples are a required setup step, a limit, a default or a rule such as "no allocation in the frame loop".
 
 - Give the reason where the reader meets the choice, not only on one page. One or two sentences in the main text are often enough.
 - A longer reason, with its figures, goes into a technical details block, or into a "Why" section on the concept page that owns the design. The architecture page's "Why the work is split this way" is the model.
