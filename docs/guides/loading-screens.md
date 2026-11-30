@@ -112,6 +112,10 @@ The page passes `onSketchMessage` to `createEngine`, so it hears the messages th
 // page.ts
 import { createEngine } from '@null3d/engine';
 
+const [loading, label, bar, fill] = ['#loading', '#loading-label', '#loading-bar', '#loading-fill'].map(
+  (id) => document.querySelector<HTMLElement>(id)!,
+);
+
 const show = (text: string, value?: number) => {
   label.textContent = text;
   bar.setAttribute('aria-valuetext', text);
