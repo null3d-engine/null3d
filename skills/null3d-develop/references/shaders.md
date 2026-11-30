@@ -461,6 +461,8 @@ The build resolves imports before translating, and adds only the functions the s
 - `null3d::vertex`: instance transforms, `transform_normal` for uneven scale, and `to_clip`.
 - `null3d::depth`: `linear_depth` and the view-z conversions for the engine's reversed depth, which hold on both GPU paths. `toward_camera` gives the direction from a view-space position to the camera, for a perspective or an orthographic camera.
 - `null3d::sdf`: signed distances of shapes, and ways to combine them.
+- `null3d::builtins`: `FrameValues`, `CameraValues` and `ObjectValues`, and `fill_builtins`, which fills `frame`, `camera` and `object` in a full shader.
+- `null3d::mesh`: what a full shader's vertex stage reads: `InstanceIn`, `find_instance`, `clip_position`, `relative_position`, `world_normal`, `finish` and `finish_exposed`.
 
 Importing a module whole reserves its name. After `#import null3d::color`, no variable, parameter or field can be called `color`. Import items by name, as above, to keep the name free.
 
