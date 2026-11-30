@@ -27,7 +27,7 @@ The command's sub-commands:
 - [`pack-orm`](#pack-occlusion-roughness-and-metalness): packs occlusion, roughness and metalness into one texture.
 - [`normal-from-bump`](#normal-maps-from-bump-maps): makes a normal map from a bump map.
 - [`env`](#environment-maps): filters an HDR image into an environment map.
-- [`impostor`](../api/impostors.md#load-a-baked-atlas): bakes impostor atlases for the `@null3d/impostors` cards.
+- [`impostor`](../cli/null3d.md#assets): bakes impostor atlases for the `@null3d/impostors` cards ([Impostors](../api/impostors.md#load-a-baked-atlas)).
 
 ## Optimize a model
 
