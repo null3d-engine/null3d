@@ -148,13 +148,13 @@
 		"source": "reference",
 		"images": ["webgpu/demo-gltf-model.png"],
 		"alt": "The Khronos BoomBox on a polished turntable in a dark studio.",
-		"caption": "The glTF models demo. On the assets tool page, say only that this is the model the example output describes, not the optimized file.",
+		"caption": "The glTF models demo: the Khronos BoomBox on a turntable.",
 		"files": [
 			"examples/gltf-model/sketch.ts",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-gltf-model.png"
 		],
 		"verdict": "shots-concepts__assets.md; shots-api__assets.md; shots-guides__assets-pipeline.md",
-		"note": "320x180. A larger capture: examples page ?demo=gltf-model&hold=2 in a development build."
+		"note": "320x180. A larger capture: examples page ?demo=gltf-model&hold=2 in a development build. On the assets tool page, say only that this is the model the example output describes, not the optimized file."
 	},
 	{
 		"id": "concepts/backends/three-tiers",
@@ -1014,12 +1014,13 @@
 		"source": "reference",
 		"images": ["webgpu/custom-builtins.png"],
 		"alt": "Five spheres share one material. Each takes its own hue from its position and has stripes and a world-space checker. A far plane of the same material is darker.",
-		"caption": "One material that reads frame, camera and object values. It is not the opening example.",
+		"caption": "One material that reads frame, camera and object values.",
 		"files": [
 			"tests/pages/sketches/custom-builtins-sketch.ts",
 			"tests/image/references/chrome-real-gpu/webgpu/custom-builtins.png"
 		],
-		"verdict": "shots-shaders__builtins.md"
+		"verdict": "shots-shaders__builtins.md",
+		"note": "Not the opening example's material."
 	},
 	{
 		"id": "shaders/library/noise-kinds",
@@ -1210,12 +1211,13 @@
 		"source": "reference",
 		"images": ["webgpu/demo-character.png"],
 		"alt": "A cartoon knight with a round shield walks across a cobbled courtyard.",
-		"caption": "The animated characters demo. In the cookbook, say it is the demo, not the recipe: its camera orbits.",
+		"caption": "The animated characters demo: a knight walks a circle in a cobbled courtyard.",
 		"files": [
 			"examples/character/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-character.png"
 		],
-		"verdict": "shots-api__animation.md; shots-cookbook__index.md"
+		"verdict": "shots-api__animation.md; shots-cookbook__index.md",
+		"note": "In the cookbook, say it is the demo, not the recipe: its camera orbits."
 	},
 	{
 		"id": "api/animation/look-at-ring",
@@ -1415,9 +1417,10 @@
 		"source": "reference",
 		"images": ["webgpu/demo-splats.png"],
 		"alt": "A drone scan of a priory drawn from Gaussian splats.",
-		"caption": "The splats demo. On feature-draws, say the add-on makes the draw.",
+		"caption": "The splats demo: a drone scan of a priory.",
 		"files": ["examples/splats/", "tests/image/references/chrome-real-gpu/webgpu/demo-splats.png"],
-		"verdict": "shots-api__splats.md; shots-api__feature-draws.md"
+		"verdict": "shots-api__splats.md; shots-api__feature-draws.md",
+		"note": "On feature-draws, say the add-on makes the draw."
 	},
 	{
 		"id": "api/splats/splats-budget",
@@ -1550,13 +1553,14 @@
 		"images": ["webgpu/demo-vegetation-wind.png"],
 		"steps": "Capture at 1280x720 after about 2 s (?demo=vegetation-wind&stats=off or the demo test page). Use the webgpu or compat image only: WebGL2 draws grass as a plain instance batch.",
 		"alt": "A grove of oaks, birches and firs at the edge of a grassy meadow, all swaying in one wind field.",
-		"caption": "The plants in wind demo. On feature-instances: the grass add-on places and counts its blades with a compute pass on WebGPU.",
+		"caption": "The plants in wind demo: oaks, birches, firs and grass in one wind field.",
 		"files": [
 			"examples/vegetation-wind/sketch.ts",
 			"packages/grass/src/grass.ts",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-vegetation-wind.png"
 		],
-		"verdict": "shots-api__grass.md; shots-api__wind.md; shots-api__feature-instances.md"
+		"verdict": "shots-api__grass.md; shots-api__wind.md; shots-api__feature-instances.md",
+		"note": "On feature-instances: the grass add-on places and counts its blades with a compute pass on WebGPU."
 	},
 	{
 		"id": "api/grass/grass-presets",
@@ -1700,12 +1704,13 @@
 		"source": "reference",
 		"images": ["webgpu/lines.png"],
 		"alt": "A strip, segments, a loop, dashes and a blended line; the floor loop in world units narrows toward the back.",
-		"caption": "Line widths in world units. Use this picture here and lines-lit under Lit lines, so no picture shows twice.",
+		"caption": "Line widths in pixels and in world units: the floor loop narrows toward the back.",
 		"files": [
 			"tests/pages/sketches/lines-sketch.ts",
 			"tests/image/references/chrome-real-gpu/webgpu/lines.png"
 		],
-		"verdict": "shots-api__lines.md"
+		"verdict": "shots-api__lines.md",
+		"note": "Use this picture here and lines-lit under Lit lines, so no picture shows twice."
 	},
 	{
 		"id": "api/sprites/sprites-lines",
@@ -1837,12 +1842,13 @@
 		"source": "reference",
 		"images": ["webgpu/demo-objects.png"],
 		"alt": "Six crates in six materials on a turntable on a dark studio stage.",
-		"caption": "The objects demo moves crates between parents; a still picture cannot show it.",
+		"caption": "The objects demo: crates in six materials on a turntable.",
 		"files": [
 			"examples/objects/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-objects.png"
 		],
-		"verdict": "shots-api__objects.md"
+		"verdict": "shots-api__objects.md",
+		"note": "The demo moves crates between parents; a still picture cannot show it."
 	},
 	{
 		"id": "api/points/galaxy",
@@ -1850,9 +1856,10 @@
 		"source": "reference",
 		"images": ["webgpu/demo-galaxy.png"],
 		"alt": "A spiral galaxy of soft glowing points.",
-		"caption": "The galaxy demo (120,000 soft stars), not the code above it.",
+		"caption": "The galaxy demo: 120,000 soft stars.",
 		"files": ["examples/galaxy/", "tests/image/references/chrome-real-gpu/webgpu/demo-galaxy.png"],
-		"verdict": "shots-api__points.md; shots-cookbook__index.md"
+		"verdict": "shots-api__points.md; shots-cookbook__index.md",
+		"note": "The picture is the demo, not the code above it."
 	},
 	{
 		"id": "api/post/grades",

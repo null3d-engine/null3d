@@ -14,9 +14,10 @@ Each entry has these fields:
 | `images` | The reference images under `tests/image/references/chrome-real-gpu/` that the shot uses |
 | `steps` | The steps that made the picture, for a person who redraws it |
 | `alt` | The picture's alt text, which describes what it shows |
-| `caption` | The line under the picture |
+| `caption` | The line under the picture, which says only what the picture shows |
 | `files` | The source files that decide what the picture shows, and its reference image |
 | `verdict` | The review that kept the shot |
+| `note` | Optional. A note for the docs' writers, such as where else the picture may go. No page shows it |
 
 The `files` list holds the demo's folder and its reference image. A change to either one marks the shot for a redraw. The demo's `<name>/sketch.ts` and a folder such as `examples/showcase/island/` both work.
 
@@ -69,6 +70,8 @@ Show a shot with a Markdown image and its caption:
 
 One dynamic batch: the sketch writes every column's height in every frame.
 ```
+
+The website shows the paragraph after each picture as its caption, in small type under the picture. So the paragraph is the entry's caption, and it says only what the picture shows. A note for the docs' writers goes in the entry's `note` field. The docs check refuses a caption that reads as such a note, such as one that says what to write on another page.
 
 The image path is relative to the page. A page in an area folder uses `../images/`, and the home page uses `images/`. A page that shows a picture must have its entry, and the entry's picture must exist. An entry that no page shows yet may wait for its picture, because the pictures land page by page.
 

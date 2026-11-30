@@ -143,7 +143,7 @@ With `worldUnits: false`, the default, the width is in CSS pixels, at every dist
 
 ![A strip, segments, a loop, dashes and a blended line; the floor loop in world units narrows toward the back.](../images/api/lines/lines-widths.webp)
 
-Line widths in world units. Use this picture here and lines-lit under Lit lines, so no picture shows twice.
+Line widths in pixels and in world units: the floor loop narrows toward the back.
 
 With `worldUnits: true`, the width is in world units. A line 0.1 units wide is as wide as a rod 0.1 units thick at the same distance, so far lines look thinner. Use it for roads, cables and beams that belong to the world.
 

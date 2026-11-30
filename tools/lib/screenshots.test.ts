@@ -108,6 +108,36 @@ describe('readShots', () => {
 		expect(problems.some((problem) => problem.includes('listed twice'))).toBe(true);
 		expect(problems.some((problem) => problem.includes('needs a source'))).toBe(true);
 	});
+
+	it('refuses a caption that reads as a note to the writers', () => {
+		const notes = [
+			'The splats demo. On feature-draws, say the add-on makes the draw.',
+			'The galaxy demo (120,000 soft stars), not the code above it.',
+			'Line widths. Use this picture here and the other one below.',
+			'The objects demo moves crates; a still picture cannot show it.',
+		];
+		for (const caption of notes) {
+			const root = tempRoot();
+			write(root, 'docs/images/shots.json', JSON.stringify([{ ...ENTRY, caption }]));
+			expect(readShots(root).problems.some((problem) => problem.includes('note to the docs'))).toBe(
+				true,
+			);
+		}
+	});
+
+	it('accepts captions that describe their picture', () => {
+		const captions = [
+			'One dynamic batch.',
+			'The galaxy demo: 120,000 soft stars.',
+			'On WebGL2, the same scene draws without the reflections.',
+			'On phones, the engine starts at Low.',
+		];
+		for (const caption of captions) {
+			const root = tempRoot();
+			write(root, 'docs/images/shots.json', JSON.stringify([{ ...ENTRY, caption }]));
+			expect(readShots(root).problems).toEqual([]);
+		}
+	});
 });
 
 describe('shotProblems', () => {

@@ -1011,6 +1011,13 @@ export interface ShotEntry {
 const SHOT_ID = /^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*(?:\/[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*)*$/;
 /** The values that `source` takes. */
 const SHOT_SOURCES = ['reference', 'scripted', 'manual'];
+/**
+ * Words that mark a caption as a note to the docs' writers, not a line about the picture: an order
+ * to say something, a page named before a colon, or a remark about the picture's place on a page.
+ * The website shows the line under each picture as its caption, so such a note reaches readers.
+ */
+const CAPTION_NOTE =
+	/\b[Ss]ay\b|(?:^|\.\s+)On [a-z]+(?:[-/][a-z]+)+[:,]|\b[Nn]ot the (?:code|recipe|opening|optimized)\b|\b[Ss]till picture cannot\b|\b[Uu]se this picture\b|\b[Ii]t is not the\b/;
 
 /** Every shot that the file lists, with the problems that keep the list from being usable. */
 export function readShots(root: string): { entries: ShotEntry[]; problems: string[] } {
@@ -1047,6 +1054,10 @@ export function readShots(root: string): { entries: ShotEntry[]; problems: strin
 		for (const key of ['alt', 'caption', 'verdict'] as const)
 			if (typeof shot[key] !== 'string' || shot[key].trim() === '')
 				problems.push(`${where} (${shot.id}) needs a ${key}`);
+		if (typeof shot.caption === 'string' && CAPTION_NOTE.test(shot.caption))
+			problems.push(
+				`${where} (${shot.id}) has a caption that reads as a note to the docs' writers; a caption says only what the picture shows, and a note for writers goes in "note"`,
+			);
 		if (!Array.isArray(shot.files) || shot.files.some((file) => typeof file !== 'string'))
 			problems.push(`${where} (${shot.id}) needs a files array of paths`);
 		if (
