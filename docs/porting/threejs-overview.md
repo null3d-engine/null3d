@@ -52,6 +52,7 @@ The engine's benchmarks run the same scene code in both engines. They time the C
 | Benchmark | null3D | three.js |
 | --- | --- | --- |
 | S2: a scene graph of 5,096 objects, 6 levels deep | 0.35 ms | 3.18 ms |
+| S3: 20,000 still boxes lit by 256 moving point lights | 0.25 ms | 0.71 ms |
 | S4: a town of 5,000 still objects and 200 cars, with shadows | 0.34 ms | 1.85 ms |
 | S5: 500 animated characters with shadows | 1.32 ms | 44.83 ms |
 | S1: 100,000 boxes that move every frame, the engine's own work | 0.22 ms | 0.44 ms |
