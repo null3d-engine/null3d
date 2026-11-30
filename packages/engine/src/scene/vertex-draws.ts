@@ -93,7 +93,8 @@ export class VertexDraw<Wgsl extends string | CompiledWgsl = string | CompiledWg
 
 	/**
 	 * Sets the vertices of one shape and the copies of the shape, from the next frame on. Each is a
-	 * whole number from 1 to the most that the draw holds.
+	 * whole number from 1 up. A count past the most that the draw holds draws that most, without an
+	 * error.
 	 */
 	setCounts(vertices: number, instances: number): this {
 		if (!whole(vertices) || !whole(instances))
