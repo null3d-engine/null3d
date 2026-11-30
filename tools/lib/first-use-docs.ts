@@ -122,8 +122,8 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 	},
 	motion: {
 		group: 'Engine passes',
-		downloads: 'when a pass first reads the motion',
-		untilBuilt: 'The motion debug view is such a pass, and it exists in development builds only',
+		downloads:
+			'when a pass first reads the motion; the motion debug view is such a pass, and it exists in development builds only',
 	},
 	coat_sheen: {
 		group: 'Materials',
