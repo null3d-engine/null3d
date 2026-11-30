@@ -1366,12 +1366,13 @@
 		"source": "reference",
 		"images": ["webgpu/lod-levels.png"],
 		"alt": "Copies of one mesh at growing distances, each in its level's color: blue, green, yellow and orange.",
-		"caption": "The levels view. lod-levels-hide.png also shows the striped magenta marker.",
+		"caption": "The levels view.",
 		"files": [
 			"tests/image/manifest.ts",
 			"tests/image/references/chrome-real-gpu/webgpu/lod-levels.png"
 		],
-		"verdict": "shots-api__debug.md"
+		"verdict": "shots-api__debug.md",
+		"note": "lod-levels-hide.png also shows the striped magenta marker."
 	},
 	{
 		"id": "api/debug/motion-view",

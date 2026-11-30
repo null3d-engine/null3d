@@ -54,15 +54,11 @@ describe('shotIdOf', () => {
 });
 
 describe('pageShotProblems', () => {
-	const pages = () =>
-		new Map([
-			[
-				'docs/concepts/instances.md',
-				'Text.\n\n![A field of columns.](../images/concepts/instances/instances.webp)\n',
-			],
-		]);
+	const page = (caption: string) =>
+		`Text.\n\n![A field of columns.](../images/concepts/instances/instances.webp)\n\n${caption}\n`;
+	const pages = () => new Map([['docs/concepts/instances.md', page('One dynamic batch.')]]);
 
-	it('accepts a page whose picture has an entry and a file', () => {
+	it('accepts a page whose picture has an entry, a file and its caption', () => {
 		expect(pageShotProblems(pages(), [ENTRY], () => true)).toEqual([]);
 	});
 
@@ -76,6 +72,38 @@ describe('pageShotProblems', () => {
 		const problems = pageShotProblems(pages(), [ENTRY], () => false);
 		expect(problems).toHaveLength(1);
 		expect(problems[0]).toContain('its entry has no picture there');
+	});
+
+	it("refuses a paragraph that is not the entry's caption", () => {
+		const wrong = new Map([['docs/concepts/instances.md', page('Another line.')]]);
+		const problems = pageShotProblems(wrong, [ENTRY], () => true);
+		expect(problems).toHaveLength(1);
+		expect(problems[0]).toContain('is not its entry');
+		expect(problems[0]).toContain('Another line.');
+		expect(problems[0]).toContain('One dynamic batch.');
+	});
+
+	it('refuses a picture with no paragraph after it', () => {
+		const bare = new Map([
+			[
+				'docs/concepts/instances.md',
+				'![A field of columns.](../images/concepts/instances/instances.webp)\n',
+			],
+		]);
+		const problems = pageShotProblems(bare, [ENTRY], () => true);
+		expect(problems).toHaveLength(1);
+		expect(problems[0]).toContain('with no paragraph after it');
+	});
+
+	it('reads a paragraph that runs over several lines as one line of text', () => {
+		const wrapped = new Map([
+			[
+				'docs/concepts/instances.md',
+				'![A field of columns.](../images/concepts/instances/instances.webp)\n\nOne dynamic\nbatch.\n',
+			],
+		]);
+		const entry = { ...ENTRY, caption: 'One dynamic batch.' };
+		expect(pageShotProblems(wrapped, [entry], () => true)).toEqual([]);
 	});
 
 	it('ignores a page outside docs/', () => {
@@ -108,36 +136,6 @@ describe('readShots', () => {
 		expect(problems.some((problem) => problem.includes('listed twice'))).toBe(true);
 		expect(problems.some((problem) => problem.includes('needs a source'))).toBe(true);
 	});
-
-	it('refuses a caption that reads as a note to the writers', () => {
-		const notes = [
-			'The splats demo. On feature-draws, say the add-on makes the draw.',
-			'The galaxy demo (120,000 soft stars), not the code above it.',
-			'Line widths. Use this picture here and the other one below.',
-			'The objects demo moves crates; a still picture cannot show it.',
-		];
-		for (const caption of notes) {
-			const root = tempRoot();
-			write(root, 'docs/images/shots.json', JSON.stringify([{ ...ENTRY, caption }]));
-			expect(readShots(root).problems.some((problem) => problem.includes('note to the docs'))).toBe(
-				true,
-			);
-		}
-	});
-
-	it('accepts captions that describe their picture', () => {
-		const captions = [
-			'One dynamic batch.',
-			'The galaxy demo: 120,000 soft stars.',
-			'On WebGL2, the same scene draws without the reflections.',
-			'On phones, the engine starts at Low.',
-		];
-		for (const caption of captions) {
-			const root = tempRoot();
-			write(root, 'docs/images/shots.json', JSON.stringify([{ ...ENTRY, caption }]));
-			expect(readShots(root).problems).toEqual([]);
-		}
-	});
 });
 
 describe('shotProblems', () => {
@@ -152,7 +150,7 @@ describe('shotProblems', () => {
 		write(
 			root,
 			'docs/concepts/instances.md',
-			'![A field of columns.](../images/concepts/instances/instances.webp)\n',
+			'![A field of columns.](../images/concepts/instances/instances.webp)\n\nOne dynamic batch.\n',
 		);
 		write(root, 'docs/images/concepts/instances/instances.webp', 'x');
 		return root;
