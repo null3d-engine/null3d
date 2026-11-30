@@ -135,7 +135,7 @@ export const SETTING_DOCS: {
 	},
 	bloom: {
 		label: 'Bloom',
-		page: 'concepts/quality-presets.md#the-lowest-quality-tier',
+		page: 'concepts/post-processing.md#bloom',
 		print: yesNo,
 	},
 	aoScale: {
