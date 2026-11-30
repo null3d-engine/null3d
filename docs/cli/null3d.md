@@ -165,7 +165,7 @@ A script is a text file with one step on each line. Each line starts with the sk
 | `key <code> down`, `key <code> up` | Presses or releases a key, by its `KeyboardEvent.code` name, such as `KeyW`, `Space` or `ArrowLeft` |
 | `pointer move <x> <y>` | Moves the main pointer, in CSS pixels from the canvas's top-left corner |
 | `pointer down [<x> <y>]`, `pointer up [<x> <y>]` | Presses or releases the main button. Without a place, the pointer stays where it is |
-| `pointer wheel <dx> <dy>` | Scrolls the wheel |
+| `pointer wheel <dx> <dy>` | Scrolls the wheel. The sketch reads `dy` alone ([The pointer](../api/input.md#the-pointer)) |
 | `set <object>.<property>=<value>` | Writes a property: one to four numbers, joined by commas or spaces, and `true` or `false` for a flag |
 | `dump <object>.<property>`, `dump <object>` | Records a value, or an object's name, kind, position, rotation, scale and visibility, at the step's time |
 | `shot <name>` | Draws an image at the step's time. The name becomes part of the file's name |
