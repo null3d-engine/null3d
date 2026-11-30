@@ -5,7 +5,7 @@
 // devices. Git keeps none of this output (tools/lib/generated.ts). Generation is computed in memory
 // first, so the check reads the same content that the generator writes.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { ERRORS, type ErrorEntry } from '../../packages/engine/src/errors/codes.ts';
 import {
 	CHECK_FAR_SHARE,
@@ -289,12 +289,16 @@ export function presetCeilingTable(): string {
 	return markdownTable(['GPU path', 'Highest preset'], rows);
 }
 
-/** Every quality setting with its value on each preset, from the preset table. */
+/**
+ * Every quality setting with its value on each preset, from the preset table. Each setting's name
+ * links the page that explains it, relative to the tables' page.
+ */
 export function presetSettingsTable(): string {
+	const from = posix.dirname(PRESET_TABLES_ID);
 	const rows = settingRows()
 		.filter((row) => row.built)
 		.map((row) => [
-			`${row.label} (\`${row.name}\`)`,
+			`[${row.label}](${posix.relative(from, row.page)}) (\`${row.name}\`)`,
 			...row.values.map(tableCell),
 			CHANGE_DOCS[row.changes],
 		]);
@@ -331,7 +335,7 @@ export function presetTablesPage(text: PageText): string {
 	return `${generatedFrontMatter(PRESET_TABLES_ID, text.title, text.summary)}
 # ${text.title}
 
-> [Quality presets](quality-presets.md) explains these tables. The engine's own constants make them.
+> [Quality presets](quality-presets.md) explains how the engine chooses and checks a preset. Each setting below links to the page that explains it. The engine's own constants make these tables.
 
 ## Starting preset of each device
 
