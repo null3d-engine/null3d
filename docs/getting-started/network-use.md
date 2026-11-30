@@ -14,7 +14,8 @@ The engine downloads its own files from the address where the page serves them. 
 
 | File | When it loads |
 | --- | --- |
-| The core module and its worker scripts | At `createEngine` |
+| The core module | When a built page's HTML arrives, from the early script that the Vite plugin adds, or at `createEngine` on the dev server and for a page that imports the engine with `import()` |
+| The worker scripts | At `createEngine` |
 | The sketch module that the page passes | At `createEngine` |
 | A feature's shader module | On the first use of that feature |
 | The KTX2, meshopt and Draco decoders | On the first file that needs one |
@@ -22,6 +23,8 @@ The engine downloads its own files from the address where the page serves them. 
 | A feature's first-use code module, such as a decoder's wrapper or a pass's setup | On the first use of that feature |
 
 The table names what the engine ships. A feature may have both a shader module and a code module, and each loads at its own first use. A page that never uses the feature downloads neither.
+
+A page that may not start the engine imports it with `import()`, so no early script downloads the core.
 
 The engine builds each address with `new URL(..., import.meta.url)`. The bundler then ships that file beside the engine's code.
 
@@ -35,12 +38,13 @@ The vendored decoders hold a download path of their own, and the engine never us
 
 The engine downloads only the addresses that you give it:
 
-- `assets.loadTexture`, `assets.loadGltf`, `assets.loadBinary`, `assets.loadJson`, `assets.loadImageBitmap` and `assets.preload` download the addresses that you pass.
+- Every `assets.load*` call and `assets.preload` downloads the addresses that you pass.
 - A glTF file names more addresses inside it, for its buffers, images and extensions. The engine downloads those too. They may be on another origin, which must allow the page to read them.
 - A page that replays a recording ([Record a session that went wrong](../guides/testing.md#record-a-session-that-went-wrong)) downloads that file from the address that the page gives. It uses no other address for it.
 - The `downloads` option of `defineSketch` downloads the files that it names, as soon as the sketch's module has loaded. In [hold mode](../guides/testing.md#hold-mode), and while the engine records or replays a session, each file downloads only when the setup loads it. So every run stays the same.
 - `@null3d/sound` downloads the sound files that the sketch names, each once, when the sound starts. It downloads its own mixer module, about 17 KB, from beside its code at the same time. So the files do not wait for the mixer.
-- `@null3d/splats` downloads the SPZ file that you pass. A streamed cloud is fetched as its index and then only the chunk files that the view asks for, so a large cloud appears without the whole file. No other address is contacted.
+- `@null3d/splats` downloads the SPZ file that you pass. A streamed cloud is fetched as its index and then only the chunk files that the view asks for, so a large cloud appears without the whole file. It contacts no other address for the cloud.
+- The terrain, wind and splats add-ons each load a task module and a WebAssembly file from beside their own code on first use. The files come from the same origin as the add-on.
 
 A demo that loads a model makes these same calls. The file's address is the demo's choice.
 
@@ -52,9 +56,11 @@ The Vite plugin needs the engine's compiled shader modules to build a page. It l
 
 1. The folder that the `NULL3D_ENGINE_SHADERS` setting names. It must hold the engine's generated shader modules, including `shaders.ts`. With it set, the build makes no request.
 2. A release file of the engine's GitHub repository. The plugin checks its SHA-256 hash against the value in the engine package.
-3. The engine's own sources, built on the spot. This takes longer and needs no network.
+3. The engine's own sources, built on the spot. This happens once for each engine version on the computer. It takes many minutes, up to about an hour on one core, and needs no network.
 
 So a build contacts GitHub only when `NULL3D_ENGINE_SHADERS` is unset and the cache holds no copy. The build machine makes that request, and a page never makes it.
+
+The plugin keeps the set in `~/.cache/null3d/engine-shaders`, one folder for each release, shared by every project on the computer. `NULL3D_BUILD_CACHE` names another root folder. A CI job that keeps that folder between runs downloads nothing.
 
 The release asset holds the full set of shader modules, which is thousands of files and gigabytes. A page downloads only the few that its device needs. A build without a list of permutation words copies every module into its output, and it warns with the size that it copied. A build with a list copies only the builds of the listed words, and downloads and compiles nothing more. [Build only the shader permutations you draw with](../guides/assets-pipeline.md#build-only-the-shader-permutations-you-draw-with) shows how to record the list.
 
