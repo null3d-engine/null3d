@@ -177,7 +177,7 @@ The engine puts the sketch, the drawing and the parallel work on threads by the 
 | Pipelined, with `sketchThread: 'main'` | The page's main thread | The render worker | The job workers and the page's main thread |
 | Low latency, with `sketchThread: 'main'` | The page's main thread | The page's main thread | The job workers and the page's main thread |
 
-In the single-threaded build, every step of the frame runs in turn on the page's main thread, with no job workers. The sketch's work and the GPU's work do not overlap, and a slow frame delays the page's input. So a heavy scene shows fewer frames there than in the threaded build. A lighter [quality preset](../guides/performance.md#quality-presets) keeps more of the frame rate.
+In the single-threaded build, every step of the frame runs in turn on the page's main thread, with no job workers. The sketch's work and the GPU's work do not overlap, and a slow frame delays the page's input. So a heavy scene shows fewer frames there than in the threaded build. Turn down what the [performance guide](../guides/performance.md) lists to keep more of them.
 
 A worker can draw only where the browser gives it a WebGPU or WebGL2 context for a canvas that the page hands over. The engine tests this at startup. Where a worker cannot draw, the page draws, and the sketch stays on its thread, in pipelined mode.
 

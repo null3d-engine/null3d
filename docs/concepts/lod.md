@@ -175,7 +175,7 @@ During play, the engine also checks what each mesh's pieces leave out in the cam
 <details>
 <summary>Technical details: the check that keeps pieces only where they pay</summary>
 
-The check counts the triangles that the copies in view would draw whole, and those that their pieces draw. Each window of 60 frames gives a verdict: the pieces stay while they leave out at least 20% of those triangles. A window in which no copy is in view keeps the mode. Every 600 frames, a mesh drawn whole takes its pieces again for one window. The probes of every mesh drawn whole fall on the same frames, so they share one rebuild. The check runs on every GPU path. [`piece_check.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/piece_check.rs) holds it.
+The check counts the triangles that the copies in view would draw whole, and those that their pieces draw. Each window of 60 frames that brought at least 3 counts gives a verdict: the pieces stay while they leave out at least 20% of those triangles. A window in which no copy is in view keeps the mode. Every 600 frames, a mesh drawn whole takes its pieces again for one window. The probes of every mesh drawn whole fall on the same frames, so they share one rebuild. The check runs on every GPU path. [`piece_check.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/piece_check.rs) holds it.
 
 </details>
 
@@ -290,7 +290,7 @@ grass.setDrawRange(0, 60); // a far edge only
 
 The mesh draws only while the camera's distance to its nearest point lies inside the band. Each edge fades inside the range over an 8% band, through the same dither. A stone then fades in as it comes near and out as it passes.
 
-A mesh that lies outside its band costs no draw on either GPU path. The `lodFade` quality setting turns these edges off on Low, where the dither costs tile GPUs their hidden-surface removal. A row's own range, in the array that `ranges: true` makes for a batch, overrides the batch's. Write that array at setup ([The row arrays](instances.md#the-row-arrays) says why).
+A mesh that lies outside its band costs no draw on either GPU path. The `lodFade` quality setting turns these edges off on Low, where the dither costs tile GPUs their hidden-surface removal. A row's own range, in the array that `ranges: true` makes for a batch, overrides the batch's. Write that array at setup ([The row arrays](instances.md#the-row-arrays) section explains why).
 
 ## See the levels
 

@@ -183,7 +183,7 @@ Keep each row's own data, such as a velocity, in your own typed arrays in the sa
 
 Each row has its own bounding sphere. Its center is the mesh's own center (`mesh.center`), moved by the row's transform, and its radius is the mesh's radius times the row's largest scale. A vertex shader that moves rows far from their origins, as traffic along a lane does, needs `setBoundingRadius(r)`. Without it, the engine culls rows that are still on the screen. The call rebuilds the engine's draw tables, so make it at setup. [Culling](culling.md#how-each-path-culls) explains how each GPU path culls.
 
-`batch.setFrustumCulled(false)` turns culling off for a batch, so every row draws in every view. It suits a batch whose own count decides what draws, such as an add-on's. A change recomputes every row, so make it at setup.
+`batch.setFrustumCulled(false)` turns culling off for a batch, so every row draws in every view. It suits a batch whose own count decides what draws, such as an add-on's. A change recomputes every row and changes the batch's bucket in the engine's draw tables on WebGPU, so make it at setup.
 
 <details>
 <summary>Technical details: how rows are culled</summary>
@@ -203,7 +203,7 @@ The engine groups what it draws by mesh and material. Objects from `scene.create
 
 - On WebGPU, an object with bounds of its own from `setBounds` draws apart from the others.
 - On WebGPU, an object with a level bias of its own from `setLevelBias` draws apart in the same way.
-- On WebGPU, each mesh that the skinning pass skins or morphs draws apart, because its pose gives it vertices and bounds of its own ([Skinned meshes](../api/animation.md#skinned-meshes)).
+- On WebGPU, each mesh that the skinning pass skins or morphs draws apart, because its pose gives it vertices and bounds of its own ([Skinned meshes](../api/animation.md#skinned-meshes) and [morph targets](../api/animation.md#morph-targets)).
 - Objects that are never culled draw apart from the culled ones, in a group of their own for each mesh and material.
 - Objects and rows that receive shadows draw with other pipelines than those that do not, so they draw apart from them.
 - On WebGL2, the rows of a dynamic batch and of a static batch at rest draw apart from objects with the same mesh and material.
@@ -218,7 +218,7 @@ The difference is the sketch's own work on the CPU:
 | Hierarchy | Parents and children | None: each row is in world space |
 | Identity | A name and a handle each | A row number |
 
-Some calls change the scene's structure. The next frame then rebuilds the engine's draw tables, which costs more than a normal frame. Creating or destroying a batch rebuilds them, and so do a batch's `setDrawRange` and `setBoundingRadius`. A batch's `setCastShadows`, `setReceiveShadows` and `setOccluder` rebuild them when the value changes. Row writes, `setActiveCount` and `setLayers` never rebuild. [Objects during play](../guides/performance.md#objects-during-play) lists what each call costs, and which calls rebuild.
+Some calls change the scene's structure. The next frame then rebuilds the engine's draw tables, which costs more than a normal frame. Creating or destroying a batch or an object rebuilds them, and so do a batch's `setDrawRange` and `setBoundingRadius`. A batch's `setCastShadows`, `setReceiveShadows` and `setOccluder` rebuild them when the value changes. Row writes, `setActiveCount` and `setLayers` never rebuild. [Objects during play](../guides/performance.md#objects-during-play) lists what each call costs, and which calls rebuild.
 
 So create batches in the setup, and pool rows during play instead of creating batches.
 
