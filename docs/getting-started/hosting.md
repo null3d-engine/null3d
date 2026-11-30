@@ -418,7 +418,7 @@ The dev server compresses its answers to every request from another device, and 
 
 Serve every development page and every preview over HTTPS. The exception is a page on `localhost` or `127.0.0.1`, which is a secure context already. A phone or tablet reaches the page over a network address, and that address needs HTTPS. Without a secure context the engine runs single-threaded and falls back to WebGL2 at Medium, with no error.
 
-A browser that drives a test must also start with `--enable-unsafe-webgpu`. Playwright's Chromium reports `navigator.gpu` but offers no adapter without that switch, so the engine draws WebGL2. HTTPS alone does not give a test suite WebGPU. [Testing your sketch](../guides/testing.md#the-browser-must-take-the-webgpu-path) gives the browser setup.
+HTTPS alone does not give a test browser WebGPU. Playwright's default headless Chromium reports `navigator.gpu` but offers no adapter without `--enable-unsafe-webgpu`, so the engine draws WebGL2. A suite that asserts state passes on either path. [Testing your sketch](../guides/testing.md#the-browser-and-the-gpu-path) says when a test needs WebGPU, and gives the switches for a machine with no GPU.
 
 An Android phone connected by USB can reach your computer's `localhost` through `adb reverse tcp:5173 tcp:5173`.
 
