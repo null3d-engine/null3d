@@ -10,7 +10,7 @@ import { readOptions, readSeconds, readTiers, UsageError } from './args.js';
 import { GPU_TIMING_ARGS } from './browser.js';
 import { ENGINE_GLOBAL, switchedPath, TIERS } from './page.js';
 import { MEASURE_SECONDS, ms, RUNS, summarizeRuns, timedRun, WARMUP_SECONDS } from './protocol.js';
-import { failure, pollPage, startRunner, visitPage } from './runner.js';
+import { failure, pollPage, startRunner, visitPage, within } from './runner.js';
 import { readPage, readSize, writeJson } from './shot.js';
 import { listed, shownPath } from './text.js';
 
@@ -144,28 +144,6 @@ const START_SECONDS = 3;
 
 /** Time for the page to publish its figures beyond its warm-up and measured seconds. */
 const MEASURE_MARGIN_MS = 60_000;
-
-/**
- * Resolves with `promise`, or with a failure once `ms` milliseconds have passed.
- *
- * @template T
- * @param {Promise<T>} promise
- * @param {number} ms
- * @param {string} error
- * @returns {Promise<T | HoldFailure>}
- */
-async function within(promise, ms, error) {
-	/** @type {ReturnType<typeof setTimeout> | undefined} */
-	let timer;
-	const late = new Promise((resolve) => {
-		timer = setTimeout(() => resolve(failure(error)), ms);
-	});
-	try {
-		return await Promise.race([promise, /** @type {Promise<HoldFailure>} */ (late)]);
-	} finally {
-		clearTimeout(timer);
-	}
-}
 
 /**
  * Loads a page with the bench switch, waits until the engine starts, draws its first frame and ends

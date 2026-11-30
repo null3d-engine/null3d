@@ -622,7 +622,7 @@ test('plays the first level', async ({ page }) => {
 
 The `saveRecordedWords` call ends the page's recording, waits until the engine publishes its words, and adds them to the list. With `{ replace: true }` it writes them alone. The page must run a development build, such as the dev server. A production build ignores the recording switch, unless the plugin's `urlSwitches` option is on. Run the tests on both GPU paths at the low and high presets, as the switches in the address above do for one of them.
 
-The test browser must take the WebGPU path, or the WebGPU words never reach the list. [Testing your sketch](testing.md#the-browser-must-take-the-webgpu-path) gives the setup.
+The test browser must take the WebGPU path, or the WebGPU words never reach the list. [Testing your sketch](testing.md#the-browser-and-the-gpu-path) gives the setup.
 
 ### Build with the list
 
@@ -686,7 +686,9 @@ null3D: engine template 7 asks for the permutation word 0x00000010, which the sh
 bunx @null3d/cli shaders verify --live / --live /game.html --steps ./steps.mjs
 ```
 
-`--base <url>` checks a build that another server holds. `--gpu` narrows the paths, and `--click`, `--scroll` and `--steps` drive a page's states. The command names each missing word, the page and the path. Run it in CI after the build that ships, so a missed word fails there and not in front of a player. [The null3D command](../cli/null3d.md#shaders-verify) lists every option.
+`--base <url>` checks a build that another server holds. Build it with `null3d({ urlSwitches: true })`, so that it reads the check's switches. `--gpu` narrows the paths, and `--click`, `--scroll` and `--steps` drive a page's states.
+
+The command names each missing word, the page and the path. A page that does not load, start or take its drive fails the check too, unless the device lacks that GPU path. Run it in CI before the build ships, with the same list, so a missed word fails there and not in front of a player. [The null3D command](../cli/null3d.md#shaders-verify) lists every option.
 
 The dev server names such a word before a build ships the page. It still draws with the whole set. When a page first draws with a word that the list lacks, the terminal and the browser's console show a warning:
 

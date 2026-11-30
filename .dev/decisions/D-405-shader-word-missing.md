@@ -21,6 +21,7 @@ How does a missed word fail safely, and how does a project find it before the bu
 - The engine publishes each missing word on `window.__null3dMissingWords`, once per word. It logs one warning too. A production build keeps the report, because a narrowed production build is where it matters.
 - A joined effect whose pipeline cannot build falls back to one pass for each effect, as it does after a build failure.
 - `bunx @null3d/cli shaders verify` builds the project for production with its list and serves the build. It drives each page on both GPU paths, and fails when a page reports a missing word.
+- The check also fails when a page does not load, does not start the engine or draw its first frame, or fails under `--click` or `--steps`. A browser without the forced GPU path skips that page and path. The check asks the page for a WebGPU adapter or a WebGL2 context, and E1301 in the page's errors skips the path too. A run that skips every page and path fails.
 - A recording streams the drawing thread's growing word set to the page, and the recorder stops a live page after a quiet window. A fixed time is a sample; a set that stopped growing is evidence.
 - The start shader module, a custom material's E1424 build set, a driver or validation refusal, and a download that never settles stay fatal. Each is a different fault from a missing or failed shader file.
 
@@ -48,12 +49,25 @@ The page publishes the words on a global array, so a tool reads the same report 
 
 `shaders verify` reuses the command-line tool's production build server, its browser and its page-driving options. It reads the published words after the page's states are driven. It also reads a page error that names a word.
 
+The check waits for the engine that the `?bench` switch publishes once its start is done. It then waits for the first frame, and only then drives the states. A page whose engine starts on a click is pressed first, because it starts nothing until the press.
+
+The word list cannot stand in for the start: the engine publishes it as its start begins, before it picks the GPU path. A start that fails leaves an empty list, which reads as a page with no missing word. A wait on the list also skips the first frame of a slow start, so the words are read before the scene builds its pipelines.
+
+A page that the check cannot load, start or drive fails the check. A check that passes without reading the words passes a broken build, a wrong `--live` path or a broken `--steps` module in CI. Only a missing path skips: no build can fix a device that lacks it, and the other path still checks the page. A run that skipped every page and path judged nothing, so it fails too.
+
+The check asks the browser for the path itself, because the engine's E1301 may never reach it. A loading screen catches a failed start and shows it on the page, and the engine logs nothing for a failed start. Such a page would fail when its time ran out, where it should be skipped.
+
+Only an uncaught error with one of the engine's codes ends the wait for the start early. A script that is not the engine can throw while the engine still starts. A wait that ended on any error would then fail that page or pass it, by the timing of the poll. Other errors wait for the engine, and the timeout's line quotes them.
+
+A build that ships one GPU path fails on the other with E1308. That is the build's choice, and `--gpu` names the path that it ships. A `--base` build must read the address switches through the Vite plugin's `urlSwitches` option, and `urlSwitches: false` turns them off in the check's own build too. Without them, a build publishes no engine for the check, and it ignores `?gpu=`.
+
 A recorder's live page now streams its words as the drawing thread finds them. It stops after `--settle-ms` with no new word, within `--max-ms`. `--steps` gives a project's own Playwright steps a first-class path. An action-gated state then needs no `--extra` word by hand. `--scroll-dwell` rests each scroll step for a state that arrives with time.
 
 Options rejected:
 
 - **Keep the fatal error, and recover the page.** A page-level recovery would need a way to replace the missing objects, which the engine cannot do without the shader. It would also hide the fault from a check.
 - **Fail the whole build when a word is absent.** The build cannot know which states a page reaches. The check drives the states instead.
+- **Report every page that fails as skipped.** A run whose pages all fail to load or start then passes, which is the fault that the check exists to catch.
 - **Pick the words by hand with `--extra`.** That path stays for a state that no page reaches, but a project's own steps reach an action-gated state without it.
 
 ## Consequences

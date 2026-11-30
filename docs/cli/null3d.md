@@ -656,18 +656,26 @@ bunx @null3d/cli shaders verify --base https://preview.example.com --live /
 
 | Option | Effect | Without it |
 | --- | --- | --- |
-| `--base <url>` | The address of a server that serves a production build with the project's list | The command builds the project and serves the build |
+| `--base <url>` | The address of a server that serves a production build with the project's list. Build it with `null3d({ urlSwitches: true })`, so that it reads the check's switches | The command builds the project and serves the build |
 | `--live <path>` | A page to drive. Repeat it for each page | `/` |
-| `--click <selector>` | An element to press after each page loads | No element is pressed |
+| `--click <selector>` | An element to press after each page loads, for a page whose engine starts on a click | No element is pressed |
 | `--steps <file>` | A module whose default export, or `steps` export, is a function of `{ page, log, path }` that drives the page through its states | The recorder presses the controls HUD and scrolls, if `--scroll` |
 | `--scroll` | Scrolls each live page down to its end | The live pages stay at their top |
 | `--scroll-dwell <ms>` | Rests after each scroll step, for a state that arrives with time | 0 |
 | `--gpu <path>` | Checks `webgpu` or `webgl2` alone, or both joined by a comma | `webgpu,webgl2` |
 | `--settle-ms <ms>` | Rests after the states are driven, so a late pipeline reports its word | 5000 |
 | `--max-ms <ms>` | The longest a page may draw before the check reads its words | 60000 |
-| `--timeout-ms <ms>` | The longest a page may take to load and start | 120000 |
+| `--timeout-ms <ms>` | The longest a page may take to load, start the engine and draw its first frame | 120000 |
 
-The command prints one line for each page and path, and exits with 1 when any lacks a word. A page that the device cannot start on a path is reported as skipped, and the other pages and paths still run. Run it after the build that ships, with the same list. [When the list lacks a word](../guides/assets-pipeline.md#when-the-list-lacks-a-word) explains what a page does without a word.
+The command prints one line for each page and path, and exits with 1 when any page lacks a word. It also exits with 1 when a page does not load, start the engine or draw its first frame, or when `--click` or `--steps` fails. Each `FAILED` line says why.
+
+On each page, the check asks the browser whether it offers the path: a WebGPU adapter, or a WebGL2 context. A path that the browser lacks is reported as skipped, and so is a start that the engine reports as [E1301](../errors/E1301.md). The other pages and paths still run. A run that skips every page and path exits with 1, because it checked nothing.
+
+The check finds each page's engine through the `?bench` switch, and forces each GPU path with `?gpu=`. Its own build reads both switches, unless the project sets the Vite plugin's `urlSwitches` option to `false`. A production build that `--base` names reads them only with `urlSwitches: true`. Without the switches, every page fails.
+
+A start that fails with any other uncaught engine error fails its page at once. A page that catches the error, as a loading screen does, fails when `--timeout-ms` runs out. A build that ships the shaders of one GPU path fails on the other with [E1308](../errors/E1308.md): name its path with `--gpu`.
+
+Run the check before the build ships, with the same list. [When the list lacks a word](../guides/assets-pipeline.md#when-the-list-lacks-a-word) explains what a page does without a word.
 
 ## upgrade
 
@@ -714,7 +722,7 @@ CI=1 bunx @null3d/cli shot --out ci-shot.png
 CI=1 bunx @null3d/cli test --update-references
 ```
 
-Both browsers draw the WebGPU path where the device offers it. A test browser of your own needs `--enable-unsafe-webgpu` ([Testing your sketch](../guides/testing.md#the-browser-must-take-the-webgpu-path)).
+Both browsers draw the WebGPU path where the device offers it. Playwright's default headless Chromium draws WebGL2 without `--enable-unsafe-webgpu`, and [Testing your sketch](../guides/testing.md#the-browser-and-the-gpu-path) says when a test needs WebGPU.
 
 The two draw the edges of objects a little differently, so keep reference images for each. When Playwright's Chromium is missing, the command prints the command that installs it.
 

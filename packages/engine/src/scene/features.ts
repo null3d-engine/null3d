@@ -50,7 +50,9 @@ export type FeatureBand = 'before' | 'normal' | 'after';
 /**
  * A scene resource that a custom material or a feature reads: the scene's color before the tone
  * curve, its depth, its surface normals, or how far each pixel's surface moved since the last
- * frame. A reader declares the input, and the engine binds what the frame makes.
+ * frame. A custom material binds `'sceneDepth'` through its `sceneInputs`, and a full-screen effect
+ * binds `'sceneColor'` and `'sceneDepth'` through its description's reads. A material throws E1217
+ * for any other input, and every other read of a feature throws E1223.
  *
  * @category api/features
  */
@@ -322,7 +324,12 @@ export interface FeatureDescription {
 	 * runs first. It is the band's first place by default, which is 0 for `'normal'`.
 	 */
 	readonly order?: number;
-	/** The scene resources that the feature reads. The graph runs it after their writers. */
+	/**
+	 * The scene resources that the feature reads. The graph runs it after their writers. An adapter
+	 * refuses a read that it does not bind with E1223: a full-screen effect reads `'sceneColor'`,
+	 * and `'sceneDepth'` when its WGSL reads the depth, and the draw, instance, compute and
+	 * sky-layer adapters read none.
+	 */
 	readonly reads?: readonly FeatureResource[];
 	/** The scene resources that the feature writes. The graph runs its readers after it. */
 	readonly writes?: readonly FeatureResource[];

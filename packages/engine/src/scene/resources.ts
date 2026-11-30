@@ -3846,9 +3846,9 @@ const SCENE_INPUTS: readonly SceneInput[] = [
 const MAX_SCENE_DEPTH_TEXTURES = 6;
 
 /**
- * Checks the scene inputs that a custom material declares against the ones its WGSL reads. Today
- * the engine binds the copy of the opaque scene's depth alone; a feature declares the other scene
- * resources in its reads, which the render graph orders.
+ * Checks the scene inputs that a custom material declares against the ones its WGSL reads. A
+ * material reads the copy of the opaque scene's depth alone. Of the other scene inputs, only a
+ * full-screen effect reads one, the scene's color, through its feature description.
  */
 function checkSceneInputs(
 	declared: readonly SceneInput[],
@@ -3872,7 +3872,7 @@ function checkSceneInputs(
 		if (input !== 'sceneDepth')
 			throw new EngineError(
 				'E1217',
-				`${call}() got the scene input '${input}', which custom materials do not read yet. Read the scene's depth with 'sceneDepth', or declare '${input}' in a feature's reads.`,
+				`${call}() got the scene input '${input}', which custom materials do not read yet. Read the scene's depth with 'sceneDepth'. A full-screen effect from post.addFeatureEffect reads the scene's color, and no material or add-on reads the normals or the motion vectors.`,
 			);
 	}
 	const wantsDepth = seen.has('sceneDepth');

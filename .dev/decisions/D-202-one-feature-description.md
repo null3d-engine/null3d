@@ -141,7 +141,7 @@ A million numbers separate the bands, as the study's `BUILTIN` and `BUILTIN_POST
 | --- | --- | --- |
 | H1, a compute pass whose storage output materials and effects read in the same frame | `kind: 'compute'`, a frame point such as `'background'`, and an output with a neutral default | The same-frame storage read is a binding and ordering job for M3-E8's adapter. A feature has one `kind`, so the WebGL2 fragment-pass fallback is not expressible. That hook needs a fallback kind or a second description. |
 | H2, draws whose count and instances the GPU writes | `kind: 'draw'`, with its frame point and order band | The GPU-written count, the indirect buffer and the CPU-filled fallback are the hook's own payload. The shape says where the draw sorts, not how its count is made. |
-| H3, a new kind of draw | `kind: 'draw'`, with its frame point, order band, reads and writes | The shader template, the vertex format and the draw payload are H3's registration. The shape carries the sorting and the resources, not the draw's own declaration. |
+| H3, a new kind of draw | `kind: 'draw'`, with its frame point and order band | The shader template, the vertex format and the draw payload are H3's registration. The shape carries the sorting, not the draw's own declaration. The depth that a draw reads is its material's input (H7), so its `reads` stay empty. |
 | H4, material lobes | Not a frame feature | A lobe extends the material shader. The shape has no shader-piece field. H4 needs its own material hook. |
 | H5, add-on tasks | Partly: a feature with no frame, an output and the ready and destroy callbacks | The task registration, the WebAssembly module and the job-worker queue are the hook's payload. The shape has no field for them. |
 | H6, a baked-data format | Partly: a data feature that publishes an output with a neutral default | The file format and the core's reader are not a frame feature. H6 needs its own format hook. |
@@ -173,6 +173,7 @@ Task M3-E1 builds H3's adapter, `scene.addFeatureDraw(description, options)`. It
 - **The frame point and the alpha mode must agree.** `'opaque'` takes an opaque or masked material, and `'transparent'` a blended one. A mismatch throws E1223 instead of drawing in a pass that the description never named, because the pass follows the blending, not the frame field.
 - **The band and order become the object's render order.** Blended objects sort lower first, so a band shifts the order by two million places. Opaque draws keep the engine's own order, and the docs say so, because the depth test decides what shows.
 - **The adapter places the main view alone.** A scene or reflection pass would need per-view object lists that the adapter does not have. A description with another view throws E1223 rather than drawing in the main view alone with no warning. The shape allows the mask to grow when an adapter can honor it.
+- **The adapter refuses a description's reads.** A draw binds nothing from them: its material's `sceneInputs` is the one way that it reads the opaque scene's depth (H7). An unbound read would leave the WGSL reading nothing, with no error, so a named read throws E1223 and the message names `sceneInputs`. The instance and sky-layer adapters refuse reads for the same reason, and the compute adapters refuse every read.
 - **Splats' core draw needs more than the adapter.** The first test user is a point cloud, which the adapter draws from its vertices. A splat scene's compact buffer, its per-frame order and its dynamic count need M3-E2's sort and M3-E9's GPU-written count. The H3 hook is the shape those tasks extend, not a replacement for them.
 
 ## The preset and stats link (M3-E6)
@@ -457,6 +458,9 @@ fields that the adapter reads:
 | H9, glTF extension handlers | `registerGltfExtension`, not a frame feature | none |
 | Presets, budgets and stats | `FeatureHost` and the stats message | `settings`, `budget`, `memory`, `quality` |
 | A full-screen pass | `post.addFeatureEffect` | `frame`, `kind`, `band`, `order`, `reads`, `writes`, `views`, `ready`, `destroy` |
+
+Only the full-screen pass binds a read. Every other adapter throws E1223 for a description that
+names a read, because a read that nothing binds would reach no WGSL.
 
 The texture-unit allocator, the namespaces and the plugin interface version are platform work, not
 frame features. The description carries them through the add-on's namespace and the interface

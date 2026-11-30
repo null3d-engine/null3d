@@ -47,7 +47,8 @@ export function keepsDates(path: string): boolean {
 	);
 }
 
-function publishedFiles(root: string): string[] {
+/** Repository-relative paths of every published Markdown file that `isStyleChecked` accepts. */
+export function publishedFiles(root: string): string[] {
 	const packageReadmes = readdirSync(join(root, 'packages'))
 		.map((name) => `packages/${name}/README.md`)
 		.filter((path) => existsSync(join(root, path)));

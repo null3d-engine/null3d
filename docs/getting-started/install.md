@@ -86,7 +86,7 @@ Turn on the plugin's `https` option, and keep `certs` out of version control bec
 export default defineConfig({ plugins: [null3d({ https: true, certDir: 'certs' })] });
 ```
 
-Install mkcert's root certificate on every device that opens the page. A browser that drives a test must also start with `--enable-unsafe-webgpu`, or it draws WebGL2. [Hosting and cross-origin isolation](hosting.md#during-development) gives the certificate steps, and [Testing your sketch](../guides/testing.md#the-browser-must-take-the-webgpu-path) gives the browser setup.
+Install mkcert's root certificate on every device that opens the page. Playwright's default headless Chromium draws WebGL2 without `--enable-unsafe-webgpu`. [Hosting and cross-origin isolation](hosting.md#during-development) gives the certificate steps, and [Testing your sketch](../guides/testing.md#the-browser-and-the-gpu-path) says when a test needs WebGPU.
 
 ## Run the sketch
 

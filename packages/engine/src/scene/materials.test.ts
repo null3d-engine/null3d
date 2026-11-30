@@ -1592,6 +1592,9 @@ describe('materials.shader', () => {
 			expect(error.message).toStartWith(
 				`E1217: materials.shader() got the scene input '${input}', which custom materials do not read yet.`,
 			);
+			// Every adapter but the full-screen effect refuses a feature's reads, so the hint names
+			// no feature read for an input that nothing binds.
+			expect(error.message).not.toContain("feature's reads");
 		}
 		const twice = thrown(() =>
 			materials.shader({
