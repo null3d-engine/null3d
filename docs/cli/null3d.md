@@ -673,7 +673,7 @@ On each page, the check asks the browser whether it offers the path: a WebGPU ad
 
 The check finds each page's engine through the `?bench` switch, and forces each GPU path with `?gpu=`. Its own build reads both switches, unless the project sets the Vite plugin's `urlSwitches` option to `false`. A production build that `--base` names reads them only with `urlSwitches: true`. Without the switches, every page fails.
 
-A start that fails with an uncaught engine error fails its page at once. A page that catches the error, as a loading screen does, fails when `--timeout-ms` runs out. A build that ships the shaders of one GPU path fails on the other with [E1308](../errors/E1308.md): name its path with `--gpu`.
+A start that fails with any other uncaught engine error fails its page at once. A page that catches the error, as a loading screen does, fails when `--timeout-ms` runs out. A build that ships the shaders of one GPU path fails on the other with [E1308](../errors/E1308.md): name its path with `--gpu`.
 
 Run the check before the build ships, with the same list. [When the list lacks a word](../guides/assets-pipeline.md#when-the-list-lacks-a-word) explains what a page does without a word.
 

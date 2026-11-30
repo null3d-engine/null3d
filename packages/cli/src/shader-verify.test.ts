@@ -23,6 +23,8 @@ interface Stub {
 	answer?: number;
 	/** The browser offers no WebGPU adapter, or no WebGL2 context. */
 	lacks?: 'webgpu' | 'webgl2';
+	/** The browser's request for a WebGPU adapter rejects, or never answers. */
+	adapter?: 'rejects' | 'never';
 	/** The engine starts only when the element `#play` is pressed. */
 	startsOnClick?: boolean;
 	/** When the start publishes the engine, in ms, or never. */
@@ -87,9 +89,13 @@ function stubPage(stubs: Record<string, Stub>): Page {
 			stub = stubs[new URL(url).pathname] ?? {};
 			if (stub.load !== undefined) throw new Error(stub.load);
 			const webgl2 = stub.lacks === 'webgl2' ? null : { getExtension: () => null };
-			window.navigator = {
-				gpu: stub.lacks === 'webgpu' ? undefined : { requestAdapter: async () => ({}) },
-			};
+			const requestAdapter =
+				stub.adapter === 'rejects'
+					? () => Promise.reject(new Error('the GPU process crashed'))
+					: stub.adapter === 'never'
+						? () => new Promise(() => {})
+						: async () => ({});
+			window.navigator = { gpu: stub.lacks === 'webgpu' ? undefined : { requestAdapter } };
 			window.document = { createElement: () => ({ getContext: () => webgl2 }) };
 			if (!stub.startsOnClick) start();
 			return { status: () => stub.answer ?? 200 };
@@ -260,6 +266,21 @@ describe('runVerify', () => {
 		const none = await verifyStubs(['--gpu', 'webgl2'], { '/': { lacks: 'webgl2' } });
 		expect(none.lines[0]).toBe('SKIPPED / on webgl2: this browser offers no WebGL2 context');
 		expect(none.code).toBe(1);
+	});
+
+	it('fails a page whose browser test for the path throws or never answers', async () => {
+		const run = await verifyStubs(
+			['--live', '/rejects', '--live', '/never', '--gpu', 'webgpu', '--timeout-ms', '300'],
+			{
+				'/rejects': { adapter: 'rejects', engineAfterMs: 50 },
+				'/never': { adapter: 'never', engineAfterMs: 50 },
+			},
+		);
+		expect(run.lines.slice(0, 2)).toEqual([
+			"FAILED  /rejects on webgpu: the browser's test for a WebGPU adapter failed: the GPU process crashed",
+			'FAILED  /never on webgpu: the browser did not say within 0.3 s whether it offers a WebGPU adapter',
+		]);
+		expect(run.code).toBe(1);
 	});
 
 	it('skips a path whose start the engine reports as E1301, and passes on the path that drew', async () => {

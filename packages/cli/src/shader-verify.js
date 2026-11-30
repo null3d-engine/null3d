@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { readArguments, readMilliseconds, UsageError } from './args.js';
 import { defaultEnvironment, launchBrowser } from './browser.js';
 import { ENGINE_GLOBAL, switchedPath } from './page.js';
-import { within } from './runner.js';
+import { failure, within } from './runner.js';
 import { startBuildServer } from './server.js';
 import { loadSteps, requestWatch, scrollToEnd, sweepHud } from './shader-record.js';
 import { counted } from './text.js';
@@ -337,7 +337,9 @@ async function checkPage(page, url, options) {
 	// skipped at once on a device without the path.
 	const needed = tier === 'webgl2' ? 'WebGL2 context' : 'WebGPU adapter';
 	const offered = await within(
-		page.evaluate(offersPath, tier),
+		page
+			.evaluate(offersPath, tier)
+			.catch((error) => failure(`the browser's test for a ${needed} failed: ${firstLine(error)}`)),
 		Math.max(0, deadline - performance.now()),
 		`the browser did not say within ${seconds} s whether it offers a ${needed}`,
 	);
