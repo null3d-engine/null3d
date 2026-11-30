@@ -29,11 +29,11 @@ The options look the same. The change is text only.
 
 The opening of the README and of the docs home page gives three points: faster than three.js, wide device compatibility, and made for coding agents.
 
-The docs home page opens with the owner's sentence on what null3D is built for. It names high performance, and scenes that work in every major browser on every current device. Its first point is titled "Performance". It opens with the engine's design for speed, start time and memory, then gives the S2 figures against three.js. It names no scene that null3D loses, and links the table of every scene. "Where it runs" moves up, to follow the performance section, and names the tested devices.
+The docs home page opens with the owner's sentence on what null3D is built for. It names high performance, and scenes that work in every major browser on every current device. Its first point is titled "Performance". It opens with what the engine is built for: fast frames, a quick start and low memory use. It says how the core works and that optional code loads on first use, then gives the S2 figures against three.js. It names no scene that null3D loses, and links the table of every scene. "Where it runs" moves up, to follow the performance section, and names the tested devices.
 
 Options rejected:
 
-- "Faster than three.js" with no limit. null3D loses S1-static, so the text says five of six scenes and points to the table.
+- "Faster than three.js" with no limit. null3D loses S1-static, so the README says five of six scenes. The docs home page gives the S2 figures and links the table of every scene.
 - "Tested on every device". Some runs in the record have failed pages, and many devices have no run. The text says that one sketch runs on current computers, tablets and phones, and names the devices that the test pages run on.
 - The older opening, "for games and apps with many moving objects". It describes one kind of scene and leaves out the device reach.
 

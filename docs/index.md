@@ -12,7 +12,7 @@ null3D is a high-performance browser 3D engine for coding agents and the develop
 
 The Island showcase.
 
-- **Performance.** null3D is built for fast frames, a quick start and low memory use. It keeps one copy of the scene in flat arrays, makes no garbage per frame, and loads no unused feature. In the S2 benchmark, a scene graph of 5,096 objects, null3D takes 0.35 ms of CPU time per frame and three.js takes 3.18 ms. Both figures come from Chrome on a MacBook Pro. [What gets faster](porting/threejs-overview.md#what-gets-faster) lists every benchmark scene, and the [performance guide](guides/performance.md) shows how to keep your own scene fast.
+- **Performance.** null3D is built for fast frames, a quick start and low memory use. Its Rust core works through the scene in flat arrays on worker threads, and optional code loads only when a sketch needs it. In the S2 benchmark, a scene graph of 5,096 objects, null3D takes 0.35 ms of CPU time per frame and three.js takes 3.18 ms. Both figures come from Chrome on a MacBook Pro. [What gets faster](porting/threejs-overview.md#what-gets-faster) lists every benchmark scene, and the [performance guide](guides/performance.md) shows how to keep your own scene fast.
 - **Wide device compatibility.** One sketch runs on current computers, tablets and phones. The engine draws with WebGPU, and with WebGL2 where WebGPU is missing, from the same code. [GPU tiers and backends](concepts/backends.md) lists the browsers, and [Quality presets](concepts/quality-presets.md) says how the engine fits its work to each device.
 
 Its core is Rust compiled to WebAssembly, and it runs on worker threads, so the page's main thread stays free.
