@@ -52,9 +52,10 @@ export interface SketchCallbacks {
 	 */
 	onLateUpdate?(dt: number): void;
 	/**
-	 * Runs once when the engine stops, on the sketch's thread, before its workers stop. Remove the
-	 * timers, event listeners and message handlers that the sketch added outside the engine here.
-	 * After it, every call to the engine fails with E1420.
+	 * Runs once when the engine stops, on the sketch's thread, before its workers stop. It also runs
+	 * when the page swaps the scene with `engine.swapScene`. Remove the timers, event listeners and
+	 * message handlers that the sketch added outside the engine here. After it, every call to the
+	 * engine fails with E1420.
 	 */
 	onDestroy?(): void;
 }

@@ -59,7 +59,7 @@ The engine calls `setup` once, with the context, before the first frame. `setup`
 
 The setup reads the page's start data as `ctx.data`. It holds what the page knows before the scene starts, such as the section that its address names. With `defineSketch<Data>(setup)`, its type is `Data | undefined`. It is `undefined` when the page passes no `sketchData`. [Start data](page.md#start-data) shows both sides.
 
-An error that `setup` throws ends the start: `createEngine` rejects with it. An engine error keeps its code, such as [E1204](../errors/E1204.md) for a color the engine cannot read. In the threaded build, any other error arrives as [E1405](../errors/E1405.md), with its message.
+An error that `setup` throws ends the start: `createEngine` rejects with it. An engine error keeps its code, such as [E1204](../errors/E1204.md) for a color the engine cannot read. Any other error arrives as [E1405](../errors/E1405.md), with its message, in every build.
 
 ## Options
 
@@ -67,8 +67,8 @@ An error that `setup` throws ends the start: `createEngine` rejects with it. An 
 
 | Option | Default | What it sets |
 | --- | --- | --- |
-| `fixedRate` | 60 | Fixed steps per second of sketch time: how often `onFixedUpdate` runs |
-| `maxFixedSteps` | 8 | The most fixed steps that one frame runs, after a slow frame |
+| `fixedRate` | 60 | Fixed steps per second of sketch time, a number above 0: how often `onFixedUpdate` runs |
+| `maxFixedSteps` | 8 | The most fixed steps that one frame runs, a whole number from 1 up, after a slow frame |
 | `lowestTier` | true | `false` keeps the governor out of its [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier), which cuts the render scale, shadows and bloom. Set it when the sketch's own code, not the GPU, makes frames slow: the cuts cannot make that code faster. The page's `?tier=off` switch does the same. |
 | `cache` | the engine's own store | Where loads keep data that they make from files, such as transcoded KTX2 textures: a `CacheStore`, or `false` for none ([Choosing a store](assets.md#choosing-a-store)). The page's `?derived-cache=off` switch keeps none. |
 | `downloads` | none | The files that the setup loads, which start to download as soon as the module has loaded ([The download list](#the-download-list)) |
@@ -135,7 +135,7 @@ An environment that the engine makes with no file counts as an earlier load too.
 | `textures` | Textures from decoded images and from data: [Textures](textures.md) |
 | `assets` | Downloads of textures, JSON and binary files, with preloads and progress: [Assets](assets.md) |
 | `input` | Pointer, touch, keyboard and gamepad input, and action maps: [Input](input.md) |
-| `post` | The tone mapping and the exposure: [Post-processing API](post.md) |
+| `post` | Post-processing: tone mapping, exposure, bloom, ambient occlusion, reflections and custom effects: [Post-processing API](post.md) |
 | `render` | The sketch's own render passes, such as a camera that draws into a texture: [Render graph API](render.md) |
 | `quality` | The quality preset that the engine runs, and its settings: [Quality API](quality.md) |
 | `time` | Sketch time in seconds, the frame's step and the frame number: [Time](time.md) |
@@ -157,12 +157,12 @@ The engine reads the size at the start of each frame, so it stays the same throu
 
 A sketch that returns before its scene is complete waits for it when this is true. A held frame or a replay then shows the finished scene. A live page starts the work without awaiting it, and the result appears as it lands.
 
-`engine.firstFrame` is a promise that resolves once the GPU has finished the engine's first frame, as `engine.firstFrame` does on the page. Start the downloads that the first frame does not need when it resolves; they then leave the network to the first frame's own files, such as its shaders. Never await the promise in the setup, because the first frame waits for the setup. The [Creek showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek) waits for it before it loads its models on a live page.
+`engine.firstFrame` is a promise that resolves once the GPU has finished the engine's first frame, as `engine.firstFrame` does on the page. Unlike the page's promise, it never resolves when the engine stops first. Start the downloads that the first frame does not need when it resolves; they then leave the network to the first frame's own files, such as its shaders. Never await the promise in the setup, because the first frame waits for the setup. The [Creek showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek) waits for it before it loads its models on a live page.
 
 <details>
 <summary>Technical details: firstFrame in hold mode and replays</summary>
 
-A frame number is no such signal: the thread that draws can still be drawing the first frame while the sketch runs the second. In hold mode and a replay, the promise resolves once the engine has stepped the sketch to its last frame. No frame follows that one, so the work that it starts never changes what those modes show. The promise never resolves when the engine stops first.
+A frame number is no such signal: the thread that draws can still be drawing the first frame while the sketch runs the second. In hold mode and a replay, the promise resolves once the engine has stepped the sketch to its last frame. No frame follows that one, so the work that it starts never changes what those modes show.
 
 </details>
 
@@ -201,7 +201,7 @@ Each frame runs the callbacks in this order, and each callback is optional:
 
 `step` is the length of a fixed step in seconds, 1/60 at the default rate. `dt` is the frame's step in seconds, the same value as `time.dt`. It is 0 in the first frame and after a pause, and it is never longer than a quarter second. [Time](time.md) gives the details.
 
-`onDestroy()` runs once when the engine stops, on the sketch's thread, before its workers stop. Remove the timers, event listeners and message handlers that the sketch added outside the engine there. After it, every call to the engine fails with [E1420](../errors/E1420.md).
+`onDestroy()` runs once when the engine stops, on the sketch's thread, before its workers stop. It also runs when the page swaps the scene with `engine.swapScene`. Remove the timers, event listeners and message handlers that the sketch added outside the engine there. After it, every call to the engine fails with [E1420](../errors/E1420.md).
 
 ## When changes show
 
