@@ -187,7 +187,9 @@ The replay runs the recording's frames in order, with their recorded steps and i
 
 ## Browser tests of a whole app
 
-Image tests check pictures. A game or an app also needs a suite that opens its real page in a browser, drives it and checks what it did. The null3d-develop agent skill's [`references/e2e-testing.md`](https://github.com/null3d-engine/null3d/blob/main/skills/null3d-develop/references/e2e-testing.md) gives the whole setup, with a worked Playwright config and spec. Its main rules:
+Image tests check pictures. A game or an app also needs a suite that opens its real page in a browser, drives it and checks what it did.
+
+The null3d-develop agent skill's [`references/e2e-testing.md`](https://github.com/null3d-engine/null3d/blob/main/skills/null3d-develop/references/e2e-testing.md) gives the whole setup, with a worked spec. Its [`references/scene-testing.md`](https://github.com/null3d-engine/null3d/blob/main/skills/null3d-develop/references/scene-testing.md) gives the Playwright config, the two lanes and the CI workflows. Their main rules:
 
 - Run Playwright Test with its own pinned Chromium, installed with `bunx playwright install chromium`. Use one browser version on every machine, and never the installed Google Chrome.
 - Start the real app with Playwright's `webServer`: the dev server, and the production build through `vite preview`. CI tests the production build.
@@ -195,6 +197,7 @@ Image tests check pictures. A game or an app also needs a suite that opens its r
 - Wait for `engine.firstFrame`, for `window.__null3dHold` in a held page, or for the app's own hook. Never wait with a fixed sleep.
 - Give the page a read-only test hook. It holds the state, a hash of it and the input recording, and the same input functions that the UI calls. The sketch has no DOM, so input starts on the page and reaches the sketch by [message](../api/page.md).
 - Assert game logic on state and hashes. Assert pictures with hold-mode image tests, never with browser screenshots.
+- Split the tests into two lanes. A push suite asserts state on every push. A visual lane compares held frames with references per renderer and GPU tier, nightly and on pull requests that change what the scene draws.
 - Step the logic in fixed ticks, seed every random number with [`math.seed`](../api/math.md#random-numbers), and keep `Date.now()` and `performance.now()` out of it. A recording then replays to the same hash.
 - Give each copy of the project its own port, fail a test on any console error, and record a trace on the first retry.
 - Keep real phones and tablets, and frame-rate timing, out of CI.
@@ -235,25 +238,47 @@ The engine reads these switches from the page's address in development builds: t
 
 To use them in a production build of test pages, turn on the Vite plugin's `urlSwitches` option: `null3d({ urlSwitches: true })`. For a benchmark page that loads the CDN build, `bun run build:cdn --url-switches` does the same ([Try null3D from a CDN](../getting-started/cdn.md#production-and-development-entries)).
 
-### The browser must take the WebGPU path
+### The browser and the GPU path
 
-A browser that drives a test must start with `--enable-unsafe-webgpu`. Playwright's Chromium reports `navigator.gpu`, but its adapter request resolves to null without that switch. The engine then draws WebGL2 at Medium.
+Let the engine pick the GPU path in a test that asserts state, as it does for your players. The engine's own tests cover WebGPU and WebGL2, so such a suite passes on either path. An image test names its tiers, because each reference belongs to one tier.
+
+A forced path that the browser lacks does not fall back: the start fails with [E1301](../errors/E1301.md). A page that sets its ready mark only after the start then never sets it, and each test waits out its timeout.
+
+Playwright's default headless Chromium reports `navigator.gpu`, but its adapter request resolves to null without `--enable-unsafe-webgpu`. The engine then draws WebGL2 at Medium. On a Linux CI runner with no GPU, that switch alone offers no adapter. There, start Chromium with the switches that the `null3d` command uses for SwiftShader, a GPU in software:
 
 ```ts
 // playwright.config.ts
 import { defineConfig } from '@playwright/test';
 
+/** Chromium switches for WebGPU and WebGL2 on SwiftShader, a GPU in software. */
+const softwareGpu = [
+  '--enable-unsafe-webgpu',
+  '--enable-features=Vulkan',
+  '--use-angle=swiftshader',
+  '--use-vulkan=swiftshader',
+  '--enable-unsafe-swiftshader',
+  '--ignore-gpu-blocklist',
+  '--no-sandbox',
+  '--hide-scrollbars',
+];
+
 export default defineConfig({
-  use: {
-    ignoreHTTPSErrors: true,
-    launchOptions: { args: ['--enable-unsafe-webgpu'] },
-  },
+  workers: 1,
+  use: { launchOptions: { args: softwareGpu } },
 });
 ```
 
-`ignoreHTTPSErrors` lets the test browser open a page on a local certificate. It does not turn on WebGPU: the switch does that, and a plain `http://localhost` page is a secure context already.
+SwiftShader draws every frame on the CPU. A page takes seconds where a GPU takes milliseconds, and pages in parallel slow each other, so run one worker. The switches `--no-sandbox` and `--enable-unsafe-swiftshader` lower Chromium's guard against a hostile page, so open only your own pages with them.
 
-A suite on WebGL2 at Medium passes while the shipped WebGPU path stays untested. High and Ultra exist only on WebGPU, with their larger shadow settings and higher render scale. Read `engine.capabilities.tier` in the page, or the `tier` field of `window.__null3dHold`, to prove which path drew the frame.
+`ignoreHTTPSErrors` lets the test browser open a page on a local certificate. It does not turn on WebGPU, and a plain `http://localhost` page is a secure context already.
+
+`engine.capabilities.tier` in the page, or the `tier` field of `window.__null3dHold`, names the path that drew a frame. Record it beside a result, but never take it as proof that the scene is right.
+
+The default headless Chromium can draw on SwiftShader even on a machine with a GPU, as it does on a Mac. A test that times frames or must draw on the real GPU launches Playwright's full Chromium with `channel: 'chromium'` and none of the switches above. Then it checks that the tier is `webgpu`. A WebGL2 tier proves nothing there, because WebGL2 can draw on SwiftShader with no switch at all.
+
+To time frames without a test of your own, run `bunx @null3d/cli bench`. It times a production build on the real GPU by itself, when `CI` holds no value.
+
+When the path that you ship matters, test it once on a machine with a GPU. There `CI= bunx @null3d/cli shot` draws on the real GPU, and `shot.json` names the tier that drew. The command serves the dev server, which draws both paths. A build that ships one path through `shaders.gpuPaths` stops with [E1308](../errors/E1308.md) on a device without it, so check the production build there too.
 
 ### Common switches
 
