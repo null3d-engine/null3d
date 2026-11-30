@@ -1523,7 +1523,8 @@ export class Object3D implements Described {
 	 * sphere of your own: `center` relative to the object's origin, and `radius`, both before the
 	 * object's scale. Use it when a shader moves vertices outside a mesh's sphere. A mesh takes its
 	 * mesh's sphere at first, and `setMesh` gives that back; a group has none, so it needs a sphere
-	 * of its own wherever one is read, as the hero shadow that names it reads it.
+	 * of its own wherever one is read, as the hero shadow that names it reads it. In development
+	 * builds, throws E1203 for a value that is not finite, and E1108 for a negative radius.
 	 */
 	setBounds(center: Vec3Like, radius: number): void {
 		const x = center[0] as number;
@@ -1824,7 +1825,7 @@ export class Mesh extends Object3D {
 	 * multiplies the threshold of the level switches and of the distance at which the object
 	 * hides, so both move by the same factor. The default is 1. The object's mesh needs levels
 	 * (`setLevels`). A change rebuilds the engine's tables of what it draws, as a new material
-	 * does. Throws E1108 for a bias that is not a number above 0.
+	 * does. Throws E1203 for a value that is not finite, and E1108 for a bias of 0 or below.
 	 */
 	setLevelBias(bias: number): void {
 		if (DEV) {
@@ -1847,6 +1848,7 @@ export class Mesh extends Object3D {
 	 * `end`, which is `Infinity` for none. Each edge fades over a short band, so a mesh that fades
 	 * in or out does not pop. A mesh whose bounds leave the range costs no draw at all. The
 	 * default draws at every distance. The `lodFade` quality setting turns the bands off on Low.
+	 * Throws E1203 for a start that is not finite, or an end that is neither finite nor `Infinity`.
 	 * Throws E1108 for a start below 0 or an end not above the start.
 	 */
 	setDrawRange(start: number, end: number): void {
@@ -3016,7 +3018,9 @@ export class InstanceBatch implements ViewHolder {
 	 * Sets the distances between which every row draws, as `Mesh.setDrawRange` does for one mesh:
 	 * nothing nearer than `start`, which is 0 for none, and nothing past `end`, which is
 	 * `Infinity` for none. The rows take a fade at each edge. A batch created with `ranges` gets
-	 * the same range in its own array. Throws E1108 for a start below 0 or an end not above the start.
+	 * the same range in its own array. Throws E1203 for a start that is not finite, or an end that
+	 * is neither finite nor `Infinity`. Throws E1108 for a start below 0 or an end not above the
+	 * start.
 	 */
 	setDrawRange(start: number, end: number): void {
 		if (DEV) checkDrawRange('setDrawRange', start, end, this);

@@ -40,7 +40,7 @@ export default defineSketch(({ scene, geometry, materials }) => {
 Each object has a position, a rotation and a scale, all relative to its parent. Positions are in meters and angles in radians.
 
 - `setPosition(x, y, z)` and `setScale(x, y, z)` set the position and the scale.
-- `setRotation(x, y, z, w)` sets the rotation as a quaternion. `setRotationEuler(x, y, z, order)` sets it from Euler angles. The order names the axes in turn: the default, `'XYZ'`, turns the object about its own X axis, then its Y axis, then its Z axis. The other orders are `'YXZ'`, `'ZXY'`, `'ZYX'`, `'YZX'` and `'XZY'`. Give unit quaternions. One within about one per cent of unit length is used as written and can stretch the object slightly; one further off is scaled to unit length.
+- `setRotation(x, y, z, w)` sets the rotation as a quaternion. `setRotationEuler(x, y, z, order)` sets it from Euler angles. The order names the axes in turn: the default, `'XYZ'`, turns the object about its own X axis, then its Y axis, then its Z axis. The other orders are `'YXZ'`, `'ZXY'`, `'ZYX'`, `'YZX'` and `'XZY'`. Give unit quaternions. One within about one per cent of unit length is used as written and can stretch the object slightly. One further off is scaled to unit length.
 - `setPose(position, rotation)` sets the position and, when you give it, the rotation, from two arrays that hold them: `[x, y, z]` and the quaternion `[x, y, z, w]`. Give it the arrays that a pose lives in, and no number crosses the call. The controls write a camera's pose this way in every frame.
 - `rotateX(angle)`, `rotateY(angle)` and `rotateZ(angle)` turn the object by an angle about its own X, Y or Z axis.
 - `translate(x, y, z)` moves the object along its own axes. The object's rotation turns the vector, but its scale does not stretch it. So `camera.translate(0, 0, -1)` moves a camera 1 m forward.
@@ -109,7 +109,7 @@ In development builds, every call on a destroyed object throws [E1101](../errors
 
 `setBounds(center, radius)` gives an object a bounding sphere of its own, which culling tests instead of the mesh's sphere. Use it when a shader moves vertices outside the mesh's sphere. The center is relative to the object's origin, and both values are before the object's scale. A group has no sphere of its own, so it needs one wherever a sphere is read, such as a directional light's hero shadow. [Culling](../concepts/culling.md#bounds-that-you-set) explains how the engine culls with your bounds.
 
-The radius must be 0 or more. A negative radius throws [E1108](../errors/E1108.md) in development builds.
+In development builds, a radius that is not finite throws [E1203](../errors/E1203.md), and a negative radius throws [E1108](../errors/E1108.md).
 
 ## Layers
 
@@ -127,8 +127,8 @@ These calls rebuild the draw tables, so call them at setup or behind a loading s
 - `setCastShadows(true)` and `setReceiveShadows(true)` make the mesh cast and receive the shadows of every light that casts them. The `castShadows` and `receiveShadows` options of `createMesh` set them at the start. Both are false by default. Unlit materials show no shadows. [Shadows](../concepts/shadows.md) explains them.
 - `setOutlined(true)` draws an outline around the mesh while `post.set({ outline })` turns outlines on. It is false by default. A model's copy from `scene.instantiate` has `setOutlined` too, which outlines each of its meshes. [Outlines](post.md#outlines) gives the outline's settings.
 - `setFrustumCulled(false)` makes the engine draw the mesh even when its bounds are out of view.
-- `setLevelBias(bias)` raises or lowers the threshold that picks this object's levels of detail, as the inverse of Godot's `lod_bias`: a Godot bias of 2 is about a null3D bias of 0.5. A bias above 1 draws coarser levels, and one below 1 keeps the object's detail. The same factor moves the distance at which the object hides. The bias is 1 by default, and does nothing without a mesh that has levels. The bias must be above 0; other values throw [E1108](../errors/E1108.md) in development builds. [Levels of detail](../concepts/lod.md#the-bias-of-one-object) shows it.
-- `setDrawRange(start, end)` draws the mesh only between those distances from the camera to its nearest point, fading at each edge. The range needs 0 <= start < end; other values throw [E1108](../errors/E1108.md) in development builds. [Distance bands](../concepts/lod.md#distance-bands) shows it. The [impostors demo](https://github.com/null3d-engine/null3d/tree/main/examples/impostors) calls it on the merged mesh of each grid cell.
+- `setLevelBias(bias)` raises or lowers the threshold that picks this object's levels of detail, as the inverse of Godot's `lod_bias`: a Godot bias of 2 is about a null3D bias of 0.5. A bias above 1 draws coarser levels, and one below 1 keeps the object's detail. The same factor moves the distance at which the object hides. The bias is 1 by default, and does nothing without a mesh that has levels. In development builds, a value that is not finite throws [E1203](../errors/E1203.md). A bias of 0 or below throws [E1108](../errors/E1108.md). [Levels of detail](../concepts/lod.md#the-bias-of-one-object) shows it.
+- `setDrawRange(start, end)` draws the mesh only between those distances from the camera to its nearest point, fading at each edge. In development builds, a start that is not finite, or an end that is neither finite nor `Infinity`, throws [E1203](../errors/E1203.md). A range that does not meet 0 <= start < end throws [E1108](../errors/E1108.md). [Distance bands](../concepts/lod.md#distance-bands) shows it. The [impostors demo](https://github.com/null3d-engine/null3d/tree/main/examples/impostors) calls it on the merged mesh of each grid cell.
 
 These calls rebuild nothing:
 

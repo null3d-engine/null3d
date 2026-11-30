@@ -312,9 +312,9 @@ The old scene stays in two cases:
 
 - The new sketch's module does not load, or `signal` aborts before the swap frees the old scene. The
   call rejects, and the old scene keeps drawing.
-- The new setup throws. The call rejects with the setup's engine error, or with
-  [E1405](../errors/E1405.md) whose message holds any other error, and the engine draws an empty scene:
-  the half-built scene is freed, never shown. The engine still runs, so a later swap can succeed.
+- The new setup throws. The call rejects with the setup's engine error. Any other error arrives as
+  [E1405](../errors/E1405.md), whose message holds it, and the engine draws an empty scene: the
+  half-built scene is freed, never shown. The engine still runs, so a later swap can succeed.
 
 The call runs swaps one at a time; a second call waits for the first. It fails with
 [E1427](../errors/E1427.md) while the engine is paused, while the preset check measures the scene, in
