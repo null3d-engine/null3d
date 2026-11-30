@@ -29,7 +29,7 @@ The options look the same. The change is text only.
 
 The opening of the README and of the docs home page gives three points: faster than three.js, wide device compatibility, and made for coding agents.
 
-The docs home page opens with the owner's sentence on what null3D is built for. It names high performance, and scenes that work in every browser on every current device. Its first point is titled "Performance". It opens with the engine's design for speed, start time and memory, then gives the S2 figures against three.js. It names no scene that null3D loses, and links the table of every scene. "Where it runs" moves up, to follow the performance section, and names the tested devices.
+The docs home page opens with the owner's sentence on what null3D is built for. It names high performance, and scenes that work in every major browser on every current device. Its first point is titled "Performance". It opens with the engine's design for speed, start time and memory, then gives the S2 figures against three.js. It names no scene that null3D loses, and links the table of every scene. "Where it runs" moves up, to follow the performance section, and names the tested devices.
 
 Options rejected:
 
