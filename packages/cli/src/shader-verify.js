@@ -1,13 +1,17 @@
 // null3d shaders verify: builds the project for production with its shader list, serves the
 // build, drives each live page on the GPU paths, and fails when the engine reports a word that the
 // list lacks. A pipeline or pass whose word is missing is skipped, so the scene stays and the
-// check finds the word.
+// check finds the word. A page that the check cannot load, start or drive fails it too, and only a
+// device that cannot start the engine on a path skips that page and path.
+import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { readArguments, readMilliseconds, UsageError } from './args.js';
 import { defaultEnvironment, launchBrowser } from './browser.js';
-import { switchedPath } from './page.js';
+import { ENGINE_GLOBAL, switchedPath } from './page.js';
+import { within } from './runner.js';
 import { startBuildServer } from './server.js';
 import { loadSteps, requestWatch, scrollToEnd, sweepHud } from './shader-record.js';
+import { counted } from './text.js';
 
 /** @import { Page } from 'playwright-core' */
 
@@ -19,6 +23,21 @@ const LOAD_MS = 120_000;
 
 /** How long the page rests after its states are driven, so a late pipeline reports its word. */
 const SETTLE_MS = 5_000;
+
+/** How often the check looks for the engine while the page starts, in ms. */
+const POLL_MS = 100;
+
+/** How long the element that `--click` names may take to appear, in ms. */
+const CLICK_MS = 30_000;
+
+/**
+ * The engine's error for a start that found no GPU path that the address allows: the device lacks
+ * WebGPU or WebGL2, whichever the check forces.
+ */
+const NO_PATH = /\bE1301\b/;
+
+/** The page errors that a failure's line quotes. */
+const QUOTED_ERRORS = 3;
 
 const OPTIONS = /** @type {const} */ ({
 	base: { type: 'string' },
@@ -44,8 +63,9 @@ bunx @null3d/cli shaders record, or add the word with --extra, and build again.
 
 Options:
   --base <url>              The address of a server that serves a production build with the
-                            project's shader list. Without it, the command builds the project and
-                            serves the build itself
+                            project's shader list. The build must read the check's address
+                            switches: build it with null3d({ urlSwitches: true }). Without it, the
+                            command builds the project and serves the build itself
   --live <path>             A page to drive. Repeat it for each page (/)
   --click <selector>        An element to press after each page loads, for a page whose engine
                             starts on a click, such as "#play"
@@ -60,10 +80,14 @@ Options:
   --settle-ms <ms>          Rest after the states are driven, so a late pipeline reports its word
                             (5000)
   --max-ms <ms>             The longest a page may draw before the check reads its words (60000)
-  --timeout-ms <ms>         The longest a page may take to load and start (120000)
+  --timeout-ms <ms>         The longest a page may take to load, start the engine and draw its
+                            first frame (120000)
 
 The check fails as a whole when any page on any path lacks a word. It prints each missing word,
-the page, the path and the pipeline that asked for it.`;
+the page, the path and the pipeline that asked for it. It also fails when a page does not load,
+does not start the engine or draw its first frame, or cannot be driven. A page that this device
+cannot start on a path, which the engine reports as E1301, is skipped. A run that skips every page
+and path fails, because it checked nothing.`;
 
 /**
  * The options that `args` gives the verify subcommand.
@@ -129,10 +153,119 @@ export function verifyUrl(base, path, tier) {
 }
 
 /**
- * Drives one page on one GPU path and gives the words that the engine reported missing, and the
- * page errors that name a missing word.
+ * What one page on one GPU path gave: the words that it lacked, or why the check skipped it or
+ * could not read its words.
+ *
+ * @typedef {{ status: 'ok' }
+ *   | { status: 'missing', missing: { pipeline: string, word: number }[] }
+ *   | { status: 'skipped' | 'failed', reason: string }} PageOutcome
+ */
+
+/**
+ * What the check runs on: the address of the server of the build, a new browser tab for each page
+ * and path, and the end of both.
+ *
+ * @typedef {object} VerifyHost
+ * @property {string} base
+ * @property {() => Promise<Page>} newPage
+ * @property {() => Promise<void>} close
+ */
+
+/**
+ * The first line of an error, or of a text.
+ *
+ * @param {unknown} error
+ */
+const firstLine = (error) =>
+	(error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
+
+/**
+ * Runs in the page: whether the `bench` switch has published the engine, which it does once the
+ * engine has started.
+ *
+ * @param {string} name
+ */
+function engineStarted(name) {
+	return name in globalThis;
+}
+
+/**
+ * Runs in the page: waits for the engine's first frame, and gives an empty text once it drew, or
+ * the error that stopped the engine before it.
+ *
+ * @param {string} name
+ * @returns {Promise<string>}
+ */
+function firstFrameOf(name) {
+	const engine = /** @type {{ firstFrame: Promise<void> }} */ (
+		/** @type {Record<string, unknown>} */ (globalThis)[name]
+	);
+	return engine.firstFrame.then(
+		() => '',
+		(error) => (error instanceof Error ? error.message : String(error)),
+	);
+}
+
+/**
+ * Runs in the page: the words that the engine reported missing.
+ *
+ * @returns {number[]}
+ */
+function publishedWords() {
+	return /** @type {{ __null3dMissingWords?: number[] }} */ (globalThis).__null3dMissingWords ?? [];
+}
+
+/**
+ * What the check makes of a page's start so far. The engine has started once the `bench` switch
+ * publishes it. An error that carries E1301 means that this device cannot start the engine on the
+ * path, so the page and path are skipped. An error that the page threw, a crashed tab or a start
+ * past its time fails them. Gives undefined while the start goes on.
+ *
+ * @param {{
+ *   engine: boolean,
+ *   thrown: readonly string[],
+ *   logged: readonly string[],
+ *   crashed: boolean,
+ *   overdue: boolean,
+ *   seconds: number,
+ * }} page Whether the engine is published, the page's uncaught errors and console errors so far,
+ *   whether its tab crashed, and whether the start's time of `seconds` has run out.
+ * @returns {'started' | PageOutcome | undefined}
+ */
+export function startState({ engine, thrown, logged, crashed, overdue, seconds }) {
+	if (engine) return 'started';
+	const noPath = [...thrown, ...logged].find((text) => NO_PATH.test(text));
+	if (noPath !== undefined) return { status: 'skipped', reason: firstLine(noPath) };
+	if (thrown.length > 0)
+		return {
+			status: 'failed',
+			reason: `the page threw before the engine started: ${firstLine(thrown[0])}`,
+		};
+	const quoted =
+		logged.length > 0
+			? ` The page logged: ${logged.slice(0, QUOTED_ERRORS).map(firstLine).join(' | ')}`
+			: '';
+	if (crashed)
+		return {
+			status: 'failed',
+			reason: `the browser tab crashed before the engine started.${quoted}`,
+		};
+	if (overdue)
+		return {
+			status: 'failed',
+			reason: `the page did not publish the started engine within ${seconds} s. The check reads it through the ?bench switch, which a --base server's production build reads only with the Vite plugin's urlSwitches option. A page whose engine starts on a click needs --click.${quoted}`,
+		};
+	return undefined;
+}
+
+/**
+ * Loads one page on one GPU path, presses the `--click` element, waits until the engine starts and
+ * draws its first frame, drives the page's states, and gives the words that the engine reported
+ * missing with those that a page error names. A device that cannot start the engine on the path
+ * skips the page. Any other failure gives a failure, or throws.
  *
  * @param {Page} page
+ * @param {string} url
  * @param {{
  *   path: string,
  *   settleMs: number,
@@ -144,47 +277,74 @@ export function verifyUrl(base, path, tier) {
  *   steps?: (context: { page: Page, log: (line: string) => void, path: string }) => Promise<void> | void,
  *   log: (line: string) => void,
  * }} options
- * @returns {Promise<{ pipeline: string, word: number }[]>}
+ * @returns {Promise<PageOutcome>}
  */
-async function missingOnPage(page, options) {
-	const { path, settleMs, maxMs, scroll, scrollDwell, steps, log } = options;
+async function checkPage(page, url, options) {
+	const { path, settleMs, maxMs, timeoutMs, click, scroll, scrollDwell, steps, log } = options;
+	const deadline = performance.now() + timeoutMs;
+	const seconds = timeoutMs / 1000;
 	/** @type {string[]} */
-	const problems = [];
-	page.on('pageerror', (error) => problems.push(error.message));
+	const thrown = [];
+	/** @type {string[]} */
+	const logged = [];
+	let crashed = false;
+	page.on('pageerror', (error) => thrown.push(error.message));
 	page.on('console', (message) => {
-		if (message.type() === 'error') problems.push(message.text());
+		// The browser asks for a site icon by itself, and a page need not have one.
+		if (message.type() === 'error' && !message.location().url.endsWith('/favicon.ico'))
+			logged.push(message.text());
 	});
-	await page.waitForFunction(
-		() =>
-			/** @type {{ __null3dMissingWords?: number[] }} */ (globalThis).__null3dMissingWords !==
-			undefined,
-		undefined,
-		{ timeout: options.timeoutMs, polling: 100 },
-	);
-	// The first frame builds the scene's first pipelines. A switch that a build ignores leaves the
-	// engine's own choice, which is a path that the device has.
-	await page.evaluate(() => {
-		const engine = /** @type {{ __null3dEngine?: { firstFrame: Promise<unknown> } }} */ (globalThis)
-			.__null3dEngine;
-		return engine?.firstFrame ?? Promise.resolve();
+	page.on('crash', () => {
+		crashed = true;
 	});
-	if (options.click !== undefined)
-		await page.locator(options.click).first().click({ timeout: 30_000 });
-	if (steps !== undefined) await steps({ page, log, path });
-	else {
-		await sweepHud(page);
-		if (scroll) {
-			const watch = requestWatch(page);
-			await scrollToEnd(page, watch, scrollDwell);
+	const response = await page.goto(url, { waitUntil: 'load', timeout: timeoutMs });
+	// A server answers a page that it lacks with an error page, which starts no engine.
+	const answer = response?.status() ?? 200;
+	if (answer >= 400)
+		return { status: 'failed', reason: `the server answered ${answer} for the page` };
+	// A page whose engine starts on a click starts nothing until the press.
+	if (click !== undefined) {
+		try {
+			await page.locator(click).first().click({ timeout: CLICK_MS });
+		} catch (error) {
+			return { status: 'failed', reason: `--click could not press ${click}: ${firstLine(error)}` };
 		}
 	}
+	// The engine publishes its word list as its start begins, and itself once the start is done. A
+	// start that fails, such as on a device without the forced GPU path, never publishes itself.
+	for (;;) {
+		const engine = await page.evaluate(engineStarted, ENGINE_GLOBAL).catch(() => false);
+		const overdue = performance.now() > deadline;
+		const state = startState({ engine, thrown, logged, crashed, overdue, seconds });
+		if (state === 'started') break;
+		if (state !== undefined) return state;
+		await sleep(POLL_MS);
+	}
+	// The first frame builds the scene's first pipelines.
+	const frame = await within(
+		page.evaluate(firstFrameOf, ENGINE_GLOBAL),
+		Math.max(0, deadline - performance.now()),
+		`the engine did not draw its first frame within ${seconds} s`,
+	);
+	if (typeof frame !== 'string') return { status: 'failed', reason: frame.error };
+	if (frame !== '')
+		return {
+			status: 'failed',
+			reason: `the engine stopped before its first frame: ${firstLine(frame)}`,
+		};
+	if (steps !== undefined) {
+		try {
+			await steps({ page, log, path });
+		} catch (error) {
+			return { status: 'failed', reason: `the --steps module failed: ${firstLine(error)}` };
+		}
+	} else {
+		await sweepHud(page);
+		if (scroll) await scrollToEnd(page, requestWatch(page), scrollDwell);
+	}
 	await sleep(Math.min(settleMs, maxMs));
-	const reported = await page.evaluate(() => {
-		const words = /** @type {{ __null3dMissingWords?: number[] }} */ (globalThis)
-			.__null3dMissingWords;
-		return words ?? [];
-	});
-	return missingWordsOf(reported, problems);
+	const missing = missingWordsOf(await page.evaluate(publishedWords), [...thrown, ...logged]);
+	return missing.length > 0 ? { status: 'missing', missing } : { status: 'ok' };
 }
 
 /**
@@ -204,67 +364,137 @@ export function missingWordsOf(reported, problems) {
 }
 
 /**
- * Builds and serves the project when `base` is undefined, drives every page on every path, and
- * prints each missing word. Returns the exit code.
+ * The lines that the check prints for one page on one path.
+ *
+ * @param {string} path
+ * @param {string} tier
+ * @param {PageOutcome} outcome
+ * @returns {string[]}
+ */
+function outcomeLines(path, tier, outcome) {
+	const where = `${path} on ${tier}`;
+	if (outcome.status === 'ok') return [`OK      ${where}`];
+	if (outcome.status === 'missing')
+		return outcome.missing.map(
+			({ pipeline, word }) =>
+				`MISSING ${where}: ${
+					word < 0
+						? pipeline
+						: `the permutation word 0x${(word >>> 0).toString(16).padStart(8, '0')}`
+				}`,
+		);
+	return [`${outcome.status === 'skipped' ? 'SKIPPED' : 'FAILED '} ${where}: ${outcome.reason}`];
+}
+
+/**
+ * The check's exit code and its last lines, from the outcome of every page and path. A missing
+ * word fails the check, and so does a page that failed before its words could be read. A skipped
+ * page and path judged nothing, so a run that skipped every one fails too.
+ *
+ * @param {readonly PageOutcome[]} outcomes
+ * @returns {{ code: number, lines: string[] }}
+ */
+export function verifyVerdict(outcomes) {
+	const count = (/** @type {PageOutcome['status']} */ status) =>
+		outcomes.filter((outcome) => outcome.status === status).length;
+	const missing = count('missing');
+	const failed = count('failed');
+	/** @type {string[]} */
+	const lines = [];
+	if (missing > 0)
+		lines.push(
+			`${counted(missing, 'page and path check')} lacked a word. Record the pages again with bunx @null3d/cli shaders record, or add the word with --extra, then build again.`,
+		);
+	if (failed > 0)
+		lines.push(
+			`${counted(failed, 'page and path check')} failed before the check could read their words. Each FAILED line says why.`,
+		);
+	if (lines.length > 0) return { code: 1, lines };
+	if (count('skipped') === outcomes.length)
+		return {
+			code: 1,
+			lines: [
+				'This device started the engine on no page and path, so the check judged nothing. Run it on a device that has the GPU paths that --gpu names.',
+			],
+		};
+	return {
+		code: 0,
+		lines: [
+			count('skipped') > 0
+				? 'Every page drew with the words of the shader list on the GPU paths that this device starts. Each SKIPPED line names a path that it cannot start.'
+				: 'Every page drew with the words of the shader list.',
+		],
+	};
+}
+
+/**
+ * Starts the server of a production build of the project when `base` is undefined, and the browser
+ * that opens the pages.
+ *
+ * @param {string | undefined} base
+ * @returns {Promise<VerifyHost>}
+ */
+async function openBrowser(base) {
+	const server = base === undefined ? await startBuildServer() : undefined;
+	try {
+		const browser = await launchBrowser(defaultEnvironment());
+		return {
+			base: base ?? /** @type {{ url: string }} */ (server).url,
+			newPage: () => browser.newPage({ ignoreHTTPSErrors: true }),
+			async close() {
+				try {
+					await browser.close();
+				} finally {
+					await server?.close();
+				}
+			},
+		};
+	} catch (error) {
+		await server?.close();
+		throw error;
+	}
+}
+
+/**
+ * Builds and serves the project when `base` is undefined, drives every page on every path, prints
+ * each result and the verdict, and returns the exit code. `open` and `log` stand in for the browser
+ * and the terminal in tests.
  *
  * @param {ReturnType<typeof parseVerifyArgs>} options
+ * @param {{
+ *   open?: (base: string | undefined) => Promise<VerifyHost>,
+ *   log?: (line: string) => void,
+ * }} [io]
  * @returns {Promise<number>}
  */
-export async function runVerify(options) {
-	const server = options.base === undefined ? await startBuildServer() : undefined;
+export async function runVerify(options, { open = openBrowser, log = console.log } = {}) {
+	const steps = options.steps === undefined ? undefined : await loadSteps(options.steps);
+	const host = await open(options.base);
+	/** @type {PageOutcome[]} */
+	const outcomes = [];
 	try {
-		const base = options.base ?? /** @type {{ url: string }} */ (server).url;
-		const steps = options.steps === undefined ? undefined : await loadSteps(options.steps);
-		const browser = await launchBrowser(defaultEnvironment());
-		/** @type {{ page: string, tier: string, missing: { pipeline: string, word: number }[] }[]} */
-		const failures = [];
-		try {
-			for (const path of options.live) {
-				for (const tier of options.tiers) {
-					const page = await browser.newPage({ ignoreHTTPSErrors: true });
-					try {
-						console.log(`Checking ${path} on ${tier} at ${base}`);
-						await page.goto(verifyUrl(base, path, tier), {
-							waitUntil: 'load',
-							timeout: options.timeoutMs,
-						});
-						const missing = await missingOnPage(page, {
-							...options,
-							path,
-							steps,
-							log: console.log,
-						});
-						if (missing.length > 0) {
-							failures.push({ page: path, tier, missing });
-							for (const { pipeline, word } of missing)
-								console.log(
-									`MISSING ${path} on ${tier}: ${
-										word < 0
-											? pipeline
-											: `the permutation word 0x${(word >>> 0).toString(16).padStart(8, '0')}`
-									}`,
-								);
-						} else console.log(`OK      ${path} on ${tier}`);
-					} catch (error) {
-						const message = error instanceof Error ? error.message.split('\n')[0] : String(error);
-						console.log(`SKIPPED ${path} on ${tier}: ${message}`);
-					} finally {
-						await page.close();
-					}
+		for (const path of options.live) {
+			for (const tier of options.tiers) {
+				log(`Checking ${path} on ${tier} at ${host.base}`);
+				const page = await host.newPage();
+				/** @type {PageOutcome} */
+				let outcome;
+				try {
+					const url = verifyUrl(host.base, path, tier);
+					outcome = await checkPage(page, url, { ...options, path, steps, log });
+				} catch (error) {
+					outcome = { status: 'failed', reason: firstLine(error) };
+				} finally {
+					await page.close();
 				}
+				outcomes.push(outcome);
+				for (const line of outcomeLines(path, tier, outcome)) log(line);
 			}
-		} finally {
-			await browser.close();
 		}
-		if (failures.length === 0) {
-			console.log('Every page drew with the words of the shader list.');
-			return 0;
-		}
-		console.log(
-			`${failures.length} page and path checks lacked a word. Record the pages again with bunx @null3d/cli shaders record, or add the word with --extra, then build again.`,
-		);
-		return 1;
 	} finally {
-		await server?.close();
+		await host.close();
 	}
+	const { code, lines } = verifyVerdict(outcomes);
+	for (const line of lines) log(line);
+	return code;
 }

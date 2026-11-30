@@ -101,6 +101,28 @@ export async function startRunner({
 export const failure = (error) => ({ ok: false, code: null, error });
 
 /**
+ * Resolves with `promise`, or with a failure once `ms` milliseconds have passed.
+ *
+ * @template T
+ * @param {Promise<T>} promise
+ * @param {number} ms
+ * @param {string} error
+ * @returns {Promise<T | HoldFailure>}
+ */
+export async function within(promise, ms, error) {
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let timer;
+	const late = new Promise((resolve) => {
+		timer = setTimeout(() => resolve(failure(error)), ms);
+	});
+	try {
+		return await Promise.race([promise, /** @type {Promise<HoldFailure>} */ (late)]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/**
  * Opens a page in a new browser window, and returns what `visit` gives with what the page and the
  * server logged meanwhile. `visit` loads the page's address itself, and reads the page's errors as
  * they come.

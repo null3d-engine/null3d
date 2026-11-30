@@ -1,5 +1,139 @@
-import { describe, expect, it } from 'bun:test';
-import { missingWordsOf, parseVerifyArgs, verifyUrl } from './shader-verify.js';
+import { afterAll, describe, expect, it } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Page } from 'playwright-core';
+import {
+	missingWordsOf,
+	parseVerifyArgs,
+	runVerify,
+	startState,
+	verifyUrl,
+	verifyVerdict,
+} from './shader-verify.js';
+
+/**
+ * A stub of one page, in the engine's order: the start publishes the word list at once and the
+ * engine object later, once the start is done. A start that fails never publishes the engine.
+ */
+interface Stub {
+	/** The error of a load that fails. */
+	load?: string;
+	/** The server's answer to the page, 200 without it. */
+	answer?: number;
+	/** The engine starts only when the element `#play` is pressed. */
+	startsOnClick?: boolean;
+	/** When the start publishes the engine, in ms, or never. */
+	engineAfterMs?: number;
+	/** The error that the start throws, after this many ms. */
+	throws?: { afterMs: number; message: string };
+	/** The error that the page writes to its console instead, after this many ms. */
+	logs?: { afterMs: number; message: string };
+	/** The error that the first frame rejects with; without it the first frame draws. */
+	firstFrameFails?: string;
+	/** The words that the engine reports missing once its first frame has drawn. */
+	words?: number[];
+}
+
+/**
+ * A browser tab that plays the stub for the page in its address. It runs the check's own page
+ * functions from their text, as the browser does, with the stub's window as their global object.
+ */
+function stubPage(stubs: Record<string, Stub>): Page {
+	const window: Record<string, unknown> = {};
+	const handlers: Record<string, ((value: unknown) => void)[]> = {};
+	const timers: ReturnType<typeof setTimeout>[] = [];
+	const emit = (event: string, value: unknown) => {
+		for (const handler of handlers[event] ?? []) handler(value);
+	};
+	const later = (ms: number, run: () => void) => timers.push(setTimeout(run, ms));
+	let stub: Stub = {};
+	const start = () => {
+		window.__null3dMissingWords = [];
+		if (stub.throws) {
+			const { afterMs, message } = stub.throws;
+			later(afterMs, () => emit('pageerror', new Error(message)));
+		}
+		if (stub.logs) {
+			const { afterMs, message } = stub.logs;
+			later(afterMs, () =>
+				emit('console', {
+					type: () => 'error',
+					text: () => message,
+					location: () => ({ url: 'https://stub.test/' }),
+				}),
+			);
+		}
+		if (stub.engineAfterMs !== undefined)
+			later(stub.engineAfterMs, () => {
+				window.__null3dEngine = {
+					get firstFrame() {
+						if (stub.firstFrameFails !== undefined)
+							return Promise.reject(new Error(stub.firstFrameFails));
+						window.__null3dMissingWords = stub.words ?? [];
+						return Promise.resolve();
+					},
+				};
+			});
+	};
+	const page = {
+		on(event: string, handler: (value: unknown) => void) {
+			handlers[event] ??= [];
+			handlers[event].push(handler);
+		},
+		async goto(url: string) {
+			stub = stubs[new URL(url).pathname] ?? {};
+			if (stub.load !== undefined) throw new Error(stub.load);
+			if (!stub.startsOnClick) start();
+			return { status: () => stub.answer ?? 200 };
+		},
+		locator(selector: string) {
+			return {
+				count: async () => 0,
+				first: () => ({
+					async click() {
+						if (selector !== '#play' || !stub.startsOnClick)
+							throw new Error(`locator.click: Timeout 30000ms exceeded waiting for ${selector}`);
+						start();
+					},
+				}),
+			};
+		},
+		async evaluate(run: (argument?: unknown) => unknown, argument?: unknown) {
+			const inPage = new Function('globalThis', `return (${run.toString()});`)(window);
+			return inPage(argument);
+		},
+		async close() {
+			for (const timer of timers) clearTimeout(timer);
+		},
+	};
+	return page as unknown as Page;
+}
+
+/** Runs the check on the stub pages, and gives its exit code and what it printed. */
+async function verifyStubs(args: string[], stubs: Record<string, Stub>) {
+	const lines: string[] = [];
+	const code = await runVerify(
+		parseVerifyArgs(['--base', 'https://stub.test', '--settle-ms', '0', ...args]),
+		{
+			open: async (base) => ({
+				base: base ?? '',
+				newPage: async () => stubPage(stubs),
+				close: async () => {},
+			}),
+			log: (line) => lines.push(line),
+		},
+	);
+	return { code, lines: lines.filter((line) => !line.startsWith('Checking ')) };
+}
+
+/** The engine's error for a device that lacks the GPU path that the address forces. */
+const NO_PATH = 'E1301: no usable GPU path for ?gpu=webgpu in this browser.';
+
+const folders: string[] = [];
+afterAll(() => {
+	for (const folder of folders) rmSync(folder, { recursive: true, force: true });
+});
 
 describe('parseVerifyArgs', () => {
 	it('checks every page on both GPU paths by default', () => {
@@ -89,5 +223,142 @@ describe('verifyUrl', () => {
 	it('opens the page with its GPU path, and publishes the engine for the check', () => {
 		const url = verifyUrl('https://localhost:5173', '/?view=city', 'webgl2');
 		expect(url).toBe('https://localhost:5173/?view=city&gpu=webgl2&bench=');
+	});
+});
+
+describe('runVerify', () => {
+	it('reads the words after the first frame of a start that publishes the engine late', async () => {
+		const { code, lines } = await verifyStubs(['--gpu', 'webgl2'], {
+			'/': { engineAfterMs: 250, words: [0x10] },
+		});
+		expect(lines).toEqual([
+			'MISSING / on webgl2: the permutation word 0x00000010',
+			'1 page and path check lacked a word. Record the pages again with bunx @null3d/cli shaders record, or add the word with --extra, then build again.',
+		]);
+		expect(code).toBe(1);
+	});
+
+	it('skips a path that the device cannot start, and passes on the path that drew', async () => {
+		const pages = { '/': { throws: { afterMs: 50, message: NO_PATH } } };
+		const skipped = await verifyStubs(['--gpu', 'webgpu'], pages);
+		expect(skipped.lines[0]).toBe(`SKIPPED / on webgpu: ${NO_PATH}`);
+		const both = await verifyStubs([], {
+			'/': { logs: { afterMs: 50, message: `Uncaught (in promise) ${NO_PATH}` } },
+		});
+		expect(both.lines[0]).toStartWith('SKIPPED / on webgpu: Uncaught (in promise) E1301');
+		expect(skipped.code).toBe(1);
+		expect(both.code).toBe(1);
+		const drew = await verifyStubs(['--live', '/a', '--live', '/b', '--gpu', 'webgl2'], {
+			'/a': { throws: { afterMs: 50, message: NO_PATH } },
+			'/b': { engineAfterMs: 50 },
+		});
+		expect(drew.lines).toEqual([
+			`SKIPPED /a on webgl2: ${NO_PATH}`,
+			'OK      /b on webgl2',
+			'Every page drew with the words of the shader list on the GPU paths that this device starts. Each SKIPPED line names a path that it cannot start.',
+		]);
+		expect(drew.code).toBe(0);
+	});
+
+	it('fails a run that skipped every page and path, because it checked nothing', async () => {
+		const { code, lines } = await verifyStubs([], {
+			'/': { throws: { afterMs: 50, message: NO_PATH } },
+		});
+		expect(lines.at(-1)).toBe(
+			'This device started the engine on no page and path, so the check judged nothing. Run it on a device that has the GPU paths that --gpu names.',
+		);
+		expect(code).toBe(1);
+	});
+
+	it('fails each page that does not load, start, draw its first frame or take its drive', async () => {
+		const pages: Record<string, Stub> = {
+			'/gone': { load: 'page.goto: net::ERR_CONNECTION_REFUSED at https://stub.test/gone' },
+			'/not-found': { answer: 404 },
+			'/one-path': {
+				throws: { afterMs: 50, message: 'E1308: this build ships only the WebGPU shaders.' },
+			},
+			'/no-engine': {},
+			'/no-frame': { engineAfterMs: 50, firstFrameFails: 'E1404: the render worker failed.' },
+		};
+		const live = Object.keys(pages).flatMap((path) => ['--live', path]);
+		const run = await verifyStubs([...live, '--gpu', 'webgl2', '--timeout-ms', '400'], pages);
+		expect(run.lines.slice(0, 5)).toEqual([
+			'FAILED  /gone on webgl2: page.goto: net::ERR_CONNECTION_REFUSED at https://stub.test/gone',
+			'FAILED  /not-found on webgl2: the server answered 404 for the page',
+			'FAILED  /one-path on webgl2: the page threw before the engine started: E1308: this build ships only the WebGPU shaders.',
+			"FAILED  /no-engine on webgl2: the page did not publish the started engine within 0.4 s. The check reads it through the ?bench switch, which a --base server's production build reads only with the Vite plugin's urlSwitches option. A page whose engine starts on a click needs --click.",
+			'FAILED  /no-frame on webgl2: the engine stopped before its first frame: E1404: the render worker failed.',
+		]);
+		expect(run.lines[5]).toStartWith(
+			'5 page and path checks failed before the check could read their words.',
+		);
+		expect(run.code).toBe(1);
+	});
+
+	it('presses the --click element before it waits for the engine, and fails when it finds none', async () => {
+		const pages = { '/': { startsOnClick: true, engineAfterMs: 50 } };
+		const pressed = await verifyStubs(['--gpu', 'webgl2', '--click', '#play'], pages);
+		expect(pressed.lines[0]).toBe('OK      / on webgl2');
+		expect(pressed.code).toBe(0);
+		const missed = await verifyStubs(['--gpu', 'webgl2', '--click', '#start'], pages);
+		expect(missed.lines[0]).toStartWith(
+			'FAILED  / on webgl2: --click could not press #start: locator.click: Timeout',
+		);
+		expect(missed.code).toBe(1);
+	});
+
+	it('fails a page whose --steps module throws', async () => {
+		const folder = mkdtempSync(join(tmpdir(), 'null3d-verify-'));
+		folders.push(folder);
+		const steps = join(folder, 'steps.mjs');
+		writeFileSync(steps, "export default () => { throw new Error('no button named Play'); };\n");
+		const { code, lines } = await verifyStubs(['--gpu', 'webgl2', '--steps', steps], {
+			'/': { engineAfterMs: 50 },
+		});
+		expect(lines[0]).toBe('FAILED  / on webgl2: the --steps module failed: no button named Play');
+		expect(code).toBe(1);
+	});
+});
+
+describe('startState', () => {
+	const page = {
+		engine: false,
+		thrown: [],
+		logged: [],
+		crashed: false,
+		overdue: false,
+		seconds: 1,
+	};
+
+	it('waits while the start goes on, and reads a published engine as started', () => {
+		expect(startState(page)).toBeUndefined();
+		expect(startState({ ...page, engine: true, thrown: ['a later error'] })).toBe('started');
+	});
+
+	it('skips only the no-path error, and fails a crashed tab', () => {
+		expect(startState({ ...page, logged: ['a favicon 404', NO_PATH] })).toEqual({
+			status: 'skipped',
+			reason: NO_PATH,
+		});
+		expect(startState({ ...page, crashed: true, logged: ['E1405: no adapter'] })).toEqual({
+			status: 'failed',
+			reason:
+				'the browser tab crashed before the engine started. The page logged: E1405: no adapter',
+		});
+	});
+});
+
+describe('verifyVerdict', () => {
+	it('passes only when no page lacked a word or failed, and some page was judged', () => {
+		const ok = { status: 'ok' } as const;
+		const skipped = { status: 'skipped', reason: NO_PATH } as const;
+		const failed = { status: 'failed', reason: 'page.goto: timeout' } as const;
+		const missing = { status: 'missing' as const, missing: [{ pipeline: 'a pass', word: 1 }] };
+		expect(verifyVerdict([ok]).code).toBe(0);
+		expect(verifyVerdict([ok, skipped]).code).toBe(0);
+		expect(verifyVerdict([skipped, skipped]).code).toBe(1);
+		expect(verifyVerdict([ok, failed]).code).toBe(1);
+		expect(verifyVerdict([ok, missing]).code).toBe(1);
+		expect(verifyVerdict([missing, failed]).lines).toHaveLength(2);
 	});
 });
