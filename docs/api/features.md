@@ -334,7 +334,7 @@ The descriptions serve the five adapters alone. Some kinds of add-on have no hoo
 
 | Code | Cause |
 | --- | --- |
-| E1223 | A description that `defineFeature` or `FeatureRegistry.add` cannot take. [Checks](#checks) lists each case. |
+| [E1223](../errors/E1223.md) | A description that `defineFeature` or `FeatureRegistry.add` cannot take. [Checks](#checks) lists each case. |
 
 ## Related pages
 
