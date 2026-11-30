@@ -22,7 +22,7 @@ flowchart LR
 
 ![A grove of oaks, birches and firs at the edge of a grassy meadow, all swaying in one wind field.](../images/api/grass/grass-grove.webp)
 
-The plants in wind demo. On feature-instances: the grass add-on places and counts its blades with a compute pass on WebGPU.
+The plants in wind demo: oaks, birches, firs and grass in one wind field.
 
 The package is built on the engine's public API. Its two shaders ship compiled, so your build does not compile them. It reads the field of `@null3d/wind`, which it lists as a peer dependency.
 

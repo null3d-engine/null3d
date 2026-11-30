@@ -26,7 +26,7 @@ Assets are the models, textures and meshes that a scene draws. A glTF model load
 
 ![The Khronos BoomBox on a polished turntable in a dark studio.](../images/concepts/assets/gltf-model.webp)
 
-The glTF models demo. On the assets tool page, say only that this is the model the example output describes, not the optimized file.
+The glTF models demo: the Khronos BoomBox on a turntable.
 
 ```ts
 // sketch.ts
