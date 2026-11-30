@@ -108,7 +108,7 @@ The summary lists what the page logged, with the first lines of each entry. The 
 | `tier` | The GPU path that drew the frame: `webgpu`, `webgpu-compat` or `webgl2` |
 | `width`, `height` | The image's size in pixels |
 | `image` | The image's file name, in the JSON file's folder |
-| `stats` | The frame's figures in the form that `engine.measure()` returns: CPU time by thread and phase, draw calls, uploads and pipelines. The held frame is the first frame that the engine draws, so it builds the pipelines that frame uses and uploads the whole scene |
+| `stats` | The frame's figures in the form that `engine.measure()` returns: CPU time by thread and phase, draw calls, uploads and pipelines. The held frame is the first frame that the engine draws, so it builds the pipelines that frame uses and uploads the whole scene. GPU time is null, because the engine times the GPU only while `engine.measure` runs |
 | `code`, `error` | When no frame was drawn: the error's code, or `null`, and what went wrong |
 | `ms` | Time from opening the page to the engine's result, in milliseconds |
 | `errors` | The page's uncaught errors and console errors, then the dev server's errors |
@@ -131,6 +131,8 @@ A page that opens with `?record` records each frame's step and the input that th
 ```sh
 bunx @null3d/cli shot --replay bug.n3dr --out bug.png
 ```
+
+Give `--page` when the recording comes from a page other than `/`. A replay must run the sketch that recorded it, or the start fails with [E1435](../errors/E1435.md).
 
 The command serves the file to the page, runs the recording's frames in order with their recorded steps and input, and draws the last one. The sketch's setup reads the [start data](../api/page.md#start-data) that the recording keeps, not the data of the page that plays it. It reads no live input, and `--time` and `--script` cannot be given with it: the recording sets every frame's time. The summary names the frames, the final sketch time and the sketch that recorded them.
 
@@ -249,7 +251,7 @@ A call names an object by its name, or by its slot as `#<slot>`, such as `#12`. 
 | `set_material` | Changes a mesh's material values |
 | `capture` | Returns a PNG of the current frame |
 | `stats` | Frame figures: frame rates, CPU and GPU time, draw calls, triangles, objects, uploads, memory, the path and the preset |
-| `errors` | The engine errors, and the console's errors and warnings |
+| `errors` | The newest 50 engine errors, and the console's errors and warnings |
 | `render_graph` | The compiled render graph as DOT text |
 | `set_quality` | Switches the preset, or changes quality settings |
 | `set_gpu` | Switches the GPU path and reloads the page, your own tab too with `--connect` |
@@ -481,7 +483,7 @@ bunx @null3d/cli assets optimize models/ public/models/ --lod --max-texture-size
 | `--lod` | Adds levels of detail to each mesh of 64 triangles or more, and stores each level's error. Sorts each large level into pieces that copies cull one by one | No levels |
 | `--stages` | With `--lod` or `--clusters`, writes finer levels and cluster bands as separate files beside the model, so the page draws a coarse first picture | Levels and bands in the file |
 | `--clusters` | Adds a tree of cluster patches to each large static mesh of 20,000 triangles or more, and gives that mesh the levels that `--lod` makes | No trees |
-| `--simplify <share>` | Keeps this share of each mesh's triangles, from 0 to 1, as far as `--simplify-error` allows | 1: every triangle |
+| `--simplify <share>` | Keeps this share of each mesh's triangles, above 0 and up to 1, as far as `--simplify-error` allows | 1: every triangle |
 | `--simplify-error <share>` | The most that `--simplify` may move a mesh's surface, as a share of the mesh's size | 0.01 |
 | `--max-texture-size <pixels>` | The largest side of a texture: a power of two up to 4096 | 2048 |
 | `--texture-quality <size\|high>` | `high` encodes color and data maps in UASTC instead of ETC1S | `size` |
