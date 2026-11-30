@@ -20,9 +20,9 @@ flowchart LR
 
 | Template | What its scene shows |
 | --- | --- |
-| `empty` | A cube that turns, lit by a directional light and an ambient light. It is the smallest project, for a scene of your own. |
-| `product` | A product viewer: shapes from `@null3d/geometry` with glazed, metal, wood and cloth materials on a turntable. A soft room light, shadows on a shadow catcher, the Neutral tone curve, and orbit controls with damping and limits. |
-| `game` | A small game: a player that keys, a gamepad or a dragged finger moves, gems to pick up, rocks in instance batches, a follow camera and a score on the page. |
+| [`empty`](https://github.com/null3d-engine/null3d/tree/main/packages/cli/templates/empty) | A cube that turns, lit by a directional light and an ambient light. It is the smallest project, for a scene of your own. |
+| [`product`](https://github.com/null3d-engine/null3d/tree/main/packages/cli/templates/product) | A product viewer: shapes from `@null3d/geometry` with glazed, metal, wood and cloth materials on a turntable. A soft room light, shadows on a shadow catcher, the Neutral tone curve, and orbit controls with damping and limits. |
+| [`game`](https://github.com/null3d-engine/null3d/tree/main/packages/cli/templates/game) | A small game: a player that keys, a gamepad or a dragged finger moves, gems to pick up, rocks in instance batches, a follow camera and a score on the page. |
 
 Each template holds the same project files, which the next sections list. The `product` template also pins `@null3d/controls` and `@null3d/geometry`.
 
@@ -35,7 +35,7 @@ bun install
 bunx vite
 ```
 
-`create` writes the template's files, and it writes the version of the command into each package pin. It installs nothing, so run `bun install` in the new folder. `bunx vite` serves the project on `localhost`, which is a secure context, so WebGPU is available. Playwright's default headless Chromium draws WebGL2 without `--enable-unsafe-webgpu` ([Testing your sketch](../guides/testing.md#the-browser-and-the-gpu-path)).
+`create` ([create.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/create.js)) writes the template's files, and it writes the version of the command into each package pin. It installs nothing, so run `bun install` in the new folder. `bunx vite` serves the project on `localhost`, which is a secure context, so WebGPU is available.
 
 | Option | Effect | Without it |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ The folder must not exist, or it must be empty. A folder with files stays as it 
 
 `AGENTS.md` names the installed null3D version and the `null3d-develop` skill. The template holds no copy of the skill. [Working with AI agents](../guides/agents.md) shows how to install it: as a Claude Code plugin, with `bunx skills add`, or by a copy of its folder. When the project has `.claude/skills/null3d-develop/SKILL.md`, an agent reads that file. Otherwise the agent reads the engine docs in `node_modules/@null3d/engine/docs/`, which match the installed version.
 
-Claude Code runs the hook through `.claude/settings.json`, and Codex runs it through `.codex/hooks.json`. Both run the same file, `.agent/agent-hook.mjs`. The hook runs with `node`, so Node must be on the agent's path. Codex runs the hooks of a folder that you trust.
+Claude Code runs the hook through `.claude/settings.json`, and Codex runs it through `.codex/hooks.json`. Both run the same file, [`.agent/agent-hook.mjs`](https://github.com/null3d-engine/null3d/blob/main/packages/cli/templates/empty/.agent/agent-hook.mjs). The hook runs with `node`, so Node must be on the agent's path. Codex runs the hooks of a folder that you trust.
 
 The hook is optional. To stop its checks, delete its entries in `.claude/settings.json` and `.codex/hooks.json`.
 
@@ -85,6 +85,13 @@ The hook reads its rules from the installed packages, which `bun install` writes
 <details>
 <summary>Technical details: where the hook's rules come from</summary>
 
-The hook takes every rule from `@null3d/cli/agent-rules`. That module holds each rule and its message once, so a project and any other null3D tool agree.
+The hook takes every rule from `@null3d/cli/agent-rules` ([agent-rules.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/agent-rules.js)). That module holds each rule and its message once, so a project and any other null3D tool agree.
 
 </details>
+
+## Related pages
+
+- [Your first scene](first-scene.md): the page module, the sketch module and the engine's calls.
+- [Working with AI agents](../guides/agents.md): install the null3D skill in the project.
+- [Testing your sketch](../guides/testing.md): the image tests and the browser switches.
+- [Hosting and cross-origin isolation](hosting.md): the headers that the workers need.

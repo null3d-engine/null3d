@@ -15,7 +15,7 @@ flowchart LR
 
 A null3D project has two modules. The page module, `page.ts`, runs on the page's main thread: it creates the engine and keeps the HTML. The sketch module, `sketch.ts`, builds the 3D scene and updates it every frame, in a worker of its own. This page builds a turning box with a camera and two lights.
 
-Put the four files below in one folder. The project needs the `@null3d/engine` package, and Vite with the `@null3d/vite-plugin` package: [Install null3D](install.md) lists them. `bunx @null3d/cli create` writes this same project for you, with the two modules in `src/`. See [Project structure](project-structure.md).
+Put the four files below in one folder. The project needs the `@null3d/engine` package, and Vite with the `@null3d/vite-plugin` package: [Install null3D](install.md) lists them. `bunx @null3d/cli create` writes this same project for you, with the two modules in `src/`. See [Project structure](project-structure.md). The empty template holds its own [sketch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/cli/templates/empty/src/sketch.ts) and [page.ts](https://github.com/null3d-engine/null3d/blob/main/packages/cli/templates/empty/src/page.ts).
 
 ## The HTML page
 
@@ -54,15 +54,16 @@ try {
   await engine.firstFrame; // the first frame is on the screen
 } catch (error) {
   if (!(error instanceof EngineError)) throw error;
+  console.error(error);
   const note = document.createElement('p');
   note.textContent = 'This browser cannot show the 3D scene.';
   canvas.replaceWith(note);
 }
 ```
 
-`createEngine` picks the GPU path, starts the engine's threads and runs the sketch's setup. It resolves once the setup has run. `engine.firstFrame` resolves once the GPU has finished the first frame, which is the moment to remove a loading screen.
+`createEngine` picks the GPU path, starts the engine's threads and runs the sketch's setup ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). It resolves once the setup has run. `engine.firstFrame` resolves once the GPU has finished the first frame, which is the moment to remove a loading screen.
 
-`createEngine` rejects with an `EngineError` when the browser cannot run the engine. Examples are Safari before 18 ([E1306](../errors/E1306.md)), a browser without WebAssembly SIMD ([E1303](../errors/E1303.md)), and one without a usable GPU path ([E1301](../errors/E1301.md)). The `catch` above shows the page without the scene. [Debugging](../guides/debugging.md#where-problems-appear) lists every error the start can give, and `engine.onFailure` for failures after the start.
+`createEngine` rejects with an `EngineError` when the browser cannot run the engine. Examples are Safari before 18 ([E1306](../errors/E1306.md)) and a browser without WebAssembly SIMD ([E1303](../errors/E1303.md)), which [browser-check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/browser-check.ts) raises, and one without a usable GPU path ([E1301](../errors/E1301.md)). The `catch` above shows the page without the scene. [Debugging](../guides/debugging.md#where-problems-appear) lists every error the start can give, and `engine.onFailure` for failures after the start.
 
 ## The sketch module
 
@@ -95,7 +96,7 @@ export default defineSketch(({ scene, geometry, materials }) => {
 });
 ```
 
-The module's default export is `defineSketch(setup)`. The engine calls `setup` once, in the sketch worker, with the sketch context. The setup returns the sketch's callbacks: `onUpdate(dt)` runs once per frame, with the frame's step in seconds.
+The module's default export is `defineSketch(setup)` ([define-sketch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/define-sketch.ts)). The engine calls `setup` once, in the sketch worker, with the sketch context. The setup returns the sketch's callbacks: `onUpdate(dt)` runs once per frame, with the frame's step in seconds.
 
 - The camera's `fov` is vertical, in degrees, and `target` turns the camera toward a point. `setActiveCamera` draws the scene from it.
 - The directional light's `direction` is the way its light travels, like sunlight. The ambient light lights every surface equally.
@@ -122,17 +123,17 @@ The plugin sends the two headers that let the engine's threads share memory, and
 bunx vite
 ```
 
-Open the address that Vite prints. Serve the page over HTTPS or open it as `localhost`. The engine draws with WebGPU, or with WebGL2 where the browser lacks WebGPU. A browser that a test drives needs a switch for WebGPU.
+Open the address that Vite prints. A blue box turns on a dark background. If the page shows "This browser cannot show the 3D scene", the browser console names the error code. Serve the page over HTTPS or open it as `localhost`: the engine draws with WebGPU, or with WebGL2 where the browser lacks WebGPU.
 
-[Hosting and cross-origin isolation](hosting.md#during-development) gives the certificate, and [Testing your sketch](../guides/testing.md#the-browser-and-the-gpu-path) gives the switches for a test browser. `bunx vite build` writes the production files, and `bunx vite preview` serves them with the same headers.
+[Hosting and cross-origin isolation](hosting.md#during-development) gives the certificate. `bunx vite build` writes the production files, and `bunx vite preview` serves them with the same headers.
 
 ## Next steps
 
+- [Project structure](project-structure.md): start from the `product` template, which has orbit controls and soft studio light.
 - [Show a model](../cookbook/index.md#a-loading-screen-for-models): load a glTF file and an environment, and wait for the first frame.
+- [glTF model example](https://github.com/null3d-engine/null3d/tree/main/examples/gltf-model): a full sketch that shows a model on a turntable.
 - [Orbit controls](../api/controls.md): let the user turn and zoom the camera.
 - [Lighting and environment](../concepts/lighting.md): light types, environment maps and fog.
-- [Project structure](project-structure.md): start from the `product` template, which has orbit controls and soft studio light.
-- glTF model example: a full sketch that shows a model on a turntable.
 - [Objects and transforms](../api/objects.md): move, turn, parent and hide objects.
 - [Static and dynamic objects](../concepts/static-dynamic.md): when to pass `dynamic: true`.
 - [Instances and batching](../concepts/instances.md): draw thousands of copies of one mesh.

@@ -6,7 +6,7 @@
 		"images": ["webgpu/demo-island.png"],
 		"steps": "Open the examples page with ?demo=island on WebGPU, wait for the first full frame of the default view (the image test holds 0.5 s), capture the canvas at 1280x720 or larger. Fallback: the reference image as it is (320x180).",
 		"alt": "A hilly Mediterranean island with forests, a beach and a harbour town, drawn by null3D with WebGPU.",
-		"caption": "The Island showcase.",
+		"caption": "The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island).",
 		"files": [
 			"examples/showcase/island/",
 			"examples/demos.ts",
