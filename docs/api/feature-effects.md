@@ -19,9 +19,9 @@ flowchart LR
 
 `post.addFeatureEffect` runs an add-on's pass over the whole image. The add-on gives the WGSL, its uniforms and its textures, as it would to [`post.addEffect`](post.md). The description says where the pass records. It says what the pass reads and writes, and whether it draws at all.
 
-The engine places it in the chain of custom effects. That chain runs on the scene's high dynamic range color, after the exposure and before bloom and the tone curve. The pass therefore reaches WebGPU and WebGL2, in every thread mode, with the same picture.
+The engine places it in the chain of custom effects. That chain runs on the scene's high dynamic range color, after the exposure and before bloom and the tone curve. On a device with HDR color, the pass therefore reaches WebGPU and WebGL2, in every thread mode, with the same picture.
 
-This is the adapter for a [feature description](features.md) with `kind: 'fullscreen'`. The description carries the place, the resources and the readiness; the shader and its values are the pass's own declaration, which this call takes.
+This is the adapter for a [feature description](features.md) with `kind: 'fullscreen'`. The description carries the place, the resources and the readiness; the shader and its values are the pass's own declaration, which this call takes. The engine's [feature-effects adapter](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/feature-effects.ts) places the pass.
 
 ## A depth of field
 
@@ -37,15 +37,15 @@ struct Uniforms {
 }
 
 fn effect(input: EffectInput) -> vec4f {
-  const distance = effectDistance(input.uv);
-  const away = abs(distance - uniforms.focus) / max(distance, 0.001);
-  const radius = away * uniforms.strength;
-  if (radius < 0.35) return input.color;
-  const step = radius / input.size.y;
+  let distance = effectDistance(input.uv);
+  let away = abs(distance - uniforms.focus) / max(distance, 0.001);
+  let radius = away * uniforms.strength;
+  if (radius < 0.35) { return input.color; }
+  let step = radius / input.size.y;
   var color = input.color.rgb;
   for (var i = 1u; i < 16u; i = i + 1u) {
-    const angle = f32(i) * 2.39996323;
-    const uv = input.uv + vec2f(cos(angle), sin(angle)) * step;
+    let angle = f32(i) * 2.39996323;
+    let uv = input.uv + vec2f(cos(angle), sin(angle)) * step;
     color += effectColor(uv).rgb;
   }
   return vec4f(color / 16.0, input.color.a);
@@ -115,6 +115,8 @@ Add the feature to its `FeatureHost` before you place it. The host's quality cal
 - The pass reads the scene's color and depth alone. It cannot read the normals, the motion vectors, the history or the shadow atlas.
 - The pass publishes no texture and provides no lighting slot. A feature that publishes an output is a compute pass, and a lighting slot belongs to the pass that shades the surfaces.
 - The chain runs in one place in the frame, so the band orders the pass among the sketch's other effects. The engine's own bloom and depth of field keep their own places around it.
+- The pass needs HDR color, as every custom effect does. On a device without it the pass stays off.
+- The pass takes one of the 8 effects that run at once, the sketch's own effects included. A ninth throws E1213.
 
 ## Errors
 
@@ -122,7 +124,7 @@ Add the feature to its `FeatureHost` before you place it. The host's quality cal
 | --- | --- |
 | [E1223](../errors/E1223.md) | A description that the effect adapter cannot place: another kind or frame point, another view, another write, a resource that the chain does not bind, an output, a lighting slot, or a depth read that the description and the WGSL do not agree on. |
 | [E1215](../errors/E1215.md), [E1216](../errors/E1216.md) | WGSL that the plugin did not compile as an effect, or a uniform or a texture that the WGSL does not declare. |
-| [E1213](../errors/E1213.md) | The most effects already run, or a bloom level that the WGSL does not read. |
+| [E1213](../errors/E1213.md) | A ninth effect, since at most 8 run at once, the sketch's own included, or a bloom level that the WGSL does not read. |
 | [E1406](../errors/E1406.md) | The effect adapter did not download. |
 
 ## Related pages

@@ -65,7 +65,7 @@ The folder must not exist, or it must be empty. A folder with files stays as it 
 
 `AGENTS.md` names the installed null3D version and the `null3d-develop` skill. The template holds no copy of the skill. [Working with AI agents](../guides/agents.md) shows how to install it: as a Claude Code plugin, with `bunx skills add`, or by a copy of its folder. When the project has `.claude/skills/null3d-develop/SKILL.md`, an agent reads that file. Otherwise the agent reads the engine docs in `node_modules/@null3d/engine/docs/`, which match the installed version.
 
-Claude Code runs the hook through `.claude/settings.json`, and Codex runs it through `.codex/hooks.json`. Both run the same file, `.agent/agent-hook.mjs`. Codex runs the hooks of a folder that you trust.
+Claude Code runs the hook through `.claude/settings.json`, and Codex runs it through `.codex/hooks.json`. Both run the same file, `.agent/agent-hook.mjs`. The hook runs with `node`, so Node must be on the agent's path. Codex runs the hooks of a folder that you trust.
 
 The hook is optional. To stop its checks, delete its entries in `.claude/settings.json` and `.codex/hooks.json`.
 

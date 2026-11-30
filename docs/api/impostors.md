@@ -46,6 +46,8 @@ bun add @null3d/engine @null3d/impostors
 
 `createImpostors` makes one instance batch: one quad per position, drawn by the package's material. Each quad faces the eye about the object's middle, with the world's up kept upright in its plane, so a card seen from above holds its mesh's size, and the material blends the three atlas views nearest the direction from the card toward the eye. The batch draws as any batch does, on WebGPU and WebGL2.
 
+The package's [cards.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/cards.wgsl) draws them, and [batch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/batch.ts) makes the batch.
+
 <details>
 <summary>Technical details: why the cards draw both faces</summary>
 
@@ -97,6 +99,8 @@ Card shadows from a caster-only batch.
 
 In the shadow pass each card turns toward the sun and cuts the crown's shape from its stored coverage. A batch with `receiveShadows: true` takes the shadows of other objects at the surface that the stored depth shows, not at its own plane, so a card does not darken itself. The default `castsStill` holds the caster still while the sun stands still, so the far shadow cascades stay cached. Pass `castsStill: false` when the scene turns cards from frame to frame, and their casters draw whenever their maps do.
 
+Cards receive shadow-map shadows only; contact shadows leave them out.
+
 <details>
 <summary>Technical details: how cards cast and receive shadows</summary>
 
@@ -137,7 +141,7 @@ const color = textures.fromData({ ...bake.color, colorSpace: 'srgb', mipmaps: fa
 const surface = textures.fromData({ ...bake.surface, colorSpace: 'linear', mipmaps: false });
 ```
 
-The bake is arithmetic over the arrays. It gives the same pixels on every device, and it needs no GPU pass, so a scene's fog and lights never color the picture. It returns the card's `size`: the width that holds the object's widest horizontal reach, and its full height.
+The bake is arithmetic over the arrays. It gives the same pixels on every device, and it needs no GPU pass, so a scene's fog and lights never color the picture. It returns the card's `size`: the width that holds the object's widest horizontal reach, and its full height. The package's [bake.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/bake.ts) holds the bake.
 
 A card at scale 1 stands on the object's lowest point. Each view's picture is taller than the card, so that the object fits from every angle, from the side through to straight above. The picture's height is the diagonal of the card's width and the object's height.
 
@@ -159,7 +163,7 @@ const pine = await loadImpostorAtlas(assets, 'trees/pine-impostor.json');
 
 The images load from the JSON file's folder, with no mipmaps. The color atlas loads in sRGB, and the surface atlas loads linear. The files hold the same texels as a bake in the sketch, for the same model, grid and texels. The loader throws when the JSON file is not an impostor atlas file. It also throws for a version of the format that the package does not read. Bake the model again with the command of the same version.
 
-The command reads the model's base color factors and textures, alpha modes and cutoffs, and double-sided flags. A part that needs more, such as a leaf atlas's cells, bakes in the sketch with `bakeImpostorAtlas`.
+The command reads the model's base color factors and textures, alpha modes and cutoffs, and double-sided flags. A base color texture must be a PNG or JPEG image, so bake the source model, not the one that `assets optimize` wrote with KTX2 textures. A part that needs more, such as a leaf atlas's cells, bakes in the sketch with `bakeImpostorAtlas`.
 
 The bake stores each point's normal in the object's own frame. At draw time the card turns that normal by the copy's turn and lights it, so a turned copy lights as its turned mesh does. The bake reads the mesh's own normals, and makes them where the part gives none.
 
@@ -209,6 +213,8 @@ Two numbers decide the picture:
   across wants 32 to 64 texels a cell, and one 215 pixels across wants about 128 to 256. The atlas
   grows with the square of the texels, and each object takes two atlases.
 
+An atlas holds at most 4,096 texels a side: the grid's columns (or rows) times the texels. A larger bake throws a `RangeError`. The package's calls throw a `RangeError` for input out of range, with no engine error code.
+
 <details>
 <summary>Technical details: the Island's card budget</summary>
 
@@ -247,7 +253,7 @@ const surface = textures.fromData({ ...bake.surface, colorSpace: 'linear', wrap:
 
 ## Hand the near meshes over to the cards
 
-`handOverToCards(meshes, cards, switchDistance, start)` sets the distance bands of a batch of near meshes and the batch of their cards. Call it once at setup, after you write the cards' sizes.
+`handOverToCards(meshes, cards, switchDistance, start)` sets the distance bands of a batch of near meshes and the batch of their cards. Call it once at setup, after you write the cards' sizes. The package's [hand-over.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/hand-over.ts) holds it.
 
 ![Three pines in the hand-over band with full crowns.](../images/api/impostors/impostor-handover.webp)
 
@@ -282,11 +288,11 @@ The second atlas holds what the card's light needs, in the cells of the first: r
 
 `encodeImpostorSurface(normal, depth, coverage, out)` writes those four bytes. `bakeImpostorAtlas` calls it for each texel of each cell. The card reads the depth to place its shadow lookup at the surface it shows. The bake also returns `depth`, the object's widest horizontal extent, which scales that stored depth.
 
-The demo's bake in `examples/impostors/forest.ts` shows the whole loop.
+The demo's bake in [`examples/impostors/forest.ts`](https://github.com/null3d-engine/null3d/blob/main/examples/impostors/forest.ts) shows the whole loop.
 
 ## Merged far geometry
 
-`mergeFarGeometry(parts)` writes copies of a mesh's arrays into the arrays of one mesh, each copy moved by its own transform. It returns `MeshArrays` for `geometry.fromArrays`.
+`mergeFarGeometry(parts)` writes copies of a mesh's arrays into the arrays of one mesh, each copy moved by its own transform. It returns `MeshArrays` for `geometry.fromArrays`. The package's [merge.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/merge.ts) holds it.
 
 - Positions and indices are always kept. Attach normals, texture coordinates, colors and tangents when every copy has them.
 - A copy's normals turn by the inverse transpose of its transform, so a stretched copy keeps its shading.

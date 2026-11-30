@@ -15,7 +15,7 @@ The Island showcase.
 - **Performance.** null3D is built for fast frames, a quick start and low memory use. Its Rust core works through the scene in flat arrays, and optional code loads only when a sketch needs it. In the S2 benchmark, a scene graph of 5,096 objects, null3D takes 0.35 ms of CPU time per frame and three.js takes 3.18 ms. Both figures come from Chrome on a MacBook Pro. [What gets faster](porting/threejs-overview.md#what-gets-faster) lists every benchmark scene, and the [performance guide](guides/performance.md) shows how to keep your own scene fast.
 - **Wide device compatibility.** One sketch runs on current computers, tablets and phones. The engine draws with WebGPU, and with WebGL2 where WebGPU is missing, from the same code. [GPU tiers and backends](concepts/backends.md) lists the browsers, and [Quality presets](concepts/quality-presets.md) says how the engine fits its work to each device.
 
-Its core is Rust compiled to WebAssembly, and it runs on worker threads, so the page's main thread stays free.
+Its core is Rust compiled to WebAssembly. It runs on worker threads when the page sends the two headers that make it cross-origin isolated ([Hosting and cross-origin isolation](getting-started/hosting.md)). The page's main thread then stays free.
 
 In null3D, a 3D scene is called a **sketch**. A sketch is a TypeScript module that builds its scene with `defineSketch` and updates it every frame. It runs in a worker of its own, while the page keeps the HTML.
 
@@ -27,7 +27,7 @@ Each `api/` page links to its API reference, which the engine's doc comments gen
 
 ## Where to start
 
-- New to null3D: [Install null3D](getting-started/install.md), then [Your first scene](getting-started/first-scene.md). To try it with no install, [Try null3D from a CDN](getting-started/cdn.md). To start from a template, [Project structure](getting-started/project-structure.md).
+- New to null3D: [Install null3D](getting-started/install.md), then [Your first scene](getting-started/first-scene.md). To use one HTML file with no bundler, after a build from source, see [A page with no bundler: the CDN build](getting-started/cdn.md). To start from a template, [Project structure](getting-started/project-structure.md).
 - Porting from three.js: [Porting from three.js](porting/threejs-overview.md), with the [three.js to null3D mapping](porting/threejs-mapping.md) as the lookup table.
 - Working with a coding agent: [Working with AI agents](guides/agents.md).
 - Shipping: [Hosting and cross-origin isolation](getting-started/hosting.md) and [Deploying](guides/deploying.md).

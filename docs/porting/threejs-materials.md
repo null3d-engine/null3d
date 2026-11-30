@@ -79,12 +79,12 @@ Both become `materials.standard` with `metalness: 0`. The standard material keep
 
 ## MeshToonMaterial and MeshMatcapMaterial
 
-Both become custom materials, as the recipes below show. The toon recipe takes the light's direction as a uniform, because a surface function cannot read the scene's lights. For bands that follow the main light, the point and spot lights and their shadows, step the light in a lobe function instead ([Surface functions](../shaders/surface-functions.md#a-materials-own-lobe)).
+Both become custom materials, as the recipes below show. The toon recipe takes the light's direction as a uniform, because a surface function cannot read the scene's lights. For bands that follow the main light, the point and spot lights and their shadows, step the light in a lobe function instead ([Surface functions](../shaders/surface-functions.md#a-materials-own-lobe)). A lobe adds to the base lighting, so set `s.baseColor` to black and `s.roughness` to 1, as the recipe does.
 
 <details>
 <summary>Technical details: toon bands in a lobe function</summary>
 
-The engine calls `fn lobe(input: LobeInput) -> vec3f` for the main directional light and for each point and spot light. It gets the light's direction and its shadowed irradiance, and its color adds to that light's specular. The base lighting stays beside it, so set `s.baseColor` to black and `s.roughness` to 1, as the toon recipe does. The engine calls no lobe for the fill directional lights and the area lights, so the bands do not follow them.
+The engine calls `fn lobe(input: LobeInput) -> vec3f` for the main directional light and for each point and spot light. It gets the light's direction and its shadowed irradiance, and its color adds to that light's specular. The engine calls no lobe for the fill directional lights and the area lights, so the bands do not follow them.
 
 </details>
 

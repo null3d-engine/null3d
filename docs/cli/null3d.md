@@ -24,7 +24,7 @@ The command needs Node 20.19 or later, or Node 22.12 or later, as Vite 8 does.
 | --- | --- |
 | [`create`](#create) | Write a new project from a template. |
 | [`shot`](#shot) | Draw a frame of your scene in a headless browser, and save it. |
-| [`test`](#test) | Run image tests on your sketch. |
+| [`test`](#test) | Type check and lint the project, and run its image tests. |
 | [Timed scripts](#timed-scripts) | The script format that `shot` and `test` read. |
 | [`bench`](#bench) | Run the benchmark protocol on a page. |
 | [`mcp`](#mcp) | Connect a coding agent to the live scene. |
@@ -109,6 +109,8 @@ The summary lists what the page logged, with the first lines of each entry. The 
 | `width`, `height` | The image's size in pixels |
 | `image` | The image's file name, in the JSON file's folder |
 | `stats` | The frame's figures in the form that `engine.measure()` returns: CPU time by thread and phase, draw calls, uploads and pipelines. The held frame is the first frame that the engine draws, so it builds the pipelines that frame uses and uploads the whole scene. GPU time is null, because the engine times the GPU only while `engine.measure` runs |
+| `script` | What a timed script's dump steps read, in `dumps`, and the steps that failed, in `problems`. Only a run that `--script` drives has it |
+| `replay` | What a replay gave: its `frames`, its final `seconds`, its `sketch` and whether it `stopped`. Only a run that `--replay` drives has it |
 | `code`, `error` | When no frame was drawn: the error's code, or `null`, and what went wrong |
 | `ms` | Time from opening the page to the engine's result, in milliseconds |
 | `errors` | The page's uncaught errors and console errors, then the dev server's errors |
@@ -120,7 +122,7 @@ When no frame is drawn, `shot` says why, saves the JSON file and exits with 1. I
 
 - The engine stops the hold at the sketch's first error, such as [E1408](../errors/E1408.md), and publishes the error.
 - The page logs an error and has not started the engine by the time it loads, for example because a page script threw.
-- The project has no HTML file at the `--page` path. Vite would answer that address with your main page.
+- The `--page` path ends in `.html` and the project has no such file. Vite would answer that address with your main page.
 
 A page must start the engine as it loads. A page that waits for a click never starts the hold, so `shot` gives up after `--timeout` seconds.
 
@@ -165,12 +167,14 @@ A script is a text file with one step on each line. Each line starts with the sk
 | `key <code> down`, `key <code> up` | Presses or releases a key, by its `KeyboardEvent.code` name, such as `KeyW`, `Space` or `ArrowLeft` |
 | `pointer move <x> <y>` | Moves the main pointer, in CSS pixels from the canvas's top-left corner |
 | `pointer down [<x> <y>]`, `pointer up [<x> <y>]` | Presses or releases the main button. Without a place, the pointer stays where it is |
-| `pointer wheel <dx> <dy>` | Scrolls the wheel |
+| `pointer wheel <dx> <dy>` | Scrolls the wheel. The sketch reads `dy` alone ([The pointer](../api/input.md#the-pointer)) |
 | `set <object>.<property>=<value>` | Writes a property: one to four numbers, joined by commas or spaces, and `true` or `false` for a flag |
-| `dump <object>.<property>`, `dump <object>` | Records a value, or every property of an object, at the step's time |
+| `dump <object>.<property>`, `dump <object>` | Records a value, or an object's name, kind, position, rotation, scale and visibility, at the step's time |
 | `shot <name>` | Draws an image at the step's time. The name becomes part of the file's name |
 
 The times never fall back. The command names the line that is wrong for a line that is no step, or a time that falls back. It also refuses two shot steps with one name, or at one time.
+
+A shot's name is lowercase letters and digits, joined by dashes. No step's time may pass 600 seconds.
 
 ### Objects in a script
 
@@ -290,6 +294,8 @@ bunx @null3d/cli test --update-references
 | --- | --- | --- |
 | `--gpu <tiers>` | Draws only on these GPU tiers, joined by commas, such as `webgpu,webgl2` | The tiers that each test lists |
 | `--update-references` | Keeps each image that has no reference, or that differs from its reference, as the new reference | Such an image fails its test |
+
+Each page has 60 seconds to draw its held frame, with no option to change it.
 
 ### The list of image tests
 
@@ -446,9 +452,11 @@ It checks the add-on in the folder that you name, or in the current folder witho
 | interface | the entry declares the plugin interface range that it works with, or, for a `@null3d/...` package, pins the exact engine version |
 | shaders | a build compiles the add-on's WGSL for WebGPU and WebGL2 |
 | sizes | each file that the add-on loads after the start holds to its budget: its own code to the budget for code, and the compiled WGSL that the build inlined in it to the budget for shader builds. The gate warns, and does not fail, when a file goes over a budget |
-| page | the page starts from another origin under the strict policy |
+| page | the page starts from another origin under the strict policy, threaded with the isolation headers and single-threaded without them |
 | cost | the page's cost per frame, measured on each quality preset |
 | allocation | the bytes per frame that the add-on's own code allocates, on each quality preset |
+
+A file of the add-on's own code holds to 64 KiB as it is, 24 KiB after gzip and 18 KiB after Brotli. A built file of its compiled shaders holds to 8 MiB as it is. It holds to 1.5 MiB after gzip and 128 KiB after Brotli.
 
 The shader and size gates build the add-on with the Vite and the null3D plugin that it installs. The page gates take the page of the first test in `null3d.json`, or the page that `--page` names. The page gates are skipped when there is no page.
 
@@ -703,7 +711,7 @@ bunx @null3d/cli upgrade --dry-run
 | `--to <version>` | The version that every null3D package takes | The version of the `@null3d/engine` in `node_modules`, or the version of this tool when the project installs no engine |
 | `--dry-run` | Prints the changes and writes nothing | `package.json` is written |
 
-The command reads and writes `package.json` alone. It edits no code, installs nothing and touches no other file. After it writes the manifest, run `bun install` to install the packages.
+The command reads and writes `package.json` alone. It rewrites the null3D packages in `dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies` and `overrides`. It edits no code, installs nothing and touches no other file. After it writes the manifest, run `bun install` to install the packages.
 
 ```text
 @null3d/controls: ^0.1.0 -> 0.2.0 (dependencies)
@@ -711,7 +719,7 @@ The command reads and writes `package.json` alone. It edits no code, installs no
 Moved 2 packages to 0.2.0. Run bun install to install them.
 ```
 
-A package that names a file, a workspace or a git address stays as it is, because the command writes no such address. A manifest whose packages already share one version writes nothing, and the command says so.
+A package that names a file, a workspace or a git address stays as it is, because the command writes no such address. A manifest whose null3D packages already name the target version exactly writes nothing, and the command says so.
 
 Run it after you upgrade the engine alone, or when a page stops with [E1432](../errors/E1432.md).
 

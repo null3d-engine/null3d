@@ -90,9 +90,11 @@ The core draws the outline's mask for the marked meshes, and the add-on turns th
 
 The add-on sets the core's outline width to 0, so the crisp line stays off. A scene that also wants the crisp line sets `post.set({ outline: { width } })` after the call. One style covers every outlined mesh.
 
+A custom effect needs HDR color, on WebGL2 as on WebGPU. On a device without it, the soft edge stays off and the outline draws nothing there. Set `post.set({ outline: { width } })` to keep the core's crisp line on such a device.
+
 ### What it costs
 
-- The add-on adds five full-screen passes. Three draw at half the render size and two at a quarter, so together they shade about 0.88 of the canvas's pixels.
+- The add-on adds five full-screen passes, which count toward the 31 passes that a sketch may add ([Custom passes](../guides/custom-passes.md)). It also adds one effect, which takes one of the 8 that run at once. Three of the passes draw at half the render size and two at a quarter, so together they shade about 0.88 of the canvas's pixels.
 - They read about nine texels for each screen pixel, and the effect that adds the edge reads two more. A wider `thickness` spreads the same four taps each way, so it reads no more.
 - The core draws each outlined mesh twice more, into the mask.
 - The pulse is a cosine in the effect, so it costs nothing beyond that.

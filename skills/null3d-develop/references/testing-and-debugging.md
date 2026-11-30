@@ -34,7 +34,7 @@ Before you call a scene done, check frame rate, memory and looks on `?gpu=webgpu
 | `bunx @null3d/cli check-addon [folder] [--page /demo.html] [--skip-browser]` | Runs the engine's gates on one add-on package: its public imports, its plugin interface range, a build of its shaders for both GPU paths, the size of its first-use files (a file over budget warns, and does not fail), and, with a page, its start from another origin under the strict policy, its cost per quality preset, and the bytes per frame that its own code allocates. Prints one line per gate and exits with 1 when one fails |
 | `bunx @null3d/cli upgrade [--to 0.2.0] [--dry-run]` | Moves every `@null3d` package in `package.json` to one version: the installed engine's, or the one `--to` names. Writes the manifest only, and edits no code; run `bun install` after it |
 
-The `test` command runs image tests only. Read the docs in `node_modules/@null3d/engine/docs/` (SKILL.md section 1).
+The `test` command type checks and lints the project, and draws its image tests, but runs no behavior tests. Read the docs in `node_modules/@null3d/engine/docs/` (SKILL.md section 1).
 
 Every command prints short text results (pass or fail, reasons, file paths), so you can read them directly. Open the image files it names when a visual check fails.
 
