@@ -322,7 +322,12 @@ export interface FeatureDescription {
 	 * runs first. It is the band's first place by default, which is 0 for `'normal'`.
 	 */
 	readonly order?: number;
-	/** The scene resources that the feature reads. The graph runs it after their writers. */
+	/**
+	 * The scene resources that the feature reads. The graph runs it after their writers. An adapter
+	 * refuses a read that it does not bind with E1223: a full-screen effect reads `'sceneColor'`,
+	 * and `'sceneDepth'` when its WGSL reads the depth, and the draw, instance, compute and sky-layer
+	 * adapters read none.
+	 */
 	readonly reads?: readonly FeatureResource[];
 	/** The scene resources that the feature writes. The graph runs its readers after it. */
 	readonly writes?: readonly FeatureResource[];

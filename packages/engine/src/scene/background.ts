@@ -408,10 +408,10 @@ export class SceneSkyLayer implements SkyLayer {
 
 	/**
 	 * Installs a layer over the background, or replaces the one there. The description names the
-	 * feature and must record at the background point, as a draw, provide the sky, and draw in the
-	 * main view, the scene passes and the reflections. Throws E1223 for such a description that it
-	 * cannot place, E1215 for WGSL that the plugin did not compile as a sky layer, and the checks
-	 * of `set` for its values.
+	 * feature and must record at the background point, as a draw, provide the sky, draw in the main
+	 * view, the scene passes and the reflections, and read no scene resource. Throws E1223 for such
+	 * a description that it cannot place, E1215 for WGSL that the plugin did not compile as a sky
+	 * layer, and the checks of `set` for its values.
 	 */
 	install(description: FeatureDescription, options: SkyLayerOptions, call: string): void {
 		checkSkyLayer(description, call);
@@ -503,7 +503,8 @@ const SKY_LAYER_VIEWS = ['main', 'scenePass', 'reflection'] as const;
 
 /**
  * Throws E1223 unless the description places a sky layer: the background point, as a draw, with the
- * sky slot and the three views that the engine draws it in.
+ * sky slot and the three views that the engine draws it in, and no reads, because the layer's
+ * function reads its own input and no scene resource.
  */
 function checkSkyLayer(description: FeatureDescription, call: string): void {
 	if (typeof description !== 'object' || description === null)
@@ -533,6 +534,12 @@ function checkSkyLayer(description: FeatureDescription, call: string): void {
 		throw new EngineError(
 			'E1223',
 			`${call}() got the feature '${name}' with the views ${JSON.stringify(views)}; a sky layer draws in 'main', 'scenePass' and 'reflection'.`,
+		);
+	const reads = description.reads ?? [];
+	if (reads.length > 0)
+		throw new EngineError(
+			'E1223',
+			`${call}() got the feature '${name}' reading ${JSON.stringify(reads)}; a sky layer binds no scene resource. Its function reads SkyLayerInput alone, so leave reads out.`,
 		);
 }
 

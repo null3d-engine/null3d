@@ -4,7 +4,7 @@
 // the test reads no GPU.
 import { describe, expect, it } from 'bun:test';
 import { type ComputeInstancesHost, createComputeInstances } from './feature-instances';
-import type { FeatureDescription } from './features';
+import { defineFeature, type FeatureDescription } from './features';
 
 /** The vertex data of one square, which a stand-in geometry accepts. */
 const VERTICES = { positions: new Float32Array([0, 0, 0]) };
@@ -146,6 +146,39 @@ describe('createComputeInstances', () => {
 			).toThrow('E1223');
 			expect(calls).toEqual(['fail']);
 		}
+	});
+
+	it('refuses every scene resource read, which an instance draw does not bind', () => {
+		for (const resource of [
+			'sceneColor',
+			'sceneDepth',
+			'normals',
+			'motionVectors',
+			'history',
+			'shadowAtlas',
+		]) {
+			const calls: string[] = [];
+			const { host } = standIns(false, calls);
+			expect(() =>
+				createComputeInstances(
+					description({ reads: [resource] }),
+					{ shader: WGSL, vertices: VERTICES, capacity: 4 },
+					host,
+				),
+			).toThrow(
+				`E1223: addComputeInstances() got the feature 'splats' reading ["${resource}"]; an instance draw binds no scene resource.`,
+			);
+			expect(calls).toEqual(['fail']);
+		}
+	});
+
+	it('places a description that defineFeature made, whose reads are empty', () => {
+		const calls: string[] = [];
+		const { host } = standIns(false, calls);
+		const checked = defineFeature({ name: 'splats', frame: 'opaque', kind: 'draw' });
+		expect(checked.reads).toEqual([]);
+		createComputeInstances(checked, { shader: WGSL, vertices: VERTICES, capacity: 4 }, host);
+		expect(calls).not.toContain('fail');
 	});
 
 	it('refuses a capacity or a count that the draw cannot take', () => {
