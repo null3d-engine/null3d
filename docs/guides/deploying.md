@@ -36,8 +36,6 @@ bunx vite preview
 
 A game can take null3D's files as one folder: the engine's code, its workers, its cores, its shader modules and the sketch. This suits a game whose page module another build makes. A Vite build with the null3D plugin writes the folder from a two-line entry, and the game's own module imports the entry.
 
-A game can take null3D's files as one folder: the engine's code, its workers, its cores, its shader modules and the sketch. This suits a game whose page module another build makes. A Vite build with the null3D plugin writes the folder from a two-line entry, and the game's own module imports the entry.
-
 ```ts
 // engine-entry.ts
 export { createEngine } from '@null3d/engine';
@@ -106,7 +104,7 @@ Brotli shrinks the engine's files more than gzip does, because the engine's shad
 
 A page's start downloads the engine, then the files of the first view. [Send the files with Brotli](../getting-started/hosting.md#send-the-files-with-brotli) gives the engine's own figures. Keep the rest of the start small:
 
-| Part | Size after Brotli | How to check it |
+| Part | Budget or limit | How to check it |
 | --- | --- | --- |
 | Your own models and textures | Your choice | `bunx @null3d/cli assets optimize --report report.json` |
 | An add-on's files after the start | The budgets of the `sizes` gate | `bunx @null3d/cli check-addon` |

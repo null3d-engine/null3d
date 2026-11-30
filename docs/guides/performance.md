@@ -14,7 +14,7 @@ This guide covers the frames. [A fast start](start-time.md) covers the wait befo
 
 ## Measure first
 
-Measure before you change anything, so you know which cost matters. Add `?stats` to the page's address for a live overlay, or call `debug.stats(true)` in the sketch. Call `engine.measure(5)` for figures over a window. Run `bunx @null3d/cli bench` to measure a production build with no test code. Measure in every rendering mode and preset, over the whole camera path, with repeats: [Testing your sketch](testing.md#check-every-rendering-mode) says how. [Measure](#measure) below gives each figure.
+Measure before you change anything, so you know which cost matters. Call `engine.measure(5)` for figures over a window, or run `bunx @null3d/cli bench` to measure a production build with no test code. Measure in every rendering mode and preset, over the whole camera path, with repeats: [Testing your sketch](testing.md#check-every-rendering-mode) says how. [Measure](#measure) below explains the frame rates and the GPU time, and links the rest.
 
 The figures here name the path and preset that each one measured. On a page that fell back to WebGL2 they mean nothing: that path runs different code at Medium at most. [Testing your sketch](testing.md#the-browser-and-the-gpu-path) says how a test browser draws WebGPU on the real GPU.
 
@@ -24,7 +24,7 @@ For a quick look while the scene runs, add `?stats` to the page's address, or ca
 
 While the card is open, the engine times one frame in eleven on the GPU, which costs a little GPU time. For figures that you compare between changes, measure.
 
-`engine.measure(seconds)` on the page records every frame for that many seconds and returns these figures ([metrics.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/metrics.ts)). The [FrameMetrics type reference](../api/reference/debug.md#framemetrics) gives the types of a step's values; [FrameSummary](../api/reference/debug.md#framesummary) gives the frame's own CPU and GPU times, its presented and completed rates, its rebuilds and the pipelines it built. The start's own figures are in [Measure a start](start-time.md#measure-a-start).
+`engine.measure(seconds)` on the page records every frame for that many seconds and returns these figures ([metrics.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/metrics.ts)). The [FrameSummary reference](../api/reference/debug.md#framesummary) gives each frame's figures, such as the CPU and GPU times, the presented and completed rates, the rebuilds and the pipelines built. The [FrameMetrics reference](../api/reference/debug.md#framemetrics) adds the measurement's own: its length, memory, the start's `load` figures and the slow frames. The start's own figures are in [Measure a start](start-time.md#measure-a-start).
 
 The sketch worker's steps are `update`, `commands`, `transforms`, `batches`, `cull` and `record`, and the render worker's is `replay`. A thread's time less its `update` step is the engine's own work on that thread.
 
@@ -252,7 +252,7 @@ function updateGlow(material, time, boxes, count) {
 <details>
 <summary>Technical details: why some calls allocate in hot code</summary>
 
-The browser inlines a setter that a small function calls, and a decimal number that it does not inline becomes an object in the heap.
+The browser inlines a setter that a small function calls. A setter that the browser does not inline returns its decimal numbers as heap objects.
 
 </details>
 

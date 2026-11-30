@@ -112,31 +112,25 @@ The page passes `onSketchMessage` to `createEngine`, so it hears the messages th
 // page.ts
 import { createEngine } from '@null3d/engine';
 
-const [loading, label, bar, fill] = ['#loading', '#loading-label', '#loading-bar', '#loading-fill'].map(
-  (id) => document.querySelector<HTMLElement>(id)!,
-);
+const el = (id: string) => document.getElementById(id)!;
+const [loading, label, bar, fill] = ['loading', 'loading-label', 'loading-bar', 'loading-fill'].map(el);
 
 const show = (text: string, value?: number) => {
   label.textContent = text;
   bar.setAttribute('aria-valuetext', text);
-  if (value === undefined) bar.removeAttribute('aria-valuenow');
-  else bar.setAttribute('aria-valuenow', String(Math.round(value * 100)));
-  fill.style.width = value === undefined ? '100%' : `${value * 100}%`;
+  bar.toggleAttribute('aria-valuenow', value !== undefined);
+  if (value !== undefined) bar.setAttribute('aria-valuenow', String(Math.round(value * 100)));
+  fill.classList.toggle('moving', value === undefined);
+  fill.style.width = `${(value ?? 1) * 100}%`;
 };
 
 const engine = await createEngine({
   canvas: document.querySelector('canvas')!,
   sketch: new URL('./sketch.ts', import.meta.url),
-  onProgress: (stage, progress) => {
-    if (stage === 'core-download')
-      show('Downloading the engine', progress?.total ? progress.done / progress.total : undefined);
-    if (stage === 'memory-wait') show('Waiting for graphics memory');
-    if (stage === 'core') show('Preparing the engine');
-  },
-  onSketchMessage: (_name, data) => {
-    const message = data as { text?: string; value?: number };
-    show(message.text ?? '', message.value);
-  },
+  onProgress: (stage, progress) =>
+    stage === 'core-download' &&
+    show('Downloading the engine', progress?.total ? progress.done / progress.total : undefined),
+  onSketchMessage: (_name, data) => show((data as any).text ?? '', (data as any).value),
 });
 await Promise.all([engine.firstFrame, engine.texturesResident]);
 loading.hidden = true;
@@ -382,7 +376,7 @@ async function changeScene(sketch: URL, sketchData?: unknown): Promise<void> {
     await engine.swapScene({
       sketch,
       sketchData,
-      onProgress: (stage) => showPhase(stageNames[stage] ?? stage),
+      onProgress: (stage) => showPhase(stage),
     });
     hideLoader(); // the new scene's first frame is on the canvas
   } catch (error) {

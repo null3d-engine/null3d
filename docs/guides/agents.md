@@ -22,7 +22,7 @@ claude plugin marketplace add null3d-engine/null3d
 claude plugin install null3d@null3d
 ```
 
-The plugin holds the skills of the latest release, and Claude Code downloads only the skills, not the engine's source. They appear as `null3d:null3d-develop` and `null3d:null3d-port-threejs`. After a new release, `claude plugin marketplace update null3d` fetches its skills.
+The plugin holds the skills of the latest release ([marketplace.json](https://github.com/null3d-engine/null3d/blob/main/.claude-plugin/marketplace.json)), and Claude Code downloads only the skills, not the engine's source. They appear as `null3d:null3d-develop` and `null3d:null3d-port-threejs`. After a new release, `claude plugin marketplace update null3d` fetches its skills.
 
 ## claude.ai and the Claude desktop app
 

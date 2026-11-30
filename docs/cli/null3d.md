@@ -1,7 +1,7 @@
 ---
 id: cli/null3d
 title: "The `null3d` command"
-summary: "create, test, bench, check-addon, shot, upgrade, assets, mcp, shaders record, shaders verify."
+summary: "create, test, bench, check-addon, shot, upgrade, assets (including impostor), mcp, shaders record, shaders verify."
 ---
 
 # The `null3d` command
@@ -29,7 +29,7 @@ The command needs Node 20.19 or later, or Node 22.12 or later, as Vite 8 does.
 | [`bench`](#bench) | Run the benchmark protocol on a page. |
 | [`mcp`](#mcp) | Connect a coding agent to the live scene. |
 | [`check-addon`](#check-addon) | Run the engine's checks for add-ons on a package. |
-| [`assets`](#assets) | Optimize and convert models and textures. |
+| [`assets`](#assets) | Optimize and convert models and textures, and bake impostor atlases. |
 | [`shaders record`](#shaders-record) | Record the shader words that your pages draw with. |
 | [`shaders verify`](#shaders-verify) | Check a production build against its shader list. |
 | [`upgrade`](#upgrade) | Update a project's packages to one version. |
