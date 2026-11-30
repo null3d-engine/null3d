@@ -74,3 +74,10 @@ claude mcp add null3d -- bunx @null3d/cli mcp
 Live changes are for exploring: the agent writes the final values into the sketch and its tests, and checks them with `bunx @null3d/cli test`.
 
 The page also shows a panel of its own with `?inspect`, which lists the scene, selects an object and edits it. [The in-page inspector](debugging.md#the-in-page-inspector) describes it.
+
+## Related pages
+
+- [The `null3d` command](../cli/null3d.md): the checks that an agent runs.
+- [The `mcp` command](../cli/null3d.md#mcp): the live scene over the Model Context Protocol.
+- [The in-page inspector](debugging.md#the-in-page-inspector): the panel behind `?inspect`.
+- [Testing your sketch](testing.md#the-browser-and-the-gpu-path): hold mode and the GPU paths.

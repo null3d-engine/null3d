@@ -124,6 +124,13 @@ The entry leaves out the helpers that need a sine, a cosine, an arc cosine or an
 
 It also leaves out the random helpers, which start from `Math.random`, and `color`. [Using null3D with a deterministic simulation](../guides/deterministic-simulation.md) lists each sub-path's helpers, and says what else stays out of a simulation. The [deterministic simulation demo](https://github.com/null3d-engine/null3d/tree/main/examples/replay) imports from this entry and steps its orb hunt by ticks.
 
+## Related pages
+
+- [A deterministic simulation](../guides/deterministic-simulation.md): the maths entry that repeats a run.
+- [Instances and batching](../concepts/instances.md#per-row-colors): per-row colors from the maths helpers.
+- [Testing your sketch](../guides/testing.md): a seeded run in a test.
+- [Time API](time.md): the clock and the frame's time.
+
 ## API reference
 
 [The API reference](reference/math.md) lists every export of this page with its type and description. The engine's doc comments make it.

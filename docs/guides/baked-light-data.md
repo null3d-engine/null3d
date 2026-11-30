@@ -195,3 +195,9 @@ A model made for [Needle's viewer](https://engine.needle.tools/) carries its lig
 - A skybox or reflection map that the extension registers is left out, and so is a pointer to a file that is not a texture of the model.
 
 The loader makes a material for each node that places a light map of its own, so each bake lands where the file put it.
+
+## Related pages
+
+- [Scene API: the light probe grid](../api/scene.md#the-light-probe-grid): the calls that place the grid and its settings.
+- [Assets API: baked light](../api/assets.md#baked-light): `loadLightProbeGrid`, `loadLightMap` and the file members.
+- [E1434](../errors/E1434.md): the error for a file that the loader refuses.

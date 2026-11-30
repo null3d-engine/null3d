@@ -751,3 +751,11 @@ Chrome for Testing is Google's build of Chrome for automated runs ([browser.js](
 ```sh
 NULL3D_CHROME=installed bunx @null3d/cli shot
 ```
+
+## Related pages
+
+- [The asset pipeline](../guides/assets-pipeline.md): what each `assets` command does.
+- [Building an add-on](../guides/add-ons.md): the package rules that `check-addon` checks.
+- [Debugging](../guides/debugging.md): the errors and the MCP server.
+- [Testing your sketch](../guides/testing.md): the hold mode that `test` draws.
+- [Hosting and cross-origin isolation](../getting-started/hosting.md): the headers that a test page needs.

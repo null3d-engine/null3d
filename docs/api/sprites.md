@@ -166,6 +166,14 @@ A batch costs about the same per sprite as an instance batch costs per row. The 
 
 Every sprite counts toward the device's limit of objects and instance rows, as an instance row does ([Instances and batching](../concepts/instances.md#limits)). Each sprite takes about 215 bytes of engine memory. Sprite batches count toward the limit of 512 instance batches.
 
+## Related pages
+
+- [Instances and batching](../concepts/instances.md): the row arrays and their limits.
+- [Render layers](../concepts/render-layers.md): the layers that a batch takes.
+- [Materials API](materials.md#weighted-blending): the blend that a sprite uses.
+- [Raycasting](raycast.md#sprites-points-and-lines): a ray against a sprite, point or line.
+- [Large worlds](../concepts/large-worlds.md#batch-origins): the batch's origin.
+
 ## API reference
 
 [The API reference](reference/sprites.md) lists every export of this page with its type and description. The engine's doc comments make it.

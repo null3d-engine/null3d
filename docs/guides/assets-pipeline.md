@@ -741,3 +741,12 @@ The dev server keeps both paths, so you can test the other one with `?gpu=webgl2
 Test the production build on the shipped path before you ship it. Run your browser tests against it, and check that each page draws. A test that forces the other path with `?gpu=webgl2` fails with E1308, which is the message that a device without WebGPU shows.
 
 The build still holds the JavaScript of both GPU paths, which is a small part of the engine's code. It also holds the engine's own passes' GLSL text, which is in the shared shader module. An add-on that a page loads from a CDN at run time keeps both paths, because the plugin narrows only what the build bundles.
+
+## Related pages
+
+- [Assets and prefabs](../concepts/assets.md): formats, prefabs, budgets and memory.
+- [Assets API](../api/assets.md): the calls that load the optimized files.
+- [The `null3d` command](../cli/null3d.md#assets): every option of `assets`.
+- [Levels of detail](../concepts/lod.md): what the runtime does with the levels that the tool plans.
+- [Loading screens and warm-up](loading-screens.md): when a staged level or a pipeline arrives.
+- [Impostors API](../api/impostors.md#load-a-baked-atlas): the atlas that `assets impostor` bakes.

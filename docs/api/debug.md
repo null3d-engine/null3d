@@ -516,6 +516,13 @@ These figures time the GPU's work only. Work that the browser does outside the p
 
 `?inspect` opens a panel at the left edge of the page, over the canvas, that lists the scene's objects, outlines the one you select and edits its fields. On the page, `engine.inspect(call, args)` runs the same calls from your own code, and `window.__null3dInspector` holds them for [the MCP server](../guides/debugging.md#the-mcp-server), which lets a coding agent read and change the scene. These exist in a development build only. A held page or a replay publishes no bridge and opens no panel. [The in-page inspector](../guides/debugging.md#the-in-page-inspector) lists the calls.
 
+## Related pages
+
+- [Performance guide](../guides/performance.md#measure-fairly): how to measure a scene fairly.
+- [Debugging](../guides/debugging.md): the inspector, the MCP server and common failures.
+- [Add-on feature descriptions](features.md#stats): a feature's own figures in the overlay.
+- [Render graph](../concepts/render-graph.md): the passes that the graph dump lists.
+
 ## API reference
 
 [The API reference](reference/debug.md) lists every export of this page with its type and description. The engine's doc comments make it.

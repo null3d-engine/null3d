@@ -143,6 +143,13 @@ that path's figures and its upload budget.
 - A large canvas at a high refresh rate costs its rectangle's bytes each read. Give a screen only
   the rate that its content needs.
 
+## Related pages
+
+- [Textures API](../api/textures.md#canvases): a canvas as a texture.
+- [Materials API](../api/materials.md): the material that draws the screen.
+- [Custom shaders](custom-shaders.md): the WGSL behind the picture.
+- [In-world screens source](https://github.com/null3d-engine/null3d/tree/main/examples/addons/screens): the add-on that this page copies.
+
 ## Licence
 
 MIT OR Apache-2.0. The engine's two licence files at the repository root hold the terms.

@@ -371,6 +371,14 @@ The engine uses 16-bit indices, and WebGL2 always reads the largest one, 65,535,
 
 No call skins a mesh that you build, so its joints and weights do not move its vertices.
 
+## Related pages
+
+- [Levels of detail](../concepts/lod.md): the levels that a mesh plans.
+- [Animation](animation.md#morph-targets): morph targets and skinned meshes.
+- [Impostors](impostors.md#make-a-card-read-as-its-mesh): a card that reads as its mesh.
+- [Terrain](terrain.md#how-it-works): the ground that a terrain builds.
+- [Surface functions](../shaders/surface-functions.md#vertex-offsets): a vertex offset in WGSL.
+
 ## API reference
 
 [The API reference](reference/geometry.md) lists every export of this page with its type and description. The engine's doc comments make it.

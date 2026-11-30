@@ -175,3 +175,13 @@ Each texture reports its GPU memory in `bytes`, and `textures.memoryBytes` count
 The quality preset's texture memory budget holds textures under `textureMemoryMiB`. Past it, the engine drops the largest mip levels of textures from files. It loads them again from the file once room returns, as [Quality presets](quality-presets.md#texture-memory) explains. `geometry.memoryBytes` gives the GPU memory of all meshes.
 
 `prefab.destroy()` frees a model with its meshes, materials, textures, skeleton and clips, and `mesh.destroy()` frees one mesh. The next models and meshes take the memory that they gave back. [Freeing a model](../api/assets.md#freeing-a-model) gives the order of the calls.
+
+## Related pages
+
+- [Assets API](../api/assets.md): the calls that load models, prefabs and textures.
+- [Textures API](../api/textures.md): GPU textures, KTX2 files and canvases.
+- [Geometry API](../api/geometry.md): meshes built from arrays.
+- [The asset pipeline](../guides/assets-pipeline.md): `assets optimize`, `convert` and the other tool commands.
+- [glTF model demo](https://github.com/null3d-engine/null3d/tree/main/examples/gltf-model): a model on a turntable.
+- [Mesh arrays demo](https://github.com/null3d-engine/null3d/tree/main/examples/mesh-arrays): meshes that a sketch builds from arrays.
+- [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island): a scene streamed from optimized assets.
