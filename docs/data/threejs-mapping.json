@@ -1380,7 +1380,7 @@
       "three": "DRACOLoader + setDecoderPath",
       "status": "direct",
       "target": "Built in: assets.loadGltf(url) decodes Draco data",
-      "notes": "Delete the setup and the decoder files. The engine ships Draco's glTF decoder and downloads it, about 60 KB after Brotli, with the first Draco file. Convert the files to meshopt with `bunx @null3d/cli assets optimize`: meshopt files decode faster, with a decoder of about 6 KB.",
+      "notes": "Delete the setup and the decoder files. The engine ships Draco's glTF decoder and downloads it, about 60 KB after Brotli, with the first Draco file. Convert the files to meshopt with `bunx @null3d/cli assets optimize`: meshopt files decode faster, with a decoder of about 4 KB.",
       "docs": "concepts/assets",
       "detect": "\\bDRACOLoader\\b|setDecoderPath"
     },
