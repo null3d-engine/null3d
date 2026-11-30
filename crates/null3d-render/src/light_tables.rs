@@ -121,6 +121,15 @@ pub struct Shape {
     pub levels: u32,
 }
 
+/// Why [`LightTables::copy_image`] could not give a light its copy of another light's image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageCopyError {
+    /// Every place for an image is taken, or memory cannot grow for another place.
+    Full,
+    /// Memory cannot grow by this many bytes for the copy's texels.
+    OutOfMemory(u64),
+}
+
 /// Where a light's image gets its texels.
 #[derive(Debug)]
 enum ImageSource {
@@ -233,6 +242,45 @@ impl LightTables {
         image.writing = false;
         image.named = false;
         true
+    }
+
+    /// Gives light `to` an image of its own that holds light `from`'s picture from pixels: a place
+    /// of its own with the same size and a copy of the texels, which the next frame uploads into
+    /// the new place's layer. So a light that `scene.clone` copies shows its picture with no new
+    /// resampling. A picture from a texture is not copied here: the copy's light names the texture
+    /// again, and a frame copies the texture's texels into its image. Returns false, and changes
+    /// nothing, when `from` has no finished picture from pixels.
+    ///
+    /// # Errors
+    ///
+    /// [`ImageCopyError::Full`] when every place is taken, and [`ImageCopyError::OutOfMemory`] when
+    /// memory cannot grow for the texels. Either way `to` keeps no image.
+    pub fn copy_image(&mut self, from: u32, to: u32) -> Result<bool, ImageCopyError> {
+        let Some(place) = self.place_of(from) else {
+            return Ok(false);
+        };
+        let image = &self.images[place];
+        let ImageSource::Pixels(texels) = &image.source else {
+            return Ok(false);
+        };
+        // A picture that the sketch thread is still writing is not whole yet.
+        if image.writing {
+            return Ok(false);
+        }
+        let size = image.size;
+        let mut copy = Vec::new();
+        copy.try_reserve_exact(texels.len())
+            .map_err(|_| ImageCopyError::OutOfMemory(size_of_val(texels.as_slice()) as u64))?;
+        copy.extend_from_slice(texels);
+        let place = self.place_for(to, size).ok_or(ImageCopyError::Full)?;
+        // The copy starts as a finished picture does, so the next frame uploads and names it.
+        let image = &mut self.images[place];
+        image.source = ImageSource::Pixels(copy);
+        image.pending = true;
+        image.shown = true;
+        image.writing = false;
+        image.named = true;
+        Ok(true)
     }
 
     /// The place that light `light`'s image of `size` texels takes, made or found, with its size set.
@@ -722,6 +770,75 @@ mod tests {
             FIRST_IMAGE_LAYER + 2 + 1
         );
         assert!(!tables.texture_images_waiting());
+    }
+
+    #[test]
+    fn a_copied_picture_takes_a_place_of_its_own_with_the_same_texels() {
+        let mut tables = LightTables::default();
+        let texels = tables.image_texels_mut(3, 256).unwrap();
+        for (k, texel) in texels.iter_mut().enumerate() {
+            *texel = k as u16;
+        }
+        let source = tables.finish_image(3, 0).unwrap();
+        assert_eq!(tables.copy_image(3, 8), Ok(true));
+        let records: Vec<(u32, f32)> = tables.image_records(0).collect();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0], (3, source), "the source keeps its own place");
+        let (light, copy) = records[1];
+        assert_eq!(light, 8);
+        assert_eq!((copy as u32) & 63, FIRST_IMAGE_LAYER + 1 + 1);
+        assert_eq!((copy as u32) >> IMAGE_LAYER_BITS, size_index(256).unwrap());
+        // The next frame uploads every level of the copy's texels into its own layer.
+        let mut list = DrawList::with_capacity(1 << 16);
+        tables.record(&mut list, 7, 0, |_| None).unwrap();
+        let layers: Vec<u32> = null3d_gpu::drawlist::decode(list.words())
+            .filter_map(|command| command.ok())
+            .filter(|command| command.op == Op::WriteTexture)
+            .map(|command| command.operands[4])
+            .collect();
+        let both = levels_of(256) as usize;
+        assert_eq!(layers.len(), 2 * both);
+        assert!(
+            layers[both..]
+                .iter()
+                .all(|&layer| layer == FIRST_IMAGE_LAYER + 1)
+        );
+        let ImageSource::Pixels(copied) = &tables.images[1].source else {
+            panic!("the copy holds texels")
+        };
+        assert!(
+            copied
+                .iter()
+                .enumerate()
+                .all(|(k, &texel)| texel == k as u16)
+        );
+        // Freeing the source's place leaves the copy's picture as it is.
+        tables.remove_image(3);
+        assert_eq!(tables.image_records(0).collect::<Vec<_>>(), vec![(8, copy)]);
+    }
+
+    #[test]
+    fn only_a_finished_picture_from_pixels_copies() {
+        let mut tables = LightTables::default();
+        assert_eq!(tables.copy_image(3, 8), Ok(false), "no picture to copy");
+        // A picture from a texture stays with its light: the copy names the texture again.
+        assert!(tables.image_texture_mut(4, 256, Handle::from_raw(0x40)));
+        assert_eq!(tables.copy_image(4, 9), Ok(false));
+        // A picture that the sketch thread is still writing is not whole yet.
+        tables.image_texels_mut(5, IMAGE_SIZE).unwrap();
+        assert_eq!(tables.copy_image(5, 10), Ok(false));
+        assert!(
+            tables
+                .image_records(0)
+                .all(|(light, _)| light != 9 && light != 10)
+        );
+        // With every place taken, the copy fails and keeps no image.
+        tables.finish_image(5, 0).unwrap();
+        for light in 20..(20 + MAX_IMAGES as u32 - 2) {
+            assert!(tables.image_texels_mut(light, IMAGE_SIZE).is_some());
+        }
+        assert_eq!(tables.copy_image(5, 11), Err(ImageCopyError::Full));
+        assert!(tables.image_records(0).all(|(light, _)| light != 11));
     }
 
     #[test]

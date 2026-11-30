@@ -1876,6 +1876,11 @@ export class Mesh extends Object3D {
 	}
 }
 
+/** True for a mesh whose draw range is not the default, which draws at every distance. */
+function hasDrawRange({ drawRange: [start, end] }: Mesh): boolean {
+	return start !== 0 || end !== Number.POSITIVE_INFINITY;
+}
+
 /** Throws E1103 when a mesh or a material comes from another engine. Call it inside `if (DEV)`. */
 function checkSameEngine(
 	call: string,
@@ -2262,7 +2267,8 @@ export class Light extends Object3D {
 	readonly unitScale = new Float64Array(1).fill(1);
 	/**
 	 * @internal The picture that `setImage` or `setMap` set and that is not written yet, if any, so
-	 * a task that writes it can tell whether a later call has replaced it.
+	 * a task that writes it can tell whether a later call has replaced it, and a copy of the light
+	 * can write it too.
 	 */
 	pendingImage: LightImagePixels | null = null;
 
@@ -2278,6 +2284,26 @@ export class Light extends Object3D {
 		twin.linear.set(this.linear);
 		twin.unitScale[0] = this.unitScale[0] as number;
 		return twin;
+	}
+
+	/**
+	 * @internal Gives `twin`, a copy of this light, the picture that this light shows: the engine
+	 * core copies a picture from pixels into a place of its own, and a picture that is not written
+	 * yet goes to the copy by the same path as this light's. A copy that finds no free place keeps
+	 * its color, and the next frame reports why, as for a new picture.
+	 */
+	protected copyImageTo(twin: Light): void {
+		const { scene } = this;
+		const { core } = scene;
+		const status = core.glue.copyLightImage(this.id, twin.id);
+		core.refresh();
+		// The error is built now, while the core still holds the call's code, and reported later.
+		if (status !== 0) scene.queueImage(Promise.reject(core.failure('clone', this.label)));
+		const image = this.pendingImage;
+		if (image) {
+			twin.pendingImage = image;
+			writeLightImage(twin, image, 'clone');
+		}
 	}
 
 	/** Sets the color. It allocates nothing, so a sketch can change the color in every frame. */
@@ -2512,8 +2538,11 @@ export class PointLight extends Light {
  * @category api/lights
  */
 export class SpotLight extends Light {
-	/** @internal The texture that `setMap` gave the light and that is not copied yet, so a later picture cancels it. */
-	pendingTexture: Texture | null = null;
+	/**
+	 * @internal The texture that the light's picture comes from, as `setMap` gave it, or null: a
+	 * later picture cancels its copy, and a copy of the light asks for it again.
+	 */
+	mapTexture: Texture | null = null;
 
 	/** Sets the distance in meters where the light ends, above 0. */
 	setRange(range: number): void {
@@ -2559,27 +2588,42 @@ export class SpotLight extends Light {
 		if (map instanceof Texture) {
 			checkMapTexture(call, map, this);
 			this.pendingImage = null;
-			this.pendingTexture = map;
+			this.mapTexture = map;
 			writeLightTexture(this, map, call);
 			return;
 		}
-		this.pendingTexture = null;
+		this.mapTexture = null;
 		if (map !== null && DEV) checkLightImage(call, map, this);
 		this.pendingImage = map;
 		writeLightImage(this, map, call);
 	}
 
-	/** @internal A copy starts without the picture, which `setMap` gives it. */
+	/**
+	 * @internal A copy shows the same picture. A picture from a texture comes from the texture
+	 * again, so a destroyed texture leaves the copy with its color alone, and the next frame
+	 * reports E1112.
+	 */
 	override twin(handle: number): Object3D {
 		const twin = super.twin(handle) as SpotLight;
-		twin.writeValue('twin', C.LIGHT_VALUE_IMAGE, 0);
+		this.copyImageTo(twin);
+		const texture = this.mapTexture;
+		if (texture?.live) {
+			twin.mapTexture = texture;
+			writeLightTexture(twin, texture, 'clone');
+		} else if (texture) {
+			const error = new EngineError(
+				'E1112',
+				`clone() copied ${this.describe()}, whose map comes from a texture that texture.destroy() destroyed, so the copy shows no picture. Give the copy a map with setMap.`,
+			);
+			this.scene.queueImage(Promise.reject(error));
+		}
 		return twin;
 	}
 
 	/** Removes the light at the next frame, and frees its picture's place. */
 	override destroy(): void {
 		this.pendingImage = null;
-		this.pendingTexture = null;
+		this.mapTexture = null;
 		if (this.id !== 0) this.scene.core.glue.removeLightImage(this.id);
 		super.destroy();
 	}
@@ -2671,10 +2715,10 @@ export class RectAreaLight extends Light {
 		writeLightImage(this, image, call);
 	}
 
-	/** @internal A copy starts without the picture, which `setImage` gives it. */
+	/** @internal A copy shows the same picture. */
 	override twin(handle: number): Object3D {
 		const twin = super.twin(handle) as RectAreaLight;
-		twin.writeValue('twin', C.LIGHT_VALUE_IMAGE, 0);
+		this.copyImageTo(twin);
 		return twin;
 	}
 
@@ -2689,7 +2733,7 @@ export class RectAreaLight extends Light {
 /**
  * Writes `image` into the light tables for `light`, or frees its place for `null`. The resampler
  * loads on first use, so a page that sets no picture downloads none of it. The light keeps the
- * pixels; a task writes them, which `imagesSettled` waits for.
+ * pixels until a task writes them, which `imagesSettled` waits for.
  */
 function writeLightImage(light: Light, image: LightImagePixels | null, call: string): void {
 	const { scene } = light;
@@ -2706,6 +2750,8 @@ function writeLightImage(light: Light, image: LightImagePixels | null, call: str
 			const at = core.checkGrowth(core.glue.lightImage(id, size), call, light.label);
 			prepareLightImage(image, core.view(Uint16Array, at, lightImageHalves(size)), size);
 			core.check(core.glue.finishLightImage(id), call, light.label, true);
+			// The core holds the picture now, and copies it for a copy of the light.
+			light.pendingImage = null;
 		}),
 	);
 }
@@ -2732,7 +2778,7 @@ function writeLightTexture(light: SpotLight, texture: Texture, call: string): vo
 	const id = light.id;
 	scene.queueImage(
 		import('./light-images').then(({ lightImageSize }) => {
-			if (light.id !== id || light.pendingTexture !== texture || !texture.live) return;
+			if (light.id !== id || light.mapTexture !== texture || !texture.live) return;
 			const size = lightImageSize(texture.width, texture.height);
 			core.check(core.glue.setLightMapTexture(id, texture.handle, size), call, light.label, true);
 		}),
@@ -4672,11 +4718,16 @@ export class Scene implements ViewHolder {
 
 	/**
 	 * Copies an object and every object below it, with their meshes, materials, lights, cameras
-	 * and settings, and returns the copy of the object. The copy has the same parent, so it starts
-	 * in the same place. The copies are created with one batch of commands. An animated object's
-	 * copy gets an animator of its own, with no clip playing, which moves the copies of its meshes.
-	 * Instance batches are not objects, so they are not copied. Throws E1102 when the scene or the
-	 * animation table has no room for the copies. Then no copy stays.
+	 * and settings, a mesh's draw range and a light's picture among them, and returns the copy of
+	 * the object. The copy has the same parent, so it starts in the same place. The copies are
+	 * created with one batch of commands. An animated object's copy gets an animator of its own,
+	 * with no clip playing, which moves the copies of its meshes. Instance batches are not objects,
+	 * so they are not copied. The handlers that `on` added and the animations that
+	 * `animateProperty` started stay with the source. Throws E1102 when the scene or the animation
+	 * table has no room for the copies. Then no copy stays. A light's copy that finds no free
+	 * place for its picture lights with its color alone, and the next frame reports E1501. A copy
+	 * of a spot light whose map comes from a destroyed texture keeps its color, and the next frame
+	 * reports E1112.
 	 */
 	clone<T extends Object3D>(object: T): T {
 		const call = 'clone';
@@ -4733,6 +4784,7 @@ export class Scene implements ViewHolder {
 				layers: each.layerMask,
 				renderOrder: mesh?.renderOrder ?? 0,
 				levelBias: mesh?.levelBias ?? 1,
+				drawRange: mesh && hasDrawRange(mesh) ? mesh.drawRange : undefined,
 				bounds,
 				source: each,
 			};
@@ -4758,11 +4810,12 @@ export class Scene implements ViewHolder {
 		const node = (k: number) => (k === 0 && root ? root : (nodes[k] as TemplateNode));
 		let records = 0;
 		for (let k = 0; k < count; k++) {
-			const { mesh, layers, renderOrder, levelBias } = node(k);
+			const { mesh, layers, renderOrder, levelBias, drawRange } = node(k);
 			records += 1 + (mesh ? 1 : 0) + (layers !== C.LAYERS_DEFAULT ? 1 : 0);
 			if (mesh && mesh.morphTargets > 0) records++;
 			if (renderOrder !== 0) records++;
 			if (levelBias !== 1) records++;
+			if (drawRange) records++;
 		}
 		let write = this.reserveCommands(records, call);
 		const { core } = this;
@@ -4803,6 +4856,11 @@ export class Scene implements ViewHolder {
 			if (n.levelBias !== 1) {
 				const bits = this.floatBits(n.levelBias);
 				this.writeCommand(write++, C.COMMAND_SET_LEVEL_BIAS, handle, bits, 0);
+			}
+			if (n.drawRange) {
+				const [start, end] = n.drawRange;
+				const from = this.floatBits(start);
+				this.writeCommand(write++, C.COMMAND_SET_DRAW_RANGE, handle, from, this.floatBits(end));
 			}
 			const object = this.makeObject(n, handle, call);
 			if (n.mesh && n.mesh.morphTargets > 0) {
@@ -4851,6 +4909,7 @@ export class Scene implements ViewHolder {
 		mesh.material = node.material;
 		mesh.renderOrder = node.renderOrder;
 		mesh.levelBias = node.levelBias;
+		if (node.drawRange) mesh.drawRange = node.drawRange;
 		return mesh;
 	}
 

@@ -87,6 +87,8 @@ turret?.rotateY(0.5);
 
 `scene.clone(object)` copies an object and every object below it, with their meshes, materials, lights, cameras and settings. The copy goes under the same parent, so it starts in the same place. It uses the same path as `instantiate`: one call and one batch of changes for the whole tree. Instance batches are not objects, so `clone` leaves them out.
 
+The settings include each mesh's draw range and each light's picture. A copied picture takes one of the places that [light pictures](lights.md#spot-light-maps) share. The handlers that `on` added and the animations that `scene.animateProperty` started stay with the source. A copy of a directional light names the source's object as its hero shadow, even when `clone` copies that object too.
+
 `scene.createInstances(prefab, count, options)` draws many copies of a model with instance batches, one for each mesh of the model. The batches share one set of rows, so each row places a whole copy. Write the returned batch's `positions`, `rotations` and `scales` as for a batch of one mesh.
 
 Each mesh keeps its place in the model. The model's lights are left out. A model with no meshes, or with instancing of its own, throws [E1417](../errors/E1417.md). Give `createInstances` one of its meshes and a material instead, from `prefab.find(name)`.
@@ -667,13 +669,14 @@ Every row of a batch shares the batch's layers, which the `layers` option and `s
 | [E1104](../errors/E1104.md) | A parent loop: `setParent` given the object itself or one of its descendants. A self-parent throws; a queued loop is skipped and logged. |
 | [E1108](../errors/E1108.md) | A number out of its range, such as a negative blend or intensity, or a box whose `min` is not below its `max`. Development builds throw it. |
 | [E1109](../errors/E1109.md) | The engine's memory cannot hold a growth. |
+| [E1112](../errors/E1112.md) | A `clone` of a spot light whose map comes from a texture that `texture.destroy()` destroyed. The copy keeps its color, and the next frame reports it. |
 | [E1203](../errors/E1203.md) | A number that is not finite. Development builds throw it. |
 | [E1213](../errors/E1213.md) | A value that a call does not take, such as a background option on the wrong kind of background, a value that is not an environment, a camera or rectangle that a view does not take, or a probe option that probes do not take. Development builds throw it. |
 | [E1222](../errors/E1222.md) | A light-probe texture that is not a 3D texture. |
 | [E1224](../errors/E1224.md) | The material override set to a sprite, point or line material. |
 | [E1417](../errors/E1417.md) | `createInstances(prefab, ...)` on a model with no meshes or with instancing of its own. |
 | [E1430](../errors/E1430.md) | Past the scene's limit of 16 reflection probes. |
-| [E1501](../errors/E1501.md) | Past the scene's limit of objects and instance rows, or of views. |
+| [E1501](../errors/E1501.md) | Past the scene's limit of objects and instance rows, or of views. A `clone` of a light whose picture finds no free place also reports it at the next frame, and the copy keeps its color. |
 
 ## Related pages
 

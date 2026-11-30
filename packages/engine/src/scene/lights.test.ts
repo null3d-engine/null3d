@@ -14,14 +14,18 @@ import type { CoreGlue } from '../shared/core';
 import { withCallValues } from './fake-call-values';
 import { CoreMemory } from './memory';
 import { type Light, Scene } from './scene';
+import { Texture, type Textures } from './textures';
 
 beforeEach(() => setErrorFixes(ERROR_FIXES));
 
 /** Scene slots of the fake core, and records of its command ring. */
 const CAPACITY = 31;
 const RING = 256;
-/** Where the fake core keeps its arrays in memory: each scene field, then the ring, then images. */
-const AT = { fields: 0, records: 8192, write: 12288, read: 12292, images: 16384 };
+/**
+ * Where the fake core keeps its arrays in memory: each scene field, then the ring, then the
+ * handles that a reserve of many objects gives, then images.
+ */
+const AT = { fields: 0, records: 8192, write: 12288, read: 12292, handles: 12800, images: 16384 };
 /** The frame that the fake scene says it runs. */
 const FRAME = 3;
 /** The layer in the light tables that the fake core gives the first image, plus one. */
@@ -49,14 +53,41 @@ function fakeCore() {
 	const images: number[] = [];
 	/** The texels across a side that the scene asked for each of those images. */
 	const sizes: number[] = [];
+	/** Each light row that the scene asked the core to copy a picture from, with the copy's row. */
+	const imageCopies: number[][] = [];
+	/** Each light row given a picture from a texture, with the texture's handle and the size. */
+	const textureMaps: number[][] = [];
+	/** What the next picture copy answers, and the error that it leaves for the scene to read. */
+	const failure = { copy: 0, code: 0, details: [0, 0] };
 	const glue = {
 		sceneCapacity: () => CAPACITY,
 		sceneArrays: (field: number) => AT.fields + field * 512,
 		commandRing: (field: number) => [AT.records, RING, AT.write, AT.read][field] as number,
 		reserveObject: () => ++slot,
+		reserveObjects: (count: number) => {
+			const handles = new Uint32Array(memory.buffer, AT.handles, count);
+			for (let k = 0; k < count; k++) handles[k] = ++slot;
+			return AT.handles;
+		},
 		createLight: (handle: number, kind: number) => {
 			rows.set(++row, { kind, handle, colors: [], values: [], hero: 0, live: true });
 			return row;
+		},
+		// As in the core, a copy takes the source's numbers but names none of its images.
+		copyLight: (light: number, handle: number) => {
+			const source = rows.get(light) as NonNullable<ReturnType<typeof rows.get>>;
+			const values = [...source.values];
+			values[C.LIGHT_VALUE_IMAGE] = 0;
+			rows.set(++row, { ...source, handle, colors: [...source.colors], values, live: true });
+			return row;
+		},
+		copyLightImage: (from: number, to: number) => {
+			imageCopies.push([from, to]);
+			return failure.copy;
+		},
+		setLightMapTexture: (light: number, texture: number, size: number) => {
+			textureMaps.push([light, texture, size]);
+			return 0;
 		},
 		destroyLight: (light: number) => {
 			(rows.get(light) as { live: boolean }).live = false;
@@ -91,8 +122,8 @@ function fakeCore() {
 			(rows.get(light) as { values: (number | undefined)[] }).values[C.LIGHT_VALUE_IMAGE] = 0;
 			return 0;
 		},
-		lastErrorCode: () => 0,
-		lastErrorDetail: () => 0,
+		lastErrorCode: () => failure.code,
+		lastErrorDetail: (index: number) => failure.details[index] ?? 0,
 	};
 	const core = new CoreMemory(withCallValues(glue, memory) as unknown as CoreGlue, memory);
 	const scene = new Scene(core, { frame: FRAME }, false);
@@ -117,7 +148,18 @@ function fakeCore() {
 		const [x, y, z, w] = rotation(light) as [number, number, number, number];
 		return new Vector3(0, 0, -1).applyQuaternion(new Quaternion(x, y, z, w)).toArray();
 	};
-	return { scene, commands, tableRow, rotation, pointing, images, sizes };
+	return {
+		scene,
+		commands,
+		tableRow,
+		rotation,
+		pointing,
+		images,
+		sizes,
+		imageCopies,
+		textureMaps,
+		failure,
+	};
 }
 
 /** The error that `call` throws. */
@@ -578,6 +620,100 @@ describe('light maps', () => {
 		for (const map of bad) {
 			expect(thrown(() => scene.createSpotLight({ range: 4, map })).code).toBe('E1108');
 		}
+	});
+});
+
+describe('copies of lights with pictures', () => {
+	/** A picture of 2 x 2 white pixels. */
+	const picture = () => ({ width: 2, height: 2, data: new Uint8Array(16).fill(255) });
+	/** A still texture of 4 x 4 texels with `handle` as the engine core's handle. */
+	const texture = (handle: number) =>
+		new Texture(handle, 4, 4, 1, 'rgba8unorm', 'srgb', 0, {
+			droppedLevelsOf: () => 0,
+			destroy: () => undefined,
+		} as unknown as Textures);
+
+	test('a copy shows the picture that its light shows, which the core copies', async () => {
+		const { scene, images, imageCopies } = fakeCore();
+		const spot = scene.createSpotLight({ range: 6, map: picture() });
+		const panel = scene.createRectAreaLight({ range: 4, image: picture() });
+		await scene.imagesSettled();
+		expect(images).toEqual([spot.id, panel.id]);
+		const spotCopy = scene.clone(spot);
+		const panelCopy = scene.clone(panel);
+		await scene.imagesSettled();
+		// The core holds both pictures, so each copy takes its own copy of the texels, and the
+		// sketch thread writes no picture again.
+		expect(imageCopies).toEqual([
+			[spot.id, spotCopy.id],
+			[panel.id, panelCopy.id],
+		]);
+		expect(images).toEqual([spot.id, panel.id]);
+		expect(scene.takeImageFailure()).toBeUndefined();
+	});
+
+	test('a picture that is not written yet goes to the copy too', async () => {
+		const { scene, images, imageCopies, tableRow } = fakeCore();
+		const spot = scene.createSpotLight({ range: 6, map: picture() });
+		const copy = scene.clone(spot);
+		await scene.imagesSettled();
+		expect(images).toEqual([spot.id, copy.id]);
+		expect(tableRow(copy).values[C.LIGHT_VALUE_IMAGE]).toBe(IMAGE_LAYER);
+		// Once written, the picture copies in the core alone.
+		const third = scene.clone(copy);
+		await scene.imagesSettled();
+		expect(images).toEqual([spot.id, copy.id]);
+		expect(imageCopies.at(-1)).toEqual([copy.id, third.id]);
+	});
+
+	test("a copy of a map from a texture asks for the texture's picture again", async () => {
+		const { scene, textureMaps } = fakeCore();
+		const spot = scene.createSpotLight({ range: 6, map: texture(9) });
+		await scene.imagesSettled();
+		const copy = scene.clone(spot);
+		await scene.imagesSettled();
+		expect(textureMaps).toEqual([
+			[spot.id, 9, 128],
+			[copy.id, 9, 128],
+		]);
+		// A map from pixels later leaves the texture behind, so a copy then takes the pixels.
+		spot.setMap(picture());
+		await scene.imagesSettled();
+		scene.clone(spot);
+		await scene.imagesSettled();
+		expect(textureMaps).toHaveLength(2);
+	});
+
+	test('a copy whose texture was destroyed keeps its color, and the next frame reports E1112', async () => {
+		const { scene, textureMaps } = fakeCore();
+		const map = texture(9);
+		const spot = scene.createSpotLight({ name: 'Lamp', range: 6, map });
+		await scene.imagesSettled();
+		map.destroy();
+		const copy = scene.clone(spot);
+		await scene.imagesSettled();
+		expect(textureMaps.map(([light]) => light)).toEqual([spot.id]);
+		const error = scene.takeImageFailure() as EngineError;
+		expect(error.message).toStartWith(
+			`E1112: clone() copied "Lamp" (slot ${spot.slot}), whose map comes from a texture that texture.destroy() destroyed, so the copy shows no picture.`,
+		);
+		expect(copy.id).not.toBe(0);
+	});
+
+	test('a copy past the places that pictures share keeps its color, and the next frame reports E1501', async () => {
+		const { scene, failure } = fakeCore();
+		const spot = scene.createSpotLight({ name: 'Lamp', range: 6, map: picture() });
+		await scene.imagesSettled();
+		Object.assign(failure, { copy: 1, code: 1501, details: [16, 32] });
+		const copy = scene.clone(spot);
+		await scene.imagesSettled();
+		const error = scene.takeImageFailure() as EngineError;
+		expect(error.message).toStartWith(
+			'E1501: clone() failed: all 32 places for light pictures are taken, and spot light maps and rectangle light pictures share them.',
+		);
+		// The copy stays: only its picture is missing.
+		expect(scene.find('Lamp')).toBe(spot);
+		expect(copy.id).not.toBe(0);
 	});
 });
 

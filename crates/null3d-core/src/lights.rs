@@ -688,14 +688,16 @@ impl LightTable {
     }
 
     /// Adds a light for the scene object `object` with the kind, colors and numbers of `light`, and
-    /// returns its row. It counts as created now, as for [`LightTable::create`]. Fails with
-    /// [`CoreError::InvalidHandle`] for a row that holds no light.
+    /// returns its row. It counts as created now, as for [`LightTable::create`]. The copy names no
+    /// image ([`value::IMAGE`] is 0): the image's place belongs to `light`, and the engine places
+    /// the copy's own. Fails with [`CoreError::InvalidHandle`] for a row that holds no light.
     pub fn duplicate(&mut self, light: u32, object: Handle) -> Result<u32, CoreError> {
         let source = *self.row(light)?;
         let row = self.create(object, source.kind)?;
         let copy = &mut self.rows[row as usize];
         copy.colors = source.colors;
         copy.values = source.values;
+        copy.values[value::IMAGE as usize] = 0.0;
         copy.hero = source.hero;
         Ok(row)
     }
@@ -1279,6 +1281,7 @@ mod tests {
             .unwrap();
         table.set_value(light, value::RANGE, 12.0).unwrap();
         table.set_value(light, value::PENUMBRA, 0.4).unwrap();
+        table.set_value(light, value::IMAGE, 5.0).unwrap();
         let copy = table.duplicate(light, Handle::new(9, 0)).unwrap();
         assert_ne!(copy, light);
         assert_eq!(table.kind(copy), kind::SPOT);
@@ -1286,6 +1289,9 @@ mod tests {
         assert_eq!(table.color(copy, color::MAIN).unwrap(), [0.1, 0.2, 0.3]);
         assert_eq!(table.value(copy, value::RANGE).unwrap(), 12.0);
         assert_eq!(table.value(copy, value::PENUMBRA).unwrap(), 0.4);
+        // The image's place belongs to the source, so the copy names none until it has its own.
+        assert_eq!(table.value(copy, value::IMAGE).unwrap(), 0.0);
+        assert_eq!(table.value(light, value::IMAGE).unwrap(), 5.0);
         assert_eq!(
             table.duplicate(7, Handle::new(9, 0)),
             Err(CoreError::InvalidHandle { raw: 7 })
