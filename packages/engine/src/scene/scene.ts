@@ -5190,8 +5190,8 @@ export class Scene implements ViewHolder {
 	 * views draw them in their own transparent pass. The band and order place a blended draw among
 	 * the pass's objects. The adapter records in the main view alone, so a description with
 	 * another view throws E1223. The draw binds no scene resource from the description, so a
-	 * description that names a read throws E1223 too: a blended draw reads the opaque scene's
-	 * depth through its material's `sceneInputs: ['sceneDepth']`. The description's `writes`,
+	 * description that names a read or a write throws E1223 too: a blended draw reads the opaque
+	 * scene's depth through its material's `sceneInputs: ['sceneDepth']`. The description's
 	 * `outputs` and `provides` stay with the feature registry.
 	 *
 	 * Throws E1223 for a description that is not a draw the adapter can place, E1215, E1216 and
@@ -5272,9 +5272,9 @@ export class Scene implements ViewHolder {
 	 * draw each frame. WebGL2 has no compute, so the page sets the instances and the count on the
 	 * CPU, which draws the same picture.
 	 *
-	 * The description names the frame point `'opaque'` and the main view alone, and reads no scene
-	 * resource. The draw is unculled: the add-on's own cull or count decides what draws. The first
-	 * call downloads the adapter.
+	 * The description names the frame point `'opaque'` and the main view alone, and reads and writes
+	 * no scene resource. The draw is unculled: the add-on's own cull or count decides what draws. The
+	 * first call downloads the adapter.
 	 *
 	 * Throws E1223 for a description that the adapter cannot place or a capacity that it cannot
 	 * take, E1215, E1216 and E1217 for WGSL and values that `materials.shader` refuses, E1206 for
@@ -5884,14 +5884,14 @@ export class Scene implements ViewHolder {
 	 * as an aurora, a second layer of clouds or a space backdrop. The description is a feature
 	 * description ([Add-on feature descriptions](../features.md)): it names the feature and
 	 * records at the background point, as a draw, provides the sky, draws in the main view, the
-	 * scene passes and the reflections, and reads no scene resource. The layer's WGSL, compiled by
-	 * the null3D Vite plugin, declares `fn skyLayer(input: SkyLayerInput) -> SkyLayer`. The engine
-	 * gives it the fragment's direction in the world, the core sky's cloud coverage, density,
-	 * elevation and scale, the sketch time and the share of the sun that the layer hides, and it
-	 * blends what the layer returns over the sky by the layer's coverage and opacity. A layer that
-	 * hides part of the sun also dims the disc and glow that the core sky draws, through `sun`. The
-	 * layer draws in the main view, in scene passes and in reflections, and draws nothing where the
-	 * background draws nothing, as in a debug view. A second call replaces the layer.
+	 * scene passes and the reflections, and reads and writes no scene resource. The layer's WGSL,
+	 * compiled by the null3D Vite plugin, declares `fn skyLayer(input: SkyLayerInput) -> SkyLayer`.
+	 * The engine gives it the fragment's direction in the world, the core sky's cloud coverage,
+	 * density, elevation and scale, the sketch time and the share of the sun that the layer hides,
+	 * and it blends what the layer returns over the sky by the layer's coverage and opacity. A layer
+	 * that hides part of the sun also dims the disc and glow that the core sky draws, through `sun`.
+	 * The layer draws in the main view, in scene passes and in reflections, and draws nothing where
+	 * the background draws nothing, as in a debug view. A second call replaces the layer.
 	 *
 	 * Throws E1223 for a description that the engine cannot place, E1215 for WGSL that the plugin
 	 * did not compile as a sky layer, E1203 for a number that is not finite, and E1108 for a number
