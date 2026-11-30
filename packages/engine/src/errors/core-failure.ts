@@ -54,7 +54,8 @@ const RENDER_LIMITS: Record<number, string | ((value: string) => string)> = {
 		`the skinned meshes fill more than ${pages} mesh pages, the most that GPU skinning reads`,
 	14: (views) =>
 		`the frame draws ${views} views, the camera's included, which is the most it draws`,
-	16: (lights) => `${lights} rectangle lights already show images, the most that can at once`,
+	16: (lights) =>
+		`all ${lights} places for light pictures are taken, and spot light maps and rectangle light pictures share them`,
 	// The ceiling is `MAX_ATLAS_BYTES` in crates/null3d-render/src/shadow_tiles.rs.
 	18: (megabytes) =>
 		`the shadow atlas would need ${megabytes} MB, more than the 1,024 MB it may take; name a smaller heroTileSize or fewer shadowTiles`,

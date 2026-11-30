@@ -38,6 +38,8 @@ export interface TemplateNode {
 	renderOrder: number;
 	/** The bias of the threshold that picks the mesh's levels of detail, 1 for none. */
 	levelBias: number;
+	/** The distances between which the mesh draws, when they are not 0 and infinity. */
+	drawRange?: readonly [number, number] | undefined;
 	/** The center and radius of the object's own bounds, which `FLAG_CUSTOM_BOUNDS` turns on. */
 	bounds?: ArrayLike<number>;
 	light?: LightTemplate;

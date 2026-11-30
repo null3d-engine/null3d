@@ -87,6 +87,8 @@ turret?.rotateY(0.5);
 
 `scene.clone(object)` copies an object and every object below it, with their meshes, materials, lights, cameras and settings. The copy goes under the same parent, so it starts in the same place. It uses the same path as `instantiate`: one call and one batch of changes for the whole tree. Instance batches are not objects, so `clone` leaves them out.
 
+The settings include each mesh's draw range and each light's picture. A copied picture takes one of the places that [light pictures](lights.md#spot-light-maps) share. The handlers that `on` added and the animations that `scene.animateProperty` started stay with the source.
+
 `scene.createInstances(prefab, count, options)` draws many copies of a model with instance batches, one for each mesh of the model. The batches share one set of rows, so each row places a whole copy. Write the returned batch's `positions`, `rotations` and `scales` as for a batch of one mesh.
 
 Each mesh keeps its place in the model. The model's lights are left out. A model with no meshes, or with instancing of its own, throws [E1417](../errors/E1417.md). Give `createInstances` one of its meshes and a material instead, from `prefab.find(name)`.

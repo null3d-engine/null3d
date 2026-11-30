@@ -621,7 +621,7 @@ const DOCS = {
 			'The scene needs more room than the renderer has. The message names the full part, such as the material table, the texture table, the culling pass or the shadow atlas. A frame that fails draws nothing, and the canvas keeps the last whole frame.',
 		example: 'E1501: materials.standard() failed: the material table is full.',
 		details:
-			"| Full part | Limit |\n| --- | --- |\n| Material table | The message says it is full. |\n| Draw list | The megabytes that its commands may take, which it reaches only when memory runs out. |\n| Culling pass | 2,097,152 objects and instance rows on WebGPU, and more on devices with larger GPU buffers. On WebGL2 the number follows the largest texture. `engine.capabilities.maxInstances` gives the device's number. |\n| Skinning on WebGPU | 8 GPU buffers, 1 GiB in all on most devices, and 32 mesh pages. |\n| Views | 32, the camera's included. |\n| Shadow atlas | 1,024 MB. |\n| Texture table | The message says it is full. |\n| Upload space | The room that the frame sets aside. |\n| One GPU buffer | The bytes that one GPU buffer may take on the device. |\n| Rectangle lights | The most lights that show images at once. |\n| Light image size | The texels a side that an image takes. |",
+			"| Full part | Limit |\n| --- | --- |\n| Material table | The message says it is full. |\n| Draw list | The megabytes that its commands may take, which it reaches only when memory runs out. |\n| Culling pass | 2,097,152 objects and instance rows on WebGPU, and more on devices with larger GPU buffers. On WebGL2 the number follows the largest texture. `engine.capabilities.maxInstances` gives the device's number. |\n| Skinning on WebGPU | 8 GPU buffers, 1 GiB in all on most devices, and 32 mesh pages. |\n| Views | 32, the camera's included. |\n| Shadow atlas | 1,024 MB. |\n| Texture table | The message says it is full. |\n| Upload space | The room that the frame sets aside. |\n| One GPU buffer | The bytes that one GPU buffer may take on the device. |\n| Light pictures | 32 lights at once. Spot light maps and rectangle light pictures share those places, and so do their copies. |\n| Light image size | The texels a side that an image takes. |",
 		detailsSummary: 'each full part and its limit',
 		fixCases: [
 			'For the culling pass: every row of a batch counts toward the limit, active or not, so size each batch for the rows it uses.',
@@ -630,7 +630,7 @@ const DOCS = {
 			'For the views: destroy views that no longer draw.',
 			'For the texture table: use fewer textures, and share them.',
 			'For the upload space, the draw list or one GPU buffer: make that part smaller. The message gives the megabytes or bytes that it may take.',
-			'For rectangle lights or a light image: show images on fewer lights, or use a smaller image.',
+			'For the light pictures: give pictures to fewer spot and rectangle lights, since both kinds share the places. For a light image size: use a smaller image.',
 		],
 	},
 	E1502: {

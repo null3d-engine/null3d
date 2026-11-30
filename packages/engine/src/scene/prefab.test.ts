@@ -465,6 +465,39 @@ describe('scene.clone', () => {
 		expect(wheelCopy & SLOT_MASK).not.toBe(wheel.slot);
 	});
 
+	test("a copy keeps each mesh's draw range, so it draws over the same distances", () => {
+		const { core, scene, take } = fakeCore();
+		const mesh = new MeshGeometry(3, 1, core);
+		const paint = new Material(2, core, 'materials.standard.set');
+		const tree = scene.createGroup({ name: 'tree' });
+		const crown = scene.createMesh({ name: 'crown', mesh, material: paint, parent: tree });
+		const trunk = scene.createMesh({ name: 'trunk', mesh, material: paint, parent: tree });
+		crown.setDrawRange(5, 40);
+		trunk.setDrawRange(12, 300);
+		const plain = scene.createMesh({ mesh, material: paint, parent: tree });
+		take();
+		/** The 32-bit float bits of `value`, as a command record carries them. */
+		const bits = (value: number) => new Uint32Array(new Float32Array([value]).buffer)[0] as number;
+		/** The copy's three meshes, in the order of the source's. */
+		const meshesOf = (group: Group) => [...(group.childObjects ?? [])] as [Mesh, Mesh, Mesh];
+		const copy = scene.clone(tree);
+		const [crownCopy, trunkCopy, plainCopy] = meshesOf(copy);
+		const ranges = take().filter((record) => record[0] === C.COMMAND_SET_DRAW_RANGE);
+		// The mesh that draws at every distance needs no record.
+		expect(ranges).toEqual([
+			[C.COMMAND_SET_DRAW_RANGE, crownCopy.handle, bits(5), bits(40)],
+			[C.COMMAND_SET_DRAW_RANGE, trunkCopy.handle, bits(12), bits(300)],
+		]);
+		expect(crownCopy.drawRange).toEqual([5, 40]);
+		expect(plainCopy.drawRange).toEqual(plain.drawRange);
+		// A copy of the copy keeps the range too.
+		const [crownAgain, trunkAgain] = meshesOf(scene.clone(copy));
+		expect(take().filter((record) => record[0] === C.COMMAND_SET_DRAW_RANGE)).toEqual([
+			[C.COMMAND_SET_DRAW_RANGE, crownAgain.handle, bits(5), bits(40)],
+			[C.COMMAND_SET_DRAW_RANGE, trunkAgain.handle, bits(12), bits(300)],
+		]);
+	});
+
 	test('an object whose parent was destroyed is a root, so a clone of the parent leaves it out', () => {
 		const { scene, take } = fakeCore();
 		const top = scene.createGroup();

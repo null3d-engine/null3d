@@ -63,6 +63,12 @@ describe('failures of calls', () => {
 		);
 	});
 
+	test('name both kinds of light whose pictures share the places of the light tables', () => {
+		expect(detail(coreFailure(failedCore(1501, 16, 32), 'setMap'))).toBe(
+			'E1501: setMap() failed: all 32 places for light pictures are taken, and spot light maps and rectangle light pictures share them.',
+		);
+	});
+
 	test('name a draw that arrived after the first frame on a device that draws directly', () => {
 		expect(detail(coreFailure(failedCore(1506), 'the frame'))).toBe(
 			'E1506: the frame failed: a draw whose instance count the GPU writes arrived after the first frame, and this device draws directly.',
