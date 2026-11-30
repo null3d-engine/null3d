@@ -1071,10 +1071,10 @@ export function shotIdOf(target: string): string | undefined {
 
 /**
  * The paragraph that a page shows under a picture, which the website draws as the picture's
- * caption: the first block of text after the picture's line, up to a blank line. It gives the line
- * of the paragraph, or undefined when no text follows the picture.
+ * caption: the first block of text after the picture's line, up to a blank line, or undefined when
+ * no text follows the picture.
  */
-function captionAfter(text: string, imageEnd: number): { line: number; text: string } | undefined {
+function captionAfter(text: string, imageEnd: number): string | undefined {
 	const first = text.indexOf('\n', imageEnd);
 	let at = first < 0 ? text.length : first + 1;
 	while (at < text.length) {
@@ -1091,14 +1091,12 @@ function captionAfter(text: string, imageEnd: number): { line: number; text: str
 		if (text.slice(end, lineEnd).trim() === '') break;
 		end = lineEnd + 1;
 	}
-	const line = text.slice(0, at).split('\n').length;
-	const caption = text
+	return text
 		.slice(at, end)
 		.split('\n')
 		.map((part) => part.trim())
 		.join(' ')
 		.trim();
-	return { line, text: caption };
 }
 
 /**
@@ -1137,9 +1135,9 @@ export function pageShotProblems(
 				problems.push(
 					`${path}:${imageLine}: shows ${SHOTS_DIR}/${id}.webp with no paragraph after it; the paragraph under a picture is its caption, and it must equal the entry's caption in ${SHOTS_FILE}`,
 				);
-			else if (caption.text !== entry.caption)
+			else if (caption !== entry.caption)
 				problems.push(
-					`${path}:${imageLine}: the paragraph after ${SHOTS_DIR}/${id}.webp is not its entry's caption in ${SHOTS_FILE}: "${caption.text}" against "${entry.caption}"`,
+					`${path}:${imageLine}: the paragraph after ${SHOTS_DIR}/${id}.webp is not its entry's caption in ${SHOTS_FILE}: "${caption}" against "${entry.caption}"`,
 				);
 		}
 	}
