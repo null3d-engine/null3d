@@ -530,7 +530,9 @@ console.log(render.dumpGraph());
 | [E1101](../errors/E1101.md) | A call on a pass that `render.removePass` removed. |
 | [E1420](../errors/E1420.md) | A `render.readPass` after the engine stopped, or one that waits when it stops. |
 
-The causes of E1220 follow. Development builds alone check the options of scene, reflection and full-screen passes, so test a pass in a development build. Every build checks the names, the pass count and the compute pass rules.
+Development builds alone check the options of scene, reflection and full-screen passes, and the option names, `name` and `every` of a compute pass. So test a pass in a development build. Every build checks the names that passes write, the pass count, and a compute pass's size, `values`, `textures` and buffers. On WebGPU it also checks the compute shader's options, and on WebGL2 the fallback and the layer count.
+
+The causes of E1220:
 
 - **Any pass:** a `writes` or `name` that another pass has, or a 32nd pass. Both a `size` and a `scale`.
 - **Scene passes:** a scene pass with neither a `size` nor a `scale`.

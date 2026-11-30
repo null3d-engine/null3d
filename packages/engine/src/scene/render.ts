@@ -524,13 +524,13 @@ export class Render {
 	 *
 	 * Throws E1220 for options it does not take, a name that a live pass writes already, or the
 	 * 32nd live pass. Development builds alone check the options of scene, reflection and
-	 * full-screen passes; every build checks the names, the pass count and a compute pass's
-	 * options. Throws E1501 when the scene has no free view for the pass. Throws E1215 for
-	 * full-screen WGSL that the plugin did not compile as an effect, and E1216 for a wrong uniform
-	 * or texture. Throws the render graph's code when the
-	 * pass does not fit the graph: E1502 for a texture in `reads` that no pass writes, E1503 for a
-	 * name that the engine's own passes write, E1504 for passes that read each other's textures,
-	 * and E1505 for targets that one render pass cannot hold.
+	 * full-screen passes, and a compute pass's option names. Every build checks the names that
+	 * passes write, the pass count, and the compute pass rules that its GPU path runs. Throws E1501
+	 * when the scene has no free view for the pass. Throws E1215 for full-screen WGSL that the
+	 * plugin did not compile as an effect, and E1216 for a wrong uniform or texture. Throws the
+	 * render graph's code when the pass does not fit the graph: E1502 for a texture in `reads` that
+	 * no pass writes, E1503 for a name that the engine's own passes write, E1504 for passes that
+	 * read each other's textures, and E1505 for targets that one render pass cannot hold.
 	 */
 	addPass<const Wgsl extends string | CompiledWgsl>(options: RenderPassOptions<Wgsl>): RenderPass {
 		const call = 'render.addPass';
