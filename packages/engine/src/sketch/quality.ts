@@ -122,7 +122,10 @@ export interface QualityGovernor {
 	 * `settings.followMovingCasters` is false, the governor takes no such step.
 	 */
 	readonly farCascadeInterval: number;
-	/** The shadow filter that shadows draw with now: `settings.shadowFilter`, or 3 after the last step. */
+	/**
+	 * The shadow filter that shadows draw with now: `settings.shadowFilter`, or 3 after the last of
+	 * the shadow steps.
+	 */
 	readonly shadowFilter: 3 | 5;
 	/**
 	 * The texels on the short side of bloom's largest level now: `settings.bloomSize`, or half as
@@ -144,22 +147,22 @@ export interface QualityGovernor {
 	readonly ssrScale: number;
 	/**
 	 * The steps of each search for the sun's contact shadows now: `settings.contactShadowSteps`, or
-	 * the fewest after the governor's last step.
+	 * the fewest after the governor's step that follows the reflections' step.
 	 */
 	readonly contactShadowSteps: number;
 	/**
 	 * The frames between two updates of a far character's pose now. It is
-	 * `settings.farAnimationInterval`, or up to twice as long for each of the governor's last
-	 * steps, at most every 4th frame. Give it to `animator.setUpdateInterval` for the characters
-	 * that the camera sees from far.
+	 * `settings.farAnimationInterval`, or up to twice as long for each of the governor's steps after
+	 * the contact shadows' step, at most every 4th frame. Give it to `animator.setUpdateInterval`
+	 * for the characters that the camera sees from far.
 	 */
 	readonly farAnimationInterval: number;
 	/**
 	 * True while the lowest quality tier applies: the render scale's floor has fallen to a third,
-	 * the sun's cast shadows and bloom are off, reflections draw at a quarter of the render size, and
-	 * WebGL2 draws no depth prepass. The governor enters the tier when the scale has held at the
-	 * preset's floor through its sustained window and the frames still miss. It leaves the tier
-	 * when the frames keep room through the window that raises a step.
+	 * the sun's cast shadows are off, `settings.bloom` is false, reflections draw at a quarter of
+	 * the render size, and WebGL2 draws no depth prepass. The governor enters the tier when the
+	 * scale has held at the preset's floor through its sustained window and the frames still miss.
+	 * It leaves the tier when the frames keep room through the window that raises a step.
 	 */
 	readonly lowest: boolean;
 }

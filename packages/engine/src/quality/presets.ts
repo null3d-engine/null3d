@@ -632,7 +632,6 @@ export interface QualitySettings {
 	 */
 	dofSamples: 0 | 16 | 22 | 43 | 71;
 	/**
-	/**
 	 * The taps of each step of the subsurface blur, which spreads the light under the surface of
 	 * materials with a `subsurfaceRadius`, such as skin: 11, 17 or 25, or 0, which draws no blur.
 	 * More taps spread a wide blur more smoothly and cost more. High takes 17 and Ultra 25; Low and
@@ -655,10 +654,10 @@ export interface QualitySettings {
 	 */
 	ssrSteps: 16 | 24 | 32 | 48 | 64;
 	/**
-	 * The rays that each texel of screen-space bounce light casts: 0, 4, 8 or 16. 0 draws no bounce
-	 * light, which leaves the environment's indirect light alone. Each ray marches through the
-	 * depth that the frame saw and takes the light that the frame before showed where it lands, so
-	 * more rays make the light smoother and cost more. It changes during play.
+	 * The samples that each texel of screen-space bounce light takes: 0, 4, 8 or 16. 0 draws no
+	 * bounce light, which leaves the environment's indirect light alone. Each sample takes the light
+	 * that the frame before showed at a screen texel near the surface, so more samples make the
+	 * light smoother and cost more. It changes during play.
 	 */
 	bounceRays: 0 | 4 | 8 | 16;
 	/**
@@ -760,9 +759,10 @@ export interface QualitySettings {
 	governor: boolean;
 	/**
 	 * Whether the governor may raise `lodThreshold` as one of its steps, trading model detail for
-	 * frames. True does, up to four doublings while a mesh has levels of detail. False leaves every
-	 * model's level where its distance puts it, while the governor's other steps still run, so a
-	 * model stays whole near the camera on a slow device. It changes during play.
+	 * frames. True does, up to two doublings (four times the setting) while a mesh has levels of
+	 * detail. False leaves every model's level where its distance puts it, while the governor's
+	 * other steps still run, so a model stays whole near the camera on a slow device. It changes
+	 * during play.
 	 */
 	governorLevels: boolean;
 	/**
@@ -835,8 +835,9 @@ export interface QualitySettings {
 	 * play turns the extra passes off while they hide too little or make the GPU's frame longer,
 	 * and on again when they pay. High and Ultra turn it on for desktops, and phones and tablets
 	 * keep it off unless the page asks for it. The page's `gpuOcclusion` option of `createEngine`
-	 * sets it, and `set` does not take it. It is always false on WebGL2, and when the depth prepass
-	 * is on.
+	 * sets it, and `set` does not take it. It is always false on WebGL2. On an Apple GPU in WebKit, a
+	 * start-up probe may pick direct draws, where the GPU does not cull, so the setting has no effect
+	 * there even while it reads true.
 	 */
 	gpuOcclusion: boolean;
 	/**

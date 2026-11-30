@@ -34,8 +34,9 @@ struct Settings {
     corners: vec4f,
     /// xy: the depth copy's size in pixels. zw: the size of the steps' targets.
     extents: vec4f,
-    /// x: the rays of each texel. y: the steps of each ray's march. z: the most distance of a ray,
-    /// in meters. w: how far behind a surface a ray may pass and still hit it, in meters.
+    /// x: the samples of each texel. y: the radius of the disk that they sample, in texels of the
+    /// steps. z: the farthest that a sampled surface may lie, in meters. w: how near the texel a
+    /// sampled surface must lie to send nothing, in meters.
     ray: vec4f,
     /// x: the share of the screen over which the light fades toward its edges. y: the denoise's
     /// radius in texels of the steps. z: the share of a tap's weight that its depth keeps, w: the
