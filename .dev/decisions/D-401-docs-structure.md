@@ -1,6 +1,6 @@
 # D-401: Docs structure: areas, groups, stable page IDs and technical details blocks
 
-Status: decided by the owner. Built: the area order, the groups and the inventory of every page in the navigation. Also built: the generated navigation, the moves file, and the rule and check for technical details blocks. Pending: the blocks themselves, area by area, with each page's links to its source code. Also pending: the new groups, the facts that move to their owner pages, and the four splits, last.
+Status: decided by the owner. Built: the area order, the groups and the inventory of every page in the navigation. Also built: the generated navigation, the moves file, and the rule and check for technical details blocks. Pending: the blocks themselves, area by area, with each page's links to its source code. Also pending: the facts that move to their owner pages, and the four splits, last.
 
 Summary: The docs keep every page ID and add a group level to four areas: getting started, concepts, guides and the API. Areas run from learning to reference, and the generator writes the website's navigation from one inventory. Dense detail moves into collapsible technical details blocks before any large page splits.
 
