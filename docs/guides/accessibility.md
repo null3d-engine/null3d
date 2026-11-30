@@ -47,7 +47,9 @@ The [input demo](https://github.com/null3d-engine/null3d/tree/main/examples/inpu
 
 ## Motion
 
-Some users get dizzy or sick from motion on screen, so their system asks every page for less of it. In the sketch, `preferences.reducedMotion` is true while it does. In hold mode it is always false, so a held frame is the same on every machine. The callback `preferences.onChange` runs a handler at the start of the first frame after the setting changes:
+Some users get dizzy or sick from motion on screen, so their system asks every page for less of it. In the sketch, `preferences.reducedMotion` is true while it does. In hold mode it is always false, so a held frame is the same on every machine.
+
+`preferences.onChange` calls a handler at the start of the first frame after the setting changes:
 
 ```ts
 export default defineSketch(({ scene, geometry, materials, preferences }) => {
