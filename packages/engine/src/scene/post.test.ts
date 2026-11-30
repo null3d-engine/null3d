@@ -523,16 +523,16 @@ describe('post.set', () => {
 	it('keeps each temporal anti-aliasing setting that a call leaves out, and turns it on with the values it had', () => {
 		const { post: output, taas } = post();
 		output.set({ taa: { feedback: 0.95, phone: true } });
-		output.set({ taa: { jitter: false, reactive: 'alpha' } });
+		output.set({ taa: { jitter: false, reactive: 'alpha', exposure: false } });
 		output.set({ taa: {} });
 		output.set({ taa: false });
 		output.set({ taa: true });
 		expect(taas).toEqual([
 			[950, true, true, 3, true],
-			[950, false, true, 1, true],
-			[950, false, true, 1, true],
-			[0, false, true, 1, true],
-			[950, false, true, 1, true],
+			[950, false, true, 1, false],
+			[950, false, true, 1, false],
+			[0, false, true, 1, false],
+			[950, false, true, 1, false],
 		]);
 	});
 
