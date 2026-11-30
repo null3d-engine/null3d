@@ -102,6 +102,15 @@ export function selfRepoPath(url: string): string | null {
 }
 
 const OWN_REPO_URL = 'https://github.com/null3d-engine/null3d';
+const MAIN_BLOB_URL = `${OWN_REPO_URL}/blob/main`;
+
+/**
+ * A Markdown link to a repository file on main, beside the fact that the file backs. A file that
+ * git does not keep has no main copy, so its caller leaves the link out.
+ */
+export function sourceLink(path: string): string {
+	return `[${path}](${MAIN_BLOB_URL}/${path})`;
+}
 
 /**
  * True for this repository's own pages on GitHub, such as its issues and CI badges. They depend

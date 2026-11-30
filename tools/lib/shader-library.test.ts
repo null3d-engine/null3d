@@ -46,6 +46,7 @@ describe('parseModule', () => {
 		const module = parseModule('demo', 'lib/demo.wgsl', MODULE, problems);
 		expect(problems).toEqual([]);
 		expect(module.name).toBe('null3d::demo');
+		expect(module.path).toBe('lib/demo.wgsl');
 		expect(module.summary).toBe('Demo helpers: one of each kind of item. A second sentence.');
 		expect(module.items.map((item) => [item.kind, item.name, item.doc])).toEqual([
 			['const', 'ANSWER', 'The answer.'],
@@ -109,6 +110,9 @@ describe('libraryPage', () => {
 			'| [`null3d::demo`](#null3ddemo) | Demo helpers: one of each kind of item. |',
 		);
 		expect(page).toContain('## `null3d::demo`');
+		expect(page).toContain(
+			'Source: [lib/demo.wgsl](https://github.com/null3d-engine/null3d/blob/main/lib/demo.wgsl).',
+		);
 		expect(page).toContain('### `add`\n\n```wgsl\nfn add(p: Pair, scale: f32) -> f32\n```');
 		expect(page).toContain('- `first`: The first value.');
 		expect(page).not.toContain('section comment');

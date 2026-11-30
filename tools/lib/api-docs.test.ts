@@ -129,6 +129,7 @@ export const NOT_A_FUNCTION = 1;
 const INDEX = `export { Base, Child, Holder, undocumented } from './parts';
 export type { Code, Long, Options, Tooling } from './parts';
 export type { Pair } from './pair';
+export type { ShaderFeature } from './generated/shader-features';
 
 /**
  * Pair helpers.
@@ -148,6 +149,8 @@ const root = fixture({
 	'packages/engine/src/helpers.ts': HELPERS,
 	'packages/engine/src/pair.ts':
 		'/**\n * Two numbers.\n *\n * @category api/math\n */\nexport type Pair = { [index: number]: number };\n',
+	'packages/engine/src/generated/shader-features.ts':
+		'/**\n * A shader feature, from a build.\n *\n * @category api/engine\n */\nexport type ShaderFeature = string;\n',
 });
 const api = readApi(root);
 const named = (name: string) => api.symbols.find((s) => s.name === name) as ApiSymbol;
@@ -167,6 +170,12 @@ describe('readApi', () => {
 
 	it("leaves out the members of the engine's own contracts", () => {
 		expect(named('Holder').members.map((m) => m.name)).toEqual(['keep']);
+	});
+
+	it('gives each export its declaring file, but no link for a built file', () => {
+		expect(named('Child').source).toBe('packages/engine/src/parts.ts');
+		expect(named('pair').source).toBe('packages/engine/src/helpers.ts');
+		expect(named('ShaderFeature').source).toBeUndefined();
 	});
 
 	it('prints member types as the source declares them, on one line', () => {
@@ -278,19 +287,28 @@ export function takeHidden(hidden: Hidden): Hidden {
 describe('renderSymbol', () => {
 	it('renders a class with its base and a table of members, with pipes escaped', () => {
 		const text = renderSymbol(named('Child'));
-		expect(text).toStartWith('### `Child`\n\nClass `Child`, which extends `Base`.\n\nA child.');
+		expect(text).toStartWith(
+			'### `Child`\n\nSource: [packages/engine/src/parts.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/parts.ts).\n\nClass `Child`, which extends `Base`.\n\nA child.',
+		);
 		expect(text).toContain("| `move(x: number, order: 'a' \\| 'b' = 'a'): void` | Moves it. |");
 	});
 
 	it('renders a namespace with a table of its functions', () => {
 		const text = renderSymbol(named('pair'));
-		expect(text).toStartWith('### `pair`\n\nNamespace `pair`.\n\nPair helpers.');
+		expect(text).toStartWith(
+			'### `pair`\n\nSource: [packages/engine/src/helpers.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/helpers.ts).\n\nNamespace `pair`.\n\nPair helpers.',
+		);
 		expect(text).toContain('| `add<T extends Pair>(out: T, a: Pair, b: Pair): T` | Adds two pairs');
 	});
 
 	it('renders a type with its declaration', () => {
 		expect(renderSymbol(named('Code'))).toBe(
-			"### `Code`\n\n```ts\ntype Code = 'alpha' | 'beta';\n```\n\nA code.",
+			"### `Code`\n\nSource: [packages/engine/src/parts.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/parts.ts).\n\n```ts\ntype Code = 'alpha' | 'beta';\n```\n\nA code.",
 		);
+	});
+
+	it('leaves out the source link of a declaration that only a build writes', () => {
+		const text = renderSymbol(named('ShaderFeature'));
+		expect(text).not.toContain('Source:');
 	});
 });
