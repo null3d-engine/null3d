@@ -611,7 +611,7 @@ const water = materials.unlit({ map: textures.fromPass(field) });
 | E1213 | A ninth effect, or a `bloomLevel` missing from an effect whose WGSL calls `effectBloom`. |
 | E1203 | An `order` that is not a number. |
 | E1101 | `setEffectUniform` on an effect that `removeEffect` removed, or a call on a render pass that `render.removePass` removed. |
-| E1220 | Options that `render.addPass` does not take, such as a reflection's plane without a point, a full-screen pass with both a `size` and a `scale`, or a texture name that another pass writes. |
+| E1220 | Options that `render.addPass` does not take, such as a reflection's plane without a point, a full-screen pass with both a `size` and a `scale`, or a texture name that another pass writes. Development builds alone check the options of scene, reflection and full-screen passes, so test a pass in a development build. |
 | E1502 | A name in `reads` that no pass writes. |
 | E1503 | A `writes` name that the engine's own passes write, such as `sceneColor`. |
 | E1504 | A pass that reads its own texture, or passes that read each other's textures. |

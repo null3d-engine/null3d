@@ -733,7 +733,7 @@ const waves = render.addPass({
   }),
   wgsl: spectrumWgsl,                // a whole shader with @compute; group 0 binding 0 is its block, binding 1 its texture_storage_2d_array
   format: 'rgba16float',             // or 'r32float' | 'rgba8unorm'
-  workgroupSize: [8, 8, 1],          // the shader's @workgroup_size by default
+  workgroupSize: [8, 8, 1],          // the shader's @workgroup_size by default; at most 128 invocations
   dispatch: 'writes',                // or counts along each axis
   values: [time],                    // up to 32 numbers, read as eight vec4f in the block
   textures: [textures.fromPass(half)],          // group 1, in map-slot order
@@ -748,7 +748,7 @@ render.resetPass(waves);                // the next frame clears both states
 const surface = materials.unlit({ map: textures.fromPass(waves) });  // reads the newest state
 const { data, width, height, frames } = await render.readPass(waves, {
   x: 0, y: 0, width: 8, height: 8,      // at most 64 each way; layer: the newest state by default
-});                                     // four floats for each texel, top row first, a few frames later
+});                                     // four floats for each texel, from the row the compute form writes at index 0, a few frames later
 ```
 
 - A pass runs only while a texture shows it or another pass or effect reads it. Scene and reflection passes draw the sun, its shadows, the ambient and environment light and fog. They draw the point and spot lights their view sees, and the scene's background; a scene pass with `clearColor` shows that color instead. A light that only the pass sees casts no shadow there. No pass draws ambient occlusion.

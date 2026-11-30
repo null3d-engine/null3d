@@ -103,8 +103,8 @@ export interface ScenePassOptions {
 	 */
 	readonly reads?: readonly string[];
 	/**
-	 * The color that the texture clears to before the pass draws. It is the scene's background
-	 * color by default.
+	 * The color that the texture clears to before the pass draws. With it, the pass draws no
+	 * background. Without it, the pass draws the scene's background.
 	 */
 	readonly clearColor?: ColorInput;
 	/** The alpha that the texture clears to with `clearColor`, from 0 to 1. It is 1 by default. */
@@ -243,7 +243,8 @@ export interface FullscreenPassOptions<Wgsl extends string | CompiledWgsl = stri
 export type ComputeFormat = 'rgba16float' | 'r32float' | 'rgba8unorm';
 
 /**
- * The invocations of a workgroup along each axis, from 1: x and y up to 128 and z up to 64.
+ * The invocations of a workgroup along each axis, from 1: x and y up to 128 and z up to 64, and
+ * at most 128 in all.
  *
  * @category api/render
  */
@@ -522,8 +523,11 @@ export class Render {
 	 * background unless a scene pass has a `clearColor`. Neither kind draws ambient occlusion.
 	 *
 	 * Throws E1220 for options it does not take, a name that a live pass writes already, or the
-	 * 32nd live pass. Throws E1215 for full-screen WGSL that the plugin did not compile as an
-	 * effect, and E1216 for a wrong uniform or texture. Throws the render graph's code when the
+	 * 32nd live pass. Development builds alone check the options of scene, reflection and
+	 * full-screen passes; every build checks the names, the pass count and a compute pass's
+	 * options. Throws E1501 when the scene has no free view for the pass. Throws E1215 for
+	 * full-screen WGSL that the plugin did not compile as an effect, and E1216 for a wrong uniform
+	 * or texture. Throws the render graph's code when the
 	 * pass does not fit the graph: E1502 for a texture in `reads` that no pass writes, E1503 for a
 	 * name that the engine's own passes write, E1504 for passes that read each other's textures,
 	 * and E1505 for targets that one render pass cannot hold.
@@ -929,9 +933,9 @@ export class Render {
 	 * Reads a small region of a compute pass's texture through a promise, a few frames after the
 	 * call. No thread waits for it: a frame copies the region into a buffer, the GPU puts its bytes
 	 * in engine memory, and the sketch's frame loop answers the promise. The result holds four
-	 * numbers for each texel, its red, green, blue and alpha, row by row from the top left, and the
-	 * frames that the read took. A pass that does not run keeps its last image, so its texels read
-	 * as the frame before left them.
+	 * numbers for each texel, its red, green, blue and alpha, row by row from the row that the
+	 * compute form writes at index 0, and the frames that the read took. A pass that does not run
+	 * keeps its last image, so its texels read as the frame before left them.
 	 *
 	 * Throws E1220 for a pass of another kind, a region that is not whole texels from 0 to 64 each
 	 * way, or a layer that the pass does not hold. The engine refuses a region that a pass has no
@@ -1053,8 +1057,9 @@ export class Render {
 	/**
 	 * The render graph as it stands, as Graphviz DOT text: every pass of the frame, the engine's
 	 * and the sketch's, in the order they run, grouped into the GPU's render passes, with each
-	 * texture's format, size and memory. Passes that are switched off, or that nothing reads, show
-	 * dashed. Paste the text into a Graphviz viewer to see it as a picture.
+	 * texture's format, size, sample count and the texture that it uses. Passes that are switched
+	 * off, or that nothing reads, show dashed. Paste the text into a Graphviz viewer to see it as a
+	 * picture.
 	 */
 	dumpGraph(): string {
 		return this.core.glue.renderGraphDot();
