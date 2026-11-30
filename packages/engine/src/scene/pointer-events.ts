@@ -34,8 +34,8 @@ import type { InstanceBatch, Object3D } from './scene';
 import type { PointBatch, SpriteBatch } from './sprites';
 
 /**
- * The pointer events that objects take, as `object.on` names them. The section on pointer events
- * above says when each one comes.
+ * The pointer events that objects take, as `object.on` names them. [Pointer events on
+ * objects](../input.md#pointer-events-on-objects) says when each one comes.
  *
  * @category api/input
  */

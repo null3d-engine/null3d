@@ -44,7 +44,7 @@ Every input call takes a name. A name that no key, button or action has throws [
 
 | Input | Names |
 | --- | --- |
-| Keys | `KeyboardEvent.code` names, such as `KeyW`, `Digit1`, `Space`, `Enter`, `Escape`, `ShiftLeft`, `ArrowUp` and `F1`. A code names the key's place on the keyboard, so `KeyW` is the same key on every layout. |
+| Keys | `KeyboardEvent.code` names, such as `KeyW`, `Digit1`, `Space`, `Enter`, `Escape`, `ShiftLeft`, `ArrowUp` and `F1`. A code names the key's place on the keyboard, so `KeyW` is the same key on every layout. The engine reads the keys of the standard keyboard sections: letters, digits, F1 to F24, the numpad, and the punctuation, modifier, arrow and editing keys ([the list](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/key-codes.ts)). Media, volume and browser keys never reach the sketch. |
 | Mouse buttons | `Mouse0` is the main button, `Mouse1` the middle button and `Mouse2` the right button. `Mouse3` and `Mouse4` are the back and forward buttons. A pen's tip and the first finger on a touch screen press `Mouse0`. |
 | Gamepad buttons | The standard layout, as on an Xbox controller: `GamepadA`, `GamepadB`, `GamepadX`, `GamepadY`, the shoulders `GamepadLB` and `GamepadRB`, the triggers `GamepadLT` and `GamepadRT`, `GamepadBack`, `GamepadStart`, the stick presses `GamepadLS` and `GamepadRS`, `GamepadDpadUp`, `GamepadDpadDown`, `GamepadDpadLeft`, `GamepadDpadRight` and `GamepadHome`. |
 | Gamepad sticks | Four directions for each stick: `GamepadLeftStickUp`, `GamepadLeftStickDown`, `GamepadLeftStickLeft` and `GamepadLeftStickRight`, and the same with `RightStick`. |
@@ -62,7 +62,7 @@ The sketch counts presses and releases per frame. A key can go down and up betwe
 
 ## The pointer
 
-`input.pointer` follows the main pointer: the mouse, a pen, or the first finger on the canvas.
+`input.pointer` follows the main pointer: the mouse, a pen, or the first finger on the canvas. A pen counts as a mouse: the sketch cannot tell a pen from a mouse, and gets no pen pressure or tilt. A page that needs them reads `PointerEvent` itself and posts the values to the sketch.
 
 | Field | Value |
 | --- | --- |
@@ -71,7 +71,7 @@ The sketch counts presses and releases per frame. A key can go down and up betwe
 | `dx`, `dy` | The movement since the previous frame, in CSS pixels |
 | `dragDx`, `dragDy` | The part of `dx` and `dy` made while a button was held. Movement before a press or after a release in the same frame does not count. |
 | `buttons` | The buttons held, as `PointerEvent.buttons` gives them: 1 for the main button, 2 for the right button and 4 for the middle button, added together |
-| `wheel` | The wheel's scroll since the previous frame, in pixels. It is positive where a page would scroll down. A line counts 16 pixels and a page 100. |
+| `wheel` | The wheel's vertical scroll since the previous frame, in pixels. It is positive where a page would scroll down. A line counts 16 pixels and a page 100. Sideways scroll does not reach the sketch. |
 | `pinch` | The part of `wheel` that came from a pinch on a trackpad. It is positive as the fingers close. |
 | `isTouch` | True when the pointer is a finger |
 | `locked` | True while the canvas holds the pointer lock |
@@ -130,6 +130,8 @@ export default defineSketch(({ scene, geometry, materials, page }) => {
 | `pointerenter` | The pointer comes over the object or one of its children |
 | `pointerleave` | The pointer leaves the object and all its children |
 
+Any other type throws [E1205](../errors/E1205.md) in development builds. A handler added twice runs once.
+
 ### Which object gets the event
 
 - The engine casts a ray from the camera through the pointer. The closest object or row of a batch that the ray hits gets the event. Sprites, points and lines are hit where they draw, with the camera of the frame on screen at the event. Objects behind it get nothing, so a wall in front of a box takes the click.
@@ -167,7 +169,7 @@ The engine passes one event object to every handler and reuses it, so copy any v
 
 ### What it costs
 
-In a frame in which no object listens, pointer events cast no ray and copy nothing. Otherwise each event casts one ray, which takes one to three microseconds in a scene of 20,000 objects. The first ray in a frame also updates the scene's trees, as any query does. The engine casts only the rays that the handlers need: with only `click` handlers, a move casts none. Moves of one pointer that follow each other in a frame share one ray.
+In a frame in which no object listens, pointer events cast no ray and copy nothing. Otherwise each event casts one ray, which costs about the same in a large scene as in a small one ([How queries find objects](raycast.md#how-queries-find-objects)). The first ray in a frame also updates the scene's trees, as any query does. The engine casts only the rays that the handlers need: with only `click` handlers, a move casts none. Moves of one pointer that follow each other in a frame share one ray.
 
 ## Actions
 
@@ -189,6 +191,7 @@ The page reads the gamepads once per display frame while at least one is connect
 
 - Names follow the standard layout, which browsers give common controllers. A pad that the browser reports with another layout keeps its button numbers, so its names may not match its labels.
 - With several pads connected, a button is down while any pad holds it. Each stick direction comes from the pad whose stick is pushed furthest.
+- The engine reads the first four pads, at the browser's indexes 0 to 3. Every pad drives the same names, so the sketch cannot tell players apart. For local multiplayer, read `navigator.getGamepads()` on the page and post each pad's state to the sketch.
 - A stick reads 0 until it moves 0.15 from its center. Its value then rises smoothly, to 1 at 0.95. A stick direction goes down at 0.5 and comes up below 0.4, so it does not flicker on and off near one value.
 
 ## What the page does
@@ -198,7 +201,7 @@ The page reads the gamepads once per display frame while at least one is connect
 - The engine blocks the context menu on the canvas, so the sketch can use the right button.
 - The engine leaves the browser's own actions for keys and the wheel alone. On a page that scrolls, stop Space and the arrow keys from scrolling it with a `keydown` listener on the page that calls `preventDefault()`. When the sketch zooms with the wheel or a pinch, stop the page from scrolling and zooming with a wheel listener on the canvas: `canvas.addEventListener('wheel', (e) => e.preventDefault(), { passive: false })`.
 - On a Mac, the browser sends no release for a key pressed while Cmd is down. So when Cmd comes up, the sketch sees every key come up.
-- In hold mode, the sketch gets no input, so a held frame is the same on every run. See [Testing your sketch](../guides/testing.md).
+- A plain hold gives the sketch no input, so a held frame is the same on every run. A timed script's key and pointer steps reach the sketch at their times ([Testing your sketch](../guides/testing.md#a-held-frame-from-the-command-line)).
 - `createEngine({ input: false })` turns the engine's listening off, for a page whose input another library records, such as a game whose simulation a server replays from a log. [Input off](#input-off) says what changes.
 
 The [first-person and fly controls demo](https://github.com/null3d-engine/null3d/tree/main/examples/walk-and-fly) turns its view with the pointer lock. The demos' shared runner asks for the lock, not the demo's sketch.
@@ -210,12 +213,12 @@ The [first-person and fly controls demo](https://github.com/null3d-engine/null3d
 <details>
 <summary>Technical details: the listeners the engine leaves out and keeps</summary>
 
-The engine leaves out:
+The engine adds none of these:
 
-- none of its pointer, key, wheel and context menu listeners on the canvas, and no pointer capture;
-- no `pointerup`, `pointercancel`, `keydown`, `keyup` or `blur` listener on the window;
-- no `visibilitychange` or `pointerlockchange` listener of its input on the document;
-- no gamepad listener, and no reading of the gamepads.
+- its pointer, key, wheel and context menu listeners on the canvas, or pointer capture;
+- a `pointerup`, `pointercancel`, `keydown`, `keyup` or `blur` listener on the window;
+- a `visibilitychange` or `pointerlockchange` listener of its input on the document;
+- a gamepad listener, or any reading of the gamepads.
 
 It keeps a few listeners that take no input. They only read the page's state:
 

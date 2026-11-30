@@ -1559,7 +1559,7 @@
       "status": "changed",
       "target": "input.pointer, input.isDown('KeyW'), input.wasPressed('Mouse0'), input.touches, input.actions.define(); obj.on('click' | 'pointerdown' | 'pointerup' | 'pointermove' | 'pointerenter' | 'pointerleave', fn)",
       "notes": "The page forwards pointer, touch, keyboard and gamepad input to the sketch, which reads it once per frame and adds no DOM listeners. Keys take `KeyboardEvent.code` names, and the main mouse button or a tap is `Mouse0`. A canvas that takes touch gestures needs `touch-action: none` in its CSS.",
-      "details": "`obj.on` replaces a canvas listener that raycasts: the closest object under the pointer gets the event, then its parents. `input.pointer.wheel` gives the scroll in pixels, counting a line as 16 pixels and a page as 100, as three.js's controls count `deltaMode`.",
+      "details": "`obj.on` replaces a canvas listener that raycasts: the closest object under the pointer gets the event, then its parents. `input.pointer.wheel` gives the vertical scroll in pixels, counting a line as 16 pixels and a page as 100, as three.js's controls count `deltaMode`.",
       "docs": "api/input",
       "detect": "addEventListener\\s*\\(\\s*['\"](pointer\\w*|mouse\\w*|click|dblclick|touch\\w*|keydown|keyup|wheel|contextmenu)['\"]"
     },
