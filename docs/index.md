@@ -6,7 +6,7 @@ summary: "What null3D is and how the docs are organized."
 
 # null3D documentation
 
-null3D is a high-performance browser 3D engine for coding agents and the developers who work with them. It is built for two things: speed, and scenes that work on every current device.
+null3D is a high-performance browser 3D engine for coding agents and the developers who work with them. It has two goals: the fastest 3D that each device can draw in a browser, and the widest reach across browsers and devices. Each design choice in these pages serves one of them.
 
 ![A hilly Mediterranean island with forests, a beach and a harbour town, drawn by null3D with WebGPU.](images/index/showcase-island.webp)
 
