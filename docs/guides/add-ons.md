@@ -206,18 +206,7 @@ PASS  cost per preset: low 0.42 ms of GPU time, medium 0.51 ms of GPU time, high
 PASS  allocation per preset: low 0 bytes, medium 0 bytes, high 0 bytes, ultra 0 bytes per frame in the add-on's own code, on Chrome 141
 ```
 
-Use `--skip-browser` on a machine that has no GPU or no browser. Use `--skip-cost` when the machine is loaded, since a cost figure would then measure the load: the page and allocation gates still run, and the cost gate stays owed. The shader build and the size gate need the add-on's own Vite and null3D plugin.
-
-The cost figures are measured, and the check prints them; it does not compare them with a number that the add-on claims. The page builds for production, so the figures match what a user gets.
-
-The allocation gate counts the bytes that the add-on's own code allocates in each frame, on each quality preset. Aim at zero, since a frame that allocates feeds the garbage collector. The gate fails only when it cannot measure the add-on's code.
-
-<details>
-<summary>Technical details: how the allocation gate measures</summary>
-
-It reads the heaps of the page's sketch worker and render worker, and names each function by its source file. A place counts as the add-on's own when its source file is in the add-on's folder, or in the add-on's copy under `node_modules`. The gate prints the page's figure beside it.
-
-</details>
+The check's options, its gates and the way each gate measures are on [the `null3d` command page](../cli/null3d.md#check-addon). Aim at zero allocation per frame, since a frame that allocates feeds the garbage collector. The cost figures are measured, and the check prints them; it does not compare them with a number that the add-on claims. The page builds for production, so the figures match what a user gets.
 
 ## Example add-ons to copy
 

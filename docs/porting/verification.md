@@ -101,7 +101,7 @@ bunx @null3d/cli shot --page '/?view=hero-closeup' --time 1.5 --size 800x450 --g
 
 | Scene content | Tolerance | Why |
 | --- | --- | --- |
-| Meshes, unlit and standard materials, lights, fog and tone mapping, without shadows or effects | Under 0.1% of pixels | The engine's own parity scenes stay under it on every GPU path. |
+| Meshes, unlit and standard materials, lights, fog and tone mapping, without shadows or effects | Under 0.1% of pixels | The engine's own [parity scenes](https://github.com/null3d-engine/null3d/blob/main/bench/parity.ts) stay under it on every GPU path. |
 | The same with directional shadows | Under 0.5% of pixels | The shadow edges differ, because the two engines filter shadow maps in other ways. |
 | Lambert, Phong or Toon materials | Review the diff image | Those materials become approximations ([Porting materials and textures](threejs-materials.md)). |
 | Bloom, ambient occlusion and other effects | Review the diff image | The two engines build these effects in other ways. |
@@ -119,6 +119,8 @@ Write each accepted difference down, with its reason.
 ## Compare performance
 
 Measure both apps on the same device, browser, window size and pixel ratio, with the display at 60 Hz. Time a production build of each app: `bunx vite build`, then `bunx vite preview`. Never time null3D on the dev server. The dev server runs the engine's development checks in every frame, so the port looks slower than it ships. Give the browser WebGPU on the real GPU, as [Testing your sketch](../guides/testing.md#the-browser-and-the-gpu-path) shows, or both apps run their WebGL2 path or a software GPU.
+
+The repository's own [comparison demos](https://github.com/null3d-engine/null3d/tree/main/examples/compare) draw one scene in both engines, as a worked example of the timing setup.
 
 `bunx @null3d/cli bench` makes a production build of the null3D app, and measures it ([The `null3d` command](../cli/null3d.md#bench)):
 

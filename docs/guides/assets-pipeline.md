@@ -58,21 +58,7 @@ const ship = await assets.loadGltf('/models/ship.glb');
 scene.instantiate(ship);
 ```
 
-| Option | Effect | Without it |
-| --- | --- | --- |
-| `--lod` | Adds levels of detail to each mesh of 64 triangles or more | No levels |
-| `--stages` | With `--lod` or `--clusters`, writes finer levels and cluster bands as separate files beside the model. The page then draws a coarse first picture | Levels and bands in the file |
-| `--clusters` | Adds a tree of cluster patches to each large static mesh, and gives that mesh the levels that `--lod` makes. [Cluster levels](#cluster-levels) says which meshes get a tree | No trees |
-| `--simplify <share>` | Keeps this share of each mesh's triangles, above 0 and up to 1, as far as `--simplify-error` allows | 1: every triangle |
-| `--simplify-error <share>` | The most that `--simplify` may move a mesh's surface, as a share of the mesh's size | 0.01 |
-| `--max-texture-size <pixels>` | The largest side of a texture: a power of two up to 4096 | 2048 |
-| `--texture-quality <size\|high>` | `high` encodes color and data maps in UASTC, several times larger than ETC1S, with less loss | `size` |
-| `--no-roughness-bake` | Leaves the roughness levels of metal-rough maps as plain averages, with no detail from the normal maps | [The roughness bake](#the-roughness-bake) |
-| `--compression <none\|meshopt>` | `none` leaves the file's buffers uncompressed | `meshopt` |
-| `--no-blockers` | Gives no mesh a blocker for software occlusion culling ([Blockers](#blockers)) | Blockers for meshes that enclose space |
-| `--bvh <triangles>` | Stores the tree that raycasts walk for each mesh part of at least this many triangles, or for none with 0 ([Stored raycast trees](#stored-raycast-trees)) | 20000 |
-| `--jobs <count>` | The worker threads that encode textures | One per CPU core |
-| `--report <file.json>` | Also writes the budget report as a JSON file | No file |
+The options and their defaults are in [the command page's table](../cli/null3d.md#assets).
 
 The command writes no model that the engine would refuse to load. One array may hold at most 256 MiB, and one file may decode to at most 1 GiB ([Limits on each file](../concepts/assets.md#limits-on-each-file)). A model that passes a limit fails with an error that names it. Split such a scene into several files, each with a part of its meshes, and load each one with `assets.loadGltf()`.
 
@@ -463,9 +449,7 @@ STL files hold facets with no other data. The command joins corners at the same 
 
 The glTF loader leaves points out, and development builds warn. To draw a PLY point cloud, read its positions and colors in code and pass them to `scene.createPoints` ([Points](../api/points.md)).
 
-| Option | Effect | Without it |
-| --- | --- | --- |
-| `--compression <none\|meshopt>` | `meshopt` stores vertices as integers and compresses the buffers, as `assets optimize` does. `none` leaves them as floats | `meshopt` for a Draco or meshopt input, else `none` |
+The command's option and its default are in [the command page's table](../cli/null3d.md#assets).
 
 ## Pack occlusion, roughness and metalness
 
@@ -485,12 +469,7 @@ const orm = await assets.loadTexture('/textures/brick_orm.ktx2', { colorSpace: '
 const brick = materials.standard({ metalnessRoughnessMap: orm, aoMap: orm });
 ```
 
-| Option | Effect | Without it |
-| --- | --- | --- |
-| `--occlusion <image>` | The occlusion map | White |
-| `--roughness <image>` | The roughness map | White |
-| `--metalness <image>` | The metalness map | Black |
-| `--max-texture-size <pixels>` | The largest side of a `.ktx2` texture: a power of two up to 4096 | 2048 |
+The options and their defaults are in [the command page's table](../cli/null3d.md#assets).
 
 ## Normal maps from bump maps
 
@@ -506,11 +485,7 @@ White stands high and black low. The height map is a PNG, JPEG or TGA image, rea
 
 The map tiles: the texels at each edge take their neighbors from the opposite edge. `--clamp` stops that, for a map that does not tile.
 
-| Option | Effect | Without it |
-| --- | --- | --- |
-| `--scale <number>` | The strength of the slopes, as a material's `bumpScale` | 1 |
-| `--clamp` | The edge texels take no neighbors from the opposite edge | The map tiles |
-| `--max-texture-size <pixels>` | The largest side of a `.ktx2` texture: a power of two up to 4096 | 2048 |
+The options and their defaults are in [the command page's table](../cli/null3d.md#assets).
 
 A `.ktx2` output is UASTC with every mip level, as `assets optimize` encodes normal maps. A `.png` output keeps the height map's size.
 
@@ -536,11 +511,7 @@ The output is one KTX2 file:
 
 The [environment light demo](https://github.com/null3d-engine/null3d/tree/main/examples/environment) shows the light of an HDR file, an EXR file and the built-in room.
 
-| Option | Effect | Without it |
-| --- | --- | --- |
-| `--size <texels>` | The width of the largest faces: a power of 2 from 32 to 2048 | 256 |
-| `--format <format>` | `rgba16float` stores half floats, at twice the memory | `rgb9e5ufloat` |
-| `--builtin room` | Writes the engine's built-in room instead of reading an image | An input file |
+The options and their defaults are in [the command page's table](../cli/null3d.md#assets).
 
 | Size | GPU memory, `rgb9e5ufloat` | For |
 | --- | --- | --- |

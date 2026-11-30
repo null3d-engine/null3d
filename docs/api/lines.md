@@ -183,6 +183,10 @@ A segment costs about as much as an instance row on the GPU and in culling. The 
 
 Every segment counts toward the device's limit of objects and instance rows, as an instance row does ([Instances and batching](../concepts/instances.md#limits)). Each point takes about 170 bytes of engine memory. Line batches count toward the limit of 512 instance batches.
 
+## Related pages
+
+- [The cookbook](../cookbook/index.md#a-trail-behind-a-moving-object): a recipe that updates a dynamic line batch.
+
 ## API reference
 
 [The API reference](reference/lines.md) lists every export of this page with its type and description. The engine's doc comments make it.

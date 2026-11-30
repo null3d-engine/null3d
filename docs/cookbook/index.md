@@ -8,7 +8,7 @@ summary: "Recipes for one common task each: selection, cameras, characters, load
 
 Each recipe is a complete sketch for one common task. Copy it into your project's `sketch.ts` and change it from there.
 
-The engine's tests type check every recipe and draw it in [hold mode](../guides/testing.md) on every GPU tier. So each call that a recipe shows exists and runs in this version.
+The engine's tests type check every recipe and draw it in [hold mode](../guides/testing.md) on every GPU tier. The [sketch library](https://github.com/null3d-engine/null3d/blob/main/tests/lib/skill-sketches.ts), its [type check](https://github.com/null3d-engine/null3d/blob/main/tests/lib/skill-sketches.test.ts) and the [drawing test](https://github.com/null3d-engine/null3d/blob/main/tests/image/skill-sketches.spec.ts) do this. So each call that a recipe shows exists and runs in this version.
 
 The recipes that load files name them as a project serves them from its `public` folder, such as `/models/knight.glb`. Put your own files there. The tests serve these files at those addresses:
 
@@ -41,7 +41,7 @@ The recipes that load files name them as a project serves them from its `public`
 
 ![Six pieces on a plinth in a dark gallery, with the red cube outlined after a click.](../images/cookbook/index/picking.webp)
 
-The picking demo.
+The [picking demo](https://github.com/null3d-engine/null3d/tree/main/examples/picking).
 
 ```ts
 import { defineSketch, type Mesh } from '@null3d/engine';
@@ -241,7 +241,7 @@ export default defineSketch(async ({ scene, assets, geometry, materials, input }
 });
 ```
 
-The job workers sample and blend the clips, so the sketch only sets the blend's value. `setBlend` allocates nothing, so call it in every frame. The blend's points sit in a frozen object, which the animator reads once. [Animation](../api/animation.md#1d-blends) explains blends, layers and clip events.
+The job workers sample and blend the clips, so the sketch only sets the blend's value. `setBlend` allocates nothing, so call it in every frame. The blend's points sit in a frozen object, which the animator reads once. [Animation](../api/animation.md#1d-blends) explains blends, layers and clip events. The [character demo](https://github.com/null3d-engine/null3d/tree/main/examples/character) shows a third-person camera in a scene.
 
 
 ## A crowd of animated characters
@@ -316,7 +316,7 @@ export default defineSketch(async ({ scene, assets, time }) => {
 });
 ```
 
-`setMorphWeight` allocates nothing, so call it in every frame. A clip of the file can animate the weights too, and it blends them with the weights that you set. [Morph targets](../api/animation.md#morph-targets) explains the blend, and what morphing costs on each GPU path.
+`setMorphWeight` allocates nothing, so call it in every frame. A clip of the file can animate the weights too, and it blends them with the weights that you set. [Morph targets](../api/animation.md#morph-targets) explains the blend, and what morphing costs on each GPU path. The [morph flowers demo](https://github.com/null3d-engine/null3d/tree/main/examples/morph-flowers) shows morph targets in a scene.
 
 
 ## A loading screen for models
@@ -361,7 +361,7 @@ The sky's sun and the scene's sun move together. Height fog lies low over the gr
 
 ![A lighthouse island at sunset with the sun on the horizon.](../images/cookbook/index/time-of-day.webp)
 
-The time of day demo.
+The [time of day demo](https://github.com/null3d-engine/null3d/tree/main/examples/time-of-day).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -458,7 +458,7 @@ export default defineSketch(({ scene, geometry, materials, post, time }) => {
 });
 ```
 
-Effects run on the scene's HDR color, before bloom and the tone curve. On a device that has no HDR color, effects stay off. [Post effects](../api/post.md) gives every setting, and [Custom passes](../guides/custom-passes.md) says what an effect can read and what it costs.
+Effects run on the scene's HDR color, before bloom and the tone curve. On a device that has no HDR color, effects stay off. [Post effects](../api/post.md) gives every setting, and [Custom passes](../guides/custom-passes.md) says what an effect can read and what it costs. The [post effects demo](https://github.com/null3d-engine/null3d/tree/main/examples/post-effects) shows this effect and the built-in ones.
 
 
 ## A trail behind a moving object
@@ -540,7 +540,7 @@ export default defineSketch(async ({ scene, time }) => {
 });
 ```
 
-A point batch that you never change is static, and costs no uploads after its first frame. [Points](../api/points.md) covers colors, round points and clicks on points. For points of many sizes, or particles that each have a picture, use [sprites](../api/sprites.md).
+A point batch that you never change is static, and costs no uploads after its first frame. [Points](../api/points.md) covers colors, round points and clicks on points. For points of many sizes, or particles that each have a picture, use [sprites](../api/sprites.md). The [galaxy demo](https://github.com/null3d-engine/null3d/tree/main/examples/galaxy) draws 120,000 points in one batch.
 
 
 ## A screen that shows another camera
@@ -588,7 +588,7 @@ export default defineSketch(({ scene, geometry, materials, textures, render, tim
 });
 ```
 
-A pass never draws the objects that show its own texture, so the screen does not show itself. A pass that nothing shows costs nothing. [Render graph API](../api/render.md) says what a scene pass draws.
+A pass never draws the objects that show its own texture, so the screen does not show itself. A pass that nothing shows costs nothing. [Render graph API](../api/render.md) says what a scene pass draws. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) shows a camera drawn to a screen.
 
 
 ## Screens in the world
@@ -649,7 +649,7 @@ export default defineSketch(({ scene, geometry, materials, textures, time }) => 
 
 The `refreshHz` option caps the refreshes, so a frame rate above the cap costs no canvas read. A refresh costs one `ImageData` of the rectangle and its upload, which stays within the frame's upload budget. [Textures](../api/textures.md#canvases) covers the rectangle's coordinates and what `texture.refresh` does to the rest of the texture.
 
-The screens example add-on in `examples/addons/screens` builds this pattern into one call. It adds a refresh rate for each screen, an LCD look that changes with distance, a boot glitch, and clicks mapped back to the canvas's coordinates. [In-world screens](../guides/screens.md) covers it.
+The screens example add-on in [`examples/addons/screens`](https://github.com/null3d-engine/null3d/tree/main/examples/addons/screens) builds this pattern into one call. It adds a refresh rate for each screen, an LCD look that changes with distance, a boot glitch, and clicks mapped back to the canvas's coordinates. [In-world screens](../guides/screens.md) covers it. The [canvas screen demo](https://github.com/null3d-engine/null3d/tree/main/examples/canvas-screen) draws an `OffscreenCanvas` in a scene.
 
 
 ## Hide what walls hide

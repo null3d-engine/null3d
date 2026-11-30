@@ -563,6 +563,12 @@ The engine takes animation off the main thread, and does less work and stores le
 
 Development builds run every check in this table. Release builds keep only the checks that guard engine memory, such as a clip name that the object does not have, and skip the rest, such as range checks and `setWeight` on a clip that does not play.
 
+## Related pages
+
+- [The cookbook](../cookbook/index.md#a-third-person-camera-for-an-animated-character): a recipe for a camera that follows a character.
+- [The cookbook](../cookbook/index.md#a-crowd-of-animated-characters): a recipe for many animated copies.
+- [The cookbook](../cookbook/index.md#morph-targets-from-a-model): a recipe that blends morph target weights.
+
 ## API reference
 
 [The API reference](reference/animation.md) lists every export of this page with its type and description. The engine's doc comments make it.

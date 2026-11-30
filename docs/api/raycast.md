@@ -302,6 +302,10 @@ The trees give the same hits as testing every triangle of every object in turn. 
 
 </details>
 
+## Related pages
+
+- [The cookbook](../cookbook/index.md#walk-to-the-point-that-the-user-clicks): a recipe that moves a character to the clicked point.
+
 ## API reference
 
 [The API reference](reference/raycast.md) lists every export of this page with its type and description. The engine's doc comments make it.

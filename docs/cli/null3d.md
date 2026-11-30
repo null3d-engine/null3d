@@ -1,7 +1,7 @@
 ---
 id: cli/null3d
 title: "The `null3d` command"
-summary: "create, test, bench, check-addon, shot, upgrade, assets (including impostor), mcp, shaders record, shaders verify."
+summary: "create, upgrade, shot, replay, timed scripts, test, bench, mcp, check-addon, assets (including impostor), shaders record, shaders verify."
 ---
 
 # The `null3d` command
@@ -23,21 +23,22 @@ The command needs Node 20.19 or later, or Node 22.12 or later, as Vite 8 does.
 | Command | What it does |
 | --- | --- |
 | [`create`](#create) | Write a new project from a template. |
+| [`upgrade`](#upgrade) | Update a project's packages to one version. |
 | [`shot`](#shot) | Draw a frame of your scene in a headless browser, and save it. |
-| [`test`](#test) | Type check and lint the project, and run its image tests. |
+| [Replay a recording](#replay-a-recording) | Draw the last frame of a recorded session. |
 | [Timed scripts](#timed-scripts) | The script format that `shot` and `test` read. |
+| [`test`](#test) | Type check and lint the project, and run its image tests. |
 | [`bench`](#bench) | Run the benchmark protocol on a page. |
 | [`mcp`](#mcp) | Connect a coding agent to the live scene. |
 | [`check-addon`](#check-addon) | Run the engine's checks for add-ons on a package. |
 | [`assets`](#assets) | Optimize and convert models and textures, and bake impostor atlases. |
 | [`shaders record`](#shaders-record) | Record the shader words that your pages draw with. |
 | [`shaders verify`](#shaders-verify) | Check a production build against its shader list. |
-| [`upgrade`](#upgrade) | Update a project's packages to one version. |
 | [Where the commands draw](#where-the-commands-draw) | Which GPU and browser each command uses. |
 
 ## create
 
-`create` writes a new project from a template. The project runs with Vite, and it holds the rules and the hook that an AI agent uses.
+`create` writes a new project from a template ([create.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/create.js)). The project runs with Vite, and it holds the rules and the hook that an AI agent uses.
 
 ```sh
 bunx @null3d/cli create my-game
@@ -47,9 +48,45 @@ bunx @null3d/cli create my-game --template game
 
 | Option | Effect | Without it |
 | --- | --- | --- |
-| `--template <name>` | The template to copy: `empty`, a turning cube; `product`, a product viewer; or `game`, a small game | `empty` |
+| `--template <name>` | The template to copy: [`empty`](https://github.com/null3d-engine/null3d/tree/main/packages/cli/templates/empty), a turning cube; [`product`](https://github.com/null3d-engine/null3d/tree/main/packages/cli/templates/product), a product viewer; or [`game`](https://github.com/null3d-engine/null3d/tree/main/packages/cli/templates/game), a small game | `empty` |
 
 The folder must not exist, or it must be empty. A folder that holds `.claude/settings.json` or `.codex/hooks.json` gets its own message, because those files can hold your own hooks. The command writes its own version into the project's package pins, and it installs nothing. Run `bun install` in the new folder, then `bunx vite`. [Project structure](../getting-started/project-structure.md) lists the files and explains the agent hook.
+
+## upgrade
+
+```mermaid
+flowchart LR
+    upgrade["bunx @null3d/cli upgrade"] --> manifest["package.json"]
+    upgrade --> engine["The installed engine's version"]
+    engine --> changes["Every @null3d package<br/>takes that version"]
+    changes --> manifest
+    manifest --> install["bun install"]
+```
+
+An add-on package and the engine ship in step, and each pins the version of the other. A page that loads two versions of null3D stops with [E1432](../errors/E1432.md) before it draws. `upgrade` ([upgrade.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/upgrade.js)) moves every null3D package that your `package.json` names to one version. The page then loads one version.
+
+```sh
+bunx @null3d/cli upgrade
+bunx @null3d/cli upgrade --to 0.2.0
+bunx @null3d/cli upgrade --dry-run
+```
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--to <version>` | The version that every null3D package takes | The version of the `@null3d/engine` in `node_modules`, or the version of this tool when the project installs no engine |
+| `--dry-run` | Prints the changes and writes nothing | `package.json` is written |
+
+The command reads and writes `package.json` alone. It rewrites the null3D packages in `dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies` and `overrides`. It edits no code, installs nothing and touches no other file. After it writes the manifest, run `bun install` to install the packages.
+
+```text
+@null3d/controls: ^0.1.0 -> 0.2.0 (dependencies)
+@null3d/terrain: 0.1.0 -> 0.2.0 (devDependencies)
+Moved 2 packages to 0.2.0. Run bun install to install them.
+```
+
+A package that names a file, a workspace or a git address stays as it is, because the command writes no such address. A manifest whose null3D packages already name the target version exactly writes nothing, and the command says so.
+
+Run it after you upgrade the engine alone, or when a page stops with [E1432](../errors/E1432.md).
 
 ## shot
 
@@ -62,7 +99,7 @@ flowchart LR
     hold --> json["shot.json"]
 ```
 
-`shot` draws one frame of your page and saves it as a PNG file. It starts your project's own Vite dev server in the current folder, with your Vite config, on a free port. Then it opens your page in a headless browser with the `?hold` switch. The engine steps the sketch to the time you give, draws that frame and reads it back ([Testing your sketch](../guides/testing.md)). Your page needs no test code.
+`shot` draws one frame of your page and saves it as a PNG file ([shot.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shot.js)). It starts your project's own Vite dev server in the current folder, with your Vite config, on a free port. Then it opens your page in a headless browser with the `?hold` switch. The engine steps the sketch to the time you give, draws that frame and reads it back ([Testing your sketch](../guides/testing.md)). Your page needs no test code.
 
 ```sh
 bunx @null3d/cli shot --out shot.png --time 1.5 --size 1280x720 --gpu webgl2
@@ -83,7 +120,7 @@ bunx @null3d/cli shot --out shot.png --time 1.5 --size 1280x720 --gpu webgl2
 
 The image has the size of your page's canvas. A canvas that fills the window gives an image of the window's size. When your page's CSS gives the canvas another size, the summary says so.
 
-### What it prints
+### What shot prints
 
 When the engine draws the frame, `shot` prints a short summary and exits with 0:
 
@@ -96,7 +133,7 @@ The page logged no errors or warnings.
 
 The summary lists what the page logged, with the first lines of each entry. The JSON file holds every line.
 
-### The JSON file
+### The shot JSON file
 
 | Field | What it holds |
 | --- | --- |
@@ -142,7 +179,7 @@ A recording stops at 600 seconds of sketch time, and its file says so. A sketch 
 
 ## Timed scripts
 
-A timed script drives your page through states and draws an image of each one. It holds keys, moves the pointer, and writes properties at exact sketch times. `shot --script` draws the images, and a `test` entry that gives `script` compares them with references.
+A timed script drives your page through states and draws an image of each one ([script.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/script.js)). It holds keys, moves the pointer, and writes properties at exact sketch times. `shot --script` draws the images, and a `test` entry that gives `script` compares them with references.
 
 A script is a text file with one step on each line. Each line starts with the sketch time in seconds. Lines that start with `#` and empty lines are left out.
 
@@ -207,9 +244,181 @@ Every image is a hold from time 0 that performs the script up to its step. So an
 
 The engine reads the script only in hold mode. A page that you run with Vite never performs one, and its input stays the user's.
 
+## test
+
+```mermaid
+flowchart LR
+    test["bunx @null3d/cli test"] --> tsc["Type check"]
+    test --> lint["Your lint script"]
+    test --> list["null3d.json"]
+    list --> hold["Each test held on<br/>each of its GPU tiers"]
+    hold --> compare["Compared with its<br/>reference image"]
+    tsc --> lines["One line per result"]
+    lint --> lines
+    compare --> lines
+```
+
+`test` checks your project, for a coding agent's test loop or for CI ([test.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/test.js), [compare.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/compare.js)). It runs these checks in your project's folder:
+
+1. The type check: `tsc --noEmit` with your project's own TypeScript, when the folder has a `tsconfig.json`. A `tsconfig.json` of project references gets `tsc --build --noEmit`.
+2. Your lint script: the `lint` entry of `scripts` in your `package.json`, when it has one.
+3. The image tests that `null3d.json` lists. It holds each test on each of its GPU tiers in a headless browser. Then it compares each image with its reference image.
+
+The type check and the lint script run while the browser draws. The command prints one line for each result, and exits with 1 when a check fails.
+
+```sh
+bunx @null3d/cli test
+bunx @null3d/cli test --gpu webgl2
+bunx @null3d/cli test --update-references
+```
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--gpu <tiers>` | Draws only on these GPU tiers, joined by commas, such as `webgpu,webgl2` | The tiers that each test lists |
+| `--update-references` | Keeps each image that has no reference, or that differs from its reference, as the new reference | Such an image fails its test |
+
+Each page has 60 seconds to draw its held frame, with no option to change it.
+
+### The list of image tests
+
+`null3d.json` in your project's folder lists the image tests ([test-config.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/test-config.js)):
+
+```json
+{
+  "tests": [
+    { "name": "start", "sketch": "sketch.ts", "hold": 1.5 },
+    { "name": "harbor-at-night", "sketch": "sketch.ts?view=harbor", "hold": 4, "size": "640x360", "tiers": ["webgpu", "webgl2"] },
+    { "name": "home-page", "page": "/", "hold": 1.5 },
+    { "name": "drive", "sketch": "sketch.ts", "script": "tests/drive.script" }
+  ]
+}
+```
+
+| Setting | What it gives | Without it |
+| --- | --- | --- |
+| `name` | The test's name in lowercase words joined by dashes. It names the test's image files | Required |
+| `sketch` | A sketch module to draw, from your project's folder. A query after the path reaches the sketch ([Testing your sketch](../guides/testing.md#frames-that-stay-the-same-on-every-run)) | Give `sketch` or `page` |
+| `page` | A page of your project to open instead, from the dev server's root, with any query of its own, such as `/?stop=city` | Give `sketch` or `page` |
+| `hold` | The sketch time to hold at, in seconds, from 0 to 600 | Give `hold` or `script` |
+| `script` | A [timed script](#timed-scripts), from your project's folder. Each of its shot steps draws an image, under the name `<name>-<shot>` | Give `hold` or `script` |
+| `size` | The image's width and height in pixels, such as `640x360` | `320x180` |
+| `tiers` | The GPU tiers to draw on: `webgpu`, `compat` and `webgl2` | All three |
+
+A sketch test draws your sketch module on a page that `test` serves itself. The canvas has the test's size, and the engine has its default options. A page test opens your page in a window of the test's size, as `shot` does. Use a page test when your page passes options to `createEngine` that change the image. When `null3d.json` has a mistake, `test` names each wrong setting and runs no image tests.
+
+A test that gives `script` draws each of the script's shot steps. Each step is its own result, named `<name>-<shot>`: the example above keeps `drive-start.png`, `drive-forward.png` and `drive-parked.png`, with a reference for each. A dump step prints its line, and a step that fails fails the test. Every state is a hold from time 0, so the script's states are the same on every machine.
+
+### References and results
+
+Each image test compares its image with a reference image in `tests/references/<environment>/<tier>/<name>.png`. The environment is `chrome-real-gpu` or `chromium-swiftshader` ([Where the commands draw](#where-the-commands-draw)). Commit the references with your project.
+
+Each run saves its images in `test-results/null3d/<environment>/<tier>/`: `<name>.png`, and `<name>-diff.png` when the image differs from its reference. The diff marks the pixels that differ in red. Keep `test-results/` out of git.
+
+An image passes when at most 0.1% of its pixels differ from the reference. A pixel differs when its color moves more than 10% of the color range. Pixels on the anti-aliased edges of shapes never count.
+
+A new test has no reference, so its first run fails and saves the image. Open the image. When it is right, run `bunx @null3d/cli test --update-references` to keep it as the reference. Do the same after a change that alters an image on purpose, and check the new references in your git diff before you commit them. With `--update-references`, an image that matches its reference leaves the reference as it is.
+
+### What test prints
+
+```text
+PASS  type check (tsc --noEmit)
+SKIP  lint: the project's package.json has no lint script
+The images are drawn in Chrome 156.0.8078.80 on this computer's GPU, and compared with the references in tests/references/chrome-real-gpu.
+PASS  start on webgpu: it matches the reference (image test-results/null3d/chrome-real-gpu/webgpu/start.png)
+FAIL  start on webgl2: 2.280% of pixels differ from the reference, and at most 0.100% may (image test-results/null3d/chrome-real-gpu/webgl2/start.png, reference tests/references/chrome-real-gpu/webgl2/start.png, diff test-results/null3d/chrome-real-gpu/webgl2/start-diff.png)
+FAIL  harbor-at-night on webgpu: there is no reference yet. When the image is right, bunx @null3d/cli test --update-references keeps it as the reference (image test-results/null3d/chrome-real-gpu/webgpu/harbor-at-night.png)
+2 passed, 2 failed, 1 skipped.
+```
+
+Each line starts with the result: `PASS`, `FAIL`, `SKIP`, or `SAVED` for an image that became its reference. Then come the check, the reason and the image files. The lines under a failure show what the type check or the lint script printed, or the errors that the page logged. The last line counts the results.
+
+An image test also fails in these cases, and its line says why:
+
+- The hold stops at an error, such as an error in the sketch ([E1408](../errors/E1408.md)). The lines under it show the sketch's error with the place that threw.
+- The page logs an error, even when the engine draws the frame.
+- The engine draws on another GPU tier than the one that the test asks for.
+
+## bench
+
+```mermaid
+flowchart LR
+    bench["bunx @null3d/cli bench"] --> build["A production build<br/>with your Vite config"]
+    build --> page["A headless browser opens<br/>your page with ?bench"]
+    page --> first["The first frame<br/>and the preset check"]
+    first --> warm["Warm-up,<br/>not measured"]
+    warm --> measure["engine.measure"]
+    measure -->|"next run"| page
+    measure --> json["bench.json"]
+```
+
+`bench` measures the engine on your page ([bench.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/bench.js)). It builds your project for production with your Vite config, into a temporary folder, and serves the build. A production build has none of the engine's development checks, so the engine runs as your users get it.
+
+Then `bench` opens your page in a headless browser with the `?bench` switch, once for each run. Each run waits for the engine's first frame and for the end of its [preset check](../concepts/quality-presets.md#the-preset-check). It then lets the page play for the warm-up, and measures it with `engine.measure` ([Performance guide](../guides/performance.md#measure)). So a run measures the preset that plays, not the start. Your page needs no benchmark code.
+
+```sh
+bunx @null3d/cli bench --gpu webgpu,webgl2
+```
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--page <path>` | The page to open, from the server's root, with any query of its own | `/` |
+| `--gpu <tiers>` | The GPU paths to measure, joined by commas: `webgpu`, `compat` and `webgl2` | The engine picks the path |
+| `--runs <count>` | Fresh runs on each GPU path | 5 |
+| `--seconds <seconds>` | How long each run measures | 30 |
+| `--warmup <seconds>` | How long each run lets the page play, after its first frame and the preset check, before it measures | 5 |
+| `--size <width>x<height>` | The browser window's size in CSS pixels | `1280x720` |
+| `--out <file.json>` | The JSON file to write | `bench.json` |
+| `--timeout <seconds>` | How long the page may take to start the engine, draw its first frame and end the preset check | 60 |
+
+With more than one GPU path, `bench` takes one run on each path in turn. A computer that slows down during the command then slows every path alike. The runs take several minutes, so `bench` prints a line after each run.
+
+### What bench prints
+
+For each GPU path, `bench` prints the median of the runs:
+
+```text
+/ on webgpu: 5 runs of 30 s, each after 5 s of warm-up.
+CPU time per frame, the median of the runs:
+  the busiest thread in each frame: 0.10 ms (runs from 0.10 to 0.11 ms)
+  sketch-worker: 0.05 ms, of which the sketch's update 0.02 ms
+  render-worker: 0.10 ms
+  16 job workers: 0.00 ms together, at most 0.00 ms on one
+  all threads: 0.15 ms
+GPU time per frame: 0.46 ms.
+Frames per second: 60.0 presented, 60.0 finished by the GPU, on a display of 60.0 Hz.
+```
+
+- The busiest thread in each frame limits the frame rate. The runs' lowest and highest values show how much the figure varies.
+- Each thread's line gives its own CPU time per frame. The sketch's update is your `onUpdate`, and the rest of that thread's time is the engine's own work.
+- The engine times the GPU only on WebGPU, where the browser offers GPU timestamps. The `bench` command starts Chrome with WebGPU's developer features on, so the times are not rounded. The line says n/a on WebGL2 every time, and on WebGPU where the browser does not time the GPU.
+- A headless browser draws 60 frames per second on every computer. Compare CPU time and GPU time between computers.
+
+When a run fails, `bench` says why after the figures of its path, and exits with 1.
+
+### The bench JSON file
+
+| Field | What it holds |
+| --- | --- |
+| `ok` | `true` when every run measured the engine |
+| `page` | The page as you gave it |
+| `environment`, `browser` | Where the runs drew, as for `shot`, and the browser's version |
+| `warmupSeconds`, `measureSeconds` | The warm-up and the measured time of each run |
+| `paths` | One entry for each GPU path: `gpu`, the tier that `--gpu` forced or `null`; `tier`, the path that the engine drew with; `summary`, the medians and the spread of the runs; and `runs` |
+| `runs` | Each run's figures from `engine.measure` in `stats`, with its GPU path and the engine's mode, or `ok: false` and the `error` that stopped it. The mode names the preset that played, after the preset check |
+| `error` | What stopped `bench` before its runs, such as a production build that failed |
+| `errors`, `warnings` | What the pages and the server logged, each entry once |
+
+### Measure fairly
+
+- `bench` times a production build, as your users get it. `shot` and `test` run your project's Vite dev server. That is a development build with the engine's checks, so never read frame times from them.
+- Close other busy programs. Programs that use the CPU change the figures from run to run.
+- Compare runs on one computer, one after another.
+- Vite builds `index.html` alone, unless `build.rolldownOptions.input` in your Vite config lists more pages. For a page outside the build, `bench` says so.
+- The page must start the engine as it loads. A page that waits for a click never starts the engine, so `bench` gives up after `--timeout` seconds.
+
 ## mcp
 
-`mcp` starts a Model Context Protocol server for the project in the current folder, over stdio. An agent lists and changes the live scene's objects, captures a frame, and reads the frame figures, the errors and the render graph. It can also switch the quality preset or the GPU path.
+`mcp` starts a Model Context Protocol server for the project in the current folder, over stdio ([mcp.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/mcp.js)). An agent lists and changes the live scene's objects, captures a frame, and reads the frame figures, the errors and the render graph. It can also switch the quality preset or the GPU path.
 
 The page needs a development build: a production build leaves the inspection channel out. The page must also start the engine as it loads. A held page and a replay page publish no inspection bridge, so the command cannot drive them.
 
@@ -262,181 +471,9 @@ A call names an object by its name, or by its slot as `#<slot>`, such as `#12`. 
 
 Live changes are for exploring. Write the final values into the sketch and its tests. [Debugging](../guides/debugging.md#the-mcp-server) shows the calls and the in-page inspector behind them.
 
-## test
-
-```mermaid
-flowchart LR
-    test["bunx @null3d/cli test"] --> tsc["Type check"]
-    test --> lint["Your lint script"]
-    test --> list["null3d.json"]
-    list --> hold["Each test held on<br/>each of its GPU tiers"]
-    hold --> compare["Compared with its<br/>reference image"]
-    tsc --> lines["One line per result"]
-    lint --> lines
-    compare --> lines
-```
-
-`test` checks your project, for a coding agent's test loop or for CI. It runs these checks in your project's folder:
-
-1. The type check: `tsc --noEmit` with your project's own TypeScript, when the folder has a `tsconfig.json`. A `tsconfig.json` of project references gets `tsc --build --noEmit`.
-2. Your lint script: the `lint` entry of `scripts` in your `package.json`, when it has one.
-3. The image tests that `null3d.json` lists. It holds each test on each of its GPU tiers in a headless browser. Then it compares each image with its reference image.
-
-The type check and the lint script run while the browser draws. The command prints one line for each result, and exits with 1 when a check fails.
-
-```sh
-bunx @null3d/cli test
-bunx @null3d/cli test --gpu webgl2
-bunx @null3d/cli test --update-references
-```
-
-| Option | Effect | Without it |
-| --- | --- | --- |
-| `--gpu <tiers>` | Draws only on these GPU tiers, joined by commas, such as `webgpu,webgl2` | The tiers that each test lists |
-| `--update-references` | Keeps each image that has no reference, or that differs from its reference, as the new reference | Such an image fails its test |
-
-Each page has 60 seconds to draw its held frame, with no option to change it.
-
-### The list of image tests
-
-`null3d.json` in your project's folder lists the image tests:
-
-```json
-{
-  "tests": [
-    { "name": "start", "sketch": "sketch.ts", "hold": 1.5 },
-    { "name": "harbor-at-night", "sketch": "sketch.ts?view=harbor", "hold": 4, "size": "640x360", "tiers": ["webgpu", "webgl2"] },
-    { "name": "home-page", "page": "/", "hold": 1.5 },
-    { "name": "drive", "sketch": "sketch.ts", "script": "tests/drive.script" }
-  ]
-}
-```
-
-| Setting | What it gives | Without it |
-| --- | --- | --- |
-| `name` | The test's name in lowercase words joined by dashes. It names the test's image files | Required |
-| `sketch` | A sketch module to draw, from your project's folder. A query after the path reaches the sketch ([Testing your sketch](../guides/testing.md#frames-that-stay-the-same-on-every-run)) | Give `sketch` or `page` |
-| `page` | A page of your project to open instead, from the dev server's root, with any query of its own, such as `/?stop=city` | Give `sketch` or `page` |
-| `hold` | The sketch time to hold at, in seconds, from 0 to 600 | Give `hold` or `script` |
-| `script` | A [timed script](#timed-scripts), from your project's folder. Each of its shot steps draws an image, under the name `<name>-<shot>` | Give `hold` or `script` |
-| `size` | The image's width and height in pixels, such as `640x360` | `320x180` |
-| `tiers` | The GPU tiers to draw on: `webgpu`, `compat` and `webgl2` | All three |
-
-A sketch test draws your sketch module on a page that `test` serves itself. The canvas has the test's size, and the engine has its default options. A page test opens your page in a window of the test's size, as `shot` does. Use a page test when your page passes options to `createEngine` that change the image. When `null3d.json` has a mistake, `test` names each wrong setting and runs no image tests.
-
-A test that gives `script` draws each of the script's shot steps. Each step is its own result, named `<name>-<shot>`: the example above keeps `drive-start.png`, `drive-forward.png` and `drive-parked.png`, with a reference for each. A dump step prints its line, and a step that fails fails the test. Every state is a hold from time 0, so the script's states are the same on every machine.
-
-### References and results
-
-Each image test compares its image with a reference image in `tests/references/<environment>/<tier>/<name>.png`. The environment is `chrome-real-gpu` or `chromium-swiftshader` ([Where the commands draw](#where-the-commands-draw)). Commit the references with your project.
-
-Each run saves its images in `test-results/null3d/<environment>/<tier>/`: `<name>.png`, and `<name>-diff.png` when the image differs from its reference. The diff marks the pixels that differ in red. Keep `test-results/` out of git.
-
-An image passes when at most 0.1% of its pixels differ from the reference. A pixel differs when its color moves more than 10% of the color range. Pixels on the anti-aliased edges of shapes never count.
-
-A new test has no reference, so its first run fails and saves the image. Open the image. When it is right, run `bunx @null3d/cli test --update-references` to keep it as the reference. Do the same after a change that alters an image on purpose, and check the new references in your git diff before you commit them. With `--update-references`, an image that matches its reference leaves the reference as it is.
-
-### What it prints
-
-```text
-PASS  type check (tsc --noEmit)
-SKIP  lint: the project's package.json has no lint script
-The images are drawn in Chrome 156.0.8078.80 on this computer's GPU, and compared with the references in tests/references/chrome-real-gpu.
-PASS  start on webgpu: it matches the reference (image test-results/null3d/chrome-real-gpu/webgpu/start.png)
-FAIL  start on webgl2: 2.280% of pixels differ from the reference, and at most 0.100% may (image test-results/null3d/chrome-real-gpu/webgl2/start.png, reference tests/references/chrome-real-gpu/webgl2/start.png, diff test-results/null3d/chrome-real-gpu/webgl2/start-diff.png)
-FAIL  harbor-at-night on webgpu: there is no reference yet. When the image is right, bunx @null3d/cli test --update-references keeps it as the reference (image test-results/null3d/chrome-real-gpu/webgpu/harbor-at-night.png)
-2 passed, 2 failed, 1 skipped.
-```
-
-Each line starts with the result: `PASS`, `FAIL`, `SKIP`, or `SAVED` for an image that became its reference. Then come the check, the reason and the image files. The lines under a failure show what the type check or the lint script printed, or the errors that the page logged. The last line counts the results.
-
-An image test also fails in these cases, and its line says why:
-
-- The hold stops at an error, such as an error in the sketch ([E1408](../errors/E1408.md)). The lines under it show the sketch's error with the place that threw.
-- The page logs an error, even when the engine draws the frame.
-- The engine draws on another GPU tier than the one that the test asks for.
-
-## bench
-
-```mermaid
-flowchart LR
-    bench["bunx @null3d/cli bench"] --> build["A production build<br/>with your Vite config"]
-    build --> page["A headless browser opens<br/>your page with ?bench"]
-    page --> first["The first frame<br/>and the preset check"]
-    first --> warm["Warm-up,<br/>not measured"]
-    warm --> measure["engine.measure"]
-    measure -->|"next run"| page
-    measure --> json["bench.json"]
-```
-
-`bench` measures the engine on your page. It builds your project for production with your Vite config, into a temporary folder, and serves the build. A production build has none of the engine's development checks, so the engine runs as your users get it.
-
-Then `bench` opens your page in a headless browser with the `?bench` switch, once for each run. Each run waits for the engine's first frame and for the end of its [preset check](../concepts/quality-presets.md#the-preset-check). It then lets the page play for the warm-up, and measures it with `engine.measure` ([Performance guide](../guides/performance.md#measure)). So a run measures the preset that plays, not the start. Your page needs no benchmark code.
-
-```sh
-bunx @null3d/cli bench --gpu webgpu,webgl2
-```
-
-| Option | Effect | Without it |
-| --- | --- | --- |
-| `--page <path>` | The page to open, from the server's root, with any query of its own | `/` |
-| `--gpu <tiers>` | The GPU paths to measure, joined by commas: `webgpu`, `compat` and `webgl2` | The engine picks the path |
-| `--runs <count>` | Fresh runs on each GPU path | 5 |
-| `--seconds <seconds>` | How long each run measures | 30 |
-| `--warmup <seconds>` | How long each run lets the page play, after its first frame and the preset check, before it measures | 5 |
-| `--size <width>x<height>` | The browser window's size in CSS pixels | `1280x720` |
-| `--out <file.json>` | The JSON file to write | `bench.json` |
-| `--timeout <seconds>` | How long the page may take to start the engine, draw its first frame and end the preset check | 60 |
-
-With more than one GPU path, `bench` takes one run on each path in turn. A computer that slows down during the command then slows every path alike. The runs take several minutes, so `bench` prints a line after each run.
-
-### What it prints
-
-For each GPU path, `bench` prints the median of the runs:
-
-```text
-/ on webgpu: 5 runs of 30 s, each after 5 s of warm-up.
-CPU time per frame, the median of the runs:
-  the busiest thread in each frame: 0.10 ms (runs from 0.10 to 0.11 ms)
-  sketch-worker: 0.05 ms, of which the sketch's update 0.02 ms
-  render-worker: 0.10 ms
-  16 job workers: 0.00 ms together, at most 0.00 ms on one
-  all threads: 0.15 ms
-GPU time per frame: 0.46 ms.
-Frames per second: 60.0 presented, 60.0 finished by the GPU, on a display of 60.0 Hz.
-```
-
-- The busiest thread in each frame limits the frame rate. The runs' lowest and highest values show how much the figure varies.
-- Each thread's line gives its own CPU time per frame. The sketch's update is your `onUpdate`, and the rest of that thread's time is the engine's own work.
-- The engine times the GPU only on WebGPU, where the browser offers GPU timestamps. The `bench` command starts Chrome with WebGPU's developer features on, so the times are not rounded. The line says n/a on WebGL2 every time, and on WebGPU where the browser does not time the GPU.
-- A headless browser draws 60 frames per second on every computer. Compare CPU time and GPU time between computers.
-
-When a run fails, `bench` says why after the figures of its path, and exits with 1.
-
-### The JSON file
-
-| Field | What it holds |
-| --- | --- |
-| `ok` | `true` when every run measured the engine |
-| `page` | The page as you gave it |
-| `environment`, `browser` | Where the runs drew, as for `shot`, and the browser's version |
-| `warmupSeconds`, `measureSeconds` | The warm-up and the measured time of each run |
-| `paths` | One entry for each GPU path: `gpu`, the tier that `--gpu` forced or `null`; `tier`, the path that the engine drew with; `summary`, the medians and the spread of the runs; and `runs` |
-| `runs` | Each run's figures from `engine.measure` in `stats`, with its GPU path and the engine's mode, or `ok: false` and the `error` that stopped it. The mode names the preset that played, after the preset check |
-| `error` | What stopped `bench` before its runs, such as a production build that failed |
-| `errors`, `warnings` | What the pages and the server logged, each entry once |
-
-### Measure fairly
-
-- `bench` times a production build, as your users get it. `shot` and `test` run your project's Vite dev server. That is a development build with the engine's checks, so never read frame times from them.
-- Close other busy programs. Programs that use the CPU change the figures from run to run.
-- Compare runs on one computer, one after another.
-- Vite builds `index.html` alone, unless `build.rolldownOptions.input` in your Vite config lists more pages. For a page outside the build, `bench` says so.
-- The page must start the engine as it loads. A page that waits for a click never starts the engine, so `bench` gives up after `--timeout` seconds.
-
 ## check-addon
 
-`check-addon` runs the engine's checks for add-ons, called gates, on one add-on package. Run it before you release or publish an add-on. It prints one line for each gate, and exits with 1 when a gate fails. [Building an add-on](../guides/add-ons.md) gives the rules that the gates check.
+`check-addon` runs the engine's checks for add-ons, called gates, on one add-on package ([check-addon.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/check-addon.js)). Run it before you release or publish an add-on. It prints one line for each gate, and exits with 1 when a gate fails. [Building an add-on](../guides/add-ons.md) gives the rules that the gates check.
 
 ```sh
 bunx @null3d/cli check-addon                    # the add-on in the current folder
@@ -475,6 +512,8 @@ The gate fails when it cannot measure the page, such as on a page that runs no e
 On the software GPU, the page's animation frames outrun the engine's drawn frames, so the figure there is lower than on a real GPU.
 
 ## assets
+
+The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js) and [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js).
 
 `assets optimize` makes glTF models smaller and faster to load and draw. It merges equal meshes, materials and textures into one copy. It stores each mesh's vertices as 8-bit and 16-bit integers, in the order that the GPU reads them fastest. It stores each animation clip at the rate of keys that the engine keeps, so the engine copies the keys at load. It encodes each texture as a KTX2 file with every mip level.
 
@@ -587,7 +626,7 @@ flowchart LR
     plugin --> build["A production build that<br/>copies only those builds"]
 ```
 
-`shaders record` writes the list of the shader permutation words that your pages draw with. The Vite plugin's `shaders.list` option names the list, and a production build then copies only the builds of those words. Without a list, a build copies the engine's whole shader set: thousands of files and gigabytes, although a page downloads a few of them. [Build only the shader permutations you draw with](../guides/assets-pipeline.md#build-only-the-shader-permutations-you-draw-with) explains the list.
+`shaders record` writes the list of the shader permutation words that your pages draw with ([shader-record.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shader-record.js)). The Vite plugin's `shaders.list` option names the list, and a production build then copies only the builds of those words. Without a list, a build copies the engine's whole shader set: thousands of files and gigabytes, although a page downloads a few of them. [Build only the shader permutations you draw with](../guides/assets-pipeline.md#build-only-the-shader-permutations-you-draw-with) explains the list.
 
 ```sh
 bunx @null3d/cli shaders record
@@ -654,7 +693,7 @@ flowchart LR
     pages --> word["A missing word fails<br/>the check, with its page<br/>and path"]
 ```
 
-`shaders verify` builds your project for production with the shader list that the Vite plugin names. It serves the build and drives each page on both GPU paths. The engine reports each word that the list lacks, and the command fails when a page asks for one. A missed word then fails in CI, not in front of a player.
+`shaders verify` builds your project for production with the shader list that the Vite plugin names ([shader-verify.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shader-verify.js)). It serves the build and drives each page on both GPU paths. The engine reports each word that the list lacks, and the command fails when a page asks for one. A missed word then fails in CI, not in front of a player.
 
 A pipeline or pass whose word is missing is skipped, so the rest of the page still draws.
 
@@ -687,42 +726,6 @@ A start that fails with any other uncaught engine error fails its page at once. 
 
 Run the check before the build ships, with the same list. [When the list lacks a word](../guides/assets-pipeline.md#when-the-list-lacks-a-word) explains what a page does without a word.
 
-## upgrade
-
-```mermaid
-flowchart LR
-    upgrade["bunx @null3d/cli upgrade"] --> manifest["package.json"]
-    upgrade --> engine["The installed engine's version"]
-    engine --> changes["Every @null3d package<br/>takes that version"]
-    changes --> manifest
-    manifest --> install["bun install"]
-```
-
-An add-on package and the engine ship in step, and each pins the version of the other. A page that loads two versions of null3D stops with [E1432](../errors/E1432.md) before it draws. `upgrade` moves every null3D package that your `package.json` names to one version. The page then loads one version.
-
-```sh
-bunx @null3d/cli upgrade
-bunx @null3d/cli upgrade --to 0.2.0
-bunx @null3d/cli upgrade --dry-run
-```
-
-| Option | Effect | Without it |
-| --- | --- | --- |
-| `--to <version>` | The version that every null3D package takes | The version of the `@null3d/engine` in `node_modules`, or the version of this tool when the project installs no engine |
-| `--dry-run` | Prints the changes and writes nothing | `package.json` is written |
-
-The command reads and writes `package.json` alone. It rewrites the null3D packages in `dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies` and `overrides`. It edits no code, installs nothing and touches no other file. After it writes the manifest, run `bun install` to install the packages.
-
-```text
-@null3d/controls: ^0.1.0 -> 0.2.0 (dependencies)
-@null3d/terrain: 0.1.0 -> 0.2.0 (devDependencies)
-Moved 2 packages to 0.2.0. Run bun install to install them.
-```
-
-A package that names a file, a workspace or a git address stays as it is, because the command writes no such address. A manifest whose null3D packages already name the target version exactly writes nothing, and the command says so.
-
-Run it after you upgrade the engine alone, or when a page stops with [E1432](../errors/E1432.md).
-
 ## Where the commands draw
 
 `shot`, `test`, `bench`, `check-addon`, `shaders record` and `shaders verify` draw with Chrome for Testing on your computer's GPU. So does `mcp`, unless `--connect` drives your own Chrome. When the `CI` variable is set, they draw with Playwright's Chromium on SwiftShader, a GPU in software. Most CI machines have no GPU. Set `CI=1` to draw the software GPU's images on your own computer:
@@ -738,7 +741,7 @@ The two draw the edges of objects a little differently, so keep reference images
 
 ### Chrome for Testing
 
-Chrome for Testing is Google's build of Chrome for automated runs. The tool pins one version of it on every platform. So a reference image drawn on one computer matches another's. A release of the tool may move the pin to a newer Chrome, and its notes say so when pages draw differently.
+Chrome for Testing is Google's build of Chrome for automated runs ([browser.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/browser.js)). The tool pins one version of it on every platform. So a reference image drawn on one computer matches another's. A release of the tool may move the pin to a newer Chrome, and its notes say so when pages draw differently.
 
 - **First use.** The first command that draws downloads the pinned build for your platform, about 200 MB. It prints what it downloads and how far it has got. Later commands reuse it.
 - **The check.** The tool records the SHA-256 hash of the pinned build's archive on each platform. It checks the download against that hash before it unpacks it. An archive with another hash is deleted, and the tool installs nothing ([E1437](../errors/E1437.md)). The command then falls back, as the next items say. The tool keeps the hash it checked beside the build, and it trusts a cached build only with that record.

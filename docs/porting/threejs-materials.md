@@ -29,7 +29,7 @@ This page goes through each three.js material, then the texture settings, then f
 | `envMapRotation` | `scene.setEnvironment(env, { rotation })` | The scene's rotation, which every material shares. |
 | `bumpMap`, `bumpScale` | The same names | three.js's formula, so the look is the same. Load the map in the linear color space. |
 | `displacementMap`, `displacementScale`, `displacementBias` | The same names | Shadows, the depth prepass and the culling bounds follow the moved vertices. Without a normal or bump map, the engine also bends the normals by the map's slope. |
-| `alphaMap` | Alpha in the alpha channel of `map`, or a surface function | three.js reads the alpha map's green channel. The recipe below samples it. |
+| `alphaMap` | Alpha in the alpha channel of `map`, or a surface function | three.js reads the alpha map's green channel. The [alpha map recipe](#alpha-maps) samples it. |
 | `transparent: true`, `opacity` | `alphaMode: 'blend'`, `opacity` | Blended objects draw after the opaque ones, farthest first. |
 | `alphaTest` | `alphaMode: 'mask'`, `alphaCutoff` | Pass the `alphaTest` value as `alphaCutoff`. The cut edges are smooth by default. `alphaToCoverage: false` gives hard edges. |
 | `alphaHash` | `alphaMode: 'hash'` | The alpha sets the share of the surface that draws. The noise pattern differs from three.js's. |
@@ -40,7 +40,7 @@ This page goes through each three.js material, then the texture settings, then f
 | `blending` | `blending: 'normal'`, `'additive'` or `'multiply'`, with `alphaMode: 'blend'` | Subtractive and custom blending have no equivalent. |
 | `vertexColors`, `flatShading`, `wireframe`, `fog` | The same names | Fixed when you create the material. `wireframeLinewidth` has no effect. |
 | `toneMapped: false` | `toneMapped: false` | The material keeps its color as the display shows it. |
-| `clippingPlanes` | A surface function with `alphaMode: 'mask'` | The recipe below cuts a mesh at a plane. Its shadow is cut at the plane too, as three.js does with `clipShadows: true`. three.js's default is `clipShadows: false`: for it, also declare `fn coverage(input: SurfaceInput) -> f32` and return `1.0`, so the whole shadow stays. |
+| `clippingPlanes` | A surface function with `alphaMode: 'mask'` | The [clipping plane recipe](#clipping-planes) cuts a mesh at a plane. Its shadow is cut at the plane too, as three.js does with `clipShadows: true`. three.js's default is `clipShadows: false`: for it, also declare `fn coverage(input: SurfaceInput) -> f32` and return `1.0`, so the whole shadow stays. |
 | `dithering`, `precision`, `shadowSide` | Nothing | The final pass always dithers. |
 
 The engine blends in linear color, as three.js's `WebGPURenderer` does. `WebGLRenderer` blends after tone mapping, so see-through surfaces look a little lighter in null3D.
@@ -59,6 +59,8 @@ The engine blends in linear color, as three.js's `WebGPURenderer` does. `WebGLRe
 | `sheen`, `sheenColor`, `sheenRoughness` and their maps | `sheenColor` times `sheen`, and the other names | There is no `sheen` option, so multiply it into `sheenColor`. The two maps must be one texture. |
 | `iridescence`, `iridescenceIOR`, `iridescenceThicknessRange` and their maps | `iridescence`, `iridescenceIor`, `iridescenceThicknessRange` | The same thin-film formulas. |
 | `anisotropy`, `anisotropyRotation`, `anisotropyMap` | The same names | The same lobe, with the direction from the mesh's tangents. |
+
+The [coat and sheen demo](https://github.com/null3d-engine/null3d/tree/main/examples/coat-and-sheen) and the [iridescence and anisotropy demo](https://github.com/null3d-engine/null3d/tree/main/examples/iridescence-and-anisotropy) show these layers in a scene.
 
 A material with a clear coat or a sheen takes no `lightMap`, `specularIntensityMap`, `specularColorMap` or `diffuseTransmission`. The layers' maps take their places. Bake the light map into the base color, or split the object across two materials.
 
@@ -79,7 +81,7 @@ Both become `materials.standard` with `metalness: 0`. The standard material keep
 
 ## MeshToonMaterial and MeshMatcapMaterial
 
-Both become custom materials, as the recipes below show. The toon recipe takes the light's direction as a uniform, because a surface function cannot read the scene's lights. For bands that follow the main light, the point and spot lights and their shadows, step the light in a lobe function instead ([Surface functions](../shaders/surface-functions.md#a-materials-own-lobe)). A lobe adds to the base lighting, so set `s.baseColor` to black and `s.roughness` to 1, as the recipe does.
+Both become custom materials, as the [toon](#toon-shading) and [matcap](#matcap) recipes show. The toon recipe takes the light's direction as a uniform, because a surface function cannot read the scene's lights. For bands that follow the main light, the point and spot lights and their shadows, step the light in a lobe function instead ([Surface functions](../shaders/surface-functions.md#a-materials-own-lobe)). A lobe adds to the base lighting, so set `s.baseColor` to black and `s.roughness` to 1, as the recipe does.
 
 <details>
 <summary>Technical details: toon bands in a lobe function</summary>
@@ -101,7 +103,7 @@ The matcap recipe looks up a texture by the normal in view space. It is an unlit
 | `LineBasicMaterial`, `LineDashedMaterial`, `LineMaterial` | The options of `scene.createLines`, such as `width`, `worldUnits` and `dashed` ([Lines](../api/lines.md)) |
 | `SpriteMaterial` | The options of `scene.createSprites` ([Sprites](../api/sprites.md)) |
 | `ShaderMaterial`, `RawShaderMaterial`, node materials | `materials.shader` in WGSL ([Porting shaders](threejs-shaders.md)) |
-| `DecalGeometry` with a `polygonOffset` material | A box mesh with `materials.decal({ map, normalMap })`. The box's place, rotation and scale replace the decal's. |
+| `DecalGeometry` with a `polygonOffset` material | A box mesh with `materials.decal({ map, normalMap })`. The box's place, rotation and scale replace the decal's ([decals demo](https://github.com/null3d-engine/null3d/tree/main/examples/decals)). |
 | `Reflector`, `Water` | A reflection pass with `render.addPass({ kind: 'reflection' })`, and a custom material that reads it ([Materials](../api/materials.md#mirrors-polished-floors-and-water)) |
 
 `scene.overrideMaterial = material` draws the whole main pass with one material, as in three.js. Sprites, points, lines and particles keep their own materials, and the shadow maps keep each object's material. Set it to `null` to draw each object's own material again.
@@ -135,6 +137,8 @@ null3D tone maps with punchy AgX by default. A three.js app with `NoToneMapping`
 
 ## Recipes
 
+### Toon shading
+
 Toon shading with three bands. The light's direction is a uniform, because a surface function cannot read the scene's lights:
 
 ```ts
@@ -155,6 +159,8 @@ const toon = materials.shader({
 });
 ```
 
+### Matcap
+
 Matcap, with the camera's view matrix:
 
 ```ts
@@ -170,6 +176,8 @@ const matcap = materials.shader({
     }`,
 });
 ```
+
+### Clipping planes
 
 A clipping plane, for section views. The plane is a normal and a constant, as in `THREE.Plane`:
 
@@ -188,6 +196,8 @@ const clipped = materials.shader({
     }`,
 });
 ```
+
+### Alpha maps
 
 An alpha map, read from the green channel as three.js reads it:
 

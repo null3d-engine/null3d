@@ -27,27 +27,17 @@ No layer runs three.js code on null3D. A port rewrites the scene in null3D's own
 - null3D shaders are WGSL, and the engine has no shader chunks to patch. A `ShaderMaterial` or an `onBeforeCompile` patch becomes a surface function, an unlit function or a vertex offset function ([Porting shaders](threejs-shaders.md)).
 - An `EffectComposer` chain becomes `post.set` settings, with `post.addEffect` for each custom `ShaderPass` ([Porting post-processing](threejs-postprocessing.md)).
 
-The `@null3d/three-compat` add-on does not change this. It holds three.js's Reinhard and Cineon tone curves and the soft outline of `OutlinePass`, and nothing more. It takes no three.js scene, object, material or shader ([three.js looks](../api/three-compat.md)).
+The [`@null3d/three-compat`](https://github.com/null3d-engine/null3d/blob/main/packages/three-compat/src/index.ts) add-on does not change this. It holds three.js's Reinhard and Cineon tone curves and the soft outline of `OutlinePass`, and nothing more. It takes no three.js scene, object, material or shader ([three.js looks](../api/three-compat.md)).
 
 ### Limits that a port meets
 
-A three.js scene with custom shaders often passes one of these limits. Find them in the inventory, and plan the workaround before you port.
-
-| three.js | The null3D limit | Workaround |
-| --- | --- | --- |
-| An `InstancedBufferAttribute` with more than four floats for each instance | A batch row carries four values and a color ([Per-row values](../concepts/instances.md#per-row-values)) | Pack the data into the four values. Or keep the rest in a data texture from `textures.fromData`, and read it with `textureLoad` at the row's place, `input.instance` |
-| A `ShaderMaterial` with many uniforms | The uniforms of a custom material fit in 32 numbers, less one for each texture ([Uniforms](../shaders/surface-functions.md#uniforms)) | Keep the rest in a data texture, and read it with `textureLoad` |
-| A shader that samples more than 6 textures | A custom material samples up to 6 textures | Join textures of one size into a texture array, which takes one slot ([Textures](../shaders/surface-functions.md#textures)) |
-| An environment map for each material, or two maps that a shader blends | One environment lights the whole scene | `scene.setEnvironment`, with `envIntensity` on each material. For a day and a night, `timeOfDay` and the sky's environment follow the sun ([Environment maps](../concepts/lighting.md#environment-maps)) |
-| `side: BackSide` | Materials draw front faces, or both sides with `doubleSided: true` | Flip the geometry's winding, or draw both sides |
-
-[Unsupported three.js features](threejs-unsupported.md) lists the rest.
+A three.js scene with custom shaders often meets a limit on the [unsupported features](threejs-unsupported.md) page. Examples are a batch row's four floats and a custom material's six textures. Find them in the inventory, and plan the workaround before you port.
 
 ## What gets faster
 
 null3D keeps scene data in flat arrays in WebAssembly memory, and job workers process the arrays in bulk. three.js keeps each object as a JavaScript object, and walks the scene graph one object at a time on the page's main thread. The gap grows with the object count.
 
-The engine's benchmarks run the same scene code in both engines. They time the CPU work per frame on the busiest thread, against the faster of three.js's two renderers. These figures come from Chrome on a MacBook Pro, with null3D on WebGPU:
+The engine's benchmarks run the same scene code in both engines. They time the CPU work per frame on the busiest thread, against the faster of three.js's two renderers. These figures come from Chrome on a MacBook Pro, with null3D on WebGPU. The scene specifications behind them are in [spec.ts](https://github.com/null3d-engine/null3d/blob/main/bench/scenes/spec.ts):
 
 | Benchmark | null3D | three.js |
 | --- | --- | --- |
@@ -143,7 +133,7 @@ A large app often mixes DOM code and scene code everywhere. Move it in two steps
 1. Port with `createEngine({ sketchThread: 'main' })`. Sketch code then runs on the page's main thread, so DOM calls keep working while you replace three.js calls. Reach parity there.
 2. Move the DOM code into the page module and messages. Then remove the option, so the sketch runs in its worker.
 
-The render and job workers still run in the first step. But the sketch shares the main thread with the page, so layout work can delay frames. Treat the first step as a stage of the port.
+[The render loop, threads and the DOM](threejs-loop-and-threads.md#a-sketch-on-the-main-thread) explains what the sketch shares in this mode, and what the shared main thread costs.
 
 ## A small example
 
@@ -226,9 +216,11 @@ export default defineSketch((ctx) => {
 
 The resize handler, the pixel ratio call, `scene.add` and the render call go away. A directional light takes the direction that its light travels, where three.js takes a position and a target. The canvas lives in `index.html`, and CSS sizes it.
 
+Larger worked ports live in the repository, each one scene drawn in both engines: [battle](https://github.com/null3d-engine/null3d/tree/main/examples/compare/battle), [factory](https://github.com/null3d-engine/null3d/tree/main/examples/compare/factory) and [night-town](https://github.com/null3d-engine/null3d/tree/main/examples/compare/night-town).
+
 ## The porting skill
 
-The `null3d-port-threejs` agent skill walks a coding agent through a port. [Working with AI agents](../guides/agents.md) shows how to install it. Its scanner reads a three.js project and lists every three.js feature it finds, with file and line references and the null3D equivalent:
+The `null3d-port-threejs` agent skill walks a coding agent through a port. [Working with AI agents](../guides/agents.md) shows how to install it. Its [scanner](https://github.com/null3d-engine/null3d/blob/main/skills/null3d-port-threejs/scripts/analyze-threejs.mjs) reads a three.js project and lists every three.js feature it finds, with file and line references and the null3D equivalent:
 
 ```sh
 bun <skill-folder>/scripts/analyze-threejs.mjs <three-project> --md PORTING-INVENTORY.md

@@ -435,3 +435,4 @@ Where a browser compiles WebGL2 programs without the extension, `load.warmUpMs` 
 - [Performance guide](performance.md): what makes the GPU build a pipeline, and the costs of a frame.
 - [Engine](../api/engine.md): `createEngine`, `engine.firstFrame`, `engine.texturesResident` and `engine.measure`.
 - [Scene](../api/scene.md): `scene.warmUp`.
+- [The cookbook](../cookbook/index.md#a-loading-screen-for-models): a recipe for the sketch's side of a loading screen.
