@@ -27,11 +27,17 @@ This is the adapter for a [feature description](features.md) with `kind: 'fullsc
 import { defineFeature, defineSketch } from '@null3d/engine';
 
 const dof = /* wgsl */ `
-struct Uniforms { focus: f32, strength: f32 }
+struct Uniforms { focus: f32, radius: f32 }
 
 fn effect(input: EffectInput) -> vec4f {
-  let away = abs(effectDistance(input.uv) - uniforms.focus);
-  return mix(input.color, vec4f(0.0, 0.0, 0.0, input.color.a), away * uniforms.strength);
+  let away = clamp(abs(effectDistance(input.uv) - uniforms.focus) / 8.0, 0.0, 1.0);
+  let step = away * uniforms.radius / input.size;
+  var color = input.color.rgb;
+  color += effectColor(input.uv + vec2f(step.x, 0.0)).rgb;
+  color += effectColor(input.uv - vec2f(step.x, 0.0)).rgb;
+  color += effectColor(input.uv + vec2f(0.0, step.y)).rgb;
+  color += effectColor(input.uv - vec2f(0.0, step.y)).rgb;
+  return vec4f(color / 5.0, input.color.a);
 }
 `;
 
@@ -45,9 +51,9 @@ export default defineSketch(async ({ post }) => {
   });
   const effect = await post.addFeatureEffect(description, {
     wgsl: dof,
-    uniforms: { focus: 8, strength: 9 },
+    uniforms: { focus: 8, radius: 6 },
   });
-  effect.setUniform('focus', 12); // Later, from any frame.
+  effect.setUniform('radius', 10); // Later, from any frame.
 });
 ```
 
@@ -82,7 +88,7 @@ The adapter asks `ready` when the feature is added, and again whenever the engin
 
 `effect.refresh()` asks again after a change of the sketch's own state. `effect.setUniform(name, value)` changes a live pass without allocating. A not-ready feature keeps the value until it draws.
 
-Add the feature to its `FeatureHost` before you place it. The host's quality callback and the adapter's `ready` check both run on the same quality change, in the order that they were registered. A `ready` that reads the feature's own settings therefore needs the host's values first.
+Add the feature to its [`FeatureHost`](features.md#preset-settings-and-the-frame-budget-governor) before you place it. The host's quality callback and the adapter's `ready` check both run on the same quality change, in the order that they were registered. A `ready` that reads the feature's own settings therefore needs the host's values first.
 
 ## Limits
 

@@ -138,7 +138,7 @@ Give the grass a `swayDistance` to stop the blades past that distance. Then a fa
 
 ## Costs and limits
 
-- A frame runs one compute pass for each tuft shape, which writes the blade list, and one draw of the whole cover. The draw runs in the main view and in each shadow view that the cover reaches.
+- A frame runs one compute pass for each tuft shape, which writes the blade list, and one draw for each shape. The draws run in the main view and in each shadow view that the cover reaches.
 - On WebGL2 the CPU fills one instance batch for each tuft shape. It holds Ultra's share of the tufts, 1.25 times `count`. Each row takes about 210 bytes of engine memory, so 20,000 tufts take 25,000 rows, about 5.3 MB. A preset change draws fewer rows but frees none.
 - The two shaders ship compiled. The page downloads the blade-list pass, about 2 KB after Brotli, and one material build for the blades, about 26 to 30 KB on WebGPU or 39 to 59 KB on WebGL2.
 - Lower `count` for a phone. Give `swayDistance` to stop the far cascades drawing every frame.

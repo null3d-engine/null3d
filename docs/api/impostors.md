@@ -342,7 +342,7 @@ The merged arrays carry `levels: 'pieces'`, because a cell already draws each co
 <details>
 <summary>Technical details: what a field of cards costs a frame</summary>
 
-The engine's add-on benchmark times a field of 152 cards at 1,600 by 900 pixels on a MacBook Pro, at the High preset. It costs 1.02 ms a frame on WebGPU and its compatibility mode, and 1.34 ms on WebGL2.
+The engine's impostor cost check times a field of 152 cards at 1,600 by 900 pixels on a MacBook Pro, at the High preset. It costs 1.02 ms a frame on WebGPU and its compatibility mode, and 1.34 ms on WebGL2.
 
 </details>
 
