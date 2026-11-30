@@ -458,7 +458,7 @@ post.set({ taa: { feedback: 0.9 } });
 <details>
 <summary>Technical details: what TAA adds</summary>
 
-Each frame it adds three passes. The first copies the scene color after the opaque pass. The second resolves the blend into the history. The third copies the resolve into the history that the next frame reads. It keeps four `rgba16float` targets of the render size: the opaque-only copy, the resolve's target and two histories. The motion pass adds an `rg16float` target, and a culling pass on WebGPU.
+Each frame it adds three passes. The first copies the scene color after the opaque pass. The second resolves the blend into its own target. The third copies the resolve into the history that the next frame reads. It keeps four `rgba16float` targets of the render size: the opaque-only copy, the resolve's target and two histories. The motion pass adds an `rg16float` target, and a culling pass on WebGPU.
 
 </details>
 
