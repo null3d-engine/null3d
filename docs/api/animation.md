@@ -24,7 +24,7 @@ Characters animate on the job workers, in the engine's WebAssembly core. Each fr
 
 ![A cartoon knight with a round shield walks across a cobbled courtyard.](../images/api/animation/character.webp)
 
-The animated characters demo: a knight walks a circle in a cobbled courtyard.
+The animated characters demo. In the cookbook, say it is the demo, not the recipe: its camera orbits.
 
 ```ts
 const knight = await assets.loadGltf('/models/knight.glb');

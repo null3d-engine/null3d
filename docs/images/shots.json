@@ -1211,13 +1211,12 @@
 		"source": "reference",
 		"images": ["webgpu/demo-character.png"],
 		"alt": "A cartoon knight with a round shield walks across a cobbled courtyard.",
-		"caption": "The animated characters demo: a knight walks a circle in a cobbled courtyard.",
+		"caption": "The animated characters demo. In the cookbook, say it is the demo, not the recipe: its camera orbits.",
 		"files": [
 			"examples/character/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-character.png"
 		],
-		"verdict": "shots-api__animation.md; shots-cookbook__index.md",
-		"note": "In the cookbook, say it is the demo, not the recipe: its camera orbits."
+		"verdict": "shots-api__animation.md; shots-cookbook__index.md"
 	},
 	{
 		"id": "api/animation/look-at-ring",
@@ -1705,13 +1704,12 @@
 		"source": "reference",
 		"images": ["webgpu/lines.png"],
 		"alt": "A strip, segments, a loop, dashes and a blended line; the floor loop in world units narrows toward the back.",
-		"caption": "Line widths in pixels and in world units: the floor loop narrows toward the back.",
+		"caption": "Line widths in world units. Use this picture here and lines-lit under Lit lines, so no picture shows twice.",
 		"files": [
 			"tests/pages/sketches/lines-sketch.ts",
 			"tests/image/references/chrome-real-gpu/webgpu/lines.png"
 		],
-		"verdict": "shots-api__lines.md",
-		"note": "Use this picture here and lines-lit under Lit lines, so no picture shows twice."
+		"verdict": "shots-api__lines.md"
 	},
 	{
 		"id": "api/sprites/sprites-lines",
