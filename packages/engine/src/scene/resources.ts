@@ -2365,8 +2365,8 @@ export interface UnlitValues extends MaterialOptions {
 /**
  * The values of a decal material, which `set` changes at any time: the standard material's values
  * that a decal draws, and how the decal fades. A decal ignores the material layers (clear coat,
- * sheen, iridescence and anisotropy), the reflection probes, the light through the surface, the
- * subsurface and the relief maps, so those values draw nothing.
+ * sheen, iridescence and anisotropy), the light map, the reflection probes, the light through the
+ * surface, the subsurface and the relief maps, so those values draw nothing.
  *
  * @category api/materials
  */
