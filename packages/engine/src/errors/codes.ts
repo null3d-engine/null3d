@@ -474,7 +474,7 @@ const DOCS = {
 		example:
 			'E1416: assets.loadGltf() could not read https://example.com/ship.glb: accessor 3 reads 4800 bytes from bufferView 1, which holds 2400.',
 		details:
-			"- A broken file: a broken JSON or binary chunk, an offset or count past the data, a missing buffer or image, a node loop, a skin or clip that breaks glTF's rules, or Draco data that does not decode to the counts its accessors give.\n- Decoded data for one file: 64 MiB, plus 32 bytes for each byte of the file and its buffers, up to the `decodedMemoryMiB` budget, 1 GiB by default. A block of meshopt data counts too.\n- One array: 256 MiB.\n- Nodes moved by skins and clips: 1,024.\n- Keys in one clip, its frames times its tracks: 4,194,304.\n- Sides of one PNG or JPEG image: 4,096. Decoded images: 1 GiB, or the `decodedMemoryMiB` option's budget, from 64 to 16,384 MiB.",
+			"- A broken file: a broken JSON or binary chunk, an offset or count past the data, a missing buffer or image, a node loop, a skin or clip that breaks glTF's rules, or Draco data that does not decode to the counts its accessors give.\n- Decoded data for one file: 64 MiB, plus 32 bytes for each byte of the file and its buffers, up to the `decodedMemoryMiB` budget, 1 GiB by default. A block of meshopt data counts too.\n- One array: 256 MiB.\n- Nodes moved by skins and clips: 1,024.\n- Keys in one clip, its frames times its tracks: 4,194,304.\n- Sides of one PNG, JPEG, WebP or AVIF image: 4,096. Decoded images: 1 GiB, or the `decodedMemoryMiB` option's budget, from 64 to 16,384 MiB.",
 		detailsSummary: 'the limits for one model file',
 		see: ['api/assets'],
 	},
