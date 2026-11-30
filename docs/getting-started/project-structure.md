@@ -35,7 +35,7 @@ bun install
 bunx vite
 ```
 
-`create` writes the template's files, and it writes the version of the command into each package pin. It installs nothing, so run `bun install` in the new folder. `bunx vite` serves the project on `localhost`, which is a secure context, so WebGPU is available. A browser that drives a test needs `--enable-unsafe-webgpu` ([Testing your sketch](../guides/testing.md#the-browser-must-take-the-webgpu-path)).
+`create` writes the template's files, and it writes the version of the command into each package pin. It installs nothing, so run `bun install` in the new folder. `bunx vite` serves the project on `localhost`, which is a secure context, so WebGPU is available. Playwright's default headless Chromium draws WebGL2 without `--enable-unsafe-webgpu` ([Testing your sketch](../guides/testing.md#the-browser-and-the-gpu-path)).
 
 | Option | Effect | Without it |
 | --- | --- | --- |

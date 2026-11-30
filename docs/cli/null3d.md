@@ -714,7 +714,7 @@ CI=1 bunx @null3d/cli shot --out ci-shot.png
 CI=1 bunx @null3d/cli test --update-references
 ```
 
-Both browsers draw the WebGPU path where the device offers it. A test browser of your own needs `--enable-unsafe-webgpu` ([Testing your sketch](../guides/testing.md#the-browser-must-take-the-webgpu-path)).
+Both browsers draw the WebGPU path where the device offers it. Playwright's default headless Chromium draws WebGL2 without `--enable-unsafe-webgpu`, and [Testing your sketch](../guides/testing.md#the-browser-and-the-gpu-path) says when a test needs WebGPU.
 
 The two draw the edges of objects a little differently, so keep reference images for each. When Playwright's Chromium is missing, the command prints the command that installs it.
 

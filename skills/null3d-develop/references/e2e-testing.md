@@ -25,8 +25,9 @@ Engine docs: `guides/testing`, `guides/deterministic-simulation`, `api/page`, `a
 - Never point a logic test at the developer's installed Chrome. Its version differs on each machine, and on macOS it fills the keychain.
 - Run the suite with `bunx playwright test`. Playwright's launcher asks for Node, so its runner runs under Node.
 - A Bun script that drives Playwright itself needs Bun 1.4.3 or newer. Older Bun can close Playwright's pipe to the browser, and the calls then wait forever.
-- Headless Chromium on a machine with no GPU draws with SwiftShader, a software GPU. Give it the flags in section 8, or WebGPU is missing.
-- Start the browser with `--enable-unsafe-webgpu`, or Playwright's Chromium offers no WebGPU adapter and the engine draws WebGL2 at Medium. Set `ignoreHTTPSErrors: true` to open a page on a local certificate. That setting does not turn on WebGPU; the switch does.
+- Start Chromium with the software GPU's flags of `references/scene-testing.md` section 6, in CI and on your own computer. A machine with no GPU then offers both GPU paths, and every run draws alike.
+- Let the engine pick the GPU path, and never force one in a test that asserts state. A forced path that the browser lacks fails the start with E1301 (`references/scene-testing.md`, section 5).
+- Set `ignoreHTTPSErrors: true` to open a page on a local certificate. That setting does not turn on WebGPU.
 
 ## 2. Start the real app
 
@@ -34,7 +35,7 @@ Engine docs: `guides/testing`, `guides/deterministic-simulation`, `api/page`, `a
 - Let Playwright's `webServer` start the server, on the port that the test uses.
 - Test both the dev server (`bunx vite`) and the production build (`bunx vite build`, then `bunx vite preview`). Each catches faults that the other misses.
 - Let CI test the production build. It is what players get, and it has no development checks.
-- A production build ignores the engine's URL switches, such as `?gpu=` and `?hold=`, so a link cannot change a shipped game. A build that the suite drives with them sets the Vite plugin's `urlSwitches: true`. Section 8 turns it on only for the build that the suite starts.
+- A production build ignores the engine's URL switches, such as `?gpu=` and `?hold=`, so a link cannot change a shipped game. A build that the suite drives with them sets the Vite plugin's `urlSwitches: true`. The Vite config of `references/scene-testing.md` section 8 turns it on only for the build that the suite starts.
 - Keep the null3D Vite plugin in the config. It sends the cross-origin isolation headers on the dev server and on `vite preview`. Without them the engine runs single-threaded.
 - Serve the page from `localhost` or over HTTPS. WebGPU needs a secure page. `http://localhost` and `http://127.0.0.1` are secure already, so HTTPS is needed only for another device on the network. A network address over plain HTTP falls back to WebGL2 (`getting-started/hosting`).
 - When the engine is a linked checkout outside the project, add its folder to Vite's `server.fs.allow`. Otherwise the dev server refuses the engine's WebAssembly file with 403.
@@ -47,6 +48,7 @@ Engine docs: `guides/testing`, `guides/deterministic-simulation`, `api/page`, `a
 - In a held page (`?hold=<seconds>`), wait for `window.__null3dHold`. The engine sets it when the hold ends, with `ok: false` on a failure, so a failed page never costs a timeout.
 - A held page gets no message before its held frame. A page that reads its state from its own query and passes it as `createEngine`'s `sketchData` holds at that state, so `?hold=1&level=2` or `bunx @null3d/cli shot --page "/?level=2"` draws level 2.
 - Better still, wait for the app's own hook, which the page sets after `engine.firstFrame` and the app's own loading (section 4).
+- Publish a failed start on the hook too, and fail the test with its error. A page that publishes only success makes each test wait out its whole timeout when the start fails.
 - Wait with `page.waitForFunction`, which polls until the value is true or the test's timeout ends.
 
 ## 4. A test hook
@@ -62,7 +64,7 @@ Engine docs: `guides/testing`, `guides/deterministic-simulation`, `api/page`, `a
 ## 5. What to assert
 
 - Assert game logic on the simulation's state and its hash, never on pixels.
-- Assert pictures with hold-mode image tests, one reference per GPU tier, with a tolerance: `bunx @null3d/cli test` (`cli/null3d`).
+- Assert pictures with hold-mode image tests, one reference per GPU tier, with a tolerance: `bunx @null3d/cli test` (`cli/null3d`). They run in the visual lane, never in the push suite (`references/scene-testing.md`).
 - Never compare browser screenshots. A screenshot shows the page's layout and the compositor, and some browsers change canvas reads to stop fingerprinting. Hold mode reads the frame back through the engine.
 - Keep separate references for the software GPU and a real GPU. `CI=1 bunx @null3d/cli test` draws the software GPU's images on your own computer.
 
@@ -87,7 +89,7 @@ Engine docs: `guides/testing`, `guides/deterministic-simulation`, `api/page`, `a
 
 ## 8. A worked example
 
-The page sets the hook after the engine draws its first frame. The `Game` class is the app's own simulation. It imports nothing from the engine.
+The page sets the hook after the engine draws its first frame, or with the error when the start fails. The `Game` class is the app's own simulation. It imports nothing from the engine.
 
 ```ts
 // src/page.ts
@@ -98,14 +100,26 @@ const params = new URL(location.href).searchParams;
 const seed = Number(params.get('seed') ?? Math.floor(Math.random() * 2 ** 31));
 const game = new Game(seed);
 const canvas = document.querySelector('canvas') as HTMLCanvasElement;
-const engine = await createEngine({ canvas, sketch: new URL('./sketch.ts', import.meta.url) });
+
+/** Publishes a failed start, so a test fails at once instead of at its timeout. */
+function failed(error: unknown): never {
+  Object.defineProperty(window, '__app', {
+    value: Object.freeze({ ready: false, error: String(error) }),
+  });
+  throw error;
+}
+
+const engine = await createEngine({
+  canvas,
+  sketch: new URL('./sketch.ts', import.meta.url),
+}).catch(failed);
 
 function act(action: string): void {
   game.act(action); // the keyboard handler and the on-screen buttons call this too
   engine.postToSketch('state', game.snapshot());
 }
 
-await engine.firstFrame;
+await engine.firstFrame.catch(failed);
 Object.defineProperty(window, '__app', {
   value: Object.freeze({
     ready: true,
@@ -118,61 +132,7 @@ Object.defineProperty(window, '__app', {
 });
 ```
 
-The spec opens the page with `?gpu=webgl2`. The CI build reads that switch only with the plugin's `urlSwitches` on, so the config turns it on for the suite's build alone. The other builds leave the option out, because an explicit `false` turns the switches off on the dev server too. Then `bunx @null3d/cli test`, `shot` and `bench` cannot set them:
-
-```ts
-// vite.config.ts
-import { defineConfig } from 'vite';
-import null3d from '@null3d/vite-plugin';
-
-export default defineConfig({
-  plugins: [null3d(process.env.NULL3D_E2E === '1' ? { urlSwitches: true } : {})],
-});
-```
-
-`playwright.config.ts` starts the app on its own port: the production build in CI, the dev server elsewhere.
-
-```ts
-// playwright.config.ts
-import { defineConfig } from '@playwright/test';
-
-const port = Number(process.env.APP_PORT ?? 4173);
-const ci = Boolean(process.env.CI);
-
-/** Chromium flags for WebGPU and WebGL2 on SwiftShader, the software GPU. */
-const softwareGpu = [
-  '--enable-unsafe-webgpu',
-  '--enable-features=Vulkan',
-  '--use-angle=swiftshader',
-  '--use-vulkan=swiftshader',
-  '--enable-unsafe-swiftshader',
-  '--ignore-gpu-blocklist',
-  '--no-sandbox',
-];
-
-export default defineConfig({
-  testDir: 'e2e',
-  forbidOnly: ci,
-  retries: ci ? 1 : 0,
-  workers: 1,
-  use: {
-    browserName: 'chromium',
-    baseURL: `http://localhost:${port}/`,
-    trace: 'on-first-retry',
-    ignoreHTTPSErrors: true,
-    launchOptions: { args: softwareGpu },
-  },
-  webServer: {
-    command: ci
-      ? `bunx vite build && bunx vite preview --port ${port} --strictPort`
-      : `bunx vite --port ${port} --strictPort`,
-    env: { NULL3D_E2E: '1' },  // the suite's build reads ?gpu= and ?hold=; the build you ship does not
-    url: `http://localhost:${port}/`,
-    reuseExistingServer: false,
-    timeout: 180_000,
-  },
-});
-```
+The suite uses the two config files of `references/scene-testing.md` section 8. Its Vite config turns on the plugin's `urlSwitches` for the suite's build alone, so that build reads `?hold=` and the recorder's switch of section 10. Its Playwright config starts the app on its own port, with the production build in CI and the dev server elsewhere. It also gives Chromium the software GPU's flags.
 
 The spec loads the page, waits for the hook, sends input, and checks the state. It fails on any console error or page error.
 
@@ -182,6 +142,7 @@ import { expect, test } from '@playwright/test';
 
 interface AppHook {
   ready: boolean;
+  error?: string;
   act(action: string): void;
   state(): { tick: number; score: number };
   hash(): string;
@@ -205,8 +166,9 @@ test.beforeEach(({ page }) => {
 test.afterEach(() => expect(problems).toEqual([]));
 
 test('the player scores a point at the first gem', async ({ page }) => {
-  await page.goto('/?seed=7&gpu=webgl2');
-  await page.waitForFunction(() => window.__app?.ready === true);
+  await page.goto('/?seed=7');
+  await page.waitForFunction(() => window.__app !== undefined);
+  expect(await page.evaluate(() => window.__app?.error)).toBeUndefined();
   await page.evaluate(() => {
     for (let n = 0; n < 30; n++) window.__app?.act('right');
   });
@@ -220,21 +182,20 @@ test('the player scores a point at the first gem', async ({ page }) => {
 });
 ```
 
-The picture test is a hold-mode image test in `null3d.json`. CI runs it with `bunx @null3d/cli test` beside the suite:
+The picture test is a hold-mode image test in `null3d.json`, on one GPU tier because the game has no WGSL of its own. The visual lane runs it with `bunx @null3d/cli test`:
 
 ```json
 {
-  "tests": [{ "name": "first-gem", "sketch": "sketch.ts?seed=7&level=1", "hold": 2, "tiers": ["webgpu", "webgl2"] }]
+  "tests": [{ "name": "first-gem", "sketch": "sketch.ts?seed=7&level=1", "hold": 2, "tiers": ["webgpu"] }]
 }
 ```
 
-A CI job then runs these steps:
+The push job runs these steps. The visual job of `references/scene-testing.md` section 7 runs the picture test, nightly and on pull requests that change what the scene draws.
 
 ```sh
 bun install
 bunx playwright install --with-deps chromium
-bunx playwright test
-bunx @null3d/cli test
+bunx playwright test --grep-invert @visual
 ```
 
 ## 9. What stays out of CI
