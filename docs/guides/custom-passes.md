@@ -360,7 +360,7 @@ const pass = render.addPass({ kind: 'reflection', writes: 'water', plane: { poin
 const water = materials.shader({ wgsl: waterWgsl, textures: { mirror: textures.fromPass(pass) } });
 ```
 
-- The pass follows the active camera. The quality preset sets its size: quarter the render size each way on Low, half on Medium and High, and full on Ultra ([Quality preset tables](../concepts/quality-preset-tables.md#settings-of-each-preset)).
+- The pass follows the active camera. The quality preset sets its size: quarter on Low, half on Medium and High, and full on Ultra ([Quality preset tables](../concepts/quality-preset-tables.md#settings-of-each-preset)).
 - The surface function puts the pass's color in the surface's `reflection`. The engine's lighting then weighs it with the material's Fresnel, so water reflects little straight down and much at a low angle.
 - `scale: 1` gives a sharp mirror. `every: 2` draws the reflection in every other frame, for a camera that moves slowly.
 - A reflection draws the scene's background, the sun's light and shadows, and the point, spot and area lights that it sees. It draws no ambient occlusion.
