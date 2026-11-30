@@ -184,7 +184,7 @@ On WebGL2, each row's matrix is split into a position, a rotation and a scale th
 - The conversion uses the main view's camera, so every view, the shadows included, reads the rows converted for that camera.
 - The shadow views cull the faces that point away from the light. A thin surface, such as a leaf or a standing disc, therefore casts nothing while the light reaches its back. Give such a draw `doubleSided` to cast from either side.
 - On an Apple GPU in Safari, or in any browser on iPhone and iPad, the engine can draw the scene directly, with no indirect draws. `engine.capabilities.directDraws` is then true (see [GPU tiers and backends](../concepts/backends.md)). Such a device sets its draw list at its first frame, and cannot take a draw whose count the GPU writes later. The frame then fails with E1506.
-- The draw binds no scene resource, so a description with `reads` throws E1223. The description's `writes`, `outputs` and `provides` stay with the [feature registry](features.md).
+- The draw binds no scene resource, so a description that names a read throws E1223. The description's `writes`, `outputs` and `provides` stay with the [feature registry](features.md).
 
 ## Errors
 

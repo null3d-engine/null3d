@@ -5076,9 +5076,9 @@ export class Scene implements ViewHolder {
 	 * views draw them in their own transparent pass. The band and order place a blended draw among
 	 * the pass's objects. The adapter records in the main view alone, so a description with
 	 * another view throws E1223. The draw binds no scene resource from the description, so a
-	 * description with `reads` throws E1223 too: a blended draw reads the opaque scene's depth
-	 * through its material's `sceneInputs: ['sceneDepth']`. The description's `writes`, `outputs`
-	 * and `provides` stay with the feature registry.
+	 * description that names a read throws E1223 too: a blended draw reads the opaque scene's
+	 * depth through its material's `sceneInputs: ['sceneDepth']`. The description's `writes`,
+	 * `outputs` and `provides` stay with the feature registry.
 	 *
 	 * Throws E1223 for a description that is not a draw the adapter can place, E1215, E1216 and
 	 * E1217 for WGSL and values that `materials.shader` refuses, E1206 for vertex data that makes no
@@ -5771,10 +5771,10 @@ export class Scene implements ViewHolder {
 	 * the null3D Vite plugin, declares `fn skyLayer(input: SkyLayerInput) -> SkyLayer`. The engine
 	 * gives it the fragment's direction in the world, the core sky's cloud coverage, density,
 	 * elevation and scale, the sketch time and the share of the sun that the layer hides, and it
-	 * blends what the layer returns over the sky by the layer's coverage and opacity. A layer that hides part of the sun
-	 * also dims the disc and glow that the core sky draws, through `sun`. The layer draws in the
-	 * main view, in scene passes and in reflections, and draws nothing where the background draws
-	 * nothing, as in a debug view. A second call replaces the layer.
+	 * blends what the layer returns over the sky by the layer's coverage and opacity. A layer that
+	 * hides part of the sun also dims the disc and glow that the core sky draws, through `sun`. The
+	 * layer draws in the main view, in scene passes and in reflections, and draws nothing where the
+	 * background draws nothing, as in a debug view. A second call replaces the layer.
 	 *
 	 * Throws E1223 for a description that the engine cannot place, E1215 for WGSL that the plugin
 	 * did not compile as a sky layer, E1203 for a number that is not finite, and E1108 for a number

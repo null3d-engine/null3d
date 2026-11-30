@@ -155,7 +155,7 @@ values.set([...]); // four numbers of yours for each row, read as `object.values
 - The adapter places the main view alone. A scene pass and a reflection pass do not draw a feature draw, and a description that names one throws E1223.
 - A draw has one shape and one material, repeated once for each row. A scene that draws a different shape for each copy needs another hook.
 - An opaque set whose live count a compute pass writes on the GPU, such as grass that the GPU culls, needs [compute instances](feature-instances.md). Those draw at the opaque point only, so a blended set such as splats stays with this hook.
-- The draw binds no scene resource from its description, so a description with `reads` throws E1223. The description's `writes`, `outputs` and `provides` stay with the [feature registry](features.md): the draw provides no lighting slot.
+- The draw binds no scene resource from its description, so a description that names a read throws E1223. The description's `writes`, `outputs` and `provides` stay with the [feature registry](features.md): the draw provides no lighting slot.
 
 ## Errors
 

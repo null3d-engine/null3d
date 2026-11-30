@@ -3872,7 +3872,7 @@ function checkSceneInputs(
 		if (input !== 'sceneDepth')
 			throw new EngineError(
 				'E1217',
-				`${call}() got the scene input '${input}', which custom materials do not read yet. Read the scene's depth with 'sceneDepth'. A full-screen effect from post.addFeatureEffect reads the scene's color, and nothing binds the normals or the motion vectors.`,
+				`${call}() got the scene input '${input}', which custom materials do not read yet. Read the scene's depth with 'sceneDepth'. A full-screen effect from post.addFeatureEffect reads the scene's color, and no material or add-on reads the normals or the motion vectors.`,
 			);
 	}
 	const wantsDepth = seen.has('sceneDepth');
