@@ -4,8 +4,12 @@
 // thread that runs the sketch never walks the tree or samples the height field in a frame.
 //
 // Every array lives in one buffer for the terrain's lifetime, shared with the worker where the
-// page allows it, so a call copies nothing on this thread and allocates nothing. A selection that
-// outgrows the buffer makes it again, once, and asks again.
+// page allows it, so a call copies nothing on this thread. A call is a plain function that hands
+// the task's answer to handlers made once, and the builder tells the terrain through a listener
+// that it got once. So a call leaves only what the task hook itself makes: the task's promise and
+// the reaction record of one `then`. An `async` call, or a `then` with arrow functions of its own,
+// would leave its promise, its state and its closures as well, in the frame step that asks. A
+// selection that outgrows the buffer makes it again, once, and asks again.
 import { runTask, type Task } from '@null3d/engine';
 import type { Blocks } from './blocks';
 import type { Heightfield } from './heightfield';
@@ -67,10 +71,21 @@ export interface BuildSlot {
 	record: Float32Array;
 }
 
+/** What a builder tells the terrain once a call has ended. */
+export interface TerrainBuilderListener {
+	/** A selection wrote `count` leaves into the builder's `leaves`. */
+	selected(count: number): void;
+	/** A build wrote its blocks into the builder's `slots`. */
+	built(): void;
+	/** A selection or a build failed. */
+	failed(error: unknown): void;
+}
+
 /**
  * What the terrain asks of a builder: the arrays that a selection writes, the blocks that a build
  * writes, and the calls themselves. The add-on's wasm module fills it in a job worker; the
  * reference builder in `reference-builder.ts` fills it in the same thread, for the unit tests.
+ * Each call returns at once and tells the builder's listener when it ends.
  */
 export interface TerrainBuilder {
 	/** Where a selection writes its leaves: level, column and row. */
@@ -86,11 +101,14 @@ export interface TerrainBuilder {
 	/**
 	 * Picks the leaves to draw for a camera at `x`, `y` and `z`, which reads `scale` as the device
 	 * pixels per world meter of one block cell at which its error fills the split. Writes the
-	 * leaves into `leaves`, and answers how many it wrote.
+	 * leaves into `leaves`, then tells the listener how many it wrote.
 	 */
-	select(x: number, y: number, z: number, scale: number): Promise<number>;
-	/** Writes the first `count` blocks of `buildLeaves` into `slots`, vertex for vertex. */
-	build(count: number): Promise<void>;
+	select(x: number, y: number, z: number, scale: number): void;
+	/**
+	 * Writes the first `count` blocks of `buildLeaves` into `slots`, vertex for vertex, then tells
+	 * the listener.
+	 */
+	build(count: number): void;
 	/** Frees what the builder keeps, once the ground is gone. */
 	destroy(): void;
 }
@@ -145,6 +163,7 @@ export class WasmTerrainBuilder implements TerrainBuilder {
 	private static lastId = 0;
 	private readonly id: number;
 	private readonly options: TerrainBuilderOptions;
+	private readonly listener: TerrainBuilderListener;
 	private heights: Float32Array;
 	private lows: Float32Array;
 	private highs: Float32Array;
@@ -154,8 +173,56 @@ export class WasmTerrainBuilder implements TerrainBuilder {
 	private outRecord: Float32Array;
 	private ended = false;
 
-	constructor(options: TerrainBuilderOptions) {
+	/**
+	 * Reads a selection's answer. One more leaf than the capacity says the selection outgrew the
+	 * buffer: the builder makes it again, once, and asks again with the same view. A handler of a
+	 * `then` has no promise of its own for a throw to reject, so it catches the throw itself and
+	 * reports it through the listener's failure.
+	 */
+	private readonly takeSelection = (answer: TerrainSelectAnswer): void => {
+		if (this.ended) return;
+		try {
+			const count = answer[ANSWER_COUNT];
+			if (count > this.capacity) {
+				this.grow(count);
+				this.askSelection();
+				return;
+			}
+			const leaves = answer[ANSWER_LEAVES];
+			if (leaves) this.leaves.set(leaves);
+			this.listener.selected(count);
+		} catch (error) {
+			this.listener.failed(error);
+		}
+	};
+
+	/**
+	 * Reads a build's answer. A page that shares no memory gets the arrays back, and writes them in
+	 * itself. As the selection's handler does, it catches its own throw and reports it.
+	 */
+	private readonly takeBuild = (answer: TerrainBuildAnswer): void => {
+		if (this.ended) return;
+		try {
+			const positions = answer[ANSWER_POSITIONS];
+			if (positions) {
+				this.outPositions.set(positions);
+				this.outNormals.set(answer[ANSWER_NORMALS] as Float32Array);
+				this.outRecord.set(answer[ANSWER_RECORD] as Float32Array);
+			}
+			this.listener.built();
+		} catch (error) {
+			this.listener.failed(error);
+		}
+	};
+
+	/** Passes a failed call on to the terrain, which reports it. */
+	private readonly fail = (error: unknown): void => {
+		this.listener.failed(error);
+	};
+
+	constructor(options: TerrainBuilderOptions, listener: TerrainBuilderListener) {
 		this.options = options;
+		this.listener = listener;
 		this.id = ++WasmTerrainBuilder.lastId;
 		this.capacity = Math.max(FIRST_LEAVES, options.maxBlocks * 4);
 		const perBlock = options.vertices * 10 * FLOAT_BYTES;
@@ -215,40 +282,27 @@ export class WasmTerrainBuilder implements TerrainBuilder {
 		}
 	}
 
-	async select(x: number, y: number, z: number, scale: number): Promise<number> {
-		if (this.ended) return 0;
+	select(x: number, y: number, z: number, scale: number): void {
+		if (this.ended) return;
 		const numbers = this.numbers;
 		this.input[INPUT_OP] = 'select';
 		numbers[SCALE] = scale;
 		numbers[EYE] = x;
 		numbers[EYE + 1] = y;
 		numbers[EYE + 2] = z;
-		const answer = await runTask<TerrainSelectAnswer>(BUILD_TASK, this.input);
-		if (this.ended) return 0;
-		const count = answer[ANSWER_COUNT];
-		// One more than the capacity says the selection outgrew the buffer: make it again, once.
-		if (count > this.capacity) {
-			this.grow(count);
-			return this.select(x, y, z, scale);
-		}
-		const leaves = answer[ANSWER_LEAVES];
-		if (leaves) this.leaves.set(leaves);
-		return count;
+		this.askSelection();
 	}
 
-	async build(count: number): Promise<void> {
-		if (this.ended || count === 0) return;
+	/** Sends the selection that the input holds to a job worker. */
+	private askSelection(): void {
+		runTask<TerrainSelectAnswer>(BUILD_TASK, this.input).then(this.takeSelection, this.fail);
+	}
+
+	build(count: number): void {
+		if (this.ended) return;
 		this.input[INPUT_OP] = 'build';
 		this.numbers[COUNT] = count;
-		const answer = await runTask<TerrainBuildAnswer>(BUILD_TASK, this.input);
-		if (this.ended) return;
-		// A page that shares no memory gets the arrays back, and writes them in itself.
-		const positions = answer[ANSWER_POSITIONS];
-		if (positions) {
-			this.outPositions.set(positions);
-			this.outNormals.set(answer[ANSWER_NORMALS] as Float32Array);
-			this.outRecord.set(answer[ANSWER_RECORD] as Float32Array);
-		}
+		runTask<TerrainBuildAnswer>(BUILD_TASK, this.input).then(this.takeBuild, this.fail);
 	}
 
 	/** Makes the leaves' buffer big enough for `count` leaves, and tells the workers so. */

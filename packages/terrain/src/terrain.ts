@@ -16,6 +16,7 @@ import { defaultSplat, type SplatFunction, splatTexture } from './splat';
 import {
 	type BuildSlot,
 	type TerrainBuilder,
+	type TerrainBuilderListener,
 	type TerrainBuilderOptions,
 	WasmTerrainBuilder,
 } from './terrain-builder';
@@ -174,6 +175,8 @@ export class Terrain {
 	/** How many leaves the newest selection picked, and the first that waits to be built. */
 	private selectionCount = 0;
 	private cursor = 0;
+	/** How many blocks the build that runs writes, which its answer places. */
+	private buildCount = 0;
 	/** True while a task, or the placement after it, runs. */
 	private busy = false;
 	/** The newest view, which waits while an older selection builds. */
@@ -267,7 +270,7 @@ export class Terrain {
 	constructor(
 		context: SketchContext,
 		options: TerrainOptions,
-		builder?: (options: TerrainBuilderOptions) => TerrainBuilder,
+		builder?: (options: TerrainBuilderOptions, listener: TerrainBuilderListener) => TerrainBuilder,
 	) {
 		const {
 			size,
@@ -322,7 +325,16 @@ export class Terrain {
 			builds: blocksPerUpdate,
 			skirt: this.fixedSkirt,
 		};
-		this.builder = builder ? builder(builderOptions) : new WasmTerrainBuilder(builderOptions);
+		// The builder's answers come through these handlers, made once, so a frame that asks for a
+		// selection makes no closure.
+		const listener: TerrainBuilderListener = {
+			selected: (count) => this.selected(count),
+			built: () => this.built(),
+			failed: (error) => this.failed(error),
+		};
+		this.builder = builder
+			? builder(builderOptions, listener)
+			: new WasmTerrainBuilder(builderOptions, listener);
 		this.selection.selection[1] = chunkQuads;
 		const splat = options.splat ?? defaultSplat(this.field);
 		this.splatTexture = splatTexture(
@@ -519,10 +531,7 @@ export class Terrain {
 		this.busy = true;
 		this.buildingStamp = this.queuedStamp;
 		this.currentStamp = this.buildingStamp;
-		this.builder.select(this.queuedX, this.queuedY, this.queuedZ, this.queuedScale).then(
-			(count) => this.selected(count),
-			(error: unknown) => this.failed(error),
-		);
+		this.builder.select(this.queuedX, this.queuedY, this.queuedZ, this.queuedScale);
 	}
 
 	/** Keeps the leaves that the builder picked, then builds the blocks of the first batch. */
@@ -574,17 +583,15 @@ export class Terrain {
 			count++;
 		}
 		if (count > 0) {
-			builder.build(count).then(
-				() => this.built(count),
-				(error: unknown) => this.failed(error),
-			);
+			this.buildCount = count;
+			builder.build(count);
 			return;
 		}
 		this.finished();
 	}
 
 	/** Places the blocks that the builder wrote, then builds the next batch of the selection. */
-	private built(count: number): void {
+	private built(): void {
 		if (this.ended) return;
 		if (this.hasQueued) {
 			this.busy = false;
@@ -593,6 +600,7 @@ export class Terrain {
 		}
 		const { tree, builder } = this;
 		const stamp = this.buildingStamp;
+		const count = this.buildCount;
 		for (let i = 0; i < count; i++) {
 			const level = builder.buildLeaves[i * 3] as number;
 			const column = builder.buildLeaves[i * 3 + 1] as number;
