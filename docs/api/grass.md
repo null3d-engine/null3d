@@ -18,13 +18,13 @@ flowchart LR
     preset["The quality preset"] --> place
 ```
 
-`@null3d/grass` draws tufts of bent blades over a square of ground. One seed places the same tufts on every device, and the blades bend in the air of the wind add-on's field. On WebGPU a compute pass builds the blade list each frame, culls it to the view and thins the far tufts. WebGL2 draws the same rows as an instance batch. The grass casts and receives the sun's shadows on both paths.
+`@null3d/grass` draws tufts of bent blades over a square of ground. One seed places the same tufts on every device, and the blades bend in the air of the [wind add-on](wind.md)'s field. On WebGPU a compute pass builds the blade list each frame, culls it to the view and thins the far tufts. WebGL2 draws the same rows as an instance batch. The grass casts and receives the sun's shadows on both paths.
 
 ![A grove of oaks, birches and firs at the edge of a grassy meadow, all swaying in one wind field.](../images/api/grass/grass-grove.webp)
 
 The plants in wind demo: oaks, birches, firs and grass in one wind field.
 
-The package is built on the engine's public API. Its two shaders ship compiled, so your build does not compile them. It reads the field of `@null3d/wind`, which it lists as a peer dependency.
+The package is built on the engine's public API. Its source is [`packages/grass`](https://github.com/null3d-engine/null3d/tree/main/packages/grass). Its two shaders ship compiled, so your build does not compile them. It reads the field of `@null3d/wind`, which it lists as a peer dependency.
 
 ```sh
 bun add @null3d/grass @null3d/wind
@@ -37,33 +37,21 @@ import { createGrass, swayDistanceFor } from '@null3d/grass';
 import { createWind } from '@null3d/wind';
 
 export default defineSketch(async (ctx) => {
-  const { scene, quality, geometry, materials } = ctx;
+  const { scene, quality } = ctx;
+  // A camera above the ground. The first-scene guide adds the sun and the ground.
   const camera = scene.createPerspectiveCamera({ position: [0, 2, 12], target: [0, 0, 0] });
   scene.setActiveCamera(camera);
-  scene.createDirectionalLight({ direction: [-0.4, -1, -0.3], intensity: 3, castShadows: true });
 
-  const height = () => 0;
-  scene.setBackground('#8fb3cf');
-  scene.createMesh({
-    mesh: geometry.plane({ width: 40, height: 40 }),
-    material: materials.standard({ color: '#4f6b2a' }),
-    rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2],
-    receiveShadows: true,
-  });
   const wind = createWind(ctx, { camera, box: 128 });
   wind.setBase(3, 0.4);
   const grass = await createGrass(ctx, {
-    height,
+    height: () => 0,
     area: { x: 0, z: 0, size: 40 },
     count: 20000,
     seed: 7,
     wind: wind.field,
     camera,
     swayDistance: swayDistanceFor(quality.preset),
-  });
-  quality.onChange(() => {
-    grass.fit(quality.preset);
-    grass.setSwayDistance(swayDistanceFor(quality.preset));
   });
 
   return {
@@ -77,7 +65,7 @@ export default defineSketch(async (ctx) => {
 
 ## Grass on the ground
 
-`await createGrass(ctx, options)` draws tufts of bent blades over a square of ground. Await the call in the sketch's setup, because WebGPU makes its draw then. The [`GrassOptions` table](reference/grass.md#grassoptions) lists every option with its default.
+`await createGrass(ctx, options)` draws tufts of bent blades over a square of ground. Await the call in the sketch's setup, because WebGPU makes its draw then. The package's [grass.ts](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/grass.ts) places the tufts and their draws. The [`GrassOptions` table](reference/grass.md#grassoptions) lists every option with its default.
 
 ![The same hill of grass at the Low, High and Ultra presets.](../images/api/grass/grass-presets.webp)
 
@@ -85,7 +73,14 @@ Grass counts follow the preset.
 
 The tufts stand on `height(x, z)` and skip ground steeper than `maxSlope`. They also skip ground that `mask` refuses, such as water or a footprint, and ground that `where` refuses, such as a road. A tuft grows only where both allow it.
 
-`count` is the tufts at the High preset. Low, Medium and Ultra draw 0.35, 0.6 and 1.25 of it. `createGrass` fits the engine's starting preset, and `grass.fit(preset)` takes a new one.
+`count` is the tufts at the High preset. Low, Medium and Ultra draw 0.35, 0.6 and 1.25 of it. `createGrass` fits the engine's starting preset, and `grass.fit(preset)` takes a new one. A page that offers a preset menu changes the cover and the sway distance together:
+
+```ts
+quality.onChange(() => {
+  grass.fit(quality.preset);
+  grass.setSwayDistance(swayDistanceFor(quality.preset));
+});
+```
 
 <details>
 <summary>Technical details: how the tufts are placed</summary>
@@ -115,11 +110,11 @@ const grass = await createGrass(ctx, {
 
 ## The two GPU paths
 
-On WebGPU and compatibility mode a compute pass builds the blade list. It writes each tuft's row and the count into a draw that the frame culls no further. The engine copies the count into the main view and every drawn shadow view.
+On WebGPU and compatibility mode a compute pass builds the blade list, in [grass-blades.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/grass-blades.wgsl). It writes each tuft's row and the count into a draw that the frame culls no further. The engine copies the count into the main view and every drawn shadow view.
 
 Give the pass the drawing `camera`, and it culls the tiles outside the view and thins the far tufts. A far tuft draws the share that its root's hash picks. Its blades widen by the inverse of that share, so the hill's cover stays the same.
 
-The draw shader then culls each view to its own box, from that view's matrix. The camera's view draws its frustum. A light's view draws its cascade, whose box reaches toward the light over the casters. So a shadow view does not draw the whole kept list.
+The draw shader, [grass.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/grass.wgsl), then culls each view to its own box, from that view's matrix. The camera's view draws its frustum. A light's view draws its cascade, whose box reaches toward the light over the casters. So a shadow view does not draw the whole kept list.
 
 WebGL2 fills one instance batch for each tuft shape on the CPU. Its vertex shader applies the same share and the same per-view cull, so both paths draw the same hill. The rows are built for Ultra's share once. A preset change then changes only how many rows draw, not the memory. A page that drives the rows itself gives `compute: false`, which keeps the instance batch on both paths.
 
@@ -135,15 +130,25 @@ Near grass shadows.
 
 Give the grass a `swayDistance` to stop the blades past that distance. Then a far cascade that only the grass reaches keeps its turns. The default, 0, sways at every distance. Call `grass.setSwayDistance(distance)` when the preset changes.
 
-`swayDistanceFor(preset)` gives each preset's distance from `PLANT_SWAY_DISTANCE`: 8, 16, 24 and 32 meters from Low to Ultra. Give a swaying plant's material the same distance, so plants and grass stop at one line. The ground's own color and the blades' root colors should meet at the hill's foot.
+`swayDistanceFor(preset)` gives each preset's distance from `PLANT_SWAY_DISTANCE`, in [sway.ts](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/sway.ts): 8, 16, 24 and 32 meters from Low to Ultra. Give a swaying plant's material the same distance, so plants and grass stop at one line. The ground's own color and the blades' root colors should meet at the hill's foot.
 
 ## The placement hash
 
-`@null3d/grass/hash` holds the integer hash that places the tufts: `pcg(value)`, `hashAt(seed, a, b, c, d)` and `unitAt(seed, a, b, c, d)`, a choice from 0 to 1. It has the same bits as the shaders' `null3d::noise::pcg`, so a page can reproduce a choice in WGSL. The entry imports nothing, so code that runs on the job workers can use it.
+`@null3d/grass/hash`, in [hash.ts](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/hash.ts), holds the integer hash that places the tufts. It gives `pcg(value)`, `hashAt(seed, a, b, c, d)` and `unitAt(seed, a, b, c, d)`, a choice from 0 to 1. It has the same bits as the shaders' `null3d::noise::pcg`, so a page can reproduce a choice in WGSL. The entry imports nothing, so code that runs on the job workers can use it.
 
-## API reference
+## Costs and limits
 
-[The API reference](reference/grass.md) lists every export of this page with its type and description. The engine's doc comments make it.
+- A frame runs one compute pass for each tuft shape, which writes the blade list, and one draw of the whole cover. The draw runs in the main view and in each shadow view that the cover reaches.
+- On WebGL2 the CPU fills one instance batch for each tuft shape. It holds Ultra's share of the tufts, 1.25 times `count`. Each row takes about 210 bytes of engine memory, so 20,000 tufts take 25,000 rows, about 5.3 MB. A preset change draws fewer rows but frees none.
+- The two shaders ship compiled. The page downloads the blade-list pass, about 2 KB after Brotli, and one material build for the blades, about 26 to 30 KB on WebGPU or 39 to 59 KB on WebGL2.
+- Lower `count` for a phone. Give `swayDistance` to stop the far cascades drawing every frame.
+
+<details>
+<summary>Technical details: the grass hill's frame cost</summary>
+
+On a Galaxy Tab A9 Plus, the 20,000-tuft hill at High, with its shadows, took 961.54 ms a frame. The engine's vegetation benchmark measured it. The cost follows the tufts that draw, the blades in each tuft, and the shadow views that reach the cover.
+
+</details>
 
 ## Related pages
 
@@ -154,3 +159,7 @@ Give the grass a `swayDistance` to stop the blades past that distance. Then a fa
 - [Grass in the wind](https://github.com/null3d-engine/null3d/tree/main/examples/vegetation-wind): a grove whose grass and plants sway in the wind field.
 - [Grass in a scene](https://github.com/null3d-engine/null3d/tree/main/examples/contact-shadows): tufts of grass that cast contact shadows in a stone garden.
 - [Grass at scale](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island): the island sets `compute: false`, so its grass draws as an instance batch on both paths.
+
+## API reference
+
+[The API reference](reference/grass.md) lists every export of this page with its type and description. The engine's doc comments make it.
