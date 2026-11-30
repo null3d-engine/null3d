@@ -142,13 +142,14 @@ pub(crate) enum SkinnedPipeline {
     Waiting(DrawKey),
 }
 
-/// A batch whose material blends: its handle, its bucket, and the place of its first row in the
-/// builder's data, where it has one.
+/// A batch whose material blends: its handle, its bucket, the place of its first row in the
+/// builder's data, where it has one, and the version of its rows that the last gather saw.
 #[derive(Clone, Copy, Debug)]
 struct SortedBatch {
     id: Handle,
     bucket: u32,
     base: u32,
+    version: u32,
 }
 
 /// Which of a view's sorted rows a pass draws.
@@ -316,6 +317,16 @@ pub(crate) struct SortedLayout {
     cells: Vec<u32>,
     layers: Vec<u32>,
     orders: Vec<f32>,
+    /// The culling runs of the gather before, with which the frame's runs are compared.
+    last_runs: Vec<CullRun>,
+    /// The frame in which each blended scene object's world row was last computed, as the last
+    /// gather saw it.
+    stamps: Vec<u32>,
+    /// True from a rebuild until the gather after it.
+    rebuilt: bool,
+    /// True when the instances that the frame's rows give may differ from those of the gather
+    /// before (see [`Self::instances_changed`]).
+    instances_changed: bool,
     /// The mask of every blended scene object in this frame, when they all share one.
     common_layers: Option<u32>,
     /// True when some bucket's pairs let light through, so the camera's view copies its opaque
@@ -465,6 +476,17 @@ impl SortedLayout {
         self.most_parts
     }
 
+    /// True when the last gather found that a sorted item may give another instance than at the
+    /// gather before: the layout was rebuilt, the culling runs that items name changed, or a
+    /// blended scene object's world row or cell, or a blended batch's rows, changed. The rows'
+    /// world rows, cells, places, materials and first joints decide their instances, and each of
+    /// those changes only with one of these. A frame whose items and cell offsets match the last
+    /// frame that wrote a view's instances, with no such change in between, would write the same
+    /// bytes.
+    pub(crate) fn instances_changed(&self) -> bool {
+        self.instances_changed
+    }
+
     /// Finds every scene object and batch whose mesh and material pair blends or lets light
     /// through, and gives each
     /// key a bucket, with its pipeline id from `pipelines` for a pass that draws into `targets`.
@@ -497,6 +519,7 @@ impl SortedLayout {
         single: Option<PassTargets>,
         key_counts: &mut KeyCounts,
     ) -> Result<(), TryReserveError> {
+        self.rebuilt = true;
         let meshes = settings.meshes();
         let kind = self.kind;
         let decals = kind == SortedKind::Decals;
@@ -719,6 +742,7 @@ impl SortedLayout {
                     id,
                     bucket,
                     base: place(index, batch).0,
+                    version: batch.version(),
                 });
                 runs += batch.capacity().div_ceil(CULL_CHUNK);
             }
@@ -733,8 +757,10 @@ impl SortedLayout {
         self.most_parts = most_parts;
 
         let objects = self.scene_slots.len();
-        self.runs.clear();
-        self.runs.try_reserve(runs as usize)?;
+        for list in [&mut self.runs, &mut self.last_runs] {
+            list.clear();
+            list.try_reserve(runs as usize)?;
+        }
         for list in [
             &mut self.xs,
             &mut self.ys,
@@ -746,7 +772,7 @@ impl SortedLayout {
             list.try_reserve(objects)?;
             list.resize(objects, 0.0);
         }
-        for list in [&mut self.cells, &mut self.layers] {
+        for list in [&mut self.cells, &mut self.layers, &mut self.stamps] {
             list.clear();
             list.try_reserve(objects)?;
             list.resize(objects, 0);
@@ -766,26 +792,37 @@ impl SortedLayout {
     /// layout's arrays, and lists the frame's culling runs: the scene objects', then each blended
     /// batch's active rows. Every view's sort reads them. The runs fit the room that
     /// [`SortedLayout::rebuild`] reserved, so the list fails to grow only after a rebuild failed.
+    /// It also finds whether the rows' instances may have changed since the gather before (see
+    /// [`Self::instances_changed`]), from the stamps of the scene's world rows and the batches'
+    /// versions, which every write of a world row moves, so a frame that gathers nothing loses no
+    /// change.
     pub(crate) fn gather(
         &mut self,
         scene: &SceneStorage,
         batches: &BatchTable,
         parity: usize,
     ) -> Result<(), TryReserveError> {
+        std::mem::swap(&mut self.runs, &mut self.last_runs);
         self.runs.clear();
-        // A redraw layout whose views draw no layer gathers nothing.
+        let mut changed = std::mem::take(&mut self.rebuilt);
+        // A redraw layout whose views draw no layer gathers nothing. A layout that sorts no rows
+        // writes no instances, so it reports a change rather than track one.
         if self.is_empty() || (self.kind == SortedKind::Redraws && self.layer_filter == 0) {
+            self.instances_changed = true;
             return Ok(());
         }
         let spheres = scene.world(parity).spheres();
         let (cells, layers, orders) = (scene.cells(), scene.layers(), scene.render_orders());
+        let stamps = scene.changed_frames();
         for (k, &slot) in self.scene_slots.iter().enumerate() {
             let slot = slot as usize;
             self.xs[k] = spheres.xs[slot];
             self.ys[k] = spheres.ys[slot];
             self.zs[k] = spheres.zs[slot];
             self.radii[k] = spheres.radii[slot];
+            changed |= self.cells[k] != cells[slot] || self.stamps[k] != stamps[slot];
             self.cells[k] = cells[slot];
+            self.stamps[k] = stamps[slot];
             self.layers[k] = layers[slot];
             self.orders[k] = orders[slot];
         }
@@ -807,11 +844,15 @@ impl SortedLayout {
         } else {
             RunCells::Rows(&self.cells)
         };
+        // A gather that stops part way reports a change.
+        self.instances_changed = true;
         push_runs(&mut self.runs, 0, 0..objects, BY_ROW, 0, scene_cells)?;
-        for (k, sorted) in self.batches.iter().enumerate() {
+        for (k, sorted) in self.batches.iter_mut().enumerate() {
             let batch = batches
                 .get(sorted.id)
                 .expect("the layout names live batches");
+            changed |= sorted.version != batch.version();
+            sorted.version = batch.version();
             if self.kind == SortedKind::Redraws && batch.layers() & self.view_layers == 0 {
                 continue;
             }
@@ -829,6 +870,7 @@ impl SortedLayout {
                 cells,
             )?;
         }
+        self.instances_changed = changed || self.runs != self.last_runs;
         Ok(())
     }
 
