@@ -561,7 +561,7 @@ export function parseAnimation(
 			node.parent = -1;
 		}
 		if (node.moving && node.light >= 0) {
-			notes.push(`the light of node "${node.name}" moves with clips, which lights do not yet`);
+			notes.push(`the light of node "${node.name}" moves with clips, so the copy leaves it out`);
 			node.light = -1;
 		}
 		if (node.moving && node.instancing) {
