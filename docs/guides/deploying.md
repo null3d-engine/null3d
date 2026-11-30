@@ -23,14 +23,61 @@ bunx vite build
 bunx vite preview
 ```
 
-`bunx vite build` writes the build to `dist/`. The null3D Vite plugin compiles the sketch for its worker, ships the engine's WebAssembly core and drops the engine's development checks. It also writes these files beside the page:
+`bunx vite build` writes the build to `dist/`. The null3D Vite plugin ([index.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/index.ts)) compiles the sketch for its worker, ships the engine's WebAssembly core and drops the engine's development checks. It also writes these files beside the page:
 
 | File | What it is for |
 | --- | --- |
 | `null3d-third-party-notices.txt` | The licenses of the code that the engine ships. Publish it with the build, or show its text in your credits ([Third-party notices](../getting-started/third-party-notices.md)). |
-| `null3d-files.json` | The list of the build's files, for a service worker that caches the game for offline play ([Offline play](../getting-started/hosting.md#offline-play)). |
+| `null3d-files.json` | The list of the build's files, for a service worker that caches the game for offline play ([Offline play](../getting-started/hosting.md#offline-play)). The plugin writes it in [offline.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/offline.ts). |
 
 `bunx vite preview` serves the build with the same headers and caching as a well-set host. Test a start there, never on the dev server ([A fast start](start-time.md#test-a-production-build)).
+
+## Build the engine files into one folder for a game
+
+A game can take null3D's files as one folder: the engine's code, its workers, its cores, its shader modules and the sketch. This suits a game whose page module another build makes. A Vite build with the null3D plugin writes the folder from a two-line entry, and the game's own module imports the entry.
+
+A game can take null3D's files as one folder: the engine's code, its workers, its cores, its shader modules and the sketch. This suits a game whose page module another build makes. A Vite build with the null3D plugin writes the folder from a two-line entry, and the game's own module imports the entry.
+
+```ts
+// engine-entry.ts
+export { createEngine } from '@null3d/engine';
+export const SKETCH = new URL('./sketch.ts', import.meta.url);
+```
+
+```ts
+// vite.config.ts
+import null3d from '@null3d/vite-plugin';
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  base: './', // the folder works from any address
+  plugins: [null3d()],
+  build: {
+    outDir: 'dist/engine',
+    modulePreload: false, // the entry is a module that another module imports, not a page
+    rollupOptions: {
+      input: { entry: 'engine-entry.ts' },
+      preserveEntrySignatures: 'exports-only', // keep the entry's exports
+      output: { entryFileNames: 'entry.js' },
+    },
+  },
+});
+```
+
+The game's module then imports `createEngine` and `SKETCH` from the folder's `entry.js`, and passes `SKETCH` as the `sketch` option. The plugin also writes `null3d-files.json`, which lists the files that the start loads and those of each feature, as [Hosting](../getting-started/hosting.md) describes.
+
+The shader modules decide most of the folder's size. Copy only the builds of the shader permutation words that the game draws with:
+
+1. Build a development copy of the folder (`bunx vite build --mode development`). A production build ignores `?permutations`, `?gpu` and `?preset`, so a recording of it holds nothing.
+2. Record the words from a run of the game's page, as [Build only the shader permutations you draw with](assets-pipeline.md#build-only-the-shader-permutations-you-draw-with) shows. The game's engine starts on a click, so name its page with `--live` and give the recorder the start control. Serve the game with its development folder, and give the recorder its address: `bunx @null3d/cli shaders record --base http://localhost:8080 --live /game.html --click "#play"`. The recorder's browser takes the WebGPU path where the device offers it.
+3. Name the list in the engine folder's config, as `null3d({ shaders: { list: 'shader-permutations.txt' } })`, and build the folder in production again. The build copies only the listed builds, from the release asset, and compiles nothing.
+4. Record the states that a player opens, such as each level and menu. Use `--steps` with the game's own steps, `--manual`, or a browser test, as the assets guide shows. A single load of the game reaches only its first state.
+
+With null3D 0.1.0's shader set, a small scene drew with 6 words. Its build copied 218 shader files and 17 MB, against 7,597 files and 4,115 MB without a list. Build the set again after each engine upgrade.
+
+The shader modules in a release asset are the full set. A game that builds against that asset without a list copies every module into its files folder. The build then warns with the size that it copied. That can exceed the folder's file and byte limits.
+
+Record again after the game gains a feature that turns on a new word. Check the production build with `bunx @null3d/cli shaders verify`, which drives the pages on both GPU paths and fails on a word that the list lacks. The engine skips the pipeline or pass whose word is missing, and reports the word.
 
 ## Send the two headers
 
@@ -41,14 +88,7 @@ Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Embedder-Policy: require-corp
 ```
 
-| Host | Where the headers go |
-| --- | --- |
-| Netlify, Cloudflare Pages | A `_headers` file at the root of the site |
-| Vercel | The `headers` list of `vercel.json` |
-| nginx | `add_header` lines with `always` |
-| GitHub Pages | No custom headers, so the page runs single-threaded |
-
-[Headers on common hosts](../getting-started/hosting.md#headers-on-common-hosts) gives each file. Without the headers, the engine loads its single-threaded build. The page still runs, with the same API and features, on one thread.
+[Headers on common hosts](../getting-started/hosting.md#headers-on-common-hosts) gives the file or setting for each host. Without the headers, the engine loads its single-threaded build. The page still runs, with the same API and features, on one thread.
 
 In the single-threaded build, a page runs one engine at a time. A second fails with [E1415](../errors/E1415.md) until the first stops, so draw several views with one engine ([Multiple views](multiple-views.md)). Files from other sites need CORS or `Cross-Origin-Resource-Policy` headers under isolation ([Files from other sites](../getting-started/hosting.md#files-from-other-sites)).
 
@@ -60,20 +100,16 @@ Vite names the files in `assets/` with a hash of their content, so a file under 
 
 ## Compress with Brotli
 
-Brotli shrinks the engine's files more than gzip does, because the engine's shader text repeats far apart. The engine core's WebAssembly file takes about 0.6 MB with Brotli. Compress every file of the build, `.wasm` included: Netlify, Cloudflare Pages and Vercel do it for you, and nginx needs `ngx_brotli`'s `brotli_static`. [Send the files with Brotli](../getting-started/hosting.md#send-the-files-with-brotli) gives each host's settings.
+Brotli shrinks the engine's files more than gzip does, because the engine's shader text repeats far apart. Compress every file of the build, `.wasm` included ([compress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/compress.ts)). [Send the files with Brotli](../getting-started/hosting.md#send-the-files-with-brotli) gives each host's settings and the sizes that a start downloads.
 
 ## Size budgets
 
-A page's start downloads the engine, then the files of the first view. Keep each part small:
+A page's start downloads the engine, then the files of the first view. [Send the files with Brotli](../getting-started/hosting.md#send-the-files-with-brotli) gives the engine's own figures. Keep the rest of the start small:
 
 | Part | Size after Brotli | How to check it |
 | --- | --- | --- |
-| The engine's JavaScript at the start | About 217 KB on WebGL2 and 203 KB on WebGPU, for a pipelined page | The network panel |
-| The engine core: its WebAssembly file and its JavaScript glue | About 627 KB | The network panel |
 | Your own models and textures | Your choice | `bunx @null3d/cli assets optimize --report report.json` |
 | An add-on's files after the start | The budgets of the `sizes` gate | `bunx @null3d/cli check-addon` |
-
-So the engine's start takes about 844 KB after Brotli, before the page's own code and the scene's files. The JavaScript counts the engine's code for the page and its workers and the GPU path's renderer. It also counts the largest shader file that a start can load. [Send the files with Brotli](../getting-started/hosting.md#send-the-files-with-brotli) gives the figures for gzip and for files as they are.
 
 The host stores the shader files of both GPU paths, and a page downloads one path's. A build that ships a subset copies no files of the paths it leaves out. That saves most of the shader set's size in the app package, the installer and the host. The start stays the same.
 
