@@ -1209,8 +1209,8 @@
 		"pages": ["api/animation#Models from glTF files", "cookbook/index#A third-person camera"],
 		"source": "reference",
 		"images": ["webgpu/demo-character.png"],
-		"alt": "A cartoon knight with a round shield walks across a cobbled courtyard.",
-		"caption": "The animated characters demo: a knight walks a circle in a cobbled courtyard.",
+		"alt": "A cartoon knight with a round shield stands on a cobbled courtyard.",
+		"caption": "The animated characters demo: a knight with a round shield stands on a cobbled courtyard.",
 		"files": [
 			"examples/character/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-character.png"
