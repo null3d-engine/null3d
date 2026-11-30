@@ -1,14 +1,17 @@
-// Measures the temporal resolve on a pinned camera drag. ?mode=motion draws the drag and reports the
-// mean difference between frames that follow one another, before and after the resolve, and how far
-// the first still frame is from the settled one. ?mode=still holds the camera and reports a hash of
-// the frame, which two runs must match. ?taa=0 runs without the resolve. The page draws at the rate
-// that ?fps= names, so the sketch's frames, and the resolve's offsets, follow a fixed sequence.
+// Measures the temporal resolve on a pinned camera drag. ?mode=motion pins the camera at each drag
+// step and captures the frame after it, so a slow software GPU cannot skip a step: every pair is one
+// step apart. It reports the mean difference between steps, before and after the resolve, and how
+// far the first still frame is from the settled one. ?mode=still holds the camera and reports a hash
+// of the frame, which two runs must match. ?taa=0 runs without the resolve.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 
 const params = new URLSearchParams(location.search);
 const MODE = params.get('mode') ?? 'motion';
 const ON = params.get('taa') !== '0';
+
+/** The floor's region of the frame, as shares of its width and height. */
+const FLOOR = [0.2, 0.8, 0.4, 0.85] as const;
 
 /** The mean luma of a frame, in 8-bit levels. */
 function luma(pixels: Uint8Array): Float32Array {
@@ -21,10 +24,7 @@ function luma(pixels: Uint8Array): Float32Array {
 	return values;
 }
 
-/** The floor's region of the frame, as shares of its width and height. */
-const FLOOR = [0.2, 0.8, 0.4, 0.85] as const;
-
-/** The mean distance of two frames' luma over a region, in 8-bit levels. */
+/** The mean distance of two frames' luma over the floor's region, in 8-bit levels. */
 function distance(a: Float32Array, b: Float32Array): number {
 	const width = 480;
 	const [left, right, top, bottom] = FLOOR;
@@ -54,6 +54,7 @@ run('taa-motion', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
 	const heard: number[] = [];
+	const applied: number[] = [];
 	const sketch = new URL('./sketches/taa-motion-sketch.ts', import.meta.url);
 	sketch.search = `?taa=${ON ? '1' : '0'}${MODE === 'still' ? '&still=1' : ''}`;
 	const engine = await createEngine({
@@ -66,6 +67,7 @@ run('taa-motion', async () => {
 		preload: ON ? ['taa'] : [],
 		onSketchMessage(name, data) {
 			if (name === 'frame') heard.push(data as number);
+			else if (name === 'applied') applied.push(data as number);
 		},
 	});
 	await engine.firstFrame;
@@ -78,11 +80,22 @@ run('taa-motion', async () => {
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		}
 	};
-	/** Captures the frame the sketch published at `frame`, and its luma. */
+	/** Waits until the sketch has applied drag step `step`. */
+	const waitStep = async (step: number): Promise<void> => {
+		while (!applied.includes(step)) {
+			if (performance.now() > deadline) throw new Error(`the sketch never applied step ${step}`);
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		}
+	};
+	/** Captures the sketch's latest frame, and its luma. */
+	const capture = async () => {
+		const frame = await engine.captureFrame();
+		return { frame: frame.frame, luma: luma(frame.pixels), pixels: frame.pixels };
+	};
+	/** Captures the frame the sketch published at `frame`. */
 	const shot = async (frame: number) => {
 		await waitFrame(frame);
-		const frame0 = await engine.captureFrame();
-		return { frame: frame0.frame, luma: luma(frame0.pixels), pixels: frame0.pixels };
+		return capture();
 	};
 	if (MODE === 'still') {
 		const first = await shot(60);
@@ -98,21 +111,28 @@ run('taa-motion', async () => {
 			stillChange: distance(first.luma, second.luma),
 		};
 	}
-	// The drag runs from frame 6 to 26, so each frame of it holds a different camera angle.
-	const frames: { frame: number; luma: Float32Array }[] = [];
-	for (let frame = 6; frame <= 26; frame++) frames.push(await shot(frame));
-	const still1 = await shot(30);
-	const still2 = await shot(40);
+	// Each step pins the camera, and the capture draws a frame published after it, so the steps
+	// pair one for one whatever the machine's speed.
+	const frames: { luma: Float32Array }[] = [];
+	for (let step = 0; step <= 20; step++) {
+		engine.postToSketch('step', step);
+		await waitStep(step);
+		await waitFrame((heard.at(-1) ?? 0) + 1);
+		frames.push(await capture());
+	}
+	// The camera holds at the last step, so the resolve's history catches up or leaves a trail.
+	await waitFrame((heard.at(-1) ?? 0) + 8);
+	const still1 = await capture();
+	await waitFrame((heard.at(-1) ?? 0) + 8);
+	const still2 = await capture();
 	await engine.destroy();
 	let total = 0;
-	let pairs = 0;
-	for (let i = 1; i < frames.length; i++) {
-		const prev = frames[i - 1] as { frame: number; luma: Float32Array };
-		const next = frames[i] as { frame: number; luma: Float32Array };
-		if (next.frame !== prev.frame + 1) continue;
-		total += distance(prev.luma, next.luma);
-		pairs++;
-	}
+	for (let i = 1; i < frames.length; i++)
+		total += distance(
+			(frames[i - 1] as { luma: Float32Array }).luma,
+			(frames[i] as { luma: Float32Array }).luma,
+		);
+	const pairs = frames.length - 1;
 	return {
 		mode: MODE,
 		taa: ON,
