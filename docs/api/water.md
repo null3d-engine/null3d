@@ -168,7 +168,7 @@ reach trails further in proportion to its radius.
 
 ## Wind on the surface
 
-Give `createWater` the field that `createWind` makes, and the surface lifts a short wave under the air and carries its crest with the gust. The surface reads the field once for each vertex, and the field's own pass runs before the water draws.
+Give `createWater` the field that [the wind add-on](wind.md)'s `createWind` makes, and the surface lifts a short wave under the air and carries its crest with the gust. The surface reads the field once for each vertex, and the field's own pass runs before the water draws.
 
 ```ts
 import { createWind } from '@null3d/wind';

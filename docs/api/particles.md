@@ -123,7 +123,7 @@ The GPU moves each particle in closed form. Every vector is in the space of the 
 
 ### Wind
 
-A system can read the wind add-on's field, so dust, motes, smoke and rain move with the same gusts as the plants around them. Give the field as `windField`, and call the wind's `update()` before the system's `update()` in each frame.
+A system can read the [wind add-on](wind.md)'s field, so dust, motes, smoke and rain move with the same gusts as the plants around them. Give the field as `windField`, and call the wind's `update()` before the system's `update()` in each frame.
 
 ```ts
 import { createWind } from '@null3d/wind';
