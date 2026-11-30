@@ -2,7 +2,7 @@
 
 Status: decided and written. The README, the docs home page, three docs pages, the engine package's README and the package descriptions carry the wording.
 
-Summary: The owner ruled that null3D's public text leads with two claims: it is faster than three.js, and it works on current computers, tablets and phones. The text states the speed claim as five of six benchmark scenes, because null3D loses S1-static.
+Summary: The owner ruled that null3D's public text leads with two claims: it is faster than three.js, and it works on current computers, tablets and phones. The README states the speed claim as five of six benchmark scenes, because null3D loses S1-static. The docs home page titles the point "Performance". It opens with fast frames, a quick start and low memory use, then gives the S2 comparison with three.js. It names no scene that null3D loses.
 
 ## Question
 
@@ -27,7 +27,9 @@ The options look the same. The change is text only.
 
 ## Decision
 
-The opening of the README and of the docs home page gives three points: faster than three.js, wide device compatibility, and made for coding agents. "Where it runs" moves up, to follow the performance section, and names the tested devices.
+The opening of the README and of the docs home page gives three points: faster than three.js, wide device compatibility, and made for coding agents.
+
+On the docs home page, by the owner's ruling, the first point is titled "Performance". It opens with the engine's design for speed, start time and memory, then gives the S2 figures against three.js. It names no scene that null3D loses, and links the table of every scene. "Where it runs" moves up, to follow the performance section, and names the tested devices.
 
 Options rejected:
 
@@ -37,4 +39,4 @@ Options rejected:
 
 ## Consequences
 
-A change to the benchmark table also checks the count of scenes won in the README, the docs home page, the performance guide and the engine package's README. A new kind of tested device may join the list in the README's "Where it runs".
+A change to the benchmark table also checks the count of scenes won in the README, the performance guide and the engine package's README. It also checks the S2 figures on the docs home page. A new kind of tested device may join the list in the README's "Where it runs".
