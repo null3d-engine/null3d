@@ -75,7 +75,9 @@ export class TexturesResident extends StartSignal {
 	stopped(failure?: EngineError): void {
 		this.fail(
 			failure ??
-				new EngineError('E1420', 'the engine stopped before its textures were on the GPU.'),
+				// A page that ends its engine without waiting for this promise reports no error, so
+				// the stop's own reason downloads no fixes.
+				new EngineError('E1420', 'the engine stopped before its textures were on the GPU.', false),
 		);
 	}
 }

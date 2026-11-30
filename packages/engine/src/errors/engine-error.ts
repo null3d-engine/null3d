@@ -106,14 +106,16 @@ export class EngineError extends Error {
 	/** The docs page for this code. */
 	readonly docs: string;
 
-	constructor(code: ErrorCode, detail: string) {
+	constructor(code: ErrorCode, detail: string, loadFix = true) {
 		const fix = thread[FIXES]?.[code];
 		super(messageFor(code, detail, fix));
 		this.name = 'EngineError';
 		this.code = code;
 		this.docs = `${DOCS_BASE}${code}.md`;
-		// A message without the text of the fixes waits for the file, which loads now.
-		if (thread[FIXES] === undefined) {
+		// A message without the text of the fixes waits for the file, which loads now. A signal
+		// that a page never reports, such as a promise that a stop settles, passes false so that a
+		// page which throws nothing downloads no fixes.
+		if (loadFix && thread[FIXES] === undefined) {
 			waiting.push({ error: this, code, detail, made: this.message });
 			void loadFixes();
 		}
