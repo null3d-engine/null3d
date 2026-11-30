@@ -170,6 +170,8 @@ export default defineSketch(async ({ scene, assets }) => {
 - a `radiance` or a `direction` payload whose bytes do not match the file's size;
 - a payload that is not base64.
 
+A download that fails, or a reader that does not load, throws one of the loader errors that [Assets](../api/assets.md#errors) lists.
+
 ## Limits
 
 - A grid takes at most 256 probes along x, 256 along y and 62 along z.

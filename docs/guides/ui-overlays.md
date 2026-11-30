@@ -97,7 +97,7 @@ engine.onSketchMessage((type, data) => {
 
 Keep label elements light. The engine writes only their `transform` and `visibility`, which the browser applies without a new layout. Text or size changes inside a label do cost a layout, so change them only when the value changes.
 
-With many labels, bind elements only for the ones the player can see, and untrack the rest. [Labels that follow objects](../api/ui.md#labels-that-follow-objects) gives the limits.
+With many labels, bind elements only for the ones the player can see, and untrack the rest. [Labels that follow objects](../api/ui.md#labels-in-the-sketch) gives the limits.
 
 ## Labels that are planes of the scene
 
@@ -122,11 +122,11 @@ layer.append(card);
 engine.labels.bind('card-3', card);
 ```
 
-Size the scene around the element's size in CSS pixels, and the browser keeps the text sharp at any distance. [Labels that follow objects](../api/ui.md#labels-that-follow-objects) gives the units. The [3D labels demo](https://github.com/null3d-engine/null3d/tree/main/examples/css3d-labels) sets a card to `world` and its title to `billboard`.
+Size the scene around the element's size in CSS pixels, and the browser keeps the text sharp at any distance. [Labels that follow objects](../api/ui.md#labels-as-planes-of-the-scene) gives the units. The [3D labels demo](https://github.com/null3d-engine/null3d/tree/main/examples/css3d-labels) sets a card to `world` and its title to `billboard`.
 
 A plane follows either lens. An orthographic camera turns and scales the element as a perspective camera does. An element can hold any markup, such as an iframe or a form. Give it `pointer-events: auto` if it takes the pointer, because the layer around it passes the pointer through.
 
-[Labels that follow objects](../api/ui.md#labels-that-follow-objects) gives the plane limit and the memory it takes.
+[Labels that follow objects](../api/ui.md#labels-in-the-sketch) gives the plane limit and the memory it takes.
 
 ### A page under the scene
 

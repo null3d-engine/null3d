@@ -219,15 +219,16 @@ For caustics on the bed, find each pixel's point in the world as `eye + line.xyz
 
 - A full-screen pass reads and writes 8 bytes per pixel of the render size, in `rgba16float`. On a phone at full resolution each pass costs tens of megabytes of memory traffic per frame. One pass at full size costs about 0.05 ms of GPU time on a MacBook Pro, 0.1 ms on an iPad Pro with the A12X, and 0.25 to 0.31 ms on a Pixel 10.
 - The engine joins effects at every render scale. An effect that reads only its own pixel joins the pass of the effect before it: the pass runs both, one after the other, for each pixel. So you need not join such effects into one function yourself.
-- The last pass of effects folds into the final pass only in frames at the whole canvas's scale, with bloom, depth of field and FXAA off. While the scale can drop below the whole canvas, nothing folds, even in a frame at scale 1 ([The post-processing chain](../concepts/post-processing.md#below-the-whole-canvass-render-scale)).
-- Adding or removing an effect changes the frame's passes. The scene keeps drawing without the new effect until its pipelines are built, so it shows a few frames after `addEffect`. To show it at a set moment, add it a little before.
+- On browsers that cannot compile WebGL2 shaders in the background, such as Chrome on Android, only effects added before the first frame join. Effects added or reordered later draw a pass each there. Add your effects in the setup; development builds say so once in the console.
+- The last pass of effects folds into the final pass only in frames at the whole canvas's scale, with bloom, depth of field, FXAA and sharpening off. While the scale can drop below the whole canvas, nothing folds, even in a frame at scale 1 ([The post-processing chain](../concepts/post-processing.md#below-the-whole-canvass-render-scale)).
+- Adding or removing an effect changes the frame's passes. A new effect's pipeline builds while the last image stays on screen, as a custom material's does. The scene keeps drawing without the new effect until the pipeline is built, so it shows a few frames after `addEffect`. To show it at a set moment, add it a little before.
 
 <details>
 <summary>Technical details: how the engine joins and folds effects</summary>
 
 - An effect that calls `effectPixel` or `effectColor` reads other pixels of the color before it. So it starts a pass of its own. The effects after it can join it. Depth reads do not stop an effect from joining.
 - A joined pass needs a shader that the engine makes from the effects' WGSL. It builds in the background after the effects' own shaders. Until it is built, each effect draws a pass of its own, so no frame waits for it.
-- Some browsers cannot compile WebGL2 shaders in the background, such as Chrome on the Android phones tested. On WebGL2 they join only the effects that are there before the first frame. Effects added or reordered later draw a pass each there. A joined shader would hold up a frame while it compiles. Add your effects before the first frame to get the joined passes on those devices. Development builds tell you once in the console when this happens.
+- Some browsers cannot compile WebGL2 shaders in the background, such as Chrome on the Android phones tested. A joined shader would hold up a frame while it compiles.
 - Between joined effects the color keeps 32-bit precision instead of the 16 bits of a target. So the image can differ from separate passes in the last bits.
 - The effects share two targets, whatever their number. They follow the render scale, so a new scale makes no new target.
 - A depth read costs one texture read per call. The scene's render pass then keeps its depth in memory.
@@ -334,7 +335,7 @@ In [hold mode](testing.md#hold-mode) every pass draws in every frame, whatever i
 A scene pass draws with the scene's materials, the sun and its shadows where the camera's shadow cascades reach. It draws:
 
 - the ambient and hemisphere lights, the environment's light and the fog;
-- the point and spot lights that its camera sees;
+- the point, spot and area lights that its camera sees;
 - the scene's background behind them, the sky included.
 
 With a `clearColor` the texture clears to that color and shows no background, which suits a minimap. A pass draws no ambient occlusion.
@@ -359,10 +360,10 @@ const pass = render.addPass({ kind: 'reflection', writes: 'water', plane: { poin
 const water = materials.shader({ wgsl: waterWgsl, textures: { mirror: textures.fromPass(pass) } });
 ```
 
-- The pass follows the active camera. The quality preset sets its size: half the render size each way on Medium and High.
+- The pass follows the active camera. The quality preset sets its size: quarter on Low, half on Medium and High, and full on Ultra ([Quality preset tables](../concepts/quality-preset-tables.md#settings-of-each-preset)).
 - The surface function puts the pass's color in the surface's `reflection`. The engine's lighting then weighs it with the material's Fresnel, so water reflects little straight down and much at a low angle.
 - `scale: 1` gives a sharp mirror. `every: 2` draws the reflection in every other frame, for a camera that moves slowly.
-- A reflection draws the scene's background, the sun's light and shadows, and the point and spot lights that it sees. It draws no ambient occlusion.
+- A reflection draws the scene's background, the sun's light and shadows, and the point, spot and area lights that it sees. It draws no ambient occlusion.
 
 ### A water recipe
 
