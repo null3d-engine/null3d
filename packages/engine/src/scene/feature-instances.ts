@@ -152,7 +152,7 @@ export class ComputeInstances<Wgsl extends string | CompiledWgsl = string | Comp
 	/**
 	 * Sets the count that a page without compute draws, which the count word starts each frame
 	 * from. On WebGL2 it is the count that the draw renders. It is a whole number from 0 to the
-	 * capacity.
+	 * capacity; another throws E1108.
 	 */
 	setCount(count: number): this {
 		this.checkCount(count);
@@ -166,6 +166,8 @@ export class ComputeInstances<Wgsl extends string | CompiledWgsl = string | Comp
 	 * Writes `count` instances from `values`, laid out as the engine's instance rows: three
 	 * world-matrix rows, then the ids, sixteen floats for each. WebGPU uploads them into the
 	 * add-on's buffer; WebGL2 places each row in the instance batch. It also sets the count.
+	 * Throws E1108 for a count outside 0 to the capacity, fewer than 16 floats an instance, or
+	 * values that the draw does not take.
 	 */
 	setInstances(values: Float32Array, count: number): this {
 		this.checkCount(count);

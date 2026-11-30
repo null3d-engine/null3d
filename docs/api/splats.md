@@ -243,7 +243,12 @@ The [API reference](reference/splats.md#splats) gives each member's type.
 - One draw for the whole cloud, whose rows the engine culls and sorts. A splat's cost is its card's
   pixels, each an unlit fade and a blend, so a large budget suits a fast GPU; the WebGL2 presets are
   lower for that reason.
-- The batch holds `capacity` rows of 56 bytes each, which is the cloud's memory. Without `capacity`, it holds the splats that the preset and the GPU path may draw, so a phone allocates less than a desktop.
+- The batch holds `capacity` rows. Each row is an instance row with a color. It takes several times
+  56 bytes of engine memory and 32 bytes of GPU memory ([Instances](../concepts/instances.md#limits)
+  gives the figures).
+- The engine also keeps every loaded splat's arrays, about 56 bytes a splat. The stats overlay
+  reports only the 56 bytes a row. Without `capacity`, the batch holds the splats that the preset
+  and the GPU path may draw, so a phone allocates less than a desktop.
 - The add-on reads the first band of each splat's spherical harmonics, which is its base color.
   Higher bands make a color change with the view; the add-on ignores them, which the extension
   allows.

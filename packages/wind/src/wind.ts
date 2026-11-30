@@ -127,8 +127,8 @@ export interface Wind {
 	/**
 	 * Asks a job worker for the air at each place in `points`, three numbers a place across the
 	 * ground, and puts the velocities in `out`, three numbers a place. The answer lands before the
-	 * next frame's update, so a page reads it in its next `onUpdate`. One call takes about five
-	 * thousand places.
+	 * next frame's update, so a page reads it in its next `onUpdate`. One call takes up to 5,400
+	 * places; split a larger set across frames. Throws E2400 to E2402 for a call out of range.
 	 */
 	read(points: Float32Array, out: Float32Array): void;
 	/**

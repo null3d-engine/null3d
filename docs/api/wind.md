@@ -70,7 +70,7 @@ A `read` in each frame also takes the task's promise, which the engine makes. Un
 | `gust(at, strength)` | Sends a gust from a ground place `[x, z]`. Its wave then travels along the heading, turning the air as it passes. |
 | `push(at, strength)` | Shoves the air about a ground place, as a body moving through it does. A negative strength turns the other way. |
 | `sample(x, y, z, out)` | The analytic air at a world place, in meters a second: the field that the solver pulls toward, with the pushes and the gust it injects. It writes `[x, y, z]` into `out`. The solved air is on the GPU. This call works in TypeScript: use it in a test, or for a read outside a frame. |
-| `read(points, out)` | The air at many places, worked out in a job worker. `points` holds three numbers a place across the ground, and `out` takes three numbers a place. The answer lands before the next frame's update. Use it in a frame, which is what moves a sketch's own objects with the air. |
+| `read(points, out)` | The air at many places, worked out in a job worker. `points` holds three numbers a place across the ground, and `out` takes three numbers a place. One call takes up to 5,400 places; split more across frames. The answer lands before the next frame's update. Use it in a frame, which is what moves a sketch's own objects with the air. |
 | `update()` | Places the box about the camera, runs the steps that the sketch time owes and sends the values. Call it once in each frame. |
 | `destroy()` | Removes the pass and its texture. |
 | `settings` | The feature's settings as the preset and the governor resolve them now: `windStepMs`, `windPressureSteps` and `windGrid`. The object stays the same, so read it in a frame without allocating. |
@@ -79,7 +79,9 @@ A `read` in each frame also takes the task's promise, which the engine makes. Un
 
 The ring holds the three newest pushes, and each fades over three seconds. A page that pushes often therefore keeps a wake behind the body it moves. The newest gust has a slot of its own, so a page's pushes never push its gust out. A gust's wave travels for as long as its reach holds it.
 
-`read` works out the air on the engine's job workers, up to about five thousand places a call. The answer gives the air at the frame's own time and lands before the next frame's update.
+`read` works out the air on the engine's job workers. The answer gives the air at the frame's own time and lands before the next frame's update.
+
+At most one ask waits behind the one in flight. A newer call replaces it, and the replaced call's `out` keeps its old numbers. Make one `read` call per frame.
 
 <details>
 <summary>Technical details: how read queues its asks</summary>
@@ -90,7 +92,7 @@ The field's walk over the pushes runs in the add-on's WebAssembly, on the engine
 
 ## Reading the field in your own WGSL
 
-A material reads the field with one texture. `field.texture` holds the air over `field.origin` and `field.size`. The shader build resolves only the engine's library. So your WGSL holds copies of the add-on's two blocks: the steady field, which every reader shares, and the sampling function. Copy both from `shaders/field.wgsl` in the package, or open the two blocks below.
+A material reads the field with one texture. `field.texture` holds the air over `field.origin` and `field.size`. The shader build resolves only the engine's library. So your WGSL holds copies of the add-on's two blocks: the steady field, which every reader shares, and the sampling function. Copy both from [the package's `shaders/field.wgsl`](https://github.com/null3d-engine/null3d/blob/main/packages/wind/shaders/field.wgsl), or open the two blocks below.
 
 <details>
 <summary>Technical details: the steady field block to copy (wind-steady)</summary>
@@ -293,7 +295,7 @@ fn wind_sample(world: vec3f, origin: vec2f, size: f32, layer: i32, air: WindAir)
 
 Inside the box, the sampling function gives the air with one texture read. Outside it, it works the air out from the steady field, at the height that the grid samples at. So the two meet at the box's edge, and a plant past the box moves with the air at its own place.
 
-A page's pushes and a gust that the page sends turn the air inside the box, so a plant past the box does not see them. A device that keeps no grid works the air out everywhere.
+A page's pushes turn the air inside the box, so a plant past the box does not see them. A gust that the page sends reaches every reader: the grid inside the box and the steady field outside it both carry its wave. A device that keeps no grid works the air out everywhere.
 
 ```ts
 const leaf = ctx.materials.shader({
@@ -355,7 +357,7 @@ Every reader takes the field as a plain texture and its box, so it needs no code
 
 ## What the field is
 
-The field keeps its state between frames. One pass holds two states and steps the air forward by the preset's step interval at a time. It runs as many steps as the sketch time owes, up to a few in one live frame.
+The field keeps its state between frames. One pass holds two states and steps the air forward by the preset's step interval at a time. [grid.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/wind/src/grid.wgsl) holds the solver. It runs as many steps as the sketch time owes, up to a few in one live frame.
 
 Each cycle pulls the air toward an analytic field of place and time. It injects the pushes and the gust, and keeps the eddies with vorticity confinement. It solves the pressure, and takes the pressure's slope out of the air, so the air never piles up. A wake therefore lasts after the body that made it has gone, and a gust sent upwind crosses the scene.
 
@@ -365,7 +367,9 @@ In [hold mode](../guides/testing.md#hold-mode), the engine steps the sketch's up
 
 Beyond its box the field carries on. The box sets the detail, not the field's extent. So a plant past the box reads the air at its own place.
 
-The far field is the steady field: the base wind, the swirl and the field's own traveling gust, at the height that the grid samples at. The box's edge takes that field, so the grid and the far field meet there instead of stepping where a push reached the edge. A cell beside the edge carries advected air, which lags a push. A page's pushes and a gust that the page sends turn the air inside the box only, so a place outside the box reads the steady field alone.
+The far field is the steady field: the base wind, the swirl and the field's own traveling gust, at the height that the grid samples at. The box's edge takes that field, so the grid and the far field meet there instead of stepping where a push reached the edge. A cell beside the edge carries advected air, which lags a push.
+
+A page's pushes turn the air inside the box only, so a place outside the box reads no push. A gust that the page sends reaches every reader, through the grid inside the box and the steady field outside it.
 
 The preset gives the field's step interval, its pressure count and its grid. A frame runs the cycles that the sketch time owes at that interval. A live frame runs at most the cycles that a frame of a fifteenth of a second can owe. That is 2 at a 66 ms step, 3 at 33 ms and 5 at 16 ms.
 
@@ -375,7 +379,7 @@ A hitch is such a frame, for example a garbage collection or a first shader buil
 
 ## Presets and the governor
 
-The add-on declares its work to the engine as one feature. The preset gives its settings, and the frame-budget governor lightens them when frames take too long.
+The add-on declares its work to the engine as one feature. [wind.ts](https://github.com/null3d-engine/null3d/blob/main/packages/wind/src/wind.ts) holds the preset rows, and the frame-budget governor lightens them when frames take too long.
 
 | Setting | Low | Medium | High | Ultra | Governor |
 | --- | --- | --- | --- | --- | --- |
@@ -404,7 +408,7 @@ A preset change that changes the grid makes the grid again at the new size. The 
 - A vertex inside the box costs one texture read. A vertex outside it costs the steady field's arithmetic instead: four reads of the engine's value noise, with a few trigonometric and exponential calls.
 - A WebGL2 device whose float targets fail the engine's probe cannot hold the grid, so it keeps no pass. There `field.size` is zero and a reader's samples are the steady field worked out, so a plant still moves. The texture it declares holds a single black texel that it never reaches.
 - With no grid, every reader works the steady field out: the base wind, the swirl, the preset's own traveling gust and the gust that a page sends. A reader takes that gust in the fourth vector of its settings, so the surface, the leaves or the blades it draws answer it. The sent gust travels from the place it was sent and fades over 8 s. A push reaches readers only through the grid, so a point with no grid, or beyond the box, reads no push.
-- The add-on makes no object of its own in a frame, and its texture exists only while something reads it. `read` sends one request to a job worker and takes the task's promise. The engine's repository measures the bytes with `bun run bench:allocation --wind`.
+- The add-on makes no object of its own in a frame, and its texture exists only while something reads it. `read` sends one request to a job worker and takes the task's promise; [field-task.ts](https://github.com/null3d-engine/null3d/blob/main/packages/wind/src/field-task.ts) and [the wind crate](https://github.com/null3d-engine/null3d/tree/main/crates/null3d-wind-wasm) hold the walk. The engine's repository measures the bytes with `bun run bench:allocation --wind`.
 
 <details>
 <summary>Technical details: what the calls allocate</summary>
@@ -413,6 +417,14 @@ Where the page shares its memory, the worker writes the answer in place; otherwi
 
 </details>
 
+## Errors
+
+`read` throws an `Error` whose code runs from E2400 to E2402:
+
+- E2400: `points` holds a number of values that is not a multiple of three.
+- E2401: a call names more than 5,400 places. Ask the rest in the next frame.
+- E2402: `out` holds fewer numbers than the places take.
+
 ## Related pages
 
 - [Grass](grass.md): reads the field for its blades.
@@ -420,7 +432,7 @@ Where the page shares its memory, the worker writes the answer in place; otherwi
 - [Materials](materials.md): a custom material's vertex offset reads the field.
 - [Add-on feature descriptions](features.md): the feature that declares the field's work.
 - [Quality API](quality.md): the presets that set the field's grid and steps.
-- [Plants in the field](https://github.com/null3d-engine/null3d/tree/main/examples/vegetation-wind): a grove of oaks, birches and firs that sway in the field. The plant material lives in the shared helper `examples/lib/sway.ts`, which the sketch imports.
+- [Plants in the field](https://github.com/null3d-engine/null3d/tree/main/examples/vegetation-wind): a grove of oaks, birches and firs that sway in the field. The plant material lives in the shared helper [`examples/lib/sway.ts`](https://github.com/null3d-engine/null3d/blob/main/examples/lib/sway.ts), which the sketch imports.
 
 ## API reference
 

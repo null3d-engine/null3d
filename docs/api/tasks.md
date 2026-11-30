@@ -8,6 +8,9 @@ summary: "runTask: an add-on's code and WebAssembly on the job workers; shared m
 
 An add-on can move heavy work off the thread that runs the sketch, and onto the engine's job workers. `runTask` runs a task there while the frames continue.
 
+- [run-task.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/run-task.ts) sends a task.
+- [workers/tasks.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/workers/tasks.ts) runs it in the worker.
+
 A task is an object with three parts: a name, the address of the module that runs, and the WebAssembly files that the module uses. The module exports `run`, and the worker calls it for each task. The answer travels back to the thread that called `runTask`.
 
 ```ts
@@ -43,7 +46,11 @@ export function run(input, wasm) {
 
 `run` returns an object with the answer in `output`, and the promise of `runTask` resolves with that `output`. A `run` that returns its answer directly resolves the promise with `undefined`.
 
+`runTask(task, input, [buffer])` moves a buffer of the input to the worker, and `run` can return `{ output, transfer: [buffer] }` to move one back. A moved buffer is empty on the side that sent it.
+
 Send the input and the answer of a task that runs every frame as arrays or typed arrays, not as objects. A task that runs seldom, such as once at load, may pass objects.
+
+A task's input and output must pass to another worker: numbers, strings, plain objects and arrays, typed arrays, `ArrayBuffer`s and `SharedArrayBuffer`s.
 
 - The worker gets a copy of each input, and the thread that called `runTask` gets a copy of each answer.
 - Chrome keeps the shape of a copied object only while such an object is alive. A full garbage collection then throws away the optimized code that read it, and that code compiles again over the next seconds.
@@ -51,11 +58,9 @@ Send the input and the answer of a task that runs every frame as arrays or typed
 - An array that also holds objects or strings keeps a fraction as a number object, and each write makes a new one. Keep the numbers that change at each call in a typed array.
 
 <details>
-<summary>Technical details: what can pass to a worker, and moving buffers</summary>
+<summary>Technical details: moving buffers</summary>
 
-A task's input and output must pass to another worker: numbers, strings, plain objects and arrays, typed arrays, `ArrayBuffer`s and `SharedArrayBuffer`s.
-
-The engine copies an `ArrayBuffer` by default. To move one instead of copying it, name it in a transfer list. `run` can return `{ output, transfer: [buffer] }` to move a buffer back to the caller. `runTask(task, input, [buffer])` moves a buffer of the input to the worker. A moved buffer is empty on the side that sent it.
+The engine copies an `ArrayBuffer` by default. To move one instead of copying it, name it in a transfer list, which saves the copy of a large buffer.
 
 </details>
 

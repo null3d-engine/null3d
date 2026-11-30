@@ -26,6 +26,8 @@ flowchart LR
 
 A reflection pass mirrors the banks and the sky, and redraws as often as the quality preset affords. The mirror softens where the waves lie finer than a pixel covers, since their tilt still scatters the light. A bank seen through ripples meets the surface on a soft edge, while water close to the camera stays glassy. The same surface draws from below, and `createUnderwater` gives the view from under the water its color, its bend and its caustics.
 
+Rivers, lakes and waterfalls draw on WebGPU and WebGL2.
+
 `createWaterfall` draws a fall from a river's lip, with spray at the lip, mist down the fall and a plume of mist at its foot.
 
 `createOcean` draws an open sea instead. Its waves come from wave spectra, and the GPU transforms them into heights in every frame. The bands of swell and chop then move on their own, and the surface reads the slopes that the transform writes. Its reflection takes the same cadence as the river's: the preset's and the governor's at rest, and every frame while the camera that `update()` follows moves or turns.
@@ -79,7 +81,7 @@ export default defineSketch(async (ctx) => {
 
 ## The shape
 
-`shapes` takes one shape or a list of them. The list shares one material and one reflection, so a river that runs into a lake costs one surface and one mirror.
+`shapes` takes one shape or a list of them. The list shares one material and one reflection, so a river that runs into a lake costs one surface and one mirror. The package's [shape.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/shape.ts) makes the bodies.
 
 ### Where bodies meet
 
@@ -148,6 +150,8 @@ the bed at a point, and the current there.
 | `wind` | A wind field's `texture`, `size` and `air` | None | The wind that lifts the surface's short waves and carries their crests. The surface reads it once for each vertex |
 | `windRipple` | A number from 0 | 0 | The slope that the wind raises in short crests of its own, at a feature of a few tenths of a meter. At 0 the surface's waves run with their clocks alone |
 | `rain` | A number from 0 to 1 | 0 | How hard rain falls on the surface. Each drop rings the surface where it lands. 0 draws no rings and costs nothing |
+
+The package's [water.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/water.ts) reads these options, and [water.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/water.wgsl) draws the surface.
 
 ## The foam around what breaks the water
 
@@ -223,7 +227,7 @@ const water = createWater(ctx, { shapes, rain: 0 });
 water.setRain(1);
 ```
 
-The rings follow the wet surface of the weather example add-on in `examples/addons/weather`. Each cell of a grid about a meter
+The rings follow the wet surface of [the weather example add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/weather). Each cell of a grid about a meter
 wide takes one drop at a time, with its place and its moment from the cell's hash. They give way where
 one pixel covers more than a ring's line, so far water does not shimmer. Rain is off by default.
 While it is off, the surface skips the rings' work.
@@ -274,6 +278,8 @@ waterline.
 It bends the light with the current's slow wobble, plays caustics over the bed, and swallows the
 light with distance into the water's own color.
 
+The package's [underwater.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/underwater.ts) adds the effect.
+
 | Option | Takes | Default | What it sets |
 | --- | --- | --- | --- |
 | `density` | A number from 0 | 0.07 | How much of the light the water swallows for each meter along the view |
@@ -300,7 +306,7 @@ flowchart LR
     spray --> fall
 ```
 
-`createWaterfall(ctx, options)` makes a waterfall that falls from a river's lip. Over its first meters it draws in to about a quarter of the lip's width, so a notch as wide as the lip shows rock beside it. It hangs close to the rock under the brink, and fades where it nears a wall or a ledge behind it.
+`createWaterfall(ctx, options)` makes a waterfall that falls from a river's lip. Over its first meters it draws in to about a quarter of the lip's width, so a notch as wide as the lip shows rock beside it. It hangs close to the rock under the brink, and fades where it nears a wall or a ledge behind it. The package's [waterfall.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/waterfall.ts) makes it.
 
 The sheet's material moves each streak with the water from the sketch's time alone, so the fall costs the CPU nothing in a frame. Spray froths at the lip, and a plume of mist rises at its foot.
 
@@ -407,6 +413,8 @@ flowchart LR
 spectra. A band is a square tile of the sea whose waves are a sum of plane waves. A spectrum gives
 each wave an amplitude from the wind, and a seeded random number gives its phase.
 
+The package's [ocean.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/ocean.ts) makes the sea, and [fft.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/fft.wgsl) holds the transform.
+
 The add-on transforms each band's spectrum into the height of the sea every frame, with compute
 passes that a material reads in the same frame. Each axis takes seven radix-2 butterfly stages, and
 the transform runs on the GPU, not the page's thread. On WebGL2 the same chain draws as fragment
@@ -476,7 +484,7 @@ near the eye and spends its vertices far away.
   the call with E1217. The depth gives the water its depth behind each pixel, so a shore fades
   against the bank. With `bed: 'shape'`, the mesh carries each vertex's bed depth in its vertex
   colors and the surface reads that instead, for a bed that the scene states rather than draws.
-- **The reflection.** The pass draws the scene a second time. It draws every other frame on Low and Medium, and every frame on High and Ultra, and every frame while the camera moves or turns. A moving view never shows a mirror of an older one, and the cadence returns when the view settles.
+- **The reflection.** The pass draws the scene a second time, with the rows in the package's [cadence.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/cadence.ts). It draws every other frame on Low and Medium, and every frame on High and Ultra, and every frame while the camera moves or turns. A moving view never shows a mirror of an older one, and the cadence returns when the view settles.
 - **The reflection's limits.** When frames take too long, the frame-budget governor doubles the wait, up to every 16th frame. While the lowest quality tier applies, a still camera draws the reflection every 16th frame whatever the preset and the governor give; leaving the tier gives the budget back.
 - **The reflection's cost in the overlay.** The stats overlay shows the cadence as `reflectionEvery`, the pass's GPU time and its share of a frame as the water row's budget, and its memory. The pass costs no pipeline of its own, and its texture goes with `destroy`.
 - **Levels of detail.** The river, lake and ocean meshes take `levels: false`, because the waves
