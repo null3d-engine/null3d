@@ -17,13 +17,14 @@ flowchart LR
     texture -->|"uploads a band of rows per frame,<br/>within the frame's upload budget"| layer["A layer of a texture array<br/>on the GPU, with mip levels"]
 ```
 
-A texture is an image or a block of data on the GPU, which materials sample. The scene can also show a texture behind every object ([Scene](scene.md#the-camera-and-the-background)). A sketch makes textures in five ways:
+A texture is an image or a block of data on the GPU, which materials sample. The scene can also show a texture behind every object ([Scene](scene.md#the-camera-and-the-background)). A sketch makes textures in six ways:
 
 - `assets.loadTexture(url, options)` downloads an image file or a KTX2 file and decodes it into a texture. [Assets](assets.md) covers the loading calls.
 - `textures.fromImageBitmap(bitmap, options)` makes a texture from an image that is decoded already.
 - `textures.fromCanvas(canvas, options)` makes a texture that follows an `OffscreenCanvas`, such as a score board or a map that the sketch draws. `texture.refresh(rect)` then sends the pixels that changed.
 - `textures.fromVideo(name, options)` makes a texture that follows a video on the page, which `engine.registerVideo` registered under that name. Each frame that the video presents gives the texture new texels.
 - `textures.fromData({ width, height, depth, format, data })` makes a texture from numbers, four per texel.
+- `textures.fromPass(pass)` returns the texture that a scene pass of `render.addPass` draws into ([Textures of render passes](#textures-of-render-passes)).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -45,7 +46,7 @@ export default defineSketch(async ({ assets, textures }) => {
 });
 ```
 
-Each call returns the texture at once. Its texels upload to the GPU in the frames that follow, and a material draws with its color alone until they are there.
+The `textures` calls return the texture at once, and `assets.loadTexture` resolves once the file has downloaded and decoded. In both cases the texels upload in the frames that follow, and a material draws with its color alone until they are there.
 
 ## Options
 
@@ -65,7 +66,7 @@ Every call that makes a texture takes these options:
 - `flipY: true`, the default, puts the image's top row at v = 1, the top of a plane. glTF textures use `flipY: false`.
 - `premultipliedAlpha: true` stores each color multiplied by its alpha. It is false by default.
 
-An option that the engine does not know, such as `wrap: 'tile'` or `anisotropy: 32`, throws [E1208](../errors/E1208.md).
+In development builds, an option that the engine does not know, such as `wrap: 'tile'` or `anisotropy: 32`, throws [E1208](../errors/E1208.md). A production build passes an unknown value on unchecked.
 
 ## KTX2 files
 
@@ -76,7 +77,7 @@ const bricks = await assets.loadTexture('/tex/bricks.ktx2', { wrap: 'repeat' });
 console.log(bricks.format); // 'astc-4x4-unorm' on phones and tablets, 'bc7-rgba-unorm' on most desktop GPUs
 ```
 
-The engine picks the best compressed format that the device supports: `texture.format` says which one it got, and `texture.bytes` its GPU memory.
+The engine picks the best compressed format that the device supports: `texture.format` says which one it got, and `texture.bytes` its GPU memory. A device with none of these formats gets `rgba8unorm`.
 
 <details>
 <summary>Technical details: which compressed format each device gets</summary>
@@ -96,7 +97,7 @@ The engine turns the file's data into the first format on its list that the devi
 
 </details>
 
-- A texture whose width or height is not a multiple of 4 texels gets `rgba8unorm` too, at 4 to 8 times the memory. HDR data then gets `rgb9e5ufloat`. WebGPU keeps compressed textures in whole blocks of 4 x 4 texels. Development builds warn when a file loads this way. `bunx @null3d/cli assets optimize` writes sides that are whole blocks.
+- A texture whose width or height is not a multiple of 4 texels gets `rgba8unorm`, at 4 to 8 times the memory. HDR data then gets `rgb9e5ufloat`. WebGPU keeps compressed textures in whole blocks of 4 x 4 texels. Development builds warn when a file loads this way. `bunx @null3d/cli assets optimize` writes sides that are whole blocks.
 
 A KTX2 file takes the texture options above, with these differences:
 
@@ -107,7 +108,7 @@ A KTX2 file takes the texture options above, with these differences:
 - A file whose sides pass `textures.maxSize` throws E1412 before the transcoder runs. So do files of more than 256 layers or more mip levels than the size has. A file of more than 256 MiB of texels in the device's format throws it too.
 - `texture.update` throws E1208 on a texture from a KTX2 file. Load the file again instead.
 
-The first KTX2 file starts the transcoder: a worker that runs the official build of Basis Universal. It downloads about 365 KB after Brotli, once. A page that loads no KTX2 file never downloads it. The worker transcodes outside the sketch's frames. A build copies the transcoder's files beside the engine's other files, and the host serves them all alike. When they do not download, the load throws [E1406](../errors/E1406.md).
+The first KTX2 file starts the transcoder: a worker that runs the official build of Basis Universal. It downloads about 365 KB after Brotli, once. A page that loads no KTX2 file never downloads it. The worker transcodes outside the sketch's frames. A build copies the transcoder's files beside the engine's other files, and the host serves them all alike. When they do not download, the load throws [E1406](../errors/E1406.md), or [E1423](../errors/E1423.md) when they come from another origin without a CORS header, or [E1418](../errors/E1418.md) or [E1422](../errors/E1422.md) when the page's Content-Security-Policy blocks them.
 
 ## Images
 
@@ -120,7 +121,7 @@ context.fillText('Score: 0', 8, 40);
 const label = textures.fromImageBitmap(await createImageBitmap(canvas, { imageOrientation: 'flipY' }));
 ```
 
-The image moves to the thread that draws, without a copy, so the sketch can use it no more. An image that is closed, or that went to a texture already, has no pixels, and the call throws E1208.
+The image moves to the thread that draws, without a copy, so the sketch can use it no more. In development builds, an image that is closed, or that went to a texture already, has no pixels, and the call throws [E1208](../errors/E1208.md). A production build passes the image on without a check.
 
 ## Canvases
 
@@ -150,7 +151,7 @@ return {
 ```
 
 - Ask for the 2D context with `willReadFrequently: true`, so the browser keeps the pixels where the engine reads them cheaply.
-- The rectangle must lie inside the canvas. A rectangle outside it throws E1208.
+- The rectangle must lie inside the canvas. In development builds, a rectangle outside it throws [E1208](../errors/E1208.md). A production build reads the part of the rectangle that the canvas holds.
 - The `refreshHz` option caps how often the engine reads the canvas. A call that comes sooner reads nothing and returns false, and the next read covers its rectangle too.
 - A call that comes while the rectangle read before it still uploads returns false as well. The next read covers both rectangles. The whole canvas goes only before the first upload reaches the GPU, when a rectangle cannot fill the rest.
 - `texture.update` works on a canvas texture too. An update with another size gives the texture that size, and the next refresh sends the whole canvas.
@@ -194,7 +195,7 @@ The video element's own settings, such as its file format and its cross-origin r
 
 A texture with `depth` above 1 holds that many layers, up to 256, one after another in `data`. Its layers are a texture array of their own. Materials read its first layer.
 
-Data of the wrong length or type for the size and format throws E1208. Data textures have no mip levels unless `mipmaps` is true. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) makes its ground maps with `textures.fromData`.
+In development builds, data of the wrong length or type for the size and format throws [E1208](../errors/E1208.md). A production build copies what fits and leaves the rest of the texture as it was. Data textures have no mip levels unless `mipmaps` is true. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) makes its ground maps with `textures.fromData`.
 
 ## Textures of render passes
 
@@ -253,7 +254,7 @@ It drops its specular intensity map first, then its specular color map, then its
 
 </details>
 
-A texture can be at most 4096 texels wide and tall, the most that every GPU path holds. On a WebGL2 device that allows less, the device's own limit applies: at least 2048 texels. `textures.maxSize` gives the limit, and a larger image throws E1208. A KTX2 file larger than the limit throws E1412 before it transcodes, and the message names the format and the limit. The engine never loads such a file at a smaller size.
+A texture can be at most 4096 texels wide and tall, the most that every GPU path holds. On a WebGL2 device that allows less, the device's own limit applies: at least 2048 texels. `textures.maxSize` gives the limit. An image file larger than the limit throws [E1412](../errors/E1412.md) from `assets.loadTexture`, before it decodes. In development builds, `textures.fromImageBitmap` throws [E1208](../errors/E1208.md) for a larger image. A KTX2 file larger than the limit throws E1412 before it transcodes, and the message names the format and the limit. The engine never loads such a file at a smaller size.
 
 ## From texels to GPU
 

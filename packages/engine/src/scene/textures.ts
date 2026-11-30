@@ -406,7 +406,7 @@ export class Texture {
 		readonly handle: number,
 		width: number,
 		height: number,
-		/** Layers: 1, or more for a texture from data with a depth. */
+		/** Layers: 1, or more for a texture from data with a depth or a KTX2 file of layers. */
 		readonly depth: number,
 		/**
 		 * How the texture stores its texels on the GPU. A texture from a KTX2 file has the
@@ -516,8 +516,8 @@ export class Texture {
 	 * the texture's first, so the canvas stands upright on a plane as on a page. A refresh that
 	 * comes within the texture's `refreshHz` reads nothing: the next one covers its rectangle too.
 	 * Returns true when it read the canvas, and false when the refresh rate skipped it or a read
-	 * before it still waits to upload. Throws E1208 for a rectangle outside the canvas, and for a
-	 * texture that does not follow a canvas. Throws E1101 after `destroy`.
+	 * before it still waits to upload. In development builds, throws E1208 for a rectangle outside
+	 * the canvas, and for a texture that does not follow a canvas. Throws E1101 after `destroy`.
 	 */
 	refresh(rect?: CanvasRect): boolean {
 		if (this.destroyed)
@@ -706,8 +706,8 @@ export class Textures {
 	 * A texture from a decoded image. The image's first row goes to v = 0, the bottom of a plane.
 	 * Decode images with `imageOrientation: 'flipY'`, as `assets.loadImageBitmap` does by default,
 	 * so that they stand upright on a plane. The image moves to the thread that draws, so this
-	 * thread can use it no more. Throws E1208 for an image without pixels, one larger than
-	 * `maxSize`, and options the engine does not know.
+	 * thread can use it no more. In development builds, throws E1208 for an image without pixels,
+	 * one larger than `maxSize`, and options the engine does not know.
 	 */
 	fromImageBitmap(image: ImageBitmap, options: TextureOptions = {}): Texture {
 		return this.fromImage(image, options, 0, 'textures.fromImageBitmap');
@@ -1057,8 +1057,9 @@ export class Textures {
 
 	/**
 	 * A texture from data: four numbers per texel, in rows from the bottom up, layer after layer.
-	 * A texture of several layers is a texture array of its own. Throws E1208 when the data does
-	 * not fit the size and format, and for options the engine does not know.
+	 * A texture of several layers is a texture array of its own. In development builds, throws
+	 * E1208 when the data does not fit the size and format, and for options the engine does not
+	 * know.
 	 */
 	fromData(texture: TextureData): Texture {
 		const call = 'textures.fromData';
