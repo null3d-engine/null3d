@@ -750,11 +750,12 @@ export class Post implements ViewHolder {
 	}
 
 	/**
-	 * Changes the settings that `settings` gives, from the next frame on. It allocates nothing, so
-	 * a sketch can change the exposure, bloom, the outline, the table's intensity or the vignette
-	 * every frame. It throws E1213 for a setting or a tone mapping it does not know, or a value out
-	 * of its range, E1203 for a value that is not a number, E1204 for a color it cannot read, and
-	 * E1101 for a table that was destroyed.
+	 * Changes the settings that `settings` gives, from the next frame on. It allocates nothing
+	 * except for a change of `grading`, which bakes a new table. So a sketch can change the
+	 * exposure, bloom, the outline, the table's intensity or the vignette every frame. Development
+	 * builds throw E1213 for a setting or a tone mapping that it does not know, or a value out of
+	 * its range, and E1203 for a value that is not a number. Every build throws E1204 for a color
+	 * that it cannot read, and E1101 for a table that was destroyed.
 	 */
 	set(settings: PostSettings): void {
 		if (DEV) checkSettings(settings);

@@ -118,7 +118,6 @@ Bloom spreads light from the bright parts of the scene into their surroundings, 
 - Levels past the last one with a weight do not draw, so they cost nothing.
 - Bloom works before the tone mapping, so it never clips at white on its own. On a transparent canvas it also adds coverage, so the glow shows over the page.
 - `post.set({ bloom: false })` turns bloom off. The settings keep their values, so `post.set({ bloom: {} })` turns it on again with them.
-- The [lowest quality tier](quality-presets.md#the-lowest-quality-tier) sets the `bloom` quality setting to false, but the engine does not turn bloom off for it. To follow the tier, read `quality.settings.bloom` in a `quality.onChange` handler, and turn bloom off or on with `post.set`.
 
 ### The size of the base
 
@@ -248,7 +247,7 @@ post.addEffect({ wgsl: warm });
 
   A streak, a glare or a halo reads the level that suits its width instead of blurring the picture again. Such an effect draws in a pass of its own, as an effect with textures does, and a level that the chain does not draw reads black.
 - Two targets of the render size serve all the effects. The render graph lets them share memory, because each effect's target lives only until the next effect has read it.
-- A full-screen pass reads and writes 8 bytes per pixel. The engine joins an effect that reads only its own pixel into the pass of the effect before it, at every render scale. The last of these passes folds into the final pass only while bloom, depth of field and FXAA are off. A render scale that can drop below the whole canvas also stops the fold ([below the whole canvas's render scale](#below-the-whole-canvass-render-scale)). [Custom passes](../guides/custom-passes.md#cost) gives the rules.
+- A full-screen pass reads and writes 8 bytes per pixel. The engine joins an effect that reads only its own pixel into the pass of the effect before it, at every render scale. The last of these passes folds into the final pass only while bloom, depth of field and FXAA are off. A render scale that can drop below the whole canvas also stops the fold ([below the whole canvas's render scale](#below-the-whole-canvass-render-scale), [Custom passes](../guides/custom-passes.md#cost)).
 
 A custom tone curve replaces the built-in curves. Its WGSL declares `fn toneCurve(color: vec3f) -> vec3f`, and `post.set({ toneMapping })` takes it. The final pass calls it in place of the built-in curve, after bloom and before FXAA and dithering.
 
@@ -448,7 +447,7 @@ post.set({ taa: { feedback: 0.9 } });
 ```
 
 - It is off by default, and no quality preset turns it on. It suits a moving camera, which the still-camera accumulation cannot help.
-- It draws only with HDR color. On WebGL2 it also needs the motion target, which needs 32-bit float render targets and two-channel 16-bit float targets. Elsewhere it stays off, with no warning.
+- It draws only with HDR color. On WebGL2 it also needs the motion target, which needs 32-bit float render targets and two-channel 16-bit float targets. Without them it stays off, with no warning.
 - Its offsets come from the frame number, not the clock, so a replay, a held frame and a capture draw the same picture on every run.
 - It turns the still-camera accumulation off while it runs. A debug view also turns it off.
 - It trades sharpness for calm. Thin geometry that moves can smear, and a fast camera turn leaves a short trail. A lower `feedback` shortens the trail and smooths less.

@@ -471,7 +471,7 @@ post.set({ taa: { feedback: 0.9 } });
 - It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA. On a device with no HDR target it stays off.
 - On WebGL2 it also needs the motion target. That target needs 32-bit float render targets, and two-channel 16-bit float targets in the anti-aliasing mode. On a device without them it stays off.
 - It stays off with no warning, in development builds too.
-- `post.set` does not check the TAA settings, in any build. It clamps `taa.feedback` into its range, and ignores a name that `taa` does not take.
+- `post.set` does not check the TAA settings, in any build, and ignores a name that `taa` does not take. It clamps a `taa.feedback` number outside 0 to 0.99 into the range. A feedback that is not a number turns TAA off, and an unknown `reactive` acts as `'off'`.
 - [The post-processing chain](../concepts/post-processing.md#temporal-anti-aliasing) says what it costs.
 
 ## Custom effects
@@ -513,7 +513,8 @@ fn toneCurve(color: vec3f) -> vec3f {
 post.set({ toneMapping: reinhard });
 ```
 
-- Effects run on linear HDR color, after the exposure and before bloom and the tone curve. At most 8 run at once. The engine joins effects that read only their own pixel into fewer passes, at every render scale. The last of these passes folds into the final pass only while bloom, depth of field and FXAA are off. A render scale that can drop below the whole canvas also stops the fold ([The post-processing chain](../concepts/post-processing.md#below-the-whole-canvass-render-scale)).
+- Effects run on linear HDR color, after the exposure and before bloom and the tone curve. At most 8 run at once.
+- The engine joins effects that read only their own pixel into fewer passes, at every render scale. The last of these passes folds into the final pass only while bloom, depth of field and FXAA are off. A render scale that can drop below the whole canvas also stops the fold ([The post-processing chain](../concepts/post-processing.md#below-the-whole-canvass-render-scale)).
 - `effectBloom(input.uv)` returns the glow of the level that `bloomLevel` names, as linear HDR color after the exposure: an anamorphic streak, a glare or a halo can read bloom's chain instead of blurring the picture again. Bloom's chain holds light that passed its threshold, blurred wider at each level, with level 0 the narrowest. The level is drawn while `post.set({ bloom })` has bloom on, and a level that the chain does not draw reads black. An effect that calls `effectBloom` draws in a pass of its own.
 - `setEffectUniform` allocates nothing, so a sketch can call it every frame. Keep a vector's values in one array that the sketch changes in place.
 - An effect samples a texture as `textureSampleLevel(name, nameSampler, uv, 0.0)`. A render pass's texture holds its bottom row first: sample it at `effectPassUv(input.uv)`. A reflection pass's texture on the HDR WebGPU path starts at the top row instead: sample it at `input.uv`. The textures are fixed when the effect is added, and an effect with textures draws in a pass of its own.
