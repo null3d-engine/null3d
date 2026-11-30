@@ -14,6 +14,13 @@ interface HeldPointer {
 export class HeldInput {
 	private readonly keys = new Set<number>();
 	private readonly pointers = new Map<number, HeldPointer>();
+	/**
+	 * The records of pointers that went up, which the next pointers down take again. A pointer goes
+	 * down seldom, so V8 gives its record a hidden class that only live records keep. With no record
+	 * alive, a full garbage collection would free the class and throw away the optimized code of
+	 * `pointerMove`, which reads it. A kept record keeps the class, and a press makes no object.
+	 */
+	private readonly spare: HeldPointer[] = [];
 
 	/** Notes a key as down, and says whether it was up before: a key that was down is repeating. */
 	keyDown(key: number): boolean {
@@ -28,7 +35,16 @@ export class HeldInput {
 	}
 
 	pointerDown(id: number, x: number, y: number, button: number, flags: number): void {
-		this.pointers.set(id, { x, y, button, flags });
+		const held = this.spare.pop();
+		if (!held) {
+			this.pointers.set(id, { x, y, button, flags });
+			return;
+		}
+		held.x = x;
+		held.y = y;
+		held.button = button;
+		held.flags = flags;
+		this.pointers.set(id, held);
 	}
 
 	pointerMove(id: number, x: number, y: number): void {
@@ -41,7 +57,11 @@ export class HeldInput {
 
 	/** Forgets a pointer and says whether it was down. */
 	pointerUp(id: number): boolean {
-		return this.pointers.delete(id);
+		const held = this.pointers.get(id);
+		if (!held) return false;
+		this.pointers.delete(id);
+		this.spare.push(held);
+		return true;
 	}
 
 	/** Releases every key that is down. */
@@ -55,7 +75,10 @@ export class HeldInput {
 		pointerUp: (id: number, x: number, y: number, button: number, flags: number) => void,
 		keyUp: (key: number) => void,
 	): void {
-		for (const [id, held] of this.pointers) pointerUp(id, held.x, held.y, held.button, held.flags);
+		for (const [id, held] of this.pointers) {
+			pointerUp(id, held.x, held.y, held.button, held.flags);
+			this.spare.push(held);
+		}
 		this.pointers.clear();
 		this.releaseKeys(keyUp);
 	}
