@@ -33,13 +33,7 @@ This component renders a `<canvas>`, creates the engine in its effect, and calls
 ```tsx
 import { useEffect, useRef } from 'react';
 import { createEngine, type Engine } from '@null3d/engine';
-
-type Props = {
-  sketch: URL;
-  onMessage?: (name: string, data: unknown) => void;
-  onReady?: (engine: Engine) => void;
-};
-
+type Props = { sketch: URL; onMessage?: (name: string, data: unknown) => void; onReady?: (engine: Engine) => void };
 export function SceneView({ sketch, onMessage, onReady }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const handlers = useRef({ onMessage, onReady });
