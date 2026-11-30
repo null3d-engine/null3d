@@ -87,13 +87,6 @@ Later page blocks run after a successful start, inside that `try`.
 
 A scene whose later stages build after the first frame still reveals its canvas at the first frame. A canvas held back for a later stage makes the visitor wait for that stage's whole build.
 
-<details>
-<summary>Technical details: what a held-back canvas costs</summary>
-
-The engine's staged-load benchmark, `bun run bench:staged-load`, measures this trade-off. On a Galaxy S24 on the WebGL2 path, a page whose canvas waits for its city stage shows it 6.4 seconds into a repeat visit. Revealed at the first frame, the same canvas shows after 1.8 seconds, and after 3.2 seconds on a first visit.
-
-</details>
-
 Hide the place of a stage that has not built yet. Fog that lies thick on the ground and thins with height hides empty ground, and leaves a subject high above it in clear air. Once the stage shows, clear the fog over a second or two. Clear it by the clock, because the next warm-up can hold the frames back.
 
 ```ts
