@@ -2,11 +2,14 @@
 
 // Planar reflections. A reflection pass draws the camera's view mirrored across a plane, into a
 // texture that a custom material reads where the surface shows on the screen. The texture holds
-// the mirrored image turned around across x. Its rows start at the top on the HDR WebGPU path,
-// where the view draws into it directly; on the other paths a copy turns them, so they start at
-// the bottom, as every pass texture stands. A surface function finds its place with
+// the mirrored image turned around across x. A surface function finds its place with
 // `reflection_uv`, then puts the color into the surface's `reflection`, which the engine's lighting
 // reflects in place of the environment.
+//
+// Technical details: the texture's row order
+//
+// Its rows start at the top on the HDR WebGPU path, where the view draws into it directly; on the
+// other paths a copy turns them, so they start at the bottom, as every pass texture stands.
 
 /// The texture coordinates in a reflection pass's texture of a surface point at clip position
 /// `clip`, moved by `offset` in texture coordinates. Give it the point's clip position from the
