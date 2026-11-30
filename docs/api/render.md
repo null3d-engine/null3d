@@ -316,7 +316,7 @@ export default defineSketch(({ materials, geometry, scene, textures, render }) =
 | Option | Meaning | Default |
 | --- | --- | --- |
 | `kind` | `'compute'`: the pass runs `wgsl` once for each workgroup of its dispatch. | Required |
-| `description` | A [feature description](features.md) from `defineFeature`. Its `frame` sets the [frame point](features.md#frame-points) where the pass runs. Its one output names the texture that the pass writes. A pass with `buffers` publishes none. | Required |
+| `description` | A [feature description](features.md) from `defineFeature`. Its `frame` sets the [frame point](features.md#frame-points) where the pass runs. Its one output names the texture that the pass writes. A pass with `buffers` publishes none. It reads and writes no scene resource. | Required |
 | `wgsl` | WGSL that the null3D Vite plugin compiled, with a `@compute` entry point. | Required |
 | `format` | The texture's format: `'rgba16float'` for high dynamic range color, `'r32float'` for one number per pixel, or `'rgba8unorm'` for 8-bit color. | `'rgba16float'` |
 | `history` | The pass keeps two states, and each run reads the state of the run before. See [State between runs](#state-between-runs). | `false` |
@@ -521,7 +521,7 @@ console.log(render.dumpGraph());
 | [E1220](../errors/E1220.md) | An option that a pass does not take, or a call given something that is not a pass of the right kind. The list under the table gives each cause. |
 | [E1215](../errors/E1215.md) | A full-screen pass's WGSL that the null3D Vite plugin did not compile as an effect, or a compute pass's WGSL without a `@compute` entry point. |
 | [E1216](../errors/E1216.md) | A uniform or a texture that the full-screen pass's WGSL does not declare, or a value of the wrong kind. |
-| [E1223](../errors/E1223.md) | A compute pass whose feature description is not a compute feature, has no frame point, records in another view, reads a scene resource, or publishes anything but one output whose default is `'black'` or `'transparent'`. |
+| [E1223](../errors/E1223.md) | A compute pass whose feature description is not a compute feature, has no frame point, records in another view, reads or writes a scene resource, or publishes anything but one output whose default is `'black'` or `'transparent'`. |
 | [E1501](../errors/E1501.md) | A pass with no free view. Passes, the views of `scene.createView` and a reflection probe's captures share 32 views. |
 | [E1502](../errors/E1502.md) | A name in `reads` that no pass writes. Or `render.removePass` on a pass whose texture another pass reads. |
 | [E1503](../errors/E1503.md) | A `writes` name that the engine's own passes write, such as `sceneColor`. |

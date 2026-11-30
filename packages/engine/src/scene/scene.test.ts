@@ -887,6 +887,8 @@ describe('scene.setSkyLayer', () => {
 			['views', ['main'], 'with the views ["main"]; a sky layer draws in'],
 			['reads', ['sceneDepth'], 'reading ["sceneDepth"]; a sky layer binds no scene resource.'],
 			['reads', ['history'], 'reading ["history"]; a sky layer binds no scene resource.'],
+			['writes', ['sceneColor'], 'writing ["sceneColor"]; a sky layer writes no scene resource.'],
+			['writes', ['shadowAtlas'], 'writing ["shadowAtlas"]; a sky layer writes no scene resource.'],
 		] as const)
 			expect(
 				thrown(() => scene.setSkyLayer({ ...placed, [key]: value } as never, options)).message,

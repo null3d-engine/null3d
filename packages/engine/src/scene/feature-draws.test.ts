@@ -219,6 +219,17 @@ describe('createFeatureDraw', () => {
 		}
 	});
 
+	it('refuses every scene resource write, which a draw does not bind', () => {
+		for (const resource of RESOURCES) {
+			const { host, calls } = standIns();
+			const writing = draw({ frame: 'transparent', writes: [resource] });
+			expect(() => createFeatureDraw(writing, { shader: WGSL, vertices: VERTICES }, host)).toThrow(
+				`E1223: addFeatureDraw() got the feature 'cloud' writing ["${resource}"]; a draw writes no scene resource.`,
+			);
+			expect(calls).toEqual(['fail']);
+		}
+	});
+
 	it('frees the object, the material and the vertices', () => {
 		const { host, calls } = standIns();
 		const made = createFeatureDraw(draw(), { shader: WGSL, vertices: VERTICES }, host);
@@ -305,6 +316,19 @@ describe('createFeatureInstances', () => {
 				createFeatureInstances(reading, { shader: WGSL, vertices: VERTICES, instances: 4 }, host),
 			).toThrow(
 				`E1223: addFeatureInstances() got the feature 'cloud' reading ["${resource}"]; a draw binds no scene resource.`,
+			);
+			expect(calls).toEqual(['fail']);
+		}
+	});
+
+	it('refuses every scene resource write, which a draw of many copies does not bind', () => {
+		for (const resource of RESOURCES) {
+			const { host, calls } = standIns();
+			const writing = draw({ frame: 'resolve', writes: [resource] });
+			expect(() =>
+				createFeatureInstances(writing, { shader: WGSL, vertices: VERTICES, instances: 4 }, host),
+			).toThrow(
+				`E1223: addFeatureInstances() got the feature 'cloud' writing ["${resource}"]; a draw writes no scene resource.`,
 			);
 			expect(calls).toEqual(['fail']);
 		}

@@ -82,7 +82,7 @@ The engine's [features.ts](https://github.com/null3d-engine/null3d/blob/main/pac
 | `band` | Where the feature runs against the engine's own work: `'before'`, `'normal'` or `'after'`. | `'normal'` |
 | `order` | The feature's place inside its band. A lower number runs first. | The band's first place |
 | `reads` | The scene resources that the feature reads. An adapter refuses a read that it does not bind, as [Scene resources](#scene-resources) says. | None |
-| `writes` | The scene resources that the feature writes. | None |
+| `writes` | The scene resources that the feature writes. Only a full-screen effect binds one, of `'sceneColor'`. The other adapters refuse a write with E1223, as [Scene resources](#scene-resources) says. | None |
 | `outputs` | The textures that the feature publishes, by name, each with a neutral default. A compute pass publishes its one output as a texture that materials, effects and passes read through `textures.fromPass`. | None |
 | `provides` | The lighting slots that the feature claims. The registry keeps one owner for each slot, and no part of the engine reads the owner. | None |
 | `debugViews` | The debug views that the feature adds, each with a name and a `set` callback. See [Debug drawing and stats](debug.md#views-from-add-ons). | None |
@@ -126,7 +126,7 @@ A feature without an `order` takes the first place of its band, which is 0 for `
 
 ## Scene resources
 
-A description can name six scene resources in `reads`, and only the full-screen effect binds a read. Every adapter refuses a read that it does not bind with E1223. The add-on then learns of the missing binding when it places the feature.
+A description names the scene resources that a feature reads and writes in `reads` and `writes`. Only the full-screen effect binds one of either. Every adapter refuses a read or a write that it does not bind with E1223. The add-on then learns of the missing binding when it places the feature.
 
 | Resource | Contents | The adapter that binds a read of it |
 | --- | --- | --- |
@@ -136,6 +136,8 @@ A description can name six scene resources in `reads`, and only the full-screen 
 | `'motionVectors'` | How far each pixel's surface moved since the last frame. | None |
 | `'history'` | The image of an earlier frame, which a temporal effect keeps. | None |
 | `'shadowAtlas'` | The sun's cascades and the point and spot lights' shadow tiles. | None |
+
+Only a full-screen effect binds a write. It writes `'sceneColor'`, because its pass returns the scene's new color. Every other adapter refuses a write with E1223, and its description leaves `writes` out. A compute pass publishes its result as an output texture in `outputs`, which is not a scene resource.
 
 The draw, instance, compute and sky-layer adapters bind no read, so their descriptions leave `reads` out:
 
@@ -306,11 +308,11 @@ A feature's `memory` callback runs when the engine reads the figures, which happ
 
 Adapters turn a checked description into work in the frame. Five exist:
 
-- **Draws:** [`scene.addFeatureDraw(description, options)`](feature-draws.md) draws the add-on's WGSL over its own vertices, with its uniforms, at the description's frame point. The band and order place a blended draw among the transparent pass's objects. The adapter places the main view alone and binds no read.
-- **Instance draws:** [`scene.addComputeInstances(description, options)`](feature-instances.md) draws a capacity of instances from the add-on's own buffer. The count comes from the GPU on WebGPU, and from the sketch on WebGL2. The adapter places the main view alone, at the opaque point, and binds no read.
+- **Draws:** [`scene.addFeatureDraw(description, options)`](feature-draws.md) draws the add-on's WGSL over its own vertices, with its uniforms, at the description's frame point. The band and order place a blended draw among the transparent pass's objects. The adapter places the main view alone and binds no read or write.
+- **Instance draws:** [`scene.addComputeInstances(description, options)`](feature-instances.md) draws a capacity of instances from the add-on's own buffer. The count comes from the GPU on WebGPU, and from the sketch on WebGL2. The adapter places the main view alone, at the opaque point, and binds no read or write.
 - **Full-screen effects:** [`post.addFeatureEffect(description, options)`](feature-effects.md) runs the add-on's WGSL over the whole image, at the `'resolve'` point. The pass reads the scene's color, and its depth when the description declares it, and writes the color. The adapter draws it only while the feature is ready, and asks `ready` again when the quality changes.
-- **Compute passes:** [`render.addPass({ kind: 'compute', description, ... })`](render.md#compute-passes) runs the add-on's compute shader over a storage texture, which materials, effects and passes sample in the same frame. The adapter places the main view alone, binds no scene resource, and publishes the description's one output. A WebGL2 page runs the pass's fragment form, or the call throws.
-- **Sky layers:** [`scene.setSkyLayer(description, options)`](scene.md#sky-layers) draws the add-on's WGSL over the background, at the `'background'` point as a `'draw'`, with the `'sky'` slot and the three views. The engine places it itself, because the background draws it before the opaque objects. Its function reads the core sky's values, and the adapter binds no read.
+- **Compute passes:** [`render.addPass({ kind: 'compute', description, ... })`](render.md#compute-passes) runs the add-on's compute shader over a storage texture, which materials, effects and passes sample in the same frame. The adapter places the main view alone, reads and writes no scene resource, and publishes the description's one output. A WebGL2 page runs the pass's fragment form, or the call throws.
+- **Sky layers:** [`scene.setSkyLayer(description, options)`](scene.md#sky-layers) draws the add-on's WGSL over the background, at the `'background'` point as a `'draw'`, with the `'sky'` slot and the three views. The engine places it itself, because the background draws it before the opaque objects. Its function reads the core sky's values, and the adapter binds no read or write.
 
 ## Limits
 
@@ -322,6 +324,7 @@ The descriptions serve the five adapters alone. Some kinds of add-on have no hoo
 | Baked-data formats | They are not frame features, and no hook takes them. |
 | An effect after the tone curve, and a pass in another view | The adapters refuse them with E1223. |
 | A read of the normals, the motion vectors, the history or the shadow atlas | Every adapter refuses it with E1223. Only the full-screen effect binds a read: the scene's color and depth ([Scene resources](#scene-resources)). |
+| A write of a scene resource on a draw, instance, compute or sky layer | The adapter refuses it with E1223. Only the full-screen effect binds a write, of `'sceneColor'` ([Scene resources](#scene-resources)). |
 | A scene input behind a material | A custom material declares its depth input itself ([Materials](materials.md#the-scene-behind-a-surface)). |
 
 ## Checks
@@ -339,7 +342,7 @@ The descriptions serve the five adapters alone. Some kinds of add-on have no hoo
 - A budget whose four times are not above 0.
 - A GPU scope pass that `render.addPass` did not return.
 
-Each adapter then checks the fields that it reads. It throws E1223 for a description that it cannot place, such as a read that it does not bind.
+Each adapter then checks the fields that it reads. It throws E1223 for a description that it cannot place, such as a read or a write that it does not bind.
 
 `FeatureRegistry.add` refuses a feature name that another feature has. It also refuses an output name that another feature publishes, a lighting slot that another feature provides, and a debug view name that another feature adds. `remove` gives those names back. A debug view name that names one of the engine's own views is refused too.
 
@@ -347,7 +350,7 @@ Each adapter then checks the fields that it reads. It throws E1223 for a descrip
 
 | Code | Cause |
 | --- | --- |
-| [E1223](../errors/E1223.md) | A description that `defineFeature` or `FeatureRegistry.add` cannot take, or that an adapter cannot place, such as a read that it does not bind. [Checks](#checks) lists each case. |
+| [E1223](../errors/E1223.md) | A description that `defineFeature` or `FeatureRegistry.add` cannot take, or that an adapter cannot place, such as a read or a write that it does not bind. [Checks](#checks) lists each case. |
 
 ## Related pages
 

@@ -331,7 +331,11 @@ export interface FeatureDescription {
 	 * sky-layer adapters read none.
 	 */
 	readonly reads?: readonly FeatureResource[];
-	/** The scene resources that the feature writes. The graph runs its readers after it. */
+	/**
+	 * The scene resources that the feature writes. The graph runs its readers after it. Only a
+	 * full-screen effect binds a write, of `'sceneColor'`. The draw, instance, compute and sky-layer
+	 * adapters write no scene resource, so they refuse a write with E1223.
+	 */
 	readonly writes?: readonly FeatureResource[];
 	/**
 	 * The textures that the feature publishes to materials, effects and passes, by name, each with
