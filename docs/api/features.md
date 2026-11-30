@@ -145,7 +145,7 @@ The draw, instance, compute and sky-layer adapters bind no read, so their descri
 - A compute pass reads the textures of its `textures` option ([Compute passes](render.md#compute-passes)).
 - A sky layer's function reads its own input, `SkyLayerInput`.
 
-The render graph runs a feature after the passes that write the resources that it reads. It runs the readers of the resources that the feature writes after the feature. The graph keeps its order from these declarations.
+The render graph orders a sketch's own passes from their reads and writes ([Render graph](../concepts/render-graph.md)). A feature description places its feature by its frame point, band and order, and its adapter binds or refuses the scene resources that it names.
 
 The first four are the scene inputs (`SceneInput`). `FeatureResource` adds `'history'` and `'shadowAtlas'` to them. Of the scene inputs, a custom material declares only `'sceneDepth'` ([Materials](materials.md#the-scene-behind-a-surface)).
 
