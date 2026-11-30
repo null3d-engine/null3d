@@ -26,7 +26,7 @@ export default defineSketch(({ scene }) => {
 });
 ```
 
-`rect` is `[x, y, width, height]` as fractions of the canvas's width and height from its top-left corner. `[0, 0, 0.5, 1]` is the left half and `[0.5, 0, 0.5, 1]` the right half. The rectangle's shape gives the camera its aspect ratio, so a half-width view shows objects with the proportions of a half-screen.
+`rect` is `[x, y, width, height]` as fractions of the canvas's width and height from its top-left corner. `[0, 0, 0.5, 1]` is the left half and `[0.5, 0, 0.5, 1]` the right half. The rectangle's shape gives the camera its aspect ratio, so a half-width view shows objects with the proportions of a half-screen. The rectangle must lie inside the canvas, with a width and a height above 0. Development builds throw [E1213](../errors/E1213.md) for one that does not.
 
 ## A split screen
 
@@ -50,7 +50,7 @@ Each half draws with the aspect ratio of its rectangle, so objects keep their pr
 
 - `view.setCamera(camera)` draws the view from another camera from the next frame on.
 - `view.setRect(rect)` moves the view from the next frame on. It allocates nothing, so a sketch can animate the rectangle in any frame.
-- `view.destroy()` removes the view, and the camera's view draws the canvas alone again. Development builds throw E1101 for a call on a removed view.
+- `view.destroy()` removes the view, and the camera's view draws the canvas alone again. Development builds throw [E1101](../errors/E1101.md) for a call on a removed view.
 - `view.live`, `view.camera` and `view.rect` read the view.
 - The view takes its camera's layers, and follows them when they change, as a scene pass does.
 
@@ -113,7 +113,7 @@ Views draw on both GPU paths, in every thread mode.
 
 A pass cannot read a target that another pass draws into, so keep such objects in the camera's view, or show the pass's texture on a screen in the world instead.
 
-A scene and its passes share 32 views, the camera's included. Reflection probes take six while they capture. `scene.createView` throws E1501 when no view is free, and the same error names the limit when a frame draws too many.
+A scene and its passes share 32 views, the camera's included. Reflection probes take six while they capture. `scene.createView` throws [E1501](../errors/E1501.md) when no view is free, and the same error names the limit when a frame draws too many.
 
 <details>
 <summary>Technical details: how views draw on each GPU path</summary>
