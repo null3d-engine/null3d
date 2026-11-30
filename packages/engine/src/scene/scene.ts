@@ -4927,6 +4927,12 @@ export class Scene implements ViewHolder {
 			this.remember(object);
 			if (DEV) this.unmarkedWrites?.watch(object, (object.flags & C.FLAG_DYNAMIC) === 0);
 		}
+		// Each object of the copy draws its mesh, which counts toward the mesh's automatic levels
+		// and facing pieces as any other draw does.
+		for (let k = 0; k < count; k++) {
+			const n = node(k);
+			if (n.mesh && n.material) n.mesh.drawnWith(n.material, 1, call);
+		}
 		return objects;
 	}
 
@@ -5043,6 +5049,9 @@ export class Scene implements ViewHolder {
 		const uses = { meshes: parts.map((p) => p.mesh), materials: parts.map((p) => p.material) };
 		const batch = new InstanceBatch(this, ids[0] as number, count, own, ids.slice(1), uses);
 		this.rememberBatch(batch);
+		// Each row of a part draws its mesh, which counts toward the mesh's automatic levels and
+		// facing pieces as any other draw does.
+		for (const part of parts) part.mesh.drawnWith(part.material, count, call);
 		if (DEV && !options.dynamic) this.unmarkedRows?.watch(batch, meshRowFields(own));
 		if (options.layers !== undefined) batch.setLayers(options.layers);
 		if (options.castShadows) batch.setCastShadows(true);
