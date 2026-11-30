@@ -55,13 +55,13 @@ Decide how long a visitor waits for the scene, and count it from the moment the 
 | --- | --- |
 | Waiting | The page, with the poster in the scene's place |
 | Late | The deadline passed: the page as it is, with the poster, while the scene keeps loading behind it |
-| Ready | `engine.firstFrame` resolved: the canvas replaces the poster in one transition |
+| Ready | `engine.firstFrame` and `engine.texturesResident` resolved: the canvas replaces the poster in one transition |
 
 - Keep the waiting state short. Largest Contentful Paint, the time until the largest content appears, should come within 2.5 seconds. Measure your own cold load on a slow connection before you pick a deadline.
 - Never hide the page's text while the scene loads. Where a rule must hide content, put it inside `@media (scripting: enabled)`, so a page without JavaScript still shows everything.
 - Show no loading indicator for the first half second or so. A fast load then never flashes one.
 - Within a phase, never let a progress value move back. Keep the largest value shown so far in that phase. When a new phase starts, name it beside its number ([Loading screens](loading-screens.md#draw-the-bar-on-the-page)).
-- Reveal the canvas only when `engine.firstFrame` resolves. Before that, it shows nothing. It rejects when drawing stops before the first frame, and the page then keeps its poster.
+- Reveal the canvas only when `engine.firstFrame` and `engine.texturesResident` resolve. Before that, it shows nothing. Either promise rejects when drawing stops before the first frame, and the page then keeps its poster.
 - Chromium browsers report `navigator.connection.saveData`. When it is true, go straight to the late state.
 
 ```ts
@@ -72,7 +72,7 @@ setTimeout(() => {
   if (!root.classList.contains('ready')) root.classList.add('late');
 }, Math.max(0, DEADLINE_MS - performance.now()));
 try {
-  await engine.firstFrame;
+  await Promise.all([engine.firstFrame, engine.texturesResident]);
   root.classList.add('ready'); // CSS fades the canvas in over the poster
 } catch {
   // Drawing stopped before the first frame: the onFailure handler above keeps the poster.

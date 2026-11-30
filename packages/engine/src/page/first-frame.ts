@@ -1,29 +1,47 @@
-// `engine.firstFrame`: resolves once the GPU has finished the first frame after the setup, and
-// rejects when the engine stops drawing first, so a page that waits only for the first frame
-// hears why it never came. The engine starts its frames once the setup has run, and the preset
-// check measures them during play, so a failure of the thread that draws at its first frame comes
-// after `createEngine` has resolved.
+// `engine.firstFrame` and `engine.texturesResident`: each resolves once the start reaches it, and
+// rejects when the engine stops drawing first, so a page that waits only for one hears why it never
+// came. The engine starts its frames once the setup has run, and the preset check measures them
+// during play, so a failure of the thread that draws at its start comes after `createEngine` has
+// resolved.
 
 import { EngineError } from '../errors/engine-error';
 
-/** The first frame's promise, which the start settles once. */
-export class FirstFrame {
+/** A start's promise, which settles once: as reached, or as a failure that ended the frames. */
+class StartSignal {
 	readonly promise: Promise<void>;
 	private resolve: () => void = () => {};
 	private reject: (error: EngineError) => void = () => {};
+	private settled = false;
 
 	constructor() {
 		this.promise = new Promise<void>((resolve, reject) => {
 			this.resolve = resolve;
 			this.reject = reject;
 		});
-		// A page that never waits for the first frame hears nothing of a rejection.
+		// A page that never waits for the signal hears nothing of a rejection.
 		this.promise.catch(() => {});
 	}
 
+	/** The start reached the signal's state. */
+	protected settle(): void {
+		if (this.settled) return;
+		this.settled = true;
+		this.resolve();
+	}
+
+	/** A failure ended the frames before the state, which rejects the promise. */
+	protected fail(error: EngineError): void {
+		if (this.settled) return;
+		this.settled = true;
+		this.reject(error);
+	}
+}
+
+/** The first frame's signal: the GPU finished the first frame after the setup. */
+export class FirstFrame extends StartSignal {
 	/** The GPU has finished the first frame. */
 	drawn(): void {
-		this.resolve();
+		this.settle();
 	}
 
 	/**
@@ -32,10 +50,34 @@ export class FirstFrame {
 	 * frames, or with E1420 for a stop that no failure caused.
 	 */
 	stopped(drawn: boolean, failure?: EngineError): void {
-		if (drawn) this.resolve();
+		if (drawn) this.settle();
 		else
-			this.reject(
+			this.fail(
 				failure ?? new EngineError('E1420', 'the engine stopped before it drew its first frame.'),
 			);
+	}
+}
+
+/**
+ * The textures' signal: every texture of the scene holds its texels on the GPU, so each material
+ * draws with its maps rather than with its base color alone.
+ */
+export class TexturesResident extends StartSignal {
+	/** Every texture of the scene holds its texels on the GPU. */
+	reached(): void {
+		this.settle();
+	}
+
+	/**
+	 * The engine draws no more frames. Where no texture reached the GPU, the promise rejects with
+	 * `failure`, the failure that ended the frames, or with E1420 for a stop that no failure caused.
+	 */
+	stopped(failure?: EngineError): void {
+		this.fail(
+			failure ??
+				// A page that ends its engine without waiting for this promise reports no error, so
+				// the stop's own reason downloads no fixes.
+				new EngineError('E1420', 'the engine stopped before its textures were on the GPU.', false),
+		);
 	}
 }

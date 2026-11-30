@@ -106,7 +106,7 @@ import {
 } from './capabilities';
 import { CheckStore, checkConditions, checkEnded, checkedPreset } from './check-store';
 import { watchDisplay } from './display';
-import { FirstFrame } from './first-frame';
+import { FirstFrame, TexturesResident } from './first-frame';
 import type { FrameMetrics, MeasureOptions } from './frame-stats';
 import {
 	type HoldScript,
@@ -834,6 +834,16 @@ export interface Engine {
 	 */
 	readonly firstFrame: Promise<void>;
 	/**
+	 * Resolves once every texture of the scene holds its texels on the GPU, so each material draws
+	 * with its maps rather than with its base color alone. It resolves no later than the frame after
+	 * the last texture uploads, which can follow the first frame by several frames for large
+	 * compressed textures. A start with no texture resolves with the first frame. It rejects when
+	 * the engine stops drawing first, with the failure that ended its frames. Await it together
+	 * with `firstFrame` before a page reports the scene ready or removes its loading screen: a
+	 * scene whose first frames still upload would otherwise appear with plain materials.
+	 */
+	readonly texturesResident: Promise<void>;
+	/**
 	 * Resolves once the preset check has ended, so `mode.preset` holds the preset that the check
 	 * chose and `mode.presetCheck` what it measured. It has resolved when `createEngine` resolves
 	 * where no check runs: for a preset that the page names, a stored result, Low, and hold mode,
@@ -1250,6 +1260,8 @@ interface WorkerEvents {
 	recording?(bytes: Uint8Array): void;
 	/** How many of the setup's texture loads have decoded, or reached the GPU. */
 	assetProgress?(phase: 'decode' | 'upload', done: number, total: number): void;
+	/** Every texture of the setup holds its texels on the GPU, so the scene's materials are complete. */
+	texturesResident?(): void;
 	/** A scene swap reached a stage: loading its module, freeing the old scene, or its first frame. */
 	swapStage?(id: number, stage: 'prepare' | SceneSwapStage): void;
 	/** A scene swap finished, with the new scene's first frame drawn. */
@@ -1425,6 +1437,9 @@ export class EngineWorker {
 						return;
 					case 'asset-progress':
 						events.assetProgress?.(reply.phase, reply.done, reply.total);
+						return;
+					case 'textures-resident':
+						events.texturesResident?.();
 						return;
 					case 'swap-stage':
 						events.swapStage?.(reply.id, reply.stage);
@@ -2373,6 +2388,8 @@ async function startEngine(
 		endCheck = resolve;
 	});
 	const firstFrame = new FirstFrame();
+	/** Resolves `engine.texturesResident`, once the scene's textures are on the GPU. */
+	const texturesResident = new TexturesResident();
 	/** The metrics' header, where the thread that draws writes when the GPU finished the first frame. */
 	let header: MetricsReader | undefined;
 	/** True once the GPU has finished the first frame. */
@@ -2418,6 +2435,7 @@ async function startEngine(
 		);
 		endCheck();
 		firstFrame.stopped(firstFrameDone(), failure);
+		texturesResident.stopped(failure);
 		const handlers = [...stopHandlers];
 		stopHandlers.clear();
 		// The other handlers and the stop go on past one that throws.
@@ -2492,6 +2510,7 @@ async function startEngine(
 			if (swapProgress) swapProgress(stage, progress);
 			else onProgress(stage, progress);
 		},
+		texturesResident: () => texturesResident.reached(),
 		swapStage: (id, stage) => {
 			if (swapWaiter?.id === id) swapWaiter.stage(stage);
 		},
@@ -3410,6 +3429,7 @@ async function startEngine(
 					wantJobs,
 					sendLabelSlot: events.labelSlot,
 					textureProgress: (phase, done, total) => events.assetProgress?.(phase, done, total),
+					texturesResident: () => events.texturesResident?.(),
 					reportSketchError: (message) => events.sketchError(new Error(message)),
 					listed: sketchModule ? listed : undefined,
 					// What the sketch's module loaded before the runner existed, then each later load.
@@ -3697,6 +3717,7 @@ async function startEngine(
 			report,
 			mode,
 			firstFrame: firstFrame.promise,
+			texturesResident: texturesResident.promise,
 			presetChecked,
 			swapScene,
 			labels,

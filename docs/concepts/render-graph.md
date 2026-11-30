@@ -117,7 +117,7 @@ The frame makes the copy while a material that reads it draws, or while a partic
 
 ## Motion vectors
 
-Motion vectors record how far each pixel's surface moved on the screen since the last frame. Effects such as temporal anti-aliasing and motion blur use them, but null3D ships neither. The motion debug view, `debug.view('motion')`, reads them.
+Motion vectors record how far each pixel's surface moved on the screen since the last frame. Temporal anti-aliasing uses them when a sketch turns it on with `post.set({ taa })`, and motion blur has no counterpart. The motion debug view, `debug.view('motion')`, reads them.
 
 The motion pass runs after the transparent pass. It draws only the opaque objects that moved into a target of two 16-bit floats per pixel, with the scene's depth as its depth test:
 

@@ -1,4 +1,4 @@
-//! Temporal anti-aliasing, a prototype (M3-A11, D-206). Each frame moves the camera's projection by
+//! Temporal anti-aliasing (D-408). Each frame moves the camera's projection by
 //! a different fraction of a pixel, so over a few frames each pixel sees several places within
 //! itself. A resolve step then blends the frame into a history of earlier frames, which it reads
 //! where each pixel's surface was in the frame before, and limits that history to the colors of

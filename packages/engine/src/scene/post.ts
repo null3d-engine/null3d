@@ -530,21 +530,36 @@ export interface PostSettings {
 	 */
 	sharpen?: number | false;
 	/**
-	 * @internal A prototype of temporal anti-aliasing (M3-A11), for measuring only: `true` or
-	 * settings turn it on, `false` off.
+	 * Temporal anti-aliasing: each frame moves the projection by a fraction of a pixel, and a
+	 * resolve blends it into a history of earlier frames. Reprojection follows the camera's motion
+	 * and each surface's own motion, and the history is clamped to this frame's neighborhood and
+	 * dropped where a surface uncovers. A moving camera then draws smoother edges and calmer fine
+	 * detail than its samples alone. Settings turn it on, `{}` with the values it had, and `false`
+	 * turns it off. It is off by default, and no quality preset turns it on. It needs motion
+	 * vectors, which every GPU path keeps, and it turns the still-camera accumulation off while it
+	 * runs. Its offsets come from the frame number, so a replay, a held frame and a capture draw the
+	 * same picture on every run.
 	 */
-	taa?: TaaPrototypeSettings | boolean;
+	taa?: TaaSettings | boolean;
 }
 
-/** @internal The prototype's settings of temporal anti-aliasing. */
-export interface TaaPrototypeSettings {
+/**
+ * Temporal anti-aliasing's settings, for `post.set`'s `taa`. Each call that leaves a setting out
+ * keeps its value.
+ *
+ * @category api/post
+ */
+export interface TaaSettings {
 	/** The history's share of each pixel, from 0 to 0.99. 0.9 by default. */
 	feedback?: number;
-	/** False keeps the camera still, so the resolve only blends frames. True by default. */
+	/**
+	 * True moves the projection by the sequence's offsets, the default. False keeps it still, so the
+	 * resolve only blends frames.
+	 */
 	jitter?: boolean;
 	/**
 	 * True for the path that costs less per pixel: one depth sample, four taps of the history, and
-	 * no transparency mask or brightness weighting.
+	 * no transparency mask or brightness weighting. It suits a phone. False is the default.
 	 */
 	phone?: boolean;
 	/**
@@ -553,8 +568,8 @@ export interface TaaPrototypeSettings {
 	 */
 	reactive?: 'both' | 'alpha' | 'opaque' | 'off';
 	/**
-	 * True scales the history by the frame's exposure over the last frame's. False keeps the
-	 * history's own exposure, for measuring what the ratio does. True by default.
+	 * True scales the history by the frame's exposure over the last frame's, the default. False
+	 * keeps the history's own exposure.
 	 */
 	exposure?: boolean;
 }
@@ -972,7 +987,7 @@ export class Post implements ViewHolder {
 	}
 
 	/** Turns the prototype of temporal anti-aliasing on or off. */
-	private setTaa(taa: TaaPrototypeSettings | boolean): void {
+	private setTaa(taa: TaaSettings | boolean): void {
 		this.taa = taa !== false;
 		const settings = typeof taa === 'object' ? taa : {};
 		const feedback = this.taa ? Math.round(Math.min(settings.feedback ?? 0.9, 0.99) * 1000) : 0;

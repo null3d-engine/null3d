@@ -438,6 +438,20 @@ An 8-bit canvas holds 256 steps of each color, and a smooth gradient between two
 - The dither comes after every other step, so no later step shrinks it. In the dark corners of a vignette, where bands show first, it keeps its full step.
 - On the 8-bit path the scene's shaders dither as they draw. The final pass then dithers again only where it changes the color, with a table.
 
+## Temporal anti-aliasing
+
+The still-camera accumulation smooths a view that rests. A moving camera gets no such help, so fine detail can shimmer as the camera turns. Temporal anti-aliasing reprojects the frame before with the camera's motion and each surface's own motion, then blends it into a history. The resolve clamps that history to the colors around each pixel, and drops it where a surface uncovers. `post.set({ taa: {} })` turns it on, and `taa: false` turns it off.
+
+```ts
+post.set({ taa: { feedback: 0.9 } });
+```
+
+- It is off by default, and no quality preset turns it on. It suits a moving camera, which the still-camera accumulation cannot help.
+- Its offsets come from the frame number, not the clock, so a replay, a held frame and a capture draw the same picture on every run.
+- It turns the still-camera accumulation off while it runs. A debug view also turns it off.
+- It trades sharpness for calm. Thin geometry that moves can smear, and a fast camera turn leaves a short trail. A lower `feedback` shortens the trail and smooths less.
+- It spends GPU time on a full-screen resolve and two 16-bit history targets. The phone path, `phone: true`, reads one depth sample and four history taps.
+
 ## Still-camera accumulation
 
 A still view goes through these steps:

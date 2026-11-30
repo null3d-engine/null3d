@@ -64,10 +64,9 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 	},
 	taa: {
 		group: 'Post-processing',
-		downloads:
-			'only by an internal test option of temporal anti-aliasing, which the public API does not offer',
+		downloads: 'when `post.set` turns temporal anti-aliasing on',
 		untilBuilt:
-			"No quality preset turns it on, so a page never downloads these shaders, and preloading `'taa'` only adds to the download",
+			"No quality preset turns it on, so a page that never turns it on downloads none of it, and preloading `'taa'` only adds to the download",
 	},
 	effect_groups: {
 		group: 'Post-processing',

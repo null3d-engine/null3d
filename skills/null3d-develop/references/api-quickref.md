@@ -74,7 +74,8 @@ const engine = await createEngine({
 });
 // createEngine rejects with an EngineError when the browser cannot run the engine (error.code)
 
-await engine.firstFrame;                 // the GPU finished the first frame: remove the loading screen; rejects with the failure when the engine stops drawing first
+await engine.firstFrame;                 // the GPU finished the first frame; rejects with the failure when the engine stops drawing first
+await engine.texturesResident;           // every material's map is on the GPU: now remove the loading screen
 engine.postToSketch('difficulty', { level: 2 });            // an optional third argument lists transferables
 const off = engine.onSketchMessage((type, data) => { /* ... */ }); // the first handler also gets earlier messages
 off();                                   // every on... call returns a function that removes its handler
@@ -421,6 +422,7 @@ const brick = materials.standard({   // maps are fixed at creation; the mesh nee
   lightMapDecode: 'rgbm',                    // Needle's light maps: color times alpha times 8
   specularIntensityMap: spec, specularColorMap: tint,  // intensity in linear alpha; color in sRGB
   envIntensity: 1,                   // the scene environment's light on this material
+  probeReflections: true,            // the scene's reflection probes light it in their boxes
   uvTransform: { repeat: [4, 2], offset: [0, 0], rotation: 0 },  // every map; set() changes it
   mapUvTransforms: { emissiveMap: { repeat: [2, 2] } },  // one map's own, as a file gives it
 });
@@ -448,7 +450,7 @@ worn.destroy();   // objects that still use it draw nothing; its place frees onc
 - Full shaders work in `materials.shader`: a `@vertex` entry point that takes an `InstanceIn`, and a `@fragment` one (`guides/custom-shaders`). They take no textures.
 - A custom material's `textures` option gives the textures that its WGSL declares, up to 6, fixed at creation. `references/shaders.md` section 4 has the rules. Standard texture maps do not reach `materials.shader`.
 - `material.destroy()` frees a material that no object needs. Objects that still use it draw nothing, and later calls with it throw E1101. Its textures stay: destroy them apart.
-- `envIntensity` scales the scene environment's light on one standard material, times `setEnvironment`'s `intensity`. `materials.shadowCatcher({ color, opacity })` makes a ground plane that shows only the main directional light's shadow, where the mesh sets `setReceiveShadows(true)`. The default color is black.
+- `envIntensity` scales the scene environment's light on one standard material, times `setEnvironment`'s `intensity`. `probeReflections: false` leaves a surface the environment's light where it lies in a reflection probe's box, and it is fixed when the material is created. `materials.shadowCatcher({ color, opacity })` makes a ground plane that shows only the main directional light's shadow, where the mesh sets `setReceiveShadows(true)`. The default color is black.
 - `set()` changes values cheaply at any time. Options that change the shader or the pipeline are fixed when you create the material. They are the texture maps, `doubleSided`, `vertexColors`, `flatShading`, `alphaMode`, `alphaToCoverage`, `forceSinglePass`, `blending`, `fog`, `toneMapped`, `contactShadows` and the depth options. So create each variant before play, and switch with `setMaterial`.
 
 ## 10. Textures (`api/textures`)

@@ -120,4 +120,22 @@ describe('texture load progress', () => {
 		await settle();
 		expect(reports.length).toBe(sent);
 	});
+
+	test('settles once every load decoded or failed and every texture reached the GPU', () => {
+		const { progress } = tracker();
+		progress.begin();
+		expect(progress.settled).toBe(true);
+		progress.expect();
+		expect(progress.settled).toBe(false);
+		const texture = fakeTexture();
+		progress.decodedTexture(texture);
+		expect(progress.settled).toBe(false);
+		texture.uploaded = true;
+		progress.poll();
+		expect(progress.settled).toBe(true);
+		progress.expect();
+		expect(progress.settled).toBe(false);
+		progress.failedTexture();
+		expect(progress.settled).toBe(true);
+	});
 });

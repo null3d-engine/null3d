@@ -772,7 +772,7 @@ by_device = true
 pipelines.main = { vertex = "vs", fragment = "fs" }
 variants.webgpu = { permutations = ["TONE_MAP"], targets = ["wgsl"] }
 
-# Temporal anti-aliasing's resolve, a prototype (see taa.wgsl): blends the scene's color into a
+# Temporal anti-aliasing's resolve, which a sketch turns on (see taa.wgsl): blends the scene's color into a
 # history that it reads where each pixel's surface lay in the last frame, limited to the colors of
 # its neighbors. The WebGL2 variant reads a copy of one depth sample that its backend keeps.
 [shaders.taa]

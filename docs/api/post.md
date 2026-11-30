@@ -446,6 +446,28 @@ post.set({ sharpen: 0.5 });
 - While it is on, a still view keeps drawing instead of blending its frames and resting, because the sharpening draws in the moving frame's second step. [The post-processing chain](../concepts/post-processing.md#still-camera-accumulation) says what a still view does.
 - `post.set({ sharpen: false })` turns it off, and 0 does the same.
 
+## Temporal anti-aliasing
+
+A moving camera has no still-camera accumulation to smooth its frames. Temporal anti-aliasing reprojects the frame before with the camera's motion and each surface's own motion, and blends it into a history. The resolve clamps that history to the colors around each pixel and drops it where a surface uncovers.
+
+```ts
+post.set({ taa: { feedback: 0.9 } });
+```
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| `taa` | Settings turn it on, `{}` keeps the values it had, and `false` turns it off. | Off |
+| `feedback` | The history's share of each pixel, from 0 to 0.99. A higher value smooths more and leaves a longer trail. | 0.9 |
+| `jitter` | True moves the projection by the frame's sub-pixel offset. | True |
+| `phone` | True takes the cheaper path: one depth sample, four history taps, and no transparency mask or brightness weighting. | False |
+| `reactive` | `'both'`, `'alpha'`, `'opaque'` or `'off'`: the signals that lower the history over a blended surface. | `'both'` |
+| `exposure` | True scales the history by this frame's exposure over the last frame's. | True |
+
+- It is off by default, and no quality preset turns it on.
+- Its offsets come from the frame number, so a replay, a held frame and a capture draw the same picture on every run.
+- It turns the still-camera accumulation off while it runs, and a debug view turns it off.
+- It trades sharpness for calm. Thin geometry that moves can smear, and a fast camera turn leaves a short trail. Lower `feedback` shortens the trail and smooths less.
+
 ## Custom effects
 
 `post.addEffect` adds a full-screen effect of the sketch's own WGSL. It returns the effect, which the other two calls take:
@@ -495,7 +517,7 @@ post.set({ toneMapping: reinhard });
 
 ## Still views
 
-A view that holds still blends its frames into a sharper picture, then stops drawing until something changes. It needs no setting: `post.set` turns nothing on for it. Bloom, outlines, automatic exposure, screen-space reflections, sharpening and custom effects keep a view drawing every frame. [The post-processing chain](../concepts/post-processing.md#still-camera-accumulation) lists every feature that does. `createEngine({ still: false })` and the page switch `?still-camera=off` turn it off.
+A view that holds still blends its frames into a sharper picture, then stops drawing until something changes. It needs no setting: `post.set` turns nothing on for it. Bloom, outlines, automatic exposure, screen-space reflections, sharpening, temporal anti-aliasing and custom effects keep a view drawing every frame. [The post-processing chain](../concepts/post-processing.md#still-camera-accumulation) lists every feature that does. `createEngine({ still: false })` and the page switch `?still-camera=off` turn it off.
 
 ## Errors
 

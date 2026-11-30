@@ -1719,7 +1719,7 @@
       "three": "FXAAPass / FXAAShader / SMAAPass / TAARenderPass / SSAARenderPass",
       "status": "changed",
       "target": "createEngine({ antialias: 'fxaa' }); the quality presets take MSAA 4x from Medium, and FXAA on Low",
-      "notes": "FXAA runs inside the final pass, where three.js adds `FXAAPass` after `OutputPass`. null3D has no TAA of a moving view. A still view blends jittered frames into a sharper picture, then rests, so TAA and SSAA passes have no counterpart.",
+      "notes": "FXAA runs inside the final pass, where three.js adds `FXAAPass` after `OutputPass`. A still view blends jittered frames into a sharper picture, then rests. A moving view takes null3D's opt-in temporal anti-aliasing, `post.set({ taa })`. SMAAPass and SSAARenderPass have no counterpart.",
       "details": "SMAA 1x smooths the moment transparency layer's edges under the share that its moments cover. The rest of the image keeps MSAA's samples or FXAA. `sampleLevel` has no counterpart. The motion debug view reads the motion vectors that the engine records for each object.",
       "docs": "concepts/quality-presets",
       "detect": "\\b(FXAA|SMAA|TAARender|SSAARender)Pass\\b|FXAAShader"
@@ -1729,9 +1729,9 @@
       "category": "Post-processing",
       "three": "TRAANode / traa() / TAAUNode / TemporalReprojectNode",
       "status": "changed",
-      "target": "MSAA, which the quality presets take from Medium up, with FXAA on Low",
-      "notes": "null3D has no temporal anti-aliasing and no temporal upscaler. Drop the node and keep the scene's MSAA, which `TAAUNode` had to turn off. For speed on phones, the governor lowers the render scale, and the final pass scales the image up.",
-      "docs": "concepts/quality-presets",
+      "target": "post.set({ taa: { feedback: 0.9 } }); the quality presets keep MSAA 4x from Medium up, and FXAA on Low",
+      "notes": "null3D has no temporal upscaler. Its temporal anti-aliasing resolves a moving view at the render scale and turns still-camera accumulation off. The preset's MSAA or FXAA still applies. For speed on phones, the governor lowers the render scale, and the final pass scales the image up.",
+      "docs": "api/post",
       "detect": "\\b(TRAA|TAAU|TemporalReproject)Node\\b|\\btraa\\s*\\("
     },
     {

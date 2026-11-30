@@ -11,7 +11,7 @@ flowchart LR
     start["createEngine starts<br/>the core and the sketch"] --> preload["The sketch's listed files download<br/>while the engine starts"]
     preload --> setup["The setup reports progress and<br/>builds its scene from the files"]
     setup --> warm["await scene.warmUp():<br/>the GPU builds its pipelines"]
-    warm --> first["createEngine and engine.firstFrame<br/>resolve: remove the loading screen"]
+    warm --> first["createEngine, engine.firstFrame and<br/>engine.texturesResident resolve: remove the loading screen"]
     first --> uploads["Textures upload over<br/>the first frames"]
     first --> check["The preset check in the first frames of play:<br/>a lighter preset if the GPU is slow,<br/>skipped on a repeat visit"]
 ```
@@ -22,7 +22,7 @@ Then comes warm-up: the GPU builds a pipeline for each kind of object in the sce
 
 ## The progress loader
 
-Every scene ships with a progress loader. The page starts with the loader over the canvas, and the loader stays until `engine.firstFrame` resolves.
+Every scene ships with a progress loader. The page starts with the loader over the canvas, and the loader stays until `engine.firstFrame` and `engine.texturesResident` resolve.
 
 The loader reports these phases, in this order:
 
@@ -34,13 +34,13 @@ The loader reports these phases, in this order:
 | Upload the textures | `onProgress` reports `texture-upload` with counts | A count of the textures the GPU holds, out of those that decoded |
 | Build the scene | The sketch posts a phase before it creates the objects | Indeterminate, or a count of steps that the sketch knows |
 | Prepare the GPU | The sketch posts a phase before `await scene.warmUp()` | Indeterminate: the call reports no count |
-| Ready | The sketch posts its last message | The loader still waits for `engine.firstFrame` |
+| Ready | The sketch posts its last message | The loader still waits for `engine.firstFrame` and `engine.texturesResident` |
 
 A determinate phase has a total, so its bar fills by the share done. An indeterminate phase has no total, so its bar moves and the phase name carries the meaning. Never make a number from a timer or from the phase's place in the start.
 
-The loader hides at `engine.firstFrame`, not at the last message. The last message says that the scene is built. The promise says that the GPU has finished the first frame, so the canvas has a picture. A loader that hides at the message shows a blank canvas; [the first frame](#the-first-frame) gives the promise's failures.
+The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve, not at the last message. The last message says that the scene is built. The promises say that the GPU has finished the first frame and that every map is in place. A loader that hides at the message shows a blank canvas; [the first frame](#the-first-frame) gives the promises' failures.
 
-`onProgress` also reports `sketch` after the setup and `first-frame` when the GPU finishes the first frame. The page uses `engine.firstFrame` to hide the loader, so a handler for those stages is optional. The `texture-decode` and `texture-upload` stages count textures rather than bytes, so a page can show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself. The upload stage can report after `engine.firstFrame`, because textures upload over the frames that follow.
+`onProgress` also reports `sketch` after the setup and `first-frame` when the GPU finishes the first frame. The page uses the promises to hide the loader, so a handler for those stages is optional. The `texture-decode` and `texture-upload` stages count textures rather than bytes, so a page can show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself. The upload stage can report after `engine.firstFrame`, because textures upload over the frames that follow.
 
 Two trade-offs apply. A file whose server announces no length needs a manifest or a size request for a total, which is one extra round trip. A minimum visible time holds the loader for a short moment after a fast start.
 
@@ -189,7 +189,7 @@ const start = async () => {
     engine.onFailure((error) => {
       if (id === run) fail(error);
     });
-    await engine.firstFrame;
+    await Promise.all([engine.firstFrame, engine.texturesResident]);
     if (id !== run) return;
     // A short minimum keeps a fast start from flashing.
     const left = Math.max(0, 400 - (performance.now() - visibleSince));
@@ -215,7 +215,7 @@ A single bar cannot show work that runs at the same time. The engine downloads i
 
 The main bar moves through fixed shares of the start. A counted stream fills its share, and an uncounted stream eases toward its share over time. The ease is a summary, not a measurement: the sub-bar for an uncounted phase stays indeterminate.
 
-The main bar never reaches 100% before the first frame. Hold it just below full, then fill it when `engine.firstFrame` resolves.
+The main bar never reaches 100% before the first frame. Hold it just below full, then fill it when `engine.firstFrame` and `engine.texturesResident` resolve.
 
 Each stream holds one sub-bar at a time. A new phase in a stream replaces the old one, so a finished bar never stays on the card. A phase carries a key, the text, an optional detail line such as the bytes, and an optional value. A new key starts a new measure.
 
@@ -283,7 +283,7 @@ The browser tab itself is different. A hidden tab draws no frames, so `engine.fi
 
 - Keep the loader up for a short minimum after the start, such as 400 ms. A fast load then does not flash. The trade-off is that every fast scene waits that minimum.
 - Give the fill a CSS transition on its width. Show no determinate bar until its phase reports a value. A cached file can arrive at once, and the bar then fills at once, which is true. The bar never sits empty and then paints full in the same frame.
-- Keep the canvas covered until `engine.firstFrame` resolves. A canvas that shows earlier draws nothing until that frame.
+- Keep the canvas covered until `engine.firstFrame` and `engine.texturesResident` resolve. A canvas that shows earlier draws nothing until that frame, and its materials can lack their maps for a few frames more.
 - The bar is a `progressbar`, with `aria-valuemin`, `aria-valuemax` and a phase name. A determinate phase also sets `aria-valuenow`, and an indeterminate phase removes it. When the figures change often, announce a coarse percentage and the active phases in one live line.
 
 ## Test the loader
@@ -330,6 +330,8 @@ The engine keeps a list of the pipelines that the first frame of each sketch bui
 ## The first frame
 
 `engine.firstFrame` resolves once the GPU has finished the first frame after the setup, with every pipeline built. It rejects when the engine stops drawing first, with the failure that ended its frames. So a loading screen that waits for it can say why the scene never came.
+
+`engine.texturesResident` resolves once every texture of the scene holds its texels on the GPU. A large compressed texture takes several frames to upload, and its material draws with its base color alone until the upload ends. Hide the loader only after both promises resolve, so the first frame a visitor sees holds every map. A scene without textures resolves the second promise as the first frame arrives, so the wait adds nothing there. It rejects with the same failures as `engine.firstFrame`.
 
 The promise of `createEngine` resolves once the sketch's setup has run. Either can come first. So remove the loading screen only once both have resolved, as the page above does. Neither waits for the preset check, unless the page asks for the check before play, as the next section says.
 
@@ -527,5 +529,5 @@ Where a browser compiles WebGL2 programs without the extension, `load.warmUpMs` 
 - [Assets](../api/assets.md): `assets.preload`, `assets.onProgress` and the loading calls.
 - [Textures](../api/textures.md): how texture uploads work.
 - [Performance guide](performance.md): what makes the GPU build a pipeline, and the costs of a frame.
-- [Engine](../api/engine.md): `createEngine`, `engine.firstFrame` and `engine.measure`.
+- [Engine](../api/engine.md): `createEngine`, `engine.firstFrame`, `engine.texturesResident` and `engine.measure`.
 - [Scene](../api/scene.md): `scene.warmUp`.
