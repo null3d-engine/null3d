@@ -721,7 +721,7 @@ const blocks = post.addEffect({ wgsl: pixelate, uniforms: { size: 4 } });
 post.setEffectUniform(blocks, 'size', 8);
 ```
 
-The effect runs on HDR color before bloom and the tone curve. The engine joins an effect that reads only its own pixel into the pass of the effect before it, at every render scale. It folds the last pass into the final pass while bloom, depth of field and FXAA are off and the render scale cannot drop. So per-pixel looks can stay separate effects. An effect that calls `effectDepth` or `effectDistance` reads the scene's depth. Docs: `guides/custom-passes`, `api/post`, `references/shaders.md` section 6.
+The effect runs on HDR color before bloom and the tone curve. The engine joins an effect that reads only its own pixel into the pass of the effect before it, at every render scale. It folds the last pass into the final pass while bloom, depth of field, FXAA and sharpening are off and the render scale cannot drop. So per-pixel looks can stay separate effects. An effect that calls `effectDepth` or `effectDistance` reads the scene's depth. Docs: `guides/custom-passes`, `api/post`, `references/shaders.md` section 6.
 
 ## 17. Very large worlds
 
