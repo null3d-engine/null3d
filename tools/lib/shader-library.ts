@@ -13,10 +13,11 @@ export const LIBRARY_DIR = 'crates/null3d-shaders/wgsl/lib';
 export const LIBRARY_PAGE_ID = 'shaders/library';
 
 /**
- * The modules that shaders import, in the order the page shows them, with the items that a full
- * shader uses where the module holds more. The library's other modules hold what the engine's own
- * shaders share, such as their bindings and output settings. Shaders other than the engine's
- * cannot rely on them, so the page leaves them out.
+ * The modules that a shader's own code calls, in the order the page shows them. The library's
+ * other modules hold what the engine's own shaders share, such as their bindings and output
+ * settings. A full shader imports `null3d::builtins` and `null3d::mesh` too, whose items rely on
+ * the engine's bindings; the page names them under Modules, and the custom shaders guide gives
+ * each call.
  */
 export const PUBLIC_MODULES = [
 	'math',
@@ -28,23 +29,7 @@ export const PUBLIC_MODULES = [
 	'depth',
 	'sdf',
 	'reflection',
-	'builtins',
-	'mesh',
 ] as const;
-
-/** The items that a module shows, where it holds more than a full shader needs. */
-export const PUBLIC_ITEMS: Readonly<Record<string, readonly string[]>> = {
-	builtins: ['FrameValues', 'CameraValues', 'ObjectValues', 'fill_builtins'],
-	mesh: [
-		'InstanceIn',
-		'find_instance',
-		'clip_position',
-		'relative_position',
-		'world_normal',
-		'finish',
-		'finish_exposed',
-	],
-};
 
 export interface LibraryItem {
 	kind: 'fn' | 'struct' | 'const';
@@ -114,16 +99,12 @@ function signature(lines: readonly string[]): string {
 		.replace(/\s+/g, ' ');
 }
 
-/**
- * Parses one module. `problems` gets each item that lacks a doc comment. `show` names the items
- * that the page shows, where it shows only some of them.
- */
+/** Parses one module. `problems` gets each item that lacks a doc comment. */
 export function parseModule(
 	name: string,
 	path: string,
 	text: string,
 	problems: string[],
-	show?: readonly string[],
 ): LibraryModule {
 	const lines = text.replace(/\r\n/g, '\n').split('\n');
 	let summary = '';
@@ -158,12 +139,6 @@ export function parseModule(
 		if (!summary && comments.length > 0 && items.length === 0)
 			summary = commentText(comments, '//');
 		const end = declarationEnd(lines, i, kind);
-		if (show !== undefined && !show.includes(itemName)) {
-			docs = [];
-			comments = [];
-			i = end;
-			continue;
-		}
 		const body = lines.slice(i, end + 1);
 		if (docs.length === 0)
 			problems.push(`${path}:${i + 1}: ${kind} ${itemName} has no /// doc comment`);
@@ -211,7 +186,7 @@ export function readLibrary(root: string): { modules: LibraryModule[]; problems:
 			problems.push(`${path} is missing`);
 			return [];
 		}
-		return [parseModule(name, path, text, problems, PUBLIC_ITEMS[name])];
+		return [parseModule(name, path, text, problems)];
 	});
 	return { modules, problems };
 }
@@ -251,6 +226,8 @@ Imported names follow two rules:
 - After \`#import null3d::color::{luminance}\`, the name \`luminance\` belongs to the imported function. Nothing else in the shader can use it.
 
 ## Modules
+
+The table lists the modules that a shader's own code calls. A full shader also imports \`null3d::builtins\` and \`null3d::mesh\`: [Full shaders](../guides/custom-shaders.md#full-shaders) gives each call it uses.
 
 | Module | What it holds |
 | --- | --- |`;

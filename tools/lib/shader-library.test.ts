@@ -64,14 +64,6 @@ describe('parseModule', () => {
 		expect(module.items[2]?.declaration).toBe('fn add(p: Pair, scale: f32) -> f32');
 	});
 
-	it('reads only the items that the page shows, and checks only their docs', () => {
-		const problems: string[] = [];
-		const text = MODULE.replace('/// The answer.\n', '');
-		const module = parseModule('demo', 'lib/demo.wgsl', text, problems, ['add']);
-		expect(problems).toEqual([]);
-		expect(module.items.map((item) => item.name)).toEqual(['add']);
-	});
-
 	it('reports items and fields without doc comments, and a module without a summary', () => {
 		const problems: string[] = [];
 		const text = MODULE.replace('/// The answer.\n', '')
