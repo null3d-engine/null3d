@@ -46,6 +46,8 @@ A job worker is a whole browser thread, and each costs about 3.5 MiB of memory e
 
 After each later window it doubles, up to the logical cores minus 2 and at least 1. Workers that started stay until the engine stops, and a small scene never starts one. The stats overlay counts the workers that run, and `engine.mode.jobWorkers` gives the most that the engine may start.
 
+The `?jobs=<count>` switch sets the most job workers in a development build, up to the logical cores. Runs on different machines can then compare one count. [Testing your sketch](../guides/testing.md#switches-for-tests) lists the other switches.
+
 <details>
 <summary>Technical details: how the engine times the job workers</summary>
 
