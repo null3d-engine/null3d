@@ -107,7 +107,7 @@ export const AREAS: readonly AreaEntry[] = [
 	{ id: 'porting', title: 'Porting from three.js' },
 	{
 		id: 'api',
-		title: 'API reference',
+		title: 'API',
 		groups: [
 			'Page and sketch',
 			'Scene and objects',
@@ -177,10 +177,10 @@ export const PAGES: readonly PageEntry[] = [
 	{ id: 'guides/custom-shaders', group: 'Shaders and rendering' },
 	{ id: 'guides/custom-passes', group: 'Shaders and rendering' },
 	{ id: 'guides/baked-light-data', group: 'Shaders and rendering' },
+	{ id: 'guides/multiple-views', group: 'Shaders and rendering' },
 	{ id: 'guides/ui-overlays', group: 'Pages and UI' },
 	{ id: 'guides/content-pages', group: 'Pages and UI' },
 	{ id: 'guides/accessibility', group: 'Pages and UI' },
-	{ id: 'guides/multiple-views', group: 'Pages and UI' },
 	{ id: 'guides/video-textures', group: 'Pages and UI' },
 	{ id: 'guides/physics', group: 'Game systems' },
 	{ id: 'guides/deterministic-simulation', group: 'Game systems' },
@@ -237,13 +237,13 @@ export const PAGES: readonly PageEntry[] = [
 	{ id: 'api/debug', group: 'Rendering and quality' },
 	{ id: 'api/time', group: 'Utilities' },
 	{ id: 'api/math', group: 'Utilities' },
+	{ id: 'api/wind', group: 'Add-on packages' },
 	{ id: 'api/particles', group: 'Add-on packages' },
 	{ id: 'api/impostors', group: 'Add-on packages' },
 	{ id: 'api/terrain', group: 'Add-on packages' },
 	{ id: 'api/grass', group: 'Add-on packages' },
 	{ id: 'api/splats', group: 'Add-on packages' },
 	{ id: 'api/water', group: 'Add-on packages' },
-	{ id: 'api/wind', group: 'Add-on packages' },
 	{ id: 'api/sound', group: 'Add-on packages' },
 	{ id: 'api/three-compat', group: 'Add-on packages' },
 	{ id: 'api/features', group: 'Building add-ons' },
@@ -341,7 +341,7 @@ export function presetTablesPage(text: PageText): string {
 	return `${generatedFrontMatter(PRESET_TABLES_ID, text.title, text.summary)}
 # ${text.title}
 
-> [Quality presets](quality-presets.md) explains how the engine chooses and checks a preset. Each setting below links to the page that explains it. The engine's own constants make these tables.
+> [Quality presets](quality-presets.md) explains how the engine chooses and checks a preset. Each setting below links to the page that explains it. The engine's own constants make these tables: [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts) picks the starting preset, [presets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts) holds every setting, and [check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts) holds the check's rules.
 
 ## Starting preset of each device
 
