@@ -6,8 +6,6 @@ summary: "quality.preset, quality.set, quality.setPreset, the preset check, the 
 
 # Quality API
 
-> `quality.set` takes every setting that changes during play, as [Changing settings during play](#changing-settings-during-play) says. The others stay fixed while the engine runs.
-
 `ctx.quality` gives a sketch the quality preset that the engine runs and its settings. The sketch can change the settings that change during play, switch to another preset, and hear when either changes ([Quality events](#quality-events)). [Quality presets](../concepts/quality-presets.md) explains how the engine chooses and checks the preset, and lists each preset's values.
 
 ```ts

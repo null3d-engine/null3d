@@ -6,8 +6,6 @@ summary: "One file format for probe grids and light maps baked outside the engin
 
 # Baked light data
 
-> The format is stable: version 1 holds the members that this page lists.
-
 ```mermaid
 flowchart LR
     bake["A bake in Blender, Unity<br/>or a ray tracer"] --> file["A baked light file:<br/>JSON and base64 texels"]
@@ -20,7 +18,7 @@ A baked light file holds light that a tool worked out before the page runs. The 
 
 ## The file
 
-A file is JSON. Three members come first:
+The format is stable: version 1 holds the members that this page lists. A file is JSON. Three members come first:
 
 | Member | Value |
 | --- | --- |

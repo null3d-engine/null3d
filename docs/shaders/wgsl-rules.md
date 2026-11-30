@@ -6,7 +6,7 @@ summary: "The three shared language features; optional features; flat interpolat
 
 # WGSL rules for portable shaders
 
-> The engine draws WGSL of your own in custom materials (surface functions and full shaders), custom effects, tone curves and sky layers. It draws it too in the draw shaders of vertex draws and the passes of `render.addPass`. Every one follows the rules on this page.
+The engine draws WGSL of your own in custom materials (surface functions and full shaders), custom effects, tone curves and sky layers. It draws it too in the draw shaders of vertex draws and the passes of `render.addPass`. Every one follows the rules on this page.
 
 One WGSL shader runs on every null3D path: WebGPU, WebGPU's compatibility mode and WebGL2. For WebGL2, null3D's shader build translates it to GLSL ES 3.00. A shader can therefore use only what every path and every target browser supports.
 

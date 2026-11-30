@@ -6,8 +6,6 @@ summary: "create, upgrade, shot, replay, timed scripts, test, bench, mcp, check-
 
 # The `null3d` command
 
-> `test` runs image tests, and no behavior tests.
-
 The `@null3d/cli` package holds the `null3d` command. You need no command to build or run a sketch: Vite and the null3D Vite plugin do that. The command does jobs that a bundler does not do, such as drawing a frame of your scene with no person watching.
 
 Run it with `bunx` in your project's folder:
@@ -264,7 +262,7 @@ flowchart LR
 2. Your lint script: the `lint` entry of `scripts` in your `package.json`, when it has one.
 3. The image tests that `null3d.json` lists. It holds each test on each of its GPU tiers in a headless browser. Then it compares each image with its reference image.
 
-The type check and the lint script run while the browser draws. The command prints one line for each result, and exits with 1 when a check fails.
+The type check and the lint script run while the browser draws. The command prints one line for each result, and exits with 1 when a check fails. It runs image tests and no behavior tests.
 
 ```sh
 bunx @null3d/cli test

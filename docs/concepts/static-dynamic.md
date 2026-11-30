@@ -6,8 +6,6 @@ summary: "When to mark objects static; setters versus direct array writes; dirty
 
 # Static and dynamic objects
 
-> A single object takes no direct array writes: move it with its setters.
-
 ```mermaid
 flowchart TB
     subgraph static["Static object (the default)"]
@@ -69,7 +67,7 @@ The object that you hide keeps updating as before. Only the objects under it sto
 
 ## Setters and direct writes
 
-Move a mesh, a camera or a group with its setters, such as `setPosition`. Every setter marks its object dirty, and the engine recomputes a static object only in a frame where a setter marked it.
+A single object takes no direct array writes: move a mesh, a camera or a group with its setters, such as `setPosition`. Every setter marks its object dirty, and the engine recomputes a static object only in a frame where a setter marked it.
 
 Development builds check this rule in every frame:
 

@@ -6,8 +6,6 @@ summary: "LOD groups; levels that meshes made in code plan on the job workers; g
 
 # Levels of detail
 
-> Morphed objects, and materials that blend or let light through, draw their base mesh at every distance. A skinned object draws a level while the level names the base mesh's own vertices, as the asset tool's levels do. Masks with the `'hash'` alpha mode switch levels at once, with no fading band. A distance band cuts at once for them too.
-
 ```mermaid
 flowchart LR
     base["Base mesh<br/>2,000 triangles"] --> l1["Level 1<br/>error e1"]
@@ -343,6 +341,10 @@ The mesh and the card are different sources, so their dither phases differ. The 
 | [E1406](../errors/E1406.md) | The level planner did not load or run, so `buildLevels` rejects |
 | [E1420](../errors/E1420.md) | The engine stopped while a mesh still planned its levels |
 | [E1108](../errors/E1108.md) | In development builds, `setLevelBias` got a bias that is not above 0, or `setDrawRange` a start below 0 or not below its end |
+
+## Limits
+
+Morphed objects, and materials that blend or let light through, draw their base mesh at every distance. A skinned object draws a level while the level names the base mesh's own vertices, as the asset tool's levels do. Masks with the `'hash'` alpha mode switch levels at once, with no fading band. A distance band cuts at once for them too.
 
 ## Related pages
 

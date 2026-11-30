@@ -6,8 +6,6 @@ summary: "Generators of common shapes; extra shapes in @null3d/geometry; meshes 
 
 # Geometry
 
-> No call skins a mesh that you build, so its joints and weights do not move its vertices.
-
 ```mermaid
 flowchart LR
     gen["Generators: box, sphere, plane,<br/>cylinder, cone, torus,<br/>capsule, circle, ring"] --> mesh["MeshGeometry"]
@@ -368,6 +366,10 @@ A mesh can have any number of vertices. A mesh of more than 65,535 vertices spli
 The engine uses 16-bit indices, and WebGL2 always reads the largest one, 65,535, as the end of a primitive, so one draw reaches 65,535 vertices. Each part holds a copy of the vertices that it shares with the part before it.
 
 </details>
+
+## Limits
+
+No call skins a mesh that you build, so its joints and weights do not move its vertices.
 
 ## API reference
 

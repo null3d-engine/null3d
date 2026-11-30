@@ -6,8 +6,6 @@ summary: "Cascades that stay still as the camera turns and blend where they meet
 
 # Shadows
 
-> The first directional light, spot lights and point lights cast shadows. Instance batches cast and receive them, and the directional light draws contact shadows.
-
 ```mermaid
 flowchart LR
     camera["Camera's view"] --> split{"Split by distance<br/>into cascades"}

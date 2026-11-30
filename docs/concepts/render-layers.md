@@ -6,8 +6,6 @@ summary: "32-bit layer masks that choose which cameras draw which objects and in
 
 # Render layers
 
-> Raycasts, overlap queries and declared render passes take layer masks too. See [Raycasting and spatial queries](../api/raycast.md) and [Custom passes and render targets](../guides/custom-passes.md).
-
 ```mermaid
 flowchart LR
     box["Box<br/>mask 0b001: layer 0"] --> test{"Do the masks<br/>share a bit?"}
@@ -110,6 +108,8 @@ A new mask rebuilds none of the engine's tables of what it draws. On WebGPU it r
 
 ## Related pages
 
+- [Raycasting and spatial queries](../api/raycast.md): raycasts and overlap queries take layer masks too.
+- [Custom passes and render targets](../guides/custom-passes.md): declared render passes take layer masks too.
 - [Objects and transforms](../api/objects.md): `setLayers` and the other object calls.
 - [Cameras](../api/cameras.md): the camera's layers.
 - [Scene](../api/scene.md): the `layers` option, and when changes take effect.
