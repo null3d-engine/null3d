@@ -79,31 +79,48 @@ export function fromMat4<T extends QuatLike>(out: T, m: Mat4Like): T {
 	const m23 = m[9] as number;
 	const m33 = m[10] as number;
 	const trace = m11 + m22 + m33;
-	if (trace > 0) {
-		const s = 0.5 / Math.sqrt(trace + 1);
-		out[0] = (m32 - m23) * s;
-		out[1] = (m13 - m31) * s;
-		out[2] = (m21 - m12) * s;
-		out[3] = 0.25 / s;
-	} else if (m11 > m22 && m11 > m33) {
-		const s = 2 * Math.sqrt(1 + m11 - m22 - m33);
-		out[0] = 0.25 * s;
-		out[1] = (m12 + m21) / s;
-		out[2] = (m13 + m31) / s;
-		out[3] = (m32 - m23) / s;
-	} else if (m22 > m33) {
-		const s = 2 * Math.sqrt(1 + m22 - m11 - m33);
-		out[0] = (m12 + m21) / s;
-		out[1] = 0.25 * s;
-		out[2] = (m23 + m32) / s;
-		out[3] = (m13 - m31) / s;
-	} else {
-		const s = 2 * Math.sqrt(1 + m33 - m11 - m22);
-		out[0] = (m13 + m31) / s;
-		out[1] = (m23 + m32) / s;
-		out[2] = 0.25 * s;
-		out[3] = (m21 - m12) / s;
-	}
+	// Shepperd's four cases, by the largest of the trace and the diagonal. Every comparison and
+	// every sum, difference and quotient of the four runs at every call, and the case only picks
+	// among values already made. A camera's frame path calls this, and V8's optimized code throws
+	// itself away the first time it meets an operation that it has never seen run, as when an
+	// orbit first turns the camera into another case. V8 then takes many seconds to optimize the
+	// function again. Each case keeps its own operations in their order, so the result keeps
+	// every bit.
+	const byTrace = trace > 0;
+	const xOverY = m11 > m22;
+	const xOverZ = m11 > m33;
+	const yOverZ = m22 > m33;
+	const byX = !byTrace && xOverY && xOverZ;
+	const byY = !byTrace && !byX && yOverZ;
+	const fromTrace = trace + 1;
+	const fromX = 1 + m11 - m22 - m33;
+	const fromY = 1 + m22 - m11 - m33;
+	const fromZ = 1 + m33 - m11 - m22;
+	const root = Math.sqrt(byTrace ? fromTrace : byX ? fromX : byY ? fromY : fromZ);
+	const dx = m32 - m23;
+	const dy = m13 - m31;
+	const dz = m21 - m12;
+	const sxy = m12 + m21;
+	const sxz = m13 + m31;
+	const syz = m23 + m32;
+	// The trace's case scales by half the root's inverse, and the others divide by twice the root.
+	const half = 0.5 / root;
+	const traceX = dx * half;
+	const traceY = dy * half;
+	const traceZ = dz * half;
+	const traceW = 0.25 / half;
+	const twice = 2 * root;
+	const quarter = 0.25 * twice;
+	const xy = sxy / twice;
+	const xz = sxz / twice;
+	const yz = syz / twice;
+	const wx = dx / twice;
+	const wy = dy / twice;
+	const wz = dz / twice;
+	out[0] = byTrace ? traceX : byX ? quarter : byY ? xy : xz;
+	out[1] = byTrace ? traceY : byX ? xy : byY ? quarter : yz;
+	out[2] = byTrace ? traceZ : byX ? xz : byY ? yz : quarter;
+	out[3] = byTrace ? traceW : byX ? wx : byY ? wy : wz;
 	return out;
 }
 

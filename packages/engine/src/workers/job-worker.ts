@@ -14,6 +14,7 @@ import { messageOf } from '../errors/message';
 import { controlViews, Slot } from '../shared/control';
 import { type CoreGlue, JOB_LOOP_STOPPED, JOB_LOOP_YIELDED } from '../shared/core';
 import { MemoryViews } from '../shared/memory-views';
+import { waitAsync } from '../shared/wake';
 import {
 	type JobWorkerInit,
 	replyToPage,
@@ -21,7 +22,7 @@ import {
 	startWorker,
 	startWorkerCore,
 } from './protocol';
-import { serveTasks } from './tasks';
+import { serveTasks, type TaskServer } from './tasks';
 
 const step = startSteps('job');
 
@@ -47,19 +48,14 @@ startWorker('job', step, async (event: MessageEvent<JobWorkerInit>) => {
 			// exists: nothing sends it a wake message, and a job worker may block.
 			if (message.wakeByMessage) Atomics.wait(slots, Slot.JobsReady, 0);
 			else {
-				const wait = Atomics.waitAsync(slots, Slot.JobsReady, 0);
-				if (wait.async) await wait.value;
+				const change = waitAsync(slots, Slot.JobsReady, 0);
+				if (change) await change;
 			}
 		}
 		if (Atomics.load(slots, Slot.Running) !== 0) {
 			Atomics.add(slots, Slot.JobsServing, 1);
 			try {
-				for (;;) {
-					const exit = glue.jobWorkerLoop(index);
-					if (exit === JOB_LOOP_STOPPED) break;
-					if (exit === JOB_LOOP_YIELDED) await nextFrameJob(views, glue.jobsWakeAddress());
-					else await tasks.whenIdle(() => glue.jobWorkerCalls(index) === 0);
-				}
+				await serveJobs(glue, index, views, tasks);
 			} finally {
 				Atomics.sub(slots, Slot.JobsServing, 1);
 			}
@@ -83,6 +79,27 @@ startWorker('job', step, async (event: MessageEvent<JobWorkerInit>) => {
 });
 
 /**
+ * Serves the job system until the engine stops, and runs the loader's tasks whenever the core lets
+ * this worker leave it. The loop is a function of its own because the browser optimizes it while
+ * it runs. Code optimized for the whole start handler would also check the hidden classes of the
+ * objects that the start read once and let go, and a full garbage collection that frees one of
+ * those classes would throw the loop's code away.
+ */
+async function serveJobs(
+	glue: CoreGlue,
+	index: number,
+	views: MemoryViews | undefined,
+	tasks: TaskServer,
+): Promise<void> {
+	for (;;) {
+		const exit = glue.jobWorkerLoop(index);
+		if (exit === JOB_LOOP_STOPPED) return;
+		if (exit === JOB_LOOP_YIELDED) await nextFrameJob(views, glue.jobsWakeAddress());
+		else await tasks.whenIdle(() => glue.jobWorkerCalls(index) === 0);
+	}
+}
+
+/**
  * The longest that a job worker that left the job system for the page's measurement waits for the
  * next frame job before it looks again. A frame job wakes it sooner: while the page measures, the
  * core wakes the wake word's waiters for every frame job. The sketch thread runs every chunk that
@@ -100,6 +117,5 @@ function nextFrameJob(views: MemoryViews | undefined, wake: number): Promise<unk
 	}
 	// Return the wait itself, so no suspended function keeps this view across a memory growth.
 	const words = views.i32(wake, 1);
-	const wait = Atomics.waitAsync(words, 0, Atomics.load(words, 0), YIELD_WAIT_MS);
-	return wait.async ? wait.value : Promise.resolve();
+	return waitAsync(words, 0, Atomics.load(words, 0), YIELD_WAIT_MS) ?? Promise.resolve();
 }

@@ -58,6 +58,8 @@ export default defineSketch(({ scene, geometry, materials, page }) => {
 
 When the sketch runs in a worker, a message goes from one thread to another, and the browser copies its data as `postMessage` does. Numbers, strings, arrays, plain objects and typed arrays all travel. The browser throws an error for data that it cannot copy, such as a function.
 
+Send the data of a message that goes in every frame as an array or a typed array, not as an object. The handler then stays fast, for the reason that [Tasks on the job workers](tasks.md) gives for a task's input.
+
 Engine objects, such as a mesh or a material, belong to the sketch. To name one in a message, send a name or a number that stands for it.
 
 The optional `transfer` list names objects to move instead of copy, such as the `ArrayBuffer` of a large typed array. The sender cannot use a moved object again.

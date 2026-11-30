@@ -77,6 +77,11 @@ const step = startSteps('sketch');
 
 startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => {
 	const message = event.data;
+	// A post, which may come in every frame, reads no property of a copied object (`SketchPost`).
+	if (Array.isArray(message)) {
+		runner?.receive(message[1], message[2]);
+		return;
+	}
 	if (message.type === 'save-recording') {
 		const bytes = await runner?.saveRecording();
 		if (bytes !== undefined) replyToPage({ type: 'recording', bytes }, [bytes.buffer]);
@@ -284,8 +289,6 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 		if (jobTaskHost) jobTaskHost.running = message.running;
 	} else if (message.type === 'wgsl') {
 		runner?.updateShaders(message.updates);
-	} else if (message.type === 'post') {
-		runner?.receive(message.name, message.data);
 	} else if (message.type === 'inspect') {
 		// The inspection channel is a development build's: a release build answers that it has none.
 		try {

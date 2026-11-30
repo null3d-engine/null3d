@@ -9,6 +9,7 @@
 // how fast the machine draws, so on a slow machine it can still be going when the first checkpoint
 // comes, and the memory then reads larger at the last one. This page measures what loading and
 // destroying models costs, so it takes the engine that does not reconfigure itself partway through.
+// For the same reason the sketch keeps the whole render scale with the governor off.
 import { createEngine } from '@null3d/engine';
 import { progress, run } from './lib/result';
 

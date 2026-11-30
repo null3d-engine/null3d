@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import {
@@ -290,6 +290,23 @@ describe('textures.fromImageBitmap', () => {
 describe('textures.fromCanvas and texture.refresh', () => {
 	/** A texel whose red channel names its place, so a test can tell the rows and columns apart. */
 	const place = (x: number, y: number) => [y * 10 + x + 1, 0, 0, 255];
+	/** Bun has no `ImageData`, and a canvas texture makes one to keep the class alive. */
+	class StandInImageData {
+		readonly data: Uint8ClampedArray;
+		constructor(
+			readonly width: number,
+			readonly height: number,
+		) {
+			this.data = new Uint8ClampedArray(width * height * 4);
+		}
+	}
+	const native: unknown = Reflect.get(globalThis, 'ImageData');
+	beforeAll(() => Reflect.set(globalThis, 'ImageData', StandInImageData));
+	afterAll(() =>
+		native === undefined
+			? Reflect.deleteProperty(globalThis, 'ImageData')
+			: Reflect.set(globalThis, 'ImageData', native),
+	);
 
 	test('makes a texture of the canvas, with its rows turned over so it stands upright', () => {
 		const { textures, created, data, memory } = fakeCore();
@@ -302,6 +319,27 @@ describe('textures.fromCanvas and texture.refresh', () => {
 			11, 0, 0, 255, 12, 0, 0, 255, 1, 0, 0, 255, 2, 0, 0, 255,
 		]);
 		expect([texture.width, texture.height, texture.format]).toEqual([2, 2, 'rgba8unorm']);
+	});
+
+	test("keeps a one-texel image, so the refreshes' image class outlives a garbage collection", () => {
+		const { textures } = fakeCore();
+		const drawn = canvas(4, 4, place);
+		const context = drawn.getContext('2d') as OffscreenCanvasRenderingContext2D;
+		const reads: number[][] = [];
+		const read = context.getImageData.bind(context);
+		context.getImageData = (...args: [number, number, number, number]) => {
+			reads.push(args);
+			return read(...args);
+		};
+		const texture = textures.fromCanvas(drawn);
+		const keeper = texture.canvas?.keeper;
+		expect(keeper).toBeInstanceOf(ImageData);
+		expect([keeper?.width, keeper?.height]).toEqual([1, 1]);
+		// The texture reads the whole canvas once, and makes its keeper with no read of it.
+		expect(reads).toEqual([[0, 0, 4, 4]]);
+		// A refresh reads the canvas again and keeps the same image.
+		texture.refresh({ x: 1, y: 1, width: 2, height: 2 });
+		expect(texture.canvas?.keeper).toBe(keeper);
 	});
 
 	test('refreshes only the rectangle that changed, with its rows turned over', () => {
@@ -452,12 +490,12 @@ describe('textures.fromVideo', () => {
 		const { textures, created, images, sent } = fakeCore();
 		const texture = textures.fromVideo('intro');
 		const first = image(512, 288);
-		textures.receiveVideoFrame({ name: 'intro', image: first });
+		textures.receiveVideoFrame(['intro', first]);
 		expect(images).toEqual([[7, 512, 288, 0]]);
 		expect(sent).toEqual([[1, first]]);
 		expect([texture.width, texture.height]).toEqual([512, 288]);
 		const second = image(512, 288);
-		textures.receiveVideoFrame({ name: 'intro', image: second });
+		textures.receiveVideoFrame(['intro', second]);
 		// A frame of the same size goes into the same texture, with no new texture for it.
 		expect(created.length).toBe(1);
 		expect(sent).toEqual([
@@ -469,23 +507,23 @@ describe('textures.fromVideo', () => {
 	test('drops a frame that comes while the one before it uploads, and closes it', () => {
 		const { textures, images, setUploading } = fakeCore();
 		textures.fromVideo('intro');
-		textures.receiveVideoFrame({ name: 'intro', image: image(64, 64) });
+		textures.receiveVideoFrame(['intro', image(64, 64)]);
 		setUploading(true);
 		const dropped = image(64, 64);
-		textures.receiveVideoFrame({ name: 'intro', image: dropped });
+		textures.receiveVideoFrame(['intro', dropped]);
 		expect(images.length).toBe(1);
 		// A closed image has no pixels, which the next test can see.
 		expect([dropped.width, dropped.height]).toEqual([0, 0]);
 		// The upload lands, and the next frame goes in its turn.
 		setUploading(false);
-		textures.receiveVideoFrame({ name: 'intro', image: image(64, 64) });
+		textures.receiveVideoFrame(['intro', image(64, 64)]);
 		expect(images.length).toBe(2);
 	});
 
 	test('closes a frame for a video that no texture follows', () => {
 		const { textures, images, posts } = fakeCore();
 		const frame = image(64, 64);
-		textures.receiveVideoFrame({ name: 'gone', image: frame });
+		textures.receiveVideoFrame(['gone', frame]);
 		expect(images).toEqual([]);
 		expect(posts).toEqual([]);
 		expect(frame.width).toBe(0);
@@ -500,7 +538,7 @@ describe('textures.fromVideo', () => {
 			[VIDEO_FOLLOW, { name: 'intro', follow: false }],
 		]);
 		const late = image(64, 64);
-		textures.receiveVideoFrame({ name: 'intro', image: late });
+		textures.receiveVideoFrame(['intro', late]);
 		expect(late.width).toBe(0);
 	});
 

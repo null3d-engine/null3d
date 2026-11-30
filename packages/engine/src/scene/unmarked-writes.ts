@@ -4,11 +4,13 @@
 // rotation, scale and bounding sphere of every static object, and compares each hash with the one
 // from the update before. A hash that changed while the object's dirty bit is clear is a write that
 // skipped a setter. The check reads the values that sketch code writes, never the world matrices,
-// so the grid cell that holds an object does not change its hashes.
+// so the grid cell that holds an object does not change its hashes. It reads them through the
+// memory's whole-memory view of 32-bit words and keeps no view of its own between calls, so no
+// growth of the memory can leave it holding the old buffer.
 
 import { EngineError } from '../errors/engine-error';
 import * as C from '../generated/core';
-import type { ViewHolder } from '../shared/memory-views';
+import type { HeapConstructor, ViewHolder } from '../shared/memory-views';
 
 /** The values the check hashes for each object, in the order that the error message names them. */
 const FIELDS = ['position', 'rotation', 'scale', 'bounding sphere'] as const;
@@ -31,14 +33,20 @@ export interface TransformInputs {
 	readonly dirty: Uint32Array;
 }
 
+/** What the check reads of the scene: its arrays, and the memory that holds them. */
+export interface TransformScene {
+	readonly views: TransformInputs;
+	readonly core: { heap<T>(type: HeapConstructor<T>): T };
+}
+
 /** An object that the check watches. */
 export interface Watched {
 	readonly slot: number;
 	describe(): string;
 }
 
-/** A view of the same memory as 32-bit words, so the hashes see every bit of each value. */
-const wordsOf = (f: Float32Array) => new Int32Array(f.buffer, f.byteOffset, f.length);
+/** The first 32-bit word of `values` in the memory. */
+const wordOf = (values: Float32Array) => values.byteOffset >>> 2;
 
 /** Hashes three words from `at`. */
 function hash3(w: Int32Array, at: number): number {
@@ -55,49 +63,51 @@ export class UnmarkedWrites {
 	private readonly statics: (Watched | undefined)[] = [];
 	/** Each slot's hash of each field, as the last transform update read them. */
 	private seen = new Int32Array(0);
-	/** The scene arrays the word views below were made from. */
-	private viewsOf: TransformInputs | undefined;
-	private positions: Int32Array = new Int32Array(0);
-	private rotations: Int32Array = new Int32Array(0);
-	private scales: Int32Array = new Int32Array(0);
-	private radii: Int32Array = new Int32Array(0);
-	private centers: Int32Array = new Int32Array(0);
+	/** The first word of each field in the memory, as the scene's arrays were at the last read. */
+	private positions = 0;
+	private rotations = 0;
+	private scales = 0;
+	private radii = 0;
+	private centers = 0;
 
-	constructor(private readonly scene: { readonly views: TransformInputs }) {}
+	constructor(private readonly scene: TransformScene) {}
 
-	/** The current scene arrays, with word views and room for every slot. */
-	private refresh(): TransformInputs {
+	/**
+	 * The memory as 32-bit words, so the hashes see every bit of each value. It also takes the
+	 * place of each field in the scene's current arrays, and makes room for every slot.
+	 */
+	private words(): Int32Array {
+		// The memory's view first: it takes a growth, so the scene's arrays below are current.
+		const words = this.scene.core.heap(Int32Array);
 		const views = this.scene.views;
-		if (views === this.viewsOf) return views;
-		this.viewsOf = views;
-		this.positions = wordsOf(views.positions);
-		this.rotations = wordsOf(views.rotations);
-		this.scales = wordsOf(views.scales);
-		this.radii = wordsOf(views.radii);
-		this.centers = wordsOf(views.centers);
+		this.positions = wordOf(views.positions);
+		this.rotations = wordOf(views.rotations);
+		this.scales = wordOf(views.scales);
+		this.radii = wordOf(views.radii);
+		this.centers = wordOf(views.centers);
 		const size = views.radii.length * FIELDS.length;
 		if (this.seen.length < size) {
 			const seen = new Int32Array(size);
 			seen.set(this.seen);
 			this.seen = seen;
 		}
-		return views;
+		return words;
 	}
 
 	/** The hash of a slot's bounding sphere: its center and radius. */
-	private sphere(slot: number): number {
-		return hash3(this.centers, slot * 3) ^ Math.imul(this.radii[slot] as number, K3);
+	private sphere(w: Int32Array, slot: number): number {
+		return hash3(w, this.centers + slot * 3) ^ Math.imul(w[this.radii + slot] as number, K3);
 	}
 
 	/** Stores the hashes of a slot's fields, and returns the first field that changed, or -1. */
-	private record(slot: number): number {
-		const { seen, rotations: r } = this;
+	private record(w: Int32Array, slot: number): number {
+		const { seen } = this;
 		const at = slot * FIELDS.length;
-		const q = slot * 4;
-		const position = hash3(this.positions, slot * 3);
-		const rotation = hash3(r, q) ^ Math.imul(r[q + 3] as number, K3);
-		const scale = hash3(this.scales, slot * 3);
-		const sphere = this.sphere(slot);
+		const q = this.rotations + slot * 4;
+		const position = hash3(w, this.positions + slot * 3);
+		const rotation = hash3(w, q) ^ Math.imul(w[q + 3] as number, K3);
+		const scale = hash3(w, this.scales + slot * 3);
+		const sphere = this.sphere(w, slot);
 		const changed =
 			position !== seen[at]
 				? 0
@@ -128,9 +138,8 @@ export class UnmarkedWrites {
 			return;
 		}
 		if (this.statics[object.slot] === object) return;
-		this.refresh();
 		this.statics[object.slot] = object;
-		this.record(object.slot);
+		this.record(this.words(), object.slot);
 	}
 
 	/**
@@ -141,8 +150,8 @@ export class UnmarkedWrites {
 	 */
 	boundsWritten(object: Watched): void {
 		if (this.statics[object.slot] !== object) return;
-		this.refresh();
-		this.seen[object.slot * FIELDS.length + 3] = this.sphere(object.slot);
+		const words = this.words();
+		this.seen[object.slot * FIELDS.length + 3] = this.sphere(words, object.slot);
 	}
 
 	/**
@@ -151,7 +160,8 @@ export class UnmarkedWrites {
 	 * hashes stored here are the values it reads.
 	 */
 	check(): EngineError | undefined {
-		const { dirty } = this.refresh();
+		const words = this.words();
+		const { dirty } = this.scene.views;
 		const { statics } = this;
 		let first: Watched | undefined;
 		let field = 0;
@@ -159,7 +169,7 @@ export class UnmarkedWrites {
 		for (let slot = 1; slot < statics.length; slot++) {
 			const object = statics[slot];
 			if (object === undefined) continue;
-			const changed = this.record(slot);
+			const changed = this.record(words, slot);
 			if (changed < 0 || ((dirty[slot >>> 5] as number) & (1 << (slot & 31))) !== 0) continue;
 			if (first === undefined) {
 				first = object;

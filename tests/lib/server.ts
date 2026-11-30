@@ -283,11 +283,23 @@ export async function refuseOtherCopy(url: string, root = REPO_ROOT): Promise<vo
 }
 
 /**
+ * The settings of the real-browser runner's dev server (see vite.config.ts): it tells the browser
+ * to keep no copy of the files that Vite serves, so that each import downloads its module in full,
+ * and it logs each answer into the runs folder.
+ */
+export const REAL_BROWSER_SERVER = { NULL3D_BROWSER_CACHE: '0', NULL3D_REQUEST_LOG: '1' };
+
+/**
  * Starts the dev server, or reuses one that already runs and serves this copy of the repository,
  * and waits until it answers. It serves HTTPS unless `https` is false, which is the caller's
- * explicit opt-out for a loopback-only server.
+ * explicit opt-out for a loopback-only server. `env` adds settings to a server that this call
+ * starts; a server that already runs keeps its own.
  */
-export async function startServer(https = true, probe?: string): Promise<DevServer> {
+export async function startServer(
+	https = true,
+	probe?: string,
+	env: Record<string, string> = {},
+): Promise<DevServer> {
 	refuseInQuietWindow('The dev server');
 	const url = https
 		? `https://${localHostName()}.local:${HTTPS_PORT}`
@@ -300,7 +312,7 @@ export async function startServer(https = true, probe?: string): Promise<DevServ
 	return spawnServer(
 		REPO_ROOT,
 		[],
-		{ NULL3D_HTTPS: https ? '1' : '0' },
+		{ ...env, NULL3D_HTTPS: https ? '1' : '0' },
 		url,
 		selfUrl,
 		probe ?? DEV_PROBE,

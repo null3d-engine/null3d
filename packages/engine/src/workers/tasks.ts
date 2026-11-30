@@ -8,17 +8,22 @@
 import { TaskLoadError } from '../shared/task-load-error';
 import { moduleKey } from '../shared/task-modules';
 
-/** A request of the loader. */
-export interface TaskRequest {
-	id: number;
-	/** The task's name. */
-	task: string;
-	/** The address of the task's module, for a task that the engine does not hold. */
-	script?: string;
-	/** Compiled modules that this worker has not had before, by key. */
-	modules?: [string, WebAssembly.Module][];
-	input: unknown;
-}
+/**
+ * A request of the loader: the task's number, its name, its input, the address of its module for a
+ * task that the engine does not hold, and the compiled modules that this worker has not had before,
+ * by key. Requests and answers are arrays, not objects. A worker receives a copy of each message, and
+ * V8 gives a copied object a hidden class that it reaches by transitions it holds weakly. A full
+ * garbage collection with no such object alive frees the class, and V8 discards every optimized
+ * function that read it, so the code that handles each frame's tasks would compile again after every
+ * collection. V8 holds an array's hidden class for the life of the page.
+ */
+export type TaskRequest = [
+	id: number,
+	task: string,
+	input: unknown,
+	script: string | undefined,
+	modules: [string, WebAssembly.Module][] | undefined,
+];
 
 /**
  * Where a task failed: loading its module or its WebAssembly, or running it.
@@ -27,10 +32,13 @@ export interface TaskRequest {
  */
 export type TaskStage = 'load' | 'run';
 
-/** An answer: the task's output, or where and why it failed. */
+/**
+ * An answer, an array as a request is: the task's number and its output, or the task's number, no
+ * output, and where and why it failed.
+ */
 export type TaskAnswer =
-	| { id: number; output: unknown }
-	| { id: number; failed: { stage: TaskStage; message: string } };
+	| [id: number, output: unknown]
+	| [id: number, output: undefined, stage: TaskStage, message: string];
 
 /**
  * A task's module, which the worker imports at the address that the task names. The module keeps
@@ -71,33 +79,47 @@ export interface TaskSource {
 	postMessage(message: TaskAnswer, transfer: Transferable[]): void;
 }
 
+/** What a worker that serves tasks waits on: `whenIdle` resolves once `idle` holds. */
+export interface TaskServer {
+	whenIdle(idle: () => boolean): Promise<void>;
+}
+
 /**
  * Serves the loader's tasks from `source`, and calls `finished` after each one. `whenIdle` resolves
  * once `idle` holds, checked after each task: a job worker waits there until it has run every task
  * that it was called for.
  */
-export function serveTasks(
-	source: TaskSource,
-	finished: () => void = () => {},
-): { whenIdle(idle: () => boolean): Promise<void> } {
+export function serveTasks(source: TaskSource, finished: () => void = () => {}): TaskServer {
 	const modules = new Map<string, WebAssembly.Module>();
 	const loaded = new Map<string, Promise<TaskModule>>();
 	let waiters: (() => void)[] = [];
-	const wasmOf = (script: string | undefined) => (name: string) => {
-		const module = modules.get(moduleKey(script, name));
-		if (!module) throw new TaskLoadError(`the loader sent no ${name} module`);
-		return module;
+	// One getter of compiled modules for each task module, kept for the worker's life. A task's
+	// `run` often calls it on its first call alone, and the browser's optimized code of `run` checks
+	// the function that call reached. A getter made for each call would die at the next full
+	// garbage collection, and take that optimized code with it.
+	const getters = new Map<string | undefined, (name: string) => WebAssembly.Module>();
+	const wasmOf = (script: string | undefined) => {
+		let getter = getters.get(script);
+		if (!getter) {
+			getter = (name: string) => {
+				const module = modules.get(moduleKey(script, name));
+				if (!module) throw new TaskLoadError(`the loader sent no ${name} module`);
+				return module;
+			};
+			getters.set(script, getter);
+		}
+		return getter;
 	};
-	const load = (request: TaskRequest): Promise<TaskModule> => {
-		const key = request.script ?? request.task;
+	const load = (task: string, script: string | undefined): Promise<TaskModule> => {
+		const key = script ?? task;
 		let module = loaded.get(key);
 		if (!module) {
-			const engineTask = ENGINE_TASKS[request.task];
-			module = request.script
-				? (import(/* @vite-ignore */ request.script) as Promise<TaskModule>)
+			const engineTask = ENGINE_TASKS[task];
+			module = script
+				? (import(/* @vite-ignore */ script) as Promise<TaskModule>)
 				: engineTask
 					? engineTask()
-					: Promise.reject(new TaskLoadError(`the engine has no task ${request.task}`));
+					: Promise.reject(new TaskLoadError(`the engine has no task ${task}`));
 			// A module that did not load lets the next request try again.
 			module.catch(() => loaded.delete(key));
 			loaded.set(key, module);
@@ -105,17 +127,20 @@ export function serveTasks(
 		return module;
 	};
 	const run = async (request: TaskRequest) => {
-		for (const [key, module] of request.modules ?? []) modules.set(key, module);
+		const id = request[0];
+		const script = request[3];
+		const added = request[4];
+		if (added) for (const [key, module] of added) modules.set(key, module);
 		let stage: TaskStage = 'load';
 		try {
-			const task = await load(request);
+			const task = await load(request[1], script);
 			stage = 'run';
-			const { output, transfer = [] } = await task.run(request.input, wasmOf(request.script));
-			source.postMessage({ id: request.id, output }, transfer);
+			const { output, transfer = [] } = await task.run(request[2], wasmOf(script));
+			source.postMessage([id, output], transfer);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			if (error instanceof Error && error.name === 'TaskLoadError') stage = 'load';
-			source.postMessage({ id: request.id, failed: { stage, message } }, []);
+			source.postMessage([id, undefined, stage, message], []);
 		} finally {
 			finished();
 			const woken = waiters;

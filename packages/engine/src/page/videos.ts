@@ -283,7 +283,7 @@ export class PageVideos {
 				}
 				item.lastTime = time;
 				item.lastSent = now;
-				this.post(VIDEO_FRAME, { name: item.name, image } satisfies VideoFrameMessage, [image]);
+				this.post(VIDEO_FRAME, [item.name, image] satisfies VideoFrameMessage, [image]);
 			},
 			(error: unknown) => {
 				item.decoding = false;

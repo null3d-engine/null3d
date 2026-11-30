@@ -37,7 +37,7 @@ function jobPort(output?: string): MessagePort {
 	channels.push(channel);
 	if (output !== undefined)
 		channel.port1.onmessage = (event: MessageEvent<TaskRequest>) =>
-			channel.port1.postMessage({ id: event.data.id, output } satisfies TaskAnswer);
+			channel.port1.postMessage([event.data[0], output] satisfies TaskAnswer);
 	return channel.port2;
 }
 
@@ -301,11 +301,11 @@ describe('two copies of the loader in one thread', () => {
 		const channel = new MessageChannel();
 		channels.push(channel);
 		channel.port1.onmessage = (event: MessageEvent<TaskRequest>) => {
-			const { id, input } = event.data;
+			const [id, , input] = event.data;
 			channel.port1.postMessage(
 				(input === 'fail'
-					? { id, failed: { stage: 'run', message: 'the task threw' } }
-					: { id, output: input }) satisfies TaskAnswer,
+					? [id, undefined, 'run', 'the task threw']
+					: [id, input]) satisfies TaskAnswer,
 			);
 		};
 		return channel.port2;
@@ -369,10 +369,10 @@ describe('the public task hook', () => {
 		const channel = new MessageChannel();
 		channels.push(channel);
 		channel.port1.onmessage = (event: MessageEvent<TaskRequest>) => {
-			const { id, input } = event.data;
+			const [id, , input] = event.data;
 			const view = (input as { view?: Int32Array }).view;
 			if (view) Atomics.store(view, 0, written);
-			channel.port1.postMessage({ id, output } satisfies TaskAnswer);
+			channel.port1.postMessage([id, output] satisfies TaskAnswer);
 		};
 		return channel.port2;
 	}
@@ -400,10 +400,12 @@ describe('the public task hook', () => {
 		const channel = new MessageChannel();
 		channels.push(channel);
 		channel.port1.onmessage = (event: MessageEvent<TaskRequest>) =>
-			channel.port1.postMessage({
-				id: event.data.id,
-				failed: { stage: 'run', message: 'the sort ran out of room' },
-			} satisfies TaskAnswer);
+			channel.port1.postMessage([
+				event.data[0],
+				undefined,
+				'run',
+				'the sort ran out of room',
+			] satisfies TaskAnswer);
 		hostFor(channel.port2);
 		const failure = await runTask({ name: 'probe' }, 0).catch((thrown: unknown) => thrown);
 		expect(failure).toBeInstanceOf(TaskFailure);
@@ -435,7 +437,7 @@ describe('the public task hook', () => {
 			`data:text/javascript,export function run(input, wasm) { return { output: wasm("shared")/*${tag}*/ }; }`;
 		const send = async (script: string, modules?: [string, WebAssembly.Module][]) => {
 			const done = answered();
-			const request = { id: answers.length + 1, task: script, script, modules };
+			const request: TaskRequest = [answers.length + 1, script, undefined, script, modules];
 			source.onmessage?.({ data: request } as MessageEvent<TaskRequest>);
 			await done;
 		};
@@ -447,11 +449,45 @@ describe('the public task hook', () => {
 		await send(second, [[moduleKey(second, 'shared'), EMPTY_MODULE]]);
 		// A later task of the first module gets its file again, with none sent this time.
 		await send(first);
-		expect(answers.map((answer) => ('output' in answer ? answer.output : undefined))).toEqual([
+		expect(answers.map((answer) => answer[1])).toEqual([
 			moduleOfFirst,
 			EMPTY_MODULE,
 			moduleOfFirst,
 		]);
+	});
+});
+
+describe("a worker's task server", () => {
+	test('hands every run of a task module the same module getter, which a full collection leaves alive', async () => {
+		const answers: TaskAnswer[] = [];
+		let woken = () => {};
+		const source = {
+			onmessage: null as ((event: MessageEvent<TaskRequest>) => unknown) | null,
+			postMessage(answer: TaskAnswer) {
+				answers.push(answer);
+				woken();
+			},
+		};
+		serveTasks(source);
+		// Each module answers with the getter that its run was handed.
+		const task = (tag: string) =>
+			`data:text/javascript,export function run(input, wasm) { return { output: wasm }; }/*${tag}*/`;
+		const send = async (script: string) => {
+			const done = new Promise<void>((resolve) => (woken = resolve));
+			const request: TaskRequest = [answers.length + 1, script, undefined, script, undefined];
+			source.onmessage?.({ data: request } as MessageEvent<TaskRequest>);
+			await done;
+		};
+		const first = task('getter-a');
+		const second = task('getter-b');
+		await send(first);
+		await send(first);
+		await send(second);
+		const getters = answers.map((answer) => answer[1]);
+		expect(typeof getters[0]).toBe('function');
+		expect(getters[1]).toBe(getters[0]);
+		// Another module has a getter of its own, which reads that module's files.
+		expect(getters[2]).not.toBe(getters[0]);
 	});
 });
 

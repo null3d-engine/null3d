@@ -283,6 +283,27 @@ describe('frame records', () => {
 		expect(sums.sums[SUM_INTERVAL_MS]).toBe(0);
 	});
 
+	it('count a record whose interval reaches the span apart from the sums', () => {
+		const buffer = createMetricsBuffer(false, 0);
+		const completion = new FrameRecorder(buffer, Role.Completion);
+		const sums = new RingSums(buffer, Role.Completion, false, -1, false, 500);
+		for (const [frame, interval, busy] of [
+			[1, 16, 4],
+			[2, 900, 2100],
+			[3, 20, 5],
+		] as const) {
+			completion.begin(frame);
+			completion.interval(interval);
+			completion.commit(busy);
+		}
+		sums.add();
+		// The frame that spanned a gap keeps its busy time in the longest only.
+		expect([...sums.sums]).toEqual([2, 9, 2100, 36]);
+		expect(sums.spans).toBe(1);
+		sums.clear();
+		expect(sums.spans).toBe(0);
+	});
+
 	it('sum each phase and counter of a window with detail', () => {
 		const buffer = createMetricsBuffer(false, 0);
 		const render = new FrameRecorder(buffer, Role.Render);

@@ -770,6 +770,38 @@ fn sorting_blended_objects_allocates_nothing() {
     }
 }
 
+/// Records warm-up frames of a still camera over still blended rows, then frames in which nothing
+/// changes, so each frame compares the rows and writes no instances. Returns what those frames
+/// allocated.
+fn still_sorted_allocations<B: FrameBuilder>(mut world: World<B>) -> u64 {
+    let _blended = add_scene(&mut world);
+    world.record(true);
+    for _ in 0..8 {
+        world.frame += 1;
+        world.record(false);
+    }
+    CountingAllocator::arm();
+    for _ in 0..40 {
+        world.frame += 1;
+        world.record(false);
+    }
+    CountingAllocator::disarm()
+}
+
+#[test]
+fn a_still_transparent_pass_allocates_nothing() {
+    let _only = CountingAllocator::exclusive();
+    CountingAllocator::track_this_thread();
+    assert_eq!(still_sorted_allocations(World::new()), 0, "WebGPU");
+    for multi_draw in [true, false] {
+        assert_eq!(
+            still_sorted_allocations(webgl2_world(multi_draw)),
+            0,
+            "WebGL2, multi-draw {multi_draw}"
+        );
+    }
+}
+
 #[test]
 fn culling_by_grid_cell_allocates_nothing_in_steady_frames() {
     let _only = CountingAllocator::exclusive();

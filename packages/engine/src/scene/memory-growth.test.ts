@@ -64,6 +64,41 @@ function growingCore() {
 	return { core, scene, materials, textures, floats, growths: () => growths };
 }
 
+/**
+ * The paths from `root` to each typed array that views `buffer`, over the own fields of the objects
+ * it reaches and the entries of their arrays, maps, sets and weak references. Getters do not run,
+ * so the walk makes no view itself.
+ */
+function viewsOf(root: object, buffer: ArrayBufferLike): string[] {
+	const found: string[] = [];
+	const seen = new Set<unknown>();
+	const walk = (value: unknown, path: string): void => {
+		if (value === null || typeof value !== 'object' || seen.has(value)) return;
+		seen.add(value);
+		if (ArrayBuffer.isView(value)) {
+			if (value.buffer === buffer) found.push(path);
+			return;
+		}
+		if (value instanceof WebAssembly.Memory) return;
+		if (value instanceof WeakRef) {
+			walk(value.deref(), `${path}.deref()`);
+			return;
+		}
+		if (value instanceof Map) {
+			for (const [key, entry] of value) {
+				walk(key, `${path}.key`);
+				walk(entry, `${path}.get(${String(key)})`);
+			}
+		} else if (value instanceof Set) for (const entry of value) walk(entry, `${path}.entry`);
+		for (const key of Reflect.ownKeys(value)) {
+			const field = Object.getOwnPropertyDescriptor(value, key);
+			if (field && 'value' in field) walk(field.value, `${path}.${String(key)}`);
+		}
+	};
+	walk(root, 'scene');
+	return found;
+}
+
 /** A mesh the fake core never needs to know. */
 const box = (core: CoreMemory) =>
 	({ id: 1, radius: 1, center: [0, 0, 0], core, drawnWith() {} }) as unknown as MeshGeometry;
@@ -211,5 +246,20 @@ describe('views that objects keep', () => {
 		expect(kept().length).toBe(0);
 		expect(flock.positions.buffer).toBe(core.memory.buffer);
 		expect(floats(AT.batch + C.BATCH_FIELD_POSITIONS * 64, 3)).toEqual([1, 2, 3]);
+	});
+
+	test('of the scene and everything that it reaches keep no old buffer once a call grew it', () => {
+		const { core, scene } = growingCore();
+		const material = new Materials(core).unlit();
+		scene.createInstances(box(core), ROWS, { material });
+		scene.createMesh({ mesh: box(core), material });
+		// The development checks read the scene's arrays and the batch's rows, as the runner's
+		// checks do before the transform and batch updates of each frame.
+		scene.unmarkedWrites?.check();
+		scene.unmarkedRows?.check();
+		const before = core.memory.buffer;
+		scene.createPointLight({ range: 5 });
+		expect(core.memory.buffer).not.toBe(before);
+		expect(viewsOf(scene, before)).toEqual([]);
 	});
 });

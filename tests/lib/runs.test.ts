@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { IMAGE_RUNS } from '../image/manifest.ts';
 import { PRECISION } from '../pages/lib/depth-precision.ts';
+import { exportsName, SKETCH_IMPORTED_AGAIN, WORKER_NOT_LOADED } from '../pages/lib/load-faults.ts';
 import { HEARTBEAT_NAME, MOST_TIME_SHARE } from '../pages/lib/runner-rules.ts';
 import { inShaderSet, type ShaderSet, variantInShaderSet } from '../pages/lib/shader-list.ts';
 import {
@@ -56,6 +57,7 @@ import {
 	handovers,
 	type ItemResult,
 	inLanes,
+	loadFaults,
 	moduleNote,
 	PAGES_PER_TAB,
 	type Plan,
@@ -379,18 +381,18 @@ describe('waitForRunners', () => {
 				'E1405: the job 2 worker did not start: RuntimeError: unreachable',
 			]),
 		).toBe(false);
-		expect(unloadedModule([module])).toBe(
-			'http://localhost:5173/packages/engine/dist/wasm/threaded/null3d.js',
-		);
-		expect(unloadedModule([script])).toBe(
-			'http://localhost:5173/packages/engine/src/workers/render-worker.ts',
-		);
-		expect(unloadedModule([job])).toBe(
-			'http://localhost:5173/packages/engine/dist/wasm/threaded/null3d.js',
-		);
-		expect(unloadedModule([jobScript])).toBe(
-			'http://localhost:5173/packages/engine/src/workers/job-worker.ts',
-		);
+		expect(unloadedModule([module])).toEqual({
+			url: 'http://localhost:5173/packages/engine/dist/wasm/threaded/null3d.js',
+		});
+		expect(unloadedModule([script])).toEqual({
+			url: 'http://localhost:5173/packages/engine/src/workers/render-worker.ts',
+		});
+		expect(unloadedModule([job])).toEqual({
+			url: 'http://localhost:5173/packages/engine/dist/wasm/threaded/null3d.js',
+		});
+		expect(unloadedModule([jobScript])).toEqual({
+			url: 'http://localhost:5173/packages/engine/src/workers/job-worker.ts',
+		});
 	});
 
 	it('runs a page once more in a new runner page on iOS, whatever the browser is called', () => {
@@ -436,22 +438,116 @@ describe('waitForRunners', () => {
 		try {
 			const url = `http://localhost:${server.port}/sketch.ts`;
 			const failure = `E1410: the sketch module ${url} did not load: Importing a module script failed. Pass the sketch as new URL('./sketch.ts', import.meta.url)`;
-			expect(unloadedModule(['another problem', failure])).toBe(url);
+			expect(unloadedModule(['another problem', failure])).toEqual({ url });
 			expect(unloadedModule(['E1302: the render worker lost its GPU'])).toBeUndefined();
-			expect(await moduleNote(url)).toMatch(
+			expect(await moduleNote({ url })).toMatch(
 				new RegExp(
 					`^module import failed: ${url}\\. The test server now answers 200 with 0\\.25 MB in \\d+ ms$`,
 				),
 			);
-			expect(await moduleNote(`http://localhost:${server.port}/missing.ts`)).toContain(
+			expect(await moduleNote({ url: `http://localhost:${server.port}/missing.ts` })).toContain(
 				'answers 404',
 			);
 		} finally {
 			server.stop(true);
 		}
-		expect(await moduleNote('http://localhost:1/sketch.ts')).toContain(
+		expect(await moduleNote({ url: 'http://localhost:1/sketch.ts' })).toContain(
 			'The test server does not send it now either',
 		);
+	});
+
+	it('names the module that a thread read without an export, and whether the server has it', async () => {
+		// The module as Vite serves it: compiled TypeScript with a source map after the code.
+		const refresh =
+			'export function snapMeanInterval(sum, count) {\n\treturn 1;\n}\nexport class RefreshMeter {\n}\n//# sourceMappingURL=data:application/json;base64,e30=\n';
+		const server = Bun.serve({
+			port: 0,
+			fetch: (request) =>
+				new Response(new URL(request.url).pathname === '/refresh.ts' ? refresh : ''),
+		});
+		try {
+			const url = `http://localhost:${server.port}/refresh.ts`;
+			const sketch = `http://localhost:${server.port}/sketch.ts?model=ktx2&lang.ts`;
+			// Firefox names the module by its address, inside the error of the code that imported it.
+			const e1410 = `E1410: the sketch module ${sketch} did not load: The requested module '${url}' doesn't provide an export named: 'RefreshMeter'. Pass the sketch as new URL('./sketch.ts', import.meta.url)`;
+			expect(unloadedModule([e1410])).toEqual({ url, missingExport: 'RefreshMeter' });
+			const e1406 = `E1406: the KTX2 transcoder did not load for assets.loadGltf(): The requested module '${url}' doesn't provide an export named: 'snapMeanInterval'. Check that the host serves every file`;
+			expect(unloadedModule([e1406])).toEqual({ url, missingExport: 'snapMeanInterval' });
+			// Chrome names the module as its importer wrote it, which the runner cannot fetch.
+			expect(
+				unloadedModule([
+					"E1406: the KTX2 transcoder did not load: The requested module './refresh.ts' does not provide an export named 'RefreshMeter'",
+				]),
+			).toBeUndefined();
+			expect(await moduleNote({ url, missingExport: 'RefreshMeter' })).toMatch(
+				new RegExp(
+					`^module ${url} reached a thread without its export RefreshMeter\\. The test server now answers 200 with 0\\.00 MB in \\d+ ms, and its text has the export$`,
+				),
+			);
+			expect(await moduleNote({ url, missingExport: 'RefreshRate' })).toEndWith(
+				'and its text lacks the export',
+			);
+			// An empty answer has none of the module's exports.
+			const empty = await moduleNote({
+				url: `http://localhost:${server.port}/empty.ts`,
+				missingExport: 'RefreshMeter',
+			});
+			expect(empty).toContain('answers 200 with 0.00 MB');
+			expect(empty).toEndWith('and its text lacks the export');
+		} finally {
+			server.stop(true);
+		}
+	});
+
+	it('reads which exports a module has, as the dev server sends it', () => {
+		expect(exportsName('export class RefreshMeter {}', 'RefreshMeter')).toBe(true);
+		expect(exportsName('export async function load() {}', 'load')).toBe(true);
+		expect(exportsName('export function* steps() {}', 'steps')).toBe(true);
+		expect(exportsName('export const BLOCK = 4;', 'BLOCK')).toBe(true);
+		expect(
+			exportsName('const a = 1, b = 2;\nexport { a, b as ktx2TooLarge };', 'ktx2TooLarge'),
+		).toBe(true);
+		expect(exportsName('export { RefreshMeter };', 'RefreshMeter')).toBe(true);
+		// An entry renamed on export exports the name after `as`, not the local one.
+		expect(exportsName('export { RefreshMeter as Meter };', 'RefreshMeter')).toBe(false);
+		expect(exportsName('export { RefreshMeter as Meter };', 'Meter')).toBe(true);
+		// A longer name that starts with the export's name is another export.
+		expect(exportsName('export class RefreshMeterSet {}', 'RefreshMeter')).toBe(false);
+		expect(exportsName('class RefreshMeter {}', 'RefreshMeter')).toBe(false);
+		expect(exportsName('', 'RefreshMeter')).toBe(false);
+		expect(exportsName('export const $scale = 1;', '$scale')).toBe(true);
+	});
+
+	it("lists the steps of a page's trail where a module did not load at first", () => {
+		const again = `the sketch module http://localhost:5173/sketch.ts did not load (Importing a module script failed.), ${SKETCH_IMPORTED_AGAIN}`;
+		// A pipelined page: the workers' faults, and the sketch worker's progress step for its second
+		// import. The worker's own console never reaches the page's trail.
+		const pipelined = [
+			'251 ms null3d-sketch: started',
+			`716 ms null3d-render: ${WORKER_NOT_LOADED}; 2 workers running, 1 stopped`,
+			'717 ms console.warn: null3D: the render worker did not load its script, so the engine started a second copy.',
+			`900 ms null3d-job-0: ${WORKER_NOT_LOADED}; 3 workers running, 2 stopped`,
+			`1077 ms null3d-sketch: progress (${again})`,
+		];
+		expect(loadFaults({ ok: true, trail: pipelined })).toEqual([
+			`716 ms null3d-render: ${WORKER_NOT_LOADED}`,
+			`900 ms null3d-job-0: ${WORKER_NOT_LOADED}`,
+			`1077 ms null3d-sketch: progress (${again})`,
+		]);
+		// A sketch on the page's thread: the engine's console warning is the only record.
+		const onPage = ['120 ms render: started', `640 ms console.warn: null3D: ${again}`];
+		expect(loadFaults({ ok: true, trail: onPage })).toEqual([
+			`640 ms console.warn: null3D: ${again}`,
+		]);
+		expect(loadFaults({ ok: true })).toEqual([]);
+		expect(loadFaults({ ok: true, trail: ['10 ms page: started'] })).toEqual([]);
+		// The words come from the engine's sketch loader, which must still write them.
+		expect(
+			readFileSync(
+				join(import.meta.dir, '../../packages/engine/src/sketch/define-sketch.ts'),
+				'utf8',
+			),
+		).toContain(SKETCH_IMPORTED_AGAIN);
 	});
 
 	it('ends the turn of a runner whose handover found no new runner page', () =>

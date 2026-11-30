@@ -3,7 +3,8 @@
 // rough sphere. The sky layer light sketch draws both spheres under a sky with no light of its own,
 // installs a green layer, and later removes it. This test reads the spheres' colors in every capture
 // and checks that each shows the layer, that each loses it, and that neither shows it while the
-// other does not beyond the frames that the copy's wait on the light allows.
+// other does not beyond the frames that the copy's wait on the light allows. A failure prints the
+// start's preset and path, what the sketch drew with, and every capture of both places and the sky.
 import { expect, test } from '@playwright/test';
 import { pageResultWhileProgressing } from '../lib/page-result.ts';
 
@@ -12,6 +13,8 @@ interface Capture {
 	frame: number;
 	mirror: number[];
 	rough: number[];
+	engineFrame: number;
+	sky: number[];
 }
 
 /** The stretch of the captures with no layer, with one, and after it was removed. */
@@ -73,17 +76,30 @@ for (const gpu of Object.keys(TIERS) as (keyof typeof TIERS)[])
 			error?: string;
 			tier: string;
 			frames: Capture[];
+			start: Record<string, unknown>;
+			states: string[];
 		}>(page, STALL_MS);
 		expect(result.error).toBeUndefined();
 		expect(result.tier).toBe(TIERS[gpu]);
 		const { frames } = result;
-		const report = (stretch: number, place: 'mirror' | 'rough') => {
-			const line = frames
+		// Every capture of a stretch: its number, the engine's frame, each place's green and the
+		// sky's color, so a failure shows whether frames moved and whether the layer drew at all.
+		const rgb = (color: number[]) => color.map((c) => c.toFixed(0)).join(',');
+		const report = (stretch: number) =>
+			`stretch ${stretch}: ${frames
 				.filter((frame) => frame.stretch === stretch)
-				.map((frame) => `${frame.frame}:${green(frame[place]).toFixed(1)}`)
-				.join(' ');
-			return `${place} ${line}`;
-		};
+				.map(
+					(frame) =>
+						`${frame.frame}@${frame.engineFrame} mirror ${green(frame.mirror).toFixed(1)} rough ${green(frame.rough).toFixed(1)} sky ${rgb(frame.sky)}`,
+				)
+				.join('; ')}`;
+		const detail = [
+			`start ${JSON.stringify(result.start)}`,
+			...result.states,
+			report(BEFORE),
+			report(WITH),
+			report(AFTER),
+		].join('\n');
 		const places = ['mirror', 'rough'] as const;
 		const greens: Record<(typeof places)[number], [number, number, number]> = {
 			mirror: [0, 0, 0],
@@ -94,7 +110,7 @@ for (const gpu of Object.keys(TIERS) as (keyof typeof TIERS)[])
 			const withLayer = green(settled(frames, WITH, place));
 			const after = green(settled(frames, AFTER, place));
 			greens[place] = [before, withLayer, after];
-			const text = `${report(BEFORE, place)} | ${report(WITH, place)} | ${report(AFTER, place)}`;
+			const text = `${place}\n${detail}`;
 			// The layer's green shows, and it goes again: both places take it and lose it.
 			expect(withLayer - before, text).toBeGreaterThan(CHANGE);
 			expect(Math.abs(after - before), text).toBeLessThanOrEqual(STEADY);
@@ -117,8 +133,12 @@ for (const gpu of Object.keys(TIERS) as (keyof typeof TIERS)[])
 			mirror: crossing(frames, 'mirror', greens.mirror[0], greens.mirror[1]),
 			rough: crossing(frames, 'rough', greens.rough[0], greens.rough[1]),
 		};
-		expect(crossed.mirror, JSON.stringify(greens)).toBeGreaterThanOrEqual(0);
-		expect(crossed.rough, JSON.stringify(greens)).toBeGreaterThanOrEqual(0);
-		expect(crossed.rough, JSON.stringify(crossed)).toBeLessThanOrEqual(crossed.mirror + 1);
-		expect(crossed.mirror, JSON.stringify(crossed)).toBeLessThanOrEqual(crossed.rough + LEAD);
+		expect(crossed.mirror, `${JSON.stringify(greens)}\n${detail}`).toBeGreaterThanOrEqual(0);
+		expect(crossed.rough, `${JSON.stringify(greens)}\n${detail}`).toBeGreaterThanOrEqual(0);
+		expect(crossed.rough, `${JSON.stringify(crossed)}\n${detail}`).toBeLessThanOrEqual(
+			crossed.mirror + 1,
+		);
+		expect(crossed.mirror, `${JSON.stringify(crossed)}\n${detail}`).toBeLessThanOrEqual(
+			crossed.rough + LEAD,
+		);
 	});

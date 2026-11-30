@@ -2716,7 +2716,7 @@ async function startEngine(
 	/** Sends the sketch a message, here where the page runs it, or through its worker. */
 	const sendToSketch = (name: string, data: unknown, transfer: Transferable[] = []) => {
 		if (localRunner) localRunner.receive(name, data);
-		else threads?.sketch?.send({ type: 'post', name, data }, transfer);
+		else threads?.sketch?.send(['post', name, data], transfer);
 	};
 	// The sketch asks for a video's frames from its setup, before the page registers the video, so
 	// the calls wait for the code and then run in the order that the page and the sketch made them.
@@ -3222,7 +3222,8 @@ async function startEngine(
 		if (DEV && options.input === false) Atomics.store(slots, Slot.InputOff, 1);
 		stopPreferences = watchPreferences(slots);
 		// A worker that draws holds its frames to the display's rate, which only the page can measure.
-		stopDisplay = renderThread !== 'main' && hold === undefined ? watchDisplay(slots) : undefined;
+		stopDisplay =
+			renderThread !== 'main' && hold === undefined ? watchDisplay(slots, metrics) : undefined;
 
 		let userPaused = false;
 		let detached = false;

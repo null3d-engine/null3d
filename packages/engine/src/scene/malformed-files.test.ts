@@ -251,26 +251,28 @@ describe('malformed KTX2 files', () => {
 		const transcode = async (file: Uint8Array): Promise<TaskAnswer | undefined> => {
 			const header = readKtx2Header(file);
 			const format = header.codec === 'uastc-hdr' ? 'cTFRGB_9E5' : 'cTFRGBA32';
-			const request: TaskRequest = {
-				id: ++id,
-				task: 'ktx2',
-				...(id === 1 && { modules: [['basis', module]] }),
-				input: {
+			const sent = ++id;
+			const request: TaskRequest = [
+				sent,
+				'ktx2',
+				{
 					file: file.slice().buffer,
 					format,
 					levels: header.levels,
 					layers: header.layers,
 					maxSize: 4096,
 				},
-			};
+				undefined,
+				sent === 1 ? [['basis', module]] : undefined,
+			];
 			source.onmessage?.(new MessageEvent('message', { data: request }));
-			await tasks.whenIdle(() => answers.some((answer) => answer.id === request.id));
-			return answers.find((answer) => answer.id === request.id);
+			await tasks.whenIdle(() => answers.some((answer) => answer[0] === sent));
+			return answers.find((answer) => answer[0] === sent);
 		};
 		const good = new Uint8Array(readFileSync(join(ASSETS, 'textures/quarters-uastc.ktx2')));
 		const goodBytes = transcodedBytes('rgba8unorm', 64, 64, readKtx2Header(good).levels, 1);
 		const outputBytes = (answer: TaskAnswer | undefined) =>
-			(answer as { output?: ArrayBuffer }).output?.byteLength;
+			(answer?.[1] as ArrayBuffer | undefined)?.byteLength;
 		expect(outputBytes(await transcode(good))).toBe(goodBytes);
 		let failed = 0;
 		for (const path of KTX2_FILES) {
@@ -281,9 +283,9 @@ describe('malformed KTX2 files', () => {
 				const header = headerOutcome(changed, `change ${k} of ${path}`);
 				if (!header) continue;
 				const answer = await transcode(changed);
-				if ('failed' in (answer ?? {})) {
+				if (answer?.length === 4) {
 					failed++;
-					expect((answer as { failed: { stage: string } }).failed.stage).toBe('run');
+					expect(answer[2]).toBe('run');
 				} else {
 					const format = header.codec === 'uastc-hdr' ? 'rgb9e5ufloat' : 'rgba8unorm';
 					const promised = transcodedBytes(

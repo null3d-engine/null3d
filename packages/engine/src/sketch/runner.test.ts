@@ -690,6 +690,33 @@ describe('SketchRunner', () => {
 		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA]]);
 	});
 
+	it("keeps the HDR color that an effect moved an 8-bit start to when the check lowers the preset to FXAA's", async () => {
+		const { runner, context, calls } = await start(
+			({ quality }) => {
+				quality.set({ subsurfaceSamples: 11 });
+				return {};
+			},
+			undefined,
+			{
+				device: {
+					sceneColor: FORMAT_CANVAS,
+					antialias: C.ANTIALIAS_MSAA,
+					effectsSceneColor: FORMAT_RGBA16_FLOAT,
+					effectsAntialias: C.ANTIALIAS_FXAA,
+				},
+			},
+		);
+		const moves = () => calls.filter((call) => call[0] === 'setCanvasOutput');
+		runner.step(0);
+		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA]]);
+		const quality = context.quality as unknown as { lower(): Promise<void> };
+		await quality.lower();
+		expect(context.quality.settings.antialias).toBe('fxaa');
+		runner.step(1000 / 60);
+		runner.step(2000 / 60);
+		expect(moves()).toEqual([['setCanvasOutput', FORMAT_RGBA16_FLOAT, C.ANTIALIAS_FXAA]]);
+	});
+
 	it('moves an 8-bit device to HDR color for the subsurface blur only once the page or the sketch gives it taps', async () => {
 		const eightBit = { sceneColor: FORMAT_CANVAS, antialias: C.ANTIALIAS_MSAA };
 		const high: QualityStart = { ...MEDIUM, preset: 'high', settings: presetSettings('high') };
@@ -1177,6 +1204,23 @@ describe("SketchRunner and the sketch's first frame", () => {
 			await settle();
 			expect(reached).toBe(true);
 		}
+	});
+
+	it("keeps engine.firstFrame's resolver after it resolved, so the frame step's code that checks it stays", async () => {
+		const { runner, context, metrics } = await start(() => ({}));
+		const resolver = () => (runner as unknown as { firstFrameResolve: unknown }).firstFrameResolve;
+		const armed = resolver();
+		expect(typeof armed).toBe('function');
+		let reached = 0;
+		void context.engine.firstFrame.then(() => {
+			reached++;
+		});
+		new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+		runner.step(16);
+		runner.step(32);
+		await settle();
+		expect(reached).toBe(1);
+		expect(resolver()).toBe(armed);
 	});
 
 	it('hold mode resolves engine.firstFrame once the held frame is stepped, never during the setup', async () => {

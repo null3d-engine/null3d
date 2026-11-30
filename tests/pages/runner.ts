@@ -234,10 +234,17 @@ class RunReport {
 
 const report = new RunReport();
 
+/**
+ * Stores a result or record of this runner page in the run. The request goes at high priority: a
+ * browser sends only a few requests to one server at a time and queues the rest, and a page under
+ * test can queue hundreds of module downloads. A heartbeat queued behind them would reach the
+ * server late, and the runner tool would count a working page as stopped.
+ */
 async function post(run: string, name: string, body: unknown): Promise<void> {
 	const response = await patientFetch(`/__null3d/runs/${run}/${runner}/${name}?page=${pageId}`, {
 		method: 'POST',
 		body: JSON.stringify(body),
+		priority: 'high',
 	});
 	stopIfRefused(response.status);
 	if (!response.ok) throw new Error(`the dev server refused ${name}: ${response.status}`);
