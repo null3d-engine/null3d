@@ -321,6 +321,10 @@ When the browser takes the GPU away, the engine starts a new device and uploads 
 
 The `keepTextureCopies` option of `createEngine` turns that on or off on any device ([Page API](engine.md#options)). Keeping the copies costs about one more copy of each image in memory. Where the engine keeps no copy, a texture whose texels it released draws without its map until the texture gets an update.
 
+## Related pages
+
+- [The cookbook](../cookbook/index.md#screens-in-the-world): a recipe that refreshes an `OffscreenCanvas` texture.
+
 ## API reference
 
 [The API reference](reference/textures.md) lists every export of this page with its type and description. The engine's doc comments make it.

@@ -969,7 +969,7 @@
 		"source": "reference",
 		"images": ["webgpu/demo-picking.png"],
 		"alt": "Six pieces on a plinth in a dark gallery, with the red cube outlined after a click.",
-		"caption": "The picking demo.",
+		"caption": "The [picking demo](https://github.com/null3d-engine/null3d/tree/main/examples/picking).",
 		"files": [
 			"examples/picking/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-picking.png"
@@ -1002,7 +1002,7 @@
 		"source": "reference",
 		"images": ["webgpu/demo-time-of-day.png"],
 		"alt": "A lighthouse island at sunset with the sun on the horizon.",
-		"caption": "The time of day demo.",
+		"caption": "The [time of day demo](https://github.com/null3d-engine/null3d/tree/main/examples/time-of-day).",
 		"files": [
 			"examples/time-of-day/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-time-of-day.png"
