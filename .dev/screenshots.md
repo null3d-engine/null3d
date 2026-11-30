@@ -14,9 +14,10 @@ Each entry has these fields:
 | `images` | The reference images under `tests/image/references/chrome-real-gpu/` that the shot uses |
 | `steps` | The steps that made the picture, for a person who redraws it |
 | `alt` | The picture's alt text, which describes what it shows |
-| `caption` | The line under the picture |
+| `caption` | The line under the picture, which says only what the picture shows |
 | `files` | The source files that decide what the picture shows, and its reference image |
 | `verdict` | The review that kept the shot |
+| `note` | Optional. A note for the docs' writers, such as where else the picture may go. No page shows it |
 
 The `files` list holds the demo's folder and its reference image. A change to either one marks the shot for a redraw. The demo's `<name>/sketch.ts` and a folder such as `examples/showcase/island/` both work.
 
@@ -70,6 +71,8 @@ Show a shot with a Markdown image and its caption:
 One dynamic batch: the sketch writes every column's height in every frame.
 ```
 
+The website shows the paragraph after each picture as its caption, in small type under the picture. So the paragraph is the entry's caption, and it says only what the picture shows. A note for the docs' writers goes in the entry's `note` field. The docs check refuses a page whose paragraph after a picture differs from that entry's caption.
+
 The image path is relative to the page. A page in an area folder uses `../images/`, and the home page uses `images/`. A page that shows a picture must have its entry, and the entry's picture must exist. An entry that no page shows yet may wait for its picture, because the pictures land page by page.
 
 ## Redraw a shot
@@ -90,7 +93,7 @@ The trailer value says what you checked. A bare value such as "done" is refused.
 
 ## The checks
 
-- `bun run docs:check` refuses a page that shows a picture without an entry, and a shown entry without its picture. It also refuses a reference image that the list names and the tree lacks.
+- `bun run docs:check` refuses a page that shows a picture without an entry, or a shown entry without its picture. It also refuses a paragraph after a picture that differs from the entry's caption. It refuses a reference image that the list names and the tree lacks.
 - The pre-commit hook runs the same check, so a commit cannot leave the pages and the pictures out of step.
 - The trailer check refuses a range that changes a shot's `files` without redrawing its picture, unless a `Screenshots-Checked:` trailer gives the reason.
 

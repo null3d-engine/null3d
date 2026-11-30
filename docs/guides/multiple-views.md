@@ -109,6 +109,7 @@ Views draw on both GPU paths, in every thread mode.
 
 - A view draws: the shadows of the camera's view, the background, the environment's light, the material fog and the lights it sees. The camera's volumetric fog and outline are added to the whole image after the views draw, so they also reach a view's rectangle.
 - A view leaves out: ambient occlusion and screen-space reflections, which shade only the camera's view, and any object whose material shows a render pass's texture.
+- A view places no [labels](../api/ui.md#elements-on-the-page), which follow the active camera.
 
 A pass cannot read a target that another pass draws into, so keep such objects in the camera's view, or show the pass's texture on a screen in the world instead.
 

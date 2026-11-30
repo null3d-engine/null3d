@@ -122,10 +122,10 @@ Add the feature to its `FeatureHost` before you place it. The host's quality cal
 
 | Code | Cause |
 | --- | --- |
-| E1223 | A description that the effect adapter cannot place: another kind or frame point, another view, another write, a resource that the chain does not bind, an output, a lighting slot, or a depth read that the description and the WGSL do not agree on. |
-| E1215, E1216 | WGSL that the plugin did not compile as an effect, or a uniform or a texture that the WGSL does not declare. |
-| E1213 | A ninth effect, since at most 8 run at once, the sketch's own included, or a bloom level that the WGSL does not read. |
-| E1406 | The effect adapter did not download. |
+| [E1223](../errors/E1223.md) | A description that the effect adapter cannot place: another kind or frame point, another view, another write, a resource that the chain does not bind, an output, a lighting slot, or a depth read that the description and the WGSL do not agree on. |
+| [E1215](../errors/E1215.md), [E1216](../errors/E1216.md) | WGSL that the plugin did not compile as an effect, or a uniform or a texture that the WGSL does not declare. |
+| [E1213](../errors/E1213.md) | A ninth effect, since at most 8 run at once, the sketch's own included, or a bloom level that the WGSL does not read. |
+| [E1406](../errors/E1406.md) | The effect adapter did not download. |
 
 ## Related pages
 

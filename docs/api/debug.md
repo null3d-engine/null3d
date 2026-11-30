@@ -21,7 +21,7 @@ flowchart LR
     relative --> pass["One draw of every line,<br/>after the opaque objects"]
 ```
 
-`ctx.debug` draws lines over the scene for one frame. Call it in `onUpdate` in every frame that needs the drawing. Each call adds the lines of its shape.
+`ctx.debug` draws lines into the scene for one frame. Call it in `onUpdate` in every frame that needs the drawing. Each call adds the lines of its shape.
 
 <details>
 <summary>Technical details: how the lines draw</summary>
@@ -58,8 +58,8 @@ export default defineSketch(({ scene, materials, geometry, debug }) => {
 | `box(min, max, color)` | The 12 edges of a box that lines up with the world's axes | Yellow |
 | `sphere(center, radius, color)` | Three circles around the center, one in each plane of the world's axes | Yellow |
 | `arrow(origin, direction, length, color)` | A line from `origin` with a head at its tip, 1 meter long unless `length` says otherwise | Yellow |
-| `axes(target, size)` | The x, y and z axes, `size` meters long, at a position or on an object | Red, green and blue |
-| `grid(size, divisions, options)` | A square grid on the horizontal plane, `size` meters wide, with `divisions` cells along each side | Gray, darker through the center when `divisions` is even |
+| `axes(target, size)` | The x, y and z axes, at a position or on an object, 1 meter long unless `size` says otherwise | Red, green and blue |
+| `grid(size, divisions, options)` | A square grid on the horizontal plane, `size` meters wide, with `divisions` cells along each side: 10 meters and 10 divisions by default | Gray, darker through the center when `divisions` is even |
 | `frustum(camera, color)` | The near and far planes of a camera's view, and the edges between them | Orange |
 | `light(light, options)` | A directional light: a square that faces the light, and an arrow in the direction its light travels | The light's color |
 | `skeleton(object, color)` | The joints of an animated object: a line from each joint of a skin to its parent joint | Blue at the joint, green at its parent |
@@ -79,6 +79,7 @@ Debug drawing works in development builds only. In a production build, every dra
 ### Limits
 
 - Lines are one pixel wide on every GPU, because WebGPU draws lines no wider. For wide lines, use [lines](lines.md).
+- Lines test depth: an object in front of a line hides it.
 - A frame draws at most 131,072 lines. The engine leaves out the lines after that, and warns once in the console.
 - A frame without debug drawing runs no debug pass, uploads nothing and allocates nothing.
 

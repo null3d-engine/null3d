@@ -58,7 +58,7 @@ export default defineSketch(async ({ scene, time }) => {
 
 ![A spiral galaxy of soft glowing points.](../images/api/points/galaxy.webp)
 
-The galaxy demo (120,000 soft stars), not the code above it.
+The galaxy demo: 120,000 soft stars.
 
 The [points demo](https://github.com/null3d-engine/null3d/tree/main/examples/galaxy) draws a galaxy of 120,000 stars in one batch, and writes their positions in every frame.
 

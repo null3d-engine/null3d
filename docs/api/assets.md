@@ -116,7 +116,7 @@ The prefab turns each part of the file into the engine's own:
 | A skin | Joints of the model's skeleton, which every copy's [animator](animation.md#models-from-gltf-files) poses. Joints are not objects. A skinned mesh goes in the copy's group |
 | An animation | A clip that a copy's animator plays, with linear, step and cubic spline keys. The job workers resample it while `loadGltf` waits |
 | A morph target | A morph target of the mesh, with the file's default weights. Clips that animate the weights play through the animator: [Morph targets](animation.md#morph-targets) |
-| `KHR_meshopt_compression`, `EXT_meshopt_compression` | The decoded vertex and index data, as the uncompressed file holds it. The first file with meshopt data downloads the decoder, about 6 KB after Brotli. A fallback buffer never downloads |
+| `KHR_meshopt_compression`, `EXT_meshopt_compression` | The decoded vertex and index data, as the uncompressed file holds it. The first file with meshopt data downloads the decoder, about 4 KB after Brotli. A fallback buffer never downloads |
 | `KHR_draco_mesh_compression` | The decoded vertices and triangles. Normals and tangents become 8-bit integers, and texture coordinates between 0 and 1 become 16-bit integers. The first file with Draco data downloads Draco's decoder, about 60 KB after Brotli. Development builds warn about each such file and name the command that converts it to meshopt |
 
 A mesh with vertex colors turns them on, and a mesh without normals shades flat. A mesh without tangents turns the normal map's green channel over. Blended materials write no depth. The engine finds the lights near each surface by their ranges. So a point or spot light without a range ends where its light falls below 0.001 lux.
@@ -149,7 +149,7 @@ A mesh with vertex colors turns them on, and a mesh without normals shades flat.
 | `KHR_materials_anisotropy` | `anisotropy`, `anisotropyRotation` and its map | [Iridescence and anisotropy](materials.md#iridescence-and-anisotropy) |
 | `KHR_materials_volume_scatter` (a draft) | `subsurfaceRadius` and `subsurfaceColor`, each channel spreading `attenuationDistance` times its `multiscatterColor` | [Light under the surface](materials.md#light-under-the-surface) |
 
-A material with many extensions can drop some textures, and the loader notes each one it drops.
+A material with many extensions can drop some textures, and development builds name each one that the loader drops. A coat or sheen roughness texture apart from the texture of its pair is never drawn, and neither is `scatterAnisotropy`.
 
 <details>
 <summary>Technical details: which textures a material with many extensions keeps</summary>
@@ -308,7 +308,7 @@ export default defineSketch(async ({ scene, assets }) => {
 - The sky's map follows the sky: after a change that shows, it refreshes in stages, one a frame. A small change waits, and one last refresh captures the sky once it stops changing. The scene draws with the old map until the last stage, and the map leaves out the sun's disc, whose light the scene's directional light gives.
 - `environment.destroy()` frees the cube map's GPU memory. The scene then draws without it.
 - Other KTX2 files, such as `loadTexture`'s, fail with E1412. So do supercompressed files.
-- An HDR map's faces are 256 texels by default, and an image wider than 2,048 texels is averaged down first. The HDR reader reads single-part scanline files with every compression but DWAA and DWAB. Tiled, deep and multi-part files fail with E1412, as do Radiance files stored from the bottom row up.
+- An HDR or EXR file always makes a map whose faces are 256 texels, and an image wider than 2,048 texels is averaged down first. For a sharper map, make a KTX2 file with `bunx @null3d/cli assets env --size` ([The asset pipeline](../guides/assets-pipeline.md#environment-maps)). The HDR reader reads single-part scanline files with every compression but DWAA and DWAB. Tiled, deep and multi-part files fail with E1412, as do Radiance files stored from the bottom row up.
 
 <details>
 <summary>Technical details: sizes, limits and GPU times</summary>
@@ -422,11 +422,12 @@ async function tile(x: number, z: number): Promise<Float32Array> {
 - `get` never rejects. It answers `undefined` on a miss, a failed read, an entry that fails its check on read, and when the cache is off. Make the data on every such answer. The bytes may be a view of a larger buffer, so copy them, as `slice()` does above, before you read them as another typed array.
 - `put` returns at once, and the write starts after the call. Leave the bytes unchanged until its promise resolves. A write that fails, or that would hold too much memory, is dropped.
 - The cache works in the sketch worker and on the page's thread. In the sketch worker it reads fastest.
+- Every namespace shares one budget, a tenth of the storage that the browser allows the page's origin. Past it, the cache deletes the entries used longest ago.
 
 <details>
 <summary>Technical details: how much the cache keeps</summary>
 
-Every namespace shares one budget: a tenth of the storage that the browser allows the page's origin. Chrome and Firefox allow about 10 GiB, so the cache keeps about 1 GiB there, and Safari on an iPhone keeps about 3.8 GiB. When the cache passes its budget, it deletes the entries used longest ago.
+Chrome and Firefox allow about 10 GiB, so the cache keeps about 1 GiB there, and Safari on an iPhone keeps about 3.8 GiB.
 
 The browser can still delete the origin's storage. Under storage pressure, it deletes the storage of whole origins, the least recently used first. Safari deletes it after seven days of browsing without a visit to the site, unless the game runs from the Home Screen. The engine never asks for persistent storage, because Firefox asks the player with a prompt. A game can ask for it with `navigator.storage.persist()`.
 

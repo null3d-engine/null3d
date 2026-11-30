@@ -91,7 +91,7 @@ boxes.markDirty();
 color.fromHex(rgb, '#ff8800'); // the linear RGB of an sRGB hex color
 ```
 
-Each row's color multiplies its material's base color and opacity, as [Instances and batching](../concepts/instances.md#per-row-colors) explains. `color.fromHsl` and `color.fromHex` write three numbers, so a row keeps its alpha. The [sprites and lines demo](https://github.com/null3d-engine/null3d/tree/main/examples/sprites-lines) turns hex colors to linear RGB with `color.fromHex` for its neon helix and its sparks.
+Each row's color multiplies its material's base color and opacity, as [Instances and batching](../concepts/instances.md#per-row-colors) explains. `color.fromHsl` and `color.fromHex` write three numbers, so a row keeps its alpha. The call `color.fromHex` throws [E1204](../errors/E1204.md) for a string or number that is no hex color. The [sprites and lines demo](https://github.com/null3d-engine/null3d/tree/main/examples/sprites-lines) turns hex colors to linear RGB with `color.fromHex` for its neon helix and its sparks.
 
 ## Random numbers
 
@@ -120,7 +120,7 @@ const exact = createMath({ sin, cos, acos, exp }); // once, at load
 const turn = exact.quat.setAxisAngle(quat.create(), [0, 1, 0], 0.5);
 ```
 
-The entry leaves out the helpers that need a sine, a cosine, an arc cosine or an exponential, which `Math` computes differently on different engines. They are `quat.setAxisAngle`, `fromEuler`, `rotateX`, `rotateY`, `rotateZ` and `slerp`, `vec3.angle` and `math.damp`. The call `createMath({ sin, cos, acos, exp })` builds those eight on the functions that you pass, with the main entry's arithmetic.
+The entry leaves out the helpers that need a sine, a cosine, an arc cosine or an exponential, which `Math` computes differently on different engines. They are `quat.setAxisAngle`, `fromEuler`, `rotateX`, `rotateY`, `rotateZ` and `slerp`, `vec3.angle` and `math.damp`. The call `createMath({ sin, cos, acos, exp })` builds those eight on the functions that you pass, with the main entry's arithmetic. It throws [E1213](../errors/E1213.md) when one of the four is not a function.
 
 It also leaves out the random helpers, which start from `Math.random`, and `color`. [Using null3D with a deterministic simulation](../guides/deterministic-simulation.md) lists each sub-path's helpers, and says what else stays out of a simulation. The [deterministic simulation demo](https://github.com/null3d-engine/null3d/tree/main/examples/replay) imports from this entry and steps its orb hunt by ticks.
 

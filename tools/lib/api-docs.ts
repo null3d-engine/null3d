@@ -338,8 +338,36 @@ function propertyOf(
 }
 
 /**
+ * The interfaces whose members only the engine's own modules call. An object that keeps views of
+ * the engine's memory drops them through one when the memory grows. The members stay public,
+ * because the built declarations keep the `implements` clause, so the reference leaves them out.
+ */
+const ENGINE_CONTRACTS = new Set(['ViewHolder']);
+
+/** The names of the members that a class implements for the engine's own contracts. */
+function contractMembers(
+	at: ts.ClassDeclaration | ts.InterfaceDeclaration,
+	checker: ts.TypeChecker,
+): Set<string> {
+	const names = new Set<string>();
+	if (!ts.isClassDeclaration(at)) return names;
+	for (const clause of at.heritageClauses ?? []) {
+		if (clause.token !== ts.SyntaxKind.ImplementsKeyword) continue;
+		for (const type of clause.types) {
+			let symbol = checker.getSymbolAtLocation(type.expression);
+			if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+			if (!symbol || !ENGINE_CONTRACTS.has(symbol.name)) continue;
+			for (const member of checker.getDeclaredTypeOfSymbol(symbol).getProperties())
+				names.add(member.name);
+		}
+	}
+	return names;
+}
+
+/**
  * The public members that a class or interface declares itself, with their signatures and
- * summaries. Members it inherits belong to the type that declares them.
+ * summaries. Members it inherits belong to the type that declares them, and members of the
+ * engine's own contracts belong to no page.
  */
 function membersOf(
 	type: ts.Type,
@@ -348,11 +376,13 @@ function membersOf(
 	used: ts.Node[],
 ): ApiMember[] {
 	const members: ApiMember[] = [];
+	const contracts = contractMembers(at, checker);
 	for (const member of type.getProperties()) {
 		const declarations = member.declarations ?? [];
 		const declaration = declarations[0];
 		if (!declaration || ownerOf(declaration) !== at) continue;
 		if (isHidden(declaration) || isInternal(member, checker)) continue;
+		if (contracts.has(member.name)) continue;
 		// Symbol-keyed members are markers for the engine's own checks, not API.
 		if (member.name.startsWith('__@')) continue;
 		const summary = summaryOf(member, checker);

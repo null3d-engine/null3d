@@ -28,7 +28,7 @@ the splat's projected ellipse and fades as a Gaussian, so overlapping splats rea
 
 ![A drone scan of a priory drawn from Gaussian splats.](../images/api/splats/splats-demo.webp)
 
-The splats demo. On feature-draws, say the add-on makes the draw.
+The splats demo: a drone scan of a priory.
 
 The add-on reads three kinds of file:
 

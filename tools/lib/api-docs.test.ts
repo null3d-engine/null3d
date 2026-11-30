@@ -81,6 +81,25 @@ export interface Tooling {
 	check: number;
 }
 
+/** Keeps views of the memory. */
+interface ViewHolder {
+	/** Drops the views. */
+	dropViews(): void;
+}
+
+/**
+ * Keeps views.
+ *
+ * @category api/objects
+ */
+export class Holder implements ViewHolder {
+	/** Drops the views. */
+	dropViews(): void {}
+
+	/** Keeps a value. */
+	keep(): void {}
+}
+
 /**
  * A long union.
  *
@@ -107,7 +126,7 @@ export function undocumentedHelper(): void {}
 export const NOT_A_FUNCTION = 1;
 `;
 
-const INDEX = `export { Base, Child, undocumented } from './parts';
+const INDEX = `export { Base, Child, Holder, undocumented } from './parts';
 export type { Code, Long, Options, Tooling } from './parts';
 export type { Pair } from './pair';
 
@@ -144,6 +163,10 @@ describe('readApi', () => {
 			'readonly size: number',
 		]);
 		expect(named('Base').members.map((m) => m.name)).toEqual(['inherited']);
+	});
+
+	it("leaves out the members of the engine's own contracts", () => {
+		expect(named('Holder').members.map((m) => m.name)).toEqual(['keep']);
 	});
 
 	it('prints member types as the source declares them, on one line', () => {

@@ -101,11 +101,11 @@ A strip or a loop needs at least 2 points, and `segments` an even number of poin
 
 | Input | Error |
 | --- | --- |
-| Positions not a multiple of 3, fewer than 2 points, an odd count for `segments`, or `colors` of another length | E1206 |
-| A number in `positions` or `colors` that is not finite | E1206, in development builds |
-| An unknown mode | E1217 |
-| A width not above 0, or a negative dash size, gap size or dash scale | E1108, in development builds |
-| A width or dash value that is not finite | E1203, in development builds |
+| Positions not a multiple of 3, fewer than 2 points, an odd count for `segments`, or `colors` of another length | [E1206](../errors/E1206.md) |
+| A number in `positions` or `colors` that is not finite | [E1206](../errors/E1206.md), in development builds |
+| An unknown mode | [E1217](../errors/E1217.md) |
+| A width not above 0, or a negative dash size, gap size or dash scale | [E1108](../errors/E1108.md), in development builds |
+| A width or dash value that is not finite | [E1203](../errors/E1203.md), in development builds |
 
 `lines.material.set` changes the look of every segment at any time. It takes `color`, `opacity` and the four dash values, and for lit lines `metalness`, `roughness`, `emissive` and `emissiveIntensity`. `lines.setWidth(width)` changes the width and updates every segment once. The other options are fixed when the batch is created.
 
@@ -143,7 +143,7 @@ With `worldUnits: false`, the default, the width is in CSS pixels, at every dist
 
 ![A strip, segments, a loop, dashes and a blended line; the floor loop in world units narrows toward the back.](../images/api/lines/lines-widths.webp)
 
-Line widths in world units. Use this picture here and lines-lit under Lit lines, so no picture shows twice.
+Line widths in pixels and in world units: the floor loop narrows toward the back.
 
 With `worldUnits: true`, the width is in world units. A line 0.1 units wide is as wide as a rod 0.1 units thick at the same distance, so far lines look thinner. Use it for roads, cables and beams that belong to the world.
 

@@ -191,9 +191,9 @@ On WebGL2, each row's matrix is split into a position, a rotation and a scale th
 
 | Code | Cause |
 | --- | --- |
-| E1223 | A description that the adapter cannot take, such as a `kind` other than `'draw'`, a `frame` other than `'opaque'`, a view other than `'main'`, or a scene resource in `reads`; or a capacity outside 1 to 1,048,576, or a first `count` above it. |
-| E1506 | A device that draws the scene directly took the draw at its first frame, and the count arrives later. |
-| E1108 | `setCount` or `setInstances` got a count outside 0 to the capacity, fewer than 16 floats an instance, or values that the draw does not take. |
+| [E1223](../errors/E1223.md) | A description that the adapter cannot take, such as a `kind` other than `'draw'`, a `frame` other than `'opaque'`, a view other than `'main'`, or a scene resource in `reads`; or a capacity outside 1 to 1,048,576, or a first `count` above it. |
+| [E1506](../errors/E1506.md) | A device that draws the scene directly took the draw at its first frame, and the count arrives later. |
+| [E1108](../errors/E1108.md) | `setCount` or `setInstances` got a count outside 0 to the capacity, fewer than 16 floats an instance, or values that the draw does not take. |
 
 ## Related pages
 

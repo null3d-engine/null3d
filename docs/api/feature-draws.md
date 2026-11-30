@@ -161,10 +161,10 @@ values.set([...]); // four numbers of yours for each row, read as `object.values
 
 | Code | Cause |
 | --- | --- |
-| E1223 | A description that the draw adapter cannot place: another kind, another frame point, another view, a scene resource in `reads`, or an alpha mode that draws in the other pass. |
-| E1206 | Vertex data that makes no mesh, as `geometry.fromArrays` reports it. |
-| E1215, E1216, E1217 | WGSL that the plugin did not compile, a uniform or a texture that the WGSL does not declare, or an option that the material does not take. |
-| E1406 | The draw adapter did not download. |
+| [E1223](../errors/E1223.md) | A description that the draw adapter cannot place: another kind, another frame point, another view, a scene resource in `reads`, or an alpha mode that draws in the other pass. |
+| [E1206](../errors/E1206.md) | Vertex data that makes no mesh, as `geometry.fromArrays` reports it. |
+| [E1215](../errors/E1215.md), [E1216](../errors/E1216.md), [E1217](../errors/E1217.md) | WGSL that the plugin did not compile, a uniform or a texture that the WGSL does not declare, or an option that the material does not take. |
+| [E1406](../errors/E1406.md) | The draw adapter did not download. |
 
 ## Related pages
 

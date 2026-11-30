@@ -58,12 +58,16 @@ export interface PassReadRegion {
 }
 
 /**
- * What a read found: four numbers for each texel, top row first, and how late it came.
+ * What a read found: four numbers for each texel, from the row that the compute form writes at
+ * index 0, and how late it came.
  *
  * @category api/render
  */
 export interface PassReadResult {
-	/** The texels: red, green, blue and alpha for each, row by row from the top left. */
+	/**
+	 * The texels: red, green, blue and alpha for each, row by row from the row that the compute
+	 * form writes at index 0.
+	 */
 	readonly data: Float32Array;
 	/** The region's width in texels. */
 	readonly width: number;
@@ -224,7 +228,10 @@ export class PassReads implements ViewHolder {
 		};
 	}
 
-	/** Decodes one read's region into four numbers for each texel, top row first. */
+	/**
+	 * Decodes one read's region into four numbers for each texel, row by row from the row that the
+	 * compute form writes at index 0.
+	 */
 	private decode(job: InFlight): Float32Array {
 		const texels = job.width * job.height;
 		// A copy spaces its rows by a pitch that the GPU aligns, not by the row's own bytes.

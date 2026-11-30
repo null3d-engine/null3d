@@ -2,7 +2,7 @@
 
 Status: decided and written. The README, the docs home page, three docs pages, the engine package's README and the package descriptions carry the wording.
 
-Summary: The owner ruled that null3D's public text leads with two claims: it is faster than three.js, and it works on current computers, tablets and phones. The text states the speed claim as five of six benchmark scenes, because null3D loses S1-static.
+Summary: The owner ruled that null3D's public text leads with two claims: it is faster than three.js, and it works on current computers, tablets and phones. The README states the speed claim as five of six benchmark scenes, because null3D loses S1-static. The docs home page titles the point "Performance". It opens with fast frames, a quick start and low memory use, then gives the S2 comparison with three.js. It names no scene that null3D loses.
 
 ## Question
 
@@ -27,14 +27,16 @@ The options look the same. The change is text only.
 
 ## Decision
 
-The opening of the README and of the docs home page gives three points: faster than three.js, wide device compatibility, and made for coding agents. "Where it runs" moves up, to follow the performance section, and names the tested devices.
+The opening of the README and of the docs home page gives three points: faster than three.js, wide device compatibility, and made for coding agents.
+
+The docs home page opens with the owner's sentence on what null3D is built for. It names high performance, and scenes that work in every major browser on every current device. Its first point is titled "Performance". It opens with what the engine is built for: fast frames, a quick start and low memory use. It says how the core works and that optional code loads on first use, then gives the S2 figures against three.js. It names no scene that null3D loses, and links the table of every scene. "Where it runs" moves up, to follow the performance section, and names the tested devices.
 
 Options rejected:
 
-- "Faster than three.js" with no limit. null3D loses S1-static, so the text says five of six scenes and points to the table.
+- "Faster than three.js" with no limit. null3D loses S1-static, so the README says five of six scenes. The docs home page gives the S2 figures and links the table of every scene.
 - "Tested on every device". Some runs in the record have failed pages, and many devices have no run. The text says that one sketch runs on current computers, tablets and phones, and names the devices that the test pages run on.
 - The older opening, "for games and apps with many moving objects". It describes one kind of scene and leaves out the device reach.
 
 ## Consequences
 
-A change to the benchmark table also checks the count of scenes won in the README, the docs home page, the performance guide and the engine package's README. A new kind of tested device may join the list in the README's "Where it runs".
+A change to the benchmark table also checks the count of scenes won in the README, the performance guide and the engine package's README. It also checks the S2 figures on the docs home page. A new kind of tested device may join the list in the README's "Where it runs".
