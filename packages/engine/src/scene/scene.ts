@@ -1844,18 +1844,12 @@ export class Mesh extends Object3D {
 	 * `end`, which is `Infinity` for none. Each edge fades over a short band, so a mesh that fades
 	 * in or out does not pop. A mesh whose bounds leave the range costs no draw at all. The
 	 * default draws at every distance. The `lodFade` quality setting turns the bands off on Low.
-	 * Throws E1108 for a range that is not two numbers with 0 <= start < end.
+	 * Throws E1108 for a start below 0 or an end not above the start.
 	 */
 	setDrawRange(start: number, end: number): void {
 		if (DEV) {
 			checkLive('setDrawRange', this);
-			checkNumber('setDrawRange', 'start', start, this);
-			checkNumber('setDrawRange', 'end', end, this);
-			if (!(start >= 0 && start < end))
-				throw new EngineError(
-					'E1108',
-					`setDrawRange() got ${start} and ${end} on ${this.describe()}, not a start at or above 0 and below the end.`,
-				);
+			checkDrawRange('setDrawRange', start, end, this);
 		}
 		this.scene.command(
 			C.COMMAND_SET_DRAW_RANGE,
@@ -1879,6 +1873,20 @@ export class Mesh extends Object3D {
 /** True for a mesh whose draw range is not the default, which draws at every distance. */
 function hasDrawRange({ drawRange: [start, end] }: Mesh): boolean {
 	return start !== 0 || end !== Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Throws E1108 when a draw range is not a start at or above 0 below its end. The end may be
+ * infinite, which means no far edge. Call it inside `if (DEV)`.
+ */
+function checkDrawRange(call: string, start: number, end: number, target: Described): void {
+	checkNumber(call, 'start', start, target);
+	if (end !== Number.POSITIVE_INFINITY) checkNumber(call, 'end', end, target);
+	if (!(start >= 0 && start < end))
+		throw new EngineError(
+			'E1108',
+			`${call}() got ${start} and ${end} on ${target.describe()}, not a start at or above 0 and below the end.`,
+		);
 }
 
 /** Throws E1103 when a mesh or a material comes from another engine. Call it inside `if (DEV)`. */
@@ -3000,19 +3008,10 @@ export class InstanceBatch implements ViewHolder {
 	 * Sets the distances between which every row draws, as `Mesh.setDrawRange` does for one mesh:
 	 * nothing nearer than `start`, which is 0 for none, and nothing past `end`, which is
 	 * `Infinity` for none. The rows take a fade at each edge. A batch created with `ranges` gets
-	 * the same range in its own array. Throws E1108 for a range that is not two numbers with
-	 * 0 <= start < end.
+	 * the same range in its own array. Throws E1108 for a start below 0 or an end not above the start.
 	 */
 	setDrawRange(start: number, end: number): void {
-		if (DEV) {
-			checkNumber('setDrawRange', 'start', start, this);
-			checkNumber('setDrawRange', 'end', end, this);
-			if (!(start >= 0 && start < end))
-				throw new EngineError(
-					'E1108',
-					`setDrawRange() got ${start} and ${end} on ${this.describe()}, not a start at or above 0 and below the end.`,
-				);
-		}
+		if (DEV) checkDrawRange('setDrawRange', start, end, this);
 		const { core } = this.scene;
 		const values = core.callValues();
 		values[0] = start;

@@ -288,7 +288,7 @@ stone.setDrawRange(8, 120); // nothing nearer than 8 m, nothing past 120 m
 grass.setDrawRange(0, 60); // a far edge only
 ```
 
-The mesh draws only while the camera's distance to its nearest point lies inside the band. Each edge fades inside the range over an 8% band, through the same dither. A stone then fades in as it comes near and out as it passes.
+The mesh draws only while the camera's distance to its nearest point lies inside the band. Each edge fades inside the range over an 8% band, through the same dither. A stone then fades in as it comes near and out as it passes. An `end` of `Infinity` gives no far edge, so `setDrawRange(0, Infinity)` draws at every distance, the same as no range at all.
 
 A mesh that lies outside its band costs no draw on either GPU path. The `lodFade` quality setting turns these edges off on Low, where the dither costs tile GPUs their hidden-surface removal. A row's own range, in the array that `ranges: true` makes for a batch, overrides the batch's. Write that array at setup ([The row arrays](instances.md#the-row-arrays) section explains why).
 

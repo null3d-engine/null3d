@@ -133,7 +133,7 @@ export default defineSketch(async (ctx) => {
 				} else {
 					// Every far tree draws as its mesh, past the switch too.
 					cards.batch.setActiveCount(0);
-					detail.setDrawRange(0, 1e9);
+					detail.setDrawRange(0, Number.POSITIVE_INFINITY);
 				}
 			}
 			if (!view.userCamera) fly(camera, time.now);

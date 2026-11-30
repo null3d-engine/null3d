@@ -80,8 +80,8 @@ function cardsStart(cards: InstanceBatch, switchDistance: number): number {
 	return Math.max(0, (switchDistance / (1 + EDGE_BAND) - reach) / (1 + EDGE_BAND));
 }
 
-/** The far edge that a card batch draws to, in meters: farther than any camera's far plane. */
-const FAR = 1e9;
+/** The far edge that a card batch draws to: the engine's no-far-edge value, past any camera's far plane. */
+const FAR = Number.POSITIVE_INFINITY;
 
 /**
  * Draws a group of near meshes from `start` up to its switch distance, where the engine dithers the
