@@ -221,7 +221,7 @@ For caustics on the bed, find each pixel's point in the world as `eye + line.xyz
 - The engine joins effects at every render scale. An effect that reads only its own pixel joins the pass of the effect before it: the pass runs both, one after the other, for each pixel. So you need not join such effects into one function yourself.
 - On browsers that cannot compile WebGL2 shaders in the background, such as Chrome on Android, only effects added before the first frame join. Effects added or reordered later draw a pass each there. Add your effects in the setup; development builds say so once in the console.
 - The last pass of effects folds into the final pass only in frames at the whole canvas's scale, with bloom, depth of field, FXAA and sharpening off. While the scale can drop below the whole canvas, nothing folds, even in a frame at scale 1 ([The post-processing chain](../concepts/post-processing.md#below-the-whole-canvass-render-scale)).
-- Adding or removing an effect changes the frame's passes. A new effect's pipeline builds while the last image stays on screen, as a custom material's does, and the scene keeps drawing without the new effect until it is built. So a new effect shows a few frames after `addEffect`. To show it at a set moment, add it a little before.
+- Adding or removing an effect changes the frame's passes. A new effect's pipeline builds while the last image stays on screen, as a custom material's does. The scene keeps drawing without the new effect until the pipeline is built. So a new effect shows a few frames after `addEffect`. To show it at a set moment, add it a little before.
 
 <details>
 <summary>Technical details: how the engine joins and folds effects</summary>
