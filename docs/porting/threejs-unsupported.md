@@ -35,6 +35,7 @@ Do not draw a three.js canvas over the null3D canvas to keep one effect. Two GPU
 | Standard maps on a `ShaderMaterial` | A custom material takes no standard maps, such as `map` or `normalMap` | Declare up to 6 textures in the WGSL, and pass them with the `textures` option ([Porting shaders](threejs-shaders.md)) |
 | An `InstancedBufferAttribute` with more than four floats for each instance | A batch row carries four values and a color | Pack the data into the four values. Or keep the rest in a data texture from `textures.fromData`, and read it with `textureLoad` at the row's place, `input.instance` ([Per-row values](../concepts/instances.md#per-row-values)) |
 | A `ShaderMaterial` whose uniforms pass 32 numbers | A custom material's uniforms fit in 32 numbers, less one for each texture | Keep the rest in a data texture, and read it with `textureLoad` ([Porting shaders](threejs-shaders.md)) |
+| A shader that samples more than 6 textures | A custom material samples up to 6 textures | Join textures of one size into a texture array, which takes one slot ([Porting shaders](threejs-shaders.md)) |
 | `onBeforeCompile` shader chunks | The engine has no shader chunks to patch | A surface function or a vertex offset function |
 | `material.alphaMap` | No separate alpha map | Copy the map's green channel into the base color map's alpha |
 | `PointsMaterial.alphaMap` | No alpha map on points | Put the alpha in the points' `map` |
