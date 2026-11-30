@@ -1,12 +1,10 @@
 ---
 id: concepts/materials
-title: Materials and pipelines
-summary: "Built-in materials; shader variants; pipeline warm-up; why a new combination of shader features costs a build."
+title: Materials, pipelines and transparency
+summary: "Built-in materials; shader variants; pipeline warm-up; alpha modes; the transparent pass and its sort; weighted and moment blending."
 ---
 
-# Materials and pipelines
-
-> Custom materials take a surface function, a vertex offset, their uniforms and up to 6 textures of their own, or a full shader. They take none of the standard texture maps.
+# Materials, pipelines and transparency
 
 ```mermaid
 flowchart LR
@@ -32,11 +30,11 @@ The GPU compiles a pipeline once for each combination of its shader variant, its
 | `materials.shadowCatcher` | Only the shadows that fall on it, and nothing where the light reaches it |
 | `materials.decal` | The standard model, projected by a box onto the surfaces inside it |
 
-The standard material lights a surface with Lambert diffuse light and a GGX highlight. The cube map and the spherical harmonics of the environment give its light, and a table of split-sum terms weighs it. A term for light that bounces more than once keeps a rough surface's energy. [Materials](../api/materials.md) lists every option.
+The standard material lights a surface with Lambert diffuse light and a GGX highlight. The cube map and the spherical harmonics of the environment give its light, and a table of split-sum terms weighs it. A term for light that bounces more than once keeps a rough surface's energy. The [`lit.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl) shader draws it, with the terms in [`lighting.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/lighting.wgsl). [Materials](../api/materials.md) lists every option.
 
 ## Values cost almost nothing
 
-`set()` writes a material's values into its row, and the next frame uploads the rows that changed. No pipeline changes, so no shader compiles, and every object that uses the material changes with it. The [animated values demo](https://github.com/null3d-engine/null3d/tree/main/examples/property-animation) changes a lamp, a material and a camera every frame at no cost.
+`set()` writes a material's values into its row, and the next frame uploads the rows that changed. No pipeline changes, so no shader compiles, and every object that uses the material changes with it. The [`materials.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/materials.rs) module holds the table. The [animated values demo](https://github.com/null3d-engine/null3d/tree/main/examples/property-animation) changes a lamp, a material and a camera every frame at no cost.
 
 ```ts
 // sketch.ts
@@ -47,7 +45,7 @@ paint.set({ roughness: 0.2, emissive: '#ff4000', emissiveIntensity: 0.5 });
 
 ## Fixed options choose the pipeline
 
-A feature that changes what a shader costs is a variant of the shader, which the engine compiles only for the materials that need it. Other options change the pipeline's state. Either way, the option is fixed when you create the material.
+A feature that changes what a shader costs is a variant of the shader, which the engine compiles only for the materials that need it. Other options change the pipeline's state. Either way, the option is fixed when you create the material. The [`shaders.toml`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/shaders.toml) manifest lists the variants, and the [`variants.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/variants.ts) and [`pipelines.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/pipelines.rs) modules turn the options into a pipeline key.
 
 | Option | Where it goes |
 | --- | --- |
@@ -109,7 +107,7 @@ flowchart LR
 
 ### Sorting the blended objects
 
-The result of blending depends on the order in which surfaces draw. A surface must blend over everything behind it. So the engine draws blended objects in a pass of their own, after the opaque ones, farthest first. In each frame, for each view, the job workers cull the blended objects and sort them. An object's depth is the depth of its bounding sphere's center. `mesh.setRenderOrder(order)` comes first: a lower order draws first, at any depth.
+The result of blending depends on the order in which surfaces draw. A surface must blend over everything behind it. So the engine draws blended objects in a pass of their own, after the opaque ones, farthest first. In each frame, for each view, the job workers cull the blended objects and sort them. An object's depth is the depth of its bounding sphere's center. `mesh.setRenderOrder(order)` comes first: a lower order draws first, at any depth. The [`sorted.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/sorted.rs) module gathers the blended objects, and [`depth_sort.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/depth_sort.rs) sorts them back to front.
 
 The rows of an instance batch sort one by one, so a batch of blended particles draws in the right order. Neighbors in the sorted order that share a mesh and a material draw together. A batch that no other blended object crosses therefore draws in few draw calls.
 
@@ -121,21 +119,23 @@ Sorting by object has these limits:
 
 ### Blending without a sort
 
-Surfaces of the `weighted` blending need no sort. In the camera's view they leave the transparent pass and draw after it, in any order, into two targets of their own. A last step blends their weighted average over the scene, as far as they cover it together ([Weighted blending](../api/materials.md#weighted-blending)). Use it where the limits above make smoke, particles or crossing panes pop. The demo of [weighted blending](https://github.com/null3d-engine/null3d/tree/main/examples/weighted-transparency) blends eight crossing glass panes and 600 smoke puffs in any order.
+Surfaces of the `weighted` blending need no sort. In the camera's view they leave the transparent pass and draw after it, in any order, into two targets of their own. A last step blends their weighted average over the scene, as far as they cover it together ([Weighted blending](../api/materials.md#weighted-blending)). The [`weighted.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/weighted.rs) module draws them. Use it where the limits above make smoke, particles or crossing panes pop. The demo of [weighted blending](https://github.com/null3d-engine/null3d/tree/main/examples/weighted-transparency) blends eight crossing glass panes and 600 smoke puffs in any order.
 
 ### Moment transparency
 
-The quality setting `momentTransparency` blends the same surfaces in a layer of its own. It is nearer an exact back-to-front blend than the weighted average is. The page turns it on with the `createEngine` option of the same name, and it stays fixed while the engine runs. It draws each surface twice and keeps a store of four depth moments, so a page pays more for it ([Moment transparency](../api/materials.md#moment-transparency)).
+The quality setting `momentTransparency` blends the same surfaces in a layer of its own. It is nearer an exact back-to-front blend than the weighted average is. The page turns it on with the `createEngine` option of the same name, and it stays fixed while the engine runs. It draws each surface twice and keeps a store of four depth moments, so a page pays more for it ([Moment transparency](../api/materials.md#moment-transparency)). The [`moment.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/moment.rs) module draws the layer.
 
 ### Transmission
 
-Surfaces that let light through, which `transmission` makes, draw in the transparent pass too, sorted with the blended ones. Before the camera's transparent pass, the engine copies its opaque objects' colors into a texture with blurred levels, which those surfaces sample behind them ([Transmission](../api/materials.md#transmission)).
+Surfaces that let light through, which `transmission` makes, draw in the transparent pass too, sorted with the blended ones. Before the camera's transparent pass, the engine copies its opaque objects' colors into a texture with blurred levels, which those surfaces sample behind them ([Transmission](../api/materials.md#transmission)). The [`transmission.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/transmission.rs) module draws them.
 
 ### What blending costs
 
 Blended objects cost more than opaque ones. The job workers cull and sort them in every frame, and on WebGPU the engine also writes each visible one's data for the GPU. Neighbors that differ in mesh or material need draw calls of their own. The GPU shades every blended layer of a pixel, so large overlapping surfaces cost GPU time. Keep blended objects to what needs them, and use the `mask` mode for cut-out shapes.
 
 ## Custom materials share shaders
+
+Custom materials take a surface function, a vertex offset, their uniforms and up to 6 textures of their own, or a full shader. They take none of the standard texture maps. [Custom shaders](../guides/custom-shaders.md) shows how to write one.
 
 Reuse one WGSL for materials that differ only in their values. A custom material's WGSL becomes a shader of its own: the standard material's shader with the surface function in it. Every material made from the same WGSL shares that shader, and its pipelines, whatever its values. Its uniforms are values too: they sit beside the material's row, so `set()` changes them without a compile. The fixed options above choose its variants and states, as they do for a standard material. Each new WGSL therefore costs its own pipeline compiles.
 
