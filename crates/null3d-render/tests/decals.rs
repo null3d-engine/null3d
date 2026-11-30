@@ -240,3 +240,65 @@ fn decals_draw_after_the_opaque_objects_only_while_one_exists_on_webgl2() {
         check(World::build(CpuCulledRenderer::new(config)));
     }
 }
+
+/// The decal and redraw passes share the transparent pass's upload, so they skip a rewrite of
+/// their sorted instances on the same terms: once while the scene is still, and again when the
+/// camera moves.
+#[test]
+fn the_decal_and_redraw_instances_write_once_while_the_scene_is_still() {
+    use null3d_render::gpu_driven::{DECAL_INSTANCES, REDRAW_INSTANCES};
+
+    let plane = grid(1, 1);
+    // A static batch, so the redraw pass of the world's own opaque rows can settle.
+    let mut world = World::build_still(null3d_render::gpu_driven::GpuDrivenRenderer::new(
+        null3d_render::gpu_driven::RendererConfig::default(),
+    ));
+    let mut mock = MockBackend::default();
+    world.add_object_with(&plane, Shading::Lit, feature::DECAL);
+    // A layer that decals skip draws an object again, so the redraw pass has rows of its own.
+    let decal = world.objects[0];
+    world
+        .scene
+        .apply_commands(&[Command::set_layers(decal, 0b11)], world.frame)
+        .unwrap();
+    world.renderer.settings_mut().set_decal_layers(!0b10);
+    let wrote = |commands: &[(Op, Vec<u32>)], buffer: u32| {
+        commands
+            .iter()
+            .any(|(op, o)| *op == Op::WriteBuffer && o[0] == buffer)
+    };
+
+    let mut decals = 0;
+    let mut redraws = 0;
+    for k in 0..6 {
+        let commands = world.step(&mut mock, k == 0);
+        decals += usize::from(wrote(&commands, DECAL_INSTANCES));
+        redraws += usize::from(wrote(&commands, REDRAW_INSTANCES));
+    }
+    assert_eq!(
+        decals, 1,
+        "the decal instances write once while nothing moves"
+    );
+    assert_eq!(redraws, 1, "so do the redraw instances");
+
+    // A camera that moves changes every cell offset, so both passes write again.
+    world
+        .scene
+        .set_position(world.camera, [0.0, 0.0, 19.0])
+        .unwrap();
+    let commands = world.step(&mut mock, false);
+    assert!(
+        wrote(&commands, DECAL_INSTANCES),
+        "a camera move writes the decals"
+    );
+    assert!(wrote(&commands, REDRAW_INSTANCES), "and the redraws");
+    let commands = world.step(&mut mock, false);
+    assert!(
+        !wrote(&commands, DECAL_INSTANCES),
+        "then the decals are still"
+    );
+    assert!(
+        !wrote(&commands, REDRAW_INSTANCES),
+        "and so are the redraws"
+    );
+}

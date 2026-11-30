@@ -1,11 +1,18 @@
 //! The transparent passes: one per view, which draws the view's blended rows back to front. The
-//! job workers cull and sort the rows (see [`crate::sorted`]), and each frame writes one compacted
+//! job workers cull and sort the rows (see [`crate::sorted`]), and a frame writes one compacted
 //! instance per visible row, in sorted order, into the view's sorted instance buffer: the three
 //! rows of its world matrix moved by its cell's offset from the camera, then its ids, as the
 //! culling shader writes the opaque ones: its material, the first joint of its skin, and its source,
 //! where the vertex shaders of rows with row values find them. Instance data reaches vertex shaders only through
 //! vertex buffers, so each draw binds its slice of that buffer at vertex slot 1, and its first
 //! instance stays 0.
+//!
+//! A frame whose sorted items and cell offsets equal those of the view's last write, with no
+//! change to the rows' instances since (see [`SortedLayout::instances_changed`]), writes nothing:
+//! the buffer already holds those bytes. A still camera over still blended rows then uploads no
+//! instances, where a full write takes 64 bytes per visible row each frame. Frames reach the GPU
+//! in the order they were recorded, and a buffer that is made again, or a GPU that the thread that
+//! draws replaced, starts the view's next write afresh.
 //!
 //! The decal pass draws the camera view's decals the same way, from a layout and an instance
 //! buffer of its own, with the group of the scene's depth after each bucket's maps.
@@ -22,7 +29,7 @@ use null3d_gpu::drawlist::{DrawList, Op, buffer_usage as usage, index_format, si
 use super::ids;
 use super::skin::{DrawGroups, SkinnedPart, Skinning};
 use crate::frame::{
-    MeshBuffers, RecordError, SceneSettings, UploadArena, grown_size_within, put_u32,
+    CellOffsets, MeshBuffers, RecordError, SceneSettings, UploadArena, grown_size_within, put_u32,
     unbound_buffer_bytes,
 };
 use crate::particles::ParticlePass;
@@ -33,12 +40,34 @@ use crate::view::{ViewFrame, ViewId};
 const PARALLEL_ROWS: usize = 8192;
 /// Rows per chunk of that write.
 const ROWS_PER_CHUNK: u32 = 2048;
+/// What a view's instance buffer holds after its last write: the sorted items and the cell
+/// offsets that the write took, and the generation of the rows' instances that it read.
+#[derive(Debug, Default)]
+struct Written {
+    /// True while the buffer holds that write: false before the first write, and after the buffer
+    /// was made again or the GPU replaced.
+    holds: bool,
+    generation: u64,
+    items: Vec<u32>,
+    offsets: CellOffsets,
+}
+
 /// Each view's sorted rows and instance buffer.
 #[derive(Debug)]
 pub(super) struct Transparent {
     views: Vec<SortedView>,
     /// Bytes of each view's instance buffer, 0 before it exists.
     buffers: Vec<u32>,
+    /// What each view's instance buffer holds.
+    written: Vec<Written>,
+    /// A count that grows with each frame whose rows may give other instances than the frame's
+    /// before.
+    generation: u64,
+    /// True while a test keeps a copy of the instances that each view's upload writes.
+    capture: bool,
+    /// The instances that the last recorded frame wrote for each view, while `capture` is on. A
+    /// view that wrote none leaves its list empty.
+    captured: Vec<Vec<u8>>,
     /// The id of the first view's instance buffer. The other views' follow it.
     first_buffer: u32,
 }
@@ -55,7 +84,33 @@ impl Transparent {
         Self {
             views: Vec::new(),
             buffers: Vec::new(),
+            written: Vec::new(),
+            generation: 0,
+            capture: false,
+            captured: Vec::new(),
             first_buffer,
+        }
+    }
+
+    /// Starts or stops keeping a copy of each view's written instances, which a test compares
+    /// with a full write. The copies allocate, so the engine leaves this off.
+    pub(super) fn set_capture(&mut self, on: bool) {
+        self.capture = on;
+        if !on {
+            self.captured.clear();
+        }
+    }
+
+    /// The instances that the last recorded frame wrote for `view`, or nothing when the frame
+    /// wrote none or the copy is off.
+    pub(super) fn captured(&self, view: ViewId) -> &[u8] {
+        self.captured.get(view.index()).map_or(&[], Vec::as_slice)
+    }
+
+    /// Forgets what each view's instance buffer holds, so the next frame writes every row again.
+    pub(super) fn forget_written(&mut self) {
+        for written in &mut self.written {
+            written.holds = false;
         }
     }
 
@@ -69,7 +124,8 @@ impl Transparent {
         views * layout.rows() as usize * sizes::INSTANCE_STRIDE as usize
     }
 
-    /// Gives each of `views` views its output, with room for the layout's rows and draws.
+    /// Gives each of `views` views its output, with room for the layout's rows and draws, and
+    /// room to keep the items of a write of every row.
     pub(super) fn reserve(
         &mut self,
         layout: &SortedLayout,
@@ -79,9 +135,17 @@ impl Transparent {
             self.views.try_reserve(views - self.views.len())?;
             self.views.resize_with(views, SortedView::default);
             self.buffers.resize(views, 0);
+            self.written.resize_with(views, Written::default);
         }
-        for view in &mut self.views {
+        if self.capture {
+            self.captured.resize_with(views, Vec::new);
+        }
+        let rows = layout.rows() as usize;
+        for (view, written) in self.views.iter_mut().zip(&mut self.written) {
             layout.reserve_view(view)?;
+            written
+                .items
+                .try_reserve(rows.saturating_sub(written.items.len()))?;
         }
         Ok(())
     }
@@ -100,9 +164,12 @@ impl Transparent {
         }
         let needed = layout.rows() * sizes::INSTANCE_STRIDE;
         let limit = unbound_buffer_bytes(Some(binding_bytes));
-        for (index, made) in self.buffers.iter_mut().enumerate().take(views) {
+        let buffers = self.buffers.iter_mut().zip(&mut self.written);
+        for (index, (made, written)) in buffers.enumerate().take(views) {
             if *made < needed {
                 *made = grown_size_within(needed, limit)?;
+                // The new buffer holds none of the old one's instances.
+                written.holds = false;
                 list.push(
                     Op::CreateBuffer,
                     &[
@@ -117,7 +184,8 @@ impl Transparent {
     }
 
     /// Culls and sorts each view's rows for the frame, on the calling thread and the job workers.
-    /// `frames` holds each view's values, or `None` for a view with no camera.
+    /// `frames` holds each view's values, or `None` for a view with no camera. Runs once a frame,
+    /// after the layout gathered the frame's rows.
     pub(super) fn sort(
         &mut self,
         jobs: &JobSystem,
@@ -127,17 +195,21 @@ impl Transparent {
         batches: &BatchTable,
         parity: usize,
     ) {
+        if layout.instances_changed() {
+            self.generation += 1;
+        }
         for (view, frame) in self.views.iter_mut().zip(frames) {
             layout.sort(jobs, frame.as_ref(), None, scene, batches, parity, view);
         }
     }
 
-    /// Writes a view's sorted instances into its buffer, from a copy in the frame's arena. A
-    /// skinned object's instance names the first joint of its skin beside its material, for the
-    /// vertex shaders that skin.
+    /// Writes a view's sorted instances into its buffer, from a copy in the frame's arena, unless
+    /// the buffer already holds them: the view's last write took the same items with the same
+    /// cell offsets, and no row's instance changed since. A skinned object's instance names the
+    /// first joint of its skin beside its material, for the vertex shaders that skin.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn upload(
-        &self,
+        &mut self,
         list: &mut DrawList,
         arena: &mut UploadArena,
         view: ViewId,
@@ -148,13 +220,31 @@ impl Transparent {
         batches: &BatchTable,
         parity: usize,
     ) -> Result<(), RecordError> {
+        let buffer = self.buffer(view);
+        if self.capture
+            && let Some(captured) = self.captured.get_mut(view.index())
+        {
+            captured.clear();
+        }
         let sorted = &self.views[view.index()];
         let items = sorted.items();
         if items.is_empty() {
             return Ok(());
         }
+        let written = &mut self.written[view.index()];
+        // The offsets compare as the bits that the write adds, so a frame skips only where it
+        // would write the same bytes.
+        if written.holds
+            && written.generation == self.generation
+            && written.offsets.as_bytes() == sorted.offsets().as_bytes()
+            && written.items == items
+        {
+            return Ok(());
+        }
         let stride = sizes::INSTANCE_STRIDE as usize;
         let (at, bytes) = arena.push_zeroed(items.len() * stride)?;
+        // The copy that a test reads, from the same bytes the write names.
+        let (captured_at, captured_len) = (bytes.as_ptr(), bytes.len());
         let offsets = sorted.offsets().as_slice();
         let scene_matrices = scene.world(parity).matrices();
         let rows = SharedMut::new(bytes);
@@ -199,8 +289,21 @@ impl Transparent {
         }
         list.push(
             Op::WriteBuffer,
-            &[self.buffer(view), 0, at, (items.len() * stride) as u32],
+            &[buffer, 0, at, (items.len() * stride) as u32],
         )?;
+        written.holds = true;
+        written.generation = self.generation;
+        written.items.clear();
+        written.items.extend_from_slice(items);
+        written.offsets.copy_from(sorted.offsets());
+        if self.capture
+            && let Some(captured) = self.captured.get_mut(view.index())
+        {
+            // SAFETY: the arena block holds these bytes until the frame is replayed, and nothing
+            // writes them after the loop above.
+            let instances = unsafe { std::slice::from_raw_parts(captured_at, captured_len) };
+            captured.extend_from_slice(instances);
+        }
         Ok(())
     }
 
@@ -340,9 +443,11 @@ impl Transparent {
         Ok(())
     }
 
-    /// Forgets the instance buffers, after the thread that draws replaced the GPU.
+    /// Forgets the instance buffers and what they held, after the thread that draws replaced the
+    /// GPU.
     pub(super) fn forget_gpu(&mut self) {
         self.buffers.fill(0);
+        self.forget_written();
     }
 }
 
@@ -372,6 +477,7 @@ mod tests {
         let rows_in = |rows: u32| {
             let mut transparent = Transparent::default();
             transparent.buffers.push(0);
+            transparent.written.push(Written::default());
             let mut list = DrawList::with_capacity(64);
             let outcome = transparent.size(&mut list, &SortedLayout::with_rows(rows), 1, binding);
             (outcome, created(&list))
@@ -402,5 +508,38 @@ mod tests {
             Err(RecordError::BufferFull { bytes: device }),
             "the frame made {made:?}"
         );
+    }
+
+    /// A buffer that a frame makes again holds none of the old one's instances, so the next frame
+    /// writes every row, whatever the rows' own state says.
+    #[test]
+    fn a_buffer_made_again_forgets_what_it_held() {
+        let mut transparent = Transparent::default();
+        transparent.buffers.push(0);
+        transparent.written.push(Written {
+            holds: true,
+            ..Written::default()
+        });
+        let mut list = DrawList::with_capacity(64);
+        let binding = 128 * 1024 * 1024;
+        transparent
+            .size(&mut list, &SortedLayout::with_rows(8), 1, binding)
+            .expect("the rows fit");
+        assert!(!transparent.written[0].holds);
+    }
+
+    /// A GPU that the thread that draws replaced holds none of the old one's buffers, so the next
+    /// frame makes them again and writes every row.
+    #[test]
+    fn a_replaced_gpu_forgets_what_the_buffer_held() {
+        let mut transparent = Transparent::default();
+        transparent.buffers.push(1024);
+        transparent.written.push(Written {
+            holds: true,
+            ..Written::default()
+        });
+        transparent.forget_gpu();
+        assert_eq!(transparent.buffers[0], 0);
+        assert!(!transparent.written[0].holds);
     }
 }

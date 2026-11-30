@@ -885,6 +885,18 @@ mod ids {
 /// asks for it here, so the numbering can move without the test pinning an old value.
 pub use ids::frame as view_frame;
 
+/// The id of a view's buffer of sorted instances, which its transparent pass draws from. A test
+/// that counts a frame's writes of the buffer asks for it here.
+pub use ids::sorted as sorted_instances;
+
+/// The id of the decal pass's buffer of sorted instances. A test that counts its writes asks for
+/// it here.
+pub use ids::DECAL_INSTANCES;
+
+/// The id of the redraw pass's buffer of sorted instances. A test that counts its writes asks for
+/// it here.
+pub use ids::REDRAW_INSTANCES;
+
 /// The ids of a feature-instance draw's world-rows buffer and its count word, which the frame
 /// makes and the page or the add-on's compute fills.
 pub fn feature_buffer_ids(id: u32) -> (u32, u32) {
@@ -4342,6 +4354,28 @@ impl GpuDrivenRenderer {
 }
 
 impl GpuDrivenRenderer {
+    /// Starts or stops keeping a copy of each view's written sorted instances, for a test that
+    /// compares a skipped frame's buffer with a full write. The copies allocate, so the engine
+    /// leaves this off.
+    #[doc(hidden)]
+    pub fn capture_sorted_instances(&mut self, on: bool) {
+        self.transparent.set_capture(on);
+    }
+
+    /// The sorted instances that the last recorded frame wrote for `view`, or nothing when the
+    /// frame wrote none or [`Self::capture_sorted_instances`] is off.
+    #[doc(hidden)]
+    pub fn captured_sorted_instances(&self, view: ViewId) -> &[u8] {
+        self.transparent.captured(view)
+    }
+
+    /// Forgets what each view's sorted instance buffer holds, so the next recorded frame writes
+    /// every row again. A test that measures a skipped frame against a full write asks for it.
+    #[doc(hidden)]
+    pub fn forget_sorted_instances(&mut self) {
+        self.transparent.forget_written();
+    }
+
     /// Tells the graph which pass targets the shadow, motion and pick passes' materials sample,
     /// so each of those passes reads them and runs after the pass that writes them.
     fn sync_drawn_views(&mut self) {
