@@ -21,6 +21,8 @@ interface Stub {
 	load?: string;
 	/** The server's answer to the page, 200 without it. */
 	answer?: number;
+	/** The browser offers no WebGPU adapter, or no WebGL2 context. */
+	lacks?: 'webgpu' | 'webgl2';
 	/** The engine starts only when the element `#play` is pressed. */
 	startsOnClick?: boolean;
 	/** When the start publishes the engine, in ms, or never. */
@@ -84,6 +86,11 @@ function stubPage(stubs: Record<string, Stub>): Page {
 		async goto(url: string) {
 			stub = stubs[new URL(url).pathname] ?? {};
 			if (stub.load !== undefined) throw new Error(stub.load);
+			const webgl2 = stub.lacks === 'webgl2' ? null : { getExtension: () => null };
+			window.navigator = {
+				gpu: stub.lacks === 'webgpu' ? undefined : { requestAdapter: async () => ({}) },
+			};
+			window.document = { createElement: () => ({ getContext: () => webgl2 }) };
 			if (!stub.startsOnClick) start();
 			return { status: () => stub.answer ?? 200 };
 		},
@@ -129,6 +136,10 @@ async function verifyStubs(args: string[], stubs: Record<string, Stub>) {
 
 /** The engine's error for a device that lacks the GPU path that the address forces. */
 const NO_PATH = 'E1301: no usable GPU path for ?gpu=webgpu in this browser.';
+
+/** The reason of a page that did not publish the started engine within `seconds`. */
+const notStarted = (seconds: number) =>
+	`the page did not publish the started engine within ${seconds} s. A page that catches a failed start, as a loading screen does, keeps its error from the check. A page whose engine starts on a click needs --click. The build must read the ?bench switch: a --base build reads it only with the Vite plugin's urlSwitches option, and urlSwitches: false turns it off in every build.`;
 
 const folders: string[] = [];
 afterAll(() => {
@@ -238,7 +249,20 @@ describe('runVerify', () => {
 		expect(code).toBe(1);
 	});
 
-	it('skips a path that the device cannot start, and passes on the path that drew', async () => {
+	it('skips a path that the browser lacks at once, even when the page catches its failed start', async () => {
+		const run = await verifyStubs([], { '/': { lacks: 'webgpu', engineAfterMs: 50 } });
+		expect(run.lines).toEqual([
+			'SKIPPED / on webgpu: this browser offers no WebGPU adapter',
+			'OK      / on webgl2',
+			'Every page drew with the words of the shader list on the GPU paths that this device starts. Each SKIPPED line names a path that it cannot start.',
+		]);
+		expect(run.code).toBe(0);
+		const none = await verifyStubs(['--gpu', 'webgl2'], { '/': { lacks: 'webgl2' } });
+		expect(none.lines[0]).toBe('SKIPPED / on webgl2: this browser offers no WebGL2 context');
+		expect(none.code).toBe(1);
+	});
+
+	it('skips a path whose start the engine reports as E1301, and passes on the path that drew', async () => {
 		const pages = { '/': { throws: { afterMs: 50, message: NO_PATH } } };
 		const skipped = await verifyStubs(['--gpu', 'webgpu'], pages);
 		expect(skipped.lines[0]).toBe(`SKIPPED / on webgpu: ${NO_PATH}`);
@@ -277,7 +301,7 @@ describe('runVerify', () => {
 			'/one-path': {
 				throws: { afterMs: 50, message: 'E1308: this build ships only the WebGPU shaders.' },
 			},
-			'/no-engine': {},
+			'/no-engine': { logs: { afterMs: 20, message: 'E1308: caught by the loading screen.' } },
 			'/no-frame': { engineAfterMs: 50, firstFrameFails: 'E1404: the render worker failed.' },
 		};
 		const live = Object.keys(pages).flatMap((path) => ['--live', path]);
@@ -285,13 +309,26 @@ describe('runVerify', () => {
 		expect(run.lines.slice(0, 5)).toEqual([
 			'FAILED  /gone on webgl2: page.goto: net::ERR_CONNECTION_REFUSED at https://stub.test/gone',
 			'FAILED  /not-found on webgl2: the server answered 404 for the page',
-			'FAILED  /one-path on webgl2: the page threw before the engine started: E1308: this build ships only the WebGPU shaders.',
-			"FAILED  /no-engine on webgl2: the page did not publish the started engine within 0.4 s. The check reads it through the ?bench switch, which a --base server's production build reads only with the Vite plugin's urlSwitches option. A page whose engine starts on a click needs --click.",
+			'FAILED  /one-path on webgl2: the engine did not start: E1308: this build ships only the WebGPU shaders.',
+			`FAILED  /no-engine on webgl2: ${notStarted(0.4)} The page's errors: E1308: caught by the loading screen.`,
 			'FAILED  /no-frame on webgl2: the engine stopped before its first frame: E1404: the render worker failed.',
 		]);
 		expect(run.lines[5]).toStartWith(
 			'5 page and path checks failed before the check could read their words.',
 		);
+		expect(run.code).toBe(1);
+	});
+
+	it('waits through an error that does not stop the engine, and quotes it when the engine never starts', async () => {
+		const stray = { afterMs: 20, message: 'TypeError: analytics is not defined' };
+		const run = await verifyStubs(
+			['--live', '/starts', '--live', '/never', '--gpu', 'webgl2', '--timeout-ms', '400'],
+			{ '/starts': { throws: stray, engineAfterMs: 150 }, '/never': { throws: stray } },
+		);
+		expect(run.lines.slice(0, 2)).toEqual([
+			'OK      /starts on webgl2',
+			`FAILED  /never on webgl2: ${notStarted(0.4)} The page's errors: ${stray.message}`,
+		]);
 		expect(run.code).toBe(1);
 	});
 
@@ -343,8 +380,17 @@ describe('startState', () => {
 		expect(startState({ ...page, crashed: true, logged: ['E1405: no adapter'] })).toEqual({
 			status: 'failed',
 			reason:
-				'the browser tab crashed before the engine started. The page logged: E1405: no adapter',
+				"the browser tab crashed before the engine started. The page's errors: E1405: no adapter",
 		});
+	});
+
+	it("ends the wait at once only for an uncaught error with the engine's code", () => {
+		expect(startState({ ...page, thrown: ['E1405: the render worker did not start.'] })).toEqual({
+			status: 'failed',
+			reason: 'the engine did not start: E1405: the render worker did not start.',
+		});
+		expect(startState({ ...page, thrown: ['TypeError: x is not a function'] })).toBeUndefined();
+		expect(startState({ ...page, logged: ['E1405: logged, not thrown'] })).toBeUndefined();
 	});
 });
 

@@ -669,9 +669,11 @@ bunx @null3d/cli shaders verify --base https://preview.example.com --live /
 
 The command prints one line for each page and path, and exits with 1 when any page lacks a word. It also exits with 1 when a page does not load, start the engine or draw its first frame, or when `--click` or `--steps` fails. Each `FAILED` line says why.
 
-A page that the device cannot start on a path is reported as skipped, and the other pages and paths still run. The engine reports such a start as [E1301](../errors/E1301.md). A run that skips every page and path exits with 1, because it checked nothing.
+On each page, the check asks the browser whether it offers the path: a WebGPU adapter, or a WebGL2 context. A path that the browser lacks is reported as skipped, and so is a start that the engine reports as [E1301](../errors/E1301.md). The other pages and paths still run. A run that skips every page and path exits with 1, because it checked nothing.
 
-The check finds each page's engine through the `?bench` switch, and forces each GPU path with `?gpu=`. Its own build reads both switches. A production build that `--base` names reads them only with the Vite plugin's `urlSwitches` option, so without it every page fails. A build that ships the shaders of one GPU path fails on the other with [E1308](../errors/E1308.md): name its path with `--gpu`.
+The check finds each page's engine through the `?bench` switch, and forces each GPU path with `?gpu=`. Its own build reads both switches, unless the project sets the Vite plugin's `urlSwitches` option to `false`. A production build that `--base` names reads them only with `urlSwitches: true`. Without the switches, every page fails.
+
+A start that fails with an uncaught engine error fails its page at once. A page that catches the error, as a loading screen does, fails when `--timeout-ms` runs out. A build that ships the shaders of one GPU path fails on the other with [E1308](../errors/E1308.md): name its path with `--gpu`.
 
 Run the check before the build ships, with the same list. [When the list lacks a word](../guides/assets-pipeline.md#when-the-list-lacks-a-word) explains what a page does without a word.
 

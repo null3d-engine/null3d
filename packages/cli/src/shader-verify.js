@@ -36,6 +36,9 @@ const CLICK_MS = 30_000;
  */
 const NO_PATH = /\bE1301\b/;
 
+/** A code of the engine's errors, which an error that stopped the engine's start carries. */
+const ENGINE_CODE = /\bE1\d{3}\b/;
+
 /** The page errors that a failure's line quotes. */
 const QUOTED_ERRORS = 3;
 
@@ -85,9 +88,9 @@ Options:
 
 The check fails as a whole when any page on any path lacks a word. It prints each missing word,
 the page, the path and the pipeline that asked for it. It also fails when a page does not load,
-does not start the engine or draw its first frame, or cannot be driven. A page that this device
-cannot start on a path, which the engine reports as E1301, is skipped. A run that skips every page
-and path fails, because it checked nothing.`;
+does not start the engine or draw its first frame, or cannot be driven. A page and path are skipped
+when the browser offers no WebGPU adapter or WebGL2 context for the path, or when the engine
+reports E1301. A run that skips every page and path fails, because it checked nothing.`;
 
 /**
  * The options that `args` gives the verify subcommand.
@@ -207,6 +210,30 @@ function firstFrameOf(name) {
 }
 
 /**
+ * Runs in the page: whether the browser offers the GPU path that `tier` names: a WebGPU adapter,
+ * or a WebGL2 context, which it then gives up. A page can catch the engine's failed start and show
+ * it, so the check tests the path itself rather than wait for the engine's error.
+ *
+ * @param {string} tier
+ * @returns {Promise<boolean>}
+ */
+async function offersPath(tier) {
+	const page = /** @type {{
+	 *   navigator: { gpu?: { requestAdapter(): Promise<unknown> } },
+	 *   document: { createElement(tag: string): { getContext(kind: string): {
+	 *     getExtension(name: string): { loseContext(): void } | null,
+	 *   } | null } },
+	 * }} */ (/** @type {unknown} */ (globalThis));
+	if (tier === 'webgl2') {
+		const context = page.document.createElement('canvas').getContext('webgl2');
+		context?.getExtension('WEBGL_lose_context')?.loseContext();
+		return context !== null;
+	}
+	const gpu = page.navigator.gpu;
+	return gpu !== undefined && (await gpu.requestAdapter()) !== null;
+}
+
+/**
  * Runs in the page: the words that the engine reported missing.
  *
  * @returns {number[]}
@@ -218,8 +245,10 @@ function publishedWords() {
 /**
  * What the check makes of a page's start so far. The engine has started once the `bench` switch
  * publishes it. An error that carries E1301 means that this device cannot start the engine on the
- * path, so the page and path are skipped. An error that the page threw, a crashed tab or a start
- * past its time fails them. Gives undefined while the start goes on.
+ * path, so the page and path are skipped. An uncaught error with another of the engine's codes
+ * stopped the start, and fails them at once. A crashed tab or a start past its time fails them
+ * too, and quotes the page's errors. Any other error waits, since a script that is not the engine
+ * can throw while the engine still starts. Gives undefined while the start goes on.
  *
  * @param {{
  *   engine: boolean,
@@ -234,16 +263,15 @@ function publishedWords() {
  */
 export function startState({ engine, thrown, logged, crashed, overdue, seconds }) {
 	if (engine) return 'started';
-	const noPath = [...thrown, ...logged].find((text) => NO_PATH.test(text));
+	const errors = [...thrown, ...logged];
+	const noPath = errors.find((text) => NO_PATH.test(text));
 	if (noPath !== undefined) return { status: 'skipped', reason: firstLine(noPath) };
-	if (thrown.length > 0)
-		return {
-			status: 'failed',
-			reason: `the page threw before the engine started: ${firstLine(thrown[0])}`,
-		};
+	const stopped = thrown.find((text) => ENGINE_CODE.test(text));
+	if (stopped !== undefined)
+		return { status: 'failed', reason: `the engine did not start: ${firstLine(stopped)}` };
 	const quoted =
-		logged.length > 0
-			? ` The page logged: ${logged.slice(0, QUOTED_ERRORS).map(firstLine).join(' | ')}`
+		errors.length > 0
+			? ` The page's errors: ${errors.slice(0, QUOTED_ERRORS).map(firstLine).join(' | ')}`
 			: '';
 	if (crashed)
 		return {
@@ -253,21 +281,23 @@ export function startState({ engine, thrown, logged, crashed, overdue, seconds }
 	if (overdue)
 		return {
 			status: 'failed',
-			reason: `the page did not publish the started engine within ${seconds} s. The check reads it through the ?bench switch, which a --base server's production build reads only with the Vite plugin's urlSwitches option. A page whose engine starts on a click needs --click.${quoted}`,
+			reason: `the page did not publish the started engine within ${seconds} s. A page that catches a failed start, as a loading screen does, keeps its error from the check. A page whose engine starts on a click needs --click. The build must read the ?bench switch: a --base build reads it only with the Vite plugin's urlSwitches option, and urlSwitches: false turns it off in every build.${quoted}`,
 		};
 	return undefined;
 }
 
 /**
- * Loads one page on one GPU path, presses the `--click` element, waits until the engine starts and
- * draws its first frame, drives the page's states, and gives the words that the engine reported
- * missing with those that a page error names. A device that cannot start the engine on the path
- * skips the page. Any other failure gives a failure, or throws.
+ * Loads one page on one GPU path, asks the browser whether it offers the path, presses the
+ * `--click` element, waits until the engine starts and draws its first frame, drives the page's
+ * states, and gives the words that the engine reported missing with those that a page error names.
+ * A browser without the path, or a start that the engine reports as E1301, skips the page. Any
+ * other failure gives a failure, or throws.
  *
  * @param {Page} page
  * @param {string} url
  * @param {{
  *   path: string,
+ *   tier: string,
  *   settleMs: number,
  *   maxMs: number,
  *   timeoutMs: number,
@@ -280,7 +310,8 @@ export function startState({ engine, thrown, logged, crashed, overdue, seconds }
  * @returns {Promise<PageOutcome>}
  */
 async function checkPage(page, url, options) {
-	const { path, settleMs, maxMs, timeoutMs, click, scroll, scrollDwell, steps, log } = options;
+	const { path, tier, settleMs, maxMs, timeoutMs, click, scroll, scrollDwell, steps, log } =
+		options;
 	const deadline = performance.now() + timeoutMs;
 	const seconds = timeoutMs / 1000;
 	/** @type {string[]} */
@@ -302,6 +333,16 @@ async function checkPage(page, url, options) {
 	const answer = response?.status() ?? 200;
 	if (answer >= 400)
 		return { status: 'failed', reason: `the server answered ${answer} for the page` };
+	// The browser's answer comes before the click, so a page that catches its failed start is
+	// skipped at once on a device without the path.
+	const needed = tier === 'webgl2' ? 'WebGL2 context' : 'WebGPU adapter';
+	const offered = await within(
+		page.evaluate(offersPath, tier),
+		Math.max(0, deadline - performance.now()),
+		`the browser did not say within ${seconds} s whether it offers a ${needed}`,
+	);
+	if (typeof offered !== 'boolean') return { status: 'failed', reason: offered.error };
+	if (!offered) return { status: 'skipped', reason: `this browser offers no ${needed}` };
 	// A page whose engine starts on a click starts nothing until the press.
 	if (click !== undefined) {
 		try {
@@ -481,7 +522,7 @@ export async function runVerify(options, { open = openBrowser, log = console.log
 				let outcome;
 				try {
 					const url = verifyUrl(host.base, path, tier);
-					outcome = await checkPage(page, url, { ...options, path, steps, log });
+					outcome = await checkPage(page, url, { ...options, path, tier, steps, log });
 				} catch (error) {
 					outcome = { status: 'failed', reason: firstLine(error) };
 				} finally {
