@@ -6,7 +6,7 @@
 		"images": ["webgpu/demo-island.png"],
 		"steps": "Open the examples page with ?demo=island on WebGPU, wait for the first full frame of the default view (the image test holds 0.5 s), capture the canvas at 1280x720 or larger. Fallback: the reference image as it is (320x180).",
 		"alt": "A hilly Mediterranean island with forests, a beach and a harbour town, drawn by null3D with WebGPU.",
-		"caption": "The Island showcase.",
+		"caption": "The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island).",
 		"files": [
 			"examples/showcase/island/",
 			"examples/demos.ts",
@@ -969,7 +969,7 @@
 		"source": "reference",
 		"images": ["webgpu/demo-picking.png"],
 		"alt": "Six pieces on a plinth in a dark gallery, with the red cube outlined after a click.",
-		"caption": "The picking demo.",
+		"caption": "The [picking demo](https://github.com/null3d-engine/null3d/tree/main/examples/picking).",
 		"files": [
 			"examples/picking/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-picking.png"
@@ -1002,7 +1002,7 @@
 		"source": "reference",
 		"images": ["webgpu/demo-time-of-day.png"],
 		"alt": "A lighthouse island at sunset with the sun on the horizon.",
-		"caption": "The time of day demo.",
+		"caption": "The [time of day demo](https://github.com/null3d-engine/null3d/tree/main/examples/time-of-day).",
 		"files": [
 			"examples/time-of-day/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-time-of-day.png"

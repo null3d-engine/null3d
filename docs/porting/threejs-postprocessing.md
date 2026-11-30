@@ -56,7 +56,7 @@ post.set({ toneMapping: 'aces', exposure: 1.2, vignette: { size: 1, intensity: 1
 | `SSAOPass`, `SAOPass`, N8AO | `ao` | Their settings mean other things. Start from the defaults and tune `radius` and `scale` by eye. |
 | `SSRPass`, the WebGPU `ssr()` node | `ssr` | `maxDistance` and `thickness` keep their names, and `opacity` becomes `intensity`. Smooth materials reflect, so `selects` and `blur` have no setting. The reflections take the place of the environment's, so give the scene one. `resolutionScale` becomes the quality setting `ssrScale`. |
 | `ReflectorForSSRPass` | A reflection pass | A flat floor mirrors through a reflection pass, which wins over `ssr` on its plane. |
-| `OutlinePass` | `outline` and `mesh.setOutlined(true)`, or the `@null3d/three-compat` outline | For the crisp line, `visibleEdgeColor` becomes `color`, `hiddenEdgeColor` becomes `hiddenColor`, and `width` is about twice `edgeThickness`. For the soft edge, the glow and the pulse, call `createOutlinePass(ctx, { color, hiddenColor, strength, thickness, glow, pulsePeriod })` from `@null3d/three-compat`. `edgeStrength`, `edgeThickness` and `edgeGlow` keep their values as `strength`, `thickness` and `glow`, and `pulsePeriod` keeps its name. The visible and hidden colors become `color` and `hiddenColor`. |
+| `OutlinePass` | `outline` and `mesh.setOutlined(true)`, or the `@null3d/three-compat` outline | For the crisp line, `visibleEdgeColor` becomes `color`, `hiddenEdgeColor` becomes `hiddenColor`, and `width` is about twice `edgeThickness`. For the soft edge, the glow and the pulse, call `createOutlinePass(ctx, { color, hiddenColor, strength, thickness, glow, pulsePeriod })` from `@null3d/three-compat` ([outline.ts](https://github.com/null3d-engine/null3d/blob/main/packages/three-compat/src/outline.ts)). `edgeStrength`, `edgeThickness` and `edgeGlow` keep their values as `strength`, `thickness` and `glow`, and `pulsePeriod` keeps its name. The visible and hidden colors become `color` and `hiddenColor`. |
 | `LUTPass` | `lut: await assets.loadLut(url)`, `lutIntensity` | Load the same `.cube` or `.3dl` file. A `Data3DTexture` that code fills becomes `await assets.lutFromData({ size, data })`, with floats from 0 to 1 in the same order. |
 | `ShaderPass(VignetteShader)` | `vignette: { size: offset, intensity: darkness }` under ACES; under AgX, `vignette: { size: offset, intensity: Math.min(darkness, 1), falloff: 3 }` | null3D darkens HDR color before the tone curve, so bright corners darken instead of turning gray. Under ACES the default falloff gives a close match. With a `darkness` below 1, three.js also lifts dark corners toward a gray, and null3D does not. |
 | `FXAAPass`, `ShaderPass(FXAAShader)` | `createEngine({ antialias: 'fxaa' })` on the page | FXAA runs in the final pass. |
@@ -82,11 +82,11 @@ pmndrs postprocessing maps the same way:
 | `ChromaticAberrationEffect`, `NoiseEffect`, `ScanlineEffect`, `PixelationEffect` | A custom effect for each |
 | `DepthOfFieldEffect` | `dof`. `worldFocusDistance` becomes `focusDistance`, and `bokehScale` becomes `maxBlur`, tuned by eye with `aperture`. A `target` to focus on becomes `focusPoint`. |
 
-Bloom's glow covers a share of the screen, and three.js's glow covers a number of pixels. So a bloom mapping matches at one canvas size. [The three.js to null3D mapping](threejs-mapping.md#post-processing) gives the details for bloom, ambient occlusion and outlines.
+Bloom's glow covers a share of the screen, and three.js's glow covers a number of pixels. So a bloom mapping matches at one canvas size. [The three.js to null3D mapping](threejs-mapping.md#post-processing) gives the details for bloom, ambient occlusion and outlines. The [post effects demo](https://github.com/null3d-engine/null3d/tree/main/examples/post-effects) shows bloom, ambient occlusion, an outline, depth of field, a vignette, sharpening and a lens grade.
 
 ## Port a ShaderPass to a custom effect
 
-A custom effect is WGSL that declares `fn effect(input: EffectInput) -> vec4f`. The engine calls it once for each pixel, in a full-screen pass. Port a `ShaderPass` in these steps:
+A custom effect is WGSL that declares `fn effect(input: EffectInput) -> vec4f` ([effect.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/effect.wgsl)). The engine calls it once for each pixel, in a full-screen pass. Port a `ShaderPass` in these steps:
 
 1. Read the fragment shader. List its uniforms, its textures and its depth reads.
 2. Write the WGSL `effect` function. The table below maps three.js's names.
@@ -193,7 +193,7 @@ Some composers render into targets of their own: a blur at half size that a late
 
 ## Port a tone mapping
 
-`ReinhardToneMapping` and `CineonToneMapping` come from `@null3d/three-compat`, with three.js's formulas:
+`ReinhardToneMapping` and `CineonToneMapping` come from `@null3d/three-compat` ([tone.ts](https://github.com/null3d-engine/null3d/blob/main/packages/three-compat/src/tone.ts)), with three.js's formulas:
 
 ```ts
 import { cineon, reinhard } from '@null3d/three-compat';

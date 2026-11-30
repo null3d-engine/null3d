@@ -28,7 +28,43 @@ The React tree above the former `<Canvas>` barely changes. The subtree inside `<
 
 ## A view component
 
-This component holds one engine for each sketch, while the app shows other views. Leaving the view takes the canvas off the page and pauses the engine. Coming back puts it on the page again, with no new start.
+This component renders a `<canvas>`, creates the engine in its effect, and calls `destroy()` in the cleanup. Under StrictMode, the second start waits for the first engine to stop, then draws on the same canvas. It reports the engine and the sketch's messages to optional callbacks.
+
+```tsx
+import { useEffect, useRef } from 'react';
+import { createEngine, type Engine } from '@null3d/engine';
+type Props = { sketch: URL; onMessage?: (name: string, data: unknown) => void; onReady?: (engine: Engine) => void };
+export function SceneView({ sketch, onMessage, onReady }: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const handlers = useRef({ onMessage, onReady });
+  handlers.current = { onMessage, onReady };
+  useEffect(() => {
+    const engine = createEngine({ canvas: canvasRef.current!, sketch });
+    engine.catch((error) => console.error(error));
+    let off: (() => void) | undefined;
+    let live = true;
+    engine.then((e) => {
+      if (!live) return;
+      handlers.current.onReady?.(e);
+      off = e.onSketchMessage((name, data) => handlers.current.onMessage?.(name, data));
+    }, () => {});
+    return () => {
+      live = false;
+      off?.();
+      engine.then((e) => e.destroy(), () => {});
+    };
+  }, [sketch]);
+  return <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />;
+}
+```
+
+- Make the sketch's address once, at module level: `const sketchUrl = new URL('./sketch.ts', import.meta.url)`. A new address on each render would start a new engine.
+- For a view that the app shows once, destroy the engine when the component unmounts, as the cleanup above does. A kept engine holds its memory and GPU buffers.
+
+<details>
+<summary>Technical details: a view component that keeps its engine between visits</summary>
+
+This component holds one engine for each sketch while the app shows other views. Leaving the view takes the canvas off the page and pauses the engine. Coming back puts it on the page again, with no new start.
 
 ```tsx
 import { useEffect, useRef } from 'react';
@@ -95,12 +131,12 @@ export function SceneView({ sketch, onMessage, onReady }: Props) {
 }
 ```
 
-- Make the sketch's address once, at module level: `const sketchUrl = new URL('./sketch.ts', import.meta.url)`. A new address on each render would start a new engine.
 - React's StrictMode runs effects twice in development. The second run finds the kept engine and attaches it, so development starts one engine, as production does.
 - Each mount adds its own message handler and removes it when it unmounts. An old component never hears the sketch.
-- A kept engine holds its memory and GPU buffers. For a view that the app shows once, destroy the engine when the component unmounts instead.
 
-A simpler component also works. It renders a `<canvas>`, creates the engine in its effect, and calls `destroy()` in the cleanup. Under StrictMode, the second start waits for the first engine to stop, then draws on the same canvas. [Page API: createEngine](../api/engine.md) describes `attach`, `detach` and `destroy`.
+</details>
+
+[Page API: createEngine](../api/engine.md) describes `attach`, `detach` and `destroy`.
 
 ## State between React and the sketch
 
@@ -135,7 +171,7 @@ sole.on('click', () => page.post('part-selected', { name: 'sole' }));
 />
 ```
 
-Never copy per-frame scene state into React state. React would then render again in every frame, on the main thread.
+Never copy per-frame scene state into React state. React would then render again in every frame, on the main thread. [The replay demo's page](https://github.com/null3d-engine/null3d/blob/main/examples/replay/page.ts) is a page module that posts to its sketch in this way.
 
 ## React Three Fiber and drei in null3D
 

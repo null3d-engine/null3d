@@ -554,6 +554,7 @@ The core checks the whole graph when `render.addPass`, `render.removePass` or `t
 - [Surface functions](../shaders/surface-functions.md#reflections): the surface's `reflection`.
 - [The render graph](../concepts/render-graph.md): how the graph orders passes and plans their memory.
 - [Textures](textures.md): `textures.fromPass`.
+- [The cookbook](../cookbook/index.md#a-screen-that-shows-another-camera): a recipe that draws a camera to a screen.
 - [Cameras](cameras.md): perspective and orthographic cameras.
 - [The security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera): a camera on a pole sweeps a yard behind a wall, and a monitor shows what it sees.
 - [Compute passes](https://github.com/null3d-engine/null3d/tree/main/examples/ocean): the water add-on adds three compute passes that transform the ocean's wave spectra each frame.

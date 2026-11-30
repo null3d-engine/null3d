@@ -162,6 +162,8 @@ engine.onSketchMessage((name, data) => {
 engine.postToSketch('settings', { volume: 0.8 });
 ```
 
+[The replay demo's page](https://github.com/null3d-engine/null3d/blob/main/examples/replay/page.ts) posts every frame to its sketch, and [the gizmos sketch](https://github.com/null3d-engine/null3d/blob/main/examples/gizmos/sketch.ts) answers messages from its page.
+
 - Send events and changes, not state for every frame. A three.js app that writes a speed into the DOM every frame sends it only when it changes by a visible amount.
 - HTML elements that follow objects use `ui.trackLabel`, which sends no messages.
 - Give the message names a TypeScript union type that both modules import, so a typo fails at compile time.
@@ -192,7 +194,7 @@ Pointer events on HTML elements above the canvas do not reach the engine. To sto
 canvas.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });
 ```
 
-[Input](../api/input.md) and [Controls](../api/controls.md) give the details.
+[The input demo](https://github.com/null3d-engine/null3d/tree/main/examples/input) and [the walk-and-fly demo](https://github.com/null3d-engine/null3d/tree/main/examples/walk-and-fly) show input and controls in a running app. [Input](../api/input.md) and [Controls](../api/controls.md) give the details.
 
 ## Libraries in a port
 

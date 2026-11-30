@@ -251,6 +251,10 @@ The warning about the controls comes as they load in the sketch's thread. A thre
 
 [Using null3D with a deterministic simulation](../guides/deterministic-simulation.md#input-that-another-library-records) shows the page.
 
+## Related pages
+
+- [The cookbook](../cookbook/index.md#select-objects-with-the-pointer): a recipe that casts a ray from a click.
+
 ## API reference
 
 [The API reference](reference/input.md) lists every export of this page with its type and description. The engine's doc comments make it.

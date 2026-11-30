@@ -697,6 +697,7 @@ Every row of a batch shares the batch's layers, which the `layers` option and `s
 - [Assets and prefabs](../concepts/assets.md): models from glTF files, and what a prefab shares.
 - [Lighting and environment](../concepts/lighting.md#environment-maps): how an environment lights the scene.
 - [The physical sky](https://github.com/null3d-engine/null3d/tree/main/examples/atmosphere): a day over a valley of ridges under the physical sky.
+- [The cookbook](../cookbook/index.md#a-sky-with-a-moving-sun-and-fog): a recipe for a moving sun, fog and the sky.
 - [Sky layers](https://github.com/null3d-engine/null3d/tree/main/examples/aurora): curtains of green and violet light over a frozen lake.
 - [Multiple views](https://github.com/null3d-engine/null3d/tree/main/examples/multiple-views): one scene drawn from two cameras in the same frame.
 - [Reflection probes](https://github.com/null3d-engine/null3d/tree/main/examples/reflection-probes): two rooms over one polished floor, each with a probe.

@@ -135,6 +135,10 @@ A batch costs about the same per point as an instance batch costs per row. The e
 
 Every point counts toward the device's limit of objects and instance rows, as an instance row does ([Instances and batching](../concepts/instances.md#limits)). Each point takes about 215 bytes of engine memory, so a cloud of a million points takes about 215 MB. Point batches count toward the limit of 512 instance batches.
 
+## Related pages
+
+- [The cookbook](../cookbook/index.md#a-field-of-stars): a recipe that draws thousands of points in one batch.
+
 ## API reference
 
 [The API reference](reference/points.md) lists every export of this page with its type and description. The engine's doc comments make it.

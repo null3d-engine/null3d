@@ -187,6 +187,8 @@ The vertex stage has no automatic mip level, so it uses `textureSampleLevel`. Th
 
 ## Worked examples
 
+The repository holds full ports of `onBeforeCompile` and TSL materials: [night-town's three.js shaders](https://github.com/null3d-engine/null3d/blob/main/examples/compare/night-town/three-shaders.ts) with [its WGSL surface functions](https://github.com/null3d-engine/null3d/blob/main/examples/compare/night-town/shaders.ts), and [battle's three.js shaders](https://github.com/null3d-engine/null3d/blob/main/examples/compare/battle/three-shaders.ts) with [its sketch's WGSL](https://github.com/null3d-engine/null3d/blob/main/examples/compare/battle/sketch.ts).
+
 ### A fresnel glow from a ShaderMaterial
 
 ```glsl
