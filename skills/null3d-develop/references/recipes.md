@@ -514,7 +514,7 @@ The demos hide the visual bars and percentage from assistive technology. One liv
 
 - Hold the loader for a short minimum, such as 400 ms after the start. A fast load then does not flash. The trade-off is that every fast scene waits that minimum.
 - Give the fill a CSS transition on its width, so a determinate value does not jump. Show no determinate bar until its phase reports a value. A bar that sits empty and then paints full in the same frame looks like a fault.
-- Keep the canvas covered until `engine.firstFrame` resolves. A canvas that shows earlier draws nothing until that frame.
+- Keep the canvas covered until `engine.firstFrame` and `engine.texturesResident` resolve. A canvas that shows earlier draws nothing until that frame.
 - The bar is a `progressbar`, with `aria-valuemin`, `aria-valuemax` and a phase name. A determinate phase sets `aria-valuenow`, and an indeterminate phase removes it. When figures change often, announce a coarse percentage and the active phases in one live line. Under `prefers-reduced-motion`, stop the moving stripe.
 - A file whose server announces no length needs a manifest or a size request for a total, which is one extra round trip.
 

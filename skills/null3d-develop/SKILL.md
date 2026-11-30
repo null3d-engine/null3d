@@ -186,7 +186,7 @@ Interaction:
 | Rules a server replays | `@null3d/engine/math`, `createMath`, `input: false` | `guides/deterministic-simulation` |
 | HTML UI and settings panels | On the page, sending messages to the sketch | `guides/ui-overlays` |
 | Labels above objects | `ui.trackLabel` in the sketch, `engine.labels.bind` on the page | `api/ui` |
-| A product or marketing page with a 3D scene | Fallback page first, a load deadline, reveal on `engine.firstFrame`, pause off screen | `guides/content-pages`, `references/content-pages.md` |
+| A product or marketing page | Fallback page first, a load deadline, reveal on `engine.firstFrame` and `engine.texturesResident`, pause off screen | `guides/content-pages`, `references/content-pages.md` |
 | Accessibility and reduced motion | Meaning in HTML around the canvas; `preferences.reducedMotion` brings decorative motion to rest | `guides/accessibility` |
 
 Effects:

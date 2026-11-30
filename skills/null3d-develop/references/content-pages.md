@@ -22,7 +22,7 @@ Product pages, marketing pages and landing pages that show a 3D scene next to te
 
 1. The fallback page: the content with a poster image in the canvas's place, and a `<noscript>` rule that hides the canvas. It is also what search engines and link previews see. Show the poster as an `<img>`, never by drawing into the canvas. The engine moves the canvas to a worker, and a browser cannot move a canvas that has a context.
 2. The failure path: `try` around `createEngine`, and `engine.onFailure`. Both switch the page to the fallback.
-3. The load deadline and the three states: waiting, late, ready. Reveal the canvas when `engine.firstFrame` resolves.
+3. The load deadline and the three states: waiting, late, ready. Reveal the canvas when `engine.firstFrame` and `engine.texturesResident` resolve.
 4. The scene itself: the first view in the setup, the rest in later stages (`references/performance.md`, section 11).
 5. Pausing: off screen, under reduced motion, and a pause button for motion that lasts longer than five seconds.
 6. Second visits: HTTP caching, `assets.cache` for generated data (`references/performance.md`, section 12), `detach` and `attach` in single-page apps.
@@ -38,7 +38,7 @@ Product pages, marketing pages and landing pages that show a 3D scene next to te
 - Skip the waiting state where it cannot help. That is when the page opens scrolled down (back, forward, a reload partway down), or a detached engine attaches again. It is also when the crash marker refuses the scene.
 - No loading indicator in the first half second. Progress never moves back, and never comes from elapsed time: a bar driven by a clock stalls near its end. For a wait of seconds, a sketch of the scene that fills in one part per loading step says more than a spinner.
 - Under reduced motion, the loading states change at once, with no fades, staggers or moving dots. The deadline stays the same.
-- Reveal the canvas after `engine.firstFrame`, never on a message the sketch sends from setup.
+- Reveal the canvas after `engine.firstFrame` and `engine.texturesResident`, never on a message the sketch sends from setup.
 - Reveal at the first frame even while later stages build, and hold the canvas for no stage. Hide the place of a stage that has not built yet, such as with ground fog. Clear the fog by the clock once the stage shows (`guides/content-pages`).
 - Start every value that the sketch eases, such as the hour of a day cycle, at the page's state. The first frame shows it.
 - After the deadline, the poster shows the finished scene. Reveal the canvas then only once it shows as much as the poster does.
