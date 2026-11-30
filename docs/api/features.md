@@ -345,7 +345,7 @@ Each adapter then checks the fields that it reads. It throws E1223 for a descrip
 
 | Code | Cause |
 | --- | --- |
-| E1223 | A description that `defineFeature` or `FeatureRegistry.add` cannot take, or that an adapter cannot place, such as a read that it does not bind. [Checks](#checks) lists each case. |
+| [E1223](../errors/E1223.md) | A description that `defineFeature` or `FeatureRegistry.add` cannot take, or that an adapter cannot place, such as a read that it does not bind. [Checks](#checks) lists each case. |
 
 ## Related pages
 

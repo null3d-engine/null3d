@@ -190,8 +190,8 @@ On WebGL2, each row's matrix is split into a position, a rotation and a scale th
 
 | Code | Cause |
 | --- | --- |
-| E1223 | A description that the adapter cannot take, such as a `kind` other than `'draw'`, a `frame` other than `'opaque'`, a view other than `'main'`, or a scene resource in `reads`. |
-| E1506 | A device that draws the scene directly took the draw at its first frame, and the count arrives later. |
+| [E1223](../errors/E1223.md) | A description that the adapter cannot take, such as a `kind` other than `'draw'`, a `frame` other than `'opaque'`, a view other than `'main'`, or a scene resource in `reads`. |
+| [E1506](../errors/E1506.md) | A device that draws the scene directly took the draw at its first frame, and the count arrives later. |
 
 ## Related pages
 

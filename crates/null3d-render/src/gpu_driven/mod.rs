@@ -952,7 +952,7 @@ pub struct RendererConfig {
     /// writes. A test switch asks for it on core WebGPU (decision record D-23).
     pub index_instances: bool,
     /// True to cull each camera view in two phases against a depth pyramid of what it drew, so
-    /// objects that others hide do not draw. The depth prepass turns it off.
+    /// objects that others hide do not draw. It runs with or without the depth prepass.
     pub gpu_occlusion: bool,
     /// True to cull on the CPU and draw every bucket with `drawIndexed` and a known instance
     /// count, instead of drawing the GPU's indirect draws. A start-up probe picks it on a device

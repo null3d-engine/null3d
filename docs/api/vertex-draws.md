@@ -83,6 +83,8 @@ export default defineSketch(({ scene }) => {
 });
 ```
 
+A vertex draw draws on WebGPU and on WebGL2: the plugin compiles its WGSL for both paths.
+
 ## The shader
 
 The draw's WGSL is a full shader of a custom material, as [Custom shaders](../guides/custom-shaders.md#full-shaders) describes. It differs in one way: its `@vertex` entry point takes the vertex and instance indices and no mesh attribute. So `materials.shader` and `scene.createVertexDraw` read it as a draw shader.
@@ -107,7 +109,7 @@ A draw's WGSL declares no texture, and the engine writes no values for a `struct
 draw.setCounts(6, 80_000);
 ```
 
-A frame reads the counts from engine memory, so a change uploads nothing. A scene holds up to 256 vertex draws, and one more throws E1108.
+`createVertexDraw` throws E1108 for a count past those. `setCounts` takes a larger count without an error, and draws the most that the draw holds. A frame reads the counts from engine memory, so a change uploads nothing. A scene holds up to 256 vertex draws, and one more throws E1108.
 
 ## The bounds
 
@@ -155,9 +157,9 @@ A copy that leaves one side of the box comes back on the other side. The field t
 
 | Code | Cause |
 | --- | --- |
-| E1108 | A count that is not a whole number from 1 up, a sphere radius that is not above 0, or more than 256 draws in a scene |
-| E1215 | WGSL that the plugin did not compile, or one whose `@vertex` entry point is not the draw shader's |
-| E1217 | An alpha mode other than `blend`, or the weighted blending |
+| [E1108](../errors/E1108.md) | A count that is not a whole number from 1 up, or at creation a count past the most that a draw holds. A sphere radius that is not above 0, or more than 256 draws in a scene |
+| [E1215](../errors/E1215.md) | WGSL that the plugin did not compile, or one whose `@vertex` entry point is not the draw shader's |
+| [E1217](../errors/E1217.md) | An alpha mode other than `blend`, or the weighted blending |
 
 ## Related pages
 

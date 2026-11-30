@@ -31,6 +31,8 @@ The controls run in the sketch, where the camera is. They add no DOM listeners: 
 bun add @null3d/controls
 ```
 
+Install the same version as `@null3d/engine` ([Keep versions in step](../getting-started/install.md#keep-versions-in-step)). A page that mixes versions stops with [E1432](../errors/E1432.md).
+
 ```ts
 // sketch.ts
 import { defineSketch } from '@null3d/engine';
@@ -83,24 +85,24 @@ The controls read the input that the page forwards. So the page must keep the br
 
 ## Options
 
-Each option is also a property of the controls, with the same name. A sketch can change a property at any time, such as `controls.enablePan = false`. The [API reference](#api-reference) describes each one and gives its default.
+Each option is also a property of the controls, with the same name. A sketch can change a property at any time, such as `controls.enablePan = false`. The table gives each default, and the [API reference](#api-reference) describes each option.
 
-| Options | Use |
-| --- | --- |
-| `target` | The point the camera orbits and looks at |
-| `enabled`, `enableRotate`, `enableZoom`, `enablePan` | Turn off all input, or one gesture |
-| `rotateSpeed`, `zoomSpeed`, `panSpeed` | Scale each gesture |
-| `enableDamping`, `dampingFactor` | Keep the camera moving for a moment after the user lets go |
-| `minDistance`, `maxDistance` | Limit the dolly |
-| `minZoom`, `maxZoom` | Limit an orthographic camera's zoom. Zoom 1 shows the view's height when the controls start, and zoom 2 shows half of it. |
-| `minPolarAngle`, `maxPolarAngle` | Limit how high and how low the camera goes, as angles from +Y |
-| `minAzimuthAngle`, `maxAzimuthAngle` | Limit how far the camera goes around the target |
-| `screenSpacePanning` | Pan in the plane of the screen, or over the ground |
-| `zoomToCursor` | Zoom toward the point under the pointer, not toward the target |
-| `cursor`, `minTargetRadius`, `maxTargetRadius` | Keep the target within a sphere around `cursor`, and out of a smaller one |
-| `keys`, `keyPanSpeed`, `keyRotateSpeed` | Change the keys and their speeds, once `listenToKeyEvents()` turns the keys on |
-| `autoRotate`, `autoRotateSpeed` | Turn the camera slowly while the user does not drag |
-| `mouseButtons`, `touches` | Change what each button and each count of fingers do |
+| Options | Use | Default |
+| --- | --- | --- |
+| `target` | The point the camera orbits and looks at | `[0, 0, 0]` |
+| `enabled`, `enableRotate`, `enableZoom`, `enablePan` | Turn off all input, or one gesture | All true |
+| `rotateSpeed`, `zoomSpeed`, `panSpeed` | Scale each gesture | All 1 |
+| `enableDamping`, `dampingFactor` | Keep the camera moving for a moment after the user lets go | False, 0.05 |
+| `minDistance`, `maxDistance` | Limit the dolly | 0, `Infinity` |
+| `minZoom`, `maxZoom` | Limit an orthographic camera's zoom. Zoom 1 shows the view's height when the controls start, and zoom 2 shows half of it. | 0, `Infinity` |
+| `minPolarAngle`, `maxPolarAngle` | Limit how high and how low the camera goes, as angles from +Y | 0, `Math.PI` |
+| `minAzimuthAngle`, `maxAzimuthAngle` | Limit how far the camera goes around the target | `-Infinity`, `Infinity` |
+| `screenSpacePanning` | Pan in the plane of the screen, or over the ground | True; false for map controls |
+| `zoomToCursor` | Zoom toward the point under the pointer, not toward the target | False |
+| `cursor`, `minTargetRadius`, `maxTargetRadius` | Keep the target within a sphere around `cursor`, and out of a smaller one | `[0, 0, 0]`, 0, `Infinity` |
+| `keys`, `keyPanSpeed`, `keyRotateSpeed` | Change the keys and their speeds, once `listenToKeyEvents()` turns the keys on | The arrow keys, 7, 1 |
+| `autoRotate`, `autoRotateSpeed` | Turn the camera slowly while the user does not drag | False, 2 |
+| `mouseButtons`, `touches` | Change what each button and each count of fingers do | The left button and one finger turn, the middle button dollies, and the right button pans. Two fingers dolly and pan. Map controls pan with the left button and one finger, turn with the right button, and dolly and turn with two fingers. |
 
 `controls.target` and `controls.cursor` are arrays `[x, y, z]`. Change it in place, for example with `vec3.set(controls.target, 0, 1, 0)` from the [math helpers](math.md). The next `update` turns the camera toward it.
 
@@ -166,6 +168,13 @@ return {
 | The pointer's place on the canvas | Turn: not at all at the middle, and at full speed at an edge |
 | Left and right buttons | Move forward and back |
 
+| Option | Default |
+| --- | --- |
+| `movementSpeed` | 1 |
+| `rollSpeed` | 0.005 |
+| `dragToLook` | False |
+| `autoForward` | False |
+
 - `movementSpeed` is in world units per second. `rollSpeed` sets how fast the keys and the pointer turn the camera. At full turn, the camera turns about twice `rollSpeed` radians per second.
 - The pointer steers whenever it moves over the canvas, and its turn holds until it moves again. With `dragToLook: true`, the pointer steers only during a drag, and the buttons do not move the camera.
 - `autoForward: true` moves the camera forward all the time, unless S or the right button moves it back.
@@ -200,6 +209,17 @@ return {
 | Right drag, or two fingers | Look around, and walk back along the view |
 | Middle drag | Look around |
 | The mouse, while the pointer is locked | Look around |
+
+| Option | Default |
+| --- | --- |
+| `movementSpeed` | 1 |
+| `lookSpeed` | 0.005 |
+| `dampingFactor` | 0.1 |
+| `lookVertical` | True |
+| `autoForward` | False |
+| `constrainVertical`, `verticalMin`, `verticalMax` | False, 0, `Math.PI` |
+| `heightSpeed`, `heightCoef`, `heightMin`, `heightMax` | False, 1, 0, 1 |
+| `pointerSpeed` | 1 |
 
 - The keys walk over the ground, in the direction the view faces around +Y. Two keys at once walk no faster than one.
 - A drag turns the view at a speed that grows with the drag's length, in `lookSpeed` degrees per second for each pixel. While a key walks forward or back, a press only looks.
@@ -295,7 +315,9 @@ A press on a handle begins a drag, and the pointer then moves, turns or scales t
 - The handles draw over the scene, so a handle that lies behind a wall still shows and still takes the pointer.
 - The handle meshes take `levels: false`. The handles keep one share of the screen, so a level would never switch.
 
-The handles answer a raycast on a layer of their own, so a press tests the gizmo alone. No scene object stands between the pointer and a handle. A click on a handle reaches the handle and its parents alone, and a click handler on the object behind it does not hear it. By default the handles use layers 30 and 29. When a camera draws every layer, set `layers` and `pickLayers` to two other layers, as masks such as `1 << 28`.
+The handles answer a raycast on a layer of their own, so a press tests the gizmo alone. No scene object stands between the pointer and a handle. The scene's objects still take pointer events under a handle. In a click handler, skip the click while `gizmo.dragging` is true, as the [gizmos demo](https://github.com/null3d-engine/null3d/blob/main/examples/gizmos/sketch.ts) does.
+
+By default the handles use layers 30 and 29. When a camera draws every layer, set `layers` and `pickLayers` to two other layers, as masks such as `1 << 28`.
 
 <details>
 <summary>Technical details: the gizmo's layers</summary>

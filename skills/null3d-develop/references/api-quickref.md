@@ -616,7 +616,7 @@ Hit objects are the same wrappers you created. `hit.instance` is the row of a ba
 
 ```ts
 input.pointer;          // { x, y (CSS pixels), ndcX, ndcY, buttons, dx, dy, dragDx, dragDy, wheel, pinch, isTouch, locked }
-                        // per frame: dragDx/dragDy only while a button is held; pinch is the trackpad-pinch part of wheel
+                        // per frame: dragDx/dragDy only while a button is held; wheel is vertical scroll alone; pinch is the trackpad-pinch part of wheel
 input.isDown('KeyW');   // KeyboardEvent.code names; 'Mouse0' to 'Mouse4' (Mouse0 is also a tap); 'GamepadA'
 input.wasPressed('Space'); input.wasReleased('Space');   // true for one frame; a tap between frames gives both
 input.value('GamepadRT');                // 0 to 1: triggers and stick directions such as 'GamepadLeftStickLeft'
@@ -651,7 +651,7 @@ gizmo.dragging; gizmo.axis;             // 'X' | 'Y' | 'Z' | 'XY' | 'YZ' | 'XZ' 
 // mode: 'translate' | 'rotate' | 'scale'; space: 'world' | 'local' (a scale drag always uses local)
 // showX/showY/showZ, and showXY/showYZ/showXZ for the plane handles; size; translationSnap, rotationSnap, scaleSnap; layers (30) and pickLayers (29)
 // minX..maxZ clamp a move's position relative to the parent, after the snap, as three.js does
-// a press on a handle reaches the handle alone, so a click handler on the object behind it does not hear it
+// the scene's objects still take pointer events under a handle: skip a click while gizmo.dragging is true
 const dragger = createDragControls(ctx, camera, [crate, barrel], { layers: 1 });
 dragger.update(dt);                     // true when it moved a held object
 dragger.dragging; dragger.hovered;      // the object each names, or null
@@ -733,7 +733,7 @@ const waves = render.addPass({
   }),
   wgsl: spectrumWgsl,                // a whole shader with @compute; group 0 binding 0 is its block, binding 1 its texture_storage_2d_array
   format: 'rgba16float',             // or 'r32float' | 'rgba8unorm'
-  workgroupSize: [8, 8, 1],          // the shader's @workgroup_size by default
+  workgroupSize: [8, 8, 1],          // the shader's @workgroup_size by default; at most 128 invocations
   dispatch: 'writes',                // or counts along each axis
   values: [time],                    // up to 32 numbers, read as eight vec4f in the block
   textures: [textures.fromPass(half)],          // group 1, in map-slot order
@@ -748,7 +748,7 @@ render.resetPass(waves);                // the next frame clears both states
 const surface = materials.unlit({ map: textures.fromPass(waves) });  // reads the newest state
 const { data, width, height, frames } = await render.readPass(waves, {
   x: 0, y: 0, width: 8, height: 8,      // at most 64 each way; layer: the newest state by default
-});                                     // four floats for each texel, top row first, a few frames later
+});                                     // four floats for each texel, from the row the compute form writes at index 0, a few frames later
 ```
 
 - A pass runs only while a texture shows it or another pass or effect reads it. Scene and reflection passes draw the sun, its shadows, the ambient and environment light and fog. They draw the point and spot lights their view sees, and the scene's background; a scene pass with `clearColor` shows that color instead. A light that only the pass sees casts no shadow there. No pass draws ambient occlusion.

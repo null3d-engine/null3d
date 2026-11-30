@@ -63,7 +63,7 @@ A scene pass's texture on a material.
 - Each pass texture has the scene's anti-aliasing: with MSAA the pass draws with the same samples, then resolves.
 - A pass never draws an object whose material shows the texture of a pass that it does not read, or its own texture. So a mirror does not show itself, and a minimap's screen does not appear in the minimap. To show a mirror in a mirror, add a second pass for it.
 - A pass with a `scale` fills its whole texture at any render scale, so a material samples it from 0 to 1 across. Its texture follows the render size: when the engine lowers the render scale to keep up, the texture shrinks with it, and the pass costs less too.
-- A sketch can add at most 31 passes of all kinds at once.
+- Passes of every kind share the scene's 32 views with the views of `scene.createView` and with reflection probes. A scene with a probe gives its captures 6 views. The camera takes one view, so at most 31 passes draw at once, and fewer beside other views or a probe. A 32nd pass throws E1220, and a pass with no free view throws [E1501](../errors/E1501.md).
 
 ### What a scene pass draws
 
@@ -71,7 +71,15 @@ A scene pass draws the scene's objects with their materials, the sun and its sha
 
 It draws the scene's background behind the objects, the sky included. With a `clearColor`, the texture clears to that color and shows no background, which suits a minimap. It culls each frame in one pass, without occlusion culling.
 
-A pass draws no ambient occlusion.
+A pass leaves out what only the camera's view draws:
+
+- [ambient occlusion](post.md#ambient-occlusion);
+- [decals](materials.md#how-decals-draw);
+- the copy that [transmission](materials.md#how-it-draws) reads, so glass shows the environment's light;
+- the [weighted blending](materials.md#weighted-blending) layer, so its surfaces draw farthest first, as `'normal'` ones;
+- the copy of [the scene behind a surface](materials.md#the-scene-behind-a-surface), so a depth read gives 0;
+- an add-on's [instance draws](feature-instances.md#limits);
+- the light shafts of the [volumetric fog](../concepts/lighting.md#volumetric-fog).
 
 ## Reflection passes
 
@@ -154,7 +162,7 @@ export default defineSketch(({ scene, materials, geometry, textures, render }) =
 
 A reflection draws the scene's objects with their materials, and the scene's background: the color, texture, environment, cube map or sky that `scene.setBackground` sets. It draws the sun, its shadows where the camera's shadow cascades reach, the ambient and hemisphere lights, the environment's light and the fog.
 
-It draws the point, spot and area lights that the mirrored view sees, as a scene pass does. A light casts its shadow in the reflection when the camera's view gives it one. A reflection draws no ambient occlusion, as scene passes do not.
+It draws the point, spot and area lights that the mirrored view sees, as a scene pass does. A light casts its shadow in the reflection when the camera's view gives it one. A reflection leaves out what a scene pass leaves out ([What a scene pass draws](#what-a-scene-pass-draws)).
 
 Devices that draw 8-bit color apply the tone curve twice to a reflection, as to a scene pass's texture. The reflected sky looks a little grayer there.
 
@@ -313,9 +321,9 @@ export default defineSketch(({ materials, geometry, scene, textures, render }) =
 | `format` | The texture's format: `'rgba16float'` for high dynamic range color, `'r32float'` for one number per pixel, or `'rgba8unorm'` for 8-bit color. | `'rgba16float'` |
 | `history` | The pass keeps two states, and each run reads the state of the run before. See [State between runs](#state-between-runs). | `false` |
 | `layers` | The array layers of each state, from 1 to 256, or 128 at most with `history`. A `'writes'` dispatch runs one workgroup along z for each layer. A WebGL2 page draws each layer, up to 32. | 1 |
-| `steps` | The runs that a frame records, swapping the two states between them. `render.setPassSteps` changes it. A pass without `history` runs once. | 1 |
-| `workgroupSize` | The invocations along each axis of a workgroup. | The shader's `@workgroup_size` |
-| `dispatch` | `'writes'` covers the texture: the size divided by the workgroup size, rounding up. Three whole numbers give the workgroup counts along each axis. | `'writes'` |
+| `steps` | The runs that a frame records, swapping the two states between them: a whole number from 0 to 65535, where 0 keeps the states as they are. `render.setPassSteps` changes it. A pass without `history` runs once. | 1 |
+| `workgroupSize` | The invocations along each axis of a workgroup: x and y up to 128, z up to 64, and at most 128 in all. It must match the shader's `@workgroup_size`. | The shader's `@workgroup_size` |
+| `dispatch` | `'writes'` covers the texture: the size divided by the workgroup size, rounding up. Three whole numbers, each from 1 to 65535, give the workgroup counts along each axis. | `'writes'` |
 | `size` | The texture's size in pixels, as `[width, height]`. | Give `size` or `scale` |
 | `scale` | The texture's size as a share of the render size each way: `1`, `0.5` or `0.25`. | 1, without `size` |
 | `textures` | Up to 6 textures that the shader samples, in the order of its map slots: from files or data, or other passes' textures from `textures.fromPass`. | None: white |
@@ -428,7 +436,14 @@ pass for its grid, not the canvas. One layer of 128 by 128 takes 512 KiB on the 
 KiB on WebGL2. One layer of 256 by 256 takes 2 MiB and 1.5 MiB.
 
 The largest pass, 4096 by 4096 (the most that `textures.maxSize` allows), would take 512 MiB on the WebGPU paths, which no page should choose by accident.
-`render.dumpGraph()` does not list the state textures, so budget them beside its figures.
+`render.dumpGraph()` does not list the state textures, so count them beside the textures that it lists.
+
+<details>
+<summary>Technical details: the copy after a history pass's runs</summary>
+
+On the WebGPU paths, each frame that runs the pass copies both states into the target's layers after its runs. That copy moves twice the texels of one state.
+
+</details>
 
 ### Reading a region back
 
@@ -449,14 +464,16 @@ const red = data[(3 * width + 2) * 4];
   is the region's first row, on every path. A material shows the image with v = 0 at its bottom row ([Scene passes](#scene-passes)). A full-screen pass reads it at `effectPassUv(input.uv)` ([Full-screen passes](#full-screen-passes)).
 - A region is at most 64 texels each way. `data` holds red, green, blue and alpha for each texel:
   8-bit color reads as a share of 255, and a float format gives the values the pass wrote.
-- On WebGL2 the fragment form writes the scene color's format. A read there gives that format's
-  values: 8-bit color clamps above 1, and 16-bit floats keep the values that the pass wrote.
+- On WebGL2 the fragment form writes the pass's own `format`, so a read gives the same values as on
+  WebGPU.
 - `layer` names a layer, and it defaults to the state that the pass wrote last. Read one layer of a
   pass of several layers by naming it.
 - A stopped pass gives back the last texels that it wrote, because its texture keeps them.
 - Throws E1220 for a pass of another kind, a region that is not whole texels, or one larger than 64
-  each way. A region that reaches past the pass's texture throws E1220 at once, before a frame
-  records it.
+  each way. A region that reaches past the pass's texture rejects the promise with E1220, without a
+  frame copying it.
+- A read that waits when the engine stops, or a call after it stopped, rejects with
+  [E1420](../errors/E1420.md).
 - A canvas that shrinks between the call and the frame that copies the region skips the
   copy, so the call fails after 240 frames rather than reading past the edge; a page sees the same
   E1220 as a slow read that never lands, and cannot tell the two apart. A pass with no texture gives
@@ -482,7 +499,7 @@ Give no fallback when the work needs atomics or shared memory. A fragment shader
 
 ## The graph as text
 
-`render.dumpGraph()` returns the whole render graph as Graphviz DOT text: the engine's passes and yours, in the order they run, grouped into the GPU's render passes. Each texture shows its format, size and memory. Passes that are switched off show dashed, and so do passes that nothing reads, with the words "culled: nothing uses its output". Paste the text into a Graphviz viewer to see it as a picture.
+`render.dumpGraph()` returns the whole render graph as Graphviz DOT text: the engine's passes and yours, in the order they run, grouped into the GPU's render passes. Each texture shows its format, size, sample count and the texture that it uses. Passes that are switched off show dashed, and so do passes that nothing reads, with the words "culled: nothing uses its output". Paste the text into a Graphviz viewer to see it as a picture.
 
 ```ts
 console.log(render.dumpGraph());
@@ -495,20 +512,25 @@ console.log(render.dumpGraph());
 - A full-screen pass costs one triangle over its texture, plus what its WGSL reads, as an effect's pass does: about 0.05 ms of GPU time over the whole canvas on a MacBook Pro ([custom effects](../guides/custom-passes.md#cost)). At half the size each way it shades a quarter of the pixels.
 - Each pass texture takes memory for its texels, and for its samples with MSAA, while something shows it.
 - To save time, switch a pass off in frames where its image need not change.
+- The first frame after `render.addPass` waits until the pass's pipelines are built, and the canvas keeps the last frame meanwhile. Add passes in the setup, and switch them with `render.setPassEnabled` during play.
 
 ## Errors
 
 | Code | Cause |
 | --- | --- |
-| E1220 | An option that a pass does not take, or a call given something that is not a pass of the right kind. The list under the table gives each cause. |
-| E1215 | A full-screen pass's WGSL that the null3D Vite plugin did not compile as an effect, or a compute pass's WGSL without a `@compute` entry point. |
-| E1216 | A uniform or a texture that the full-screen pass's WGSL does not declare, or a value of the wrong kind. |
-| E1223 | A compute pass whose feature description is not a compute feature, has no frame point, records in another view, reads a scene resource, or publishes anything but one output whose default is `'black'` or `'transparent'`. |
-| E1502 | A name in `reads` that no pass writes. Or `render.removePass` on a pass whose texture another pass reads. |
-| E1503 | A `writes` name that the engine's own passes write, such as `sceneColor`. |
-| E1504 | A pass that reads its own texture, or passes that read each other's textures. |
-| E1505 | A pass whose targets one GPU render pass cannot hold together, such as a target of another size. |
-| E1101 | A call on a pass that `render.removePass` removed. |
+| [E1220](../errors/E1220.md) | An option that a pass does not take, or a call given something that is not a pass of the right kind. The list under the table gives each cause. |
+| [E1215](../errors/E1215.md) | A full-screen pass's WGSL that the null3D Vite plugin did not compile as an effect, or a compute pass's WGSL without a `@compute` entry point. |
+| [E1216](../errors/E1216.md) | A uniform or a texture that the full-screen pass's WGSL does not declare, or a value of the wrong kind. |
+| [E1223](../errors/E1223.md) | A compute pass whose feature description is not a compute feature, has no frame point, records in another view, reads a scene resource, or publishes anything but one output whose default is `'black'` or `'transparent'`. |
+| [E1501](../errors/E1501.md) | A pass with no free view. Passes, the views of `scene.createView` and a reflection probe's captures share 32 views. |
+| [E1502](../errors/E1502.md) | A name in `reads` that no pass writes. Or `render.removePass` on a pass whose texture another pass reads. |
+| [E1503](../errors/E1503.md) | A `writes` name that the engine's own passes write, such as `sceneColor`. |
+| [E1504](../errors/E1504.md) | A pass that reads its own texture, or passes that read each other's textures. |
+| [E1505](../errors/E1505.md) | A pass whose targets one GPU render pass cannot hold together, such as a target of another size. |
+| [E1101](../errors/E1101.md) | A call on a pass that `render.removePass` removed. |
+| [E1420](../errors/E1420.md) | A `render.readPass` after the engine stopped, or one that waits when it stops. |
+
+Development builds alone check the options of scene, reflection and full-screen passes, and the option names, `name` and `every` of a compute pass. So test a pass in a development build. Every build checks the names that passes write, the pass count, and a compute pass's size, `values`, `textures` and buffers. On WebGPU it also checks the compute shader's options, and on WebGL2 the fallback and the layer count.
 
 The causes of E1220:
 
@@ -517,7 +539,9 @@ The causes of E1220:
 - **Reflection passes:** a plane without a point, a normal of no length, or a `scale` or `every` that it does not take.
 - **Full-screen passes:** an `input` other than `'sceneColor'` or `'outlineMask'`.
 - **Compute passes:** a compute pass on WebGL2 with no fallback, a workgroup size that a device cannot run, or a format that a compute pass does not write. A compute pass with `history` and an instance draw's buffers, `steps` above one without `history`, more than 128 layers with history, or more than 32 layers on WebGL2. A call to `render.setPassSteps` or `render.resetPass` on a pass of another kind, or more than one step of a pass without history.
-- **`render.readPass`:** a region that is not whole texels from 0, larger than 64 each way, past the pass's texture, or on a pass of another kind.
+- **Compute pass shaders:** a `workgroupSize` other than the shader's `@workgroup_size`, or neither of them. A workgroup past 128 invocations, or past 128 along x or y or 64 along z. A dispatch count outside 1 to 65535, `steps` outside 0 to 65535, or a `history` that is not true or false. More than 32 `values`, a value that is not a finite number, or more than 6 `textures`.
+- **Compute passes with buffers:** buffers on WebGL2, buffers that are not the two of one instance draw, or the same buffer twice. A `format`, `size`, `scale` or `fallback` beside `buffers`, or a dispatch that is not three workgroup counts.
+- **`render.readPass`:** a region that is not whole texels from 0, larger than 64 each way, or past the pass's texture. A layer that is not a whole number, or a pass of another kind.
 - **A call given the wrong argument:** something that is not a render pass, given to `render.setPassEnabled`, `render.removePass`, `render.setPassUniform`, `render.setPassUniforms`, `render.setPassSteps`, `render.resetPass`, `render.readPass` or `textures.fromPass`, or a pass of another kind given to them.
 
 The core checks the whole graph when `render.addPass`, `render.removePass` or `textures.fromPass` changes it, so the call that breaks the graph throws.

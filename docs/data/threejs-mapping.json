@@ -1380,7 +1380,7 @@
       "three": "DRACOLoader + setDecoderPath",
       "status": "direct",
       "target": "Built in: assets.loadGltf(url) decodes Draco data",
-      "notes": "Delete the setup and the decoder files. The engine ships Draco's glTF decoder and downloads it, about 60 KB after Brotli, with the first Draco file. Convert the files to meshopt with `bunx @null3d/cli assets optimize`: meshopt files decode faster, with a decoder of about 6 KB.",
+      "notes": "Delete the setup and the decoder files. The engine ships Draco's glTF decoder and downloads it, about 60 KB after Brotli, with the first Draco file. Convert the files to meshopt with `bunx @null3d/cli assets optimize`: meshopt files decode faster, with a decoder of about 4 KB.",
       "docs": "concepts/assets",
       "detect": "\\bDRACOLoader\\b|setDecoderPath"
     },
@@ -1559,7 +1559,7 @@
       "status": "changed",
       "target": "input.pointer, input.isDown('KeyW'), input.wasPressed('Mouse0'), input.touches, input.actions.define(); obj.on('click' | 'pointerdown' | 'pointerup' | 'pointermove' | 'pointerenter' | 'pointerleave', fn)",
       "notes": "The page forwards pointer, touch, keyboard and gamepad input to the sketch, which reads it once per frame and adds no DOM listeners. Keys take `KeyboardEvent.code` names, and the main mouse button or a tap is `Mouse0`. A canvas that takes touch gestures needs `touch-action: none` in its CSS.",
-      "details": "`obj.on` replaces a canvas listener that raycasts: the closest object under the pointer gets the event, then its parents. `input.pointer.wheel` gives the scroll in pixels, counting a line as 16 pixels and a page as 100, as three.js's controls count `deltaMode`.",
+      "details": "`obj.on` replaces a canvas listener that raycasts: the closest object under the pointer gets the event, then its parents. `input.pointer.wheel` gives the vertical scroll in pixels, counting a line as 16 pixels and a page as 100, as three.js's controls count `deltaMode`.",
       "docs": "api/input",
       "detect": "addEventListener\\s*\\(\\s*['\"](pointer\\w*|mouse\\w*|click|dblclick|touch\\w*|keydown|keyup|wheel|contextmenu)['\"]"
     },
@@ -1602,7 +1602,7 @@
       "status": "changed",
       "target": "createTransformControls(ctx, camera, { mode, space, size, showX, showY, showZ, translationSnap, rotationSnap, scaleSnap }) from @null3d/controls, then attach(object) and controls.update(dt) in onUpdate; createDragControls(ctx, camera, objects, { recursive, transformGroup, rotateSpeed, mouseButtons, touches })",
       "notes": "Option names and defaults match `TransformControls` and `DragControls`. There is no DOM element, `getHelper` or event: the controls make their handles in the scene and report `dragging`, `axis`, `hovered` and `state`. `update(dt)` returns true when it moved something.",
-      "details": "A gizmo turns an object by the exact angle that the pointer sweeps around the axis, where three.js scales a linear approximation of it. `minX` to `maxZ` clamp a move, and `showXY`, `showYZ` and `showXZ` hide the plane handles, as in three.js. `showX`, `showY` and `showZ` hide the plane handles too. A press on a handle reaches the handle alone, so a click handler on the object behind it does not hear it.\n\n`dragging` and `axis` replace `TransformControls`' dragging-changed, objectChange, mouseDown and mouseUp events. `dragging`, `hovered` and `state` replace `DragControls`' dragstart, drag, dragend, hoveron and hoveroff events.",
+      "details": "A gizmo turns an object by the exact angle that the pointer sweeps around the axis, where three.js scales a linear approximation of it. `minX` to `maxZ` clamp a move, and `showXY`, `showYZ` and `showXZ` hide the plane handles, as in three.js. `showX`, `showY` and `showZ` hide the plane handles too. The scene's objects still take pointer events under a handle, so skip the click in a click handler while `dragging` is true.\n\n`dragging` and `axis` replace `TransformControls`' dragging-changed, objectChange, mouseDown and mouseUp events. `dragging`, `hovered` and `state` replace `DragControls`' dragstart, drag, dragend, hoveron and hoveroff events.",
       "docs": "api/controls",
       "detect": "\\b(Transform|Drag)Controls\\b"
     },
