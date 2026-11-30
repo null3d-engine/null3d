@@ -73,7 +73,7 @@ A `read` in each frame also takes the task's promise, which the engine makes. Un
 | `read(points, out)` | The air at many places, worked out in a job worker. `points` holds three numbers a place across the ground, and `out` takes three numbers a place. The answer lands before the next frame's update. Use it in a frame, which is what moves a sketch's own objects with the air. |
 | `update()` | Places the box about the camera, runs the steps that the sketch time owes and sends the values. Call it once in each frame. |
 | `destroy()` | Removes the pass and its texture. |
-| `settings` | The feature's settings as the preset and the governor resolve them now: `windStepMs`, `windPressureSteps`, `windSpringTrees` and `windGrid`. The object stays the same, so read it in a frame without allocating. |
+| `settings` | The feature's settings as the preset and the governor resolve them now: `windStepMs`, `windPressureSteps` and `windGrid`. The object stays the same, so read it in a frame without allocating. |
 | `budget` | The field's budget as the preset and the governor leave it: `ms` at full quality, the governor's `scale` from its floor to 1, and `allowedMs` now. The object stays the same, so read it in a frame without allocating. |
 | `field` | The texture, its box and the steady settings that a reader works the air out from beyond the box. |
 
@@ -381,7 +381,6 @@ The add-on declares its work to the engine as one feature. The preset gives its 
 | --- | --- | --- | --- | --- | --- |
 | `windStepMs`, the time between field steps | 66 | 33 | 33 | 16 | `double`, up to 133 ms |
 | `windPressureSteps`, the pressure iterations of a cycle | 8 | 16 | 24 | 40 | `scale` |
-| `windSpringTrees`, the trees that keep branch springs | 0 | 8 | 32 | 64 | `scale` |
 | `windGrid`, the grid's texels across each way | 0, no grid | 64 | 128 | 256 | `none` |
 
 Low keeps no grid: every reader works the air out from the steady field. A page that gives `grid` keeps it, whatever the preset says. At Low, that grid steps at Low's own rows: 15 times a second, with 8 pressure steps, on both GPU paths.
@@ -393,7 +392,7 @@ The grid is one flat slice at the crown's height, with no layered or volume grid
 The field's own budget is 0.5, 1.2, 4.9 and 6.25 ms a frame from Low to Ultra.
 
 - The governor lowers the field's share by a quarter at each of its steps, down to a quarter of the budget. The field still moves at the lowest step: the step interval reaches at most 133 ms, and the pressure count stays above zero.
-- The overlay row reads the field's cost in a frame, which grows when a slow display owes the field more than one cycle in that frame. This example is the Medium row, with an example GPU time: `wind  gpu 0.62 ms  windStepMs 33 · windPressureSteps 16 · windSpringTrees 8 · windGrid 64 · budget 1.2 of 1.2 ms · memory 0.1 MiB`.
+- The overlay row reads the field's cost in a frame, which grows when a slow display owes the field more than one cycle in that frame. This example is the Medium row, with an example GPU time: `wind  gpu 0.62 ms  windStepMs 33 · windPressureSteps 16 · windGrid 64 · budget 1.2 of 1.2 ms · memory 0.1 MiB`.
 
 A preset change that changes the grid makes the grid again at the new size. The air starts empty on the new grid. A reader takes `field.texture` again after that, because the texture is a new one.
 

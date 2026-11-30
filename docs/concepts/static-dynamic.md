@@ -40,6 +40,8 @@ const rock = scene.createMesh({ mesh: rockMesh, material: stone });
 rock.setDynamic(true); // it starts rolling
 ```
 
+A change of kind rebuilds the engine's draw tables in the frame that it takes effect. So choose the kind at creation where you can ([Objects during play](../guides/performance.md#objects-during-play)).
+
 The loop over dynamic objects has no dirty checks and no branches, which suits objects that change in most frames. In a frame where a static object does not change, the engine neither recomputes nor uploads it.
 
 Grid cells are 1,024 m wide, so a scene within 512 m of the origin fits in one cell, and culling skips no cell ([Culling](culling.md#skipping-cells-out-of-view)). In a larger scene, two things keep a cell from being skipped:
@@ -81,7 +83,7 @@ Development builds check this rule in every frame:
 
 Before the engine recomputes objects, it compares the position, rotation and scale of each static object with its last values. It compares the bounding sphere too. In a sketch with `onLateUpdate`, it checks again before it recomputes what that callback moved.
 
-Batch rows take turns, at most 4,096 a frame over all batches, so a scene of many rows reports a write within a few frames. The check reads every static object in each frame. In a benchmark scene of about 5,000 objects on a MacBook Pro, it cost about 0.06 ms per frame on WebGPU. On WebGL2 it cost about 0.03 ms per frame.
+Batch rows take turns, at most 4,096 a frame over all batches, so a scene of many rows reports a write within a few frames. The check reads every static object in each frame. In the S2 benchmark, a scene graph of 5,096 objects, it cost about 0.06 ms per frame on WebGPU on a MacBook Pro. On WebGL2 it cost about 0.03 ms per frame.
 
 </details>
 
@@ -123,6 +125,7 @@ The list has a 4-byte entry for each visible object or batch row, where a full m
 
 - [Handles and objects](handles.md): what a setter writes to.
 - [Instances and batching](instances.md): instance batches in full.
-- [Dynamic and static instance batches](https://github.com/null3d-engine/null3d/tree/main/examples/instances): 100,000 columns whose heights the sketch rewrites every frame.
+- [A dynamic instance batch](https://github.com/null3d-engine/null3d/tree/main/examples/instances): 100,000 columns whose heights the sketch rewrites every frame.
+- [A static batch with marked rows](https://github.com/null3d-engine/null3d/tree/main/examples/terrain): the terrain demo writes its boulders into a static batch and marks them once.
 - [Architecture: threads and the frame](architecture.md): where in the frame the engine recomputes objects.
 - [GPU tiers and backends](backends.md): how each GPU path draws.

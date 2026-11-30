@@ -1,7 +1,7 @@
 ---
 id: concepts/post-processing
 title: The post-processing chain
-summary: "HDR scene color, ambient occlusion and screen-space reflections at half size, custom effects, depth of field with near and far fields, bloom through a chain of mip levels, automatic exposure from a meter on the GPU, an outline mask, and the final pass for the vignette, tone mapping, FXAA, outlines, color grading and dithering, in two steps once the render scale can drop below the whole canvas; still views that blend and then rest the GPU."
+summary: "The passes after the scene: ambient occlusion, reflections, custom effects, depth of field, bloom, exposure, outlines and the final pass's tone mapping."
 ---
 
 # The post-processing chain
@@ -118,6 +118,7 @@ Bloom spreads light from the bright parts of the scene into their surroundings, 
 - Levels past the last one with a weight do not draw, so they cost nothing.
 - Bloom works before the tone mapping, so it never clips at white on its own. On a transparent canvas it also adds coverage, so the glow shows over the page.
 - `post.set({ bloom: false })` turns bloom off. The settings keep their values, so `post.set({ bloom: {} })` turns it on again with them.
+- The lowest quality tier turns bloom off. The engine keeps the glow off while the tier applies, even when `post.set` turns it on, and draws it again when the tier leaves ([Quality presets](quality-presets.md#the-lowest-quality-tier)).
 
 ### The size of the base
 

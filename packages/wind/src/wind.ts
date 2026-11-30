@@ -108,8 +108,8 @@ export interface Wind {
 	sample(x: number, y: number, z: number, out: [number, number, number]): [number, number, number];
 	/**
 	 * The feature's settings, as the preset and the frame-budget governor resolve them now: the step
-	 * interval, the pressure steps, the spring trees and the grid. The object stays the same and its
-	 * values change in place, so read it in a frame without allocating.
+	 * interval, the pressure steps and the grid. The object stays the same and its values change in
+	 * place, so read it in a frame without allocating.
 	 */
 	readonly settings: Readonly<Record<string, FeatureValue>>;
 	/**
@@ -154,8 +154,6 @@ const STEP_MS_WEBGL2 = [66, 66, 66, 66] as const;
  * grid that a page names.
  */
 const PRESSURE_ROW = [8, 16, 24, 40] as const;
-/** The trees that keep branch springs at each preset. */
-const SPRING_ROW = [0, 8, 32, 64] as const;
 /**
  * The grid's texels across each way at each preset. Low keeps no grid and reads the steady field,
  * so a phone pays nothing for the field. High and Ultra name the flat sizes that stand in for the
@@ -386,11 +384,6 @@ export function createWind(ctx: SketchContext, options: WindOptions): Wind {
 				windPressureSteps: {
 					presets: PRESSURE_ROW,
 					values: { min: 1, max: 80, whole: true },
-					governor: 'scale',
-				},
-				windSpringTrees: {
-					presets: SPRING_ROW,
-					values: { min: 0, max: 128, whole: true },
 					governor: 'scale',
 				},
 				windGrid: {

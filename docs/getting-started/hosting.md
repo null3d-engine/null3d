@@ -1,7 +1,7 @@
 ---
 id: getting-started/hosting
 title: Hosting and cross-origin isolation
-summary: "COOP and COEP headers; require-corp on Safari; CORS and CORP for assets; the Content-Security-Policy; the engine's files on a CDN; Brotli; the third-party notices; offline play with a service worker and the build's file list; the caches between visits; the single-threaded fallback; Electron desktop apps served from a custom scheme."
+summary: "The headers that let the engine use threads, its files on your host or a CDN, offline play, Electron apps and the single-threaded fallback."
 ---
 
 # Hosting and cross-origin isolation

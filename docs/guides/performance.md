@@ -170,7 +170,7 @@ The engine keeps each scene's draw tables and every object's matrix on the GPU, 
 | `setVisible` | The matrix and 4-byte draw entry of the object and of each object under it |
 | `setActiveCount` | The 4-byte draw entry of each row that starts or stops drawing |
 | `setLayers` | No rebuild: each view tests the new mask from the next frame |
-| `setOccluder` | No rebuild: the camera's blockers change from the next frame |
+| `setOccluder` | On a mesh, no rebuild: the camera's blockers change from the next frame. On an instance batch, a rebuild |
 | `setRenderOrder` | Nothing |
 | `material.set` | The material's row of 592 bytes, and a custom material's row of the same 592 bytes. Changes to several materials in one frame upload every row from the first to the last |
 | Creating or destroying an instance batch, or an object of any kind, lights included | A rebuild, and engine memory can grow in the next frame |
@@ -178,12 +178,16 @@ The engine keeps each scene's draw tables and every object's matrix on the GPU, 
 | `scene.overrideMaterial`, set or cleared | A rebuild. Every mesh of the main pass then shares the override's buckets, so the draw calls fall |
 | `setCastShadows` and `setReceiveShadows`, on meshes and on lights | A rebuild |
 | `setLevelBias`, which changes the bucket that the object draws from | A rebuild |
+| `setDrawRange`, on a mesh or an instance batch, and a batch's `setBoundingRadius` | A rebuild |
 | `setOutlined`, and `post.set` with `outline` turned on or off | A rebuild |
 | `texture.update()` with an image of another size, and `texture.destroy()` | A rebuild |
+| A new [debug view](../api/debug.md#debug-views), in development builds | A rebuild |
 | `setMorphWeight` | The object's weights. On WebGPU, the skinning pass morphs the mesh again |
 | `post.set` that turns bloom or ambient occlusion on or off, and `post.addEffect` or `post.removeEffect` | New passes. The scene keeps drawing without the new pass until its pipelines are built, so the effect shows a few frames later |
 | `render.addPass`, `render.removePass` | New passes, and the pass's texture |
 | `render.setPassEnabled`, `post.setEffectUniform`, `scene.setBackground` and `scene.setEnvironment` | Nothing: they change values that the GPU reads. The first background of each kind builds one pipeline |
+
+An object's setter that rebuilds does so even when the value does not change. An instance batch's `setCastShadows`, `setReceiveShadows` and `setOccluder` rebuild only when the value changes.
 
 These habits keep play free of rebuilds:
 

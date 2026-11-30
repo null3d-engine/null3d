@@ -886,6 +886,11 @@ export interface CoreGlue extends CoreErrors {
 	 * frame copies into the image once the texture's texels are on the GPU.
 	 */
 	setLightMapTexture(light: number, texture: number, size: number): number;
+	/**
+	 * Gives light `to` a copy of light `from`'s picture from pixels, in a place of its own: the
+	 * picture of a light that `scene.clone` copies. A picture from a texture is not copied.
+	 */
+	copyLightImage(from: number, to: number): number;
 	/** Takes a light's image away. */
 	removeLightImage(light: number): number;
 	/** Draws the physical sky from its tables while `on`, else the analytic sky in its place. */
@@ -1574,6 +1579,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'lightImage',
 	'finishLightImage',
 	'setLightMapTexture',
+	'copyLightImage',
 	'removeLightImage',
 	'setPhysicalSky',
 	'setCloudSteps',

@@ -324,14 +324,19 @@ describe('the quality preset tables', () => {
 		expect(page).toContain('A memory reading under 4 GB lowers the starting preset by one.');
 		expect(page).toContain("| WebGPU's compatibility mode | Medium |");
 		expect(page).toContain(
-			'| Pixel ratio cap (`maxPixelRatio`) | 1.5 | 2 | 2 | none | during play |',
+			'| [Pixel ratio cap](quality-presets.md#pixel-ratio-cap) (`maxPixelRatio`) | 1.5 | 2 | 2 | none | during play |',
 		);
 		expect(page).toContain(
-			'| Anti-aliasing (`antialias`) | FXAA | MSAA 4x | MSAA 4x | MSAA 4x | at the start |',
+			'| [Anti-aliasing](quality-presets.md#anti-aliasing) (`antialias`) | FXAA | MSAA 4x | MSAA 4x | MSAA 4x | at the start |',
 		);
 		expect(page).toContain(
-			'| Far cascade updates (`farCascadeInterval`) | every 4th frame | every 3rd frame | every 2nd frame | every 2nd frame | during play |',
+			'| [Far cascade updates](shadows.md#update-rates) (`farCascadeInterval`) | every 4th frame | every 3rd frame | every 2nd frame | every 2nd frame | during play |',
 		);
+		expect(page).toContain(
+			'| [Far-animation updates](../api/animation.md#crowds) (`farAnimationInterval`) |',
+		);
+		expect(page).toContain('| 4 rays per texel | 8 rays per texel | during play |');
+		expect(page).toContain('Each setting below links to the page that explains it.');
 		expect(page).toContain(
 			"| Target frame rate | The display's refresh rate, at most 60 frames per second unless `targetFps` asks for more |",
 		);

@@ -1,11 +1,11 @@
 // The wind feature's preset settings, as the sketch's quality gives them: the preset picks each
 // row, and the frame-budget governor's steps lengthen the step interval while they scale the
-// pressure iterations and the spring trees. Low keeps no grid, and its step and pressure rows step
-// a grid that a page names there, at the cheapest field of any row. The field keeps moving at the
-// lowest step, because the owner ruled that a still valley does not meet the bar. The wind's own
-// budget is smaller than the room that D-241 leaves beside the vegetation's own budget. D-241's
-// ceilings are whole frames that already hold the vegetation and the scene, so the check does not
-// say a frame holds both; the governor is what holds the frame when both are spent.
+// pressure iterations. Low keeps no grid, and its step and pressure rows step a grid that a page
+// names there, at the cheapest field of any row. The field keeps moving at the lowest step,
+// because the owner ruled that a still valley does not meet the bar. The wind's own budget is
+// smaller than the room that D-241 leaves beside the vegetation's own budget. D-241's ceilings are
+// whole frames that already hold the vegetation and the scene, so the check does not say a frame
+// holds both; the governor is what holds the frame when both are spent.
 import { describe, expect, test } from 'bun:test';
 import type { Camera, FeatureStats, QualityPreset, SketchContext } from '@null3d/engine';
 import { createWind, type Wind } from './wind';
@@ -163,10 +163,10 @@ function windOn(context: ReturnType<typeof fakeContext>, options = {}): Wind {
 describe('the presets', () => {
 	test('give each setting its row', () => {
 		const rows = [
-			{ windStepMs: 66, windPressureSteps: 8, windSpringTrees: 0, windGrid: 0 },
-			{ windStepMs: 33, windPressureSteps: 16, windSpringTrees: 8, windGrid: 64 },
-			{ windStepMs: 33, windPressureSteps: 24, windSpringTrees: 32, windGrid: 128 },
-			{ windStepMs: 16, windPressureSteps: 40, windSpringTrees: 64, windGrid: 256 },
+			{ windStepMs: 66, windPressureSteps: 8, windGrid: 0 },
+			{ windStepMs: 33, windPressureSteps: 16, windGrid: 64 },
+			{ windStepMs: 33, windPressureSteps: 24, windGrid: 128 },
+			{ windStepMs: 16, windPressureSteps: 40, windGrid: 256 },
 		];
 		for (const [index, preset] of PRESETS.entries()) {
 			const context = fakeContext(preset);
@@ -174,6 +174,16 @@ describe('the presets', () => {
 			expect(settingsOf(context)).toEqual(rows[index] as Record<string, unknown>);
 			wind.destroy();
 		}
+	});
+
+	test('declare only the settings that change the field', () => {
+		// The governor resolves every declared setting and the overlay prints each one, so a
+		// setting that no code reads costs a governor step and shows a row that names no effect.
+		const context = fakeContext('medium');
+		const wind = windOn(context);
+		const names = Object.keys(settingsOf(context));
+		wind.destroy();
+		expect(names).toEqual(['windStepMs', 'windPressureSteps', 'windGrid']);
 	});
 
 	test('move every setting somewhere along the row', () => {
@@ -188,7 +198,7 @@ describe('the presets', () => {
 				values[name].push(value);
 			}
 		}
-		for (const name of ['windStepMs', 'windPressureSteps', 'windSpringTrees', 'windGrid'])
+		for (const name of ['windStepMs', 'windPressureSteps', 'windGrid'])
 			expect(new Set(values[name]).size, `${name} moves with the preset`).toBeGreaterThan(1);
 		wind.destroy();
 	});
@@ -201,7 +211,6 @@ describe('the presets', () => {
 		expect(settingsOf(context)).toEqual({
 			windStepMs: 66,
 			windPressureSteps: 16,
-			windSpringTrees: 8,
 			windGrid: 64,
 		});
 		wind.destroy();
@@ -229,32 +238,32 @@ describe('the presets', () => {
 });
 
 describe('the frame-budget governor', () => {
-	test('moves the step interval, the pressure steps and the spring trees at each step', () => {
+	test('moves the step interval and the pressure steps at each step', () => {
 		/** Each preset's settings at the governor's steps, from none to its lowest share. */
-		const steps: Record<string, readonly [number, number, number][]> = {
+		const steps: Record<string, readonly [number, number][]> = {
 			low: [
-				[66, 8, 0],
-				[132, 6, 0],
-				[133, 4, 0],
-				[133, 2, 0],
+				[66, 8],
+				[132, 6],
+				[133, 4],
+				[133, 2],
 			],
 			medium: [
-				[33, 16, 8],
-				[66, 12, 6],
-				[132, 8, 4],
-				[133, 4, 2],
+				[33, 16],
+				[66, 12],
+				[132, 8],
+				[133, 4],
 			],
 			high: [
-				[33, 24, 32],
-				[66, 18, 24],
-				[132, 12, 16],
-				[133, 6, 8],
+				[33, 24],
+				[66, 18],
+				[132, 12],
+				[133, 6],
 			],
 			ultra: [
-				[16, 40, 64],
-				[32, 30, 48],
-				[64, 20, 32],
-				[128, 10, 16],
+				[16, 40],
+				[32, 30],
+				[64, 20],
+				[128, 10],
 			],
 		};
 		for (const preset of PRESETS) {
@@ -264,7 +273,7 @@ describe('the frame-budget governor', () => {
 				context.step(level);
 				const settings = settingsOf(context);
 				expect(
-					[settings.windStepMs, settings.windPressureSteps, settings.windSpringTrees],
+					[settings.windStepMs, settings.windPressureSteps],
 					`${preset} at the governor's step ${level}`,
 				).toEqual([...row]);
 			}
@@ -419,7 +428,6 @@ describe('the wind’s figures in the stats overlay', () => {
 		expect(figure?.settings).toEqual({
 			windStepMs: 33,
 			windPressureSteps: 16,
-			windSpringTrees: 8,
 			windGrid: 64,
 		});
 		expect(figure?.budgetMs).toBe(1.2);

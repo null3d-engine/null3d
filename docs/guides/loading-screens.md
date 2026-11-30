@@ -361,9 +361,9 @@ The engine then draws the scene that the setup built, and measures it before the
 <details>
 <summary>Technical details: what the check costs on each device</summary>
 
-An 11-inch iPad Pro measured this with the check before play. Each benchmark scene and demo showed its first frame about 1 second after the call to `createEngine`. It took about 2 seconds when the check lowered the preset once. On a MacBook Pro, the instances demo's loading screen left 0.49 seconds after navigation on a first visit. With the check before play, it left after 1.18 seconds. On a Galaxy S24+, the first frame showed after 0.23 to 0.43 seconds.
+The engine's warm-up time test measured this on an 11-inch iPad Pro, with the check before play. Each benchmark scene and demo showed its first frame about 1 second after the call to `createEngine`. It took about 2 seconds when the check lowered the preset once. On a Galaxy S24+, the same test showed the first frame after 0.23 to 0.43 seconds. In the examples' production build in Chrome on a MacBook Pro, the instances demo's loading screen left 0.49 seconds after navigation on a first visit. With the check before play, it left after 1.18 seconds.
 
-On the iPad, the first frame of a repeat visit showed after 0.25 to 0.52 seconds.
+In the warm-up time test on the iPad, the first frame of a repeat visit showed after 0.25 to 0.52 seconds.
 
 </details>
 

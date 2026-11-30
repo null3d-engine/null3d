@@ -24,7 +24,7 @@ A mesh with levels draws one of them per frame in every object and every instanc
 
 ![A dense mixed forest at golden hour, under a cloudy sky.](../images/concepts/lod/forest.webp)
 
-What you see. The levels view beside it shows what the engine picks.
+The levels of detail demo. [See the levels](#see-the-levels) shows how to view the level that the engine picks.
 
 ## Levels of meshes made in code
 
@@ -52,7 +52,7 @@ A mesh of separate quads plans as any other mesh unless it asks for cards with `
 - `distance`: a distance in meters for an object of scale 1. It holds on every screen height and at every render scale.
 - `coverage`: the share of the render's height that the object's bounds cover, from 0 to 1. It holds on every screen height too.
 
-The levels of detail demo gives four kinds of tree made in code four levels each, with their errors, over 56,000 trees (8,000 on phones). Press B to turn the hero fir's bias on and off, and L to turn levels off.
+The [levels of detail demo](https://github.com/null3d-engine/null3d/tree/main/examples/forest) gives four kinds of tree made in code four levels each, with their errors, over 56,000 trees. On Low, the nearest 8,000 draw in full and the rest as cut-out cards. Press B to turn the hero fir's bias on and off, and L to turn levels off.
 
 ```ts
 const tree = geometry.fromArrays(treeArrays(64));
@@ -170,6 +170,15 @@ A list that faces every way, such as a rough rock, gets no facing pieces, and ne
 
 The asset tool stores such pieces whatever copies the file places, since a page may copy a file's mesh many times. The engine counts the copies that the scene draws of each mesh. Until they pay, the list draws whole, with no draw more. A file's mesh whose smaller list holds no pieces, as from an older file, plans them on the job workers once its copies pay.
 
+During play, the engine also checks what each mesh's pieces leave out in the camera's view. A mesh whose pieces leave out too little draws whole, and tries its pieces again now and then. Each switch rebuilds the draw tables.
+
+<details>
+<summary>Technical details: the check that keeps pieces only where they pay</summary>
+
+The check counts the triangles that the copies in view would draw whole, and those that their pieces draw. Each window of 60 frames that brought at least 3 counts gives a verdict: the pieces stay while they leave out at least 20% of those triangles. A window in which no copy is in view keeps the mode. Every 600 frames, a mesh drawn whole takes its pieces again for one window. The probes of every mesh drawn whole fall on the same frames, so they share one rebuild. The check runs on every GPU path. [`piece_check.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/piece_check.rs) holds it.
+
+</details>
+
 A mesh made in code gets pieces with its planned levels. The plan on the job workers sorts the mesh and each of its levels of 32,768 triangles or more into pieces, as `--lod` does. The mesh keeps its own triangles in their order, so raycasts and `updateVertices` see it as it was made.
 
 A mesh that one object draws, such as a ground around the camera, gets pieces of its own too. They draw a sorted copy of its indices, which shares its vertices. Copies of a large mesh draw their full mesh only near the camera, so they keep the pieces of their levels and spare that copy. The copy of a smaller list's indices costs little, so a smaller mesh that many copies draw gets pieces of its own as well.
@@ -190,7 +199,7 @@ pixels = error × scale × render height / (2 × distance × tan(field of view /
 
 The engine folds the render height, the field of view and the threshold into one number per view, the factor. A level switches in where error × scale × factor / distance falls under 1. The threshold is 1 pixel from Medium up, and 2 on Low. The render height includes the render scale. So on a taller screen, or at a higher render scale, such a level switches in farther away.
 
-When the frame-budget governor lowers the render scale, coarser levels draw. When frames still take too long, the governor doubles this threshold and the shadow maps' threshold together, twice at most.
+When the frame-budget governor lowers the render scale, coarser levels draw. When frames still take too long, the governor doubles this threshold and the shadow maps' threshold together, twice at most. `quality.set({ governorLevels: false })` keeps it from doing so ([The frame-budget governor](quality-presets.md#the-frame-budget-governor)).
 
 <details>
 <summary>Technical details: the factor and the distance</summary>
@@ -281,7 +290,7 @@ grass.setDrawRange(0, 60); // a far edge only
 
 The mesh draws only while the camera's distance to its nearest point lies inside the band. Each edge fades inside the range over an 8% band, through the same dither. A stone then fades in as it comes near and out as it passes.
 
-A mesh that lies outside its band costs no draw on either GPU path. The `lodFade` quality setting turns these edges off on Low, where the dither costs tile GPUs their hidden-surface removal. A row's own range, in the array that `ranges: true` makes for a batch, overrides the batch's.
+A mesh that lies outside its band costs no draw on either GPU path. The `lodFade` quality setting turns these edges off on Low, where the dither costs tile GPUs their hidden-surface removal. A row's own range, in the array that `ranges: true` makes for a batch, overrides the batch's. Write that array at setup ([The row arrays](instances.md#the-row-arrays) section explains why).
 
 ## See the levels
 
@@ -323,6 +332,15 @@ The bake folds the views onto an octahedral grid, in a color atlas and a surface
 `setDrawRange` fades a band's edges with the dither, so the hand-over from a mesh to its cards need not pop. The impostors add-on's `handOverToCards` sets the two bands for a batch of meshes and its cards. It starts the cards early enough that their own dithered edge finishes first.
 
 The mesh and the card are different sources, so their dither phases differ. The card must already cover every pixel that the mesh will drop. [Impostors](../api/impostors.md#hand-the-near-meshes-over-to-the-cards) gives the calls. The impostors demo draws a forest three ways by distance.
+
+## Errors
+
+| Code | Cause |
+| --- | --- |
+| [E1221](../errors/E1221.md) | `setLevels` got levels that the mesh cannot take, or `buildLevels` was called on a mesh with joints, morph targets or a vertex record |
+| [E1406](../errors/E1406.md) | The level planner did not load or run, so `buildLevels` rejects |
+| [E1420](../errors/E1420.md) | The engine stopped while a mesh still planned its levels |
+| [E1108](../errors/E1108.md) | In development builds, `setLevelBias` got a bias that is not above 0, or `setDrawRange` a start below 0 or not below its end |
 
 ## Related pages
 

@@ -666,6 +666,8 @@ export class SketchRunner {
 	private budgetChanges = 0;
 	/** The sketch's post-processing settings, which say whether bloom is on. */
 	private readonly post: Post;
+	/** The sketch's scene, whose lights follow the tier's shadow cut. */
+	private readonly scene: Scene;
 	private readonly render: Render;
 	/** True while the sketch has bloom on, as the governor knows it. */
 	private bloomOn = false;
@@ -914,6 +916,7 @@ export class SketchRunner {
 			sketch.quality,
 			(update, changed) => {
 				this.applyFrameSettings(update.settings);
+				this.applyQualityGates(update.settings);
 				textures.applyQuality(update.settings, changed);
 				sketch.applyQuality(update);
 				// A preset or the sketch gives the settings their own values again, and the tier
@@ -997,6 +1000,7 @@ export class SketchRunner {
 			{ geometry, materials },
 			this.input,
 		);
+		this.scene = scene;
 		geometry.users = scene;
 		scene.probeHost = {
 			sendGenerator: (id) => textures.sendProbeGenerator(id),
@@ -1013,6 +1017,9 @@ export class SketchRunner {
 			new GradeTable(textures),
 			this.quality,
 		);
+		// The tier may start with the cuts already on, so the engine takes them before the sketch's
+		// setup runs.
+		this.applyQualityGates(this.quality.settings);
 		this.render = new Render(
 			this.core,
 			scene,
@@ -1810,6 +1817,16 @@ export class SketchRunner {
 			glue.setSoftParticles(settings.softParticles) !== 0
 		)
 			this.report(coreFailure(glue, 'quality.set'));
+	}
+
+	/**
+	 * Applies the settings that cut the engine's own drawing: the sun's cast shadows and bloom. The
+	 * engine holds the cuts whatever the sketch asks for, and gives its choices back when the
+	 * settings return.
+	 */
+	private applyQualityGates(settings: QualitySettings): void {
+		this.scene.setQualityShadows(settings.castShadows);
+		this.post.setQualityBloom(settings.bloom);
 	}
 
 	/**
