@@ -37,6 +37,8 @@ Top row: each pair must match. Bottom row: surface functions that change the loo
 
 `materials.shader(options)` makes a custom material. Its `wgsl` option holds the WGSL. Its `uniforms` and `textures` options give the values of the WGSL's [uniforms](#uniforms) and [textures](#textures). Its other options are those of `materials.standard`, but the texture maps, which a custom material samples as textures of its own. [Materials](../api/materials.md) lists them.
 
+The [shader inputs demo](https://github.com/null3d-engine/null3d/tree/main/examples/shader-inputs) shows a custom material that reads each row and object values. [material.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/material.rs) composes the function with the engine's template.
+
 - Write the WGSL in a template literal right after a `/* wgsl */` comment, or in a `.wgsl` file that your sketch imports. The plugin compiles it while Vite serves or builds the project. [Custom shaders](../guides/custom-shaders.md) says how.
 - The WGSL declares `fn surface(input: SurfaceInput) -> Surface`, `fn vertexOffset(input: VertexInput) -> vec3f` ([vertex offsets](#vertex-offsets)), `fn lobe(input: LobeInput) -> vec3f` ([a material's own lobe](#a-materials-own-lobe)), `fn coverage(input: SurfaceInput) -> f32` ([shadows](#shadows)), or some of them, and no `@vertex` or `@fragment` entry point. A surface that shows its own color with no light declares `fn unlit(input: SurfaceInput) -> vec4f` in place of `surface` ([unlit surfaces](#unlit-surfaces)). For a look that the engine's lighting cannot give, write a [full shader](../guides/custom-shaders.md#full-shaders) instead.
 - `set()` changes the standard values, such as `color` and `roughness`, as it does for a standard material. The surface function sees them through `defaultSurface`.
@@ -45,7 +47,7 @@ Top row: each pair must match. Bottom row: surface functions that change the loo
 
 ## The surface input
 
-The engine fills a `SurfaceInput` for each pixel. Positions and directions are in world space, relative to the camera. The engine draws everything relative to the camera, so these values stay precise far from the origin of the world.
+The engine fills a `SurfaceInput` for each pixel. Positions and directions are in world space, relative to the camera. The engine draws everything relative to the camera, so these values stay precise far from the origin of the world. The input and surface structs, and the template that the engine builds them into, are in [lit.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl).
 
 | Field | Type | What it holds |
 | --- | --- | --- |
@@ -63,6 +65,12 @@ The engine fills a `SurfaceInput` for each pixel. Positions and directions are i
 `fragCoord` counts from the top left on every GPU path, in the pixels of `frame.resolution`. GLSL's `gl_FragCoord` counts from the bottom left, so a port that reads `gl_FragCoord.y` reads `frame.resolution.y - input.fragCoord.y`.
 
 The plugin gives a material the inputs that cost something only where its WGSL reads them: `uv1`, `colors`, `instance`, `vertexRecord`, `tangent`, and the object's matrices and id. [Built-in shader inputs](builtins.md#what-the-inputs-cost) lists their costs.
+
+## Built-in values
+
+Besides its inputs, a custom material reads the built-in values `frame`, `camera`, `object` and `material` anywhere in its WGSL. The sketch time, `frame.time`, animates a look. The origin of each object, `object.position`, gives each object its own look from one material. On the rows of a batch made with `values: true`, `object.values` holds the row's four numbers, such as a phase or a tint ([Instances and batching](../concepts/instances.md#per-row-values)).
+
+The material also reads the camera's `view`, `projection`, `near` and `far`, and the object's `worldMatrix`, `normalMatrix` and `id`. [Built-in shader inputs](builtins.md) lists every field.
 
 ## The surface
 
@@ -112,6 +120,125 @@ fn surface(input: SurfaceInput) -> Surface {
 ```
 
 To show a value while you work on a function, put it in the emissive light and make the base color black: `s.emissive = vec3f(value); s.baseColor = vec3f(0.0);`.
+
+## Uniforms
+
+Uniforms are values of your own that a surface function reads, and that `set()` changes at any time. Declare them once in the WGSL, as the fields of `struct Uniforms`, and read them from `material`:
+
+```ts
+// sketch.ts
+const rings = /* wgsl */ `
+struct Uniforms {
+    tint: vec3f,
+    width: f32,
+    count: u32,
+}
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    let t = fract(input.uv.y * f32(material.count));
+    s.baseColor = mix(s.baseColor, material.tint, step(1.0 - material.width, t));
+    return s;
+}
+`;
+
+// In the setup:
+const banded = materials.shader({
+  wgsl: rings,
+  roughness: 0.6,
+  uniforms: { tint: '#ff6a00', width: 0.5, count: 4 },
+});
+// At setup, or for several values at once.
+banded.set({ count: 6, roughness: 0.3 });
+```
+
+- The `uniforms` option gives each uniform its first value. A uniform without one starts at 0.
+- `set()` takes uniforms and standard values in one call. It changes only what you pass, and it checks every value before it changes any.
+- A field can be an `f32`, an `i32` or a `u32`, which take a number, or a `vec2f`, `vec3f` or `vec4f`, which take an array of numbers. A `vec3f` also takes a color, as `color` takes it, and converts it from sRGB to linear. An `i32` or a `u32` holds whole numbers up to 16,777,216 in size.
+- The uniforms fit in 32 numbers, less one for each texture. Each `vec3f` and `vec4f` starts a group of four, and each `vec2f` starts at an even place, so order small fields after large ones to fit more.
+- A field cannot have the name of a standard value, such as `color` or `roughness`, because `set()` takes those too.
+- Each material made from the WGSL has its own values, so one WGSL serves many looks.
+- In TypeScript, the `uniforms` option and `set()` take only the struct's names, each with a value of its kind. A wrong name fails the type check, as [Typed uniforms](../guides/custom-shaders.md#typed-uniforms) explains.
+
+`set()` throws [E1216](../errors/E1216.md) for a name that is not a uniform, and for a value of the wrong kind. The build stops at a field of another type, or at the first field past the 32 numbers. The Vite plugin types the values in [wgsl-uniforms.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/wgsl-uniforms.ts), and the engine packs them in [uniforms.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/uniforms.rs).
+
+A value that changes every frame goes through `material.setUniform('count', 6)`, which allocates nothing; [Changing a material](../api/materials.md#changing-a-material) gives the reason.
+
+## Textures
+
+A custom material samples textures of your own, such as a matcap, a mask or a height map. Declare each one in the WGSL as a variable of type `texture_2d<f32>`, without `@group` or `@binding`. The engine binds it, and declares its sampler as the texture's name followed by `Sampler`. Then give the textures by name in the `textures` option:
+
+```ts
+// sketch.ts
+const worn = /* wgsl */ `
+var detail: texture_2d<f32>;
+var wear: texture_2d<f32>;
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    s.baseColor *= textureSample(detail, detailSampler, input.uv * 4.0).rgb;
+    let worn = textureSample(wear, wearSampler, input.uv).r;
+    s.roughness = mix(s.roughness, 0.25, worn);
+    return s;
+}
+`;
+
+// In the setup:
+const detail = await assets.loadTexture('/textures/detail.ktx2', { colorSpace: 'srgb', wrap: 'repeat' });
+const wear = await assets.loadTexture('/textures/wear.png', { colorSpace: 'linear' });
+const metal = materials.shader({ wgsl: worn, color: '#b0b4b8', textures: { detail, wear } });
+```
+
+- Sample a texture with the WGSL texture functions: `textureSample`, `textureSampleLevel`, `textureSampleBias`, `textureSampleGrad`, `textureGather` and `textureLoad`. `textureDimensions` and `textureNumLevels` work too. Pass the texture straight to the function. The engine keeps each texture as a layer of a texture array, so it adds the layer to each such call. A texture cannot go to a function of your own, so sample it where you need it.
+- `textureGather` draws on WebGPU alone: WebGL2's shader language has no gather, so a material that uses it fails to link there. Read the four texels with `textureLoad` where a material draws on both paths.
+- A texture array declares `var name: texture_2d_array<f32>;` instead, and the surface function picks the layer. Give the slot a texture of several layers, and each texture function takes the layer after the coordinates: `textureSampleLevel(facades, facadesSampler, uv, layer, 0.0)`.
+- The layer is the texture's own, from 0 to its depth less 1, so one array serves every facade or window in a set and the shader chooses one for each pixel. `textureNumLayers(name)` gives the number of layers. A texture array takes one map slot and one number of the uniforms, as a 2D texture does.
+- A vertex offset samples textures too, with `textureSampleLevel` or `textureLoad`, as WGSL allows in a vertex shader. A height map then moves each vertex.
+- Each texture's sampler takes the `wrap` and `filter` options of the texture. The `colorSpace` option says whether sampling turns sRGB colors into linear ones, as for the maps of a standard material.
+- Until a texture's image is on the GPU, sampling it gives white: `vec4f(1.0)`. So does a texture that the WGSL declares and the `textures` option does not give. Multiply by a texture, and the material draws with its own values until the image arrives.
+- A material samples up to 6 textures. Each texture takes one of the 32 numbers of the uniforms, so a material with 2 textures has 30 numbers for its uniforms. On WebGL2, a material whose textures and maps together pass the shader stage's texture units is refused with [E1209](../errors/E1209.md).
+- The textures are fixed when the material is created. Make a second material for another set of textures.
+- A texture is 2D, with one layer: an image, a KTX2 file or data with a depth of 1. A texture array comes from `textures.fromData` with a `depth`, or from a KTX2 file that holds layers, and its layers all have the texture's size. Data textures of `rgba16float` sample with filtering too.
+- In TypeScript, the `textures` option takes only the names that the WGSL declares. A wrong name fails the type check.
+
+<details>
+<summary>Technical details: texture units on WebGL2</summary>
+
+On WebGL2 the engine's lighting takes 7 of a fragment shader's texture units, which are at least 16. A lit material with all 6 textures thus leaves 3 units free on a device with 16. The engine refuses the material before the device fails to link its shader.
+
+</details>
+
+A facade material samples one texture array of six window images, and picks the window for each pixel:
+
+```ts
+// sketch.ts
+const facade = /* wgsl */ `
+var facades: texture_2d_array<f32>;
+
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    let layer = clamp(i32(input.uv.x * 6.0), 0, 5);
+    let window = textureSampleLevel(facades, facadesSampler, input.uv, layer, 0.0).rgb;
+    s.baseColor *= window;
+    s.emissive = window * 0.4;
+    return s;
+}
+`;
+
+// In the setup:
+const facades = textures.fromData({ width: 64, height: 64, depth: 6, data: windowImages, colorSpace: 'srgb' });
+const wall = materials.shader({ wgsl: facade, textures: { facades } });
+```
+
+`materials.shader` throws [E1216](../errors/E1216.md) for a texture name that the WGSL does not declare, for a value that is not a texture, and for a texture of several layers in a slot that a `texture_2d<f32>` declaration takes. The build stops at these problems:
+
+- A texture of another type, or a texture with `@group` or `@binding`.
+- A sampler that the WGSL declares itself.
+- A seventh texture.
+- A texture that does not go straight to a texture function.
+- `textureNumLayers` of a texture that the WGSL declares as a 2D texture.
+
+Full shaders take no textures. The shader crate's texture rules are in [textures.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/textures.rs).
 
 ## Unlit surfaces
 
@@ -214,125 +341,6 @@ The surface function passes four values to the lobe through `s.lobe`, and the lo
 
 The engine calls the lobe once for the main directional light and once for each point and spot light that reaches the surface. Area lights, and the ambient, hemisphere and environment light, draw with the base lobe only. A material that declares no lobe pays nothing, and the lobe runs in the builds of a material that declares one alone. A light that the lobe answers for costs it one call at each pixel that the light reaches.
 
-## Uniforms
-
-Uniforms are values of your own that a surface function reads, and that `set()` changes at any time. Declare them once in the WGSL, as the fields of `struct Uniforms`, and read them from `material`:
-
-```ts
-// sketch.ts
-const rings = /* wgsl */ `
-struct Uniforms {
-    tint: vec3f,
-    width: f32,
-    count: u32,
-}
-
-fn surface(input: SurfaceInput) -> Surface {
-    var s = defaultSurface(input);
-    let t = fract(input.uv.y * f32(material.count));
-    s.baseColor = mix(s.baseColor, material.tint, step(1.0 - material.width, t));
-    return s;
-}
-`;
-
-// In the setup:
-const banded = materials.shader({
-  wgsl: rings,
-  roughness: 0.6,
-  uniforms: { tint: '#ff6a00', width: 0.5, count: 4 },
-});
-// At setup, or for several values at once.
-banded.set({ count: 6, roughness: 0.3 });
-```
-
-- The `uniforms` option gives each uniform its first value. A uniform without one starts at 0.
-- `set()` takes uniforms and standard values in one call. It changes only what you pass, and it checks every value before it changes any.
-- A field can be an `f32`, an `i32` or a `u32`, which take a number, or a `vec2f`, `vec3f` or `vec4f`, which take an array of numbers. A `vec3f` also takes a color, as `color` takes it, and converts it from sRGB to linear. An `i32` or a `u32` holds whole numbers up to 16,777,216 in size.
-- The uniforms fit in 32 numbers, less one for each texture. Each `vec3f` and `vec4f` starts a group of four, and each `vec2f` starts at an even place, so order small fields after large ones to fit more.
-- A field cannot have the name of a standard value, such as `color` or `roughness`, because `set()` takes those too.
-- Each material made from the WGSL has its own values, so one WGSL serves many looks.
-- In TypeScript, the `uniforms` option and `set()` take only the struct's names, each with a value of its kind. A wrong name fails the type check, as [Typed uniforms](../guides/custom-shaders.md#typed-uniforms) explains.
-
-`set()` throws [E1216](../errors/E1216.md) for a name that is not a uniform, and for a value of the wrong kind. The build stops at a field of another type, or at the first field past the 32 numbers.
-
-A value that changes every frame goes through `material.setUniform('count', 6)`, which allocates nothing; [Changing a material](../api/materials.md#changing-a-material) gives the reason.
-
-## Textures
-
-A custom material samples textures of your own, such as a matcap, a mask or a height map. Declare each one in the WGSL as a variable of type `texture_2d<f32>`, without `@group` or `@binding`. The engine binds it, and declares its sampler as the texture's name followed by `Sampler`. Then give the textures by name in the `textures` option:
-
-```ts
-// sketch.ts
-const worn = /* wgsl */ `
-var detail: texture_2d<f32>;
-var wear: texture_2d<f32>;
-
-fn surface(input: SurfaceInput) -> Surface {
-    var s = defaultSurface(input);
-    s.baseColor *= textureSample(detail, detailSampler, input.uv * 4.0).rgb;
-    let worn = textureSample(wear, wearSampler, input.uv).r;
-    s.roughness = mix(s.roughness, 0.25, worn);
-    return s;
-}
-`;
-
-// In the setup:
-const detail = await assets.loadTexture('/textures/detail.ktx2', { colorSpace: 'srgb', wrap: 'repeat' });
-const wear = await assets.loadTexture('/textures/wear.png', { colorSpace: 'linear' });
-const metal = materials.shader({ wgsl: worn, color: '#b0b4b8', textures: { detail, wear } });
-```
-
-- Sample a texture with the WGSL texture functions: `textureSample`, `textureSampleLevel`, `textureSampleBias`, `textureSampleGrad`, `textureGather` and `textureLoad`. `textureDimensions` and `textureNumLevels` work too. Pass the texture straight to the function. The engine keeps each texture as a layer of a texture array, so it adds the layer to each such call. A texture cannot go to a function of your own, so sample it where you need it.
-- `textureGather` draws on WebGPU alone: WebGL2's shader language has no gather, so a material that uses it fails to link there. Read the four texels with `textureLoad` where a material draws on both paths.
-- A texture array declares `var name: texture_2d_array<f32>;` instead, and the surface function picks the layer. Give the slot a texture of several layers, and each texture function takes the layer after the coordinates: `textureSampleLevel(facades, facadesSampler, uv, layer, 0.0)`.
-- The layer is the texture's own, from 0 to its depth less 1, so one array serves every facade or window in a set and the shader chooses one for each pixel. `textureNumLayers(name)` gives the number of layers. A texture array takes one map slot and one number of the uniforms, as a 2D texture does.
-- A vertex offset samples textures too, with `textureSampleLevel` or `textureLoad`, as WGSL allows in a vertex shader. A height map then moves each vertex.
-- Each texture's sampler takes the `wrap` and `filter` options of the texture. The `colorSpace` option says whether sampling turns sRGB colors into linear ones, as for the maps of a standard material.
-- Until a texture's image is on the GPU, sampling it gives white: `vec4f(1.0)`. So does a texture that the WGSL declares and the `textures` option does not give. Multiply by a texture, and the material draws with its own values until the image arrives.
-- A material samples up to 6 textures. Each texture takes one of the 32 numbers of the uniforms, so a material with 2 textures has 30 numbers for its uniforms. On WebGL2, a material whose textures and maps together pass the shader stage's texture units is refused with [E1209](../errors/E1209.md).
-- The textures are fixed when the material is created. Make a second material for another set of textures.
-- A texture is 2D, with one layer: an image, a KTX2 file or data with a depth of 1. A texture array comes from `textures.fromData` with a `depth`, or from a KTX2 file that holds layers, and its layers all have the texture's size. Data textures of `rgba16float` sample with filtering too.
-- In TypeScript, the `textures` option takes only the names that the WGSL declares. A wrong name fails the type check.
-
-<details>
-<summary>Technical details: texture units on WebGL2</summary>
-
-On WebGL2 the engine's lighting takes 7 of a fragment shader's texture units, which are at least 16. A lit material with all 6 textures thus leaves 3 units free on a device with 16. The engine refuses the material before the device fails to link its shader.
-
-</details>
-
-A facade material samples one texture array of six window images, and picks the window for each pixel:
-
-```ts
-// sketch.ts
-const facade = /* wgsl */ `
-var facades: texture_2d_array<f32>;
-
-fn surface(input: SurfaceInput) -> Surface {
-    var s = defaultSurface(input);
-    let layer = clamp(i32(input.uv.x * 6.0), 0, 5);
-    let window = textureSampleLevel(facades, facadesSampler, input.uv, layer, 0.0).rgb;
-    s.baseColor *= window;
-    s.emissive = window * 0.4;
-    return s;
-}
-`;
-
-// In the setup:
-const facades = textures.fromData({ width: 64, height: 64, depth: 6, data: windowImages, colorSpace: 'srgb' });
-const wall = materials.shader({ wgsl: facade, textures: { facades } });
-```
-
-`materials.shader` throws [E1216](../errors/E1216.md) for a texture name that the WGSL does not declare, for a value that is not a texture, and for a texture of several layers in a slot that a `texture_2d<f32>` declaration takes. The build stops at these problems:
-
-- A texture of another type, or a texture with `@group` or `@binding`.
-- A sampler that the WGSL declares itself.
-- A seventh texture.
-- A texture that does not go straight to a texture function.
-- `textureNumLayers` of a texture that the WGSL declares as a 2D texture.
-
-Full shaders take no textures.
-
 ## Reflections
 
 A [reflection pass](../api/render.md#reflection-passes) draws the camera's view mirrored across a plane, such as water or a polished floor. A surface function reads its texture where the surface shows on the screen, and puts the color in the surface's `reflection`:
@@ -370,25 +378,21 @@ A surface function reads the depth of the opaque scene behind its point. The eng
 | `sceneDistance(uv)` | The distance in front of the camera of the surface at `uv`, in world units |
 
 ```wgsl
-#import null3d::depth::{is_orthographic}
+#import null3d::depth::{is_orthographic, linear_depth, orthographic_depth_to_view_z}
 
 struct Uniforms { shallow: vec3f, deep: vec3f, foam: vec3f }
-
-/// The distance in front of the camera of a depth value, as sceneDistance converts the copy's.
-fn distance_of(depth: f32) -> f32 {
-    let near = camera.near;
-    let far = camera.far;
-    if is_orthographic(camera.projection) {
-        return far - depth * (far - near);
-    }
-    return near * far / (near + depth * (far - near));
-}
 
 fn surface(input: SurfaceInput) -> Surface {
     var s = defaultSurface(input);
     let uv = input.fragCoord.xy / frame.resolution;
+    // The distance in front of the camera, as sceneDistance converts the copy's.
+    let distance = select(
+        linear_depth(input.fragCoord.z, camera.near, camera.far),
+        -orthographic_depth_to_view_z(input.fragCoord.z, camera.near, camera.far),
+        is_orthographic(camera.projection),
+    );
     // The water's depth along the view ray: the gap to the surface behind the sheet.
-    let gap = max(sceneDistance(uv) - distance_of(input.fragCoord.z), 0.0);
+    let gap = max(sceneDistance(uv) - distance, 0.0);
     s.baseColor = mix(material.shallow, material.deep, smoothstep(0.05, 1.5, gap));
     // Foam where an opaque surface nearly touches the sheet.
     s.baseColor = mix(s.baseColor, material.foam, 1.0 - smoothstep(0.0, 0.12, gap));
@@ -503,6 +507,8 @@ fn surface(input: SurfaceInput) -> Surface {
 const stone = materials.shader({ wgsl: wet, color: '#8d8a84', roughness: 0.85 });
 ```
 
+The [coat and sheen demo](https://github.com/null3d-engine/null3d/blob/main/examples/coat-and-sheen/surfaces.ts) sets a coat where wet cobbles catch the rain.
+
 - Only WGSL that sets or reads one of the fields builds the shaders that light the layers. Such a material always has them, and its layer options give `defaultSurface` their values. A layer option on a material whose WGSL never names the fields throws [E1217](../errors/E1217.md).
 - The three iridescence fields work as the coat's and the sheen's do. Anisotropy needs the standard material's tangent frame, which a surface function does not have, so a custom material cannot set it.
 - Ripples on the water of a wet surface only need `clearcoatNormal`: the coat then shows them while the stone under it stays still.
@@ -537,6 +543,8 @@ The engine calls the function once for each vertex, with a `VertexInput`:
 | `vertexRecord` | `vec4f` | The mesh's four-number vertex record, for a generated shape: the position that the vertex takes at a coarser level of detail and that level's error, or whatever the shape writes. The mesh carries it with `geometry.fromArrays({ targets })` |
 | `tangent` | `vec4f` | The mesh's tangent attribute, as the mesh stores it, which a vertex offset can read as data |
 
+The vertex record reaches the vertex offset only where the WGSL reads it. It holds either the shape's four numbers or a morphed mesh's morph data, never both.
+
 The row lets a vertex offset lay out a batch by itself, with no values from the sketch. This one lines up a batch's rows in a ring of 64, each lifted by a wave:
 
 ```wgsl
@@ -547,11 +555,47 @@ fn vertexOffset(input: VertexInput) -> vec3f {
 }
 ```
 
+The [shader inputs demo](https://github.com/null3d-engine/null3d/tree/main/examples/shader-inputs) gives each row its own values.
+
 - One WGSL can hold a vertex offset and a surface function. They share the uniforms, and functions of your own that both call.
 - The engine keeps the mesh's normals, so a moved surface lights as the unmoved one did. Give the material `flatShading: true` to light each face by its moved position, or bend `s.normal` in a surface function.
 - Culling tests the mesh's bounding sphere. Vertices that move out of it can make the object vanish at the edge of the view. Give the object a sphere that holds them with `setBounds(center, radius)`, at setup, as [Objects and transforms](../api/objects.md) describes.
 - Shadows follow the moved vertices. The material's shadow casters run the vertex offset too, with the same `frame`, `object` and `material` values, so a swaying surface casts a swaying shadow. Such casters draw again in every frame that a shadow map draws, as moving objects do. A material whose offset follows only the view that draws the object declares `castsStill: true`: its casters hold their shadow while the light stands still, so the far shadow cascades stay cached.
-- An offset that fades out with distance, such as wind, declares `swayDistance`: the distance from the camera out to which it moves. Fade the offset to nothing by that distance in the WGSL, and the engine stops counting the material's casters as moving once they stand beyond it. A far shadow cascade that only the sway reached then keeps the layer it holds. The forest demo's tree material does both from one value.
+- An offset that fades out with distance, such as wind, declares `swayDistance`: the distance from the camera out to which it moves. Fade the offset to nothing by that distance in the WGSL, and the engine stops counting the material's casters as moving once they stand beyond it. A far shadow cascade that only the sway reached then keeps the layer it holds. The [forest demo](https://github.com/null3d-engine/null3d/tree/main/examples/forest)'s tree material, from the shared [sway material](https://github.com/null3d-engine/null3d/blob/main/examples/lib/sway.ts), does both from one value.
+
+## Cut-out shapes
+
+A masked material takes its shape from the surface's `alpha`. Set it from a texture, a pattern or the shape of the card, and give the material `alphaMode: 'mask'`:
+
+```wgsl
+fn surface(input: SurfaceInput) -> Surface {
+    var s = defaultSurface(input);
+    // Keep the round middle of a square card, so it reads as a leaf.
+    let across = input.uv.x - 0.5;
+    let up = input.uv.y - 0.5;
+    s.alpha = step(length(vec2f(across, up)), 0.5);
+    return s;
+}
+```
+
+`alphaToCoverage` smooths the cut edges over about a pixel, as it does for a standard material. `alphaMode: 'hash'` draws a share of the points that the alpha sets. Only WGSL that sets or reads the surface's `alpha` has these builds. A development build throws [E1217](../errors/E1217.md) for both; a production build draws the material at its cutoff, and the `hash` mode as a mask.
+
+<details>
+<summary>Technical details: the passes that run a masked surface function</summary>
+
+Such a material runs its surface function as it shades and as it casts a shadow. A material that also declares a vertex offset runs it a third time, as it writes its motion. A material without a vertex offset has no motion build, so the motion pass cuts no holes of its own. A material that declares [`fn coverage`](#shadows) casts that function's shape instead, in the light's view.
+
+Each run gets the scene camera's inputs. `fragCoord` is its pixel, `frame.resolution` is its target's size, `camera` holds its matrices and planes, and `viewDirection` points toward it. The object's matrices and the mesh's normal are the same. A shadow caster draws the triangles that face away from the light, so `frontFacing` and the side that `normal` faces are the caster's there.
+
+</details>
+
+A caster and a motion build bind no copy of the scene's depth. `sceneDepth` reads 0 there and `sceneDistance` the far plane, so a surface whose alpha reads either cuts another shape in those passes.
+
+- Its shadow caster tests the surface's alpha against `alphaCutoff`. Its shadow keeps the mask's holes, and it moves with the vertex offset. The patterns of an alpha texture, such as leaves, show in the shadow.
+- A material with a vertex offset has a motion build, which tests the same alpha at the same cutoff, so the motion pass cuts the same holes.
+- A masked surface that tests its alpha by the hash casts a hashed shadow, and its motion keeps the same pattern.
+
+A custom material's levels of detail fade, and so do the edges of its distance bands, as [Levels of detail](../concepts/lod.md#fading-between-levels) describes. A mask tested by the alpha hash switches its levels at once.
 
 ## Shadows
 
@@ -576,42 +620,6 @@ const card = materials.shader({
 - A caster of flat geometry draws both faces. The shadow pass culls the front faces of single-sided geometry, so a flat single-sided caster is culled whole and casts nothing; such a material sets `doubleSided: true`.
 - The caster tests the coverage under the material's `alphaCutoff`. So the material takes the `mask` alpha mode, or the `blend` mode with an `alphaCutoff`, which its caster tests. A development build refuses a coverage function on any other material, because its caster would drop no texel and cast the whole shape.
 - A surface function moves where the sun's shadow lookup reads by setting `s.shadowOffset`, in world space relative to the point. A stand-in card sets it to the surface that the stored depth shows, so the card takes the shadow that falls on the surface it shows rather than on its own plane, and its own cast does not darken it. `defaultSurface` leaves it zero.
-- A mesh's vertex record reaches the vertex offset as `input.vertexRecord` only where the WGSL reads it, and the mesh must then carry it, with `geometry.fromArrays({ targets })`. The record holds either the shape's four numbers or a morphed mesh's morph data, never both.
-
-## Cut-out shapes
-
-A masked material takes its shape from the surface's `alpha`. Set it from a texture, a pattern or the shape of the card, and give the material `alphaMode: 'mask'`:
-
-```wgsl
-fn surface(input: SurfaceInput) -> Surface {
-    var s = defaultSurface(input);
-    // Keep the round middle of a square card, so it reads as a leaf.
-    let across = input.uv.x - 0.5;
-    let up = input.uv.y - 0.5;
-    s.alpha = step(length(vec2f(across, up)), 0.5);
-    return s;
-}
-```
-
-`alphaToCoverage` smooths the cut edges over about a pixel, as it does for a standard material. `alphaMode: 'hash'` draws a share of the points that the alpha sets. Only WGSL that sets or reads the surface's `alpha` has these builds. A development build throws [E1217](../errors/E1217.md) for both; a production build draws the material at its cutoff, and the `hash` mode as a mask.
-
-Such a material runs its surface function as it shades and as it casts a shadow. A material that also declares a vertex offset runs it a third time, as it writes its motion. A material without a vertex offset has no motion build, so the motion pass cuts no holes of its own. A material that declares [`fn coverage`](#shadows) casts that function's shape instead, in the light's view.
-
-Each run gets the scene camera's inputs. `fragCoord` is its pixel, `frame.resolution` is its target's size, `camera` holds its matrices and planes, and `viewDirection` points toward it. The object's matrices and the mesh's normal are the same. A shadow caster draws the triangles that face away from the light, so `frontFacing` and the side that `normal` faces are the caster's there.
-
-A caster and a motion build bind no copy of the scene's depth. `sceneDepth` reads 0 there and `sceneDistance` the far plane, so a surface whose alpha reads either cuts another shape in those passes.
-
-- Its shadow caster tests the surface's alpha against `alphaCutoff`. Its shadow keeps the mask's holes, and it moves with the vertex offset. The patterns of an alpha texture, such as leaves, show in the shadow.
-- A material with a vertex offset has a motion build, which tests the same alpha at the same cutoff, so the motion pass cuts the same holes.
-- A masked surface that tests its alpha by the hash casts a hashed shadow, and its motion keeps the same pattern.
-
-A custom material's levels of detail fade, and so do the edges of its distance bands, as [Levels of detail](../concepts/lod.md#fading-between-levels) describes. A mask tested by the alpha hash switches its levels at once.
-
-## Built-in values
-
-Besides its inputs, a custom material reads the built-in values `frame`, `camera`, `object` and `material` anywhere in its WGSL. The sketch time, `frame.time`, animates a look. The origin of each object, `object.position`, gives each object its own look from one material. On the rows of a batch made with `values: true`, `object.values` holds the row's four numbers, such as a phase or a tint ([Instances and batching](../concepts/instances.md#per-row-values)).
-
-The material also reads the camera's `view`, `projection`, `near` and `far`, and the object's `worldMatrix`, `normalMatrix` and `id`. [Built-in shader inputs](builtins.md) lists every field.
 
 ## Library functions
 
