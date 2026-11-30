@@ -87,7 +87,12 @@ Later page blocks run after a successful start, inside that `try`.
 
 A scene whose later stages build after the first frame still reveals its canvas at the first frame. A canvas held back for a later stage makes the visitor wait for that stage's whole build.
 
-On a Galaxy S24 on the WebGL2 path, a page whose canvas waits for its city stage shows it 6.4 seconds into a repeat visit. Revealed at the first frame, the same canvas shows after 1.8 seconds, and after 3.2 seconds on a first visit.
+<details>
+<summary>Technical details: what a held-back canvas costs</summary>
+
+The engine's staged-load benchmark, `bun run bench:staged-load`, measures this trade-off. On a Galaxy S24 on the WebGL2 path, a page whose canvas waits for its city stage shows it 6.4 seconds into a repeat visit. Revealed at the first frame, the same canvas shows after 1.8 seconds, and after 3.2 seconds on a first visit.
+
+</details>
 
 Hide the place of a stage that has not built yet. Fog that lies thick on the ground and thins with height hides empty ground, and leaves a subject high above it in clear air. Once the stage shows, clear the fog over a second or two. Clear it by the clock, because the next warm-up can hold the frames back.
 
@@ -180,7 +185,7 @@ window.addEventListener('scroll', () => {
 sendScroll(); // a position that the browser restored during the start
 ```
 
-The sketch starts at the start data's position, and eases toward each later one. Its easing factor depends on the frame's time step, so the motion looks the same at 60 and at 144 frames per second. The browser can restore the scroll position after the start, so the sketch jumps to the first position it receives. A page that opens scrolled down then never shows a camera flight. The page reveals the canvas once `engine.firstFrame` resolves:
+The sketch starts at the start data's position, and eases toward each later one. Its easing factor depends on the frame's time step, so the motion looks the same at 60 and at 144 frames per second. The browser can restore the scroll position after the start, so the sketch jumps to the first position it receives. A page that opens scrolled down then never shows a camera flight. The page reveals the canvas once `engine.firstFrame` and `engine.texturesResident` resolve:
 
 ```ts
 // sketch.ts
@@ -218,11 +223,11 @@ The sketch posts `placed` once, after it first places the camera. The page then 
 const placed = new Promise<void>((resolve) =>
   engine.onSketchMessage((type) => { if (type === 'placed') resolve(); }),
 );
-await Promise.all([engine.firstFrame, placed]);
+await Promise.all([engine.firstFrame, engine.texturesResident, placed]);
 root.classList.add('ready');
 ```
 
-A page without scroll-driven cameras awaits only `engine.firstFrame`.
+A page without scroll-driven cameras awaits `engine.firstFrame` and `engine.texturesResident`.
 
 A canvas behind the page's text often wants its subject beside the text, not under it. Shift the lens rather than turn the camera: `camera.setLensShift(-0.25, 0)` puts the camera's target three quarters of the way across, and upright lines stay upright. A section can change the shift as the scroll moves, in the same `onUpdate` ([Cameras](../api/cameras.md#lens-shift)).
 
