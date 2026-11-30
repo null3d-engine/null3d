@@ -1,7 +1,7 @@
 ---
 id: concepts/culling
 title: Culling
-summary: "Frustum culling on the GPU on WebGPU, or on the job workers there when the device draws directly, and on the job workers on WebGL2; grid cells, whole cells out of view skipped first, positions relative to the camera, and occlusion culling: behind large opaque objects that the GPU picks on WebGPU, and behind marked blockers on WebGL2."
+summary: "How the engine skips what no view sees: frustum culling on each GPU path, whole grid cells, and occlusion culling behind opaque objects."
 ---
 
 # Culling
@@ -129,6 +129,7 @@ The passes stay on while they hide at least a tenth of the objects that would dr
 - High and Ultra turn it on for desktops. Phones and tablets keep it off on every preset, unless the page asks for it: several mobile GPU drivers fail at GPU culling in other engines.
 - The `gpuOcclusion` option of `createEngine` replaces the preset's choice, and the `?occlusion=on` and `?occlusion=off` switches win over the option. It is fixed while the engine runs. Compare the scene's `gpuMs` with each switch to see what it saves.
 - It runs on WebGPU, in compatibility mode too, with or without the depth prepass. Shadow cascades, shadow tiles and scene passes cull with the frustum test alone. See-through objects draw from the sorted list of the transparent pass, and hide nothing.
+- It does not run on the direct-draw path, which `engine.capabilities.directDraws` reports. There the job workers cull by the frustum alone, with no occlusion culling of either kind. `quality.settings.gpuOcclusion` can still read true there.
 - Its shaders download the first time the scene holds an object that may hide others. Until they are built, each camera culls once, as without occlusion culling. A game that must fetch nothing during play lists `'occlusion'` in `createEngine`'s `preload` ([loading screens](../guides/loading-screens.md#loading-everything-up-front)).
 - An object hides only behind the occluders that the first phase kept. An occluder that comes into view hides others from the next frame on. A hidden object costs two culling tests, and no draw.
 
