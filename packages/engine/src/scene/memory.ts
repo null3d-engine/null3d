@@ -158,6 +158,14 @@ export class CoreMemory extends MemoryViews implements ViewHolder {
 	}
 
 	/**
+	 * The core's error for the call that just failed, without throwing it. A caller that reports the
+	 * failure later, such as at the next frame, builds it here, while the core still holds its code.
+	 */
+	failure(call: string, what?: string): EngineError {
+		return coreFailure(this.glue, call, what);
+	}
+
+	/**
 	 * Throws the core's error for a call that failed, after taking the memory's new buffer, if
 	 * the call grew it.
 	 */

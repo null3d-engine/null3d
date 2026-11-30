@@ -11,7 +11,7 @@ import {
 	DEV,
 	type Described,
 } from '../errors/checks';
-import { coreFailure, QUEUED_CHANGE } from '../errors/core-failure';
+import { QUEUED_CHANGE } from '../errors/core-failure';
 import { EngineError } from '../errors/engine-error';
 import type { ErrorCode } from '../errors/fixes';
 import { reasonOf } from '../errors/message';
@@ -2297,7 +2297,8 @@ export class Light extends Object3D {
 		const { core } = scene;
 		const status = core.glue.copyLightImage(this.id, twin.id);
 		core.refresh();
-		if (status !== 0) scene.queueImage(Promise.reject(coreFailure(core.glue, 'clone', this.label)));
+		// The error is built now, while the core still holds the call's code, and reported later.
+		if (status !== 0) scene.queueImage(Promise.reject(core.failure('clone', this.label)));
 		const image = this.pendingImage;
 		if (image) {
 			twin.pendingImage = image;
