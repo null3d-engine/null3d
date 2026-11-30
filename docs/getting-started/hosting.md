@@ -94,7 +94,7 @@ A worker follows the policy of its own script's response, not the page's. A host
 
 ## The engine's files on a CDN
 
-A page can also load the engine from a CDN with no build step of its own. [Try null3D from a CDN](cdn.md) gives that page, and the build folder it imports.
+A page can also load the engine from a CDN with no build step of its own. [A page with no bundler: the CDN build](cdn.md) gives that page, and the build folder it imports.
 
 The production build's files, `dist/assets/`, may come from another origin than the HTML page, such as a CDN. Point Vite's `base` option at the CDN, and serve the HTML page from your own origin:
 
@@ -143,7 +143,9 @@ A WebAssembly module built for shared memory cannot load on a page without it, s
 | Build | Loaded when | What you get |
 | --- | --- | --- |
 | Threaded | The page is isolated | Sketch code and rendering in workers, with parallel job workers |
-| Single-threaded | Any other case | The same API and features, on one thread |
+| Single-threaded | Any other case | The same API and features, with one engine at a time, on one thread |
+
+In the single-threaded build, a page runs one engine at a time. A second `createEngine` fails with [E1415](../errors/E1415.md) until the first stops. Draw several views with one engine ([Multiple views](../guides/multiple-views.md)).
 
 The single-threaded build is fully supported. Use it where you cannot set headers, such as some game portals and embeds.
 
@@ -263,6 +265,8 @@ Over HTTP/1.1 a browser opens at most six connections to one server, and each la
 Vite names its own files in `assets/` with a hash of their content. The null3D plugin does the same for the shader copies and the tables of shared shader paragraphs that it emits. Such a file under a given name never changes, and a changed file has a new name.
 
 Vite names a page or worker chunk before the plugin edits a copy name inside it. A chunk may therefore keep its name when only a copy changes. A browser that kept an old chunk can then ask for a copy that the new build removed. The engine warns and draws without that shader.
+
+Keep each earlier build's files in `assets/` on the host when a new build ships, so an old chunk still finds the copy it names. Keep a build's files while a browser may still run its page.
 
 Serve one build's files together. Serve them with a long cache lifetime, and serve the HTML page so that browsers check it each time:
 
@@ -416,7 +420,7 @@ The dev server compresses its answers to every request from another device, and 
 
 </details>
 
-Serve every development page and every preview over HTTPS. The exception is a page on `localhost` or `127.0.0.1`, which is a secure context already. A phone or tablet reaches the page over a network address, and that address needs HTTPS. Without a secure context the engine runs single-threaded and falls back to WebGL2 at Medium, with no error.
+Serve every development page and every preview over HTTPS. The exception is a page on `localhost` or `127.0.0.1`, which is a secure context already. A phone or tablet reaches the page over a network address, and that address needs HTTPS. Without a secure context the engine runs single-threaded and falls back to WebGL2, whose highest preset is Medium, with no error.
 
 HTTPS alone does not give a test browser WebGPU. Playwright's default headless Chromium reports `navigator.gpu` but offers no adapter without `--enable-unsafe-webgpu`, so the engine draws WebGL2. A suite that asserts state passes on either path. [Testing your sketch](../guides/testing.md#the-browser-and-the-gpu-path) says when a test needs WebGPU, and gives the switches for a machine with no GPU.
 
@@ -435,6 +439,8 @@ Keep the `certs` folder out of version control, because it holds a private key. 
 // vite.config.ts
 export default defineConfig({ plugins: [null3d({ https: true, certDir: 'certs' })] });
 ```
+
+Without `certDir`, the plugin reads `cert.pem` and `key.pem` from `target/dev-cert` in the project.
 
 The plugin serves this HTTPS over HTTP/1.1, because Safari on an iPad sometimes stops over HTTP/2. For other browsers, the `http2: true` option serves HTTP/2, which sends every request at once.
 

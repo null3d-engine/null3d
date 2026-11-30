@@ -48,7 +48,9 @@ Cross-Origin-Embedder-Policy: require-corp
 | nginx | `add_header` lines with `always` |
 | GitHub Pages | No custom headers, so the page runs single-threaded |
 
-[Headers on common hosts](../getting-started/hosting.md#headers-on-common-hosts) gives each file. Without the headers, the engine loads its single-threaded build. The page still runs, with the same API and features, on one thread. Files from other sites need CORS or `Cross-Origin-Resource-Policy` headers under isolation ([Files from other sites](../getting-started/hosting.md#files-from-other-sites)).
+[Headers on common hosts](../getting-started/hosting.md#headers-on-common-hosts) gives each file. Without the headers, the engine loads its single-threaded build. The page still runs, with the same API and features, on one thread.
+
+A page runs one engine at a time. A second fails with [E1415](../errors/E1415.md) until the first stops, so draw several views with one engine ([Multiple views](multiple-views.md)). Files from other sites need CORS or `Cross-Origin-Resource-Policy` headers under isolation ([Files from other sites](../getting-started/hosting.md#files-from-other-sites)).
 
 Serve the page over HTTPS. WebGPU and shared memory need a secure page. Over plain HTTP, the engine draws with WebGL2. Playwright's default headless Chromium draws WebGL2 without `--enable-unsafe-webgpu`, and [Testing your sketch](testing.md#the-browser-and-the-gpu-path) says when a test needs WebGPU.
 
@@ -94,5 +96,5 @@ To shorten the start, begin the first view's downloads at the top of the setup. 
 - [Hosting and cross-origin isolation](../getting-started/hosting.md)
 - [A fast start](start-time.md)
 - [Network use](../getting-started/network-use.md)
-- [Try null3D from a CDN](../getting-started/cdn.md)
+- [A page with no bundler: the CDN build](../getting-started/cdn.md)
 - [Phones and tablets](phones.md)
