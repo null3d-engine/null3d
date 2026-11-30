@@ -49,7 +49,7 @@ A model's morph targets load with their default weights, and its clips animate t
 
 The engine keeps each clip at one fixed rate of keys. The loader hands every clip to the job workers, which put it at that rate between frames. A track whose keys already sit at the rate is copied, and the job workers resample the others. A model's clips are ready when `loadGltf` resolves. In the single-threaded mode, the sketch's thread does this work a few milliseconds at a time.
 
-Files from `bunx @null3d/cli assets optimize` store every clip at the engine's rate, so they load with copies alone. [The asset pipeline](../guides/assets-pipeline.md#what-it-does-to-clips) says how. In Chrome on a MacBook Pro, on the engine's test page, the KayKit Knight's 76 clips took 16.5 ms on two job workers from its source file. From the command's output they took 8 ms, and the output's binary part is 46% smaller.
+Files from `bunx @null3d/cli assets optimize` store every clip at the engine's rate, so they load with copies alone. [The asset pipeline](../guides/assets-pipeline.md#what-it-does-to-clips) says how. In Chrome on a MacBook Pro, on the engine's test page, the KayKit Knight's 76 clips took 16.5 ms on two job workers from its source file. From the command's output they took 8 ms, and its binary part is about half as large after Brotli: 405 KB against 838 KB.
 
 ## Seeing the skeleton
 
@@ -416,7 +416,9 @@ Events come from the clip's data. The animator also reports two events of its ow
 
 The [character demo](https://github.com/null3d-engine/null3d/tree/main/examples/character) listens for `'finished'` and stops the sword swing when it ends.
 
-Each event fires once each time the clip's time passes it, however long the frame was. An event at a clip's last frame fires as the clip loops, as one at its first frame does. Backward clips fire events too, in their order of play.
+Each event fires once each time the clip's time passes it, however long the frame was, within the frame's event cap. An event at a clip's last frame fires as the clip loops, as one at its first frame does. Backward clips fire events too, in their order of play.
+
+One frame reports at most 1,024 events across every animated object, `'loop'` and `'finished'` included. The animator drops the later events of that frame, and development builds warn once. A crowd that needs more gives events to fewer characters, or times its sounds from the sketch's own clock.
 
 Handlers run on your sketch's thread at the start of the next frame, before `onFixedUpdate` and `onUpdate`. So your update code sees what the clips reached in the frame before. A clip that a handler plays starts in that frame.
 
@@ -525,12 +527,12 @@ head.setMorphWeight(1, Math.sin(time.now) * 0.5 + 0.5);
 
 A clip of a glTF file can animate a mesh's weights. While it plays, it blends its weights with the object's own. A clip at full weight sets the weights, and a fade blends the two. The object's own weights hold when no clip animates them. The call `setMorphWeight` sets the object's own weight, so a weight that you set shows in full only where no clip animates it. Layers and joint masks work on weights too: a layer masked to a node's name takes that node's weights.
 
-On WebGPU, the skinning pass morphs each morphed mesh once per frame, before its joints skin it. On WebGL2, the vertex shader of each pass morphs it.
+On WebGPU, the skinning pass morphs each morphed mesh once per frame, before its joints skin it, and every weight draws. On WebGL2, the vertex shader of each pass morphs it, and each object draws only its weights farthest from 0. The others draw as 0. The [`morphTargets` setting](../concepts/quality-preset-tables.md#settings-of-each-preset) sets how many: 8 on Low, 16 on Medium, 32 on High and 64 on Ultra. `createEngine({ morphTargets })` sets another number, from 1 to 256.
 
 <details>
-<summary>Technical details: how each backend morphs</summary>
+<summary>Technical details: the morph shaders' download</summary>
 
-Each object then keeps only the weights farthest from 0, by the `morphTargets` quality setting: 8 on Low, 16 on Medium, 32 on High and 64 on Ultra. WebGPU keeps every weight. The first morphed mesh that a WebGL2 page draws loads the morph shaders, about 20 KB after compression, and draws once they arrive. On WebGPU, it loads the skinning pass's shaders. `createEngine`'s `preload` option loads either before the first frame ([Loading screens](../guides/loading-screens.md#loading-everything-up-front)).
+The first morphed mesh that a WebGL2 page draws loads the morph shaders, about 20 KB after compression, and draws once they arrive. On WebGPU, it loads the skinning pass's shaders. `createEngine`'s `preload` option loads either before the first frame ([Loading screens](../guides/loading-screens.md#loading-everything-up-front)).
 
 </details>
 
