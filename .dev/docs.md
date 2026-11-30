@@ -13,7 +13,7 @@ A page is for a developer who uses the engine. It meets six aims:
 3. The facts that an implementer needs are on the page, in collapsible technical details blocks.
 4. It matches the code, and it covers each feature with its limits and its costs.
 5. It links freely to the demos and the source code behind the feature.
-6. It gives the reason for each design choice that a reader meets, tied to the engine's two goals: speed and reach.
+6. It gives the reason for each design choice that a reader meets, tied to what null3D is built for.
 
 ## Order and flow
 
@@ -105,7 +105,7 @@ The page list comes from `tools/lib/docs.ts`. The quality preset tables come fro
 
 ## Give the reasons for design choices
 
-null3D has two goals: the fastest 3D that each device can draw in a browser, and the widest reach across browsers and devices. The docs home page states them at its start. A reader who meets a choice that costs them something should learn which goal it serves. Examples are a required setup step, a limit, a default or a rule such as "no allocation in the frame loop".
+null3D is built for two things: speed, and scenes that work on every current device. The docs home page says so in its first paragraph. A reader who meets a choice that costs them something should learn which goal it serves. Examples are a required setup step, a limit, a default or a rule such as "no allocation in the frame loop".
 
 - Give the reason where the reader meets the choice, not only on one page. One or two sentences in the main text are often enough.
 - A longer reason, with its figures, goes into a technical details block, or into a "Why" section on the concept page that owns the design. The architecture page's "Why the work is split this way" is the model.
