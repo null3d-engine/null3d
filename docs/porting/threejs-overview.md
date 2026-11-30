@@ -120,6 +120,7 @@ Some settings change the look, so check them first when a port looks different:
 
 ## The workflow
 
+0. **Set up the project.** Install the packages and add the Vite plugin ([Install null3D](../getting-started/install.md#add-the-vite-plugin)). Then start from a template ([Project structure](../getting-started/project-structure.md)).
 1. **Inventory.** List every three.js feature that the app uses. The porting skill's scanner does this: see [The porting skill](#the-porting-skill). Settle the hand rewrites and the unsupported features with the app's owner before you write code.
 2. **Baseline.** Capture images and timings of the running three.js app at fixed camera views, a fixed canvas size and a pixel ratio of 1. [Verifying a port](verification.md) says how.
 3. **Split the app.** Decide what stays on the page: the DOM, HTML UI, GUI panels, storage and video elements. The scene, the loop, input handling and controls move to the sketch.
@@ -246,3 +247,5 @@ The scanner groups the features by their mapping status and warns about per-fram
 - [Verifying a port](verification.md)
 - [Performance guide](../guides/performance.md)
 - [Deploying](../guides/deploying.md)
+- [Install null3D](../getting-started/install.md)
+- [Project structure](../getting-started/project-structure.md)

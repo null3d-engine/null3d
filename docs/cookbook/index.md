@@ -352,7 +352,7 @@ export default defineSketch(async ({ scene, assets, page }) => {
 });
 ```
 
-The page shows the progress in its own HTML, and removes the loading screen when `engine.firstFrame` resolves. [Loading screens](../guides/loading-screens.md) shows the page's side, and how to load the shaders of skinning and other features before the first frame.
+The page shows the progress in its own HTML, and removes the loading screen when `engine.firstFrame` and `engine.texturesResident` resolve. [Loading screens](../guides/loading-screens.md) shows the page's side, and how to load the shaders of skinning and other features before the first frame.
 
 
 ## A sky with a moving sun and fog

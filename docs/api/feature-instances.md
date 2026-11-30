@@ -23,7 +23,7 @@ flowchart LR
 
 `scene.addComputeInstances` draws one shape once for each live instance. On WebGPU the live count comes from GPU memory. On WebGL2 the sketch gives it, with `draw.setInstances` or `draw.setCount`. Use it for a large set whose count a compute pass writes each frame, such as foliage that the pass places and culls. The add-on's compute writes the count word and the per-instance rows, and the engine draws exactly that many instances.
 
-This is the adapter for a [feature description](features.md) with `kind: 'draw'` and `frame: 'opaque'`. The description places the draw; the options give the shape, the shader and the capacity.
+This is the adapter for a [feature description](features.md) with `kind: 'draw'` and `frame: 'opaque'`. The description places the draw; the options give the shape, the shader and the capacity. The engine's [feature-instances adapter](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/feature-instances.ts) places the draw.
 
 ## A draw of quads
 
@@ -76,7 +76,8 @@ export default defineSketch(async ({ scene }) => {
     count: 0,
   });
   // The add-on's compute pass binds draw.instances and draw.counts, then writes them each frame.
-  // On WebGL2, which has no compute, the sketch fills both on the CPU with setInstances.
+  // With no compute pass, `setInstances` writes the rows on both paths; an add-on's compute pass
+  // replaces it on WebGPU.
   const row = new Float32Array(16);
   row[0] = 1; row[5] = 1; row[10] = 1; // an identity matrix, in the first three rows
   row[3] = 0; row[7] = 0; row[11] = 0; // the translation, in each row's w
@@ -190,8 +191,9 @@ On WebGL2, each row's matrix is split into a position, a rotation and a scale th
 
 | Code | Cause |
 | --- | --- |
-| [E1223](../errors/E1223.md) | A description that the adapter cannot take, such as a `kind` other than `'draw'`, a `frame` other than `'opaque'`, a view other than `'main'`, or a scene resource in `reads`. |
+| [E1223](../errors/E1223.md) | A description that the adapter cannot take, such as a `kind` other than `'draw'`, a `frame` other than `'opaque'`, a view other than `'main'`, or a scene resource in `reads`; or a capacity outside 1 to 1,048,576, or a first `count` above it. |
 | [E1506](../errors/E1506.md) | A device that draws the scene directly took the draw at its first frame, and the count arrives later. |
+| [E1108](../errors/E1108.md) | `setCount` or `setInstances` got a count outside 0 to the capacity, fewer than 16 floats an instance, or values that the draw does not take. |
 
 ## Related pages
 

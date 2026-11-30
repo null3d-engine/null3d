@@ -6,7 +6,9 @@ summary: "The npm packages; the Vite plugin, which every Vite build needs; packa
 
 # Install null3D
 
-null3D installs from npm and imports like any other library. It builds with Vite and the null3D Vite plugin. You do not need the optional `null3d` command to build or run a sketch. To try the engine in one HTML file with no bundler, see [Try null3D from a CDN](cdn.md). That page builds the engine from its source once.
+null3D installs from npm and imports like any other library. It builds with Vite and the null3D Vite plugin. You do not need the optional `null3d` command to build or run a sketch.
+
+To use the engine in one HTML file with no bundler, after a build from source, see [A page with no bundler: the CDN build](cdn.md). That page builds the engine from its source once.
 
 The commands on these pages use [Bun](https://bun.sh) 1.4.3 or newer. Older Bun can drop its link to the browser that `bunx @null3d/cli test` and the tool's other browser commands drive, and the command then waits forever. npm, pnpm and Yarn work too, with their own install and run commands.
 
@@ -16,6 +18,8 @@ The commands on these pages use [Bun](https://bun.sh) 1.4.3 or newer. Older Bun 
 bun add @null3d/engine
 bun add -d vite @null3d/vite-plugin
 ```
+
+The plugin needs Vite 8 or later, on Node 20.19 or later, or Node 22.12 or later.
 
 | Package | What it holds |
 | --- | --- |
@@ -47,7 +51,7 @@ Every Vite build of a null3D project needs the plugin, for the dev server and fo
 - Compresses what `vite preview` sends with Brotli, `.wasm` included, and what the dev server sends to another device, such as a phone. Its `https` option serves HTTPS on your network, and its `http2` option serves that over HTTP/2 ([During development](hosting.md#during-development)).
 - Compiles your sketch file for the sketch worker, and ships the engine's WebAssembly core with the production build. The build stops with an error if the installed engine lacks its core.
 - Compiles the WGSL in your code, in `.wgsl` files and in strings tagged `/* wgsl */`, for WebGPU and WebGL2. A shader error stops Vite with its file, line and column. [Custom shaders](../guides/custom-shaders.md) explains both forms.
-- Removes the engine's development checks from production builds. Without the plugin, nothing tells the engine's code which build it is in, so it runs as a development build, with every check on.
+- Removes the engine's development checks from production builds. Without the plugin, nothing tells the engine's code which build it is in, so it runs as a development build, with every check on. Such a build also reads the page's address switches, so a link can change how it runs.
 - Builds the engine's workers as ES modules, so that they share the shader files. The plugin warns if another setting builds workers in another format.
 - Starts each worker's on-demand imports together with the file that imports them, so a worker does not wait one round trip for each file.
 - Writes the notices of the third-party code that the engine and the add-ons ship beside the page in each production build. [Hosting](hosting.md#publish-the-third-party-notices) says what to do with them.
@@ -55,12 +59,23 @@ Every Vite build of a null3D project needs the plugin, for the dev server and fo
 - Copies the engine's compiled shader files into a production build, each as a file of its own. Its `shaders.list` option names a list of the permutation words that your pages draw with. The build then copies only their builds ([Build only the shader permutations you draw with](../guides/assets-pipeline.md#build-only-the-shader-permutations-you-draw-with)). Its `shaders.gpuPaths` option ships a subset of the GPU paths, such as WebGPU alone, for an app whose browser always offers them ([Ship a subset of the GPU paths](../guides/assets-pipeline.md#ship-a-subset-of-the-gpu-paths)).
 - Keeps each of the engine's files a file of its own, so a strict Content-Security-Policy does not block them. Vite still turns your own small files into `data:` addresses, which such a policy blocks.
 
+| Option | Default | Where it is explained |
+| --- | --- | --- |
+| `https` | Off | [During development](hosting.md#during-development) |
+| `http2` | Off | [During development](hosting.md#during-development) |
+| `certDir` | `target/dev-cert` | [During development](hosting.md#during-development) |
+| `wgslDeclarations` | On | [TypeScript](../guides/custom-shaders.md#typescript) |
+| `assets` | The asset tool's defaults | [In a Vite project](../guides/assets-pipeline.md#in-a-vite-project) |
+| `urlSwitches` | Production builds ignore the page's switches | [Switches for tests](../guides/testing.md#switches-for-tests) |
+| `shaders.list` | The full shader set | [Build only the shader permutations you draw with](../guides/assets-pipeline.md#build-only-the-shader-permutations-you-draw-with) |
+| `shaders.gpuPaths` | Both GPU paths | [Ship a subset of the GPU paths](../guides/assets-pipeline.md#ship-a-subset-of-the-gpu-paths) |
+
 <details>
 <summary>Technical details: how the plugin builds workers and files</summary>
 
 Each built page that loads the engine gets a small script of its own, which starts the core's download as soon as the page arrives. Beside each `.wgsl` file, the plugin writes a TypeScript declaration that holds the types of the file's uniforms. It compiles on worker threads, so the dev server goes on serving while a shader compiles. On the dev server, a shader that you change reaches the running page without a reload.
 
-The engine's code reads the page's address switches in a development build. This also holds for another bundler, and for a page that imports the package's files with no bundler. The [CDN build](cdn.md#production-and-development-entries) has a production entry for such pages. Without the plugin, Vite builds each worker as one classic script that holds every shader file. Each worker is then about 34 MB, and the page downloads them all at its start.
+The [CDN build](cdn.md#production-and-development-entries) has a production entry for such pages. Without the plugin, Vite builds each worker as one classic script that holds every shader file. Each worker is then about 34 MB, and the page downloads them all at its start.
 
 The built file of your sketch, and of each add-on's task, names every file that it reaches through other files. So the worker asks for all of them as soon as that file arrives, instead of one round trip for each step of the chain. Your own small files keep Vite's inline setting.
 

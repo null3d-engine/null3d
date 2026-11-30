@@ -122,7 +122,7 @@ The plugin sends the two headers that let the engine's threads share memory, and
 bunx vite
 ```
 
-Open the address that Vite prints. Serve the page over HTTPS or open it as `localhost`, and give the browser WebGPU.
+Open the address that Vite prints. Serve the page over HTTPS or open it as `localhost`. The engine draws with WebGPU, or with WebGL2 where the browser lacks WebGPU. A browser that a test drives needs a switch for WebGPU.
 
 [Hosting and cross-origin isolation](hosting.md#during-development) gives the certificate, and [Testing your sketch](../guides/testing.md#the-browser-and-the-gpu-path) gives the switches for a test browser. `bunx vite build` writes the production files, and `bunx vite preview` serves them with the same headers.
 
