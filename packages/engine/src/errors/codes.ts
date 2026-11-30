@@ -198,11 +198,11 @@ const DOCS = {
 	E1215: {
 		title: 'Invalid custom WGSL',
 		cause:
-			'`materials.shader()`, `post.addEffect()`, `post.set()` or `scene.setSkyLayer()` received WGSL that it cannot draw with. The engine takes only WGSL that the null3D Vite plugin compiled, as a shader of the kind that the call takes.',
+			'`materials.shader()`, `post.addEffect()`, `post.set()`, `scene.setSkyLayer()` or `render.addPass()` received WGSL that it cannot draw with. The engine takes only WGSL that the null3D Vite plugin compiled, as a shader of the kind that the call takes.',
 		example:
 			'E1215: materials.shader() got WGSL as text, which the null3D Vite plugin did not compile.',
 		fixDetails:
-			'| Call | WGSL declares |\n| --- | --- |\n| `materials.shader()`, surface | `fn surface(input: SurfaceInput) -> Surface`, with no `@vertex` or `@fragment` entry |\n| `materials.shader()`, vertex offset | `fn vertexOffset(input: VertexInput) -> vec3f` |\n| `materials.shader()`, lobe | `fn lobe(input: LobeInput) -> vec3f` |\n| `materials.shader()`, full shader | a `@vertex` entry that takes an `InstanceIn` from `null3d::mesh` |\n| `materials.shader()`, own vertices | a `@vertex` entry with `@builtin(vertex_index)` and `@builtin(instance_index)`, and no mesh attribute |\n| `post.addEffect()` | `fn effect(input: EffectInput) -> vec4f` |\n| `post.set({ toneMapping })` | `fn toneCurve(color: vec3f) -> vec3f` |\n| `scene.setSkyLayer()` | `fn skyLayer(input: SkyLayerInput) -> SkyLayer` |',
+			'| Call | WGSL declares |\n| --- | --- |\n| `materials.shader()`, surface | `fn surface(input: SurfaceInput) -> Surface`, with no `@vertex` or `@fragment` entry |\n| `materials.shader()`, unlit | `fn unlit(input: SurfaceInput) -> vec4f`, in place of `surface` |\n| `materials.shader()`, vertex offset | `fn vertexOffset(input: VertexInput) -> vec3f` |\n| `materials.shader()`, lobe | `fn lobe(input: LobeInput) -> vec3f` |\n| `materials.shader()`, shadow coverage | `fn coverage(input: SurfaceInput) -> f32` |\n| `materials.shader()`, full shader | a `@vertex` entry that takes an `InstanceIn` from `null3d::mesh` |\n| `materials.shader()`, own vertices | a `@vertex` entry with `@builtin(vertex_index)` and `@builtin(instance_index)`, and no mesh attribute |\n| `render.addPass()`, full-screen | `fn effect(input: EffectInput) -> vec4f` |\n| `render.addPass()`, compute | a `@compute` entry point |\n| `post.addEffect()` | `fn effect(input: EffectInput) -> vec4f` |\n| `post.set({ toneMapping })` | `fn toneCurve(color: vec3f) -> vec3f` |\n| `scene.setSkyLayer()` | `fn skyLayer(input: SkyLayerInput) -> SkyLayer` |',
 		fixDetailsSummary: 'the WGSL that each call declares',
 		see: ['guides/custom-shaders'],
 	},
