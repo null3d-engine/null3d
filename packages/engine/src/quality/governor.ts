@@ -592,8 +592,9 @@ export class Governor {
 	}
 
 	/**
-	 * Sets whether the lowest quality tier may enter. Its cuts reach the scene through the sketch's
-	 * settings, so only a frame loop that applies them turns it on.
+	 * Sets whether the lowest quality tier may enter. Its cuts reach the sketch's settings, and the
+	 * frame loop applies the engine's own shadow and bloom gates, so only a frame loop that applies
+	 * them turns it on.
 	 */
 	setLowestTier(on: boolean): void {
 		this.tiered = on;
@@ -792,9 +793,9 @@ export class Governor {
 	}
 
 	/**
-	 * Enters the lowest quality tier: its floor falls, and its cuts follow through the sketch's
-	 * settings. The entry goes on trial as a step down does, so frames that the cuts slow take the
-	 * tier back and close it for a wait that doubles with each failure.
+	 * Enters the lowest quality tier: its floor falls, and its cuts reach the sketch's settings and
+	 * the engine's own shadow and bloom gates. The entry goes on trial as a step down does, so frames
+	 * that the cuts slow take the tier back and close it for a wait that doubles with each failure.
 	 */
 	private enterLowest(now: number): void {
 		const { state } = this;

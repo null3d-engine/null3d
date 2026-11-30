@@ -87,7 +87,8 @@ planting level would be the next lever, and it waits for the owner.
    further cuts, and both use what exists. One is the reflection passes' share, `reflectionScale`, at
    a quarter. The other is the maple leaves beyond 60 m, which the scene hides with the leaves mesh's
    own level switch. No new flag is needed for them. A sketch reads the cuts through the settings and
-   `quality.governor.lowest`. The tier is the only writer.
+   `quality.governor.lowest`. The governor writes the settings, and the engine applies the shadow and
+   bloom cuts itself. A sketch that sets either setting also moves the engine's cut.
 5. **The further cuts are measured one at a time, and the owner keeps two.** Each was measured alone
    on the S8, in the tier's state, and ranked below by gain. A cut is kept only when its gain is
    above the run's noise, and its look loss is acceptable to the owner. The kept cuts are the
@@ -123,6 +124,7 @@ planting level would be the next lever, and it waits for the owner.
   particles, cloud sea and plant detail, and its controls follow them.
 - `packages/water/`: the reflection's off and quarter-size values where the cheap path needs them.
 - Tests: the preset rows equal the old behavior. The governor enters and leaves the tier. The live
-  prepass changes the passes without a restart. The sketch applies each flag. The docs and the
-  preset docs list the tier.
+  prepass changes the passes without a restart. The engine applies the shadow and bloom cuts on
+  entry and gives them back on exit. The sketch applies the reflection and leaves cuts. The docs and
+  the preset docs list the tier.
 - The ranking table and the kept-cut list fill as the S8's measurements land.
