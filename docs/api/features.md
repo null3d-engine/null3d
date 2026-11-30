@@ -70,6 +70,8 @@ const lensFlare = registry.add(
 
 A description is data, apart from its callbacks. The engine can send the declarations to the thread that records the frame. The callbacks run on the sketch's thread, where the add-on's code runs.
 
+The engine's [features.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/features.ts) holds the checks and the registry, and [feature-host.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/feature-host.ts) resolves a feature's settings, budget and figures.
+
 ## The fields
 
 | Field | Meaning | Default |
@@ -181,10 +183,10 @@ An add-on claims a namespace as its module loads, beside `checkAddonVersion`. Th
 import { declareAddonNamespace } from '@null3d/engine';
 
 export const NAMESPACE = declareAddonNamespace({
-  name: 'water',                 // The add-on's name in errors.
+  name: 'acme_water',            // The add-on's name in errors.
   package: '@acme/water',        // The package that owns the add-on. A reload gives the same value.
-  shaderLibrary: 'water',        // The library name that the engine reserves for the add-on. It defaults to name.
-  errorCodes: [2100, 2199],      // The codes of the add-on's own errors.
+  shaderLibrary: 'acme_water',   // The library name that the engine reserves for the add-on. It defaults to name.
+  errorCodes: [3100, 3199],      // The codes of the add-on's own errors.
   qualityKeys: [],               // Keys that it adds to the quality settings that a sketch reads.
   pluginInterface: { min: 1, max: 1 }, // The plugin interface versions it was built for. An engine add-on leaves this out.
 });
@@ -195,7 +197,7 @@ The name and the package follow these rules:
 - A name takes 1 to 32 lowercase letters, digits or underscore characters, and it starts with a letter.
 - The package takes 1 to 128 characters with no spaces.
 - The engine reserves `null3d` for both the name and the shader library.
-- The engine's own error codes lie below 2000. An add-on's range therefore lies from 2000 to 9999, and two add-ons' ranges do not overlap.
+- The engine's own error codes lie below 2000. An add-on's range therefore lies from 2000 to 9999, and two add-ons' ranges do not overlap. The engine's add-ons hold 2100 to 2599: splats 2100 to 2199, water 2200 to 2299, wind 2400 to 2499 and sound 2500 to 2599.
 - A quality key must not be a key of the engine's [quality table](../concepts/quality-presets.md#the-settings-of-each-preset) or another add-on's.
 
 `FeatureHost` takes the namespace. A feature that the host registers exports its name, its outputs and its lighting slots to the whole thread. A second add-on that registers one of them is refused. The host's budgets carry the add-on's name too, so two add-ons keep their own budgets. A host refuses a namespace that the thread's registry does not hold.
@@ -354,11 +356,10 @@ Each adapter then checks the fields that it reads. It throws E1223 for a descrip
 - [Quality API](quality.md): the preset and settings that a feature's `quality` callback receives, and the budgets' scale.
 - [Debug drawing and stats](debug.md#stats-overlay-and-frame-figures): the overlay's figures, the add-on rows among them.
 - [Post-processing API](post.md): the engine's effects, which run at the resolve and post points.
-- [The aurora feature](https://github.com/null3d-engine/null3d/tree/main/examples/aurora): its add-on file, `examples/addons/aurora/index.ts`, declares a sky layer at the background frame point.
-- [Reflection cadence](https://github.com/null3d-engine/null3d/tree/main/examples/water): the water add-on sets a cadence on its reflection pass.
-- [The splats feature](https://github.com/null3d-engine/null3d/tree/main/examples/splats): the add-on's `feature.ts` and `system.ts` make the feature and draw it.
-- [Published outputs](https://github.com/null3d-engine/null3d/tree/main/examples/ocean): the ocean's compute passes publish outputs that its material reads with `textures.fromPass`.
-- [Lighting slots](https://github.com/null3d-engine/null3d/tree/main/examples/aurora): the aurora add-on provides the sky slot.
+- [The aurora demo](https://github.com/null3d-engine/null3d/tree/main/examples/aurora): its add-on file, [examples/addons/aurora/index.ts](https://github.com/null3d-engine/null3d/blob/main/examples/addons/aurora/index.ts), declares a sky layer at the background frame point and provides the sky slot.
+- [The water demo](https://github.com/null3d-engine/null3d/tree/main/examples/water): the water add-on sets a cadence on its reflection pass.
+- [The splats demo](https://github.com/null3d-engine/null3d/tree/main/examples/splats): the add-on's [feature.ts](https://github.com/null3d-engine/null3d/blob/main/packages/splats/src/feature.ts) and [system.ts](https://github.com/null3d-engine/null3d/blob/main/packages/splats/src/system.ts) make the feature and draw it.
+- [The ocean demo](https://github.com/null3d-engine/null3d/tree/main/examples/ocean): the ocean's compute passes publish outputs that its material reads with `textures.fromPass`.
 
 ## API reference
 
