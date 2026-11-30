@@ -621,6 +621,14 @@ export class Post implements ViewHolder {
 	/** True while the sketch sharpens the picture. */
 	private sharpen = false;
 	private taa = false;
+	/** Temporal anti-aliasing's settings that the calls gave, which one that leaves one out keeps. */
+	private taaSettings: Required<TaaSettings> = {
+		feedback: 0.9,
+		jitter: true,
+		phone: false,
+		reactive: 'both',
+		exposure: true,
+	};
 	/** The custom tone curve that maps the scene's color, while the sketch sets one. */
 	private toneCurve: ToneCurve | undefined;
 	/** True when an effect or a tone curve came since the last frame, with pipelines to build. */
@@ -987,19 +995,25 @@ export class Post implements ViewHolder {
 		this.core.check(this.core.glue.setAutoExposure(this.autoExposure), 'post.set', undefined, true);
 	}
 
-	/** Turns the prototype of temporal anti-aliasing on or off. */
+	/** Turns temporal anti-aliasing on or off, keeping each setting that a call leaves out. */
 	private setTaa(taa: TaaSettings | boolean): void {
 		this.taa = taa !== false;
-		const settings = typeof taa === 'object' ? taa : {};
-		const feedback = this.taa ? Math.round(Math.min(settings.feedback ?? 0.9, 0.99) * 1000) : 0;
+		const given = typeof taa === 'object' ? taa : {};
+		const settings = this.taaSettings;
+		if (given.feedback !== undefined) settings.feedback = given.feedback;
+		if (given.jitter !== undefined) settings.jitter = given.jitter !== false;
+		if (given.phone !== undefined) settings.phone = given.phone === true;
+		if (given.reactive !== undefined) settings.reactive = given.reactive;
+		if (given.exposure !== undefined) settings.exposure = given.exposure !== false;
+		const feedback = Math.round(Math.min(settings.feedback, 0.99) * 1000);
 		if (this.taa && this.hdrEffects) this.shaders.need('taa');
 		this.core.check(
 			this.core.glue.setTaa(
-				Math.max(feedback, this.taa ? 1 : 0),
-				settings.jitter !== false,
-				settings.phone === true,
-				REACTIVE_CODES[settings.reactive ?? 'both'],
-				settings.exposure !== false,
+				this.taa ? Math.max(feedback, 1) : 0,
+				settings.jitter,
+				settings.phone,
+				REACTIVE_CODES[settings.reactive],
+				settings.exposure,
 			),
 			'post.set',
 			undefined,

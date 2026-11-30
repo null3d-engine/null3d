@@ -27,6 +27,7 @@ function post(
 	outlines: number[][];
 	ssrs: [boolean, ...number[]][];
 	sharpens: [boolean, number][];
+	taas: [number, boolean, boolean, number, boolean][];
 	reads: () => number;
 } {
 	const calls: [number, number][] = [];
@@ -39,6 +40,7 @@ function post(
 	const ssrs: [boolean, ...number[]][] = [];
 	const exposures: [boolean, ...number[]][] = [];
 	const sharpens: [boolean, number][] = [];
+	const taas: [number, boolean, boolean, number, boolean][] = [];
 	const needs: string[] = [];
 	const block = Float32Array.of(
 		...[1, 0.15, 0, 0.1, 1, 0, 0, 0, 1, 1, 1, 1, 1],
@@ -131,6 +133,16 @@ function post(
 				sharpens.push([on, at(C.POST_VALUE_SHARPEN)]);
 				return 0;
 			},
+			setTaa(
+				feedback: number,
+				jitter: boolean,
+				phone: boolean,
+				reactive: number,
+				exposure: boolean,
+			) {
+				taas.push([feedback, jitter, phone, reactive, exposure]);
+				return 0;
+			},
 		},
 		check: (result: number) => result,
 		holdViews: () => {},
@@ -149,6 +161,7 @@ function post(
 		outlines,
 		ssrs,
 		sharpens,
+		taas,
 		reads: () => views,
 	};
 }
@@ -505,6 +518,22 @@ describe('post.set', () => {
 		expect(() => output.set({ sharpen: -0.5 })).toThrow('E1213');
 		expect(() => output.set({ sharpen: Number.NaN })).toThrow('E1203');
 		expect(() => output.set({ sharpen: {} } as unknown as PostSettings)).toThrow('E1203');
+	});
+
+	it('keeps each temporal anti-aliasing setting that a call leaves out, and turns it on with the values it had', () => {
+		const { post: output, taas } = post();
+		output.set({ taa: { feedback: 0.95, phone: true } });
+		output.set({ taa: { jitter: false, reactive: 'alpha' } });
+		output.set({ taa: {} });
+		output.set({ taa: false });
+		output.set({ taa: true });
+		expect(taas).toEqual([
+			[950, true, true, 3, true],
+			[950, false, true, 1, true],
+			[950, false, true, 1, true],
+			[0, false, true, 1, true],
+			[950, false, true, 1, true],
+		]);
 	});
 
 	it("gives a camera's exposure for its EV100 with Filament's formula", () => {
