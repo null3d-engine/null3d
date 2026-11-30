@@ -1,10 +1,10 @@
 ---
 id: index
-title: null3D documentation
+title: null3D
 summary: "What null3D is and how the docs are organized."
 ---
 
-# null3D documentation
+# null3D
 
 null3D is a high-performance browser 3D engine for coding agents and the developers who work with them. It is built for two things: high performance, and scenes that work in every major browser on every current device.
 
