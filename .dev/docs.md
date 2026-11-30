@@ -96,7 +96,7 @@ Each feature has one page that owns it. That page states:
 
 Other pages link to the owner page and keep a short summary, not its facts. D-401 names the owner of each topic that several pages tell.
 
-Settings tables live on API pages, and a concept page explains how a feature works and links its table. Instance batches are the one exception: `concepts/instances` owns their options. The [gaps guide](gaps.md) lists what the engine lacks, and a page states such a limit without a promise.
+Settings tables live on API pages, and a concept page explains how a feature works and links its table. Two concept pages are the exceptions. `concepts/instances` owns the instance batch options, and the generated `concepts/quality-preset-tables` lists each preset's values. The [gaps guide](gaps.md) lists what the engine lacks, and a page states such a limit without a promise.
 
 A generated page takes its fixes at its source, never in the page. The API reference comes from the TSDoc comments and the error pages from `packages/engine/src/errors/codes.ts`. The three.js mapping comes from `docs/data/threejs-mapping.json`, and the shader library from its WGSL modules' doc comments.
 
