@@ -94,9 +94,12 @@ the kit only its own marks. The kit does not own the depth of field, the bloom, 
 occlusion or the outlines, so those stay with `post.set`.
 
 `lens.effect` is the effect while a mark is above 0, and `null` while every mark is 0. It tells
-whether a mark is above 0, not whether the marks draw. The engine makes an effect on every device,
-and on a device without an HDR target it draws nothing. The capability `engine.capabilities.hdr`
-says whether effects draw, and a development build warns once in the console.
+whether a mark is above 0, not whether the marks draw.
+
+The effect needs HDR color. A development build warns once in the console when the effects stay
+off. The capability `engine.capabilities.hdr` reports the path that the engine started on, not
+whether effects draw ([Effects on devices without HDR
+color](../concepts/post-processing.md#effects-on-devices-without-hdr-color)).
 
 ## Cost
 
