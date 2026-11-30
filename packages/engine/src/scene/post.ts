@@ -535,10 +535,10 @@ export interface PostSettings {
 	 * and each surface's own motion, and the history is clamped to this frame's neighborhood and
 	 * dropped where a surface uncovers. A moving camera then draws smoother edges and calmer fine
 	 * detail than its samples alone. Settings turn it on, `{}` with the values it had, and `false`
-	 * turns it off. It is off by default, and no quality preset turns it on. It needs motion
-	 * vectors, which every GPU path keeps, and it turns the still-camera accumulation off while it
-	 * runs. Its offsets come from the frame number, so a replay, a held frame and a capture draw the
-	 * same picture on every run.
+	 * turns it off. It is off by default, and no quality preset turns it on. It needs HDR color and
+	 * the motion target, which WebGL2 draws only with float render targets. Without them it stays
+	 * off. It turns the still-camera accumulation off while it runs. Its offsets come from the frame
+	 * number, so a replay, a held frame and a capture draw the same picture on every run.
 	 */
 	taa?: TaaSettings | boolean;
 }

@@ -21,6 +21,7 @@ Every effect is off until `post.set` turns it on. The tone mapping (AgX punchy) 
 | Color grading | `lut`, `grading` | None | Draws |
 | Vignette | `vignette` | None | Draws |
 | Sharpening | `sharpen` | None (adds nothing below a render scale of 1) | Draws |
+| Temporal anti-aliasing | `taa` | None | Stays off |
 | Custom effects and tone curves | `post.addEffect`, `toneMapping` | None | Stay off |
 
 ## Tone mapping and exposure
@@ -82,7 +83,7 @@ The engine multiplies the exposure into each light, the environment's light, the
 
 ## Changing settings during play
 
-`post.set` allocates nothing, so a sketch can change settings every frame. Keep one settings object and change its field, so your own code allocates nothing either.
+`post.set` allocates nothing, except for a change of `grading`, which bakes a new table. So a sketch can change the other settings every frame. Keep one settings object and change its field, so your own code allocates nothing either.
 
 - A setting that a call leaves out keeps its value, also while its effect is off. `post.set({ effect: {} })` turns an effect on with the values it had.
 - Turning an effect on or off can cost more. Each effect's section says how much.
@@ -457,16 +458,21 @@ post.set({ taa: { feedback: 0.9 } });
 | Setting | Values | Default |
 | --- | --- | --- |
 | `taa` | Settings turn it on, `{}` keeps the values it had, and `false` turns it off. | Off |
-| `feedback` | The history's share of each pixel, from 0 to 0.99. A higher value smooths more and leaves a longer trail. | 0.9 |
-| `jitter` | True moves the projection by the frame's sub-pixel offset. | True |
-| `phone` | True takes the cheaper path: one depth sample, four history taps, and no transparency mask or brightness weighting. | False |
-| `reactive` | `'both'`, `'alpha'`, `'opaque'` or `'off'`: the signals that lower the history over a blended surface. | `'both'` |
-| `exposure` | True scales the history by this frame's exposure over the last frame's. | True |
+| `taa.feedback` | The history's share of each pixel, from 0 to 0.99. A higher value smooths more and leaves a longer trail. | 0.9 |
+| `taa.jitter` | True moves the projection by the frame's sub-pixel offset. | True |
+| `taa.phone` | True takes the cheaper path: one depth sample, four history taps, and no transparency mask or brightness weighting. | False |
+| `taa.reactive` | `'both'`, `'alpha'`, `'opaque'` or `'off'`: the signals that lower the history over a blended surface. | `'both'` |
+| `taa.exposure` | True scales the history by this frame's exposure over the last frame's. | True |
 
 - It is off by default, and no quality preset turns it on.
 - Its offsets come from the frame number, so a replay, a held frame and a capture draw the same picture on every run.
 - It turns the still-camera accumulation off while it runs, and a debug view turns it off.
 - It trades sharpness for calm. Thin geometry that moves can smear, and a fast camera turn leaves a short trail. Lower `feedback` shortens the trail and smooths less.
+- It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA. On a device with no HDR target it stays off.
+- On WebGL2 it also needs the motion target. That target needs 32-bit float render targets, and two-channel 16-bit float targets in the anti-aliasing mode. On a device without them it stays off.
+- It stays off with no warning, in development builds too.
+- `post.set` does not check the TAA settings, in any build. It clamps `taa.feedback` into its range, and ignores a name that `taa` does not take.
+- [The post-processing chain](../concepts/post-processing.md#temporal-anti-aliasing) says what it costs.
 
 ## Custom effects
 
@@ -493,7 +499,7 @@ post.removeEffect(effect);
 | `uniforms` | The first value of each field of the WGSL's `struct Uniforms`, by name | 0 for each field |
 | `textures` | The texture of each `var name: texture_2d<f32>;` that the WGSL declares, by name, or a texture of several layers for a `var name: texture_2d_array<f32>;` declaration: a texture from a file or data, or a render pass's texture from `textures.fromPass` | None: white |
 | `order` | A number. Effects run from the lowest order to the highest. | 0 |
-| `bloomLevel` | The level of bloom's chain that the WGSL reads with `effectBloom`, a whole number from 0 for the narrowest glow to 9 for the widest | Required when the WGSL calls `effectBloom`, and E1213 without it. The compiler reads the shader text rather than the uniform values, so a call inside a branch that never runs still needs a level. Otherwise it reads no bloom |
+| `bloomLevel` | The level of bloom's chain that the WGSL reads with `effectBloom`, a whole number from 0 for the narrowest glow to 9 for the widest | Required when the WGSL calls `effectBloom`, and E1213 without it. A level for WGSL that does not call `effectBloom` throws E1213 too. The compiler reads the shader text rather than the uniform values, so a call inside a branch that never runs still needs a level. Otherwise it reads no bloom |
 
 A custom tone curve takes the place of the built-in curves:
 
@@ -507,8 +513,8 @@ fn toneCurve(color: vec3f) -> vec3f {
 post.set({ toneMapping: reinhard });
 ```
 
-- Effects run on linear HDR color, after the exposure and before bloom and the tone curve. At most 8 run at once. The engine joins effects that read only their own pixel into fewer passes, while the render scale cannot drop below the whole canvas. While it can, each effect draws in a pass of its own, at every scale ([The post-processing chain](../concepts/post-processing.md#below-the-whole-canvass-render-scale)).
-- `effectBloom(input.uv)` returns the glow of the level that `bloomLevel` names, as linear HDR color after the exposure: an anamorphic streak, a glare or a halo can read bloom's chain instead of blurring the picture again. Bloom's chain holds light that passed its threshold, blurred wider at each level, with level 0 the narrowest. The level is drawn while `post.bloom` is on, and a level that the chain does not draw reads black. An effect that calls `effectBloom` draws in a pass of its own.
+- Effects run on linear HDR color, after the exposure and before bloom and the tone curve. At most 8 run at once. The engine joins effects that read only their own pixel into fewer passes, at every render scale. The last of these passes folds into the final pass only while bloom, depth of field and FXAA are off. A render scale that can drop below the whole canvas also stops the fold ([The post-processing chain](../concepts/post-processing.md#below-the-whole-canvass-render-scale)).
+- `effectBloom(input.uv)` returns the glow of the level that `bloomLevel` names, as linear HDR color after the exposure: an anamorphic streak, a glare or a halo can read bloom's chain instead of blurring the picture again. Bloom's chain holds light that passed its threshold, blurred wider at each level, with level 0 the narrowest. The level is drawn while `post.set({ bloom })` has bloom on, and a level that the chain does not draw reads black. An effect that calls `effectBloom` draws in a pass of its own.
 - `setEffectUniform` allocates nothing, so a sketch can call it every frame. Keep a vector's values in one array that the sketch changes in place.
 - An effect samples a texture as `textureSampleLevel(name, nameSampler, uv, 0.0)`. A render pass's texture holds its bottom row first: sample it at `effectPassUv(input.uv)`. A reflection pass's texture on the HDR WebGPU path starts at the top row instead: sample it at `input.uv`. The textures are fixed when the effect is added, and an effect with textures draws in a pass of its own.
 - Effects and custom curves need HDR color. On a device without it they stay off, and development builds warn once.
@@ -521,11 +527,13 @@ A view that holds still blends its frames into a sharper picture, then stops dra
 
 ## Errors
 
+`post.set` checks setting names and numbers only in development builds. A release build throws no E1213 or E1203 for them.
+
 | Code | Cause |
 | --- | --- |
-| [E1213](../errors/E1213.md) | A ninth effect, because at most 8 run at once. A setting that this version does not have, or a value that a setting does not take, such as a tone mapping that the engine does not know or a number outside its range. Each section's settings table gives the values that a setting takes. |
+| [E1213](../errors/E1213.md) | A ninth effect, because at most 8 run at once. A setting that this version does not have, or a value that a setting does not take, such as a tone mapping that the engine does not know or a number outside its range. Each section's settings table gives the values that a setting takes. A `bloomLevel` for an effect whose WGSL does not call `effectBloom`, or none for one whose WGSL does. |
 | [E1203](../errors/E1203.md) | A value that is not a finite number, such as NaN, or an effect's `order` that is not one. |
-| [E1204](../errors/E1204.md) | An outline color that is not a hex string, a hex number or three linear components from 0 to 1. |
+| [E1204](../errors/E1204.md) | An outline color that is not a hex string, a hex number or three linear components from 0 to 1, or a split-toning color that is not a hex string, a hex number or three components from 0 to 1. |
 | [E1215](../errors/E1215.md) | An effect or a tone curve as WGSL that the null3D Vite plugin did not compile, or compiled WGSL of another kind. |
 | [E1216](../errors/E1216.md) | An effect's uniform that its WGSL does not declare, or a value of the wrong kind. |
 | [E1101](../errors/E1101.md) | A table whose `destroy()` was called, or an effect that `removeEffect` removed. |
