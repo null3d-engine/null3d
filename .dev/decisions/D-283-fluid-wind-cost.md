@@ -403,8 +403,7 @@ So this section does not measure their passes or the reflections.
 The pose method is measured on its own branch, not here. M3-V10's record covers the spring tree
 sweep. It gives the frame and the vertex view with per-vertex wind and with branch poses. The two
 methods ran in turns at each preset and path on the Mac, the iPad Pro 13 and the Galaxy S25, with
-the spring's figures and the pose pictures. This task does not repeat them. The count of trees that
-carry springs at each preset is the governor's setting, which M3-V16 declares.
+the spring's figures and the pose pictures. This task does not repeat them.
 
 ## Look
 
@@ -472,7 +471,7 @@ case as its test.
 ## Consequences
 
 - M3-V16 declares these rows with the budget, the `webgl2` row and the overlay row. That row reads
-  like the water's. Its `windSpringTrees` value has no reader until M3-V10 lands.
+  like the water's.
 - The drag is measured as one more read a cell a step, not as the scatter's grid. When M3-V17 gives
   the wind that grid, its cost is a read a cell a step. That is what this record measured.
 - The readers are measured on the grove, the only dressed plant scene that read the field on the
@@ -503,10 +502,12 @@ addendum changes the owner's ruling; it records how the ruling reaches the engin
 | --- | --- | --- | --- | --- | --- |
 | `windStepMs` | 66 | 33 | 33 | 16 | `double`, up to 133 ms |
 | `windPressureSteps` | 8 | 16 | 24 | 40 | `scale` |
-| `windSpringTrees` | 0 | 8 | 32 | 64 | `scale` |
 | `windGrid` | 0, no grid | 64 | 128 | 256 | `none` |
 | Budget, ms a frame | 0.5 | 1.2 | 4.9 | 6.25 | floor 0.25 |
 
+- The add-on declares no setting for branch springs. Branch poses were measured and removed
+  ([D-241](D-241-vegetation-foundation.md#wind-by-branch-poses-built-and-measured)), so nothing
+  would read one.
 - The `webgl2` row gives 66 ms at Medium and above, which is 15 cycles a second. That is the row
   this record already proposes for WebGL2, where each run costs about 0.16 ms whatever its cells.
 - Low keeps the formula field on every path: its grid is zero, so it makes no pass. The owner has
@@ -546,11 +547,8 @@ the figure and the budget, not for the governor's input.
 ### What the branch proves, and what it owes
 
 - Unit tests show that each preset moves each setting. They show that each of the governor's steps
-  moves the interval, the pressure count and the spring trees, and that the budget's floor holds.
-  They show too that a preset change that changes the grid makes a pass of the new size.
-- `windSpringTrees` has no reader. Branch poses were measured and removed
-  ([D-241](D-241-vegetation-foundation.md#wind-by-branch-poses-built-and-measured)), so no code reads
-  the setting.
+  moves the interval and the pressure count, and that the budget's floor holds. They show too that a
+  preset change that changes the grid makes a pass of the new size.
 - The stress page drives the governor down and back up with a load of cards that read the field. It
   ran on this Mac at 2,097,152 cards. It ran on the cloud iPad Pro 13 and Galaxy S25 at 500,000.
   Every preset with a field stepped at least one step on every device, and every one came back.
