@@ -6,7 +6,7 @@ summary: "standard, unlit, shader, shadowCatcher; every option."
 
 # Materials
 
-A material sets how the surfaces of the objects that use it look. `materials.standard` makes a lit material, and `materials.unlit` makes one that ignores lights. Create materials in the setup, and share each one between the objects that look alike.
+A material sets how the surfaces of the objects that use it look. `materials.standard` makes a lit material, and `materials.unlit` makes one that ignores lights. Create materials in the setup, and share each one between the objects that look alike. The material factories are in [resources.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts).
 
 ```ts
 import { defineSketch } from '@null3d/engine';

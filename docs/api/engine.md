@@ -6,7 +6,7 @@ summary: "createEngine options and start errors; memory; capabilities and mode; 
 
 # Page API: createEngine
 
-`createEngine` starts the engine on a canvas and runs a sketch. It returns an `Engine`, the page's handle on the running engine. The page keeps the HTML, and the sketch builds the scene in a worker of its own.
+`createEngine` starts the engine on a canvas and runs a sketch. It returns an `Engine`, the page's handle on the running engine. The page keeps the HTML, and the sketch builds the scene in a worker of its own. The page's entry is [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts).
 
 ```ts
 // page.ts

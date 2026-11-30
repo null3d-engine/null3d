@@ -6,7 +6,7 @@ summary: "quality.preset, quality.set, quality.setPreset, the preset check, the 
 
 # Quality API
 
-`ctx.quality` gives a sketch the quality preset that the engine runs and its settings. The sketch can change the settings that change during play, switch to another preset, and hear when either changes ([Quality events](#quality-events)). [Quality presets](../concepts/quality-presets.md) explains how the engine chooses and checks the preset, and lists each preset's values.
+`ctx.quality` gives a sketch the quality preset that the engine runs and its settings. The sketch can change the settings that change during play, switch to another preset, and hear when either changes ([Quality events](#quality-events)). [Quality presets](../concepts/quality-presets.md) explains how the engine chooses and checks the preset, and lists each preset's values. The quality calls are in [quality.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/quality.ts).
 
 ```ts
 import { defineSketch } from '@null3d/engine';

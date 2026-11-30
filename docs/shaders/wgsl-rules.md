@@ -8,7 +8,7 @@ summary: "The three shared language features; optional features; flat interpolat
 
 The engine draws WGSL of your own in custom materials (surface functions and full shaders), custom effects, tone curves and sky layers. It draws it too in the draw shaders of vertex draws and the passes of `render.addPass`. Every one follows the rules on this page.
 
-One WGSL shader runs on every null3D path: WebGPU, WebGPU's compatibility mode and WebGL2. For WebGL2, null3D's shader build translates it to GLSL ES 3.00. A shader can therefore use only what every path and every target browser supports.
+One WGSL shader runs on every null3D path: WebGPU, WebGPU's compatibility mode and WebGL2. For WebGL2, null3D's shader build translates it to GLSL ES 3.00. A shader can therefore use only what every path and every target browser supports. The translation is in [glsl.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/glsl.rs).
 
 The build checks the engine's own shaders against most rules on this page. It checks the WGSL that [the Vite plugin compiles](../guides/custom-shaders.md) from your code too. When a shader breaks one of these rules, the build fails and gives the file, line and column, with a fix. [Rules the build cannot check](#rules-the-build-cannot-check) lists the others, so test those on each path.
 

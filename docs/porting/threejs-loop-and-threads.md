@@ -20,7 +20,7 @@ flowchart LR
     sketch -- "frames" --> render["Render worker<br/>draws the canvas"]
 ```
 
-A three.js app usually runs everything on the main thread: the DOM, input, scene updates and drawing. null3D splits the app in two. The page module runs on the main thread and keeps the HTML. The sketch runs in a worker and keeps the scene. The two talk through small messages.
+A three.js app usually runs everything on the main thread: the DOM, input, scene updates and drawing. null3D splits the app in two. The page module runs on the main thread and keeps the HTML. The sketch runs in a worker and keeps the scene. The two talk through small messages. The sketch runner is in [runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts), and the page's engine is in [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts).
 
 This page shows where each part of a three.js app goes, how the loop converts, and how the two sides talk. [Architecture: threads and the frame](../concepts/architecture.md) explains the threads themselves.
 

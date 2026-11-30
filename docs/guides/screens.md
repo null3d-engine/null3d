@@ -8,7 +8,8 @@ summary: "An example add-on you copy: displays painted on an OffscreenCanvas in 
 
 A screen is a plane in the world whose material samples an `OffscreenCanvas`. The sketch draws on
 the canvas with the 2D context, and the engine uploads only the rectangles that changed. Each screen
-keeps its own refresh rate, so a slow readout costs less than a fast one.
+keeps its own refresh rate, so a slow readout costs less than a fast one. The add-on's source is in
+[examples/addons/screens](https://github.com/null3d-engine/null3d/tree/main/examples/addons/screens).
 
 ```mermaid
 flowchart LR

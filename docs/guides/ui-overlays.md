@@ -43,7 +43,7 @@ document.querySelector('#pause')!.addEventListener('click', () => engine.postToS
 
 ## Labels that follow objects
 
-A label is an element that sits over a scene object. The sketch tracks it with `ui.trackLabel`, and the page binds its element with `engine.labels.bind`. [Labels that follow objects](../api/ui.md) describes both calls. The [picking demo](https://github.com/null3d-engine/null3d/tree/main/examples/picking) tracks a label on each piece as the plinth turns.
+A label is an element that sits over a scene object. The sketch tracks it with `ui.trackLabel`, and the page binds its element with `engine.labels.bind`. [Labels that follow objects](../api/ui.md) describes both calls. The [picking demo](https://github.com/null3d-engine/null3d/tree/main/examples/picking) tracks a label on each piece as the plinth turns. The label calls are in [ui.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/ui.ts) and [labels.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/labels.ts).
 
 This example gives each unit a health bar. The bar follows its unit in every frame, and only the health value travels as a message, when it changes.
 

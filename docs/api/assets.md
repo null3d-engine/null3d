@@ -6,7 +6,7 @@ summary: "loadGltf, registerGltfExtension, loadTexture, loadImageBitmap, loadLut
 
 # Assets
 
-The `assets` object of the sketch context downloads files and decodes them. The calls that load and make data return promises. Their downloads and decodes run outside the sketch's frames, so a frame never waits for them. The browser decodes images off the main thread.
+The `assets` object of the sketch context downloads files and decodes them. The calls that load and make data return promises. Their downloads and decodes run outside the sketch's frames, so a frame never waits for them. The browser decodes images off the main thread. The loading calls are in [assets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/assets.ts).
 
 ```ts
 import { defineSketch } from '@null3d/engine';

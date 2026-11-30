@@ -6,7 +6,7 @@ summary: "ui.trackLabel in the sketch; engine.labels.bind on the page."
 
 # Labels that follow objects
 
-A label is an HTML element that follows a scene object, such as a name tag or a health bar above a unit. The sketch tracks a label on an object under an id, and the page binds an element to the same id. The engine then moves the element over the object in every frame on screen. No message goes between the sketch and the page per frame.
+A label is an HTML element that follows a scene object, such as a name tag or a health bar above a unit. The sketch tracks a label on an object under an id, and the page binds an element to the same id. The engine then moves the element over the object in every frame on screen. No message goes between the sketch and the page per frame. The label bridge is in [ui.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/ui.ts).
 
 A label is flat on the screen by default. Give it `transform: 'world'` and the element becomes a plane of the scene. It turns and scales with its object, so text on a turning panel leans with it. Give it `transform: 'billboard'` and the plane always faces the camera.
 

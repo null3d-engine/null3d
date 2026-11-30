@@ -10,7 +10,7 @@ Most three.js features have a null3D equivalent, which the [three.js to null3D m
 
 Check this list before a port starts. When a feature is central to the app, such as an XR experience, keep the app in three.js. Never drop a feature without telling the app's owner.
 
-Do not draw a three.js canvas over the null3D canvas to keep one effect. Two GPU contexts double the memory, and their frames fall out of step.
+Do not draw a three.js canvas over the null3D canvas to keep one effect. Two GPU contexts double the memory, and their frames fall out of step. The calls behind these workarounds are in the engine's [scene module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) and its [material factories](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts).
 
 ## Rendering and output
 

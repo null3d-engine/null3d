@@ -6,7 +6,7 @@ summary: "vec3, quat, mat4 and color on plain arrays; math.clamp, lerp, damp and
 
 # Math helpers
 
-The math helpers work on plain arrays, in the style of the gl-matrix library. A helper that makes a vector, a rotation, a matrix or a color writes it into the array you pass first, `out`. It also returns that array. The helpers allocate nothing, so create your arrays once in the setup and reuse them in every frame.
+The math helpers work on plain arrays, in the style of the gl-matrix library. A helper that makes a vector, a rotation, a matrix or a color writes it into the array you pass first, `out`. It also returns that array. The helpers allocate nothing, so create your arrays once in the setup and reuse them in every frame. The helpers are in [create-math.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/math/create-math.ts).
 
 ```ts
 import { vec3 } from '@null3d/engine';

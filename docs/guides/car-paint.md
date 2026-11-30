@@ -8,7 +8,8 @@ summary: "An example add-on you copy: a paint material over the clear coat, with
 
 The car paint draws a metallic base under a clear coat. Three parts change the look: metal flakes,
 panel seams, and an optional carbon weave. Each part reads the mesh's texture coordinates, so the
-paint fits any panel that has them.
+paint fits any panel that has them. The add-on's source is in
+[examples/addons/car-paint](https://github.com/null3d-engine/null3d/tree/main/examples/addons/car-paint).
 
 ```mermaid
 flowchart LR

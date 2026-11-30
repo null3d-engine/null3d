@@ -6,7 +6,7 @@ summary: "What the canvas tells assistive technology; keyboard use; reduced moti
 
 # Accessibility
 
-A screen reader sees a canvas as one element. It cannot see the objects drawn inside it. So the HTML around the canvas carries the meaning, and the sketch sends that HTML what it needs through messages.
+A screen reader sees a canvas as one element. It cannot see the objects drawn inside it. So the HTML around the canvas carries the meaning, and the sketch sends that HTML what it needs through messages. The page's side of the bridge is in [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts).
 
 ## Tell assistive technology what the canvas is
 
