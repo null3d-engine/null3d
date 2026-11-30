@@ -6,9 +6,9 @@ summary: "One package with one entry; claim a namespace and the plugin interface
 
 # Building an add-on
 
-An add-on is a package that adds a feature above the engine's public API. It has one install and one import, and it reaches the engine only through the engine's public entry points. The engine's own add-ons work the same way.
+An add-on is a package that adds a feature above the engine's public API. It has one install and one import, and it reaches the engine only through the engine's public entry points. The engine's own add-ons work the same way, and the [example add-ons](https://github.com/null3d-engine/null3d/tree/main/examples/addons) show the layout.
 
-`bunx @null3d/cli check-addon` runs gates on a folder before a listing publishes it. [The `null3d` command](../cli/null3d.md#check-addon) lists them. The sections on names, entry points, shaders, file sizes and the preset cost each have a gate. The sections on Rust and levels of detail are advice that no gate checks.
+`bunx @null3d/cli check-addon` ([check-addon.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/check-addon.js)) runs gates on a folder before a listing publishes it. [The `null3d` command](../cli/null3d.md#check-addon) lists them. The sections on names, entry points, shaders, file sizes and the preset cost each have a gate. The sections on Rust and levels of detail are advice that no gate checks.
 
 ## Choose a way to add drawing
 
@@ -29,7 +29,7 @@ Tasks (`runTask`) are the CPU side, not a draw: they run on the job workers ([Ta
 
 ## Claim the add-on's names
 
-An add-on calls `declareAddonNamespace` once, as its module loads. The call claims the add-on's name, its package, its shader library name, its range of error codes and its quality keys. It also declares the plugin interface versions that the add-on was built for.
+An add-on calls `declareAddonNamespace` ([namespaces.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/namespaces.ts), [version.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/version.ts)) once, as its module loads. The call claims the add-on's name, its package, its shader library name, its range of error codes and its quality keys. It also declares the plugin interface versions that the add-on was built for.
 
 ```ts
 // src/index.ts
@@ -65,7 +65,7 @@ The engine's own add-ons leave the range out and pin the engine version exactly 
 
 ## Import only the public entry points
 
-Every shipped file may import `@null3d/engine`, `@null3d/engine/stats` and the maths entry: `@null3d/engine/math` and its sub-paths `/vec3`, `/quat`, `/mat4` and `/math`. The check refuses any other engine entry point, and the engine's source files. When the add-on needs something that the API lacks, that is a hook to build in the engine, so another developer can build the same add-on.
+Every shipped file may import `@null3d/engine`, `@null3d/engine/stats` and the maths entry: `@null3d/engine/math` and its sub-paths `/vec3`, `/quat`, `/mat4` and `/math`. The check refuses any other engine entry point, and the engine's source files ([public-entries.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/public-entries.js)). When the add-on needs something that the API lacks, that is a hook to build in the engine, so another developer can build the same add-on.
 
 ## Put the hot path in Rust
 
@@ -79,7 +79,7 @@ Keep setup, options, the public API and event handling in TypeScript. They run o
 
 An add-on's meshes get levels of detail as a page's meshes do, with no call of the add-on's own. A far copy then draws a few dozen triangles instead of its full mesh. The engine hides a copy that covers less than a pixel.
 
-The engine plans a mesh's levels when it holds 4,096 triangles or more. It plans a smaller mesh when it holds at least 256 and its copies hold 65,536 together. A mesh from `geometry.fromArrays` or a generator plans them at its first draw. The levels keep the mesh's vertex and triangle order, which raycasts and `updateVertices` read ([Levels of detail](../concepts/lod.md#levels-of-meshes-made-in-code)).
+The engine plans a mesh's levels ([levels-task.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/levels-task.ts)) when it holds 4,096 triangles or more. It plans a smaller mesh when it holds at least 256 and its copies hold 65,536 together. A mesh from `geometry.fromArrays` or a generator plans them at its first draw. The levels keep the mesh's vertex and triangle order, which raycasts and `updateVertices` read ([Levels of detail](../concepts/lod.md#levels-of-meshes-made-in-code)).
 
 <details>
 <summary>Technical details: when a mesh plans its levels</summary>
@@ -125,7 +125,7 @@ A smaller mesh that many copies draw, such as a building kit's walls, gets a pie
 
 ## Follow the preset and show the cost
 
-A feature declares the value that each quality preset gives it, and the engine resolves the value for the preset in use. The frame-budget governor's steps reach it too, so an add-on that costs too much lightens its own work. `FeatureHost` carries these values from the sketch's quality, and reports the feature's figures to the stats overlay. A page that imports no add-on feature downloads none of that code.
+A feature declares the value that each quality preset gives it, and the engine resolves the value for the preset in use. The frame-budget governor's steps reach it too, so an add-on that costs too much lightens its own work. `FeatureHost` ([feature-host.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/feature-host.ts)) carries these values from the sketch's quality, and reports the feature's figures to the stats overlay. The wind add-on uses it ([wind.ts](https://github.com/null3d-engine/null3d/blob/main/packages/wind/src/wind.ts)). A page that imports no add-on feature downloads none of that code.
 
 ```ts
 const host = new FeatureHost({
@@ -153,7 +153,7 @@ host.add(
 );
 ```
 
-The overlay gives the feature a row of its own, such as `water  gpu not measured  reflectionEvery 2  budget 1.7 of 1.7 ms`. The row shows the feature's settings, its budget and the memory that it reports. The water add-on draws its reflection every other frame on Low and Medium, so that pass costs half as much on average there. Call `host.destroy()` when the add-on stops.
+The overlay gives the feature a row of its own, such as `water  gpu not measured  reflectionEvery 2  budget 1.7 of 1.7 ms`. The row shows the feature's settings, its budget and the memory that it reports. The water add-on ([packages/water](https://github.com/null3d-engine/null3d/tree/main/packages/water)) draws its reflection every other frame on Low and Medium, so that pass costs half as much on average there. Call `host.destroy()` when the add-on stops.
 
 [Preset settings and the frame-budget governor](../api/features.md#preset-settings-and-the-frame-budget-governor) gives every option.
 
@@ -244,5 +244,8 @@ The repository holds seven example add-ons. Each is a folder with its code, its 
 - [Feature effects](../api/feature-effects.md): a full-screen pass from a feature.
 - [Feature instances](../api/feature-instances.md): instances whose count the GPU writes.
 - [Tasks on the job workers](../api/tasks.md): work on the job workers.
+- [Lens kit](lens-kit.md): an example add-on for one camera look, as a worked example.
+- [Car paint](car-paint.md): an example add-on for a metallic paint, as a worked example.
+- [In-world screens](screens.md): an example add-on that paints displays in the scene, as a worked example.
 - [Terrain blocks with their own level system](https://github.com/null3d-engine/null3d/tree/main/examples/terrain): a 1.2 km valley whose far hills draw as coarser blocks.
 - [Impostor cards as far stand-ins](https://github.com/null3d-engine/null3d/tree/main/examples/impostors): a forest whose far trees are cards from an atlas made in code.

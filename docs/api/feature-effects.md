@@ -129,6 +129,7 @@ Add the feature to its `FeatureHost` before you place it. The host's quality cal
 
 ## Related pages
 
+- [Building an add-on](../guides/add-ons.md): the package rules and the check.
 - [Add-on feature descriptions](features.md): the one description shape, its fields and its registry.
 - [Post-processing API](post.md): the engine's effects, exposure, bloom and tone mapping.
 - [Custom effects](post.md#custom-effects): the `fn effect` template and its helpers.

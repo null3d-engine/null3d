@@ -169,6 +169,7 @@ values.set([...]); // four numbers of yours for each row, read as `object.values
 
 ## Related pages
 
+- [Building an add-on](../guides/add-ons.md): the package rules and the check.
 - [Add-on feature descriptions](features.md): the one description shape, its fields and its registry.
 - [Custom shaders](../guides/custom-shaders.md): the WGSL that the plugin compiles, surface functions and full shaders.
 - [Surface functions](../shaders/surface-functions.md): the surface input, the surface record, uniforms and textures.
