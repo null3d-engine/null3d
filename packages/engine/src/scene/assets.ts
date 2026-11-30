@@ -534,10 +534,11 @@ export class Assets {
 	 * frames. The GPU then filters it for each roughness, with the asset tool's filter, in the next
 	 * frame, before that frame draws: call it while the scene loads, since a call during play makes
 	 * one long frame. An HDR file always makes faces of 256 texels; for a sharper map, make a KTX2
-	 * file with `bunx @null3d/cli assets env --size`. Light brighter than a 16-bit float keeps its share of the rough reflections
-	 * and the diffuse light, and the sharpest level stops at 65,408, as in the tool's files. The
-	 * first file of each kind loads its reader. Throws E1411 or E1413 as `loadTexture` does, E1412
-	 * when the file is not one that the engine reads, and E1406 when a reader does not load.
+	 * file with `bunx @null3d/cli assets env --size`. Light brighter than a 16-bit float keeps its
+	 * share of the rough reflections and the diffuse light, and the sharpest level stops at 65,408,
+	 * as in the tool's files. The first file of each kind loads its reader. Throws E1411 or E1413
+	 * as `loadTexture` does, E1412 when the file is not one that the engine reads, and E1406 when a
+	 * reader does not load.
 	 */
 	async loadEnvironment(url: string | URL): Promise<Environment> {
 		const call = 'assets.loadEnvironment';

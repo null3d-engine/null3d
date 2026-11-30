@@ -20,8 +20,9 @@ export interface EngineLabels {
 	 * screen, through its CSS `transform`. It sets the element's `position` to `absolute` at the
 	 * top left of its container, so put the element in a container that covers the canvas. It hides
 	 * the element with `visibility: hidden` while the label's object is hidden or on no layer that
-	 * the active camera draws, outside the camera's near and far planes, or not tracked. Binding another element to an id replaces the first.
-	 * Returns a function that unbinds the element, which then stays where it is.
+	 * the active camera draws, outside the camera's near and far planes, or not tracked. Binding
+	 * another element to an id replaces the first. Returns a function that unbinds the element,
+	 * which then stays where it is.
 	 *
 	 * A label that the sketch tracks with `transform: 'world'` or `'billboard'` is a plane of the
 	 * scene: the engine moves the element into a container of its own inside the element's parent,

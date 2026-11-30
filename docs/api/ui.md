@@ -68,7 +68,9 @@ The `transform` option says how the element sits:
 
 A plane is a child of its object in effect: the offset places it, and it takes the object's turn and scale. [Labels as planes of the scene](#labels-as-planes-of-the-scene) describes what a page does for them.
 
-The engine holds 4,096 labels at once by default, and 256 labels that are planes of the scene. Set the first number with `createEngine`'s `maxLabels` option, and the second with `maxLabels3d`. A label flat on the screen takes 48 bytes of the memory that the engine's threads share, and a plane takes 156 bytes. One label more than the engine holds fails with [E1219](../errors/E1219.md), and so does an id that is not a string with at least one character. So does a `rotation` on a `'screen'` label, a `rotation` that is not a number, or another `transform`.
+The engine holds 4,096 labels at once by default, and 256 labels that are planes of the scene. Set the first number with `createEngine`'s `maxLabels` option, and the second with `maxLabels3d`. A label flat on the screen takes 48 bytes of the memory that the engine's threads share, and a plane takes 156 bytes.
+
+One label more than the engine holds fails with [E1219](../errors/E1219.md), and so does an id that is not a string with at least one character. So does a `rotation` on a `'screen'` label, a `rotation` that is not a number, or another `transform`.
 
 ## Elements on the page
 

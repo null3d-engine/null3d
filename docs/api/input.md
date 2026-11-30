@@ -169,7 +169,9 @@ The engine passes one event object to every handler and reuses it, so copy any v
 
 ### What it costs
 
-In a frame in which no object listens, pointer events cast no ray and copy nothing. Otherwise each event casts one ray, which costs about the same in a large scene as in a small one ([How queries find objects](raycast.md#how-queries-find-objects)). The first ray in a frame also updates the scene's trees, as any query does. The engine casts only the rays that the handlers need: with only `click` handlers, a move casts none. Moves of one pointer that follow each other in a frame share one ray.
+In a frame in which no object listens, pointer events cast no ray and copy nothing. Otherwise each event casts one ray, which costs about the same in a large scene as in a small one ([How queries find objects](raycast.md#how-queries-find-objects)). The first ray in a frame also updates the scene's trees, as any query does.
+
+The engine casts only the rays that the handlers need: with only `click` handlers, a move casts none. Moves of one pointer that follow each other in a frame share one ray.
 
 ## Actions
 
