@@ -129,7 +129,9 @@ The quadtree selection and the block build run in the add-on's own WebAssembly m
 <details>
 <summary>Technical details: how blocks build on the job workers</summary>
 
-The first selection builds every block that it needs, over a few tasks. The arrays that the tasks fill are made once and shared, so the frame path allocates nothing. A block that the view leaves gives up its mesh to the next block that the ground needs. A terrain that follows a moving camera therefore builds meshes only until it holds `maxBlocks` of them.
+The first selection builds every block that it needs, over a few tasks. A block that the view leaves gives up its mesh to the next block that the ground needs. A terrain that follows a moving camera therefore builds meshes only until it holds `maxBlocks` of them.
+
+The arrays that the tasks fill are made once and shared. A frame whose camera stays in its cell allocates nothing. A frame whose camera crosses a cell starts a task, which allocates what any `runTask` call allocates.
 
 </details>
 

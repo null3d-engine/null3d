@@ -1112,7 +1112,7 @@ The page starts the engine with its listening off, because another library recor
 // page.ts
 const engine = await createEngine({ canvas, sketch: new URL('./sketch.ts', import.meta.url), input: false });
 // After each tick of the simulation:
-engine.postToSketch('state', { position: [...state.position], heading: [...state.heading] });
+engine.postToSketch('state', Float64Array.of(...state.position, ...state.heading));
 ```
 
 ```ts
@@ -1121,9 +1121,9 @@ const position = vec3.create();
 const heading = quat.create();
 page.onMessage((name, data) => {
   if (name !== 'state') return;
-  const next = data as { position: number[]; heading: number[] };
-  vec3.copy(position, next.position);
-  quat.copy(heading, next.heading);
+  const next = data as Float64Array; // the position, then the heading
+  vec3.set(position, next[0], next[1], next[2]);
+  quat.set(heading, next[3], next[4], next[5], next[6]);
 });
 // In onUpdate: ship.setPosition(position[0], position[1], position[2]); ship.setRotation(heading[0], heading[1], heading[2], heading[3]);
 ```

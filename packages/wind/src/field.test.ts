@@ -17,7 +17,7 @@ import {
 	MAX_PLACES,
 	POINTS,
 } from './field-layout';
-import { run } from './field-task';
+import { INPUT_ANSWER, INPUT_REQUEST, run } from './field-task';
 
 /** What the add-on's WebAssembly exports. */
 interface FieldExports {
@@ -183,7 +183,7 @@ describe('the field in WebAssembly', () => {
 		const time = 1.25;
 		const { ring, slots } = ringOf(time, [[1, 2, 3]], undefined);
 		fillRequest(request, places, createReading(settings), ring, askNumbers(settings, time));
-		const result = run({ request, answer }, () => module);
+		const result = run([request, answer], () => module);
 		expect(result).toBeDefined();
 		if (!(result instanceof Promise)) {
 			expect(result.output).toBe(answer);
@@ -252,6 +252,28 @@ describe('the read path through the task', () => {
 		const want = mirrorAt(settings, 1, [2, 3, -4]);
 		for (let i = 0; i < 3; i++)
 			expect(Math.abs((answer[i] as number) - (want[i] as number))).toBeLessThan(1e-4);
+	});
+
+	test("sends the request and the answer's array as an array, which a worker's copy keeps the class of", () => {
+		const sent: unknown[] = [];
+		const probes = new WindProbes((_task, input) => {
+			sent.push(input);
+			return new Promise(() => {});
+		});
+		const settings = state();
+		const answer = new Float32Array(3);
+		probes.ask(
+			new Float32Array([2, 3, -4]),
+			answer,
+			createReading(settings),
+			new Float32Array(16),
+			askNumbers(settings, 1),
+		);
+		expect(sent.length).toBe(1);
+		const input = sent[0] as unknown[];
+		expect(Array.isArray(input)).toBe(true);
+		expect(input[INPUT_REQUEST]).toBeInstanceOf(Float32Array);
+		expect(input[INPUT_ANSWER]).toBe(answer);
 	});
 
 	test('keeps the places of an ask that is on its way', async () => {

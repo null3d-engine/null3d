@@ -79,22 +79,36 @@ export interface TaskSource {
 	postMessage(message: TaskAnswer, transfer: Transferable[]): void;
 }
 
+/** What a worker that serves tasks waits on: `whenIdle` resolves once `idle` holds. */
+export interface TaskServer {
+	whenIdle(idle: () => boolean): Promise<void>;
+}
+
 /**
  * Serves the loader's tasks from `source`, and calls `finished` after each one. `whenIdle` resolves
  * once `idle` holds, checked after each task: a job worker waits there until it has run every task
  * that it was called for.
  */
-export function serveTasks(
-	source: TaskSource,
-	finished: () => void = () => {},
-): { whenIdle(idle: () => boolean): Promise<void> } {
+export function serveTasks(source: TaskSource, finished: () => void = () => {}): TaskServer {
 	const modules = new Map<string, WebAssembly.Module>();
 	const loaded = new Map<string, Promise<TaskModule>>();
 	let waiters: (() => void)[] = [];
-	const wasmOf = (script: string | undefined) => (name: string) => {
-		const module = modules.get(moduleKey(script, name));
-		if (!module) throw new TaskLoadError(`the loader sent no ${name} module`);
-		return module;
+	// One getter of compiled modules for each task module, kept for the worker's life. A task's
+	// `run` often calls it on its first call alone, and the browser's optimized code of `run` checks
+	// the function that call reached. A getter made for each call would die at the next full
+	// garbage collection, and take that optimized code with it.
+	const getters = new Map<string | undefined, (name: string) => WebAssembly.Module>();
+	const wasmOf = (script: string | undefined) => {
+		let getter = getters.get(script);
+		if (!getter) {
+			getter = (name: string) => {
+				const module = modules.get(moduleKey(script, name));
+				if (!module) throw new TaskLoadError(`the loader sent no ${name} module`);
+				return module;
+			};
+			getters.set(script, getter);
+		}
+		return getter;
 	};
 	const load = (task: string, script: string | undefined): Promise<TaskModule> => {
 		const key = script ?? task;

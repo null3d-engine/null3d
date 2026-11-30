@@ -42,6 +42,27 @@ describe('HeldInput', () => {
 		expect(held.pointerUp(4)).toBe(false);
 	});
 
+	it("keeps a released pointer's record for the next press, so the class that pointerMove reads stays alive", () => {
+		const held = new HeldInput();
+		const records = (held as unknown as { pointers: Map<number, object> }).pointers;
+		held.pointerDown(1, 10, 20, 0, FLAG_PRIMARY);
+		const first = records.get(1);
+		expect(first).toBeDefined();
+		held.pointerUp(1);
+		held.pointerDown(2, 5, 6, 1, TOUCH);
+		expect(records.get(2)).toBe(first as object);
+		held.pointerMove(2, 7, 8);
+		// A release of every pointer keeps their records too.
+		const released: number[][] = [];
+		held.releaseAll(
+			(_id, x, y, button, flags) => released.push([x, y, button, flags]),
+			() => {},
+		);
+		expect(released).toEqual([[7, 8, 1, TOUCH]]);
+		held.pointerDown(3, 0, 0, 0, 0);
+		expect(records.get(3)).toBe(first as object);
+	});
+
 	it('releases the keys alone and keeps the pointers', () => {
 		const held = new HeldInput();
 		held.keyDown(1);

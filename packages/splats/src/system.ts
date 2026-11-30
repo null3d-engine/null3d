@@ -27,7 +27,7 @@ import { checkSplats, type SplatData, splatsError } from './format';
 // The module registers the glTF extension as the add-on loads.
 import './gltf';
 import { SplatSelector, startSelectTask } from './select';
-import type { SelectAnswer } from './select-task';
+import { ANSWER_COUNTS, ANSWER_TOTAL, type SelectAnswer } from './select-task';
 import splatShader from './splats.wgsl';
 import {
 	firstViewCount,
@@ -414,8 +414,9 @@ export async function createSplats(ctx: SketchContext, options: SplatsOptions): 
 		asking = undefined;
 		if (stop || !asked) return;
 		// Without shared memory, the worker answered with a copy, which the sketch writes in.
-		if (answer.counts) asked.counts.set(answer.counts);
-		const total = answer.total;
+		const counts = answer[ANSWER_COUNTS];
+		if (counts) asked.counts.set(counts);
+		const total = answer[ANSWER_TOTAL];
 		const changed =
 			total !== lastTotal || version !== packedVersion || differs(asked.counts, lastCounts);
 		if (changed) {

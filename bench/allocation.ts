@@ -96,9 +96,12 @@
 // `--stats` samples. `--time-of-day` moves a day cycle's hour in every frame, through the object
 // that the first `timeOfDay` call made, for the allocation sample of the helper's per-frame form.
 // `--prepass` turns the depth prepass on, in any scene.
-// `--terrain` and `--impostors` judge their add-ons' own places. The terrain's frame step allocates
-// nothing: its selection and block build run in its WebAssembly module on the job workers, and a
-// task call's places are judged per call (`TASK_CALL_BUDGETS`). Its task is the only engine task
+// `--terrain` and `--impostors` judge their add-ons' own places. The terrain's selection and block
+// build run in its WebAssembly module on the job workers, and the loader's places are judged per
+// call (`TASK_CALL_BUDGETS`). Its frame step asks for a selection when the camera crosses a cell,
+// and the ask's `then` leaves one promise and its reaction record in the frame step's place, which
+// the check judges per frame: `.dev/benchmarks.md` gives the frame rate below which that place
+// passes its budget. Its task is the only engine task
 // that carries WebAssembly, so its calls take the loader's compile path, which makes no array and no
 // iterator object per call for a lone file. The impostors add-on's batch update still allocates
 // 187 KB per frame with 23 KB in the sampling beside it, which its owner owes.

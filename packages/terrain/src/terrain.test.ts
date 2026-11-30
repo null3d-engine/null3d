@@ -2,8 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SketchContext, Texture } from '@null3d/engine';
+import ts from 'typescript';
+import { Blocks } from './blocks';
+import { chunkShape } from './chunk';
+import { createHeightfield } from './heightfield';
 import { ReferenceTerrainBuilder } from './reference-builder';
 import { Terrain, type TerrainOptions } from './terrain';
+import { type TerrainBuilderOptions, WasmTerrainBuilder } from './terrain-builder';
+import type { TerrainBuildAnswer, TerrainSelectAnswer } from './terrain-task';
 
 /** A block's mesh as the fake geometry keeps it: the ground it holds, and its life. */
 interface FakeMesh {
@@ -140,7 +146,7 @@ function terrain(options: Partial<TerrainOptions> = {}) {
 			maxLevel: 5,
 			...options,
 		},
-		(builder) => new ReferenceTerrainBuilder(builder),
+		(builder, listener) => new ReferenceTerrainBuilder(builder, listener),
 	);
 	return { ...fake, ground };
 }
@@ -462,5 +468,264 @@ describe('the rock on steep faces', () => {
 		expect(before).toContain('dpdy(input.worldPosition)');
 		expect(branch).toContain('textureSampleGrad(');
 		expect(branch).not.toContain('textureSample(');
+	});
+});
+
+/** A file of the ask path, and the functions in it that a frame runs. */
+interface Scanned {
+	readonly file: string;
+	readonly names: readonly string[];
+}
+
+/** The functions that a frame runs, in each file of the terrain's ask path. */
+const FRAME_FILES: readonly Scanned[] = [
+	{ file: 'terrain.ts', names: ['update', 'pump', 'selected', 'buildNext', 'built'] },
+	{
+		file: 'terrain-builder.ts',
+		names: ['select', 'build', 'askSelection', 'takeSelection', 'takeBuild'],
+	},
+];
+
+/** The forms that a frame function must not hold: each makes an object or a promise per call. */
+const REFUSED: readonly (readonly [string, (node: ts.Node) => boolean])[] = [
+	['an arrow function', ts.isArrowFunction],
+	['a function expression', ts.isFunctionExpression],
+	['an `async` function', isAsyncFunction],
+	['an `await`', ts.isAwaitExpression],
+	['a bound function', isBoundFunction],
+	['a handler made by a call', handsAnAllocatedHandler],
+];
+
+/** The calls that take a handler, where a call's result is a new function at every call. */
+const HANDLER_CALLS: ReadonlySet<string> = new Set(['then', 'catch', 'finally', 'queueMicrotask']);
+
+/** True for a `bind` call, which makes a new function at every call. */
+function isBoundFunction(node: ts.Node): boolean {
+	return (
+		ts.isCallExpression(node) &&
+		ts.isPropertyAccessExpression(node.expression) &&
+		node.expression.name.text === 'bind'
+	);
+}
+
+/** True for a handler call that a call's result is handed, rather than a handler made once. */
+function handsAnAllocatedHandler(node: ts.Node): boolean {
+	if (!ts.isCallExpression(node)) return false;
+	const callee = node.expression;
+	const name = ts.isPropertyAccessExpression(callee)
+		? callee.name.text
+		: ts.isIdentifier(callee)
+			? callee.text
+			: '';
+	return (
+		HANDLER_CALLS.has(name) && node.arguments.some((argument) => ts.isCallExpression(argument))
+	);
+}
+
+/** True for a function declaration, expression, arrow or method declared `async`. */
+function isAsyncFunction(node: ts.Node): boolean {
+	if (
+		!(
+			ts.isFunctionDeclaration(node) ||
+			ts.isFunctionExpression(node) ||
+			ts.isArrowFunction(node) ||
+			ts.isMethodDeclaration(node)
+		)
+	)
+		return false;
+	return (
+		ts.getModifiers(node)?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword) ?? false
+	);
+}
+
+/** True when the function that a declaration makes is itself declared `async`. */
+function isAsyncNamed(node: ts.Node): boolean {
+	if (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) return isAsyncFunction(node);
+	if (ts.isVariableDeclaration(node) || ts.isPropertyDeclaration(node)) {
+		const init = node.initializer;
+		return init !== undefined && isAsyncFunction(init);
+	}
+	return false;
+}
+
+/**
+ * The name of the function that a declaration or a declaration's arrow makes, if any. A constant or
+ * field counts only when it is given a function, so a local value of the same name is no function.
+ */
+function functionName(node: ts.Node): string | undefined {
+	if (ts.isVariableDeclaration(node) || ts.isPropertyDeclaration(node)) {
+		const init = node.initializer;
+		if (init === undefined || !(ts.isArrowFunction(init) || ts.isFunctionExpression(init)))
+			return undefined;
+	}
+	if (
+		(ts.isFunctionDeclaration(node) ||
+			ts.isMethodDeclaration(node) ||
+			ts.isVariableDeclaration(node) ||
+			ts.isPropertyDeclaration(node)) &&
+		node.name !== undefined &&
+		ts.isIdentifier(node.name)
+	)
+		return node.name.text;
+	return undefined;
+}
+
+/** The body of a function that a declaration makes, if any. */
+function functionBody(node: ts.Node): ts.Node | undefined {
+	if (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) return node.body;
+	if (ts.isVariableDeclaration(node) || ts.isPropertyDeclaration(node)) {
+		const init = node.initializer;
+		return init !== undefined && (ts.isArrowFunction(init) || ts.isFunctionExpression(init))
+			? init.body
+			: undefined;
+	}
+	return undefined;
+}
+
+/**
+ * The refused forms anywhere in the named functions that `source` holds. A function is a
+ * declaration, a method of a class or an object, or a constant or class field given an arrow: a
+ * handler that an object makes once is a body to read, not a form to refuse. Every name must
+ * appear, so a renamed or removed function leaves no rule unchecked.
+ */
+function formsIn(source: string, names: readonly string[], what: string): string[] {
+	const parsed = ts.createSourceFile(`${what}.ts`, source, ts.ScriptTarget.ESNext, true);
+	const wanted = new Set(names);
+	const found: string[] = [];
+	const walk = (node: ts.Node, name: string): void => {
+		for (const [form, matches] of REFUSED)
+			if (matches(node)) found.push(`${name}: ${form} at ${node.getText(parsed).slice(0, 40)}`);
+		node.forEachChild((child) => walk(child, name));
+	};
+	const visit = (node: ts.Node): void => {
+		const name = functionName(node);
+		if (name !== undefined && wanted.has(name)) {
+			const body = functionBody(node);
+			expect(body, `${what}: ${name} is a function`).toBeDefined();
+			if (body !== undefined) {
+				wanted.delete(name);
+				if (isAsyncNamed(node)) found.push(`${what}: ${name}: an \`async\` function at its name`);
+				walk(body, `${what}: ${name}`);
+			}
+		}
+		node.forEachChild(visit);
+	};
+	visit(parsed);
+	expect([...wanted], `${what} holds every function that the rule names`).toEqual([]);
+	return found;
+}
+
+describe('the ask for a selection', () => {
+	// A camera that crosses a cell asks for a selection from `update`, a frame step. An `async`
+	// call, an `await`, or a closure would leave its promise, its state and its closures there at
+	// every ask, which `bun run bench:allocation --terrain` charges to the frame.
+	test('the frame functions hold no async call, await, arrow or function expression', () => {
+		const found = FRAME_FILES.flatMap(({ file, names }) =>
+			formsIn(readFileSync(join(import.meta.dirname, file), 'utf8'), names, file),
+		);
+		expect(found).toEqual([]);
+	});
+
+	test('the walk refuses every form that makes an object per call', () => {
+		const refusals: readonly (readonly [string, string, string])[] = [
+			['class B { async update() {} }', 'update', 'an `async` function'],
+			['class B { selected = async (count: number) => count; }', 'selected', 'an `async` function'],
+			['const built = async count => count;', 'built', 'an `async` function'],
+			['class B { update() { const f = async function () {}; } }', 'update', 'an `async` function'],
+			['class B { async select() { await task; } }', 'select', 'an `await`'],
+			['class B { pump() { const f = () => 0; } }', 'pump', 'an arrow function'],
+			['class B { pump() { const f = function () {}; } }', 'pump', 'a function expression'],
+			['class B { build() { task.catch(() => {}); } }', 'build', 'an arrow function'],
+			['class B { build() { task.finally(() => {}); } }', 'build', 'an arrow function'],
+			['class B { update() { queueMicrotask(() => {}); } }', 'update', 'an arrow function'],
+			[
+				'class B { select() { task.then(this.take.bind(this), this.fail); } }',
+				'select',
+				'a bound function',
+			],
+			[
+				'class B { select() { task.then(this.makeHandler()); } }',
+				'select',
+				'a handler made by a call',
+			],
+		];
+		for (const [source, name, form] of refusals) {
+			const found = formsIn(source, [name], name);
+			expect(
+				found.some((line) => line.includes(form)),
+				`${form}: ${source}`,
+			).toBe(true);
+		}
+	});
+
+	test('the walk passes a handler made once, a then split over lines and a comment', () => {
+		const allowed: readonly (readonly [string, string])[] = [
+			['class B { takeSelection = (answer: number) => answer; }', 'takeSelection'],
+			['class B { select() { task.then(this.takeSelection); } }', 'select'],
+			['class B { select() {\n task.then(\n this.takeSelection,\n this.fail,\n );\n } }', 'select'],
+			['class B { update() { queueMicrotask(this.ready); } }', 'update'],
+			['class B { update() {\n // an async call (kept out)\n } }', 'update'],
+		];
+		for (const [source, name] of allowed) expect(formsIn(source, [name], name), source).toEqual([]);
+	});
+});
+
+describe('a builder answer that it cannot take', () => {
+	/** Options for a builder whose task never runs, so a test drives its handlers itself. */
+	function builderOptions(): TerrainBuilderOptions {
+		const field = createHeightfield({ size: SIZE, resolution: 8, height: () => 0 });
+		const blocks = new Blocks({ size: SIZE, maxLevel: 5, quads: 16, field });
+		const shape = chunkShape(16);
+		return {
+			size: SIZE,
+			field,
+			blocks,
+			ring: shape.ring,
+			quads: 16,
+			maxLevel: 5,
+			vertices: shape.vertices,
+			maxBlocks: 256,
+			builds: 8,
+			skirt: undefined,
+		};
+	}
+
+	// The answer handlers are the first argument of the call's `then`, which has no promise of its
+	// own for a throw to reject. Each catches what it throws and reports it, so the terrain clears
+	// its busy flag and says what went wrong, as it did when the call's promise rejected.
+	test('reaches the failure, rather than leaving an unhandled rejection', () => {
+		let failure: unknown;
+		let selected = 0;
+		let built = 0;
+		const builder = new WasmTerrainBuilder(builderOptions(), {
+			selected: () => {
+				selected++;
+			},
+			built: () => {
+				built++;
+			},
+			failed: (error) => {
+				failure = error;
+			},
+		});
+		const answer = builder as unknown as {
+			takeSelection(value: TerrainSelectAnswer): void;
+			takeBuild(value: TerrainBuildAnswer): void;
+		};
+		// A selection whose leaves are longer than the buffer makes the copy throw.
+		const tooManyLeaves: TerrainSelectAnswer = [1, new Int32Array(builder.leaves.length + 3)];
+		answer.takeSelection(tooManyLeaves);
+		expect(selected).toBe(0);
+		expect(failure).toBeInstanceOf(RangeError);
+		// A build whose arrays are longer than its buffers throws the same way.
+		failure = undefined;
+		const vertices = (builder.slots[0] as { positions: Float32Array }).positions.length;
+		const tooManyPositions: TerrainBuildAnswer = [
+			1,
+			new Float32Array(vertices * builder.batch + 3),
+		];
+		answer.takeBuild(tooManyPositions);
+		expect(built).toBe(0);
+		expect(failure).toBeInstanceOf(RangeError);
 	});
 });
