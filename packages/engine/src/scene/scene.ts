@@ -187,14 +187,14 @@ const BATCH_SHADER_ID = 1 << C.HANDLE_SLOT_BITS;
  * @category api/scene
  */
 export interface NodeOptions {
-	/** A name for error messages. */
+	/** A name for error messages and for `scene.find`. Names need not be unique. */
 	name?: string;
 	/** The position relative to the parent. The default is (0, 0, 0). */
 	position?: Vec3;
 	/**
-	 * The rotation relative to the parent, as a quaternion (x, y, z, w). The default is none. The
-	 * engine scales a rotation more than one per cent off unit length, so a mistyped quaternion
-	 * still only turns the object and never stretches or shears it.
+	 * The rotation relative to the parent, as a quaternion (x, y, z, w). The default is none. Give a
+	 * unit quaternion. One within about one per cent of unit length is used as written and can
+	 * stretch the object slightly; one further off is scaled to unit length.
 	 */
 	rotation?: Quat;
 	/** The scale on each axis. The default is (1, 1, 1). */
@@ -337,10 +337,10 @@ export interface SceneViewOptions {
 
 /**
  * A view of the scene from its own camera, drawn into a rectangle of the canvas after the
- * camera's view: a split screen or a picture in picture. `scene.createView` makes it.
- * `scene.activeCamera` still draws the whole canvas first, and the view's image covers its
- * rectangle. The engine culls the scene for the view on its own, and draws it once more, at the
- * rectangle's pixels.
+ * camera's view: a split screen or a picture in picture. `scene.createView` makes it. The active
+ * camera, which `scene.setActiveCamera` picks, still draws the whole canvas first, and the view's
+ * image covers its rectangle. The engine culls the scene for the view on its own, and draws it
+ * once more, at the rectangle's pixels.
  *
  * @category api/cameras
  */
@@ -555,8 +555,7 @@ export interface InstanceOptions {
 	/**
 	 * Adds four numbers per row of the sketch's own in `batch.values`, 0 at first, such as a wind
 	 * phase, an age or a tint. A custom material's `surface`, `vertexOffset` and `lobe` functions
-	 * read the row's as `object.values`. With values, a masked material tests its alpha against its
-	 * cutoff, without alpha to coverage or the alpha hash.
+	 * read the row's as `object.values`. A masked material tests its alpha as it does without rows.
 	 */
 	values?: boolean;
 	/**
@@ -1236,7 +1235,11 @@ export class Object3D implements Described {
 		this.scene.markDirty(this.row);
 	}
 
-	/** Turns the object toward a point. It assumes the object's parents are not rotated. */
+	/**
+	 * Turns the object toward a point. The point is in the parent's space: for a root object that is
+	 * the world. Under a parent that is moved, turned or scaled, convert a world point with the
+	 * parent's inverse world matrix first.
+	 */
 	lookAt(x: number, y: number, z: number): void {
 		if (DEV) {
 			checkLive('lookAt', this);
@@ -2256,6 +2259,11 @@ export class OrthographicCamera extends Camera {
  * A light: a scene object that lights the objects around it. Each kind of light has a class of its
  * own. Setters allocate nothing, colors included, so `onUpdate` can animate lights.
  *
+ * In development builds, a setter with a value out of its range throws E1108, one that is not
+ * finite throws E1203, and a call on a destroyed light throws E1101. A color that `setColor` cannot
+ * read throws E1204. A light's picture throws E1112 for a texture that cannot serve as one, and
+ * E1501 when the 32 places are full.
+ *
  * @category api/lights
  */
 export class Light extends Object3D {
@@ -3089,15 +3097,15 @@ export class InstanceBatch implements ViewHolder {
 
 	/**
 	 * Makes every row cast the shadows of the lights that cast them, or stop, as
-	 * `Object3D.setCastShadows` does for a mesh. The default is false. A change rebuilds the
-	 * engine's tables of what it draws.
+	 * `Mesh.setCastShadows` does for a mesh. The default is false. A change rebuilds the engine's
+	 * tables of what it draws.
 	 */
 	setCastShadows(cast: boolean): void {
 		this.setShadowBit('setCastShadows', C.FLAG_CAST_SHADOWS, cast);
 	}
 
 	/**
-	 * Makes shadows fall on every row, or stop, as `Object3D.setReceiveShadows` does for a mesh. The
+	 * Makes shadows fall on every row, or stop, as `Mesh.setReceiveShadows` does for a mesh. The
 	 * default is false. Unlit materials show no shadows. A change rebuilds the engine's tables of
 	 * what it draws.
 	 */
