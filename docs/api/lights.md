@@ -83,7 +83,7 @@ export default defineSketch(({ scene, materials, geometry }) => {
 - The picture fills the square that bounds the cone: a circle in the middle of the picture lands on the cone's edge, where the light ends.
 - The picture's top row lies along the world's up. Aim the light first: turning the light turns the picture with it, and rolling the light about its own axis leaves the picture as it is.
 - The color and intensity tint the picture: a dark part of it gives less light, and a red part gives red light. `setMap(null)` goes back to one color.
-- The map is sRGB pixels, four bytes each with the top row first, or a texture. The engine copies a texture into the light's picture once, when the texture's texels reach the GPU, so a later change to the texture does not reach the light: give a still texture. A video's texture and a render pass's texture change every frame, and a 3D or cube texture holds more than one image, so each throws E1112.
+- The map is sRGB pixels, four bytes each with the top row first, or a texture. The engine copies a texture into the light's picture once, when the texture's texels reach the GPU, so a later change to the texture does not reach the light: give a still texture. A video's texture and a render pass's texture change every frame, a 3D or cube texture holds more than one image, a destroyed texture has no texels, and the engine drops the largest mip levels of a texture when its memory budget is full, so each of these throws [E1112](../errors/E1112.md). Free texture memory by destroying another texture, or pass pixels instead.
 - The engine keeps one shared table for the lights' pictures. Up to 32 lights show pictures at once, and rectangle and spot lights share those places. A new picture takes up to a few tens of milliseconds, so set it at setup or now and then.
 - A copy that [`scene.clone`](scene.md#models-and-copies) makes shows the light's picture from a place of its own. A copy past the 32 places keeps its color, and the engine reports [E1501](../errors/E1501.md) at the next frame. A copy of a map from a texture copies the texture again. If that texture was destroyed, the copy keeps its color, and the engine reports [E1112](../errors/E1112.md) at the next frame.
 - The engine keeps each picture's detail up to 512 texels a side, and reduces a larger texture to that. It keeps room for four pictures once a scene has one.
@@ -119,7 +119,7 @@ The `intensityUnit` option names another unit for the intensity and for `setInte
 | Spot | `'lumen'` | Divides by π at any cone angle, so a narrower cone keeps its brightness |
 | Directional, hemisphere, ambient | `'lux'` | Nothing: these lights take lux already |
 
-A light in lumens with no `intensity` gives 1 lumen. A unit that the light does not take throws [E1213](../errors/E1213.md). Lights in real units need a camera exposure to match, such as `post.set({ ev100: 15 })` for a sunny day:
+A light in lumens with no `intensity` gives 1 lumen. Development builds throw [E1213](../errors/E1213.md) for a unit that the light does not take; a production build ignores the unit. Lights in real units need a camera exposure to match, such as `post.set({ ev100: 15 })` for a sunny day:
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -301,6 +301,19 @@ The object must cast shadows.
 - [A hero shadow](../concepts/shadows.md#a-hero-shadow) explains it.
 
 [Shadows](../concepts/shadows.md) explains cascades, contact shadows, hero shadows, the shadow atlas of spot and point lights, each setting and its default, and the biases.
+
+## Errors
+
+| Code | Cause |
+| --- | --- |
+| [E1101](../errors/E1101.md) | A call on a light that was destroyed. Development builds throw it. |
+| [E1108](../errors/E1108.md) | A value out of its range, such as a range of 0 or below, an angle past π/2, a penumbra outside 0 to 1, a shadow intensity outside 0 to 1, or a direction of (0, 0, 0). Development builds throw it. |
+| [E1112](../errors/E1112.md) | A spot light's map from a texture that cannot serve as one. |
+| [E1203](../errors/E1203.md) | A number that is not finite. Development builds throw it. |
+| [E1204](../errors/E1204.md) | A color that the call cannot read. |
+| [E1213](../errors/E1213.md) | An `intensityUnit` that the light does not take. Development builds throw it. |
+| [E1431](../errors/E1431.md) | The area lights' tables or shader builds did not download. |
+| [E1501](../errors/E1501.md) | A picture past the 32 places that the lights share. |
 
 ## Related pages
 
