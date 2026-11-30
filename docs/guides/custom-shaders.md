@@ -208,6 +208,18 @@ src/sketch.ts:14:23: expected `;`, found "2.0"
 - On the dev server, the error shows in Vite's overlay on the page and in the terminal. The engine's start fails too, with [E1410](../errors/E1410.md), because the sketch module did not load.
 - In `vite build`, the build fails with the same message.
 
+The engine raises these errors for a custom material:
+
+| Code | Cause |
+| --- | --- |
+| [E1215](../errors/E1215.md) | WGSL that the plugin did not compile, or a whole shader passed to `materials.shader`. |
+| [E1216](../errors/E1216.md) | A uniform or a texture that the WGSL does not declare, or a value of the wrong kind. |
+| [E1217](../errors/E1217.md) | A material option that the call does not take, such as a clear coat on WGSL that names no layers. |
+| [E1209](../errors/E1209.md) | A WebGL2 program that reads more textures than one shader stage has units. |
+| [E1307](../errors/E1307.md) | The driver could not build a custom material's pipeline, so the objects that draw with it are missing. |
+| [E1410](../errors/E1410.md) | The sketch module did not load, which a shader that fails to compile on the dev server causes. |
+| [E1424](../errors/E1424.md) | A file that holds the material's builds did not download. |
+
 ## Hot reload
 
 On the dev server, the plugin sends a shader that you change to the running page. The page does not reload, so the sketch keeps its state, its camera and its time:
