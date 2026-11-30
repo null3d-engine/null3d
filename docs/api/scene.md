@@ -503,7 +503,7 @@ export default defineSketch(async ({ scene, assets, input }) => {
 
 `probe.destroy()` removes the probe. Its box takes the light of other probes or of the environment from the next frame.
 
-A scene has at most 16 probes, and their captures take 6 of the 32 views that the scene and its [passes](render.md) share. Each view reads at most 8 probes whose boxes it sees: the highest priority first, then the smallest box. Each throws [E1430](../errors/E1430.md) past its limit. An option that probes do not take, or a call on a probe that was destroyed, throws one of the codes in [Errors](#errors).
+A scene has at most 16 probes, and their captures take 6 of the 32 views that the scene and its [passes](render.md) share. A scene past either limit throws [E1430](../errors/E1430.md). Each view reads at most 8 probes whose boxes it sees: the highest priority first, then the smallest box. An option that probes do not take, or a call on a probe that was destroyed, throws one of the codes in [Errors](#errors).
 
 ## Fog
 
