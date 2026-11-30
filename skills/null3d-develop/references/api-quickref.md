@@ -651,7 +651,7 @@ gizmo.dragging; gizmo.axis;             // 'X' | 'Y' | 'Z' | 'XY' | 'YZ' | 'XZ' 
 // mode: 'translate' | 'rotate' | 'scale'; space: 'world' | 'local' (a scale drag always uses local)
 // showX/showY/showZ, and showXY/showYZ/showXZ for the plane handles; size; translationSnap, rotationSnap, scaleSnap; layers (30) and pickLayers (29)
 // minX..maxZ clamp a move's position relative to the parent, after the snap, as three.js does
-// a press on a handle reaches the handle alone, so a click handler on the object behind it does not hear it
+// the scene's objects still take pointer events under a handle: skip a click while gizmo.dragging is true
 const dragger = createDragControls(ctx, camera, [crate, barrel], { layers: 1 });
 dragger.update(dt);                     // true when it moved a held object
 dragger.dragging; dragger.hovered;      // the object each names, or null
