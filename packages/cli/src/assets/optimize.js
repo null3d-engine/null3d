@@ -67,8 +67,8 @@ Options:
                                detail and far from it at coarse detail (NULL3D_clusters). Also
                                gives each such mesh the levels that --lod makes, for viewers and
                                instance batches that draw no patches (MSFT_lod)
-  --simplify <share>           Keep this share of each mesh's triangles, from 0 to 1, as far as
-                               --simplify-error allows (1)
+  --simplify <share>           Keep this share of each mesh's triangles, above 0 and up to 1,
+                               as far as --simplify-error allows (1)
   --simplify-error <share>     The most that --simplify may move the surface, as a share of each
                                mesh's size (0.01)
   --max-texture-size <pixels>  The largest side of a texture: a power of two up to 4096,

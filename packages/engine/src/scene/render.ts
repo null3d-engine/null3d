@@ -1300,7 +1300,8 @@ interface CompiledCompute extends CompiledWgsl {
 /**
  * The name of the texture that a compute pass writes: the one output of its feature description.
  * Throws E1223 for a description of another kind, with no frame point, with another view, with
- * scene resource reads, or with anything but one output whose default a fresh texture can hold.
+ * scene resource reads or writes, or with anything but one output whose default a fresh texture can
+ * hold.
  */
 function checkComputeTarget(options: ComputePassOptions, call: string): string {
 	const { description } = options;
@@ -1325,6 +1326,11 @@ function checkComputeTarget(options: ComputePassOptions, call: string): string {
 			call,
 			`got the feature "${description.name}" reading ${JSON.stringify(description.reads)}; a compute pass reads the textures of its textures option. A scene resource needs a binding that this adapter does not add yet.`,
 		);
+	if (description.writes !== undefined && description.writes.length > 0)
+		throw refuse(
+			call,
+			`got the feature "${description.name}" writing ${JSON.stringify(description.writes)}; a compute pass writes no scene resource. It publishes its result as an output texture, so leave writes out.`,
+		);
 	const outputs = Object.keys(description.outputs ?? {});
 	if (outputs.length !== 1)
 		throw refuse(
@@ -1345,9 +1351,9 @@ function checkComputeTarget(options: ComputePassOptions, call: string): string {
 
 /**
  * Checks a compute pass that fills the two buffers of one instance draw: its description publishes
- * no texture and records at a frame point in the main view, its handles are the draw's, and it
- * gives its workgroup counts. Throws E1223 for a description that it cannot place and E1220 for an
- * option that it cannot take.
+ * no texture, reads or writes no scene resource, and records at a frame point in the main view, its
+ * handles are the draw's, and it gives its workgroup counts. Throws E1223 for a description that it
+ * cannot place and E1220 for an option that it cannot take.
  */
 function checkComputeBuffers(options: ComputePassOptions, call: string): void {
 	const { description, buffers } = options;
@@ -1371,6 +1377,11 @@ function checkComputeBuffers(options: ComputePassOptions, call: string): void {
 		throw refuse(
 			call,
 			`got the feature "${description.name}" reading ${JSON.stringify(description.reads)}; a compute pass that fills buffers reads no scene resource yet.`,
+		);
+	if (description.writes !== undefined && description.writes.length > 0)
+		throw refuse(
+			call,
+			`got the feature "${description.name}" writing ${JSON.stringify(description.writes)}; a compute pass writes no scene resource. It fills the draw's buffers, so leave writes out.`,
 		);
 	if (Object.keys(description.outputs ?? {}).length !== 0)
 		throw refuse(

@@ -28,7 +28,9 @@ The levels of detail demo. [See the levels](#see-the-levels) shows how to view t
 
 ## Levels of meshes made in code
 
-A mesh made in code plans its levels the first time the scene draws it. It plans when it holds 4,096 triangles or more, or when it holds at least 256 triangles and its copies hold 65,536 triangles together. This holds whether `geometry.fromArrays` or a generator made it. A page's meshes and an add-on's plan alike. A mesh that no object draws plans nothing, and the plan sees the material that draws the mesh first.
+A mesh made in code plans its levels the first time the scene draws it. It plans when it holds 4,096 triangles or more, or when it holds at least 256 triangles and its copies hold 65,536 triangles together.
+
+A copy counts however the page made it: `scene.createMesh`, `scene.clone`, `scene.instantiate` or an instance batch. This holds whether `geometry.fromArrays` or a generator made it. A page's meshes and an add-on's plan alike. A mesh that no object draws plans nothing, and the plan sees the material that draws the mesh first.
 
 The plan runs on the job workers, never in a frame, and the mesh draws its full shape until the levels arrive. It runs the same planner as the asset tool's `--lod`, with the same build of meshoptimizer's simplifier. So the same mesh gets the same levels in code as in a file. The copies that already draw the mesh then pick their levels, as the streamed levels of a file refine in place.
 
@@ -288,7 +290,7 @@ stone.setDrawRange(8, 120); // nothing nearer than 8 m, nothing past 120 m
 grass.setDrawRange(0, 60); // a far edge only
 ```
 
-The mesh draws only while the camera's distance to its nearest point lies inside the band. Each edge fades inside the range over an 8% band, through the same dither. A stone then fades in as it comes near and out as it passes.
+The mesh draws only while the camera's distance to its nearest point lies inside the band. Each edge fades inside the range over an 8% band, through the same dither. A stone then fades in as it comes near and out as it passes. An `end` of `Infinity` gives no far edge, so `setDrawRange(0, Infinity)` draws at every distance, the same as no range at all.
 
 A mesh that lies outside its band costs no draw on either GPU path. The `lodFade` quality setting turns these edges off on Low, where the dither costs tile GPUs their hidden-surface removal. A row's own range, in the array that `ranges: true` makes for a batch, overrides the batch's. Write that array at setup ([The row arrays](instances.md#the-row-arrays) section explains why).
 

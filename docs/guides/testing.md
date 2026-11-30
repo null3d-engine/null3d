@@ -137,6 +137,7 @@ Hold mode stops at the first error and publishes it with `ok: false`:
 | The sketch's setup threw, or a thread did not start | The same error that a live start gives, such as [E1405](../errors/E1405.md) |
 | The browser took the GPU away | [E1302](../errors/E1302.md). Hold mode draws on one device, so it does not start a new one. |
 | A level-of-detail plan did not answer after five minutes | [E1408](../errors/E1408.md), naming the meshes that still plan |
+| The recording cannot be downloaded or read, or it is of another sketch | [E1435](../errors/E1435.md) |
 
 A live engine logs an error in `onUpdate` and carries on. Hold mode stops instead, so a test fails at once. The console shows the sketch's error with its stack.
 
@@ -150,7 +151,11 @@ A test runner opens the page with `?hold` and waits for `window.__null3dHold`. T
 | `time`, `frame` | The sketch time in seconds, and the frame's number | Absent |
 | `tier` | The GPU path that drew the frame | Absent |
 | `width`, `height`, `pixels` | The frame's size, and its pixels as RGBA8 rows in a `Uint8Array`, top row first | Absent |
-| `stats` | The frame's figures in the form that `engine.measure()` returns: CPU time by thread and phase, draw calls, uploads and pipelines | Absent |
+| `stats` | The frame's figures in the form that `engine.measure()` returns: CPU time by thread and phase, draw calls, uploads and pipelines. GPU time is null: the engine times the GPU only while `engine.measure` runs | Absent |
+| `directDraws` | `true` when the engine drew with the direct-draw path, `false` otherwise, as on WebGL2 | Absent |
+| `clusterPatches` | `true` when the frame drew a cluster tree's patches as ranges on the job workers, `false` when it drew the whole levels, and `null` where the GPU path picks the patches itself or the count belongs to another frame | Absent |
+| `script` | What a timed script's dump steps read, and the steps that failed, when the page gave a script | Absent |
+| `replay` | What a replay gave, when the held frame is a recording's last frame | Absent |
 | `code`, `error` | Absent | The error's code, or `null` for an error without one, and its message |
 
 With Playwright, a test reads the result like this:
@@ -175,9 +180,11 @@ The engine reads the pixels back with its own GPU code and takes no screenshot o
 
 ## Record a session that went wrong
 
-A bug on a phone can replay on this computer. Open your page with `?record`: the engine records each frame's step and the input that the sketch read, from the page's first frame, and a **Save recording** button appears. Reproduce the bug, tap it, and copy the file to the computer. The recording keeps the sketch's random seed and [start data](../api/page.md#start-data), so the setup builds the same scene on the replay.
+A bug on a phone can replay on this computer. Open your page with `?record`: the engine records each frame's step and the input that the sketch read, from the page's first frame, and a **Save recording** button appears. The page must be a development build, or a production build with `null3d({ urlSwitches: true })`.
 
-Open the same page with `?replay=<file>`, or replay a file from anywhere with the command line:
+Reproduce the bug, tap it, and copy the file to the computer. The recording keeps the sketch's random seed and [start data](../api/page.md#start-data), so the setup builds the same scene on the replay.
+
+Open the same page with `?replay=<file>`, or replay a file from anywhere with the command line. The page must run the sketch module that recorded the session, or the start fails with [E1435](../errors/E1435.md).
 
 ```sh
 bunx @null3d/cli shot --replay bug.n3dr --out bug.png
@@ -287,11 +294,13 @@ When the path that you ship matters, test it once on a machine with a GPU. There
 | `?hold=1.5` | Hold mode at 1.5 seconds of sketch time; a bare `?hold` holds at the `hold` option's time, or at 0 |
 | `?gpu=webgpu`, `?gpu=compat`, `?gpu=webgl2` | Force a GPU tier, where the device has it |
 | `?direct=on`, `?direct=off` | On WebGPU, force the direct or the indirect draw path on any device, in place of the start-up probe's choice, to compare GPU time. The probe runs only on an Apple GPU in WebKit. `engine.capabilities.directDraws` says which path the engine took, and `engine.capabilities.drawPath` says why ([Performance guide](performance.md#how-the-engine-batches-builds-pipelines-and-times-frames)) |
-| `?preset=low`, `?preset=medium`, `?preset=high`, `?preset=ultra` | Fix the quality preset, within the GPU path's highest; a crashed start still lowers it by one |
+| `?preset=low`, `?preset=medium`, `?preset=high`, `?preset=ultra` | Fix the quality preset, within the GPU path's highest, and it wins over the crash marker: a crashed start does not lower it |
 | `?target-fps=display`, `?target-fps=90` | Set the frame rate that the preset check and the governor defend, in place of the `targetFps` option: the display's full rate, or at most that many frames per second ([The target frame rate](../concepts/quality-presets.md#the-target-frame-rate)) |
 | `?preset-check=during-play`, `?preset-check=before-play` | Set when the preset check measures, in place of the `presetCheck` option: in the first frames of play, or before play, with `createEngine` waiting for it ([The preset check](../concepts/quality-presets.md#the-preset-check)) |
 | `?check=fresh` | Measure the quality preset again, as on a first visit, instead of taking the stored result of an earlier [preset check](../concepts/quality-presets.md#repeat-visits) |
 | `?builds=fresh` | Start each pipeline build when the first frame asks for it, as on a first visit, instead of building the [stored list](loading-screens.md#repeat-visits) of an earlier start's first frame ahead of it |
+| `?shaders=fresh` | Compile every shader again, as on a first visit, instead of reusing what the browser compiled before |
+| `?jobs=<count>` | Set the most job workers in a development build, up to the logical cores, so runs on different machines compare one count ([Architecture](../concepts/architecture.md#when-the-job-workers-start)) |
 | `?latency=pipelined`, `?latency=low` | Pick the latency mode |
 | `?threads=off` | The single-threaded build |
 | `?view=levels` | Draw a debug view, here the levels of detail, with no code change ([Debug views](../api/debug.md#the-view-from-the-address)). The switch takes any view name that `debug.view` takes |
@@ -324,6 +333,10 @@ Other switches measure what one engine saving costs.
 | `?half=on`, `?half=off` | Do the scene shaders' color math at half precision, or at full precision. WebGPU needs the device feature `shader-f16`, and a device without it keeps full precision. `engine.capabilities.halfPrecision` says which one the engine took |
 | `?still-camera=off` | Draw every frame of a view that holds still, without the [still-camera accumulation](../concepts/post-processing.md#still-camera-accumulation): the view neither blends nor rests. Hold mode draws without it too |
 | `?derived-cache=off` | Turn the [cache of derived data](../api/assets.md#the-cache-of-derived-data) off, so every load makes its data again, as on a first visit: KTX2 files transcode, and `assets.cache` keeps nothing |
+| `?join=off` | Keep each custom effect in a pass of its own, with none joined into a group or folded into the final pass, to measure what joining saves |
+| `?prepass-color=load`, `?prepass-color=clear`, `?prepass-color=none` | Set how the depth prepass starts the stand-in color that it never draws, to compare the three on a device |
+| `?instances=index` | On core WebGPU, read each culled instance by index from storage buffers instead of a copy of its matrix, to measure the two |
+| `?gl-timing`, `?gl-timing=sync` | Time each WebGL2 call on the thread that draws, for a benchmark page. `sync` waits for each call |
 | `?sketch-thread=main` | Run the sketch on the page's main thread, over the `sketchThread` option |
 
 </details>

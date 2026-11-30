@@ -1,7 +1,7 @@
 ---
 id: guides/assets-pipeline
 title: "The asset pipeline (the `assets` command)"
-summary: "optimize, convert, pack-orm, normal-from-bump, env; LODs; texture compression; blockers and stored trees; budget reports."
+summary: "optimize, convert, pack-orm, normal-from-bump, env, impostor; LODs; texture compression; blockers and stored trees; budget reports."
 ---
 
 # The asset pipeline (the `assets` command)
@@ -27,6 +27,7 @@ The command's sub-commands:
 - [`pack-orm`](#pack-occlusion-roughness-and-metalness): packs occlusion, roughness and metalness into one texture.
 - [`normal-from-bump`](#normal-maps-from-bump-maps): makes a normal map from a bump map.
 - [`env`](#environment-maps): filters an HDR image into an environment map.
+- [`impostor`](../api/impostors.md#load-a-baked-atlas): bakes impostor atlases for the `@null3d/impostors` cards.
 
 ## Optimize a model
 
@@ -62,7 +63,7 @@ scene.instantiate(ship);
 | `--lod` | Adds levels of detail to each mesh of 64 triangles or more | No levels |
 | `--stages` | With `--lod` or `--clusters`, writes finer levels and cluster bands as separate files beside the model. The page then draws a coarse first picture | Levels and bands in the file |
 | `--clusters` | Adds a tree of cluster patches to each large static mesh, and gives that mesh the levels that `--lod` makes. [Cluster levels](#cluster-levels) says which meshes get a tree | No trees |
-| `--simplify <share>` | Keeps this share of each mesh's triangles, from 0 to 1, as far as `--simplify-error` allows | 1: every triangle |
+| `--simplify <share>` | Keeps this share of each mesh's triangles, above 0 and up to 1, as far as `--simplify-error` allows | 1: every triangle |
 | `--simplify-error <share>` | The most that `--simplify` may move a mesh's surface, as a share of the mesh's size | 0.01 |
 | `--max-texture-size <pixels>` | The largest side of a texture: a power of two up to 4096 | 2048 |
 | `--texture-quality <size\|high>` | `high` encodes color and data maps in UASTC, several times larger than ETC1S, with less loss | `size` |
@@ -427,7 +428,9 @@ FBX and MTL materials become glTF's metal-rough materials:
 
 Textures go into the file as PNG and JPEG images. TGA images become PNG. The command looks for each texture file where the model names it, then by its name in the model's folder. A missing file gets a note, and the material keeps its other maps.
 
-STL files hold facets with no other data. The command joins corners at the same place and leaves the facets' normals out, so glTF readers shade the faces flat, as the facets say. PLY and STL colors in bytes are sRGB, and the output stores them as linear values, as glTF requires. The engine does not draw glTF points yet, so a PLY point cloud loads with nothing to draw.
+STL files hold facets with no other data. The command joins corners at the same place and leaves the facets' normals out, so glTF readers shade the faces flat, as the facets say. PLY and STL colors in bytes are sRGB, and the output stores them as linear values, as glTF requires.
+
+The glTF loader leaves points out, and development builds warn. To draw a PLY point cloud, read its positions and colors in code and pass them to `scene.createPoints` ([Points](../api/points.md)).
 
 | Option | Effect | Without it |
 | --- | --- | --- |

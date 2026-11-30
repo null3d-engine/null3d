@@ -181,6 +181,30 @@ describe('createComputeInstances', () => {
 		expect(calls).not.toContain('fail');
 	});
 
+	it('refuses every scene resource write, which an instance draw does not bind', () => {
+		for (const resource of [
+			'sceneColor',
+			'sceneDepth',
+			'normals',
+			'motionVectors',
+			'history',
+			'shadowAtlas',
+		]) {
+			const calls: string[] = [];
+			const { host } = standIns(false, calls);
+			expect(() =>
+				createComputeInstances(
+					description({ writes: [resource] }),
+					{ shader: WGSL, vertices: VERTICES, capacity: 4 },
+					host,
+				),
+			).toThrow(
+				`E1223: addComputeInstances() got the feature 'splats' writing ["${resource}"]; an instance draw writes no scene resource.`,
+			);
+			expect(calls).toEqual(['fail']);
+		}
+	});
+
 	it('refuses a capacity or a count that the draw cannot take', () => {
 		for (const options of [
 			{ capacity: 0 },

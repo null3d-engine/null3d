@@ -11,7 +11,7 @@ The D-173 hooks H1 to H9 were designed one at a time, each with its first user. 
 ## Rule
 
 - The shape is public, experimental and loads on first use. The engine's built-in renderer features stay internal and do not use it (AGENTS.md, parity rule 14; [D-199](D-199-m4-features-and-study-tasks-in-m3.md)).
-- A feature declares enough for the render graph to place it. It gives the point where it records, its reads and writes, its order inside the point, and its view mask.
+- A feature declares enough for its adapter to place it. It gives the point where it records, its order inside the point, its view mask, and the scene resources that its adapter binds or refuses.
 - One provider per lighting slot. Two answers for one kind of light would be a silent bug.
 - A missing, switched-off or not-ready feature breaks nothing downstream. Each output carries a neutral default.
 - Only the public entry point `@null3d/engine` exposes the shape. The check `tools/check-addon-imports.ts` holds that rule ([D-173](D-173-addon-hooks.md), ruling 2).
@@ -64,7 +64,7 @@ The test file's 12 tests pass. It changes no built-in and does not ship.
 | `band` | `'before'`, `'normal'` or `'after'`, against the engine's own work at the point. | `'normal'` |
 | `order` | A whole number inside the band's range. A lower number runs first. | The band's first place |
 | `reads` | Scene resources: `'sceneColor'`, `'sceneDepth'`, `'normals'`, `'motionVectors'`, `'history'` or `'shadowAtlas'`. | None |
-| `writes` | The scene resources that the feature writes. A compute feature writes none. | None |
+| `writes` | The scene resources that the feature writes. Only a full-screen effect writes one, of `'sceneColor'`, and every other adapter refuses a write. | None |
 | `outputs` | Textures published by name, each with a neutral default: `'black'`, `'white'` or `'transparent'`. | None |
 | `provides` | Lighting slots: `'shadow'`, `'ambient'`, `'sky'`, `'ao'`, `'reflection'` or `'fog'`. | None |
 | `debugViews` | The debug views that the feature adds, each a name of its own and a `set(active)` callback that hears when `debug.view` or `?view=` starts and stops it. The name must not be one of the engine's own views or another feature's. | None |
@@ -118,7 +118,7 @@ A million numbers separate the bands, as the study's `BUILTIN` and `BUILTIN_POST
 - a frame point, kind, resource, slot or view that does not exist;
 - a kind that the frame point does not take;
 - a resource or a view without a frame point;
-- a compute feature that writes a scene resource;
+- a write that the adapter does not bind;
 - an order outside its band;
 - a name that is empty, longer than 64 characters or has a line break;
 - an output with no neutral default, or with an option other than `default`;
@@ -141,7 +141,7 @@ A million numbers separate the bands, as the study's `BUILTIN` and `BUILTIN_POST
 | --- | --- | --- |
 | H1, a compute pass whose storage output materials and effects read in the same frame | `kind: 'compute'`, a frame point such as `'background'`, and an output with a neutral default | The same-frame storage read is a binding and ordering job for M3-E8's adapter. A feature has one `kind`, so the WebGL2 fragment-pass fallback is not expressible. That hook needs a fallback kind or a second description. |
 | H2, draws whose count and instances the GPU writes | `kind: 'draw'`, with its frame point and order band | The GPU-written count, the indirect buffer and the CPU-filled fallback are the hook's own payload. The shape says where the draw sorts, not how its count is made. |
-| H3, a new kind of draw | `kind: 'draw'`, with its frame point and order band | The shader template, the vertex format and the draw payload are H3's registration. The shape carries the sorting, not the draw's own declaration. The depth that a draw reads is its material's input (H7), so its `reads` stay empty. |
+| H3, a new kind of draw | `kind: 'draw'`, with its frame point and order band | The shader template, the vertex format and the draw payload are H3's registration. The shape carries the sorting, not the draw's own declaration. The depth that a draw reads is its material's input (H7), so its `reads` and `writes` stay empty. |
 | H4, material lobes | Not a frame feature | A lobe extends the material shader. The shape has no shader-piece field. H4 needs its own material hook. |
 | H5, add-on tasks | Partly: a feature with no frame, an output and the ready and destroy callbacks | The task registration, the WebAssembly module and the job-worker queue are the hook's payload. The shape has no field for them. |
 | H6, a baked-data format | Partly: a data feature that publishes an output with a neutral default | The file format and the core's reader are not a frame feature. H6 needs its own format hook. |
@@ -173,7 +173,7 @@ Task M3-E1 builds H3's adapter, `scene.addFeatureDraw(description, options)`. It
 - **The frame point and the alpha mode must agree.** `'opaque'` takes an opaque or masked material, and `'transparent'` a blended one. A mismatch throws E1223 instead of drawing in a pass that the description never named, because the pass follows the blending, not the frame field.
 - **The band and order become the object's render order.** Blended objects sort lower first, so a band shifts the order by two million places. Opaque draws keep the engine's own order, and the docs say so, because the depth test decides what shows.
 - **The adapter places the main view alone.** A scene or reflection pass would need per-view object lists that the adapter does not have. A description with another view throws E1223 rather than drawing in the main view alone with no warning. The shape allows the mask to grow when an adapter can honor it.
-- **The adapter refuses a description's reads.** A draw binds nothing from them: its material's `sceneInputs` is the one way that it reads the opaque scene's depth (H7). An unbound read would leave the WGSL reading nothing, with no error, so a named read throws E1223 and the message names `sceneInputs`. The instance and sky-layer adapters refuse reads for the same reason, and the compute adapters refuse every read.
+- **The adapter refuses a description's reads and writes.** A draw binds nothing from its reads: its material's `sceneInputs` is the one way that it reads the opaque scene's depth (H7). An unbound read would leave the WGSL reading nothing, with no error, so a named read throws E1223 and the message names `sceneInputs`. The instance and sky-layer adapters refuse reads for the same reason, and the compute adapters refuse every read. Every adapter but the full-screen effect refuses a write too, because only that effect writes a scene resource.
 - **Splats' core draw needs more than the adapter.** The first test user is a point cloud, which the adapter draws from its vertices. A splat scene's compact buffer, its per-frame order and its dynamic count need M3-E2's sort and M3-E9's GPU-written count. The H3 hook is the shape those tasks extend, not a replacement for them.
 
 ## The preset and stats link (M3-E6)
@@ -459,8 +459,8 @@ fields that the adapter reads:
 | Presets, budgets and stats | `FeatureHost` and the stats message | `settings`, `budget`, `memory`, `quality` |
 | A full-screen pass | `post.addFeatureEffect` | `frame`, `kind`, `band`, `order`, `reads`, `writes`, `views`, `ready`, `destroy` |
 
-Only the full-screen pass binds a read. Every other adapter throws E1223 for a description that
-names a read, because a read that nothing binds would reach no WGSL.
+Only the full-screen pass binds a read or a write, of the scene's color. Every other adapter
+throws E1223 for a description that names a read or a write, because nothing binds it.
 
 The texture-unit allocator, the namespaces and the plugin interface version are platform work, not
 frame features. The description carries them through the add-on's namespace and the interface

@@ -1844,18 +1844,12 @@ export class Mesh extends Object3D {
 	 * `end`, which is `Infinity` for none. Each edge fades over a short band, so a mesh that fades
 	 * in or out does not pop. A mesh whose bounds leave the range costs no draw at all. The
 	 * default draws at every distance. The `lodFade` quality setting turns the bands off on Low.
-	 * Throws E1108 for a range that is not two numbers with 0 <= start < end.
+	 * Throws E1108 for a start below 0 or an end not above the start.
 	 */
 	setDrawRange(start: number, end: number): void {
 		if (DEV) {
 			checkLive('setDrawRange', this);
-			checkNumber('setDrawRange', 'start', start, this);
-			checkNumber('setDrawRange', 'end', end, this);
-			if (!(start >= 0 && start < end))
-				throw new EngineError(
-					'E1108',
-					`setDrawRange() got ${start} and ${end} on ${this.describe()}, not a start at or above 0 and below the end.`,
-				);
+			checkDrawRange('setDrawRange', start, end, this);
 		}
 		this.scene.command(
 			C.COMMAND_SET_DRAW_RANGE,
@@ -1879,6 +1873,20 @@ export class Mesh extends Object3D {
 /** True for a mesh whose draw range is not the default, which draws at every distance. */
 function hasDrawRange({ drawRange: [start, end] }: Mesh): boolean {
 	return start !== 0 || end !== Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Throws E1108 when a draw range is not a start at or above 0 below its end. The end may be
+ * infinite, which means no far edge. Call it inside `if (DEV)`.
+ */
+function checkDrawRange(call: string, start: number, end: number, target: Described): void {
+	checkNumber(call, 'start', start, target);
+	if (end !== Number.POSITIVE_INFINITY) checkNumber(call, 'end', end, target);
+	if (!(start >= 0 && start < end))
+		throw new EngineError(
+			'E1108',
+			`${call}() got ${start} and ${end} on ${target.describe()}, not a start at or above 0 and below the end.`,
+		);
 }
 
 /** Throws E1103 when a mesh or a material comes from another engine. Call it inside `if (DEV)`. */
@@ -2998,19 +3006,10 @@ export class InstanceBatch implements ViewHolder {
 	 * Sets the distances between which every row draws, as `Mesh.setDrawRange` does for one mesh:
 	 * nothing nearer than `start`, which is 0 for none, and nothing past `end`, which is
 	 * `Infinity` for none. The rows take a fade at each edge. A batch created with `ranges` gets
-	 * the same range in its own array. Throws E1108 for a range that is not two numbers with
-	 * 0 <= start < end.
+	 * the same range in its own array. Throws E1108 for a start below 0 or an end not above the start.
 	 */
 	setDrawRange(start: number, end: number): void {
-		if (DEV) {
-			checkNumber('setDrawRange', 'start', start, this);
-			checkNumber('setDrawRange', 'end', end, this);
-			if (!(start >= 0 && start < end))
-				throw new EngineError(
-					'E1108',
-					`setDrawRange() got ${start} and ${end} on ${this.describe()}, not a start at or above 0 and below the end.`,
-				);
-		}
+		if (DEV) checkDrawRange('setDrawRange', start, end, this);
 		const { core } = this.scene;
 		const values = core.callValues();
 		values[0] = start;
@@ -4927,6 +4926,12 @@ export class Scene implements ViewHolder {
 			this.remember(object);
 			if (DEV) this.unmarkedWrites?.watch(object, (object.flags & C.FLAG_DYNAMIC) === 0);
 		}
+		// Each object of the copy draws its mesh, which counts toward the mesh's automatic levels
+		// and facing pieces as any other draw does.
+		for (let k = 0; k < count; k++) {
+			const n = node(k);
+			if (n.mesh && n.material) n.mesh.drawnWith(n.material, 1, call);
+		}
 		return objects;
 	}
 
@@ -5043,6 +5048,9 @@ export class Scene implements ViewHolder {
 		const uses = { meshes: parts.map((p) => p.mesh), materials: parts.map((p) => p.material) };
 		const batch = new InstanceBatch(this, ids[0] as number, count, own, ids.slice(1), uses);
 		this.rememberBatch(batch);
+		// Each row of a part draws its mesh, which counts toward the mesh's automatic levels and
+		// facing pieces as any other draw does.
+		for (const part of parts) part.mesh.drawnWith(part.material, count, call);
 		if (DEV && !options.dynamic) this.unmarkedRows?.watch(batch, meshRowFields(own));
 		if (options.layers !== undefined) batch.setLayers(options.layers);
 		if (options.castShadows) batch.setCastShadows(true);
@@ -5182,8 +5190,8 @@ export class Scene implements ViewHolder {
 	 * views draw them in their own transparent pass. The band and order place a blended draw among
 	 * the pass's objects. The adapter records in the main view alone, so a description with
 	 * another view throws E1223. The draw binds no scene resource from the description, so a
-	 * description that names a read throws E1223 too: a blended draw reads the opaque scene's
-	 * depth through its material's `sceneInputs: ['sceneDepth']`. The description's `writes`,
+	 * description that names a read or a write throws E1223 too: a blended draw reads the opaque
+	 * scene's depth through its material's `sceneInputs: ['sceneDepth']`. The description's
 	 * `outputs` and `provides` stay with the feature registry.
 	 *
 	 * Throws E1223 for a description that is not a draw the adapter can place, E1215, E1216 and
@@ -5264,9 +5272,9 @@ export class Scene implements ViewHolder {
 	 * draw each frame. WebGL2 has no compute, so the page sets the instances and the count on the
 	 * CPU, which draws the same picture.
 	 *
-	 * The description names the frame point `'opaque'` and the main view alone, and reads no scene
-	 * resource. The draw is unculled: the add-on's own cull or count decides what draws. The first
-	 * call downloads the adapter.
+	 * The description names the frame point `'opaque'` and the main view alone, and reads and writes
+	 * no scene resource. The draw is unculled: the add-on's own cull or count decides what draws. The
+	 * first call downloads the adapter.
 	 *
 	 * Throws E1223 for a description that the adapter cannot place or a capacity that it cannot
 	 * take, E1215, E1216 and E1217 for WGSL and values that `materials.shader` refuses, E1206 for
@@ -5876,14 +5884,14 @@ export class Scene implements ViewHolder {
 	 * as an aurora, a second layer of clouds or a space backdrop. The description is a feature
 	 * description ([Add-on feature descriptions](../features.md)): it names the feature and
 	 * records at the background point, as a draw, provides the sky, draws in the main view, the
-	 * scene passes and the reflections, and reads no scene resource. The layer's WGSL, compiled by
-	 * the null3D Vite plugin, declares `fn skyLayer(input: SkyLayerInput) -> SkyLayer`. The engine
-	 * gives it the fragment's direction in the world, the core sky's cloud coverage, density,
-	 * elevation and scale, the sketch time and the share of the sun that the layer hides, and it
-	 * blends what the layer returns over the sky by the layer's coverage and opacity. A layer that
-	 * hides part of the sun also dims the disc and glow that the core sky draws, through `sun`. The
-	 * layer draws in the main view, in scene passes and in reflections, and draws nothing where the
-	 * background draws nothing, as in a debug view. A second call replaces the layer.
+	 * scene passes and the reflections, and reads and writes no scene resource. The layer's WGSL,
+	 * compiled by the null3D Vite plugin, declares `fn skyLayer(input: SkyLayerInput) -> SkyLayer`.
+	 * The engine gives it the fragment's direction in the world, the core sky's cloud coverage,
+	 * density, elevation and scale, the sketch time and the share of the sun that the layer hides,
+	 * and it blends what the layer returns over the sky by the layer's coverage and opacity. A layer
+	 * that hides part of the sun also dims the disc and glow that the core sky draws, through `sun`.
+	 * The layer draws in the main view, in scene passes and in reflections, and draws nothing where
+	 * the background draws nothing, as in a debug view. A second call replaces the layer.
 	 *
 	 * Throws E1223 for a description that the engine cannot place, E1215 for WGSL that the plugin
 	 * did not compile as a sky layer, E1203 for a number that is not finite, and E1108 for a number
