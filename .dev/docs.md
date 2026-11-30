@@ -123,7 +123,7 @@ Link freely to the demos and to the source code. Coding agents read these pages 
 - Link to the source behind each feature that a section describes. That can be its TypeScript module, Rust crate or WGSL module, an add-on's source, a starter template or a test page. The form is `https://github.com/null3d-engine/null3d/blob/main/<path>`.
 - Put a code link beside the fact that it backs. It can sit in the main text or in a technical details block.
 - Link to a file, not to a line number, because line numbers move with each change.
-- Link code and demos on main, never on another branch. Main keeps no generated page, so text outside the docs that links a generated page points at the `generated` branch. The engine's error messages do this.
+- Link code and demos on main, never on another branch. Main keeps no generated page, so text outside the docs that links a generated page points at the `generated` branch. The engine's error messages do this. A page may quote such a message exactly, as the debugging guide does; that quoted link is the one exception for a page.
 - Never link to `.dev/` or to the maintainers' private files. The docs style check refuses a mention of `.dev/` in a public page.
 
 The commit hook checks that each new external link answers.
