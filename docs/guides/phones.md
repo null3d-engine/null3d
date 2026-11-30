@@ -95,7 +95,7 @@ To use less memory, share meshes and materials, draw many copies with instance b
 
 Textures take GPU memory too. A texture of 1024 x 1024 texels takes about 5.3 MiB with its mip levels. When the textures pass their budget, the engine drops the largest mip levels of textures from files, and loads them again once room returns. The sketch reads the memory and the dropped levels in `quality.textureMemory`, and [Quality presets](../concepts/quality-presets.md#texture-memory) explains the order.
 
-A texture that the sketch makes from an image or from data keeps its levels, so free one that the scene no longer needs with `texture.destroy()`. The engine keeps no copy of an image once its upload is done. [Textures](../api/textures.md#gpu-memory) gives the sizes.
+A texture that the sketch makes from an image or from data keeps its levels, so free one that the scene no longer needs with `texture.destroy()`. On phones and tablets the engine keeps a copy of each texture's texels after the upload, so the maps come back after a GPU loss. The copy costs about the image's size again. `createEngine({ keepTextureCopies: false })` frees it ([GPU tiers and backends](../concepts/backends.md#when-the-gpu-goes-away)). [Textures](../api/textures.md#gpu-memory) gives the sizes.
 
 Load large textures from KTX2 files. `bunx @null3d/cli assets optimize` encodes them ([The asset pipeline](assets-pipeline.md)). Phones and tablets have the ASTC and ETC2 formats, so a KTX2 texture stays compressed on the GPU. The same 1024 x 1024 texture then takes about 1.3 MiB. [Textures](../api/textures.md#ktx2-files) covers KTX2 files.
 
@@ -124,7 +124,7 @@ On phones and tablets, the engine gives back its GPU device while the browser ke
 
 ## Heat
 
-A phone lowers its clock speeds when it heats up, often after a few minutes of play. Leave room for it: aim for about 70% of the frame budget, and test runs of 10 minutes. In the engine's benchmarks, a warm Galaxy S24+ took about 70% longer per frame than a cool one. The [Performance guide](performance.md#phones-and-tablets) also shows how to measure the frame.
+A phone lowers its clock speeds when it heats up, often after a few minutes of play. Leave room for it: aim for about 70% of the frame budget, and test runs of 10 minutes. In the engine's benchmarks, a warm Galaxy S24+ took about 70% longer per frame than a cool one. The [Performance guide](performance.md#measure) also shows how to measure the frame.
 
 When frames still take too long, the frame-budget governor lowers the quality step by step. The `quality.onChange` handlers run after each shadow step, so the sketch can lighten its own work too ([Quality presets](../concepts/quality-presets.md#the-frame-budget-governor)).
 

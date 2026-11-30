@@ -23,7 +23,7 @@ An add-on is a package that adds a feature above the engine's public API. It has
 | A draw from a vertex count | `scene.createVertexDraw` | with the scene's draws | both | [Vertex draws](../api/vertex-draws.md) |
 | A draw from a feature | `scene.addFeatureDraw` | with the scene's draws | both | [Feature draws](../api/feature-draws.md) |
 | A full-screen pass from a feature | `post.addFeatureEffect` | after the scene passes | both | [Feature effects](../api/feature-effects.md) |
-| Instances whose count the GPU writes | `scene.addComputeInstances` | with the scene's draws | WebGPU | [Feature instances](../api/feature-instances.md) |
+| Instances whose count the GPU writes | `scene.addComputeInstances` | with the scene's draws | WebGPU, with a WebGL2 instance batch that the sketch fills | [Feature instances](../api/feature-instances.md) |
 
 Tasks (`runTask`) are the CPU side, not a draw: they run on the job workers ([Tasks on the job workers](../api/tasks.md)).
 
@@ -36,9 +36,9 @@ An add-on calls `declareAddonNamespace` once, as its module loads. The call clai
 import { declareAddonNamespace, PLUGIN_INTERFACE_VERSION } from '@null3d/engine';
 
 declareAddonNamespace({
-	name: 'splats',
+	name: 'acme_splats',
 	package: '@acme/splats',
-	shaderLibrary: 'splats',
+	shaderLibrary: 'acme_splats',
 	errorCodes: [3100, 3199],
 	qualityKeys: ['splatBudget'],
 	pluginInterface: { min: PLUGIN_INTERFACE_VERSION, max: PLUGIN_INTERFACE_VERSION },
@@ -54,6 +54,8 @@ The name rules:
 - a reload with the same package takes back its namespace.
 
 A second add-on that takes a name is refused. [Namespaces](../api/features.md#namespaces) gives the full rules.
+
+The engine's own add-ons hold the names `splats`, `water`, `wind` and `sound`. Their error code ranges are 2100 to 2199, 2200 to 2299, 2400 to 2499 and 2500 to 2599.
 
 The plugin interface version changes only when a stable hook changes, so an add-on can span many engine releases. A page whose engine lies outside the declared range stops with [E1433](../errors/E1433.md) before it draws.
 
@@ -161,7 +163,9 @@ The null3D Vite plugin compiles each `.wgsl` file that the add-on imports, for W
 
 ## Keep the files that load after the start small
 
-The engine's start stays small, and so does an add-on's. The files that the add-on loads after the first frame hold to a budget in each of three columns: raw bytes, gzip and Brotli. The check warns about each file that goes over its budget, with each column and its figure. An add-on is a choice, so an over-budget file does not fail the check.
+The engine's start stays small, and so does an add-on's. The files that the add-on loads after the first frame hold to a budget in each of three columns: raw bytes, gzip and Brotli.
+
+A file of code holds to 64 KiB raw, 24 KiB gzip and 18 KiB Brotli. A file of compiled shader builds holds to 8 MiB raw, 1.5 MiB gzip and 128 KiB Brotli. The check warns about each file that goes over its budget, with each column and its figure. An add-on is a choice, so an over-budget file does not fail the check.
 
 A custom material's, a custom effect's and a custom tone curve's compiled builds load on first use in files of their own. Those files take the budget for shader builds, which is larger than the budget for code ([Custom shaders](custom-shaders.md#where-the-builds-go)).
 

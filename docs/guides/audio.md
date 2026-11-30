@@ -54,15 +54,18 @@ A bed is a sound that fills the space, such as the sea, wind or rain. Its level 
 ```ts
 const wind = sound.loop({ file: '/sounds/wind.mp3', positional: false });
 const at = new Float64Array(3);
-const air = new Float32Array(3);
+const flow: [number, number, number] = [0, 0, 0];
 // In onUpdate: louder and brighter as the wind blows harder and the camera climbs.
+// `breeze` is the object that `createWind` returned.
 camera.getWorldPosition(at);
-windField.sample(at[0], at[1], at[2], air);
-const speed = Math.hypot(air[0], air[2]);
+breeze.sample(at[0], at[1], at[2], flow);
+const speed = Math.hypot(flow[0], flow[2]);
 const height = Math.min(1, Math.max(0, (at[1] - groundHeight(at[0], at[2])) / 60));
 wind.setLevel(Math.min(1, speed / 10) * (0.4 + 0.6 * height));
 wind.setTone(0.4 + 0.6 * Math.min(1, speed / 12));
 ```
+
+The [creek showcase's sound](https://github.com/null3d-engine/null3d/blob/main/examples/showcase/creek/sound.ts) follows the water and the wind this way.
 
 A bed that comes from one side can still have a place. The sea is louder toward the water. So place it out to sea from the camera, along the way the shore faces, and keep it positional. Its level still comes from the sketch.
 
@@ -108,6 +111,8 @@ for (let i = 0; i < 40; i++) {
 
 A sketch that keeps its places in one array of three numbers each copies them in one call: `cars.positions.set(places)`. A member whose level is 0, such as a parked car, takes no voice.
 
+The [skyway](https://github.com/null3d-engine/null3d/blob/main/examples/showcase/skyway/sound.ts) and [island](https://github.com/null3d-engine/null3d/blob/main/examples/showcase/island/sound.ts) showcases' sound files give the hover cars, sea and traffic a few voices each.
+
 ## Events
 
 A shot plays its file once for each event, such as thunder, a door or a bounce. A physics library's contact events suit it ([Using a physics library](physics.md)).
@@ -142,9 +147,6 @@ The page can still play its own sounds with Web Audio, such as music or the clic
 
 - [Sound (@null3d/sound)](../api/sound.md): every call, the distances, the voices and the costs.
 - [Sources at places](https://github.com/null3d-engine/null3d/tree/main/examples/sound): a thunderstorm on the moor, where each strike's thunder plays from where it struck.
-- [Beds whose level the scene sets](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek): the creek's loops follow the water and the wind.
-- [Groups of many sources](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/skyway): the hover cars, rain, thunder and city of a rainy night.
-- [Cars and a bus as one group](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island): the island's traffic sounds from its lanes.
 - [Messages between sketch and page](../api/page.md): messages for events that the page shows.
 - [Using a physics library](physics.md): events from a physics world, such as a bounce.
 - [Hosting and cross-origin isolation](../getting-started/hosting.md): when a page shares its memory.

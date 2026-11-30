@@ -89,7 +89,9 @@ The phones start at Low and run no preset check. On the Galaxy Tab A9 Plus, the 
 
 A phone's processor makes the largest difference from a computer. The first frame's pipeline builds take seconds there, as [Pipelines on phones](#pipelines-on-phones) shows. The Galaxy Tab A9 Plus failed to build one custom material's pipeline in the creek demo, and on repeat visits of the island.
 
-The engine builds a pipeline that the driver refuses once more, alone. When the driver refuses it again, the engine leaves that pipeline's objects out and draws on, with [E1307](../errors/E1307.md), which does not stop it. So the island draws on that tablet without its far tree cards, at 1.1 frames a second at Low. The creek demo reaches its first frame at 71 seconds there, but the tablet runs out of GPU memory 4 seconds later ([E1302](../errors/E1302.md)).
+The engine builds a pipeline that the driver refuses once more, alone. When the driver refuses it again, the engine leaves that pipeline's objects out and draws on, with [E1307](../errors/E1307.md), which does not stop it. So the island draws on that tablet without its far tree cards, at 1.1 frames a second at Low.
+
+In the run whose pipeline build was refused, the creek demo reached its first frame at 71 seconds. The tablet then ran out of GPU memory 4 seconds later ([E1302](../errors/E1302.md)).
 
 ## Compress every file
 
@@ -292,7 +294,9 @@ The engine's own passes add pipelines too, and the first frame builds only those
 - On WebGPU, the pass that lists each cluster's point, spot and area lights takes 4 compute pipelines. Where the GPU fits the clusters to the measured depth (`lightFit`), it takes 4 more. A first frame whose scene holds none of these lights leaves them out.
 - The final pass's second step scales a lower render scale up to the canvas, and takes 1 pipeline on both paths. A first frame at the whole render scale that does not sharpen leaves it out.
 
-The pipelines that the first frame leaves out build in the background once it shows. So a light or a lower render scale that comes later finds them built. In the engine's start bench, a small lit page's first frame at Low builds 4 pipelines on each path. With the light clustering and the second step, it would build 13 on WebGPU and 5 on WebGL2. A light that comes while they still build lights nothing until they are built. A lower render scale draws at the whole scale meanwhile. So create the lights of the first view in the setup.
+The pipelines that the first frame leaves out build in the background once it shows. So a light or a lower render scale that comes later finds them built. In the engine's start bench, a small lit page's first frame at Low builds 4 pipelines on each path. With the light clustering and the second step, it would build 9 on WebGPU and 5 on WebGL2.
+
+A light that comes while they still build lights nothing until they are built. A lower render scale draws at the whole scale meanwhile. So create the lights of the first view in the setup.
 
 The engine keeps a list of the pipelines that a sketch's first frame built, in the page's `localStorage`. On the next start, the thread that draws builds each of those pipelines as soon as its shader arrives. The engine downloads and the setup runs meanwhile. Hold mode, replays and recordings neither read nor store the list, and `?builds=fresh` turns it off ([Repeat visits](loading-screens.md#repeat-visits)).
 
