@@ -143,7 +143,7 @@ The engine stores the check's result in the page's `localStorage`, one for each 
 <details>
 <summary>Technical details: first and repeat visit times</summary>
 
-On an 11-inch iPad Pro, the check took about a second for each preset that it measured. With the check before play, the benchmark scenes and demos there showed their first frame after 1 to 2.4 seconds on a first visit. A repeat visit took 0.25 to 0.52 seconds. The check took about 0.8 seconds on a MacBook Pro.
+In the engine's warm-up time test on an 11-inch iPad Pro, the check took about a second for each preset that it measured. With the check before play, the benchmark scenes and demos there showed their first frame after 1 to 2.4 seconds on a first visit. A repeat visit took 0.25 to 0.52 seconds.
 
 </details>
 
@@ -300,7 +300,7 @@ With GPU occlusion culling, each camera skips the opaque objects that others hid
 
 High and Ultra turn it on for desktops. Phones and tablets keep it off on every preset. A check during play turns its passes off while they hide too little or make the GPU's frame longer, so a scene where they do not pay loses almost nothing.
 
-The `gpuOcclusion` option of `createEngine` replaces the preset's choice, and `?occlusion=on` or `?occlusion=off` wins over the option, to compare the scene's GPU time. It is fixed while the engine runs. It runs only on WebGPU, so `quality.settings.gpuOcclusion` is false on WebGL2. It runs beside the depth prepass, which ambient occlusion and screen-space bounce light turn on.
+The `gpuOcclusion` option of `createEngine` replaces the preset's choice, and `?occlusion=on` or `?occlusion=off` wins over the option, to compare the scene's GPU time. It is fixed while the engine runs. It runs only on WebGPU, so `quality.settings.gpuOcclusion` is false on WebGL2. It does not run on the direct-draw path, even where the setting reads true ([Where it runs](culling.md#where-it-runs)). It runs beside the depth prepass, which ambient occlusion and screen-space bounce light turn on.
 
 ## Dynamic resolution
 
@@ -324,7 +324,7 @@ During play, the engine moves the scale between the `minRenderScale` and `maxRen
 - It takes no step in the first 2 seconds of play, or while textures wait to upload. It starts to judge the frames again after a pause.
 
 <details>
-<summary>Technical details: how the controller judges frames and trials a rise</summary>
+<summary>Technical details: how the controller judges frames and trials each step</summary>
 
 The engine's benchmark reports count such a second as a miss too. Each quarter of the second must also run at least 2% slower than the target, so one short stall amid full-rate frames does not count. A second is over budget too when the GPU finishes each frame two frames late or later.
 
@@ -335,6 +335,10 @@ The governor's target starts at the display's rate that the engine measured when
 Frames at 57 to 59 frames per second hold the target but have no time to spare, so the scale stays where it is.
 
 A rise is on trial for 30 seconds. If the scale drops back within that time, the next rise to that scale waits twice as long, up to 80 seconds. Each scale keeps its own wait, so a rise to a scale that has not failed still comes after 5 seconds. A phone that heats up can hold a higher scale for a few seconds and then fall behind. So the scale settles below the point where frames fall behind.
+
+A step down is on trial too. The governor takes it back when the first second judged after it runs 10% slower than the frames before it. It also takes it back when no second can be judged within 4 seconds. That level then stays closed for 10 seconds, and the wait doubles with each failed step into it, up to 80 seconds. A step that changes nothing stays, as a step that saves little shows no gain within one second's noise.
+
+A device that draws on the CPU, such as a software GPU in a test browser, keeps the whole canvas after its first failed step below it. There the two-step upscale costs about what the smaller scene saves.
 
 </details>
 
@@ -380,8 +384,8 @@ flowchart LR
 
 Dynamic resolution is the first part of the frame-budget governor. A sketch can register budgets for its own systems with `quality.setBudget`. Then a step of their scale comes before each step of the render scale, and their remaining steps come once the render scale is at `minRenderScale`. [Quality API](../api/quality.md#budgets-for-the-sketchs-own-systems) gives the rule. The scale can stop at `minRenderScale` while frames still take too long. The governor then lowers the detail, the live shadow settings and the effects' settings, one step at a time:
 
-1. The `lodThreshold` of the [levels of detail](lod.md) doubles, twice at most. The shadow maps' threshold doubles with it. Coarser levels then draw nearer the camera, and small objects hide nearer it. A level's error stays under the threshold, so two pixels look much as one does, while far objects lose most of their vertices. This step happens only while a mesh has levels.
-2. The far shadow cascades draw half as often, for example every 4th frame instead of every 2nd, and at most every 8th frame. This step needs a directional light with two cascades or more.
+1. The `lodThreshold` of the [levels of detail](lod.md) doubles, twice at most. The shadow maps' threshold doubles with it. Coarser levels then draw nearer the camera, and small objects hide nearer it. A level's error stays under the threshold, so two pixels look much as one does, while far objects lose most of their vertices. This step happens only while a mesh has levels. `quality.set({ governorLevels: false })` skips it and keeps every model's level where its distance puts it.
+2. The far shadow cascades draw half as often, for example every 4th frame instead of every 2nd, and at most every 8th frame. This step needs a directional light with two cascades or more, and the `followMovingCasters` setting on ([Update rates](shadows.md#update-rates)).
 3. The shadow filter blends 3 x 3 texels instead of 5 x 5.
 4. Bloom's chain halves its base, once, while the base has more than 64 texels on the canvas's shorter side. Each level draws into a corner of half its target, so the chain loses its finest level. The glow keeps its size, with a softer core, and no target is made. This step happens only while bloom is on.
 5. Ambient occlusion draws at a quarter of the render size instead of half. This step happens only while ambient occlusion draws at half the size.
@@ -393,7 +397,7 @@ Dynamic resolution is the first part of the frame-budget governor. A sketch can 
 
 Each step follows the rules of dynamic resolution. Frames must stay over budget for a second before a step down, and keep time to spare for 5 seconds before a step up. A wait follows each step, and no step happens early in play, after a pause, or during uploads.
 
-The governor raises the settings in the reverse order, so the render scale comes back last. It takes shadow steps only where a directional light casts shadows. A lower render scale picks coarser levels of detail too, as the render height counts in each level's error in pixels. It never changes the preset, nor a setting that is fixed while the preset runs, such as the shadow map's size.
+The governor raises the settings in the reverse order, so the render scale comes back last. The far cascades' step needs a directional light that casts shadows, and the filter's step needs any light that casts shadows. A lower render scale picks coarser levels of detail too, as the render height counts in each level's error in pixels. It never changes the preset, nor a setting that is fixed while the preset runs, such as the shadow map's size.
 
 Phones slow down as they heat up, often after a few minutes of play. The governor responds as it does to any slow frames: after a second over budget, it lowers the next setting. The target is the [target frame rate](#the-target-frame-rate): by default the display's refresh rate, at most 60 frames per second. When the browser lowers the rate of its frames to save battery, the rate that the engine measures falls. The target falls with it, as long as the GPU keeps up with the frames.
 
