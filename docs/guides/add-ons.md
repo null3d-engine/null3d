@@ -219,6 +219,20 @@ It reads the heaps of the page's sketch worker and render worker, and names each
 
 </details>
 
+## Example add-ons to copy
+
+The repository holds seven example add-ons. Each is a folder with its code, its shader and its README, and each is small enough to copy into a project.
+
+| Add-on | What it draws |
+| --- | --- |
+| [Traffic lanes](https://github.com/null3d-engine/null3d/tree/main/examples/addons/traffic-lanes) | Tens of thousands of vehicles along straight lanes, moved in the vertex shader. |
+| [Lens kit](https://github.com/null3d-engine/null3d/tree/main/examples/addons/lens-kit), also [a guide](lens-kit.md) | One camera look: a grade, sharpening, a vignette, grain, fringes, a streak and a speed blur. |
+| [Aurora](https://github.com/null3d-engine/null3d/tree/main/examples/addons/aurora) | An aurora over the scene's sky, as a sky layer. |
+| [Car paint](https://github.com/null3d-engine/null3d/tree/main/examples/addons/car-paint), also [a guide](car-paint.md) | A metallic paint under a clear coat, with metal flakes and panel seams. |
+| [Facades](https://github.com/null3d-engine/null3d/tree/main/examples/addons/facades) | Walls with a lit room behind each window, and a power-on wave. |
+| [In-world screens](https://github.com/null3d-engine/null3d/tree/main/examples/addons/screens), also [a guide](screens.md) | Displays painted on an `OffscreenCanvas` in the scene. |
+| [Weather](https://github.com/null3d-engine/null3d/tree/main/examples/addons/weather) | Rain, water on the ground and drops on a car's glass. |
+
 ## Related pages
 
 - [The `null3d` command](../cli/null3d.md#check-addon): the command's options and the gates it runs.

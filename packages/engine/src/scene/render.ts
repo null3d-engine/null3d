@@ -1319,12 +1319,12 @@ function checkComputeTarget(options: ComputePassOptions, call: string): string {
 	if (views.length !== 1 || views[0] !== 'main')
 		throw refuse(
 			call,
-			`got the feature "${description.name}" with the views ${JSON.stringify(views)}; a compute pass records in the main view alone, because the adapter places no other view yet.`,
+			`got the feature "${description.name}" with the views ${JSON.stringify(views)}; a compute pass records in the main view alone. Give the feature the main view.`,
 		);
 	if (description.reads !== undefined && description.reads.length > 0)
 		throw refuse(
 			call,
-			`got the feature "${description.name}" reading ${JSON.stringify(description.reads)}; a compute pass reads the textures of its textures option. A scene resource needs a binding that this adapter does not add yet.`,
+			`got the feature "${description.name}" reading ${JSON.stringify(description.reads)}; a compute pass reads the textures of its textures option.`,
 		);
 	if (description.writes !== undefined && description.writes.length > 0)
 		throw refuse(
@@ -1376,7 +1376,7 @@ function checkComputeBuffers(options: ComputePassOptions, call: string): void {
 	if (description.reads !== undefined && description.reads.length > 0)
 		throw refuse(
 			call,
-			`got the feature "${description.name}" reading ${JSON.stringify(description.reads)}; a compute pass that fills buffers reads no scene resource yet.`,
+			`got the feature "${description.name}" reading ${JSON.stringify(description.reads)}; a compute pass that fills buffers reads no scene resource. Read the texture through the \`textures\` option.`,
 		);
 	if (description.writes !== undefined && description.writes.length > 0)
 		throw refuse(
