@@ -6,8 +6,6 @@ summary: "What a particle buffer holds: its 32-byte records, its values and its 
 
 # The particle buffer
 
-> This is a low-level API. The [particles add-on](../api/particles.md) fills this buffer for you, and the null3D agent skills always use the add-on. Write records yourself only for an emitter that the add-on does not fit.
-
 ```mermaid
 flowchart LR
     emitter["The core's emitter, or sketch code,<br/>writes a record for each particle born"] --> records[("The record table<br/>32 bytes for each particle")]
@@ -19,7 +17,7 @@ flowchart LR
 
 A particle buffer is a scene object and a flat table of particle records. A record is written once, when a particle is born. The GPU then works out where that particle is and how it looks at its age, in closed form. No pass moves the particles, so a frame at a given time looks the same whatever frames came before it, on WebGPU and on WebGL2.
 
-The `@null3d/particles` add-on builds its systems from buffers. Its emitters, bursts and sub-emitters decide where and when particles are born, then write the records in the engine's core ([Architecture](architecture.md)). Use the add-on for most work. This page covers the buffer itself, for an emitter that the add-on does not fit.
+The `@null3d/particles` add-on builds its systems from buffers. Its emitters, bursts and sub-emitters decide where and when particles are born, then write the records in the engine's core ([Architecture](architecture.md)). Use the add-on for most work. The null3D agent skills always use the add-on. This page covers the buffer itself, for an emitter that the add-on does not fit.
 
 ## What the buffer holds
 
