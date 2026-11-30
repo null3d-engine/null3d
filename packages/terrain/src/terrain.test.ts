@@ -492,7 +492,35 @@ const REFUSED: readonly (readonly [string, (node: ts.Node) => boolean])[] = [
 	['a function expression', ts.isFunctionExpression],
 	['an `async` function', isAsyncFunction],
 	['an `await`', ts.isAwaitExpression],
+	['a bound function', isBoundFunction],
+	['a handler made by a call', handsAnAllocatedHandler],
 ];
+
+/** The calls that take a handler, where a call's result is a new function at every call. */
+const HANDLER_CALLS: ReadonlySet<string> = new Set(['then', 'catch', 'finally', 'queueMicrotask']);
+
+/** True for a `bind` call, which makes a new function at every call. */
+function isBoundFunction(node: ts.Node): boolean {
+	return (
+		ts.isCallExpression(node) &&
+		ts.isPropertyAccessExpression(node.expression) &&
+		node.expression.name.text === 'bind'
+	);
+}
+
+/** True for a handler call that a call's result is handed, rather than a handler made once. */
+function handsAnAllocatedHandler(node: ts.Node): boolean {
+	if (!ts.isCallExpression(node)) return false;
+	const callee = node.expression;
+	const name = ts.isPropertyAccessExpression(callee)
+		? callee.name.text
+		: ts.isIdentifier(callee)
+			? callee.text
+			: '';
+	return (
+		HANDLER_CALLS.has(name) && node.arguments.some((argument) => ts.isCallExpression(argument))
+	);
+}
 
 /** True for a function declaration, expression, arrow or method declared `async`. */
 function isAsyncFunction(node: ts.Node): boolean {
@@ -603,12 +631,23 @@ describe('the ask for a selection', () => {
 			['class B { async update() {} }', 'update', 'an `async` function'],
 			['class B { selected = async (count: number) => count; }', 'selected', 'an `async` function'],
 			['const built = async count => count;', 'built', 'an `async` function'],
+			['class B { update() { const f = async function () {}; } }', 'update', 'an `async` function'],
 			['class B { async select() { await task; } }', 'select', 'an `await`'],
 			['class B { pump() { const f = () => 0; } }', 'pump', 'an arrow function'],
 			['class B { pump() { const f = function () {}; } }', 'pump', 'a function expression'],
 			['class B { build() { task.catch(() => {}); } }', 'build', 'an arrow function'],
 			['class B { build() { task.finally(() => {}); } }', 'build', 'an arrow function'],
 			['class B { update() { queueMicrotask(() => {}); } }', 'update', 'an arrow function'],
+			[
+				'class B { select() { task.then(this.take.bind(this), this.fail); } }',
+				'select',
+				'a bound function',
+			],
+			[
+				'class B { select() { task.then(this.makeHandler()); } }',
+				'select',
+				'a handler made by a call',
+			],
 		];
 		for (const [source, name, form] of refusals) {
 			const found = formsIn(source, [name], name);
@@ -624,6 +663,7 @@ describe('the ask for a selection', () => {
 			['class B { takeSelection = (answer: number) => answer; }', 'takeSelection'],
 			['class B { select() { task.then(this.takeSelection); } }', 'select'],
 			['class B { select() {\n task.then(\n this.takeSelection,\n this.fail,\n );\n } }', 'select'],
+			['class B { update() { queueMicrotask(this.ready); } }', 'update'],
 			['class B { update() {\n // an async call (kept out)\n } }', 'update'],
 		];
 		for (const [source, name] of allowed) expect(formsIn(source, [name], name), source).toEqual([]);
