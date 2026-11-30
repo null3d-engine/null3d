@@ -285,7 +285,7 @@ export default defineSketch(({ scene, geometry, materials, post }) => {
 - `'camera'` takes the focal length of the active camera's field of view, which `camera.setFocalLength` sets. So the blur always matches the framing. An orthographic camera takes 50 mm.
 - With `focusPoint`, the engine finds the point's distance along the camera's view in each frame, so the focus follows a moving camera. To follow a moving object, pass its position again each frame, from an array that the sketch changes in place. Setting `focusDistance` stops the focus on the point.
 - The blur is the circle of confusion of a thin lens. It is 0 at the focus. Behind the focus it grows toward a limit, and in front of it, it grows without limit. `maxBlur` caps it.
-- It runs after the custom effects and before bloom, so bloom glows from the blurred image.
+- It runs after the custom effects and before bloom, so bloom glows from the blurred image. While an effect reads bloom's chain with `effectBloom`, the chain reads the scene color before the custom effects and depth of field.
 - It draws where the quality setting `dofSamples` is above 0: 22 taps on Medium, 43 on High and 71 on Ultra. On Low it is 0, so it draws nothing there unless the sketch sets `quality.set({ dofSamples: 16 })` or more.
 - It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA. On a device with no HDR target it stays off, and development builds warn once.
 - A setting that a call leaves out keeps its value, also while it is off. `post.set({ dof: {} })` turns it on with the values it had.
@@ -524,7 +524,7 @@ post.set({ toneMapping: reinhard });
 
 ## Still views
 
-A view that holds still blends its frames into a sharper picture, then stops drawing until something changes. It needs no setting: `post.set` turns nothing on for it. Bloom, outlines, automatic exposure, screen-space reflections, sharpening, temporal anti-aliasing and custom effects keep a view drawing every frame. [The post-processing chain](../concepts/post-processing.md#still-camera-accumulation) lists every feature that does. `createEngine({ still: false })` and the page switch `?still-camera=off` turn it off.
+A view that holds still blends its frames into a sharper picture, then stops drawing until something changes. It needs no setting: `post.set` turns nothing on for it. [The post-processing chain](../concepts/post-processing.md#still-camera-accumulation) lists every feature that keeps a view drawing every frame. `createEngine({ still: false })` and the page switch `?still-camera=off` turn it off.
 
 ## Errors
 

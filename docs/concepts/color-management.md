@@ -58,14 +58,21 @@ A strong light can make a surface many times brighter than white. The scene keep
 - `rgba16float` on WebGPU. Where the device can draw into `rg11b10ufloat` and the canvas is opaque, the scene color takes that format instead, which needs half the memory.
 - `RGBA16F` on WebGL2, where the device can draw float targets in the anti-aliasing mode.
 
-The final pass reads each pixel of the scene color. In the order the shader runs them:
+The final pass reads each pixel of the scene color, and runs these steps in order:
 
-1. In the FXAA mode, smooth the edges.
-2. Darken the edges by the vignette, when the sketch sets one.
-3. Apply the tone mapping to the exposed color (with automatic exposure, the adapted exposure first).
-4. Encode as sRGB.
-5. Apply any color grading table.
-6. Add the dither, so smooth gradients show no bands.
+1. Multiply the color by the adapted exposure, when automatic exposure is on.
+2. In the FXAA mode, smooth the edges.
+3. Add the custom effects that fold into the pass.
+4. Add bloom's glow.
+5. Darken the edges by the vignette, when the sketch sets one.
+6. Apply the tone mapping.
+7. Encode as sRGB.
+8. Sharpen, or scale the image up from a lower render scale.
+9. Draw the outline's line.
+10. Apply any color grading table.
+11. Add the dither, so smooth gradients show no bands.
+
+The canvas is 8-bit sRGB. The engine has no Display P3 or HDR display output.
 
 The final pass is one triangle over the canvas, with no scene work in it. Below the whole canvas's render scale it runs in two steps, while the render scale can drop ([The post-processing chain](post-processing.md#below-the-whole-canvass-render-scale)).
 
@@ -86,7 +93,7 @@ Some devices cannot draw a float target in the anti-aliasing mode. These are Web
 
 The scene's shaders apply the vignette themselves there. Low and Medium let the render scale drop below 1, so there the final pass usually runs. With FXAA or no anti-aliasing, the final pass reads the target and keeps its colors.
 
-Effects that need HDR color, such as bloom, move compatibility mode to HDR color with FXAA when a sketch turns them on. On a WebGL2 device with no float target they stay off. [The post-processing chain](post-processing.md#effects-on-devices-without-hdr-color) explains both.
+Effects that need HDR color, such as bloom, move compatibility mode to HDR color with FXAA when a sketch turns them on. They move a WebGL2 device too, where only MSAA kept it on the 8-bit path. Where no float target draws at all, they stay off. [The post-processing chain](post-processing.md#effects-on-devices-without-hdr-color) explains both.
 
 `engine.capabilities.hdr` says which path the engine started on. Both paths show the same colors, and differ only at the edges of objects. With MSAA, the 8-bit path averages the samples of an edge after tone mapping, and the HDR path before it. [GPU tiers and backends](backends.md#color-and-anti-aliasing-on-each-tier) lists the path of each tier and anti-aliasing mode.
 

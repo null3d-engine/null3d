@@ -1107,7 +1107,7 @@ export class Post implements ViewHolder {
 
 	/**
 	 * @internal True while the engine uses something that needs HDR color: bloom, depth of field,
-	 * automatic exposure, a custom effect or a custom tone curve.
+	 * temporal anti-aliasing, automatic exposure, a custom effect or a custom tone curve.
 	 */
 	get needsHdr(): boolean {
 		return (
