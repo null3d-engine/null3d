@@ -236,7 +236,7 @@ To read the numbers, open the stats overlay with `?stats=open`:
 
 The engine reads these switches from the page's address in development builds: the dev server, the `null3d` command's runs and the CDN build's development entry, `lib-dev/index.js`. A production build and the CDN build's production entry, `lib/index.js`, ignore them.
 
-To use them in a production build of test pages, turn on the Vite plugin's `urlSwitches` option: `null3d({ urlSwitches: true })`. For a benchmark page that loads the CDN build, `bun run build:cdn --url-switches` does the same ([Try null3D from a CDN](../getting-started/cdn.md#production-and-development-entries)).
+To use them in a production build of test pages, turn on the Vite plugin's `urlSwitches` option: `null3d({ urlSwitches: true })`. For a benchmark page that loads the CDN build, `bun run build:cdn --url-switches` does the same ([A page with no bundler: the CDN build](../getting-started/cdn.md#production-and-development-entries)).
 
 ### The browser and the GPU path
 
