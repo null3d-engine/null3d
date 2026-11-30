@@ -1582,7 +1582,7 @@ describe('materials.shader', () => {
 		expect(textured.message).toContain('Drop 1 of the textures');
 	});
 
-	test('refuses the scene inputs that a custom material does not read yet', () => {
+	test('refuses the scene inputs that a custom material does not read', () => {
 		const { materials } = fakeCore();
 		for (const input of ['sceneColor', 'normals', 'motionVectors'] as const) {
 			const error = thrown(() =>
@@ -1590,7 +1590,7 @@ describe('materials.shader', () => {
 			);
 			expect(error.code).toBe('E1217');
 			expect(error.message).toStartWith(
-				`E1217: materials.shader() got the scene input '${input}', which custom materials do not read yet.`,
+				`E1217: materials.shader() got the scene input '${input}', which custom materials do not read. Read the scene's depth with 'sceneDepth'.`,
 			);
 			// Every adapter but the full-screen effect refuses a feature's reads, so the hint names
 			// no feature read for an input that nothing binds.

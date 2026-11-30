@@ -976,11 +976,11 @@ export interface Engine {
 	captureFrame(): Promise<{ width: number; height: number; pixels: Uint8Array; frame: number }>;
 	/**
 	 * Resolves with the recording of the session so far, or undefined when the page does not record
-	 * one. A page records with the `?record` switch, which also puts a save button on the page. The
-	 * file holds each frame's step and the input that the sketch read in it, from the session's
-	 * first frame, so a `?replay` of it draws the same frames. Its format is the engine's own; save
-	 * it to a file and open `?replay=<file>` to run it. Recording seeds the sketch thread's random
-	 * numbers, so a recorded session draws the same frames when it replays.
+	 * one. In a development build, a page records with the `?record` switch, which also puts a save
+	 * button on the page. The file holds each frame's step and the input that the sketch read in it,
+	 * from the session's first frame, so a `?replay` of it draws the same frames. Its format is the
+	 * engine's own; save it to a file and open `?replay=<file>` to run it. Recording seeds the
+	 * sketch thread's random numbers, so a recorded session draws the same frames when it replays.
 	 */
 	saveRecording(): Promise<Uint8Array | undefined>;
 	/**
@@ -1009,9 +1009,10 @@ export interface Engine {
 	 *
 	 * The old scene stays if the new sketch's module does not load, or if `signal` aborts before
 	 * the swap frees it. A setup that throws leaves no scene: the engine draws an empty scene, and
-	 * the call rejects with the error. The old sketch's code is not unloaded: its module-level
-	 * timers and listeners end only if its `onDestroy` ends them, and a custom shader's module stays
-	 * on the drawing thread, so a page that swaps through many sketches with custom shaders pays a
+	 * the call rejects with the setup's engine error, or with E1405 whose message holds any other
+	 * error. The old sketch's code is not unloaded: its module-level timers and listeners end only
+	 * if its `onDestroy` ends them, and a custom shader's module stays on the drawing thread, so a
+	 * page that swaps through many sketches with custom shaders pays a
 	 * little memory for each. A page that must unload a sketch's code, or change the engine's
 	 * options such as the preset, the canvas, the antialias or the memory, destroys the engine and
 	 * starts a new one instead.

@@ -40,11 +40,11 @@ export default defineSketch(({ scene, geometry, materials }) => {
 Each object has a position, a rotation and a scale, all relative to its parent. Positions are in meters and angles in radians.
 
 - `setPosition(x, y, z)` and `setScale(x, y, z)` set the position and the scale.
-- `setRotation(x, y, z, w)` sets the rotation as a quaternion. `setRotationEuler(x, y, z, order)` sets it from Euler angles. The order names the axes in turn: the default, `'XYZ'`, turns the object about its own X axis, then its Y axis, then its Z axis. The other orders are `'YXZ'`, `'ZXY'`, `'ZYX'`, `'YZX'` and `'XZY'`.
+- `setRotation(x, y, z, w)` sets the rotation as a quaternion. `setRotationEuler(x, y, z, order)` sets it from Euler angles. The order names the axes in turn: the default, `'XYZ'`, turns the object about its own X axis, then its Y axis, then its Z axis. The other orders are `'YXZ'`, `'ZXY'`, `'ZYX'`, `'YZX'` and `'XZY'`. Give unit quaternions. One within about one per cent of unit length is used as written and can stretch the object slightly. One further off is scaled to unit length.
 - `setPose(position, rotation)` sets the position and, when you give it, the rotation, from two arrays that hold them: `[x, y, z]` and the quaternion `[x, y, z, w]`. Give it the arrays that a pose lives in, and no number crosses the call. The controls write a camera's pose this way in every frame.
 - `rotateX(angle)`, `rotateY(angle)` and `rotateZ(angle)` turn the object by an angle about its own X, Y or Z axis.
 - `translate(x, y, z)` moves the object along its own axes. The object's rotation turns the vector, but its scale does not stretch it. So `camera.translate(0, 0, -1)` moves a camera 1 m forward.
-- `lookAt(x, y, z)` turns a mesh or a group so that its +Z axis points at a point. A camera or a light turns its -Z axis there instead. The call assumes that the object's parents are not rotated.
+- `lookAt(x, y, z)` turns a mesh or a group so that its +Z axis points at a point. A camera or a light turns its -Z axis there instead. The point is in the parent's space: for a root object that is the world. Under a parent that is moved, turned or scaled, convert a world point with the parent's inverse world matrix first.
 
 <details>
 <summary>Technical details: why setPose takes arrays</summary>
@@ -99,11 +99,17 @@ A parent loop puts an object under itself, or under an object below it, so it ca
 
 - `setVisible(false)` hides the object and everything under it. `setVisible(true)` shows it again. Objects under a hidden object cost almost nothing per frame, dynamic ones too: the engine stops recomputing them two frames after they hide. They take their place again in the frame that shows them. Their world getters still give their place, from their local transforms. A camera under a hidden object keeps moving with it.
 - `setDynamic(true)` makes the engine recompute the object in every frame, and `setDynamic(false)` makes it static again. [Static and dynamic objects](../concepts/static-dynamic.md) explains when each kind costs less.
-- `destroy()` removes the object. Its children become root objects and keep their own transforms.
+- `destroy()` removes the object. Its children become root objects and keep their own transforms, except the group of a model's copy, which takes the whole copy with it.
 
 These calls change the structure of the scene, so they take effect when the engine processes the frame, after `onUpdate` returns. [Scene](scene.md#when-changes-take-effect) gives the details.
 
 In development builds, every call on a destroyed object throws [E1101](../errors/E1101.md), except `describe` and `off`. A model's copy also allows `find` and `setOutlined`, which skip its destroyed parts. A call that gets a destroyed object as an argument, such as `setParent`, also throws E1101. Once the frame has removed the object, its world getters throw E1101 in every build. In a release build, the other calls on a destroyed object change nothing, and never reach the object that takes its slot ([Handles](../concepts/handles.md#stale-handles)).
+
+## Bounds
+
+`setBounds(center, radius)` gives an object a bounding sphere of its own, which culling tests instead of the mesh's sphere. Use it when a shader moves vertices outside the mesh's sphere. The center is relative to the object's origin, and both values are before the object's scale. A group has no sphere of its own, so it needs one wherever a sphere is read, such as a directional light's hero shadow. [Culling](../concepts/culling.md#bounds-that-you-set) explains how the engine culls with your bounds.
+
+In development builds, a radius that is not finite throws [E1203](../errors/E1203.md), and a negative radius throws [E1108](../errors/E1108.md).
 
 ## Layers
 
@@ -121,29 +127,24 @@ These calls rebuild the draw tables, so call them at setup or behind a loading s
 - `setCastShadows(true)` and `setReceiveShadows(true)` make the mesh cast and receive the shadows of every light that casts them. The `castShadows` and `receiveShadows` options of `createMesh` set them at the start. Both are false by default. Unlit materials show no shadows. [Shadows](../concepts/shadows.md) explains them.
 - `setOutlined(true)` draws an outline around the mesh while `post.set({ outline })` turns outlines on. It is false by default. A model's copy from `scene.instantiate` has `setOutlined` too, which outlines each of its meshes. [Outlines](post.md#outlines) gives the outline's settings.
 - `setFrustumCulled(false)` makes the engine draw the mesh even when its bounds are out of view.
-- `setBounds(center, radius)` gives the object a bounding sphere of its own, which culling tests instead of the mesh's sphere. Use it when a shader moves vertices outside the mesh's sphere. [Culling](../concepts/culling.md#bounds-that-you-set) explains how the engine culls with your bounds.
-- `setLevelBias(bias)` raises or lowers the threshold that picks this object's levels of detail, as the inverse of Godot's `lod_bias`: a Godot bias of 2 is about a null3D bias of 0.5. A bias above 1 draws coarser levels, and one below 1 keeps the object's detail. The same factor moves the distance at which the object hides. The bias is 1 by default, and does nothing without a mesh that has levels. [Levels of detail](../concepts/lod.md#the-bias-of-one-object) shows it.
-- `setDrawRange(start, end)` draws the mesh only between those distances from the camera to its nearest point, fading at each edge. [Distance bands](../concepts/lod.md#distance-bands) shows it. The [impostors demo](https://github.com/null3d-engine/null3d/tree/main/examples/impostors) calls it on the merged mesh of each grid cell.
+- `setLevelBias(bias)` raises or lowers the threshold that picks this object's levels of detail, as the inverse of Godot's `lod_bias`: a Godot bias of 2 is about a null3D bias of 0.5. A bias above 1 draws coarser levels, and one below 1 keeps the object's detail. The factor also moves the distance at which the object hides, and the default, 1, does nothing without a mesh that has levels. In development builds, a value that is not finite throws [E1203](../errors/E1203.md), and a bias of 0 or below throws [E1108](../errors/E1108.md) ([Levels of detail](../concepts/lod.md#the-bias-of-one-object)).
+- `setDrawRange(start, end)` draws the mesh only between those distances from the camera to its nearest point, fading at each edge. In development builds, a start that is not finite, or an end that is neither finite nor `Infinity`, throws [E1203](../errors/E1203.md). A range that does not meet 0 <= start < end throws [E1108](../errors/E1108.md). [Distance bands](../concepts/lod.md#distance-bands) shows it. The [impostors demo](https://github.com/null3d-engine/null3d/tree/main/examples/impostors) calls it on the merged mesh of each grid cell.
 
-These calls cost nothing during play:
+These calls rebuild nothing:
 
 - `shaderId` is the number that a custom material reads as `object.id` for the mesh. Pass it to a uniform to pick out the mesh in a shader, as [Built-in shader inputs](../shaders/builtins.md#object) shows.
 - `setRenderOrder(order)` sets the order in which blended objects draw, lower first. Objects of one order draw farthest first. The engine orders opaque and masked objects itself, for speed, as the depth test decides what shows. [Materials and pipelines](../concepts/materials.md#the-transparent-pass) explains the sort.
-- `setMorphWeight(nameOrIndex, weight)` and `getMorphWeight(nameOrIndex)` set and read a morph target's weight: [Morph targets](animation.md#morph-targets).
+- `setMorphWeight(nameOrIndex, weight)` and `getMorphWeight(nameOrIndex)` set and read a morph target's weight: [Morph targets](animation.md#morph-targets). On WebGPU, a changed weight makes the skinning pass morph the mesh again in that frame.
 - `setOccluder(true)` makes the mesh block the view on WebGL2 while software occlusion culling runs, which every preset leaves off. On WebGPU, GPU occlusion culling needs no mark where it runs: every opaque mesh may hide what lies behind it. There, `setOccluder(false)` keeps a mesh out, and `setOccluder(true)` lets it back in. The `occluder` option of `createMesh` and `instantiate` sets it at the start, and a change needs no rebuild. [Culling](../concepts/culling.md#gpu-occlusion-culling-on-webgpu) explains both methods.
 
 A click that outlines the picked object rebuilds them once, which is fine. The [performance guide](../guides/performance.md#objects-during-play) lists the cost of each call.
 
 <details>
-<summary>Technical details: occluders and bounds</summary>
+<summary>Technical details: blockers from the asset tool</summary>
 
-On WebGL2, software occlusion culling is off in every preset. Mark large, solid meshes of up to 4,096 triangles, such as buildings. A model that `assets optimize` gave blockers starts with those meshes blocking, and each draws its blocker in place of its mesh. Meshes that blend, use an alpha mask or a custom material, or are skinned never block on WebGL2.
-
-The center that `setBounds` takes is relative to the object's origin, and both values are before the object's scale. A group has no sphere of its own, so it needs one wherever a sphere is read, such as a directional light's hero shadow.
+A model that `assets optimize` gave blockers starts with those meshes blocking, and each draws its blocker in place of its mesh. [Culling](../concepts/culling.md#gpu-occlusion-culling-on-webgpu) explains which meshes block and how many triangles one may have.
 
 </details>
-
-The radius that `setBounds` takes must be 0 or more. A negative radius throws [E1108](../errors/E1108.md) in development builds.
 
 ## Animation
 

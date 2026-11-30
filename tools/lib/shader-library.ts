@@ -13,9 +13,11 @@ export const LIBRARY_DIR = 'crates/null3d-shaders/wgsl/lib';
 export const LIBRARY_PAGE_ID = 'shaders/library';
 
 /**
- * The modules that shaders import, in the order the page shows them. The library's other modules
- * hold what the engine's own shaders share, such as their bindings and output settings. Shaders
- * other than the engine's cannot rely on them, so the page leaves them out.
+ * The modules that a shader's own code calls, in the order the page shows them. The library's
+ * other modules hold what the engine's own shaders share, such as their bindings and output
+ * settings. A full shader imports `null3d::builtins` and `null3d::mesh` too, whose items rely on
+ * the engine's bindings; the page names them under Modules, and the custom shaders guide gives
+ * each call.
  */
 export const PUBLIC_MODULES = [
 	'math',
@@ -224,6 +226,8 @@ Imported names follow two rules:
 - After \`#import null3d::color::{luminance}\`, the name \`luminance\` belongs to the imported function. Nothing else in the shader can use it.
 
 ## Modules
+
+The table lists the modules that a shader's own code calls. A full shader also imports \`null3d::builtins\` and \`null3d::mesh\`: [Full shaders](../guides/custom-shaders.md#full-shaders) gives each call it uses.
 
 | Module | What it holds |
 | --- | --- |`;

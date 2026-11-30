@@ -1944,13 +1944,6 @@ export interface StandardValues extends MaterialOptions {
 	 * intensity that `scene.setEnvironment` gives. The default is 1.
 	 */
 	envIntensity?: number;
-	/**
-	 * True, the default, takes the light of the scene's reflection probes where the surface lies in
-	 * their boxes: their reflections and their diffuse light. False leaves the surface the
-	 * environment's light alone, for a surface that should not show a room's reflection, such as a
-	 * matte painted panel. It is fixed when the material is created.
-	 */
-	probeReflections?: boolean;
 	/** Where the maps sit on the texture coordinates. The default leaves them as they are. */
 	uvTransform?: UvTransform;
 	/**
@@ -2301,6 +2294,13 @@ export type MapUvTransforms = Partial<Record<Exclude<keyof StandardMaps, 'parall
  */
 export interface StandardBaseOptions extends StandardValues, MaterialFeatures {
 	/**
+	 * True, the default, takes the light of the scene's reflection probes where the surface lies in
+	 * their boxes: their reflections and their diffuse light. False leaves the surface the
+	 * environment's light alone, for a surface that should not show a room's reflection, such as a
+	 * matte painted panel. It is fixed when the material is created.
+	 */
+	probeReflections?: boolean;
+	/**
 	 * Lights each triangle with one normal, the normal of its face, so the mesh looks faceted. It
 	 * is fixed when the material is created. The default is false.
 	 */
@@ -2364,7 +2364,9 @@ export interface UnlitValues extends MaterialOptions {
 
 /**
  * The values of a decal material, which `set` changes at any time: the standard material's values
- * that a decal shows, and how the decal fades.
+ * that a decal draws, and how the decal fades. A decal ignores the material layers (clear coat,
+ * sheen, iridescence and anisotropy), the light map, the reflection probes, the light through the
+ * surface, the subsurface and the relief maps, so those values draw nothing.
  *
  * @category api/materials
  */
@@ -2397,7 +2399,8 @@ export interface DecalValues
 
 /**
  * Options of `materials.decal`: its values and the standard material's maps, which the decal
- * projects along its box. The light map is left out.
+ * projects along its box. The light map, the transmission and thickness maps and the maps of the
+ * features that a decal does not draw are ignored.
  *
  * @category api/materials
  */
@@ -2491,7 +2494,9 @@ export interface ShaderOptions<Wgsl extends string | CompiledWgsl = string | Com
 	 * which can start from `defaultSurface(input)`. The engine lights the surface that it returns.
 	 * It can declare `struct Uniforms`, whose fields the surface function reads from `material`,
 	 * `fn vertexOffset`, which moves the mesh's vertices, and `fn lobe(input: LobeInput) -> vec3f`,
-	 * which adds specular for the main light beside the base lobe. A full shader has a `@vertex`
+	 * which adds specular for the main directional light and each point and spot light beside the
+	 * base lobe. It can also declare `fn coverage`, which cuts a masked shadow, and `fn unlit` in
+	 * place of `surface`, for a surface that shows its own color. A full shader has a `@vertex`
 	 * entry point that takes an `InstanceIn`, and a `@fragment` one, instead. Materials made from the
 	 * same WGSL share their shader.
 	 */
@@ -2518,14 +2523,14 @@ export interface ShaderOptions<Wgsl extends string | CompiledWgsl = string | Com
 	 */
 	textures?: NoInfer<TextureValues<Wgsl>>;
 	/**
-	 * The scene inputs that the material's surface function reads. Today that is `'sceneDepth'`:
-	 * the WGSL calls `sceneDepth(uv)` or `sceneDistance(uv)`, and the engine binds the copy of the
-	 * opaque scene's depth. A material that declares it draws after that copy exists, so it reads
-	 * it in the transparent pass; a surface that draws earlier reads 0, the far plane. A material
-	 * that declares it samples at most six textures of its own, as every custom material does. Its
-	 * maps' group gives the copy a slot that those textures leave free, under WebGPU's limit of
-	 * sixteen sampled textures in the fragment stage. The engine checks that the declaration and
-	 * the WGSL agree.
+	 * The scene inputs that the material's surface function reads. Custom materials read
+	 * `'sceneDepth'` alone; the other scene inputs throw E1217. The WGSL calls `sceneDepth(uv)` or
+	 * `sceneDistance(uv)`, and the engine binds the copy of the opaque scene's depth. A material
+	 * that declares it draws after that copy exists, so it reads it in the transparent pass; a
+	 * surface that draws earlier reads 0, the far plane. A material that declares it samples at
+	 * most six textures of its own, as every custom material does. The copy binds in a group of its
+	 * own, so it takes none of the maps' slots, under WebGPU's limit of sixteen sampled textures in
+	 * the fragment stage. The engine checks that the declaration and the WGSL agree.
 	 */
 	sceneInputs?: readonly SceneInput[];
 	/**
@@ -3839,9 +3844,9 @@ const SCENE_INPUTS: readonly SceneInput[] = [
 
 /**
  * The most textures a material that reads the scene's depth takes: the 6 that the shader compiler
- * gives every custom material. Its maps' group leaves the last slot free in any case, so the frame
- * group's eight sampled textures, the maps' and the copy stay within the sixteen that WebGPU's
- * fragment stage allows.
+ * gives every custom material. The copy binds in a group of its own, so the frame group's eight
+ * sampled textures, the maps' and the copy stay within the sixteen that WebGPU's fragment stage
+ * allows.
  */
 const MAX_SCENE_DEPTH_TEXTURES = 6;
 
@@ -3872,7 +3877,7 @@ function checkSceneInputs(
 		if (input !== 'sceneDepth')
 			throw new EngineError(
 				'E1217',
-				`${call}() got the scene input '${input}', which custom materials do not read yet. Read the scene's depth with 'sceneDepth'. A full-screen effect from post.addFeatureEffect reads the scene's color, and no material or add-on reads the normals or the motion vectors.`,
+				`${call}() got the scene input '${input}', which custom materials do not read. Read the scene's depth with 'sceneDepth'. A full-screen effect from post.addFeatureEffect reads the scene's color, and no material or add-on reads the normals or the motion vectors.`,
 			);
 	}
 	const wantsDepth = seen.has('sceneDepth');

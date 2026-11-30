@@ -309,7 +309,8 @@ fn sh_irradiance(normal: vec3f, sh: array<vec3f, 9>) -> vec3f {
     return result;
 }
 
-/// A surface of glTF's metallic-roughness model at one point, set up for lighting.
+/// A surface of glTF's metallic-roughness model at one point, set up for lighting. The fields
+/// under `COAT_SHEEN` exist only in builds that light clear coat, sheen, iridescence or anisotropy.
 struct PbrMaterial {
     /// The base color, which metals reflect.
     base_color: vec3f,
@@ -333,9 +334,8 @@ struct PbrMaterial {
     /// The film's Fresnel term at the view angle, which takes the place of the surface's own where
     /// the iridescence applies.
     iridescence_fresnel: vec3f,
-    /// The film's reflectance at normal incidence over a dielectric surface, and over a metal's
-    /// base color. The surface reflects light from all directions with them where the iridescence
-    /// applies.
+    /// The film's reflectance at normal incidence over a dielectric surface. The surface reflects
+    /// light from all directions with it where the iridescence applies.
     iridescence_reflectance: vec3f,
     /// The film's reflectance at normal incidence over a metal's base color.
     iridescence_reflectance_metallic: vec3f,
@@ -344,9 +344,9 @@ struct PbrMaterial {
     anisotropy: f32,
     /// The squared GGX alpha of the lobe along the tangent, which grows with the anisotropy.
     alpha_t: f32,
-    /// The tangent and the bitangent of the surface, along which the anisotropy stretches the lobe.
+    /// The direction in the tangent plane along which the anisotropy stretches the lobe.
     anisotropy_t: vec3f,
-    /// The bitangent of that frame, across the stretched axis.
+    /// The direction at right angles to it.
     anisotropy_b: vec3f,
 #endif
 }

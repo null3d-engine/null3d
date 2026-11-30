@@ -79,31 +79,31 @@ Roughness and metalness.
 | `displacementBias` | A finite number | 0 | How far the displacement map moves every vertex, added to its height's share |
 | `aoMapIntensity` | 0 or more | 1 | How much the occlusion map darkens ambient light |
 | `lightMapIntensity` | 0 or more | 1 | The factor of the light map's light |
-| `lightMapOffset` | Two numbers | `[0, 0]` | Where the light map's texture coordinates start. It is fixed when the material is created |
-| `lightMapRepeat` | Two numbers | `[1, 1]` | How the light map's texture coordinates stretch. It is fixed when the material is created |
-| `lightMapDecode` | `srgb` or `rgbm` | `srgb` | How the engine reads the light map's texels. `rgbm` decodes Needle's light maps. It is fixed when the material is created |
+| `lightMapOffset` | Two numbers | `[0, 0]` | Where the light map's texture coordinates start. Needs a `lightMap`. It is fixed when the material is created |
+| `lightMapRepeat` | Two numbers | `[1, 1]` | How the light map's texture coordinates stretch. Needs a `lightMap`. It is fixed when the material is created |
+| `lightMapDecode` | `srgb` or `rgbm` | `srgb` | How the engine reads the light map's texels. `rgbm` decodes Needle's light maps; load that texture with `colorSpace: 'linear'`. Needs a `lightMap`. It is fixed when the material is created |
 | `ior` | 1 or more | 1.5 | The index of refraction of the non-metallic part. It sets how much light the surface reflects head on |
 | `specularIntensity` | 0 to 1 | 1 | The strength of the non-metallic part's specular reflection, at every angle |
 | `specularColor` | A [color](#color), or linear components of 0 or more | White | Tints the non-metallic part's specular reflection head on |
 | `envIntensity` | 0 or more | 1 | The factor of the scene environment's light on the surface. It multiplies the intensity that `scene.setEnvironment` gives |
 | `probeReflections` | `true` or `false` | `true` | Whether the surface takes the reflections and diffuse light of the scene's [reflection probes](../concepts/lighting.md#reflection-probes) where it lies in their boxes. `false` leaves it the environment's light alone. It is fixed when the material is created |
-| `transmission` | 0 to 1 | 0 | How much of the light behind the surface passes through it, for glass and clear water. See "Transmission" |
+| `transmission` | 0 to 1 | 0 | How much of the light behind the surface passes through it, for glass and clear water. See [Transmission](#transmission) |
 | `thickness` | 0 or more | 0 | The thickness of the volume under a surface that lets light through, in the mesh's own units |
 | `attenuationColor` | A [color](#color) | White | The color that white light takes inside the volume over `attenuationDistance` |
 | `attenuationDistance` | Above 0 | `Infinity` | The distance in world units over which light inside the volume takes `attenuationColor` |
-| `diffuseTransmission` | 0 to 1 | 0 | How much of the surface's diffuse light passes through to its other side, for leaves, petals and ears. See "Light through thin surfaces" |
+| `diffuseTransmission` | 0 to 1 | 0 | How much of the surface's diffuse light passes through to its other side, for leaves, petals and ears. See [Light through thin surfaces](#light-through-thin-surfaces) |
 | `diffuseTransmissionColor` | A [color](#color) | White | Tints the light that passes through to the other side |
-| `subsurfaceRadius` | 0 or more, in meters | 0 | How far light spreads under the surface, for skin, wax, jade and marble. See "Light under the surface" |
+| `subsurfaceRadius` | 0 or more, in meters | 0 | How far light spreads under the surface, for skin, wax, jade and marble. See [Light under the surface](#light-under-the-surface) |
 | `subsurfaceColor` | A [color](#color) | White | Each color channel's share of `subsurfaceRadius` |
-| `clearcoat` | 0 to 1 | 0 | How much of a thin, shiny coat covers the surface, as on car paint or varnish. See "Clear coat and sheen" |
+| `clearcoat` | 0 to 1 | 0 | How much of a thin, shiny coat covers the surface, as on car paint or varnish. See [Clear coat and sheen](#clear-coat-and-sheen) |
 | `clearcoatRoughness` | 0 to 1 | 0 | How rough the coat is |
 | `clearcoatNormalScale` | Two finite numbers | `[1, 1]` | How strongly the coat normal map bends the coat's normals along u and v |
 | `sheenColor` | A [color](#color) | Black | The color of the soft glow of cloth and velvet at grazing angles. Black gives none |
 | `sheenRoughness` | 0 to 1 | 1 | How wide the sheen spreads |
-| `iridescence` | 0 to 1 | 0 | How much a thin film above the surface tints its reflection, as on a soap bubble or a beetle's shell. See "Iridescence and anisotropy" |
+| `iridescence` | 0 to 1 | 0 | How much a thin film above the surface tints its reflection, as on a soap bubble or a beetle's shell. See [Iridescence and anisotropy](#iridescence-and-anisotropy) |
 | `iridescenceIor` | 1 or more | 1.3 | The thin film's index of refraction |
 | `iridescenceThicknessRange` | Two thicknesses in nanometers | `[100, 400]` | The film's thinnest and thickest parts, which its map mixes between |
-| `anisotropy` | 0 to 1 | 0 | How far the specular reflection stretches along one direction, as on brushed metal. See "Iridescence and anisotropy" |
+| `anisotropy` | 0 to 1 | 0 | How far the specular reflection stretches along one direction, as on brushed metal. See [Iridescence and anisotropy](#iridescence-and-anisotropy) |
 | `anisotropyRotation` | Radians | 0 | The direction along which the reflection stretches |
 | `uvTransform` | An offset, a repeat and a rotation | None | Where every map sits on the texture coordinates |
 | `mapUvTransforms` | A transform for a map, by the map's option name | None | Where one map sits, where it differs from the others |
@@ -167,7 +167,7 @@ After the camera's view draws its opaque objects, the engine copies their colors
 - The volume is a model, not a ray through the real shape. A ball with `thickness` set to its diameter looks right through its middle.
 - With `dispersion`, light follows three rays, one per color, each bent by a slightly different index of refraction. Red takes the lowest index. Each color keeps the light that its own ray reaches, so a gem's edges separate white light into colors.
 - `thickness` is in the mesh's own units, and the object's scale multiplies it.
-- Such a surface takes the `opaque`, `mask` or `blend` alpha mode. A mask decides which pixels draw, and the light from behind fills the pixels that remain. `hash` throws E1217.
+- Such a surface takes the `opaque`, `mask` or `blend` alpha mode. A mask decides which pixels draw, and the light from behind fills the pixels that remain. `hash` throws [E1217](../errors/E1217.md).
 - Views other than the camera's, such as [scene passes](render.md#scene-passes) and [reflection passes](render.md#reflection-passes), have no copy. There the surface shows the environment's light along the bent ray.
 - A material with `transmissionMap` or `thicknessMap` may also give the specular maps, except for the pairs in [Texture maps](#texture-maps).
 - A layered material keeps the two maps beside a clear coat, a sheen, iridescence or anisotropy, except for the pairs in [Texture maps](#texture-maps).
@@ -177,7 +177,7 @@ Nothing runs until the first surface that lets light through draws. To load its 
 <details>
 <summary>Technical details: what transmission costs</summary>
 
-Then each frame copies the camera's opaque colors once and makes the blurred copies. The camera's opaque and see-through objects then draw in two render passes instead of one. A material with `dispersion` samples the copy three times, once for each color; a material without it samples the copy once.
+Then each frame copies the camera's opaque colors once and makes the blurred copies. The copy's target has the render size and a full chain of smaller levels, which adds about a third to its first level. It takes 8 bytes per pixel on the HDR path and 4 on the 8-bit path. The camera's opaque and see-through objects then draw in two render passes instead of one. A material with `dispersion` samples the copy three times, once for each color; a material without it samples the copy once.
 
 </details>
 
@@ -213,7 +213,7 @@ through therefore sits near a third: 0.25 to 0.45. Its gloss is a dielectric's, 
 at normal incidence of about 0.03 to 0.04 and a perceptual roughness of 0.35 to 0.6.
 
 Give a leaf material values from these ranges. Petals and paper are
-thinner than leaves and let more through, so the translucency demo keeps its petals at 0.7 and its
+thinner than leaves and let more through, so the [translucency demo](https://github.com/null3d-engine/null3d/tree/main/examples/translucency) keeps its petals at 0.7 and its
 paper lantern at 0.85; the measured range is for leaves.
 
 Give `diffuseTransmission` when you create the material, even as 0, to change it later with `set`. The option picks the shaders that light the back. A material created without it lets no light through to its other side.
@@ -222,8 +222,8 @@ Give `diffuseTransmission` when you create the material, even as 0, to change it
 - The sun, the lamps, the ambient and hemisphere lights and the scene's environment all shine through from the surface's far side.
 - Thin surfaces such as leaves and paper usually draw both faces, so give them `doubleSided`. A closed mesh, such as an ear or a candle, lets the light through the face that the light reaches. Give it a `thickness` with `attenuationColor` and `attenuationDistance` to tint the light by how deep it goes.
 - A surface with both `transmission` and `diffuseTransmission` lets light through by transmission alone.
-- `diffuseTransmissionMap` and `diffuseTransmissionColorMap` vary the two values across the surface. They take the places of the specular maps, which such a material does not take. See "Texture maps".
-- A material with a clear coat, a sheen, iridescence or anisotropy, or with the `weighted` blending, takes no `diffuseTransmission`. Development builds throw E1217 for it. A glTF file's layers win over its diffuse transmission.
+- `diffuseTransmissionMap` and `diffuseTransmissionColorMap` vary the two values across the surface. They take the places of the specular maps, which such a material does not take. See [Texture maps](#texture-maps).
+- A material with a clear coat, a sheen, iridescence or anisotropy, or with the `weighted` blending, takes no `diffuseTransmission`. Development builds throw [E1217](../errors/E1217.md) for it. A glTF file's layers win over its diffuse transmission.
 
 Nothing runs while no material has `diffuseTransmission`. To load its shaders before the first frame, list `'translucency'` in `createEngine`'s `preload` option.
 
@@ -263,7 +263,7 @@ Give `subsurfaceRadius` when you create the material, even as 0, to change it la
 
 - The blur draws on the High and Ultra quality presets, where the quality setting `subsurfaceSamples` gives it 17 or 25 taps. Low and Medium give it 0. So do WebGL2 and WebGPU's compatibility mode, which run Medium at most. There the material draws as without a radius. `quality.set({ subsurfaceSamples: 11 })` turns it on wherever the engine draws HDR color.
 - It draws on the HDR path only. Compatibility mode with MSAA starts on the 8-bit path. A `subsurfaceSamples` setting above 0 that the page or the sketch gives moves it to HDR color with FXAA, as bloom does. A preset's taps alone do not move it. `engine.capabilities.hdr` says which path the engine started on.
-- Materials that blend or let light through by `transmission`, custom materials and instance batches take no blur. Development builds throw E1217 for `subsurfaceRadius` on `materials.shader`.
+- Materials that blend or let light through by `transmission`, custom materials and instance batches take no blur. Development builds throw [E1217](../errors/E1217.md) for `subsurfaceRadius` on `materials.shader`.
 - A blur narrower than a pixel draws nothing, so distant objects cost nothing more.
 - The glTF loader reads the draft `KHR_materials_volume_scatter`: each channel spreads `attenuationDistance` times its `multiscatterColor`. See [Assets](assets.md).
 
@@ -322,7 +322,7 @@ Give any of these values, or a layer map, when you create the material, to chang
 | `sheenColorMap` | RGB, sRGB | Multiplies `sheenColor` |
 | `sheenRoughnessMap` | A | Multiplies `sheenRoughness` |
 
-The layers' maps take the places of the light map and the specular maps. So a material with a clear coat, a sheen, iridescence or anisotropy takes no `lightMap`, `specularIntensityMap` or `specularColorMap`, and no `diffuseTransmission`. Development builds throw E1217 for them, and production builds draw the material without them. Its `specularIntensity` and `specularColor` values still apply.
+The layers' maps take the places of the light map and the specular maps. So a material with a clear coat, a sheen, iridescence or anisotropy takes no `lightMap`, `specularIntensityMap` or `specularColorMap`, and no `diffuseTransmission`. Development builds throw [E1217](../errors/E1217.md) for them, and production builds draw the material without them. Its `specularIntensity` and `specularColor` values still apply.
 
 Give `clearcoatMap` and `clearcoatRoughnessMap` as one texture, with the coat in red and its roughness in green, and `sheenColorMap` and `sheenRoughnessMap` as one texture, with the roughness in alpha. glTF packs them this way, and two textures for a pair throw E1217. An sRGB texture keeps its alpha linear, so one sRGB texture holds the sheen's color and roughness.
 
@@ -385,7 +385,7 @@ Give any of these values, or a map, when you create the material, to change the 
 | `iridescenceThicknessMap` | G, linear | Mixes `iridescenceThicknessRange` between its two values |
 | `anisotropyMap` | RG direction, B strength, linear | Red and green give the direction in the tangent plane, and blue multiplies `anisotropy` |
 
-A material with these maps takes no `lightMap` and no specular maps, since the maps take their places. A material takes the maps of a clear coat and a sheen, or the maps of iridescence and the anisotropy: the coat's and the sheen's maps fill every place. Development builds throw E1217 for a material that asks for both families.
+A material with these maps takes no `lightMap` and no specular maps, since the maps take their places. A material takes the maps of a clear coat and a sheen, or the maps of iridescence and the anisotropy: the coat's and the sheen's maps fill every place. Development builds throw [E1217](../errors/E1217.md) for a material that asks for both families.
 
 Production builds keep the coat's and the sheen's maps and draw the others' values alone. The glTF loader keeps the coat's and the sheen's maps and notes the others. A material with `transmission` keeps its `transmissionMap` and `thicknessMap` beside these maps, except for the pairs in [Texture maps](#texture-maps).
 
@@ -430,13 +430,16 @@ scene.createMesh({ mesh: box, material: cracks, position: [0, 1.5, -2], scale: [
 
 The box's z axis is the decal's direction: it points out of the surfaces that the decal marks. The maps lie across the box's x and y sides, with u along x and v along y. The box's z size sets how far into and out of a surface the decal reaches, so a deep box marks a bumpy or curved surface all over.
 
-A decal takes the standard material's values and maps. They light it as they light any surface, at the place where the decal lies:
+A decal takes the standard material's values and maps. The table below lists every value a decal draws. A decal ignores the material layers: clear coat, sheen, iridescence and anisotropy. It ignores the light map, the reflection probes, the light through the surface, the subsurface and the relief maps. They light it as they light any surface, at the place where the decal lies:
 
 | Values | What they do |
 | --- | --- |
 | `map`, `color`, `opacity` | The decal's color. The map's alpha times the opacity sets how much of the decal covers the surface |
 | `metalnessRoughnessMap`, `metalness`, `roughness` | How the decal reflects light. A puddle is smooth, and scorch is rough |
 | `normalMap`, `normalScale` | Bumps of the decal, such as the edges of a crack or the grain of moss |
+| `specularIntensity`, `specularColor`, `specularIntensityMap`, `specularColorMap`, `ior` | The strength, color and dielectric reflectance of the decal's specular reflection, and the maps |
+| `envIntensity` | The factor of the scene environment's light on the decal |
+| `uvTransform`, `mapUvTransforms` | Where the decal's maps sit on the texture coordinates |
 | `aoMap`, `aoMapIntensity`, `emissive`, `emissiveMap`, `emissiveIntensity` | Occlusion and light of the decal's own, such as glowing paint |
 | `angleFade` | The angles from the decal's direction at which it starts to fade and past which it shows nothing, in radians. Two angles from 0 to π, the first no larger than the second. The default, 60 and 80 degrees, keeps a decal on the ground from smearing up a wall |
 | `edgeFade` | The share of the box's depth, from 0 to 1, over which the decal fades toward each end along z. The default is 0.2 |
@@ -445,7 +448,7 @@ A batch of boxes with one decal material draws in one draw. With `colors: true`,
 
 ### Objects that show no decals
 
-`scene.setDecalLayers(mask)` sets the layers whose objects decals mark. An object that is also on a layer outside the mask shows no decals, so a character on a layer of its own walks through mud and puddles clean.
+`scene.setDecalLayers(mask)` sets the layers whose objects decals mark. By default, decals mark every layer. An object that is also on a layer outside the mask shows no decals, so a character on a layer of its own walks through mud and puddles clean.
 
 ```ts
 const PEOPLE = 1 << 1;
@@ -500,8 +503,8 @@ const brick = materials.standard({
 | `map` | Both | RGBA, sRGB | Multiplies `color`, and its alpha multiplies `opacity` |
 | `metalnessRoughnessMap` | Standard | G and B, linear | Green multiplies `roughness`, and blue multiplies `metalness`, as glTF packs them |
 | `normalMap` | Standard | RGB, linear | Bends normals in tangent space, scaled by `normalScale` |
-| `bumpMap` | Standard | R, linear | Bends normals by the change of its heights, scaled by `bumpScale`. See "Relief" |
-| `displacementMap` | Standard | R, linear | Moves each vertex along its normal, by `displacementScale` and `displacementBias`. See "Relief" |
+| `bumpMap` | Standard | R, linear | Bends normals by the change of its heights, scaled by `bumpScale`. See [Relief](#relief) |
+| `displacementMap` | Standard | R, linear | Moves each vertex along its normal, by `displacementScale` and `displacementBias`. See [Relief](#relief) |
 | `aoMap` | Standard | R, linear | Darkens ambient light, by `aoMapIntensity` |
 | `emissiveMap` | Standard | RGB, sRGB | Multiplies `emissive` times `emissiveIntensity` |
 | `lightMap` | Standard | RGB | Adds baked light to the ambient light, times `lightMapIntensity` |
@@ -512,12 +515,12 @@ const brick = materials.standard({
 | `diffuseTransmissionColorMap` | Standard with `diffuseTransmission` | RGB, sRGB | Multiplies `diffuseTransmissionColor` |
 | `transmissionMap` | Standard with `transmission` | R, linear | Its red multiplies `transmission`, sampling the specular intensity slot's texture array at a layer of its own |
 | `thicknessMap` | Standard with `transmission` | G, linear | Its green multiplies `thickness`, sampling the specular color slot's texture array at a layer of its own |
-| `clearcoatMap`, `clearcoatRoughnessMap`, `clearcoatNormalMap`, `sheenColorMap`, `sheenRoughnessMap` | Standard | See "Maps of the layers" | The maps of the clear coat and the sheen, in place of the light map and the specular maps |
-| `iridescenceMap`, `iridescenceThicknessMap`, `anisotropyMap` | Standard | See "Maps of iridescence and anisotropy" | The maps of the thin film and the stretched lobe, in the same places |
+| `clearcoatMap`, `clearcoatRoughnessMap`, `clearcoatNormalMap`, `sheenColorMap`, `sheenRoughnessMap` | Standard | See [Maps of the layers](#maps-of-the-layers) | The maps of the clear coat and the sheen, in place of the light map and the specular maps |
+| `iridescenceMap`, `iridescenceThicknessMap`, `anisotropyMap` | Standard | See [Maps of iridescence and anisotropy](#maps-of-iridescence-and-anisotropy) | The maps of the thin film and the stretched lobe, in the same places |
 
-A material with `diffuseTransmission` takes the two diffuse transmission maps in the places of the specular maps, and takes no specular maps. A material without it, or with a clear coat, a sheen, iridescence or anisotropy, takes no diffuse transmission maps. Development builds throw E1217 for either.
+A material with `diffuseTransmission` takes the two diffuse transmission maps in the places of the specular maps, and takes no specular maps. A material without it, or with a clear coat, a sheen, iridescence or anisotropy, takes no diffuse transmission maps. Development builds throw [E1217](../errors/E1217.md) for either.
 
-A material with `transmission` may take `transmissionMap` and `thicknessMap` beside the specular maps or the layers' maps, except for a few pairs that share a texture array. Development builds throw E1217 for those pairs, and for the two maps without `transmission`.
+A material with `transmission` may take `transmissionMap` and `thicknessMap` beside the specular maps or the layers' maps, except for a few pairs that share a texture array. The pairs that clash are `transmissionMap` with `clearcoatNormalMap` or `iridescenceThicknessMap`, and `thicknessMap` with `specularColorMap`, a sheen map or `anisotropyMap`. Two maps of one slot draw together only when their images have one size and format. Development builds throw E1217 for those pairs, and for the two maps without `transmission`.
 
 <details>
 <summary>Technical details: which maps share a texture array</summary>
@@ -526,8 +529,6 @@ A material with `transmission` may take `transmissionMap` and `thicknessMap` bes
 | --- | --- | --- |
 | Specular intensity | `specularIntensityMap`, `transmissionMap`, `clearcoatNormalMap`, `iridescenceThicknessMap` | `transmissionMap` with `clearcoatNormalMap` or `iridescenceThicknessMap` |
 | Specular color | `specularColorMap`, `thicknessMap`, `sheenColorMap`, `sheenRoughnessMap`, `anisotropyMap` | `thicknessMap` with `specularColorMap` (sRGB and linear never share an array), or with a sheen map or `anisotropyMap` |
-
-Two maps of one slot draw together only when their images have one size and format.
 
 </details>
 
@@ -583,7 +584,7 @@ A displacement map changes the shape itself, so its silhouette and its shadows m
 - Shadows and the depth prepass follow the moved vertices. Culling grows each object's bounds by the farthest that the material has moved a vertex, so no `setBounds` call is needed.
 - Raycasts, outlines and debug views see the mesh before it moves.
 
-`parallax` adds the detail that the vertices cannot hold, such as the joints between bricks or cobbles. Silhouettes and shadows keep the vertices' shape. It takes only opaque and masked surfaces: the `blend` alpha mode and `transmission` with `parallax` throw E1217. The quality preset's `parallax` setting turns it off on Low, where such materials draw with their displacement alone.
+`parallax` adds the detail that the vertices cannot hold, such as the joints between bricks or cobbles. Silhouettes and shadows keep the vertices' shape. It needs a `displacementMap`, and takes only opaque and masked surfaces. The `blend` alpha mode, `transmission` and `diffuseTransmission` with it throw [E1217](../errors/E1217.md). The quality preset's `parallax` setting turns it off on Low, where such materials draw with their displacement alone.
 
 A page without relief pays nothing for it. The first material with a bump map loads the shader builds of bump maps, and the first with a displacement map those of displacement and parallax. To load them before the first frame instead, list `'bump'` and `'displacement'` in `createEngine`'s `preload` option.
 
@@ -595,11 +596,11 @@ A page without relief pays nothing for it. The first material with a bump map lo
 
 ## Color
 
-`color`, `emissive` and `specularColor` take an sRGB color. That is a hex string such as `'#4a8cff'` or `'#48f'`, a number such as `0x4a8cff`, or three linear components from 0 to 1. The engine converts the color to linear once, when the call receives it. Any other value, such as the name `'red'`, throws E1204. The linear components of `specularColor` may also exceed 1, as glTF allows.
+`color`, `emissive` and `specularColor` take an sRGB color. That is a hex string such as `'#4a8cff'` or `'#48f'`, a number such as `0x4a8cff`, or three linear components from 0 to 1. The engine converts the color to linear once, when the call receives it. Any other value, such as the name `'red'`, throws [E1204](../errors/E1204.md). The linear components of `specularColor` may also exceed 1, as glTF allows.
 
 ## Changing a material
 
-`set(options)` changes a material's values at any time, and every object that uses the material changes with it. It changes only the options that you pass. The others keep their values, so `set({ roughness: 0.5 })` keeps the color. A standard material's `set` takes every value in the table above, and an unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`.
+`set(options)` changes a material's values at any time, and every object that uses the material changes with it. It changes only the options that you pass. The others keep their values, so `set({ roughness: 0.5 })` keeps the color. A standard material's `set` takes every value in the table above but the four that it marks as fixed when the material is created. An unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`.
 
 `set` is for setup, and for several values at once. Change the values that a frame changes with `setUniform(name, value)`, which allocates nothing: `material.setUniform('roughness', 0.5 + 0.1 * Math.sin(t))`. On a standard material it takes these numbers: `opacity`, `alphaCutoff`, `metalness`, `roughness`, `emissiveIntensity`, `aoMapIntensity`, `lightMapIntensity`, `specularIntensity`, `envIntensity`, `transmission`, `thickness`, `dispersion`, `diffuseTransmission`, `subsurfaceRadius`, `clearcoat`, `clearcoatRoughness`, `sheenRoughness`, `iridescence`, `iridescenceIor`, `anisotropy`, `anisotropyRotation` and, on a decal, `edgeFade`. It also takes these colors: `color`, `emissive`, `specularColor`, `attenuationColor` and `sheenColor`.
 
@@ -629,24 +630,24 @@ These options are fixed when you create the material. Most of them choose the ma
 | `doubleSided` | Both | false | Draws both faces of each triangle. A back face lights as if it faced the camera |
 | `vertexColors` | Both | false | Multiplies the base color by the mesh's vertex colors, on meshes that have them. [Geometry](geometry.md) makes meshes with colors |
 | `flatShading` | Standard | false | Lights each triangle with the normal of its face, so the mesh looks faceted |
-| `alphaMode` | Both | `'opaque'` | How the material uses its alpha: `'opaque'`, `'mask'`, `'hash'` or `'blend'`. See "Alpha modes" |
-| `alphaToCoverage` | Both | true | With the `mask` alpha mode, smooths the cut edges with MSAA. `false` gives hard cut edges. See "Alpha to coverage" |
-| `blending` | Both | `'normal'` | With the `blend` alpha mode, how the surface meets what lies behind it: `'normal'`, `'additive'`, `'multiply'` or `'weighted'`. See "Blending" |
+| `alphaMode` | Both | `'opaque'` | How the material uses its alpha: `'opaque'`, `'mask'`, `'hash'` or `'blend'`. See [Alpha modes](#alpha-modes) |
+| `alphaToCoverage` | Both | true | With the `mask` alpha mode, smooths the cut edges with MSAA. `false` gives hard cut edges. See [Alpha to coverage](#alpha-to-coverage) |
+| `blending` | Both | `'normal'` | With the `blend` alpha mode, how the surface meets what lies behind it: `'normal'`, `'additive'`, `'multiply'` or `'weighted'`. See [Blending](#blending) |
 | `depthWrite` | Both | true | False writes no depth, so the surface hides nothing that draws after it |
 | `depthTest` | Both | true | False draws the surface whatever lies in front of it. It then writes no depth either |
-| `colorWrite` | Both | true | False writes no color, so the surface shows nothing itself and hides what lies behind it. See "Invisible surfaces that hide" |
-| `depthBias` | Both | No bias | Moves the surface's depth before the depth test. See "Depth bias" |
-| `forceSinglePass` | Both | false | With the `blend` alpha mode and `doubleSided`, draws both faces in one draw. See "Double-sided blended surfaces" |
-| `transmission` | Standard | None | Given at all, even as 0, lets light through the surface, and `set` can then change its value. See "Transmission" |
-| `diffuseTransmission` | Standard | None | Given at all, even as 0, lets light through to the surface's other side, and `set` can then change its value. See "Light through thin surfaces" |
-| `subsurfaceRadius` | Standard | None | Given at all, even as 0, spreads the surface's light under it, and `set` can then change its value. See "Light under the surface" |
-| The layer values and maps | Standard | None | Any of them gives the material its layers above the surface, even a coat of 0, and `set` can then change their values. See "Clear coat and sheen" and "Iridescence and anisotropy" |
+| `colorWrite` | Both | true | False writes no color, so the surface shows nothing itself and hides what lies behind it. See [Invisible surfaces that hide](#invisible-surfaces-that-hide) |
+| `depthBias` | Both | No bias | Moves the surface's depth before the depth test. See [Depth bias](#depth-bias) |
+| `forceSinglePass` | Both | false | With the `blend` alpha mode and `doubleSided`, draws both faces in one draw. See [Double-sided blended surfaces](#double-sided-blended-surfaces) |
+| `transmission` | Standard | None | Given at all, even as 0, lets light through the surface, and `set` can then change its value. See [Transmission](#transmission) |
+| `diffuseTransmission` | Standard | None | Given at all, even as 0, lets light through to the surface's other side, and `set` can then change its value. See [Light through thin surfaces](#light-through-thin-surfaces) |
+| `subsurfaceRadius` | Standard | None | Given at all, even as 0, spreads the surface's light under it, and `set` can then change its value. See [Light under the surface](#light-under-the-surface) |
+| The layer values and maps | Standard | None | Any of them gives the material its layers above the surface, even a coat of 0, and `set` can then change their values. See [Clear coat and sheen](#clear-coat-and-sheen) and [Iridescence and anisotropy](#iridescence-and-anisotropy) |
 | `fog` | Both | true | Takes the scene's fog. With `false`, the material keeps its color at every distance. [Scene](scene.md#fog) sets the fog |
 | `toneMapped` | Both | true | With `false`, the tone curve leaves the color alone, so it shows as the display shows it. The exposure still scales it, so it shows brighter than the same color tone mapped. On the HDR path a blended surface keeps the curve. [Color management](../concepts/color-management.md#materials-that-keep-their-display-color) explains each path |
 | `contactShadows` | Standard | true | Takes the main directional light's contact shadows. With `false`, the surface takes none and keeps the shadow map's shadows. Use it on grass, leaf cards and other thin surfaces that crowd together or sway, where contact shadows make them dark and grainy and flicker as they move. [Shadows](../concepts/shadows.md#grass-and-other-thin-surfaces) explains why |
-| `wireframe` | Both | false | Draws the edges of each triangle as lines one pixel wide, with the material's own shading. See "Wireframe" |
-| `parallax` | Standard | false | With a `displacementMap`, adds parallax occlusion mapping. See "Relief" |
-| `sceneInputs` | Custom | None | The scene inputs that the material's WGSL reads, which fix its shader. `['sceneDepth']` binds the copy of the opaque scene's depth. See "The scene behind a surface" |
+| `wireframe` | Both | false | Draws the edges of each triangle as lines one pixel wide, with the material's own shading. See [Wireframe](#wireframe) |
+| `parallax` | Standard | false | With a `displacementMap`, adds parallax occlusion mapping. See [Relief](#relief) |
+| `sceneInputs` | Custom | None | The scene inputs that the material's WGSL reads, which fix its shader. `['sceneDepth']` binds the copy of the opaque scene's depth. See [The scene behind a surface](#the-scene-behind-a-surface) |
 
 A material with `vertexColors` draws a mesh without colors in its base color alone. The kind of material, standard or unlit, is fixed too.
 
@@ -692,7 +693,7 @@ This is the best technique for cut-out shapes, so it is the default, as in Filam
 
 The first such material loads the shader builds of alpha to coverage, and the first hashed material those of the hash. To load them before the first frame instead, list `'coverage'` and `'hash'` in `createEngine`'s `preload` option.
 
-A [custom material](materials.md#custom-materials) takes both, but only where its WGSL sets or reads the surface's `alpha`. Such a material's shadow caster and motion build run that alpha too, so its shadow and its motion keep the mask's holes. WGSL that never names the alpha throws E1217 for `alphaToCoverage` and for the `hash` mode, and it casts its mesh's whole shape.
+A [custom material](materials.md#custom-materials) takes both, but only where its WGSL sets or reads the surface's `alpha`. Such a material's shadow caster and motion build run that alpha too, so its shadow and its motion keep the mask's holes. WGSL that never names the alpha throws [E1217](../errors/E1217.md) for `alphaToCoverage` and for the `hash` mode, and it casts its mesh's whole shape.
 
 ```ts
 // sketch.ts: grass cards whose cut edges MSAA smooths, and a fence with hard pixel edges.
@@ -764,7 +765,7 @@ const glass = materials.standard({ color: '#a8d8ff', opacity: 0.3, roughness: 0.
 - A weighted surface writes no depth, and both faces of a double-sided one draw in one draw.
 - The layer draws at one sample per pixel, so MSAA does not smooth the edges of weighted surfaces. Soft surfaces, such as smoke, look the same. FXAA smooths the edges as it smooths the rest.
 - Views other than the camera's, such as [scene passes](render.md#scene-passes) and [reflection passes](render.md#reflection-passes), draw weighted surfaces farthest first, as `'normal'` ones. So do WebGL2 devices that cannot draw into 16-bit float targets, and frames before the layer's shaders have loaded.
-- Materials with `transmission`, custom materials and lines do not take the `weighted` blending. They throw E1217.
+- Materials with `transmission`, custom materials and lines do not take the `weighted` blending. They throw [E1217](../errors/E1217.md).
 
 The layer costs nothing until the first weighted surface draws. To load its shaders before the first frame, list `'weighted'` in `createEngine`'s `preload` option.
 
@@ -791,6 +792,8 @@ const engine = await createEngine({ canvas, sketch, momentTransparency: true });
 - The layer draws at one sample per pixel, so MSAA does not smooth its surfaces' edges. SMAA 1x smooths them under the share that the layer covers, and the opaque edges keep MSAA's samples.
 - It costs more than the weighted blending: two draws of the surfaces, 16 bytes per pixel written a frame at the render size, one more full-screen pass, and SMAA's three steps. It is off on every preset, and [Quality presets](../concepts/quality-presets.md#moment-transparency) gives its cost.
 - A page without the setting sorts its blended surfaces in the transparent pass. Views other than the camera's, and devices that cannot draw into 16-bit float targets, draw blended surfaces farthest first, as `'normal'` ones.
+
+The layer's shaders load with its first blended surface. To load them before the first frame, list `'moment'` in `createEngine`'s `preload` option.
 
 ## Depth bias
 
@@ -873,8 +876,8 @@ A texture samples as white until its image is on the GPU.
 - A material made with `alphaMode: 'mask'` draws nothing where the surface function's `alpha` is below `alphaCutoff`.
 - Materials made from the same WGSL share one shader. Each one has its own uniforms.
 - A mesh needs texture coordinates to draw with a custom material.
-- WGSL as plain text, which the plugin did not compile, throws E1215. So does a whole shader that is not a [full shader](../guides/custom-shaders.md#full-shaders) of a material.
-- A uniform or a texture that the WGSL does not declare, or a value of the wrong kind, throws E1216.
+- WGSL as plain text, which the plugin did not compile, throws [E1215](../errors/E1215.md). So does a whole shader that is not a [full shader](../guides/custom-shaders.md#full-shaders) of a material.
+- A uniform or a texture that the WGSL does not declare, or a value of the wrong kind, throws [E1216](../errors/E1216.md).
 
 ### The scene behind a surface
 
@@ -924,8 +927,8 @@ const sheet = materials.shader({
 - A surface in the opaque pass reads 0, the far plane, because the copy comes later. A surface in a scene pass or a reflection pass reads 0 too, because its view makes no copy.
 - The copy is made while a material that declares the input draws, whatever the quality preset says. It costs one full-screen pass and one texture of four bytes for each pixel.
 - On WebGL2 the copy holds the depth that the device stores. Where the device draws `reversed-gl` depth, `sceneDistance` is less precise. The engine draws `reversed` depth where the browser has `EXT_clip_control`.
-- A material that reads the scene's depth samples up to 6 textures of its own, as every custom material does. The copy of the depth takes a slot of its maps' group that those textures leave free. So the fragment stage stays under WebGPU's limit of 16 sampled textures.
-- The declaration and the WGSL must agree. Development builds throw E1217 for a declaration that the WGSL never uses, and for WGSL that reads the depth without the declaration. They throw it too for a scene input that custom materials do not read.
+- A material that reads the scene's depth samples up to 6 textures of its own, as every custom material does. The copy of the depth binds in a group of its own, so it takes none of their slots. The fragment stage then stays under WebGPU's limit of 16 sampled textures.
+- The declaration and the WGSL must agree. Development builds throw [E1217](../errors/E1217.md) for a declaration that the WGSL never uses, and for WGSL that reads the depth without the declaration. They throw it too for a scene input that custom materials do not read.
 
 [Surface functions](../shaders/surface-functions.md#the-scenes-depth) shows the helpers among the WGSL.
 
@@ -956,11 +959,11 @@ A material with a vertex offset moves its shadows too: its casters draw with the
 
 An offset that fades out with distance, such as wind, declares `swayDistance`: the distance from the camera out to which the offset moves. The material's WGSL fades its offset to nothing by that distance, and the engine counts a caster of the material as moving only while its bounding sphere reaches within it. A plant past the distance stands still, so a far shadow cascade that only its sway reached keeps the layer it holds. Leave it out for an offset that moves at every distance.
 
-A masked custom material cuts its shadow at its cutoff only when its WGSL declares `fn coverage(input: SurfaceInput) -> f32`. The function returns the opacity of the point, and the engine calls it in the material's shadow caster builds, so a card casts the shape of the object it shows rather than its whole quad. A material that declares neither a coverage function nor a surface alpha casts its mesh's whole shape, whatever its mask.
+A masked custom material cuts its shadow at its cutoff where its WGSL sets or reads the surface's alpha, or declares `fn coverage(input: SurfaceInput) -> f32`. The function returns the opacity of the point, and the engine calls it in the material's shadow caster builds, so a card casts the shape of the object it shows rather than its whole quad. A material that declares neither a coverage function nor a surface alpha casts its mesh's whole shape, whatever its mask.
 
 WGSL that declares a vertex offset, a coverage function or the surface's alpha gets the caster builds; a material with none casts through the engine's own depth template. A flat caster draws both faces, or it casts nothing: the shadow pass culls the front faces of single-sided geometry, so a single-sided quad is culled whole. Give a material whose caster is flat geometry `doubleSided: true`.
 
-The caster tests the coverage under the material's `alphaCutoff`, so it needs the `mask` alpha mode: a development build refuses a coverage function on a material that is not masked, because its caster would drop no texel and cast the whole shape.
+The caster tests the coverage under the material's `alphaCutoff`, so it takes the `mask` alpha mode, or the `blend` mode with an `alphaCutoff`. A development build refuses a coverage function on a material with neither, because its caster would drop no texel and cast the whole shape.
 
 A surface function can move where the sun's shadow lookup reads by setting `s.shadowOffset`, a position in world space relative to the surface. A stand-in card sets it to the surface that its stored depth shows, so its own cast does not fall on it. [Surface functions](../shaders/surface-functions.md#shadows) shows the WGSL.
 
@@ -972,13 +975,13 @@ A custom material can reflect a [reflection pass](render.md#reflection-passes). 
 
 When a factory or `set` gets a value that the tables above do not allow, development builds throw an error:
 
-- A value outside its range in the Standard values or Decals table throws E1108. So does a number in `uvTransform` or `mapUvTransforms` that is not finite.
-- An `alphaMode` or `blending` that the engine does not know throws E1217. So does the `weighted` blending on a custom material or on a material with `transmission`.
-- A depth bias that is not a finite number throws E1203.
+- A value outside its range in the Standard values or Decals table throws [E1108](../errors/E1108.md). So does a number in `uvTransform` or `mapUvTransforms` that is not finite.
+- An `alphaMode` or `blending` that the engine does not know throws [E1217](../errors/E1217.md). So does a `lightMapOffset`, `lightMapRepeat` or `lightMapDecode` without a `lightMap`, and the `weighted` blending on a custom material or on a material with `transmission`.
+- A depth bias that is not a finite number throws [E1203](../errors/E1203.md).
 
 ## Limits
 
-One engine holds up to 1,024 materials at once. One more throws E1501. A material lasts until `destroy`, or as long as the engine. Create materials once in the setup and share them, and never create one per object or per frame.
+One engine holds up to 1,024 materials at once. One more throws [E1501](../errors/E1501.md). A material lasts until `destroy`, or as long as the engine. Create materials once in the setup and share them, and never create one per object or per frame.
 
 ## Related pages
 

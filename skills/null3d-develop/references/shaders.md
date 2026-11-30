@@ -451,7 +451,7 @@ These rules come from the capabilities browsers report; `shaders/wgsl-rules` lis
 #import null3d::color::{srgb_to_linear}
 ```
 
-The build resolves imports before translating, and adds only the functions the shader calls. Names are snake_case, as in WGSL. `shaders/library` lists every function with its signature. The modules:
+The build resolves imports before translating, and adds only the functions the shader calls. Names are snake_case, as in WGSL. `shaders/library` lists every function of these modules with its signature. The modules:
 
 - `null3d::math`: constants such as `PI`, `modulo` with GLSL's sign rule, `remap` and rotations.
 - `null3d::noise`: integer hashes, `random`, and value, Perlin, simplex, Worley and fractal noise. Each noise has a 2D and a 3D form, such as `simplex2` and `fbm3(p, octaves)`. The hashes give the same bits on every GPU, so a pattern looks the same everywhere.
@@ -461,6 +461,8 @@ The build resolves imports before translating, and adds only the functions the s
 - `null3d::vertex`: instance transforms, `transform_normal` for uneven scale, and `to_clip`.
 - `null3d::depth`: `linear_depth` and the view-z conversions for the engine's reversed depth, which hold on both GPU paths. `toward_camera` gives the direction from a view-space position to the camera, for a perspective or an orthographic camera.
 - `null3d::sdf`: signed distances of shapes, and ways to combine them.
+
+A full shader also imports `null3d::builtins` and `null3d::mesh`; section 5 gives their calls.
 
 Importing a module whole reserves its name. After `#import null3d::color`, no variable, parameter or field can be called `color`. Import items by name, as above, to keep the name free.
 

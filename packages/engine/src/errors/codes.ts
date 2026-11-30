@@ -50,7 +50,7 @@ const DOCS = {
 	E1102: {
 		title: 'Too many objects',
 		cause:
-			'The scene, the table of instance batches or the queue of changes for the next frame is full. The message names which one, and how many it holds.',
+			'The scene, the table of instance batches, the morph weight table or the queue of changes for the next frame is full. The message names which one, and how many it holds.',
 		example: 'E1102: createMesh() failed: the scene already holds 1048575 objects.',
 	},
 	E1103: {
@@ -152,7 +152,7 @@ const DOCS = {
 			'A call that builds or updates a mesh, a line or a set of points got arrays that do not fit. An array can have the wrong length, an index can name no vertex, or a value can be NaN or Infinity.',
 		example: 'E1206: geometry.fromArrays() got 9 numbers in normals for 4 vertices, not 12.',
 		details:
-			'| Call | Refuses |\n| --- | --- |\n| `geometry.fromArrays()` | an array of the wrong length, an index past the last vertex, a NaN or Infinity value, missing normals, normals both given and computed, both `targets` and `morphTargets`, and no indices with a vertex count that is not a multiple of three |\n| `scene.createLines()` | fewer than 2 points, an odd count for segment pairs, and colors that do not match the points |\n| `scene.createPoints()` | no points, and colors that are not 3 or 4 numbers per point |\n| `mesh.updateVertices()` | an attribute that the mesh lacks or that takes no updates, another array type than the mesh keeps, an array that does not hold every vertex, vertices past the last one, a mesh with joints or morph targets, and a start or count that is not a whole number of 0 or more |',
+			'| Call | Refuses |\n| --- | --- |\n| `geometry.fromArrays()` | an array of the wrong length, an index past the last vertex, a NaN or Infinity value, missing normals, normals both given and computed, both `targets` and `morphTargets`, no indices with a vertex count that is not a multiple of three, more than 255 targets that move one vertex, and more deltas in all than the engine holds for the targets of every mesh |\n| `scene.createLines()` | fewer than 2 points, an odd count for segment pairs, and colors that do not match the points |\n| `scene.createPoints()` | no points, and colors that are not 3 or 4 numbers per point |\n| `mesh.updateVertices()` | an attribute that the mesh lacks or that takes no updates, another array type than the mesh keeps, an array that does not hold every vertex, vertices past the last one, a mesh with joints or morph targets, and a start or count that is not a whole number of 0 or more |',
 		detailsSummary: 'what each call checks',
 		fixCases: [
 			'For `mesh.updateVertices()`: give values for every vertex, in the array type that the mesh keeps, for an attribute that the mesh has.',

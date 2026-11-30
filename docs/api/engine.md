@@ -69,16 +69,21 @@ An `AbortSignal` in `signal` cancels a start in progress. Then `createEngine` st
 | --- | --- |
 | [E1407](../errors/E1407.md) | The `hold` option or the `?hold=` switch gives a time that is not a number of seconds from 0 to 600. |
 | [E1415](../errors/E1415.md) | The sketch would run on the page's main thread, where another engine still runs its sketch. |
+| [E1419](../errors/E1419.md) | The canvas belongs to another engine that has not stopped, or its worker drew for an engine with other thread options. |
 | [E1213](../errors/E1213.md) | An option is out of its range: `preset`, `presetCheck`, `targetFps`, `maxPixelRatio`, `antialias` or a shadow option. It can also be `depthPrepass`, `momentTransparency`, `gpuOcclusion`, `softwareOcclusion`, `morphTargets`, `cloudSteps` or `textureMemoryMiB`. It can also be `expectedObjects`, `maxLabels` or `maxLabels3d`. The options table gives each range. `sketchData` that is not plain JSON data, or that takes more than 64 KiB as JSON, also fails with it. |
 | [E1409](../errors/E1409.md) | The `memory` option asks for a maximum that is not a whole number of MiB from 256 to 4096. |
 | [E1303](../errors/E1303.md) | The browser runs WebAssembly without SIMD. |
 | [E1306](../errors/E1306.md) | The browser runs the WebKit engine of a Safari before 18: Safari 17 or older, or any browser on iOS or iPadOS 17 or older. |
 | [E1301](../errors/E1301.md) | The browser has no usable GPU path, or no path that `gpu` or `?gpu=` asks for. |
-| [E1406](../errors/E1406.md) | The engine core's WebAssembly file did not download. |
+| [E1308](../errors/E1308.md) | The build ships only one GPU path's shaders, and this device or `?gpu=` needs the other ([Choosing a tier for testing](../concepts/backends.md#choosing-a-tier-for-testing)). |
+| [E1406](../errors/E1406.md) | An engine file did not download: the core's WebAssembly file, or a worker's script, as the message names. |
 | [E1418](../errors/E1418.md) | The page's Content-Security-Policy blocks WebAssembly: its `script-src` lacks `'wasm-unsafe-eval'`. |
+| [E1422](../errors/E1422.md) | The page's Content-Security-Policy blocks the sketch module or an engine worker ([Content-Security-Policy](../getting-started/hosting.md#content-security-policy)). |
+| [E1423](../errors/E1423.md) | An engine file from another origin came without a CORS header ([Files from other sites](../getting-started/hosting.md#files-from-other-sites)). |
 | [E1109](../errors/E1109.md) | The browser refused the engine's memory, even after about 45 seconds of tries. |
 | [E1402](../errors/E1402.md) | The engine core's file comes from another build than the engine's JavaScript. Every build checks that the threaded core imports shared memory, and development builds also check each function. |
 | [E1410](../errors/E1410.md) | The sketch module did not load, at the first import or the second: it did not download, or its code threw an error while it loaded. |
+| [E1435](../errors/E1435.md) | The `?replay=` switch names a file that is not a recording of this sketch. |
 | [E1401](../errors/E1401.md) | The sketch module's default export is not `defineSketch(...)`. |
 | [E1214](../errors/E1214.md) | An option of `defineSketch` is out of its range. |
 | [E1405](../errors/E1405.md) | An engine thread did not start. |
@@ -91,6 +96,8 @@ An error that the sketch's setup throws also rejects the start ([Sketch API](ske
 ## Options
 
 `canvas` and `sketch` are required. `sketch` is the address of the sketch module, usually `new URL('./sketch.ts', import.meta.url)`.
+
+The engine reads these switches only in development builds; [Switches for tests](../guides/testing.md#switches-for-tests) says how a production build turns them on.
 
 `sketchData` gives the setup a start state, such as the section that the address names ([Start data](page.md#start-data)).
 
@@ -183,6 +190,7 @@ The single-threaded build's memory is not shared. It grows as the scene needs, s
 - `engine.capabilities` gives the GPU path that the engine chose and what that path offers: its tier, its features and limits, HDR, depth, and the most objects it draws. [EngineCapabilities](reference/engine.md#enginecapabilities) lists every field. [GPU tiers and backends](../concepts/backends.md) explains each.
 - `engine.mode` gives how the engine runs on this device: its build, its threads, its quality preset and its memory maximum. [EngineMode](reference/engine.md#enginemode) lists every field. `presetCheck` is null while a check runs during play, and `engine.presetChecked` resolves when the check is done. The job workers start as the work grows ([Architecture](../concepts/architecture.md#when-the-job-workers-start)).
 - `engine.report` holds every result of the start's tests, as plain JSON.
+- `deviceKind(readDeviceHints())` gives `'phone'`, `'tablet'` or `'desktop'` before the engine starts, from the same hints that pick the preset.
 
 ## The running engine
 
@@ -218,13 +226,13 @@ The thread that draws waits for its frame loop to take a new frame, then draws t
 
 - `labels.bind(id, element)` moves an HTML element over the label that the sketch tracks under `id`: [Labels that follow objects](ui.md).
 - `registerVideo(video, { name, maxSize, frameRate })` shows a video element on the page as a texture in the sketch, which makes it with `textures.fromVideo(name)`: [Video textures](../guides/video-textures.md). The page sends one image per frame that the video presents, scaled to `maxSize`, 512 texels by default. The call returns a function that stops the frames.
-- `requestPointerLock()` locks the pointer to the canvas, for [first-person controls](controls.md#pointer-lock) and games that turn with the mouse. Call it in a click or key handler: browsers lock the pointer only right after the user acts. It resolves once the lock begins. It fails with [E1425](../errors/E1425.md) when the browser refuses the lock: on a phone, in a frame without `allow-pointer-lock`, or just after the user pressed Esc.
+- `requestPointerLock()` locks the pointer to the canvas, for [first-person controls](controls.md#pointer-lock) and games that turn with the mouse. Call it in a click or key handler: browsers lock the pointer only right after the user acts. It resolves once the lock begins. It fails with [E1425](../errors/E1425.md) when the browser refuses the lock: on a phone, in a frame without `allow-pointer-lock`, or just after the user pressed Esc. `{ unadjustedMovement: true }` asks for raw mouse movement; a browser that cannot give it refuses the lock with the same error.
 - While the lock holds, the sketch's `input.pointer.locked` is true. The user ends the lock with Esc, and the page with `document.exitPointerLock()`. Destroying the engine ends a lock that it took or that its input read.
 
 <details>
 <summary>Technical details: pointer lock in edge cases</summary>
 
-The option `{ unadjustedMovement: true }` asks for the mouse's raw movement, which some browsers cannot give. On an engine started with `input: false`, the call fails with [E1426](../errors/E1426.md): the code that records the page's input locks the canvas itself. Destroying the engine then leaves that lock.
+On an engine started with `input: false`, the code that records the page's input locks the canvas itself. Destroying the engine then leaves that lock.
 
 </details>
 
@@ -244,7 +252,7 @@ The option `{ unadjustedMovement: true }` asks for the mouse's raw movement, whi
 
 ### Destroy and start again
 
-A new engine can start on the canvas of an engine that you destroyed. Its start waits until the old engine has stopped, so it can begin before `destroy()` resolves. React's StrictMode needs this, because it starts an effect twice on one `<canvas>`. A canvas that a worker drew on stays with that worker, so the new engine needs the same thread options as the old one. That worker ends when the canvas leaves the page or the page goes away.
+A new engine can start on the canvas of an engine that you destroyed. Its start waits until the old engine has stopped, so it can begin before `destroy()` resolves. React's StrictMode needs this, because it starts an effect twice on one `<canvas>`. A canvas that a worker drew on stays with that worker. A new engine that asks for low latency on such a canvas runs pipelined, and `engine.mode.latency` says so. One whose sketch would draw where the canvas cannot go fails with [E1419](../errors/E1419.md). Use a new canvas element to change the thread options. That worker ends when the canvas leaves the page or the page goes away.
 
 It also ends when the browser refuses memory for a new engine while no engine runs on the canvas. A new engine on its canvas then fails with [E1419](../errors/E1419.md), as on a canvas whose engine still runs.
 
@@ -304,8 +312,9 @@ The old scene stays in two cases:
 
 - The new sketch's module does not load, or `signal` aborts before the swap frees the old scene. The
   call rejects, and the old scene keeps drawing.
-- The new setup throws. The call rejects with the setup's error, and the engine draws an empty scene:
-  the half-built scene is freed, never shown. The engine still runs, so a later swap can succeed.
+- The new setup throws. The call rejects with the setup's engine error. Any other error arrives as
+  [E1405](../errors/E1405.md), whose message holds it, and the engine draws an empty scene: the
+  half-built scene is freed, never shown. The engine still runs, so a later swap can succeed.
 
 The call runs swaps one at a time; a second call waits for the first. It fails with
 [E1427](../errors/E1427.md) while the engine is paused, while the preset check measures the scene, in
@@ -325,12 +334,9 @@ A few things a swap cannot reuse or unload, so know when to restart instead:
 - The engine cannot unload a sketch's code or an add-on's code. A page that must free them restarts
   the engine.
 
-A dev-build measurement of a small scene on a real GPU took 20 to 40 ms for a swap on either GPU
-path, against 110 to 170 ms for a cold start. The engine's WebAssembly memory stayed the same size in
-both. These figures name the fixed start that a swap skips, not a promise for a heavy scene:
-the new scene's own build, downloads and decodes cost the same in a swap and in a cold start. Measure
-your scene with `engine.measure` before and after a swap, or time `swapScene` beside a
-`destroy()` and a new `createEngine` on the same page.
+A swap skips the fixed start, not the new scene's own build, downloads and decodes, which cost the
+same in a swap and in a cold start. Measure your scene with `engine.measure` before and after a
+swap, or time `swapScene` beside a `destroy()` and a new `createEngine` on the same page.
 
 ## Screenshots
 
@@ -397,7 +403,7 @@ The engine's own add-ons need no range. They ship in step with the engine and us
 - [Hosting and cross-origin isolation](../getting-started/hosting.md): the headers that let the engine run threaded.
 - [3D scenes on content pages](../guides/content-pages.md): fallbacks, load deadlines and pausing on product pages.
 - [Color management](../concepts/color-management.md): HDR color, tone mapping and transparent canvases.
-- [Large worlds](https://github.com/null3d-engine/null3d/tree/main/examples/large-world): a drive along a road on the Earth's surface, with the option on.
+- [Large worlds](https://github.com/null3d-engine/null3d/tree/main/examples/large-world): a drive along a road on the Earth's surface, with the option on. The demos' [shared runner](https://github.com/null3d-engine/null3d/blob/main/examples/lib/run.ts) passes the option.
 - [Input from the page](https://github.com/null3d-engine/null3d/tree/main/examples/replay): the engine starts with input off, and the demo's page takes the keys and the pointer lock.
 
 ## API reference

@@ -68,13 +68,17 @@ Groups, meshes, cameras and lights take the same object options: `name`, `positi
 
 `createMesh` also takes `castShadows` and `receiveShadows`, which [Shadows](../concepts/shadows.md) explains. It takes `occluder` too, which [Culling](../concepts/culling.md) explains. `createInstances` takes `colors: true` and `values: true` for a color and four values per row: [Instances and batching](../concepts/instances.md).
 
-Meshes come from `geometry` and materials from `materials` in the sketch context. One mesh and one material can serve any number of objects.
+Meshes come from `geometry` and materials from `materials` in the sketch context. One mesh and one material can serve any number of objects. The calls live in the [scene module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts).
 
 ## Models and copies
 
 `scene.instantiate(prefab, options)` creates the objects of a model that [`assets.loadGltf`](assets.md#gltf-models) loaded. It returns a `PrefabInstance`: a group that holds the copy of the file's nodes. The `options` place that group as they place any object. Every copy shares the model's meshes, materials and textures, so a second copy costs only its objects.
 
 `castShadows` and `receiveShadows` apply to every mesh of the copy, and to every row of the instance batches of nodes with instancing of their own. The `layers` option puts every object of the copy and every row of its instance batches on its mask. The engine reserves the places of all the copy's objects with one call, and queues their changes as one batch. So no frame shows part of a copy.
+
+The instance batches of nodes with instancing of their own, in `copy.batches`, take their place in the world when the copy is made. They do not follow the group. To move them, write their rows again and call `markDirty`, or make a new copy.
+
+`destroy()` on the copy's group removes the whole copy, with its instance batches. Objects that you put under it later become roots.
 
 ```ts
 const ship = await assets.loadGltf('/models/ship.glb');
@@ -132,7 +136,7 @@ export default defineSketch(async ({ scene, assets }) => {
 });
 ```
 
-The color set before a texture shows until the texture's texels are on the GPU, and again if you destroy the texture. A later color takes the place of the texture.
+The color set before a texture shows until the texture's texels are on the GPU, and again if you destroy the texture. A later color takes the place of the texture. The [background module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/background.ts) draws both.
 
 ### Environments, cube maps and the sky
 
@@ -323,7 +327,7 @@ None of this is the add-on's work, and the light matches the reflections because
 
 A fill spreads over some twenty frames, one stage a frame. A layer that its clock moves sets `refresh`, in seconds, to tell the map how often to capture it again. The map starts one fill each `refresh` seconds, so a shorter time follows a faster layer. At the default of one second, that is about 20 stage draws a second. A layer with `refresh: 0` stands still and costs one fill for each change.
 
-Until the first capture of a new layer lands, the scene keeps the core sky's own light, and a frame or two passes before the map's light follows its texels. The aurora example add-on in `examples/addons/aurora/` draws one, over a frozen lake that reflects it.
+Until the first capture of a new layer lands, the scene keeps the core sky's own light, and a frame or two passes before the map's light follows its texels. The [aurora example add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/aurora) draws one, over a frozen lake that reflects it. The layer's contract is in [sky_layer.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/sky_layer.wgsl), and the [background module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/background.ts) draws it.
 
 ## Multiple views
 
@@ -461,7 +465,7 @@ export default defineSketch(async ({ scene, assets, textures }) => {
 });
 ```
 
-A texture that is not a 3D texture throws [E1222](../errors/E1222.md): make the grid's texture with `LightProbeGridData.toTexture()`. The grid takes 32 bytes of GPU memory per probe, plus a padding slice at either end of each sub-volume, and each lit pixel reads it four times. [Lighting and environment](../concepts/lighting.md#light-probe-grid) gives the grid's limits, what takes its light, and how its shaders load.
+A texture that is not a 3D texture throws [E1222](../errors/E1222.md): make the grid's texture with `LightProbeGridData.toTexture()`. The grid takes 32 bytes of GPU memory per probe, plus a padding slice at either end of each sub-volume, and each lit pixel reads it four times. [Lighting and environment](../concepts/lighting.md#light-probe-grid) gives the grid's limits, what takes its light, and how its shaders load. The [light probe module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts) builds it.
 
 ## Reflection probes
 
@@ -503,7 +507,7 @@ export default defineSketch(async ({ scene, assets, input }) => {
 
 `probe.destroy()` removes the probe. Its box takes the light of other probes or of the environment from the next frame.
 
-A scene has at most 16 probes, and their captures take 6 of the 32 views that the scene and its [passes](render.md) share. A scene past either limit throws [E1430](../errors/E1430.md). Each view reads at most 8 probes whose boxes it sees: the highest priority first, then the smallest box. An option that probes do not take, or a call on a probe that was destroyed, throws one of the codes in [Errors](#errors).
+A scene has at most 16 probes, and their captures take 6 of the 32 views that the scene and its [passes](render.md) share. A scene past either limit throws [E1430](../errors/E1430.md). Each view reads at most 8 probes whose boxes it sees: the highest priority first, then the smallest box. An option that probes do not take, or a call on a probe that was destroyed, throws one of the codes in [Errors](#errors). The [probe module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/probes.ts) holds it.
 
 ## Fog
 
@@ -543,7 +547,7 @@ Height fog sums the fog along each line of sight. A view down into the mist then
 
 At 0 the background takes no fog, and the background's color or the scene's own sheets must blend the edge; [Where the land ends](../concepts/lighting.md#where-the-land-ends) says how. A material created with `fog: false` keeps its color at every distance, as [Materials](materials.md#options-fixed-at-creation) says.
 
-The engine mixes the fog into each pixel as it shades the pixel, before the tone mapping, so fog adds almost no work. The fog applies from the next frame. The `null3d::fog` module of the [shader library](../shaders/library.md#null3dfog) holds the same formulas for WGSL shaders.
+The engine mixes the fog into each pixel as it shades the pixel, before the tone mapping, so fog adds almost no work. The fog applies from the next frame. The `null3d::fog` module of the [shader library](../shaders/library.md#null3dfog) holds the same formulas for WGSL shaders, and the [fog module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/fog.ts) holds the engine's own code.
 
 ### Volumetric fog
 
@@ -614,7 +618,7 @@ A third argument is an object that the call fills, in place of making one: `time
 
 `emptyTimeOfDay()` makes the first such object. The [atmosphere demo](https://github.com/null3d-engine/null3d/tree/main/examples/atmosphere) passes one and moves the hour with the pointer.
 
-[Lighting and environment](../concepts/lighting.md#time-of-day) explains each value, the presets and the sun's path. A value that is not a finite number, or an unknown preset, throws a `RangeError`. The [time of day demo](https://github.com/null3d-engine/null3d/tree/main/examples/time-of-day) passes a whole day over a lighthouse in 40 seconds, and lights its windows and its lamp at dusk.
+[Lighting and environment](../concepts/lighting.md#time-of-day) explains each value, the presets and the sun's path, and the [time-of-day module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/time-of-day.ts) makes the values. A value that is not a finite number, or an unknown preset, throws a `RangeError`. The [time of day demo](https://github.com/null3d-engine/null3d/tree/main/examples/time-of-day) passes a whole day over a lighthouse in 40 seconds, and lights its windows and its lamp at dusk.
 
 ## Lights
 
@@ -622,7 +626,7 @@ Each light is an object, so a scene can hold many, and each call creates another
 
 ## Decals
 
-A decal is a mesh of `geometry.box()` with a `materials.decal` material, which projects its look onto the opaque surfaces in the box ([Decals](materials.md#decals)). `scene.setDecalLayers(mask)` sets the layers whose objects decals mark, and objects on other layers show none. The default is every layer.
+A decal is a mesh of `geometry.box()` with a `materials.decal` material, which projects its look onto the opaque surfaces in the box ([Decals](materials.md#decals)). `scene.setDecalLayers(mask)` sets the layers whose objects decals mark. An object that is also on a layer outside the mask shows no decals ([Objects that show no decals](materials.md#objects-that-show-no-decals)). The default is every layer.
 
 ## Drawing every mesh with one material
 
@@ -634,7 +638,7 @@ The change reaches the frame after the call, and that frame rebuilds the engine'
 
 ## When changes take effect
 
-Creating an object, `destroy`, `setParent`, `setVisible`, `setLayers` and `setDynamic` change the structure of the scene, and so do the mesh calls: `setMaterial`, `setMesh`, `setCastShadows`, `setReceiveShadows`, `setRenderOrder` and `setFrustumCulled`, and so does `setBounds`. The engine queues these changes and applies them after `onUpdate` returns, before it updates transforms and draws. The frame drawn after the call shows the change. Some of them make the engine rebuild its draw tables, as the [performance guide](../guides/performance.md#objects-during-play) lists.
+Creating an object, `destroy`, `setParent`, `setVisible`, `setLayers` and `setDynamic` change the structure of the scene, and so do the mesh setters that queue a change: `setMaterial`, `setMesh`, `setCastShadows`, `setReceiveShadows`, `setRenderOrder`, `setFrustumCulled`, `setOutlined`, `setOccluder`, `setLevelBias` and `setDrawRange`, and so does `setBounds`. The engine queues these changes and applies them after `onUpdate` returns, before it updates transforms and draws. The frame drawn after the call shows the change. Some of them make the engine rebuild its draw tables, as the [performance guide](../guides/performance.md#objects-during-play) lists.
 
 Values that the engine computes, such as the result of `getWorldPosition`, come from the engine's last transform update. In `onUpdate` they come from the previous frame. `onLateUpdate` sees this frame's values; [Sketch API](sketch.md#when-changes-show) gives its timing rules.
 
@@ -655,8 +659,8 @@ Every row of a batch shares the batch's layers, which the `layers` option and `s
 - A scene starts with room for 1,023 objects: groups, meshes, cameras and lights together. When it needs more, it grows on its own. It doubles its room at the start of a frame once it is three quarters full. A create call that finds it full doubles it at once. A destroyed object frees its place when the frame applies the change.
 - Each growth copies the scene's tables, about 267 bytes per object, in one short pause. A scene that knows its size can start with room for every object, with the `expectedObjects` option of [`createEngine`](engine.md#options), and never grows during play.
 - A scene holds up to 1,048,575 objects, the most that a handle can name. Past that, a create call throws E1102. A growth that the engine's memory cannot hold throws E1109. Each place counts toward the objects and instance rows that the GPU draws (`engine.capabilities.maxInstances`), and a growth past that limit throws E1501.
-- The rows of an instance batch take none of those places. One engine holds up to 512 batches, and `createInstances(prefab, ...)` takes one for each mesh of the model.
-- The queue holds up to 65,536 changes between two frames. One more throws E1102.
+- The rows of an instance batch take none of those places. Batches have [their own limit](../concepts/instances.md#limits).
+- The queue holds up to 65,536 changes between two frames. One more throws E1102. A group, camera or light takes one change, and a mesh two. A layers mask other than the default, morph targets, a render order or a level bias takes one more each. So one frame, or the part of a setup before its first query, creates at most about 32,000 meshes. Spread a larger build over several frames.
 - Each copy of a model with clips or skins takes a place in the animation table, and its joints take places too. The table starts with room for 1,024 animated objects and 65,536 joints. When a copy does not fit, it doubles what it lacks, in one short pause that copies the table. It holds up to 1,048,576 joints in all.
 - That is the most that the joint texture holds on every WebGL2 device: about 24,000 copies of a character of 43 joints. A copy past that throws E1102, and a growth that the engine's memory cannot hold throws E1109. Either way, `instantiate` or `clone` then creates no part of the copy.
 
@@ -665,14 +669,19 @@ Every row of a batch shares the batch's layers, which the `layers` option and `s
 | Code | Cause |
 | --- | --- |
 | [E1101](../errors/E1101.md) | A call on an object, background, environment or probe that was destroyed. |
-| [E1102](../errors/E1102.md) | A scene past its object, change-queue or animation-table limit, or a copy that does not fit. |
-| [E1104](../errors/E1104.md) | A parent loop: `setParent` given the object itself or one of its descendants. A self-parent throws; a queued loop is skipped and logged. |
+| [E1102](../errors/E1102.md) | A scene past its object, change-queue, animation-table or batch-table limit, or a copy that does not fit. |
+| [E1103](../errors/E1103.md) | A mesh, material or model that another engine made, or a parent from another engine. |
+| [E1104](../errors/E1104.md) | A parent loop: `setParent` given the object itself or one of its descendants. Development builds throw for a self-parent; release builds skip and log it, as a queued loop. |
 | [E1108](../errors/E1108.md) | A number out of its range, such as a negative blend or intensity, or a box whose `min` is not below its `max`. Development builds throw it. |
 | [E1109](../errors/E1109.md) | The engine's memory cannot hold a growth. |
 | [E1112](../errors/E1112.md) | A `clone` of a spot light whose map comes from a texture that `texture.destroy()` destroyed. The copy keeps its color, and the next frame reports it. |
 | [E1203](../errors/E1203.md) | A number that is not finite. Development builds throw it. |
+| [E1204](../errors/E1204.md) | A color that `setBackground` or `setFog` cannot read. |
+| [E1207](../errors/E1207.md) | A layers mask that is not a 32-bit layer mask ([Render layers](../concepts/render-layers.md)). |
 | [E1213](../errors/E1213.md) | A value that a call does not take, such as a background option on the wrong kind of background, a value that is not an environment, a camera or rectangle that a view does not take, or a probe option that probes do not take. Development builds throw it. |
+| [E1215](../errors/E1215.md) | WGSL that the call cannot draw with, such as `setSkyLayer` given a module that the null3D Vite plugin did not compile. |
 | [E1222](../errors/E1222.md) | A light-probe texture that is not a 3D texture. |
+| [E1223](../errors/E1223.md) | A sky layer description that the call cannot take. |
 | [E1224](../errors/E1224.md) | The material override set to a sprite, point or line material. |
 | [E1417](../errors/E1417.md) | `createInstances(prefab, ...)` on a model with no meshes or with instancing of its own. |
 | [E1430](../errors/E1430.md) | Past the scene's limit of 16 reflection probes. |

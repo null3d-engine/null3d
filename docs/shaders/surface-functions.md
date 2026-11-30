@@ -53,7 +53,7 @@ The engine fills a `SurfaceInput` for each pixel. Positions and directions are i
 | `worldPosition` | `vec3f` | The position of the point in the world, with fewer digits far from the origin ([Built-in shader inputs](builtins.md#positions-relative-to-the-camera)) |
 | `normal` | `vec3f` | The unit normal of the mesh, or of the triangle's face with `flatShading`. On the back face of a double-sided material, it faces the camera |
 | `viewDirection` | `vec3f` | The unit direction from the point toward the camera |
-| `vertexColor` | `vec4f` | The mesh's vertex color when the material has `vertexColors` and the mesh has colors, else white |
+| `vertexColor` | `vec4f` | The mesh's vertex color when the material has `vertexColors` and the mesh has colors, else white. It is multiplied by the row's color for a row of an instance batch with row values |
 | `uv` | `vec2f` | The mesh's first texture coordinates |
 | `uv1` | `vec2f` | The mesh's second texture coordinates, or its first on a mesh with one set |
 | `frontFacing` | `bool` | True on the front face of a triangle |
@@ -97,7 +97,7 @@ A `Surface` holds the values that the engine lights. Colors are linear, as the e
 | `iridescenceIor` | `f32` | The film's index of refraction, 1 or more |
 | `iridescenceThickness` | `f32` | The film's thickness in nanometers |
 
-`defaultSurface(input)` returns the surface that the material's own options make. The base color is `color` times the vertex color. `metalness`, `roughness` and the emissive light come from the options too. The normal, the diffuse normal and the sky's normal are the input's normal.
+`defaultSurface(input)` returns the surface that the material's own options make. The base color is `color` times the vertex color, which a row of an instance batch with row values multiplies by the row's color. `metalness`, `roughness` and the emissive light come from the options too. The normal, the diffuse normal and the sky's normal are the input's normal.
 
 The occlusion is 1, and it multiplies screen-space occlusion. The irradiance and the reflection are zero. The transmission, the thickness, the diffuse transmission and its color, and the layers' values are the material's, and the coat's normal is the input's. Start from it, and change only the fields that your look needs:
 
@@ -241,7 +241,7 @@ const banded = materials.shader({
   roughness: 0.6,
   uniforms: { tint: '#ff6a00', width: 0.5, count: 4 },
 });
-// Later, from any frame: a cheap change.
+// At setup, or for several values at once.
 banded.set({ count: 6, roughness: 0.3 });
 ```
 
@@ -253,7 +253,9 @@ banded.set({ count: 6, roughness: 0.3 });
 - Each material made from the WGSL has its own values, so one WGSL serves many looks.
 - In TypeScript, the `uniforms` option and `set()` take only the struct's names, each with a value of its kind. A wrong name fails the type check, as [Typed uniforms](../guides/custom-shaders.md#typed-uniforms) explains.
 
-`set()` throws E1216 for a name that is not a uniform, and for a value of the wrong kind. The build stops at a field of another type, or at the first field past the 32 numbers.
+`set()` throws [E1216](../errors/E1216.md) for a name that is not a uniform, and for a value of the wrong kind. The build stops at a field of another type, or at the first field past the 32 numbers.
+
+A value that changes every frame goes through `material.setUniform('count', 6)`, which allocates nothing; [Changing a material](../api/materials.md#changing-a-material) gives the reason.
 
 ## Textures
 
@@ -321,7 +323,7 @@ const facades = textures.fromData({ width: 64, height: 64, depth: 6, data: windo
 const wall = materials.shader({ wgsl: facade, textures: { facades } });
 ```
 
-`materials.shader` throws E1216 for a texture name that the WGSL does not declare, for a value that is not a texture, and for a texture of several layers in a slot that a `texture_2d<f32>` declaration takes. The build stops at these problems:
+`materials.shader` throws [E1216](../errors/E1216.md) for a texture name that the WGSL does not declare, for a value that is not a texture, and for a texture of several layers in a slot that a `texture_2d<f32>` declaration takes. The build stops at these problems:
 
 - A texture of another type, or a texture with `@group` or `@binding`.
 - A sampler that the WGSL declares itself.
@@ -402,7 +404,7 @@ fn surface(input: SurfaceInput) -> Surface {
 - The engine makes the copy while a material that declares the input draws, whatever the quality preset says.
 - `sceneDistance` takes a perspective and an orthographic camera. On WebGL2, the values are the depth that the device stores, so a device that draws `reversed-gl` depth gives less precise distances.
 - A material that reads the scene's depth takes up to 6 textures of its own, as every custom material does. The copy of the depth binds in a group of its own, so it takes none of their slots.
-- Development builds throw E1217 when the declaration and the WGSL disagree.
+- Development builds throw [E1217](../errors/E1217.md) when the declaration and the WGSL disagree.
 
 [Custom materials](../api/materials.md#the-scene-behind-a-surface) gives the options and the cases where an input is absent.
 
@@ -428,7 +430,7 @@ const water = materials.shader({
 });
 ```
 
-- Only WGSL that sets or reads the surface's `transmission` builds the shaders that let light through. The material also needs the `transmission` option at creation. Without the WGSL, the option throws E1217.
+- Only WGSL that sets or reads the surface's `transmission` builds the shaders that let light through. The material also needs the `transmission` option at creation. Without the WGSL, the option throws [E1217](../errors/E1217.md).
 - The engine bends the light by the surface's normal, so ripples move what shows through.
 - The light from behind takes the place of that share of the diffuse light, times the base color, and the reflections stay.
 
@@ -477,7 +479,7 @@ const grass = materials.shader({
 });
 ```
 
-- Only WGSL that sets or reads the surface's `diffuseTransmission` or `diffuseTransmissionColor` builds the shaders that light the back. The material also needs the `diffuseTransmission` option at creation. Without the WGSL, the option throws E1217.
+- Only WGSL that sets or reads the surface's `diffuseTransmission` or `diffuseTransmissionColor` builds the shaders that light the back. The material also needs the `diffuseTransmission` option at creation. Without the WGSL, the option throws [E1217](../errors/E1217.md).
 - The base color does not tint the light from behind. To tint it, set the color from the base color, as above.
 
 ## Clear coat and sheen
@@ -501,7 +503,7 @@ fn surface(input: SurfaceInput) -> Surface {
 const stone = materials.shader({ wgsl: wet, color: '#8d8a84', roughness: 0.85 });
 ```
 
-- Only WGSL that sets or reads one of the fields builds the shaders that light the layers. Such a material always has them, and its layer options give `defaultSurface` their values. A layer option on a material whose WGSL never names the fields throws E1217.
+- Only WGSL that sets or reads one of the fields builds the shaders that light the layers. Such a material always has them, and its layer options give `defaultSurface` their values. A layer option on a material whose WGSL never names the fields throws [E1217](../errors/E1217.md).
 - The three iridescence fields work as the coat's and the sheen's do. Anisotropy needs the standard material's tangent frame, which a surface function does not have, so a custom material cannot set it.
 - Ripples on the water of a wet surface only need `clearcoatNormal`: the coat then shows them while the stone under it stays still.
 
@@ -591,7 +593,7 @@ fn surface(input: SurfaceInput) -> Surface {
 }
 ```
 
-`alphaToCoverage` smooths the cut edges over about a pixel, as it does for a standard material. `alphaMode: 'hash'` draws a share of the points that the alpha sets. Only WGSL that sets or reads the surface's `alpha` has these builds. A development build throws E1217 for both; a production build draws the material at its cutoff, and the `hash` mode as a mask.
+`alphaToCoverage` smooths the cut edges over about a pixel, as it does for a standard material. `alphaMode: 'hash'` draws a share of the points that the alpha sets. Only WGSL that sets or reads the surface's `alpha` has these builds. A development build throws [E1217](../errors/E1217.md) for both; a production build draws the material at its cutoff, and the `hash` mode as a mask.
 
 Such a material runs its surface function as it shades and as it casts a shadow. A material that also declares a vertex offset runs it a third time, as it writes its motion. A material without a vertex offset has no motion build, so the motion pass cuts no holes of its own. A material that declares [`fn coverage`](#shadows) casts that function's shape instead, in the light's view.
 

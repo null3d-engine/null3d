@@ -190,14 +190,12 @@ head.setMorphWeight('Smile', 0.8);
 
 Each object of the mesh has weights of its own, which start at 0. `setMorphWeight` sets them, and clips from glTF files animate them ([Morph targets](animation.md#morph-targets)). The [morph targets demo](https://github.com/null3d-engine/null3d/tree/main/examples/morph-flowers) makes tulips with one target, which opens the petals, turns their normals and changes their color. Each tulip has a weight of its own.
 
-The targets of a mesh have size limits. Past them, `fromArrays` throws [E1206](../errors/E1206.md).
+A mesh takes from 1 to 256 targets in each list. A vertex takes up to 255 of them, the targets that move it. The targets of every mesh together take up to 4,194,304 deltas (32 MiB). Past either, `fromArrays` throws [E1206](../errors/E1206.md).
 
 <details>
 <summary>Technical details: how morph targets are stored</summary>
 
-The engine stores, for each vertex, only the targets that move it. So a face whose targets each move a small part of it takes far less memory than a copy of every vertex for every target. A vertex can take up to 255 targets.
-
-The targets of every mesh together can take up to 4,194,304 deltas, 32 MiB of GPU memory. Each of a vertex's positions, normals, tangents and colors counts once. The GPU keeps each delta in a 16-bit float, which is exact to 1/2048 of the delta's size, and each weight in a 32-bit float. A morphed color stays between 0 and 1, as the glTF specification asks.
+The engine stores, for each vertex, only the targets that move it. So a face whose targets each move a small part of it takes far less memory than a copy of every vertex for every target. Each of a vertex's positions, normals, tangents and colors counts once. The GPU keeps each delta in a 16-bit float, which is exact to 1/2048 of the delta's size, and each weight in a 32-bit float. A morphed color stays between 0 and 1, as the glTF specification asks.
 
 </details>
 

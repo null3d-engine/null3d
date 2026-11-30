@@ -69,7 +69,7 @@ scene.setActiveCamera(camera);
 - `setOrthoHeight(height)` zooms: a smaller height shows less of the scene, and shows it larger. A view made from four edges scales about its center and keeps its shape.
 - The `height` property reads the view's height. The `width` property reads the width of a view made from edges, and is `undefined` while the width follows the canvas.
 
-In development builds, a view with no size throws E1108. So does a far plane that is not beyond the near plane, for both kinds of camera.
+In development builds, a view with no size throws E1108. So does a far plane that is not beyond the near plane, for both kinds of camera. A height with edges throws E1108, and some edges without the rest throw E1203.
 
 ## Lens shift
 
@@ -110,7 +110,7 @@ Both kinds draw reversed depth on every GPU tier, which keeps surfaces apart far
 
 ## Moving a camera
 
-A camera is an object, so it has every call of [Objects and transforms](objects.md), such as `setPosition` and `setParent`. A camera looks down its -Z axis. `lookAt` turns that axis toward a point, and the `target` option calls `lookAt` once when the camera is created.
+A camera is an object, so it has every call of [Objects and transforms](objects.md), such as `setPosition` and `setParent`. A camera looks down its -Z axis. `lookAt` turns that axis toward a point, and the `target` option calls `lookAt` once when the camera is created. The target is in the parent's space, as for `lookAt` ([Objects and transforms](objects.md#position-rotation-and-scale)).
 
 Cameras are dynamic by default, because most cameras move. Pass `dynamic: false` for a camera that stays still. A camera under a parent moves with it: a camera on a car follows the car.
 
@@ -176,6 +176,10 @@ A view from `scene.createView` draws its camera into a rectangle of the canvas, 
 ## Several cameras
 
 A scene can have several cameras, and `setActiveCamera` switches between them. The active camera fills the canvas. `scene.createView` draws more cameras into rectangles of it ([Multiple views](../guides/multiple-views.md)). Until you pick an active camera, and after the engine removes it, the canvas shows only the background.
+
+## Limits
+
+There is no stereo or array camera: give each eye or tile a view with `scene.createView`. A camera has no projection matrix that the sketch reads or sets; `fov`, `near`, `far` and `lensShift` give the lens. Keep your own reference to the camera that you pass to `setActiveCamera`.
 
 ## Related pages
 

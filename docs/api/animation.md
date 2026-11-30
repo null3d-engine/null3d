@@ -517,6 +517,8 @@ One morph target per tulip head. The targets are made in code, not loaded from a
 
 The call `setMorphWeight` sets a weight by the target's number or name. The call `getMorphWeight` reads it back. The mesh geometry's `morphTargetNames` lists the names in target order, such as `prefab.find('Face')?.mesh?.morphTargetNames`.
 
+The scene holds 65,536 morph weights in all: each object of a mesh with targets takes one per target. Past that, creating the object throws [E1102](../errors/E1102.md). Give crowd meshes fewer targets.
+
 A target can move positions, normals and tangents, and change vertex colors, as a glTF file's `COLOR_0` targets do. A morphed vertex color stays between 0 and 1, as the glTF specification asks. A target that leaves out `COLOR_0` while another target of the mesh has it changes no color. A mesh from a glTF file has the file's targets and default weights. A mesh that you build takes its targets from `morphTargets` in [geometry.fromArrays](geometry.md#morph-targets).
 
 ```ts
