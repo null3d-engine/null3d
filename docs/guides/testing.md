@@ -21,7 +21,7 @@ An image test draws your sketch at a set time and compares the frame with a refe
 
 ## Hold mode
 
-Start hold mode with the `?hold=<seconds>` switch in the page's address, or with the `hold` option of `createEngine`:
+Start hold mode with the `?hold=<seconds>` switch in the page's address, or with the `hold` option of `createEngine` ([hold.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/hold.ts)):
 
 ```ts
 // page.ts
@@ -68,7 +68,7 @@ Hold mode works in every thread mode and on every GPU tier. The single-threaded 
 
 ## A held frame from the command line
 
-`bunx @null3d/cli shot` draws one held frame of your page, with no test code. It starts your project's own Vite dev server and opens the page with `?hold` in a headless browser. Then it saves the frame as a PNG file:
+`bunx @null3d/cli shot` draws one held frame of your page, with no test code ([shot.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shot.js)). It starts your project's own Vite dev server and opens the page with `?hold` in a headless browser. Then it saves the frame as a PNG file:
 
 ```sh
 bunx @null3d/cli shot --out shot.png --time 1.5 --gpu webgl2
@@ -86,7 +86,7 @@ bunx @null3d/cli shot --script drive.script --out tour.png
 
 ## Image tests from the command line
 
-`bunx @null3d/cli test` runs your image tests with no test code. List them in `null3d.json` in your project's folder:
+`bunx @null3d/cli test` runs your image tests with no test code ([test.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/test.js)). List them in `null3d.json` in your project's folder:
 
 ```json
 {
@@ -119,7 +119,7 @@ A held frame is the same on every run.
 - Finish loading in the setup. Await every asset there, because the hold starts when the setup's promise resolves. A sketch that adds large models after the first frame on a live page waits for them when `engine.held` is true ([A fast start](start-time.md#draw-the-first-frame-before-the-large-models)).
 - Pass test settings in the sketch module's address, such as `new URL('./sketch.ts?view=harbor', import.meta.url)`, and read them in the sketch with `new URL(import.meta.url).searchParams`. The page's messages reach the sketch only after the hold, because `createEngine` resolves after it.
 - Keep a reference image per GPU tier, and force the tier with `?gpu=webgpu`, `?gpu=compat` or `?gpu=webgl2`. The tiers can differ slightly at edges.
-- Compare with a small tolerance. A software GPU in CI and a real GPU differ at object edges. `bunx @null3d/cli test` counts a pixel as different past 10% of the color range. It fails an image when more than 0.1% of its pixels differ ([References and results](../cli/null3d.md#references-and-results)).
+- Compare with a small tolerance. A software GPU in CI and a real GPU differ at object edges. `bunx @null3d/cli test` counts a pixel as different past 10% of the color range ([compare.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/compare.js)). It fails an image when more than 0.1% of its pixels differ ([References and results](../cli/null3d.md#references-and-results)).
 
 Loads that run side by side are safe in a held frame or a replay. The engine then runs the sketch's `assets` calls one at a time ([Hold mode](#hold-mode)), and a model makes its textures in the file's order.
 
@@ -143,7 +143,7 @@ A live engine logs an error in `onUpdate` and carries on. Hold mode stops instea
 
 ## Reading the result in a test
 
-A test runner opens the page with `?hold` and waits for `window.__null3dHold`. The engine sets it the moment the hold ends, so a runner never waits out a timeout on a page that failed. The page needs no test code of its own.
+A test runner opens the page with `?hold` and waits for `window.__null3dHold` ([hold.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/hold.ts)). The engine sets it the moment the hold ends, so a runner never waits out a timeout on a page that failed. The page needs no test code of its own.
 
 | Field | Held frame | Failed hold |
 | --- | --- | --- |
@@ -180,7 +180,7 @@ The engine reads the pixels back with its own GPU code and takes no screenshot o
 
 ## Record a session that went wrong
 
-A bug on a phone can replay on this computer. Open your page with `?record`: the engine records each frame's step and the input that the sketch read, from the page's first frame, and a **Save recording** button appears. The page must be a development build, or a production build with `null3d({ urlSwitches: true })`.
+A bug on a phone can replay on this computer. Open your page with `?record`: the engine records each frame's step and the input that the sketch read, from the page's first frame, and a **Save recording** button appears ([record-button.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/record-button.ts), [recording.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/recording.ts)). The page must be a development build, or a production build with `null3d({ urlSwitches: true })` ([index.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/index.ts), [dev.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/dev.ts)).
 
 Reproduce the bug, tap it, and copy the file to the computer. The recording keeps the sketch's random seed and [start data](../api/page.md#start-data), so the setup builds the same scene on the replay.
 
@@ -241,7 +241,7 @@ To read the numbers, open the stats overlay with `?stats=open`:
 
 ## Switches for tests
 
-The engine reads these switches from the page's address in development builds: the dev server, the `null3d` command's runs and the CDN build's development entry, `lib-dev/index.js`. A production build and the CDN build's production entry, `lib/index.js`, ignore them.
+The engine reads these switches from the page's address in development builds ([switches.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/switches.ts)): the dev server, the `null3d` command's runs and the CDN build's development entry, `lib-dev/index.js`. A production build and the CDN build's production entry, `lib/index.js`, ignore them.
 
 To use them in a production build of test pages, turn on the Vite plugin's `urlSwitches` option: `null3d({ urlSwitches: true })`. For a benchmark page that loads the CDN build, `bun run build:cdn --url-switches` does the same ([A page with no bundler: the CDN build](../getting-started/cdn.md#production-and-development-entries)).
 
@@ -316,6 +316,18 @@ When the path that you ship matters, test it once on a machine with a GPU. There
 | `?compression=bc`, `?compression=astc,etc2`, `?compression=none` | Keep KTX2 textures to the compressed formats that the list names, of those the device has, as on a device with only those. `none` gives every KTX2 texture `rgba8unorm` |
 | `?wake=message` | Make the worker threads wake each other with messages, as browsers without `Atomics.waitAsync` need, such as Firefox before 145 |
 | `?render=main` | Draw on the page's main thread |
+
+### Switches for measuring
+
+These change what a run measures. [Measure fairly](performance.md#measure-fairly) gives the method.
+
+| Switch | Effect |
+| --- | --- |
+| `?fps=<rate>` | Draw at most this many frames a second, so that displays of different rates compare |
+| `?queue=<count>`, `?queue=off` | Let this many frames wait on the GPU, or no limit; the engine keeps two by default |
+| `?gpu-samples=every` | Time every drawn frame instead of one in eleven, for `engine.measure`'s slow-frame figures |
+| `?prepass=on`, `?prepass=off` | Turn the depth prepass on or off, in place of the preset's choice |
+| `?occlusion=on`, `?occlusion=off` | Turn GPU occlusion culling on or off |
 
 Other switches measure what one engine saving costs.
 
