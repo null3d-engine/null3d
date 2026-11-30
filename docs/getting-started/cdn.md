@@ -1,12 +1,12 @@
 ---
 id: getting-started/cdn
-title: Try null3D from a CDN
-summary: "The CDN build; its production and development entries; one HTML file with no bundler; import maps; the policy and CORS headers; both thread modes; what needs a build step."
+title: "A page with no bundler: the CDN build"
+summary: "The CDN build from the engine's source; its production and development entries; one HTML file with no bundler; import maps; the policy and CORS headers; both thread modes; what needs a build step."
 ---
 
-# Try null3D from a CDN
+# A page with no bundler: the CDN build
 
-A page can draw a null3D scene with no build step: one HTML file that imports the engine from a CDN. This suits a quick trial, a documentation example or a CodePen-style page. A project that grows past a trial uses Vite and the plugin, as [Install null3D](install.md) shows.
+A page can draw a null3D scene with no bundler: one HTML file that imports the engine from a CDN. You build this folder from the engine's source and serve it from your own CDN. This suits a documentation example or a CodePen-style page. A project that grows past a trial uses Vite and the plugin, as [Install null3D](install.md) shows.
 
 ```mermaid
 flowchart LR
@@ -29,7 +29,9 @@ bun run build
 bun run build:cdn
 ```
 
-`bun run build` builds the WebAssembly core. `bun run build:cdn` then writes the folder `target/cdn` in a minute or two. The folder is large: most of it is the shader builds for each kind of device. Both [entries](#production-and-development-entries) share those builds, so the development entry adds only a few MB. Upload the folder to your CDN under one prefix, such as `https://cdn.example.com/null3d/`, and keep its layout. `--out <folder>` writes it somewhere else:
+`bun run build` builds the WebAssembly core and the engine's shader modules. The first run builds the shader modules from scratch, which takes many minutes.
+
+`bun run build:cdn` then writes the folder `target/cdn` in a minute or two. The folder is large: most of it is the shader builds for each kind of device. Both [entries](#production-and-development-entries) share those builds, so the development entry adds only a few MB. Upload the folder to your CDN under one prefix, such as `https://cdn.example.com/null3d/`, and keep its layout. `--out <folder>` writes it somewhere else:
 
 ```sh
 bun run build:cdn --out ~/sites/null3d
