@@ -48,6 +48,17 @@ export default defineSketch((ctx) => {
 });
 ```
 
+`createScreen` takes these options:
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `width` | The canvas's width in texels | `512` |
+| `height` | The canvas's height in texels | `256` |
+| `refreshHz` | The most times a second that the engine reads the canvas | `12` |
+| `size` | The screen's size in meters, as `[width, height]` | The canvas's shape, one meter across |
+| `lcd` | The LCD look, or `false` for a plain image with no panel structure | The look |
+| `draw` | Draws the first picture in the setup | none |
+
 `draw` runs in the setup, before the first upload, so every frame shows the picture, a held frame too. `screen.paint(draw, changed)` draws and uploads the rectangle that changed. Without a rectangle it uploads the whole canvas.
 
 ```ts
