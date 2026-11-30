@@ -281,7 +281,7 @@ Each page has 60 seconds to draw its held frame, with no option to change it.
 
 ### The list of image tests
 
-`null3d.json` in your project's folder lists the image tests:
+`null3d.json` in your project's folder lists the image tests ([test-config.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/test-config.js)):
 
 ```json
 {

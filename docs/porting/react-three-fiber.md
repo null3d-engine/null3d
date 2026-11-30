@@ -28,20 +28,35 @@ The React tree above the former `<Canvas>` barely changes. The subtree inside `<
 
 ## A view component
 
-This component renders a `<canvas>`, creates the engine in its effect, and calls `destroy()` in the cleanup. Under StrictMode, the second start waits for the first engine to stop, then draws on the same canvas.
+This component renders a `<canvas>`, creates the engine in its effect, and calls `destroy()` in the cleanup. Under StrictMode, the second start waits for the first engine to stop, then draws on the same canvas. It reports the engine and the sketch's messages to optional callbacks.
 
 ```tsx
 import { useEffect, useRef } from 'react';
-import { createEngine } from '@null3d/engine';
+import { createEngine, type Engine } from '@null3d/engine';
 
-type Props = { sketch: URL };
+type Props = {
+  sketch: URL;
+  onMessage?: (name: string, data: unknown) => void;
+  onReady?: (engine: Engine) => void;
+};
 
-export function SceneView({ sketch }: Props) {
+export function SceneView({ sketch, onMessage, onReady }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const handlers = useRef({ onMessage, onReady });
+  handlers.current = { onMessage, onReady };
   useEffect(() => {
     const engine = createEngine({ canvas: canvasRef.current!, sketch });
     engine.catch((error) => console.error(error));
+    let off: (() => void) | undefined;
+    let live = true;
+    engine.then((e) => {
+      if (!live) return;
+      handlers.current.onReady?.(e);
+      off = e.onSketchMessage((name, data) => handlers.current.onMessage?.(name, data));
+    }, () => {});
     return () => {
+      live = false;
+      off?.();
       engine.then((e) => e.destroy(), () => {});
     };
   }, [sketch]);

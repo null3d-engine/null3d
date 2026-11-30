@@ -31,7 +31,7 @@ The [`@null3d/three-compat`](https://github.com/null3d-engine/null3d/blob/main/p
 
 ### Limits that a port meets
 
-A three.js scene with custom shaders often meets a limit on the [unsupported features](threejs-unsupported.md) page, such as a batch row's four floats or a custom material's six textures. Find them in the inventory, and plan the workaround before you port.
+A three.js scene with custom shaders often meets a limit on the [unsupported features](threejs-unsupported.md) page. Examples are a batch row's four floats and a custom material's six textures. Find them in the inventory, and plan the workaround before you port.
 
 ## What gets faster
 
