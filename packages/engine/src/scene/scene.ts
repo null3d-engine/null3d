@@ -3021,7 +3021,8 @@ export class InstanceBatch implements ViewHolder {
 	/**
 	 * Keeps every row of the batch whatever a camera's frustum says, or culls its rows again. An
 	 * add-on whose own cull or count decides what draws marks its batch unculled. A change
-	 * recomputes the rows' bounds, so make it at setup.
+	 * recomputes every row's bounds and takes effect in the frame that makes it; it rebuilds no
+	 * draw table.
 	 */
 	setFrustumCulled(culled: boolean): void {
 		const { core } = this.scene;

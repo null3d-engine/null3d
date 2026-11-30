@@ -174,7 +174,8 @@ The engine keeps each scene's draw tables and every object's matrix on the GPU, 
 | `setRenderOrder` | Nothing |
 | `material.set` | The material's row of 592 bytes, and a custom material's row of the same 592 bytes. Changes to several materials in one frame upload every row from the first to the last |
 | Creating or destroying an instance batch, or an object of any kind, lights included | A rebuild, and engine memory can grow in the next frame |
-| `setMaterial`, `setMesh`, `setParent`, `setDynamic`, `setBounds` and `setFrustumCulled` | A rebuild |
+| `setMaterial`, `setMesh`, `setParent`, `setDynamic`, `setBounds` and `setFrustumCulled`, on a mesh | A rebuild |
+| A batch's `setFrustumCulled` | The bound of every row, and no rebuild |
 | `scene.overrideMaterial`, set or cleared | A rebuild. Every mesh of the main pass then shares the override's buckets, so the draw calls fall |
 | `setCastShadows` and `setReceiveShadows`, on meshes and on lights | A rebuild |
 | `setLevelBias`, which changes the bucket that the object draws from | A rebuild |

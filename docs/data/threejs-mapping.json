@@ -1433,7 +1433,7 @@
       "status": "changed",
       "target": "scene.createInstances(mesh, count, { material, dynamic, colors }); write batch.positions / rotations / scales / colors",
       "notes": "Static batches call `markDirty(start, count)` after writes; dynamic batches upload every frame without it. `colors: true` adds the colors array: linear RGBA per row, which multiplies the base color and opacity. `scene.createInstances(prefab, count)` instances a glTF model, with one set of rows for all its meshes.",
-      "details": "`setColorAt`'s color works the same as a row color. `castShadow` and `receiveShadow` become `castShadows` and `receiveShadows`, or `batch.setCastShadows` and `setReceiveShadows`. An `InstancedMesh`'s `boundingSphere` becomes `batch.setBoundingRadius(radius)` for that batch. Each row's sphere then holds that radius around the row's origin.",
+      "details": "`setColorAt`'s color works the same as a row color. `castShadow` and `receiveShadow` become `castShadows` and `receiveShadows`, or `batch.setCastShadows` and `setReceiveShadows`. An `InstancedMesh`'s `boundingSphere` becomes `batch.setBoundingRadius(radius)` for that batch. Each row's sphere then holds that radius around the row's origin. `frustumCulled = false` becomes `batch.setFrustumCulled(false)`, which draws every row in every view, and a change takes effect at once.",
       "docs": "concepts/instances",
       "detect": "\\bInstancedMesh\\b|\\.set(Matrix|Color)At\\s*\\(|\\binstance(Matrix|Color)\\b"
     },
