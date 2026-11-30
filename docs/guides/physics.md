@@ -39,6 +39,8 @@ The `-compat` package holds Rapier's WebAssembly inside its JavaScript, so it ne
 
 This sketch drops 300 crates onto a floor with Rapier. Each crate is a Rapier body and a row of one instance batch.
 
+The scene builds one body for each row of a dynamic batch:
+
 ```ts
 // sketch.ts
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -49,11 +51,6 @@ const COUNT = 300;
 export default defineSketch(async ({ scene, geometry, materials }) => {
   await RAPIER.init(); // loads Rapier's WebAssembly in the sketch worker
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
-
-  const camera = scene.createPerspectiveCamera({ fov: 50, position: [0, 6, 14], target: [0, 1, 0] });
-  scene.setActiveCamera(camera);
-  scene.createDirectionalLight({ direction: [-1, -2, -1], intensity: 3 });
-  scene.createAmbientLight({ intensity: 0.4 });
 
   // The floor: a fixed collider and a static mesh.
   world.createCollider(RAPIER.ColliderDesc.cuboid(6, 0.5, 6).setTranslation(0, -0.5, 0));
@@ -76,7 +73,12 @@ export default defineSketch(async ({ scene, geometry, materials }) => {
     world.createCollider(RAPIER.ColliderDesc.cuboid(0.25, 0.25, 0.25), body);
     bodies.push(body);
   }
+```
 
+Each fixed step steps the world, and each frame copies the rows:
+
+```ts
+// sketch.ts, in the same setup
   // Two objects made once, so the read allocates nothing in a frame.
   const readTranslation = { x: 0, y: 0, z: 0 };
   const readRotation = { x: 0, y: 0, z: 0, w: 1 };
@@ -112,7 +114,7 @@ export default defineSketch(async ({ scene, geometry, materials }) => {
 
 ## Step the world at a fixed rate
 
-A physics world stays stable when every step has the same length. A frame's step changes with the screen and with slow frames, so the examples step the world in `onFixedUpdate`. The engine calls it 60 times per second of sketch time, before `onUpdate`. The examples copy the transforms in `onUpdate`, once per frame, after the frame's steps.
+A physics world stays stable when every step has the same length. A frame's step changes with the screen and with slow frames, so the examples step the world in `onFixedUpdate`. The engine calls it 60 times per second of sketch time, before `onUpdate` ([clock.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/clock.ts)). The examples copy the transforms in `onUpdate`, once per frame, after the frame's steps.
 
 - At 30 frames per second, each frame runs two steps. At 120 frames per second, every second frame runs one, so the bodies move in every second frame. For smooth motion on a fast screen, raise the rate with `defineSketch(setup, { fixedRate: 120 })`.
 - After a slow frame, a frame runs at most 8 steps and drops the rest. So a world that steps too slowly cannot slow down every frame after it.
@@ -131,20 +133,7 @@ import { defineSketch } from '@null3d/engine';
 
 export default defineSketch(({ scene, geometry, materials }) => {
   const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
-
-  const camera = scene.createPerspectiveCamera({ fov: 50, position: [0, 4, 10], target: [0, 1, 0] });
-  scene.setActiveCamera(camera);
-  scene.createDirectionalLight({ direction: [-1, -2, -1], intensity: 3 });
-  scene.createAmbientLight({ intensity: 0.4 });
-
-  const ground = new CANNON.Body({ mass: 0, shape: new CANNON.Plane() });
-  ground.quaternion.setFromEuler(-Math.PI / 2, 0, 0); // the plane faces up
-  world.addBody(ground);
-  scene.createMesh({
-    mesh: geometry.box({ width: 12, height: 0.1, depth: 12 }),
-    material: materials.standard({ color: '#3a4450' }),
-    position: [0, -0.05, 0],
-  });
+  // The floor is the same fixed plane and mesh as the example above.
 
   const ball = new CANNON.Body({ mass: 1, shape: new CANNON.Sphere(0.5) });
   ball.position.set(0, 6, 0);
