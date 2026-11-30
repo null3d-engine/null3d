@@ -38,7 +38,7 @@ const same = materials.standard({ color: [0.07, 0.26, 1] }); // the same color, 
 scene.createDirectionalLight({ color: '#fff4e0', intensity: 3 });
 ```
 
-Three numbers are linear. The color helpers give linear numbers too: `color.fromSrgb` converts sRGB components, and `color.fromHsl` reads a hue, a saturation and a lightness as linear RGB ([Math helpers](../api/math.md#colors)). A light's intensity multiplies its linear color. A color in any other form throws [E1204](../errors/E1204.md).
+Three numbers are linear. The color helpers give linear numbers too: `color.fromSrgb` converts sRGB components, and `color.fromHsl` reads a hue, a saturation and a lightness as linear RGB ([Math helpers](../api/math.md#colors)). A light's intensity multiplies its linear color. A color in any other form throws [E1204](../errors/E1204.md). The [`color.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/color.ts) module reads a color's form, and [`math/color.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/math/color.ts) holds the helpers.
 
 ## Texture color spaces
 
@@ -74,7 +74,7 @@ The final pass reads each pixel of the scene color, and runs these steps in orde
 
 The canvas is 8-bit sRGB. The engine has no Display P3 or HDR display output.
 
-The final pass is one triangle over the canvas, with no scene work in it. Below the whole canvas's render scale it runs in two steps, while the render scale can drop ([The post-processing chain](post-processing.md#below-the-whole-canvass-render-scale)).
+The final pass is one triangle over the canvas, with no scene work in it. Below the whole canvas's render scale it runs in two steps, while the render scale can drop ([The post-processing chain](post-processing.md#below-the-whole-canvass-render-scale)). The [`final_pass.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/final_pass.rs) module records it, and [`final.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/final.wgsl) holds its steps.
 
 ### The 8-bit path
 
@@ -95,7 +95,7 @@ The scene's shaders apply the vignette themselves there. Low and Medium let the 
 
 Effects that need HDR color, such as bloom, move compatibility mode to HDR color with FXAA when a sketch turns them on. They move a WebGL2 device too, where only MSAA kept it on the 8-bit path. Where no float target draws at all, they stay off. [The post-processing chain](post-processing.md#effects-on-devices-without-hdr-color) explains both.
 
-`engine.capabilities.hdr` says which path the engine started on. Both paths show the same colors, and differ only at the edges of objects. With MSAA, the 8-bit path averages the samples of an edge after tone mapping, and the HDR path before it. [GPU tiers and backends](backends.md#color-and-anti-aliasing-on-each-tier) lists the path of each tier and anti-aliasing mode.
+`engine.capabilities.hdr` says which path the engine started on. Both paths show the same colors, and differ only at the edges of objects. With MSAA, the 8-bit path averages the samples of an edge after tone mapping, and the HDR path before it. The [`limits.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/limits.ts) module decides which devices take the 8-bit path. [GPU tiers and backends](backends.md#color-and-anti-aliasing-on-each-tier) lists the path of each tier and anti-aliasing mode.
 
 ### Materials that keep their display color
 
@@ -111,6 +111,8 @@ The 8-bit path honors it in each material's own shader. The HDR path honors it i
 <summary>Technical details: how each path keeps the display color</summary>
 
 On the 8-bit path the shader encodes the color without the curve. The HDR path's final pass reads a mask of the marked surfaces and skips the curve there. A blended pixel mixes two surfaces, so the mask cannot say which one owns it.
+
+The [`tone_mask.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/tone_mask.rs) module draws the mask. The mask is a pass that draws each marked object again, with its own pipelines. Keep the flag to the objects that need it.
 
 </details>
 
@@ -137,7 +139,7 @@ export default defineSketch(({ post }) => {
 | `'neutral'` | Base colors keep their values until they near white. Khronos made it for product images. |
 | `'none'` | The exposed color, clipped at white. A bright color loses detail once a channel reaches white. |
 
-Punchy AgX suits most scenes: bright lights and colors keep their hue, and the picture keeps its contrast. Plain AgX looks flatter. For a product view, where a material's color must show as its maker gave it, use `'neutral'`, as model-viewer does.
+Punchy AgX suits most scenes: bright lights and colors keep their hue, and the picture keeps its contrast. Plain AgX looks flatter. For a product view, where a material's color must show as its maker gave it, use `'neutral'`, as model-viewer does. The curves are in [`tonemap.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/tonemap.wgsl).
 
 The exposure multiplies the scene's color before the tone mapping. An exposure of 2 is one stop brighter, and 0.5 is one stop darker. The engine applies it to each light and each color as they enter the scene. That gives the same picture as scaling the finished color, and keeps scenes in real units inside the range of the HDR target. [Lighting and environment](lighting.md#units-and-exposure) explains it.
 
@@ -150,14 +152,6 @@ The background color and a [background texture](../api/scene.md#the-camera-and-t
 ## Transparent canvases
 
 `createEngine({ transparent: true })` makes a see-through canvas. The page shows through wherever no object draws, until the sketch calls `scene.setBackground`. The canvas holds premultiplied alpha, the form that browsers composite, so a partly covered edge pixel keeps its color scaled by its coverage. The [depth-only holdout demo](https://github.com/null3d-engine/null3d/tree/main/examples/depth-only) starts on a see-through canvas over a page backdrop.
-
-```ts
-const engine = await createEngine({
-  canvas: document.querySelector('canvas')!,
-  sketch: new URL('./sketch.ts', import.meta.url),
-  transparent: true,
-});
-```
 
 ## Related pages
 
