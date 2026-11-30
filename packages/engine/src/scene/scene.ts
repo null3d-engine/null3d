@@ -4724,7 +4724,9 @@ export class Scene implements ViewHolder {
 	 * so they are not copied. The handlers that `on` added and the animations that
 	 * `animateProperty` started stay with the source. Throws E1102 when the scene or the animation
 	 * table has no room for the copies. Then no copy stays. A light's copy that finds no free
-	 * place for its picture lights with its color alone, and the next frame reports E1501.
+	 * place for its picture lights with its color alone, and the next frame reports E1501. A copy
+	 * of a spot light whose map comes from a destroyed texture keeps its color, and the next frame
+	 * reports E1112.
 	 */
 	clone<T extends Object3D>(object: T): T {
 		const call = 'clone';

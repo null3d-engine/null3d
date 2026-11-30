@@ -189,7 +189,7 @@ A rectangle light can show a picture over its area, such as a shop window or a s
 
 The color and intensity tint the picture, and the light gives out its intensity times the picture's average color. A mostly dark picture, such as thin neon tubes on black, lights little around it, so paint a faint glow around the tubes to light more. Pictures follow the same limits as [spot light maps](#spot-light-maps).
 
-`setImage(null)` goes back to one color. A new picture allocates and takes up to a few tens of milliseconds, so set it at setup or now and then.
+`setImage(null)` goes back to one color. A new picture allocates and takes up to a few tens of milliseconds, so set it at setup or now and then. A copy that [`scene.clone`](scene.md#models-and-copies) makes shows the same picture from a place of its own, as for [spot light maps](#spot-light-maps).
 
 <details>
 <summary>Technical details: what area lights download</summary>

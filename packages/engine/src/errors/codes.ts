@@ -124,7 +124,7 @@ const DOCS = {
 	E1112: {
 		title: 'Unsupported cookie texture',
 		cause:
-			"A spot light's map copies its picture once, when the texture's texels reach the GPU. A video's texture and a render pass's texture change every frame, and a 3D or cube texture holds more than one image, so none of them fits the copy.",
+			"A spot light's map copies its picture once, when the texture's texels reach the GPU. A video's texture and a render pass's texture change every frame, and a 3D or cube texture holds more than one image, so none of them fits the copy. A destroyed texture has no picture to copy, and neither does one whose largest levels the texture memory budget dropped. scene.clone asks the texture for its picture again. A copy whose texture was destroyed keeps its color, and the next frame reports this error.",
 		example:
 			"E1112: setMap() got a texture that changes every frame on a spot light, which a spot light's map copies once. Give a still texture, such as one that assets.loadTexture loaded.",
 	},
