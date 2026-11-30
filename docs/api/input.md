@@ -199,7 +199,7 @@ The page reads the gamepads once per display frame while at least one is connect
 ## What the page does
 
 - When the window loses focus, the page hides, or the engine pauses, the sketch sees every key and button that was down come up. Input that comes while the engine is paused never reaches the sketch.
-- Keys typed into a text field, a text area, a select box or editable content never reach the sketch.
+- Keys typed into any `<input>`, a text area, a select box or editable content never reach the sketch, including sliders and check boxes.
 - The engine blocks the context menu on the canvas, so the sketch can use the right button.
 - The engine leaves the browser's own actions for keys and the wheel alone. On a page that scrolls, stop Space and the arrow keys from scrolling it with a `keydown` listener on the page that calls `preventDefault()`. When the sketch zooms with the wheel or a pinch, stop the page from scrolling and zooming with a wheel listener on the canvas: `canvas.addEventListener('wheel', (e) => e.preventDefault(), { passive: false })`.
 - On a Mac, the browser sends no release for a key pressed while Cmd is down. So when Cmd comes up, the sketch sees every key come up.

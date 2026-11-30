@@ -37,7 +37,7 @@ The [deterministic simulation demo](https://github.com/null3d-engine/null3d/tree
 
 ## Keyboard
 
-The engine reads key presses from the whole window. It leaves them to the page while a text field, text area, drop-down list or editable element has focus.
+The engine reads key presses from the whole window. It leaves them to the page while any `<input>`, a text area, a select box or editable content has focus, including sliders and check boxes.
 
 - Give every pointer action a keyboard way to do it, such as arrow keys to turn a model, and tell users which keys work.
 - Never trap focus. The Tab key must always move on to the rest of the page.
@@ -47,7 +47,7 @@ The [input demo](https://github.com/null3d-engine/null3d/tree/main/examples/inpu
 
 ## Motion
 
-Some users get dizzy or sick from motion on screen, so their system asks every page for less of it. In the sketch, `preferences.reducedMotion` is true while it does. `preferences.onChange` calls a handler at the start of the first frame after the setting changes:
+Some users get dizzy or sick from motion on screen, so their system asks every page for less of it. In the sketch, `preferences.reducedMotion` is true while it does. In hold mode it is always false, so a held frame is the same on every machine. The callback `preferences.onChange` runs a handler at the start of the first frame after the setting changes:
 
 ```ts
 export default defineSketch(({ scene, geometry, materials, preferences }) => {
@@ -82,8 +82,8 @@ Motion that starts by itself and lasts more than five seconds needs a way to sto
 
 ## Loading and errors
 
-- Give the loading indicator `role="progressbar"` and set `aria-valuenow` from the load progress. Within a phase, never let the value move back. When a new phase starts, name it in `aria-valuetext` ([Loading screens](loading-screens.md#draw-the-bar-on-the-page)).
-- Remove the indicator when `engine.firstFrame` resolves, so the user never waits in front of a blank canvas.
+- Give the loading indicator `role="progressbar"` and set `aria-valuenow` from the load progress, only on a determinate phase; remove it on an indeterminate one. Within a phase, never let the value move back. When a new phase starts, name it in `aria-valuetext` ([Loading screens](loading-screens.md#draw-the-bar-on-the-page)).
+- Remove the indicator when `engine.firstFrame` and `engine.texturesResident` resolve, so the user never waits in front of a blank canvas.
 - `createEngine` rejects when the browser cannot run the engine. Show text that says so, and what the user can still do, or an image with a text alternative.
 
 ## Text over the scene
@@ -93,4 +93,5 @@ HTML text over a moving scene must stay readable. Keep a contrast ratio of at le
 ## Related pages
 
 - [Architecture: threads and the frame](../concepts/architecture.md): what runs on the page and what runs in the sketch worker.
-- [Performance guide](performance.md): pausing and measuring.
+- [Content pages](content-pages.md#pause-when-the-scene-is-off-screen): pausing when the scene is off screen.
+- [Performance guide](performance.md): measuring a frame.
