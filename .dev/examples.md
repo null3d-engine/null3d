@@ -95,6 +95,26 @@ A page that names a preset skips that check. A phone would then start at High, a
 
 In hold mode the engine runs no check, and the preset follows the device's kind. The image tests do not use `startDemo`. The manifest draws each demo's sketch through the test pages, so the examples page does not change their images.
 
+## The examples' shader list
+
+The repository records the list of its examples with its own script, which runs the same recorder over every demo:
+
+```sh
+NULL3D_SHADER_PERMUTATIONS= bun run examples:build
+bun run examples:preview
+bun tools/shader-permutations.ts --base https://localhost:5173 --pages demos
+```
+
+The empty variable builds the full set, so the recording sees every word. The preview serves HTTPS by default, because a secure origin makes WebGPU, and so the High and Ultra presets, available. The script writes `examples/shader-permutations.txt`. Its `--page-root` names the address that the pages sit under: `/` for a preview of the built site, or `/examples/` for the repository's own dev server. The island's pages record with its highest walker count, a state that its controls cannot reach.
+
+The shader build of a checkout takes a list too, and then compiles only those words:
+
+```sh
+NULL3D_SHADER_PERMUTATIONS=examples/shader-permutations.txt bun run build
+```
+
+Without the variable, or with it empty, `bun run build` compiles every permutation. `bun run examples:build` reads the examples' list this way. With it, the build's cache keys and its input hash include the list, so a changed list builds again.
+
 ## Procedural first
 
 A demo makes its meshes, textures, environments and grading tables in code. It loads files only when loading them is what it shows, or when a comparison shows both engines handling the same files. The demo's entry gives the reason in its `assets` field. `tests/lib/images.test.ts` fails when a sketch loads a file and its entry gives no reason. It also fails when an entry gives a reason and the sketch loads nothing. A sketch loads a file when it calls `sampleUrl`, an `assets.load` function or `assets.preload`.
