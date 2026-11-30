@@ -157,7 +157,7 @@ export default defineSketch(async ({ scene, assets }) => {
 
 ## What the loader checks
 
-`loadLightProbeGrid` and `loadLightMap` throw [E1434](../errors/E1434.md) for a file whose contents do not agree with its own members. The message names the fault, which is one of these:
+`loadLightProbeGrid` and `loadLightMap` throw [E1434](../errors/E1434.md) for a file whose contents do not agree with its own members. A download that fails, or a reader that does not load, throws one of the loader errors that [Assets](../api/assets.md#errors) lists. The message names the fault, which is one of these:
 
 - a missing or wrong `format` member, or text that is not JSON;
 - a `version` that this engine does not read;
