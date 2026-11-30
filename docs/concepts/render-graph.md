@@ -32,14 +32,14 @@ The engine declares its own passes. A sketch adds scene passes of its own with `
 
 In the diagram, boxes are passes and cylinders are data. An arrow into a pass shows what it reads, and an arrow out of a pass shows what it writes.
 
-The opaque and transparent passes share one render pass on the GPU. The final pass takes the scene color to the canvas. On the 8-bit path with MSAA, the resolve pass can take its place, along the dotted arrows. It shares the opaque and transparent passes' render pass. The last paragraph of this section says when.
+The opaque and transparent passes share one render pass on the GPU. The final pass takes the scene color to the canvas. On the 8-bit path with MSAA, the resolve pass can take its place, along the dotted arrows. It shares the opaque and transparent passes' render pass. [The final pass and the resolve pass](#the-final-pass-and-the-resolve-pass) says when.
 
 ## The engine's passes
 
 | Pass | Kind | Reads | Writes |
 | --- | --- | --- | --- |
 | Light clustering | Compute, on WebGPU only | The point and spot lights of the camera's view and of each scene pass that sees one, and the depth range that the light depth pass measured | The list of lights of each cluster of each view, and the fitted slice bounds in its header |
-| Light depth | Compute, on WebGPU only, while the camera sees a local light | The camera view's scene depth | The nearest and farthest depth that the next frame's light clustering fits its slices to |
+| Light depth | Compute, on WebGPU only, with the `lightFit` setting (on from Medium up), while the camera sees a local light | The camera view's scene depth | The nearest and farthest depth that the next frame's light clustering fits its slices to |
 | Culling | Compute, one pass per view (the camera's, and each shadow cascade's and tile's), on WebGPU unless the device draws directly | The world matrix and bounds of every object and instance | The view's visible instances and draw counts |
 | Skinning | Compute, on WebGPU only, while the scene has meshes that the vertex shaders do not skin, such as morphed meshes | The meshes' vertices, joints and morph weights | A buffer of skinned vertices, which the shadow and scene passes draw |
 | Shadow | Scene, one pass per shadow cascade and per tile of the shadow atlas, in the frames in which it draws | The visible casters of its view | Its layer of the shadow map or of the shadow atlas |
@@ -63,7 +63,7 @@ The opaque and transparent passes share one render pass on the GPU. The final pa
 | Resolve | Resolve, on the 8-bit path with MSAA, while the render scale cannot drop below 1 and no effect needs the final pass | The scene color | The canvas |
 | Final pass | Fullscreen. Runs when any of these holds: the scene draws HDR color; the anti-aliasing is FXAA or none; the render scale can drop below 1; an effect needs it | The scene color | The canvas |
 
-The table lists the core passes. Each effect adds passes of its own while it is on. These are ambient occlusion, screen-space reflections, the bounce light, decals and the transparency layers. So are subsurface scattering, volumetric fog, custom effects, depth of field, bloom, automatic exposure, outlines and the still accumulation. The pick pass runs when a page asks what is under a pixel. [The post-processing chain](post-processing.md) describes most of them, and `render.dumpGraph()` lists every pass of a frame.
+The table lists the core passes. Each effect adds passes of its own while it is on. These are ambient occlusion, screen-space reflections, the bounce light, decals and the transparency layers. So are subsurface scattering, volumetric fog, custom effects, temporal anti-aliasing, depth of field, bloom, automatic exposure, outlines and the still accumulation. The pick pass runs when a page asks what is under a pixel. [The post-processing chain](post-processing.md) describes most of them, and `render.dumpGraph()` lists every pass of a frame.
 
 On WebGL2 the job workers cull the objects and list the lights of each cluster before the frame draws. So the graph has no compute passes there. A shadow pass draws its casters' depth from the light. The opaque pass reads that depth, so every shadow pass runs before it. [Shadows](shadows.md) says when each cascade and each tile draws.
 
@@ -104,7 +104,7 @@ A custom material or an add-on feature can read scene resources that the frame m
 | `'sceneColor'` | The scene's color before the tone curve | The camera's opaque and transparent passes | Full-screen effects |
 | `'sceneDepth'` | The scene's depth | The camera's opaque pass | Full-screen effects and custom materials |
 | `'normals'` | The surface normals | No pass makes them | No reader |
-| `'motionVectors'` | How far each pixel's surface moved since the last frame | The motion pass, while the motion debug view shows it | Only the motion debug view |
+| `'motionVectors'` | How far each pixel's surface moved since the last frame | The motion pass, while temporal anti-aliasing is on or the motion debug view shows it | The engine's temporal resolve and the motion debug view; no custom material, effect or add-on pass |
 
 A feature declares the inputs in its `reads` ([Add-on feature descriptions](../api/features.md#scene-resources)). Only a full-screen effect binds a read, of the scene's color and depth. Every adapter refuses a read that it does not bind with E1223, so a read of `'normals'` fails when the feature is placed.
 
@@ -121,7 +121,7 @@ The frame makes the copy while a material that reads it draws, or while a partic
 
 ## Motion vectors
 
-Motion vectors record how far each pixel's surface moved on the screen since the last frame. Temporal anti-aliasing uses them when a sketch turns it on with `post.set({ taa })`, and motion blur has no counterpart. The motion debug view, `debug.view('motion')`, reads them.
+Motion vectors record how far each pixel's surface moved on the screen since the last frame. Temporal anti-aliasing uses them when a sketch turns it on with `post.set({ taa })`. The engine draws no motion blur, and no custom effect reads the motion vectors. The motion debug view, `debug.view('motion')`, reads them.
 
 The motion pass runs after the transparent pass. It draws only the opaque objects that moved into a target of two 16-bit floats per pixel, with the scene's depth as its depth test:
 

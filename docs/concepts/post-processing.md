@@ -21,14 +21,15 @@ flowchart LR
     ssr --> scene
     bounce --> scene
     copy["The frame before's<br/>opaque colors"] --> scene
-    scene["Scene passes:<br/>linear HDR color"] --> fog["Volumetric fog:<br/>adds the light in the fog"]
+    scene["Scene passes:<br/>linear HDR color"] --> taa["Temporal anti-aliasing:<br/>blends in the frame before"]
+    taa --> fog["Volumetric fog:<br/>adds the light in the fog"]
     fog --> custom["Custom effects:<br/>joined into few passes"]
     custom --> dof["Depth of field:<br/>three steps at half size,<br/>then a composite"]
     dof --> down["Bloom's steps down:<br/>each level half the size<br/>of the one before"]
     down --> up["Bloom's steps up:<br/>each level blends in<br/>the one below"]
     dof --> meter["Exposure meter:<br/>a histogram or a downsample<br/>into one texel"]
     up --> meter
-    meter --> final["Final pass: applies the adapted exposure,<br/>smooths edges with FXAA,<br/>blends in bloom, then<br/>the vignette and tone mapping"]
+    meter --> final["Final pass: applies the adapted exposure,<br/>smooths edges with FXAA<br/>in the FXAA mode,<br/>blends in bloom, then<br/>the vignette and tone mapping"]
     dof --> final
     up --> final
     mask["Outline mask:<br/>outlined objects"] --> line
@@ -41,9 +42,9 @@ flowchart LR
 Each frame draws the scene into a linear HDR target, runs the effects that need that range, then turns the result into the canvas's colors in a final pass. The steps, in order:
 
 1. Before the opaque objects shade, the depth prepass draws depth. Ambient occlusion and screen-space reflections read it.
-2. The scene passes draw linear color with no upper limit into a float target, the scene color. The exposure scales each light and color as it enters, so the scene color holds exposed color. The opaque pass darkens its ambient light with the occlusion and reflects the frame before's colors where the reflections' rays hit.
+2. The scene passes draw linear color with no upper limit into a float target, the scene color. The exposure scales each light and color as it enters, so the scene color holds exposed color. The opaque pass darkens its ambient light with the occlusion and reflects the frame before's colors where the reflections' rays hit. With temporal anti-aliasing on, its resolve blends the frame into the one before, before the HDR effects.
 3. The HDR effects read the scene color in this order: the volumetric fog's light ([Lighting and environment](lighting.md#volumetric-fog)), custom effects, depth of field, then bloom. The [light shafts demo](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts) shows that stage at dusk, with sun rays between the trunks.
-4. The final pass smooths edges with FXAA, adds the effects' results, darkens the edges with the vignette and applies the tone curve: AgX with a punchy look by default, which keeps the hues of bright colors ([Color management](color-management.md#exposure-and-tone-mapping)). Then it encodes sRGB.
+4. In the FXAA mode, which Low uses, the final pass smooths edges with FXAA. It adds the effects' results, darkens the edges with the vignette and applies the tone curve: AgX with a punchy look by default, which keeps the hues of bright colors ([Color management](color-management.md#exposure-and-tone-mapping)). Then it encodes sRGB.
 5. In the same pass, it draws the outline's line, applies the color grading table when the sketch sets one, and dithers last.
 
 Steps 4 and 5 run as one pass only while the render scale cannot drop below the whole canvas. Low, Medium and High let it drop, and then the work splits in two ([Below the whole canvas's render scale](#below-the-whole-canvass-render-scale)).
@@ -76,7 +77,7 @@ The first step tone maps the image at the render size into an 8-bit target. The 
 <details>
 <summary>Technical details: the two steps and the upscaler</summary>
 
-1. The first step draws at the render size, one pixel for each render pixel. It adds bloom's light and darkens the edges with the vignette. It runs the output transform, which is the tone curve and the sRGB encode. It smooths edges with FXAA too.
+1. The first step draws at the render size, one pixel for each render pixel. It adds bloom's light and darkens the edges with the vignette. It runs the output transform, which is the tone curve and the sRGB encode. In the FXAA mode it smooths edges with FXAA too.
 
    It writes an 8-bit target the size of the canvas, with the image in its corner at the render scale. The second step reads that target as display color. The first step leaves the dither to the second step: that step draws canvas pixels, so the noise lands at the canvas's size.
 2. The second step is the plain final pass. It reads the 8-bit target and scales it up to the whole canvas with GSR 1, Qualcomm's spatial upscaler, which keeps edges sharper than a bilinear filter. The pass blends the four nearest texels as a bilinear filter does, then votes on their green channel to find an edge.
@@ -164,7 +165,7 @@ post.set({ dof: { aperture: 1.8, focusPoint: [0, 1, 0] } });
 - A sharp object in front of a blurred background keeps its edges, and its color never spreads into the background as a halo. A blurred object in front spreads over a sharp one behind it, as a lens shows it.
 - With MSAA, the composite reads each pixel's nearest depth sample. An edge pixel's color is mostly the object in front, so where that object is sharp, its smoothed edge stays.
 - Out-of-focus highlights draw as disks, or as polygons with `blades`. A round aperture turns its taps by a different angle at each texel. A small highlight then fills its disk with a fine grain, which more taps smooth.
-- It runs after the custom effects and before bloom. Bloom then glows from the blurred image, and the final pass tone maps it. The outline's line stays sharp, as it draws in the final pass.
+- It runs after the custom effects and before bloom. Bloom then glows from the blurred image, and the final pass tone maps it. The outline's line stays sharp, as it draws in the final pass. While an effect reads bloom's chain with `effectBloom`, the chain reads the scene color before the custom effects and depth of field. Bloom then does not glow from the blurred image.
 - Custom effects that would fold into the final pass draw in passes of their own while it is on, as while bloom is on.
 
 ### Where depth of field draws
@@ -250,7 +251,7 @@ post.addEffect({ wgsl: warm });
 - Two targets of the render size serve all the effects. The render graph lets them share memory, because each effect's target lives only until the next effect has read it.
 - A full-screen pass reads and writes 8 bytes per pixel. The engine joins an effect that reads only its own pixel into the pass of the effect before it, at every render scale. The last of these passes folds into the final pass only while bloom, depth of field and FXAA are off. A render scale that can drop below the whole canvas also stops the fold ([below the whole canvas's render scale](#below-the-whole-canvass-render-scale), [Custom passes](../guides/custom-passes.md#cost)).
 
-A custom tone curve replaces the built-in curves. Its WGSL declares `fn toneCurve(color: vec3f) -> vec3f`, and `post.set({ toneMapping })` takes it. The final pass calls it in place of the built-in curve, after bloom and before FXAA and dithering.
+A custom tone curve replaces the built-in curves. Its WGSL declares `fn toneCurve(color: vec3f) -> vec3f`, and `post.set({ toneMapping })` takes it. The final pass calls it in place of the built-in curve, after FXAA and bloom, and before the sRGB encoding, the grading and the dither.
 
 ## Ambient occlusion
 
@@ -374,7 +375,7 @@ quality.set({ bounceRays: 8 });
 
 - The quality setting `bounceRays` is the number of rays each texel casts: 0 draws none. High sets 4 and Ultra 8. Low and Medium set 0, and WebGL2, which ends at Medium, sets 4 there. A change takes effect during play and makes no GPU object.
 - The light is one frame behind the scene, as screen-space reflections are. The first frame after it turns on shows none.
-- The light draws nothing on the 8-bit path, whose copy holds display color. Compatibility mode draws that path, so it draws no bounce light.
+- The light draws nothing on the 8-bit path, whose copy holds display color. Compatibility mode with MSAA draws that path until a feature moves it to HDR color.
 - A scene with a [light probe grid](lighting.md#light-probe-grid) draws no bounce light. The grid already holds one bounce, with the validity and sky-occlusion terms that the screen cannot supply.
 - The cost follows the render scale, because the grid does. The light is part of the preset table, so a page pays only where the preset asks for it.
 
@@ -401,7 +402,7 @@ Outlines draw a crisp line around the meshes that `setOutlined(true)` marks:
 
 ### Cost
 
-Outlines draw the outlined meshes twice into the mask, which takes 4 bytes per pixel of the render size. The final pass then reads the mask once at each pixel, and 8 more times outside the outlined meshes. No other pass runs. The scene's depth stays in memory after the scene's render pass, where it could be thrown away before. On a phone's GPU, which keeps the depth on chip, that costs a write of the depth to memory.
+Outlines draw the outlined meshes twice into the mask. The mask takes 4 bytes per sample of the render size, and a resolved copy with MSAA. The final pass then reads the mask once at each pixel, and 8 more times outside the outlined meshes. No other pass runs, apart from a culling pass for the outlined meshes on WebGPU. The scene's depth stays in memory after the scene's render pass, where it could be thrown away before. On a phone's GPU, which keeps the depth on chip, that costs a write of the depth to memory.
 
 ## Color grading and the vignette
 
@@ -452,7 +453,14 @@ post.set({ taa: { feedback: 0.9 } });
 - Its offsets come from the frame number, not the clock, so a replay, a held frame and a capture draw the same picture on every run.
 - It turns the still-camera accumulation off while it runs. A debug view also turns it off.
 - It trades sharpness for calm. Thin geometry that moves can smear, and a fast camera turn leaves a short trail. A lower `feedback` shortens the trail and smooths less.
-- It spends GPU time on a full-screen resolve and two 16-bit history targets. The phone path, `phone: true`, reads one depth sample and four history taps.
+- It spends GPU time on an opaque-only copy, a full-screen resolve and a copy into the history each frame. The phone path, `phone: true`, reads one depth sample and four history taps.
+
+<details>
+<summary>Technical details: what TAA adds</summary>
+
+Each frame it adds three passes. The first copies the scene color after the opaque pass. The second resolves the blend into its own target. The third copies the resolve into the history that the next frame reads. It keeps four `rgba16float` targets of the render size: the opaque-only copy, the resolve's target and two histories. The motion pass adds an `rg16float` target, and a culling pass on WebGPU.
+
+</details>
 
 ## Still-camera accumulation
 
@@ -467,16 +475,16 @@ The engine finds a still view by comparing each frame's draw commands and upload
 
 - While the view blends, the final pass skips FXAA: the blended frames smooth the edges instead. With MSAA, each blended frame keeps its 4 samples.
 - Meshes and sprites move by the sub-pixel offset. Lines, points and particles draw without it.
-- Some views never blend. Their picture can change on the GPU alone, or with the clock alone, or the blend would mix what it cannot average. Those views draw every frame as before. Views with bloom, outlines, automatic exposure, volumetric fog, particles, custom effects, custom materials, the physical sky or sharpening never blend either. Nor does a canvas that keeps its alpha, or the 8-bit color path.
+- Some views never blend. Their picture can change on the GPU alone, or with the clock alone, or the blend would mix what it cannot average. Those views draw every frame as before. Views with bloom, outlines, automatic exposure, screen-space reflections, temporal anti-aliasing, volumetric fog, particles or custom effects never blend. Nor do views with custom materials, a material with `toneMapped: false` on the HDR path, the physical sky or sharpening. A canvas that keeps its alpha, and the 8-bit color path, never blend either.
 - The history is one 16-bit target the size of the canvas: 8 bytes per pixel, about 17 MB at 1920 × 1080.
 - Hold mode, and so the image tests, draws without it. The option `createEngine({ still: false })` and the page switch `?still-camera=off` turn it off.
 
 ## Effects on devices without HDR color
 
-Bloom, depth of field, automatic exposure, custom effects and custom tone curves need the scene's linear color. Two kinds of device draw it with no float target at first, on the 8-bit path that [color management](color-management.md#the-8-bit-path) describes:
+Bloom, depth of field, automatic exposure, temporal anti-aliasing, custom effects and custom tone curves need the scene's linear color. So do the subsurface blur taps that the page or the sketch gives. Two kinds of device draw it with no float target at first, on the 8-bit path that [color management](color-management.md#the-8-bit-path) describes:
 
-- WebGPU in compatibility mode with MSAA: this mode cannot multisample a float target. Some features need HDR color: bloom, depth of field, automatic exposure, a custom effect, a custom tone curve, a reflection pass, and volumetric fog with `fogSlices` above 0. The first of them moves the engine to HDR color with FXAA, for the rest of its life. Meanwhile the last image stays on screen until the new pipelines are built. On a desktop that takes two or three frames. `engine.capabilities.hdr` reports the path that the engine started on.
-- WebGL2 devices whose float targets fail the engine's test. They have no HDR target, so bloom, depth of field, automatic exposure, volumetric fog and custom effects stay off, and the built-in tone curve stays. Development builds warn once in the console.
+- WebGPU in compatibility mode with MSAA: this mode cannot multisample a float target. These features need HDR color: bloom, depth of field, automatic exposure, temporal anti-aliasing, a custom effect, a custom tone curve and a reflection pass. So do volumetric fog with `fogSlices` above 0, and the subsurface blur taps that the page or the sketch gives. The first of them moves the engine to HDR color with FXAA, for the rest of its life. Meanwhile the last image stays on screen until the new pipelines are built. On a desktop that takes two or three frames. `engine.capabilities.hdr` reports the path that the engine started on.
+- WebGL2 devices whose float targets fail the engine's test. Where only MSAA kept the device on the 8-bit path, a feature moves it to HDR color with FXAA, as compatibility mode does. Where no float target draws at all, they stay off, and the built-in tone curve stays. Development builds warn once in the console.
 
 The devices that the engine was tested on all draw HDR color with WebGL2, and with core WebGPU.
 

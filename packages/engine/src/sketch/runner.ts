@@ -2021,9 +2021,9 @@ export class SketchRunner {
 
 	/**
 	 * Follows the sketch's bloom, which the governor's bloom step needs on, and its other effects.
-	 * The first time bloom, depth of field, a custom effect, a custom tone curve, a reflection pass
-	 * or volumetric fog with slices to draw turns on, or the page or the sketch itself gives the
-	 * subsurface blur taps,
+	 * The first time bloom, depth of field, temporal anti-aliasing, a custom effect, a custom tone
+	 * curve, a reflection pass or volumetric fog with slices to draw turns on, or the page or the
+	 * sketch itself gives the subsurface blur taps,
 	 * on a device that started on the 8-bit path only for MSAA, the core moves to HDR color with
 	 * FXAA for the engine's life. A preset's taps alone do not move it. Returns true then: the frame
 	 * has new targets and pipelines, so the thread that draws holds it until they are built, and the

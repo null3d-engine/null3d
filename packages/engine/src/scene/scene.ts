@@ -2443,9 +2443,10 @@ export class Light extends Object3D {
  * Light from one direction, like sunlight. It travels along the light's -Z axis, which
  * `setDirection`, `lookAt` and the light's parents turn. Its position does not matter.
  *
- * Up to four directional lights light surfaces at once. The first one created casts the shadows,
- * when `castShadows` is on, and up to three more light as fill and rim lights, without shadows.
- * A fifth directional light gives no light.
+ * Up to four directional lights light surfaces at once. The first one you created among those that
+ * are visible and share a layer with the camera casts the shadows, when `castShadows` is on, and
+ * up to three more light as fill and rim lights, without shadows. A fifth directional light gives
+ * no light.
  *
  * @category api/lights
  */
@@ -2459,9 +2460,10 @@ export class DirectionalLight extends Light {
 	}
 
 	/**
-	 * Makes the light cast shadows, or stop. The default is false. The first directional light
-	 * created casts them. The light draws none while the quality setting `castShadows` is false.
-	 * The lowest quality tier sets it false. The light draws them again when the setting returns.
+	 * Makes the light cast shadows, or stop. The default is false. The first directional light you
+	 * created among those that are visible and share a layer with the camera casts them. The light
+	 * draws none while the quality setting `castShadows` is false. The lowest quality tier sets it
+	 * false. The light draws them again when the setting returns.
 	 */
 	setCastShadows(cast: boolean): void {
 		this.cast = cast;

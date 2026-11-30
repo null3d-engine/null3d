@@ -55,12 +55,14 @@ A feature that changes what a shader costs is a variant of the shader, which the
 | Texture maps | A shader variant that samples maps, and another for a normal map on a mesh with tangents |
 | `vertexColors` | A shader variant that reads the mesh's colors, on meshes that have them |
 | `alphaMode: 'mask'` or `'hash'` | A shader variant that drops the fragments whose alpha fails its test |
-| `alphaToCoverage` | The pipeline's state: MSAA turns the masked alpha into coverage |
+| `alphaToCoverage` | A shader variant that fades the masked alpha over a pixel, and on WebGPU writes the covered samples, beside the pipeline's MSAA state |
 | `alphaMode: 'blend'`, `blending` | The pipeline's blend state, and the transparent pass |
 | `transmission` | A shader variant that samples a copy of the opaque objects' colors, and the transparent pass |
 | `diffuseTransmission` | A shader variant that lights the surface's back too, and lets that light through to its front |
 | `subsurfaceRadius` | The skin pass, which draws the object again with shaders of its own, and the subsurface blur after the scene |
 | A clear coat, a sheen, iridescence or anisotropy | A shader variant that lights the layers above the surface, whose shaders load with the first such material |
+| `bumpMap`, `displacementMap`, `parallax` | A shader variant for each, which bends the normal, moves the vertices or shifts the map reads. The displacement's caster builds draw its shadows. They load on first use |
+| `wireframe` | A line pipeline, and a list of the mesh's edges for each mesh, which takes twice the memory of its triangle indices |
 | `doubleSided` | The pipeline's state: it culls no faces. A blended one draws with two pipelines, one per face, unless `forceSinglePass` asks for one |
 | `depthWrite`, `depthTest`, `depthBias` | The pipeline's depth state |
 | `colorWrite: false` | The pipeline's color state, and the place in the opaque pass: its objects draw first, so their depth holds back the surfaces behind them |
