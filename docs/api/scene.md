@@ -74,7 +74,7 @@ Meshes come from `geometry` and materials from `materials` in the sketch context
 
 `scene.instantiate(prefab, options)` creates the objects of a model that [`assets.loadGltf`](assets.md#gltf-models) loaded. It returns a `PrefabInstance`: a group that holds the copy of the file's nodes. The `options` place that group as they place any object. Every copy shares the model's meshes, materials and textures, so a second copy costs only its objects.
 
-`castShadows` and `receiveShadows` apply to every mesh of the copy, and to every row of the instance batches of nodes with instancing of their own. The engine reserves the places of all the copy's objects with one call, and queues their changes as one batch. So no frame shows part of a copy.
+`castShadows` and `receiveShadows` apply to every mesh of the copy, and to every row of the instance batches of nodes with instancing of their own. The `layers` option puts every object of the copy and every row of its instance batches on its mask. The engine reserves the places of all the copy's objects with one call, and queues their changes as one batch. So no frame shows part of a copy.
 
 ```ts
 const ship = await assets.loadGltf('/models/ship.glb');
@@ -414,7 +414,7 @@ scene.setLightProbeGrid({
 
 `bakeProbes` bakes a grid in the browser. It casts directions from each probe with `scene.raycastBatch`, testing both faces of every triangle. A ray that reaches the sky counts toward the probe's sky visibility, which the live environment's light multiplies at draw time, weighted by how much the surface faces the sky above the horizon, so a change of the hour needs no new bake.
 
-A ray that meets a surface's back means geometry encloses the probe: the probe takes no validity, and the bake fills it from the probes around it. Where a ray hits a surface's front, `albedo` gives the surface's color for one colored bounce: the surface sends back that share of the environment's light at its normal, as a matte surface does. The bake counts no lamps, so the grid holds one colored bounce, its occlusion of the sky and which probes are enclosed.
+A ray that meets a surface's back adds nothing to the probe. A probe that more than half of its rays leave through back faces stands inside geometry. The bake gives it no validity, and fills it from the probes around it. Where a ray hits a surface's front, `albedo` gives the surface's color for one colored bounce: the surface sends back that share of the environment's light at its normal, as a matte surface does. The bake counts no lamps, so the grid holds one colored bounce, its occlusion of the sky and which probes are enclosed.
 
 | Option | Default | What it sets |
 | --- | --- | --- |
@@ -503,7 +503,7 @@ export default defineSketch(async ({ scene, assets, input }) => {
 
 `probe.destroy()` removes the probe. Its box takes the light of other probes or of the environment from the next frame.
 
-A scene has at most 16 probes, and their captures take 6 of the 32 views that the scene and its [passes](render.md) share. Each throws [E1430](../errors/E1430.md) past its limit. An option that probes do not take, or a call on a probe that was destroyed, throws one of the codes in [Errors](#errors).
+A scene has at most 16 probes, and their captures take 6 of the 32 views that the scene and its [passes](render.md) share. Each view reads at most 8 probes whose boxes it sees: the highest priority first, then the smallest box. Each throws [E1430](../errors/E1430.md) past its limit. An option that probes do not take, or a call on a probe that was destroyed, throws one of the codes in [Errors](#errors).
 
 ## Fog
 
