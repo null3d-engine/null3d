@@ -146,7 +146,7 @@ scene.pick(240, 180).then((hit) => {
 });
 ```
 
-The pick draws each object's id into a small image around the point, then reads the id back. So a pick is exact to the pixel only when every source in the scene can draw into that image.
+The pick draws each object's id into a small image around the point, then reads the id back. So a pick is exact to the pixel only when every source in the scene can draw into that image. Picks are exact on WebGPU and WebGL2 alike.
 
 One sprite, point or line in the scene, one material that blends, uses `transmission` or uses `alphaMode: 'hash'`, or one custom material that masks or has no vertex offset, makes every pick a raycast. That raycast tests triangles: it ignores masks, tests skinned characters in their bind pose, and uses the camera of the frame that last ran. In [hold mode](../guides/testing.md), which runs no frame loop, a pick is a raycast too.
 
@@ -178,6 +178,8 @@ A skinned or morphed character draws a different shape than the mesh that the ra
 
 A pick costs one more draw of the camera's opaque objects, one read of four bytes, and one raycast for the texture coordinates. A pick answers in a frame after the one that records it.
 
+A pick waits while the engine is paused or detached, and answers in the first frame after it resumes. For an answer at once, cast a ray with `camera.screenToRay` and `scene.raycast`.
+
 <details>
 <summary>Technical details: what a pick costs</summary>
 
@@ -187,7 +189,9 @@ Picks wait in a queue of their own, because a frame records one read.
 
 ### When a pick answers null or fails
 
-A pick before the first frame answers `null`. A hidden object, an object off the camera's layers, and a pixel that no object covers answer `null` too.
+A pick before the first frame casts a ray from the active camera instead, as a raycast does. Without an active camera it answers `null`. A hidden object, an object off the camera's layers, and a pixel that no object covers answer `null` too.
+
+A pick after `engine.destroy()`, or one still waiting when the engine stops, is rejected with [E1420](../errors/E1420.md).
 
 A pick that waits for its read when the browser takes the GPU away is rejected with [E1436](../errors/E1436.md). The engine starts a new device, but the frame that recorded the pick drew on the lost one, so the read never lands. Ask for the pick again: the new device answers a new pick. A pick still queued behind it goes to the new device in its turn.
 
@@ -259,17 +263,18 @@ A custom material's vertex offset moves vertices on the GPU only, so queries tes
 
 ## Input that queries refuse
 
-Every query checks its input before the engine runs it, in development and production builds alike. A check that passes costs a few comparisons. A query that gets input it cannot use throws an error that names the call and the value:
+Every query checks its input before the engine runs it, in development and production builds alike. The one exception is `scene.pick`, which checks its point in development builds only. A check that passes costs a few comparisons. A query that gets input it cannot use throws an error that names the call and the value:
 
 | Input | Error |
 | --- | --- |
-| A number that is NaN or infinite, in a point, a direction, a radius or the rays of a batch | [E1203](../errors/E1203.md) |
+| A number that is NaN or infinite, in a point, a direction or the rays of a batch | [E1203](../errors/E1203.md) |
 | A direction of length 0 | [E1108](../errors/E1108.md) |
-| An origin, a center, a box corner or a radius past ±3.4 × 10^38, the range of 32-bit floats | [E1108](../errors/E1108.md) |
-| A negative `maxDistance` or radius, or a box whose lowest corner lies above its highest | [E1108](../errors/E1108.md) |
+| An origin, a center or a box corner past ±3.4 × 10^38, the range of 32-bit floats | [E1108](../errors/E1108.md) |
+| A negative or NaN `maxDistance`, threshold or radius, or a threshold or radius past 3.4 × 10^38 | [E1108](../errors/E1108.md) |
+| A box whose lowest corner lies above its highest | [E1108](../errors/E1108.md) |
 | A `rays` array whose length is not a multiple of 6, or an `out` array too short for the rays | [E1108](../errors/E1108.md) |
 | A layer mask that does not fit 32 bits | [E1207](../errors/E1207.md) |
-| A point of `scene.pick` that is NaN or infinite | [E1203](../errors/E1203.md) |
+| A point of `scene.pick` that is NaN or infinite, in development builds | [E1203](../errors/E1203.md) |
 
 A direction can have any length above 0, from 10^-300 to 10^300. The engine makes it a unit vector in 64-bit numbers before the ray runs.
 
