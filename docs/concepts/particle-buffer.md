@@ -17,7 +17,7 @@ flowchart LR
     vertex --> screen["Quads on screen"]
 ```
 
-A particle buffer is a scene object and a flat table of particle records. A record is written once, when a particle is born. The GPU then works out where that particle is and how it looks at its age, in closed form. No pass moves the particles, so a frame at a given time looks the same whatever frames came before it, on WebGPU and on WebGL2.
+A particle buffer is a scene object and a flat table of particle records. A record is written once, when a particle is born. The GPU then works out where that particle is and how it looks at its age, in closed form. No pass moves the particles, so a frame at a given time looks the same whatever frames came before it, on WebGPU and on WebGL2. The closed form is in [particle.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/particle.wgsl).
 
 The `@null3d/particles` add-on builds its systems from buffers. Its emitters, bursts and sub-emitters decide where and when particles are born, then write the records in the engine's core ([Architecture](architecture.md)). Use the add-on for most work. This page covers the buffer itself, for an emitter that the add-on does not fit.
 
@@ -62,59 +62,48 @@ A record is eight 32-bit numbers, or 32 bytes.
 | 28 to 29 | The lifetime in seconds, as a 16-bit float. |
 | 30 to 31 | A 16-bit seed, from 0 to 65,535. |
 
-The seed picks the particle's random size, turn, spin, color and first flipbook frame. Two particles of one buffer get their own values from their own seeds. Call `write(index, record, seed)` with the eight numbers in that order: place, birth time, velocity, lifetime. The seed is the third argument.
+The seed picks the particle's random size, turn, spin, color and first flipbook frame. Two particles of one buffer get their own values from their own seeds. Call `write(index, record, seed)` with the eight numbers in that order: place, birth time, velocity, lifetime. The seed is the third argument. The record and its calls are in [particles.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/particles.ts).
 
 ## Write into the buffer
 
 The sketch below writes a fountain straight into a buffer, and the GPU moves every particle.
 
 ```ts
-import { defineSketch } from '@null3d/engine';
-
-export default defineSketch(async ({ scene, time }) => {
-  scene.setActiveCamera(
-    scene.createPerspectiveCamera({ position: [0, 2.5, 7], target: [0, 1.2, 0] }),
-  );
-
-  const capacity = 2_048;
-  const buffer = await scene.createParticleBuffer({
-    capacity,
-    gravity: [0, -9.8, 0],
-    size: [0.03, 0.07],
-    colors: ['#ffd28a', '#ff6a2a'],
-    alphaOverLife: [1, 0],
-  });
-  // Bounds around the particles, so a view that holds them draws them.
-  buffer.object.setBounds([0, -2, 0], 8);
-
-  const record = new Float32Array(8); // made once, never resized
-  const frame = buffer.frame;
-  let born = 0;
-
-  return {
-    onLateUpdate(dt) {
-      // About 240 births a second, at even times through the frame.
-      const count = Math.min(Math.round(dt * 240), 512);
-      for (let n = 0; n < count; n++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 1 + Math.random() * 1.5;
-        record[0] = 0;
-        record[1] = 0.1;
-        record[2] = 0;
-        record[3] = time.now - dt + ((n + 0.5) * dt) / count;
-        record[4] = Math.cos(angle) * speed;
-        record[5] = 3 + Math.random();
-        record[6] = Math.sin(angle) * speed;
-        record[7] = 1.5;
-        buffer.write(born % capacity, record, born & 0xffff);
-        born++;
-      }
-      frame[0] = time.now;
-      frame[1] = Math.min(born, capacity);
-      buffer.commit();
-    },
-  };
+const buffer = await scene.createParticleBuffer({
+  capacity: 2_048,
+  gravity: [0, -9.8, 0],
+  size: [0.03, 0.07],
+  colors: ['#ffd28a', '#ff6a2a'],
+  alphaOverLife: [1, 0],
 });
+// Bounds around the particles, so a view that holds them draws them.
+buffer.object.setBounds([0, -2, 0], 8);
+```
+
+The update loop writes the frame's births:
+
+```ts
+const record = new Float32Array(8); // made once, never resized
+const frame = buffer.frame;
+let born = 0;
+
+return {
+  onLateUpdate(dt) {
+    // About 240 births a second, at even times through the frame.
+    const count = Math.min(Math.round(dt * 240), 512);
+    for (let n = 0; n < count; n++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 1 + Math.random() * 1.5;
+      const birth = time.now - dt + ((n + 0.5) * dt) / count;
+      record.set([0, 0.1, 0, birth, Math.cos(angle) * speed, 3 + Math.random(), Math.sin(angle) * speed, 1.5]);
+      buffer.write(born % capacity, record, born & 0xffff);
+      born++;
+    }
+    frame[0] = time.now;
+    frame[1] = Math.min(born, capacity);
+    buffer.commit();
+  },
+};
 ```
 
 Await the creation in the setup, because the first call downloads the particle code. If the code does not download, the promise rejects with [E1406](../errors/E1406.md).
@@ -165,7 +154,7 @@ A buffer draws as one blended object. Its particles keep the order of their reco
 
 ## An emitter in the core
 
-A buffer can also emit. Configure an emitter once, and the core writes a frame's records in one call. The particles add-on uses this path. The core makes every record of the frame. It plans and fires the sub-emitters, and moves the time base. The sketch runs no loop over the births.
+A buffer can also emit. Configure an emitter once, and the core writes a frame's records in one call. The particles add-on uses this path. The core makes every record of the frame. It plans and fires the sub-emitters, and moves the time base. The sketch runs no loop over the births. The core's draw of the buffer is in [particles.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/particles.rs).
 
 ```ts
 buffer.configureEmitter({
