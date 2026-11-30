@@ -50,7 +50,7 @@ export default defineSketch((ctx) => {
 
 | Option | Meaning | Default |
 | --- | --- | --- |
-| `sharpen` | How much the picture sharpens, 0 or more, or `false` | `false` |
+| `sharpen` | How much the picture sharpens, from 0 to 1, or `false` | `false` |
 | `vignette` | The core's vignette settings, or `false` | `false` |
 | `grading` | The core's grading controls, or `false` | `false` |
 | `bloomLevel` | The level of bloom's chain that the streak reads | `3` |
@@ -93,8 +93,10 @@ those three takes them back. Write every look through the kit, or set those thre
 the kit only its own marks. The kit does not own the depth of field, the bloom, the ambient
 occlusion or the outlines, so those stay with `post.set`.
 
-`lens.effect` is the effect while a mark is above 0, and `null` while every mark is 0. Read it to
-know whether the marks draw, such as on a device that has no HDR target.
+`lens.effect` is the effect while a mark is above 0, and `null` while every mark is 0. It tells
+whether a mark is above 0, not whether the marks draw. The engine makes an effect on every device,
+and on a device without an HDR target it draws nothing. The capability `engine.capabilities.hdr`
+says whether effects draw, and a development build warns once in the console.
 
 ## Cost
 
@@ -110,7 +112,7 @@ On a MacBook Pro with an Apple M3 Max, the canvas is 3840 by 2160 CSS pixels wit
 <details>
 <summary>Technical details: how the kit's passes join, and WebGL2</summary>
 
-The sharpening reads display color, so it splits the final pass into two steps at every render scale ([Sharpening](../concepts/post-processing.md#sharpening)). Below the whole canvas's render scale, the kit's last effect does not fold into the final pass, so it draws a pass of its own ([Below the whole canvas's render scale](../concepts/post-processing.md#below-the-whole-canvass-render-scale)).
+The sharpening reads display color, so it splits the final pass into two steps at every render scale ([Sharpening](../concepts/post-processing.md#sharpening)). The streak reads bloom's chain, so the kit's effect always draws a pass of its own, at every render scale ([Custom effects and tone curves](../concepts/post-processing.md#custom-effects-and-tone-curves)).
 
 WebGL2 keeps no figure for the whole look. Its whole-frame timer reads about 9 ms and varies by about 1 ms between rounds, which hides the look's own cost. The README gives WebGL2 a figure for each mark instead.
 

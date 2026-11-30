@@ -13,7 +13,7 @@ import lensEffect from './lens.wgsl';
 
 /** One look of the lens. A part that a later call leaves out keeps its value. */
 export interface LensLook {
-	/** How much the display picture sharpens, 0 or more. 0 turns it off. */
+	/** How much the display picture sharpens, from 0 to 1. 0 turns it off. */
 	sharpen?: number | false;
 	/** The vignette, or `false` for none. */
 	vignette?: VignetteSettings | false;
