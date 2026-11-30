@@ -178,6 +178,7 @@ const screen = textures.fromVideo('intro');
 - A paused video presents no frame, so the page sends none and the texture costs nothing. The sketch's call sends the frame that the video shows then, so a video that is paused at the call still shows.
 - A frame that comes while the one before it still uploads is dropped, so a frame larger than the budget shows fewer frames a second rather than an upload that never finishes. Keep a frame within the upload budget: the page scales it down to `maxSize`, 512 texels by default.
 - `texture.destroy()` stops the page's frames. So does the function that `engine.registerVideo` returns.
+- One texture follows each name, so two screens share one texture.
 - The texture has mip levels, as an image's do, and the GPU makes them again after each frame. Give it `mipmaps: false` where it never shrinks on screen, to save that work each frame.
 
 The video element's own settings, such as its file format and its cross-origin rules, belong to the page: [Video textures](../guides/video-textures.md) covers them.
