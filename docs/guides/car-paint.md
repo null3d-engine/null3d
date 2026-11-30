@@ -101,6 +101,8 @@ their own way. The gaps between the tows draw darker and rougher.
 
 The flakes add a small cost for each light. The seams and the weave add a small cost for each pixel. A material without flakes, seams or a weave draws the same surface as a plain metallic paint.
 
+The paint draws with the layered builds, which load with the first paint. List `'coat_sheen'` in `createEngine`'s `preload` option to load them up front.
+
 <details>
 <summary>Technical details: what each part costs</summary>
 
@@ -124,4 +126,4 @@ The paint pays for the clear coat's lobe. The flakes cost the footprint's deriva
   glints use.
 - [The Showroom to street demo](https://github.com/null3d-engine/null3d/tree/main/examples/showroom): a
   car that uses the paint.
-- [How the parts draw](https://github.com/null3d-engine/null3d/tree/main/examples/coat-and-sheen): a clear coat, rain rings and sheen in one rainy showroom.
+- [The clear coat and sheen demo](https://github.com/null3d-engine/null3d/tree/main/examples/coat-and-sheen): a clear coat, rain rings and sheen in one rainy showroom.
