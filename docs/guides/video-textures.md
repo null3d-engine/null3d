@@ -67,9 +67,9 @@ Stop the frames with `texture.destroy()` in the sketch, or with the function tha
 
 ## Limits and errors
 
-- A name belongs to one video. `engine.registerVideo` throws [E1213](../errors/E1213.md) for a name that another video holds, an empty name, and a value that is not a video element.
+- A name belongs to one video. In development builds, `engine.registerVideo` throws [E1213](../errors/E1213.md) for a name that another video holds, an empty name, or a value that is not a video element.
 - `maxSize` runs from 1 to 4,096 texels, and `frameRate` takes 0 or more. A value outside either range throws [E1213](../errors/E1213.md) in development builds.
-- One texture follows each name. A second `textures.fromVideo` for a name that a texture already follows throws [E1208](../errors/E1208.md). Show the one texture on every surface that needs it.
+- One texture follows each name. In development builds, a second `textures.fromVideo` for a name that a texture already follows throws [E1208](../errors/E1208.md). Show the one texture on every surface that needs it.
 
 ## Sizes and the upload budget
 
