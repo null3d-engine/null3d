@@ -183,7 +183,7 @@ Keep each row's own data, such as a velocity, in your own typed arrays in the sa
 
 Each row has its own bounding sphere. Its center is the mesh's own center (`mesh.center`), moved by the row's transform, and its radius is the mesh's radius times the row's largest scale. A vertex shader that moves rows far from their origins, as traffic along a lane does, needs `setBoundingRadius(r)`. Without it, the engine culls rows that are still on the screen. The call rebuilds the engine's draw tables, so make it at setup. [Culling](culling.md#how-each-path-culls) explains how each GPU path culls.
 
-`batch.setFrustumCulled(false)` turns culling off for a batch, so every row draws in every view. It suits a batch whose own count decides what draws, such as an add-on's. A change recomputes every row, so make it at setup.
+`batch.setFrustumCulled(false)` turns culling off for a batch, so every row draws in every view. It suits a batch whose own count decides what draws, such as an add-on's. A change recomputes every row's bounds and takes effect in the frame that makes it; it rebuilds no draw table.
 
 <details>
 <summary>Technical details: how rows are culled</summary>

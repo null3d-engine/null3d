@@ -84,6 +84,79 @@ fn push_range(ranges: &mut Vec<f32>, start: f32, end: f32, radius: f32) {
     ranges.extend_from_slice(&[start, end, radius, 0.0]);
 }
 
+/// The own radius that a batch's rows carry into the culling shader: an unculled batch's rows take
+/// the unbounded radius, which no view's frustum rejects, and the others take the batch's radius
+/// around each row.
+fn batch_cull_radius(batch: &InstanceBatch) -> f32 {
+    if batch.unculled() {
+        UNBOUNDED_RADIUS
+    } else {
+        batch.local_radius()
+    }
+}
+
+/// The ranges texture rows of `count` sources from source `first` on.
+fn ranges_rows(first: u32, count: u32) -> TextureRows {
+    TextureRows {
+        first,
+        count,
+        column: 0,
+        per_row: sizes::RANGES_PER_TEXTURE_ROW,
+        texels: sizes::RANGE_TEXELS,
+        bytes: RANGE_FLOATS as u32 * 4,
+    }
+}
+
+/// Writes the own radius of `count` sources from `first` on in the ranges texture, without a
+/// rebuild of the tables: a batch whose culling changed takes its rows' new bound from here.
+fn write_own_radius(
+    list: &mut DrawList,
+    arena: &mut UploadArena,
+    ranges: &mut [f32],
+    first: u32,
+    count: u32,
+    radius: f32,
+) -> Result<(), RecordError> {
+    let start = first as usize * RANGE_FLOATS;
+    let end = start + count as usize * RANGE_FLOATS;
+    let texels = &mut ranges[start..end];
+    for texel in texels.as_chunks_mut::<RANGE_FLOATS>().0 {
+        texel[2] = radius;
+    }
+    let (at, _) = arena.push(floats_as_bytes(texels))?;
+    data_texture::write_rows(list, ids::INSTANCE_RANGES, ranges_rows(first, count), at)
+}
+
+/// Notes a batch's culling change, and rewrites its rows' own bound in the ranges texture, without
+/// a rebuild of the tables. Returns true when the culling changed. Only the layout that owns the
+/// tables writes the texture; the others keep the flag for their next rebuild.
+fn note_unculled(
+    rows: &mut BatchRows,
+    base: u32,
+    batch: &InstanceBatch,
+    list: &mut DrawList,
+    arena: &mut UploadArena,
+    ranges: &mut [f32],
+    owns_sources: bool,
+) -> Result<bool, RecordError> {
+    let unculled = batch.unculled();
+    if unculled == rows.unculled {
+        return Ok(false);
+    }
+    rows.unculled = unculled;
+    if owns_sources {
+        write_own_radius(
+            list,
+            arena,
+            ranges,
+            base,
+            batch.capacity(),
+            batch_cull_radius(batch),
+        )?;
+    }
+    Ok(true)
+}
+
 // What makes a bucket, in draw order: what its mesh and material ask of their pipeline, the bind
 // group of its material's map, the mesh page of its mesh's first part, its engine mesh id or a
 // level key (see `crate::levels`), its material id, and the bounds that cull its sources (see
@@ -448,6 +521,8 @@ struct BatchRows {
     bucket: u32,
     active: u32,
     layers: u32,
+    /// True while the batch keeps every row, which its culling reads without a rebuild.
+    unculled: bool,
 }
 
 /// One cluster mesh: its first patch in the scene's tables, the patches it has, the slot of its
@@ -1961,11 +2036,13 @@ impl Layout {
             let bucket = bucket_of(batch_key(batch));
             let (active, layers) = (batch.frame_active_count(parity), batch.layers());
             let rows_occlude = self.bucket_occludes(bucket);
+            let unculled = batch.unculled();
             self.batch_rows.push(BatchRows {
                 id: id.raw(),
                 bucket,
                 active,
                 layers,
+                unculled,
             });
             if rows_occlude && !batch.not_occluder() {
                 self.occluders += 1;
@@ -1979,7 +2056,9 @@ impl Layout {
                 self.source_layers.resize(rows, layers);
                 // A batch's rows may move away from their origins in its vertex shader, so each
                 // carries the batch's own radius, which the culling shader tests around the row.
-                let radius = batch.local_radius();
+                // An unculled batch's rows carry the unbounded radius, which keeps them wherever
+                // they are.
+                let radius = batch_cull_radius(batch);
                 match batch_ranges(batches, batch) {
                     RowRanges::One(range) => {
                         for _ in 0..batch.capacity() {
@@ -2417,15 +2496,7 @@ impl Layout {
         let made = texture.grow(list, &mut self.ranges_rows, needed, limit)?;
         if count > 0 {
             let (at, _) = arena.push(floats_as_bytes(&self.source_ranges))?;
-            let rows = TextureRows {
-                first: 0,
-                count,
-                column: 0,
-                per_row: sizes::RANGES_PER_TEXTURE_ROW,
-                texels: sizes::RANGE_TEXELS,
-                bytes: 16,
-            };
-            data_texture::write_rows(list, ids::INSTANCE_RANGES, rows, at)?;
+            data_texture::write_rows(list, ids::INSTANCE_RANGES, ranges_rows(0, count), at)?;
         }
         Ok(made)
     }
@@ -2454,8 +2525,8 @@ impl Layout {
     /// Rewrites the table entries of the sources whose membership, cell or layers changed since
     /// the layout was built, without a rebuild: scene objects shown, hidden, moved to another cell
     /// or given new layers this frame, which the frame's uploads name, the batch rows that a new
-    /// active count added or removed, the batch rows that changed cells, and the rows of batches
-    /// with new layers.
+    /// active count added or removed, the batch rows that changed cells, the rows of batches
+    /// with new layers, and the rows of a batch whose culling changed.
     pub(super) fn update_membership(
         &mut self,
         list: &mut DrawList,
@@ -2534,6 +2605,17 @@ impl Layout {
                 write_rows(list, arena, ids::SOURCE_LAYERS, &self.source_layers, rows)?;
                 self.batch_rows[index].layers = mask;
             }
+            // A batch whose culling changed keeps its place in the tables, but the culling shader
+            // reads each row's own bound: the texels take the new radius without a rebuild.
+            note_unculled(
+                &mut self.batch_rows[index],
+                base,
+                batch,
+                list,
+                arena,
+                &mut self.source_ranges,
+                owns_sources,
+            )?;
             let now = batch.frame_active_count(parity);
             let moved = batch.cell_changes();
             let mut rows = (now != was).then(|| (was.min(now), was.max(now)));
@@ -2758,42 +2840,43 @@ mod tests {
         assert_eq!(matrices[0], 99.0, "the live rows moved");
     }
 
+    /// The ranges texture's texels that a list writes, in the order of its writes.
+    fn range_writes(list: &DrawList, arena: &UploadArena) -> Vec<[f32; 4]> {
+        let base = arena.bytes().as_ptr() as usize;
+        let mut texels = Vec::new();
+        for command in null3d_gpu::drawlist::decode(list.words()) {
+            let command = command.unwrap();
+            if command.op != Op::WriteTexture
+                || command.operands.first() != Some(&ids::INSTANCE_RANGES)
+            {
+                continue;
+            }
+            let (at, bytes) = (command.operands[8] as usize, command.operands[9] as usize);
+            let start = (at as u32).wrapping_sub(base as u32) as usize;
+            assert!(
+                start + bytes <= arena.bytes().len(),
+                "the recorded address lies in the upload arena"
+            );
+            for texel in arena.bytes()[start..start + bytes].as_chunks::<16>().0 {
+                let mut row = [0.0f32; 4];
+                for (word, bytes) in row.iter_mut().zip(texel.as_chunks::<4>().0) {
+                    *word = f32::from_le_bytes(*bytes);
+                }
+                texels.push(row);
+            }
+        }
+        texels
+    }
+
     /// The texels of the ranges texture that a frame uploads, as the culling shader reads them.
     fn uploaded_ranges(layout: &mut Layout) -> Vec<[f32; 4]> {
         let mut list = DrawList::with_capacity(4096);
         let mut arena = UploadArena::default();
         arena.begin_frame().unwrap();
         layout.apply(&mut list, &mut arena, u32::MAX).unwrap();
-        let base = arena.bytes().as_ptr() as usize;
-        let op = null3d_gpu::drawlist::decode(list.words())
-            .map(|command| command.unwrap())
-            .find(|command| {
-                command.op == Op::WriteTexture
-                    && command.operands.first() == Some(&ids::INSTANCE_RANGES)
-            })
-            .map(|command| command.operands.to_vec())
-            .expect("the frame writes the ranges texture");
-        let (at, bytes) = (op[8] as usize, op[9] as usize);
-        // The list records the upload's address as the low word of the arena's pointer, as WebAssembly
-        // holds pointers in one word; a native test reads the offset back the same way.
-        let start = (at as u32).wrapping_sub(base as u32) as usize;
-        let block = arena.bytes().len() - start;
-        assert!(
-            bytes <= block,
-            "the write takes {bytes} bytes from a block of {block}"
-        );
-        arena.bytes()[start..start + bytes]
-            .as_chunks::<16>()
-            .0
-            .iter()
-            .map(|texel| {
-                let mut row = [0.0f32; 4];
-                for (word, bytes) in row.iter_mut().zip(texel.as_chunks::<4>().0) {
-                    *word = f32::from_le_bytes(*bytes);
-                }
-                row
-            })
-            .collect()
+        let texels = range_writes(&list, &arena);
+        assert!(!texels.is_empty(), "the frame writes the ranges texture");
+        texels
     }
 
     /// The culling shader reads each source's range from the start of one texel of the ranges
@@ -2951,6 +3034,161 @@ mod tests {
         for texel in &texels[scene_rows..scene_rows + 4] {
             assert_eq!(texel[2], 2600.0, "{texel:?}");
         }
+    }
+
+    /// An unculled batch keeps every row whatever a view's frustum says, and the culling shader
+    /// tests each row by the bound that its texel gives. The rows therefore carry the unbounded
+    /// radius, as the core's world rows and the CPU paths' spheres already do.
+    #[test]
+    fn an_unculled_batch_row_carries_no_bound_to_the_culling_shader() {
+        let mut settings = scene_settings(&RendererConfig {
+            max_materials: 4,
+            ..RendererConfig::default()
+        });
+        let mesh = settings
+            .meshes_mut()
+            .add(&box_geometry(1.0, 1.0, 1.0, [1, 1, 1]).unwrap())
+            .unwrap()
+            + 1;
+        let material = settings
+            .materials_mut()
+            .create(Shading::Lit, 0, [1.0; 4])
+            .unwrap()
+            + 1;
+        let mut scene = SceneStorage::with_capacity(8);
+        scene.apply_commands(&[], 1).unwrap();
+        scene.update_transforms(&JobSystem::new(0));
+        let mut batches = BatchTable::with_capacity(1);
+        let id = batches
+            .create(4, false, false, mesh, material, 1.5)
+            .unwrap();
+        batches.get_mut(id).unwrap().set_unculled(true);
+        let mut layout = Layout::default();
+        let mut pipelines = PipelineCache::default();
+        let targets = PassTargets {
+            color_format: format::CANVAS,
+            depth_format: format::DEPTH32_FLOAT,
+            samples: 4,
+            permutation: 0,
+        };
+        layout
+            .rebuild(
+                &settings,
+                &mut pipelines,
+                targets,
+                &scene,
+                &batches,
+                scene.parity(),
+                u32::MAX,
+                CasterPasses::default(),
+                Prepass::Off,
+                &Skinning::default(),
+                &mut KeyCounts::new(),
+                targets,
+                false,
+                0,
+            )
+            .unwrap();
+        let texels = uploaded_ranges(&mut layout);
+        let scene_rows = (scene.capacity() + 1) as usize;
+        for texel in &texels[scene_rows..scene_rows + 4] {
+            assert_eq!(texel[2], UNBOUNDED_RADIUS, "{texel:?}");
+        }
+    }
+
+    /// A batch's culling may change while its rows stay put, and the culling shader reads each
+    /// row's own bound: the frame rewrites those rows' texels with the new bound, without a
+    /// rebuild of the tables, and the CPU copy keeps it for the next full upload.
+    #[test]
+    fn a_culling_change_rewrites_the_rows_own_bound_without_a_rebuild() {
+        let mut settings = scene_settings(&RendererConfig {
+            max_materials: 4,
+            ..RendererConfig::default()
+        });
+        let mesh = settings
+            .meshes_mut()
+            .add(&box_geometry(1.0, 1.0, 1.0, [1, 1, 1]).unwrap())
+            .unwrap()
+            + 1;
+        let material = settings
+            .materials_mut()
+            .create(Shading::Lit, 0, [1.0; 4])
+            .unwrap()
+            + 1;
+        let mut scene = SceneStorage::with_capacity(8);
+        scene.apply_commands(&[], 1).unwrap();
+        scene.update_transforms(&JobSystem::new(0));
+        let mut batches = BatchTable::with_capacity(1);
+        let id = batches
+            .create(4, false, false, mesh, material, 1.5)
+            .unwrap();
+        let mut layout = Layout::default();
+        let mut pipelines = PipelineCache::default();
+        let targets = PassTargets {
+            color_format: format::CANVAS,
+            depth_format: format::DEPTH32_FLOAT,
+            samples: 4,
+            permutation: 0,
+        };
+        layout
+            .rebuild(
+                &settings,
+                &mut pipelines,
+                targets,
+                &scene,
+                &batches,
+                scene.parity(),
+                u32::MAX,
+                CasterPasses::default(),
+                Prepass::Off,
+                &Skinning::default(),
+                &mut KeyCounts::new(),
+                targets,
+                false,
+                0,
+            )
+            .unwrap();
+        let base = scene.capacity() + 1;
+        assert_eq!(uploaded_ranges(&mut layout)[base as usize][2], 1.5);
+        let batch = batches.get_mut(id).unwrap();
+        batch.set_unculled(true);
+        let mut list = DrawList::with_capacity(64);
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        let changed = note_unculled(
+            &mut layout.batch_rows[0],
+            base,
+            batch,
+            &mut list,
+            &mut arena,
+            &mut layout.source_ranges,
+            true,
+        )
+        .unwrap();
+        assert!(changed, "the culling changed");
+        // The next full upload reads the new bound from the layout's copy of the texels.
+        for row in 0..batch.capacity() as usize {
+            let at = (base as usize + row) * RANGE_FLOATS + 2;
+            assert_eq!(layout.source_ranges[at], UNBOUNDED_RADIUS, "row {row}");
+        }
+        // The frame uploads those rows and only those, with the new bound.
+        let written = range_writes(&list, &arena);
+        assert_eq!(written.len(), batch.capacity() as usize);
+        for texel in written {
+            assert_eq!(texel[2], UNBOUNDED_RADIUS, "{texel:?}");
+        }
+        // A frame whose culling did not change writes nothing.
+        let again = note_unculled(
+            &mut layout.batch_rows[0],
+            base,
+            batch,
+            &mut list,
+            &mut arena,
+            &mut layout.source_ranges,
+            true,
+        )
+        .unwrap();
+        assert!(!again, "the culling kept its value");
     }
 
     /// A frame that rebuilds the layout copies a row of the bucket table for every source and,
