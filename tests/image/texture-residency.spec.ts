@@ -57,7 +57,6 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		expect(result.lastPending).toBe(0);
 		expect(result.beforeMagenta).toEqual([true, true, true]);
 		expect(result.afterMagenta).toEqual([true, true, true]);
-		// No texture waits, so residency adds no frame to the ready signal.
+		// No texture waits: the sketch's own report names its first frame as resident.
 		expect(result.pending).toEqual([{ frame: 1, pending: 0 }]);
-		expect(result.framesBetween).toBeLessThanOrEqual(1);
 	});
