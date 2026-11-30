@@ -517,7 +517,7 @@ export class Render {
 	 * or reads its texture.
 	 *
 	 * Scene and reflection passes draw the sun, its shadows where the main camera's cascades reach,
-	 * the ambient light, the point and spot lights that the pass's view sees, the environment's
+	 * the ambient light, the point, spot and area lights that the pass's view sees, the environment's
 	 * light and fog. A point or spot light casts its shadow in a pass where the main camera's view
 	 * gives it a shadow. A light that only the pass sees casts none there. Both draw the scene's
 	 * background unless a scene pass has a `clearColor`. Neither kind draws ambient occlusion.
