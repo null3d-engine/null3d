@@ -27,11 +27,11 @@ A handle packs two numbers into 30 bits:
 
 Each instance in an instance batch is a row of that batch, with no handle of its own. The limit therefore does not cap instance counts.
 
-Handles are 30 bits because Chrome's JavaScript engine stores integers of up to 31 bits, sign included, directly in the value, with no memory allocation. A handle therefore never creates garbage, even in a loop that runs every frame.
+Handles are 30 bits because Chrome's JavaScript engine stores integers of up to 31 bits, sign included, directly in the value, with no memory allocation. A handle therefore never creates garbage, even in a loop that runs every frame. [handle.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/handle.rs) holds the layout and the generation check.
 
 ## Wrapper objects
 
-`Mesh`, `Camera`, `Group` and the light classes are small classes that hold the scene and a handle. The engine creates one wrapper per object, at the moment you create the object, so frames allocate no wrappers.
+`Mesh`, `Camera`, `Group` and the light classes are small classes that hold the scene and a handle ([scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts)). The engine creates one wrapper per object, at the moment you create the object, so frames allocate no wrappers.
 
 ```ts
 const crate = scene.createMesh({
@@ -55,7 +55,12 @@ Each kind of object has its own class. Passing a mesh where the engine expects a
 
 A slot keeps its index until its object is destroyed. The engine reuses freed slots for new objects, but it never moves an object into another slot to close a gap. Error messages name an object by its name and slot, such as `"Crate" (slot 7)`, and `describe()` returns the same text.
 
+<details>
+<summary>Technical details: what a slot holds</summary>
+
 Each slot holds the object's position (3 floats), rotation as a quaternion (4 floats) and scale (3 floats). It also holds the parent's slot, flags, the layer mask, the grid cell, and the mesh and material IDs. The last fields are the render order and the center and radius of the object's bounding sphere.
+
+</details>
 
 ## Stale handles
 
