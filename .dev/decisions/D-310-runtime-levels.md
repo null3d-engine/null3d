@@ -15,6 +15,7 @@ Only meshes from files that the asset tool optimized get measured, deep levels. 
 - The levels name the mesh's own vertices: the base mesh keeps its vertex and triangle order, which raycasts, `updateVertices` and the generators' match with three.js depend on.
 - Both GPU paths draw the levels (principle 9).
 - Hand-set levels win. A mesh whose shape poses or moves, or whose shape a shader gives it, takes no planned levels.
+- Every draw of a mesh counts toward its copies, whether `scene.createMesh`, `scene.clone`, `scene.instantiate` or an instance batch made it. So a mesh that a page copies many times plans with them.
 
 ## Options
 
