@@ -74,6 +74,7 @@ export type {
 	FrameMetrics,
 	FrameSummary,
 	GpuPassStats,
+	LoadFigures,
 	MainThreadStats,
 	MeasureOptions,
 	MemoryStats,
