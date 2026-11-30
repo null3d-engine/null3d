@@ -41,9 +41,7 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 	morph: {
 		group: 'Meshes and animation',
 		downloads:
-			'with the first morphed mesh, or as soon as the sketch reads a glTF file with morph targets',
-		untilBuilt:
-			"WebGPU morphs in the skinning pass, so there `'morph'` downloads the skinning shaders",
+			'with the first morphed mesh, or as soon as the sketch reads a glTF file with morph targets; on WebGPU it downloads the skinning shaders, because the skinning pass morphs the mesh',
 	},
 	bloom: { group: 'Post-processing', downloads: 'when `post.set` turns bloom on' },
 	ao: {
@@ -60,13 +58,12 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 	fog_volume: {
 		group: 'Post-processing',
 		downloads: 'when `scene.setFog` turns the volumetric fog on',
-		untilBuilt: 'The fog keeps its sun glow until the fog is built',
+		untilBuilt: 'The fog draws without its sun glow until the fog is built',
 	},
 	taa: {
 		group: 'Post-processing',
-		downloads: 'when `post.set` turns temporal anti-aliasing on',
-		untilBuilt:
-			"No quality preset turns it on, so a page that never turns it on downloads none of it, and preloading `'taa'` only adds to the download",
+		downloads:
+			"when `post.set` turns temporal anti-aliasing on. No quality preset turns it on, so a page that never turns it on downloads none of it, and preloading `'taa'` only adds to the download",
 	},
 	effect_groups: {
 		group: 'Post-processing',
@@ -77,7 +74,7 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 	picking: {
 		group: 'Meshes and animation',
 		downloads: 'with the first `scene.pick()` call',
-		untilBuilt: 'which waits for the shaders',
+		untilBuilt: 'A `scene.pick()` call waits for its shaders.',
 	},
 	particles: {
 		group: 'Materials',
@@ -91,8 +88,7 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 	cluster_levels: {
 		group: 'Engine passes',
 		downloads:
-			'with the first frame that draws a tree of cluster patches (`setMeshPatches`), which builds the pass that picks a tree of patches',
-		untilBuilt: 'A scene without a tree downloads none of it, and WebGL2 never builds that pass',
+			'with the first frame that draws a tree of cluster patches (`setMeshPatches`), which builds the pass that picks a tree of patches. A scene without a tree downloads none of it, and WebGL2 never builds that pass',
 	},
 	probe_grid: {
 		group: 'Lights and shadows',
@@ -105,8 +101,7 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 	color_copy: {
 		group: 'Engine passes',
 		downloads:
-			'with the first step that reads the color that the frame before showed: the first material that lets light through, screen-space reflections, or the bounce light that the preset draws',
-		untilBuilt: 'whose file downloads with the first opaque material',
+			'with the first step that reads the color that the frame before showed: the first material that lets light through, screen-space reflections, or the bounce light that the preset draws; its file downloads with the first opaque material',
 	},
 	translucency: {
 		group: 'Transparency',
@@ -122,13 +117,13 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 	},
 	subsurface: {
 		group: 'Materials',
-		downloads: 'with the first material whose light spreads under its surface (`subsurfaceRadius`)',
-		untilBuilt: 'The skin pass and the blur draw its light',
+		downloads:
+			'with the first material whose light spreads under its surface (`subsurfaceRadius`); the skin pass and the blur then draw its light',
 	},
 	motion: {
 		group: 'Engine passes',
-		downloads: 'when a pass first reads the motion',
-		untilBuilt: 'The motion debug view is such a pass, and it exists in development builds only',
+		downloads:
+			'when a pass first reads the motion; the motion debug view is such a pass, and it exists in development builds only',
 	},
 	coat_sheen: {
 		group: 'Materials',
@@ -159,9 +154,7 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 	clouds: {
 		group: 'Sky and background',
 		downloads:
-			"with the first sky background with clouds while `cloudSteps` is above 0, as High and Ultra set it, or with the first frame that draws the sky's volumetric cloud tier after `quality.set({ cloudSteps })`",
-		untilBuilt:
-			'A page that draws the flat layer downloads none of it. The noise field of its march is made in the browser when the tier first draws',
+			"with the first sky background with clouds while `cloudSteps` is above 0, as High and Ultra set it, or with the first frame that draws the sky's volumetric cloud tier after `quality.set({ cloudSteps })`. A page that draws the flat layer downloads none of it, and the noise field of its march is made in the browser when the tier first draws",
 	},
 	physical_sky: {
 		group: 'Sky and background',
@@ -199,9 +192,8 @@ export const FIRST_USE_DOWNLOADS: Readonly<Record<string, FirstUseDownload>> = {
 	},
 	lod_fade: {
 		group: 'Meshes and animation',
-		downloads: 'with the first mesh whose levels of detail fade, or whose distance bands fade',
-		untilBuilt:
-			"The quality setting `lodFade` turns the bands' fades off on Low, not a level's fade",
+		downloads:
+			"with the first mesh whose levels of detail fade, or whose distance bands fade; the quality setting `lodFade` turns the bands' fades off on Low, not a level's fade",
 	},
 	texcoords: {
 		group: 'Engine tests',

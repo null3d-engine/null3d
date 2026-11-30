@@ -106,7 +106,9 @@ A custom material or an add-on feature can read scene resources that the frame m
 | `'normals'` | The surface normals | No pass makes them | No reader |
 | `'motionVectors'` | How far each pixel's surface moved since the last frame | The motion pass, while temporal anti-aliasing is on or the motion debug view shows it | The engine's temporal resolve and the motion debug view; no custom material, effect or add-on pass |
 
-A feature declares the inputs in its `reads` ([Add-on feature descriptions](../api/features.md#scene-resources)). The render graph then runs it after the passes that write them. Only a full-screen effect binds a read, of the scene's color and depth. Every adapter refuses a read that it does not bind with E1223, so a read of `'normals'` fails when the feature is placed.
+A feature declares the inputs in its `reads` ([Add-on feature descriptions](../api/features.md#scene-resources)). Only a full-screen effect binds a read, of the scene's color and depth. Every adapter refuses a read that it does not bind with E1223, so a read of `'normals'` fails when the feature is placed.
+
+Only a full-screen effect binds a write too, of the scene's color. Every other adapter refuses a write with E1223. The frame point, band and order place a feature, and its `reads` and `writes` say what its adapter binds or refuses.
 
 No custom material, full-screen effect or add-on pass gets the motion vectors bound. A custom material declares `sceneInputs: ['sceneDepth']` and reads the depth with `sceneDepth` or `sceneDistance` ([Materials](../api/materials.md#the-scene-behind-a-surface)).
 

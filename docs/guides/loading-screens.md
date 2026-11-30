@@ -16,7 +16,7 @@ flowchart LR
     first --> check["The preset check in the first frames of play:<br/>a lighter preset if the GPU is slow,<br/>skipped on a repeat visit"]
 ```
 
-A progress loader covers the canvas while the engine starts and the sketch loads its files. It names the step that the viewer waits for and shows a value only when the step has a measured total. It hides at the first frame, when the canvas has a picture.
+A progress loader covers the canvas while the engine starts and the sketch loads its files. It names the step that the viewer waits for and shows a value only when the step has a measured total. It hides once the first frame is drawn and every texture is on the GPU.
 
 Then comes warm-up: the GPU builds a pipeline for each kind of object in the scene. When the engine chose the quality preset itself, it then checks that the GPU draws the scene fast enough at that preset. By default it checks in the first moments of play, so the loading screen does not wait for it.
 
@@ -298,7 +298,9 @@ A scene's tests cover the loader as well as the scene:
 
 ## Pipelines and warm-up
 
-The GPU draws each object with a pipeline: compiled shaders, and the drawing state that goes with them. One pipeline serves every object with the same shading model and the same vertex format of mesh. A thousand materials of one shading model share it, so a scene needs few pipelines, often fewer than ten. [Performance guide](performance.md#how-the-engine-batches-builds-pipelines-and-times-frames) lists what sets pipelines apart.
+The GPU draws each object with a pipeline: compiled shaders, and the drawing state that goes with them.
+
+One pipeline serves every object with the same shading model, vertex format and set of material features. A bump map or an alpha mask is one such feature. A thousand materials that share those, and their fixed options, share one pipeline, so a scene needs few pipelines, often fewer than ten. [Performance guide](performance.md#how-the-engine-batches-builds-pipelines-and-times-frames) lists what sets pipelines apart.
 
 Pipelines take time to build. In the engine's warm-up test, a scene of ten pipelines took up to 0.4 seconds to build in Chrome and Safari on a MacBook Pro. It took 0.8 seconds on WebGPU in Firefox.
 

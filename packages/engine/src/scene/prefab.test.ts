@@ -6,7 +6,14 @@ import type { CoreGlue } from '../shared/core';
 import { AnimationRig } from './animation';
 import { withCallValues } from './fake-call-values';
 import { CoreMemory } from './memory';
-import { boundsOf, type PartTemplate, Prefab, type PrefabOwned, type TemplateNode } from './prefab';
+import {
+	boundsOf,
+	type PartTemplate,
+	Prefab,
+	type PrefabNode,
+	type PrefabOwned,
+	type TemplateNode,
+} from './prefab';
 import { Geometry, Material, MeshGeometry } from './resources';
 import { Group, Mesh, type PointLight, SCENE_CHECKS, Scene } from './scene';
 import type { Texture } from './textures';
@@ -274,6 +281,31 @@ function chainPrefab(core: CoreMemory, count: number, extra: TemplateNode[] = []
 		[],
 		boundsOf([-0.5, 0, -0.5], [0.5, count, 0.5]),
 		[material],
+		[],
+		undefined,
+		NOT_OWNED,
+	);
+}
+
+/** The chain prefab with instancing of its own on its first link. */
+function instancedPrefab(core: CoreMemory): Prefab {
+	const chain = chainPrefab(core, 2);
+	const spec = {
+		node: 1,
+		count: 2,
+		positions: new Float32Array(6),
+		rotations: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1]),
+		scales: new Float32Array([1, 1, 1, 1, 1, 1]),
+		parts: chain.parts.slice(0, 1),
+	};
+	return new Prefab(
+		core,
+		chain.url,
+		chain.template,
+		chain.parts,
+		[spec],
+		chain.bounds,
+		[],
 		[],
 		undefined,
 		NOT_OWNED,
@@ -608,6 +640,69 @@ describe('scene.createInstances with a prefab', () => {
 	});
 });
 
+describe('the draws that count toward a mesh’s levels and pieces', () => {
+	/** Records each note that a draw of a mesh makes, without planning anything. */
+	const notesOnDraws = () =>
+		spyOn(MeshGeometry.prototype, 'drawnWith').mockImplementation(() => {});
+	/** What each note said, as the copies it counted and the call that made it. */
+	const notes = (
+		drawn: ReturnType<typeof notesOnDraws>,
+	): { material: Material | undefined; copies: number; call: string }[] =>
+		drawn.mock.calls.map(([material, copies, call]) => ({ material, copies, call }));
+	/** Those notes without their material, which a failed expectation would print whole. */
+	const counts = (drawn: ReturnType<typeof notesOnDraws>) =>
+		notes(drawn).map(({ copies, call }) => [copies, call]);
+
+	test('count every mesh of a prefab’s copy and of a clone', () => {
+		const { core, scene } = fakeCore();
+		const prefab = chainPrefab(core, 2);
+		const { material } = prefab.find('link 0') as PrefabNode;
+		const drawn = notesOnDraws();
+		try {
+			// Each mesh node of the copy draws the model's mesh once.
+			const copy = scene.instantiate(prefab);
+			expect(counts(drawn)).toEqual([
+				[1, 'instantiate'],
+				[1, 'instantiate'],
+			]);
+			expect(notes(drawn).every((note) => note.material === material)).toBe(true);
+			drawn.mockClear();
+			scene.clone(copy);
+			expect(counts(drawn)).toEqual([
+				[1, 'clone'],
+				[1, 'clone'],
+			]);
+			expect(notes(drawn).every((note) => note.material === material)).toBe(true);
+		} finally {
+			drawn.mockRestore();
+		}
+	});
+
+	test('count every row of a model’s own instancing and of a prefab batch', () => {
+		const { core, scene } = fakeCore();
+		const prefab = chainPrefab(core, 2);
+		const material = (prefab.parts[0] as PartTemplate).material;
+		const drawn = notesOnDraws();
+		try {
+			// The model's instancing draws two rows of one part with each copy.
+			scene.instantiate(instancedPrefab(core));
+			expect(notes(drawn).filter((note) => note.copies === 2)).toEqual([
+				{ material, copies: 2, call: 'instantiate' },
+			]);
+			drawn.mockClear();
+			// A batch of the whole model draws every part once for each row.
+			scene.createInstances(prefab, 50);
+			expect(counts(drawn)).toEqual([
+				[50, 'createInstances'],
+				[50, 'createInstances'],
+			]);
+			expect(notes(drawn).every((note) => note.material === material)).toBe(true);
+		} finally {
+			drawn.mockRestore();
+		}
+	});
+});
+
 describe('prefab.find and bounds', () => {
 	test('find gives a node of the template, and bounds hold the box and its sphere', () => {
 		const { core } = fakeCore();
@@ -774,31 +869,6 @@ describe('animated prefabs', () => {
 });
 
 describe('whole copies', () => {
-	/** The chain prefab with instancing of its own on its first link. */
-	function instancedPrefab(core: CoreMemory): Prefab {
-		const chain = chainPrefab(core, 2);
-		const spec = {
-			node: 1,
-			count: 2,
-			positions: new Float32Array(6),
-			rotations: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1]),
-			scales: new Float32Array([1, 1, 1, 1, 1, 1]),
-			parts: chain.parts.slice(0, 1),
-		};
-		return new Prefab(
-			core,
-			chain.url,
-			chain.template,
-			chain.parts,
-			[spec],
-			chain.bounds,
-			[],
-			[],
-			undefined,
-			NOT_OWNED,
-		);
-	}
-
 	test('layers reach every object of the copy and its batches, not the group alone', () => {
 		const { core, scene, take, batchLayers } = fakeCore();
 		const copy = scene.instantiate(instancedPrefab(core), { layers: 1 << 2 });

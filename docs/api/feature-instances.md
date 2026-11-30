@@ -88,7 +88,7 @@ export default defineSketch(async ({ scene }) => {
 
 ## The description
 
-`addComputeInstances` reads these fields of the description. The [feature description page](features.md) gives the others: `name`, `writes`, `outputs`, `provides` and the callbacks.
+`addComputeInstances` reads these fields of the description. The [feature description page](features.md) gives the others: `name`, `outputs`, `provides` and the callbacks.
 
 | Field | What an instance draw takes |
 | --- | --- |
@@ -96,6 +96,7 @@ export default defineSketch(async ({ scene }) => {
 | `frame` | `'opaque'`. The adapter places no transparent instance draw. |
 | `views` | `['main']`. The adapter refuses another view. |
 | `reads` | None. The draw binds no scene resource, so a read throws E1223. |
+| `writes` | None. The draw writes no scene resource, so a write throws E1223. |
 | `band`, `order` | Read, but the opaque pass orders its own draws. |
 
 ## The options
@@ -185,13 +186,13 @@ On WebGL2, each row's matrix is split into a position, a rotation and a scale th
 - The conversion uses the main view's camera, so every view, the shadows included, reads the rows converted for that camera.
 - The shadow views cull the faces that point away from the light. A thin surface, such as a leaf or a standing disc, therefore casts nothing while the light reaches its back. Give such a draw `doubleSided` to cast from either side.
 - On an Apple GPU in Safari, or in any browser on iPhone and iPad, the engine can draw the scene directly, with no indirect draws. `engine.capabilities.directDraws` is then true (see [GPU tiers and backends](../concepts/backends.md)). Such a device sets its draw list at its first frame, and cannot take a draw whose count the GPU writes later. The frame then fails with E1506.
-- The draw binds no scene resource, so a description that names a read throws E1223. The description's `writes`, `outputs` and `provides` stay with the [feature registry](features.md).
+- The draw binds no scene resource, so a description that names a read or a write throws E1223. The description's `outputs` and `provides` stay with the [feature registry](features.md).
 
 ## Errors
 
 | Code | Cause |
 | --- | --- |
-| [E1223](../errors/E1223.md) | A description that the adapter cannot take, such as a `kind` other than `'draw'`, a `frame` other than `'opaque'`, a view other than `'main'`, or a scene resource in `reads`; or a capacity outside 1 to 1,048,576, or a first `count` above it. |
+| [E1223](../errors/E1223.md) | A description that the adapter cannot take, such as a `kind` other than `'draw'`, a `frame` other than `'opaque'`, a view other than `'main'`, or a scene resource in `reads` or `writes`; or a capacity outside 1 to 1,048,576, or a first `count` above it. |
 | [E1506](../errors/E1506.md) | A device that draws the scene directly took the draw at its first frame, and the count arrives later. |
 | [E1108](../errors/E1108.md) | `setCount` or `setInstances` got a count outside 0 to the capacity, fewer than 16 floats an instance, or values that the draw does not take. |
 

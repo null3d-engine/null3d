@@ -20,7 +20,8 @@
 // their engine locations. A draw records in the main view alone for now: the adapter refuses another
 // view rather than drawing silently in the wrong views. It binds no scene resource from the
 // description's reads, so it refuses a description that names one: the material's scene inputs are
-// how a draw reads the opaque scene's depth.
+// how a draw reads the opaque scene's depth. It writes no scene resource either, so it refuses a
+// description that names a write.
 
 import type { FeatureDescription } from './features';
 import type {
@@ -292,8 +293,8 @@ function renderOrder(description: FeatureDescription): number {
 /**
  * Checks that a description is a draw this adapter can place, and returns the alpha mode that its
  * material draws with. Throws E1223 for a description that is not a `'draw'`, for a frame point or
- * view that the adapter does not place, for a scene resource in its reads, and for an alpha mode
- * that draws in another pass than the frame names.
+ * view that the adapter does not place, for a scene resource in its reads or writes, and for an
+ * alpha mode that draws in another pass than the frame names.
  */
 function checkDraw(
 	description: FeatureDescription,
@@ -323,6 +324,13 @@ function checkDraw(
 	if (reads.length > 0)
 		throw invalid(
 			`got the feature '${description.name}' reading ${JSON.stringify(reads)}; a draw binds no scene resource. A blended draw reads the opaque scene's depth through its material: give sceneInputs: ['sceneDepth'] in the options, and leave reads out.`,
+		);
+	// The draw writes no scene resource. Its objects draw into the camera's image, which no feature
+	// reads by name, so a write that the description names would describe work that never happens.
+	const writes = description.writes ?? [];
+	if (writes.length > 0)
+		throw invalid(
+			`got the feature '${description.name}' writing ${JSON.stringify(writes)}; a draw writes no scene resource. Its objects draw into the camera's image, so leave writes out.`,
 		);
 	const alphaMode = alphaModeOption ?? alpha;
 	// A material that blends draws in the transparent pass or the one-sample layer, and one that
@@ -363,8 +371,8 @@ function drawMaterial<Wgsl extends string | CompiledWgsl>(
  * Makes the draw that `description` declares: checks that the description is a draw this adapter
  * can place, builds the mesh and the material from the options, and creates the object that draws
  * them. Throws E1223 for a description that is not a `'draw'`, for a frame point or view that the
- * adapter does not place, for a scene resource in its reads, and for an alpha mode that draws in
- * another pass than the frame names.
+ * adapter does not place, for a scene resource in its reads or writes, and for an alpha mode that
+ * draws in another pass than the frame names.
  */
 export function createFeatureDraw<const Wgsl extends string | CompiledWgsl>(
 	description: FeatureDescription,
@@ -409,7 +417,8 @@ export function createFeatureDraw<const Wgsl extends string | CompiledWgsl>(
  * Makes the draw of many copies that `description` declares: the same checks as a one-shape draw,
  * then the material, the one shape and the instance batch that repeats it. Each row of the batch
  * places one copy, and the add-on writes the rows in `draw.batch`. Throws E1223 for a description
- * that the adapter cannot place, and for a copy count that is not a whole number from 1 up.
+ * that the adapter cannot place, including a scene resource in its reads or writes, and for a copy
+ * count that is not a whole number from 1 up.
  */
 export function createFeatureInstances<const Wgsl extends string | CompiledWgsl>(
 	description: FeatureDescription,

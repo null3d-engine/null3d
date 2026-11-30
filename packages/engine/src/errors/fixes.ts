@@ -63,7 +63,7 @@ export const ERROR_FIXES = {
 	E1222:
 		"Make the grid's texture with LightProbeGridData.toTexture(), which a 3D texture alone holds, or with textures.fromVolumeData(). An image texture, or one made with textures.fromData() and a depth, is a texture array, which the probe grid cannot bind.",
 	E1223:
-		"Give each feature and output a name of its own. Give a frame point and a kind that go together, and keep the order inside its band. Name resources, lighting slots and views from the lists, and give every output a neutral default. Declare only the reads that the adapter binds: a full-screen effect reads 'sceneColor' and 'sceneDepth', and the other adapters read none. One feature provides each lighting slot, and a setting takes the values that its range allows.",
+		"Give each feature and output a name of its own. Give a frame point and a kind that go together, and keep the order inside its band. Name resources, lighting slots and views from the lists, and give every output a neutral default. Declare only the reads and writes that the adapter binds: a full-screen effect reads 'sceneColor' and 'sceneDepth' and writes 'sceneColor', and the other adapters read and write none. One feature provides each lighting slot, and a setting takes the values that its range allows.",
 	E1224:
 		'Give scene.overrideMaterial a material that draws meshes, from materials.standard(), materials.unlit(), materials.shader() or materials.decal(), or null to draw each mesh with its own material.',
 	E1225:

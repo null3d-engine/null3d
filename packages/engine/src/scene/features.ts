@@ -59,10 +59,11 @@ export type FeatureBand = 'before' | 'normal' | 'after';
 export type SceneInput = 'sceneColor' | 'sceneDepth' | 'normals' | 'motionVectors';
 
 /**
- * A scene resource that a feature reads or writes. The render graph orders the feature around the
- * passes that write and read the same resource. `history` is the image of an earlier frame that a
- * temporal effect keeps, and `shadowAtlas` holds the sun's cascades and the point and spot lights'
- * shadow tiles.
+ * A scene resource that a feature reads or writes. A feature's description names the resources,
+ * and its adapter binds or refuses each one. The render graph orders a sketch's own
+ * `render.addPass` passes from their own reads and writes, not from a feature description.
+ * `history` is the image of an earlier frame that a temporal effect keeps, and `shadowAtlas`
+ * holds the sun's cascades and the point and spot lights' shadow tiles.
  *
  * @category api/features
  */
@@ -325,13 +326,17 @@ export interface FeatureDescription {
 	 */
 	readonly order?: number;
 	/**
-	 * The scene resources that the feature reads. The graph runs it after their writers. An adapter
-	 * refuses a read that it does not bind with E1223: a full-screen effect reads `'sceneColor'`,
-	 * and `'sceneDepth'` when its WGSL reads the depth, and the draw, instance, compute and
-	 * sky-layer adapters read none.
+	 * The scene resources that the feature reads. The frame point, band and order place the feature,
+	 * and an adapter binds the reads that it can or refuses them with E1223. A full-screen effect
+	 * reads `'sceneColor'`, and `'sceneDepth'` when its WGSL reads the depth, and the draw,
+	 * instance, compute and sky-layer adapters read none.
 	 */
 	readonly reads?: readonly FeatureResource[];
-	/** The scene resources that the feature writes. The graph runs its readers after it. */
+	/**
+	 * The scene resources that the feature writes. Only a full-screen effect binds a write, of
+	 * `'sceneColor'`. The draw, instance, compute and sky-layer adapters write no scene resource, so
+	 * they refuse a write with E1223.
+	 */
 	readonly writes?: readonly FeatureResource[];
 	/**
 	 * The textures that the feature publishes to materials, effects and passes, by name, each with

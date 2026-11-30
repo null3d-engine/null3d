@@ -31,6 +31,7 @@ Each line gives the feature, the pages that cover it, and the workaround, where 
 - `assets impostor` reads base color factors, PNG and JPEG base color textures, the alpha mode and cutoff, and double-sidedness. A part that needs more, such as a leaf atlas's cells, bakes in the sketch. docs/api/impostors.md, docs/cli/null3d.md.
 - A glTF light on a node that a clip moves is left out of the copy. docs/concepts/lighting.md. Keep the light on a node that no clip moves.
 - The canvas is 8-bit sRGB, with no Display P3 or HDR display output. docs/concepts/color-management.md. No workaround.
+- glTF points and lines: the loader leaves them out, and development builds warn. docs/guides/assets-pipeline.md. Read a PLY point cloud's positions and colors in code and pass them to `scene.createPoints`.
 
 ## Gaps in the skills
 

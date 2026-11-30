@@ -6,7 +6,9 @@ summary: "Measuring; the frame budget on computers, phones and tablets; common c
 
 # Performance guide
 
-null3D is built to be faster than three.js, and it beats three.js in five of its six benchmark scenes ([the one it loses](#moving-objects-cost-uploads)). It keeps its own work per frame small, so your sketch code usually decides how long a frame takes. This guide shows where frame time goes, how to write per-frame code that stays fast, and how to measure. The figures come from the engine's benchmark scenes, which the engine's repository runs with `bun run bench:run`.
+null3D is built to be faster than three.js. It beats three.js in five of its six comparison scenes, S1, S1-static, S2, S3, S4 and S5 ([the one it loses](#moving-objects-cost-uploads)).
+
+It keeps its own work per frame small, so your sketch code usually decides how long a frame takes. This guide shows where frame time goes, how to write per-frame code that stays fast, and how to measure. The figures come from the engine's benchmark scenes, which the engine's repository runs with `bun run bench:run`.
 
 This guide covers the frames. [A fast start](start-time.md) covers the wait before the first frame: the host, the downloads and the setup.
 
@@ -94,13 +96,7 @@ The engine picks a [quality preset](../concepts/quality-presets.md) for each dev
 
 When the page names no preset, the engine checks its choice after the first frame. It measures the frame rate of the scene that the setup built, and lowers the preset until one holds the target.
 
-The preset sets:
-
-- the pixel ratio cap and the anti-aliasing mode;
-- the shadow settings;
-- the texture filtering cap, the texture upload budget and the texture memory budget;
-- the size of bloom and of ambient occlusion;
-- the most morph targets per object, on WebGL2.
+The preset sets every quality setting, from the pixel ratio cap to the effects' sizes ([Quality preset tables](../concepts/quality-preset-tables.md#settings-of-each-preset)).
 
 WebGL2 draws the depth prepass on every preset, and no preset turns on occlusion culling there.
 
@@ -176,7 +172,7 @@ The engine keeps each scene's draw tables and every object's matrix on the GPU, 
 | `setLayers` | No rebuild: each view tests the new mask from the next frame |
 | `setOccluder` | On a mesh, no rebuild: the camera's blockers change from the next frame. On an instance batch, a rebuild |
 | `setRenderOrder` | Nothing |
-| `material.set` | The material's row of 144 bytes, and a custom material's row of uniforms. Changes to several materials in one frame upload every row from the first to the last |
+| `material.set` | The material's row of 592 bytes, and a custom material's row of the same 592 bytes. Changes to several materials in one frame upload every row from the first to the last |
 | Creating or destroying an instance batch, or an object of any kind, lights included | A rebuild, and engine memory can grow in the next frame |
 | `setMaterial`, `setMesh`, `setParent`, `setDynamic`, `setBounds` and `setFrustumCulled` | A rebuild |
 | `scene.overrideMaterial`, set or cleared | A rebuild. Every mesh of the main pass then shares the override's buckets, so the draw calls fall |
@@ -187,7 +183,7 @@ The engine keeps each scene's draw tables and every object's matrix on the GPU, 
 | `texture.update()` with an image of another size, and `texture.destroy()` | A rebuild |
 | A new [debug view](../api/debug.md#debug-views), in development builds | A rebuild |
 | `setMorphWeight` | The object's weights. On WebGPU, the skinning pass morphs the mesh again |
-| `post.set` that turns bloom or ambient occlusion on or off, and `post.addEffect` or `post.removeEffect` | New passes. The last image stays on screen while their pipelines build |
+| `post.set` that turns bloom or ambient occlusion on or off, and `post.addEffect` or `post.removeEffect` | New passes. The scene keeps drawing without the new pass until its pipelines are built, so the effect shows a few frames later |
 | `render.addPass`, `render.removePass` | New passes, and the pass's texture |
 | `render.setPassEnabled`, `post.setEffectUniform`, `scene.setBackground` and `scene.setEnvironment` | Nothing: they change values that the GPU reads. The first background of each kind builds one pipeline |
 
@@ -444,7 +440,7 @@ While the card is open, the engine times one frame in eleven on the GPU, which c
 | `cpuMs` | CPU time per frame of the busiest thread, the thread that limits the frame rate |
 | `cpuMsAllThreads` | CPU time per frame summed over every thread, job workers included |
 | `threads` | Each thread's time per frame by name, such as `sketch-worker`, `render-worker` and `job-0`, with its steps |
-| `gpuMs` | GPU time per frame, on WebGPU where the device has timestamp queries. WebGL2 does not measure it |
+| `gpuMs` | GPU time per frame, on WebGPU with timestamp queries, and on WebGL2 with `EXT_disjoint_timer_query_webgl2`, as the whole frame. Null where the device has neither |
 | `gpuPassMs` | The parts of `gpuMs`: the copies before the first pass, each pass, and the time between passes |
 | `intervalMs` | Time between frames on the screen |
 | `presentedFps` and `completedFps` | Frames per second that the renderer presented, and that the GPU finished |
@@ -500,7 +496,9 @@ Three figures show whether the GPU keeps up:
 - `completedFps` counts the frames that the GPU finished. The engine tracks every frame.
 - `gpuMs` is the GPU's working time within a frame, where the device has timestamp queries. It is not the time from submit to screen. The engine measures it on one frame in eleven. Timing every frame would cost the drawing thread about as much as drawing a small scene. Eleven is a prime above the longest far cascade interval, so the timed frames take in every turn of the far cascades.
 
-The lower of the two rates is the rate that users see. The engine lets at most two frames wait unfinished on the GPU. So when the GPU falls behind, the presented rate falls to the completed rate, and `gpuLatencyMs` stays near two completed frame intervals. A rate below `refreshHz` with `gpuLatencyMs` near two frame intervals means that the GPU limits the frame rate. On WebGL2, and on a device without GPU timers, `completedFps` and `gpuLatencyMs` are the GPU's only signal.
+The lower of the two rates is the rate that users see. The engine lets at most two frames wait unfinished on the GPU. So when the GPU falls behind, the presented rate falls to the completed rate, and `gpuLatencyMs` stays near two completed frame intervals. A rate below `refreshHz` with `gpuLatencyMs` near two frame intervals means that the GPU limits the frame rate.
+
+On a device without GPU timers, such as most phones on WebGL2, `completedFps` and `gpuLatencyMs` are the GPU's only signal.
 
 Firefox reports finished WebGPU frames to the engine about a frame late. There the limit holds back frames that the GPU has already finished, which costs frame rate when the GPU is busy.
 

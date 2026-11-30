@@ -804,6 +804,27 @@ describe('render passes', () => {
 		expect(call[14]).toBe(4096);
 	});
 
+	it('refuses a scene resource write on both compute forms', () => {
+		const { render } = setup();
+		const add = (options: object) => thrown(() => render.addPass(options as never));
+		// defineFeature refuses a compute feature's writes, so these descriptions skip it to reach the
+		// adapter's own check.
+		const texture = {
+			name: 'ocean',
+			frame: 'background',
+			kind: 'compute',
+			writes: ['sceneColor'],
+			outputs: { field: { default: 'black' } },
+		};
+		expect(add(computePass({ description: texture })).message).toContain(
+			'writing ["sceneColor"]; a compute pass writes no scene resource',
+		);
+		const buffers = { name: 'quad-fill', frame: 'opaque', kind: 'compute', writes: ['sceneColor'] };
+		expect(add(computeBuffers({ description: buffers })).message).toContain(
+			'writing ["sceneColor"]; a compute pass writes no scene resource',
+		);
+	});
+
 	it('refuses a buffers pass that cannot place its target or its handles', () => {
 		const { render } = setup();
 		const add = (options: object) => thrown(() => render.addPass(options as never));

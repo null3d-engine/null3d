@@ -86,9 +86,11 @@ The engine picks a GPU path and a thread mode at the start. Log what it picked:
 
 ```ts
 console.log(engine.capabilities.tier, engine.mode);
-// webgpu {build: 'threaded', latency: 'pipelined', renderThread: 'render-worker', jobWorkers: 6, hold: null}
+// webgpu {build: 'threaded', latency: 'pipelined', sketchThread: 'worker', renderThread: 'render-worker', jobWorkers: 6, hold: null, preset: 'high', renderFallback: null, ...}
 console.log(JSON.stringify(engine.report)); // every result of the start's tests
 ```
+
+[EngineMode](../api/reference/engine.md#enginemode) lists every field of the object.
 
 Add `engine.report` to a bug report. It holds the result of every test, and the GPU's name where the browser shows one.
 
@@ -188,12 +190,14 @@ Each call that names an object takes a selector, and each call returns a JSON-sa
 | `setObject` | `{ selector, position?, rotation?, rotationEuler?, scale?, visible?, dynamic?, layers? }` | The object after the change. `rotation` is a quaternion; `rotationEuler` is X, Y and Z angles in radians |
 | `setMaterial` | `{ selector, values }` | The mesh after the change. `values` takes the material's values, such as `color`, `opacity`, `metalness` and `roughness` |
 | `stats` | none | The frame figures that `debug.frameStats` returns |
-| `errors` | none | The errors that the sketch's code and the engine's frame calls reported, newest last |
+| `errors` | none | The newest 50 errors that the sketch's code and the engine's frame calls reported, newest last |
 | `graph` | none | The compiled render graph as DOT text |
 | `setQuality` | `{ preset?, settings? }` | The preset and settings after the change |
 | `highlight` | `{ selector? }` | The outlined object, or none |
 | `info` | none | The GPU path, the preset and the render scale |
 | `capture` | none | `{ png, bytes }`: the next frame as a PNG image in base64 text, and its size in bytes. The page answers this call itself |
+
+A call that names no live object, an unknown call or arguments of the wrong shape throws [E1213](../errors/E1213.md). A number that is not finite throws [E1203](../errors/E1203.md).
 
 ## The MCP server
 
@@ -216,7 +220,7 @@ Live changes are for exploring. Write the final values into the sketch and the t
 | Rows written to an instance batch do not move | The batch is static, and the rows are not marked | Call `markDirty`, or create the batch with `dynamic: true` ([Instances and batching](../concepts/instances.md)) |
 | Writes to instance rows stop working in the single-threaded build | The sketch kept the batch's arrays from the setup, and the engine's memory grew | Read `batch.positions` and the other arrays each time you use them |
 | `createEngine` fails with E1419 | Another engine still draws on the canvas | Call `destroy()` on the old engine. React's StrictMode starts, destroys and starts an effect's engine: the second start waits for the destroy |
-| A new texture shows only its material's color for a few frames | Texels go to the GPU over several frames | Keep the first view's textures small, or wait a few frames before you remove the loading screen ([Loading screens and warm-up](loading-screens.md)) |
+| A new texture shows only its material's color for a few frames | Texels go to the GPU over several frames | Keep the first view's textures small, or wait for `engine.texturesResident` as well as `engine.firstFrame` before you remove the loading screen ([Loading screens and warm-up](loading-screens.md)) |
 
 ## Related pages
 

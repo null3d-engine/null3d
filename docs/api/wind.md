@@ -69,7 +69,7 @@ A `read` in each frame also takes the task's promise, which the engine makes. Un
 | `setBase(speed, heading)` | The steady wind in meters a second, and the heading it blows toward in radians. |
 | `gust(at, strength)` | Sends a gust from a ground place `[x, z]`. Its wave then travels along the heading, turning the air as it passes. |
 | `push(at, strength)` | Shoves the air about a ground place, as a body moving through it does. A negative strength turns the other way. |
-| `sample(x, y, z, out)` | The analytic air at a world place, in meters a second: the field that the solver pulls toward, with the pushes and the gust it injects. It writes `[x, y, z]` into `out`. The solved air is on the GPU. This call works in TypeScript: use it in a test, or for a read outside a frame. |
+| `sample(x, y, z, out)` | The analytic air at a world place, in meters a second: the field that the solver pulls toward, with the pushes and the gust it injects. It writes `[x, y, z]` into `out`. The solved air itself is on the GPU. This call works in TypeScript: a frame can use it for a level, such as a sound bed, and a test or a read outside a frame can use it too. A page that moves its own objects with the solved air asks `read`. |
 | `read(points, out)` | The air at many places, worked out in a job worker. `points` holds three numbers a place across the ground, and `out` takes three numbers a place. One call takes up to 5,400 places; split more across frames. The answer lands before the next frame's update. Use it in a frame, which is what moves a sketch's own objects with the air. |
 | `update()` | Places the box about the camera, runs the steps that the sketch time owes and sends the values. Call it once in each frame. |
 | `destroy()` | Removes the pass and its texture. |
