@@ -223,13 +223,25 @@ describe('budgets', () => {
 
 	test('count a place in a caller whose budget holds it', () => {
 		const tables = [BUDGETS, CANVAS_BUDGETS, DAY_BUDGETS];
-		const budgeted = new Set(
-			tables.flatMap((table) =>
+		const budgeted = new Set([
+			...tables.flatMap((table) =>
 				Object.values(table).flatMap((byWorker) => Object.keys(byWorker ?? {})),
 			),
-		);
+			...Object.keys(TASK_CALL_BUDGETS),
+		]);
 		const unbudgeted = [...COUNTED_IN_CALLER.values()].filter((place) => !budgeted.has(place));
 		expect(unbudgeted).toEqual([]);
+	});
+
+	test('give a place that its caller counts no budget of its own, which would never be judged', () => {
+		const tables = [BUDGETS, STATS_BUDGETS, SWIFTSHADER_BUDGETS, CANVAS_BUDGETS, DAY_BUDGETS];
+		const own = new Set([
+			...tables.flatMap((table) =>
+				Object.values(table).flatMap((byWorker) => Object.keys(byWorker ?? {})),
+			),
+			...Object.keys(TASK_CALL_BUDGETS),
+		]);
+		expect([...COUNTED_IN_CALLER.keys()].filter((place) => own.has(place))).toEqual([]);
 	});
 });
 
