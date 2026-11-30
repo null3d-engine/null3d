@@ -447,6 +447,7 @@ export class Presenter {
 		const ready = this.renderer.prepare(frame);
 		// A pipeline that builds for this frame is the frame's first use of a shader.
 		const building = this.renderer.building;
+		Atomics.store(this.slots, Slot.TrialBuilding, building ? 1 : 0);
 		if (building) Atomics.store(this.slots, Slot.GpuFirstUse, 1);
 		if ((this.lastPresented[0] as number) < 0) this.record.markWarmUp(building);
 		if (!building && frameAfter(frame, this.builtFrame)) {
@@ -483,6 +484,8 @@ export class Presenter {
 		this.renderer.drawFrame(emptySceneInput(frame, this.input), this.record);
 		// The replay made objects or pipelines that it had not made before: a first use.
 		if (this.record.firstUse) Atomics.store(this.slots, Slot.GpuFirstUse, 1);
+		Atomics.add(this.slots, Slot.TrialObjects, this.record.madeObjects);
+		Atomics.add(this.slots, Slot.TrialPipelines, this.record.madePipelines);
 		Atomics.store(this.slots, Slot.FramePresented, frame);
 		if (this.labels) presentLabels(this.labels, frame);
 		this.presented?.();

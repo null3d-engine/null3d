@@ -79,6 +79,14 @@ import { BUDGET_STEPS, FULL_SCALE, SCALE_STEP, thousandths } from './budget';
 import { CHECK_MAX_FPS, checkTargetFps } from './check';
 import { LOWEST_TIER_SCALE, QUALITY_SETTINGS } from './presets';
 
+/** TRIAL PROBE: the governor's log, which the memory test's sketch posts. */
+const trialScope = globalThis as { __trialGov?: string[] };
+trialScope.__trialGov ??= [];
+const trialGov = trialScope.__trialGov;
+export function trialLog(entry: string): void {
+	if (trialGov.length < 2000) trialGov.push(entry);
+}
+
 /** The longest interval between two draws of a far shadow cascade, in frames. */
 export const LONGEST_FAR_INTERVAL = QUALITY_SETTINGS.farCascadeInterval.values.max;
 /** The longest interval between two updates of a far character's pose, in frames. */
@@ -693,6 +701,7 @@ export class Governor {
 	private fillWindows(now: number, heldUs: number, budgetUs: number): void {
 		const { window } = this;
 		const spans = Math.min(DROP_WINDOWS, Math.max(1, Math.ceil(heldUs / (WINDOW_MS * 1000))));
+		trialLog(`${now} fillT heldUs=${heldUs} spans=${spans}`);
 		window[WINDOW_END] = now;
 		window[FRAME_US] = heldUs;
 		window[GPU_DELAY_US] = heldUs;
@@ -938,6 +947,9 @@ export class Governor {
 		else if (this.steps < this.maxSteps) this.moveSteps(1);
 		else moved = false;
 		if (moved) {
+			trialLog(
+				`${now} lowerT second=${state[SECOND_US]} lastHalf=${state[LAST_HALF_US]} ref=${this.reference(this.scale < scale)} s=${scale}->${this.scale}`,
+			);
 			const { raisedAt, raiseAfter } = this;
 			const raised = raisedAt[left] as number;
 			raiseAfter[left] =
@@ -1223,6 +1235,10 @@ export interface GovernorScene {
 	 * governor's settings'. The call clears the signal.
 	 */
 	firstUse(): boolean;
+	/** TRIAL PROBE: the GPU objects that the replays made since the page started. */
+	trialObjects?: () => number;
+	/** TRIAL PROBE: the pipelines that the draws made since the page started. */
+	trialPipelines?: () => number;
 }
 
 /**
@@ -1257,6 +1273,9 @@ export class GovernorLoop {
 	 * against the load's own frames, and the windows wait for a frame of play.
 	 */
 	private firstUsePending = false;
+	/** TRIAL PROBE: the first-use counters at the last call. */
+	private trialObjectsLast = 0;
+	private trialPipelinesLast = 0;
 	/**
 	 * The window's start and the last frame's time, in ms, or -1 before the first frame, then the
 	 * origin of the governor's clock on the frame loop's clock.
@@ -1330,7 +1349,15 @@ export class GovernorLoop {
 		// A frame that made its own GPU resources, or built their pipelines, is a first use. Its
 		// cost belongs with the content or setting that arrived, even when the load's own frames
 		// have ended, so the windows wait for a frame of play.
-		if (this.scene.firstUse()) this.firstUsePending = true;
+		const firstUse = this.scene.firstUse();
+		if (firstUse) this.firstUsePending = true;
+		// TRIAL PROBE: the counters of the frames since the last call.
+		const objects = this.scene.trialObjects?.() ?? 0;
+		const pipelines = this.scene.trialPipelines?.() ?? 0;
+		const made = `${objects - this.trialObjectsLast}/${pipelines - this.trialPipelinesLast}`;
+		this.trialObjectsLast = objects;
+		this.trialPipelinesLast = pipelines;
+		if (firstUse) trialLog(`${this.clock(now)} firstuse made=${made} loading=${loading ? 1 : 0}`);
 		const heldByLoad =
 			loading || this.loadingBefore || this.loadingTwoBefore || this.firstUsePending;
 		this.loadingTwoBefore = this.loadingBefore;
@@ -1345,6 +1372,9 @@ export class GovernorLoop {
 			// waited on the load, not on the setting.
 			const gap = now - last;
 			const held = !heldByLoad && this.heldFrame(gap, resumed);
+			trialLog(
+				`${this.clock(now)} gapT L=${heldByLoad ? 1 : 0} held=${held ? 1 : 0} pending=${this.firstUsePending ? 1 : 0} gap=${Math.round(gap)} made=${made} s=${governor.scale}`,
+			);
 			governor.gap(this.clock(now), held ? Math.round(gap * 1000) : 0, this.budgetUs());
 			this.firstUsePending = false;
 		} else {
@@ -1365,6 +1395,7 @@ export class GovernorLoop {
 			// pause too, so a step on trial still ends at the trial's bound when no second can be
 			// judged.
 			if (loading || this.firstUsePending) {
+				trialLog(`${this.clock(now)} wpauseT loading=${loading ? 1 : 0} made=${made}`);
 				governor.gap(this.clock(now));
 				this.firstUsePending = false;
 			} else if (shownFrames > 0) {
@@ -1378,6 +1409,9 @@ export class GovernorLoop {
 				window[FRAME_US] = Math.round(Math.max(shownMs, doneMs) * 1000);
 				window[GPU_DELAY_US] = Math.round(delayMs * 1000);
 				window[BUDGET_US] = this.budgetUs();
+				trialLog(
+					`${this.clock(now)} winT f=${window[FRAME_US]} d=${window[GPU_DELAY_US]} made=${made} s=${governor.scale}`,
+				);
 				governor.judge();
 			}
 		}

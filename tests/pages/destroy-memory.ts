@@ -9,7 +9,6 @@
 // how fast the machine draws, so on a slow machine it can still be going when the first checkpoint
 // comes, and the memory then reads larger at the last one. This page measures what loading and
 // destroying models costs, so it takes the engine that does not reconfigure itself partway through.
-// For the same reason the sketch keeps the whole render scale with the governor off.
 import { createEngine } from '@null3d/engine';
 import { progress, run } from './lib/result';
 
@@ -18,6 +17,9 @@ interface Checkpoint {
 	meshBytes: number;
 	textureBytes: number;
 	wasmBytes?: number | null;
+	// TRIAL PROBE: the governor's log since the last round, and the scale that it left.
+	gov?: string;
+	scale?: number;
 }
 
 run('destroy-memory', async () => {
@@ -37,6 +39,8 @@ run('destroy-memory', async () => {
 			if (name === 'done') resolve(data as { hits?: number; error?: string });
 			if (name !== 'checkpoint') return;
 			const checkpoint = data as Checkpoint;
+			if (checkpoint.gov) progress(`trialgov ${checkpoint.gov}`);
+			progress(`trialscale r=${checkpoint.round} scale=${checkpoint.scale}`);
 			progress(`checkpoint after round ${checkpoint.round}`);
 			const stats = await engine.measure(0.1);
 			checkpoints.push({ ...checkpoint, wasmBytes: stats.memory.wasmBytes });

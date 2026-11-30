@@ -382,6 +382,16 @@ export class FrameRecorder {
 	 * True when the record made a GPU object or a pipeline: the frame drew content or settings that
 	 * the thread that draws made resources for first, such as the meshes that a load delivered.
 	 */
+	/** TRIAL PROBE: the GPU objects that the record made. */
+	get madeObjects(): number {
+		return this.views.words[this.at + COUNTERS + Counter.GpuObjects] as number;
+	}
+
+	/** TRIAL PROBE: the pipelines that the record made. */
+	get madePipelines(): number {
+		return this.views.words[this.at + COUNTERS + Counter.Pipelines] as number;
+	}
+
 	get firstUse(): boolean {
 		const counters = this.at + COUNTERS;
 		const { words } = this.views;

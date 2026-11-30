@@ -168,6 +168,12 @@ export const InputOff = 62;
  * a first use's cost from the cost of its own settings.
  */
 export const GpuFirstUse = 63;
+/** TRIAL PROBE: 1 while the thread that draws builds pipelines. */
+export const TrialBuilding = 64;
+/** TRIAL PROBE: the GPU objects that the replays made since the page started, counting up. */
+export const TrialObjects = 65;
+/** TRIAL PROBE: the pipelines that the draws made since the page started, counting up. */
+export const TrialPipelines = 66;
 /**
  * The programs that may still be compiling in the background on WebGL2, as the thread that draws
  * found them at its last frame, for the development probe of the two-step pass.

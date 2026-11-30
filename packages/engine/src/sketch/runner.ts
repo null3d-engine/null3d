@@ -892,6 +892,8 @@ export class SketchRunner {
 							// The thread that draws reports each frame that made its own GPU
 							// resources, or built their pipelines, as a first use.
 							firstUse: () => Atomics.exchange(sketch.control.slots, Slot.GpuFirstUse, 0) !== 0,
+							trialObjects: () => Atomics.load(sketch.control.slots, Slot.TrialObjects),
+							trialPipelines: () => Atomics.load(sketch.control.slots, Slot.TrialPipelines),
 						},
 						sketch.maxTargetFps,
 					)
