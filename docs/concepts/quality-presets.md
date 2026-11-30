@@ -401,7 +401,11 @@ Phones slow down as they heat up, often after a few minutes of play. The governo
 
 ### The lowest quality tier
 
-Some devices reach the lowest render scale and still miss the target. Below the four presets sits a lowest tier for them. The governor enters it when the render scale has held at its floor for 5 seconds and frames still miss the target. Its cuts are a render scale floor of one third of the canvas's width and height, no sun shadows, and no bloom. Reflection passes draw at a quarter of the render size. On WebGL2 it also turns the depth prepass off.
+Some devices reach the lowest render scale and still miss the target. Below the four presets sits a lowest tier for them. The governor enters it when the render scale has held at its floor for 5 seconds and frames still miss the target.
+
+The tier cuts the render scale's floor to one third of the canvas's width and height. It also turns the sun's shadows and bloom off, and draws reflection passes at a quarter of the render size. WebGL2 draws no depth prepass in the tier.
+
+The engine applies the shadow and bloom cuts to its own drawing. While the tier applies, every directional light draws no shadow. Bloom stays off even when `post.set` turns it on.
 
 The tier changes live settings that a sketch can read. These are `minRenderScale`, `castShadows`, `bloom` and `reflectionScale`, and `depthPrepass` where the GPU path draws it. The four presets keep their values, so no other look changes. `quality.governor.lowest` reports whether the tier applies. A `minRenderScale` that the sketch sets itself wins over the tier's floor and cap. The scale stays at or above it in the tier and after it, and the tier keeps its other cuts.
 

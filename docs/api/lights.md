@@ -247,6 +247,8 @@ export default defineSketch(async ({ scene, assets }) => {
 
 Only one directional light casts shadows: the first one you created among those that are visible and share a layer with the camera. It casts them when it has `castShadows: true` or after `setCastShadows(true)`.
 
+The engine turns the shadows off while the quality setting `castShadows` is false. The lowest quality tier sets it false. The engine draws the shadows again when the setting returns ([Quality presets](../concepts/quality-presets.md#the-lowest-quality-tier)).
+
 On another directional light the option has no effect until that light becomes the first, for example when you hide or destroy the earlier ones. Objects need `castShadows` and `receiveShadows` of their own. The `shadow` option and `setShadow` set the light's cascades, map size, distance and biases, and `intensity`, how much of the shadow it draws, from 0 to 1:
 
 ```ts

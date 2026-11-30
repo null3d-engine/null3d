@@ -592,10 +592,11 @@ export interface QualitySettings {
 	 */
 	shadowCascadeBlend: number;
 	/**
-	 * True while the scene draws the sun's cast shadows, which a sketch gives its directional
-	 * lights' `castShadows` option. Every preset starts it on. The lowest quality tier turns it
-	 * off when the frames still miss with the render scale at the preset's floor. It changes
-	 * during play.
+	 * True while the engine draws the sun's cast shadows, which a sketch gives its directional
+	 * lights' `castShadows` option. The engine holds every directional light's own choice to this
+	 * setting, so a light draws none while it is false. Every preset starts it on. The lowest
+	 * quality tier turns it off when the frames still miss with the render scale at the preset's
+	 * floor. It changes during play.
 	 */
 	castShadows: boolean;
 	/**
@@ -606,9 +607,10 @@ export interface QualitySettings {
 	 */
 	bloomSize: 64 | 128 | 256 | 512;
 	/**
-	 * True while the sketch draws bloom's glow, which it turns on through `post.set`. Every preset
-	 * starts it on. The lowest quality tier turns it off when the frames still miss with the render
-	 * scale at the preset's floor. It changes during play.
+	 * True while the engine draws bloom's glow, which a sketch turns on through `post.set`. The
+	 * engine holds that glow to this setting, so it stays off while the setting is false. Every
+	 * preset starts it on. The lowest quality tier turns it off when the frames still miss with
+	 * the render scale at the preset's floor. It changes during play.
 	 */
 	bloom: boolean;
 	/**

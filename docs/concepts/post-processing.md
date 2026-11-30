@@ -118,6 +118,7 @@ Bloom spreads light from the bright parts of the scene into their surroundings, 
 - Levels past the last one with a weight do not draw, so they cost nothing.
 - Bloom works before the tone mapping, so it never clips at white on its own. On a transparent canvas it also adds coverage, so the glow shows over the page.
 - `post.set({ bloom: false })` turns bloom off. The settings keep their values, so `post.set({ bloom: {} })` turns it on again with them.
+- The lowest quality tier turns bloom off. The engine keeps the glow off while the tier applies, even when `post.set` turns it on, and draws it again when the tier leaves ([Quality presets](quality-presets.md#the-lowest-quality-tier)).
 
 ### The size of the base
 

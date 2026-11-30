@@ -2416,6 +2416,9 @@ export class Light extends Object3D {
  * @category api/lights
  */
 export class DirectionalLight extends Light {
+	/** The light's own choice of cast shadows, before the lowest quality tier's cut. */
+	private cast = false;
+
 	/** Turns the light so that its light travels along (x, y, z), relative to its parent. */
 	setDirection(x: number, y: number, z: number): void {
 		this.aim('setDirection', x, y, z);
@@ -2423,10 +2426,30 @@ export class DirectionalLight extends Light {
 
 	/**
 	 * Makes the light cast shadows, or stop. The default is false. The first directional light
-	 * created casts them.
+	 * created casts them. The light draws none while the quality setting `castShadows` is false.
+	 * The lowest quality tier sets it false. The light draws them again when the setting returns.
 	 */
 	setCastShadows(cast: boolean): void {
-		this.setFlag('setCastShadows', C.FLAG_CAST_SHADOWS, cast);
+		this.cast = cast;
+		this.applyQualityShadows();
+	}
+
+	/**
+	 * @internal Records the light's own choice, for creating a light whose flag already follows the
+	 * tier's cut.
+	 */
+	rememberCastShadows(cast: boolean): void {
+		this.cast = cast;
+	}
+
+	/** @internal Sets the core's flag from the light's own choice and the tier's cut. */
+	applyQualityShadows(): void {
+		this.setFlag('setCastShadows', C.FLAG_CAST_SHADOWS, this.cast && this.scene.qualityShadows);
+	}
+
+	/** @internal The light's own cast-shadows choice, before the tier's cut. */
+	get castShadowsWanted(): boolean {
+		return this.cast;
 	}
 
 	/**
@@ -3754,6 +3777,8 @@ export class Scene implements ViewHolder {
 	private readonly names = new Map<string, Object3D | Set<Object3D>>();
 	/** The object that each slot holds, or last held, which queries name by slot. */
 	private readonly objectSlots: (Object3D | undefined)[] = [];
+	/** False while the lowest quality tier cuts the sun's shadows, whatever the sketch asks for. */
+	private shadowsAllowed = true;
 	/** The batch that each batch slot holds, or last held, which queries name by id. */
 	private readonly batchSlots: (InstanceBatch | undefined)[] = [];
 	/** The quad meshes of sprite batches, by their center, which batches with one center share. */
@@ -4394,6 +4419,24 @@ export class Scene implements ViewHolder {
 		return object !== undefined && object.destroyedFrame === -1 ? object : undefined;
 	}
 
+	/** @internal True while the engine lets a directional light cast its shadows. */
+	get qualityShadows(): boolean {
+		return this.shadowsAllowed;
+	}
+
+	/**
+	 * @internal Applies the lowest quality tier's cut to the sun's shadows, or gives each light's
+	 * own choice back. The tier holds the cut through every direction light's own `castShadows`.
+	 */
+	setQualityShadows(allowed: boolean): void {
+		if (allowed === this.shadowsAllowed) return;
+		this.shadowsAllowed = allowed;
+		for (const object of this.objectSlots) {
+			if (object === undefined || object.destroyedFrame !== -1) continue;
+			if (object instanceof DirectionalLight) object.applyQualityShadows();
+		}
+	}
+
 	/**
 	 * @internal Counts the rows of batches as they are created and destroyed, and warns once when
 	 * the scene passes the limit that every device of the engine's GPU path draws.
@@ -4689,6 +4732,10 @@ export class Scene implements ViewHolder {
 		const copies = new Map(
 			nodes.map((node, k) => [node.source as Object3D, objects[k] as Object3D]),
 		);
+		// A light's flag follows the tier's cut, which the copy takes from the light it copies.
+		for (const [source, made] of copies)
+			if (source instanceof DirectionalLight && made instanceof DirectionalLight)
+				made.rememberCastShadows(source.castShadowsWanted);
 		try {
 			for (const [source, made] of copies) source.animation?.copyTo(made, copies);
 		} catch (error) {
@@ -5634,8 +5681,11 @@ export class Scene implements ViewHolder {
 				'E1213',
 				`${call}() got the intensity unit ${JSON.stringify(intensityUnit)}, and this light takes only '${LIGHT_UNITS[type]}'.`,
 			);
-		const flags = options.castShadows ? C.FLAG_CAST_SHADOWS : 0;
+		const directional = type === C.LIGHT_KIND_DIRECTIONAL;
+		const castShadows = options.castShadows === true;
+		const flags = castShadows && (!directional || this.shadowsAllowed) ? C.FLAG_CAST_SHADOWS : 0;
 		const light = this.create(kind, options, C.CORE_NO_MESH, 0, flags, 0, call, ORIGIN);
+		if (light instanceof DirectionalLight) light.rememberCastShadows(castShadows);
 		const { core } = this;
 		try {
 			light.id = core.checkGrowth(core.glue.createLight(light.handle, type), call, options.name);
