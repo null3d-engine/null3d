@@ -35,7 +35,7 @@ function tree(): string {
 		]),
 	);
 	write(root, 'tests/image/references/chrome-real-gpu/webgpu/demo-box.png', 'png');
-	write(root, 'docs/index.md', '![A box.](images/index/box.webp)\n');
+	write(root, 'docs/index.md', '![A box.](images/index/box.webp)\n\nThe box.\n');
 	write(root, 'docs/images/index/box.webp', 'webp');
 	return root;
 }

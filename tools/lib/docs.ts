@@ -1070,9 +1070,40 @@ export function shotIdOf(target: string): string | undefined {
 }
 
 /**
- * Problems with the pictures that pages show: a page names a shot that the list lacks, and a shot
- * that a page shows names a picture that is missing. The pages are those under docs/, keyed by
- * path. A shot that no page shows yet needs no picture, because the pictures land page by page.
+ * The paragraph that a page shows under a picture, which the website draws as the picture's
+ * caption: the first block of text after the picture's line, up to a blank line, or undefined when
+ * no text follows the picture.
+ */
+function captionAfter(text: string, imageEnd: number): string | undefined {
+	const first = text.indexOf('\n', imageEnd);
+	let at = first < 0 ? text.length : first + 1;
+	while (at < text.length) {
+		const end = text.indexOf('\n', at);
+		const lineEnd = end < 0 ? text.length : end;
+		if (text.slice(at, lineEnd).trim() !== '') break;
+		at = lineEnd + 1;
+	}
+	if (at >= text.length) return undefined;
+	let end = at;
+	while (end < text.length) {
+		const next = text.indexOf('\n', end);
+		const lineEnd = next < 0 ? text.length : next;
+		if (text.slice(end, lineEnd).trim() === '') break;
+		end = lineEnd + 1;
+	}
+	return text
+		.slice(at, end)
+		.split('\n')
+		.map((part) => part.trim())
+		.join(' ')
+		.trim();
+}
+
+/**
+ * Problems with the pictures that pages show: a page names a shot that the list lacks, a shot that
+ * a page shows names a picture that is missing, and the paragraph after a picture differs from that
+ * picture's caption. The pages are those under docs/, keyed by path. A shot that no page shows yet
+ * needs no picture, because the pictures land page by page.
  */
 export function pageShotProblems(
 	pages: ReadonlyMap<string, string>,
@@ -1080,20 +1111,33 @@ export function pageShotProblems(
 	hasPicture: (id: string) => boolean = (id) => existsSync(join(SHOTS_DIR, `${id}.webp`)),
 ): string[] {
 	const problems: string[] = [];
-	const known = new Set(entries.map((entry) => entry.id));
+	const byId = new Map(entries.map((entry) => [entry.id, entry]));
 	const link = /!\[[^\]]*\]\(([^)]+)\)/g;
 	for (const [path, text] of pages) {
 		if (!path.startsWith('docs/')) continue;
 		for (const match of text.matchAll(link)) {
 			const id = shotIdOf(match[1] as string);
 			if (id === undefined) continue;
-			if (!known.has(id))
+			const imageLine = text.slice(0, match.index ?? 0).split('\n').length;
+			const entry = byId.get(id);
+			if (entry === undefined) {
 				problems.push(
 					`${path}: shows ${SHOTS_DIR}/${id}.webp, which has no entry in ${SHOTS_FILE}`,
 				);
-			else if (!hasPicture(id))
+				continue;
+			}
+			if (!hasPicture(id))
 				problems.push(
 					`${path}: shows ${SHOTS_DIR}/${id}.webp, but its entry has no picture there; run bun tools/docs-screenshots.ts`,
+				);
+			const caption = captionAfter(text, (match.index ?? 0) + match[0].length);
+			if (caption === undefined)
+				problems.push(
+					`${path}:${imageLine}: shows ${SHOTS_DIR}/${id}.webp with no paragraph after it; the paragraph under a picture is its caption, and it must equal the entry's caption in ${SHOTS_FILE}`,
+				);
+			else if (caption !== entry.caption)
+				problems.push(
+					`${path}:${imageLine}: the paragraph after ${SHOTS_DIR}/${id}.webp is not its entry's caption in ${SHOTS_FILE}: "${caption}" against "${entry.caption}"`,
 				);
 		}
 	}

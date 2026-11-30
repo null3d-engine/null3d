@@ -148,13 +148,13 @@
 		"source": "reference",
 		"images": ["webgpu/demo-gltf-model.png"],
 		"alt": "The Khronos BoomBox on a polished turntable in a dark studio.",
-		"caption": "The glTF models demo. On the assets tool page, say only that this is the model the example output describes, not the optimized file.",
+		"caption": "The glTF models demo: the Khronos BoomBox on a turntable.",
 		"files": [
 			"examples/gltf-model/sketch.ts",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-gltf-model.png"
 		],
 		"verdict": "shots-concepts__assets.md; shots-api__assets.md; shots-guides__assets-pipeline.md",
-		"note": "320x180. A larger capture: examples page ?demo=gltf-model&hold=2 in a development build."
+		"note": "320x180. A larger capture: examples page ?demo=gltf-model&hold=2 in a development build. On the assets tool page, say only that this is the model the example output describes, not the optimized file."
 	},
 	{
 		"id": "concepts/backends/three-tiers",
@@ -884,9 +884,10 @@
 		"source": "scripted",
 		"steps": "tests/pages/image.html?sketch=/examples/showcase/island/sketch.ts&size=1280x720&preset=low&hold=5, and the same with preset=high, both on WebGPU on one machine. Crop the same town area.",
 		"alt": "The island's town at the Low and High presets: ambient occlusion, shadow detail and edge smoothing differ.",
-		"caption": "Low against High. Do not mention pixel ratio.",
+		"caption": "The island's town at the Low and High presets.",
 		"files": ["examples/showcase/island/sketch.ts", "tests/image/script-runs.ts"],
-		"verdict": "shots-guides__phones.md"
+		"verdict": "shots-guides__phones.md",
+		"note": "Do not mention pixel ratio."
 	},
 	{
 		"id": "guides/phones/chrome-inspect",
@@ -1014,7 +1015,7 @@
 		"source": "reference",
 		"images": ["webgpu/custom-builtins.png"],
 		"alt": "Five spheres share one material. Each takes its own hue from its position and has stripes and a world-space checker. A far plane of the same material is darker.",
-		"caption": "One material that reads frame, camera and object values. It is not the opening example.",
+		"caption": "A test scene of spheres, planes and a strip with three materials. It is not the opening example.",
 		"files": [
 			"tests/pages/sketches/custom-builtins-sketch.ts",
 			"tests/image/references/chrome-real-gpu/webgpu/custom-builtins.png"
@@ -1093,14 +1094,14 @@
 		"source": "reference",
 		"images": ["webgpu/effects-off.png", "webgpu/effects.png"],
 		"alt": "A scene without and with two custom effects: a red and blue split and a depth fog.",
-		"caption": "Both custom effects named in the caption; the fog changes the picture most.",
+		"caption": "A scene without and with two custom effects: a red and blue split and a depth fog.",
 		"files": [
 			"tests/pages/sketches/effects-sketch.ts",
 			"tests/image/references/chrome-real-gpu/webgpu/effects-off.png",
 			"tests/image/references/chrome-real-gpu/webgpu/effects.png"
 		],
 		"verdict": "shots-porting__threejs-postprocessing.md",
-		"note": "Replaces the rejected rgb-shift shot."
+		"note": "Replaces the rejected rgb-shift shot. Name both custom effects in the caption; the fog changes the picture most."
 	},
 	{
 		"id": "porting/threejs-overview/night-town-two-engines",
@@ -1365,12 +1366,13 @@
 		"source": "reference",
 		"images": ["webgpu/lod-levels.png"],
 		"alt": "Copies of one mesh at growing distances, each in its level's color: blue, green, yellow and orange.",
-		"caption": "The levels view. lod-levels-hide.png also shows the striped magenta marker.",
+		"caption": "The levels view.",
 		"files": [
 			"tests/image/manifest.ts",
 			"tests/image/references/chrome-real-gpu/webgpu/lod-levels.png"
 		],
-		"verdict": "shots-api__debug.md"
+		"verdict": "shots-api__debug.md",
+		"note": "lod-levels-hide.png also shows the striped magenta marker."
 	},
 	{
 		"id": "api/debug/motion-view",
@@ -1416,9 +1418,10 @@
 		"source": "reference",
 		"images": ["webgpu/demo-splats.png"],
 		"alt": "A drone scan of a priory drawn from Gaussian splats.",
-		"caption": "The splats demo. On feature-draws, say the add-on makes the draw.",
+		"caption": "The splats demo: a drone scan of a priory.",
 		"files": ["examples/splats/", "tests/image/references/chrome-real-gpu/webgpu/demo-splats.png"],
-		"verdict": "shots-api__splats.md; shots-api__feature-draws.md"
+		"verdict": "shots-api__splats.md; shots-api__feature-draws.md",
+		"note": "On feature-draws, say the add-on makes the draw."
 	},
 	{
 		"id": "api/splats/splats-budget",
@@ -1551,13 +1554,14 @@
 		"images": ["webgpu/demo-vegetation-wind.png"],
 		"steps": "Capture at 1280x720 after about 2 s (?demo=vegetation-wind&stats=off or the demo test page). Use the webgpu or compat image only: WebGL2 draws grass as a plain instance batch.",
 		"alt": "A grove of oaks, birches and firs at the edge of a grassy meadow, all swaying in one wind field.",
-		"caption": "The plants in wind demo. On feature-instances: the grass add-on places and counts its blades with a compute pass on WebGPU.",
+		"caption": "The plants in wind demo: oaks, birches, firs and grass in one wind field.",
 		"files": [
 			"examples/vegetation-wind/sketch.ts",
 			"packages/grass/src/grass.ts",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-vegetation-wind.png"
 		],
-		"verdict": "shots-api__grass.md; shots-api__wind.md; shots-api__feature-instances.md"
+		"verdict": "shots-api__grass.md; shots-api__wind.md; shots-api__feature-instances.md",
+		"note": "On feature-instances: the grass add-on places and counts its blades with a compute pass on WebGPU."
 	},
 	{
 		"id": "api/grass/grass-presets",
@@ -1839,12 +1843,13 @@
 		"source": "reference",
 		"images": ["webgpu/demo-objects.png"],
 		"alt": "Six crates in six materials on a turntable on a dark studio stage.",
-		"caption": "The objects demo moves crates between parents; a still picture cannot show it.",
+		"caption": "The objects demo: crates in six materials on a turntable.",
 		"files": [
 			"examples/objects/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-objects.png"
 		],
-		"verdict": "shots-api__objects.md"
+		"verdict": "shots-api__objects.md",
+		"note": "The demo moves crates between parents; a still picture cannot show it."
 	},
 	{
 		"id": "api/points/galaxy",
@@ -1852,9 +1857,10 @@
 		"source": "reference",
 		"images": ["webgpu/demo-galaxy.png"],
 		"alt": "A spiral galaxy of soft glowing points.",
-		"caption": "The galaxy demo (120,000 soft stars), not the code above it.",
+		"caption": "The galaxy demo: 120,000 soft stars.",
 		"files": ["examples/galaxy/", "tests/image/references/chrome-real-gpu/webgpu/demo-galaxy.png"],
-		"verdict": "shots-api__points.md; shots-cookbook__index.md"
+		"verdict": "shots-api__points.md; shots-cookbook__index.md",
+		"note": "The picture is the demo, not the code above it."
 	},
 	{
 		"id": "api/post/grades",
