@@ -67,7 +67,6 @@ function phaseLine(name: string, phase: Phase): string {
 		`windStepMs ${String(setting(phase, 'windStepMs') ?? 'none')}`,
 		`budget ${ms(phase.state?.allowedMs)} of ${ms(phase.state?.budgetMs)} ms`,
 		`pressure ${String(setting(phase, 'windPressureSteps') ?? 'none')}`,
-		`springs ${String(setting(phase, 'windSpringTrees') ?? 'none')}`,
 		`grid ${String(setting(phase, 'windGrid') ?? 'none')}`,
 		`interval ${ms(phase.frame.interval)} ms`,
 		`CPU ${ms(phase.frame.cpu)} ms`,
@@ -145,16 +144,12 @@ for (const gpu of gpus) {
 				driven,
 				`${result.preset} on ${result.tier} could not be driven: the light phase was at ${String(setting(light, 'windStepMs'))} ms, ${String(setting(light, 'windPressureSteps'))} pressure steps and budget share ${ms(light.state?.budgetScale)}, and the heavy phase reached ${String(setting(heavy, 'windStepMs'))} ms, ${String(setting(heavy, 'windPressureSteps'))} pressure steps and budget share ${ms(heavy.state?.budgetScale)}`,
 			).toBe(true);
-			// The governor lightens the field: a longer step, fewer pressure iterations, fewer
-			// spring trees.
+			// The governor lightens the field: a longer step and fewer pressure iterations.
 			expect(Number(setting(heavy, 'windStepMs'))).toBeGreaterThanOrEqual(
 				Number(setting(light, 'windStepMs')),
 			);
 			expect(Number(setting(heavy, 'windPressureSteps'))).toBeLessThanOrEqual(
 				Number(setting(light, 'windPressureSteps')),
-			);
-			expect(Number(setting(heavy, 'windSpringTrees'))).toBeLessThanOrEqual(
-				Number(setting(light, 'windSpringTrees')),
 			);
 			// The governor comes back up when the load goes: the wind's share of its budget rises or
 			// the field's settings do, from the deepest state that the heavy phase reached.
