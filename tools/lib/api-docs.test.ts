@@ -130,6 +130,7 @@ const INDEX = `export { Base, Child, Holder, undocumented } from './parts';
 export type { Code, Long, Options, Tooling } from './parts';
 export type { Pair } from './pair';
 export type { ShaderFeature } from './generated/shader-features';
+export type { OtherFeature } from './generated/other';
 
 /**
  * Pair helpers.
@@ -151,6 +152,8 @@ const root = fixture({
 		'/**\n * Two numbers.\n *\n * @category api/math\n */\nexport type Pair = { [index: number]: number };\n',
 	'packages/engine/src/generated/shader-features.ts':
 		'/**\n * A shader feature, from a build.\n *\n * @category api/engine\n */\nexport type ShaderFeature = string;\n',
+	'packages/engine/src/generated/other.ts':
+		'/**\n * Another type, from a build with no tracked source.\n *\n * @category api/engine\n */\nexport type OtherFeature = string;\n',
 });
 const api = readApi(root);
 const named = (name: string) => api.symbols.find((s) => s.name === name) as ApiSymbol;
@@ -172,10 +175,11 @@ describe('readApi', () => {
 		expect(named('Holder').members.map((m) => m.name)).toEqual(['keep']);
 	});
 
-	it('gives each export its declaring file, but no link for a built file', () => {
+	it('links the tracked source of a built file, and drops a built file with none', () => {
 		expect(named('Child').source).toBe('packages/engine/src/parts.ts');
 		expect(named('pair').source).toBe('packages/engine/src/helpers.ts');
-		expect(named('ShaderFeature').source).toBeUndefined();
+		expect(named('ShaderFeature').source).toBe('crates/null3d-shaders/src/typescript.rs');
+		expect(named('OtherFeature').source).toBeUndefined();
 	});
 
 	it('prints member types as the source declares them, on one line', () => {
@@ -307,8 +311,15 @@ describe('renderSymbol', () => {
 		);
 	});
 
-	it('leaves out the source link of a declaration that only a build writes', () => {
+	it('links the tracked source of a declaration that only a build writes', () => {
 		const text = renderSymbol(named('ShaderFeature'));
+		expect(text).toContain(
+			'Source: [crates/null3d-shaders/src/typescript.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/typescript.rs).',
+		);
+	});
+
+	it('leaves out the link of a built declaration with no tracked source', () => {
+		const text = renderSymbol(named('OtherFeature'));
 		expect(text).not.toContain('Source:');
 	});
 });

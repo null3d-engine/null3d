@@ -123,8 +123,8 @@ export interface ApiSymbol {
 	/** The specifier that the page imports it by, such as `@null3d/engine`. */
 	import?: string;
 	/**
-	 * The repository-relative path of the file that declares the export. Absent when git does not
-	 * keep that file, such as a declaration that only a build writes.
+	 * The repository-relative path to link for the export: the file that declares it, or the tracked
+	 * source that writes it when only a build produces the declaration.
 	 */
 	source?: string;
 	/** Its own public members, for classes and interfaces, and its functions, for a namespace. */
@@ -152,9 +152,18 @@ const GENERATED_ON_MAIN = new Set([
 	'packages/engine/src/generated/gpu.ts',
 ]);
 
-/** Whether git keeps a source file, so a link to its copy on main resolves. */
-function onMain(path: string): boolean {
-	return !path.startsWith('packages/engine/src/generated/') || GENERATED_ON_MAIN.has(path);
+/**
+ * The tracked file on main that writes each declaration which only a build produces. The built
+ * file has no copy on main, so its link names the source that makes it instead.
+ */
+const BUILT_SOURCES = new Map([
+	['packages/engine/src/generated/shader-features.ts', 'crates/null3d-shaders/src/typescript.rs'],
+]);
+
+/** The file to link for a declaration: its own file on main, or the source that builds it. */
+function sourceOf(path: string): string | undefined {
+	if (!path.startsWith('packages/engine/src/generated/')) return path;
+	return GENERATED_ON_MAIN.has(path) ? path : BUILT_SOURCES.get(path);
 }
 
 /**
@@ -652,7 +661,7 @@ export function readApi(root: string): ApiReference {
 			summary,
 			extends: bases,
 			import: specifier,
-			source: onMain(declaredIn) ? declaredIn : undefined,
+			source: sourceOf(declaredIn),
 			members,
 			...docs,
 		});
