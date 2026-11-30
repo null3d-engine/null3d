@@ -162,6 +162,13 @@ export const OcclusionRead = 61;
  */
 export const InputOff = 62;
 /**
+ * Set by the thread that draws when a frame makes GPU objects or pipelines, or while it builds
+ * pipelines: the frame is a first use of content or settings, such as the meshes that a load
+ * delivered. The sketch thread reads it and clears it, so a frame that the governor judges can tell
+ * a first use's cost from the cost of its own settings.
+ */
+export const GpuFirstUse = 63;
+/**
  * The programs that may still be compiling in the background on WebGL2, as the thread that draws
  * found them at its last frame, for the development probe of the two-step pass.
  */

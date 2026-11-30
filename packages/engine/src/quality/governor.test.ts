@@ -924,11 +924,17 @@ describe('the governor in the frame loop', () => {
 		const render = new FrameRecorder(metrics, Role.Render);
 		const done = new FrameRecorder(metrics, Role.Completion);
 		render.setRefreshHz(refreshHz);
-		const scene = { casters: 0, levels: false, loading: false };
+		const scene = { casters: 0, levels: false, loading: false, firstUse: false };
 		const reads: GovernorScene = {
 			shadowCasters: () => scene.casters,
 			hasLevels: () => scene.levels,
 			loading: () => scene.loading,
+			// The thread that draws sets the signal during a frame; the loop takes it and clears it.
+			firstUse: () => {
+				const made = scene.firstUse;
+				scene.firstUse = false;
+				return made;
+			},
 		};
 		const resolution = new GovernorLoop(new Governor(), metrics, reads, maxTargetHz);
 		resolution.governor.setRange(500, FULL_SCALE);
@@ -939,13 +945,14 @@ describe('the governor in the frame loop', () => {
 		 * taking `delay` for each. `completion` false writes no completion record, as for a frame
 		 * that the GPU held until the tracker gave it up. `resumed` says that the page showed again
 		 * since the last call. `late` writes each frame's records after the loop has seen the frame,
-		 * as the thread that presents and the GPU's completion do.
+		 * as the thread that presents and the GPU's completion do. `firstUse` says that every frame
+		 * of the run made GPU resources that it had not drawn before.
 		 */
 		const run = (
 			interval: number | readonly number[],
 			delay: number,
 			ms: number,
-			options: { completion?: boolean; resumed?: boolean; late?: boolean } = {},
+			options: { completion?: boolean; resumed?: boolean; late?: boolean; firstUse?: boolean } = {},
 		): number => {
 			const intervals = typeof interval === 'number' ? [interval] : interval;
 			for (const end = now + ms; now < end; ) {
@@ -953,6 +960,7 @@ describe('the governor in the frame loop', () => {
 				now += gap;
 				frame++;
 				resolution.now[0] = now;
+				if (options.firstUse === true) scene.firstUse = true;
 				if (options.late === true) resolution.frame(options.resumed === true);
 				render.begin(frame);
 				render.interval(gap);
@@ -1222,6 +1230,46 @@ describe('the governor in the frame loop', () => {
 			run(BUDGET, BUDGET / 2, 100);
 			scene.loading = false;
 			expect(run(900, 900, 900)).toBe(FULL_SCALE);
+		});
+
+		it('takes no step from a held frame that first draws the content a load delivered', () => {
+			// CI's memory test on its software GPU (K3): the round's models finished loading, and the
+			// frame after the one that saw the load end drew their meshes for the first time. The
+			// driver compiled them at that draw, for 841 ms, while pipelines were built already. The
+			// frame belongs to the load, though the load's own frames had ended.
+			const { run, scene } = loop();
+			run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
+			scene.loading = true;
+			run(120, 120, 600);
+			scene.loading = false;
+			// The frame that saw the load end, then a frame of play, then the load's first draw.
+			run(120, 120, 240);
+			expect(run(841, 841, 841, { firstUse: true })).toBe(FULL_SCALE);
+			// The next held frame is play, and it is judged.
+			expect(run(841, 841, 841)).toBe(FULL_SCALE - SCALE_STEP);
+		});
+
+		it('takes no step from a held frame that first draws content added during play', () => {
+			// A game spawns a kind of object that the scene had not drawn: the driver compiles it at
+			// its first draw, with no load beside it. That cost is the first use's, not the settings'.
+			const { run } = loop();
+			run(BUDGET, BUDGET / 2, GRACE_MS + 1000);
+			expect(run(841, 841, 841, { firstUse: true })).toBe(FULL_SCALE);
+			// Frames that keep missing are judged, so one first use hides one frame at most.
+			expect(run(841, 841, 841)).toBe(FULL_SCALE - SCALE_STEP);
+		});
+
+		it('walks down on a slow page that loads now and then', () => {
+			// The reviewer's probe: a slow device that streams content must still step down between its
+			// loads, so a rule that pauses frames near a load cannot blind the governor.
+			const { run, scene, resolution } = loop();
+			for (let k = 0; k < 30; k++) {
+				scene.loading = true;
+				run(700, 700, 1400);
+				scene.loading = false;
+				run(700, 700, 2800);
+			}
+			expect(resolution.governor.scale).toBeLessThanOrEqual(FULL_SCALE - 3 * SCALE_STEP);
 		});
 
 		it('starts its windows again after a pause as long, when no frame was drawing', () => {

@@ -1216,6 +1216,13 @@ export interface GovernorScene {
 	hasLevels(): boolean;
 	/** True while the scene loads, as when textures wait to upload: the governor takes no step. */
 	loading(): boolean;
+	/**
+	 * True when the thread that draws made GPU objects or built pipelines since the last call: the
+	 * frame drew content or settings that it made resources for first, such as the meshes that a
+	 * load delivered. Such a frame is part of the load, whose cost is the first use's, not the
+	 * governor's settings'. The call clears the signal.
+	 */
+	firstUse(): boolean;
 }
 
 /**
@@ -1244,6 +1251,12 @@ export class GovernorLoop {
 	 */
 	private loadingBefore = false;
 	private loadingTwoBefore = false;
+	/**
+	 * True when a frame made GPU objects or pipelines since the windows started again. A frame
+	 * that first uses resources is part of the load that they arrive with, wherever it falls
+	 * against the load's own frames, and the windows wait for a frame of play.
+	 */
+	private firstUsePending = false;
 	/**
 	 * The window's start and the last frame's time, in ms, or -1 before the first frame, then the
 	 * origin of the governor's clock on the frame loop's clock.
@@ -1296,7 +1309,10 @@ export class GovernorLoop {
 	 * Takes in the frames since the last call, and judges them at the end of each window. The
 	 * frame loop writes the frame's clock reading into `now` first. While the governor is off, it
 	 * does nothing. `resumed` says that the page showed again since the last call, which explains
-	 * a long gap and is no frame of the page's.
+	 * a long gap and is no frame of the page's. A frame that made its own GPU resources, or built
+	 * their pipelines, is a first use: its cost belongs to the content or setting that arrived, so
+	 * it starts the windows again as a load does, and a held frame that continues that work is no
+	 * frame of the setting.
 	 */
 	frame(resumed = false): void {
 		const { times, presented, completed, governor } = this;
@@ -1311,7 +1327,12 @@ export class GovernorLoop {
 		if (!this.completionsSeen && (completed.sums[SUM_RECORDS] as number) + completed.spans > 0)
 			this.completionsSeen = true;
 		const loading = this.scene.loading();
-		const heldByLoad = loading || this.loadingBefore || this.loadingTwoBefore;
+		// A frame that made its own GPU resources, or built their pipelines, is a first use. Its
+		// cost belongs with the content or setting that arrived, even when the load's own frames
+		// have ended, so the windows wait for a frame of play.
+		if (this.scene.firstUse()) this.firstUsePending = true;
+		const heldByLoad =
+			loading || this.loadingBefore || this.loadingTwoBefore || this.firstUsePending;
 		this.loadingTwoBefore = this.loadingBefore;
 		this.loadingBefore = loading;
 		const last = times[1] as number;
@@ -1325,6 +1346,7 @@ export class GovernorLoop {
 			const gap = now - last;
 			const held = !heldByLoad && this.heldFrame(gap, resumed);
 			governor.gap(this.clock(now), held ? Math.round(gap * 1000) : 0, this.budgetUs());
+			this.firstUsePending = false;
 		} else {
 			if (now - (times[0] as number) < WINDOW_MS) return;
 			const casters = this.scene.shadowCasters();
@@ -1339,10 +1361,13 @@ export class GovernorLoop {
 			const done = completed.sums;
 			const shownFrames = shown[SUM_RECORDS] as number;
 			const doneFrames = done[SUM_RECORDS] as number;
-			// A window while the scene loads is a pause too, so a step on trial still ends at the
-			// trial's bound when no second can be judged.
-			if (loading) governor.gap(this.clock(now));
-			else if (shownFrames > 0) {
+			// A window while the scene loads, or while a frame made its own GPU resources, is a
+			// pause too, so a step on trial still ends at the trial's bound when no second can be
+			// judged.
+			if (loading || this.firstUsePending) {
+				governor.gap(this.clock(now));
+				this.firstUsePending = false;
+			} else if (shownFrames > 0) {
 				const window = governor.window;
 				const shownMs = (shown[SUM_INTERVAL_MS] as number) / shownFrames;
 				const doneMs = doneFrames > 0 ? (done[SUM_INTERVAL_MS] as number) / doneFrames : 0;

@@ -889,6 +889,9 @@ export class SketchRunner {
 							shadowCasters: () => glue.shadowCasters(),
 							hasLevels: () => glue.hasLevels() !== 0,
 							loading: () => glue.textureStat(TEXTURE_STAT_WAITING, 0) > 0,
+							// The thread that draws reports each frame that made its own GPU
+							// resources, or built their pipelines, as a first use.
+							firstUse: () => Atomics.exchange(sketch.control.slots, Slot.GpuFirstUse, 0) !== 0,
 						},
 						sketch.maxTargetFps,
 					)

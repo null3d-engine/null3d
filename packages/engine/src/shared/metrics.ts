@@ -378,6 +378,19 @@ export class FrameRecorder {
 		this.views.words[this.at + COUNTERS + counter] = value;
 	}
 
+	/**
+	 * True when the record made a GPU object or a pipeline: the frame drew content or settings that
+	 * the thread that draws made resources for first, such as the meshes that a load delivered.
+	 */
+	get firstUse(): boolean {
+		const counters = this.at + COUNTERS;
+		const { words } = this.views;
+		return (
+			(words[counters + Counter.GpuObjects] as number) > 0 ||
+			(words[counters + Counter.Pipelines] as number) > 0
+		);
+	}
+
 	/** A GPU record's pass count, and which of its passes are render passes, one bit each. */
 	gpuPasses(passes: number, renderPasses: number): void {
 		const { words } = this.views;
