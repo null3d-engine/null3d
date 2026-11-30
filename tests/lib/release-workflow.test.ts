@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const ROOT = join(import.meta.dirname, '../..');
@@ -132,5 +133,135 @@ describe('the Release workflow', () => {
 		const build = npm?.steps?.find((step) => step.uses === './.github/actions/shaders');
 		expect(build?.with?.run).toBe('bun tools/build-wasm.ts --pages-only');
 		expect(npm?.steps?.some((step) => step.run?.includes('gh release download'))).toBe(true);
+	});
+
+	// npm scans each new version before it serves it, so the website's sync, which installs the
+	// packages, starts only once npm serves every one. An App token lasts an hour, as long as the
+	// wait may take, so the token is made after it.
+	it('tells the website only once npm serves every package of the release', () => {
+		type Step = {
+			id?: string;
+			name?: string;
+			uses?: string;
+			run?: string;
+			env?: Record<string, unknown>;
+		};
+		const parsed = Bun.YAML.parse(readFileSync(RELEASE, 'utf8')) as {
+			jobs: Record<
+				string,
+				{ 'timeout-minutes'?: number; outputs?: Record<string, string>; steps: Step[] }
+			>;
+		};
+		const { 'publish-npm': npm, 'notify-website': website } = parsed.jobs;
+
+		const publish = npm?.steps.find((step) => step.id === 'publish');
+		expect(publish?.run).toContain('npm publish');
+		expect(publish?.run).toContain('specs=');
+		expect(publish?.run).toContain('$GITHUB_OUTPUT');
+		expect(npm?.outputs?.specs).toContain('steps.publish.outputs.specs');
+
+		const steps = website?.steps ?? [];
+		const wait = steps.find((step) => step.name === 'Wait until npm serves every package');
+		const token = steps.find((step) => step.uses?.startsWith('actions/create-github-app-token@'));
+		const dispatch = steps.find((step) => step.run?.includes('/website/dispatches'));
+		expect(wait?.env?.SPECS).toContain('needs.publish-npm.outputs.specs');
+		expect(wait?.run).toContain('npm view');
+		const order = [wait, token, dispatch].map((step) => steps.indexOf(step!));
+		expect(order.every((index) => index !== -1)).toBe(true);
+		expect(order).toEqual([...order].sort((a, b) => a - b));
+
+		// The job's limit leaves room for the token and the event after the longest wait.
+		const minutes = Number(wait?.env?.WAIT_MINUTES);
+		expect(minutes).toBeGreaterThan(0);
+		expect(website?.['timeout-minutes']).toBeGreaterThan(minutes);
+	});
+
+	// The wait's own script runs here with a stand-in for npm. The stand-in serves each version
+	// only after a set number of questions, so a wait that stops early, skips a package or never
+	// gives up fails these tests.
+	describe('the wait for npm', () => {
+		const script = () => {
+			const parsed = Bun.YAML.parse(readFileSync(RELEASE, 'utf8')) as {
+				jobs: Record<string, { steps: { name?: string; run?: string }[] }>;
+			};
+			const step = parsed.jobs['notify-website']?.steps.find(
+				(entry) => entry.name === 'Wait until npm serves every package',
+			);
+			return step!.run!;
+		};
+
+		// Each entry is a version and the question at which npm first serves it. A version with
+		// no entry is never served.
+		const wait = (specs: string[], servedAt: Record<string, number>, minutes = 1) => {
+			const dir = mkdtempSync(join(tmpdir(), 'npm-wait-'));
+			try {
+				writeFileSync(
+					join(dir, 'served'),
+					Object.entries(servedAt)
+						.map(([spec, at]) => `${spec} ${at}\n`)
+						.join(''),
+				);
+				writeFileSync(
+					join(dir, 'npm'),
+					[
+						'#!/usr/bin/env bash',
+						'spec="$2"',
+						'echo "$spec" >> "$NPM_DIR/asked"',
+						'asked="$(grep -cxF "$spec" "$NPM_DIR/asked")"',
+						'at="$(awk -v s="$spec" \'$1 == s { print $2 }\' "$NPM_DIR/served")"',
+						'if [ -n "$at" ] && [ "$asked" -ge "$at" ]; then echo "$spec" | sed "s/.*@//"; exit 0; fi',
+						'echo "npm error code E404" >&2',
+						'exit 1',
+					].join('\n'),
+					{ mode: 0o755 },
+				);
+				const run = Bun.spawnSync(['bash', '-c', script()], {
+					env: {
+						PATH: `${dir}:${process.env.PATH}`,
+						NPM_DIR: dir,
+						SPECS: specs.join(' '),
+						WAIT_MINUTES: String(minutes),
+						POLL_SECONDS: '0',
+					},
+					// A wait that never gives up is stopped, and its test fails on the exit code.
+					timeout: 3_000,
+				});
+				const asked = existsSync(join(dir, 'asked'))
+					? readFileSync(join(dir, 'asked'), 'utf8').trim().split('\n')
+					: [];
+				return { code: run.exitCode, out: run.stdout.toString(), asked };
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		};
+		const ENGINE = '@null3d/engine@0.1.4';
+		const WATER = '@null3d/water@0.1.4';
+		const WIND = '@null3d/wind@0.1.4';
+
+		it('passes once npm serves every package, asking about each one', () => {
+			const { code, asked } = wait([ENGINE, WATER, WIND], { [ENGINE]: 1, [WATER]: 1, [WIND]: 1 });
+			expect(code).toBe(0);
+			expect(asked).toEqual([ENGINE, WATER, WIND]);
+		});
+
+		it('keeps asking about a package that npm is still scanning', () => {
+			const { code, out, asked } = wait([ENGINE, WATER], { [ENGINE]: 1, [WATER]: 4 });
+			expect(code).toBe(0);
+			expect(asked.filter((spec) => spec === WATER)).toHaveLength(4);
+			expect(out).toContain(`Waiting for npm to serve ${WATER}.`);
+		});
+
+		it('fails, naming the package, when npm never serves the last one', () => {
+			const { code, out } = wait([ENGINE, WATER, WIND], { [ENGINE]: 1, [WATER]: 1 }, 0);
+			expect(code).toBe(1);
+			expect(out).toContain(`::error::npm does not serve ${WIND}`);
+		});
+
+		it('fails when the publish job names no packages', () => {
+			const { code, out, asked } = wait([], {});
+			expect(code).toBe(1);
+			expect(out).toContain('::error::The publish job named no packages.');
+			expect(asked).toEqual([]);
+		});
 	});
 });

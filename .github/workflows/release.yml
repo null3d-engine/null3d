@@ -9,7 +9,7 @@ name: Release
 # the App's token too: its commit keeps the released commit's workflow files, which differ from
 # main's whenever a workflow changed since, and GitHub then asks for the workflows permission, which
 # the default token cannot have. The default token publishes the release.
-# Once the packages are on npm, it tells the website's repository, which syncs with the release.
+# Once npm serves every package, it tells the website's repository, which syncs with the release.
 #
 # The release holds the commit it starts from: the tag's commit is that commit plus the version
 # numbers, the changelog section and the generated files. A commit that reaches main after the
@@ -323,6 +323,8 @@ jobs:
     permissions:
       contents: read
       id-token: write # the OIDC token that npm trusted publishing and provenance need
+    outputs:
+      specs: ${{ steps.publish.outputs.specs }}
     env:
       HUSKY: "0"
       VERSION: ${{ needs.release.outputs.version || inputs.publish-tag }}
@@ -378,13 +380,19 @@ jobs:
       - run: npm install -g npm@latest
 
       # npm publishes each tarball that Bun packed; the publishConfig inside it asks for public
-      # access and provenance. A version npm already has is skipped, so running the job again
-      # after a partial failure publishes only what is missing.
+      # access and provenance. A version npm already serves is skipped, so running the job again
+      # after a partial failure publishes only what is missing. npm serves a new version only after
+      # it scans it, so a run again before the scan ends tries to publish that version a second
+      # time. The step names every package of the release, skipped or published, for the job that
+      # tells the website.
       - name: Publish every public package
+        id: publish
         run: |
+          specs=""
           for tarball in "$RUNNER_TEMP"/npm/*.tgz; do
             spec="$(tar -xOzf "$tarball" package/package.json | node -p \
               "const p = JSON.parse(require('fs').readFileSync(0, 'utf8')); p.name + '@' + p.version")"
+            specs="${specs} ${spec}"
             if npm view "$spec" version >/dev/null 2>&1; then
               echo "Skipping ${spec}: already on npm"
               continue
@@ -392,20 +400,53 @@ jobs:
             echo "Publishing ${spec}"
             npm publish "$tarball" --access public
           done
+          echo "specs=${specs# }" >> "$GITHUB_OUTPUT"
 
   # The website follows releases: its sync workflow copies the release's docs, demos and demo
   # pictures, and deploys. A release publishes with the default token, and GitHub sends no event
   # for that, so this job starts the sync itself with a repository_dispatch event that carries the
-  # tag. It waits for npm, because the website tells readers to install the packages. The release
-  # App's token covers the website's repository, where it needs contents: write to send the event.
+  # tag. The release App's token covers the website's repository, where it needs contents: write to
+  # send the event.
   notify-website:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Almost all of the job's time is the wait for npm, and its limit leaves room after that wait.
+    timeout-minutes: 65
     needs: [release, publish-npm]
     if: always() && needs.publish-npm.result == 'success'
     environment: release
     permissions: {}
     steps:
+      # The website tells readers to install the packages, so the sync starts only once npm serves
+      # every one. npm scans each new version before it serves it. That takes minutes, and can
+      # take more than a quarter of an hour for a large package. A finished publish job therefore
+      # does not mean that the packages can be installed. The long wait runs here rather than in
+      # the website's private repository, because this repository is public and its runners cost
+      # nothing. The pause between questions is a setting, so that the unit test can run this
+      # script with a stand-in for npm and no pause.
+      - name: Wait until npm serves every package
+        env:
+          SPECS: ${{ needs.publish-npm.outputs.specs }}
+          WAIT_MINUTES: 60
+          POLL_SECONDS: 30
+        run: |
+          set -euo pipefail
+          if [ -z "$SPECS" ]; then
+            echo "::error::The publish job named no packages."
+            exit 1
+          fi
+          deadline=$(( $(date +%s) + WAIT_MINUTES * 60 ))
+          for spec in $SPECS; do
+            until [ "$(npm view "$spec" version 2>/dev/null)" = "${spec##*@}" ]; do
+              if [ "$(date +%s)" -ge "$deadline" ]; then
+                echo "::error::npm does not serve ${spec} after ${WAIT_MINUTES} minutes. Check the version's page on npmjs.com, then re-run this job."
+                exit 1
+              fi
+              echo "Waiting for npm to serve ${spec}."
+              sleep "$POLL_SECONDS"
+            done
+            echo "npm serves ${spec}."
+          done
+      # An App token lasts an hour, so the job makes it after the wait.
       - name: Get the release App's token for the website
         id: app-token
         uses: actions/create-github-app-token@v3
