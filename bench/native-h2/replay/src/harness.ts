@@ -102,6 +102,58 @@ const SHADER = { main: SHADER_VARIANT };
 // variant. Shader text never reaches the mock device, which compiles nothing.
 const SHADERS = new Proxy({}, { get: () => SHADER }) as never;
 
+/**
+ * The numeric ids that the native-call hook receives, one per mock GPU method. They are stable
+ * for a bundle version, so a host can name the call it is timing. `globalThis.__h2NativeCall` is
+ * called as `hook(op, a, b, c)` and must return a number, which the harness adds to its sink.
+ */
+export const NATIVE_OPS = {
+	createBuffer: 1,
+	createTexture: 2,
+	createSampler: 3,
+	createBindGroup: 4,
+	createBindGroupLayout: 5,
+	createPipelineLayout: 6,
+	createShaderModule: 7,
+	createRenderPipeline: 8,
+	createRenderPipelineAsync: 9,
+	createComputePipeline: 10,
+	createComputePipelineAsync: 11,
+	createCommandEncoder: 12,
+	deviceDestroy: 13,
+	queueSubmit: 20,
+	writeBuffer: 21,
+	writeTexture: 22,
+	copyExternalImageToTexture: 23,
+	onSubmittedWorkDone: 24,
+	beginRenderPass: 30,
+	beginComputePass: 31,
+	copyBufferToBuffer: 32,
+	copyTextureToBuffer: 33,
+	copyTextureToTexture: 34,
+	copyBufferToTexture: 35,
+	clearBuffer: 36,
+	finish: 37,
+	setPipeline: 40,
+	setBindGroup: 41,
+	setVertexBuffer: 42,
+	setIndexBuffer: 43,
+	setViewport: 44,
+	setScissorRect: 45,
+	draw: 46,
+	drawIndexed: 47,
+	drawIndexedIndirect: 48,
+	executeBundles: 49,
+	endRenderPass: 50,
+	computeSetPipeline: 60,
+	computeSetBindGroup: 61,
+	dispatchWorkgroups: 62,
+	endComputePass: 63,
+} as const;
+
+/** The host's native binding call: a numeric op id and up to three numbers, returning a number. */
+type NativeHook = (op: number, a: number, b: number, c: number) => number;
+
 /** The counters that the mock device and its passes add to. One flat object, no per-call objects. */
 interface Calls {
 	createBuffer: number;
@@ -110,6 +162,8 @@ interface Calls {
 	createBindGroup: number;
 	createRenderPipeline: number;
 	createComputePipeline: number;
+	createCommandEncoder: number;
+	finish: number;
 	writeBuffer: number;
 	writeTexture: number;
 	beginRenderPass: number;
@@ -131,6 +185,9 @@ interface Calls {
 	endRenderPass: number;
 	endComputePass: number;
 	submit: number;
+	/** Native-call hook invocations and the sum of their return values. */
+	nativeCalls: number;
+	nativeSink: number;
 }
 
 function zeroCalls(): Calls {
@@ -141,6 +198,8 @@ function zeroCalls(): Calls {
 		createBindGroup: 0,
 		createRenderPipeline: 0,
 		createComputePipeline: 0,
+		createCommandEncoder: 0,
+		finish: 0,
 		writeBuffer: 0,
 		writeTexture: 0,
 		beginRenderPass: 0,
@@ -162,6 +221,8 @@ function zeroCalls(): Calls {
 		endRenderPass: 0,
 		endComputePass: 0,
 		submit: 0,
+		nativeCalls: 0,
+		nativeSink: 0,
 	};
 }
 
@@ -169,8 +230,12 @@ function zeroCalls(): Calls {
  * A mock device: every object is one shared plain object, and every command adds to a counter. It
  * allocates only when the engine makes a GPU object, as a real device does, and buffers hold their
  * bytes so that staging uploads and read maps have somewhere to land.
+ *
+ * With `hook`, every GPU method calls it once with a numeric op id and up to three numbers from
+ * its arguments, and adds its return value to the sink. With no hook the methods keep the plain
+ * counting path, so the JavaScript-only figures do not pay for the hook.
  */
-function mockDevice(calls: Calls): GPUDevice {
+function mockDevice(calls: Calls, hook: NativeHook | undefined): GPUDevice {
 	const sharedView = {
 		label: undefined,
 		__view: true,
@@ -181,85 +246,242 @@ function mockDevice(calls: Calls): GPUDevice {
 	const pass = {
 		setPipeline() {
 			calls.setPipeline++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.setPipeline, 0, 0, 0);
+			}
 		},
 		setBindGroup(
-			_index: number,
+			index: number,
 			_group: unknown,
 			_offsets: unknown,
-			_start?: number,
-			_count?: number,
+			start?: number,
+			count?: number,
 		) {
 			calls.setBindGroup++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.setBindGroup, index, count ?? 0, start ?? 0);
+			}
 		},
-		setVertexBuffer() {
+		setVertexBuffer(slot: number, _buffer: unknown, offset: number, size?: number) {
 			calls.setVertexBuffer++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.setVertexBuffer, slot, offset, size ?? 0);
+			}
 		},
-		setIndexBuffer() {
+		setIndexBuffer(_buffer: unknown, format: string, offset: number, size?: number) {
 			calls.setIndexBuffer++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(
+					NATIVE_OPS.setIndexBuffer,
+					offset,
+					size ?? 0,
+					format === 'uint32' ? 1 : 0,
+				);
+			}
 		},
-		setViewport() {
+		setViewport(x: number, y: number, width: number) {
 			calls.setViewport++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.setViewport, x, y, width);
+			}
 		},
-		setScissorRect() {
+		setScissorRect(x: number, y: number, width: number) {
 			calls.setScissor++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.setScissorRect, x, y, width);
+			}
 		},
-		draw() {
+		draw(vertexCount: number, instanceCount: number, firstVertex: number) {
 			calls.draw++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.draw, vertexCount, instanceCount, firstVertex);
+			}
 		},
-		drawIndexed() {
+		drawIndexed(indexCount: number, instanceCount: number, firstIndex: number) {
 			calls.drawIndexed++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.drawIndexed, indexCount, instanceCount, firstIndex);
+			}
 		},
-		drawIndexedIndirect() {
+		drawIndexedIndirect(_buffer: unknown, offset: number) {
 			calls.drawIndexedIndirect++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.drawIndexedIndirect, offset, 0, 0);
+			}
 		},
-		executeBundles() {
+		executeBundles(bundles: unknown[]) {
 			calls.executeBundles++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.executeBundles, bundles?.length ?? 0, 0, 0);
+			}
 		},
 		end() {
 			calls.endRenderPass++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.endRenderPass, 0, 0, 0);
+			}
 		},
 	};
 	const computePass = {
 		setPipeline() {
 			calls.setPipeline++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.computeSetPipeline, 0, 0, 0);
+			}
 		},
-		setBindGroup() {
+		setBindGroup(index: number) {
 			calls.setBindGroup++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.computeSetBindGroup, index, 0, 0);
+			}
 		},
-		dispatchWorkgroups() {
+		dispatchWorkgroups(x: number, y: number, z: number) {
 			calls.dispatch++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.dispatchWorkgroups, x, y, z);
+			}
 		},
 		end() {
 			calls.endComputePass++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.endComputePass, 0, 0, 0);
+			}
 		},
 	};
 	const commandBuffer = { __command: true };
 	const encoder = {
-		beginRenderPass() {
+		beginRenderPass(descriptor: {
+			colorAttachments?: unknown[];
+			depthStencilAttachment?: unknown;
+		}) {
 			calls.beginRenderPass++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(
+					NATIVE_OPS.beginRenderPass,
+					descriptor.colorAttachments?.length ?? 0,
+					descriptor.depthStencilAttachment === undefined ? 0 : 1,
+					0,
+				);
+			}
 			return pass;
 		},
 		beginComputePass() {
 			calls.beginComputePass++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.beginComputePass, 0, 0, 0);
+			}
 			return computePass;
 		},
-		copyBufferToBuffer() {
+		copyBufferToBuffer(
+			_source: unknown,
+			sourceOffset: number,
+			_destination: unknown,
+			destinationOffset: number,
+			size: number,
+		) {
 			calls.copyBufferToBuffer++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(
+					NATIVE_OPS.copyBufferToBuffer,
+					sourceOffset,
+					destinationOffset,
+					size,
+				);
+			}
 		},
-		copyTextureToBuffer() {
+		copyTextureToBuffer(
+			_source: unknown,
+			_destination: unknown,
+			size: { width: number; height: number; depthOrArrayLayers: number },
+		) {
 			calls.copyTextureToBuffer++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(
+					NATIVE_OPS.copyTextureToBuffer,
+					size.width,
+					size.height,
+					size.depthOrArrayLayers,
+				);
+			}
 		},
-		copyTextureToTexture() {},
-		copyBufferToTexture() {},
-		clearBuffer() {
+		copyTextureToTexture(
+			_source: unknown,
+			_destination: unknown,
+			size: { width: number; height: number; depthOrArrayLayers: number },
+		) {
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(
+					NATIVE_OPS.copyTextureToTexture,
+					size.width,
+					size.height,
+					size.depthOrArrayLayers,
+				);
+			}
+		},
+		copyBufferToTexture(
+			_source: unknown,
+			_destination: unknown,
+			size: { width: number; height: number; depthOrArrayLayers: number },
+		) {
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(
+					NATIVE_OPS.copyBufferToTexture,
+					size.width,
+					size.height,
+					size.depthOrArrayLayers,
+				);
+			}
+		},
+		clearBuffer(_buffer: unknown, offset: number, size: number) {
 			calls.clearBuffer++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.clearBuffer, offset, size, 0);
+			}
 		},
-		finish: () => commandBuffer,
+		finish() {
+			calls.finish++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.finish, 0, 0, 0);
+			}
+			return commandBuffer;
+		},
 	};
 
 	const device = {
 		createBuffer(descriptor: { size: number; usage: number; mappedAtCreation?: boolean }) {
 			calls.createBuffer++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(
+					NATIVE_OPS.createBuffer,
+					descriptor.size,
+					descriptor.usage,
+					descriptor.mappedAtCreation === true ? 1 : 0,
+				);
+			}
 			const data = new ArrayBuffer(descriptor.size);
 			let mapped = descriptor.mappedAtCreation === true;
 			return {
@@ -279,6 +501,15 @@ function mockDevice(calls: Calls): GPUDevice {
 		},
 		createTexture(descriptor: { size: number[]; format: string; sampleCount?: number }) {
 			calls.createTexture++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(
+					NATIVE_OPS.createTexture,
+					descriptor.size[0] as number,
+					descriptor.size[1] as number,
+					descriptor.size[2] ?? 1,
+				);
+			}
 			const texture = {
 				width: descriptor.size[0] as number,
 				height: descriptor.size[1] as number,
@@ -294,54 +525,162 @@ function mockDevice(calls: Calls): GPUDevice {
 		},
 		createSampler() {
 			calls.createSampler++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.createSampler, 0, 0, 0);
+			}
 			return {};
 		},
-		createBindGroup() {
+		createBindGroup(descriptor: { entries?: unknown[] }) {
 			calls.createBindGroup++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.createBindGroup, descriptor.entries?.length ?? 0, 0, 0);
+			}
 			return {};
 		},
 		createBindGroupLayout() {
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.createBindGroupLayout, 0, 0, 0);
+			}
 			return sharedLayout;
 		},
 		createPipelineLayout() {
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.createPipelineLayout, 0, 0, 0);
+			}
 			return sharedLayout;
 		},
-		createShaderModule() {
+		createShaderModule(descriptor: { code?: string }) {
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.createShaderModule, descriptor.code?.length ?? 0, 0, 0);
+			}
 			return {};
 		},
-		createRenderPipeline() {
+		createRenderPipeline(descriptor: {
+			fragment?: { targets?: unknown[] };
+			multisample?: { count?: number };
+			vertex?: { buffers?: unknown[] };
+		}) {
 			calls.createRenderPipeline++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(
+					NATIVE_OPS.createRenderPipeline,
+					descriptor.fragment?.targets?.length ?? 0,
+					descriptor.multisample?.count ?? 1,
+					descriptor.vertex?.buffers?.length ?? 0,
+				);
+			}
 			return sharedPipeline;
 		},
-		createRenderPipelineAsync() {
+		createRenderPipelineAsync(descriptor: {
+			fragment?: { targets?: unknown[] };
+			multisample?: { count?: number };
+			vertex?: { buffers?: unknown[] };
+		}) {
 			calls.createRenderPipeline++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(
+					NATIVE_OPS.createRenderPipelineAsync,
+					descriptor.fragment?.targets?.length ?? 0,
+					descriptor.multisample?.count ?? 1,
+					descriptor.vertex?.buffers?.length ?? 0,
+				);
+			}
 			return Promise.resolve(sharedPipeline);
 		},
 		createComputePipeline() {
 			calls.createComputePipeline++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.createComputePipeline, 0, 0, 0);
+			}
 			return sharedPipeline;
 		},
 		createComputePipelineAsync() {
 			calls.createComputePipeline++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.createComputePipelineAsync, 0, 0, 0);
+			}
 			return Promise.resolve(sharedPipeline);
 		},
 		createCommandEncoder() {
+			calls.createCommandEncoder++;
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.createCommandEncoder, 0, 0, 0);
+			}
 			return encoder;
 		},
 		queue: {
-			submit() {
+			submit(list: unknown[]) {
 				calls.submit++;
+				if (hook !== undefined) {
+					calls.nativeCalls++;
+					calls.nativeSink += hook(NATIVE_OPS.queueSubmit, list?.length ?? 0, 0, 0);
+				}
 			},
-			writeBuffer(_buffer: unknown, _offset: number, _data: ArrayBufferView, _dataOffset: number) {
+			writeBuffer(
+				_buffer: unknown,
+				offset: number,
+				data: ArrayBufferView,
+				dataOffset: number,
+				size?: number,
+			) {
 				calls.writeBuffer++;
+				if (hook !== undefined) {
+					calls.nativeCalls++;
+					calls.nativeSink += hook(
+						NATIVE_OPS.writeBuffer,
+						offset,
+						dataOffset,
+						size ?? data?.byteLength ?? 0,
+					);
+				}
 			},
-			writeTexture() {
+			writeTexture(
+				_destination: unknown,
+				_data: ArrayBufferView,
+				_layout: unknown,
+				size: { width: number; height: number; depthOrArrayLayers: number },
+			) {
 				calls.writeTexture++;
+				if (hook !== undefined) {
+					calls.nativeCalls++;
+					calls.nativeSink += hook(
+						NATIVE_OPS.writeTexture,
+						size.width,
+						size.height,
+						size.depthOrArrayLayers,
+					);
+				}
 			},
-			copyExternalImageToTexture() {},
-			onSubmittedWorkDone: () => Promise.resolve(),
+			copyExternalImageToTexture() {
+				if (hook !== undefined) {
+					calls.nativeCalls++;
+					calls.nativeSink += hook(NATIVE_OPS.copyExternalImageToTexture, 0, 0, 0);
+				}
+			},
+			onSubmittedWorkDone() {
+				if (hook !== undefined) {
+					calls.nativeCalls++;
+					calls.nativeSink += hook(NATIVE_OPS.onSubmittedWorkDone, 0, 0, 0);
+				}
+				return Promise.resolve();
+			},
 		},
-		destroy() {},
+		destroy() {
+			if (hook !== undefined) {
+				calls.nativeCalls++;
+				calls.nativeSink += hook(NATIVE_OPS.deviceDestroy, 0, 0, 0);
+			}
+		},
 	};
 	return device as unknown as GPUDevice;
 }
@@ -409,6 +748,11 @@ export interface RunOptions {
 	 * so the iPhone benchmark does. A runtime that already chooses this keeps its choice.
 	 */
 	indirectCopies?: boolean;
+	/**
+	 * True to call `globalThis.__h2NativeCall` once for each mock GPU method, and add its return
+	 * value to the result's sink. Defaults to true when that global is a function, else false.
+	 */
+	native?: boolean;
 }
 
 export interface RepeatResult {
@@ -446,6 +790,12 @@ export interface RunResult {
 	uploadBytesPerFrame: number;
 	objectsPerFrame: number;
 	gpuCallsPerFrame: Calls;
+	/** True when the native-call hook was active during the measured frames. */
+	native: boolean;
+	/** Hook invocations per frame, which is one per mock GPU method call. */
+	nativeCallsPerFrame: number;
+	/** The sum of the hook's return values over the measured frames of the last repeat. */
+	nativeCallSink: number;
 	workloadBytes: number;
 	workloadWords: number;
 }
@@ -471,11 +821,13 @@ function measure(
 	setupWords: Uint32Array,
 	setupFloats: Float32Array,
 	setupBuffer: ArrayBuffer,
-	options: Required<Pick<RunOptions, 'frames' | 'warmup' | 'indirectCopies'>>,
+	options: Required<Pick<RunOptions, 'frames' | 'warmup' | 'indirectCopies'>> & {
+		hook: NativeHook | undefined;
+	},
 ): { samples: number[]; cpuMs: number; counts: BackendCounts; calls: Calls } {
 	installGlobals();
 	const calls = zeroCalls();
-	const device = mockDevice(calls);
+	const device = mockDevice(calls, options.hook);
 	const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
 	// Apple's WebKit copies each indirect draw's arguments; the iPhone benchmark must measure that.
 	if (options.indirectCopies)
@@ -530,6 +882,11 @@ export function run(options: RunOptions = {}): RunResult {
 	const frameFloats = new Float32Array(frameBuffer);
 
 	const indirectCopies = options.indirectCopies ?? true;
+	const provided = (globalThis as { __h2NativeCall?: unknown }).__h2NativeCall;
+	const useNative = options.native ?? typeof provided === 'function';
+	if (useNative && typeof provided !== 'function')
+		throw new Error('native: true needs globalThis.__h2NativeCall to be a function');
+	const hook = useNative ? (provided as NativeHook) : undefined;
 
 	const all: number[] = [];
 	const perRepeat: RepeatResult[] = [];
@@ -544,7 +901,7 @@ export function run(options: RunOptions = {}): RunResult {
 			setupWords,
 			setupFloats,
 			setupBuffer,
-			{ frames, warmup, indirectCopies },
+			{ frames, warmup, indirectCopies, hook },
 		);
 		const sorted = result.samples.slice().sort((a, b) => a - b);
 		for (const value of result.samples) all.push(value);
@@ -593,6 +950,9 @@ export function run(options: RunOptions = {}): RunResult {
 		uploadBytesPerFrame: round((measured.uploadBytes as number) / frames),
 		objectsPerFrame: round((measured.objects as number) / frames),
 		gpuCallsPerFrame: perFrameCalls,
+		native: useNative,
+		nativeCallsPerFrame: round((frameCalls.nativeCalls as number) / frames),
+		nativeCallSink: frameCalls.nativeSink as number,
 		workloadBytes: frameBuffer.byteLength,
 		workloadWords: WORKLOAD.frameWords,
 	};
@@ -601,6 +961,34 @@ export function run(options: RunOptions = {}): RunResult {
 /** The same result as one JSON string, for a host that passes strings across a bridge. */
 export function runJSON(options: RunOptions = {}): string {
 	return JSON.stringify(run(options));
+}
+
+/** Both modes from one launch: the JavaScript-only replay and the replay through the host hook. */
+export interface ModesResult {
+	/** The replay with no native hook, `native` false and `nativeCallsPerFrame` 0. */
+	js: RunResult;
+	/** The same frame with the host's `globalThis.__h2NativeCall` active. */
+	nativeHook: RunResult;
+}
+
+/**
+ * Runs both modes in one call, which a device session needs because it gets one launch. The host
+ * installs `globalThis.__h2NativeCall` first; the JavaScript-only run ignores it explicitly.
+ */
+export function runModes(options: RunOptions = {}): ModesResult {
+	const provided = (globalThis as { __h2NativeCall?: unknown }).__h2NativeCall;
+	if (typeof provided !== 'function')
+		throw new Error(
+			'runModes needs globalThis.__h2NativeCall to be a function for the nativeHook mode',
+		);
+	const js = run({ ...options, native: false });
+	const nativeHook = run({ ...options, native: true });
+	return { js, nativeHook };
+}
+
+/** Both modes as one JSON string, shaped `{"js":RunResult,"nativeHook":RunResult}`. */
+export function runModesJSON(options: RunOptions = {}): string {
+	return JSON.stringify(runModes(options));
 }
 
 export { VERSION as version, WORKLOAD as workload };

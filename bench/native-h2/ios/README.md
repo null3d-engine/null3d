@@ -1,19 +1,21 @@
 # H2 replay benchmark: iOS app with JavaScriptCore
 
 A small UIKit app that loads the H2 draw-list replay benchmark into a
-JavaScriptCore context and runs it on a background thread. The result appears
-on screen and in the system log under the `H2RESULT:` marker. An XCUITest
-target and the shared `bench/native-h2/runner/` BrowserStack runner can both
-read it without a person tapping the screen.
+JavaScriptCore context and runs it on a background thread. One launch produces
+both modes: the replay alone, and the replay with a native call at every mock
+GPU method. One `H2RESULT:` line carries both, under the keys `js` and
+`nativeHook`. An XCUITest target and the shared `bench/native-h2/runner/`
+BrowserStack runner can read it without a person tapping the screen.
 
 ## Status
 
-Working. The app ran the real replay benchmark on a real iPhone 17, iOS 26,
-through BrowserStack App Automate on 2026-12-01. Result: 0.46 to 0.47 ms
-median and 0.60 ms p95 per replayed frame on iPhone 17 and iPad Pro 13 2025,
-at 300 measured frames, 30 warm-up frames and 3 repeats.
+Working. The JS-only mode measured 0.46 to 0.47 ms median and 0.60 ms p95 per
+replayed frame on iPhone 17 and iPad Pro 13 2025, iOS 26, with no JIT. The
+native-hook mode runs in the simulator at 0.41 to 0.49 ms median and reports
+1,455 calls per frame; the device matrix for this build is the runner's next
+run.
 
-## Result
+## Result: JS-only device run
 
 Both devices ran the same .ipa on iOS 26 with in-process JavaScriptCore and no
 JIT, at commit `3b832509241ed69b95572592c88c3c783a1760df`, with the
@@ -41,9 +43,45 @@ Max: Node with JIT 0.016 ms median, 0.105 ms p95; Node with `--jitless`
 desktop jitless median. This measures the replay alone, against a mock GPU.
 See the replay README for the workload and its limits.
 
-The device-matrix record is `artifacts/results-device-matrix-2026-12-01.json`. The combined iOS and Android matrix is `../runner/results.json`.
-Session links and the earlier record are in
-`bench/native-h2/notes/h2-ios.md`.
+The device-matrix record is `artifacts/results-device-matrix-2026-12-01.json`.
+The combined iOS and Android matrix is `../runner/results.json`. Session links
+and the earlier record are in `bench/native-h2/notes/h2-ios.md`.
+
+## Native-call pass
+
+The current build is `artifacts/H2Bench-native-call-2026-12-02.ipa`, sha256
+`6a05352f945ff0f502f04e29eafd73f4fb248bb04920675ecda3ff1d086237b2`. It
+bundles the 590,843-byte replay benchmark (sha256
+`8719a14c922efdf9332900ba208b8dc490e5b449804633c9d5a3074a34da330b`), which
+exposes the native hook. The app defines `__h2NativeCall` as a JavaScriptCore
+block with the signature `@convention(block) (Int32, Int32, Int32, Int32) ->
+Int32`. It increments a counter and returns the sum of its arguments plus that
+counter. It does no GPU work and touches no GPU state.
+
+The app installs the block, then calls `runModesJSON` once. The bundle runs the
+JS-only mode with the hook disabled and the native mode with it enabled. For
+the native mode it calls the block once at every mock GPU method, passing an
+operation code and up to three numeric operands. It adds the return value to a
+sink and reports `nativeCallsPerFrame`, `nativeCallSink` and `native: true`.
+The JS-only mode reports zero for all three.
+
+Simulator figures with the simulator JIT, same 30/300/3 method:
+
+| Mode | Median | p95 | Calls per frame |
+| --- | --- | --- | --- |
+| js | 0.025 ms | 0.072 ms | 0 |
+| nativeHook | 0.452 ms | 0.483 ms | 1,455 |
+
+The simulator adds about 0.43 ms for 1,455 binding calls, about 0.3
+microseconds per call. Repeated simulator launches gave native-hook medians
+from 0.41 to 0.49 ms. The interpreter on a phone is expected to pay more per
+call; the device run will give that figure. The workload counters stay at
+1,425 commands and 614 draws per frame, with zero skipped draws, in both
+modes.
+
+This models a numeric binding call. Descriptor methods pass integer fields
+rather than argument objects, so their real marshalling cost is higher. Treat
+the native-call result as a lower bound for those calls.
 
 ## JavaScriptCore configuration
 
@@ -68,7 +106,8 @@ Session links and the earlier record are in
 The app calls:
 
 ```js
-globalThis.Null3DReplayBench.run({
+globalThis.__h2NativeCall = nativeCallBlock;
+globalThis.Null3DReplayBench.runModesJSON({
   warmup: 30,
   frames: 300,
   repeats: 3,
@@ -76,8 +115,10 @@ globalThis.Null3DReplayBench.run({
 });
 ```
 
-It accepts `runJSON` in place of `run`. To use a different entry, edit
-`invocationSource` and `entryPointName` in `H2Bench/BenchmarkRunner.swift`.
+It returns `{"js": RunResult, "nativeHook": RunResult}` as one JSON string.
+The hook must be installed before the call, because the native mode requires
+it. To use a different entry, edit `invocationSource` and `entryPointName` in
+`H2Bench/BenchmarkRunner.swift`.
 
 The script must be a classic script that `evaluateScript` can run. It must not
 use ES modules, `import`, `import.meta` or dynamic `import()`. The app does not
@@ -89,22 +130,21 @@ to drift.
 
 ## Result reporting
 
-The full benchmark result is about 2 KB. One system-log entry is cut near
-1 KB, and a screen reader may cut a long text value, so the app prints and
-shows a compact summary first:
+The app logs one line with both modes:
 
 ```
-H2RESULT: {"runtime":"javascriptcore-ios","frames":300,...}
+H2RESULT: {"js":{"runtime":"javascriptcore-ios","medianMs":...,"nativeCallsPerFrame":0,...},"nativeHook":{"runtime":"javascriptcore-ios","medianMs":...,"nativeCallsPerFrame":1455,...}}
 ```
 
-The summary keeps every scalar field and the per-repeat medians, and drops the
-large command and GPU-call maps. The full JSON is shown below it on screen.
-The app logs the summary with NSLog and puts the same line at the top of the
-result view.
+The summary keeps the runtime, frames, warmup, repeats, samples, median, p95,
+mean, min, max, native flag, native call count and sink, and the workload
+counters for each mode. The full result is larger, so the screen shows the
+same compact object first and the full JSON below it. The compact object is
+under 1 KB and fits one screen read.
 
 App Automate's iOS device log does not carry the app's own NSLog lines, so the
 runner reads the result from the on-screen view. The NSLog line still serves
-local runs and the XCUITest path, and the on-screen summary is what makes the
+local runs and the XCUITest path, and the on-screen object is what makes the
 remote run work.
 
 ## Build
@@ -180,8 +220,12 @@ used because it was locked when tried.
 ## Limitations
 
 - A mock GPU is not a GPU. This measures JavaScript execution of the replay
-  only, not the scene update, the Rust core, the native WebGPU binding or GPU
-  time.
-- One device and one OS version. BrowserStack re-signs the development build.
-- The compact summary is what the runner reads. The full per-call maps stay on
-  the app screen.
+  and the cost of calling a host block, not the scene update, the Rust core,
+  real argument marshalling or GPU time.
+- The native hook takes four integers. Numeric pass calls match that shape;
+  descriptor calls pass integer fields, so their real object conversion cost is
+  not included. The native-call figure is a lower bound for those calls.
+- Two iOS devices and one OS version. BrowserStack re-signs the development
+  build.
+- The screen summary is what the runner reads. The full per-call maps stay in
+  the app screen text.

@@ -9,7 +9,7 @@ GPU time are outside it.
 
 | File | What it is |
 | --- | --- |
-| `replay-bench.js` | The self-contained classic-script bundle for iOS, Android and Node, 581,028 bytes, SHA-256 `5beec6de2f7148a80ba1bd57d6c991de2b142fc5020605c02ee23821c6bd7c2c`, not minified. It needs only JavaScript built-ins. |
+| `replay-bench.js` | The self-contained classic-script bundle for iOS, Android and Node, 590,843 bytes, SHA-256 `8719a14c922efdf9332900ba208b8dc490e5b449804633c9d5a3074a34da330b`, not minified. It needs only JavaScript built-ins. |
 | `src/harness.ts` | The mock device and the benchmark runner. |
 | `src/entry.ts` | Publishes the runner on the global object. |
 | `src/workload.generated.ts` | The two draw lists, as base64. Generated; do not edit. |
@@ -41,6 +41,32 @@ bun bench/native-h2/replay/run-node.ts
    arguments into its own buffer. The iPhone sees this path; a Node run must opt into it.
 
 The clock is `performance.now()`, or `Date.now()` where a runtime has no `performance` object.
+
+## Native-call hook
+
+A host that provides a native WebGPU binding can measure its cost through the same replay. When
+`globalThis.__h2NativeCall` is a function, every mock GPU method calls it once and adds its return
+value to a sink, so the call cannot be optimised away:
+
+```js
+globalThis.__h2NativeCall = function (op, a, b, c) {
+  // op is a numeric method id; a, b and c are up to three numbers from the call.
+  return binding.perform(op, a, b, c); // must return a number
+};
+```
+
+- `op` ids are exported as `Null3DReplayBench.nativeOps`. They group by object: device 1 to 13,
+  queue 20 to 24, encoder 30 to 37, render pass 40 to 50, compute pass 60 to 63.
+- The hook is active by default when the global is a function. Pass `native: false` to measure the
+  JavaScript-only path even with the hook installed, and `native: true` to require it.
+- The result reports `native`, `nativeCallsPerFrame` and `nativeCallSink`. On the measured frame the
+  hook runs 1,455 times: one for every mock GPU method.
+- The mock still counts and returns its own objects; the hook adds the host's binding work on top.
+  The result is the replay plus that hook cost, not a real submission or GPU time.
+- A device session that can launch the app once calls `runModes(options)` or `runModesJSON(options)`.
+  The host installs the hook first. The call runs the JavaScript-only mode with the hook disabled,
+  then the same frame with the hook active, and returns `{ "js": RunResult, "nativeHook": RunResult }`.
+  It throws when no hook is installed, so a JavaScript-only result is never labelled as native.
 
 ## Draw-list provenance
 
@@ -96,20 +122,21 @@ is a judgement call, not a capture.
 Host: Apple M5 Max, Darwin `25.6.0`, Node 22.19.0, commit `3b83250`. One process per runtime,
 started 3 times; the lowest median is recorded. Each process runs 30 warm-up frames, 300 measured
 frames and 3 repeats. Figures are milliseconds per frame. The host was shared with other work, and
-its load average was 5.8 to 16.9 during the recorded run.
+its load average was 13.1 to 13.8 during the recorded run.
 
 | Runtime | Replay | Median | p95 | Mean | Frames |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Node 22.19.0, V8 JIT | 1425 commands | 0.016 | 0.105 | 0.031 | 900 |
-| Node 22.19.0, `--jitless` | 1425 commands | 0.337 | 0.353 | 0.339 | 900 |
+| Node 22.19.0, V8 JIT | 1425 commands | 0.017 | 0.105 | 0.033 | 900 |
+| Node 22.19.0, `--jitless` | 1425 commands | 0.339 | 0.360 | 0.342 | 900 |
 
 The JIT median settles only after V8 has optimised the replay loop; the p95 carries the occasional
-deoptimisation or GC pause. The `--jitless` figures are flat across the three attempts (0.342,
-0.339 and 0.337 ms), which is what an interpreter case should look like.
+deoptimisation or GC pause. The `--jitless` attempts were 0.342, 0.349 and 0.339 ms, so the
+interpreter case is close to flat. These runs have no native hook, so they measure the
+JavaScript-only path.
 
 The result also carries `cpuMeanMs`, the process's CPU time per frame. The `--jitless` value is
-0.340 ms, which agrees with its wall clock, so the shared host did not inflate that figure much. The
-JIT value, 0.082 ms, is larger than its wall clock because V8's background compiler threads run
+0.343 ms, which agrees with its wall clock, so the shared host did not inflate that figure much. The
+JIT value, 0.089 ms, is larger than its wall clock because V8's background compiler threads run
 during the measurement.
 
 The study's budget is about 4 ms per frame on an iPhone for the replay plus the scene update. The
@@ -139,6 +166,8 @@ an iPhone figure.
   optimistic for this reason; the `--jitless` number is the safer one.
 - **Indirect copies are forced on.** The iPhone path copies each indirect draw's arguments, which a
   Node run does not choose by itself. This matches Apple's WebKit and adds 8 small copies per frame.
+- **The native hook is not a submission.** It measures the host binding's own cost for each call,
+  added to the replay. It does not encode commands, submit them or wait on the GPU.
 - **Unminified code.** The bundle keeps the engine's source shape. A production build minifies the
   engine, which can change interpreter and JIT behaviour in either direction.
 - **One host, one session.** The numbers move with the machine, background load and Node version.

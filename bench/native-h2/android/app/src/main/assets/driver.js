@@ -108,7 +108,15 @@
 		globalThis.Null3DReplayBench !== null
 	) {
 		var bench = globalThis.Null3DReplayBench;
-		if (typeof bench.runJSON === 'function') {
+		if (typeof bench.runModesJSON === 'function') {
+			if (typeof globalThis.__h2NativeCall !== 'function') {
+				throw new Error('Null3DReplayBench.runModesJSON needs globalThis.__h2NativeCall');
+			}
+			entry = function (settings) {
+				return bench.runModesJSON(settings);
+			};
+			entryName = 'Null3DReplayBench.runModesJSON';
+		} else if (typeof bench.runJSON === 'function') {
 			entry = function (settings) {
 				return bench.runJSON(settings);
 			};
@@ -125,7 +133,7 @@
 		throw new Error(
 			'No benchmark entry point found. Tried: ' +
 				candidates.join(', ') +
-				', Null3DReplayBench.runJSON and Null3DReplayBench.run',
+				', Null3DReplayBench.runModesJSON, Null3DReplayBench.runJSON and Null3DReplayBench.run',
 		);
 	}
 

@@ -20,6 +20,12 @@ The primary app is on BrowserStack as
 `bs://d3564dc7486b375af5f7ba9fbec01ffa14bc340b`. The cross-check app is
 `bs://7b7f2b7559e51086fc37be76006fe9bddc6adac7`.
 
+The current APK adds the native-call measurement described below to the primary build. Its
+SHA-256 is `72f34bcb059e86c0cd5602b26b67635fa6b3667030888e9e4db916216f62a004` (27,060,712
+bytes) and its phone run is still to come. It embeds the rebuilt bundle `8719a14c…` (590,843
+bytes), which adds `Null3DReplayBench.runModesJSON` and the native-call op ids. One launch
+returns both modes in one result line.
+
 ## Engine and JIT mode
 
 - Primary engine: JavaScriptCore r294992 from `jsc-android` 294992.0.0
@@ -38,15 +44,20 @@ The primary app is on BrowserStack as
 
 ## Bundle
 
-The canonical benchmark is `bench/native-h2/replay/replay-bench.js`: 581,028 bytes, SHA-256
-`5beec6de2f7148a80ba1bd57d6c991de2b142fc5020605c02ee23821c6bd7c2c`.
+The current benchmark is `bench/native-h2/replay/replay-bench.js`: 590,843 bytes, SHA-256
+`8719a14c922efdf9332900ba208b8dc490e5b449804633c9d5a3074a34da330b`. It adds the `native`
+option, the `__h2NativeCall` op ids and the `nativeCallsPerFrame` fields to the earlier
+581,028-byte bundle. The measured workload is unchanged: 1425 commands, 614 draws per frame
+and 0 skipped draws.
 
-- The primary app embeds that file unchanged.
-- The cross-check app embeds an ES2017 downlevel of it: 599,991 bytes, SHA-256
-  `bb098b2da50871793115d8ce480f33d7ef9423b5a3656bc2a36ae955f8f147d2`. The r250231 parser
-  rejects optional chaining and nullish coalescing; the downlevel turns them into equivalent
-  conditionals and changes no benchmark logic. The counters above are identical, which proves
-  the workload is the same.
+- The phone matrix used the earlier 581,028-byte bundle
+  `5beec6de2f7148a80ba1bd57d6c991de2b142fc5020605c02ee23821c6bd7c2c`, embedded unchanged in
+  the r294992 primary app.
+- The r250231 cross-check app embeds an ES2017 downlevel of that earlier bundle: 599,991
+  bytes, SHA-256 `bb098b2da50871793115d8ce480f33d7ef9423b5a3656bc2a36ae955f8f147d2`. The
+  r250231 parser rejects optional chaining and nullish coalescing; the downlevel turns them
+  into equivalent conditionals and changes no benchmark logic. The counters are identical.
+- The current native-measurement APK embeds `8719a14c…` unchanged.
 
 The app evaluates the bundle, which defines `globalThis.Null3DReplayBench`, and calls its
 synchronous `runJSON(options)`. `assets/driver.js` also accepts a plain global entry function
@@ -73,9 +84,11 @@ scripts/fetch-jsc.sh          # downloads the AAR, writes libjsc.so and the C he
 ```
 
 The checked-in `scripts/fetch-jsc.sh` selects r294992, and the checked-in asset is the canonical
-bundle, so a default build produces the primary APK `4f5f1650…` at
-`app/build/outputs/apk/debug/app-debug.apk`. To build the conservative r250231 cross-check app,
-set `VERSION="250231.0.0"` in the fetch script, run it, replace the asset with the downleveled
+bundle, so a default build produces the current APK `72f34bcb…` (27,060,712 bytes) at
+`app/build/outputs/apk/debug/app-debug.apk`. This build contains the native-call hook and runs
+both variants. The earlier phone matrix used `4f5f1650…`, with the same engine and without the
+hook. To build the conservative r250231 cross-check app, set
+`VERSION="250231.0.0"` in the fetch script, run it, replace the asset with the downleveled
 file, set the engine label in `MainActivity` to r250231, and rebuild.
 
 `scripts/fetch-jsc.sh` writes third-party files under `app/src/main/jniLibs/` and
@@ -86,8 +99,11 @@ file, set the engine label in `MainActivity` to r250231, and rebuild.
 The app runs the benchmark as soon as it starts and writes:
 
 - the metadata on logcat tag `H2RESULT`, level I, message prefixed `H2META:`
-- the result on logcat tag `H2RESULT`, level I, message prefixed `H2RESULT:` followed by one
-  JSON object on one line
+- one result on logcat tag `H2RESULT`, level I, message prefixed `H2RESULT:` followed by one
+  JSON object with two keys: `js` and `nativeHook`. Both objects carry `runtime`, `frames`,
+  `medianMs`, `p95Ms`, `commandCount` 1425, `drawCallsPerFrame` 614,
+  `skippedDrawsPerFrame` 0 and `nativeCallsPerFrame` (0 for `js`, 1455 for `nativeHook`).
+  `nativeHook` also carries `nativeCallTotal`, `deltaMedianMs` and `nativeNanosPerCall`.
 - the JIT probe on logcat tag `H2RESULT`, level I, message prefixed `H2PROBE:`
 - the same JSON to `Android/data/dev.null3d.h2bench/files/h2-result.json`
 
@@ -171,6 +187,31 @@ Both builds report the same 1425 commands, 614 draws per frame and 0 skipped dra
 | Primary, r294992 | JIT | 0.208 ms | 0.908 ms | 0.369 ms |
 | Cross-check, r250231 | No JIT | 0.708 ms | 2.403 ms | 1.046 ms |
 | Cross-check, r250231 | JIT | 0.223 ms | 0.998 ms | 0.431 ms |
+
+### Native call cost
+
+The bundle's `runModesJSON` runs both modes in one call and returns `{"js":…,"nativeHook":…}`.
+With the hook active, each mock GPU method calls `globalThis.__h2NativeCall(op, a, b, c)` once
+and adds the return value to a sink; the `js` run disables the hook. The host installs
+`__h2NativeCall` as a JavaScriptCore C callback: it converts the numeric arguments, increments
+a native counter, returns their sum, and does no GPU work.
+
+One JavaScriptCore context evaluates the bundle, calls `runModesJSON` once with the default
+no-JIT setting, 300 frames, 30 warm-up frames and 3 repeats, and returns both results on one
+line. The current APK is `72f34bcb…` (27,060,712 bytes), bundle `8719a14c…` (590,843 bytes).
+
+| Variant | Runtime label | Median | p95 | Mean |
+| --- | --- | --- | --- | --- |
+| JS-only (`js`) | `android-jsc-nojit` | 0.622 ms | 2.115 ms | 0.859 ms |
+| Native calls (`nativeHook`) | `android-jsc-nojit` | 1.042 ms | 1.651 ms | 1.145 ms |
+
+The native run made 1,455 calls in a measured frame, and 1,440,834 calls in total over setup,
+warm-up and measured frames. The median frame grew by 0.420 ms, about 289 ns per
+JavaScript-to-native call on this emulator.
+
+The hook converts only numbers and ignores the real WebGPU descriptors and objects. A real
+binding marshals more data and costs more per call. The figure is the added boundary cost on
+the emulator, not a native WebGPU method and not a phone measurement.
 
 ## Limitations
 

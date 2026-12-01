@@ -1,6 +1,6 @@
-// Finds the benchmark result in a text: a device log, an Appium log, a screen dump or a page's
-// text. The app writes a marker, such as H2RESULT:, then one JSON object. The last object that
-// parses wins, so a warm-up result before the measured one does not hide it.
+// Finds the benchmark results in a text: a device log, an Appium log, a screen dump or a page's
+// text. The app writes a marker, such as H2RESULT:, then one JSON object. A run writes one object
+// per benchmark mode, so the readers here return every object that the marker leads to, in order.
 
 /** The marker that the benchmark apps write before their result. */
 export const DEFAULT_MARKER = 'H2RESULT';
@@ -27,12 +27,12 @@ export function decodeEntities(text) {
 }
 
 /**
- * The JSON object that follows the marker at `from`, or undefined when the marker's own line
- * does not lead to one. The colon, or equals sign, and spaces between the marker and the object
- * are the only text that may come between them, so a log tag that repeats the marker does not
- * make the next line's object look like this one's.
+ * The JSON object that follows the marker at `from`, with the index of its last character. The
+ * colon, or equals sign, and spaces between the marker and the object are the only text that may
+ * come between them, so a log tag that repeats the marker does not make the next line's object
+ * look like this one's.
  */
-function objectAfter(text, from) {
+function objectAfterAt(text, from) {
 	let start = from;
 	while (start < text.length && /\s/.test(text[start])) start++;
 	if (text[start] === ':' || text[start] === '=') {
@@ -40,11 +40,11 @@ function objectAfter(text, from) {
 		while (start < text.length && /\s/.test(text[start])) start++;
 	}
 	if (text[start] !== '{') return undefined;
-	return parseObjectAt(text, start);
+	return objectAt(text, start);
 }
 
-/** The JSON object that starts at `open` and ends at its matching brace, or undefined. */
-function parseObjectAt(text, open) {
+/** The JSON object that starts at `open`, with the index of its last character. */
+function objectAt(text, open) {
 	let depth = 0;
 	let inString = false;
 	let escaped = false;
@@ -60,7 +60,10 @@ function parseObjectAt(text, open) {
 		else if (char === '{') depth++;
 		else if (char === '}') {
 			depth--;
-			if (depth === 0) return parseJson(text.slice(open, i + 1));
+			if (depth === 0) {
+				const value = parseJson(text.slice(open, i + 1));
+				return value === undefined ? undefined : { value, end: i };
+			}
 		}
 	}
 	return undefined;
@@ -84,12 +87,42 @@ export function parseMarker(text, marker = DEFAULT_MARKER) {
 	if (typeof text !== 'string' || text.length === 0) return undefined;
 	let at = text.lastIndexOf(marker);
 	while (at !== -1) {
-		const value = objectAfter(text, at + marker.length);
-		if (value !== undefined) return value;
+		const parsed = objectAfterAt(text, at + marker.length);
+		if (parsed !== undefined) return parsed.value;
 		if (at === 0) break;
 		at = text.lastIndexOf(marker, at - 1);
 	}
 	return undefined;
+}
+
+/** Every result that a marker leads to in a text, in the order that the text holds them. */
+export function parseMarkers(text, marker = DEFAULT_MARKER) {
+	const found = [];
+	if (typeof text !== 'string' || text.length === 0) return found;
+	let at = text.indexOf(marker);
+	while (at !== -1) {
+		const parsed = objectAfterAt(text, at + marker.length);
+		if (parsed !== undefined) found.push(parsed.value);
+		at = text.indexOf(marker, at + marker.length);
+	}
+	return found;
+}
+
+/** Every outermost JSON object in a text, such as the results that an app shows on the screen. */
+export function jsonObjects(text) {
+	const found = [];
+	if (typeof text !== 'string' || text.length === 0) return found;
+	let at = text.indexOf('{');
+	while (at !== -1) {
+		const parsed = objectAt(text, at);
+		if (parsed === undefined) {
+			at = text.indexOf('{', at + 1);
+			continue;
+		}
+		found.push(parsed.value);
+		at = text.indexOf('{', parsed.end + 1);
+	}
+	return found;
 }
 
 /**
@@ -98,14 +131,7 @@ export function parseMarker(text, marker = DEFAULT_MARKER) {
  * nested object cannot stand in for the whole result.
  */
 export function firstJsonObject(text) {
-	if (typeof text !== 'string' || text.length === 0) return undefined;
-	let at = text.indexOf('{');
-	while (at !== -1) {
-		const value = parseObjectAt(text, at);
-		if (value !== undefined) return value;
-		at = text.indexOf('{', at + 1);
-	}
-	return undefined;
+	return jsonObjects(text)[0];
 }
 
 /** The text of an Appium log's lines, which may be strings or objects with a message. */
@@ -136,6 +162,13 @@ export function compactLog(text) {
 /** The last result in a log, from the log as it came and from its joined lines. */
 export function parseMarkerFromLog(text, marker = DEFAULT_MARKER) {
 	return parseMarker(text, marker) ?? parseMarker(compactLog(text), marker);
+}
+
+/** Every result in a log, from the log as it came and from its joined lines. */
+export function parseMarkersFromLog(text, marker = DEFAULT_MARKER) {
+	const direct = parseMarkers(text, marker);
+	const joined = parseMarkers(compactLog(text), marker);
+	return joined.length > direct.length ? joined : direct;
 }
 
 /** The message of the first H2ERROR line in a text, or undefined when it has none. */

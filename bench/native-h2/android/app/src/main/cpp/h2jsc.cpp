@@ -3,6 +3,7 @@
 
 #include <JavaScriptCore/JavaScript.h>
 
+#include <atomic>
 #include <cstdlib>
 #include <ctime>
 #include <string>
@@ -10,6 +11,8 @@
 namespace {
 
 constexpr const char* kTag = "H2JSC";
+
+std::atomic<uint64_t> gNativeCalls{0};
 
 std::string jsToUtf8(JSContextRef context, JSValueRef value) {
     if (value == nullptr) {
@@ -57,6 +60,19 @@ JSValueRef hostNow(JSContextRef context, JSObjectRef, JSObjectRef, size_t,
     return JSValueMakeNumber(context, milliseconds);
 }
 
+// A stand-in for one native GPU method: it converts up to four numeric arguments, counts the
+// call and returns a number. It does no work that a real device would do.
+JSValueRef hostNativeCall(JSContextRef context, JSObjectRef, JSObjectRef, size_t count,
+                          const JSValueRef arguments[], JSValueRef*) {
+    double total = 0.0;
+    for (size_t index = 0; index < count && index < 4; ++index) {
+        JSValueRef exception = nullptr;
+        total += JSValueToNumber(context, arguments[index], &exception);
+    }
+    gNativeCalls.fetch_add(1, std::memory_order_relaxed);
+    return JSValueMakeNumber(context, total);
+}
+
 void defineFunction(JSContextRef context, JSObjectRef target, const char* name,
                     JSObjectCallAsFunctionCallback callback) {
     JSStringRef property = JSStringCreateWithUTF8CString(name);
@@ -83,6 +99,7 @@ void installHostObjects(JSContextRef context) {
     defineObject(context, global, "console", console);
 
     defineFunction(context, global, "print", hostLog);
+    defineFunction(context, global, "__h2NativeCall", hostNativeCall);
 
     JSObjectRef performance = JSObjectMake(context, nullptr, nullptr);
     defineFunction(context, performance, "now", hostNow);
@@ -162,4 +179,14 @@ Java_dev_null3d_h2bench_MainActivity_nativeDispose(JNIEnv*, jclass, jlong handle
     if (handle != 0) {
         JSGlobalContextRelease(reinterpret_cast<JSGlobalContextRef>(handle));
     }
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_dev_null3d_h2bench_MainActivity_nativeNativeCallCount(JNIEnv*, jclass) {
+    return static_cast<jlong>(gNativeCalls.load(std::memory_order_relaxed));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_null3d_h2bench_MainActivity_nativeResetNativeCalls(JNIEnv*, jclass) {
+    gNativeCalls.store(0, std::memory_order_relaxed);
 }

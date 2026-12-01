@@ -37,6 +37,10 @@ public final class MainActivity extends Activity {
 
     private static native void nativeDispose(long handle);
 
+    private static native long nativeNativeCallCount();
+
+    private static native void nativeResetNativeCalls();
+
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private TextView output;
 
@@ -72,26 +76,46 @@ public final class MainActivity extends Activity {
 
         long handle = 0;
         try {
-            final String injected = injectOptions(options, useJit);
             final String benchmark = readAsset("replay-bench.js");
             final String driver = readAsset("driver.js");
             final String probe = readAsset("jit-probe.js");
+            final String runtime = useJit ? "android-jsc-jit" : "android-jsc-nojit";
 
+            nativeResetNativeCalls();
             handle = nativeCreateContext(useJit);
             if (handle == 0) {
                 throw new IllegalStateException("JavaScriptCore context creation failed");
             }
 
             nativeEvaluate(handle, benchmark, "replay-bench.js");
-            final String result = runDriver(handle, injected + "\n" + driver);
+            final String resultText =
+                runDriver(handle, injectOptions(options, runtime) + "\n" + driver);
+            final long nativeCallTotal = nativeNativeCallCount();
+
+            final JSONObject combined = new JSONObject(resultText);
+            final JSONObject js = combined.optJSONObject("js");
+            final JSONObject nativeHook = combined.optJSONObject("nativeHook");
+            if (js == null || nativeHook == null) {
+                throw new IllegalStateException("The benchmark did not return both modes");
+            }
+            final double deltaMedian = nativeHook.optDouble("medianMs") - js.optDouble("medianMs");
+            nativeHook.put("nativeCallTotal", nativeCallTotal);
+            nativeHook.put("jsMedianMs", round(js.optDouble("medianMs")));
+            nativeHook.put("deltaMedianMs", round(deltaMedian));
+            final double callsPerFrame = nativeHook.optDouble("nativeCallsPerFrame", 0);
+            if (callsPerFrame > 0) {
+                nativeHook.put("nativeNanosPerCall",
+                    round(deltaMedian * 1_000_000.0 / callsPerFrame));
+            }
+
+            final String result = combined.toString();
             logLine(LOG_PREFIX + result);
             saveFile("h2-result.json", result);
-            show(result);
 
             final String probeResult = nativeEvaluate(handle, probe, "jit-probe.js");
             logLine("H2PROBE:" + probeResult);
             saveFile("h2-probe.json", probeResult);
-            show("\n\n" + result + "\n\nJIT probe: " + probeResult);
+            show(result + "\n\nJIT probe: " + probeResult);
         } catch (Throwable error) {
             final String message = Log.getStackTraceString(error);
             logLine("H2ERROR:" + message);
@@ -103,18 +127,21 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private String injectOptions(String options, boolean useJit) {
+    private String injectOptions(String options, String runtime) {
         try {
             JSONObject parsed = options == null || options.trim().isEmpty()
                 ? new JSONObject()
                 : new JSONObject(options);
-            if (!parsed.has("runtime")) {
-                parsed.put("runtime", useJit ? "android-jsc-jit" : "android-jsc-nojit");
-            }
+            parsed.remove("native");
+            parsed.put("runtime", runtime);
             return "globalThis.__h2Options = " + parsed + ";";
         } catch (JSONException error) {
             throw new IllegalArgumentException("The options extra is not a JSON object", error);
         }
+    }
+
+    private static double round(double value) {
+        return Math.round(value * 1000.0) / 1000.0;
     }
 
     private String runDriver(long handle, String source) throws JSONException {

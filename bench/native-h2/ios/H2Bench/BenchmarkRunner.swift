@@ -2,9 +2,9 @@ import Foundation
 import JavaScriptCore
 
 struct BenchmarkResult {
-    /// The benchmark's own object, as JSON.
+    /// The benchmark's own object, as JSON. It holds both modes: js and nativeHook.
     let fullJSON: String
-    /// A summary that fits one screen and one log entry.
+    /// A summary that fits one log entry and one screen.
     let summaryJSON: String
 }
 
@@ -44,8 +44,9 @@ enum BenchmarkError: LocalizedError {
     }
 }
 
-/// Runs the replay benchmark in an in-process JavaScriptCore context on a
-/// background thread. The context owns its script and is never shared.
+/// Runs both benchmark modes in one JavaScriptCore context on a background
+/// thread: the replay alone, then the replay with a native call at every mock
+/// GPU method. The difference is the JavaScript-to-native binding cost.
 final class BenchmarkRunner {
     static let resultPrefix = "H2RESULT:"
 
@@ -83,7 +84,7 @@ final class BenchmarkRunner {
         }
 
         guard let entry = context.objectForKeyedSubscript(Self.entryPointName),
-              entry.hasProperty("run") || entry.hasProperty("runJSON") else {
+              entry.hasProperty("runModesJSON") else {
             return .failure(.entryMissing)
         }
 
@@ -105,39 +106,47 @@ final class BenchmarkRunner {
             return .failure(.emptyResult)
         }
 
-        let summary = Self.compactResult(from: json)
+        let summary = Self.compactModes(from: json)
         NSLog("%@ %@", Self.resultPrefix, summary)
         return .success(BenchmarkResult(fullJSON: json, summaryJSON: summary))
     }
 
-    /// The full result is larger than one system-log entry, which is truncated
-    /// near one kilobyte. This keeps the scalar figures, the per-repeat
-    /// summaries and the per-frame counts, and drops the large maps.
-    private static func compactResult(from json: String) -> String {
+    /// Keeps the figures that every result must carry, for both modes, in one
+    /// object that fits one log entry and one screen read.
+    private static func compactModes(from json: String) -> String {
         guard let data = json.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return String(json.prefix(900))
         }
 
+        let keys = [
+            "runtime", "frames", "warmup", "repeats", "samples",
+            "medianMs", "p95Ms", "meanMs", "minMs", "maxMs",
+            "native", "nativeCallsPerFrame", "nativeCallSink",
+            "commandCount", "drawCallsPerFrame", "dispatchesPerFrame",
+            "trianglesPerFrame", "instancesPerFrame", "skippedDrawsPerFrame"
+        ]
         var summary: [String: Any] = [:]
-        for (key, value) in object {
-            if value is [Any] || value is [String: Any] { continue }
-            summary[key] = value
-        }
-        if let repeats = object["perRepeat"] as? [[String: Any]] {
-            summary["perRepeat"] = repeats.map { entry in
-                var compact: [String: Any] = [:]
-                for key in ["medianMs", "p95Ms", "meanMs", "frames"] {
-                    if let value = entry[key] { compact[key] = value }
-                }
-                return compact
+        for mode in ["js", "nativeHook"] {
+            guard let result = object[mode] as? [String: Any] else { continue }
+            var compact: [String: Any] = [:]
+            for key in keys {
+                if let value = result[key] { compact[key] = value }
             }
+            summary[mode] = compact
         }
 
         var encoded = (try? JSONSerialization.data(withJSONObject: summary))
             .flatMap { String(data: $0, encoding: .utf8) }
         if let value = encoded, value.utf8.count > 900 {
-            summary.removeValue(forKey: "perRepeat")
+            // The sink proves the hook ran; the call count is the load figure.
+            if var js = summary["js"] as? [String: Any],
+               var native = summary["nativeHook"] as? [String: Any] {
+                js.removeValue(forKey: "nativeCallSink")
+                native.removeValue(forKey: "nativeCallSink")
+                summary["js"] = js
+                summary["nativeHook"] = native
+            }
             encoded = (try? JSONSerialization.data(withJSONObject: summary))
                 .flatMap { String(data: $0, encoding: .utf8) }
         }
@@ -148,31 +157,34 @@ final class BenchmarkRunner {
 
     private static let entryPointName = "Null3DReplayBench"
 
-    /// Calls the benchmark entry with one options object and returns the result
-    /// as a JSON string. `runJSON` already returns a string; `run` returns an
-    /// object that this wrapper serialises.
+    /// Runs both modes from one call. The bundle runs the JS-only pass with the
+    /// hook disabled and the native pass with it enabled.
     private static let invocationSource = """
     (function (warmupFrames, measuredFrames, repeats, runtimeName) {
         var api = globalThis.Null3DReplayBench;
         if (!api) {
             throw new Error("Null3DReplayBench is not defined");
         }
-        var options = {
+        if (typeof api.runModesJSON !== "function") {
+            throw new Error("Null3DReplayBench has no runModesJSON function");
+        }
+        return api.runModesJSON({
             warmup: warmupFrames,
             frames: measuredFrames,
             repeats: repeats,
             runtime: runtimeName
-        };
-        if (typeof api.runJSON === "function") {
-            return api.runJSON(options);
-        }
-        if (typeof api.run !== "function") {
-            throw new Error("Null3DReplayBench has no run function");
-        }
-        var result = api.run(options);
-        return typeof result === "string" ? result : JSON.stringify(result);
+        });
     })
     """
+
+    private final class NativeCallCounter {
+        private(set) var value = 0
+
+        func next() -> Int32 {
+            value &+= 1
+            return Int32(truncatingIfNeeded: value)
+        }
+    }
 
     private func injectHostObjects(into context: JSContext) {
         let log: @convention(block) (String) -> Void = { message in
@@ -184,6 +196,16 @@ final class BenchmarkRunner {
             Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000.0
         }
         context.setObject(now, forKeyedSubscript: "__h2Now" as NSString)
+
+        // The benchmark calls this once for every mock GPU method in the
+        // native pass and adds the return value to its sink. It does no GPU
+        // work; it only pays the JavaScript-to-native hop.
+        let counter = NativeCallCounter()
+        let nativeCall: @convention(block) (Int32, Int32, Int32, Int32) -> Int32 = { a, b, c, d in
+            let next = counter.next()
+            return a &+ b &+ c &+ d &+ next
+        }
+        context.setObject(nativeCall, forKeyedSubscript: "__h2NativeCall" as NSString)
 
         context.evaluateScript(Self.hostPrelude)
         if let exception = context.exception {
