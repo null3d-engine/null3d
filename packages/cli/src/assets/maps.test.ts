@@ -175,6 +175,20 @@ describe('image files', () => {
 		expect(() =>
 			readHeights(readFileSync(join(FUZZ_SEEDS, 'refused-jpeg-multi-frame.jpg')), 'h.jpg'),
 		).toThrow('16384 x 4096 pixels, more than its 54 bytes can hold');
+		// Three files whose malformed segment hides a huge frame from the walk: an APP0 of length 0, a
+		// DRI of length 2 and a DQT of length 3. The decoder's own per-file bound refuses the frame
+		// before it allocates.
+		for (const name of [
+			'refused-jpeg-app-zero.jpg',
+			'refused-jpeg-dri-short.jpg',
+			'refused-jpeg-dqt-short.jpg',
+		])
+			expect(() => readHeights(readFileSync(join(FUZZ_SEEDS, name)), 'h.jpg')).toThrow(
+				'maxResolutionInMP limit exceeded',
+			);
+		// The per-file bound leaves a real image well under it.
+		const photo = readHeights(readFileSync(join(FUZZ_SEEDS, 'photo.jpg')), 'photo.jpg');
+		expect([photo.width, photo.height]).toEqual([64, 64]);
 		// A header chunk after another chunk, which the decoder still read, with 2147483647 rows; and
 		// a cut stream of a 4 x 4 image, on which the decoder's inflater grew its buffer to 537 MB.
 		const seed = (name: string) => readFileSync(join(FUZZ_SEEDS, name));

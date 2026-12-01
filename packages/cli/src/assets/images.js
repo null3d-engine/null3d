@@ -4,7 +4,7 @@
 // file gives the same pixels on every machine, and then the same encoded texture.
 import { convertIndexedToRgb } from 'fast-png';
 import jpeg from 'jpeg-js';
-import { decodePngFile, MAX_IMAGE_SIDE } from '../png.js';
+import { decodePngFile } from '../png.js';
 
 /**
  * RGBA8 pixels, rows tightly packed, top row first.
@@ -89,6 +89,24 @@ const JPEG_FRAMES = new Set([
  * limit leaves many times that room, so a small file cannot ask for a vast image's arrays.
  */
 const JPEG_MOST_PIXELS_PER_BYTE = 256;
+
+/** The most bytes that one image file may decode to, whatever the format's expansion works out to. */
+const IMAGE_ALLOWANCE_MOST = 1024 * 1024 * 1024;
+
+/**
+ * The bytes that an image file of `bytes` bytes may decode to: the engine's model allowance, or the
+ * compressed format's own expansion, up to the model cap. The fuzz harness's guard uses the same
+ * figures (`imageAllowance` in `tests/lib/fuzz/guard.ts`), so the decoder refuses a file before the
+ * guard counts an allocation past them.
+ *
+ * @param {number} bytes
+ */
+function imageAllowance(bytes) {
+	return Math.min(
+		IMAGE_ALLOWANCE_MOST,
+		Math.max(64 * 1024 * 1024 + 32 * bytes, JPEG_MOST_PIXELS_PER_BYTE * 16 * bytes),
+	);
+}
 
 /**
  * Throws for a JPEG file whose frame header is missing, or whose frames claim more pixels than its
@@ -186,8 +204,10 @@ export function decodeImage(bytes, mimeType) {
 			decoded = jpeg.decode(bytes, {
 				useTArray: true,
 				formatAsRGBA: true,
-				maxMemoryUsageInMB: 1024,
-				maxResolutionInMP: (MAX_IMAGE_SIDE * MAX_IMAGE_SIDE) / 1e6,
+				// The decoder checks each frame header against these before it allocates, so a frame
+				// hidden behind a segment whose length it reads otherwise still meets the bound.
+				maxMemoryUsageInMB: imageAllowance(bytes.length) / (1024 * 1024),
+				maxResolutionInMP: (JPEG_MOST_PIXELS_PER_BYTE * bytes.length) / 1e6,
 			});
 		} catch (error) {
 			throw new Error(
