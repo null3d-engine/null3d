@@ -32,23 +32,18 @@ Rivers, lakes and waterfalls draw on WebGPU and WebGL2.
 
 `createOcean` draws an open sea instead. Its waves come from wave spectra, and the GPU transforms them into heights in every frame. The bands of swell and chop then move on their own, and the surface reads the slopes that the transform writes. Its reflection takes the same cadence as the river's: the preset's and the governor's at rest, and every frame while the camera that `update()` follows moves or turns.
 
-The package is built on the engine's public API. Its surface and underwater shaders ship compiled, so your build does not compile them, and the package needs no extra setup for them. A waterfall's spray comes from `@null3d/particles`, which the package lists as a peer dependency. It loads with the first fall that makes spray.
+The package is built on the engine's public API. Its source is [`packages/water`](https://github.com/null3d-engine/null3d/tree/main/packages/water). Its surface and underwater shaders ship compiled, so your build does not compile them, and the package needs no extra setup for them.
+
+A waterfall's spray comes from `@null3d/particles`, which the package lists as a peer dependency. It loads with the first fall that makes spray.
 
 ```sh
 bun add @null3d/water @null3d/particles
 ```
 
-The surface draws these:
-
-- A river and a lake from one shape, with waves and ripples that the current carries.
-- Caustics on the bed, and foam around what breaks the surface.
-- A shore that fades, and a reflection whose cadence follows the preset.
-- The view from below the surface, through `createUnderwater`.
-
 ```ts
 // sketch.ts
 import { defineSketch } from '@null3d/engine';
-import { createUnderwater, createWater } from '@null3d/water';
+import { createWater } from '@null3d/water';
 
 export default defineSketch(async (ctx) => {
   const { scene } = ctx;
@@ -66,13 +61,9 @@ export default defineSketch(async (ctx) => {
       speed: 0.5,
     },
   });
-  const underwater = createUnderwater(ctx, camera, water);
-  const caustics: [number, number, number] = [0.6, 0.55, 0.4];
-  water.setCaustics(caustics);
 
   return {
     onUpdate() {
-      underwater.update(ctx.time.now, [0.7, 0.85, 1], caustics);
       water.update();
     },
   };
@@ -88,6 +79,7 @@ export default defineSketch(async (ctx) => {
 Each body has a mesh of its own, so where a river runs into a lake the two meshes overlap. There
 each point of the surface belongs to one body. A lake owns the water inside its shore, and a river
 the water outside every lake. The other mesh skips the point, so the water never draws twice there.
+The package's [junction.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/junction.ts) holds the meeting.
 
 <details>
 <summary>Technical details: how the meeting blends</summary>
@@ -128,7 +120,7 @@ against the scene's own ground where that ground meets it, even a little past th
 kinds answer the same questions through `waterBody(shape)`: where the water reaches, the depth of
 the bed at a point, and the current there.
 
-## The options
+## The water's options
 
 | Option | Takes | Default | What it sets |
 | --- | --- | --- | --- |
@@ -155,7 +147,7 @@ The package's [water.ts](https://github.com/null3d-engine/null3d/blob/main/packa
 
 ## The foam around what breaks the water
 
-`foamMap(ctx, obstacles, options)` makes the map that the surface breaks into flecks. Each obstacle
+`foamMap(ctx, obstacles, options)`, in [foam.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/foam.ts), makes the map that the surface breaks into flecks. Each obstacle
 is a mark `{ x, z, r }` at the water's surface. The map holds how near every point lies to a mark,
 from 1 at its edge to 0 a little way off. It stretches that reach toward +x, so the foam trails
 there: the map takes the water to run along +x.
@@ -176,7 +168,7 @@ reach trails further in proportion to its radius.
 
 ## Wind on the surface
 
-Give `createWater` the field that `createWind` makes, and the surface lifts a short wave under the air and carries its crest with the gust. The surface reads the field once for each vertex, and the field's own pass runs before the water draws.
+Give `createWater` the field that [the wind add-on](wind.md)'s `createWind` makes, and the surface lifts a short wave under the air and carries its crest with the gust. The surface reads the field once for each vertex, and the field's own pass runs before the water draws.
 
 ```ts
 import { createWind } from '@null3d/wind';
@@ -234,20 +226,9 @@ While it is off, the surface skips the rings' work.
 
 ## The water object
 
-`createWater` returns an object:
+`createWater` returns an object. Call `update()` once in each frame, after the wind's `update()`.
 
-| Member | What it does |
-| --- | --- |
-| `update()` | Call it once in each frame. It follows the camera, so the reflection draws in every frame while the view moves or turns. It applies the lowest quality tier's reflection cadence, and passes the wind field's gusts to the surface. Call it after the wind's `update()` |
-| `level` | The height of the water's surface, in meters |
-| `reflectionEvery` | The frames between two draws of the reflection, as the preset and the governor set it. A moving camera draws in every frame, whatever this says |
-| `waveAmplitude` | The height of the long waves and of the wind's lift, as a factor of their base height |
-| `surfaceHeight(x, z, t)` | The height of the surface at a point and a sketch time, in meters, from its long waves |
-| `currentAt(x, z, out)` | The current at a point, as a velocity in meters a second, written into `out` |
-| `setCaustics(light)` | Sets the light that the ripples focus on the bed, as a linear color |
-| `setRain(amount)` | Sets how hard rain falls on the surface, from 0 to 1 |
-| `bodies` | The resolved bodies: their bounds, `depthAt`, `contains` and `currentAt` |
-| `destroy()` | Removes the surface, its reflection pass and its material |
+It follows the camera, so the reflection draws in every frame while the view moves or turns. It applies the lowest quality tier's reflection cadence, and passes the wind field's gusts to the surface. [The API reference](reference/water.md#water) lists every member.
 
 `surfaceHeight` and `currentAt` use the body that the point lies over, so a boat, a leaf or a
 swimmer floats and drifts with the water under it. Where a river meets a lake, `currentAt` gives the
@@ -291,6 +272,22 @@ Call `update(t, air, caustics)` in each frame with the sketch's time, the light 
 horizon, and the light of the caustics. The surface seen from below shows the world above through a
 window overhead, and turns the light back past that window's edge.
 
+The camera under the water adds the effect, and sets the caustics on the bed:
+
+```ts
+import { createUnderwater } from '@null3d/water';
+
+const underwater = createUnderwater(ctx, camera, water);
+const caustics: [number, number, number] = [0.6, 0.55, 0.4];
+water.setCaustics(caustics);
+
+return {
+  onUpdate() {
+    underwater.update(ctx.time.now, [0.7, 0.85, 1], caustics);
+  },
+};
+```
+
 ## Waterfalls
 
 ![A creek falling from a cliff's lip in a white column into mist.](../images/api/water/waterfall.webp)
@@ -306,7 +303,7 @@ flowchart LR
     spray --> fall
 ```
 
-`createWaterfall(ctx, options)` makes a waterfall that falls from a river's lip. Over its first meters it draws in to about a quarter of the lip's width, so a notch as wide as the lip shows rock beside it. It hangs close to the rock under the brink, and fades where it nears a wall or a ledge behind it. The package's [waterfall.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/waterfall.ts) makes it.
+`createWaterfall(ctx, options)` makes a waterfall that falls from a river's lip. Over its first meters it draws in to about a quarter of the lip's width, so a notch as wide as the lip shows rock beside it. It hangs close to the rock under the brink, and fades where it nears a wall or a ledge behind it. The package's [waterfall.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/waterfall.ts) makes it. [fall.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/fall.ts) draws the column.
 
 The sheet's material moves each streak with the water from the sketch's time alone, so the fall costs the CPU nothing in a frame. Spray froths at the lip, and a plume of mist rises at its foot.
 
@@ -331,11 +328,7 @@ import { defineSketch } from '@null3d/engine';
 import { createWater, createWaterfall } from '@null3d/water';
 
 export default defineSketch(async (ctx) => {
-  const { scene } = ctx;
-  const camera = scene.createPerspectiveCamera({ position: [17, 5, 18], target: [0, -6, 0] });
-  scene.setActiveCamera(camera);
-  scene.createDirectionalLight({ direction: [0.35, -0.8, 0.5], intensity: 1.6 });
-  scene.setEnvironment(await ctx.assets.skyEnvironment());
+  // A camera above the lip, and the scene's light, as the first-scene guide makes them.
 
   // The creek runs along +x and ends at the lip.
   const water = createWater(ctx, {
@@ -382,15 +375,7 @@ surface, and fades in there. So the river and the fall meet without a seam.
 | `mesh` | `{ across, down }` | 24 and 40 | The sections round the column, and its rows from the lip to the foot |
 
 `createWaterfall` returns a promise of a waterfall object, since the particle code downloads on
-first use:
-
-| Member | What it does |
-| --- | --- |
-| `update()` | Steps the spray and the mist. Call it once in each frame, in `onLateUpdate`, after the wind steps |
-| `setLight(color)` | Sets the air's light on the spray and the mist, as a linear color. Particles are not lit, so give them the scene's light in each mood. The column's white water gives back a share of it too |
-| `setSpray(amount)` | Sets the spray and the mist, from 0 to 3. A storm raises it |
-| `fallTime` | The seconds that the water takes from the lip to the foot |
-| `destroy()` | Removes the sheet, its material and its particles |
+first use. Call its `update()` once in each frame, in `onLateUpdate`, after the wind steps. [The API reference](reference/water.md#waterfall) lists every member.
 
 A fall that lies past the edge of a water's surface does not show in that water's mirror. Put it on
 a layer that the water's `layers` option leaves out, so the reflection pass skips it.
@@ -413,7 +398,7 @@ flowchart LR
 spectra. A band is a square tile of the sea whose waves are a sum of plane waves. A spectrum gives
 each wave an amplitude from the wind, and a seeded random number gives its phase.
 
-The package's [ocean.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/ocean.ts) makes the sea, and [fft.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/fft.wgsl) holds the transform.
+The package's [ocean.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/ocean.ts) makes the sea, [spectrum.ts](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/spectrum.ts) makes its bands, and [fft.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/water/src/fft.wgsl) holds the transform.
 
 The add-on transforms each band's spectrum into the height of the sea every frame, with compute
 passes that a material reads in the same frame. Each axis takes seven radix-2 butterfly stages, and
@@ -441,7 +426,7 @@ export default defineSketch(async (ctx) => {
 });
 ```
 
-### The options
+### The ocean's options
 
 | Option | Takes | Default | What it sets |
 | --- | --- | --- | --- |
@@ -463,18 +448,9 @@ holds longer waves, and a taller significant height lifts them further.
 
 ### The ocean object
 
-`createOcean` returns an object:
+`createOcean` returns an object. Call `update()` once in each frame, after the camera moves. It moves the mesh about the camera, and follows it for the reflection's cadence, which draws in every frame while the view moves. [The API reference](reference/water.md#ocean) lists every member.
 
-| Member | What it does |
-| --- | --- |
-| `update()` | Moves the mesh about the camera, and follows it for the reflection's cadence, which draws in every frame while the view moves. Call it once in each frame, after the camera moves |
-| `reflectionEvery` | The frames between two draws of the reflection, as the preset and the governor set it. A moving camera draws in every frame, whatever this says |
-| `heightAt(x, z)` | The height of the sea at a world place, in meters, at the sketch time. It runs the bands' transforms on this thread, and transforms again only when the sketch time moves, so several reads in a frame share one |
-| `bands` | The bands, in the order that they sum |
-| `level` | The height of the sea's surface |
-| `destroy()` | Remove the surface, the transform's passes, the reflection and the material |
-
-A boat or a camera floats by reading `heightAt`. A mesh that follows the camera keeps fine waves
+`heightAt(x, z)` gives the sea's height at a world place, in meters, at the sketch time. It runs the bands' transforms on this thread, and transforms again only when the sketch time moves, so several reads in a frame share one. A boat or a camera floats by reading `heightAt`. A mesh that follows the camera keeps fine waves
 near the eye and spends its vertices far away.
 
 ## Costs and limits
@@ -509,7 +485,7 @@ near the eye and spends its vertices far away.
   add-on's ocean row and its budget, and the frame's GPU time holds the transform's share.
 
 <details>
-<summary>Technical details: the reflection's memory</summary>
+<summary>Technical details: what the water's memory figure counts</summary>
 
 The overlay's memory figure holds the mesh arrays, the map of where bodies meet, and the foam texture that the add-on made. The reflection target is the render graph's.
 

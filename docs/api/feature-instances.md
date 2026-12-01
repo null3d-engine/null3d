@@ -6,8 +6,6 @@ summary: "scene.addComputeInstances draws a capacity of instances from your own 
 
 # Add-on instance draws
 
-> A draw records in the main view alone, at the opaque point.
-
 ```mermaid
 flowchart LR
     description["defineFeature<br/>frame 'opaque', kind 'draw'"] --> create["scene.addComputeInstances"]
@@ -21,7 +19,9 @@ flowchart LR
     create --> batch["WebGL2<br/>an instance batch the CPU fills"]
 ```
 
-`scene.addComputeInstances` draws one shape once for each live instance. On WebGPU the live count comes from GPU memory. On WebGL2 the sketch gives it, with `draw.setInstances` or `draw.setCount`. Use it for a large set whose count a compute pass writes each frame, such as foliage that the pass places and culls. The add-on's compute writes the count word and the per-instance rows, and the engine draws exactly that many instances.
+`scene.addComputeInstances` draws one shape once for each live instance. It records in the main view alone, at the opaque point.
+
+On WebGPU the live count comes from GPU memory. On WebGL2 the sketch gives it, with `draw.setInstances` or `draw.setCount`. Use it for a large set whose count a compute pass writes each frame, such as foliage that the pass places and culls. The add-on's compute writes the count word and the per-instance rows, and the engine draws exactly that many instances.
 
 This is the adapter for a [feature description](features.md) with `kind: 'draw'` and `frame: 'opaque'`. The description places the draw; the options give the shape, the shader and the capacity. The engine's [feature-instances adapter](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/feature-instances.ts) places the draw.
 
@@ -64,7 +64,6 @@ export default defineSketch(async ({ scene }) => {
     name: 'foliage',
     frame: 'opaque',
     kind: 'draw',
-    views: ['main'],
   });
   const draw = await scene.addComputeInstances(description, {
     shader: quads,
@@ -118,7 +117,9 @@ The draw's material is opaque. The options take the material's other values, suc
 - `draw.instances` holds `capacity` rows of 16 floats each. Each row is three world-matrix rows, with the translation in each row's `w`, then the ids. The engine's instance buffers hold the same shape. The vertex shader reads a row by `instance_index` through `find_instance`. The first id is the index of the draw's material in the engine's table, which `draw.materialIndex` gives; a compute pass that writes the rows writes it there, so the vertex shader finds the draw's material.
 - `draw.counts` holds one 32-bit word: the count that the draw renders.
 
-The engine's vertex shaders read an instance matrix relative to the camera. On WebGPU the engine converts the world rows to that space on the GPU, once for each draw in each frame, before the pass that draws them. The rows that you write stay world rows, so a camera that moves costs no upload. The engine keeps a second buffer of `capacity` rows for the converted rows, which doubles the memory that the draw's instances take.
+The engine's vertex shaders read an instance matrix relative to the camera. On WebGPU the engine converts the world rows to that space on the GPU, once for each draw in each frame. The conversion is in [feature_instances.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/feature_instances.rs), with [feature_rows.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/feature_rows.wgsl).
+
+The rows that you write stay world rows, so a camera that moves costs no upload. The engine keeps a second buffer of `capacity` rows for the converted rows, which doubles the memory that the draw's instances take.
 
 <details>
 <summary>Technical details: a fill shader that writes one row</summary>
@@ -201,7 +202,7 @@ On WebGL2, each row's matrix is split into a position, a rotation and a scale th
 - [Feature descriptions](features.md): the description that places the draw.
 - [Add-on draws](feature-draws.md): a draw over its own vertices, rather than a capacity of instances.
 - [Compute passes](render.md#compute-passes): the pass that writes the count and the rows.
-- [Grass](grass.md): an add-on that draws with instance draws.
+- [Grass](grass.md): the add-on's [grass.ts](https://github.com/null3d-engine/null3d/blob/main/packages/grass/src/grass.ts) draws with instance draws.
 - [Compute instances in use](https://github.com/null3d-engine/null3d/tree/main/examples/vegetation-wind): the grass add-on draws its blades this way in the Plants in wind demo.
 
 ## API reference

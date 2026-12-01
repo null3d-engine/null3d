@@ -112,7 +112,10 @@ export interface ParticleFlipbook {
  * @category api/particles
  */
 export interface ParticleLook {
-	/** The smallest and the largest size at birth, in meters. Each particle takes a random one. */
+	/**
+	 * The smallest and the largest size at birth, in meters. Each particle takes a random one. The
+	 * default is 0.1.
+	 */
 	size?: readonly [number, number];
 	/** The quad's height over its width. The default is 1. */
 	aspect?: number;

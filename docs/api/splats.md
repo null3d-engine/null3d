@@ -38,7 +38,7 @@ The add-on reads three kinds of file:
 - **glTF** models that carry `KHR_gaussian_splatting`. Importing the add-on registers the reader for
   every sketch of the thread, so `assets.loadGltf` loads such a model with no other call.
 
-The package is an add-on. Install it beside the engine.
+The package is an add-on. Install it beside the engine. Its source is [`packages/splats`](https://github.com/null3d-engine/null3d/tree/main/packages/splats).
 
 ```sh
 bun add @null3d/splats
@@ -76,26 +76,18 @@ export default defineSketch(async ({ scene, assets }) => {
 });
 ```
 
-The handler turns each splat into four vertices of one mesh, and cuts the model into up to 64 parts
+The package's [gltf.ts](https://github.com/null3d-engine/null3d/blob/main/packages/splats/src/gltf.ts) holds the handler. It turns each splat into four vertices of one mesh, and cuts the model into up to 64 parts
 in space, so the transparent pass sorts the parts by depth. The splats inside a part draw in the
 file's order. Each part takes `levels: false`, because the shader shapes every quad from its splat,
 so the engine plans no levels for it.
 
 ## What it draws
 
-A splat's shader computes the covariance that its spreads and rotation make, projects it to the
-screen once for each corner of its card, and spans a camera-facing card along the ellipse's own
-axes. All three of the splat's spreads add to that ellipse, so a flat splat seen edge on still gets
-a card that covers it.
-
-A pixel's place on the card is its distance from the center in standard
-deviations, so a fragment fades by it with no math of its own, and the card is a Gaussian, not a
-disc. A pixel too faint to show is dropped before it blends.
-
 Splats draw unlit, through the [unlit surface](../shaders/surface-functions.md#unlit-surfaces) of a
 custom material: a splat shows its own color with the fog and the exposure, and no lights, shadows
 or reflections. A scan's colors are the colors that its photographs saw, so a scene that shows a
-scan as it was captured sets `post.set({ toneMapping: 'none' })`.
+scan as it was captured sets `post.set({ toneMapping: 'none' })`. A splat's color is the light
+recorded with it, so choose the scene's light to match the capture.
 
 The card tests the scene's depth, so a splat behind a mesh disappears, and it fades over the last
 meters before a mesh, so an intersection is soft rather than a cut. Give `softness` to change that
@@ -103,36 +95,53 @@ distance; 0 keeps a hard edge.
 
 The splats of a cloud that `createSplats` draws live in one instance batch. The engine culls the
 rows and sorts them back to front in each view, on its job workers, on both GPU paths. The add-on
-writes only the rows that its budget keeps.
+writes only the rows that its budget keeps. The shader is
+[splats.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/splats/src/splats.wgsl).
 
-## Detail levels, streaming and the budget
+<details>
+<summary>Technical details: how a splat's card is shaped</summary>
+
+A splat's shader computes the covariance that its spreads and rotation make, projects it to the
+screen once for each corner of its card, and spans a camera-facing card along the ellipse's own
+axes. All three of the splat's spreads add to that ellipse, so a flat splat seen edge on still gets
+a card that covers it.
+
+A pixel's place on the card is its distance from the center in standard deviations, so a fragment
+fades by it with no math of its own, and the card is a Gaussian, not a disc. A pixel too faint to
+show is dropped before it blends.
+
+</details>
+
+## The chunks and their levels
 
 `createSplats` cuts a cloud into chunks of nearby splats, each ordered so that its first splats
 cover the most surface: a splat's opacity times the area of its largest cross-section. A prefix of
-a chunk is a coarser level of it: all of it, a half, a quarter and an eighth. As a chunk is built,
-the add-on measures how much of the chunk's surface each prefix covers, seen from three directions.
-
-A prefix grows the splats that it keeps by what it leaves uncovered, up to three times. So a scan's
-ground of small flat splats draws as the same surface with fewer, larger splats rather than a
-sparse one, and a dense cloud whose splats overlap barely grows.
+a chunk is a coarser level of it: all of it, a half, a quarter and an eighth.
 
 `update` writes the camera's position and asks a job worker, through `runTask`, which prefix each
 chunk draws. Every chunk the budget reaches keeps an eighth of itself first. The budget then
-gives the nearest chunks a finer prefix, up to the level that their distance asks for. A chunk's
-level follows its distance measured in the radius of the whole cloud, so a finer cut does not thin
-the view. A budget too small for every level then thins the whole cloud.
+gives the nearest chunks a finer prefix, up to the level that their distance asks for. A budget
+too small for every level then thins the whole cloud.
 
-A chunk nearer the camera
-still keeps more of its splats than a far one. The budget stops the total. The selection and its
-distance sort run in the add-on's Rust module on the job worker, so a large scene costs the
-sketch's thread nothing.
+<details>
+<summary>Technical details: how chunks choose their detail</summary>
 
-A change of the camera or of the budget starts a new selection. The core
-then packs the chosen rows into the batch in its own memory, so a moved frame copies no rows
-through the sketch's heap.
+As a chunk is built, the add-on measures how much of the chunk's surface each prefix covers, seen
+from three directions. A prefix grows the splats that it keeps by what it leaves uncovered, up to
+three times. So a scan's ground of small flat splats draws as the same surface with fewer, larger
+splats rather than a sparse one, and a dense cloud whose splats overlap barely grows.
 
-`createSplats` starts the selection's task and the SPZ reader as it starts, beside the download of
-the index or the file. So the first selection and the first chunk's decode wait for neither download. In the splats demo on a simulated phone connection, the SPZ reader is ready at about 4.4 seconds and the first parts show at about 7 seconds.
+A chunk's level follows its distance measured in the radius of the whole cloud, so a finer cut does
+not thin the view. A chunk nearer the camera still keeps more of its splats than a far one. The
+budget stops the total. The selection and its distance sort run in the add-on's Rust module on the
+job worker, so a large scene costs the sketch's thread nothing.
+
+A change of the camera or of the budget starts a new selection. The core then packs the chosen rows
+into the batch in its own memory, so a moved frame copies no rows through the sketch's heap.
+
+</details>
+
+## The budget on each preset
 
 The budget follows the quality preset. On each preset the add-on draws at most:
 
@@ -143,18 +152,25 @@ The budget follows the quality preset. On each preset the add-on draws at most:
 | High | 500,000 | 250,000 |
 | Ultra | 800,000 | 400,000 |
 
+`setBudget(count)` caps the count below the preset's value, and `capacity` sets the rows that the
+batch holds. The add-on's [feature.ts](https://github.com/null3d-engine/null3d/blob/main/packages/splats/src/feature.ts)
+holds these preset rows. Its [select.ts](https://github.com/null3d-engine/null3d/blob/main/packages/splats/src/select.ts),
+with [the Rust crate](https://github.com/null3d-engine/null3d/tree/main/crates/null3d-splats),
+chooses the splats.
+
 The frame-budget governor lowers the count when frames take too long, and the stats overlay shows
 the feature's memory beside the engine's own figures. Its draw records inside the engine's transparent
-pass, so the row reads `gpu not measured` and shows no GPU time of its own. `setBudget(count)` caps the count below the
-preset's value, and `capacity` sets the rows that the batch holds.
+pass, so the row reads `gpu not measured` and shows no GPU time of its own.
 
 The batch allocates its rows when `createSplats` runs, from the preset in use then. A move to a
 higher preset after that draws no more splats, while a move to a lower one draws fewer. A scene
 that offers a quality menu at run time passes `capacity` for the highest preset it may reach,
 and pays that memory on every preset.
 
-A splat's color is the light recorded with it, so the scene's lights do not relight a cloud. Splats
-also cast and receive no shadows. Choose the light of the scene to match the light of the capture.
+## Waiting for the first view
+
+`createSplats` starts the selection's task and the SPZ reader as it starts, beside the download of
+the index or the file. So the first selection and the first chunk's decode wait for neither download. In the splats demo on a simulated phone connection, the SPZ reader is ready at about 4.4 seconds and the first parts show at about 7 seconds.
 
 A whole file appears as its chunks are cut: the first chunks draw while the rest are cut, and a
 large file never holds up a frame. `ready` resolves when every chunk of a file is ready. For a
@@ -169,9 +185,11 @@ for.
 ## A splat stream
 
 A stream lets a large cloud draw before its whole file has downloaded. The page reads a small
-index, and the add-on then downloads only the chunks that the view needs, nearest first. A chunk
-that arrives after the camera moved away stays in memory but takes no row, so it never draws in
-the wrong place.
+index, and the add-on then downloads only the chunks that the view needs, nearest first. The
+package's [stream.ts](https://github.com/null3d-engine/null3d/blob/main/packages/splats/src/stream.ts)
+reads the index, and [chunks.ts](https://github.com/null3d-engine/null3d/blob/main/packages/splats/src/chunks.ts)
+makes the chunks. A chunk that arrives after the camera moved away stays in memory but takes no
+row, so it never draws in the wrong place.
 
 The index is a JSON file:
 
@@ -211,37 +229,14 @@ total size and `splats.loadedBytes` gives the part that has arrived.
 
 ## The calls
 
-| Call | Gives |
-| --- | --- |
-| `createSplats(ctx, options)` | A cloud that draws, from `data`, from the `url` of an SPZ file, or from the `url` of a stream index |
-| `decodeSpz(bytes)` | The cloud of an SPZ file, as `SplatData` |
-| `encodeSpz(data)` | The SPZ file of a cloud, as the bytes of a gzip stream |
-| `chunkSplats(data, options)` | The chunks that `createSplats` draws, if you want them yourself |
-| `parseStreamIndex(text, base)` | The chunks that a stream index names |
-| `colorOfSh(dc, encoded?)` | The linear color of a first-band spherical-harmonic coefficient |
-| `checkSplats(data, what)` | The same `data`, once its arrays hold the number of splats that it names. Otherwise it throws E2101, whose message names `what` |
-| `SPLAT_EXTENSION` | The name of the glTF extension that the add-on reads, `'KHR_gaussian_splatting'` |
+`createSplats(ctx, options)` makes a cloud from `data`, from the `url` of an SPZ file, or from the `url` of a stream index. `decodeSpz(bytes)` gives the cloud of an SPZ file, and the package's [spz.ts](https://github.com/null3d-engine/null3d/blob/main/packages/splats/src/spz.ts) holds it. `colorOfSh(dc, encoded?)` gives the linear color of a first-band spherical-harmonic coefficient. `checkSplats(data, what)` checks a cloud's arrays against the count that it names. Otherwise it throws E2101, whose message names `what`.
 
-`update(eye)` chooses the splats that draw from the camera's position, and `setBudget(count)` caps the splats that draw below the preset's count. The other members are:
-
-| Member | What it does |
-| --- | --- |
-| `update(eye)` | Chooses the splats that draw from the camera's position. Call it once a frame |
-| `setBudget(count)` | Caps the splats that draw below the preset's count |
-| `ready` | Resolves when the cloud can draw its first view |
-| `settle()` | Resolves once the chosen splats are packed and their chunks have arrived |
-| `total`, `drawn` | The splats that the cloud holds, and the splats that draw now |
-| `chunks`, `loaded`, `failed` | The cloud's chunks, the ones that have loaded, and the ones that stayed unreachable |
-| `bytes`, `loadedBytes` | The cloud's total size, and the part that has arrived |
-| `feature`, `draw` | The add-on feature, whose settings, budget and figures the engine resolves, and the draw, whose batch rows are the splats that draw |
-| `destroy()` | Frees the cloud |
-
-The [API reference](reference/splats.md#splats) gives each member's type.
+The [API reference](reference/splats.md#splats) lists every export of the package and every member of the `createSplats` handle with its type. Call `update(eye)` once a frame, and `setBudget(count)` to cap the count below the preset's value.
 
 ## Costs and limits
 
 - One draw for the whole cloud, whose rows the engine culls and sorts. A splat's cost is its card's
-  pixels, each an unlit fade and a blend, so a large budget suits a fast GPU; the WebGL2 presets are
+  pixels, each an unlit fade and a blend. A large budget suits a fast GPU; the WebGL2 presets are
   lower for that reason.
 - The batch holds `capacity` rows. Each row is an instance row with a color. It takes several times
   56 bytes of engine memory and 32 bytes of GPU memory ([Instances](../concepts/instances.md#limits)

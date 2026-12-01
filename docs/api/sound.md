@@ -22,13 +22,21 @@ The browser offers its audio only on the page's main thread, and the sketch runs
 <details>
 <summary>Technical details: how the sketch reaches the audio thread</summary>
 
-The sketch writes each sound's place, level, playback rate and tone into a table that the page shares. A mixer on the browser's audio thread, compiled from Rust to WebAssembly, reads that table and drives every voice. Where the page shares its memory with its workers, no frame sends a message, and the page's thread does no work while sounds play. A shot sends one message for each play.
+The sketch writes each sound's place, level, playback rate and tone into a table that the page shares. A mixer on the browser's audio thread, [mixer-worklet.ts](https://github.com/null3d-engine/null3d/blob/main/packages/sound/src/mixer-worklet.ts), compiled from Rust to WebAssembly ([crates/null3d-sound](https://github.com/null3d-engine/null3d/tree/main/crates/null3d-sound)), reads that table and drives every voice. Where the page shares its memory with its workers, no frame sends a message, and the page's thread does no work while sounds play. A shot sends one message for each play.
 
 </details>
+
+The [sound demo](https://github.com/null3d-engine/null3d/tree/main/examples/sound) shows a storm. Each strike's thunder plays from where the bolt struck, once sound could have reached the camera. A brook in it is a group of points.
+
+![Lightning strikes a dark moor in the rain, behind a ring of standing stones and a brook.](../images/api/sound/sound-demo.webp)
+
+The sound demo: thunder, rain and a brook.
 
 ```sh
 bun add @null3d/sound
 ```
+
+The package's source is [`packages/sound`](https://github.com/null3d-engine/null3d/tree/main/packages/sound).
 
 ```ts
 // sketch.ts
@@ -74,6 +82,8 @@ document.querySelector('#sound')!.addEventListener('click', () => void sound.sta
 Call `sound.update()` once a frame, in `onLateUpdate`. It reads the listener's place and turn in the world, which by then holds every move of the frame's `onUpdate`. A camera that moves in `onLateUpdate` itself is heard one frame later, which no ear can tell. A browser starts a page's audio only in answer to the user. So the page calls `start` from a click, a tap or a key. `connectSound(engine, { startOnInput: true })` starts it on the user's first input instead.
 
 ## The sketch's calls
+
+The add-on's [sound.ts](https://github.com/null3d-engine/null3d/blob/main/packages/sound/src/sound.ts) makes the sketch's system and its sounds.
 
 | Call | What it does |
 | --- | --- |
@@ -125,9 +135,11 @@ A group's voices add as power: three at full level sound about 5 dB louder than 
 
 A group's voices play one file, each from a point of its own, so the copies never sound in step. Rates that differ for each member add no richness that the offsets do not already give. They also make the group's pitch change as the camera moves and the nearest members change. Keep the members at one rate, and use `setRate` for a source whose own speed differs, such as a car's engine.
 
-The page plays 32 voices at most. A loop takes one voice, a group takes its `voices`, and a shot takes its `voices`, wherever free voices sit. A sketch that asks for more than 32 at once gets E2501, which names the count. While other voices are free, a destroyed sound's voices rest for a third of a second before another sound takes them. So their fade ends first.
+The page plays 32 voices at most, a limit in [layout.ts](https://github.com/null3d-engine/null3d/blob/main/packages/sound/src/layout.ts) and [the Rust crate](https://github.com/null3d-engine/null3d/tree/main/crates/null3d-sound). A loop takes one voice, a group takes its `voices`, and a shot takes its `voices`, wherever free voices sit. A sketch that asks for more than 32 at once gets E2501, which names the count. While other voices are free, a destroyed sound's voices rest for a third of a second before another sound takes them. So their fade ends first.
 
 ## The page's calls
+
+The add-on's [page.ts](https://github.com/null3d-engine/null3d/blob/main/packages/sound/src/page.ts) connects the page to the sketch.
 
 | Call | What it does |
 | --- | --- |
@@ -141,12 +153,6 @@ The page plays 32 voices at most. A loop takes one voice, a group takes its `voi
 The page loads nothing until `start` runs: no file, no audio and no mixer. The mixer's module is about 18 KB. Each file loads once, however many sounds play it. A file that fails to load leaves its sounds silent, and the console names the file. A mixer that fails on the audio thread stops the sound with a warning. So does a mixer module that the host answers with something else, such as its own page for a missing file.
 
 While the browser holds the audio, the page starts no file. So the browser warns once, as the page makes the audio, and not for each voice. A shot that plays in that time is dropped. It would otherwise sound late, after the user's first input, long after the event that played it.
-
-The [sound demo](https://github.com/null3d-engine/null3d/tree/main/examples/sound) shows a storm. Each strike's thunder plays from where the bolt struck, once sound could have reached the camera. A brook in it is a group of points.
-
-![Lightning strikes a dark moor in the rain, behind a ring of standing stones and a brook.](../images/api/sound/sound-demo.webp)
-
-The sound demo: thunder, rain and a brook.
 
 ## Pauses and hidden pages
 
@@ -180,10 +186,12 @@ MP3 decodes in every browser. An MP3 encoder adds samples at each end of a file,
 - The mixer runs on the audio thread. Its work grows with the voices and with the members of each group, which it ranks every fourth render quantum. With 32 voices and a group of 200 moving members, it takes about 3 ms of work per second of audio. That figure comes from the mixer's module in Bun on a desktop computer.
 - Each voice is a source, a filter, a gain and a panner. The panner's HRTF model costs the most of them, which is why the lighter presets drop it.
 - A limiter on the page's output holds the mix under full scale. So sounds that sum, or a stereo sound panned to one side, never clip. It adds about 2 dB to quiet passages.
-- The table holds 12 numbers for the listener and 6 for each emitter: 6 KB at the default capacity.
+- The table, in [layout.ts](https://github.com/null3d-engine/null3d/blob/main/packages/sound/src/layout.ts), holds 12 numbers for the listener and 6 for each emitter: 6 KB at the default capacity.
 - The page plays 32 voices at once and the table holds 4,096 emitters at most.
 
 ## Errors
+
+The add-on's [errors.ts](https://github.com/null3d-engine/null3d/blob/main/packages/sound/src/errors.ts) builds each code's message.
 
 | Code | Cause |
 | --- | --- |
@@ -195,6 +203,7 @@ MP3 decodes in every browser. An MP3 encoder adds samples at each end of a file,
 
 ## Related pages
 
+- [Sound in a scene](../guides/audio.md): beds, sources, groups and events in a worked scene.
 - [Assets](assets.md): loading the sound files.
 - [Hosting and cross-origin isolation](../getting-started/hosting.md): the headers that the mixer needs.
 - [Quality API](quality.md): the presets that drop the HRTF panner.

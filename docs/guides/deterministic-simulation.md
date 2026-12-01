@@ -231,6 +231,10 @@ The shader modules in a release asset are the full set. A game that builds again
 
 Record again after the game gains a feature that turns on a new word. Check the production build with `bunx @null3d/cli shaders verify`, which drives the pages on both GPU paths and fails on a word that the list lacks. The engine skips the pipeline or pass whose word is missing, and reports the word.
 
-## API reference
+## Related pages
 
-The [Math helpers reference](../api/reference/math.md) lists `createMath` and its types, and the [createEngine reference](../api/reference/engine.md) lists the `input` option.
+- [The deterministic simulation demo](https://github.com/null3d-engine/null3d/tree/main/examples/replay): a replay of recorded input with an exact math library.
+- [Using a physics library](physics.md): the events that a simulation turns into sound and motion.
+- [Messages between the page and the sketch](../api/page.md): sending a simulation's state to the sketch.
+- [The Math helpers reference](../api/reference/math.md): `createMath` and its types.
+- [The createEngine reference](../api/reference/engine.md): the `input` option.
