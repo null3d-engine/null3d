@@ -14,495 +14,30 @@ This guide covers the frames. [A fast start](start-time.md) covers the wait befo
 
 ## Measure first
 
-Measure before you change anything, so you know which cost matters. Add `?stats` to the page's address for a live overlay, or call `debug.stats(true)` in the sketch. Call `engine.measure(5)` for figures over a window. Run `bunx @null3d/cli bench` to measure a production build with no test code.
-
-Measure in every rendering mode and preset, over the whole camera path, with repeats: [Testing your sketch](testing.md#check-every-rendering-mode) says how. [Measure](#measure) below gives each figure.
+Measure before you change anything, so you know which cost matters. Call `engine.measure(5)` for figures over a window, or run `bunx @null3d/cli bench` to measure a production build with no test code. Measure in every rendering mode and preset, over the whole camera path, with repeats: [Testing your sketch](testing.md#check-every-rendering-mode) says how. [Measure](#measure) below explains the frame rates and the GPU time, and links the rest.
 
 The figures here name the path and preset that each one measured. On a page that fell back to WebGL2 they mean nothing: that path runs different code at Medium at most. [Testing your sketch](testing.md#the-browser-and-the-gpu-path) says how a test browser draws WebGPU on the real GPU.
 
-## Where frame time goes
-
-```mermaid
-flowchart LR
-    subgraph sketch["Sketch worker"]
-        update["Your onUpdate"] --> steps["Engine steps:<br/>commands, transforms,<br/>batches, culling, recording"]
-    end
-    subgraph jobs["Job workers"]
-        parallel["Matrices, and culling<br/>on WebGL2, in parallel"]
-    end
-    subgraph render["Render worker"]
-        replay["Uploads and<br/>draw-list replay"]
-    end
-    steps --> parallel --> steps
-    steps --> replay --> gpu["GPU"]
-```
-
-A frame has three kinds of cost:
-
-| Cost | Where it runs | Grows with |
-| --- | --- | --- |
-| Your sketch code | The sketch worker | Your loops over objects |
-| The engine's own work | The sketch worker, the job workers and the render worker | Moving objects, uploads and draw lists |
-| GPU work | The GPU | Pixels, shaders and the instances drawn |
-
-The busiest thread sets the frame rate. In the default pipelined mode, the sketch worker computes one frame while the render worker draws the frame before it.
-
-This is how one frame of the S1 benchmark splits. S1 has 100,000 boxes, and its `onUpdate` moves every box in every frame. It ran in Chrome with WebGPU on a MacBook Pro:
-
-| Thread and step | CPU time per frame |
-| --- | --- |
-| Sketch worker: the sketch's update | 2.18 ms |
-| Sketch worker: the engine's steps | 0.14 ms |
-| Render worker | 0.16 ms |
-| 16 job workers, all together | 0.45 ms |
-
-The update calls `Math.sin` or `Math.cos` three times per box, about 20 nanoseconds per box. Make your own loops tight before you look at the engine.
-
-`bunx @null3d/cli bench` measures a production build, which leaves out the development checks. In such a build on the same Mac, S1's busiest thread took 1.90 ms per frame with WebGPU and 2.03 ms with WebGL2. The engine's own work on that thread was 0.16 ms and 0.23 ms.
-
-## The frame budget
-
-At 60 frames per second a frame has 16.7 ms, and at 120 frames per second it has 8.3 ms. The busiest thread must finish its work inside that time. Phones slow down as they heat up, so plan to use at most about 70% of the budget there.
-
-S1 used 2.3 ms of the busiest thread's time for 100,000 moving boxes. That leaves most of a 120 Hz frame for more sketch code.
-
-### Phones and tablets
-
-The benchmarks run S1 with 240,000 boxes on phones and tablets. These runs show how heat and the GPU change the frame rate:
-
-| Device, browser and GPU path | CPU time per frame, busiest thread | Frames per second |
-| --- | --- | --- |
-| Galaxy S24+, Chrome, WebGL2, cool | 13.3 ms | 57 |
-| Galaxy S24+, Chrome, WebGL2, warm | 22.1 to 22.8 ms | 30 |
-| iPad Pro, Safari, WebGPU | 15.5 ms | 28 |
-| iPad Pro, Safari, WebGL2 | 15.6 ms | 29 |
-
-On the Galaxy S24+, the same frame took about 70% longer once the phone was warm. The sketch's own update took most of each frame.
-
-The warm phone showed 30 frames per second, half the display's rate. In pipelined mode, a frame that takes a little longer than one refresh waits for the next one, as [Latency modes](../concepts/architecture.md#latency-modes) explains. Low-latency mode draws each frame in the sketch worker, right after its update. In another run on the warm phone, each frame took about 21 ms of CPU time.
-
-There low latency showed 40.4 frames per second, and pipelined mode 32.5.
-
-On the iPad the GPU sets the rate: it took about 28 ms per frame, longer than the CPU's 15.5 ms. [The presented rate, the completed rate and GPU time](#the-presented-rate-the-completed-rate-and-gpu-time) shows how to find the busier side.
-
-S1 tests the engine's limits with far more moving objects than an app needs. The S4 benchmark is closer to an app: a town of 5,000 still objects and 200 moving vehicles. It has textured standard materials, a sun that casts shadows, 16 point lights and fog. It runs at the preset that the engine picks for the device:
-
-| Device, browser and GPU path | CPU time per frame, busiest thread | Seconds at 60 frames per second |
-| --- | --- | --- |
-| Galaxy S24+, Chrome, WebGL2, 10 minutes | 4.3 ms | Every second |
-| iPad Pro, Safari, WebGPU | 0.18 ms | Every second |
-
-The engine kept the full render scale and every setting on both devices. On the iPad, low-latency mode held its target rate in only about half of its seconds, so keep the default pipelined mode there.
-
-### Quality presets
-
-The engine picks a [quality preset](../concepts/quality-presets.md) for each device when it starts. It picks Low on phones, Medium on tablets and High on computers. The GPU path can cap it lower. A warm tablet can run Medium below 60 frames per second, so name Low on tablets where a steady rate matters most ([Quality presets](../concepts/quality-presets.md#how-the-engine-chooses-a-preset)).
-
-When the page names no preset, the engine checks its choice after the first frame. It measures the frame rate of the scene that the setup built, and lowers the preset until one holds the target.
-
-The preset sets every quality setting, from the pixel ratio cap to the effects' sizes ([Quality preset tables](../concepts/quality-preset-tables.md#settings-of-each-preset)).
-
-WebGL2 draws the depth prepass on every preset, and no preset turns on occlusion culling there.
-
-The pixel ratio cap often decides GPU time on a phone, because the GPU shades each device pixel. Low caps the ratio at 1.5, which fills a quarter of the pixels of a phone screen at ratio 3.
-
-Measure at the presets that your users get. `engine.mode.preset` names the preset that runs, and the `?preset=low` switch fixes one for a test.
-
-When frames take too long during play, the frame-budget governor lowers the render scale, together with any budgets that the sketch registers. Then it lowers the detail, shadow and effect settings one step at a time ([Quality presets](../concepts/quality-presets.md#the-frame-budget-governor) lists the steps). It hides some of a slow scene's cost. To measure the scene's own cost, turn it off with `quality.set({ governor: false })`, so every run draws the same frames.
-
-## Put performance-sensitive work in Rust
-
-The engine's per-frame loops run in Rust, compiled to WebAssembly. Your TypeScript is an interface to them: it sets values, writes arrays and makes calls. A loop of your own in `onUpdate` runs in JavaScript. Rust has more headroom on work that grows with the scene.
-
-The loop runs as compiled code and crosses no JavaScript boundary for each object.
-
-So put per-object work, per-frame math over many objects, and any loop whose cost grows with the scene in Rust:
-
-- Use the engine call that covers the whole batch. Write an instance batch's arrays, and let the engine's transform, animation, culling and sorting steps run.
-- No engine call covers some loops. Build a Rust WebAssembly module for those, and run it on the job workers through `runTask` ([Tasks on the job workers](../api/tasks.md)).
-
-A task's answer arrives between frames. A loop that must affect the frame it runs in belongs in the engine's own calls, not in a task.
-
-Keep setup, wiring and page logic in TypeScript. They run once or rarely, so they leave the frame budget alone. The engine's calls that rebuild scene tables cost the frame they take effect in, so make them at setup ([Objects during play](#objects-during-play)).
-
-## Write per-frame code that allocates nothing
-
-Garbage collection pauses the thread that allocated the memory. The render worker runs no sketch code, so your garbage cannot delay drawing. It can still delay your next frame. These habits keep per-frame code free of new objects:
-
-- Read vectors by index. `const [x, y, z] = v` walks an iterator for each read, so write `const x = v[0]` instead.
-- Write into arrays that you already have. `axis.set([0, 1, 0])` builds a new array on every call, so set the three elements one at a time.
-- Build lookup tables once, outside the functions that run every frame.
-- Compute a vector's length with `Math.sqrt(x * x + y * y + z * z)`. `Math.hypot` is slower in hot code.
-- Keep reused arrays at their size. Setting `length = 0` frees an array's storage, so the next write allocates it again.
-- Do not wrap a browser promise in an `async` function every frame. Each call makes a promise of its own.
-- Keep closures out of functions that run every frame, even in a branch that rarely runs. Until the browser optimizes the function, the variables a closure captures are allocated on every call. Move such a branch into a function of its own.
-- A light's, the camera's, a line's and the background's setters write their numbers into the engine's memory. They allocate nothing, a color included. Call them from a small function of their own, as a game's update does. A line material's `set` allocates nothing too.
-- A material's `set` is for setup: it reads its numbers from an options object, and the browser boxes a read where it cannot keep the fields unboxed.
-- Change a value that a frame changes with `material.setUniform(name, value)`, which takes the value itself. Change a camera's pose with `camera.setPose(position, rotation)` from arrays that you keep outside the frame function.
-
-```ts
-const offset = new Float32Array(3);
-
-// Runs every frame: no new arrays and no options objects.
-function updateGlow(material, time, boxes, count) {
-  material.setUniform('glow', Math.sin(time) * 0.5 + 0.5);
-  offset[0] = 0.01;
-  offset[1] = 0.02;
-  offset[2] = 0.03;
-  for (let i = 0; i < count; i += 1) {
-    boxes[i * 3] += offset[0];
-    boxes[i * 3 + 1] += offset[1];
-    boxes[i * 3 + 2] += offset[2];
-  }
-}
-```
-
-<details>
-<summary>Technical details: why some calls allocate in hot code</summary>
-
-The browser inlines a setter that a small function calls, and a fraction that it does not inline becomes an object. `material.set` reads its numbers from an options object, and the browser boxes a read that it cannot keep in a field unbox.
-
-</details>
-
-Decimal numbers are a special case. Until the browser optimizes a function, the numbers it computes are stored as small objects. Code that runs once per frame gets optimized only after thousands of frames, so judge allocation after about 30 seconds of play. The [vertex updates demo](https://github.com/null3d-engine/null3d/tree/main/examples/vertex-updates) rewrites its pool's arrays every frame and passes them to `mesh.updateVertices`, which allocates nothing.
-
-## Objects during play
-
-The engine keeps each scene's draw tables and every object's matrix on the GPU, and on WebGPU a draw bundle too. Some calls change the tables, and a frame with such a change rebuilds them. It uploads every matrix, and on WebGPU it records the bundle again. At 100,000 instances that is 4.8 MB in one frame.
-
-Other calls upload only what they changed. `measure` counts the rebuilding frames in `rebuilds`, which stays at zero in steady play.
-
-| Call | Cost in the frame it takes effect |
-| --- | --- |
-| `setPosition`, `setRotation`, `setScale`, the other transform setters, and writes to a batch's arrays | The changed matrices |
-| `setVisible` | The matrix and 4-byte draw entry of the object and of each object under it |
-| `setActiveCount` | The 4-byte draw entry of each row that starts or stops drawing |
-| `setLayers` | No rebuild: each view tests the new mask from the next frame |
-| `setOccluder` | On a mesh, no rebuild: the camera's blockers change from the next frame. On an instance batch, a rebuild |
-| `setRenderOrder` | Nothing |
-| `material.set` | The material's row of 592 bytes, and a custom material's row of the same 592 bytes. Changes to several materials in one frame upload every row from the first to the last |
-| Creating or destroying an instance batch, or an object of any kind, lights included | A rebuild, and engine memory can grow in the next frame |
-| `setMaterial`, `setMesh`, `setParent`, `setDynamic`, `setBounds` and `setFrustumCulled`, on a mesh | A rebuild |
-| A batch's `setFrustumCulled` | The bound of every row, and no rebuild |
-| `scene.overrideMaterial`, set or cleared | A rebuild. Every mesh of the main pass then shares the override's buckets, so the draw calls fall |
-| `setCastShadows` and `setReceiveShadows`, on meshes and on lights | A rebuild |
-| `setLevelBias`, which changes the bucket that the object draws from | A rebuild |
-| `setDrawRange`, on a mesh or an instance batch, and a batch's `setBoundingRadius` | A rebuild |
-| `setOutlined`, and `post.set` with `outline` turned on or off | A rebuild |
-| `texture.update()` with an image of another size, and `texture.destroy()` | A rebuild |
-| A new [debug view](../api/debug.md#debug-views), in development builds | A rebuild |
-| `setMorphWeight` | The object's weights. On WebGPU, the skinning pass morphs the mesh again |
-| `post.set` that turns bloom or ambient occlusion on or off, and `post.addEffect` or `post.removeEffect` | New passes. The scene keeps drawing without the new pass until its pipelines are built, so the effect shows a few frames later |
-| `render.addPass`, `render.removePass` | New passes, and the pass's texture |
-| `render.setPassEnabled`, `post.setEffectUniform`, `scene.setBackground` and `scene.setEnvironment` | Nothing: they change values that the GPU reads. The first background of each kind builds one pipeline |
-
-An object's setter that rebuilds does so even when the value does not change. An instance batch's `setCastShadows`, `setReceiveShadows` and `setOccluder` rebuild only when the value changes.
-
-These habits keep play free of rebuilds:
-
-- Create every object, batch, mesh and material a level needs during setup or behind a loading screen. The engine sizes its memory for the scene it holds, so one created during play makes engine memory grow in the next frame.
-- The scene's object tables start with room for 1,023 objects, and double when the scene is three quarters full. A growth copies the tables. From 16,383 to 32,767 objects, it took 1 ms in Chrome on a MacBook Pro. It took 2.4 to 5.3 ms on a Galaxy S25 and a Pixel 9. For a large scene, give `createEngine` the `expectedObjects` option, so the tables start at their size ([Engine](../api/engine.md#options)).
-- Hide and show objects with `setVisible` instead of destroying and creating them.
-- Pool short-lived things, such as bullets and particles, in an instance batch sized for the most rows it will ever need. Show fewer with `setActiveCount`, and keep the live rows at the front of the arrays.
-- For a look that changes often, such as a highlight, keep two objects and swap their visibility. Keep `setMaterial` and `setMesh` for rare changes.
-- Give bounds of your own with `setBounds` to few objects, and set them once: each call rebuilds the draw tables. On WebGPU, each object with bounds of its own takes a draw of its own. Objects that share a mesh and a material share one draw.
-- Give a threshold bias with `setLevelBias` to few objects too, such as a hero object. On WebGPU, each object with a bias of its own takes a draw of its own.
-- Every row of a batch counts toward the scene's limit of objects and instance rows, active or not. On WebGPU every device draws 2,097,152. On WebGL2 the limit follows the largest texture the device allows. It is 1,048,576 at 2,048 pixels, the least that WebGL2 allows. For the device the page runs on, `engine.capabilities.maxInstances` gives the limit (E1501).
-
-  The places in the scene's object tables count toward it too, so batches hold at most the limit less those places. Engine memory holds about 5 million rows (E1109). So size each batch for the rows it uses.
-- Check with `measure`. A `rebuilds` count above zero during play points to one of the calls whose cost is a rebuild in the table. New passes show in `pipelines`, not in `rebuilds`.
-
-The [factory comparison](https://github.com/null3d-engine/null3d/tree/main/examples/compare/factory) changes its robot arms during play, in both engines.
-
-## How the engine batches, builds pipelines and times frames
-
-Performance advice written for other engines often assumes things that do not hold here. These are null3D's answers to the questions that such advice depends on.
-
-### What makes the GPU build a pipeline?
-
-The material's kind, standard, unlit or custom, and the [options that it fixes](../api/materials.md#options-fixed-at-creation) when you create it, apart from `flatShading` and `fog`. Each custom material's WGSL is a shader of its own.
-
-The mesh's vertex format, and the pass's color format, depth format and sample count.
-
-Other material values never do: materials are rows in one shared table. So a thousand standard materials in different colors share one pipeline for each vertex format. Tone mapping and exposure are values the shaders read, so changing them builds nothing. Shadow passes and the depth prepass build depth-only pipelines of their own.
-
-### When are pipelines built?
-
-In the background, from the first frame that draws a shading model with a vertex format, and again after the browser replaces the GPU. The first frame waits for its pipelines, and so does the first frame after `quality.setPreset`. After that, an object whose pipeline is still building draws nothing until it is built. `scene.warmUp()` resolves once every pipeline is built.
-
-`measure` counts builds in `pipelines`, and the draws that a building pipeline kept from drawing in `skippedDraws`.
-
-The engine's own passes build for the first frame only what it draws with. Their other pipelines build in the background once the first frame shows, as [A fast start](start-time.md#pipelines-on-phones) lists.
-
-### What does the engine batch by itself?
-
-Every object and instance row with the same shading model, mesh and material goes into one bucket, which one draw call draws. Separate objects from `createMesh` batch the same way as the rows of an instance batch.
-
-<details>
-<summary>Technical details: direct and indirect draws</summary>
-
-On WebGPU the draw is indirect. On an Apple GPU in Safari, or in any browser on iPhone and iPad, a start-up measurement can find direct draws clearly faster, and the engine then draws directly. `engine.capabilities.directDraws` says which path the engine took, and `engine.capabilities.drawPath` says why. A mesh over 65,535 vertices takes one draw per part, unless it draws its cluster patches, which take one draw.
-
-</details>
-
-### Which passes walk the scene?
-
-- Culling, on the GPU on WebGPU and by the job workers on WebGL2.
-- The opaque pass.
-- A shadow pass for each cascade and shadow tile that draws.
-- Each scene pass.
-- The depth prepass when it is on, for the opaque objects only.
-- The two outline mask draws.
-- The occluder draw and second culling pass of GPU occlusion culling.
-- The transparent pass.
-- The final tone-map pass on the HDR path.
-
-On WebGPU, a culling pass on the GPU tests each object and row against the view, and the opaque pass replays a draw bundle. The engine records the bundle again only when the scene's structure changes. On a device that draws the direct path, the job workers cull on the CPU as they do on WebGL2. On WebGL2 the job workers cull on the CPU, and the opaque pass draws the objects in view.
-
-On both paths, culling first skips the still objects of grid cells out of view: [Large worlds](#large-worlds). [Architecture](../concepts/architecture.md#the-passes-of-a-frame) lists every pass.
-
-### Does the engine know when the GPU finished a frame?
-
-Yes, for every frame. It listens to the WebGPU queue, or checks a WebGL2 fence, and blocks no thread. `measure` reports `completedFps` and `gpuLatencyMs`. Sketch code never waits for the GPU.
-
-### How many frames can wait on the GPU?
-
-Two. While two frames are unfinished, the thread that draws takes no new frame, and the sketch worker waits for it. Without that limit, browsers let from 4 to more than 80 frames queue when the GPU falls behind, and each adds a frame of input lag.
-
-### What must stay the same for the engine to reuse its work?
-
-The scene's structure. A static object costs nothing until a setter changes it. The calls that rebuild the draw tables are listed in [Objects during play](#objects-during-play).
-
-So some common advice does not apply:
-
-- **Merge meshes to cut draw calls.** Objects that share a mesh and a material already share one draw. Merging different small static meshes still cuts the number of buckets.
-- **Share materials so objects share a shader.** Materials of one kind with the same fixed options already share a pipeline for each vertex format. Share materials anyway, because each mesh and material pair is its own bucket and draw.
-- **Compile shaders before the first frame.** The first frame waits for its pipelines. Wait for `engine.firstFrame` and `engine.texturesResident` before you remove the first loading screen. A later loading stage does need a warm-up, as [Loading screens and warm-up](loading-screens.md) shows.
-- **Turn off matrix updates for objects that do not move.** Objects are static by default, and a static object costs nothing per frame.
-- **Mark a changed object for update.** Setters mark the change themselves.
-- **Track GPU completion in your own code.** `measure` reports it.
-- **Limit the frames that wait on the GPU.** The engine holds them to two.
-
-## Moving objects cost uploads
-
-Each dynamic instance uploads its 48-byte world matrix in every frame, so 100,000 moving boxes upload 4.8 MB per frame. A static batch uploads its matrices once and then nothing. The S1-static benchmark draws the same 100,000 boxes standing still. It uploads no matrices per frame.
-
-In a production build in Chrome on a MacBook Pro, its busiest thread took 0.07 ms per frame with WebGPU and 0.05 ms with WebGL2.
-
-S1-static is the one benchmark scene that three.js wins. Any WebGPU frame in Chrome costs about 0.075 ms of CPU time, even an empty one, and three.js's WebGL renderer draws the still boxes in about 0.07 ms. [Porting from three.js](../porting/threejs-overview.md) has the full comparison.
-
-On WebGL2 the job workers cull, so a frame whose view changed also uploads its list of visible objects, at 4 bytes per entry. Each visible object or instance row is one entry, and so is each visible group of 64 rows in a static batch. The `visibleEntries` figure of `measure` counts them. Divide `uploadBytes` by it: when only the camera moves, the result is about 4 bytes.
-
-Mark objects and batches static when they rarely move, and call `markDirty` for the rows that you change. See [Static and dynamic objects](../concepts/static-dynamic.md).
-
-The render worker picks how each upload travels, so you do not need to. The [instancing demo](https://github.com/null3d-engine/null3d/tree/main/examples/instances) moves 100,000 columns this way, by rewriting their rows in every frame.
-
-<details>
-<summary>Technical details: how uploads travel</summary>
-
-Uploads from 64 KiB up to 4 MiB have two routes: the direct write call, and staging buffers that the browser keeps mapped. The render worker times both on the device and uses the faster one. In Chrome the staging buffers are 3 to 6 times faster. In Safari the direct call is faster at every size.
-
-</details>
-
-Textures upload in bands of rows, spread over frames. Each frame sends no more texel bytes than the preset's upload budget, from 2 MiB on Low to 16 MiB on Ultra. So loading many textures does not make one frame slow, but a large texture takes several frames to arrive. [Textures](../api/textures.md) covers the budget, and [Phones and tablets](phones.md) covers texture memory.
-
-## Crowds and large scenes
-
-Each frame's list of GPU commands grows with the scene, so no count of objects or draws stops a scene from drawing. The list grows in the first frame that needs more room and keeps that room, so later frames allocate nothing. A frame that cannot finish, for example when memory runs out, draws nothing. The canvas then keeps the last whole frame, and the error names the cause.
-
-Animated characters also cost skinning work and memory:
-
-- Both paths skin each character in the vertex shader of each pass that draws it, so shadows skin a character again. A crowd costs GPU time in proportion to the vertices that each pass draws. A character out of every view costs no skinning work. Copies that share a mesh and a material draw in one instanced draw, custom materials included.
-- On WebGPU, the skinning pass skins morphed characters once per frame instead, and each one draws on its own. It skips a character whose pose did not change since its last skin, such as one that stands still or whose clips are paused.
-- Each copy that the skinning pass skins keeps its own skinned vertices in GPU memory, even when copies share a mesh. A knight of the S5 benchmark takes 20 bytes per vertex, with normals in 8 bits per component. Count this memory against the preset's GPU memory on phones.
-- The skinning pass holds at most 1 GiB of skinned vertices on most devices. A crowd past it gets [E1501](../errors/E1501.md). [Limits of skinning](../api/animation.md#limits-of-skinning) lists every limit.
-- The job workers sample and blend each character's clips in every frame. Give a far character more frames between its updates with [`animator.setUpdateInterval`](../api/animation.md#crowds), and hold the ones near the camera at 1. The `farAnimationInterval` quality setting gives the interval for far characters, and the governor raises it when frames take too long.
-
-For a large crowd, use models with fewer vertices, give far characters a longer update interval, and draw fewer shadow cascades on phones. The [battle comparison](https://github.com/null3d-engine/null3d/tree/main/examples/compare/battle) draws a crowd of animated knights and mechs in both engines.
-
-## See-through objects
-
-Blended objects draw after the opaque ones, farthest first, and a run of neighbors that share a mesh and a material draws together. Many blended objects therefore cost many draws. A double-sided blended material draws twice, back faces first, so its near side always covers its far side. Solid double-sided materials draw once.
-
-The second draw costs about as much as the first. In the S2 benchmark with every box blended and double-sided, the transparent pass took 1.88 ms of GPU time on a Mac with one draw per box, and 4.09 ms with two. For flat surfaces, such as leaves and panes of glass, whose two faces never overlap on screen, set `forceSinglePass: true`. It saves the second draw: [Double-sided blended surfaces](../api/materials.md#double-sided-blended-surfaces).
-
-Masked and hashed materials need no sort and no second draw, and neither do materials with alpha to coverage.
-
-## Textures and memory
-
-Textures take most of a scene's GPU memory. Each preset gives textures a memory budget. When the scene's textures pass it, the engine drops the largest mip levels of the largest textures. It loads them again when room comes back.
-
-`quality.textureMemory` reports the bytes in use, the budget and the levels dropped ([Quality presets](../concepts/quality-presets.md#texture-memory)).
-
-- Load large textures from KTX2 files. The GPU keeps them compressed, at a quarter or an eighth of the memory of plain RGBA. `bunx @null3d/cli assets optimize` encodes them ([The asset pipeline](assets-pipeline.md)).
-- The engine keeps each transcoded KTX2 texture in its [cache of derived data](../api/assets.md#the-cache-of-derived-data), so a repeat visit skips the transcoder. On an iPad Pro, a repeat visit to the S6 benchmark's city, with its 120 textures, was ready 50% sooner. On phones in a device cloud it was ready about 6% sooner, because other start work takes most of their time.
-- Destroy the textures that the scene no longer shows.
-
-## Picking, labels, sprites and lines
-
-- Pointer events on objects cast one ray for each event, only while some object has a handler. A raycast tests only the triangles near the ray, through a tree over each mesh. The job workers build a mesh's tree on its first query. For large meshes, `assets optimize` stores the trees in the file, so their first query waits for no build ([Stored raycast trees](assets-pipeline.md#stored-raycast-trees)). The call `scene.raycastBatch` casts many rays at once on the job workers ([Raycasting](../api/raycast.md)).
-- Labels move their HTML elements only when they move by half a CSS pixel or more. The page reads every label before it writes any style. So the page runs no layout between them ([Labels](../api/ui.md)).
-- A sprite, point or line batch is one draw, whatever its size. Each sprite, point or segment costs about what an instance row costs, so the rules of [Moving objects cost uploads](#moving-objects-cost-uploads) apply to them too.
-- On WebGL2, the vertex shader of each pass morphs a morphed mesh again, and each object keeps only its largest weights: 8 on Low. On WebGPU, the skinning pass morphs each mesh once per frame.
-
-## Large worlds
-
-The engine divides space into [grid cells](../concepts/culling.md#grid-cells) 1,024 m wide. When a scene spreads over several cells, each view first tests each cell against its frustum. It then skips every still object of the cells out of view, and tests only the rest one by one. A still object is a static object whose parents are all static, or a row of a static instance batch.
-
-The S1-cells benchmark spreads S1-static's 100,000 boxes over 8 x 8 cells, 8 km on each side. Its camera flies low over them, so a few cells are in view. In Chrome on a MacBook Pro:
-
-- On WebGL2, cells cut the busiest thread's CPU time from 0.21 ms to 0.07 ms per frame. The list of visible objects fell from 1,517 entries to 79.
-- On WebGPU the GPU culls, so the CPU time stayed at 0.10 ms. The culling pass took 0.025 ms of GPU time with cells, and 0.039 ms without them.
-
-So in a large world, keep the objects that never move static, under static parents. A static object under a dynamic parent moves with it, so every view tests it. The `?cells=off` switch culls without cells, to compare. The [large world demo](https://github.com/null3d-engine/null3d/tree/main/examples/large-world) spreads static batches across several grid cells on a road 6,378 km from the origin.
-
-## Point and spot lights
-
-The engine lights each pixel with the point and spot lights of its cluster only, as [Lighting and environment](../concepts/lighting.md#clustered-forward-shading) explains. So a light costs GPU time only in the clusters that its range reaches:
-
-- A pixel's cost grows with the lights whose ranges reach its cluster. Give each light the shortest range that keeps its look, because a longer range reaches more clusters.
-- A light near the camera covers much of the screen, and its range reaches many clusters. Many large lights near the camera cost the most.
-- Each frame the engine lists the lights of each cluster. On WebGPU a compute pass does it on the GPU, and the CPU only uploads the light list. Its pipelines come with the first frame only when the scene holds a point, spot or area light. Otherwise they build once the first frame shows, and a light that comes in the first frames after it lights nothing until they are built. On WebGL2 the job workers do it on the CPU. There, a few hundred small lights take a fraction of a millisecond, on the sketch thread alone when the work is small.
-- A frame uploads its lights when the lights or the camera moved: 80 bytes for each light. On WebGL2 it also uploads the lists: 14 KB for the clusters, and 4 bytes for each light in each cluster. A still scene seen from a still camera uploads nothing.
-
-The camera lists up to 1,024 point and spot lights in a frame, the ones nearest to it, and up to 128 in each cluster.
-
-Rectangle and tube lights join the same clusters, and cost a pixel several times what a point light costs.
-
-- The quality preset's `areaLights` caps how many shade in a frame, the ones that give the camera the most light first. The caps are 4 on Low, 8 on Medium, 16 on High and 32 on Ultra.
-- A light that crosses the cap fades over 8 frames, and while it fades, it shades beside the lights that the cap keeps.
-- Give area lights short ranges, as for point lights.
-- A pixel whose cluster holds no area light pays nothing for them. A scene without area lights draws with shaders that leave their code out.
-
-<details>
-<summary>Technical details: what an area light costs</summary>
-
-Each area light takes two integrals over the light's outline, and the first area light of a pixel's cluster reads their tables. A light with an image adds two more reads.
-
-</details>
-
-The S3 benchmark lights 20,000 still boxes with 256 moving point lights. In Chrome on a MacBook Pro, the engine's own work took 0.07 ms per frame on WebGPU, where the GPU lists the lights. The compute pass that lists them took about 0.2 ms of GPU time. three.js's WebGL renderer cannot draw this scene on that Mac.
-
-Its shader for 256 point lights needs more uniforms than the GPU gives a fragment shader. The [area lights demo](https://github.com/null3d-engine/null3d/tree/main/examples/area-lights) lights a wet street with rectangle windows and tube-light neon. The [night town comparison](https://github.com/null3d-engine/null3d/tree/main/examples/compare/night-town) puts many lights in both engines.
-
-## Shadows
-
-Each shadow cascade that draws in a frame costs a pass over its casters, and its culling. The GPU culls on WebGPU, and the job workers on WebGL2. A tile of a spot or point light costs the same, but only in frames in which it draws again. Receivers read the shadow map several times per pixel.
-
-[What shadows cost](../concepts/shadows.md#what-shadows-cost) gives the figures.
-
-- Mark only the objects whose shadows matter as casters, with `castShadows`.
-- Use fewer cascades, a shorter shadow distance, or a higher `farCascadeInterval`, so the far cascades draw less often.
-- Give shadows only to the spot and point lights that need them, and keep their ranges short. A moving caster near a point light draws the tiles of the cube faces that it touches, one to three of six.
-
-The governor lowers the far cascades' rate and the shadow filter when frames run long, after the render scale ([The frame-budget governor](../concepts/quality-presets.md#the-frame-budget-governor)).
-
-## Post effects and scene passes
-
-Each post effect adds full-screen work, which grows with the pixels drawn:
-
-- Bloom draws a chain of small passes. In the engine's effect cost test, it added about 0.8 ms of GPU time per frame at 1920 x 1080 on a MacBook Pro. A smaller base, as on Low, costs less, and saves the most on phones ([The post-processing chain](../concepts/post-processing.md#cost)).
-- Ambient occlusion adds the depth prepass and three passes at half size. In the engine's ambient occlusion scene on a MacBook Pro, it added 2.42 ms per frame, where three.js's `GTAOPass` added about 5.3 ms. Low and Medium leave it off.
-- Each custom effect that reads other pixels costs a full-screen pass. The engine joins the effects that read only their own pixel, and can fold the last into the final pass ([Custom passes](custom-passes.md#cost)).
-- A scene pass culls and draws the scene again, at the size of its texture. Keep the texture small, and give the pass a cadence with `render.setPassEvery` so it draws in some frames only. A pass that nothing shows costs nothing ([Render to a texture](custom-passes.md#drawing-less-often)).
-
-The [post effects demo](https://github.com/null3d-engine/null3d/tree/main/examples/post-effects) chains several effects in one neon alley. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) draws a scene pass into a monitor.
-
-## Occlusion culling
-
-Occlusion culling skips the objects that lie wholly behind others. Each GPU path does this work in its own place, so each costs something different.
-
-### Blockers on WebGL2
-
-On WebGL2, the `softwareOcclusion` option of `createEngine` turns occlusion culling on, and every preset leaves it off. Objects marked with `setOccluder(true)` or the `occluder` option then hide what lies wholly behind them, and the GPU skips it. The job workers draw the blockers into a small depth buffer each frame, so each blocker costs CPU time on them.
-
-Mark a few large, solid objects that hide many others, such as the buildings along a street. Where the job workers' time grows, keep the small ones from blocking with `setOccluder(false)`, or with `"occluder": false` in the mesh's extras ([Blockers](assets-pipeline.md#blockers)). Then compare `occludedEntries` with `visibleEntries` in `measure`, and the job workers' time with the `softwareOcclusion` setting on and off. [Culling](../concepts/culling.md#software-occlusion-culling-on-webgl2) explains the method and its limits.
-
-<details>
-<summary>Technical details: what a blocker costs</summary>
-
-A model from `assets optimize` blocks with every mesh that got a blocker, small props too. Each such blocker takes only a few dozen triangles, and the engine skips those under 2 pixels of the buffer.
-
-</details>
-
-### Occlusion culling on the GPU
-
-On WebGPU, occlusion culling runs on the GPU, in two phases for each camera, and High and Ultra turn it on for desktops. The GPU picks the large opaque objects that hide others itself. It adds a depth draw of those objects, a depth pyramid and a second culling pass.
-
-A check during play keeps these passes only while they hide at least a tenth of the objects in view and the GPU's frame gets no longer. `setOccluder(false)` keeps an object whose depth costs more than it hides out of the occluders. Compare `gpuMs` with `?occlusion=on` and `?occlusion=off` to see what it saves ([Culling](../concepts/culling.md#gpu-occlusion-culling-on-webgpu)).
-
-## The depth prepass
-
-With the depth prepass, the engine draws the depth of the opaque objects first. The opaque pass then shades each pixel once, for its nearest surface. It saves GPU time where objects hide many others and their shading costs much. It always costs a second pass over the vertices.
-
-![A small test scene in the overdraw view, brighter where surfaces overlap under a see-through box.](../images/guides/performance/overdraw-view.webp)
-
-The overdraw view.
-
-On WebGL2, every preset draws the prepass. On Apple GPUs, a depth prepass restores early rejection of hidden pixels in WebGL2. In the S4 benchmark on an iPad, the prepass took WebGL2 from 38 to 60 frames per second on Low. On Medium it went from 17 to 37.
-
-On Android phones it kept their frame rates. [Quality presets](../concepts/quality-presets.md#the-depth-prepass) gives the figures.
-
-On WebGPU, every preset leaves it off. In the S2 benchmark in Chrome on a MacBook Pro, the prepass raised WebGPU's GPU time per frame from 0.28 ms to 0.40 ms. It doubled the draw calls, from 101 to 201. S2's trees hide few others, and their shading is cheap.
-
-The `depthPrepass` option of `createEngine` replaces the preset's choice on either path. Measure your own scene with `?prepass=on` and `?prepass=off`, and compare `gpuMs`. `debug.view('overdraw')` shows where many surfaces cover one pixel, in development builds ([Debug drawing and stats](../api/debug.md)).
-
 ## Measure
 
-For a quick look while the scene runs, add `?stats` to the page's address, or call `debug.stats(true)` in the sketch. The overlay's header shows the frame rate. Its card shows each thread's CPU time and the GPU's time against the engine's target frame rate, with your code apart from the engine's work. It also shows memory, draw calls, triangles and objects drawn, and what holds the frame rate back ([Debug drawing and stats](../api/debug.md#stats-overlay-and-frame-figures)).
+For a quick look while the scene runs, add `?stats` to the page's address, or call `debug.stats(true)` in the sketch ([overlay.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/overlay.ts)). The overlay's header shows the frame rate. Its card shows each thread's CPU time and the GPU's time against the engine's target frame rate, with your code apart from the engine's work. It also shows memory, draw calls, triangles and objects drawn, and what holds the frame rate back ([Debug drawing and stats](../api/debug.md#stats-overlay-and-frame-figures)).
 
 While the card is open, the engine times one frame in eleven on the GPU, which costs a little GPU time. For figures that you compare between changes, measure.
 
-`engine.measure(seconds)` on the page records every frame for that many seconds and returns these figures. The [FrameMetrics type reference](../api/reference/debug.md#framemetrics) gives their types.
-
-<details>
-<summary>Technical details: every figure that engine.measure returns</summary>
-
-| Figure | What it is |
-| --- | --- |
-| `cpuMs` | CPU time per frame of the busiest thread, the thread that limits the frame rate |
-| `cpuMsAllThreads` | CPU time per frame summed over every thread, job workers included |
-| `threads` | Each thread's time per frame by name, such as `sketch-worker`, `render-worker` and `job-0`, with its steps |
-| `gpuMs` | GPU time per frame, on WebGPU with timestamp queries, and on WebGL2 with `EXT_disjoint_timer_query_webgl2`, as the whole frame. Null where the device has neither |
-| `gpuPassMs` | The parts of `gpuMs`: the copies before the first pass, each pass, and the time between passes |
-| `intervalMs` | Time between frames on the screen |
-| `presentedFps` and `completedFps` | Frames per second that the renderer presented, and that the GPU finished |
-| `updatedFps` and `updateErrors` | Frames per second whose sketch update ran to its end, and the frames whose update threw. A frame whose update threw still presents, so `presentedFps` hides it. `engine.onSketchError` receives the errors |
-| `perSecond` | The presented and completed frame rates of each whole second, which show when and for how long the rate fell in a long measurement |
-| `gpuLatencyMs` | Time from a frame's submit to the GPU finishing it |
-| `completionSignal` | How the engine learned that the GPU finished a frame: `queue` on WebGPU, `fence` on WebGL2 |
-| `refreshHz` | The display's refresh rate, as the engine measured it |
-| `mainThread` | Long tasks and input delay on the page's own thread, where the browser reports them (Chrome) |
-| `uploadBytes` and `drawCalls` | Bytes uploaded and draw calls made per frame |
-| `visibleEntries` | On WebGL2, the entries per frame in the list of visible objects. It is null on WebGPU, where the GPU culls |
-| `occludedEntries` | The entries per frame that occlusion culling hid after the frustum test. On WebGPU, the count of the newest frame that the GPU sent back, and 0 while the check keeps the passes off. Null where neither path culls occluded objects |
-| `rebuilds` | Frames whose structure change rebuilt the draw tables |
-| `gpuObjects` | GPU buffers, textures, views, samplers and bind groups that the engine made. Steady play makes none. A new render scale makes some only while a reflection pass draws: its texture, and the bind groups made again with it |
-| `pipelines` | GPU pipelines built, which can stall the frame they happen in |
-| `skippedDraws` | Draws skipped because their pipeline was still building, so their objects were missing from those frames |
-| `memory` | The engine's WebAssembly memory and the JavaScript heap |
-| `load` | The start's times in milliseconds: the GPU probe, the core's download and compile, `createEngine`, and the first frame's submit and finish. `load.drawingStart` gives when the thread that draws had its GPU device, its shader file and its renderer. It also gives the pipelines that the first frame built, and how long they took ([A fast start](start-time.md#measure-a-start)) |
-| `downloadBytes` | The size of the engine core's WebAssembly file as the page downloaded it |
-| `gpuLosses` | Times the browser took the GPU away and the engine carried on with a new device |
-| `lostRecords` | Frames that the figures miss, because the page read their records too late. It is 0 in a clean run |
-| `slow` | With `slowMs`, every frame whose interval broke it: the frame's index, the time it presented, the intervals before and after it, whether it is the window's first frame, and the frame's own GPU parts and thread times |
-
-</details>
+`engine.measure(seconds)` on the page records every frame for that many seconds and returns these figures ([metrics.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/metrics.ts)). The [FrameSummary reference](../api/reference/debug.md#framesummary) gives each frame's figures, such as the CPU and GPU times, the presented and completed rates, the rebuilds and the pipelines built. The [FrameMetrics reference](../api/reference/debug.md#framemetrics) adds the measurement's own: its length, memory, the start's `load` figures and the slow frames. The start's own figures are in [Measure a start](start-time.md#measure-a-start).
 
 The sketch worker's steps are `update`, `commands`, `transforms`, `batches`, `cull` and `record`, and the render worker's is `replay`. A thread's time less its `update` step is the engine's own work on that thread.
 
 `engine.measure(seconds, { slowMs: 50 })` reports each frame that breaks the ceiling, with the frame's own figures rather than an average over many frames. Each slow frame gives the pass that stalled rather than the passes of a nearby sampled frame: add `?gpu-samples=every` to the page's address, and the engine times every drawn frame instead of one in eleven. The timing costs the draw, so a rate taken with it is not the device's rate.
 
 <details>
-<summary>Technical details: how the slow-frame timing works</summary>
+<summary>Technical details: why the window's first frame is the scene's</summary>
 
 The measuring code itself loads before the window opens, so the window's first frame is the scene's own and not the engine's bookkeeping.
 
 </details>
 
-To measure your page with no code, run `bunx @null3d/cli bench` in your project's folder. It builds the project for production and opens the page in a headless browser with the `?bench` switch. That switch publishes the running engine as `window.__null3dEngine`. Then `bench` takes 5 fresh runs of 30 seconds, each after 5 seconds of warm-up.
-
-It prints the median and the spread of the figures above ([The `null3d` command](../cli/null3d.md#bench)).
+To measure your page with no code, run `bunx @null3d/cli bench` in your project's folder. It builds the project for production and opens the page in a headless browser with the `?bench` switch. That switch publishes the running engine as `window.__null3dEngine`. Then `bench` takes 5 fresh runs of 30 seconds, each after 5 seconds of warm-up. It prints the median and the spread of the figures that `engine.measure` returns ([The `null3d` command](../cli/null3d.md#bench)).
 
 Chrome adds shared memory, such as the engine's own, to each worker's heap figure. A render worker whose own heap is 1.4 MB can show as 52 MB. The `jsHeapNote` field says when the figures cover only the page.
 
@@ -574,11 +109,425 @@ When a scene comes too close:
 - Lower a terrain's finest level: one level finer costs about twice the ground's mesh memory.
 - Ask for a larger maximum with the [memory option](../api/engine.md#memory) of `createEngine`. It takes more of the page's address space, so do this last.
 
+## Where frame time goes
+
+```mermaid
+flowchart LR
+    subgraph sketch["Sketch worker"]
+        update["Your onUpdate"] --> steps["Engine steps:<br/>commands, transforms,<br/>batches, culling, recording"]
+    end
+    subgraph jobs["Job workers"]
+        parallel["Matrices, and culling<br/>on WebGL2, in parallel"]
+    end
+    subgraph render["Render worker"]
+        replay["Uploads and<br/>draw-list replay"]
+    end
+    steps --> parallel --> steps
+    steps --> replay --> gpu["GPU"]
+```
+
+A frame has three kinds of cost:
+
+| Cost | Where it runs | Grows with |
+| --- | --- | --- |
+| Your sketch code | The sketch worker | Your loops over objects |
+| The engine's own work | The sketch worker, the job workers and the render worker | Moving objects, uploads and draw lists |
+| GPU work | The GPU | Pixels, shaders and the instances drawn |
+
+The busiest thread sets the frame rate. In the default pipelined mode, the sketch worker computes one frame while the render worker draws the frame before it.
+
+This is how one frame of the S1 benchmark splits ([s1-sketch.ts](https://github.com/null3d-engine/null3d/blob/main/bench/pages/null3d/s1-sketch.ts)). S1 has 100,000 boxes, and its `onUpdate` moves every box in every frame. It ran in Chrome with WebGPU on a MacBook Pro:
+
+| Thread and step | CPU time per frame |
+| --- | --- |
+| Sketch worker: the sketch's update | 2.18 ms |
+| Sketch worker: the engine's steps | 0.14 ms |
+| Render worker | 0.16 ms |
+| 16 job workers, all together | 0.45 ms |
+
+The update calls `Math.sin` or `Math.cos` three times per box ([spec.ts](https://github.com/null3d-engine/null3d/blob/main/bench/scenes/spec.ts)), about 20 nanoseconds per box. Make your own loops tight before you look at the engine.
+
+`bunx @null3d/cli bench` measures a production build, which leaves out the development checks. In such a build on the same Mac, S1's busiest thread took 1.90 ms per frame with WebGPU and 2.03 ms with WebGL2. The engine's own work on that thread was 0.16 ms and 0.23 ms.
+
+## The frame budget
+
+At 60 frames per second a frame has 16.7 ms, and at 120 frames per second it has 8.3 ms. The busiest thread must finish its work inside that time. Phones slow down as they heat up, so plan to use at most about 70% of the budget there.
+
+S1 used 2.3 ms of the busiest thread's time for 100,000 moving boxes. That leaves most of a 120 Hz frame for more sketch code.
+
+### Phones and tablets
+
+The benchmarks run S1 with 240,000 boxes on phones and tablets. On the Galaxy S24+, the same frame took about 70% longer once the phone was warm, and the sketch's own update took most of each frame. On the iPad the GPU sets the rate: it took about 28 ms per frame, longer than the CPU's 15.5 ms.
+
+On the warm phone, low-latency mode drew more frames than pipelined mode: 40.4 against 32.5 frames per second. On the iPad, low-latency mode held its target rate in only about half of its seconds, so keep the default pipelined mode there.
+
+S1 tests the engine's limits with far more moving objects than an app needs. The S4 benchmark is closer to an app: a town of 5,000 still objects and 200 moving vehicles. It has textured standard materials, a sun that casts shadows, 16 point lights and fog. It runs at the preset that the engine picks for the device, and the engine kept the full render scale and every setting on both devices.
+
+<details>
+<summary>Technical details: the S1 and S4 runs on phones and tablets</summary>
+
+The S1 run, with 240,000 boxes:
+
+| Device, browser and GPU path | CPU time per frame, busiest thread | Frames per second |
+| --- | --- | --- |
+| Galaxy S24+, Chrome, WebGL2, cool | 13.3 ms | 57 |
+| Galaxy S24+, Chrome, WebGL2, warm | 22.1 to 22.8 ms | 30 |
+| iPad Pro, Safari, WebGPU | 15.5 ms | 28 |
+| iPad Pro, Safari, WebGL2 | 15.6 ms | 29 |
+
+The warm phone showed 30 frames per second, half the display's rate. In pipelined mode, a frame that takes a little longer than one refresh waits for the next one, as [Latency modes](../concepts/architecture.md#latency-modes) explains. Low-latency mode draws each frame in the sketch worker, right after its update. In another run on the warm phone, each frame took about 21 ms of CPU time.
+
+The S4 run:
+
+| Device, browser and GPU path | CPU time per frame, busiest thread | Seconds at 60 frames per second |
+| --- | --- | --- |
+| Galaxy S24+, Chrome, WebGL2, 10 minutes | 4.3 ms | Every second |
+| iPad Pro, Safari, WebGPU | 0.18 ms | Every second |
+
+[The presented rate, the completed rate and GPU time](#the-presented-rate-the-completed-rate-and-gpu-time) shows how to find the busier side.
+
+</details>
+
+### Quality presets
+
+The engine picks a [quality preset](../concepts/quality-presets.md) for each device when it starts ([chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts)). It picks Low on phones, Medium on tablets and High on computers. The GPU path can cap it lower. A warm tablet can run Medium below 60 frames per second, so name Low on tablets where a steady rate matters most ([Quality presets](../concepts/quality-presets.md#how-the-engine-chooses-a-preset)).
+
+When the page names no preset, the engine checks its choice after the first frame. It measures the frame rate of the scene that the setup built, and lowers the preset until one holds the target.
+
+The preset sets every quality setting, from the pixel ratio cap to the effects' sizes ([presets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts), [Quality preset tables](../concepts/quality-preset-tables.md#settings-of-each-preset)).
+
+WebGL2 draws the depth prepass on every preset, and no preset turns on occlusion culling there.
+
+The pixel ratio cap often decides GPU time on a phone, because the GPU shades each device pixel. Low caps the ratio at 1.5, which fills a quarter of the pixels of a phone screen at ratio 3.
+
+Measure at the presets that your users get. `engine.mode.preset` names the preset that runs, and the `?preset=low` switch fixes one for a test.
+
+When frames take too long during play, the frame-budget governor ([governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts)) lowers the render scale, together with any budgets that the sketch registers. Then it lowers the detail, shadow and effect settings one step at a time ([Quality presets](../concepts/quality-presets.md#the-frame-budget-governor) lists the steps). It hides some of a slow scene's cost. To measure the scene's own cost, turn it off with `quality.set({ governor: false })`, so every run draws the same frames.
+
+## Put performance-sensitive work in Rust
+
+The engine's per-frame loops run in Rust, compiled to WebAssembly. Your TypeScript is an interface to them: it sets values, writes arrays and makes calls. A loop of your own in `onUpdate` runs in JavaScript. Rust has more headroom on work that grows with the scene. The loop runs as compiled code and crosses no JavaScript boundary for each object.
+
+So put per-object work, per-frame math over many objects, and any loop whose cost grows with the scene in Rust:
+
+- Use the engine call that covers the whole batch. Write an instance batch's arrays, and let the engine's transform, animation, culling and sorting steps run.
+- No engine call covers some loops. Build a Rust WebAssembly module for those, and run it on the job workers through `runTask` ([Tasks on the job workers](../api/tasks.md)).
+
+A task's answer arrives between frames. A loop that must affect the frame it runs in belongs in the engine's own calls, not in a task.
+
+Keep setup, wiring and page logic in TypeScript. They run once or rarely, so they leave the frame budget alone. The engine's calls that rebuild scene tables cost the frame they take effect in, so make them at setup ([Objects during play](#objects-during-play)).
+
+## Write per-frame code that allocates nothing
+
+Garbage collection pauses the thread that allocated the memory. The render worker runs no sketch code, so your garbage cannot delay drawing. It can still delay your next frame. These habits keep per-frame code free of new objects:
+
+- Read vectors by index. `const [x, y, z] = v` walks an iterator for each read, so write `const x = v[0]` instead.
+- Write into arrays that you already have. `axis.set([0, 1, 0])` builds a new array on every call, so set the three elements one at a time.
+- Build lookup tables once, outside the functions that run every frame.
+- Compute a vector's length with `Math.sqrt(x * x + y * y + z * z)`. `Math.hypot` is slower in hot code.
+- Keep reused arrays at their size. Setting `length = 0` frees an array's storage, so the next write allocates it again.
+- Do not wrap a browser promise in an `async` function every frame. Each call makes a promise of its own.
+- Keep closures out of functions that run every frame, even in a branch that rarely runs. Until the browser optimizes the function, the variables a closure captures are allocated on every call. Move such a branch into a function of its own.
+- A light's, the camera's, a line's and the background's setters write their numbers into the engine's memory. They allocate nothing, a color included. Call them from a small function of their own, as a game's update does. A line material's `set` allocates nothing too.
+- A material's `set` is for setup: it reads its numbers from an options object, and the browser boxes a read where it cannot keep the fields unboxed.
+- Change a value that a frame changes with `material.setUniform(name, value)`, which takes the value itself. Change a camera's pose with `camera.setPose(position, rotation)` from arrays that you keep outside the frame function.
+
+```ts
+const offset = new Float32Array(3);
+
+// Runs every frame: no new arrays and no options objects.
+function updateGlow(material, time, boxes, count) {
+  material.setUniform('glow', Math.sin(time) * 0.5 + 0.5);
+  offset[0] = 0.01;
+  offset[1] = 0.02;
+  offset[2] = 0.03;
+  for (let i = 0; i < count; i += 1) {
+    boxes[i * 3] += offset[0];
+    boxes[i * 3 + 1] += offset[1];
+    boxes[i * 3 + 2] += offset[2];
+  }
+}
+```
+
+<details>
+<summary>Technical details: why some calls allocate in hot code</summary>
+
+The browser inlines a setter that a small function calls. A setter that the browser does not inline returns its decimal numbers as heap objects.
+
+</details>
+
+Decimal numbers are a special case. Until the browser optimizes a function, the numbers it computes are stored as small objects. Code that runs once per frame gets optimized only after thousands of frames, so judge allocation after about 30 seconds of play. The [vertex updates demo](https://github.com/null3d-engine/null3d/tree/main/examples/vertex-updates) rewrites its pool's arrays every frame and passes them to `mesh.updateVertices`, which allocates nothing.
+
+## Objects during play
+
+The engine keeps each scene's draw tables and every object's matrix on the GPU, and on WebGPU a draw bundle too. A draw bundle is a recorded list of a frame's draws, and a bucket is a group of objects that one draw call draws ([What does the engine batch by itself?](#what-does-the-engine-batch-by-itself)). Some calls change the tables, and a frame with such a change rebuilds them. It uploads every matrix, and on WebGPU it records the bundle again. At 100,000 instances that is 4.8 MB in one frame. Other calls upload only what they changed. `measure` counts the rebuilding frames in `rebuilds`, which stays at zero in steady play.
+
+| Call | Cost in the frame it takes effect |
+| --- | --- |
+| `setPosition`, `setRotation`, `setScale`, the other transform setters, and writes to a batch's arrays | The changed matrices |
+| `setVisible` | The matrix and 4-byte draw entry of the object and of each object under it |
+| `setActiveCount` | The 4-byte draw entry of each row that starts or stops drawing |
+| `setLayers` | No rebuild: each view tests the new mask from the next frame |
+| `setOccluder` | On a mesh, no rebuild: the camera's blockers change from the next frame. On an instance batch, a rebuild |
+| `setRenderOrder` | Nothing |
+| `material.set` | The material's row of 592 bytes, and a custom material's row of the same 592 bytes. Changes to several materials in one frame upload every row from the first to the last |
+| Creating or destroying an instance batch, or an object of any kind, lights included | A rebuild, and engine memory can grow in the next frame |
+| `setMaterial`, `setMesh`, `setParent`, `setDynamic`, `setBounds` and `setFrustumCulled`, on a mesh | A rebuild |
+| A batch's `setFrustumCulled` | The bound of every row, and no rebuild |
+| `scene.overrideMaterial`, set or cleared | A rebuild. Every mesh of the main pass then shares the override's buckets, so the draw calls fall |
+| `setCastShadows` and `setReceiveShadows`, on meshes and on lights | A rebuild |
+| `setLevelBias`, which changes the bucket that the object draws from | A rebuild |
+| `setDrawRange`, on a mesh or an instance batch, and a batch's `setBoundingRadius` | A rebuild |
+| `setOutlined`, and `post.set` with `outline` turned on or off | A rebuild |
+| `texture.update()` with an image of another size, and `texture.destroy()` | A rebuild |
+| A new [debug view](../api/debug.md#debug-views), in development builds | A rebuild |
+| `setMorphWeight` | The object's weights. On WebGPU, the skinning pass morphs the mesh again |
+| `post.set` that turns bloom or ambient occlusion on or off, and `post.addEffect` or `post.removeEffect` | New passes. The scene keeps drawing without the new pass until its pipelines are built, so the effect shows a few frames later |
+| `render.addPass`, `render.removePass` | New passes, and the pass's texture |
+| `render.setPassEnabled`, `post.setEffectUniform`, `scene.setBackground` and `scene.setEnvironment` | Nothing: they change values that the GPU reads. The first background of each kind builds one pipeline |
+
+An object's setter that rebuilds does so even when the value does not change. An instance batch's `setCastShadows`, `setReceiveShadows` and `setOccluder` rebuild only when the value changes.
+
+These habits keep play free of rebuilds:
+
+- Create every object, batch, mesh and material a level needs during setup or behind a loading screen. The engine sizes its memory for the scene it holds, so one created during play makes engine memory grow in the next frame.
+- The scene's object tables ([scene.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/scene.rs)) start with room for 1,023 objects, and double when the scene is three quarters full. A small start saves memory for a scene that does not need more ([Limits](../api/scene.md#limits)). A growth copies the tables. From 16,383 to 32,767 objects, it took 1 ms in Chrome on a MacBook Pro. It took 2.4 to 5.3 ms on a Galaxy S25 and a Pixel 9. For a large scene, give `createEngine` the `expectedObjects` option, so the tables start at their size ([Engine](../api/engine.md#options)).
+- Hide and show objects with `setVisible` instead of destroying and creating them.
+- Pool short-lived things, such as bullets and particles, in an instance batch sized for the most rows it will ever need. Show fewer with `setActiveCount`, and keep the live rows at the front of the arrays.
+- For a look that changes often, such as a highlight, keep two objects and swap their visibility. Keep `setMaterial` and `setMesh` for rare changes.
+- Give bounds of your own with `setBounds` to few objects, and set them once: each call rebuilds the draw tables. On WebGPU, each object with bounds of its own takes a draw of its own. Objects that share a mesh and a material share one draw.
+- Give a threshold bias with `setLevelBias` to few objects too, such as a hero object. On WebGPU, each object with a bias of its own takes a draw of its own.
+- Every row of a batch counts toward the scene's limit of objects and instance rows, active or not. On WebGPU every device draws 2,097,152. On WebGL2 the limit follows the largest texture the device allows. It is 1,048,576 at 2,048 pixels, the least that WebGL2 allows. For the device the page runs on, `engine.capabilities.maxInstances` gives the limit (E1501).
+
+  The places in the scene's object tables count toward it too, so batches hold at most the limit less those places. Engine memory holds about 5 million rows (E1109). So size each batch for the rows it uses.
+- Check with `measure`. A `rebuilds` count above zero during play points to one of the calls whose cost is a rebuild in the table. New passes show in `pipelines`, not in `rebuilds`.
+
+The [factory comparison](https://github.com/null3d-engine/null3d/tree/main/examples/compare/factory) changes its robot arms during play, in both engines.
+
+## How the engine batches, builds pipelines and times frames
+
+Performance advice written for other engines often assumes things that do not hold here. These are null3D's answers to the questions that such advice depends on.
+
+### What makes the GPU build a pipeline?
+
+The material's kind, standard, unlit or custom, and the [options that it fixes](../api/materials.md#options-fixed-at-creation) when you create it, apart from `flatShading` and `fog`. Each custom material's WGSL is a shader of its own.
+
+The mesh's vertex format, and the pass's color format, depth format and sample count.
+
+Other material values never do: materials are rows in one shared table. So a thousand standard materials in different colors share one pipeline for each vertex format. Tone mapping and exposure are values the shaders read, so changing them builds nothing. Shadow passes and the depth prepass build depth-only pipelines of their own ([pipelines.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/pipelines.rs)).
+
+### When are pipelines built?
+
+In the background, from the first frame that draws a shading model with a vertex format, and again after the browser replaces the GPU. The first frame waits for its pipelines, and so does the first frame after `quality.setPreset`. After that, an object whose pipeline is still building draws nothing until it is built. `scene.warmUp()` resolves once every pipeline is built. `measure` counts builds in `pipelines`, and the draws that a building pipeline kept from drawing in `skippedDraws`.
+
+The engine's own passes build for the first frame only what it draws with. Their other pipelines build in the background once the first frame shows, as [A fast start](start-time.md#pipelines-on-phones) lists.
+
+### What does the engine batch by itself?
+
+Every object and instance row with the same shading model, mesh and material goes into one bucket, which one draw call draws. Separate objects from `createMesh` batch the same way as the rows of an instance batch.
+
+<details>
+<summary>Technical details: direct and indirect draws</summary>
+
+On WebGPU the draw is indirect ([direct.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/gpu_driven/direct.rs)). On an Apple GPU in Safari, or in any browser on iPhone and iPad, a start-up measurement ([draw-path-probe.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/webgpu/draw-path-probe.ts)) can find direct draws clearly faster, and the engine then draws directly. `engine.capabilities.directDraws` says which path the engine took, and `engine.capabilities.drawPath` says why. A mesh over 65,535 vertices takes one draw per part, unless it draws its cluster patches, which take one draw.
+
+</details>
+
+### Which passes walk the scene?
+
+- Culling, on the GPU on WebGPU and by the job workers on WebGL2.
+- The opaque pass.
+- A shadow pass for each cascade and shadow tile that draws.
+- Each scene pass.
+- The depth prepass when it is on, for the opaque objects only.
+- The two outline mask draws.
+- The occluder draw and second culling pass of GPU occlusion culling.
+- The transparent pass.
+- The final tone-map pass on the HDR path.
+
+On WebGPU, a culling pass on the GPU tests each object and row against the view, and the opaque pass replays a draw bundle. The engine records the bundle again only when the scene's structure changes. On a device that draws the direct path, the job workers cull on the CPU as they do on WebGL2. On WebGL2 the job workers cull on the CPU, and the opaque pass draws the objects in view.
+
+On both paths, culling first skips the still objects of grid cells out of view: [Large worlds](#large-worlds). [Architecture](../concepts/architecture.md#the-passes-of-a-frame) lists every pass.
+
+### Does the engine know when the GPU finished a frame?
+
+Yes, for every frame. It listens to the WebGPU queue, or checks a WebGL2 fence, and blocks no thread ([completion.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/completion.ts)). `measure` reports `completedFps` and `gpuLatencyMs`. Sketch code never waits for the GPU.
+
+### How many frames can wait on the GPU?
+
+Two ([loop.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/render/loop.ts)). While two frames are unfinished, the thread that draws takes no new frame, and the sketch worker waits for it. Without that limit, browsers let from 4 to more than 80 frames queue when the GPU falls behind, and each adds a frame of input lag.
+
+### What must stay the same for the engine to reuse its work?
+
+The scene's structure. A static object costs nothing until a setter changes it. The calls that rebuild the draw tables are listed in [Objects during play](#objects-during-play).
+
+### Advice from other engines that does not apply
+
+- **Merge meshes to cut draw calls.** Objects that share a mesh and a material already share one draw. Merging different small static meshes still cuts the number of buckets.
+- **Share materials so objects share a shader.** Materials of one kind with the same fixed options already share a pipeline for each vertex format. Share materials anyway, because each mesh and material pair is its own bucket and draw.
+- **Compile shaders before the first frame.** The first frame waits for its pipelines. Wait for `engine.firstFrame` and `engine.texturesResident` before you remove the first loading screen. A later loading stage does need a warm-up, as [Loading screens and warm-up](loading-screens.md) shows.
+- **Turn off matrix updates for objects that do not move.** Objects are static by default, and a static object costs nothing per frame.
+- **Mark a changed object for update.** Setters mark the change themselves.
+- **Track GPU completion in your own code.** `measure` reports it.
+- **Limit the frames that wait on the GPU.** The engine holds them to two.
+
+## Moving objects cost uploads
+
+Each dynamic instance uploads its 48-byte world matrix in every frame, so 100,000 moving boxes upload 4.8 MB per frame. A static batch uploads its matrices once and then nothing. The S1-static benchmark draws the same 100,000 boxes standing still. It uploads no matrices per frame. In a production build in Chrome on a MacBook Pro, its busiest thread took 0.07 ms per frame with WebGPU and 0.05 ms with WebGL2.
+
+S1-static is the one benchmark scene that three.js wins. Any WebGPU frame in Chrome costs about 0.075 ms of CPU time, even an empty one, and three.js's WebGL renderer draws the still boxes in about 0.07 ms. [Porting from three.js](../porting/threejs-overview.md) has the full comparison.
+
+On WebGL2 the job workers cull, so a frame whose view changed also uploads its list of visible objects, at 4 bytes per entry. Each visible object or instance row is one entry, and so is each visible group of 64 rows in a static batch. The `visibleEntries` figure of `measure` counts them. Divide `uploadBytes` by it: when only the camera moves, the result is about 4 bytes.
+
+Mark objects and batches static when they rarely move, and call `markDirty` for the rows that you change. See [Static and dynamic objects](../concepts/static-dynamic.md).
+
+The render worker picks how each upload travels, so you do not need to. The [instancing demo](https://github.com/null3d-engine/null3d/tree/main/examples/instances) moves 100,000 columns this way, by rewriting their rows in every frame.
+
+<details>
+<summary>Technical details: how uploads travel</summary>
+
+Uploads from 64 KiB up to 4 MiB have two routes: the direct write call, and staging buffers that the browser keeps mapped ([upload-routes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/webgpu/upload-routes.ts)). The render worker times both on the device and uses the faster one. In Chrome the staging buffers are 3 to 6 times faster. In Safari the direct call is faster at every size.
+
+</details>
+
+Textures upload in bands of rows, spread over frames. Each frame sends no more texel bytes than the preset's upload budget, from 2 MiB on Low to 16 MiB on Ultra. So loading many textures does not make one frame slow, but a large texture takes several frames to arrive. [Textures](../api/textures.md) covers the budget, and [Phones and tablets](phones.md) covers texture memory.
+
+## Crowds and large scenes
+
+Each frame's list of GPU commands grows with the scene, so no count of objects or draws stops a scene from drawing. The list grows in the first frame that needs more room and keeps that room, so later frames allocate nothing. A frame that cannot finish, for example when memory runs out, draws nothing. The canvas then keeps the last whole frame, and the error names the cause.
+
+Animated characters also cost skinning work and memory ([skinning.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/skinning.rs)):
+
+- Both paths skin each character in the vertex shader of each pass that draws it, so shadows skin a character again. A crowd costs GPU time in proportion to the vertices that each pass draws. A character out of every view costs no skinning work. Copies that share a mesh and a material draw in one instanced draw, custom materials included.
+- On WebGPU, the skinning pass skins morphed characters once per frame instead, and each one draws on its own. It skips a character whose pose did not change since its last skin, such as one that stands still or whose clips are paused.
+- Each copy that the skinning pass skins keeps its own skinned vertices in GPU memory, even when copies share a mesh. A knight of the S5 benchmark takes 20 bytes per vertex, with normals in 8 bits per component. Count this memory against the preset's GPU memory on phones.
+- The skinning pass holds at most 1 GiB of skinned vertices on most devices. A crowd past it gets [E1501](../errors/E1501.md). [Limits of skinning](../api/animation.md#limits-of-skinning) lists every limit.
+- The job workers sample and blend each character's clips in every frame. Give a far character more frames between its updates with [`animator.setUpdateInterval`](../api/animation.md#crowds), which saves the sampling and blending work on the frames it skips, and hold the ones near the camera at 1. The `farAnimationInterval` quality setting gives the interval for far characters, and the governor raises it when frames take too long.
+
+For a large crowd, use models with fewer vertices, give far characters a longer update interval, and draw fewer shadow cascades on phones. The [battle comparison](https://github.com/null3d-engine/null3d/tree/main/examples/compare/battle) draws a crowd of animated knights and mechs in both engines.
+
+## See-through objects
+
+Blended objects draw after the opaque ones, farthest first, and a run of neighbors that share a mesh and a material draws together. Many blended objects therefore cost many draws. A double-sided blended material draws twice, back faces first, so its near side always covers its far side. Solid double-sided materials draw once.
+
+The second draw costs about as much as the first. In the S2 benchmark with every box blended and double-sided, the transparent pass took 1.88 ms of GPU time on a Mac with one draw per box, and 4.09 ms with two. For flat surfaces, such as leaves and panes of glass, whose two faces never overlap on screen, set `forceSinglePass: true`. It saves the second draw: [Double-sided blended surfaces](../api/materials.md#double-sided-blended-surfaces). Masked and hashed materials need no sort and no second draw, and neither do materials with alpha to coverage.
+
+## Textures and memory
+
+Textures take most of a scene's GPU memory. Each preset gives textures a memory budget ([budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs)). When the scene's textures pass it, the engine drops the largest mip levels of the largest textures. It loads them again when room comes back. `quality.textureMemory` reports the bytes in use, the budget and the levels dropped ([Quality presets](../concepts/quality-presets.md#texture-memory)).
+
+- Load large textures from KTX2 files. The GPU keeps them compressed, at a quarter or an eighth of the memory of plain RGBA. `bunx @null3d/cli assets optimize` encodes them ([The asset pipeline](assets-pipeline.md)).
+- The engine keeps each transcoded KTX2 texture in its [cache of derived data](../api/assets.md#the-cache-of-derived-data), so a repeat visit skips the transcoder. On an iPad Pro, a repeat visit to the S6 benchmark's city, with its 120 textures, was ready 50% sooner. On phones in a device cloud it was ready about 6% sooner, because other start work takes most of their time.
+- Destroy the textures that the scene no longer shows.
+
+## Picking, labels, sprites and lines
+
+- Pointer events on objects cast one ray for each event, only while some object has a handler. A raycast tests only the triangles near the ray, through a tree over each mesh ([mod.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/bvh/mod.rs)). The job workers build a mesh's tree on its first query. For large meshes, `assets optimize` stores the trees in the file, so their first query waits for no build ([Stored raycast trees](assets-pipeline.md#stored-raycast-trees)). The call `scene.raycastBatch` casts many rays at once on the job workers ([Raycasting](../api/raycast.md)).
+- Labels move their HTML elements only when they move by half a CSS pixel or more. The page reads every label before it writes any style. So the page runs no layout between them ([Labels](../api/ui.md)).
+- A sprite, point or line batch is one draw, whatever its size. Each sprite, point or segment costs about what an instance row costs, so the rules of [Moving objects cost uploads](#moving-objects-cost-uploads) apply to them too.
+- On WebGL2, the vertex shader of each pass morphs a morphed mesh again, and each object keeps only its largest weights: 8 on Low. On WebGPU, the skinning pass morphs each mesh once per frame.
+
+## Large worlds
+
+The engine divides space into [grid cells](../concepts/culling.md#grid-cells) 1,024 m wide ([cells.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/cells.rs)). When a scene spreads over several cells, each view first tests each cell against its frustum. It then skips every still object of the cells out of view, and tests only the rest one by one. A still object is a static object whose parents are all static, or a row of a static instance batch.
+
+The S1-cells benchmark spreads S1-static's 100,000 boxes over 8 x 8 cells, 8 km on each side. Its camera flies low over them, so a few cells are in view. In Chrome on a MacBook Pro:
+
+- On WebGL2, cells cut the busiest thread's CPU time from 0.21 ms to 0.07 ms per frame. The list of visible objects fell from 1,517 entries to 79.
+- On WebGPU the GPU culls, so the CPU time stayed at 0.10 ms. The culling pass took 0.025 ms of GPU time with cells, and 0.039 ms without them.
+
+So in a large world, keep the objects that never move static, under static parents. A static object under a dynamic parent moves with it, so every view tests it. The `?cells=off` switch culls without cells, to compare. The [large world demo](https://github.com/null3d-engine/null3d/tree/main/examples/large-world) spreads static batches across several grid cells on a road 6,378 km from the origin.
+
+## Point and spot lights
+
+The engine lights each pixel with the point and spot lights of its cluster only, as [Lighting and environment](../concepts/lighting.md#clustered-forward-shading) explains ([light_grid.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/light_grid.rs)). So a light costs GPU time only in the clusters that its range reaches:
+
+- A pixel's cost grows with the lights whose ranges reach its cluster. Give each light the shortest range that keeps its look, because a longer range reaches more clusters.
+- A light near the camera covers much of the screen, and its range reaches many clusters. Many large lights near the camera cost the most.
+- Each frame the engine lists the lights of each cluster. On WebGPU a compute pass does it on the GPU, and the CPU only uploads the light list. Its pipelines come with the first frame only when the scene holds a point, spot or area light. Otherwise they build once the first frame shows, and a light that comes in the first frames after it lights nothing until they are built. On WebGL2 the job workers do it on the CPU. There, a few hundred small lights take a fraction of a millisecond, on the sketch thread alone when the work is small.
+- A frame uploads its lights when the lights or the camera moved: 80 bytes for each light. On WebGL2 it also uploads the lists: 14 KB for the clusters, and 4 bytes for each light in each cluster. A still scene seen from a still camera uploads nothing.
+
+The camera lists up to 1,024 point and spot lights in a frame, the ones nearest to it, and up to 128 in each cluster.
+
+Rectangle and tube lights join the same clusters, and cost a pixel several times what a point light costs ([area_shading.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/area_shading.rs)).
+
+- The quality preset's `areaLights` caps how many shade in a frame, the ones that give the camera the most light first. The caps are 4 on Low, 8 on Medium, 16 on High and 32 on Ultra.
+- A light that crosses the cap fades over 8 frames, and while it fades, it shades beside the lights that the cap keeps.
+- Give area lights short ranges, as for point lights.
+- A pixel whose cluster holds no area light pays nothing for them. A scene without area lights draws with shaders that leave their code out.
+
+<details>
+<summary>Technical details: what an area light costs</summary>
+
+Each area light takes two integrals over the light's outline, and the first area light of a pixel's cluster reads their tables. A light with an image adds two more reads.
+
+</details>
+
+The S3 benchmark lights 20,000 still boxes with 256 moving point lights. In Chrome on a MacBook Pro, the engine's own work took 0.07 ms per frame on WebGPU, where the GPU lists the lights. The compute pass that lists them took about 0.2 ms of GPU time. three.js's WebGL renderer cannot draw this scene on that Mac. Its shader for 256 point lights needs more uniforms than the GPU gives a fragment shader. The [area lights demo](https://github.com/null3d-engine/null3d/tree/main/examples/area-lights) lights a wet street with rectangle windows and tube-light neon. The [night town comparison](https://github.com/null3d-engine/null3d/tree/main/examples/compare/night-town) puts many lights in both engines.
+
+## Shadows
+
+Each shadow cascade that draws in a frame costs a pass over its casters, and its culling ([shadows.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/shadows.rs)). The GPU culls on WebGPU, and the job workers on WebGL2. A tile of a spot or point light costs the same, but only in frames in which it draws again. Receivers read the shadow map several times per pixel. [What shadows cost](../concepts/shadows.md#what-shadows-cost) gives the figures.
+
+- Mark only the objects whose shadows matter as casters, with `castShadows`.
+- Use fewer cascades, a shorter shadow distance, or a higher `farCascadeInterval`, so the far cascades draw less often.
+- Give shadows only to the spot and point lights that need them, and keep their ranges short. A moving caster near a point light draws the tiles of the cube faces that it touches, one to three of six.
+
+The governor lowers the far cascades' rate and the shadow filter when frames run long, after the render scale ([The frame-budget governor](../concepts/quality-presets.md#the-frame-budget-governor)).
+
+## Post effects and scene passes
+
+Each post effect adds full-screen work, which grows with the pixels drawn:
+
+- Bloom draws a chain of small passes. In the engine's effect cost test, it added about 0.8 ms of GPU time per frame at 1920 x 1080 on a MacBook Pro. A smaller base, as on Low, costs less, and saves the most on phones ([The post-processing chain](../concepts/post-processing.md#what-bloom-costs)).
+- Ambient occlusion adds the depth prepass and three passes at half size. In the engine's ambient occlusion scene on a MacBook Pro, it added 2.42 ms per frame, where three.js's `GTAOPass` added about 5.3 ms. Low and Medium leave it off.
+- Each custom effect that reads other pixels costs a full-screen pass. The engine joins the effects that read only their own pixel, and can fold the last into the final pass ([Custom passes](custom-passes.md#cost)).
+- A scene pass culls and draws the scene again, at the size of its texture. Keep the texture small, and give the pass a cadence with `render.setPassEvery` so it draws in some frames only. A pass that nothing shows costs nothing ([Render to a texture](custom-passes.md#drawing-less-often)).
+
+The [post effects demo](https://github.com/null3d-engine/null3d/tree/main/examples/post-effects) chains several effects in one neon alley. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) draws a scene pass into a monitor.
+
+## Occlusion culling
+
+Occlusion culling skips the objects that lie wholly behind others. Each GPU path does this work in its own place, so each costs something different.
+
+### Blockers on WebGL2
+
+On WebGL2, the `softwareOcclusion` option of `createEngine` turns occlusion culling on, and every preset leaves it off. Objects marked with `setOccluder(true)` or the `occluder` option then hide what lies wholly behind them, and the GPU skips it. The job workers draw the blockers into a small depth buffer each frame ([occlusion.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/occlusion.rs)), so each blocker costs CPU time on them.
+
+Mark a few large, solid objects that hide many others, such as the buildings along a street. Where the job workers' time grows, keep the small ones from blocking with `setOccluder(false)`, or with `"occluder": false` in the mesh's extras ([Blockers](assets-pipeline.md#blockers)). Then compare `occludedEntries` with `visibleEntries` in `measure`, and the job workers' time with the `softwareOcclusion` setting on and off. [Culling](../concepts/culling.md#software-occlusion-culling-on-webgl2) explains the method and its limits.
+
+<details>
+<summary>Technical details: what a blocker costs</summary>
+
+A model from `assets optimize` blocks with every mesh that got a blocker, small props too. Each such blocker takes only a few dozen triangles, and the engine skips those under 2 pixels of the buffer.
+
+</details>
+
+### Occlusion culling on the GPU
+
+On WebGPU, occlusion culling runs on the GPU, in two phases for each camera ([occlusion_check.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/gpu_driven/occlusion_check.rs)), and High and Ultra turn it on for desktops. The GPU picks the large opaque objects that hide others itself. It adds a depth draw of those objects, a depth pyramid and a second culling pass.
+
+A check during play keeps these passes only while they hide at least a tenth of the objects in view and the GPU's frame gets no longer. `setOccluder(false)` keeps an object whose depth costs more than it hides out of the occluders. Compare `gpuMs` with `?occlusion=on` and `?occlusion=off` to see what it saves ([Culling](../concepts/culling.md#gpu-occlusion-culling-on-webgpu)).
+
+## The depth prepass
+
+With the depth prepass, the engine draws the depth of the opaque objects first. The opaque pass then shades each pixel once, for its nearest surface. It saves GPU time where objects hide many others and their shading costs much. It always costs a second pass over the vertices.
+
+![A small test scene in the overdraw view, brighter where surfaces overlap under a see-through box.](../images/guides/performance/overdraw-view.webp)
+
+The overdraw view.
+
+On WebGL2, every preset draws the prepass. On Apple GPUs, a depth prepass restores early rejection of hidden pixels in WebGL2. In the S4 benchmark on an iPad, the prepass took WebGL2 from 38 to 60 frames per second on Low. On Medium it went from 17 to 37. On Android phones it kept their frame rates. [Quality presets](../concepts/quality-presets.md#the-depth-prepass) gives the figures.
+
+On WebGPU, every preset leaves it off. In the S2 benchmark in Chrome on a MacBook Pro, the prepass raised WebGPU's GPU time per frame from 0.28 ms to 0.40 ms. It doubled the draw calls, from 101 to 201. S2's trees hide few others, and their shading is cheap.
+
+The `depthPrepass` option of `createEngine` replaces the preset's choice on either path. Measure your own scene with `?prepass=on` and `?prepass=off`, and compare `gpuMs`. `debug.view('overdraw')` shows where many surfaces cover one pixel, in development builds ([Debug drawing and stats](../api/debug.md)).
+
 ## Browsers differ
 
 S1's busiest thread took 1.74 ms per frame in Safari, 2.32 ms in Chrome and 4.42 ms in Firefox on the same Mac. Most of that time was the same update code. Test your sketch in each browser that your audience uses.
 
-The engine starts one job worker for each logical core that the browser reports, less 2, and at least 1. Browsers report different numbers on the same device:
+The engine starts one job worker for each logical core that the browser reports, less 2, and at least 1 ([switches.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/switches.ts)). Browsers report different numbers on the same device:
 
 - Chrome and Firefox report every core: 18 on a MacBook Pro, so the engine starts 16 job workers there.
 - Safari reports at most 8 logical cores, so the engine starts 6 job workers there.

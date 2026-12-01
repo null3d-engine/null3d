@@ -30,7 +30,7 @@ export async function selectChunks(view: Int32Array): Promise<number[]> {
 }
 ```
 
-The Gaussian splats add-on uses a task like this to choose each chunk's splats, nearest first. The engine's transparent pass sorts the chosen rows itself, as it does for every blended draw, so a task chooses rows but does not sort them for drawing.
+The Gaussian splats add-on uses a task like this to choose each chunk's splats, nearest first. Its [select.ts](https://github.com/null3d-engine/null3d/blob/main/packages/splats/src/select.ts) holds the task object, and [select-task.ts](https://github.com/null3d-engine/null3d/blob/main/packages/splats/src/select-task.ts) the module. The engine's transparent pass sorts the chosen rows itself, as it does for every blended draw, so a task chooses rows but does not sort them for drawing.
 
 The module that the task's address names looks like this:
 
@@ -66,10 +66,6 @@ The engine copies an `ArrayBuffer` by default. To move one instead of copying it
 
 The engine imports the module once in each worker that runs the task, so the module keeps its state between tasks. Each WebAssembly file compiles once per page, and the engine sends the compiled module to the workers.
 
-The build bundles the module that the task names, so it may be TypeScript with its imports. A worker imports it as it does any module, and raw TypeScript would not parse there. The engine's Vite plugin emits the module as its own chunk for that reason.
-
-Throw a `TaskLoadError` when the module's code or WebAssembly cannot start. The engine then reports the failure at the load stage, whatever the task's input was.
-
 ## What the engine guarantees
 
 - **Off the sketch thread.** The task runs in a job worker, not in the thread that runs the sketch.
@@ -104,7 +100,7 @@ The promise rejects in four cases:
 | What failed | The rejection |
 | --- | --- |
 | The task's WebAssembly file does not download or compile | An engine error, such as E1406 or E1418 |
-| The task's module, or its WebAssembly, does not start | A `TaskFailure` with the stage `'load'` |
+| The task's module, or its WebAssembly, does not start | A `TaskFailure` with the stage `'load'`, whatever the task's input. A thrown `TaskLoadError` reports it |
 | The task's `run` throws | A `TaskFailure` with the stage `'run'`, and the error's message |
 | The engine stops before the answer arrives | A `TaskFailure` with the stage `'stopped'` |
 
@@ -112,15 +108,21 @@ A task that fails does not stop the engine, and a later task tries again. A modu
 
 ## The task's module in a build
 
-The address must name a module that the browser imports. With the engine's Vite plugin, a production build bundles the module that `new URL('./file.ts', import.meta.url)` names into a chunk of its own, with its imports. A development server compiles a TypeScript file on request.
+The address must name a module that the browser imports. With the engine's Vite plugin, a production build bundles the module that `new URL('./file.ts', import.meta.url)` names into a chunk of its own, with its imports.
+
+A worker imports it as it does any module, and raw TypeScript would not parse there. A development server compiles a TypeScript file on request.
 
 The plugin leaves a file under a package's `dist` folder as it is, so a published add-on ships its task already built. That file must run on its own: bundle anything that it imports, or keep it free of imports.
 
 ## Related pages
 
+- [Building an add-on](../guides/add-ons.md): the package rules and the check.
 - [Sketch API: defineSketch and the context](sketch.md): the callbacks, and where to queue a task.
 - [Architecture: threads and the frame](../concepts/architecture.md): the job workers and the pipelined frame.
 - [Hosting and cross-origin isolation](../getting-started/hosting.md): the headers that a page needs for shared memory and for the engine's threads.
+- [Gaussian splats](splats.md): a cloud whose chunks a task chooses.
+- [Terrain](terrain.md): the ground's quadtree and block build run as tasks.
+- [Wind](wind.md): the field's answers come from a task.
 
 ## API reference
 

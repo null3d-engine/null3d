@@ -21,7 +21,11 @@ flowchart LR
     copies["Many copies of a mesh,<br/>a far level of detail"] --> merge["mergeFarGeometry:<br/>one mesh per far grid cell"]
 ```
 
-A level of detail cuts the triangles but keeps one draw per object. An impostor goes further. A bake draws the object from many directions into atlases ahead of time. Far away, the object draws as one card that faces the eye. The card blends the three stored views nearest the camera, and the light falls on it from the normals the bake stored, so a card follows the scene's sun. Many cards draw in one instance batch. The [impostors demo](https://github.com/null3d-engine/null3d/tree/main/examples/impostors) draws a pine forest three ways by distance, with cards far out. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) draws its far trees as cards.
+A level of detail cuts the triangles but keeps one draw per object. An impostor goes further. A bake draws the object from many directions into atlases ahead of time.
+
+Far away, the object draws as one card that faces the eye. The card blends the three stored views nearest the camera. The light falls on it from the normals the bake stored, so a card follows the scene's sun. Many cards draw in one instance batch.
+
+The [impostors demo](https://github.com/null3d-engine/null3d/tree/main/examples/impostors) draws a pine forest three ways by distance. Level-of-detail meshes stand near, one merged mesh stands per grid cell in the middle, and cards baked from the pine stand far out. Press L there to draw the far band as meshes instead, and compare. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) draws its far trees as cards.
 
 <details>
 <summary>Technical details: how a card's turn and light follow its mesh</summary>
@@ -32,11 +36,9 @@ A card's turn about the world's up turns its views and its light by the same ang
 
 `@null3d/impostors` holds the cards and a second tool for far geometry. `mergeFarGeometry` writes many copies of a mesh into the arrays of one mesh. A whole grid cell of a forest or a skyline then draws in one draw.
 
-The demo "Impostors" in `examples/impostors` draws a pine forest three ways by distance. Level-of-detail meshes stand near, one merged mesh stands per grid cell in the middle, and cards baked from the pine stand far out. Press L there to draw the far band as meshes instead, and compare.
-
 ## Install
 
-The package is an add-on. Install it beside the engine, and import it where a sketch needs it.
+The package is an add-on. Install it beside the engine, and import it where a sketch needs it. Its source is [`packages/impostors`](https://github.com/null3d-engine/null3d/tree/main/packages/impostors).
 
 ```sh
 bun add @null3d/engine @null3d/impostors
@@ -79,13 +81,33 @@ export default defineSketch(async ({ scene, materials, geometry, assets }) => {
 });
 ```
 
+The options give the atlases, the cards and their look:
+
+| Option | What it gives | Default |
+| --- | --- | --- |
+| `color`, `surface` | The two atlases, with one cell for each view | Required |
+| `atlas` | The cells of the atlases, across and down | Required |
+| `positions` | Three world numbers for each card | Required |
+| `turn` | Each card's turn about the world's up, in radians | 0 |
+| `size` | The width and height of each card, in world units | The atlas's cells, one unit each |
+| `tint` | A color that multiplies every card's view | None |
+| `roughness`, `metalness` | How the cards light, as the standard material's options | The standard material's |
+| `alphaMode` | How a card uses its alpha | `mask` |
+| `alphaCutoff` | The alpha under which a masked card draws nothing | 0.5 |
+| `room` | How many times taller a view's picture is than a card's height | 1 |
+| `depth` | The object's depth along a view, which its stored depth spans | The card's width |
+| `layers` | The layers every card is on, as a 32-bit mask | 1, layer 0 |
+| `castShadows` | Whether the cards cast the sun's shadow | false |
+| `receiveShadows` | Whether other objects' shadows fall on the cards | false |
+| `castsStill` | Whether a card's caster stays still while the sun does | true |
+
 The cards need no per-frame call. The material reads the eye from the frame's camera, so a camera that flies through the forest changes what every card shows with nothing written on the CPU. That is also why the cards take world positions: the engine draws everything relative to the camera, so a forest far from the world's origin keeps the precision of 32-bit floats.
 
 The cards are a static batch. After you change cards' positions, sizes, turns or colors through `trees.batch`, call `trees.markDirty(start, count)` for those cards. The batch uploads them, and the next frame draws them where they now stand. A card's turn is the row's first value, in radians about the world's up.
 
 `trees.setViews(1)` draws each card from its nearest view alone. That reads each atlas once instead of three times, and it hops from view to view as the eye turns. The default, `setViews(3)`, blends the three nearest views. A field of cards far away saves its blend's cost with one view, where a seam between views shows little.
 
-The `depth` option is the object's depth along a view, in world units: the distance that the surface atlas's stored depth spans. A card that receives shadows reads that depth to place its shadow lookup at the surface it shows. The default is the card's width, which holds the object's widest horizontal reach.
+The `depth` option is the object's depth along a view, in world units: the distance that the surface atlas's stored depth spans. A card that receives shadows reads that depth to place its shadow lookup at the surface it shows.
 
 A card's light comes from the scene's lights, as a mesh's does. The surface atlas holds each view's normal, so the sun lights the side of the tree that it would light on the mesh. `roughness` and `metalness` set how the cards light, as the standard material's options do.
 
@@ -97,7 +119,7 @@ The cards cast a shadow only if you ask. Give the batch `castShadows: true` and 
 
 Card shadows from a caster-only batch.
 
-In the shadow pass each card turns toward the sun and cuts the crown's shape from its stored coverage. A batch with `receiveShadows: true` takes the shadows of other objects at the surface that the stored depth shows, not at its own plane, so a card does not darken itself. The default `castsStill` holds the caster still while the sun stands still, so the far shadow cascades stay cached. Pass `castsStill: false` when the scene turns cards from frame to frame, and their casters draw whenever their maps do.
+In the shadow pass each card turns toward the sun and cuts the crown's shape from its stored coverage. A batch with `receiveShadows: true` takes the shadows of other objects at the surface that the stored depth shows, not at its own plane, so a card does not darken itself. `castsStill` holds the caster still while the sun stands still, so the far shadow cascades stay cached. Pass `castsStill: false` when the scene turns cards from frame to frame, and their casters draw whenever their maps do.
 
 Cards receive shadow-map shadows only; contact shadows leave them out.
 
@@ -110,7 +132,7 @@ A card takes the shadow map's shadows alone: the contact shadows' march takes a 
 
 ## The atlas and its cells
 
-`octahedralAtlas(views)` gives the squarest grid that holds at least `views` views, as `{ columns, rows }`. The cells count from the top left, along each row and then down, as an image's rows do. The rows of the texture run from the bottom up, as `textures.fromData` reads them.
+`octahedralAtlas(views)` gives the squarest grid that holds at least `views` views, as `{ columns, rows }`. The cells count from the top left, along each row and then down, as an image's rows do. The rows of the texture run from the bottom up, as `textures.fromData` reads them. The package's [octahedral.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/octahedral.ts) holds these calls.
 
 `frameDirection(frame, atlas)` gives the direction a cell's view is drawn from. `impostorFrame(direction, atlas)` gives the cell a direction shows. A bake walks `frameDirection` over every frame. The cards pick their cells as `impostorFrame` does. The two agree on every cell, because they are inverses. `encodeOctahedral` and `decodeOctahedral` fold the directions onto one square.
 
@@ -122,6 +144,14 @@ The front half of the sphere fills the square's middle diamond, and the back hal
 </details>
 
 A bake needs the direction of each cell and one view per cell, looking from that direction at the object. `bakeImpostorAtlas` draws them all on the CPU, so every GPU path gets the same two atlases.
+
+## The surface atlas
+
+The second atlas holds what the card's light needs, in the cells of the first: red and green are the octahedral code of the point's normal, blue is the point's depth from the view's front, 0, to its back, 1, and alpha is its coverage. The normal lies in the object's own frame, so a turned copy lights correctly and the cell's own view does not enter it. The package's [surface.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/surface.ts) writes it.
+
+`encodeImpostorSurface(normal, depth, coverage, out)` writes those four bytes. `bakeImpostorAtlas` calls it for each texel of each cell. The card reads the depth to place its shadow lookup at the surface it shows. The bake also returns `depth`, the object's widest horizontal extent, which scales that stored depth.
+
+The demo's bake in [`examples/impostors/forest.ts`](https://github.com/null3d-engine/null3d/blob/main/examples/impostors/forest.ts) shows the whole loop.
 
 ## Bake the atlases
 
@@ -149,7 +179,7 @@ The bake's `room` is the factor between the two: the picture's height divided by
 
 ## Load a baked atlas
 
-A bake in the sketch costs time at each start. `bunx @null3d/cli assets impostor` runs the same bake ahead of time, on a glTF model. It writes a JSON file and the two atlases as PNG images ([the `null3d` command](../cli/null3d.md#assets)). `loadImpostorAtlas(assets, url)` loads the three files. It returns the two textures, the grid, and the card's `size`, `room` and `depth`. These are the fields that `createImpostors` takes from a bake:
+A bake in the sketch costs time at each start. `bunx @null3d/cli assets impostor` runs the same bake ahead of time, on a glTF model. It writes a JSON file and the two atlases as PNG images ([the `null3d` command](../cli/null3d.md#assets)). `loadImpostorAtlas(assets, url)` loads the three files, through the package's [load.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/load.ts) and [atlas-file.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/atlas-file.ts). It returns the two textures, the grid, and the card's `size`, `room` and `depth`. These are the fields that `createImpostors` takes from a bake:
 
 ```sh
 bunx @null3d/cli assets impostor models/pine.glb --out public/trees
@@ -196,15 +226,7 @@ The bake decides the result:
 ## Bake several views, not one side
 
 A card's picture is what the player sees of the object, so it should hold as many views as the
-card's apparent size needs. `bakeImpostorAtlas` draws the mesh from every cell of an octahedral
-grid; the cell's square of texels holds the color, and the surface atlas holds each texel's normal
-in the object's own frame with its depth and its coverage.
-
-`createImpostors` blends the three views
-nearest the eye and lights the blend from those normals, so a card turns with the camera and still
-catches the sun on the side the mesh would.
-
-Two numbers decide the picture:
+card's apparent size needs. Two numbers decide the picture:
 
 - **Views.** The grid's cells sit 53 degrees apart at worst on four by four, 42.5 on five by five,
   and 23 on ten by ten. More views smooth the blend as the eye turns; a far crown wants about five
@@ -282,14 +304,6 @@ The mesh and the card are different sources, so their dither phases differ. If b
 
 To draw every tree as its mesh again, call `trees.batch.setActiveCount(0)` and `meshes.setDrawRange(0, Infinity)`. `Infinity` as the far edge means no far edge. The demo's L key does this.
 
-## The surface atlas
-
-The second atlas holds what the card's light needs, in the cells of the first: red and green are the octahedral code of the point's normal, blue is the point's depth from the view's front, 0, to its back, 1, and alpha is its coverage. The normal lies in the object's own frame, so a turned copy lights correctly and the cell's own view does not enter it.
-
-`encodeImpostorSurface(normal, depth, coverage, out)` writes those four bytes. `bakeImpostorAtlas` calls it for each texel of each cell. The card reads the depth to place its shadow lookup at the surface it shows. The bake also returns `depth`, the object's widest horizontal extent, which scales that stored depth.
-
-The demo's bake in [`examples/impostors/forest.ts`](https://github.com/null3d-engine/null3d/blob/main/examples/impostors/forest.ts) shows the whole loop.
-
 ## Merged far geometry
 
 `mergeFarGeometry(parts)` writes copies of a mesh's arrays into the arrays of one mesh, each copy moved by its own transform. It returns `MeshArrays` for `geometry.fromArrays`. The package's [merge.ts](https://github.com/null3d-engine/null3d/blob/main/packages/impostors/src/merge.ts) holds it.
@@ -317,13 +331,20 @@ for (const group of farCellGroups(centers, 64)) {
 
 The merged arrays carry `levels: 'pieces'`, because a cell already draws each copy's coarsest level. So the engine plans no levels of its own for a cell's mesh. A cell of 32,768 triangles or more still sorts its triangles into pieces by space at its first draw, so the view leaves out the parts of the cell that lie outside it. Give the cell `{ ...merged, levels: true }` to plan levels for it anyway, or `levels: false` for neither.
 
-## Related pages
+## Costs and limits
 
-- [Levels of detail](../concepts/lod.md): the pieces and levels that a card stands in for.
-- [Geometry](geometry.md): `mergeFarGeometry` and `geometry.fromArrays`.
-- [Instances and batching](../concepts/instances.md): the batch that draws the cards.
-- [The `null3d` command](../cli/null3d.md#assets): the `assets impostor` bake.
-- [The impostors demo](https://github.com/null3d-engine/null3d/tree/main/examples/impostors): a forest of cards.
+- A card is one quad. The whole batch draws in one draw. Its material blends the three nearest views at each pixel, or one with `setViews(1)`.
+- A static batch needs no per-frame call. The material reads the eye from the frame's camera, so a camera that moves changes every card's picture with nothing written on the CPU.
+- A caster-only batch draws only in the light's pass, so it pays nothing in the camera's view.
+- Each object takes two atlases of `columns × texels` by `rows × texels` pixels, at four bytes a texel. The atlases grow with the square of the texels. The bake takes about a tenth to four tenths of a second a plant at the Island's grid.
+- A card that stands far away needs fewer texels and fewer views. Lower both for a phone's memory and its bake time.
+
+<details>
+<summary>Technical details: what a field of cards costs a frame</summary>
+
+The engine's impostor cost check times a field of 152 cards at 1,600 by 900 pixels on a MacBook Pro, at the High preset. It costs 1.02 ms a frame on WebGPU and its compatibility mode, and 1.34 ms on WebGL2.
+
+</details>
 
 ## API reference
 

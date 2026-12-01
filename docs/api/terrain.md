@@ -22,7 +22,7 @@ The `@null3d/terrain` package draws a height field as terrain. It divides the gr
 
 Every pixel takes its normal from a map baked over the whole ground, so a coarse block still shows the relief of the hills. One material blends up to four tiled color layers over every block by a splat map, and each layer's own height shows it through its neighbors where two layers meet.
 
-The package is built on the engine's public API. Its surface function ships compiled, so your build does not compile it, and the package needs no extra setup for it.
+The package is built on the engine's public API. Its source is [`packages/terrain`](https://github.com/null3d-engine/null3d/tree/main/packages/terrain). Its surface function ships compiled, so your build does not compile it, and the package needs no extra setup for it.
 
 ```sh
 bun add @null3d/terrain
@@ -37,10 +37,9 @@ const ground = (x: number, z: number) => 20 * Math.sin(x * 0.02) * Math.cos(z * 
 
 export default defineSketch((ctx) => {
   const { scene, textures } = ctx;
+  // A camera above the ground. The first-scene guide adds the light.
   const camera = scene.createPerspectiveCamera({ fov: 55, position: [0, 40, 120], target: [0, 0, 0] });
   scene.setActiveCamera(camera);
-  scene.createDirectionalLight({ direction: [-0.4, -1, -0.3], intensity: 3, castShadows: true });
-  scene.createAmbientLight({ intensity: 0.5 });
 
   const layers = terrainTextures(textures, { seed: 1 });
   const terrain = createTerrain(ctx, {
@@ -49,11 +48,8 @@ export default defineSketch((ctx) => {
     camera,
     layers: [
       { map: layers.grass, tile: 6, roughness: 1, heightFrom: 'alpha' },
-      { map: layers.soil, tile: 10, roughness: 1, heightFrom: 'alpha' },
       { map: layers.rock, tile: 7, roughness: 0.85, heightFrom: 'alpha' },
-      { map: layers.snow, tile: 12, roughness: 0.7, heightFrom: 'alpha' },
     ],
-    maxLevel: 6,
   });
 
   // Made once, outside onUpdate, so a frame allocates nothing.
@@ -73,11 +69,11 @@ Options out of range throw an `Error` at `createTerrain`, which carries no engin
 
 ## How it works
 
-`createTerrain` samples a height field once, into a flat array of heights. The height comes from a function of x and z, or from a `Float32Array` height map. A map holds `resolution` × `resolution` heights in meters (256 × 256 by default), row by row from the ground's −z edge. [`TerrainOptions`](reference/terrain.md#terrainoptions) lists every option and its default. Later reads, such as `heightAt`, interpolate between the four samples around the point.
+`createTerrain` samples a height field once, into a flat array of heights. The height comes from a function of x and z, or from a `Float32Array` height map. A map holds `resolution` × `resolution` heights in meters (256 × 256 by default), row by row from the ground's −z edge. Later reads, such as `heightAt`, interpolate between the four samples around the point.
 
 The terrain draws on WebGPU and on WebGL2.
 
-The ground is a quadtree. The root block covers the whole ground with a coarse grid. A block splits into four while one of its cells would show more screen error than the ground allows.
+The ground is a quadtree. The root block covers the whole ground with a coarse grid. A block splits into four while one of its cells would show more screen error than the ground allows. The selection and block build that ship are in [lib.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-terrain/src/lib.rs).
 
 The error is the size of that cell projected through the camera's field of view. A narrow view therefore keeps detail farther out. A camera high above the ground draws the ground under it coarser. The camera's distance to each block's own height box sets that projection too.
 
@@ -87,7 +83,7 @@ Each block is one mesh whose vertices carry the heights. The height field never 
 
 Every pixel lights from a normal map that `createTerrain` bakes from the height field's slopes. A far block covers ground in cells larger than the height samples, so its own vertices cannot show the small hills. The normal map keeps that relief at every distance. Set `bakedNormals: false` to light from the mesh's own normals instead.
 
-A map laid from above stretches into streaks on a steep face, so `steepFaces: true` maps the third layer, the rock, from the sides there, for two more samples of that map.
+A map laid from above stretches into streaks on a steep face, so `steepFaces`, off by default, maps the third layer, the rock, from the sides there, for two more samples of that map.
 
 Each block morphs toward its parent block's surface as the camera pulls away. A block hands over to its parent at the distance where the parent's own cell would no longer show the allowed error. `morph: false` switches each block at once instead.
 
@@ -106,13 +102,13 @@ The selection does not restrict neighbors, so two blocks that meet can differ by
 
 ## Layers and the splat map
 
-The ground's material blends up to four layers. Each layer is a tiled color map with its own repeat distance and roughness. A splat map, one channel per layer, gives the weight of each layer at each point.
+The ground's material blends up to four layers. Each layer is a tiled color map with its own repeat distance and roughness. A splat map, one channel per layer, gives the weight of each layer at each point. The package's [terrain.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/terrain/src/terrain.wgsl) shades it.
 
 A layer also carries a height at each texel. Its map's brightness gives that height by default, or its alpha channel where `heightFrom` says `'alpha'`. The four maps that `terrainTextures` makes keep a height in their alpha channel, so give their layers `heightFrom: 'alpha'`. At a boundary between two layers, the heights push one through the other.
 
 Rock then shows through the grass in ragged patches rather than in a smooth cross-fade. `contrast` sets how strongly a layer's height scales its weight, from 0 to 1. The default is 1, and 0 blends by the splat map's weights alone.
 
-The default splat map comes from the ground itself. Grass takes the low, gentle ground, soil the higher dry ground, rock the steep slopes, and snow the ground above. Give `splat`, a function of x and z that writes the four layer weights into `out`, to set the weights yourself. `terrainTextures` makes the four layer maps in code, or give any `Texture` from `textures.fromData` or `assets`.
+The default splat map, which [splat.ts](https://github.com/null3d-engine/null3d/blob/main/packages/terrain/src/splat.ts) makes, comes from the ground itself. Grass takes the low, gentle ground, soil the higher dry ground, rock the steep slopes, and snow the ground above. Give `splat`, a function of x and z that writes the four layer weights into `out`, to set the weights yourself. `terrainTextures` makes the four layer maps in code, or give any `Texture` from `textures.fromData` or `assets`.
 
 ## Placing things on the ground
 
@@ -128,7 +124,7 @@ A terrain draws one mesh per visible block. The blocks near the camera are the m
 
 A higher camera or a wider field of view draws fewer and coarser blocks, and the Low preset draws coarser blocks than High. A block splits or merges only when the camera moves far enough to need other blocks.
 
-The quadtree selection and the block build run in the add-on's own WebAssembly module. The module runs on the engine's job workers, so `update` only asks for the work. A crossing can need tens of new blocks. The ground draws its last complete selection until the new one is built, and `terrain.building` is true meanwhile. `blocksPerUpdate` caps each task's blocks, at 16 by default.
+The quadtree selection and the block build run in the add-on's own WebAssembly module. The task is [terrain-task.ts](https://github.com/null3d-engine/null3d/blob/main/packages/terrain/src/terrain-task.ts), and the crate is [lib.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-terrain/src/lib.rs). The module runs on the engine's job workers, so `update` only asks for the work. A crossing can need tens of new blocks. The ground draws its last complete selection until the new one is built, and `terrain.building` is true meanwhile. `blocksPerUpdate` caps each task's blocks, at 16 by default.
 
 The ground keeps at most `maxBlocks` block meshes, 512 by default, and reuses them as the view moves. Lower it to cap the ground's memory; it takes 16 or more.
 
@@ -138,6 +134,13 @@ The ground keeps at most `maxBlocks` block meshes, 512 by default, and reuses th
 The first selection builds every block that it needs, over a few tasks. A block that the view leaves gives up its mesh to the next block that the ground needs. A terrain that follows a moving camera therefore builds meshes only until it holds `maxBlocks` of them.
 
 The arrays that the tasks fill are made once and shared. A frame whose camera stays in its cell allocates nothing. A frame whose camera crosses a cell starts a task, which allocates what any `runTask` call allocates.
+
+</details>
+
+<details>
+<summary>Technical details: what the terrain downloads and holds</summary>
+
+The add-on's WebAssembly module is about 3 KB after Brotli. The first page that draws terrain downloads it, once. The normal map is `resolution` × `resolution` RGBA8 texels with mipmaps. At the default 256 it holds about 256 KB, and about 341 KB with its mipmaps.
 
 </details>
 

@@ -18,7 +18,9 @@ null3D draws with WebGPU where the browser offers it, and with WebGL2 everywhere
 
 The engine picks the tier once, at startup, from feature tests. It tests the thread that will draw: where a worker draws, the engine picks the best tier that the worker can use. Where no worker can draw, the page draws in pipelined mode, even when the page asks for low latency ([Architecture](architecture.md#where-the-sketch-runs)). After two starts in a row that crashed the tab on WebGPU, the engine starts on WebGL2. A page that names a GPU path keeps it ([Quality presets](quality-presets.md#starts-that-crashed-the-tab)).
 
-Other pages call the tier the GPU path. `engine.capabilities.tier` says which one the engine started on.
+The tests are in [capabilities.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/capabilities.ts) and [caps.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-gpu/src/caps.rs). [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts) picks the tier.
+
+Other pages call the tier the GPU path. `engine.capabilities.tier` says which one the engine started on ([tier.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/tier.ts)).
 
 ## The three tiers
 
@@ -76,7 +78,12 @@ Two cases move it. When the start-up preset check lowers the preset, the engine 
 | `fxaa` | The opaque pass draws one sample per pixel. The final pass finds edges by their contrast, and blends each pixel on an edge with its neighbors along the edge. It needs less memory and bandwidth than MSAA, and blurs thin lines a little. |
 | `none` | The opaque pass draws one sample per pixel, and nothing smooths the edges. |
 
+<details>
+<summary>Technical details: the moment layer's edges</summary>
+
 The moment transparency layer draws its surfaces at one sample per pixel, whatever the mode. While a sketch turns `momentTransparency` on, SMAA 1x smooths the layer's edges under the share that its moments cover. MSAA's samples keep smoothing the opaque geometry around them. SMAA reads the color, so it works on every tier and replaces no other mode. It runs only under that share, so it does not soften edges that MSAA already smoothed.
+
+</details>
 
 The scene's color target differs from tier to tier:
 
@@ -93,13 +100,18 @@ High dynamic range (HDR) color keeps light brighter than white until the tone ma
 <details>
 <summary>Technical details: the float target test on WebGL2</summary>
 
-Some WebGL2 devices draw into no float target at all. On WebGL2, `engine.report.webgl2.floatRenderTargets` gives the result of the engine's test for `RGBA16F`, `RGBA32F` and `R11F_G11F_B10F`. The target must be complete and keep values above 1. For MSAA it must also take 4 samples.
+Some WebGL2 devices draw into no float target at all. On WebGL2, `engine.report.webgl2.floatRenderTargets` gives the result of the engine's test for `RGBA16F`, `RGBA32F` and `R11F_G11F_B10F`. The target must be complete and keep values above 1. For MSAA it must also take 4 samples. The scene color format of each tier is chosen in [limits.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/limits.ts).
 
 </details>
 
 Both paths show the same colors. Edges differ a little, because the 8-bit path averages MSAA's samples after the tone mapping. FXAA compares and blends colors as the tone mapping would show them on both paths, so bright edges stay smooth ([Color management](color-management.md#the-8-bit-path)).
 
+<details>
+<summary>Technical details: render targets on tiled phone GPUs</summary>
+
 Phone GPUs draw in tiles, and each write of a tile back to memory costs time and power. So each render pass discards the targets that no later pass reads: the depth, and with MSAA the samples once they are averaged. Chrome 146 and later also offer transient attachments. Where the browser has them, those targets take that usage, so they can stay in the GPU's tile memory. `engine.report.webgpu.transientAttachments` says whether the browser has them. On WebGL2 the engine tells the driver the same with `invalidateFramebuffer`.
+
+</details>
 
 ## Depth on each tier
 
@@ -119,12 +131,7 @@ The distances come from the engine's depth precision test on a MacBook Pro, with
 
 ## Capability flags
 
-The engine reads what the device can do at startup and exposes it as `engine.capabilities`:
-
-```ts
-engine.capabilities;
-// { tier: 'webgpu' | 'webgpu-compat' | 'webgl2', threaded, features, limits, hdr, maxInstances, maxCanvasSize, depth, halfPrecision, directDraws, drawPath }
-```
+The engine reads what the device can do at startup and exposes it as `engine.capabilities`. [The API reference of the engine](../api/reference/engine.md#enginecapabilities) lists its members.
 
 The `features` field lists the WebGPU adapter's optional features. On WebGL2 it lists the extensions that the engine asks for and the browser has. The `limits` field gives the WebGPU adapter's limits, and is empty on WebGL2. The engine acts on these tests:
 
@@ -135,9 +142,9 @@ The `features` field lists the WebGPU adapter's optional features. On WebGL2 it 
 - rendering into 16-bit and 32-bit float textures, and into the packed `R11F_G11F_B10F` format, on WebGL2 (`engine.report.webgl2.floatRenderTargets`)
 - transient attachments on WebGPU (`engine.report.webgpu.transientAttachments`)
 
-On an Apple GPU in WebKit, the engine also measures whether direct draws are faster than its indirect draws. WebKit is the engine of Safari and of every browser on iPhone and iPad. It checks each indirect draw at a fixed cost, which direct draws do not pay.
+On an Apple GPU in WebKit, the engine also measures whether direct draws are faster than its indirect draws. WebKit is the engine of Safari and of every browser on iPhone and iPad. It checks each indirect draw at a fixed cost, which direct draws do not pay. The measurement is in [draw-path-probe.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/webgpu/draw-path-probe.ts).
 
-That is not a capability flag. The `directDraws` field reports the choice, and it is false on WebGL2, which always draws directly. The `drawPath` field says why the engine took its path. On other devices it is `not-apple-gpu-in-webkit`, since they skip the measurement.
+That is not a capability flag. The `directDraws` field reports the choice, and it is false on WebGL2, which always draws directly. The `drawPath` field says why the engine took its path, and it is reported in [limits.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/limits.ts). On other devices it is `not-apple-gpu-in-webkit`, since they skip the measurement.
 
 `hdr` says whether the engine took the HDR path ([Color and anti-aliasing on each tier](#color-and-anti-aliasing-on-each-tier)).
 
@@ -158,6 +165,8 @@ The WebGPU path stays inside WebGPU's default limits, and inside compatibility m
 | Buffer size | 256 MB |
 | Storage binding size | 128 MB |
 | Objects and instance rows in one scene | 2,097,152, since each takes 64 bytes of a storage binding |
+
+These budgets are in [drawlist.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-gpu/src/drawlist.rs) and [gpu_driven/mod.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/gpu_driven/mod.rs); the array-layer count is in [textures.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures.rs).
 
 The storage binding is the one limit the engine raises past this budget. When a device offers larger storage bindings and buffers, the engine asks for them. A scene there can hold more objects and instance rows, up to the 8,388,480 that one culling pass covers. `engine.capabilities.maxInstances` gives the number for the device. A call that would take a scene past it fails with [E1501](../errors/E1501.md).
 
@@ -181,17 +190,17 @@ The engine itself reads a name only to work around a measured cost of one browse
 
 Some laptops have a separate graphics chip next to the one built into the processor. The engine asks the browser for the faster one. `createEngine({ powerPreference: 'low-power' })` asks for the one that saves battery instead. The browser treats either as a request. The engine's capability check and its renderer ask for the same GPU, so the reported features and limits match the GPU that draws. A device with one GPU ignores the option.
 
-## Choosing a tier for testing
-
-`createEngine({ gpu: 'webgl2' })` forces a tier, and so do the URL switches `?gpu=webgpu`, `?gpu=compat` and `?gpu=webgl2`. A device can then test every path it supports. Use them for testing only; in production, let the engine choose. The [Testing guide](../guides/testing.md#switches-for-tests) lists many of the switches.
-
-Other switches make one device test the paths of other devices. They cover copied uploads, shader compiles without the parallel compile extension, the 8-bit color path, each WebGL2 depth mode and each compressed texture family. The engine reads them in development builds, or in a production build with the Vite plugin's `urlSwitches` option on.
+## Ship one GPU path
 
 A production build can ship the shaders of one path alone. It suits a deployment whose browser always offers that path. The engine then refuses a tier that the build lacks, with [E1308](../errors/E1308.md), even where the browser offers it.
 
 `engine.report` still describes the browser, and `engine.capabilities.tier` still names the path that the page draws with. The Vite plugin's `shaders.gpuPaths` option makes such a build, and the build is smaller than one of both paths ([Ship a subset of the GPU paths](../guides/assets-pipeline.md#ship-a-subset-of-the-gpu-paths)).
 
-On WebGL2, uploads read straight from the engine's shared memory. A browser that refuses to read shared memory gets a copy of each upload instead.
+## Choosing a tier for testing
+
+`createEngine({ gpu: 'webgl2' })` forces a tier, and so do the URL switches `?gpu=webgpu`, `?gpu=compat` and `?gpu=webgl2`. A device can then test every path it supports. Use them for testing only; in production, let the engine choose. The [Testing guide](../guides/testing.md#switches-for-tests) lists many of the switches.
+
+Other switches make one device test the paths of other devices. They cover copied uploads, shader compiles without the parallel compile extension, the 8-bit color path, each WebGL2 depth mode and each compressed texture family. The engine reads them in development builds, or in a production build with the Vite plugin's `urlSwitches` option on. Copied uploads test a browser that refuses to read the shared memory, so it gets a copy of each upload ([Architecture](architecture.md#one-frame)).
 
 The switch `?depth=` forces a WebGL2 depth mode: `reversed`, `reversed-gl` or `standard`, where the near plane stores 0 and the far plane 1. A browser without `EXT_clip_control` cannot draw `reversed`, so it draws its own mode instead. Shadow maps hold the same depth values as on WebGPU in `reversed` and `reversed-gl`. In `standard` they would hold them the other way around, so WebGL2 draws no shadows in that mode.
 
@@ -204,7 +213,7 @@ The switch `?scene-format=` picks the HDR scene color's format where the device 
 
 ## When the GPU goes away
 
-A WebGPU device can be lost, for example after a driver reset, and so can a WebGL2 context. The thread that draws then makes a new device, or waits for the context to come back. It draws the whole scene again from data the engine kept. A texture from a file loads its file again.
+A WebGPU device can be lost, for example after a driver reset, and so can a WebGL2 context. The thread that draws then makes a new device, or waits for the context to come back. It draws the whole scene again from data the engine kept. A texture from a file loads its file again. The loss handling is in [loss.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/render/loss.ts), and the recovery in [recovery.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/render/recovery.ts).
 
 On a phone or a tablet the engine also keeps a copy of each texture's texels after their upload, so those maps come back too. The `keepTextureCopies` option of `createEngine` turns that on or off on any device ([Page API](../api/engine.md#options)). Keeping the copies costs about one more copy of each image in memory. Where no copy is kept, such a texture draws without its map until the sketch gives it texels again ([Textures](../api/textures.md#when-the-browser-takes-the-gpu-away)).
 
@@ -222,7 +231,7 @@ The engine also gives the GPU away itself while the browser keeps the page in it
 
 WebAssembly SIMD sets the minimums of Chrome, Edge and Firefox. In an older browser, and in Safari before 16.4, `createEngine` fails with [E1303](../errors/E1303.md) instead of taking a slow path. The page can then show its own message.
 
-Safari 16.4 and 17 pass the engine's feature tests, but the engine meets faults there that no test finds in advance. So null3D does not support Safari before 18, and `createEngine` fails there with [E1306](../errors/E1306.md) before it starts a worker or asks for memory. Every browser on iPhone and iPad runs Safari's WebKit engine, so Chrome, Edge and Firefox on iOS and iPadOS before 18 fail the same way.
+Safari 16.4 and 17 pass the engine's feature tests, but the engine meets faults there that no test finds in advance. So null3D does not support Safari before 18, and `createEngine` fails there with [E1306](../errors/E1306.md) before it starts a worker or asks for memory. Every browser on iPhone and iPad runs Safari's WebKit engine, so Chrome, Edge and Firefox on iOS and iPadOS before 18 fail the same way. The browser check is in [browser-check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/browser-check.ts).
 
 <details>
 <summary>Technical details: how the engine detects old Safari</summary>
@@ -230,6 +239,8 @@ Safari 16.4 and 17 pass the engine's feature tests, but the engine meets faults 
 On a phone with 4 GB of memory, Safari 17 refused the engine's shared memory. Its WebGL2 compiler also rejected a shader of the standard material. A page that the null3D Vite plugin builds still starts the core's download as its HTML arrives, and leaves it unread.
 
 The check reads the browser's user agent. An `AppleWebKit/` number of 600 or more marks Apple's WebKit, and the check then reads Safari's `Version/` part, or else the iOS or iPadOS version. Chrome, Edge, Samsung Internet and Firefox on other systems give no such number, so the check passes them.
+
+The check is in [browser-check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/browser-check.ts).
 
 </details>
 

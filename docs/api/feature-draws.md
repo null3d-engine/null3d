@@ -6,8 +6,6 @@ summary: "scene.addFeatureDraw turns a draw feature description into a draw of y
 
 # Add-on feature draws
 
-> A draw records in the main view alone, and at the opaque, the transparent or the resolve point.
-
 ```mermaid
 flowchart LR
     description["defineFeature<br/>frame 'transparent', kind 'draw'"] --> create["scene.addFeatureDraw"]
@@ -19,11 +17,25 @@ flowchart LR
     list --> gpu["WebGPU or WebGL2"]
 ```
 
-`scene.addFeatureDraw` draws a shape that an add-on declares. The add-on gives the WGSL, the vertex data of one shape, and the uniforms that change its look. The description says where the draw records, and the band and order say where a blended draw sorts. The engine makes the mesh, the material and the scene object, and records them in the frame's draw list like the scene's other objects. The draw therefore reaches WebGPU and WebGL2, in the pipelined, low-latency and single-threaded modes, with the same picture.
+`scene.addFeatureDraw` draws a shape that an add-on declares. It records in the main view alone, at the opaque, the transparent or the resolve point.
+
+The add-on gives the WGSL, the vertex data of one shape, and the uniforms that change its look. The description says where the draw records, and the band and order say where a blended draw sorts. The engine makes the mesh, the material and the scene object, and records them in the frame's draw list like the scene's other objects. The draw therefore reaches WebGPU and WebGL2, in the pipelined, low-latency and single-threaded modes, with the same picture.
 
 This is the adapter for a [feature description](features.md) with `kind: 'draw'`. The description carries the sorting and the resources; the shader, the vertex format and the uniforms are the draw's own declaration, which this call takes. The engine's [feature-draws adapter](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/feature-draws.ts) places the draw.
 
 ## One soft point
+
+The page's examples draw this quad:
+
+```ts
+const PLANE = {
+  positions: new Float32Array([-0.2, -0.2, 0, 0.2, -0.2, 0, 0.2, 0.2, 0, -0.2, 0.2, 0]),
+  normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
+  uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
+  colors: new Float32Array([1, 0.3, 0.2, 1, 1, 0.3, 0.2, 1, 1, 0.3, 0.2, 1, 1, 0.3, 0.2, 1]),
+  indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
+};
+```
 
 ```ts
 import { defineFeature, defineSketch } from '@null3d/engine';
@@ -51,17 +63,10 @@ export default defineSketch(async ({ scene }) => {
     name: 'points',
     frame: 'transparent',
     kind: 'draw',
-    views: ['main'],
   });
   const draw = await scene.addFeatureDraw(description, {
     shader: points,
-    vertices: {
-      positions: new Float32Array([-0.2, -0.2, 0, 0.2, -0.2, 0, 0.2, 0.2, 0, -0.2, 0.2, 0]),
-      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
-      uvs: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
-      colors: new Float32Array([1, 0.3, 0.2, 1, 1, 0.3, 0.2, 1, 1, 0.3, 0.2, 1, 1, 0.3, 0.2, 1]),
-      indices: new Uint16Array([0, 1, 2, 0, 2, 3]),
-    },
+    vertices: PLANE,
     uniforms: { softness: 1, gain: 1.5 },
   });
   // Later, from any frame: move or change the draw.
@@ -115,8 +120,14 @@ A draw's vertex data and material draw as one scene object. The engine culls it 
 
 - `'opaque'` draws with the pass's other opaque objects, in the engine's own order, which the depth test decides.
 - `'transparent'` draws with the blended objects, back to front. The description's band and order place it among them, as `mesh.setRenderOrder` does: `draw.setRenderOrder(order)` changes the place later.
-- `'resolve'` blends after the camera's other blended objects. While the scene has more than one sample per pixel (MSAA), the camera draws such surfaces back to front into a layer of one sample per pixel, tested against a one-sample copy of the opaque depth, and blends the layer over the scene. Thousands of overlapping blended cards, such as Gaussian splats, then cost one blend per pixel instead of one per sample.
-- Use it for a draw of soft, heavily overlapping surfaces. A glass or a particle in front of such a draw shows behind it, and a mesh's anti-aliased edge in front of it can show a faint fringe. With one sample, other views and frames before the layer's shaders are ready, the draw blends in the transparent pass, back to front with the other blended objects.
+- `'resolve'` blends after the camera's other blended objects. Use it for a draw of soft, heavily overlapping surfaces. A glass or a particle in front of such a draw shows behind it, and a mesh's anti-aliased edge in front of it can show a faint fringe. With one sample, other views and frames before the layer's shaders are ready, the draw blends in the transparent pass, back to front with the other blended objects.
+
+<details>
+<summary>Technical details: how the resolve point blends</summary>
+
+While the scene has more than one sample per pixel (MSAA), the camera draws such surfaces back to front into a layer of one sample per pixel, tested against a one-sample copy of the opaque depth, and blends the layer over the scene. Thousands of overlapping blended cards, such as Gaussian splats, then cost one blend per pixel instead of one per sample.
+
+</details>
 
 The draw's scene object, `draw.object`, takes the other object calls, such as `setPosition`, `setRotation`, `setScale` and `setLayers`. Its `setCastShadows(true)` makes the draw cast the shadows of every light that casts them, and its `setReceiveShadows(true)` makes the draw receive them. The draw's own `setVisible` shows and hides it. The draw's own `destroy()` frees its object, its material and its vertices, where `draw.object.destroy()` frees the object alone.
 
@@ -136,7 +147,9 @@ const cloud = await scene.addFeatureInstances(description, {
 });
 // Each row places one copy, and colors it. A row's color reaches the shader as the vertex color.
 const { positions, rotations, scales, colors, values } = cloud.batch;
-values.set([...]); // four numbers of yours for each row, read as `object.values`
+for (let i = 0; i < cloud.batch.count; i++) {
+  values.set([0.5, 1, 0, 0], i * 4); // four numbers of yours for each row, read as `object.values`
+}
 ```
 
 - The engine culls the rows and, for a blended material, sorts them back to front in each view on
@@ -169,11 +182,12 @@ values.set([...]); // four numbers of yours for each row, read as `object.values
 
 ## Related pages
 
+- [Building an add-on](../guides/add-ons.md): the package rules and the check.
 - [Add-on feature descriptions](features.md): the one description shape, its fields and its registry.
 - [Custom shaders](../guides/custom-shaders.md): the WGSL that the plugin compiles, surface functions and full shaders.
 - [Surface functions](../shaders/surface-functions.md): the surface input, the surface record, uniforms and textures.
 - [Render graph API](render.md): the sketch's own passes, which draw into textures.
-- [Many copies and the resolve point](https://github.com/null3d-engine/null3d/tree/main/examples/splats): the splats add-on makes the draw, with its instances at the resolve point.
+- [Many copies and the resolve point](https://github.com/null3d-engine/null3d/tree/main/examples/splats): the splats add-on's [system.ts](https://github.com/null3d-engine/null3d/blob/main/packages/splats/src/system.ts) makes the draw, with its instances at the resolve point.
 
 ## API reference
 

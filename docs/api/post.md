@@ -196,7 +196,7 @@ export default defineSketch(({ post, quality }) => {
 | `ao.distanceExponent` | How the search's steps spread over the radius: a number above 0. Higher values gather them near the surface. | 1 |
 | `ao.distanceFalloff` | How much less the farther steps count: a number from 0 to 1. | 1 |
 | `ao.scale` | The power that the occlusion is raised to: a number from 0 up. Above 1 darkens it. | 1 |
-| `ao.samples` | The depth samples of each pixel's search: a whole number from 1 to 64. | 16 |
+| `ao.samples` | The depth samples of each pixel's search: a whole number from 1 to 64, with 3 directions below 30 and 5 from 30. | 16 |
 | `ao.intensity` | How much of the occlusion reaches the ambient light: a number from 0 to 1. | 1 |
 
 - It darkens only the ambient light and the light that light maps add. Direct light keeps its strength in a corner.

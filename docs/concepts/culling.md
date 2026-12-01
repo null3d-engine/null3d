@@ -35,7 +35,7 @@ Culling finds the objects and instance rows in the camera's view, so the GPU dra
 
 ## How each path culls
 
-On WebGPU the GPU culls the scene itself. A compute pass runs one GPU thread per object or instance row. Each thread adds its cell's offset to its bounding sphere and tests the sphere.
+On WebGPU the GPU culls the scene itself. A compute pass runs one GPU thread per object or instance row. Each thread adds its cell's offset to its bounding sphere and tests the sphere. The compute cull is in [cull.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/gpu_driven/cull.rs) and [cull.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/cull.wgsl).
 
 An object in view joins its group: the objects that share a mesh and a material. The prerecorded draws read how many each group holds. The CPU's cost per frame stays almost flat as the scene grows. When the scene spreads over several grid cells, the pass runs only over the objects of the cells in view and over the moving objects.
 
@@ -48,7 +48,7 @@ The start-up measurement takes the direct path only when that path measures at l
 
 </details>
 
-On WebGL2 there are no compute shaders, so the job workers cull on the CPU. They test four spheres per SIMD instruction and list the visible objects, 4 bytes each.
+On WebGL2 there are no compute shaders, so the job workers cull on the CPU. They test four spheres per SIMD instruction and list the visible objects, 4 bytes each. The frustum test is in [culling.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/culling.rs).
 
 They test a static instance batch that has stopped changing in groups of 64 nearby rows, one test per group. Each group lies inside one grid cell. A group that is partly in view draws whole, and the GPU clips the rows outside. The job workers skip the objects and groups of the cells out of view.
 
@@ -79,6 +79,25 @@ water.setBounds([x, y + 1, z], waterMesh.radius + 1);
 
 Both calls rebuild the draw tables, so make them at setup. On WebGPU, each object with a sphere of its own draws from a group of its own, as the GPU tests one sphere per group. Skinned objects without morph targets are the exception: copies of one mesh and material share a group, whose sphere holds every copy's. On WebGL2, the job workers test each object's own sphere and the cost stays the same.
 
+## Grid cells
+
+The engine divides space into cells, cubes 1,024 m wide. A root object takes the cell that holds its position, and its children share it. An instance row takes the cell that holds its own position ([cells.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/cells.rs)). [Large worlds and precision](large-worlds.md#grid-cells) explains how the cells keep positions precise.
+
+## Skipping cells out of view
+
+Most frames of a large world show a few of its cells. The engine then tests each cell once, and skips every still object in a cell out of view:
+
+- A still object is a static object whose parents are all static, or a row of a static instance batch. Everything else moves: dynamic objects, static objects under a dynamic parent, and the rows of dynamic batches. Each view tests every moving object, as without cells.
+- Each cell has a box around the bounding spheres of its still objects. Each view tests the box against its frustum. A cell counts as out of view only when its box lies outside the frustum by more than the rounding of the per-object test. So skipping a cell never drops a still object that the per-object test would keep.
+- On WebGPU the engine keeps the still objects in cell order: each cell's are one run of a list on the GPU. Each view's culling pass covers only the runs of its cells in view and the moving objects.
+- On WebGL2 the job workers skip the still objects of each cell out of view. A static batch at rest builds its groups of 64 rows inside cells, so it skips whole cells of groups too.
+- A still object that changes grows its cell's box. One that moves into another cell rebuilds the cell order, as creating or destroying an object does. Keep objects that cross cells often dynamic.
+- On WebGL2, a static batch whose rows change is tested row by row until it rests again. So is a static batch whose rows are spread so thinly over cells that its groups of 64 rows would be mostly empty.
+
+The cell skipping is in [cells.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/cells.rs).
+
+A scene inside one cell has nothing to skip, and culls as it would without cells. The benchmark scene S1-cells spreads 100,000 still boxes over 8 x 8 cells and flies the camera low over them. The [Performance guide](../guides/performance.md#large-worlds) gives what the cells saved in it.
+
 ## GPU occlusion culling on WebGPU
 
 The frustum test keeps every object in view, even one that a wall hides. On WebGPU, large opaque objects hide the objects behind them, and the GPU skips those. You mark nothing: the GPU picks the objects that hide others itself, among every opaque object and instance row. The GPU works in two phases in each frame, for each camera:
@@ -96,7 +115,7 @@ flowchart LR
 3. The second phase tests each object in view against the pyramid. An object whose bounding sphere lies wholly behind the depth that the pyramid holds under it is hidden. The GPU notes which objects show, for the next frame.
 4. The depth prepass, where it runs, and the opaque pass draw the objects that show, as they do without occlusion culling.
 
-The pyramid holds the depth of objects drawn in this frame, at the detail that they draw at, so no object that shows can hide behind it. The image matches the image without occlusion culling. When the camera turns fast, the first phase keeps the wrong objects, so fewer objects hide, but none shows a frame late.
+The pyramid holds the depth of objects drawn in this frame, at the detail that they draw at, so no object that shows can hide behind it. The image matches the image without occlusion culling. When the camera turns fast, the first phase keeps the wrong objects, so fewer objects hide, but none shows a frame late. The depth pyramid is in [pyramid.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/gpu_driven/pyramid.rs) and [pyramid.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/pyramid.wgsl).
 
 ### Which objects hide others
 
@@ -104,6 +123,21 @@ The pyramid holds the depth of objects drawn in this frame, at the detail that t
 - A custom material that moves its vertices hides others with its own vertex shader, so a hill that the terrain add-on raises hides what lies behind the hill.
 - Objects that blend, cut holes with an alpha mask or skip the depth buffer hide nothing.
 - `setOccluder(false)`, or the `occluder: false` option of `createMesh` and `instantiate`, keeps an object from hiding others. An instance batch takes `occluder: false` too, and `setOccluder(false)` on the batch. Use it for an object whose depth costs more to draw than it hides, such as a large mesh of many triangles that hides little. `setOccluder(true)` makes an object a blocker on WebGL2 too ([below](#software-occlusion-culling-on-webgl2)).
+
+### When it is on
+
+- High and Ultra turn it on for desktops. Phones and tablets keep it off on every preset, unless the page asks for it: several mobile GPU drivers fail at GPU culling in other engines.
+- The `gpuOcclusion` option of `createEngine` replaces the preset's choice, and the `?occlusion=on` and `?occlusion=off` switches win over the option. It is fixed while the engine runs. Compare the scene's `gpuMs` with each switch to see what it saves.
+- It runs on WebGPU, in compatibility mode too, with or without the depth prepass. Shadow cascades, shadow tiles and scene passes cull with the frustum test alone. See-through objects draw from the sorted list of the transparent pass, and hide nothing.
+- It does not run on the direct-draw path, which `engine.capabilities.directDraws` reports. There the job workers cull by the frustum alone, with no occlusion culling of either kind. `quality.settings.gpuOcclusion` can still read true there.
+- Its shaders download the first time the scene holds an object that may hide others. Until they are built, each camera culls once, as without occlusion culling. A game that must fetch nothing during play lists `'occlusion'` in `createEngine`'s `preload` ([loading screens](../guides/loading-screens.md#loading-everything-up-front)).
+- An object hides only behind the occluders that the first phase kept. An occluder that comes into view hides others from the next frame on. A hidden object costs two culling tests, and no draw.
+
+```ts
+// High and Ultra cull hidden objects on desktops. Keep a large, detailed sculpture out of the
+// occluders, as its depth costs more than it hides.
+scene.createMesh({ mesh: sculpture, material: bronze, position: [0, 0, -8], occluder: false });
+```
 
 ### The check during play
 
@@ -122,22 +156,9 @@ The passes stay on while they hide at least a tenth of the objects that would dr
 - The occluders' pass draws only the groups of objects that held occluders in the last few checks, so it draws nothing for the rest.
 - While the view holds still, nothing is copied and the passes stay as they are. The check starts again a little after the view moves.
 
+The check is in [occlusion_check.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/gpu_driven/occlusion_check.rs).
+
 </details>
-
-### Where it runs
-
-- High and Ultra turn it on for desktops. Phones and tablets keep it off on every preset, unless the page asks for it: several mobile GPU drivers fail at GPU culling in other engines.
-- The `gpuOcclusion` option of `createEngine` replaces the preset's choice, and the `?occlusion=on` and `?occlusion=off` switches win over the option. It is fixed while the engine runs. Compare the scene's `gpuMs` with each switch to see what it saves.
-- It runs on WebGPU, in compatibility mode too, with or without the depth prepass. Shadow cascades, shadow tiles and scene passes cull with the frustum test alone. See-through objects draw from the sorted list of the transparent pass, and hide nothing.
-- It does not run on the direct-draw path, which `engine.capabilities.directDraws` reports. There the job workers cull by the frustum alone, with no occlusion culling of either kind. `quality.settings.gpuOcclusion` can still read true there.
-- Its shaders download the first time the scene holds an object that may hide others. Until they are built, each camera culls once, as without occlusion culling. A game that must fetch nothing during play lists `'occlusion'` in `createEngine`'s `preload` ([loading screens](../guides/loading-screens.md#loading-everything-up-front)).
-- An object hides only behind the occluders that the first phase kept. An occluder that comes into view hides others from the next frame on. A hidden object costs two culling tests, and no draw.
-
-```ts
-// High and Ultra cull hidden objects on desktops. Keep a large, detailed sculpture out of the
-// occluders, as its depth costs more than it hides.
-scene.createMesh({ mesh: sculpture, material: bronze, position: [0, 0, -8], occluder: false });
-```
 
 ## Software occlusion culling on WebGL2
 
@@ -152,7 +173,7 @@ for (const lot of lots) {
 tower.setOccluder(true);
 ```
 
-Each frame, the job workers draw the blockers in the camera's view, nearest first, into a small depth buffer of about 256 x 144 pixels. Then each object that passed the frustum test is tested against it. An object whose bounding sphere lies wholly behind the blockers is not drawn. The job workers test four spheres at a time, with SIMD.
+Each frame, the job workers draw the blockers in the camera's view, nearest first, into a small depth buffer of about 256 x 144 pixels. Then each object that passed the frustum test is tested against it. An object whose bounding sphere lies wholly behind the blockers is not drawn. The job workers test four spheres at a time, with SIMD. The blocker test is in [occlusion.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/occlusion.rs), and the buffer it draws is in [occlusion.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/occlusion.rs).
 
 - The buffer never hides an object that a finer depth buffer would show. A pixel counts as covered only when the blocker covers its whole square, and its depth is the blocker's farthest depth there. An object that shows through a gap, beside an edge or above a roof still draws.
 - It uses the frame's own camera and positions, so a hidden object shows in the same frame that it comes into view.
@@ -201,42 +222,9 @@ const engine = await createEngine({ canvas, sketch, softwareOcclusion: true });
 
 WebGPU picks its occluders itself for its own [occlusion culling on the GPU](#gpu-occlusion-culling-on-webgpu), which the `gpuOcclusion` setting turns on, and ignores the `softwareOcclusion` setting. There, `setOccluder(false)` keeps an object out of them.
 
-## Grid cells
-
-The engine divides space into cells, cubes 1,024 m wide. A root object takes the cell that holds its position, and its children share it. An instance row takes the cell that holds its own position. [Large worlds and precision](large-worlds.md#grid-cells) explains how the cells keep positions precise.
-
-## Skipping cells out of view
-
-Most frames of a large world show a few of its cells. The engine then tests each cell once, and skips every still object in a cell out of view:
-
-- A still object is a static object whose parents are all static, or a row of a static instance batch. Everything else moves: dynamic objects, static objects under a dynamic parent, and the rows of dynamic batches. Each view tests every moving object, as without cells.
-- Each cell has a box around the bounding spheres of its still objects. Each view tests the box against its frustum. A cell counts as out of view only when its box lies outside the frustum by more than the rounding of the per-object test. So skipping a cell never drops a still object that the per-object test would keep.
-- On WebGPU the engine keeps the still objects in cell order: each cell's are one run of a list on the GPU. Each view's culling pass covers only the runs of its cells in view and the moving objects.
-- On WebGL2 the job workers skip the still objects of each cell out of view. A static batch at rest builds its groups of 64 rows inside cells, so it skips whole cells of groups too.
-- A still object that changes grows its cell's box. One that moves into another cell rebuilds the cell order, as creating or destroying an object does. Keep objects that cross cells often dynamic.
-- On WebGL2, a static batch whose rows change is tested row by row until it rests again. So is a static batch whose rows are spread so thinly over cells that its groups of 64 rows would be mostly empty.
-
-A scene inside one cell has nothing to skip, and culls as it would without cells. The benchmark scene S1-cells spreads 100,000 still boxes over 8 x 8 cells and flies the camera low over them. The [Performance guide](../guides/performance.md#large-worlds) gives what the cells saved in it.
-
 ## What this means for your sketch
 
-Write world positions as usual, and the engine picks the cells:
-
-![A tray of small keys and a brass wheel, drawn sharp.](../images/concepts/culling/far-from-origin.webp)
-
-2 cm keys 1,000 km from the origin, drawn without jitter.
-
-```ts
-const base = [250_000, 0, -80_000] as const;
-const camera = scene.createPerspectiveCamera({
-  position: [base[0], 5, base[2] + 12],
-  target: base,
-});
-scene.setActiveCamera(camera);
-scene.createMesh({ mesh: geometry.box(), material: stone, position: base });
-```
-
-[Large worlds and precision](large-worlds.md) gives the precision figures and the limits, including the 512-cell cap. [Floating-origin geometry](large-worlds.md#floating-origin-geometry) says why vertices stay 32-bit, and [Objects and transforms](../api/objects.md) covers the world getters. For a world the size of a planet, `createEngine`'s `largeWorld` option keeps every position that you set exact, and a batch's `origin` option keeps its rows precise.
+Keep still objects static, so the engine uploads their data once and can skip their whole cell ([Static and dynamic objects](static-dynamic.md)). A mesh whose vertices a shader moves needs bounds that cover the moved vertices, with `setBounds`. Mark blockers on WebGL2 only where a scene measures a gain.
 
 ## Related pages
 

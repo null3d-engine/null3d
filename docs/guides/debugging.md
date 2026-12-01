@@ -19,7 +19,7 @@ The engine reports a problem in one of four places, as the diagram shows. Each m
 
 ## Error messages
 
-Every error that the engine throws is an `EngineError`. Its message starts with a code. It says what failed and how to fix it, and it links to the code's page:
+Every error that the engine throws is an `EngineError` ([engine-error.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/errors/engine-error.ts), [engine-error-core.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/errors/engine-error-core.ts)). Its message starts with a code ([codes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/errors/codes.ts)). It says what failed and how to fix it, and it links to the code's page:
 
 ```text
 E1203: setPosition() got NaN for x on an object (slot 2). Check the value computed before this call. NaN often comes from dividing zero by zero, or from normalizing a zero-length vector. See https://github.com/null3d-engine/null3d/blob/generated/docs/errors/E1203.md
@@ -80,7 +80,7 @@ To debug on one thread, add `?threads=off` to the page's address. The engine the
 
 ## How the engine runs on this device
 
-The engine picks a GPU path and a thread mode at the start. Log what it picked:
+The engine picks a GPU path and a thread mode at the start ([capabilities.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/capabilities.ts)). Log what it picked:
 
 ```ts
 console.log(engine.capabilities.tier, engine.mode);
@@ -116,7 +116,7 @@ Switches in the page's address force a choice, so you can find which path shows 
 
 ## See the scene with debug drawing
 
-`ctx.debug` draws lines over the scene for one frame. Use it to see positions, directions, bounds and cameras:
+`ctx.debug` draws lines over the scene for one frame ([draw.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/draw.ts)). Use it to see positions, directions, bounds and cameras:
 
 ```ts
 // sketch.ts, in onUpdate
@@ -145,21 +145,13 @@ It also saves the errors and warnings that the page logged, with their stacks, i
 
 ## Measure
 
-The stats overlay shows frame figures over the top-right corner of the canvas, or over its bottom-right corner with the `corner` option. Its header shows the frame rate. A click opens a card with each thread's CPU time and the GPU's time against the target frame rate. The card also shows memory, draw calls, triangles and objects drawn, and what holds the frame rate back.
-
-It lists the GPU time of each step of the frame that the GPU timed, such as the opaque pass or bloom. An add-on feature that reports figures gets a row of its own, with its GPU time, its settings, its budget and its memory.
-
-Show it from the page with `createEngine({ stats: true })`, `engine.stats(true)` or the `?stats` switch, or from the sketch with `debug.stats(true)`.
-
-The call `debug.frameStats()` gives the sketch the engine's figures, for logs and tests. Both work in production builds too. A development build also breaks memory down by engine system. [Debug drawing and stats](../api/debug.md#stats-overlay-and-frame-figures) lists the figures.
-
-`engine.measure(seconds)` measures the running engine from the page: CPU time per frame by thread and phase, GPU time, frame intervals, uploads, draw calls and memory. [Debug drawing and stats](../api/debug.md#frame-measurement) shows an example, and the [performance guide](performance.md) explains the numbers.
+Show the stats overlay with `createEngine({ stats: true })`, `engine.stats(true)`, the `?stats` switch, or `debug.stats(true)` from the sketch. `debug.frameStats()` gives the sketch the engine's figures, and `engine.measure(seconds)` measures the running engine from the page. Both work in production builds too. [Debug drawing and stats](../api/debug.md#stats-overlay-and-frame-figures) lists the figures and shows an example, and the [performance guide](performance.md) explains the numbers.
 
 To test a page's handling of a lost GPU, call `engine.simulateGpuLoss()`. The engine starts a new GPU device and draws the whole scene again, as it does after a real loss. The `gpuLosses` figure of `engine.measure()` counts the losses that the engine carried on after since it started, the simulated ones included.
 
 ## The in-page inspector
 
-`?inspect` opens a panel at the left edge of the page, over the canvas. The panel lists the scene as a tree, with each object's name and kind under its parent. A search box narrows the tree by name or kind. A click selects an object and outlines it in the view. It then shows the object's fields:
+`?inspect` opens a panel at the left edge of the page, over the canvas ([inspector.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/inspector.ts)). The panel lists the scene as a tree, with each object's name and kind under its parent. A search box narrows the tree by name or kind. A click selects an object and outlines it in the view. It then shows the object's fields:
 
 - position, rotation and scale;
 - visibility and the static or dynamic flag;
@@ -169,7 +161,7 @@ The panel also shows the frame figures at its foot, which it reads every second.
 
 The panel runs in a development build only, and its code loads when the page first asks for it. A held page and a replay open no panel and publish no bridge. A change lasts until the page reloads. Live edits are for exploring: write the final values into the sketch and its tests.
 
-The page publishes the panel's bridge as `window.__null3dInspector`, and the engine's `inspect` method runs the same calls from your own code. Both exist in a development build only:
+The page publishes the panel's bridge as `window.__null3dInspector`, and the engine's `inspect` method runs the same calls from your own code ([channel.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/channel.ts)). Both exist in a development build only:
 
 ```ts
 const objects = await engine.inspect?.('objects');
@@ -199,11 +191,7 @@ A call that names no live object, an unknown call or arguments of the wrong shap
 
 ## The MCP server
 
-`bunx @null3d/cli mcp` starts a Model Context Protocol server over stdio. A coding agent lists and changes the scene's objects, captures a frame, and reads the frame figures, the errors and the render graph. It can also switch the quality preset or the GPU path. The page needs a development build, because a production build leaves the inspection channel out.
-
-By default the server starts the project's own Vite dev server and a headless Chrome, which works on a cloud agent with no window. With `--connect <endpoint>` it drives a Chrome that you already run with a debugging port, so the agent sees exactly what you see. A held page and a replay publish no bridge. [The `mcp` command](../cli/null3d.md#mcp) lists every option and tool.
-
-Live changes are for exploring. Write the final values into the sketch and the tests, and check them with `bunx @null3d/cli test`.
+`bunx @null3d/cli mcp` starts a Model Context Protocol server that lets a coding agent list and change the scene over stdio ([mcp.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/mcp.js)). It needs a development build. [Working with AI agents](agents.md#the-mcp-server) sets it up, and [the command page](../cli/null3d.md#mcp) lists every option and tool.
 
 ## Common failures
 

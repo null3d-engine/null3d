@@ -10,7 +10,7 @@ A null3D sketch runs on current phones and tablets with no changes, on WebGPU or
 
 ## The preset on a phone
 
-The engine tells a phone from a tablet or a desktop by its main pointer and its screen's smaller edge. A phone starts at a lighter preset than a tablet, and a tablet at a lighter one than a desktop. WebGL2, which many phones use, caps the preset further. [Quality presets](../concepts/quality-presets.md) lists how the engine chooses, and each preset's settings.
+The engine tells a phone from a tablet or a desktop by its main pointer and its screen's smaller edge ([device-hints.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/device-hints.ts), [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts)). A phone starts at a lighter preset than a tablet, and a tablet at a lighter one than a desktop. WebGL2, which many phones use, caps the preset further. [Quality presets](../concepts/quality-presets.md) lists how the engine chooses, and each preset's settings.
 
 Read the preset in your sketch from `ctx.quality.preset`, and keep your own values per preset in one table:
 
@@ -32,7 +32,7 @@ Low, the phone's preset, leaves out the costliest work:
 - On WebGL2, each object keeps only its 8 largest morph target weights.
 - On WebGL2, the depth prepass draws on every preset. In the S4 benchmark on an iPad, it took Low from 38 to 60 frames per second ([Performance guide](performance.md#the-depth-prepass)).
 
-[Quality presets](../concepts/quality-presets.md#the-settings-of-each-preset) lists every setting of each preset.
+[Quality presets](../concepts/quality-presets.md#the-settings-of-each-preset) lists every setting of each preset ([presets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts)).
 
 ## Pixel ratio
 
@@ -48,7 +48,7 @@ The engine caps the ratio at the preset's value, which is lowest on the Low pres
 
 ## Render scale
 
-When frames take too long, the engine draws the scene at a lower render scale: a part of the canvas's width and height. It then scales the image up to the canvas. On the Low preset, the scale can drop to 0.5, a quarter of the pixels. It rises again when the frames have time to spare. [Quality presets](../concepts/quality-presets.md#dynamic-resolution) explains when the scale moves.
+When frames take too long, the engine draws the scene at a lower render scale ([governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts)): a part of the canvas's width and height. It then scales the image up to the canvas. On the Low preset, the scale can drop to 0.5, a quarter of the pixels. It rises again when the frames have time to spare. [Quality presets](../concepts/quality-presets.md#dynamic-resolution) explains when the scale moves.
 
 Text and fine lines in the scene get softer at a lower scale. On Low, the final pass still smooths edges with FXAA at the render size. It then scales the image up to the canvas with an edge-aware upscaler.
 
@@ -81,7 +81,7 @@ A phone closes a tab that uses too much memory, with no warning. The engine's ta
 
 No allocation failed first, and no error came. A scene holds its textures, buffers, render targets and WebAssembly memory at once, and a device with less memory gives a tab less.
 
-So the quality preset's texture memory budget keeps textures under 256 MiB on Low and 512 MiB on Medium. On phones and tablets, no preset gives textures more than 1,008 MiB. The iPad's WebGPU path can stop answering at 512 MiB of GPU buffers, though not in every run. Keep a scene's GPU buffers under half the point in the table.
+So the quality preset's texture memory budget ([budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs), [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts)) keeps textures under 256 MiB on Low and 512 MiB on Medium. On phones and tablets, no preset gives textures more than 1,008 MiB. The iPad's WebGPU path can stop answering at 512 MiB of GPU buffers, though not in every run. Keep a scene's GPU buffers under half the point in the table.
 
 ### The engine's WebAssembly memory
 
@@ -93,7 +93,7 @@ To use less memory, share meshes and materials, draw many copies with instance b
 
 ### Textures
 
-Textures take GPU memory too. A texture of 1024 x 1024 texels takes about 5.3 MiB with its mip levels. When the textures pass their budget, the engine drops the largest mip levels of textures from files, and loads them again once room returns. The sketch reads the memory and the dropped levels in `quality.textureMemory`, and [Quality presets](../concepts/quality-presets.md#texture-memory) explains the order.
+Textures take GPU memory too. A texture of 1024 x 1024 texels takes about 5.3 MiB with its mip levels. When the textures pass their budget ([budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs)), the engine drops the largest mip levels of textures from files, and loads them again once room returns. The sketch reads the memory and the dropped levels in `quality.textureMemory`, and [Quality presets](../concepts/quality-presets.md#texture-memory) explains the order.
 
 A texture that the sketch makes from an image or from data keeps its levels, so free one that the scene no longer needs with `texture.destroy()`. On phones and tablets the engine keeps a copy of each texture's texels after the upload, so the maps come back after a GPU loss. The copy costs about the image's size again. `createEngine({ keepTextureCopies: false })` frees it ([GPU tiers and backends](../concepts/backends.md#when-the-gpu-goes-away)). [Textures](../api/textures.md#gpu-memory) gives the sizes.
 
@@ -108,7 +108,7 @@ The same texture takes 0.7 MiB in ETC2 without alpha. Encode the mip levels into
 
 ### A second engine on the page
 
-A page that starts a second engine, for example in a single-page app, waits for the first engine's `destroy()` promise. The page keeps the first engine's shared memory for about 30 seconds, and the second engine takes it. So the browser need not give new memory. When the browser refuses memory at the start, the engine tries again for about 45 seconds. Then it fails with [E1109](../errors/E1109.md). `onProgress` reports `memory-wait` after 10 seconds, so the page can tell the user ([Engine](../api/engine.md#the-running-engine)).
+A page that starts a second engine, for example in a single-page app, waits for the first engine's `destroy()` promise ([memory-pool.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/memory-pool.ts)). The page keeps the first engine's shared memory for about 30 seconds, and the second engine takes it. So the browser need not give new memory. When the browser refuses memory at the start, the engine tries again for about 45 seconds. Then it fails with [E1109](../errors/E1109.md). `onProgress` reports `memory-wait` after 10 seconds, so the page can tell the user ([Engine](../api/engine.md#the-running-engine)).
 
 ### Large scenes
 
@@ -116,7 +116,7 @@ The scene's object tables start small and double as the scene grows. On a Galaxy
 
 ### After a crash
 
-When the tab crashes during a start, the next start of the sketch runs one preset lower. A second crash in a row starts it at Low. [Quality presets](../concepts/quality-presets.md#starts-that-crashed-the-tab) explains the note that the engine keeps for this. The page reads the count in `engine.mode.crashedStarts`.
+When the tab crashes during a start, the next start of the sketch runs one preset lower ([start-marker.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/start-marker.ts)). A second crash in a row starts it at Low. [Quality presets](../concepts/quality-presets.md#starts-that-crashed-the-tab) explains the note that the engine keeps for this. The page reads the count in `engine.mode.crashedStarts`.
 
 ### A page in the back-forward cache
 
@@ -141,11 +141,11 @@ The warm 11-inch iPad Pro took about 17 ms of GPU time per S4 frame at Medium, a
 
 ## Power
 
-A view that holds still stops drawing after about a second. The engine first blends the still frames into a sharper picture, then the GPU rests until something changes ([Still-camera accumulation](../concepts/post-processing.md#still-camera-accumulation)). A product viewer that waits for a tap therefore uses little power between taps. A view that changes every frame, through an animation, particles or a moving camera, draws every frame as before.
+A view that holds still stops drawing after about a second ([still.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/still.rs)). The engine first blends the still frames into a sharper picture, then the GPU rests until something changes ([Still-camera accumulation](../concepts/post-processing.md#still-camera-accumulation)). A product viewer that waits for a tap therefore uses little power between taps. A view that changes every frame, through an animation, particles or a moving camera, draws every frame as before.
 
 ## Touch input
 
-The engine reads touches as it reads the mouse: the first finger presses `Mouse0`, and `input.touches` lists every finger on the canvas. A tap on an object calls its `click` handler, as a mouse click does ([Pointer events on objects](../api/input.md#pointer-events-on-objects)). The [picking demo](https://github.com/null3d-engine/null3d/tree/main/examples/picking) shows such a handler.
+The engine reads touches as it reads the mouse ([input.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/input.ts)): the first finger presses `Mouse0`, and `input.touches` lists every finger on the canvas. A tap on an object calls its `click` handler, as a mouse click does ([Pointer events on objects](../api/input.md#pointer-events-on-objects)). The [picking demo](https://github.com/null3d-engine/null3d/tree/main/examples/picking) shows such a handler.
 
 A canvas that takes touch gestures needs `touch-action: none` in its CSS. Without it, the browser scrolls or zooms the page, and it cancels the touch. [Input](../api/input.md#touches) explains touches and pinches.
 
@@ -155,7 +155,9 @@ canvas { touch-action: none; }
 
 ## Networks and repeat visits
 
-On a phone, a start is mostly downloads, the round trips between them, and the GPU's pipeline builds. A host that compresses every file, `.wasm` included, and lets the browser keep the build's files saves seconds. So does a sketch that starts its downloads together and draws before its large models arrive. A first view with few pipelines saves more: 55 pipelines took 10.9 seconds to build on a Galaxy Tab A9 Plus. [A fast start](start-time.md) gives each step, with measured times on real phones. The [Island showcase sketch](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) starts its downloads together and draws before its large models arrive.
+On a phone, a start is mostly downloads, the round trips between them, and the GPU's pipeline builds. A host that compresses every file, `.wasm` included, and lets the browser keep the build's files saves seconds. So does a sketch that starts its downloads together and draws before its large models arrive. The [Island showcase sketch](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) does both. [A fast start](start-time.md) gives each step, with measured times on real phones.
+
+A first view with few pipelines saves more on a phone: 55 pipelines took 10.9 seconds to build on a Galaxy Tab A9 Plus.
 
 Phones often lose their network. A game that must play offline caches the engine's files and its own in a service worker, as [Hosting](../getting-started/hosting.md#offline-play) shows. The engine keeps each transcoded KTX2 texture in its [cache of derived data](../api/assets.md#the-cache-of-derived-data), so a repeat visit skips the transcoder. On phones that saves less time than on a tablet, because other start work takes most of a phone's start.
 
@@ -166,7 +168,7 @@ A phone's GPU driver can refuse to build one pipeline, such as a custom material
 On a Galaxy Tab A9 Plus, the driver refused the island demo's far tree cards, and the island drew on without them ([A fast start](start-time.md#where-the-time-goes)).
 ## Browsers on iPhone and iPad
 
-Every browser on iPhone and iPad runs Safari's WebKit engine. null3D needs Safari 18 or later there, and `createEngine` fails with [E1306](../errors/E1306.md) on an older version. [GPU tiers and backends](../concepts/backends.md#minimum-browsers) says why.
+Every browser on iPhone and iPad runs Safari's WebKit engine. null3D needs Safari 18 or later there, and `createEngine` fails with [E1306](../errors/E1306.md) on an older version ([browser-check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/browser-check.ts)). [GPU tiers and backends](../concepts/backends.md#minimum-browsers) says why.
 
 ## Testing on real devices
 

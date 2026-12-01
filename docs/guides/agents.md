@@ -10,8 +10,8 @@ null3D comes with two agent skills. A skill is a folder of instructions that a c
 
 | Skill | What it does |
 | --- | --- |
-| `null3d-develop` | Builds, debugs and speeds up null3D projects, including product and marketing pages |
-| `null3d-port-threejs` | Ports three.js and React Three Fiber projects to null3D |
+| [`null3d-develop`](https://github.com/null3d-engine/null3d/tree/main/skills/null3d-develop) | Builds, debugs and speeds up null3D projects, including product and marketing pages |
+| [`null3d-port-threejs`](https://github.com/null3d-engine/null3d/tree/main/skills/null3d-port-threejs) | Ports three.js and React Three Fiber projects to null3D |
 
 Each release of the engine has its own skills. The links in this page give the latest release's skills. [Other agent tools](#other-agent-tools) shows how to pin an older release.
 
@@ -22,7 +22,7 @@ claude plugin marketplace add null3d-engine/null3d
 claude plugin install null3d@null3d
 ```
 
-The plugin holds the skills of the latest release, and Claude Code downloads only the skills, not the engine's source. They appear as `null3d:null3d-develop` and `null3d:null3d-port-threejs`. After a new release, `claude plugin marketplace update null3d` fetches its skills.
+The plugin holds the skills of the latest release ([marketplace.json](https://github.com/null3d-engine/null3d/blob/main/.claude-plugin/marketplace.json)), and Claude Code downloads only the skills, not the engine's source. They appear as `null3d:null3d-develop` and `null3d:null3d-port-threejs`. After a new release, `claude plugin marketplace update null3d` fetches its skills.
 
 ## claude.ai and the Claude desktop app
 
@@ -44,6 +44,14 @@ The command asks which agents to install into, and `-a` names them. These links 
 
 To install by hand, unzip a skill into your agent's skills folder and keep the folder's name.
 
+## Start a project for an agent
+
+`bunx @null3d/cli create` writes a project that an agent can work in. The template holds `AGENTS.md`, the rules for the agent, and an agent hook that checks those rules before each command and each edit. [Project structure](../getting-started/project-structure.md#the-agent-files) lists the files and explains the hook.
+
+```sh
+bunx @null3d/cli create my-game
+```
+
 ## Docs by ID
 
 Every docs page has an ID, such as `concepts/architecture`: its path under `docs/` without `.md`. The skills name pages by ID.
@@ -53,7 +61,7 @@ Every docs page has an ID, such as `concepts/architecture`: its path under `docs
 An agent checks its work with the `null3d` command, which prints short lines of text and saves images ([The `null3d` command](../cli/null3d.md)):
 
 1. Change the code.
-2. Run `bunx @null3d/cli test`. It type checks the project, runs its lint script, and compares each image test that `null3d.json` lists with its reference image.
+2. Run `bunx @null3d/cli test` ([test.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/test.js)). It type checks the project, runs its lint script, and compares each image test that `null3d.json` lists with its reference image.
 3. Read the lines that it prints: pass or fail for each check, the reason, and the image files.
 4. When an image test fails, open the image and its diff. Fix the code, or keep the new image with `bunx @null3d/cli test --update-references` when the change was on purpose.
 
@@ -61,7 +69,7 @@ An agent checks its work with the `null3d` command, which prints short lines of 
 
 ## The MCP server
 
-`bunx @null3d/cli mcp` starts a Model Context Protocol server for the project in the current folder. It runs over stdio, and an agent uses it to look inside the running scene and change it live. The server needs a development build, because a production build leaves the inspection channel out.
+`bunx @null3d/cli mcp` starts a Model Context Protocol server for the project in the current folder ([mcp.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/mcp.js)). It runs over stdio, and an agent uses it to look inside the running scene and change it live. The server needs a development build, because a production build leaves the inspection channel out.
 
 By default it starts the project's own Vite dev server and a headless Chrome; with `--connect <endpoint>` it drives a Chrome that you already run. [The `mcp` command](../cli/null3d.md#mcp) lists every option and tool.
 

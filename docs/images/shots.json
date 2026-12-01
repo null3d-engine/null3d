@@ -221,7 +221,7 @@
 	},
 	{
 		"id": "concepts/culling/far-from-origin",
-		"pages": ["concepts/culling#What this means for your sketch"],
+		"pages": ["concepts/large-worlds#Grid cells"],
 		"source": "reference",
 		"images": ["webgpu/demo-far-from-origin.png"],
 		"alt": "A tray of small keys and a brass wheel, drawn sharp.",

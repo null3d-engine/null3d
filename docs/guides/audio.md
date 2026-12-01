@@ -19,7 +19,7 @@ A scene sounds right when its sounds follow what the camera sees. The sea grows 
 
 ## Set up the sound
 
-The sketch makes the sounds with `createSound`, and the page connects with `connectSound`. Call `update` once a frame, in `onLateUpdate`.
+The sketch makes the sounds with [`createSound`](https://github.com/null3d-engine/null3d/blob/main/packages/sound/src/sound.ts), and the page connects with [`connectSound`](https://github.com/null3d-engine/null3d/blob/main/packages/sound/src/page.ts). Call `update` once a frame, in `onLateUpdate`.
 
 ```ts
 // sketch.ts
@@ -137,7 +137,7 @@ bounce.play(x, y, z, Math.min(1, impact / 8));
 
 ## How the sound reaches the speakers
 
-The browser offers its audio on the page's main thread only, and the sketch runs in a worker. The add-on bridges the two with a table that the page shares. The sketch writes each sound's values there, and a mixer on the browser's audio thread reads them and drives each voice.
+The browser offers its audio on the page's main thread only, and the sketch runs in a worker. The add-on bridges the two with a table that the page shares. The sketch writes each sound's values there, and a mixer on the browser's audio thread reads them and drives each voice. The mixer is [mixer-worklet.ts](https://github.com/null3d-engine/null3d/blob/main/packages/sound/src/mixer-worklet.ts), compiled from [the Rust crate](https://github.com/null3d-engine/null3d/tree/main/crates/null3d-sound).
 
 Where the page shares its memory with its workers, no message travels in a frame. The page's thread then does no work while the sounds play. When the engine pauses or the page is hidden, the sketch's frames stop, and the sound fades out with them.
 

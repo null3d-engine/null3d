@@ -63,7 +63,7 @@ Each load starts once the call before it has answered. A load makes its textures
 
 ## glTF models
 
-`loadGltf` loads a glTF 2.0 model. It reads a `.glb` file, or a `.gltf` file with the buffers and images it names. It returns a `Prefab`, a template of the file's objects. The prefab makes each mesh, material and texture of the file once, and every copy of the model shares them. Then [`scene.instantiate`](scene.md#models-and-copies) creates a copy of its objects, or `scene.createInstances` draws many copies with instance batches. The [glTF model demo](https://github.com/null3d-engine/null3d/tree/main/examples/gltf-model) loads one and lights it with the built-in room.
+`loadGltf` loads a glTF 2.0 model. It reads a `.glb` file, or a `.gltf` file with the buffers and images it names. It returns a `Prefab`, a template of the file's objects. The prefab makes each mesh, material and texture of the file once, and every copy of the model shares them. Then [`scene.instantiate`](scene.md#models-and-copies) creates a copy of its objects, or `scene.createInstances` draws many copies with instance batches. The [glTF model demo](https://github.com/null3d-engine/null3d/tree/main/examples/gltf-model) loads one and lights it with the built-in room. The loader is in [gltf.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/gltf.ts), and the prefab in [prefab.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/prefab.ts).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -178,7 +178,7 @@ A load that fails frees everything that it made before the failure.
 
 ## Extensions that add-ons read
 
-An add-on can read a glTF extension that the engine leaves out. It registers a handler before it loads a model. The loader then hands each primitive that carries one of the handler's extensions to the handler. The handler returns the meshes and materials that draw the primitive, and they join the model.
+An add-on can read a glTF extension that the engine leaves out. It registers a handler before it loads a model. The loader then hands each primitive that carries one of the handler's extensions to the handler. The handler returns the meshes and materials that draw the primitive, and they join the model. The handler and its registry are in [assets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/assets.ts).
 
 ```ts
 // A handler draws a marker at each primitive that carries the example extension.
@@ -399,7 +399,7 @@ A game that plays with no network caches its files and the engine's in its own s
 
 ### The cache of derived data
 
-The engine keeps the data that it makes from files in the browser's storage. A repeat visit reads the data back instead of making it again. The KTX2 loader keeps each file's transcoded texels there. A page whose KTX2 files are all in the cache never downloads the transcoder.
+The engine keeps the data that it makes from files in the browser's storage. A repeat visit reads the data back instead of making it again. The KTX2 loader keeps each file's transcoded texels there. A page whose KTX2 files are all in the cache never downloads the transcoder. The cache is in [derived-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/derived-cache.ts).
 
 `assets.cache(name, version)` gives a sketch or an add-on its own namespace in the same cache, for data that it makes itself, such as a generated terrain:
 
@@ -445,7 +445,7 @@ import { indexedDbCache } from '@null3d/engine/cache';
 export default defineSketch(setup, { cache: indexedDbCache({ maxBytes: 512 * 2 ** 20 }) });
 ```
 
-`indexedDbCache(options)` returns a store in IndexedDB. It comes from `@null3d/engine/cache`, so a page that names no store downloads none of it. `maxBytes` caps the bytes that all its namespaces share; without it, the store keeps a tenth of the storage that the browser allows the page's origin. Past the cap, it deletes the entries used longest ago, and a damaged entry is a miss that the load makes again.
+`indexedDbCache(options)` returns a store in IndexedDB. It comes from `@null3d/engine/cache`, so a page that names no store downloads none of it. `maxBytes` caps the bytes that all its namespaces share; without it, the store keeps a tenth of the storage that the browser allows the page's origin. Past the cap, it deletes the entries used longest ago, and a damaged entry is a miss that the load makes again. The store is in [indexed-db-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/indexed-db-cache.ts).
 
 The browser reads the engine's own store faster on most devices. Choose IndexedDB when the data must sit beside a host's own records, or where the origin private file system is missing.
 

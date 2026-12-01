@@ -6,8 +6,6 @@ summary: "32-bit layer masks that choose which cameras draw which objects and in
 
 # Render layers
 
-> Raycasts, overlap queries and declared render passes take layer masks too. See [Raycasting and spatial queries](../api/raycast.md) and [Custom passes and render targets](../guides/custom-passes.md).
-
 ```mermaid
 flowchart LR
     box["Box<br/>mask 0b001: layer 0"] --> test{"Do the masks<br/>share a bit?"}
@@ -18,6 +16,8 @@ flowchart LR
 ```
 
 A layer mask is a 32-bit number. Bit n puts an object on layer n, so the mask `1 << 2` is layer 2, and `0b101` is layers 0 and 2. Every object, every instance batch, every camera and every other drawn thing has a mask. A camera draws an object only when their masks share at least one bit.
+
+The engine's [`layers.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/layers.rs) module holds the mask and its test.
 
 New objects, batches and cameras are on layer 0 alone, with the mask 1. Every camera draws every object until you change a mask.
 
@@ -34,41 +34,24 @@ import { defineSketch } from '@null3d/engine';
 const WORLD = 1 << 0;
 const MARKERS = 1 << 1;
 
-export default defineSketch(({ scene, geometry, materials, input }) => {
+export default defineSketch(({ scene, geometry, materials }) => {
+  // A marker on its own layer, which the camera leaves out.
+  scene.createMesh({ mesh: geometry.sphere({ radius: 0.1 }), material: materials.unlit({ color: '#f2c14e' }), layers: MARKERS });
   const camera = scene.createPerspectiveCamera({ position: [0, 4, 10], target: [0, 0, 0] });
   scene.setActiveCamera(camera);
-  scene.createDirectionalLight({ direction: [-1, -2, -1], intensity: 3 });
-
-  // On the default layer, 0.
-  scene.createMesh({ mesh: geometry.box(), material: materials.standard({ color: '#e8554e' }) });
-  // Every row of a batch shares the batch's layers.
-  const markers = scene.createInstances(geometry.sphere({ radius: 0.1 }), 50, {
-    material: materials.unlit({ color: '#f2c14e' }),
-    layers: MARKERS,
-  });
-  for (let i = 0; i < 50; i++) markers.positions.set([(i % 10) - 4.5, 0.1, Math.floor(i / 10) - 2], i * 3);
-  markers.markDirty();
-
-  let showMarkers = false;
-  return {
-    onUpdate() {
-      if (input.wasPressed('KeyM')) {
-        showMarkers = !showMarkers;
-        camera.setLayers(showMarkers ? WORLD | MARKERS : WORLD);
-      }
-    },
-  };
+  camera.setLayers(WORLD);
+  return {};
 });
 ```
 
-- The `layers` option sets the mask when you create a drawn thing. Every create call of a drawn thing takes it. These are objects, cameras, lights, instance, sprite, point and line batches, particle buffers, vertex draws and add-on draws.
+The [camera layer masks demo](https://github.com/null3d-engine/null3d/tree/main/examples/layers) adds a batch of markers and changes the camera's mask on a key.
+
+- The `layers` option sets the mask when you create a drawn thing. Every create call of a drawn thing takes it. These are objects, cameras, lights, instance, sprite, point and line batches, particle buffers, vertex draws and add-on draws. The [`sprites.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/sprites.ts), [`lines.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/lines.ts) and [`particles.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/particles.ts) modules set the mask on those batches.
 - `obj.setLayers(mask)` changes an object's layers, and `batch.setLayers(mask)` changes the layers of every row of a batch.
 - `camera.setLayers(mask)` changes the layers that the camera draws.
 - `scene.instantiate(prefab, { layers })` puts every object of the copy and every row of its instance batches on the mask. `setLayers` on the copy's group changes only the group.
 - A mask of 0 puts an object on no layer, so no camera draws it. A mask of `0xffffffff` puts it on all 32 layers.
 - In development builds, a mask must be a whole number from `-(2 ** 31)` to `0xffffffff`, or the call throws [E1207](../errors/E1207.md). Negative masks are allowed so that `1 << 31`, which JavaScript makes negative, names layer 31.
-
-[Camera layer masks](https://github.com/null3d-engine/null3d/tree/main/examples/layers) shows a camera that changes its layers every 2 seconds, to show or hide roofs and map pins.
 
 ## Layers and visibility
 
@@ -78,7 +61,7 @@ Neither change rebuilds the engine's tables of what it draws, so a sketch can ch
 
 ## Layers and shadows
 
-A light's mask does two jobs:
+A light's mask does two jobs. The [`lights.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/lights.rs) module holds the light's mask and its test of the casters:
 
 - It picks the views that the light lights. A light lights a camera's view when their masks share a bit. It then lights every object in that view, whatever the object's own mask.
 - It picks the objects that cast the light's shadows. An object with `castShadows` casts only when its mask shares a bit with the light's.
@@ -100,7 +83,7 @@ The rule holds for spot and point lights too. To keep an object's shadow out of 
 
 ## How the engine tests layers
 
-The engine tests each mask while it culls the scene, beside the test against the camera's view. [Culling](culling.md) describes that test.
+The engine tests each mask while it culls the scene, beside the test against the camera's view. The [`layers.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/layers.rs) module holds the test that shares a bit. [Culling](culling.md) describes the rest of the cull.
 
 - On WebGPU, each object and each instance row has its mask in a table on the GPU. The GPU thread that culls a row reads its mask, and skips the row when its mask shares no bit with the camera's.
 - On an Apple GPU in WebKit, where the engine draws directly, the job workers test the masks as on WebGL2 ([Culling](culling.md#how-each-path-culls)).
@@ -114,4 +97,5 @@ A new mask rebuilds none of the engine's tables of what it draws. On WebGPU it r
 - [Cameras](../api/cameras.md): the camera's layers.
 - [Scene](../api/scene.md): the `layers` option, and when changes take effect.
 - [Culling](culling.md): the test that masks join.
+- [Raycasting and spatial queries](../api/raycast.md) and [Custom passes and render targets](../guides/custom-passes.md): raycasts, overlap queries and declared render passes take layer masks too.
 - [Camera layer masks](https://github.com/null3d-engine/null3d/tree/main/examples/layers): a camera that changes its layers every 2 seconds, to show or hide roofs and map pins.

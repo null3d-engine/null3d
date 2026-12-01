@@ -6,8 +6,6 @@ summary: "post.addFeatureEffect turns a full-screen feature description into a p
 
 # Add-on feature effects
 
-> A full-screen effect records at the resolve point, in the main view alone.
-
 ```mermaid
 flowchart LR
     description["defineFeature<br/>frame 'resolve', kind 'fullscreen'"] --> create["post.addFeatureEffect"]
@@ -17,7 +15,7 @@ flowchart LR
     chain --> gpu["WebGPU or WebGL2"]
 ```
 
-`post.addFeatureEffect` runs an add-on's pass over the whole image. The add-on gives the WGSL, its uniforms and its textures, as it would to [`post.addEffect`](post.md). The description says where the pass records. It says what the pass reads and writes, and whether it draws at all.
+`post.addFeatureEffect` runs an add-on's pass over the whole image, at the resolve point and in the main view alone. The add-on gives the WGSL, its uniforms and its textures, as it would to [`post.addEffect`](post.md). The description says where the pass records. It says what the pass reads and writes, and whether it draws at all.
 
 The engine places it in the chain of custom effects. That chain runs on the scene's high dynamic range color, after the exposure and before bloom and the tone curve. On a device with HDR color, the pass therefore reaches WebGPU and WebGL2, in every thread mode, with the same picture.
 
@@ -26,53 +24,36 @@ This is the adapter for a [feature description](features.md) with `kind: 'fullsc
 ## A depth of field
 
 ```ts
-import { declareAddonNamespace, defineFeature, defineSketch, FeatureHost } from '@null3d/engine';
-
-const NAMESPACE = declareAddonNamespace({ name: 'dof', package: '@acme/dof' });
+import { defineFeature, defineSketch } from '@null3d/engine';
 
 const dof = /* wgsl */ `
-struct Uniforms {
-  focus: f32,
-  strength: f32,
-}
+struct Uniforms { focus: f32, radius: f32 }
 
 fn effect(input: EffectInput) -> vec4f {
-  let distance = effectDistance(input.uv);
-  let away = abs(distance - uniforms.focus) / max(distance, 0.001);
-  let radius = away * uniforms.strength;
-  if (radius < 0.35) { return input.color; }
-  let step = radius / input.size.y;
+  let away = clamp(abs(effectDistance(input.uv) - uniforms.focus) / 8.0, 0.0, 1.0);
+  let step = away * uniforms.radius / input.size;
   var color = input.color.rgb;
-  for (var i = 1u; i < 16u; i = i + 1u) {
-    let angle = f32(i) * 2.39996323;
-    let uv = input.uv + vec2f(cos(angle), sin(angle)) * step;
-    color += effectColor(uv).rgb;
-  }
-  return vec4f(color / 16.0, input.color.a);
+  color += effectColor(input.uv + vec2f(step.x, 0.0)).rgb;
+  color += effectColor(input.uv - vec2f(step.x, 0.0)).rgb;
+  color += effectColor(input.uv + vec2f(0.0, step.y)).rgb;
+  color += effectColor(input.uv - vec2f(0.0, step.y)).rgb;
+  return vec4f(color / 5.0, input.color.a);
 }
 `;
 
-export default defineSketch(async ({ post, quality, engine, page }) => {
-  let samples = 0;
+export default defineSketch(async ({ post }) => {
   const description = defineFeature({
     name: 'depth-of-field',
     frame: 'resolve',
     kind: 'fullscreen',
     reads: ['sceneColor', 'sceneDepth'],
     writes: ['sceneColor'],
-    ready: () => samples > 0,
-    quality: (_preset, settings) => {
-      samples = settings.dofSamples;
-    },
   });
-  const features = new FeatureHost({ quality, tier: engine.capabilities.tier, page, namespace: NAMESPACE });
-  features.add(description);
   const effect = await post.addFeatureEffect(description, {
     wgsl: dof,
-    uniforms: { focus: 8, strength: 9 },
+    uniforms: { focus: 8, radius: 6 },
   });
-  // Later, from any frame: change a value of the pass.
-  effect.setUniform('focus', 12);
+  effect.setUniform('radius', 10); // Later, from any frame.
 });
 ```
 
@@ -107,7 +88,7 @@ The adapter asks `ready` when the feature is added, and again whenever the engin
 
 `effect.refresh()` asks again after a change of the sketch's own state. `effect.setUniform(name, value)` changes a live pass without allocating. A not-ready feature keeps the value until it draws.
 
-Add the feature to its `FeatureHost` before you place it. The host's quality callback and the adapter's `ready` check both run on the same quality change, in the order that they were registered. A `ready` that reads the feature's own settings therefore needs the host's values first.
+Add the feature to its [`FeatureHost`](features.md#preset-settings-and-the-frame-budget-governor) before you place it. The host's quality callback and the adapter's `ready` check both run on the same quality change, in the order that they were registered. A `ready` that reads the feature's own settings therefore needs the host's values first.
 
 ## Limits
 
@@ -129,6 +110,7 @@ Add the feature to its `FeatureHost` before you place it. The host's quality cal
 
 ## Related pages
 
+- [Building an add-on](../guides/add-ons.md): the package rules and the check.
 - [Add-on feature descriptions](features.md): the one description shape, its fields and its registry.
 - [Post-processing API](post.md): the engine's effects, exposure, bloom and tone mapping.
 - [Custom effects](post.md#custom-effects): the `fn effect` template and its helpers.

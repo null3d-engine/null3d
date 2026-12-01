@@ -30,7 +30,7 @@ null3D draws each frame as a series of passes. A pass is one job for the GPU, su
 
 It puts the passes in order and plans the textures they draw into.
 
-The engine declares its own passes. A sketch adds scene passes of its own with `render.addPass`, and `render.dumpGraph()` prints the graph ([Render graph API](../api/render.md)).
+The engine declares its own passes. The [`frame_graph.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/frame_graph.rs) module lists them. A sketch adds scene passes of its own with `render.addPass`, and `render.dumpGraph()` prints the graph ([Render graph API](../api/render.md)). The [`render.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/render.ts) module serves those calls.
 
 In the diagram, boxes are passes and cylinders are data. An arrow into a pass shows what it reads, and an arrow out of a pass shows what it writes.
 
@@ -111,6 +111,63 @@ The frame then needs no extra pass, copy or texture.
 
 With FXAA or none, the final pass reads the 8-bit target and keeps its colors. [Color management](color-management.md) covers both paths.
 
+## Why passes are declarations
+
+By default, your sketch code runs in the sketch worker and the render worker draws. The render worker never runs sketch code, so a pass cannot be a function that the engine calls while it draws. A pass is data instead. It gives its kind, the size it draws at, and what it reads and writes.
+
+Because passes are declarations, the engine can:
+
+- check every pass before a frame draws, and report each mistake with an error code
+- order the passes from what they read and write
+- let neighboring passes share one render pass, and let temporary targets share memory
+- switch passes on and off with no new code
+- skip passes whose output nothing uses
+- print the whole graph as text for people and agents to read
+
+## How the graph orders passes
+
+The [`graph.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/graph.rs) module holds the ordering rules, and [`graph/compile.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/graph/compile.rs) compiles a frame's plan. Two rules decide the order:
+
+1. Passes that write one target run in the order they were declared. The first one that draws into it in a frame clears it, and each later one draws over what the earlier ones left.
+2. A pass that reads a target or a buffer runs after every pass that writes it, so it sees what they wrote.
+
+The exception is the occluders' pass. It reads the visible instances before late culling writes them again. So a pass that reads a resource "so far" runs after the writers declared before it, and before the writers declared after it.
+
+Where the rules leave a choice, the graph first runs a pass that can join the open render or compute pass. Next it runs a compute pass: compute passes never share a render pass, so running them early keeps later render passes whole. After that it takes the first pass in the order of declaration.
+
+For example, the resolve pass reads the scene color, so it runs after the opaque pass that draws it. The order holds even when the resolve pass is declared first. On WebGPU the opaque pass reads the visible instances, so the culling pass runs before it.
+
+A sketch's scene pass follows the same rule. The graph runs it before the camera's passes, because a material reads its texture:
+
+```ts
+// A scene pass draws the security camera's view into a texture, and the monitor shows it.
+const size = [512, 288] as const;
+const feed = render.addPass({ kind: 'scene', camera: security, writes: 'security', size });
+const shown = { feed: textures.fromPass(feed) };
+const screen = materials.shader({ wgsl: monitor, roughness: 0.15, textures: shown });
+```
+
+[The security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) shows the whole sketch.
+
+## Targets and memory
+
+A target is a texture that passes draw into. The [`graph.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/graph.rs) module plans them. A temporary target lives for one frame, and the pass that creates it sets its size. That size is the render size, half or a quarter of it, the canvas size, or a fixed size in pixels. The render size is the canvas size at the render scale, which [dynamic resolution](quality-presets.md#dynamic-resolution) moves.
+
+The engine makes each target of a relative size at the canvas's size, and passes draw into its top-left corner at a lower scale. So a new scale needs no new texture. The engine's scene color and depth are temporary targets.
+
+A kept target holds its contents from one frame to the next, in a texture of its own. The kept targets of [custom passes](../api/render.md) with a `scale`, reflections included, are the exception: each texture takes the render size's share, and a new scale makes it again, so materials read it whole.
+
+Temporary targets share memory when their lifetimes do not overlap. Such targets must also need the same format, size, sample count and usage. For example, a blur can pass an image through three half-size targets in a row. The first one is done before the third one starts, so the two share one texture. The blur then needs two half-size textures instead of three.
+
+The graph gives each texture only the usage it needs.
+
+<details>
+<summary>Technical details: how the graph plans each texture's use</summary>
+
+The graph works out how each texture is used: as a render target, as a texture that shaders sample, or as compute storage. A texture that is only a render target never takes a sampled usage, and the reverse.
+
+</details>
+
 ## Scene inputs
 
 A custom material or an add-on feature can read scene resources that the frame makes before it draws:
@@ -137,89 +194,37 @@ The frame makes the copy while a material that reads it draws, or while a partic
 
 ## Motion vectors
 
-Motion vectors record how far each pixel's surface moved on the screen since the last frame. Temporal anti-aliasing uses them when a sketch turns it on with `post.set({ taa })`. The engine draws no motion blur, and no custom effect reads the motion vectors. The motion debug view, `debug.view('motion')`, reads them.
+Motion vectors record how far each pixel's surface moved on the screen since the last frame. Temporal anti-aliasing uses them when a sketch turns it on with `post.set({ taa })`. The engine draws no motion blur, and no custom effect reads the motion vectors. The motion debug view, `debug.view('motion')`, reads them. The [`motion.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/motion.rs) module records the pass, and [`motion.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/motion.wgsl) draws it.
 
-The motion pass runs after the transparent pass. It draws only the opaque objects that moved into a target of two 16-bit floats per pixel, with the scene's depth as its depth test:
+The motion pass runs after the transparent pass. It draws only the opaque objects that moved into a target of two 16-bit floats per pixel, with the scene's depth as its depth test.
+
+<details>
+<summary>Technical details: how the motion pass finds what moved</summary>
 
 - Objects that a setter or a parent moved, and instance batch rows that changed. On WebGPU a culling pass compares each instance's world matrix with the last frame's and keeps the ones that differ. On WebGL2 the pass draws the camera's draw calls again, without those that hold nothing that changed.
 - Skinned and morphed meshes, and custom materials with a vertex offset, in every frame. A vertex offset runs twice: with this frame's time and with the last frame's, so grass that sways in the wind records its sway.
 - Masked materials cut the same holes as in the opaque pass. See-through objects write no depth, so they draw no motion.
 
-The target clears to 0 and holds each surface's own motion beyond what the camera's move explains. So a still surface needs no draw. A reader adds the camera's part from the depth and the last frame's camera. The motion view shows the sum.
+The target clears to 0 and holds each surface's own motion beyond what the camera's move explains. So a still surface needs no draw. A reader adds the camera's part from the depth and the last frame's camera, and the motion view shows the sum.
 
-To find the motion, the engine keeps the last frame's world matrices, joints, morph weights and skinned vertices on the GPU. At the end of each frame it copies the changed parts there. All of these passes are optional. While no pass reads the motion vectors, none of them runs, the engine keeps no last frame's data, and the motion shaders never download.
+To find the motion, the engine keeps the last frame's world matrices, joints, morph weights and skinned vertices on the GPU. At the end of each frame it copies the changed parts there. While no pass reads the motion vectors, none of these passes runs, the engine keeps no last frame's data, and the motion shaders never download.
+
+</details>
 
 Some WebGL2 devices cannot draw the target. There no motion pass runs, and a reader gets the camera's part alone.
 
-## Why passes are declarations
-
-By default, your sketch code runs in the sketch worker and the render worker draws. The render worker never runs sketch code, so a pass cannot be a function that the engine calls while it draws. A pass is data instead. It gives its kind, the size it draws at, and what it reads and writes.
-
-Because passes are declarations, the engine can:
-
-- check every pass before a frame draws, and report each mistake with an error code
-- order the passes from what they read and write
-- let neighboring passes share one render pass, and let temporary targets share memory
-- switch passes on and off with no new code
-- skip passes whose output nothing uses
-- print the whole graph as text for people and agents to read
-
-## How the graph orders passes
-
-Two rules decide the order:
-
-1. Passes that write one target run in the order they were declared. The first one that draws into it in a frame clears it, and each later one draws over what the earlier ones left.
-2. A pass that reads a target or a buffer runs after every pass that writes it, so it sees what they wrote.
-
-The exception is the occluders' pass. It reads the visible instances before late culling writes them again. So a pass that reads a resource "so far" runs after the writers declared before it, and before the writers declared after it.
-
-<details>
-<summary>Technical details: how the graph chooses an order the rules leave open</summary>
-
-Where the rules leave a choice, the graph first runs a pass that can join the open render or compute pass. Next it runs a compute pass: compute passes never share a render pass, so running them early keeps later render passes whole. After that it takes the first pass in the order of declaration.
-
-For example, the resolve pass reads the scene color, so it runs after the opaque pass that draws it. The order holds even when the resolve pass is declared first. On WebGPU the opaque pass reads the visible instances, so the culling pass runs before it.
-
-</details>
-
-A sketch's scene pass follows the same rule. The graph runs it before the camera's passes, because a material reads its texture:
-
-```ts
-// A scene pass draws the security camera's view into a texture, and the monitor shows it.
-const size = [512, 288] as const;
-const feed = render.addPass({ kind: 'scene', camera: security, writes: 'security', size });
-const shown = { feed: textures.fromPass(feed) };
-const screen = materials.shader({ wgsl: monitor, roughness: 0.15, textures: shown });
-```
-
-[The security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) shows the whole sketch.
-
-## Targets and memory
-
-A target is a texture that passes draw into. A temporary target lives for one frame, and the pass that creates it sets its size. That size is the render size, half or a quarter of it, the canvas size, or a fixed size in pixels. The render size is the canvas size at the render scale, which [dynamic resolution](quality-presets.md#dynamic-resolution) moves.
-
-The engine makes each target of a relative size at the canvas's size, and passes draw into its top-left corner at a lower scale. So a new scale needs no new texture. The engine's scene color and depth are temporary targets.
-
-A kept target holds its contents from one frame to the next, in a texture of its own. The kept targets of [custom passes](../api/render.md) with a `scale`, reflections included, are the exception: each texture takes the render size's share, and a new scale makes it again, so materials read it whole.
-
-Temporary targets share memory only when their lifetimes do not overlap and their format, size, sample count and usage match.
-
-<details>
-<summary>Technical details: how temporary targets share memory</summary>
-
-For example, a blur can pass an image through three half-size targets in a row. The first one is done before the third one starts, so the two share one texture. The blur then needs two half-size textures instead of three.
-
-The graph also works out how each texture is used: as a render target, as a texture that shaders sample, or as compute storage. Each texture gets only the usage it needs.
-
-</details>
-
 ## Phone GPUs
 
-Phone GPUs draw in tiles, and copying tiles between the chip and memory takes much of their time. The graph keeps that copying low:
+Phone GPUs draw in tiles, and copying tiles between the chip and memory takes much of their time. The graph keeps that copying low.
+
+<details>
+<summary>Technical details: how the graph keeps tile copies low</summary>
 
 - Neighboring passes that draw into the same targets share one render pass, so the targets stay on the chip between them. The opaque pass and the resolve pass share one render pass this way.
 - A render pass stores a target only when a later pass or frame needs it. With MSAA, the engine's render pass resolves the multisampled scene color into a texture for the final pass. On the 8-bit path, it resolves the color straight into the canvas instead. It then discards the multisampled color and the depth, so neither goes to memory.
 - A target that lives within one render pass takes the transient attachment usage where the browser offers it. The multisampled color and the depth are such targets. The GPU can then keep it in tile memory and never give it memory of its own.
+
+</details>
 
 ## Switching passes on and off
 
@@ -229,15 +234,13 @@ Once a sketch's pass has drawn, switching it off only skips its recording: the p
 
 ## Passes that nothing uses
 
-Some passes are optional: a sketch's scene passes and the passes that serve them. An optional pass runs only while a running pass uses what it writes. The graph culls the others when it compiles, and the passes that only fed them, and their kept textures take no memory. A culled pass counts as switched off.
-
-A scene pass whose texture no material shows costs nothing.
+Some passes are optional: a sketch's scene passes and the passes that serve them. An optional pass runs only while a running pass uses what it writes. The graph culls the others when it compiles, and the passes that only fed them, and their kept textures take no memory. A culled pass counts as switched off. A scene pass whose texture no material shows costs nothing. [`graph/compile.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/graph/compile.rs) holds the cull.
 
 After a batch of changes, the graph compiles once, before the next frame draws. While nothing changes, it keeps its plan. Compiling reuses the graph's memory, so switching passes allocates no memory in the frame loop.
 
 ## Checks
 
-The graph checks the passes each time it compiles, and reports each problem as an error with a code:
+The graph checks the passes each time it compiles, and reports each problem as an error with a code. [`graph/error.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/graph/error.rs) holds the checks:
 
 | Code | Problem |
 | --- | --- |
@@ -250,7 +253,7 @@ The passes that a sketch adds get the same checks. The core checks them when `re
 
 ## The text dump
 
-`render.dumpGraph()` returns the compiled graph as Graphviz DOT text. Paste the text into any Graphviz viewer to see it as a picture.
+`render.dumpGraph()` returns the compiled graph as Graphviz DOT text. Paste the text into any Graphviz viewer to see it as a picture. [`graph/dot.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/graph/dot.rs) writes the dump.
 
 - Each render or compute pass that the GPU runs is a box around the passes it runs.
 - The number before each pass is its place in the order.

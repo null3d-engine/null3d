@@ -29,11 +29,11 @@ The command's sub-commands:
 - [`pack-orm`](#pack-occlusion-roughness-and-metalness): packs occlusion, roughness and metalness into one texture.
 - [`normal-from-bump`](#normal-maps-from-bump-maps): makes a normal map from a bump map.
 - [`env`](#environment-maps): filters an HDR image into an environment map.
-- [`impostor`](../api/impostors.md#load-a-baked-atlas): bakes impostor atlases for the `@null3d/impostors` cards.
+- [`impostor`](../cli/null3d.md#assets): bakes impostor atlases for the `@null3d/impostors` cards ([Impostors](../api/impostors.md#load-a-baked-atlas)).
 
 ## Optimize a model
 
-Give the command a model, or a folder of models, and a folder for the output:
+Give the command a model, or a folder of models, and a folder for the output ([optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [pipeline.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pipeline.js)):
 
 ```sh
 bunx @null3d/cli assets optimize models/ public/models/
@@ -68,7 +68,7 @@ The command writes no model that the engine would refuse to load. One array may 
 
 ## In a Vite project
 
-A Vite project with the null3D plugin can encode a model as a module imports it, with no command of its own. The null3D Vite plugin runs the same steps on a model that a module imports with `?optimized`. The import gives the address of the optimized model:
+A Vite project with the null3D plugin can encode a model as a module imports it, with no command of its own. The null3D Vite plugin runs the same steps on a model that a module imports with `?optimized` ([assets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/assets.ts)). The import gives the address of the optimized model:
 
 ```ts
 // sketch.ts
@@ -127,7 +127,7 @@ Models with Draco or meshopt compression load too. The command writes their mesh
 
 ## What it does to clips
 
-The engine keeps each animation clip at one fixed rate of keys, so it never searches for the keys around a time. A file from another tool can hold keys at any times, so the loader resamples its clips on the job workers. The command stores each clip at the engine's rate already, and the loader then copies the keys instead.
+The engine keeps each animation clip at one fixed rate of keys, so it never searches for the keys around a time ([clips.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/clips.js)). A file from another tool can hold keys at any times, so the loader resamples its clips on the job workers. The command stores each clip at the engine's rate already, and the loader then copies the keys instead.
 
 | Data | In the output | Why |
 | --- | --- | --- |
@@ -148,17 +148,22 @@ The file keeps both in extensions of the engine's own, which other loaders ignor
 
 ### Blockers
 
-On WebGL2, objects that block the view hide the objects behind them from the GPU, as [Culling](../concepts/culling.md#software-occlusion-culling-on-webgl2) explains. The command gives each mesh that encloses space a blocker: one or two boxes that fill its inside, joined into one closed surface. The engine draws the blocker in place of the mesh, for the cost of a few dozen triangles. A copy of the model blocks with those meshes from the start.
+On WebGL2, objects that block the view hide the objects behind them from the GPU, as [Culling](../concepts/culling.md#software-occlusion-culling-on-webgl2) explains. The command gives each mesh that encloses space a blocker ([spatial.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/spatial.js), [blocker.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-assets-wasm/src/blocker.rs)): one or two boxes that fill its inside, joined into one closed surface. The engine draws the blocker in place of the mesh, for the cost of a few dozen triangles. A copy of the model blocks with those meshes from the start.
 
-A blocker that bulged out of its mesh would hide objects that show. So the command checks each blocker against the mesh's triangles, and drops one that fails:
+A blocker that bulged out of its mesh would hide objects that show, so the command checks each blocker against the mesh's triangles and drops one that fails.
 
-- The blocker is closed and faces outward.
+<details>
+<summary>Technical details: how the command checks a blocker</summary>
+
+The command keeps a blocker only when:
+
+- It is closed and faces outward.
 - No blocker triangle touches or crosses a triangle of the mesh.
 - Each corner of the blocker, and points spread over its faces, lie inside the mesh. From each point, rays in 48 directions meet the mesh, and the last face that each ray meets faces away from the point.
 
-The command takes the ground into account. The ground hides a model that stands upright from below. So a mesh that is open at its bottom still gets a blocker. Most buildings are open at the bottom.
+</details>
 
-Such a blocker stops a little above the mesh's lowest point. A model that is turned or tipped gets no help from the ground.
+The command takes the ground into account. The ground hides a model that stands upright from below. So a mesh that is open at its bottom still gets a blocker. Most buildings are open at the bottom. Such a blocker stops a little above the mesh's lowest point. A model that is turned or tipped gets no help from the ground.
 
 | Mesh | Blocker |
 | --- | --- |
@@ -186,7 +191,7 @@ So a stored tree pays only for large meshes, whose build would hold up the first
 
 ## Textures
 
-The command encodes each PNG and JPEG texture of a model as a KTX2 file of Basis Universal data, with every mip level. KTX2 images that the model already had move to files of their own, unchanged. The engine turns each file into the compressed format that the device supports, as [Textures](../api/textures.md) lists.
+The command encodes each PNG and JPEG texture of a model as a KTX2 file of Basis Universal data, with every mip level ([textures.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/textures.js)). KTX2 images that the model already had move to files of their own, unchanged. The engine turns each file into the compressed format that the device supports, as [Textures](../api/textures.md) lists.
 
 | Texture | Format | Color space |
 | --- | --- | --- |
@@ -220,13 +225,9 @@ In 40 sets of photographed materials at 1024 x 1024, each ETC1S color map took a
 
 ### The roughness bake
 
-A normal map adds small bumps to a surface. Far away, many bumps fall in one pixel. The GPU then reads a lower mip level of the normal map, which averages the bumps into one flat normal. The surface looks smooth and sharp, and its highlights flicker as the camera moves.
+A normal map adds small bumps to a surface ([roughness.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/roughness.js)). Far away, many bumps fall in one pixel. The GPU then reads a lower mip level of the normal map, which averages the bumps into one flat normal. The surface looks smooth and sharp, and its highlights flicker as the camera moves. A real surface of tiny bumps looks rougher from far away.
 
-A real surface of tiny bumps looks rougher from far away.
-
-So when a material has both a normal map and a metal-rough map, the command makes the metal-rough map's mip levels itself. In each level below the full size, it measures how far the normal map's normals under each texel spread. It adds that spread to the texel's roughness, the green channel.
-
-A smooth texel becomes at most 0.4 rough, and a rough texel gains less. Occlusion and metalness keep their plain averages. The full size stays as you made it, because up close the GPU reads the normal map's own bumps.
+So when a material has both a normal map and a metal-rough map, the command makes the metal-rough map's mip levels itself. A baked map is always UASTC, so it downloads larger: BoomBox's 2048 x 2048 metal-rough map takes 1.65 MB, against 269 KB in ETC1S.
 
 ```mermaid
 flowchart LR
@@ -236,11 +237,16 @@ flowchart LR
     levels --> file["One UASTC<br/>KTX2 file"]
 ```
 
+<details>
+<summary>Technical details: how the bake measures roughness</summary>
+
+In each mip level below the full size, the command measures how far the normal map's normals under each texel spread, and adds that spread to the texel's roughness, the green channel. A smooth texel becomes at most 0.4 rough, and a rough texel gains less. Occlusion and metalness keep their plain averages. The full size stays as you made it, because up close the GPU reads the normal map's own bumps.
+
 The added roughness takes the material's normal scale and roughness factor into account. A bumpier normal map adds more. A metal-rough map that two materials read with different normal maps, or one with a normal map and one without, gets one file for each.
 
-A baked map is always UASTC. ETC1S stores all mip levels with one shared set of colors, so the command cannot write its own levels in ETC1S. UASTC also keeps the three channels of a metal-rough map apart, which ETC1S blurs together. The command shrinks the UASTC data for Zstandard, at a cost of about one step of 255 in roughness.
+ETC1S stores all mip levels with one shared set of colors, so the command cannot write its own levels in ETC1S. UASTC also keeps the three channels of a metal-rough map apart, which ETC1S blurs together. The command shrinks the UASTC data for Zstandard, at a cost of about one step of 255 in roughness.
 
-The file is still larger: BoomBox's 2048 x 2048 metal-rough map takes 1.65 MB, against 269 KB in ETC1S.
+</details>
 
 The bake skips a material, and the report says why, when:
 
@@ -258,9 +264,10 @@ The command prints each model's time.
 
 ## Levels of detail
 
-`--lod` adds levels of detail to each mesh of 64 triangles or more. Each level has about half the triangles of the level above, down to about 32 triangles, in up to 15 levels. So a far copy that covers a few pixels draws a few dozen triangles. The levels stop early when a level would keep more than three quarters of the level above.
+`--lod` adds levels of detail to each mesh of 64 triangles or more ([levels.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/levels.js)). Each level has about half the triangles of the level above, down to about 32 triangles, in up to 15 levels. So a far copy that covers a few pixels draws a few dozen triangles. The levels stop early when a level would keep more than three quarters of the level above. They also stop when a level's error reaches the mesh's size.
 
-They also stop when a level's error reaches the mesh's size.
+<details>
+<summary>Technical details: how the command plans levels</summary>
 
 The command plans the levels as follows:
 
@@ -270,9 +277,11 @@ The command plans the levels as follows:
 4. A skinned mesh simplifies in its skeleton's rest pose, as it draws. Meshes with joints or morph targets keep their triangles more even, so they bend well.
 5. Each level stores its error: the largest distance between its surface and the full mesh's, in the units of the mesh's positions. Each level's error is at least 1.5 times the error of the level above, so the levels change at distances well apart.
 
-A simplified level shares the mesh's vertices, so only its indices add to the file. The engine loads such a level over the base mesh's own vertices too. The level then costs the GPU its indices alone. A card level stores its own positions, because its kept cards grew.
+A large mesh also gets pieces: `--lod` sorts each of its levels of 32,768 triangles or more into 8 to 16 runs that each face about one way, and stores each run's bounds in `NULL3D_pieces`. Each copy then skips the pieces of its level that lie outside the view or face away from the camera, as [Levels of detail](../concepts/lod.md#pieces-of-a-large-level) explains. Only the order of the triangles changes, so other viewers draw the same mesh.
 
-Its position stream adds to the file, and the engine keeps a copy of it.
+</details>
+
+A simplified level shares the mesh's vertices, so only its indices add to the file. The engine loads such a level over the base mesh's own vertices too. The level then costs the GPU its indices alone. A card level stores its own positions, because its kept cards grew. Its position stream adds to the file, and the engine keeps a copy of it.
 
 Each node with levels stores the errors in its extras, as `NULL3D_lod_error`. A level is good enough where its error covers less than one pixel. The engine can then pick the level from the real screen height and the render scale. A file whose levels the command wrote keeps them, with or without `--lod`.
 
@@ -287,8 +296,6 @@ A model whose file already has levels keeps them. Their meshes take the steps of
 
 [Fading between levels](../concepts/lod.md#fading-between-levels) explains the switch.
 
-A large mesh also gets pieces: `--lod` sorts each of its levels of 32,768 triangles or more into 8 to 16 runs that each face about one way, and stores each run's bounds in `NULL3D_pieces`. Each copy then skips the pieces of its level that lie outside the view or face away from the camera, as [Levels of detail](../concepts/lod.md#pieces-of-a-large-level) explains. Only the order of the triangles changes, so other viewers draw the same mesh.
-
 Over the 213 models of four Kenney city kits, `--lod` gives levels to 162. The 45 models of under 64 triangles get none, and so do six flat road pieces that cannot lose a quarter of their triangles.
 
 `assets.loadGltf` gives each mesh its levels. So every copy of the model and every instance batch of it picks its level in each frame, as [Levels of detail](../concepts/lod.md) explains. A skinned mesh draws its levels too, because the tool's levels name the mesh's own vertices and the skin moves them. A glTF reader that ignores `MSFT_lod` draws the full mesh.
@@ -299,21 +306,26 @@ The [forest demo](https://github.com/null3d-engine/null3d/tree/main/examples/for
 
 `--stages` writes the levels as separate files, so a model shows its coarse shape at once and gets finer while the page draws it. The command keeps the full vertex stream and the coarsest level in the model file, and writes each finer level to a file beside it, named after the model. Each node that draws the mesh names its stages in its extras, with the error of each level, as `NULL3D_stages`.
 
-The engine downloads the stages in order, from the next coarsest down to the finest, and draws each as it arrives. A copy that a page already made refines in place, with no new object and no flicker. A stage holds indices alone, because every level names the mesh's own vertices. The tool orders each mesh's vertices coarsest level first, so a level's triangles name a stretch at the start of the vertex buffer.
-
-A staged download can send that stretch first, then the finer levels' parts.
+The engine downloads the stages in order, from the next coarsest down to the finest, and draws each as it arrives. A copy that a page already made refines in place, with no new object and no flicker. A stage holds indices alone, because every level names the mesh's own vertices.
 
 A mesh whose levels hold positions of their own, such as a level of cards, keeps its levels in the file, as `MSFT_lod` gives them. So does a mesh with one level.
 
-The loader sets aside a stage that the camera never shows. The stage after the file's own level always arrives. Each later stage waits until a view has drawn the level that the mesh has now, during a warm-up of about two seconds. A level that never draws cannot lead to a finer one.
-
-So the loader sets that stage and the finer ones aside, and asks for none of their files. It looks again about every second and a half, so a camera that comes close later brings those stages back.
+The loader downloads a finer stage only after a view has drawn the level that the mesh has now, so a camera that never comes close downloads no finer stages.
 
 The loader's `maxLevels` option stops the downloads after that many levels, the file's own counted first. A page whose camera never comes close enough to show the finest level sets it to 1, or to the number of levels that show. Other glTF readers draw the coarsest level, since the finer ones are not in the file.
 
 The same stage file layout carries a cluster tree's bands. The model file holds the tree's first band, and that band draws the first picture. Each later band appends its patches below the patches that arrived before it, so the patches that a page holds always form a whole tree from the root. `maxLevels` counts a band as it counts a level.
 
 The loader holds a band until a view draws a patch of the band above it.
+
+<details>
+<summary>Technical details: how the loader schedules stages</summary>
+
+The tool orders each mesh's vertices coarsest level first, so a level's triangles name a stretch at the start of the vertex buffer. A staged download can send that stretch first, then the finer levels' parts.
+
+The stage after the file's own level always arrives. Each later stage waits until a view has drawn the level that the mesh has now, during a warm-up of about two seconds. A level that never draws cannot lead to a finer one. The loader looks again about every second and a half, so a camera that comes close later brings those stages back.
+
+</details>
 
 <details>
 <summary>Technical details: the stage file layout</summary>
@@ -324,17 +336,20 @@ A kind 1 stage holds one band. Its header comes first, then the patch count, eac
 
 ### Cluster levels
 
-`--clusters` stores a tree of small patches for each large static mesh: a scan, a cliff, a building or a CAD model. Every patch holds about 128 triangles, and the patches above it replace groups of patches below. One mesh can then draw fine triangles near the camera and coarse triangles far from it. The whole levels draw one detail for the whole object instead.
+`--clusters` stores a tree of small patches for each large static mesh ([clusters.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/clusters.js)): a scan, a cliff, a building or a CAD model. Every patch holds about 128 triangles, and the patches above it replace groups of patches below. One mesh can then draw fine triangles near the camera and coarse triangles far from it. The whole levels draw one detail for the whole object instead.
 
-The command splits each mesh part into patches and builds the tree above them with meshoptimizer:
+The command splits each mesh part into patches and builds the tree above them with meshoptimizer.
+
+<details>
+<summary>Technical details: how the tree is built</summary>
 
 1. The patches are compact pieces of the surface, so each one covers a small part of the screen.
 2. A patch above a group simplifies its children's triangles to about half of them. The vertices that the group shares with other groups stay in place, so two patches of different detail still meet. The mesh's own open edge simplifies too, but its corners stay.
 3. Each patch stores its error and a sphere. The error is the patch's measured distance from the full mesh below it, and never less than a child's error. The sphere holds the spheres of the patch's children, and a leaf's sphere holds its triangles. So a patch never passes the view's threshold where one of its children fails, and the patches that draw cover the mesh once.
 
-The tree holds about twice the mesh's triangles. Every patch's indices name the mesh's own vertices, so the tree adds no vertex. On WebGL2, a mesh of more than 65,535 vertices draws its tree from a copy of its vertices, as [cluster levels](../concepts/lod.md#cluster-levels) describes. The tree goes into the file with `NULL3D_clusters`.
+</details>
 
-Other glTF loaders ignore it and draw the whole mesh.
+The tree holds about twice the mesh's triangles. Every patch's indices name the mesh's own vertices, so the tree adds no vertex. On WebGL2, a mesh of more than 65,535 vertices draws its tree from a copy of its vertices, as [cluster levels](../concepts/lod.md#cluster-levels) describes. The tree goes into the file with `NULL3D_clusters`. Other glTF loaders ignore it and draw the whole mesh.
 
 The build also gives the mesh the whole levels that `--lod` makes, even without `--lod`. Each level has about half the triangles of the level above, and the levels share the mesh's vertices. A viewer that draws no patches draws these levels.
 
@@ -360,6 +375,8 @@ The vertices that no triangle uses then leave the file.
 The default limit, a hundredth of each mesh's size, changes little that a viewer can see. A model that draws small on the screen, such as the characters of a crowd, can take a larger limit.
 
 ## The budget report
+
+The command writes the report ([report.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/report.js)):
 
 | Line | What it says |
 | --- | --- |
@@ -391,7 +408,7 @@ The warning is a guide: a scene that loads several models adds their texture mem
 
 A feature that changes what a shader costs is a permutation bit, so a pipeline without the feature does not pay for it. The engine builds a pipeline the first time an object that needs it draws. The files of some features load on first use instead of with the engine's start. A page that never uses the feature downloads none of it ([Loading screens and warm-up](loading-screens.md#loading-everything-up-front) lists them).
 
-The command knows which features and bits each model needs, because it has just walked its materials and meshes. It records them in the model's `asset.extras`, under `NULL3D_shaders`:
+The command knows which features and bits each model needs, because it has just walked its materials and meshes ([shaders.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/shaders.js)). It records them in the model's `asset.extras`, under `NULL3D_shaders`:
 
 ```json
 "NULL3D_shaders": { "permutations": ["VERTEX_COLOR", "ALPHA_MASK"], "features": ["cutout", "coverage"] }
@@ -415,7 +432,7 @@ The report ends with the list and the pipeline keys it gives.
 
 ## Convert other formats
 
-The engine loads glTF files only. The `assets convert` command turns models of other formats into binary glTF (`.glb`) files:
+The engine loads glTF files only. The `assets convert` command turns models of other formats into binary glTF (`.glb`) files ([convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js)):
 
 ```sh
 bunx @null3d/cli assets convert models/hero.fbx models/hero.glb
@@ -465,7 +482,7 @@ The command's option and its default are in [the command page's table](../cli/nu
 
 ## Pack occlusion, roughness and metalness
 
-glTF reads a material's roughness from the green channel of one texture and its metalness from the blue. Its occlusion map may share the texture, in the red. Many texture sets come as separate gray maps. `assets pack-orm` packs them:
+glTF reads a material's roughness from the green channel of one texture and its metalness from the blue. Its occlusion map may share the texture, in the red. Many texture sets come as separate gray maps. `assets pack-orm` packs them ([pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js)):
 
 ```sh
 bunx @null3d/cli assets pack-orm textures/brick_orm.ktx2 \
@@ -487,7 +504,7 @@ The options and their defaults are in [the command page's table](../cli/null3d.m
 
 ## Normal maps from bump maps
 
-A bump map gives each texel a height. A normal map gives the slope that the heights make, which the GPU reads with no extra work. The engine draws bump maps too ([materials](../api/materials.md)), at three texture reads per pixel, and a normal map saves those. The `assets normal-from-bump` command makes one from a bump map, such as a material's `bumpMap`:
+A bump map gives each texel a height. A normal map gives the slope that the heights make, which the GPU reads with no extra work. The engine draws bump maps too ([materials](../api/materials.md)), at three texture reads per pixel, and a normal map saves those. The `assets normal-from-bump` command makes one from a bump map, such as a material's `bumpMap` ([normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js)):
 
 ```sh
 bunx @null3d/cli assets normal-from-bump textures/stone_bump.png textures/stone_normal.ktx2 --scale 2
@@ -507,7 +524,7 @@ A `.ktx2` output is UASTC with every mip level, as `assets optimize` encodes nor
 
 ## Environment maps
 
-The `assets env` command turns an HDR image of the light around a point into an environment map. Metal and glossy surfaces reflect it, and every surface takes its diffuse light. The image is an equirectangular Radiance (`.hdr`) or OpenEXR (`.exr`) file, such as those of [Poly Haven](https://polyhaven.com/hdris):
+The `assets env` command turns an HDR image of the light around a point into an environment map ([env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [prefilter.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-assets-wasm/src/environment/prefilter.rs)). Metal and glossy surfaces reflect it, and every surface takes its diffuse light. The image is an equirectangular Radiance (`.hdr`) or OpenEXR (`.exr`) file, such as those of [Poly Haven](https://polyhaven.com/hdris):
 
 ```sh
 bunx @null3d/cli assets env hdri/venice_sunset_2k.hdr public/env/venice.ktx2
@@ -578,7 +595,7 @@ An app whose content is all in the build can ship a list. Keep the list complete
 
 ### Record the list
 
-`shaders record` loads your pages in a headless browser and writes the words that their pipelines ask for. Run it in the project's folder. It starts the project's own Vite dev server:
+`shaders record` loads your pages in a headless browser and writes the words that their pipelines ask for ([shader-record.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shader-record.js)). Run it in the project's folder. It starts the project's own Vite dev server:
 
 ```sh
 bunx @null3d/cli shaders record --page / --live /
@@ -600,7 +617,7 @@ A page that builds more of its scene as the visitor scrolls needs `--scroll`. Th
 
 So each stage that a scroll reveals has loaded its shaders, and its pipelines have asked for their words.
 
-A game page that starts its engine on a click needs `--live` pages and `--click <selector>`, such as `--click "#play"`. Pages that another server serves take `--base <url>`. That server must serve a development build, because a production build ignores the recording switch. The [deterministic simulation guide](deterministic-simulation.md#a-production-build-of-a-games-engine-files) gives the full sequence for a game.
+A game page that starts its engine on a click needs `--live` pages and `--click <selector>`, such as `--click "#play"`. Pages that another server serves take `--base <url>`. That server must serve a development build, because a production build ignores the recording switch. The [deploying guide](deploying.md#build-the-engine-files-into-one-folder-for-a-game) gives the full sequence for a game.
 
 A state that no page reaches during the recording goes into the list by hand. An example is a feature that a visitor turns on later. Add its word with `--extra`, or add a line to the file:
 
@@ -657,7 +674,7 @@ The test browser must take the WebGPU path, or the WebGPU words never reach the 
 
 ### Build with the list
 
-Name the list in the plugin's options. The path is relative to Vite's root:
+Name the list in the plugin's options ([shader-list.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/shader-list.ts)). The path is relative to Vite's root:
 
 ```ts
 // vite.config.ts
@@ -713,7 +730,7 @@ null3D: engine template 7 asks for the permutation word 0x00000010, which the sh
 
 ### Check the production build
 
-`shaders verify` builds your project for production with its shader list, serves the build, and drives each page on both GPU paths. It fails when the engine reports a word that the list lacks:
+`shaders verify` builds your project for production with its shader list, serves the build, and drives each page on both GPU paths ([shader-verify.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shader-verify.js)). It fails when the engine reports a word that the list lacks:
 
 ```sh
 bunx @null3d/cli shaders verify --live / --live /game.html --steps ./steps.mjs
@@ -733,29 +750,7 @@ The terminal shows each word once, until the list changes. The dev server reads 
 
 Record again after a scene gains a feature that turns on a new permutation bit.
 
-### In a checkout of null3D
-
-This repository records the list of its examples with its own script, which runs the same recorder over every demo:
-
-```sh
-NULL3D_SHADER_PERMUTATIONS= bun run examples:build
-bun run examples:preview
-bun tools/shader-permutations.ts --base https://localhost:5173 --pages demos
-```
-
-The empty variable builds the full set, so the recording sees every word. The preview serves HTTPS by default, because a secure origin makes WebGPU, and so the High and Ultra presets, available. The script writes `examples/shader-permutations.txt`. Its `--page-root` names the address that the pages sit under: `/` for a preview of the built site, or `/examples/` for the repository's own dev server.
-
-The island's pages record with its highest walker count, a state that its controls cannot reach.
-
-The shader build of a checkout takes a list too, and then compiles only those words:
-
-```sh
-NULL3D_SHADER_PERMUTATIONS=examples/shader-permutations.txt bun run build
-```
-
-Without the variable, or with it empty, `bun run build` compiles every permutation. `bun run examples:build` reads the examples' list this way. With it, the build's cache keys and its input hash include the list, so a changed list builds again.
-
-The file that the asset command writes into a model, `asset.extras.NULL3D_shaders`, names the bits that the model turns on. The list here is different: it holds the whole words that your scenes draw with. [Loading screens](loading-screens.md#loading-everything-up-front) describes the model's list.
+The file that the asset command writes into a model, `asset.extras.NULL3D_shaders`, names the bits that the model turns on. The list of words that your pages draw with is different: it holds whole words. [Loading screens](loading-screens.md#loading-everything-up-front) describes the model's list.
 
 ## Ship a subset of the GPU paths
 
