@@ -160,7 +160,7 @@ Reaching the dev server:
 
 ## 5. Debugging tools
 
-Engine docs: `api/debug`, `guides/debugging`.
+Engine docs: `api/debug`, `api/stats`, `guides/debugging`.
 
 | Tool | Shows | Builds |
 | --- | --- | --- |

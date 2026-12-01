@@ -820,7 +820,7 @@ defineSketch<{ level: number; stop: string }>(({ data }) => { level = data?.leve
 
 Messages are fire-and-forget. Send events, not per-frame state. A message reaches the sketch only after its setup, so pass what the first frame needs as `sketchData`. A recording keeps the start data.
 
-## 19. Debug (`api/debug`)
+## 19. Debug (`api/debug`, `api/stats`)
 
 ```ts
 // Call these in onUpdate: each call draws its lines for one frame.

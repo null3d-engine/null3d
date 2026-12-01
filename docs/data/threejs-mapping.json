@@ -97,7 +97,7 @@
       "target": "debug.stats(true), or createEngine({ stats: true }) on the page; debug.frameStats() for numbers",
       "notes": "The overlay shows frame rates, per-thread CPU time, draw calls, the GPU tier and the preset. Click it for a card of thread and GPU times, objects drawn and memory. In the sketch, `debug.frameStats()` also gives the textures' GPU bytes, their budget and their dropped mip levels.",
       "details": "`debug.stats(true)`, `createEngine({ stats: true })`, `engine.stats(true)` or `?stats` turns the overlay on. It sits at the canvas's top right, or at its bottom right with `{ corner: 'bottom-right' }`. Its header shows the frame rate.\n\nThe card shows each thread's and the GPU's time against the target frame rate. It also shows the memory of the engine, the GPU's textures and buffers, the heap and the page.\n\nTriangles count every pass, shadow maps included, as `renderer.info.render.triangles` does. Objects count the instances of each draw, so an object counts once per pass that draws it. Each part of a mesh with several materials counts once, as each part is a mesh of its own in three.js. `engine.measure(seconds)` on the page gives percentiles of CPU and GPU time, and memory. `@null3d/engine/stats` shows a three.js page's own figures in the same panel, with `StatsPanel`, or as text, with `statsText`.",
-      "docs": "api/debug",
+      "docs": "api/stats",
       "detect": "\\.info\\.(render|programs)|from\\s+['\"][^'\"]*stats(\\.module)?(\\.js)?['\"]|\\bnew\\s+Stats\\s*\\("
     },
     {
