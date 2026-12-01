@@ -3596,8 +3596,7 @@ impl FrameBuilder for CpuCulledRenderer {
     }
 
     fn reads_last_frame(&self) -> bool {
-        // A mirror's picture reaches the materials that read it one frame after the view first draws.
-        self.graph.ssr_draws() || self.graph.bounce_draws() || self.settings.has_mirror()
+        self.graph.ssr_draws() || self.graph.bounce_draws()
     }
 
     fn graph_message(&self, error: GraphError) -> String {

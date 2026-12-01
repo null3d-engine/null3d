@@ -3523,11 +3523,6 @@ impl SceneSettings {
         }
     }
 
-    /// True when a view draws a mirror of the scene.
-    pub(crate) fn has_mirror(&self) -> bool {
-        self.views.iter().any(|view| view.mirrored().is_some())
-    }
-
     /// True when a view draws the scene's background behind its objects: the camera's view, each
     /// mirror view, whose image shows the sky as a mirror does, and each other view of a scene
     /// that clears to the camera's color, as a three.js render target shows the scene's

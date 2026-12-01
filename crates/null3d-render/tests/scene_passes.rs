@@ -18,6 +18,7 @@ use null3d_render::gpu_driven::GpuDrivenRenderer;
 use null3d_render::graph::{ALL_LAYERS, GraphError};
 use null3d_render::light_grid::LightGrid;
 use null3d_render::materials::{MapSlot, Shading};
+use null3d_render::mirror::Mirror;
 use null3d_render::shadow_tiles::TileSettings;
 use null3d_render::view::{View, ViewFrame, ViewId, ViewNames, ViewTarget};
 
@@ -129,6 +130,145 @@ fn bundle_groups(commands: &[(Op, Vec<u32>)]) -> Vec<(u32, Vec<u32>)> {
         }
     }
     bundles
+}
+
+/// The texture that the bind group `group` binds in its first slot, from a frame's commands.
+fn bound_texture(commands: &[(Op, Vec<u32>)], group: u32) -> Option<u32> {
+    commands
+        .iter()
+        .find(|(op, words)| *op == Op::CreateBindGroup && words[0] == group)
+        .map(|(_, words)| words[5])
+}
+
+/// The texture that the pass of `role` at `place` resolves into, from a frame's commands.
+fn resolved_target(commands: &[(Op, Vec<u32>)], role: PassRole, place: u32) -> Option<u32> {
+    let label = pass_role::label(role, place);
+    commands
+        .iter()
+        .find(|(op, words)| *op == Op::BeginRenderPass && words[9] == label)
+        .map(|(_, words)| words[1])
+}
+
+/// The frame's render passes in the order the list records them: each pass's label, and the
+/// indexes of its `BeginRenderPass` and `EndRenderPass` commands.
+fn render_passes(commands: &[(Op, Vec<u32>)]) -> Vec<(u32, usize, usize)> {
+    let mut passes = Vec::new();
+    let mut open: Option<(u32, usize)> = None;
+    for (index, (op, words)) in commands.iter().enumerate() {
+        match *op {
+            Op::BeginRenderPass => open = Some((words[9], index)),
+            Op::EndRenderPass => {
+                if let Some((label, begin)) = open.take() {
+                    passes.push((label, begin, index));
+                }
+            }
+            _ => {}
+        }
+    }
+    passes
+}
+
+/// The draws that the commands from `begin` to `end` include.
+fn draws_between(commands: &[(Op, Vec<u32>)], begin: usize, end: usize) -> usize {
+    commands[begin..=end]
+        .iter()
+        .filter(|(op, _)| {
+            matches!(
+                op,
+                Op::Draw | Op::DrawIndexed | Op::DrawIndexedIndirect | Op::MultiDrawIndexed
+            )
+        })
+        .count()
+}
+
+/// A reflection view draws before the camera's pass, and the material that shows its texture binds
+/// the target that the very first drawing frame resolves into. The camera's pass that binds the
+/// texture runs after the reflection's pass has drawn and resolved the target, so WebGL2 shows the
+/// reflection in the same frame. A material that a later frame draws keeps that binding while the
+/// target stays.
+#[test]
+fn the_first_frame_that_draws_a_reflection_binds_its_target() {
+    let mut world = World::build(CpuCulledRenderer::new(CpuCulledConfig::default()));
+    let mut mock = MockBackend::default();
+    let mirror = Mirror::new([0.0, 1.0, 0.0], [0.0, -2.0, 0.0]).unwrap();
+    let names = ViewNames {
+        pass: "Mirror".into(),
+        target: "mirror".into(),
+        reads: Vec::new(),
+    };
+    let view = world
+        .renderer
+        .settings_mut()
+        .add_named_view(View::mirror(mirror, Some(1), None), names)
+        .unwrap();
+    let texture = add_screen(&mut world, view);
+    // An object that no texture shows, so the mirror's pass has something to draw into its target.
+    world.add_object_at(&grid(1, 1), Shading::Unlit, 0, [3.0, 0.0, 0.0]);
+    let group = world
+        .renderer
+        .settings()
+        .textures()
+        .group_id(texture)
+        .unwrap();
+
+    let first = world.step(&mut mock, false);
+    let passes = render_passes(&first);
+    let find = |role: PassRole, place: u32| {
+        let label = pass_role::label(role, place);
+        passes
+            .iter()
+            .find(|(found, _, _)| *found == label)
+            .copied()
+            .unwrap_or_else(|| panic!("the {role:?} pass of place {place} records: {passes:?}"))
+    };
+    let (_, mirror_begin, mirror_end) = find(PassRole::Opaque, view.index() as u32);
+    let (_, camera_begin, camera_end) = find(PassRole::Opaque, ViewId::CAMERA.index() as u32);
+    assert!(
+        mirror_end < camera_begin,
+        "the reflection's pass ends before the camera's pass begins: {passes:?}"
+    );
+    assert!(
+        draws_between(&first, mirror_begin, mirror_end) > 0,
+        "the reflection's pass draws objects into the target that the camera samples"
+    );
+    first
+        .iter()
+        .enumerate()
+        .find(|(index, (op, words))| {
+            *op == Op::SetBindGroup
+                && words[1] == group
+                && (camera_begin..=camera_end).contains(index)
+        })
+        .expect("the camera's pass binds the screen's texture group");
+
+    // A mirror alone no longer asks for the settle frame that read the previous image.
+    assert!(
+        !world.renderer.reads_last_frame(),
+        "a mirror-only scene no longer holds a settle frame"
+    );
+
+    // The group itself binds the target that the same frame resolves, not the white texel.
+    let target = resolved_target(&first, PassRole::Opaque, view.index() as u32)
+        .expect("the first frame resolves the reflection target");
+    assert_eq!(
+        bound_texture(&first, group),
+        Some(target),
+        "the material binds the target that the same frame resolves, not the white texel"
+    );
+
+    // The next frame resolves into the same target, so the group that bounds it stays right.
+    let second = world.step(&mut mock, false);
+    assert_eq!(
+        resolved_target(&second, PassRole::Opaque, view.index() as u32),
+        Some(target),
+        "the target stays on the second frame"
+    );
+    if let Some(rebuilt) = bound_texture(&second, group) {
+        assert_eq!(
+            rebuilt, target,
+            "a group that the second frame makes binds the same target"
+        );
+    }
 }
 
 #[test]
