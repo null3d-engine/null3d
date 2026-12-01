@@ -128,7 +128,7 @@ jobs:
       # The unit tests that read documentation pages, and the docs tools' own tests, which the
       # docs checks do not cover.
       - run: bun test tests/lib/physics-guide.test.ts tests/lib/bun-version.test.ts tests/lib/release-workflow.test.ts tools/lib/network-use.test.ts tools/lib/release.test.ts
-      - run: bun test tools/lib/docs.test.ts tools/lib/docs-style.test.ts tools/lib/decisions.test.ts tools/lib/skills.test.ts tools/lib/links.test.ts tools/lib/api-docs.test.ts tools/lib/first-use-docs.test.ts tools/lib/screenshots.test.ts tools/hooks/check-screenshots.test.ts tests/lib/shader-library.test.ts tools/dated-comments.test.ts
+      - run: bun test tools/lib/docs.test.ts tools/lib/docs-style.test.ts tools/lib/decisions.test.ts tools/lib/skills.test.ts tools/lib/links.test.ts tools/lib/api-docs.test.ts tools/lib/first-use-docs.test.ts tools/lib/screenshots.test.ts tools/hooks/check-screenshots.test.ts tools/lib/shader-library.test.ts tools/dated-comments.test.ts
       - name: Skill validator
         run: |
           pip install --quiet pyyaml

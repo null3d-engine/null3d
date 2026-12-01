@@ -282,7 +282,7 @@ describe("CI's workflow", () => {
 			'tools/lib/first-use-docs.test.ts',
 			'tools/lib/screenshots.test.ts',
 			'tools/hooks/check-screenshots.test.ts',
-			'tests/lib/shader-library.test.ts',
+			'tools/lib/shader-library.test.ts',
 			'tools/dated-comments.test.ts',
 		])
 			expect(runs, test).toContain(test);
