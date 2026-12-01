@@ -28,7 +28,8 @@ describe('the TypeScript check', () => {
 			encoding: 'utf8',
 		})
 			.split('\n')
-			.filter((path) => path !== '');
+			// Evaluation inputs are snapshots of other projects, not projects of this repository.
+			.filter((path) => path !== '' && !/^skills\/[^/]+\/evals\//.test(path));
 		const checked = new Set(PROJECTS.map(configOf));
 		expect(configs.filter((path) => !checked.has(path) && !(path in NOT_CHECKED))).toEqual([]);
 		for (const project of PROJECTS)

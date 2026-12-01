@@ -4,8 +4,8 @@ The plan asks for an evaluation of each agent skill. Its cases run with and with
 skill, and the run records the expectation pass rate, the time and the tokens. A set of
 trigger queries tests whether each skill's description finds the requests that it should.
 
-This page records the run of 2 December 2026 for both skills, on the current files. It
-then keeps the earlier run of 26 October 2026 as history.
+This page records the current run for both skills, on the current files. It then keeps
+the earlier run as history.
 
 Result: with the skill, 100 of 115 graded expectations passed, 87.0%. Without it, 87
 passed, 75.7%. The trigger queries selected the right skill for 41 of 42, 97.6%.
@@ -105,8 +105,7 @@ evaluation report.
 | **All** | **115** | **100** | **87** |
 
 The trigger queries: 41 of 42 selected the right skill. The develop set scored 21 of 22
-and the port set 20 of 20. The one miss is the develop-set query "implement the WebGL2
-state cache in crates/null3d-gpu of the null3d engine repo". The model chose
+and the port set 20 of 20. The one miss is the develop-set query `implement the WebGL2 state cache in crates/null3d-gpu of the null3d engine repo`. The model chose
 `null3d-develop`; the request is engine work, not a request to build an experience with
 the engine, so no skill applies.
 
@@ -170,7 +169,7 @@ the engine, so no skill applies.
   requests and the port set three develop requests. Those cross-skill answers are scored
   against the description they should select.
 
-## The run of 26 October 2026
+## The earlier run
 
 That run covered `null3d-develop` only, on the task branch after it merged `m3-start`. It
 read `skills/null3d-develop/SKILL.md`, SHA-256
