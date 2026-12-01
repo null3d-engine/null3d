@@ -16,11 +16,66 @@ flowchart LR
     file --> map["assets.loadLightMap:<br/>a material's lightMap"]
 ```
 
-A baked light file holds light that a tool worked out before the page runs. The engine reads two kinds: a probe grid for `scene.setLightProbeGrid`, and a light map for a material's `lightMap`. A tool outside the engine writes the same file that the engine's own `bakeProbes` writes. This page is the format's reference, so a bake tool in any language can write a file that the engine reads.
+A baked light file holds light that a tool worked out before the page runs. The engine reads two kinds: a probe grid for [`scene.setLightProbeGrid`](../api/scene.md#the-light-probe-grid), and a light map for a material's `lightMap`. A tool outside the engine writes the same file that the engine's own [`bakeProbes`](../api/scene.md#the-light-probe-grid) writes. This page is the format's reference, so a bake tool in any language can write a file that the engine reads.
+
+## Load a file
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets, materials }) => {
+  // A probe grid, ready for the scene.
+  const grid = await assets.loadLightProbeGrid('/light/probe-grid.json');
+  scene.setLightProbeGrid(grid);
+
+  // A light map, which a material takes as one of its maps. A directional map also bends its
+  // light with the material's normal map.
+  const map = await assets.loadLightMap('/light/light-map.json');
+  const wallTexture = await assets.loadTexture('/tex/wall.png');
+  const wall = materials.standard({
+    map: wallTexture,
+    lightMap: map.texture,
+    lightMapDirection: map.directionTexture,
+    lightMapIntensity: 2,
+  });
+  return {};
+});
+```
+
+`loadLightProbeGrid` gives the texture and the three placement values, so its result goes straight to `scene.setLightProbeGrid`. The grid replaces the environment's diffuse light, as a grid that `bakeProbes` made does. Both calls are [`assets.loadLightProbeGrid` and `assets.loadLightMap`](../api/assets.md#baked-light).
+
+`loadLightMap` gives a texture for a material's `lightMap`. A file with a `direction` also gives a `directionTexture`, which a material takes as `lightMapDirection`. The first load of either kind loads the reader, which is about 2 KB after Brotli. A page that reads no baked light file downloads none of it.
+
+<details>
+<summary>Technical details: the textures that the loader makes</summary>
+
+The radiance texture is an `rgba8unorm` texture in sRGB, or an `rgba16float` texture in linear light. The file's three color bytes become three channels and an opaque fourth, because the engine has no three-channel texture format. The direction texture has the radiance's size and format, so a shader reads it through the light map's own binding. The weight costs one texture read and a few arithmetic operations for each pixel of a directional map, and a plain map pays a branch.
+
+</details>
+
+With `lightMapDirection`, the engine weights the light map at each pixel by how far the shaded normal turns toward the stored direction from the mesh's own normal. A normal map's relief then brightens where it faces the light of the bake and darkens where it turns away. A surface without a normal map keeps the light that the bake gave it.
+
+## Save a grid that the engine baked
+
+[`assets.lightProbeGridFile`](../api/assets.md#baked-light) writes the file of a grid that [`bakeProbes`](../api/scene.md#the-light-probe-grid) made. Send the bytes to your server, or save them from the page. The bake is in [light-probes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts), and the writer is in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts).
+
+```ts
+import { defineSketch, bakeProbes } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets }) => {
+  const environment = await assets.skyEnvironment();
+  scene.setEnvironment(environment);
+  const bake = bakeProbes(scene, { box: { min: [-12, 0, -12], max: [12, 8, 12] }, environment });
+  const grid = bake.finish();
+  const file = await assets.lightProbeGridFile(grid);
+  // `file` is a Uint8Array of the JSON text, which loadLightProbeGrid reads again.
+  return {};
+});
+```
 
 ## The file
 
-A file is JSON. Three members come first:
+A file is JSON. The reader and writer are in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts). Three members come first:
 
 | Member | Value |
 | --- | --- |
@@ -100,64 +155,9 @@ Use `rgba16float` for light above 1, such as a window or a lamp that the bake ke
 
 The direction is a unit vector in world space, and it points from the surface toward the light. The engine gives the direction a texture of its own, in the radiance's size and format, so the two share one texture array and one texture binding.
 
-## Load a file
-
-```ts
-import { defineSketch } from '@null3d/engine';
-
-export default defineSketch(async ({ scene, assets, materials }) => {
-  // A probe grid, ready for the scene.
-  const grid = await assets.loadLightProbeGrid('/light/probe-grid.json');
-  scene.setLightProbeGrid(grid);
-
-  // A light map, which a material takes as one of its maps. A directional map also bends its
-  // light with the material's normal map.
-  const map = await assets.loadLightMap('/light/light-map.json');
-  const wallTexture = await assets.loadTexture('/tex/wall.png');
-  const wall = materials.standard({
-    map: wallTexture,
-    lightMap: map.texture,
-    lightMapDirection: map.directionTexture,
-    lightMapIntensity: 2,
-  });
-  return {};
-});
-```
-
-`loadLightProbeGrid` gives the texture and the three placement values, so its result goes straight to `scene.setLightProbeGrid`. The grid replaces the environment's diffuse light, as a grid that `bakeProbes` made does.
-
-`loadLightMap` gives a texture for a material's `lightMap`. A file with a `direction` also gives a `directionTexture`, which a material takes as `lightMapDirection`. The first load of either kind loads the reader, which is about 2 KB after Brotli. A page that reads no baked light file downloads none of it.
-
-<details>
-<summary>Technical details: the textures that the loader makes</summary>
-
-The radiance texture is an `rgba8unorm` texture in sRGB, or an `rgba16float` texture in linear light. The file's three color bytes become three channels and an opaque fourth, because the engine has no three-channel texture format. The direction texture has the radiance's size and format, so a shader reads it through the light map's own binding. The weight costs one texture read and a few arithmetic operations for each pixel of a directional map, and a plain map pays a branch.
-
-</details>
-
-With `lightMapDirection`, the engine weights the light map at each pixel by how far the shaded normal turns toward the stored direction from the mesh's own normal. A normal map's relief then brightens where it faces the light of the bake and darkens where it turns away. A surface without a normal map keeps the light that the bake gave it.
-
-## Save a grid that the engine baked
-
-`assets.lightProbeGridFile` writes the file of a grid that `bakeProbes` made. Send the bytes to your server, or save them from the page.
-
-```ts
-import { defineSketch, bakeProbes } from '@null3d/engine';
-
-export default defineSketch(async ({ scene, assets }) => {
-  const environment = await assets.skyEnvironment();
-  scene.setEnvironment(environment);
-  const bake = bakeProbes(scene, { box: { min: [-12, 0, -12], max: [12, 8, 12] }, environment });
-  const grid = bake.finish();
-  const file = await assets.lightProbeGridFile(grid);
-  // `file` is a Uint8Array of the JSON text, which loadLightProbeGrid reads again.
-  return {};
-});
-```
-
 ## What the loader checks
 
-`loadLightProbeGrid` and `loadLightMap` throw [E1434](../errors/E1434.md) for a file whose contents do not agree with its own members. The message names the fault, which is one of these:
+`loadLightProbeGrid` and `loadLightMap` throw [E1434](../errors/E1434.md) for a file whose contents do not agree with its own members. The message names the fault, which is one of these. The checks are in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts).
 
 - a missing or wrong `format` member, or text that is not JSON;
 - a `version` that this engine does not read;
@@ -189,7 +189,7 @@ The grid's texture is cut into four sub-volumes: three hold the coefficients, th
 
 This path reads a glTF model's own light maps. It does not read a baked light file, and it throws no E1434 for one.
 
-A model made for [Needle's viewer](https://engine.needle.tools/) carries its light maps in glTF's `NEEDLE_lightmaps` extension, and each node's `MeshRenderer` in `NEEDLE_components` names the map that it reads and the scale and offset that place the bake on its mesh. The loader gives each such node's material the map:
+A model made for [Needle's viewer](https://engine.needle.tools/) carries its light maps in glTF's `NEEDLE_lightmaps` extension, and each node's `MeshRenderer` in `NEEDLE_components` names the map that it reads and the scale and offset that place the bake on its mesh. The loader is in [gltf-parse.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/gltf-parse.ts). It gives each such node's material the map:
 
 - The texture keeps the file's bytes, and the material decodes its RGBM texels: each color is multiplied by the texel's alpha times 8, then the sRGB transfer turns it linear. The texture is read in linear color for that reason.
 - The map reads the second texture coordinates. A mesh without a second set reads its first, as Needle's viewer does.
@@ -197,3 +197,9 @@ A model made for [Needle's viewer](https://engine.needle.tools/) carries its lig
 - A skybox or reflection map that the extension registers is left out, and so is a pointer to a file that is not a texture of the model.
 
 The loader makes a material for each node that places a light map of its own, so each bake lands where the file put it.
+
+## Related pages
+
+- [The light probe grid](../api/scene.md#the-light-probe-grid): `bakeProbes`, `scene.setLightProbeGrid` and the grid's settings.
+- [Assets API: baked light](../api/assets.md#baked-light): the loading calls and the file members.
+- [E1434](../errors/E1434.md): the error for a file that the loader refuses.

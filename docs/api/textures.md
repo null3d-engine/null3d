@@ -160,7 +160,7 @@ return {
 - The upload budget counts the rectangle. A 256 x 256 rectangle is 256 KiB, so a 1024 x 1024 screen that refreshes at 30 Hz sends 7.5 MiB a second. The preset's `uploadBytesPerFrame` sets the budget.
 - A refresh makes one `ImageData` for the rectangle, which the browser returns.
 
-The screen shows the canvas with the sampling of any image. Give it mip levels of its own only where it shrinks on screen, since the GPU makes them again after each refresh.
+The screen shows the canvas with the sampling of any image. Give it mip levels of its own only where it shrinks on screen, since the GPU makes them again after each refresh. The [in-world screens add-on](../guides/screens.md) paints a screen this way, at its own refresh rate.
 
 ## Videos
 
