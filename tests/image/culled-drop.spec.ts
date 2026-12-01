@@ -8,7 +8,7 @@ import { defaultEnvironment } from '../../packages/cli/src/browser.js';
 const RUN_TIME = 6_000;
 /**
  * How long the instances page may take to start. CI's software GPU did not start the full window
- * within 120 s, and this Mac's did not within ten minutes. The page draws a smaller window there,
+ * within 120 s, and a Mac's did not within ten minutes. The page draws a smaller window there,
  * so the wait allows more than twice the full window's failure, and the test's own limit clears it.
  */
 const START_MS = 300_000;

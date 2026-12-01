@@ -6,7 +6,7 @@
 - Screen: 834 x 1194 at 2 device pixels per CSS pixel; 8 cores; display at 59 Hz
 - GPU: Apple GPU; WebGPU adapter `apple`, compatibility mode present, WebGL2 renderer `Apple GPU`
 - GPU paths: WebGPU, compatibility mode, WebGL2
-- Where: on the local network, driven by the runner page over HTTPS on the Mac's own server
+- Where: on the local network, driven by the runner page over HTTPS on a Mac's own server
 
 ## Known issues
 

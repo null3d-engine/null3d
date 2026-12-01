@@ -214,7 +214,7 @@ function writeRecord(path: string, record: Record<string, LocalReference>): void
  *
  * A software-GPU reference comes only from CI's own drawing: a candidate whose facts name the CI run
  * that drew it, or one in a CI run's images that the review fetched. CI's Linux machines draw some
- * pictures otherwise than the Mac's SwiftShader, so a local drawing is refused, unless `localReason`
+ * pictures otherwise than a Mac's SwiftShader, so a local drawing is refused, unless `localReason`
  * says why it is taken on purpose; the record then keeps that reason beside the reference, and a
  * later drawing from CI removes it.
  */

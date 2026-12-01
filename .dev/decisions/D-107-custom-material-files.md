@@ -106,7 +106,7 @@ A table for the whole build would also share text between modules, such as sever
 
 ## Figures of the sets
 
-All sizes are KB of 1,024 bytes: uncompressed, after gzip at level 9, and after Brotli at quality 11. Text is millions of characters, which V8 keeps as one byte each. Three commits compare. In 3ed5e6c61 the shader message carries every build of both paths. In 43f8c9d03 the sketch module keeps the shared text once, and only the WebGPU builds that skin form a set (M2-EX41). The sets are the design above. The device is this Mac: WebGPU with HDR color (set 0), and WebGL2 with multi-draw and HDR color (set 1). A script compiled each module with the plugin's code, and counted the text that each thread receives and keeps.
+All sizes are KB of 1,024 bytes: uncompressed, after gzip at level 9, and after Brotli at quality 11. Text is millions of characters, which V8 keeps as one byte each. Three commits compare. In 3ed5e6c61 the shader message carries every build of both paths. In 43f8c9d03 the sketch module keeps the shared text once, and only the WebGPU builds that skin form a set (M2-EX41). The sets are the design above. The device is a Mac: WebGPU with HDR color (set 0), and WebGL2 with multi-draw and HDR color (set 1). A script compiled each module with the plugin's code, and counted the text that each thread receives and keeps.
 
 What each thread holds after a material's first use, without skinned meshes:
 
@@ -136,7 +136,7 @@ Every set of these modules stays within the limits of one first-use shader file:
 
 ### First-use delay
 
-The first frame waits for a custom material's pipelines, so a set adds no wait of its own. The sketch imports its device's set as the material's first shader arrives, and the pipelines build once it is there. The wait to measure is one where a material appears later, such as Creek's water or a battle soldier. The probe page times the page's message to the frame after `scene.warmUp()`. It runs in a parked Chrome window on this Mac: 3 rounds per case, after one warm-up round.
+The first frame waits for a custom material's pipelines, so a set adds no wait of its own. The sketch imports its device's set as the material's first shader arrives, and the pipelines build once it is there. The wait to measure is one where a material appears later, such as Creek's water or a battle soldier. The probe page times the page's message to the frame after `scene.warmUp()`. It runs in a parked Chrome window on a Mac: 3 rounds per case, after one warm-up round.
 
 The table gives the median of the three rounds, in ms.
 

@@ -13,7 +13,7 @@ use crate::background::Sky;
 /// The squares across each face of the grid that the coefficients sum over. Diffuse light keeps
 /// only the sky's broad shape. With the squares near the sun split, 6 x 8 x 8 squares keep each
 /// coefficient within 2% of the first coefficient's value on a grid of 192, in about 0.1 ms on
-/// the Mac (D-118).
+/// a Mac (D-118).
 const GRID: usize = 8;
 
 const PI: f32 = std::f32::consts::PI;

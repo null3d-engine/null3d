@@ -45,6 +45,6 @@ The sample allows the device's bits with shadows, row values, tone mapping, the 
 
 ## The samples share the base set's parts
 
-A part downloads its share of every shader module, so a set in a part of its own downloads all of them. In CI runs 39291513923, 39306888159 and 39325388478, the shader build wrote 5,566 modules, about 2.5 GB. In those runs, Safari's sample page in a part of its own noted no step within its 205 seconds. On the Mac, Safari compiles one of the largest programs in about 0.3 s, so the download takes the time, not the compiler.
+A part downloads its share of every shader module, so a set in a part of its own downloads all of them. In CI runs 39291513923, 39306888159 and 39325388478, the shader build wrote 5,566 modules, about 2.5 GB. In those runs, Safari's sample page in a part of its own noted no step within its 205 seconds. On a Mac, Safari compiles one of the largest programs in about 0.3 s, so the download takes the time, not the compiler.
 
 So Safari's plan compiles one set, `sampled`: the base builds and both samples, in one set of parts. Each part compiles a few more programs and downloads nothing more. A unit test fails when one part of a plan would download more than 200 MB of shader modules.

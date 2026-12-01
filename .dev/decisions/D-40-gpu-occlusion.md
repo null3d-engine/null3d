@@ -1,6 +1,6 @@
 # D-40: Two-phase GPU occlusion culling on WebGPU
 
-Status: method decided and built. Two-phase culling runs on WebGPU with occluders that the GPU picks itself, beside the depth prepass. A check during play turns the extra passes off while they do not pay. It is on at High and Ultra on desktops: the owner approved overturning the earlier off rows ([D-22](D-22-occlusion-presets.md)). Open: an under-load run on a quiet Mac, as every run here shared the Mac with other work. Task: M2-I1.
+Status: method decided and built. Two-phase culling runs on WebGPU with occluders that the GPU picks itself, beside the depth prepass. A check during play turns the extra passes off while they do not pay. It is on at High and Ultra on desktops: the owner approved overturning the earlier off rows ([D-22](D-22-occlusion-presets.md)). Open: an under-load run on a quiet Mac, as every run here shared the computer with other work. Task: M2-I1.
 
 Summary: Opaque objects and instance rows that showed last frame and look large draw their depth into a depth pyramid. A second culling phase tests every object against it, so the image equals culling without it. A check reads the counts back without waiting and compares GPU frame times with the passes on and off. It keeps the passes only while they hide a tenth of the scene and the frame gets no longer.
 
@@ -10,7 +10,7 @@ How does the WebGPU path skip opaque objects that other objects hide, without a 
 
 ## Rule
 
-- The image with occlusion culling equals the image without it, pixel for pixel. That holds on the Mac's GPU and on SwiftShader, in core WebGPU and compatibility mode, with MSAA and with one sample.
+- The image with occlusion culling equals the image without it, pixel for pixel. That holds on a Mac's GPU and on SwiftShader, in core WebGPU and compatibility mode, with MSAA and with one sample.
 - No object that shows draws a frame late, even when the camera turns a quarter turn in one frame.
 - An occluder never hides what the scene shows. Its depth is the depth that the frame draws for it, at the level of detail and the vertex positions of this frame.
 - It stays within WebGPU's default limits and compatibility mode's (AGENTS.md hard rule 6), uses no optional feature, and keeps first-instance at 0 (hard rule 8).
@@ -22,13 +22,13 @@ How does the WebGPU path skip opaque objects that other objects hide, without a 
 | Option | How | Why not, or why |
 | --- | --- | --- |
 | (a) Two phases in each frame | Keep what showed last frame, build a depth pyramid from its depth, test everything against it, draw what shows. The method of Haar and Aaltonen's "GPU-Driven Rendering Pipelines" (SIGGRAPH 2015) and of Arseny Kapoulkine's Niagara renderer | Exact: the pyramid holds only depth drawn in the same frame. The plan (6.6) names it. The ways to draw the first phase and to pick its objects follow |
-| (a1) Every object that showed last frame draws in color; a second opaque pass draws the rest over it | The published form | With MSAA the first pass stores 4 samples of color and depth per pixel for the second pass to load, where one pass keeps them in tile memory. S1 and S3 take about 0.55 ms more GPU time per frame on the Mac, 21% to 28% |
+| (a1) Every object that showed last frame draws in color; a second opaque pass draws the rest over it | The published form | With MSAA the first pass stores 4 samples of color and depth per pixel for the second pass to load, where one pass keeps them in tile memory. S1 and S3 take about 0.55 ms more GPU time per frame on a Mac, 21% to 28% |
 | (a2) Every object that showed last frame draws its depth alone, at the scene's samples | The occluders' pass at 4 samples | Drawing every visible object twice makes S1's GPU time 88% longer, and reading 4 depth samples per pixel costs the pyramid 1.2 ms |
 | (a3) Only objects that the page marks draw their depth, at one sample per pixel | `setOccluder(true)`, the mark of WebGL2's software culling (D-41) | A page that marks nothing gains nothing, and rows never hid others. The desert comparison of the meshlet study marks nothing, so the culling hid nothing there |
 | (a4) Every opaque object and row that showed last frame and looks large draws its depth, at one sample per pixel, unless the page opts it out (chosen) | The entry of each source carries the mark of a source that may hide others; `setOccluder(false)` clears it | Nothing to mark: walls, the ground, hills and large rows hide what lies behind them. Small objects stay out by the size rule, on the GPU, per frame |
 | (b) One phase against last frame's depth | Test against the pyramid of the frame before, moved to the new camera | Objects that come out from behind an occluder show a frame late, and a fast turn misses many. Moving the depth to the new camera leaves holes |
 | (c) Occlusion queries | One query per object, read back a frame or more later | A readback per object, results a frame or more late, and a CPU loop over objects that GPU culling avoids |
-| (d) A pyramid from a full depth prepass | Draw every object's depth first, then test | Draws every object's vertices twice, the hidden ones too. The prepass makes S2's GPU time 45% longer on the Mac (M1-A7) |
+| (d) A pyramid from a full depth prepass | Draw every object's depth first, then test | Draws every object's vertices twice, the hidden ones too. The prepass makes S2's GPU time 45% longer on a Mac (M1-A7) |
 | (e) Occluders at a coarser level of detail | Draw each occluder's depth at a level coarser than the one that the frame draws | A coarser level can reach past the finer surface by its error, so its depth can hide a sliver that shows. The occluders draw at the level that the frame draws instead |
 
 The check had these options:
@@ -78,18 +78,18 @@ The check had these options:
 
 ## Data
 
-The tests, in Chrome on the Mac (Apple M5 Max) and on SwiftShader:
+The tests, in Chrome on a Mac (Apple M5 Max) and on SwiftShader:
 
 | Check | Result |
 | --- | --- |
-| The GPU occlusion page: six views of the room, each turned 65° to 180° from the one before, culled against unculled, at 320 x 180 and at 1280 x 720, with MSAA. Nothing is marked: the culling picks the walls, the ground and the spheres itself. The spheres plan their levels of detail on the job workers, and the first turn waits for them, so both engines draw each view at the same levels. Without that wait, the levels arrive at another frame in each engine, and 900 to 1,350 pixels of the first views differ in about half of the runs, with culling off on both sides too | 0 differing pixels in each view, on core WebGPU and in compatibility mode, in Chrome 156 on the Mac. At 1280 x 720 every timed run below matched in every pixel too |
+| The GPU occlusion page: six views of the room, each turned 65° to 180° from the one before, culled against unculled, at 320 x 180 and at 1280 x 720, with MSAA. Nothing is marked: the culling picks the walls, the ground and the spheres itself. The spheres plan their levels of detail on the job workers, and the first turn waits for them, so both engines draw each view at the same levels. Without that wait, the levels arrive at another frame in each engine, and 900 to 1,350 pixels of the first views differ in about half of the runs, with culling off on both sides too | 0 differing pixels in each view, on core WebGPU and in compatibility mode, in Chrome 156 on a Mac. At 1280 x 720 every timed run below matched in every pixel too |
 | The same with FXAA | 4 to 38 differing pixels per view at 320 x 180, as two runs of FXAA without culling also differ |
 | The renderer's mock backend: automatic occluders, the opt-out of objects and batch rows, the culling beside the depth prepass and ambient occlusion, the readback after the late phase, and the check that turns the passes off when they make the frame longer and keeps them when they make it shorter | Valid lists, and the passes as the rule says |
 | The check's unit tests | The mode follows the counts and the frame times, a frame recorded twice keeps its plan, and the occluders' bundle keeps a bucket for three readings after its last occluder |
 
 ### The room with the check
 
-Chrome 156 on the Mac drew the `gpu-occlusion` page on WebGPU at High, with 96-segment spheres, MSAA and 1280 x 720 at a pixel ratio of 1, in a visible parked window, with exact timestamps. At High the page draws screen-space bounce light, so the depth prepass runs, and occlusion culling runs beside it. Each run timed both sides 3 times, in turns, in a new engine each time. The load page was a second Chrome that drew a heavy fragment shader in 4 full-screen passes per frame, at 101 to 120 frames per second. Other helpers' builds and browser runs shared the Mac: its 1-minute load average was 24 to 34 in the forced runs and 45 to 80 in the others. So no run was quiet, and the spread between runs of one side reaches 2 ms.
+Chrome 156 on a Mac drew the `gpu-occlusion` page on WebGPU at High, with 96-segment spheres, MSAA and 1280 x 720 at a pixel ratio of 1, in a visible parked window, with exact timestamps. At High the page draws screen-space bounce light, so the depth prepass runs, and occlusion culling runs beside it. Each run timed both sides 3 times, in turns, in a new engine each time. The load page was a second Chrome that drew a heavy fragment shader in 4 full-screen passes per frame, at 101 to 120 frames per second. Other helpers' builds and browser runs shared the computer: its 1-minute load average was 24 to 34 in the forced runs and 45 to 80 in the others. So no run was quiet, and the spread between runs of one side reaches 2 ms.
 
 GPU time per frame, each run's median, culling off and on:
 
@@ -127,11 +127,11 @@ The check kept the passes off over those shots, so the median frame hid nothing,
 
 ### The stall between passes
 
-Under another program's GPU work, culling made the frame longer in earlier runs, though it made the opaque pass shorter. In Chrome 154, the room's frame with culling took 2.56 ms between passes against 0.36 ms without it, and 3.70 ms in all against 2.16 ms. The time fell outside every pass. Culling makes a chain of 5 dependent passes in place of 3, so a frame has more points where it waits behind other work. Prototype G1 measured 38% to 66% more under load on the Mac with exact timestamps, and 7% less on a quiet GPU. A Metal trace under load, which would show whose work fills the gaps, is not read yet. The check is the answer to it: it measures the frame with those waits, and turns the passes off where they cost more.
+Under another program's GPU work, culling made the frame longer in earlier runs, though it made the opaque pass shorter. In Chrome 154, the room's frame with culling took 2.56 ms between passes against 0.36 ms without it, and 3.70 ms in all against 2.16 ms. The time fell outside every pass. Culling makes a chain of 5 dependent passes in place of 3, so a frame has more points where it waits behind other work. Prototype G1 measured 38% to 66% more under load on a Mac with exact timestamps, and 7% less on a quiet GPU. A Metal trace under load, which would show whose work fills the gaps, is not read yet. The check is the answer to it: it measures the frame with those waits, and turns the passes off where they cost more.
 
-### Prototype G1 on the Mac
+### Prototype G1 on a Mac
 
-Prototype G1 timed the room scene of marked walls, before the check and before culling ran beside the depth prepass. Chrome 155 on the Mac drew the `gpu-occlusion` page on WebGPU, with 96-segment spheres, MSAA and 1280 x 720. Each build had 3 runs of 3 rounds of 4 s quiet, then 3 runs beside a second Chrome that drew a heavy shader in 4 passes per frame, with exact timestamps. GPU time per frame, the mean of the 3 runs' medians:
+Prototype G1 timed the room scene of marked walls, before the check and before culling ran beside the depth prepass. Chrome 155 on a Mac drew the `gpu-occlusion` page on WebGPU, with 96-segment spheres, MSAA and 1280 x 720. Each build had 3 runs of 3 rounds of 4 s quiet, then 3 runs beside a second Chrome that drew a heavy shader in 4 passes per frame, with exact timestamps. GPU time per frame, the mean of the 3 runs' medians:
 
 | Build | Run | Culling off | Culling on | Change |
 | --- | --- | --- | --- | --- |

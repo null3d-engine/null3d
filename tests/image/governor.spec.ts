@@ -4,7 +4,7 @@
 // and no frame sticks. The hold overloads the GPU with work that follows the pixels, and the
 // governor brings the frame rate back by lowering the render scale. Both stages judge real frame
 // rates. CI's software GPU takes hundreds of milliseconds for some frames of the scene even
-// without a load, so the stages run on real GPUs alone: in Chrome on the Mac and through the
+// without a load, so the stages run on real GPUs alone: in Chrome on a Mac and through the
 // runner's governor plan on phones and tablets.
 import { expect, test } from '@playwright/test';
 import { ALONE } from '../lib/alone.ts';

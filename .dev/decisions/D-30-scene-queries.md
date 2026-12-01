@@ -2,7 +2,7 @@
 
 Status: decided and built, with input checks in every build. Not built yet: the capsule test for skinned characters, so queries test a skinned character in its bind pose. Task: M2-D2.
 
-Summary: Queries write into the caller's hit objects and arrays, allocate nothing, and give three.js's `Raycaster` hits with its layer default and face rules. Overlap queries test triangles, each item's box comes from its mesh, and mesh trees build on the first query. Every build refuses query input that is not finite in 32 bits, at no cost the Mac could measure.
+Summary: Queries write into the caller's hit objects and arrays, allocate nothing, and give three.js's `Raycaster` hits with its layer default and face rules. Overlap queries test triangles, each item's box comes from its mesh, and mesh trees build on the first query. Every build refuses query input that is not finite in 32 bits, at no cost a Mac could measure.
 
 ## Question
 
@@ -37,7 +37,7 @@ The test in `crates/null3d-core/tests/bvh_no_alloc.rs` counts allocator calls on
 
 ### Costs
 
-`bench_scene_queries` in `crates/null3d-core/tests/bench.rs` builds 20,000 static objects, 2,000 dynamic ones and a static batch of 10,000 rows in a square of 1 km. Half the objects are boxes of 12 triangles, and half are spheres of 960. Its 10,000 rays run from 30 m up toward random points on the ground, and 9,896 of them hit something. Two runs on the MacBook Pro, at load averages of 55 to 79 while other helpers built:
+`bench_scene_queries` in `crates/null3d-core/tests/bench.rs` builds 20,000 static objects, 2,000 dynamic ones and a static batch of 10,000 rows in a square of 1 km. Half the objects are boxes of 12 triangles, and half are spheres of 960. Its 10,000 rays run from 30 m up toward random points on the ground, and 9,896 of them hit something. Two runs on a MacBook Pro, at load averages of 55 to 79 while other helpers built:
 
 | Measure | First run | Second run |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ How the data was produced: `cargo test -p null3d-core --release --test bench -- 
 
 ### The cost of the input checks
 
-A quick check on the MacBook Pro, while other helpers built and tested (load averages of 27 to 71). The query loop page's production build ran in Chrome on the Mac's GPU, with the sketch on the page's thread. A timing loop was added for the run only. Each page load timed 100,000 calls of each kind 9 times. Loads of a build without the checks and a build with them took turns, 16 times each.
+A quick check on a MacBook Pro, while other helpers built and tested (load averages of 27 to 71). The query loop page's production build ran in Chrome on a Mac's GPU, with the sketch on the page's thread. A timing loop was added for the run only. Each page load timed 100,000 calls of each kind 9 times. Loads of a build without the checks and a build with them took turns, 16 times each.
 
 | 100,000 calls | Without the checks: median, best | With them: median, best |
 | --- | --- | --- |
@@ -68,7 +68,7 @@ A quick check on the MacBook Pro, while other helpers built and tested (load ave
 | `overlapBox` | 119.6 ms, 80.3 ms | 132.8 ms, 87.2 ms |
 | `raycastBatch`, 1,000 rays a call | 66.2 ms, 45.1 ms | 76.1 ms, 48.9 ms |
 
-The ratio of each pair of loads ran from 0.86 to 1.19, with a median of 1.05. All three kinds moved together in each pair. A third build had the checks in TypeScript but a core without the guards. It was no slower than the build without checks: its best `raycast` took 57.1 ms against 65.3 ms in the same 6 rounds. The core's own benchmark ran 6 times each in turns, as `bench_scene_queries` in a native release build. Its median `raycast` took 1.92 µs without the guards and 1.82 µs with them, and `overlapBox` 23.4 µs and 23.8 µs. So the guards cost no time that this Mac could measure, at most a few hundredths of a microsecond per call. A sketch that casts 1,000 rays in a frame would spend under 0.05 ms more.
+The ratio of each pair of loads ran from 0.86 to 1.19, with a median of 1.05. All three kinds moved together in each pair. A third build had the checks in TypeScript but a core without the guards. It was no slower than the build without checks: its best `raycast` took 57.1 ms against 65.3 ms in the same 6 rounds. The core's own benchmark ran 6 times each in turns, as `bench_scene_queries` in a native release build. Its median `raycast` took 1.92 µs without the guards and 1.82 µs with them, and `overlapBox` 23.4 µs and 23.8 µs. So the guards cost no time that a Mac could measure, at most a few hundredths of a microsecond per call. A sketch that casts 1,000 rays in a frame would spend under 0.05 ms more.
 
 How the data was produced: `bun run build` at a commit without the checks and at one with them, then `NULL3D_BUILD_PAGE=query-loop bunx vite build`. `vite preview` served each build's pages. A Playwright script timed `scene.raycast`, `scene.overlapBox` and `scene.raycastBatch` through a hook in the query loop sketch. The native runs used `cargo test -p null3d-core --release --test bench -- --ignored --nocapture --test-threads=1 bench_scene_queries` at both commits.
 

@@ -2,7 +2,7 @@
 
 Status: decided by the owner. Built: `reversed` depth where the browser has `EXT_clip_control`, `reversed-gl` elsewhere, and `standard` as a test mode. Task: M1-L1. Test: T-29.
 
-Summary: Draw `reversed` depth where the browser has `EXT_clip_control`, and `reversed-gl` elsewhere. `reversed` fought in no pixel out to 10 km on the Mac, the S24+ and the iPad.
+Summary: Draw `reversed` depth where the browser has `EXT_clip_control`, and `reversed-gl` elsewhere. `reversed` fought in no pixel out to 10 km on a Mac, the S24+ and the iPad.
 
 ## Question
 
@@ -35,7 +35,7 @@ Fighting pixels over all 11 distances, WebGL2 forced (`?gpu=webgl2&depth=<mode>`
 | iPad Pro 11-inch, Safari 26.6 | 16,737 | 5,441 | 0 | 0 (compatibility mode 0 too) | `reversed` | 20260930-015804-depth |
 | iPad Pro 11-inch, Brave, Shields on | 16,737 | 5,441 | 0 | 0 (compatibility mode 0 too) | `reversed` | 20260930-030319-depth |
 
-Share of each distance's pixels that fight on the Mac (every mode fights in none up to 100 m):
+Share of each distance's pixels that fight on a Mac (every mode fights in none up to 100 m):
 
 | Browser and mode | 250 m | 630 m | 1.6 km | 4 km | 10 km |
 | --- | --- | --- | --- | --- | --- |
@@ -61,7 +61,7 @@ For reference, not a user device: SwiftShader, the software GPU of the CI machin
 
 How the data was produced: `NULL3D_PORT=20173 bun tests/real-browsers.ts --plan depth Safari Firefox "Google Chrome" "Brave Browser"`, from the worktree of the branch `feat/webgl2-clip-control` (the run names use UTC). The depth precision tests are in the image test manifest: `depth-precision` on every tier, and `depth-precision-<mode>` on WebGL2. A second run of the depth plan (20260929-203132-depth) gave the same counts in all four browsers. Both runs' results are in the main checkout's `target/runs`. The behavior test `tests/image/depth.spec.ts` gave the same Chrome counts, and the SwiftShader counts with `CI=1`. The unit test `packages/engine/src/gpu/webgl2/depth.test.ts` models the vertex shader's 32-bit arithmetic without the rasterizer. For 100 pairs from 5 to 10 km, only `reversed` ordered every pair; `standard` and `reversed-gl` ordered fewer than half.
 
-Reading the counts: on the Mac, Chrome, Safari and Brave give identical counts. All three draw WebGL2 through ANGLE on Metal. The iPad's Safari and Brave give the same counts as each other, and the Mac's counts apart from 146 more fighting pixels in `standard` at 10 km. Chrome and Brave on the S24+ give identical counts. Both draw through the same ANGLE build on the phone's GPU, and both have `EXT_clip_control`. Firefox draws through Apple's OpenGL. Each tile's count depends on how its surfaces' corner depths round, so a farther tile can fight less than a nearer one (4 km in both modes). The totals over the 11 tiles decide.
+Reading the counts: on a Mac, Chrome, Safari and Brave give identical counts. All three draw WebGL2 through ANGLE on Metal. The iPad's Safari and Brave give the same counts as each other, and a Mac's counts apart from 146 more fighting pixels in `standard` at 10 km. Chrome and Brave on the S24+ give identical counts. Both draw through the same ANGLE build on the phone's GPU, and both have `EXT_clip_control`. Firefox draws through Apple's OpenGL. Each tile's count depends on how its surfaces' corner depths round, so a farther tile can fight less than a nearer one (4 km in both modes). The totals over the 11 tiles decide.
 
 ## Decision
 

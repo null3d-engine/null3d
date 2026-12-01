@@ -18,7 +18,7 @@ Summary: The per-entry shader cache chooses its folder by a hash of the compiled
 
 | Measure | Result |
 | --- | --- |
-| A full rebuild of every entry on this Mac | 50 to 70 min, holding `shader-modules.lock` |
+| A full rebuild of every entry on a Mac | 50 to 70 min, holding `shader-modules.lock` |
 | `shader-build` programs of the source stamps `380d3d5b…` (20:51) and `979c3102…` (21:18) | identical, SHA-256 `eb2e96fa…` |
 | Entries that `380d3d5b…` holds, built by that same program | 79, every manifest entry |
 | Two more source stamps, `4a85207e…` and `fcdd50de…` | the same program `447a9d1d…`, although their stamps differ |

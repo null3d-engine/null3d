@@ -14,15 +14,15 @@ These are prototype L1's pass rules. No step during play takes more than 8 ms of
 
 ## Data
 
-### On the Mac
+### On a Mac
 
-Prototype L1 timed the room's generator on the Mac (Apple M5 Max, Chrome), on WebGPU, in compatibility mode and on WebGL2. A step's time is the GPU's own.
+Prototype L1 timed the room's generator on a Mac (Apple M5 Max, Chrome), on WebGPU, in compatibility mode and on WebGL2. A step's time is the GPU's own.
 
-| Sizing | Steps per room | Longest step on the Mac | Risk on slower GPUs |
+| Sizing | Steps per room | Longest step on a Mac | Risk on slower GPUs |
 | --- | --- | --- | --- |
-| A fixed 32 slices, M2-E2's design | 32 | 2.0 to 3.4 ms | The longest slice is 4 to 7 times the average, so it passes 8 ms on a GPU about 5 times slower than the Mac |
-| Sized from the first step's rate alone | Not recorded | 7.7 to 10.7 ms | Already over 8 ms on the Mac |
-| A timed first step for each kind of draw, then steps at that kind's measured rate | 19 to 27 | 1.4 to 5.1 ms | One row is the smallest step, about 0.13 ms on the Mac. A GPU must be about 45 times slower than the Mac before one row takes 6 ms |
+| A fixed 32 slices, M2-E2's design | 32 | 2.0 to 3.4 ms | The longest slice is 4 to 7 times the average, so it passes 8 ms on a GPU about 5 times slower than a Mac |
+| Sized from the first step's rate alone | Not recorded | 7.7 to 10.7 ms | Already over 8 ms on a Mac |
+| A timed first step for each kind of draw, then steps at that kind's measured rate | 19 to 27 | 1.4 to 5.1 ms | One row is the smallest step, about 0.13 ms on a Mac. A GPU must be about 45 times slower than a Mac before one row takes 6 ms |
 
 ### On the cloud phones
 
@@ -40,7 +40,7 @@ Prototype L1 timed the same work on the cloud phones: the Galaxy S25 and the Pix
 | C: cap the samples at 1,024, in the tool and in the engine | The smallest levels take fewer samples, so steps stay small | Not timed | Rejected: it changes the tool's output |
 | D: steps sized by the kind of draw | The first step of each kind holds a sixteenth of that kind's modelled work, at least one row. Its time sets that kind's rate, and later steps fill a target of 6 ms | 368 to 651 ms in all | Rejected: one go costs at most 116 ms |
 
-Option D keeps every step on the Mac at 1.4 to 5.1 ms. On the cloud phones its steps cost more GPU time in all than one go, as the table shows.
+Option D keeps every step on a Mac at 1.4 to 5.1 ms. On the cloud phones its steps cost more GPU time in all than one go, as the table shows.
 
 ## Decision
 

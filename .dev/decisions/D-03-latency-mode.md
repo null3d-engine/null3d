@@ -38,7 +38,7 @@ S4 on the iPad in Safari 26.6 on WebGPU holds its target frame rate in 55% of it
 
 ## Decision
 
-Decided by the owner: pipelined stays the default, and low latency stays an option for pages that need input to show one frame sooner. The choice needs no figures from the Mac. On WebGPU, pipelined presents a third more frames on the iPad, and on WebGL2 the two modes present the same rate. The S24+ result for low latency comes from the pacing that the owner keeps, not from less work.
+Decided by the owner: pipelined stays the default, and low latency stays an option for pages that need input to show one frame sooner. The choice needs no figures from a Mac. On WebGPU, pipelined presents a third more frames on the iPad, and on WebGL2 the two modes present the same rate. The S24+ result for low latency comes from the pacing that the owner keeps, not from less work.
 
 ## Consequences
 

@@ -46,7 +46,7 @@ export const TRAP = {
 	 * The most frames between the step and its return, when a held frame decided the trial. The
 	 * held frame is judged at the frame after it, and a frame or two more cover a completion record
 	 * that lands late. A slow software renderer draws few frames a second, so its record arrives a
-	 * frame later than this Mac's does: CI measured four, against the two or three recorded here.
+	 * frame later than a Mac's does: CI measured four, against the two or three recorded here.
 	 * A trial that only its 4 s bound ended still takes several frames more than this.
 	 */
 	mostHeldFramesBetween: 5,

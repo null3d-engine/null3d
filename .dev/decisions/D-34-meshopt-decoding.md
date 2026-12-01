@@ -27,7 +27,7 @@ glTF files compressed with meshopt hold their vertex and index data in `EXT_mesh
 | (c) A decoder written again in the Rust core | Grows the core that every page downloads | Unknown | The Khronos version of the format added a vertex codec and a filter; each change would need porting |
 | (d) meshoptimizer's reference decoder, plain JavaScript | 3.6 KB, before minifying | 8.0 ms for the same data | Its authors mark it "not recommended for use in production" |
 
-Speeds come from Bun 1.3.14 on the Mac. The mesh is a grid of 250,000 vertices (16-bit positions, 8-bit normals) and 498,002 triangles. It compresses from 8.98 MB to 1.31 MB. They are a rough guide: the Mac is shared, and a browser's WebAssembly differs from Bun's. At 10 Mbit/s the compressed mesh takes about a second to download, so the decode adds about 0.2% to the load with (a).
+Speeds come from Bun 1.3.14 on a Mac. The mesh is a grid of 250,000 vertices (16-bit positions, 8-bit normals) and 498,002 triangles. It compresses from 8.98 MB to 1.31 MB. They are a rough guide: a Mac is shared, and a browser's WebAssembly differs from Bun's. At 10 Mbit/s the compressed mesh takes about a second to download, so the decode adds about 0.2% to the load with (a).
 
 ### The test files
 
@@ -57,7 +57,7 @@ The triangle mode keeps each triangle and its winding, but may start a triangle 
 
 ### Images
 
-The image test `gltf-meshopt-ext` draws the gltfpack file. It must match the references of `gltf-instancing`, the same model uncompressed. The tool stores positions in 14 bits and normals in 8, so 0.21% to 0.23% of the pixels differ at all. The test passes the default tolerance on every tier, on the Mac's GPU and on SwiftShader. The test `gltf-meshopt-khr` draws the Khronos file, with references of its own.
+The image test `gltf-meshopt-ext` draws the gltfpack file. It must match the references of `gltf-instancing`, the same model uncompressed. The tool stores positions in 14 bits and normals in 8, so 0.21% to 0.23% of the pixels differ at all. The test passes the default tolerance on every tier, on a Mac's GPU and on SwiftShader. The test `gltf-meshopt-khr` draws the Khronos file, with references of its own.
 
 Parity with three.js (`bun run parity`), pixels that differ by three.js's rule:
 

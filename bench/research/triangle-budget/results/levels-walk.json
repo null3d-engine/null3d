@@ -1,7 +1,7 @@
 {
 	"view": "walk",
 	"samples": 40,
-	"null3dFile": "/Users/ram/dev/null3d/null3d/.claude/worktrees/agent-ac8d65542e78344c7/node_modules/.cache/null3d-assets/ff2387a0001e773f/props.glb",
+	"null3dFile": "node_modules/.cache/null3d-assets/ff2387a0001e773f/props.glb",
 	"chains": {
 		"column-0": {
 			"null3d": {

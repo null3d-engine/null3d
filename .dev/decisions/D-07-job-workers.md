@@ -1,6 +1,6 @@
 # D-07: Job worker count
 
-Status: decided by the owner. Built: the engine's rule, which [D-126](D-126-lazy-job-workers.md) uses as the most job workers it starts. Not measured: the Mac sweep. Test: T-09.
+Status: decided by the owner. Built: the engine's rule, which [D-126](D-126-lazy-job-workers.md) uses as the most job workers it starts. Not measured: a Mac sweep. Test: T-09.
 
 Summary: Keep "logical cores minus 2, at least 1" job workers.
 
@@ -27,7 +27,7 @@ Keep "logical cores minus 2", or set values per device class from measured scali
 | MacBook Pro (18 cores) | Chrome, Firefox | 18 | 16 |
 | MacBook Pro | Safari | 8 | 6 |
 
-Privacy features change the number: Safari on the Mac caps it at 8, and Brave varies it from load to load, low enough on the iPad to leave one job worker.
+Privacy features change the number: Safari on a Mac caps it at 8, and Brave varies it from load to load, low enough on the iPad to leave one job worker.
 
 ### Scaling
 
@@ -79,7 +79,7 @@ On a cool phone the default of 8 is better: the sketch worker's frame is 0.8 ms 
 
 ## Decision
 
-Decided by the owner: keep "logical cores minus 2, at least 1". The controlled S24+ sweep shows 8 job workers beating 2 on a cool phone, and the iPad shows no difference in S1. The Mac sweep (`bun run bench:run --jobs 1,2,4,8,16`) adds a record when it runs, and the decision does not wait for it. The M1 scenes with heavy parallel work (shadows, clustered lights) are where to measure the rule again.
+Decided by the owner: keep "logical cores minus 2, at least 1". The controlled S24+ sweep shows 8 job workers beating 2 on a cool phone, and the iPad shows no difference in S1. A Mac sweep (`bun run bench:run --jobs 1,2,4,8,16`) adds a record when it runs, and the decision does not wait for it. The M1 scenes with heavy parallel work (shadows, clustered lights) are where to measure the rule again.
 
 ## Consequences
 

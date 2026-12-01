@@ -38,7 +38,7 @@ So `x.wgsl.d.ts` works in any project, with no compiler option, and the wildcard
 
 ### What reading the WGSL text costs the type check
 
-TypeScript's template literal types can match text, so a type can find `struct Uniforms` in the literal type of tagged WGSL and read its fields. Two ways were measured on a file of 20 shaders of 13 KB each. Each shader has 12 uniforms, 75 comment lines and 450 slashes after the struct. The runs used `tsc --extendedDiagnostics` on the MacBook Pro, with other helpers building at the same time:
+TypeScript's template literal types can match text, so a type can find `struct Uniforms` in the literal type of tagged WGSL and read its fields. Two ways were measured on a file of 20 shaders of 13 KB each. Each shader has 12 uniforms, 75 comment lines and 450 slashes after the struct. The runs used `tsc --extendedDiagnostics` on a MacBook Pro, with other helpers building at the same time:
 
 | Way to read the text | Check time | Memory |
 | --- | --- | --- |

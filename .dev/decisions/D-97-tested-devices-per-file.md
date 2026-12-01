@@ -41,7 +41,7 @@ Option C, the only option that meets the rule. The owner chose it for two reason
 
 Each folder's first run file, `<first date>-earlier-runs.md`, holds the plans and results that its row of the single table held. No rule can split those cells into runs. `bun tools/tested-devices.ts --from-table` writes these files from a table. A check printed the full record from the files and compared it with the table. All 40 rows and all 360 cells matched, 62,633 characters.
 
-GitHub shows nothing after a table row's last cell. One row, Safari on the Mac with the 3440 x 1440 screen, held its results there (#366). Its run file keeps that text in the plans and the result, in order, with no character lost.
+GitHub shows nothing after a table row's last cell. One row, Safari on a Mac with the 3440 x 1440 screen, held its results there (#366). Its run file keeps that text in the plans and the result, in order, with no character lost.
 
 ## Consequences
 

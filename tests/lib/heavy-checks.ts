@@ -33,7 +33,7 @@ export const HEAVY_CHECKS: readonly HeavyCheck[] = [
 	// than sitting twelve mebibytes under it.
 	{ file: 'tests/lib/shader-set.test.ts', ceilingMiB: 8192 },
 	// The engine's programs, read for every build the build wrote. The GLSL sources are most of the
-	// generated set's bytes, and one process that reads every build of it holds 16,839 MiB on the
+	// generated set's bytes, and one process that reads every build of it holds 16,839 MiB on a
 	// Mac, past what CI's runner holds beside the rest of the job. So the check runs in three parts,
 	// each in a process of its own: a part reads every third build of the set, and the parts together
 	// read them all. A part holds about 6,000 MiB, and each takes the 7,680 ceiling the whole check
@@ -70,18 +70,18 @@ export const HEAVY_CHECKS: readonly HeavyCheck[] = [
 	// and does not shrink, so the checks hold every growth they have made.
 	{ file: 'packages/engine/src/scene/malformed-files.test.ts', ceilingMiB: 2560 },
 	// A compressed block of index lists past one array's limit, decoded and read list by list: the
-	// block and each list's copy, 540 MiB of arrays. 625 MiB measured on the Mac, and the ceiling
+	// block and each list's copy, 540 MiB of arrays. 625 MiB measured on a Mac, and the ceiling
 	// leaves room for a busier machine.
 	{ file: 'packages/engine/src/scene/gltf-meshopt-block.test.ts', ceilingMiB: 1024 },
 	// A 4096-pixel texture in ETC1S and UASTC. The encoder holds the source image, its mip chain
-	// and the encoder's work, about a gigabyte measured on the Mac, so the ceiling leaves room for
+	// and the encoder's work, about a gigabyte measured on a Mac, so the ceiling leaves room for
 	// a busier machine.
 	{ file: 'packages/cli/src/assets/encoder-large.test.ts', ceilingMiB: 3072 },
 	// A page of the add-on check's fixture, built with the source maps that the allocation gate reads.
 	// The build links the engine's compiled shader files from the shared shader build instead of
 	// bundling copies of them, so it holds the page's own code and the maps alone. When this figure
-	// was set the Mac read 720 to 818 MiB and CI Linux about a quarter higher, near 1,020, and the
-	// ceiling added about a tenth above that. The Mac now reads 1,154 MiB, four tenths above the top
+	// was set a Mac read 720 to 818 MiB and CI Linux about a quarter higher, near 1,020, and the
+	// ceiling added about a tenth above that. A Mac now reads 1,154 MiB, four tenths above the top
 	// of that range and above CI's own figure, and nothing in the range that measured it can explain
 	// the growth: the fixture imports the engine alone, so no add-on reaches this build. The drift
 	// predates that range and is owed a study; the ceiling is raised to hold the measured figure with

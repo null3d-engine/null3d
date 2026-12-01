@@ -71,7 +71,7 @@ hole or draws a part twice. In one run the ground built in 66 s and the props in
 beside the picture tests took 200 s and 129 s.
 
 How the data was produced: the commands above on this branch, and on commit `c6ea15f3` for the
-simplifier's errors, on the owner's Mac with other sessions running beside them. The measuring
+simplifier's errors, on a Mac with other sessions running beside them. The measuring
 script reads each tree back and lives outside the repository.
 
 ## Look
@@ -173,7 +173,7 @@ planner's six levels.
 How the data was produced: `bun packages/cli/bin/null3d.js assets optimize props.glb out --lod
 --clusters --no-blockers --bvh 0` on the desert benchmark's raw props file. The file holds 16
 meshes and 5,076,704 triangles. The cut levels come from commit `f7ffdbff`, and the planner's
-levels from this change. Each run was on the owner's Mac with no other run beside it. A script
+levels from this change. Each run was on a Mac with no other run beside it. A script
 read each node's `MSFT_lod` levels and `NULL3D_lod_error` from the written file. The middle
 column is the planner with its earlier cap of six levels. The last column halves down to the
 floor, in up to fifteen levels; [D-91](D-91-level-planning.md) gives that chain.
@@ -245,7 +245,7 @@ does not fit draws whole levels, where it used to fail the frame
 (`a_tree_past_the_cluster_binding_draws_whole`, `a_tree_past_one_dispatch_of_patches_draws_whole`).
 Spreading the copy over rows, as the skinning pass spreads its workgroups, lifts the patch limit.
 
-The desert benchmark's figures, on the Mac's Chrome with WebGPU at Medium, `view=walk&direct=off`,
+The desert benchmark's figures, on a Mac's Chrome with WebGPU at Medium, `view=walk&direct=off`,
 a median over 5 s after 3 s of warm-up:
 
 | Page | Triangles a frame, before | After | Draw calls, before | After |
@@ -415,7 +415,7 @@ took 0.35 ms (0.34 to 0.36) in the walk view against 0.91 ms (0.86 to 0.96). In 
 they took 0.34 ms (0.34 to 0.40) against 1.00 ms (0.84 to 1.19). The cascades' passes took 1.42 ms (1.42 to 1.53) and 0.62 ms
 (0.62 to 0.75) there. These timings carry the same canvas fault and are void too.
 
-How the data was produced: `bench/meshlets/run.ts` of the meshlet comparison, on the Mac's
+How the data was produced: `bench/meshlets/run.ts` of the meshlet comparison, on a Mac's
 Chrome 156, with both CDN builds made by `bun run build:cdn --url-switches`, on a shared Mac whose
 load averaged 30 to 35, and 70 to 80 for the grouped scan's runs.
 

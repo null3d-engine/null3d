@@ -43,7 +43,7 @@ Two scenes make their files in code, as small equivalents of the Khronos test mo
 - `gltf-specular`: the specular factor, and the same values in a texture's alpha whose purple color must not show. Then gray and yellow color factors and textures, and color factors up to 25.
 - `gltf-ior`: indices of 1, 1.25, 1.5, 2, 3 and 0, at three roughnesses, half metal with a specular factor and color, and a color of 2.
 
-Pixels that differ, by three.js's rule. The first rows come from `bun run parity` in Chrome on the Mac's GPU, and the SwiftShader rows from the parity test of `bun run test:bench`:
+Pixels that differ, by three.js's rule. The first rows come from `bun run parity` in Chrome on a Mac's GPU, and the SwiftShader rows from the parity test of `bun run test:bench`:
 
 | Scene | WebGPU | Compatibility | WebGL2 | three.js's two renderers |
 | --- | --- | --- | --- | --- |
@@ -58,7 +58,7 @@ The last two rows show that the scenes catch a loader or shader that drops the v
 
 ### Files without the extensions
 
-With the defaults, the shader computes `min(0.04 * 1, 1) * 1` and `1 + (1 - 1) * metalness`. These give 0.04 and 1 exactly, so the blend takes the inputs of `MeshStandardMaterial`. The CPU writes `((1.5 - 1) / (1.5 + 1))^2` in doubles, which rounds to the same 32-bit float as 0.04. On the Mac's GPU, the image tests of every glTF model drew their references unchanged. So did the standard material scenes, custom materials, textures, sprites, lines, shadows and ambient occlusion.
+With the defaults, the shader computes `min(0.04 * 1, 1) * 1` and `1 + (1 - 1) * metalness`. These give 0.04 and 1 exactly, so the blend takes the inputs of `MeshStandardMaterial`. The CPU writes `((1.5 - 1) / (1.5 + 1))^2` in doubles, which rounds to the same 32-bit float as 0.04. On a Mac's GPU, the image tests of every glTF model drew their references unchanged. So did the standard material scenes, custom materials, textures, sprites, lines, shadows and ambient occlusion.
 
 ## Decision
 

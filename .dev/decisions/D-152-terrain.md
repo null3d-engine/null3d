@@ -11,7 +11,7 @@ The owner moved terrain into M2 ([D-142](D-142-more-techniques-before-1-0.md), a
 ## Rule
 
 - The best technique by default ([D-52](D-52-intent-parity.md)): a chunked height field with a level of detail that follows the camera, at a cost a phone can pay.
-- Both backends are first-class (design principle 9): one look on WebGPU, compatibility mode and WebGL2, with image references on the Mac's GPU and on SwiftShader.
+- Both backends are first-class (design principle 9): one look on WebGPU, compatibility mode and WebGL2, with image references on a Mac's GPU and on SwiftShader.
 - Pay only for what you use (design principle 8). A sketch without the package downloads no terrain code, and a still camera rebuilds no block.
 - No allocation per frame (hard rule 1). The selection writes into flat arrays, and `heightAt` and `normalAt` allocate nothing.
 - Heavy machinery of its own is an add-on ([D-54](D-54-addon-modules.md)): the package reaches the engine only through public API, and it starts no workers.

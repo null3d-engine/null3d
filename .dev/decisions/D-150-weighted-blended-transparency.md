@@ -89,7 +89,7 @@ Permutation bit `WEIGHTED` (1 << 31) takes the last bit of the 32-bit word. Late
 
 ## Data
 
-The allocation check drew the production S1 page at 100,000 instances, with its smoke switch on, on the Mac (`bun run bench:allocation --weighted`). A frame's bytes, from the sample that allocated least:
+The allocation check drew the production S1 page at 100,000 instances, with its smoke switch on, on a Mac (`bun run bench:allocation --weighted`). A frame's bytes, from the sample that allocated least:
 
 | Place | Budget | S1 without weighted surfaces | S1 with them, WebGPU | S1 with them, WebGL2 |
 | --- | ---: | ---: | ---: | ---: |

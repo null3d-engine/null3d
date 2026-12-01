@@ -1,4 +1,4 @@
-Plans: vegetation-grass 2026-10-30. The branch is `feat/m3-v8-grass` at `5d884f094` with the grass slice. The page came from the dev server in `/Users/ram/dev/null3d-evidence`, through the job queue's quiet window. It ran in Chrome 156.0.8078.79 on macOS 26.2. The display ran at 120 Hz.
+Plans: vegetation-grass 2026-10-30. The branch is `feat/m3-v8-grass` at `5d884f094` with the grass slice. The page came from the dev server in a separate copy of the repository, through the job queue's quiet window. It ran in Chrome 156.0.8078.79 on macOS 26.2. The display ran at 120 Hz.
 
 Result: 1 passed, 0 skipped, 0 failed.
 
@@ -12,4 +12,4 @@ The opaque pass took 2.88 ms of the GPU time at the median, the final pass 1.44,
 
 The grass's High figure is well inside the add-on's 49.0 ms budget on the Apple devices. The iPad, the S24-class phone and the Tab A9 Plus rows are owed. The compute-built blade path is not built yet, so the Ultra preset draws wider rows rather than more of them.
 
-results: /Users/ram/dev/null3d-evidence/target/runs/20261030-125440-vegetation-grass
+results: target/runs/20261030-125440-vegetation-grass

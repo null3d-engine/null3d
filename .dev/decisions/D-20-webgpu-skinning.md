@@ -1,6 +1,6 @@
 # D-20: WebGPU skinning
 
-Status: decided by the owner: the vertex shaders skin on WebGPU by default, as the rule asks. Built: the vertex shader default (M2-EX41), the compute pass for the objects that the vertex shaders cannot skin, and `?skinning=compute`. Also built: shared buckets for skinned copies, and custom materials' SKIN builds that load on first use, the owner's option B. Not run yet: the timing page in the Mac's Safari, and S5 on the owner's iPad. Neither can change the result. Task: M2-C3, M2-C8, M2-EX41.
+Status: decided by the owner: the vertex shaders skin on WebGPU by default, as the rule asks. Built: the vertex shader default (M2-EX41), the compute pass for the objects that the vertex shaders cannot skin, and `?skinning=compute`. Also built: shared buckets for skinned copies, and custom materials' SKIN builds that load on first use, the owner's option B. Not run yet: the timing page in a Mac's Safari, and S5 on the owner's iPad. Neither can change the result. Task: M2-C3, M2-C8, M2-EX41.
 
 Summary: The vertex shaders skin on WebGPU by default, as on WebGL2, and skinned copies of one mesh and material share an instanced draw. A compute pass saved at most 4.3% of S5's GPU time, against the rule's 10%, and cost 4% to 79% more on the timing page's phones. It stays for morphed meshes, a sketch's full shaders and the debug views, and behind `?skinning=compute`.
 
@@ -10,7 +10,7 @@ On WebGPU, should the engine skin each animated mesh once per frame in a compute
 
 ## Rule
 
-Keep the compute pass if it saves at least 10% of the frame time with two or more cascades. It must do so on the Mac and on the iPad, with identical images. This is D-10's rule on the other GPU path.
+Keep the compute pass if it saves at least 10% of the frame time with two or more cascades. It must do so on a Mac and on the iPad, with identical images. This is D-10's rule on the other GPU path.
 
 [D-53](D-53-technique-defaults.md) adds where it is decided: in S5 as well as on the timing page, and on an Android phone with WebGPU. The Galaxy S24+ has no WebGPU adapter, so BrowserStack's Galaxy S25 (Adreno 830) and Pixel 9 (Mali-G715) run it (ruling 10). Prototype A1 runs S5 with each of the switches below.
 
@@ -63,10 +63,10 @@ The `?skinning=` switch picks the way. Without the switch, the vertex shaders sk
 
 | Measure | Result | Where |
 | --- | --- | --- |
-| The skinning scene against three.js's `SkinnedMesh` (`bun run parity -- --scene skinning`) | 0.000% of pixels differ on core WebGPU and 0.043% in compatibility mode; three.js's two renderers differ by 0.032% | Chrome on the Mac's GPU, 2026-10-03 |
-| The vertex shader's images against the compute pass's: the skinning scene, with shadows, and with a see-through character | Within the default tolerance of the same references, on both WebGPU tiers | `bun run test:images -g skinning`, the Mac's GPU and SwiftShader |
+| The skinning scene against three.js's `SkinnedMesh` (`bun run parity -- --scene skinning`) | 0.000% of pixels differ on core WebGPU and 0.043% in compatibility mode; three.js's two renderers differ by 0.032% | Chrome on a Mac's GPU, 2026-10-03 |
+| The vertex shader's images against the compute pass's: the skinning scene, with shadows, and with a see-through character | Within the default tolerance of the same references, on both WebGPU tiers | `bun run test:images -g skinning`, a Mac's GPU and SwiftShader |
 | A quantized mesh (positions in 16-bit whole millimeters, 8-bit normals, joints and weights) against floats | Within the default tolerance of the float image | the same run |
-| `skinning-normal-map`: the characters lit through a normal map of grooves, so the light shows each skinned tangent, with 8-bit and with 32-bit tangents | At most 4 levels apart in any pixel. WebGL2's vertex shaders, which skin in floats, match the same reference | the Mac's GPU and SwiftShader |
+| `skinning-normal-map`: the characters lit through a normal map of grooves, so the light shows each skinned tangent, with 8-bit and with 32-bit tangents | At most 4 levels apart in any pixel. WebGL2's vertex shaders, which skin in floats, match the same reference | a Mac's GPU and SwiftShader |
 
 The skinning image tests also draw the compute pass with `?skinning=compute`, against the vertex shaders' references. `skinning-normal-map-compute` checks the pass's 8-bit tangents against the vertex shaders' floats. The skinning pass page checks both of the pass's layouts against the CPU.
 
@@ -91,16 +91,16 @@ Mali compiles each vertex shader into a position shader and a varying shader, an
 
 ### Runs of prototype A1
 
-- The Mac, Chrome, at a load below 8: `bun run bench:run --scenes s5 --pages null3d-webgpu,null3d-webgpu-skin-compute,null3d-webgpu-skin-full,null3d-webgpu-skin-skip,null3d-webgpu-skin-narrow --switches "governor=off&preset=high"`, then the same with `still=0.5` added to the switches.
-- The Mac, Safari: `bun tests/real-browsers.ts --plan bench --scenes s5 --pages <the same five> --switches "governor=off&preset=high" Safari`.
+- A Mac, Chrome, at a load below 8: `bun run bench:run --scenes s5 --pages null3d-webgpu,null3d-webgpu-skin-compute,null3d-webgpu-skin-full,null3d-webgpu-skin-skip,null3d-webgpu-skin-narrow --switches "governor=off&preset=high"`, then the same with `still=0.5` added to the switches.
+- A Mac, Safari: `bun tests/real-browsers.ts --plan bench --scenes s5 --pages <the same five> --switches "governor=off&preset=high" Safari`.
 - The iPad: `bun tests/real-browsers.ts --plan bench --lan ipad-safari --scenes s5 --pages <the same five> --n <S5's iPad count> --switches governor=off`.
 - BrowserStack's Galaxy S25 (Adreno), Pixel 9 (Mali) and Pixel 11 (PowerVR): the same plan with `--cloud`.
 
 In the tables of A1's runs, "Lean pass" is the pass with both savings, which `compute` gives, and `vertex` is the vertex shaders, the default.
 
-### A1 on the Mac, Chrome
+### A1 on a Mac, Chrome
 
-The Mac ran S5's 500 knights at High (3 cascades), with the governor off. Each page had 3 runs of 10 seconds' warm-up and 10 measured, in turns (`target/bench/20261005-183445-bench` and `20261005-184001-bench`, commit 807e6ea9c). The first set started at a load of 4.1 and ended at 6.4. The second started at 6.4 and ended at 9.4, above the limit of 8 for timing, so its figures are rougher.
+A Mac ran S5's 500 knights at High (3 cascades), with the governor off. Each page had 3 runs of 10 seconds' warm-up and 10 measured, in turns (`target/bench/20261005-183445-bench` and `20261005-184001-bench`, commit 807e6ea9c). The first set started at a load of 4.1 and ended at 6.4. The second started at 6.4 and ended at 9.4, above the limit of 8 for timing, so its figures are rougher.
 
 | Page | GPU ms, every knight walks | CPU ms | GPU ms, half the knights still | CPU ms |
 | --- | --- | --- | --- | --- |
@@ -111,10 +111,10 @@ The Mac ran S5's 500 knights at High (3 cascades), with the governor off. Each p
 | `vertex`: the vertex shaders skin | 3.63 | 1.54 | 4.10 | 2.14 |
 
 - The lean pass takes 3% less GPU time than the full one with every knight walking, and 5% less with half of them still. Both differences lie near the runs' spread.
-- On the Mac, the compute pass saves nothing against the vertex shaders: 3.60 against 3.63 ms of GPU time, far from D-20's 10%. The vertex shaders' frames cost 0.27 ms less CPU time, since they record no skinning dispatch and upload no table.
-- The skinning itself is a small part of S5's GPU frame on the Mac. The 20,002 draw calls, one per skinned object in each pass, cost more. So the Mac alone cannot settle the rule; the iPad and the Android phones, whose GPUs repeat vertex work, decide it.
+- On a Mac, the compute pass saves nothing against the vertex shaders: 3.60 against 3.63 ms of GPU time, far from D-20's 10%. The vertex shaders' frames cost 0.27 ms less CPU time, since they record no skinning dispatch and upload no table.
+- The skinning itself is a small part of S5's GPU frame on a Mac. The 20,002 draw calls, one per skinned object in each pass, cost more. So a Mac alone cannot settle the rule; the iPad and the Android phones, whose GPUs repeat vertex work, decide it.
 
-### A1 on the Mac, Safari
+### A1 on a Mac, Safari
 
 A Safari run at a load below 4 passed 16 of 16 runs. Every page drew about 5 fps, with about 155 ms of GPU time per frame, where Chrome needs about 3.6 ms. The run's build lacked the fix for Safari 26's stall on indirect draws that share arguments ([D-85](D-85-safari-indirect-arguments.md)). That stall most likely sets these figures, so they do not count for this rule. The only reading within the run: the vertex shaders took about 11% more GPU time than the compute pass pages (172.3 against 155.2 ms). The run has not repeated on a build with the fix.
 
@@ -220,11 +220,11 @@ The compute pass's saving against the vertex shaders, in GPU time. A negative fi
 - With every knight walking, the compute pass never saves the rule's 10%. The best saving is the cloud iPad's 4.3%.
 - On the timing page, the vertex shaders are faster on every phone and on the cloud iPad, at both cascade counts.
 - The compute pass leads most with half the knights still: by 6.2% on the Pixel 9, 5.6% on the cloud iPad, 12% on the S25. The pose skip gives none of the S25's lead, and the run does not show why.
-- The lean savings help most on the Pixel 9 and the Pixel 11: the lean pass takes 4% to 7% less GPU time there than `full`. The Pixel 11's share lies within its runs' spread. On the S25, the Mac and the cloud iPad they change little.
+- The lean savings help most on the Pixel 9 and the Pixel 11: the lean pass takes 4% to 7% less GPU time there than `full`. The Pixel 11's share lies within its runs' spread. On the S25, a Mac and the cloud iPad they change little.
 
-### The default against the pass on the Mac
+### The default against the pass on a Mac
 
-The Mac's Chrome ran S5 with the vertex shader default: 500 knights at High, with the governor off. Each page had 3 runs of 10 s, in turns, at a load of 4.7 to 7.4. The page kind `null3d-webgpu` is the default, and `null3d-webgpu-skin-compute` skins every knight in the pass (runs `20261011-074653-bench` and `20261011-074904-bench`).
+A Mac's Chrome ran S5 with the vertex shader default: 500 knights at High, with the governor off. Each page had 3 runs of 10 s, in turns, at a load of 4.7 to 7.4. The page kind `null3d-webgpu` is the default, and `null3d-webgpu-skin-compute` skins every knight in the pass (runs `20261011-074653-bench` and `20261011-074904-bench`).
 
 | Page | CPU ms per frame | GPU ms | Presented fps |
 | --- | --- | --- | --- |
@@ -237,7 +237,7 @@ The pass saves 2.8% to 3.0% of the GPU time, under the rule's 10%. The vertex sh
 
 ### The timing page on the owner's iPad
 
-The owner's iPad Pro 11 (2018, A12X, Safari 26.6.2) ran the `skinning-webgpu` plan over the local network, on main at f854dd72d (run `20261011-082012-skinning-webgpu`). Every page passed: 16 of 16. In every page the two ways' images differed in 0 of 921,600 pixels. The iPad was on its charger, with Limit Frame Rate on, and the screen held 59 Hz before every page. The Mac that served the pages ran at a load of 15 to 18. That slows only the serving, not the iPad's GPU timings. S5 has not run on this iPad.
+The owner's iPad Pro 11 (2018, A12X, Safari 26.6.2) ran the `skinning-webgpu` plan over the local network, on main at f854dd72d (run `20261011-082012-skinning-webgpu`). Every page passed: 16 of 16. In every page the two ways' images differed in 0 of 921,600 pixels. The iPad was on its charger, with Limit Frame Rate on, and the screen held 59 Hz before every page. A Mac that served the pages ran at a load of 15 to 18. That slows only the serving, not the iPad's GPU timings. S5 has not run on this iPad.
 
 Each figure is the GPU time per frame, vertex shaders / compute pass, and how much the compute pass saves.
 
@@ -255,7 +255,7 @@ What the figures show:
 - It saves 10% or more only at 50 characters with 3 or 4 cascades, where the whole frame takes about 2 ms.
 - The vertex shaders cost 0.01 to 0.08 ms less CPU time per frame.
 
-The rule needs a saving of 10% in S5 on every device. The compute pass failed it on the Mac, the three phones and the cloud iPad, so this run does not change the owner's ruling. It does show that on the A12X the compute pass is the faster way, by up to 9% at sizes that matter.
+The rule needs a saving of 10% in S5 on every device. The compute pass failed it on a Mac, the three phones and the cloud iPad, so this run does not change the owner's ruling. It does show that on the A12X the compute pass is the faster way, by up to 9% at sizes that matter.
 
 ### The pass on an iPhone 17, and why it is not a default
 
@@ -287,10 +287,10 @@ This phone gives no reason to revisit the owner's ruling. A phone's crowd would 
 
 The vertex shaders skin on WebGPU by default, as on WebGL2. The owner ruled so by the rule, from the figures above:
 
-- With every knight walking in S5, the compute pass saved at most 4.3% of the GPU time (the cloud iPad), against the rule's 10%. It saved 4.1% on the Pixel 9, 1% on the Mac's Chrome and 0% on the Pixel 11. It cost 5.6% more on the Galaxy S25.
+- With every knight walking in S5, the compute pass saved at most 4.3% of the GPU time (the cloud iPad), against the rule's 10%. It saved 4.1% on the Pixel 9, 1% on a Mac's Chrome and 0% on the Pixel 11. It cost 5.6% more on the Galaxy S25.
 - On the timing page, the vertex shaders were faster on every phone and on the cloud iPad, at 2 and 4 cascades. The compute pass took 4% to 79% more GPU time.
-- The vertex shaders' frames also cost less CPU time, as they record no dispatch and upload no table. They saved 0.27 ms on the Mac, 0.43 ms on the S25 and about 1.5 ms on the Pixel 11.
-- The rule needs a saving on every device. So runs on the Mac's Safari and the owner's iPad cannot keep the compute pass. They would record the vertex shaders' figures there.
+- The vertex shaders' frames also cost less CPU time, as they record no dispatch and upload no table. They saved 0.27 ms on a Mac, 0.43 ms on the S25 and about 1.5 ms on the Pixel 11.
+- The rule needs a saving on every device. So runs on a Mac's Safari and the owner's iPad cannot keep the compute pass. They would record the vertex shaders' figures there.
 
 The compute pass stays in the engine for the objects that the vertex shaders cannot skin, and for measurements.
 
@@ -332,13 +332,13 @@ Options rejected:
 
 ### Figures
 
-Battle on the Mac's Chrome 155, WebGPU, with a bucket per skinned unit and with shared buckets ([D-121](D-121-comparison-tier.md#battles-gpu-cost-and-memory) has the whole run):
+Battle on a Mac's Chrome 155, WebGPU, with a bucket per skinned unit and with shared buckets ([D-121](D-121-comparison-tier.md#battles-gpu-cost-and-memory) has the whole run):
 
 - Draws a frame: 333 against 10,214 at 1,000 units, and 343 against 10,464 on the 4,000-unit pages.
 - The busiest CPU thread's time on the 4,000-unit pages: 5.7 to 9.6 ms against 8.6 to 13.9 ms. With shared buckets the sketch worker lays out no bucket for each unit.
 - The run's 4,000-unit pages held only 1,024 soldiers, in a scene that stood still: the run's engine held at most 1,024 animated objects ([D-158](D-158-growable-animation-table.md)). Their figures compare the two builds on that same scene, not null3D's cost at 4,000 units.
 - The frame's compute work: 0.1 ms against 1.4 to 1.6 ms, as the vertex shaders skin Battle's custom materials.
-- The GPU's frame time: 9.7 to 16.7 ms against 12.6 to 17.1 ms, in runs that varied as much as that from page to page. Its largest render pass took 6.8 to 9.6 ms in both builds. So the draw count does not bind Battle's GPU time on the Mac.
+- The GPU's frame time: 9.7 to 16.7 ms against 12.6 to 17.1 ms, in runs that varied as much as that from page to page. Its largest render pass took 6.8 to 9.6 ms in both builds. So the draw count does not bind Battle's GPU time on a Mac.
 
 ## How three.js handles it
 

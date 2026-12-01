@@ -99,7 +99,7 @@ export function devServerPort(value: string | undefined): number {
 const START_TIMEOUT_MS = 90_000;
 
 export interface DevServer {
-	/** The address browsers use: localhost for HTTP, the Mac's .local name for HTTPS. */
+	/** The address browsers use: localhost for HTTP, the computer's .local name for HTTPS. */
 	url: string;
 	/** The address this computer uses: localhost for both. */
 	selfUrl: string;

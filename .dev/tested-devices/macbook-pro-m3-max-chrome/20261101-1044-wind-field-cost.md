@@ -5,7 +5,7 @@ this head with the rows' own shapes, which the run of 2026-10-31 measured on the
 command was
 `NULL3D_WIND_FIELD_COST=1 NULL3D_WIND_GPU=webgpu,webgl2 NULL3D_WIND_SHAPES=flat-64,layered-4x128,volume-64x24x64 NULL3D_WIND_POINTS=1,8,24,40 bun run test:browser -- wind-field-cost.spec.ts --workers=1`,
 through the heavy queue with its own dev server on port 6281 and `NULL3D_PRODUCTION_PAGES=skip`. The
-browser is the installed Chrome 156 on this Mac's Apple M3 Max, at macOS 26.2, in a 640 by 400
+browser is the installed Chrome 156 on a Mac's Apple M3 Max, at macOS 26.2, in a 640 by 400
 window at a device pixel ratio of 1. The display ran at 60 Hz. The WebGPU pages began at a 1-minute
 load of 4.2 and ended between 3.4 and 3.5. The WebGL2 pages began at 3.4 and ended between 3.8 and
 4.0. The raw log is `/tmp/m3v14-mac.log` in the helper worktree.

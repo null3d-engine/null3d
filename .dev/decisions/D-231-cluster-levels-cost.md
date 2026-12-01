@@ -1,19 +1,19 @@
 # D-231: What a tree of cluster patches costs
 
 Status: measured for M3-L3, for the owner's review. Built: both GPU routes, their pictures, the
-plan that times them on phones and tablets, the Mac's figures for both routes, and the GPU check.
+plan that times them on phones and tablets, a Mac's figures for both routes, and the GPU check.
 The WebGL2 rows for the iPad and the phone are in, from the device records
 [`20261029-020306-cluster-cost`](../tested-devices/ipad-pro-13-safari/20261029-020306-cluster-cost.md)
 and
 [`20261029-020829-cluster-cost`](../tested-devices/galaxy-s25-sm-s931b-chrome/20261029-020829-cluster-cost.md).
 [D-213](D-213-cluster-levels.md#drawing-on-webgpu) holds the WebGPU drawing method and
 [D-234](D-234-what-webgl2-draws-for-a-cluster-tree.md) the WebGL2 one; this record holds what they
-cost. The Mac's figures are measured on the current tree of the test model, of 514 patches and
+cost. A Mac's figures are measured on the current tree of the test model, of 514 patches and
 196,941 indices, at `40e551ca3`. The device rows come from the earlier tree, of 511 patches and
 202,032 indices ([The tree that the figures measured](#the-tree-that-the-figures-measured)).
 Task: M3-L3.
 
-Summary: A heightfield of 32,768 triangles in a tree of 514 patches draws its frame on the Mac in
+Summary: A heightfield of 32,768 triangles in a tree of 514 patches draws its frame on a Mac in
 0.8, 0.5 and 0.6 ms of GPU time on WebGPU and 2.0, 1.5 and 1.2 ms on WebGL2, as the camera stands
 12, 30 and 80 meters from the middle of the ground. The GPU time falls by 25 percent on WebGPU and
 40 percent on WebGL2 as the camera draws back, which is the saving that coarser patches make, while
@@ -25,7 +25,7 @@ ms on an iPad Pro 13 at those distances.
 ## Question
 
 The cluster levels draw a mesh from its tree of patches on the WebGPU path, and on WebGL2 where the
-device draws many ranges in one call. What does each route cost the frame, on the Mac, on a tablet
+device draws many ranges in one call. What does each route cost the frame, on a Mac, on a tablet
 and on a phone, and does the cost fall as the camera draws back and the patches coarsen?
 
 ## Rule
@@ -37,7 +37,7 @@ reaches the frame, and several of the milestone's reds look like that. The middl
 exceed the close one when the camera sees more of the ground from it, so the record compares the
 farthest row with the closest, which is the saving that the tree exists for. A WebGL2 device may
 have no GPU timer, as the phone and the tablet did not; there the frame interval and CPU time stand
-in. The Mac's Chrome reports one.
+in. A Mac's Chrome reports one.
 
 ## Data
 
@@ -48,7 +48,7 @@ where the device has a GPU timer, and the median frame interval, CPU time and bu
 time everywhere. The plan `cluster-cost` runs the page on the devices below, one item for each GPU
 path, with `direct=off` so the start-up probe cannot choose the path that draws the whole levels.
 
-The WebGPU route. The Mac's row is the current tree; the device rows are the earlier 511-patch
+The WebGPU route. A Mac's row is the current tree; the device rows are the earlier 511-patch
 tree's:
 
 | Device | GPU path | Warp | 12 m | 30 m | 80 m |
@@ -61,17 +61,17 @@ tree's:
 
 The figures are the GPU time of the whole frame, not of the pass alone. The page draws nothing else
 that follows the camera, so the fall in GPU time from the closest distance to the farthest is the
-saving that coarser patches make: on the current tree the Mac's WebGPU route falls 0.2 ms of 0.8,
+saving that coarser patches make: on the current tree a Mac's WebGPU route falls 0.2 ms of 0.8,
 or 25 percent. On the earlier tree the Galaxy S25 fell 1.31 ms of 4.72, or 28 percent, and the
 iPad's compatibility path 1.18 ms of 4.57, or 26 percent. The middle row of each route can be
 higher than its close row, on WebGPU as on WebGL2, because the camera sees more of the ground from
-that distance; the Mac's WebGPU middle row is instead 0.3 ms below its close row, within the
+that distance; a Mac's WebGPU middle row is instead 0.3 ms below its close row, within the
 timer's resolution. The iPad's core WebGPU row falls less, by 0.46 ms, because its 2,064 by 2,528
-pixels cost more fill than the far patches save in triangles. The Mac's row is the whole frame's
+pixels cost more fill than the far patches save in triangles. A Mac's row is the whole frame's
 GPU time in 0.5 to 0.8 ms, where the frame runs at the display's 60 Hz; the tree costs it under a
 millisecond at every distance, and the figures there are at the timer's resolution.
 
-The WebGL2 route, on the Mac at Medium, from the clean rerun with no other run beside it:
+The WebGL2 route, on a Mac at Medium, from the clean rerun with no other run beside it:
 
 | Distance | GPU time | Frame interval | CPU time | Busiest job |
 | --- | --- | --- | --- | --- |
@@ -106,7 +106,7 @@ and 5.8 after. A WebGL2-only rerun with no other run beside it read 2.0, 1.5 and
 7.9 before and 7.2 after, with the frame at 16.7 ms. The high first figures were the neighbour's,
 not the model's, and the clean figures are the record's WebGL2 row.
 
-The Mac's WebGPU row is the first window, at Medium, with the page at 1600 by 900 at 1x and its
+A Mac's WebGPU row is the first window, at Medium, with the page at 1600 by 900 at 1x and its
 frame at 60 Hz, at a one-minute load of 7.1 before and 6.6 after. A `test:images` run of
 `demo-island` on WebGL2 started during that window, as the WebGL2 paragraph says. The WebGL2 row is
 the clean rerun with no other run beside it, at a load of 7.9 before and 7.2 after. The earlier
@@ -128,7 +128,7 @@ in [D-234](D-234-what-webgl2-draws-for-a-cluster-tree.md): the tree's indices ta
 mesh, a view's chosen runs at most 4,112 bytes, and the draw-record buffer 36,864 bytes a view for
 the test model.
 
-The GPU check compared this branch with the milestone head that it merged, `cff5625d4`, on the
+The GPU check compared this branch with the milestone head that it merged, `cff5625d4`, on a
 Mac's GPU: `cff5625d4..24b9efcb0 passed: s4 medium 3.85 to 3.97 ms (+3.1%, same, noise 0.9%); s6
 medium 4.51 to 4.58 ms (+1.7%, same, noise 5.3%); s4 high 4.42 to 4.27 ms (-0.7%, same, noise
 6.5%); s6 high 5.37 to 5.37 ms (-0.2%, same, noise 0.5%)`. Every page carries its verdict and the
@@ -156,7 +156,7 @@ draw-record buffer's figures are in
 - The WebGL2 rows for the iPad and the phone are measured on the earlier tree at the High preset,
   and both devices report no GPU timer on that path, so their interval and CPU time are what stand
   in.
-- The Mac's figures are one preset's, on the current tree. The WebGPU row is the first window at a
+- A Mac's figures are one preset's, on the current tree. The WebGPU row is the first window at a
   load of 6.6 to 7.1, which shared the machine with a software-rendered picture run's start; the
   WebGL2 row is a clean rerun at a load of 7.2 to 7.9 with no other run beside it.
 
@@ -172,6 +172,6 @@ ms against 0.4 ms, within the timer's resolution, and WebGL2 1.2 ms against 1.7 
 fall from its own close row 40 percent against 19 percent. The pass reads one more sphere for each
 patch whose own error passes, which adds little to the count stage.
 
-The Mac's figures above are measured at `40e551ca3` on the current tree, at Medium: the WebGPU row
+A Mac's figures above are measured at `40e551ca3` on the current tree, at Medium: the WebGPU row
 in the first window and the WebGL2 row in a clean rerun with no other run beside it. The device rows
 and the earlier Mac rows are the 511-patch tree's, kept with that model named.

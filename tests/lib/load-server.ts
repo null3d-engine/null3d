@@ -495,7 +495,7 @@ export function loadServer(): Plugin {
 /**
  * How long a caller keeps asking a server that has not answered yet, and how long it waits between
  * asks. The route answers from the builds on disk and compresses nothing, so an ask is normally
- * answered in one round trip. A device reaches the Mac's HTTPS server over the Mac's own name, where
+ * answered in one round trip. A device reaches the computer's HTTPS server over the computer's own name, where
  * a single fetch can still time out: a fetch can fail with `The operation timed out.` after 361
  * seconds, while the same call over HTTP waits and succeeds. So a caller asks
  * again rather than let one attempt's timeout end the run, and the server prints one line when it

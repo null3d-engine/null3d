@@ -21,7 +21,7 @@ The far shadow cascades draw in one frame of two or of three. The hero tile draw
 
 The timer times seven passes one by one: `GPU_TIMED_PASSES` is the seven phase slots after the copies. A pass after them adds its time to the last one, as it did before. The hero's pass is among the first render passes, so the label reaches it.
 
-The hero cost spec (`tests/image/hero-cost.spec.ts`) times the same scene with the hero off and on, four rounds each. It ran beside the queue's fresh-project test, with the 1-minute load at 3.1 to 4.9. Its moving cases are where the label adds a figure: the `shadow hero` part of the frame. The run's record is [the Mac's hero cost run](../tested-devices/macbook-pro-chrome/20261028-143438-hero-cost.md).
+The hero cost spec (`tests/image/hero-cost.spec.ts`) times the same scene with the hero off and on, four rounds each. It ran beside the queue's fresh-project test, with the 1-minute load at 3.1 to 4.9. Its moving cases are where the label adds a figure: the `shadow hero` part of the frame. The run's record is [a Mac's hero cost run](../tested-devices/macbook-pro-chrome/20261028-143438-hero-cost.md).
 
 | GPU path | Preset | Hero tile | `shadow hero`, moving (ms) |
 | --- | --- | --- | --- |

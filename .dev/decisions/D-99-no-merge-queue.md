@@ -38,7 +38,7 @@ Both real faults show on a full run of the change itself. The Firefox fault of #
 - `tools/hooks/check-trailers.ts` and the size check read their commits through one function, `keptCommits`, which leaves out merge commits.
 - Main's runs share one concurrency group with `cancel-in-progress`. A burst of pushes then runs every job once, on the newest main, which holds every change. Without it, a burst of pushes can leave 3 full runs of main waiting more than 30 minutes for runners.
 - A commit whose run was cancelled has no full run of its own. So a release or gate on exactly that commit starts a run by hand, which the Release workflow and the exit gate accept. `bun run test:browser-times` reads only main's runs that passed and ran the browser job, so cancelled runs drop out of it.
-- CI's Chrome tests draw on SwiftShader only, and Firefox on Linux draws with a software renderer. The Mac's real GPU gets no run in CI, apart from Safari. So a branch runs the browser and image tests of the areas that it touches on the Mac's GPU before it lands ([D-157](D-157-direct-pushes-to-main.md)).
+- CI's Chrome tests draw on SwiftShader only, and Firefox on Linux draws with a software renderer. A Mac's real GPU gets no run in CI, apart from Safari. So a branch runs the browser and image tests of the areas that it touches on a Mac's GPU before it lands ([D-157](D-157-direct-pushes-to-main.md)).
 
 ## Playwright's install on a stalled package mirror
 
@@ -49,7 +49,7 @@ The step that installs Playwright's Chromium gives up on a stalled package mirro
 
 ## Main's benchmark run once a day, with S5 and S6
 
-The owner chose that main's speed comparison runs once a day, not every hour, and compares S5 and S6 too. The workflow runs at 19:07 UTC, in the hour with the fewest merges to main, so CI's Safari jobs need the Mac machines least then. The search for main's last measured commit reads 30 runs, which cover about a month without a merge.
+The owner chose that main's speed comparison runs once a day, not every hour, and compares S5 and S6 too. The workflow runs at 19:07 UTC, in the hour with the fewest merges to main, so CI's Safari jobs need the macOS runners least then. The search for main's last measured commit reads 30 runs, which cover about a month without a merge.
 
 With S5 and S6 the plan has 16 pages. The owner's rule says that each CI job should take at most 15 minutes, and stops it at 20. A compared page took 3.6 to 3.8 minutes in main's runs, and the step that compares one S6 page took 5.3 to 5.9 minutes with the pages' production build. So the pages run in 8 shards of 2 pages. Two full runs on main took 9.2 to 10.7 minutes per shard with the cache of the city files, and up to 11.4 when it missed. An S6 shard whose cache misses would take about 13 minutes. GitHub gives 5 Mac machines at once, so the last shards wait for a machine. That costs the run's time, not a job's. [Benchmarks](../benchmarks.md#the-benchmark-job-in-ci) gives the figures.
 

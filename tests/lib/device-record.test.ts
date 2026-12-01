@@ -230,7 +230,7 @@ describe("the run's entry for the record of tested devices", () => {
 		expect([mac[0], mac[2], mac[5]]).toEqual([
 			'Mac, 834 x 1194 at 2x, 8 cores',
 			'Firefox 156.0',
-			"the owner's Mac",
+			'a Mac',
 		]);
 	});
 

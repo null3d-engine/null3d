@@ -44,7 +44,7 @@ Cost, on a Google Pixel 9 in BrowserStack's cloud (Chrome 152, WebGL2, which lin
 
 The runs are 20261012-150623-bench and 20261012-152539-bench.
 
-Cost on the owner's Mac (M5 Max, Chrome 155, WebGL2 with a GPU timer), from `bun run bench:run -- --compare` of main at 3ed5e6c61 against the texture at 78b705b4a. Each page ran 3 times per build, with 10 s of warm-up and 10 s measured, at the Medium preset. Each figure is the median, with the lowest and highest run. The change is the median of each round's change, as the tool gives it:
+Cost on a Mac (M5 Max, Chrome 155, WebGL2 with a GPU timer), from `bun run bench:run -- --compare` of main at 3ed5e6c61 against the texture at 78b705b4a. Each page ran 3 times per build, with 10 s of warm-up and 10 s measured, at the Medium preset. Each figure is the median, with the lowest and highest run. The change is the median of each round's change, as the tool gives it:
 
 | Scene | Measure | Uniform block (ms) | Texture (ms) | Change |
 | --- | --- | --- | --- | --- |

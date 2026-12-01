@@ -220,7 +220,7 @@ paths, and the motion spec reads the plane's motion back from the debug view.
 
 ## The compute path's cost and memory
 
-M3-V3 asks for the GPU time and the memory of the compute path on the Mac, an iPad and a
+M3-V3 asks for the GPU time and the memory of the compute path on a Mac, an iPad and a
 phone-class device.
 
 **How it is measured.** The effect cost page, `tests/pages/effect-cost.ts`, has a `compute` case.
@@ -236,7 +236,7 @@ runs the page on each GPU path and scale when `NULL3D_COMPUTE_COST` is set, and 
 
 **The figures.** The memory figures are structural: the overlay reads the GPU textures' and buffers'
 bytes, the engine's tables and the wasm, and the machine's load changes none of them. They come
-from the Mac's run of the page at render scale 1, at the preset that the engine chose for each path,
+from a Mac's run of the page at render scale 1, at the preset that the engine chose for each path,
 with a 1920 by 1080 canvas. The on side holds the pass and the quads that read it; the off side
 holds the same quads with the standard material. The pass's target stays allocated on both sides, so
 the useful figure is the on side's total.
@@ -269,20 +269,20 @@ and 0.0109 at 0.5. The pass's target stays 512 by 512.
 | MacBook Pro, Apple M3 Max, Chrome 156 | 20261027-003222-compute | 1,200 by 723 at 2x | 1 | 1.835 | 1.901 | 0.066 | 0, 0.0655 |
 | | | | 0.5 | 2.556 | 2.556 | 0 | 0.0655, 0.0655 |
 
-The three runs are in `/Users/ram/dev/null3d-devices/target/runs/`. The commands are
+The three runs are in `target/runs/`. The commands are
 `bun run devices:cloud --only bsipadpro13-safari --plan compute`,
 `bun run devices:cloud --only bsgalaxys25-chrome --plan compute`, and
 `bun tests/real-browsers.ts --plan compute "Google Chrome"`. Each runs six pages: the three GPU
 paths at both scales. The iPad ran at 59 Hz and the Galaxy S25 at 30 Hz. Each GPU time stands on
 the GPU's own timer.
 
-The Mac's WebGPU timer shows whole steps of 0.065536 ms: 1.835 ms is 28 steps, 1.901 ms is 29 and
+A Mac's WebGPU timer shows whole steps of 0.065536 ms: 1.835 ms is 28 steps, 1.901 ms is 29 and
 2.556 ms is 39. One step is the smallest figure that machine can show, so its whole-scale
 difference is one step and its half-scale difference is below one. Its render parts each rose by
 one step at half scale, and the frame's span stayed the same because the GPU overlaps them. The
 Galaxy S25's timer shows the same step, so its part is four steps. The iPad's timer reports exact
 times. Its `compute 1` part reads 0.0003 ms higher with the pass on at scale 1, and 0.0018 ms at
-0.5. That bounds the pass's own dispatch there. The Mac's WebGL2 timer is finer: its frame rose
+0.5. That bounds the pass's own dispatch there. A Mac's WebGL2 timer is finer: its frame rose
 from 3.870 to 3.950 ms at scale 1 and from 3.879 to 3.989 ms at 0.5. The iPad and the Galaxy S25
 have no WebGL2 GPU timer, so their WebGL2 rows give the CPU time of the busiest thread.
 
@@ -393,15 +393,15 @@ switched-off frame records no pass and dispatches nothing.
 | iPad Pro 13-inch, Safari 26.6.1 | 20261027-010154-history-cost | 0.080, 0.574 | 0.079, 0.543 | no timer; CPU 0.74, 4.27 |
 | Galaxy S25, Chrome 152 | 20261027-010335-history-cost | 0.328, 4.325 | 0.328, 4.325 | no timer; CPU 0.48, 0.79 |
 
-The pass costs 0.066 ms on the Mac's WebGPU path, 0.197 ms in its compatibility mode, 0.49 and
+The pass costs 0.066 ms on a Mac's WebGPU path, 0.197 ms in its compatibility mode, 0.49 and
 0.46 ms on the iPad, and 4.0 ms on both Galaxy S25 paths. The Galaxy S25 stands in for the S24 class
 by the owner's ruling.
 
-The Mac's WebGPU timer shows whole steps of 0.065536 ms: 0.066 ms is one step and lies below the
+A Mac's WebGPU timer shows whole steps of 0.065536 ms: 0.066 ms is one step and lies below the
 timer's resolution, and 0.197 ms is three. The Galaxy S25's timer shows the same step, so its 4.0 ms
 is 61 steps. The iPad's timer reports exact times.
 
-On WebGL2 the Mac's timer wraps a frame's replay in one `TIME_ELAPSED` query, so its row is the
+On WebGL2 a Mac's timer wraps a frame's replay in one `TIME_ELAPSED` query, so its row is the
 whole frame's GPU work with the pass inside it, not the pass's cost. The span passes the 8.28 ms
 frame interval, so it takes in more than this frame's commands: the query's markers bound a span of
 the GPU's shared timeline. That row records what the timer reads, and it does not separate the pass.
@@ -409,4 +409,4 @@ The iPad and the Galaxy S25 have no WebGL2 GPU timer, so their WebGL2 rows give 
 CPU time.
 
 The pass holds 2 MiB of texels on the compute paths and 1.5 MiB on WebGL2. The run files are in
-`.dev/tested-devices/`, and their raw results are in `/Users/ram/dev/null3d-devices/target/runs/`.
+`.dev/tested-devices/`, and their raw results are in `target/runs/`.

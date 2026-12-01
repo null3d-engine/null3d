@@ -87,11 +87,11 @@ Bake the grading controls, and not the tone curve, into the table. The owner dec
 
 ## The cost of a change
 
-A change runs one bake of the table, 7.8 ms of one core on the Mac, in a job worker. The answer reaches the sketch worker as a message. That thread then writes 131,072 texels as half floats, which takes 0.8 ms, and the render worker's next frame uploads 262,144 bytes. So a change costs a frame one texture upload, and no bake, shader build or pipeline build. Until that upload the frames draw the previous table, because the write replaces the texture's texels in place, so no frame loses its grade. A frame draws the old table or the new one, never neither. A second change drops the first change's answer when it lands, so a stale table never shows.
+A change runs one bake of the table, 7.8 ms of one core on a Mac, in a job worker. The answer reaches the sketch worker as a message. That thread then writes 131,072 texels as half floats, which takes 0.8 ms, and the render worker's next frame uploads 262,144 bytes. So a change costs a frame one texture upload, and no bake, shader build or pipeline build. Until that upload the frames draw the previous table, because the write replaces the texture's texels in place, so no frame loses its grade. A frame draws the old table or the new one, never neither. A second change drops the first change's answer when it lands, so a stale table never shows.
 
-The bake figures come from Bun on the Mac at a load near 110, for commit `990df3a5c`, so they are upper bounds. The browser test `grading-switch` measures the frames themselves, on the Mac's GPU in Chrome 155. It measures steady play, and one change with the window that lands it and the window after it. It then changes a value in every frame for two seconds.
+The bake figures come from Bun on a Mac at a load near 110, for commit `990df3a5c`, so they are upper bounds. The browser test `grading-switch` measures the frames themselves, on a Mac's GPU in Chrome 155. It measures steady play, and one change with the window that lands it and the window after it. It then changes a value in every frame for two seconds.
 
-| On the Mac, the run that commit `990df3a5c` records | WebGPU | Compatibility | WebGL2 |
+| On a Mac, the run that commit `990df3a5c` records | WebGPU | Compatibility | WebGL2 |
 | --- | --- | --- | --- |
 | The display's refresh rate, Hz | 60 | 60 | 60 |
 | Steady frames: interval median and 99th percentile, ms | 16.665 and 16.670 | 16.665 and 16.670 | 16.665 and 16.670 |

@@ -67,7 +67,7 @@ export interface UnitGroup {
 	/** The paths the group runs. */
 	readonly paths: readonly string[];
 	/**
-	 * The seconds the group took in a whole run on the development Mac, from the run's own group
+	 * The seconds the group took in a whole run on a developer's computer, from the run's own group
 	 * lines. A group the run does not name weighs a second, so it starts with the short work.
 	 */
 	readonly seconds?: number;

@@ -167,7 +167,7 @@ The busy run's 2.05 to 0.84 ms drop did not come back in the re-time: the hidden
 
 ## GPU occlusion at Medium, re-timed
 
-Chrome for Testing on the Mac, Medium, production builds, no frame cap, indirect path (Chrome on this Mac always takes it now), 3 rounds with the modes in turns. GPU time per frame: median of the rounds' medians, with the fastest and slowest round in brackets, and the change against off.
+Chrome for Testing on a Mac, Medium, production builds, no frame cap, indirect path (Chrome on a Mac always takes it now), 3 rounds with the modes in turns. GPU time per frame: median of the rounds' medians, with the fastest and slowest round in brackets, and the change against off.
 
 | Page | Off | Held on | Check deciding | Hidden, held on |
 | --- | --- | --- | --- | --- |

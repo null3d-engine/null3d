@@ -22,7 +22,7 @@ The owner's ruling:
 - D-17's rule holds: the engine runs only a preset that the check measured. A jump to Low is followed by a round at Low.
 - The first round ignores the first frame's long finish and its pipeline builds.
 - The governor's target starts at the refresh rate measured before the load, and never falls under the engine's own load. A display that saves power still lowers it.
-- Nothing changes on a device that holds its preset: the Galaxy S25, which starts at Low and runs no check, and the MacBook Pro.
+- Nothing changes on a device that holds its preset: the Galaxy S25, which starts at Low and runs no check, and a MacBook Pro.
 
 ## Data
 
@@ -51,7 +51,7 @@ MacBook Pro, Chrome for Testing 156 headless, WebGPU, this change: the examples 
 
 The quality test page's heavy scene ran on the same Mac from the dev server. With its spheres' levels of detail, High drew 60 frames a second once the wait had passed, so the check kept High. The levels plan at the scene's first draw, and the old first round measured before them. Without levels, the check went from High at 5.9 frames a second to Low at 11.6. On WebGL2 it went from Medium at 5.8 to Low at 6.2.
 
-The governor's walk test (`governor.spec.ts`) takes every live step down and back up. On this Mac it failed in every run but one: with this change, and at the base commit cbdd718e4 with and without the check (`?preset=high`). Each failed run took one extra step down and back at the start of the walk. The failure does not come from this change.
+The governor's walk test (`governor.spec.ts`) takes every live step down and back up. On a Mac it failed in every run but one: with this change, and at the base commit cbdd718e4 with and without the check (`?preset=high`). Each failed run took one extra step down and back at the start of the walk. The failure does not come from this change.
 
 ## Look
 
@@ -77,7 +77,7 @@ The first build of this record took the lowest tier at the check's end when Low 
 - Before the check draws, the runner waits until the thread that draws has built the pipelines that the scene needs, as a warm-up does.
 - The first round then waits as a round after a lowering does ([D-17](D-17-stored-preset-check.md#the-wait-after-a-lowering)). It waits until the GPU has finished two frames at 100 ms or less, or for four seconds. The first frame's long finish passes there, outside the measured window.
 - Rejected after a trial: ending the first round's wait after two frames in a row each slower than a quarter of the target. On the Tab A9 Plus, one Skyway session lowered to Low 6.4 s after the first frame, against 6.7 and 9.0 s with the cap. That is inside the spread between sessions. The rule would also let two slow one-time frames start the round early, so it was left out.
-- A scene whose meshes plan levels of detail at their first draw is lighter by the first round than at the first frame. The quality test page's heavy scene therefore plans no levels, so it stays too heavy for the Mac's GPU.
+- A scene whose meshes plan levels of detail at their first draw is lighter by the first round than at the first frame. The quality test page's heavy scene therefore plans no levels, so it stays too heavy for a Mac's GPU.
 
 ### The governor's target
 

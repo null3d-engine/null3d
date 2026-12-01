@@ -1,6 +1,6 @@
 # D-106: How S6, the city, gets its models, loads, and draws in its three.js twin
 
-Status: decided by the owner for the object limit, the load, the layout fix and one tower mesh per material. The owner also ruled on the CI check of the streamed load: option (a), with no extra shard ([below](#a-ci-check-of-the-streamed-load)). Built: the city's files, the two-stage load, the merged tower meshes and blockers by connected part. Pending: the Mac timing of S6's draws, CPU and GPU, which waits for a quiet Mac. Also pending: the device runs on the iPad, the S24+ and the cloud phones, and load times on a network. Task: M2-L3.
+Status: decided by the owner for the object limit, the load, the layout fix and one tower mesh per material. The owner also ruled on the CI check of the streamed load: option (a), with no extra shard ([below](#a-ci-check-of-the-streamed-load)). Built: the city's files, the two-stage load, the merged tower meshes and blockers by connected part. Pending: a Mac timing of S6's draws, CPU and GPU, which waits for a quiet Mac. Also pending: the device runs on the iPad, the S24+ and the cloud phones, and load times on a network. Task: M2-L3.
 
 Summary: S6 builds two model files from the sample content's city layout, and loads them in two stages, kit models first and towers second. The towers hold one mesh per material with float positions, so the city makes 19,089 objects, and the page asks for room for 19,100 ([D-103](D-103-growing-object-tables.md)). The optimized city takes about 35.5 MB to download and 87 MB of GPU memory as ETC2 or ASTC.
 
@@ -24,7 +24,7 @@ S6's design asks for a generated city of about 20,000 objects in about 200 mater
 | Engine objects for the whole city, one mesh per tower box | 20,702 meshes (one per model part and row), 32 point lights, the sun, the ambient light, the camera and a marker group: 20,738 | `bench/scenes/s6.ts` and the sketch |
 | The same with `scene.instantiate` per row | About 38,000: a group per copy as well | The same count |
 | Triangles drawn | About 3.85 million | The models' accessors times their rows |
-| Kit file, optimized | 8.5 MB to 1.8 MB, 122 parts, 103,871 triangles; 63 parts got blockers; 4 textures of 512 x 512 | `assets optimize` on the owner's Mac |
+| Kit file, optimized | 8.5 MB to 1.8 MB, 122 parts, 103,871 triangles; 63 parts got blockers; 4 textures of 512 x 512 | `assets optimize` on a Mac |
 | Tower file of one mesh per box, optimized | 107.4 MB to 35.7 MB (2.8 MB of meshes), 1,849 meshes; 1,705 got blockers; 121 textures | The same run |
 | Texture memory of the towers | 87.3 MB with ETC2 and ASTC, 133.3 MB with BC7 only, 533.3 MB uncompressed | The tool's report |
 | Time to build the files | About 27 s to generate, about 100 s to optimize | The same Mac, under load |
@@ -34,7 +34,7 @@ S6's design asks for a generated city of about 20,000 objects in about 200 mater
 
 With one tower mesh per material, the city makes 19,089 objects, and the tower file takes 842,132 bytes besides its textures ([One tower mesh per material](#one-tower-mesh-per-material)).
 
-Load on the owner's Mac, with one mesh per tower box, files from the local disk, the whole city, one function run each (not a timing run):
+Load on a Mac, with one mesh per tower box, files from the local disk, the whole city, one function run each (not a timing run):
 
 | Page | First frame | City whole | Bytes of content | CPU per frame |
 | --- | --- | --- | --- | --- |
@@ -93,7 +93,7 @@ A tower file that gives each of the 1,849 boxes a mesh of its own takes 1,849 of
 
 ### Data
 
-The tower file's meshes after the asset tool, without textures, on the owner's Mac. The corner error is each vertex's distance to the nearest true corner of the layout's boxes, over all 44,376 vertices. three.js's `GLTFLoader` with its `MeshoptDecoder` read the same files and gave the same errors.
+The tower file's meshes after the asset tool, without textures, on a Mac. The corner error is each vertex's distance to the nearest true corner of the layout's boxes, over all 44,376 vertices. three.js's `GLTFLoader` with its `MeshoptDecoder` read the same files and gave the same errors.
 
 | Tower file | Meshes | Positions | Largest error | Mean error | Corners off by over 1 mm | Bytes |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -136,7 +136,7 @@ A replay of the engine's choice along the route gave these figures per frame. It
 
 With one mesh per material and one candidate per object, the frames lose 254 (306) of the kit blockers that one mesh per box draws, 47 (81) of them within 50 m. The tower meshes split into 1,849 parts, 22,188 triangles. With blocker parts, against one mesh per box, the frames lose no kit blocker at the median, 2 at the 90th percentile, and none within 50 m.
 
-S6's occlusion turns on WebGL2 measured the engine itself, with culling off and on in turns. They ran on the owner's Mac in Chrome, at Medium, 1,400 x 800, governor off. Each side had 4 rounds of 8 s. Each build ran 4 times, and the table gives the median. The counts barely moved between runs. One mesh per box with blocker parts counts only 2 runs of the final form of the change. The times come from runs in a quiet window: 2 runs per build with one mesh per box, and 1 with one mesh per material. Runs beside other work on the Mac gave times up to twice as long.
+S6's occlusion turns on WebGL2 measured the engine itself, with culling off and on in turns. They ran on a Mac in Chrome, at Medium, 1,400 x 800, governor off. Each side had 4 rounds of 8 s. Each build ran 4 times, and the table gives the median. The counts barely moved between runs. One mesh per box with blocker parts counts only 2 runs of the final form of the change. The times come from runs in a quiet window: 2 runs per build with one mesh per box, and 1 with one mesh per material. Runs beside other work on a Mac gave times up to twice as long.
 
 | Per frame, median | One mesh per box | The same, blocker parts | One mesh per material | The same, blocker parts |
 | --- | --- | --- | --- | --- |
@@ -165,15 +165,15 @@ The `load-pages` job builds the files. It needs them for the benchmark pages any
 
 ### A CI check of the streamed load
 
-S6's page tests are the only tests that stream the city in. On CI's SwiftShader runners, null3D's city pages took 30 to 45 seconds to start and drew 0.14 to 0.23 frames a second at 1,000 objects. Two of five short runs gave no result in 90 seconds, and they pushed the second benchmark shard past its 15-minute limit (run 37709876565). So those pages run on real GPUs only, and CI checks the streamed load on no GPU path. The image tests draw held frames, which load everything before they draw. The Mac's runs and the device runs stream the city.
+S6's page tests are the only tests that stream the city in. On CI's SwiftShader runners, null3D's city pages took 30 to 45 seconds to start and drew 0.14 to 0.23 frames a second at 1,000 objects. Two of five short runs gave no result in 90 seconds, and they pushed the second benchmark shard past its 15-minute limit (run 37709876565). So those pages run on real GPUs only, and CI checks the streamed load on no GPU path. The image tests draw held frames, which load everything before they draw. A Mac's runs and the device runs stream the city.
 
 | Option | What CI checks | Cost |
 | --- | --- | --- |
 | (a) No CI check of the streamed load (chosen) | Held frames of the city on 3 tiers and the scene-code page | None |
 | (b) A third benchmark shard for S6 alone, with a longer wait for each page's result | The streamed load and the load report on null3D's 5 S6 pages, on SwiftShader | About 11 minutes of one runner in every CI run, and a page wait above the usual 90 seconds |
 
-The owner chose (a): CI keeps no check of the streamed load, and gets no extra shard. The held frames and the real-GPU runs on the Mac and the devices cover the city.
+The owner chose (a): CI keeps no check of the streamed load, and gets no extra shard. The held frames and the real-GPU runs on a Mac and the devices cover the city.
 
 ### three.js's WebGL city page on SwiftShader
 
-S6's three.js WebGL page draws about one frame in 8 seconds on SwiftShader, and its tests take 35 to 45 seconds each. The busy software GPU then holds the next test's browser context past its limit. The test `s2's shadows stay still and keep their edges on webgpu` timed out after 2 minutes while it set up its context (runs 37721322396, 37722644771 and 37726871551). A passing run took 1.9 of its 2 minutes. So `s6 on threejs-webgl` runs on real GPUs only, and CI runs no three.js city twin. The Mac and device runs compare both engines on S6.
+S6's three.js WebGL page draws about one frame in 8 seconds on SwiftShader, and its tests take 35 to 45 seconds each. The busy software GPU then holds the next test's browser context past its limit. The test `s2's shadows stay still and keep their edges on webgpu` timed out after 2 minutes while it set up its context (runs 37721322396, 37722644771 and 37726871551). A passing run took 1.9 of its 2 minutes. So `s6 on threejs-webgl` runs on real GPUs only, and CI runs no three.js city twin. A Mac and device runs compare both engines on S6.

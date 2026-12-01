@@ -33,4 +33,4 @@ share. The first split hill, which thinned the far band and widened its blades, 
 look review rejected it ([that run](20261030-145245-vegetation-grass.md)). The grass therefore draws
 one band by default and a page that wants the split asks for it; D-241 records both attempts.
 
-results: /Users/ram/dev/null3d-evidence/target/runs/20261031-051234-vegetation-grass
+results: target/runs/20261031-051234-vegetation-grass

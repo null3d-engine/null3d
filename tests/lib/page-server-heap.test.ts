@@ -1,4 +1,4 @@
-// A full picture run asks its page server for every test page in the repository, and on this Mac the
+// A full picture run asks its page server for every test page in the repository, and on a Mac the
 // server reached 3,542 MB of resident memory before the set was done. At Node's default heap limit it
 // died partway through, and each page after the death failed as E1410 with a refused connection,
 // which reads as a picture or a timeout rather than as a server that is gone. So the servers are given
@@ -15,7 +15,7 @@ import { join } from 'node:path';
 const ROOT = join(import.meta.dirname, '../..');
 const SOURCE = 'tests/lib/server.ts';
 
-/** The dev server's resident peak at 1,915 pages, in megabytes, as measured on the Mac. */
+/** The dev server's resident peak at 1,915 pages, in megabytes, as measured on a Mac. */
 const MEASURED_PEAK_MB = 3542;
 
 describe('every page server', () => {

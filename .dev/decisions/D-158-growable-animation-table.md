@@ -19,11 +19,11 @@ A capability must not exceed what every device supports. The joint texture's row
 | Measure | Fixed table at 1,024 | Grown table |
 | --- | --- | --- |
 | Battle units before the update fails | about 1,030 | about 24,000 (1,048,576 joints) |
-| Battle's ramp figure on the Mac, WebGPU, High | held 3,698, scene frozen | not measured yet |
+| Battle's ramp figure on a Mac, WebGPU, High | held 3,698, scene frozen | not measured yet |
 | Battle's ramp figure, Instanced, WebGPU, High | held 7,668, scene frozen | not measured yet |
 | Memory for the first growth | none | a copy of the table, in one short pause |
 
-With a fixed table, `createAnimatedInstance` returns E1102 for the 1,025th object. Battle's per-frame `pose()` builds its units first, so the throw stops the update before it moves the camera and the bullets. The engine logs the error once and keeps presenting frames. The bullets stop and the camera stands still while the ramp adds soldiers past 13,000, so its "held" figure is false. The owner saw it in Chrome on the Mac (main `1630e41c4`), and the task's log `logs/r36/diag-1.log` holds the diagnosis.
+With a fixed table, `createAnimatedInstance` returns E1102 for the 1,025th object. Battle's per-frame `pose()` builds its units first, so the throw stops the update before it moves the camera and the bullets. The engine logs the error once and keeps presenting frames. The bullets stop and the camera stands still while the ramp adds soldiers past 13,000, so its "held" figure is false. The owner saw it in Chrome on a Mac (main `1630e41c4`), and the task's log `logs/r36/diag-1.log` holds the diagnosis.
 
 ## Decision
 

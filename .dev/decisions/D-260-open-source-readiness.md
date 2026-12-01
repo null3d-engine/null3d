@@ -6,8 +6,8 @@ machine. Tasks: M4-O1 to M4-O6.
 Summary: M4 makes the repository ready for outside contributors. Decision records are simplified,
 and user docs do not link to them. Dated history becomes the key points a reader needs. The user
 docs cover everything a user of the engine needs. The build and CI tooling serve one pull request
-per feature. No text or script refers to the owner's machine, and every script works for any
-developer.
+per feature. No text or script refers to a maintainer's own computer or its folders, and every
+script works for any developer.
 
 ## Question
 
@@ -16,8 +16,8 @@ What must change before other developers read and contribute to the repository?
 ## Rule
 
 The repository is open source, and other developers will read it and contribute to it. It must be
-clean and reusable. It holds no comments, code or scripts that are specific to the owner's MacBook,
-and its build process and scripts work for any developer.
+clean and reusable. It holds no comments, code or scripts that are specific to a maintainer's own
+computer, and its build process and scripts work for any developer.
 
 ## Decision
 
@@ -31,7 +31,7 @@ M4 holds six tasks:
   development process, distribution, and everything else a user needs.
 - M4-O4: refactor and clean up the build and CI tooling. Remove what serves only the milestone pull
   requests, since after the first release each feature goes in its own pull request again.
-- M4-O5: replace references to the owner's MacBook with generic terms.
+- M4-O5: replace references to a maintainer's own computer, and its folders, with generic terms.
 - M4-O6: make the build process and scripts reusable by any developer.
 
 ## Consequences

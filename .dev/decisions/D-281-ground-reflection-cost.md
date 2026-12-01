@@ -1,13 +1,13 @@
 # D-281: A ground surface's reflection of the sky costs about a third of a millisecond
 
 Status: decided, and the owner has accepted the cost. Built: S7, the page switch that
-drops the reflection and the page's memory figures, with the Mac, tablet and phone rows recorded. The
+drops the reflection and the page's memory figures, with a Mac, tablet and phone rows recorded. The
 dedicated scene measures 0.343 ms at Medium on a 2.291 ms frame, so the accepted 0.35 ms stands.
 Open: the software references
 are CI's earlier drawing of the same scene, not a fresh run at this commit. Also open: the WebGL2 GPU
 cost has no figure because the timer cannot separate the effect. Task: M3-R26.
 
-Summary: A paved surface that reflects a sky with a layer costs 0.34 ms of GPU time per frame on the
+Summary: A paved surface that reflects a sky with a layer costs 0.34 ms of GPU time per frame on a
 Mac. It does so at High and at Medium on WebGPU, where a frame with the reflection takes 2.30 ms and
 2.29 ms. The cost is about 15% of each frame. On the iPad Pro 13 at High it costs 0.204 ms, 7.5% of
 its frame, and on the Galaxy S25 0.458 ms, 8.4%. The reflection adds 10.4 MiB on the GPU, and the
@@ -42,7 +42,7 @@ The archived run `bench/results/20261031-032342-bench.json` keeps the mode's byt
 page's `memory` field, so each MiB above can be checked against it.
 
 The WebGL2 path gives no GPU figure on any machine of this sitting. The iPad and the phone have no
-timer there, and the Mac's timer's rounds differ by more than the effect. Their CPU times do not
+timer there, and a Mac's timer's rounds differ by more than the effect. Their CPU times do not
 separate the two runs either.
 
 The two runs draw the same camera, sky and material, and only the ground's environment map changes.
@@ -55,7 +55,7 @@ How the data was produced: `bun run bench:run --scenes s7 --pages
 null3d-webgpu,null3d-webgpu-reflection-off,null3d-webgl2,null3d-webgl2-reflection-off --switches
 "preset=high&governor=off" --runs 5 --seconds 5`, and `bun run bench:run --scenes s7 --pages
 null3d-webgpu,null3d-webgpu-reflection-off --switches "preset=medium&governor=off" --runs 5 --seconds
-5`, on the Mac (Apple M3 Max, 14 cores, 36 GB, Chrome 156) at commit 8d2fb64a5. The runs went through
+5`, on a Mac (Apple M3 Max, 14 cores, 36 GB, Chrome 156) at commit 8d2fb64a5. The runs went through
 the job queue with its quiet window, and every page presented 120 frames a second. The memory figures
 come from the page's `?memory-figures` mode, `bun run bench:run --scenes s7 --pages
 null3d-webgpu,null3d-webgpu-reflection-off --switches "memory-figures&preset=high&governor=off"
@@ -76,7 +76,7 @@ pixel showed a joint. The surface therefore keeps enough roughness to show its s
 ## Decision
 
 Keep the ground surface's reflection. The measured cost is 0.340 ms at High and 0.343 ms at Medium
-on the Mac, about 15% of each frame. The iPad costs 0.204 ms and the Galaxy S25 0.458 ms at High, so
+on a Mac, about 15% of each frame. The iPad costs 0.204 ms and the Galaxy S25 0.458 ms at High, so
 the effect scales with the frame. The owner's accepted 0.35 ms is the right order for a ground
 surface that reflects. The reflection adds 10.4 MiB on the GPU and 10.8 MiB to the page, so it does not press on a
 desktop frame. A scene

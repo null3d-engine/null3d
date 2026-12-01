@@ -41,7 +41,7 @@ Session two, run `20261111-182001-showroom-fps`: the car had left the studio and
 half; the whole render scale itself held 60 after settling, with 0.85 also at 60, and the lower
 scale saved only 1.8 ms of that street view.
 
-The Mac's rows, 108.0 and 106.2 frames a second at Low, and the Galaxy S24's 29.4 of its 30 Hz cap,
+A Mac's rows, 108.0 and 106.2 frames a second at Low, and the Galaxy S24's 29.4 of its 30 Hz cap,
 stand as the evidence records them. Both sessions are in
 `.dev/tested-devices/ipad-pro-13-safari/`.
 

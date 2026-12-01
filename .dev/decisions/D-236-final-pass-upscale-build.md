@@ -35,7 +35,7 @@ How the data was produced: the first table from the job logs of run 40004372878.
 
 ## Findings
 
-- The cost is per frame, not per pixel: a quarter of the pixels saved 2 to 5%. It follows how much code the shader holds, so a loop that runs no rounds is not free on SwiftShader. CI's x86-64 runners compile SwiftShader's shaders with Subzero, which leaves such a loop in place; the Mac's arm64 SwiftShader compiles with LLVM, and there the same change cost about 25% of the GPU time.
+- The cost is per frame, not per pixel: a quarter of the pixels saved 2 to 5%. It follows how much code the shader holds, so a loop that runs no rounds is not free on SwiftShader. CI's x86-64 runners compile SwiftShader's shaders with Subzero, which leaves such a loop in place; a Mac's arm64 SwiftShader compiles with LLVM, and there the same change cost about 25% of the GPU time.
 - The same code runs 2 to 3.6 times faster on one runner than on another, by the runner, not by the image: every job of these runs had image ubuntu-24.04 20261012.334.1. A comparison of two builds therefore runs both on one runner, in one job.
 - A test of a setting reads what the page applied, not what it asked for. The benchmark scenes pin the lowest render scale at 1 and keep the governor off, so a request for a lower scale proves nothing until the page reports the scale it drew at.
 
@@ -52,8 +52,8 @@ How the data was produced: the first table from the job logs of run 40004372878.
 
 ## Consequences
 
-- The full picture set on the Mac passed at the head that landed: 1,448 pictures, every tier, against unchanged references, in 14.4 minutes with none failing.
-- The GPU check on the Mac (`bun run bench:gpu-check`) compared with the merge base with main, 9369b1380. It judged nothing, since the benchmark pages differ between the two commits. S4 drew faster at both presets, by 1.9% at Medium and 12.2% at High. S6 read +2.5% at Medium and +50.1% at High. But its baseline at High alone ran from 4.95 to 12.81 ms between rounds, a spread of 92%. No round took a quality step, so the render scale held, and that reading is noise between rounds.
+- The full picture set on a Mac passed at the head that landed: 1,448 pictures, every tier, against unchanged references, in 14.4 minutes with none failing.
+- The GPU check on a Mac (`bun run bench:gpu-check`) compared with the merge base with main, 9369b1380. It judged nothing, since the benchmark pages differ between the two commits. S4 drew faster at both presets, by 1.9% at Medium and 12.2% at High. S6 read +2.5% at Medium and +50.1% at High. But its baseline at High alone ran from 4.95 to 12.81 ms between rounds, a spread of 92%. No round took a quality step, so the render scale held, and that reading is noise between rounds.
 - The first frame that lets the scale drop, or turns the sharpening on, makes the second step's pipeline and draws at the whole scale; the next frame draws the two steps. `tests/render_scale.rs` and `tests/sharpen.rs` check that frame.
 - `.dev/image-tests.md` tells how to time a change on CI's software GPU.
 
@@ -175,7 +175,7 @@ Even at High the frame keeps within 18.3 to 23.2 ms, and the second step is a fe
 it. What would separate the gate's two rows is the showcase plan, run back to back at the gate
 commit and at this head. This reading does not do that.
 
-**The GPU check's medium rows repeat and its high rows do not.** Measured on the owner's Mac across
+**The GPU check's medium rows repeat and its high rows do not.** Measured on a Mac across
 five runs at two heads, each against the same prepared baseline of `9369b1380`. The baseline is the
 control, one binary that was never rebuilt, and its own readings moved further than any change the
 check is meant to catch.

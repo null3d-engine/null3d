@@ -12,7 +12,7 @@ Should the engine place ranges inside its large GPU buffers with Sebastian Aalto
 
 Adopt the allocator only when both hold:
 
-1. A frame that a placement touches costs at least 1 ms of the render worker on the Mac's GPU. The scene also removes a range at least once a second.
+1. A frame that a placement touches costs at least 1 ms of the render worker on a Mac's GPU. The scene also removes a range at least once a second.
 2. The allocator holds under 5% more memory than the repack placement when the scene shrinks. Or it can give a buffer's end back without a copy.
 
 ## Data
@@ -34,7 +34,7 @@ The 40.94 ms is the whole workload's 384 placements and removals, not one frame.
 
 ### Frame time
 
-`tests/image/mesh-churn-cost.spec.ts` measures a frame of steady churn on the Mac's GPU. The page keeps 240 spheres live in every window and replaces one model each frame, so every window draws the same work. It measures three windows of each kind in turns, and each window lasts 1.2 s.
+`tests/image/mesh-churn-cost.spec.ts` measures a frame of steady churn on a Mac's GPU. The page keeps 240 spheres live in every window and replaces one model each frame, so every window draws the same work. It measures three windows of each kind in turns, and each window lasts 1.2 s.
 
 The oldest model's range sits before the others in its page. Its removal closes a hole, so every mesh after it moves, and the render worker uploads those bytes again. The newest model's range sits at the page's end. Its removal cuts the page's end, so nothing moves.
 
@@ -73,7 +73,7 @@ So a steady scene never pays the copy. A frame pays it in two cases: a level tra
 
 The published allocator refuses a request of 100 units when a free range of 100 units exists. The request rounds up to the next size class, and the range rounds down to this one. This implementation keeps the constant-time bin search. It adds a pass over the free ranges when that search fails, so a refusal means that no free range fits. Only a request that would otherwise fail pays the pass.
 
-The frame figures come from the cost page in a quiet window. [The Mac run](../tested-devices/macbook-pro-m3-max-chrome/20261028-131156-mesh-churn.md) gives the commit, the browser, the load and the conditions. The native figures come from the test's timed run.
+The frame figures come from the cost page in a quiet window. [A Mac run](../tested-devices/macbook-pro-m3-max-chrome/20261028-131156-mesh-churn.md) gives the commit, the browser, the load and the conditions. The native figures come from the test's timed run.
 
 ## Decision
 

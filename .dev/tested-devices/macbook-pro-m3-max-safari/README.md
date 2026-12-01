@@ -5,7 +5,7 @@
 - Browser: Safari 26.2
 - GPU: not recorded
 - GPU paths: WebGPU; the terrain add-on ran on core WebGPU, and the page cases recorded no adapter
-- Where: the owner's Mac, the server
+- Where: a Mac, the server
 
 ## Known issues
 

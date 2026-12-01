@@ -37,7 +37,7 @@ export const SHADOW_MAX_DIFFERENT_PERCENT = 0.5;
  * own rule. Compatibility mode runs at its Medium ceiling, whose FXAA smooths the shadow's edge; the
  * smoothing then shows across the whole penumbra, where an opaque surface would show only a
  * brightness change. The `shadows` scene's limit of 0.5% therefore does not hold there. With the
- * 3 x 3 filter, on the Mac's GPU, 0.019% of the pixels differ on core WebGPU and 0.017% on WebGL2,
+ * 3 x 3 filter, on a Mac's GPU, 0.019% of the pixels differ on core WebGPU and 0.017% on WebGL2,
  * and 2.382% in compatibility mode. `.dev/image-tests.md` records the figures.
  */
 export const SHADOW_CATCHER_MAX_DIFFERENT_PERCENT = 2.5;
@@ -63,7 +63,7 @@ export const BLOOM_STRONG_MAX_DIFFERENT_PERCENT = 20;
  * The alpha to coverage scene's limit. Coverage takes a whole sample of the pixel's four at each
  * step, so where the two engines' alphas differ in their last bits at a cut edge, a sample flips:
  * isolated edge pixels, 0.113% of the frame with WebGL2 on SwiftShader, where three.js's own two
- * renderers differ by 0.063%, and 0.153% on the Mac's GPU, where they differ by 0.155% (D-82).
+ * renderers differ by 0.063%, and 0.153% on a Mac's GPU, where they differ by 0.155% (D-82).
  */
 export const ALPHA_COVERAGE_MAX_DIFFERENT_PERCENT = 0.25;
 
@@ -71,13 +71,13 @@ export const ALPHA_COVERAGE_MAX_DIFFERENT_PERCENT = 0.25;
  * The alpha hash scene's limit, a sanity comparison. null3D keeps three.js's cells and threshold but
  * hashes each cell with integer math, so every GPU draws one pattern, where three.js's sine hash
  * draws a pattern of each GPU's own (D-82). The two patterns differ in most pixels of the hashed
- * cards: 5.0% of the frame on the Mac. The limit sits just above that. The image tests, against
+ * cards: 5.0% of the frame on a Mac. The limit sits just above that. The image tests, against
  * null3D's own references, check the pattern itself.
  */
 export const ALPHA_HASH_MAX_DIFFERENT_PERCENT = 6;
 
 /**
- * The glass scene's limit in compatibility mode alone, in percent of the pixels. Measured on the
+ * The glass scene's limit in compatibility mode alone, in percent of the pixels. Measured on a
  * Mac and under SwiftShader: 0.048% and 0.048% of the pixels differ from three.js on core WebGPU,
  * 0.044% on WebGL2, and 0.126% and 0.124% in compatibility mode, whose 8-bit path averages the edge
  * samples of the tinted ball and the wall after it encodes them, all on those edges. Under three.js's own rule on the other tiers.
@@ -106,7 +106,7 @@ export const VIGNETTE_MAX_DIFFERENT_PERCENT = 2;
  * percent of the pixels. null3D widens a highlight where the normal changes fast across a pixel by
  * Filament's kernel, and three.js by its own term, so the highlights of the smoothest surfaces and
  * the rims of glossy spheres differ. The other lighting terms match. Each limit sits just above the
- * scene's largest share on SwiftShader and on the Mac's GPU, which `.dev/image-tests.md` records.
+ * scene's largest share on SwiftShader and on a Mac's GPU, which `.dev/image-tests.md` records.
  * The toy car's chrome trim, window frames and lamp covers are the same case, on a model that also
  * carries a clear coat, a sheen and glass. The thin film and the stretched lobe draw highlights
  * thinner and longer than a round one, so their rims move more pixels than any other scene's.
@@ -137,7 +137,7 @@ export const SPECULAR_AA_LIMITS = {
 /**
  * The compatibility tier's share for the environment scenes whose 8-bit path smooths edges with
  * FXAA and averages its samples after encoding them, so they differ from three.js there alone.
- * Measured on the Mac and under SwiftShader: the room 0.51% and 0.50%, and the room with a
+ * Measured on a Mac and under SwiftShader: the room 0.51% and 0.50%, and the room with a
  * hemisphere light 0.53% and 0.51%, against 0.20% on the other tiers.
  */
 const ENVIRONMENT_COMPAT_LIMITS: Partial<Record<string, number>> = {
@@ -205,7 +205,7 @@ export const LEFT_OUT_OF_PARITY: Readonly<Record<BenchScene, readonly string[]>>
 	s4: [
 		"on WebGL2, more pixels that differ from WebGLRenderer's frame than three.js's two renderers differ by",
 		// The fog measures the straight-line distance from the camera, and three.js the depth along
-		// the view, so the town's far corners take more fog: 2.9% to 3.3% of the pixels differ on the
+		// the view, so the town's far corners take more fog: 2.9% to 3.3% of the pixels differ on a
 		// Mac's GPU. The fog scenes compare the same curves by three.js's own rule.
 		"on every tier, fog by distance from the camera where three.js's fog follows the depth along the view",
 	],
@@ -454,7 +454,7 @@ const NO_TONE = 'tone=none';
 
 /**
  * The limits of the glTF model scenes whose images three.js's rule would fail for reasons outside
- * the loader, with the largest share measured on the Mac (`.dev/image-tests.md` records them). The
+ * the loader, with the largest share measured on a Mac (`.dev/image-tests.md` records them). The
  * lamp's masked glass keeps its transmission map now, so it differs from three.js in 0.107% to
  * 0.118% of its pixels, against the 0.093% by which three.js's two renderers differ, in fine marks
  * on the clear-coated metal rim and the beads, and on the glass's own highlights. The masked glass scene differs in 0.220% on WebGL2,
@@ -486,7 +486,7 @@ const MODEL_LIMITS: Partial<Record<(typeof MODEL_NAMES)[number], number>> = {
 /**
  * The limits of those model scenes in compatibility mode alone, which are looser than the scene's
  * own: its 8-bit path averages edge samples after it encodes them, so bright edges on black differ
- * from three.js only there. Measured on the Mac and under SwiftShader: the instanced cubes 0.40%
+ * from three.js only there. Measured on a Mac and under SwiftShader: the instanced cubes 0.40%
  * and 0.40% against nothing on the other tiers, meshopt's the same cubes 0.40% and 0.40%, and the
  * clear coat test's tiles 0.20% and 0.20% against 0.07% elsewhere.
  */
@@ -502,7 +502,7 @@ const MODEL_COMPAT_LIMITS: Partial<Record<(typeof MODEL_NAMES)[number], number>>
  * attributes black, and its WebGLRenderer draws them as null3D does. It also leaves out color morph
  * targets: r186 packs them into its morph texture, but its vertex stage adds only the positions'
  * and the normals' deltas. On the Khronos metal iridescence grid it draws the film as no colour,
- * and its two renderers then differ in 5.929% of the pixels on the Mac.
+ * and its two renderers then differ in 5.929% of the pixels on a Mac.
  */
 const WEBGL_ONLY_MODELS: ReadonlySet<(typeof MODEL_NAMES)[number]> = new Set([
 	'meshopt-khr',
@@ -609,9 +609,9 @@ export const FEATURE_SCENES: readonly FeatureScene[] = [
 	// wide, so WebGLRenderer's frame is the reference on every tier. WebGPU's samples within a pixel
 	// lie mirrored top to bottom against WebGL's. So where a point's top or bottom edge crosses a row
 	// of pixels, WebGPU covers other samples: 0.079% of the pixels differ on SwiftShader, and 0.056%
-	// on the Mac's GPU. Compatibility mode's 8-bit path also averages edge samples after it encodes
+	// on a Mac's GPU. Compatibility mode's 8-bit path also averages edge samples after it encodes
 	// them, at the edges of bright points on the wall: 0.119% differ on SwiftShader, and 0.110% on
-	// the Mac's GPU. D-37 gives the detail.
+	// a Mac's GPU. D-37 gives the detail.
 	{ test: 'points', twin: `${TWINS}/points.html`, webglOnly: true, limit: 0.15, compatLimit: 0.2 },
 	{ test: 'lines', twin: `${TWINS}/lines.html` },
 	{ test: 'lines-basic', twin: `${TWINS}/lines.html?basic` },

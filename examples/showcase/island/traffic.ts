@@ -37,7 +37,7 @@
 //
 // Counts at the default options: 9 cars, 1 bus, 8 parked cars and 18 people. A frame samples each
 // mover's path and writes its transform into one vertex row per part: 28 movers and about 0.01 ms
-// of work on this Mac.
+// of work on a Mac.
 
 import {
 	color,

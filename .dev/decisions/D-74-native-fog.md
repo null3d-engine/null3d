@@ -107,14 +107,14 @@ Per pixel, the fog costs one square root and one `exp` for the curve, and a norm
 
 ## Data
 
-Results in Chrome on the Mac's GPU and on SwiftShader, as CI draws. The runs measured a shader that gave each exponential curve its own `exp` and kept the path outside `fog_factor`. The current shader gives the same values within 32-bit rounding, and CI runs every one of these checks.
+Results in Chrome on a Mac's GPU and on SwiftShader, as CI draws. The runs measured a shader that gave each exponential curve its own `exp` and kept the path outside `fog_factor`. The current shader gives the same values within 32-bit rounding, and CI runs every one of these checks.
 
 | Check | Result |
 | --- | --- |
 | `fog-turn.spec.ts`: a white box 29.75 units away in black exponential fog of density 0.03, with the camera turned by 0, 20 and 40 degrees | The box's brightest channel is 171 on WebGPU and 172 in compatibility mode and on WebGL2, at every turn. Fog by depth along the view would give about 189 at 40 degrees, where the depth is 22.8 |
 | The shader library test, which checks the fog's functions against references in 64-bit floats | Passes on all three tiers |
 | Image tests `fog-linear`, `fog-exp2`, `fog-exponential`, `fog-height`, `fog-sun` and `lines-lit`, all three tiers | 18 of 18 pass on each reference set |
-| `fog-linear` and `fog-exp2` against three.js's `Fog` and `FogExp2`, by three.js's own rule | 6 of 6 pass on the Mac's GPU, with at most 0.003% of the pixels different, and 6 of 6 on SwiftShader, with at most 0.016% |
+| `fog-linear` and `fog-exp2` against three.js's `Fog` and `FogExp2`, by three.js's own rule | 6 of 6 pass on a Mac's GPU, with at most 0.003% of the pixels different, and 6 of 6 on SwiftShader, with at most 0.016% |
 | S4 against three.js, whose town fades into linear fog at a wide angle | 2.9% to 3.3% of the pixels differ, at the far corners. The parity checks leave S4 out on every tier, with the fog as one reason |
 | S4's image test | Fog by straight-line distance changes 2.2% of the pixels against fog by depth, at the corners, on every tier |
 

@@ -114,7 +114,7 @@ describe('the trailer block dateline', () => {
 
 	it('finds an old GPU check that the block reading cannot see', () => {
 		const message =
-			'feat(x): draw it\n\nGPU-Checked: s4 medium 4.1 to 4.2 ms on the Mac\n\nAnd a closing line.';
+			'feat(x): draw it\n\nGPU-Checked: s4 medium 4.1 to 4.2 ms on a Mac\n\nAnd a closing line.';
 		const commit = { sha: 'a'.repeat(40), message, files: ['packages/engine/src/render/draw.ts'] };
 		expect(gpuCheckProblem([{ ...commit, authoredAt: before }])).toBeNull();
 		expect(gpuCheckProblem([{ ...commit, authoredAt: after }])).not.toBeNull();
@@ -520,7 +520,7 @@ describe('macReferencesProblem', () => {
 	it('takes a reason on any commit, and refuses a bare one', () => {
 		const left = change([swift('webgpu', 's4')]);
 		const reason =
-			'Mac-References: bun run test:images -g s4 passes on the Mac GPU with the old references';
+			'Mac-References: bun run test:images -g s4 passes on a Mac GPU with the old references';
 		expect(macReferencesProblem([change([], `test: note\n\n${reason}`), left])).toBeNull();
 		expect(
 			macReferencesProblem([change([swift('webgpu', 's4')], 'fix: a\n\nMac-References: yes')]),

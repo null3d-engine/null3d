@@ -56,7 +56,7 @@ As one job, in full run 39813231961, it took 18 minutes. The build took 314 s, t
 
 ### The builds run side by side
 
-Measured on the owner's Mac at `02528d7dd` with the side-by-side build: one page's build took 9 s and read 1.0 GB at its peak. Four at once took 19 s and read 3.9 GB, and all seven took 22 s in two rounds of four and three. Each build writes into a folder of its own, and the folders merge by rename when the builds finish.
+Measured on a Mac at `02528d7dd` with the side-by-side build: one page's build took 9 s and read 1.0 GB at its peak. Four at once took 19 s and read 3.9 GB, and all seven took 22 s in two rounds of four and three. Each build writes into a folder of its own, and the folders merge by rename when the builds finish.
 
 ## Consequences
 

@@ -33,7 +33,7 @@ Browser support of the image formats, against the engine's minimum browsers: Chr
 
 The test pictures (`quadrants.*`, 64 x 64): PNG 510 bytes, WebP 122 bytes, AVIF 552 bytes. All three draw the same image in the `gltf-image-formats` image test.
 
-The KTX2 page check (`tests/image/ktx2.spec.ts`) passes on the Mac's GPU, on WebGPU and on WebGL2, in every thread mode and with each `?compression=` family and none. The HDR file takes `bc6h-rgb-ufloat` wherever the device reports BC, and `rgb9e5ufloat` elsewhere, with the GPU bytes that each format counts. The `ktx2-hdr` image test draws the file beside the same values as half floats made in code, and both formats draw the half floats' image.
+The KTX2 page check (`tests/image/ktx2.spec.ts`) passes on a Mac's GPU, on WebGPU and on WebGL2, in every thread mode and with each `?compression=` family and none. The HDR file takes `bc6h-rgb-ufloat` wherever the device reports BC, and `rgb9e5ufloat` elsewhere, with the GPU bytes that each format counts. The `ktx2-hdr` image test draws the file beside the same values as half floats made in code, and both formats draw the half floats' image.
 
 Two cloud devices ran the KTX2 pages and the HDR and image format image tests at commit 8a5b16ec3 (run 20261005-133629-checks). The iPad (10th generation, Safari 27.0) and the Galaxy S25 (Adreno 830, Chrome 149) each passed 12 of 12. The iPad has no BC formats: its HDR file became `rgb9e5ufloat`, ETC1S became ETC2 and UASTC became ASTC on both paths. The S25 reports BC, ETC2 and ASTC: its HDR file became BC6H on both paths. On WebGPU, ETC1S became ETC2 and UASTC became ASTC; on WebGL2, both became BC7.
 

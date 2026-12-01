@@ -14,7 +14,7 @@ The showcase scenes need scorch marks, mud, puddles, road paint, moss and cracks
 - Each decal has albedo, normal and roughness or ORM maps, and is lit by every light of the scene, with shadows, as the surface under it is.
 - Many decals draw in few draws, and overlapping decals keep their order.
 - Decals can skip objects by their layers, such as characters.
-- One look on all three GPU paths, with image references on the Mac's GPU and on SwiftShader.
+- One look on all three GPU paths, with image references on a Mac's GPU and on SwiftShader.
 - Zero cost while no object is a decal: no pass, no bind group change and no shader download (design principle 8).
 - No allocation per frame ([AGENTS.md](../../AGENTS.md#hard-rules), hard rule 1).
 - The WebGPU main pass reads 15 of its 16 sampled textures, and parallax materials take the last one. A decal may add none.
@@ -53,7 +53,7 @@ Per-decal layer masks would need to know which object each pixel shows. The forw
 
 ## Data
 
-Measured on the Mac's GPU (Apple M5 Max), on the production build. The scene is S1 with the `decals`
+Measured on a Mac's GPU (Apple M5 Max), on the production build. The scene is S1 with the `decals`
 switch: the ground alone (`decals=off`), and the ground with 256 decals that turn each frame. Three
 runs of 10 seconds at each preset, on WebGPU and WebGL2, held 120 frames per second.
 

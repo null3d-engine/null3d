@@ -1,5 +1,5 @@
 // Measures the display's refresh rate in a page, from the intervals between animation frames. The
-// runner page measures with it, and the timing tools on the Mac pass it to a page through
+// runner page measures with it, and the timing tools on a Mac pass it to a page through
 // Playwright's `evaluate`, so the function uses nothing from outside its own body.
 
 /** How a page measures the display's refresh rate. */

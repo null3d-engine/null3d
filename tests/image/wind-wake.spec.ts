@@ -89,7 +89,7 @@ test('wind-wake: the air behind the body keeps the trail its pushes made', async
 		// The pushes change a share of the picture where the body passed and the air carried the
 		// trail. A page that never pushed, or a flight that never rolled the pushes in, draws the
 		// control's picture. With the pushes off on both pages the three paths measure 0.00000, and
-		// with them on they measure 0.07940, 0.05505 and 0.07452 on this Mac's card and 0.07955,
+		// with them on they measure 0.07940, 0.05505 and 0.07452 on a Mac's card and 0.07955,
 		// 0.05506 and 0.07448 on its software GPU, so the floor sits under half of the smallest.
 		expect
 			.soft(moved, `${run.id}: the pushes leave air that reaches the cards`)

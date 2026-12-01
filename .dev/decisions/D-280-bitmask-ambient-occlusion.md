@@ -1,6 +1,6 @@
 # D-280: Bitmask ambient occlusion at half or quarter size
 
-Status: decided. The bitmask variant passes the prototype's cost rule on the Mac's two GPU paths,
+Status: decided. The bitmask variant passes the prototype's cost rule on a Mac's two GPU paths,
 at half and at quarter size. It removes the dark halos that three.js's two-horizon search draws
 behind thin objects. Its contacts follow the touch points, though the farthest sphere-pair contacts
 are faint and the sphere-floor line is beaded. The engine adopts it in a fragment shader,
@@ -50,7 +50,7 @@ pattern by an integer hash per texel and shortens each sample's sector span by t
 falloff. Both variants therefore do one horizon pass and one 16-tap denoise pass.
 
 The canvas was 3,024 by 1,520 pixels at render scale 1. The AO targets were 1,512 by 760 at half
-size and 756 by 380 at a quarter. The browser was Chrome 156.0.8078.79 on the MacBook Pro's Apple
+size and 756 by 380 at a quarter. The browser was Chrome 156.0.8078.79 on a MacBook Pro's Apple
 M3 Max, with 30 GPU cores. Four runs took a quiet window through the job queue, with 5 rounds each.
 Each figure is the median of 24 GPU-timed frames a round.
 
@@ -132,7 +132,7 @@ the GTAO variant. It measured 0.07% of the shaded scene's pixels at half size, 0
 0.08% on WebGL2, by per-pixel luminance. Both support a small change.
 
 Pictures: `tests/image/references/*/webgpu|webgl2/proto-ao-{current,bitmask}-{half,quarter}.png`.
-They were drawn on the Mac's GPU and on SwiftShader. `target/proto-s3/pictures/` holds the larger
+They were drawn on a Mac's GPU and on SwiftShader. `target/proto-s3/pictures/` holds the larger
 side-by-side set. The separate look reviewer judges them. This record states what the pictures show,
 and does not pass its own look.
 
@@ -170,6 +170,6 @@ change, as the technique review lists it.
   change with that work.
 - The prototype page, its driver and its four image tests retire when the engine's own AO tests draw
   the picture. Until then they keep this record's figures reproducible.
-- The iPad's and the phone's AO cost is still S3's question. This record settles the Mac's two
+- The iPad's and the phone's AO cost is still S3's question. This record settles a Mac's two
   paths. The bitmask costs no more than the current technique at equal work. A device that can
   afford the current AO can afford the bitmask.

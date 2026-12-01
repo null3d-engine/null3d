@@ -45,13 +45,13 @@ blend and the relight still need?
 | The preset atlases | 5 by 5 at 800 KiB, 7 by 7 at 1,568 KiB, 9 by 9 at 2,592 KiB, and 12 by 12 at 4,608 KiB, both atlases in RGBA8, the same on every device | the bake page at every grid, runs `20261030-071918-impostor-bake`, `20261030-071952-impostor-bake` and `20261030-072140-impostor-bake`. The bake packs four bytes a texel, an sRGB color and three surface codes, so the far-tree task's estimate of about 1.6 MB and 9 MB counted eight bytes a texel (RGBA16F) and is twice the atlas that a preset builds |
 | The card against the mesh at the switch | not measured | the image test `impostor-turn` |
 | The hand-over's dithers | one visible: the mesh's range edge. A custom material fades at its band edges too, so the cards start a fifth of the switch early and finish their own fade-in before the mesh's fade-out begins | `fades_its_way` in `levels.rs`, `FADE_BAND` in `null3d-core`, and `handOverToCards` |
-| The bake at each preset on the MacBook Pro M3 Max | conifer, birch and oak: Low 177, 44 and 60 ms; Medium 313, 84 and 118; High 518, 138 and 195; Ultra 924, 241 and 342. The page took 3.16 s for all twelve bakes | `impostor-bake` plan, run `20261030-071918-impostor-bake`, Chrome 156 on WebGPU |
+| The bake at each preset on a MacBook Pro M3 Max | conifer, birch and oak: Low 177, 44 and 60 ms; Medium 313, 84 and 118; High 518, 138 and 195; Ultra 924, 241 and 342. The page took 3.16 s for all twelve bakes | `impostor-bake` plan, run `20261030-071918-impostor-bake`, Chrome 156 on WebGPU |
 | The bake at each preset on the iPad Pro 13 | Low 112, 39 and 41 ms; Medium 221, 54 and 77; High 303, 87 and 124; Ultra 535, 155 and 217. The page took 1.96 s | `impostor-bake` plan, run `20261030-071952-impostor-bake`, Safari 26.6.1 on WebGPU |
 | The bake at each preset on the Galaxy S25 | Low 150, 36 and 50 ms; Medium 245, 66 and 94; High 411, 111 and 157; Ultra 740, 200 and 283. The page took 2.54 s | the same run, Chrome 152 on WebGPU |
 | The bake at each preset on the Galaxy S24 | Low 293, 54 and 72 ms; Medium 384, 99 and 141; High 643, 164 and 234; Ultra 1,158, 297 and 426. The page took 3.97 s | `impostor-bake` plan, run `20261030-072140-impostor-bake`, Chrome 152 on WebGL2 |
-| The first use of a scene of three tree kinds at Ultra | 1.51 s on the Mac, 0.91 s on the iPad Pro 13, 1.22 s on the Galaxy S25 and 1.88 s on the Galaxy S24, in one blocked main thread: one synchronous block a tree kind, and nothing hides it | the four rows above, summed. The bake runs on the CPU, so the display rate and any GPU timer do not touch these figures |
+| The first use of a scene of three tree kinds at Ultra | 1.51 s on a Mac, 0.91 s on the iPad Pro 13, 1.22 s on the Galaxy S25 and 1.88 s on the Galaxy S24, in one blocked main thread: one synchronous block a tree kind, and nothing hides it | the four rows above, summed. The bake runs on the CPU, so the display rate and any GPU timer do not touch these figures |
 | A turned copy's light | matches its mesh within the atlas's resolution | `impostor-turn`, `impostor-turn-sun-back` |
-| The card field's GPU cost, 152 cards at 1600 x 900 on the Mac, preset High | WebGPU 1.02 ms, compatibility mode 1.02 ms, WebGL2 1.34 ms a frame | `NULL3D_IMPOSTOR_COST=1 bun run test:browser -- impostor-cost.spec.ts` through the heavy queue, from the driver's own timestamps |
+| The card field's GPU cost, 152 cards at 1600 x 900 on a Mac, preset High | WebGPU 1.02 ms, compatibility mode 1.02 ms, WebGL2 1.34 ms a frame | `NULL3D_IMPOSTOR_COST=1 bun run test:browser -- impostor-cost.spec.ts` through the heavy queue, from the driver's own timestamps |
 | The whole frame with the cards, the same run | 1.22 to 2.51 ms of GPU time with the cards against 0.20 to 1.17 ms with them hidden; 16.67 ms interval, 0.12 to 0.16 ms CPU. The interval is the headless display's cap, so it is not a figure | the same |
 | The card field on the iPad Pro 13 at Medium, 152 cards, 1032 x 1264 at 2x | WebGPU 7.38 ms, compatibility mode 9.43 ms a frame. A second run measured 6.96 and 9.24 ms. That is close to half of a 60 Hz frame's 16.67 ms. WebGL2 gives no GPU timer, and its 15.5 ms interval is the display's cap | `impostor-cost` plan, run `20261030-065625-impostor-cost` |
 | The card field on the Galaxy S25 at Low, 152 cards, 360 x 621 at 3x | WebGPU 4.39 ms, compatibility mode 4.26 ms a frame. A second run measured 4.33 and 4.33 ms. The GPU timer gives the figures. The display ran at 30 Hz, so the 33.3 ms interval is its cap. WebGL2 gives no GPU timer | the same run |
@@ -64,10 +64,10 @@ blend and the relight still need?
 
 How the data was produced: the shader's texture reads and normal decodes are read from its code, and
 the atlas sizes from the code that makes them. The bake's times and memory were measured with the
-bake page on the Mac, the iPad Pro 13, the Galaxy S25 and the Galaxy S24. The card field's cost was
-measured on the Mac's GPU in a quiet window, in the heavy queue,
+bake page on a Mac, the iPad Pro 13, the Galaxy S25 and the Galaxy S24. The card field's cost was
+measured on a Mac's GPU in a quiet window, in the heavy queue,
 and on the iPad and the Galaxy S25 with the cost page. The demo's frame time was measured with the
-demo page at each preset that a GPU path draws, on the Mac, the iPad and the Galaxy S25. The pictures
+demo page at each preset that a GPU path draws, on a Mac, the iPad and the Galaxy S25. The pictures
 are the image tests that this record names.
 
 ## Look
@@ -156,7 +156,7 @@ that darkens itself.
    in TypeScript because it is not a frame loop. That first use is a stall a visitor meets: the bake
    is one synchronous block a tree kind on the main thread, and nothing in the impostors add-on
    hides it, with no progress line and no placeholder. At the Ultra grid the three kinds take 1.5 s
-   on the Mac and 0.9 s on the iPad Pro 13. They take 1.2 s on the Galaxy S25 and 1.9 s on the
+   on a Mac and 0.9 s on the iPad Pro 13. They take 1.2 s on the Galaxy S25 and 1.9 s on the
    Galaxy S24. A scene that cannot afford the S24's stall bakes one kind a frame, or holds its far
    band as meshes until the bake ends. The add-on offers no help for either.
 9. The card's shadow method is built, as decisions 6 and 7 leave it to the far-tree task. A card
@@ -257,14 +257,14 @@ that darkens itself.
   its withdrawal` holds that the public `castsStill` option sets the core's still-caster flag.
 - The `impostor-cost` page draws a full view of 152 cards with the whole batch hidden and shown in
   turns, so the difference is the card batch's frame cost, and then draws the three-view blend
-  against one view. On the Mac's GPU at High the field costs 1.02 ms on WebGPU, 1.02 ms in
+  against one view. On a Mac's GPU at High the field costs 1.02 ms on WebGPU, 1.02 ms in
   compatibility mode and 1.34 ms on WebGL2 at 1600 x 900. On the iPad Pro 13 at Medium it costs
   7.38 ms on WebGPU and 9.43 ms in compatibility mode at 1032 x 1264 with 2x pixels. That is close
   to half of a 60 Hz frame's 16.67 ms, so a scene that draws a field of cards at this size spends
   almost half its budget on them on that tablet. On the Galaxy S25 at Low it costs 4.39 ms on WebGPU
   and 4.26 ms in compatibility mode at 360 x 621 with 3x pixels. WebGL2 gives no GPU timer on any of
   the three devices, so its interval is the display's cap and not the cards' cost. The three-view
-  blend costs 0.15 to 0.20 ms on the Mac and up to 0.53 ms on the phone; on the iPad's WebGPU path
+  blend costs 0.15 to 0.20 ms on a Mac and up to 0.53 ms on the phone; on the iPad's WebGPU path
   its cost is inside the round-to-round spread. The `impostor-frame` plan then times the demo that
   draws the cards at each preset a path draws. The iPad Pro 13 holds every forest ceiling that D-241
   gives it. The Galaxy S25 holds the display at every preset, and D-241 has an S24-class forest row

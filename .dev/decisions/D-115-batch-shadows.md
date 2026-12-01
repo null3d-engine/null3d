@@ -33,7 +33,7 @@ Image tests: `shadows-batches` and `shadows-batches-dynamic` draw the shadows te
 
 Allocation: `bench:allocation --batch-shadows` passes on both GPU paths, alone and with `--tile-shadows`. The sun's 3 cascades then draw in every frame, so the WebGPU replay's budget allows their pass encoders, 102 bytes per frame. The same check covers the job workers' busy time, which makes no number object per busy worker in a frame ([benchmarks guide](../benchmarks.md)).
 
-How the data was produced: on the Mac at a load below 3, `bench:run --scenes s1,s1-static --pages null3d-webgpu,null3d-webgl2 --runs 3 --seconds 10`. The first run used `--switches shadows=3`, and the second `shadows=3&batchShadows`. Each scene has 100,000 rows, which in the second run cast and receive the sun's shadows in 3 cascades. Each figure is the median of 3 runs, without and then with the rows in the shadows.
+How the data was produced: on a Mac at a load below 3, `bench:run --scenes s1,s1-static --pages null3d-webgpu,null3d-webgl2 --runs 3 --seconds 10`. The first run used `--switches shadows=3`, and the second `shadows=3&batchShadows`. Each scene has 100,000 rows, which in the second run cast and receive the sun's shadows in 3 cascades. Each figure is the median of 3 runs, without and then with the rows in the shadows.
 
 | Scene | Page | CPU ms per frame | All threads, ms | GPU ms | Draw calls |
 | --- | --- | --- | --- | --- | --- |

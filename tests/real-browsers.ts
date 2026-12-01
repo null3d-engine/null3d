@@ -1,5 +1,5 @@
 // Runs a plan of test pages in real browsers that Playwright cannot drive, through the runner page:
-// browser apps on this Mac or Linux machine, browsers on an Android phone connected by USB, runner pages that wait
+// browser apps on this computer, a Mac or a Linux machine, browsers on an Android phone connected by USB, runner pages that wait
 // on tablets and phones on the local network, and sessions that it opens on a device cloud's real
 // devices. It starts the dev server, lets one browser per device run at a time, then judges every
 // result and prints a summary. On an Android phone it reads
@@ -191,7 +191,7 @@ import {
 	writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import {
 	BENCH_PAGE_KINDS,
 	BENCH_SCENES,
@@ -632,7 +632,7 @@ export function summaryLine(runner: string, summary: RunnerSummary): string {
 }
 
 /**
- * How a runner starts: an app on this Mac or Linux machine, a browser on the phone, a page that
+ * How a runner starts: an app on this computer, a Mac or a Linux machine, a browser on the phone, a page that
  * waits on the network, or a session on a device cloud that opens a waiting page.
  */
 type Launch =
@@ -818,13 +818,21 @@ function output(command: string, args: string[], timeout = 10_000): string {
 	}
 }
 
-/** How far back the Mac's log goes in the evidence of a quiet runner page. */
+/**
+ * A run's folder within the repository, as the runner prints it: a record that quotes it names no
+ * folder of the machine that ran it.
+ */
+function runFolder(run: string): string {
+	return relative(REPO_ROOT, join(RUNS_DIR, run));
+}
+
+/** How far back the computer's log goes in the evidence of a quiet runner page. */
 const QUIET_LOG_MINUTES = 6;
-/** The most lines of the Mac's log that the evidence keeps, the newest ones. */
+/** The most lines of the computer's log that the evidence keeps, the newest ones. */
 const QUIET_LOG_LINES = 20_000;
 
 /**
- * Looks at the Mac when a runner page in one of its apps goes quiet, and returns what it found as
+ * Looks at the computer when a runner page in one of its apps goes quiet, and returns what it found as
  * one line. It saves the evidence beside the run's results: a picture of the screen, the newest
  * lines of the log from WebKit, Safari and the kernel, and the crash reports written during the
  * run.
@@ -874,7 +882,7 @@ function inspectMac(run: string, runner: string, count: number, since: number): 
 }
 
 /**
- * Keeps the Mac's display awake while the runner lasts. Once the screen saver locks the screen,
+ * Keeps the computer's display awake while the runner lasts. Once the screen saver locks the screen,
  * Safari gives pages no animation frames, so every later page waits for a first frame that never
  * comes. The screen saver starts only while nothing keeps the display awake.
  */
@@ -1058,7 +1066,7 @@ interface DeviceWords {
 
 function deviceWords(runner: string, launch: Launch | undefined): DeviceWords {
 	if (launch?.kind === 'mac')
-		return { app: launch.app, place: 'this Mac', rateSettings: 'Low Power Mode is on' };
+		return { app: launch.app, place: 'this computer', rateSettings: 'Low Power Mode is on' };
 	if (launch?.kind === 'linux')
 		return {
 			app: launch.app,
@@ -1747,7 +1755,7 @@ async function runPlan(
 		if (endedEarly) console.log(endedEarlyText(name, endedEarly));
 	}
 	printRecordEntries(run, runners, summary);
-	console.log(`results: ${join(RUNS_DIR, run)}`);
+	console.log(`results: ${runFolder(run)}`);
 	if (imageFailures > 0)
 		console.log('Review the new and changed images with their diffs: bun run images:review');
 	return { run, failures, reruns };
@@ -1943,7 +1951,7 @@ async function runScale(
 			}
 		}
 	}
-	console.log(`results: ${join(RUNS_DIR, base)}`);
+	console.log(`results: ${runFolder(base)}`);
 	return failures;
 }
 
@@ -1990,7 +1998,7 @@ async function main(): Promise<void> {
 	for (const load of builds) makeLoadBuild(load);
 	// The plain server carries the phone's USB-forwarded port and the browser apps on this machine,
 	// which reach the loopback, a secure origin already. The secure server serves the devices that
-	// reach this Mac over the local network and through the cloud tunnel. The plain server tells
+	// reach this computer over the local network and through the cloud tunnel. The plain server tells
 	// the browser to keep no copy of the modules, so that every import downloads its module in full,
 	// and logs each answer (.dev/image-tests.md, "Modules that reach Firefox broken"). Over the
 	// network a kept copy saves the devices' downloads, so the secure server keeps them.

@@ -42,7 +42,7 @@ A frame builder keeps one `KeyCounts` table for all its layouts. Each layout's `
 
 ## Cost
 
-Measured on the MacBook Pro, Chrome, production build of the Factory comparison, 50,000 parts, scene graph, WebGPU, two runs each:
+Measured on a MacBook Pro, Chrome, production build of the Factory comparison, 50,000 parts, scene graph, WebGPU, two runs each:
 
 | Figure | Main's render code | This change |
 | --- | --- | --- |

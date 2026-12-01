@@ -1,4 +1,4 @@
-Plans: vegetation-grass 2026-11-02. The branch is `feat/m3-v8-gpu-grass` at `70a124e6d`, from `landing/range-7` at `a344b83d7`, whose pages the dev server in `/Users/ram/dev/null3d-grass` served. BrowserStack Automate served the pages over HTTPS through BrowserStack Local, in Chrome 152 on the Samsung Galaxy Tab A9 Plus, Android 14.0.
+Plans: vegetation-grass 2026-11-02. The branch is `feat/m3-v8-gpu-grass` at `70a124e6d`, from `landing/range-7` at `a344b83d7`, whose pages the dev server in a separate copy of the repository served. BrowserStack Automate served the pages over HTTPS through BrowserStack Local, in Chrome 152 on the Samsung Galaxy Tab A9 Plus, Android 14.0.
 
 Result: 8 passed, 0 skipped, 0 failed. The runner restarted the compatibility-mode Medium page once, after Chrome's local network prompt held its requests, and that page then passed.
 

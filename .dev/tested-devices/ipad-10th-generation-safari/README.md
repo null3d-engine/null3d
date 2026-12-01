@@ -9,7 +9,7 @@
 
 ## Known issues
 
-The S4 image with WebGL2 differs from the Mac's reference in 0.81% of pixels against 0.5%: the roofs' window grid is softer, as from a coarser texture level at a steep angle.
+The S4 image with WebGL2 differs from a Mac's reference in 0.81% of pixels against 0.5%: the roofs' window grid is softer, as from a coarser texture level at a steep angle.
 The owner's iPad Pro and the cloud iPhone 17 pass it.
 The page's GPU work takes 12 to 15 ms a frame, but each frame waits 44 to 60 ms for the GPU.
 The session's video makes no difference.

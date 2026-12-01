@@ -125,7 +125,7 @@ The figures are in "Figures", from the cost page and the image test.
 
 The effect cost page's bounce scene, at 1920 x 1080, with the light off and on in turns. Each side
 took three rounds of two seconds, and the figures are the medians of GPU time per frame. Chrome 156
-on the Mac's M5 Max ran them, and the load stayed under 8 through the run. The light used the
+on a Mac's M5 Max ran them, and the load stayed under 8 through the run. The light used the
 preset's own samples: 4 on High, 8 on Ultra, and 4 on WebGL2's Medium.
 
 | Preset | GPU path | Render scale | Off, ms | On, ms | Added, ms |

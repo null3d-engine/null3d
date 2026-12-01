@@ -38,7 +38,7 @@ The loop and finished events match three.js's counts in every script. A 0.75 s c
 
 `frames_allocate_nothing` counts 0 allocator calls in 197 frames. Its crowd has 64 characters of 40 joints. They play clips with fades, and stop and cross-fade them every 40 frames. Each has a masked layer, an additive layer and clip events. A third of the crowd still has clip times and weights that sketch code writes.
 
-`bun run bench:allocation --animated 64` adds 64 such characters to S1 in Chrome on the Mac (MacBook Pro M5 Max). It passes on WebGPU and with `--gpu webgl2`, and the animator's places allocate 0 bytes a frame. Three patterns would allocate in each frame, and the animator avoids each:
+`bun run bench:allocation --animated 64` adds 64 such characters to S1 in Chrome on a Mac (MacBook Pro M5 Max). It passes on WebGPU and with `--gpu webgl2`, and the animator's places allocate 0 bytes a frame. Three patterns would allocate in each frame, and the animator avoids each:
 
 | Pattern | Bytes a frame | What the animator does |
 | --- | --- | --- |

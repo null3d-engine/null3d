@@ -51,9 +51,9 @@ The thread that draws plans the stages (`skyStages` in `packages/engine/src/gpu/
 
 The core records the stages, so it knows the frame in which the new levels arrive. It switches the diffuse light in that frame. So reflections and diffuse light change together.
 
-A first refresh at a lower size, then a finer one, is not needed: every stage stays under about 1.1 ms on the Mac, and under 6 ms on a software GPU.
+A first refresh at a lower size, then a finer one, is not needed: every stage stays under about 1.1 ms on a Mac, and under 6 ms on a software GPU.
 
-On WebGL2 a stage packs its texels into pixel pack buffers, as the room does. Firefox on the Mac fills such a buffer late ([implementation notes](../implementation-notes.md#browser-faults)), so the room's generator waits for the GPU after each pack. The sky map unpacks a buffer only in a later stage. That stage asks a fence whether the GPU has run the packs. It waits for the GPU only when the GPU has not, and after a frame it has. The first fill, whose stages share one frame, waits as the room does.
+On WebGL2 a stage packs its texels into pixel pack buffers, as the room does. Firefox on a Mac fills such a buffer late ([implementation notes](../implementation-notes.md#browser-faults)), so the room's generator waits for the GPU after each pack. The sky map unpacks a buffer only in a later stage. That stage asks a fence whether the GPU has run the packs. It waits for the GPU only when the GPU has not, and after a frame it has. The first fill, whose stages share one frame, waits as the room does.
 
 ### Stages by faces
 
@@ -63,14 +63,14 @@ A stage that filters a whole level is too long on a phone. The Galaxy S24 takes 
 | --- | --- |
 | Each stage draws whole faces, and no filtered level shares a stage with another | Chosen |
 | One stage per level: 7 stages, for the sky, the five filtered levels and the copy | Rejected. Level 1's stage takes 6.09 ms on the Galaxy S24, and 27 to 30 ms on a software GPU |
-| Pack the faces of levels 3 and 4, then 4 and 5, into shared stages: 19 stages | Rejected. On the Mac, those mixed stages cost the most: 1.25 and 0.79 ms of WebGL2's GPU time |
+| Pack the faces of levels 3 and 4, then 4 and 5, into shared stages: 19 stages | Rejected. On a Mac, those mixed stages cost the most: 1.25 and 0.79 ms of WebGL2's GPU time |
 | Split a texel's directions over frames, with partial sums in a float target | Not done. Only this would shorten level 5 (below), at the cost of a float target and more stages |
 
 The plan weighs a face of level `k` as its texels times its directions per texel: `(size >> k)² × 2^k`. Each level splits into as few stages as keep each one within the weight of one face of level 1. Level 1 takes 6 stages of one face, level 2 three of 2 faces, level 3 two of 3 faces, and levels 4 and 5 one each.
 
 A small level has too few texels to fill a GPU. Its time then follows its directions per texel, not its texels, so two such draws in a row add up. That is why the packed plan's mixed stages cost the most. The S24's figures fit this: its stages 3, 4 and 5 took 2.95, 3.59 and 4.81 ms. Its copy stage draws nothing and took 2.63 ms. Less that, they took about 0.3, 1.0 and 2.2 ms, which double as the directions per texel double. So no split by faces can shorten level 5.
 
-Both plans ran on the owner's Mac, with the load at 7 to 9. The 7 stages ran at main's dc0bce314, and the 20 stages for pull request #460 (commit `3b6cd82ba`), whose log is not kept. Each figure is the median of 16 refreshes. The table gives the costliest stage of each plan, and the whole map at once.
+Both plans ran on a Mac, with the load at 7 to 9. The 7 stages ran at main's dc0bce314, and the 20 stages for pull request #460 (commit `3b6cd82ba`), whose log is not kept. Each figure is the median of 16 refreshes. The table gives the costliest stage of each plan, and the whole map at once.
 
 | Path | 7 stages: costliest | 20 stages: costliest | Whole map, 7 stages | Whole map, 20 stages |
 | --- | --- | --- | --- | --- |
@@ -82,10 +82,10 @@ Both plans ran on the owner's Mac, with the load at 7 to 9. The 7 stages ran at 
 | SwiftShader, compatibility mode | 27.25 ms (level 1) | 5.82 ms (a face of level 1) | 162 ms | 166 ms |
 | SwiftShader, WebGL2, timer queries | 30.26 ms (level 1) | 4.92 ms (a face of level 1) | | |
 
-- The Mac's GPU gains nothing. Its stages cost about 1 ms either way: most of a stage's time there does not grow with its texels. Its GPU time of a whole refresh doubles: on WebGL2's timer queries, from 3.1 ms to 6.6 ms, spread over 20 frames.
+- A Mac's GPU gains nothing. Its stages cost about 1 ms either way: most of a stage's time there does not grow with its texels. Its GPU time of a whole refresh doubles: on WebGL2's timer queries, from 3.1 ms to 6.6 ms, spread over 20 frames.
 - The software GPU pays for texels, as a phone's GPU does. Its costliest stage falls to a fifth or a sixth. Its whole refresh costs about the same: 73.6 ms and 66.7 ms of WebGL2's GPU time.
 - The split does not change the light. The levels lie as far from the finer filter in both plans, to the last digit (see [The filter's directions](#the-filters-directions)).
-- On WebGL2 the browser puts off the upload of the map from its pixel buffer. It runs it when a draw reads the map, or when a later call writes the buffer. The engine's frame reads the map just after the copy. A test page that does not read it charges the upload to the next refresh's first stage. That stage then takes 1.85 ms of GPU time on the Mac, against 0.21 ms for the next face. So the test page reads the map after the copy, as a frame does, in both plans' runs above.
+- On WebGL2 the browser puts off the upload of the map from its pixel buffer. It runs it when a draw reads the map, or when a later call writes the buffer. The engine's frame reads the map just after the copy. A test page that does not read it charges the upload to the next refresh's first stage. That stage then takes 1.85 ms of GPU time on a Mac, against 0.21 ms for the next face. So the test page reads the map after the copy, as a frame does, in both plans' runs above.
 
 ### The diffuse light
 
@@ -96,7 +96,7 @@ Both plans ran on the owner's Mac, with the load at 7 to 9. The 7 stages ran at 
 
 The core holds a port of the shaders' sky model (`sky_light.rs`), clouds included. It sums the sky over 6 x 8 x 8 squares of a cube, each weighed by its solid angle. It splits the squares within about 32 degrees of the sun into 4 x 4, because the haze's glow there is narrow and bright.
 
-On 12 squares a side without that split, a sun on the horizon puts the coefficients up to 6.4% of the first one off. With the split, they lie within 1.6% of the first coefficient on a grid of 192, for a high sun and for a sun on the horizon. The sum takes about 0.1 ms on the Mac, once per refresh, in the core's frame code, with no allocation.
+On 12 squares a side without that split, a sun on the horizon puts the coefficients up to 6.4% of the first one off. With the split, they lie within 1.6% of the first coefficient on a grid of 192, for a high sun and for a sun on the horizon. The sum takes about 0.1 ms on a Mac, once per refresh, in the core's frame code, with no allocation.
 
 ### The filter's directions
 
@@ -113,7 +113,7 @@ The last row shows that the chain's directions barely matter, and the filter's d
 
 ## Data
 
-The figures in this section come from the plan of 7 stages, one per level. [Stages by faces](#stages-by-faces) compares them with the 20 stages. All Mac figures come from Chrome on the owner's Mac (Apple M5 Max), while other work ran (load 10 to 15), in the runs of pull request #450 (commit `08177b22e`), whose logs are not kept. The sky map test page (`tests/pages/sky-map-cost.ts`) times 8 refreshes with a sun that moves. It times each stage from its call until the GPU has finished it, on a queue with no other work. WebGL2 also gives its timer queries' GPU times.
+The figures in this section come from the plan of 7 stages, one per level. [Stages by faces](#stages-by-faces) compares them with the 20 stages. All Mac figures come from Chrome on a Mac (Apple M5 Max), while other work ran (load 10 to 15), in the runs of pull request #450 (commit `08177b22e`), whose logs are not kept. The sky map test page (`tests/pages/sky-map-cost.ts`) times 8 refreshes with a sun that moves. It times each stage from its call until the GPU has finished it, on a queue with no other work. WebGL2 also gives its timer queries' GPU times.
 
 | Path | Stage 0: the sky | Stages 1 to 5: one level each | Stage 6: the copy | The whole map at once |
 | --- | --- | --- | --- | --- |
@@ -121,11 +121,11 @@ The figures in this section come from the plan of 7 stages, one per level. [Stag
 | Mac, compatibility mode | 0.52 ms | 0.44 to 0.74 ms | 0.27 ms | 9.7 ms |
 | Mac, WebGL2, from the call to the GPU's end | 0.84 ms | 0.65 to 1.42 ms | 0.55 ms | 10.3 ms |
 | Mac, WebGL2, timer queries | 0.46 ms | 0.35 to 0.69 ms | 0.01 ms | |
-| SwiftShader on the Mac, WebGL2 timer queries | 10.5 ms | 27.8, 13.6, 6.9, 3.3 and 1.9 ms | 0.14 ms | |
+| SwiftShader on a Mac, WebGL2 timer queries | 10.5 ms | 27.8, 13.6, 6.9, 3.3 and 1.9 ms | 0.14 ms | |
 
 Without one render pass for the whole chain, stage 0 takes 0.96 ms on WebGPU. On the software GPU, stage 1 costs most: its level has the most texels. On a slow phone, that stage is the one to watch. On WebGL2, these runs' stage 0 took the upload of the refresh before it ([Stages by faces](#stages-by-faces) says why).
 
-**Cloud devices, a rough guide.** The device runner's `sky` plan ran both test pages on BrowserStack Automate at ea5cb60eb: runs `20261009-030547-sky` and `20261009-030816-sky`. Neither browser gave WebGL2 timer queries. So every figure runs from the stage's call until the GPU has finished it. On the Mac, that wait added 0.3 to 0.7 ms to each stage. The cloud's Galaxy S24 has no WebGPU adapter, so it ran WebGL2 only. Its display ran at 30 Hz.
+**Cloud devices, a rough guide.** The device runner's `sky` plan ran both test pages on BrowserStack Automate at ea5cb60eb: runs `20261009-030547-sky` and `20261009-030816-sky`. Neither browser gave WebGL2 timer queries. So every figure runs from the stage's call until the GPU has finished it. On a Mac, that wait added 0.3 to 0.7 ms to each stage. The cloud's Galaxy S24 has no WebGPU adapter, so it ran WebGL2 only. Its display ran at 30 Hz.
 
 | Device and path | Stage 0: the sky | Stages 1 to 5: one level each | Stage 6: the copy | The whole map at once |
 | --- | --- | --- | --- | --- |
@@ -136,13 +136,13 @@ Without one render pass for the whole chain, stage 0 takes 0.96 ms on WebGPU. On
 
 Each figure is the median of 8 refreshes. The longest single stages were 7.97 ms on the S24 (stage 4) and 8.28 ms on the iPad in compatibility mode (stage 3).
 
-- As on the software GPU, the first filter stage is the S24's slowest, at 6.09 ms. It passes the line of 4 ms that splits a stage by faces. So do the S24's stage 5 (4.81 ms) and the iPad's stage 0 in compatibility mode (5.02 ms). Stage 5 filters the second smallest level, so much of the S24's time there is the wait for the GPU's end, not the filter. Timer queries would tell the two apart, and neither phone has them. On WebGL2, the stage 0 of both devices may also have taken the upload of the refresh before it, as the Mac's did.
-- On every path of both devices, the new sky's light showed 6 frames after the move, as on the Mac.
+- As on the software GPU, the first filter stage is the S24's slowest, at 6.09 ms. It passes the line of 4 ms that splits a stage by faces. So do the S24's stage 5 (4.81 ms) and the iPad's stage 0 in compatibility mode (5.02 ms). Stage 5 filters the second smallest level, so much of the S24's time there is the wait for the GPU's end, not the filter. Timer queries would tell the two apart, and neither phone has them. On WebGL2, the stage 0 of both devices may also have taken the upload of the refresh before it, as a Mac's did.
+- On every path of both devices, the new sky's light showed 6 frames after the move, as on a Mac.
 - The cloud devices have not run the 20 stages.
 
 **Time to the new light.** The sky refresh test (`tests/image/sky-refresh.spec.ts`) moves the sun and captures every frame after the move, with the drawing held to 20 frames a second. On all three tiers, the mirror sphere's reflection and the rough sphere's diffuse light keep the old light for the move's frame and the next 18. Both show the new light from the 19th frame after the move. At 60 frames a second, that is 317 ms from the move. When a refresh is under way at the move, it takes up to 39 frames, 650 ms. With 7 stages, the new light showed from the 6th frame, 100 ms after the move.
 
-**A sky that keeps moving** past a step faster than a fill takes keeps the map drawing, one stage a frame. That costs under 1.1 ms of GPU time per frame on the Mac. A sketch that moves the sun in steps pays only after each step ([A map draws again only for a change that shows](#a-map-draws-again-only-for-a-change-that-shows)).
+**A sky that keeps moving** past a step faster than a fill takes keeps the map drawing, one stage a frame. That costs under 1.1 ms of GPU time per frame on a Mac. A sketch that moves the sun in steps pays only after each step ([A map draws again only for a change that shows](#a-map-draws-again-only-for-a-change-that-shows)).
 
 **Memory.** Beside its 2 MB map, a sky map keeps its chain of 9 levels (2.1 MB) and the texture that the stages draw into (1,536 x 511 texels, 3.1 MB). It also keeps its levels on their way into the map: on WebGPU a buffer of 2.1 MB and a strip of 1.6 MB, on WebGL2 two pixel pack buffers of 2.1 MB. That is about 9 MB in all. The engine counts them in its GPU memory figures, and frees them with the map.
 
@@ -273,7 +273,7 @@ A stage costs about 1 ms of GPU time on a MacBook Pro (the sections above). So a
 
 ### Prices
 
-- A map can show a sun up to half a degree, a color up to a fiftieth, and its clouds up to a tenth of a cell, away from the picture's. The sky step test weighs those steps in the picture: it sinks the sun from 8 to 6.5 degrees above the horizon, where its light changes fastest, in three half-degree steps, and no two frames may lie more than 8 levels of 255 apart. The light must also move in at least three steps, so a map that drew the sweep in one go fails it. In one run for commit `08b523c61`, whose log is not kept, each step measured 3 to 4 levels, and the sweep moved the light about 11 levels. That run covered WebGPU, compatibility mode and WebGL2, on the Mac's GPU and on its software GPU.
+- A map can show a sun up to half a degree, a color up to a fiftieth, and its clouds up to a tenth of a cell, away from the picture's. The sky step test weighs those steps in the picture: it sinks the sun from 8 to 6.5 degrees above the horizon, where its light changes fastest, in three half-degree steps, and no two frames may lie more than 8 levels of 255 apart. The light must also move in at least three steps, so a map that drew the sweep in one go fails it. In one run for commit `08b523c61`, whose log is not kept, each step measured 3 to 4 levels, and the sweep moved the light about 11 levels. That run covered WebGPU, compatibility mode and WebGL2, on a Mac's GPU and on its software GPU.
 - A sun that crosses a step in under 20 frames keeps the map drawing in every frame. That is 1.5 degrees a second and faster, and it covers the showcase's own day cycle.
 - A scene whose sun rests while its clouds drift keeps clouds in its reflections that stand up to five seconds behind the sky's own. The alternative draws the map in every frame for as long as the page runs.
 
@@ -287,6 +287,6 @@ A stage costs about 1 ms of GPU time on a MacBook Pro (the sections above). So a
 ## Consequences
 
 - The cloud's S24 and iPad 10th have run only the plan of 7 stages ([Data](#data)). Three of its stages passed 4 ms there, by figures that include the wait for the GPU's end. They are the S24's stages 1 and 5 on WebGL2, and the iPad's stage 0 in compatibility mode. The `sky` plan has not run the 20 stages on the cloud's S24, nor on the owner's S24+ (WebGPU and WebGL2) and iPad. The S24's level 5 may still pass 4 ms, since no split by faces shortens it. Only a split of each texel's directions over frames would.
-- A refresh takes 20 frames, so the light lags a moved sun by about 320 ms at 60 frames a second. On the Mac, the 20 stages take twice the GPU time of 7, though no frame's share grows.
+- A refresh takes 20 frames, so the light lags a moved sun by about 320 ms at 60 frames a second. On a Mac, the 20 stages take twice the GPU time of 7, though no frame's share grows.
 - Each sky map keeps about 9 MB of GPU memory for its stages. A second sky map is rarely useful, since every sky map shows the one sky.
 - The sky model has three copies: the shaders' `null3d::atmosphere`, the core's `sky_light.rs` for the diffuse light, and the clear sky in `time-of-day.ts`. A change to three.js's sky must change all three. The sky refresh test and the time-of-day image tests compare the first two, through the rough sphere's diffuse light.

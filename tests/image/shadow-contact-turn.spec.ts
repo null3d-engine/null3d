@@ -31,7 +31,7 @@ const YAWS = [0, 20, 25];
 const CHANGE = 0.1;
 /**
  * The share of compared pixels that may differ: a few, where a pixel rounds onto an edge. A turn
- * that moved the boxes into the first cascade changed 0.24% to 0.27% of them on the Mac.
+ * that moved the boxes into the first cascade changed 0.24% to 0.27% of them on a Mac.
  */
 const MAX_DIFFERENT = 0.001;
 

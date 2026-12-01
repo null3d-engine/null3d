@@ -16,7 +16,7 @@ import { REFRESH_MEASURE, refreshRate } from '../pages/lib/refresh-rate.ts';
 
 /** How the runner tool opens a browser app's window on a Mac. */
 export interface AppWindow {
-	/** The app opens without coming to the front, so it takes no focus from the person at the Mac. */
+	/** The app opens without coming to the front, so it takes no focus from the person at the computer. */
 	background: boolean;
 	/** The runner page's window moves almost wholly past the main display's left edge. */
 	park: boolean;
@@ -139,7 +139,7 @@ export function parkWindow(app: string, url: string, small: boolean): string | u
 	}
 }
 
-/** An app on this Mac: its process and its bundle's path. */
+/** An app on this computer: its process and its bundle's path. */
 export interface MacApp {
 	pid: number;
 	path: string;
@@ -156,7 +156,7 @@ const jxa = (script: string) =>
 const personsMac = () => process.platform === 'darwin' && !process.env.CI;
 
 /**
- * The app in front on this Mac, or undefined on other machines, in CI, or when macOS does not say.
+ * The app in front on this computer, or undefined on machines other than a Mac, in CI, or when macOS does not say.
  * Reading it needs no permission.
  */
 export function frontApp(): MacApp | undefined {
@@ -224,7 +224,7 @@ export function refuseBackgroundPriority(): void {
 
 /**
  * Switches that keep a window in the background, or covered by other windows, drawing at full speed,
- * so timings hold while the person at the Mac works in front of it. Playwright passes them too.
+ * so timings hold while the person at the computer works in front of it. Playwright passes them too.
  */
 export const KEEP_DRAWING_ARGS = [
 	'--disable-backgrounding-occluded-windows',
@@ -337,7 +337,7 @@ export function displayRateProblem(
 /**
  * Measures the refresh rate that a timing tool's page draws at, before it opens the page to time,
  * and says what was wrong with it against the main display's highest rate. Headless Chrome reports
- * 60 Hz on a 120 Hz Mac, and the Mac's screen lowers its own rate while little changes on it, so
+ * 60 Hz on a 120 Hz Mac, and a Mac's screen lowers its own rate while little changes on it, so
  * the engine would aim for too low a rate and no figure could pass it. The page's background changes
  * by one shade on each frame, near white, so the measurement keeps the screen at its full rate
  * unseen. Elsewhere and in CI, the display's rate is not known, and this measures nothing.

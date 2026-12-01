@@ -11,7 +11,7 @@ The showcase scenes need small, sharp shadows where objects touch the ground: st
 ## Rule
 
 - Equivalent or better than three.js ([D-52](D-52-intent-parity.md)). three.js draws no contact shadows, so this adds to its look.
-- One look on all three GPU paths, with image references on the Mac's GPU and on SwiftShader.
+- One look on all three GPU paths, with image references on a Mac's GPU and on SwiftShader.
 - Prototype S3's rule: under 0.5 ms of GPU time on the Galaxy S25 at High.
 - Zero cost while they draw nothing: no pass, no prepass, no texture read in the opaque pass ([design principle 8](../../AGENTS.md#design-principles)).
 - No new texture binding in the opaque pass. Its WebGPU fragment stage reads 15 of the 16 textures that every device allows, and the parallax builds take the last ([D-136](D-136-bump-displacement-wireframe.md)).
@@ -82,7 +82,7 @@ The coordinator set how the features share ambient occlusion's screen texture. [
 From the surface at each texel, a ray goes toward the sun for `contactDistance` meters. A ray toward the camera stops short of the camera's plane. The ray's two ends project onto the screen. The march takes its steps between them, where the depth value changes linearly, so each step's depth is exact.
 
 - A step is in shadow when the ray lies behind the depth copy's surface by more than a bias and less than a thickness. The bias is 0.4% of the surface's distance from the camera. The thickness is half the reach, so a ray behind a thin pole does not stay in shadow.
-- The depth copy holds each texel's depth at one point, its center. A step between two centers compares the ray with the depth that the start texel's slope predicts at the step's own point. The slope comes from the start's nearer neighbor on each axis, so an object's edge does not bend it. Without this, flat ground seen at a low angle shades itself in rows of dots: on the Mac, the walking demo's far ground changes in 31% to 49% of its pixels, and the morph test's eggs gain dots along their sides.
+- The depth copy holds each texel's depth at one point, its center. A step between two centers compares the ray with the depth that the start texel's slope predicts at the step's own point. The slope comes from the start's nearer neighbor on each axis, so an object's edge does not bend it. Without this, flat ground seen at a low angle shades itself in rows of dots: on a Mac, the walking demo's far ground changes in 31% to 49% of its pixels, and the morph test's eggs gain dots along their sides.
 - Interleaved gradient noise jitters each texel's steps. The denoise then blurs them ([The noise](#the-noise)).
 - A hit's shadow fades over the last half of the reach, so each shadow ends softly.
 - Shadows fade over the last 5% of the screen at each edge, where rays leave the depth copy.
@@ -95,7 +95,7 @@ Each texel starts its march at its own jittered point. Without a blur, the edges
 | Option | Verdict |
 | --- | --- |
 | Leave the noise | Rejected by the coordinator. The engine's default must be the best technique, and the noise shows in every scene that uses contact shadows |
-| More steps, or no jitter | Rejected. Without jitter, the shadows' ends step in bands one step long. 16 steps cost 0.2 ms more than 8 on the Mac at 1080p, and their jitter still needs a blur |
+| More steps, or no jitter | Rejected. Without jitter, the shadows' ends step in bands one step long. 16 steps cost 0.2 ms more than 8 on a Mac at 1080p, and their jitter still needs a blur |
 | A wider read in the opaque pass | Rejected. Every pixel of the render size would pay the reads, in the heaviest shader of the frame |
 | Blur in ambient occlusion's denoise | Chosen. The horizon step marches, and the denoise's 16 taps, which three.js's denoise reads already, blur the result |
 
@@ -125,7 +125,7 @@ The governor's last step lowers the steps to 4. It comes after the steps of ambi
 
 ## Cost
 
-The contact cost spec (`tests/image/contact-cost.spec.ts`) times the effect cost page's contact scene with contact shadows off and on, in turns, three times each. It ran on the Mac (Apple M5 Max, Chrome) in a quiet window, with the blur, at 1920 x 1080 with a pixel ratio of 1, at loads of 3.4 to 6.1. The figures are the medians of the GPU time per frame, in ms. The scene is small, so the prepass costs almost nothing in it.
+The contact cost spec (`tests/image/contact-cost.spec.ts`) times the effect cost page's contact scene with contact shadows off and on, in turns, three times each. It ran on a Mac (Apple M5 Max, Chrome) in a quiet window, with the blur, at 1920 x 1080 with a pixel ratio of 1, at loads of 3.4 to 6.1. The figures are the medians of the GPU time per frame, in ms. The scene is small, so the prepass costs almost nothing in it.
 
 | GPU path | Steps | Off, scale 1 | On, scale 1 | Off, scale 0.5 | On, scale 0.5 |
 | --- | --- | --- | --- | --- | --- |
@@ -144,7 +144,7 @@ The contact cost spec (`tests/image/contact-cost.spec.ts`) times the effect cost
 - The CPU time did not change: under 0.03 ms either way.
 - `bun run bench:gpu-check` passed: S4 at High went from 3.97 to 4.79 ms of GPU time (+21%), under the check's limit of 25%. S4 at Medium and S6 at both presets did not change.
 - Prototype S3's inline march cost 0.41 to 0.48 ms on the same Mac at 3,024 x 1,520, without a blur. On the S25 the inline march cost 2.2 ms at scale 1, so the march is dear there. Only the S25's figure can show what the half-size steps cost there.
-- Medium on WebGPU stays at 0 steps (the coordinator's request). Even 4 steps cost 0.92 ms on the Mac at 1080p, which is over the 0.5 ms that S3's rule allows on the S25, before the prepass of a heavy scene.
+- Medium on WebGPU stays at 0 steps (the coordinator's request). Even 4 steps cost 0.92 ms on a Mac at 1080p, which is over the 0.5 ms that S3's rule allows on the S25, before the prepass of a heavy scene.
 - The S25 has no figure at High yet.
 
 ## Budgets
@@ -170,18 +170,18 @@ three.js draws no contact shadows. Ports get them on High and Ultra with no chan
 
 ## Tests
 
-- Image tests: `contact-shadows`, `-ao`, `-steps-4`, `-off` and the stone garden demo, on all three GPU paths, with references in both sets. With the blur, the full runs gave 981 passes on the Mac's GPU and 991 on SwiftShader. The blur changed the garden demo, the creek demo's grass and the grass rows, where objects meet the ground. Each new image was checked by eye, and those tests pass 40 of 40 in each set.
+- Image tests: `contact-shadows`, `-ao`, `-steps-4`, `-off` and the stone garden demo, on all three GPU paths, with references in both sets. With the blur, the full runs gave 981 passes on a Mac's GPU and 991 on SwiftShader. The blur changed the garden demo, the creek demo's grass and the grass rows, where objects meet the ground. Each new image was checked by eye, and those tests pass 40 of 40 in each set.
 - The frame graph's unit tests check that contact shadows alone run ambient occlusion's three steps.
 - The governor's unit tests check its step that lowers the steps.
-- `cargo test --workspace`: 1,195 pass, 0 fail. `bun run test`: all pass while the Mac's load lets the timed tests finish.
+- `cargo test --workspace`: 1,195 pass, 0 fail. `bun run test`: all pass while a Mac's load lets the timed tests finish.
 
 ### Checks on the merge of main
 
 The feature's branch with main merged through `8055ac743` passes its build, size check, lint and type check. Unit tests pass 2,823 cases and skip 33.
 
-The affected image tests pass all 71 cases on the Mac's GPU and all 71 on SwiftShader. This includes every changed reference and S5. S5's Mac references match, so only its SwiftShader reference changed.
+The affected image tests pass all 71 cases on a Mac's GPU and all 71 on SwiftShader. This includes every changed reference and S5. S5's Mac references match, so only its SwiftShader reference changed.
 
-The quality and stats browser tests pass 76 cases on the Mac's GPU. SwiftShader passes 73 and skips three pipeline warm-up cases. The stats checks included the production build.
+The quality and stats browser tests pass 76 cases on a Mac's GPU. SwiftShader passes 73 and skips three pipeline warm-up cases. The stats checks included the production build.
 
 ## Masked surfaces and the screen texture
 
@@ -189,7 +189,7 @@ The depth prepass leaves out every draw that discards by its alpha or by a fadin
 
 The rule: a surface that the prepass leaves out, the ALPHA_MASK builds (the hashed and covered builds carry that bit) and the LOD_FADE builds, takes no screen values and no reflection hit where no texel lies at its depth. A masked surface that lies at a texel's depth, such as a leaf on the ground, still takes the texel's values. Surfaces in the prepass keep the nearest texel for their thin edges. Surfaces that let light through count as blended and take none. A constant that the build's bits set, `NEAREST_SPEAKS` in `lib/gtao.wgsl`, picks the rule. So `screen_read` keeps one text in every build, and the builds keep sharing their shader text.
 
-The image test `alpha-mask-ao` guards it. A masked card stands 0.35 m to 0.65 m in front of thin blades, about 2 m from the camera, with ambient occlusion and contact shadows on. The gap is 15% or more of the card's depth, past the 3% within which a texel speaks for it. Its references show the card evenly lit, with no blocks. The rule moves no other image test, on the Mac's GPU or on SwiftShader: the `alpha-*`, `ao-*`, `contact-shadows*`, `shadows-contact*` and `lod-fade*` tests keep their pictures.
+The image test `alpha-mask-ao` guards it. A masked card stands 0.35 m to 0.65 m in front of thin blades, about 2 m from the camera, with ambient occlusion and contact shadows on. The gap is 15% or more of the card's depth, past the 3% within which a texel speaks for it. Its references show the card evenly lit, with no blocks. The rule moves no other image test, on a Mac's GPU or on SwiftShader: the `alpha-*`, `ao-*`, `contact-shadows*`, `shadows-contact*` and `lod-fade*` tests keep their pictures.
 
 ## Thin surfaces
 

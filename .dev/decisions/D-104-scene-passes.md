@@ -75,7 +75,7 @@ How B works:
 - WebGL2: each camera view has its own ring of three light data textures, sized to its lists, and its frame groups bind them. Before the view has a grid, its groups bind the camera's ring, which it never reads. The fragment stage binds no more textures than the camera's view does.
 - The light clustering pass runs only for views that draw in the frame and have lights.
 
-Shadows: the shadow maps' matrices, of the cascades and of the atlas's tiles, take positions relative to the camera of the camera's view. A pass that passed positions relative to its own camera would read every shadow at the offset between the two cameras. So the frame uniform holds that offset (`shadow_origin`, 16 bytes more), and the shadow lookups add it. The builder computes it from the cameras' cells in 64-bit floats. It is 0 in the camera's view. The `minimap-lamps` image test shows it. Its map camera stands 13 m above the main camera and 13 m further along its view. With the offset left out of the shadow lookups, 0.88% of the image's pixels change on the Mac's GPU in WebGPU, 0.91% in WebGL2 and 0.95% in compatibility mode, all inside the minimap. The spot light's pool in the map then lies mostly in a shadow that belongs elsewhere, and the boxes' shadows fall in the wrong places. The main view does not change.
+Shadows: the shadow maps' matrices, of the cascades and of the atlas's tiles, take positions relative to the camera of the camera's view. A pass that passed positions relative to its own camera would read every shadow at the offset between the two cameras. So the frame uniform holds that offset (`shadow_origin`, 16 bytes more), and the shadow lookups add it. The builder computes it from the cameras' cells in 64-bit floats. It is 0 in the camera's view. The `minimap-lamps` image test shows it. Its map camera stands 13 m above the main camera and 13 m further along its view. With the offset left out of the shadow lookups, 0.88% of the image's pixels change on a Mac's GPU in WebGPU, 0.91% in WebGL2 and 0.95% in compatibility mode, all inside the minimap. The spot light's pool in the map then lies mostly in a shadow that belongs elsewhere, and the boxes' shadows fall in the wrong places. The main view does not change.
 
 The atlas's tiles go to the lamps that the camera sees, the largest first (`shadow_tiles.rs`). A lamp that the camera gave a tile casts its shadow in a pass from the same tile. A lamp that only a pass sees lights the pass without a shadow. Tiles of the passes' own would split the atlas's few tiles between the views. A tile would also draw again for each view that wants it. `api/render` and `guides/custom-passes` state the limit.
 
@@ -104,7 +104,7 @@ Questions and choices:
 
 Costs and limits:
 
-- A pass costs one triangle over its texture, plus what its WGSL reads: the same work as an effect's pass of that size. [D-71](D-71-custom-effects.md) measured one effect pass over the whole canvas at about 0.05 ms of GPU time on the Mac and 0.1 ms on the owner's iPad. A pass at half the size each way shades a quarter of the pixels.
+- A pass costs one triangle over its texture, plus what its WGSL reads: the same work as an effect's pass of that size. [D-71](D-71-custom-effects.md) measured one effect pass over the whole canvas at about 0.05 ms of GPU time on a Mac and 0.1 ms on the owner's iPad. A pass at half the size each way shades a quarter of the pixels.
 - A pass's uniforms change with `render.setPassUniform`, which allocates nothing. Its textures are fixed when it is added.
 - Full-screen passes count toward the 31 passes that draw at once.
 
@@ -117,7 +117,7 @@ Tests:
 
 ### Display color on the 8-bit path
 
-The 8-bit path serves compatibility mode with MSAA, and WebGL2 devices whose float targets fail. There each scene shader tone maps its own color and encodes it as sRGB, so a view draws display color. Stored in the pass texture as it is, that color reaches a material as encoded values. The material takes them for linear color, then tone maps and encodes them again. On Chrome on the Mac's GPU, the minimap's gray ground then shows at about 207 to 210 of 255 in compatibility mode, against 157 to 168 on core WebGPU. Its red box shows at (228, 167, 163) against (218, 72, 70). The map looks pale and washed out, far from what the author drew.
+The 8-bit path serves compatibility mode with MSAA, and WebGL2 devices whose float targets fail. There each scene shader tone maps its own color and encodes it as sRGB, so a view draws display color. Stored in the pass texture as it is, that color reaches a material as encoded values. The material takes them for linear color, then tone maps and encodes them again. On Chrome on a Mac's GPU, the minimap's gray ground then shows at about 207 to 210 of 255 in compatibility mode, against 157 to 168 on core WebGPU. Its red box shows at (228, 167, 163) against (218, 72, 70). The map looks pale and washed out, far from what the author drew.
 
 Options:
 

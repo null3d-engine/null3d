@@ -295,7 +295,7 @@ const WORKERS = ['sketch-worker', 'render-worker'] as const;
  *   per frame, up to 20.4;
  * - the mip levels that a frame makes again, each with the browser's encoder for its pass. A chain
  *   of 11 levels, the most a texture of 2,048 pixels across needs, took 133.7 to 171 bytes a frame
- *   on the Mac's GPU. The budget allows one encoder of 32 bytes for each level.
+ *   on a Mac's GPU. The budget allows one encoder of 32 bytes for each level.
  */
 export const BUDGETS: Record<(typeof WORKERS)[number], Record<string, number>> = {
 	'sketch-worker': {
@@ -437,7 +437,7 @@ export const WIND_BUDGETS: Record<(typeof WORKERS)[number], Record<string, numbe
 /**
  * What `--wind` raises in the per-call table, for the places that the field makes heavier. The
  * field's answer carries a transferred array, so its message makes more objects than the splats'
- * answer does: the Mac's GPU reads 309.3 bytes a call at the handler and SwiftShader's WebGL2
+ * answer does: a Mac's GPU reads 309.3 bytes a call at the handler and SwiftShader's WebGL2
  * 336.4, where the splats' handler read up to 230.4. The shared table keeps a budget that guards
  * the splats' answer, at 336: its handler allocates per frame as well as per call, so its figure
  * moves with a run's frames, and 336 leaves about three 32-byte records above the worst it read.
@@ -476,9 +476,9 @@ export const DAY_BUDGETS: Record<(typeof WORKERS)[number], Record<string, number
  * counts both places in `setRegion` (`COUNTED_IN_CALLER`) and this budget holds their sum. The
  * refresh adds no place of its own, and the sketch changes one rectangle object in place, so the
  * sample holds the browser's and the engine's work alone. Measured, the copy reads 145.1 bytes per
- * frame on the Mac's WebGPU path, 140.7 on its WebGL2 and 131.3 on CI's SwiftShader, with the
+ * frame on a Mac's WebGPU path, 140.7 on its WebGL2 and 131.3 on CI's SwiftShader, with the
  * image data's 10.8 to 19.5 bytes on `refresh` in the runs that counted it there; the mip levels
- * read 169.5 on the Mac's WebGPU path and 165.9 on SwiftShader, whose windows reach 202.7, and
+ * read 169.5 on a Mac's WebGPU path and 165.9 on SwiftShader, whose windows reach 202.7, and
  * WebGL2 makes them without a render pass.
  */
 export const CANVAS_BUDGETS: Record<(typeof WORKERS)[number], Record<string, number>> = {
@@ -510,7 +510,7 @@ export const SWIFTSHADER_BUDGETS: Record<(typeof WORKERS)[number], Record<string
 		// the display's rate, while the check counts the frames that S1 steps. A slower runner
 		// therefore steps fewer frames for the same calls: a healthy CI run read 110.7 bytes per
 		// frame at 430a851c9, a local run in CI's mode 157.7 to 173.6 (most 190.5), and one slow
-		// runner 444.4, which failed the real-GPU budget of 192. The Mac's gate keeps that 192.
+		// runner 444.4, which failed the real-GPU budget of 192. The gate on a Mac keeps that 192.
 		'drawFrame render/webgpu-renderers.ts': 512,
 	},
 };
@@ -540,8 +540,8 @@ const CALL_BUDGETS: Readonly<Record<string, number>> = { '(IDLE)': 48, '(JS)': 2
  * SwiftShader, so judging per frame would weigh one call many times; the check counts the thread's
  * tasks (`__null3dTaskCalls`) and judges these places per call. The frame step itself carries the
  * ask on SwiftShader, which keeps its sketch in the browser's middle tier: the profiler then charges
- * a call's promise objects to the inlined frame step, `pose`, where the Mac charges them to the
- * loader's places. So `pose` is judged per call here too. The figures come from the Mac's WebGL2 run
+ * a call's promise objects to the inlined frame step, `pose`, where a Mac charges them to the
+ * loader's places. So `pose` is judged per call here too. The figures come from a Mac's WebGL2 run
  * and SwiftShader runs with `--splats` and the task asked about once a frame, with room above them.
  * The add-on's frame step makes no array and no number object.
  *
@@ -549,11 +549,11 @@ const CALL_BUDGETS: Readonly<Record<string, number>> = { '(IDLE)': 48, '(JS)': 2
  * thread, and a fast runner charges that record, and the loader's async call's promise, to `ask`
  * instead, where the browser inlines the call. The check counts `send` in `ask`
  * (`COUNTED_IN_CALLER`), judged per call: CI's SwiftShader read 58.1 to 82.5 bytes a call at
- * whichever of the two held it, and a run on this Mac's SwiftShader charged the same call to `ask`
- * at 95.1 bytes a frame, 191 an ask. On this Mac's GPU the browser
+ * whichever of the two held it, and a run on a Mac's SwiftShader charged the same call to `ask`
+ * at 95.1 bytes a frame, 191 an ask. On a Mac's GPU the browser
  * keeps the `then` record in a place of its own, `then (built-in)`, at 40.6 bytes a frame and 82 an
  * ask. The answer's message makes more objects for the field's transferred array than for the
- * splats' answer: the Mac's GPU reads 309.3 bytes a call at the handler, and CI's SwiftShader
+ * splats' answer: a Mac's GPU reads 309.3 bytes a call at the handler, and CI's SwiftShader
  * 217.7. The handler allocates per frame as well as per call, so a run whose frames outrun its
  * answers reads it higher per call: SwiftShader's WebGL2 run made 84 calls in the sample where its
  * WebGPU run made 161, and read 336.4. The shared table's budget of 336 guards the splats' answer,
@@ -672,7 +672,7 @@ type WorkerBudgets = Partial<Record<(typeof WORKERS)[number], Record<string, num
 /**
  * The bytes per frame that the WebGPU replay may allocate for each render pass or compute pass that
  * a switch or a scene adds on top of S1's: the browser's encoder of the pass, which it makes for
- * each pass. Measured on the Mac at High, the pass-heavy switches add 25.5 to 34.4 bytes per pass
+ * each pass. Measured on a Mac at High, the pass-heavy switches add 25.5 to 34.4 bytes per pass
  * over S1's own figure: 24 for `--tile-shadows`, 28 for `--bloom`, 26 for `--dof`, 34 for `--fog`
  * and 25 for `--passes`. So 32 covers them with room for sampling noise.
  */
@@ -681,7 +681,7 @@ const PASS_REPLAY_BYTES = 32;
 /**
  * The render passes that the sun's contact shadows add, in scenes whose sun casts shadows (S4, and
  * S1 with `--batch-shadows`), with ambient occlusion off: the depth prepass's own pass, the depth
- * copy, the horizon step that marches them and the denoise that blurs them. The Mac draws these
+ * copy, the horizon step that marches them and the denoise that blurs them. A Mac draws these
  * scenes at High, where contact shadows draw. With `--ao` they add no pass: ambient occlusion runs
  * the same steps already.
  */
@@ -690,7 +690,7 @@ const CONTACT_PASSES = 5;
 /**
  * What `--transmission` adds to the WebGPU backend's mip levels: the encoders of the render passes
  * that make the copy's levels, one per level after the first, for a render size of up to 4096
- * pixels. On the Mac the page's ten such passes allocated about 17 bytes per pass, 173 per frame.
+ * pixels. On a Mac the page's ten such passes allocated about 17 bytes per pass, 173 per frame.
  */
 const TRANSMISSION_MIPS_BUDGETS: WorkerBudgets = {
 	'render-worker': { 'generateMipmaps webgpu/backend.ts': 11 * 32 },
@@ -699,7 +699,7 @@ const TRANSMISSION_MIPS_BUDGETS: WorkerBudgets = {
 /**
  * What `--splats` adds to the render worker beyond its pass: one texture that the frame refreshes,
  * whose upload makes a route and whose finished upload makes a render pass for each mip level. On
- * the Mac they took 104 to 135 bytes a frame for the mip pass and 6 to 8 for the route, with the
+ * a Mac they took 104 to 135 bytes a frame for the mip pass and 6 to 8 for the route, with the
  * most at 153. The switch names no texture of its own; the cost follows the cloud that it adds.
  * The run at `419024c82` is `.internal/logs/splats-alloc-419024c82-webgpu.log`.
  */
@@ -714,7 +714,7 @@ const SPLATS_BUDGETS: WorkerBudgets = {
  * What `--ssr` adds to the WebGPU replay each frame, beyond the passes that `PAGE_SWITCHES` counts:
  * the encoders of the ten render passes that screen-space reflections add (the depth prepass, which
  * draws apart from the opaque pass, the depth copy, the six levels of the depth pyramid, the trace
- * and the copy of the opaque colors). On the Mac each allocated about 64 bytes, twice
+ * and the copy of the opaque colors). On a Mac each allocated about 64 bytes, twice
  * `PASS_REPLAY_BYTES`, so the table adds the other half and keeps one pass's room above the ten, as
  * bloom's does. The reflections share the copy's mip levels with `--transmission`, at the same
  * allowance.
@@ -728,7 +728,7 @@ const SSR_BUDGETS: WorkerBudgets = {
 
 /**
  * What `--weighted` writes through the staging ring each frame: the blended rows' weights, which the
- * page uploads as its rows move. Measured on the Mac: the write takes 123.5 bytes per frame
+ * page uploads as its rows move. Measured on a Mac: the write takes 123.5 bytes per frame
  * against the 96 that a page without the switch takes, up to 124.1.
  */
 const WEIGHTED_BUDGETS: WorkerBudgets = {
@@ -878,17 +878,17 @@ const INERTIAL_CROWD = 64;
 /**
  * What S4, S5 and S6 allocate on top of `BUDGETS`, on a real GPU, for what they draw more than S1:
  * - S4's and S5's WebGPU replay: the passes of the contact shadows, at `PASS_REPLAY_BYTES` each.
- *   S5's sun casts them too, at the preset that the Mac picks;
+ *   S5's sun casts them too, at the preset that a Mac picks;
  * - S5's camera path, which the browser runs beside 500 knights' moves without inlining the
  *   camera's setters, so it boxes up to all seven numbers that it passes to them: 46 to 84 bytes
- *   per frame on the Mac;
+ *   per frame on a Mac;
  * - S5's WebGPU uploads of the crowd's poses, through the staging ring, each with a view that
- *   copies into the mapped range: 360 to 416 bytes per frame on the Mac, about six views more than
+ *   copies into the mapped range: 360 to 416 bytes per frame on a Mac, about six views more than
  *   S1's;
  * - S5's clock readings at each check of a frame that the GPU still holds, which its crowd keeps
  *   busy longer than S1's boxes;
  * - S6's camera path, whose route the browser does not inline, so it boxes the route's time:
- *   41 to 50 bytes per frame on the Mac, at the edge of the budget that boxes four numbers;
+ *   41 to 50 bytes per frame on a Mac, at the edge of the budget that boxes four numbers;
  * - S6's WebGPU replay: the encoders of its render passes, at `PASS_REPLAY_BYTES` each. S6 draws
  *   bloom's 15 passes, the depth prepass, ambient occlusion's 3 and a culling pass and a render pass
  *   for each of up to 4 shadow cascades.

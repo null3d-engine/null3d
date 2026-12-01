@@ -20,7 +20,7 @@ How does a glTF file's animation reach the engine core? A file has skins, which 
 
 ### Poses against three.js
 
-`tests/pages/gltf-poses.ts` loads seven sample models with the engine's parser. It hands their clips to the core, which the job workers resample, and plays each clip of `tests/pages/lib/gltf-poses.ts` at chosen times. Then it compares each skin joint's skinning matrix with what three.js r186 gives for the same file and time. `bun bench/three-fixtures.ts` records three.js's values in `tests/pages/lib/gltf-poses.json`. For meshes that clips move without a skin, it compares their world matrices. Chrome on the Mac (MacBook Pro M5 Max), 2 job workers:
+`tests/pages/gltf-poses.ts` loads seven sample models with the engine's parser. It hands their clips to the core, which the job workers resample, and plays each clip of `tests/pages/lib/gltf-poses.ts` at chosen times. Then it compares each skin joint's skinning matrix with what three.js r186 gives for the same file and time. `bun bench/three-fixtures.ts` records three.js's values in `tests/pages/lib/gltf-poses.json`. For meshes that clips move without a skin, it compares their world matrices. Chrome on a Mac (MacBook Pro M5 Max), 2 job workers:
 
 | Model | Joints | Clips | Clips resampled | Largest difference: rotation and scale | Translation, as a share of the largest |
 | --- | --- | --- | --- | --- | --- |
@@ -45,7 +45,7 @@ With the correction, D-26's own fixtures match three.js within 2.1e-5 for poses 
 
 Below 0.2 radians between keys, plain interpolation stays within 3.2e-5 radians of `slerp`, about one step of a 16-bit key. So the resampler marks each rotation track that turns further between two frames, and puts the marked tracks first among the groups of four. Sampling tests only those groups, and corrects a group only at the frames where one of its joints turns further. Groups of unmarked tracks take the plain interpolation steps alone. Most clips at 30 keys per second have no marked track.
 
-The benchmark `bench_animation_crowd` timed the native frame step without the correction and with it, in turns, 20 rounds each. Other work kept the Mac busy throughout, with load averages from 60 to 180 on 18 cores. So each figure is the fastest of a round's 500 frames, which filters out most of that work. The table gives the median of the 20 rounds with their range, and the median of the changes from round to round. The benchmark's first clip turns joints at most 0.16 radians between keys. Its second turns them up to 0.32 radians, so all of its tracks are marked.
+The benchmark `bench_animation_crowd` timed the native frame step without the correction and with it, in turns, 20 rounds each. Other work kept the computer busy throughout, with load averages from 60 to 180 on 18 cores. So each figure is the fastest of a round's 500 frames, which filters out most of that work. The table gives the median of the 20 rounds with their range, and the median of the changes from round to round. The benchmark's first clip turns joints at most 0.16 radians between keys. Its second turns them up to 0.32 radians, so all of its tracks are marked.
 
 | Characters of 48 joints | Without the correction | With it | Change | Rounds faster with it |
 | --- | --- | --- | --- | --- |

@@ -86,7 +86,7 @@ The loader marks each primitive with `NULL3D_occluder` with the occluder flag (D
 
 ## Data
 
-All on the MacBook Pro (Apple M5 Max, 18 cores), at load averages of 10 to 70 while other helpers built.
+All on a MacBook Pro (Apple M5 Max, 18 cores), at load averages of 10 to 70 while other helpers built.
 
 ### Blockers never hide what shows
 
@@ -134,7 +134,7 @@ The city's model files, from the tool with its defaults and with `--bvh 1`, whic
 
 The trees take 2,666,484 bytes before compression, 21.0 bytes per triangle. meshopt compresses a tree to about 60% of its bytes. One building's tree of 26,112 bytes compresses to 15,761.
 
-So a stored tree adds about 9.5 bytes per triangle after meshopt and Brotli. At 10 Mbit/s that downloads in about 7.6 µs, where a build takes 0.2 to 0.3 µs on the Mac. The build runs on the job workers at the first query, so a tree pays only where that build would hold up a frame. A mesh of 20,000 triangles builds in 4 to 6 ms on the Mac in WebAssembly, and a phone's core is slower.
+So a stored tree adds about 9.5 bytes per triangle after meshopt and Brotli. At 10 Mbit/s that downloads in about 7.6 µs, where a build takes 0.2 to 0.3 µs on a Mac. The build runs on the job workers at the first query, so a tree pays only where that build would hold up a frame. A mesh of 20,000 triangles builds in 4 to 6 ms on a Mac in WebAssembly, and a phone's core is slower.
 
 Blockers add 2.9% to the city's files after Brotli, 1,178,419 to 1,212,013 bytes, and 2.5% to the buildings'.
 
@@ -151,7 +151,7 @@ How the data was produced: `cargo test -p null3d-assets-wasm --test blocker`, `c
 - The file holds both in the two extensions above, whose JSON shapes this record fixes. The format of a stored tree stays D-27's, versioned by its header.
 - The tool stores a tree for each mesh part of at least 20,000 triangles by default, `--bvh <triangles>` changes the count, and `--bvh 0` stores none. Below that size a stored tree costs more download time than the build it saves.
 
-The task asks that S6's buildings ship with blockers and trees. The buildings have 1,316 triangles each on average, so the default stores no tree for them. With `--bvh 1`, their files double after Brotli, from 846 KB to 1,787 KB. That saves a build of about 100,000 triangles on the job workers, about 25 ms on one thread of the Mac.
+The task asks that S6's buildings ship with blockers and trees. The buildings have 1,316 triangles each on average, so the default stores no tree for them. With `--bvh 1`, their files double after Brotli, from 846 KB to 1,787 KB. That saves a build of about 100,000 triangles on the job workers, about 25 ms on one thread of a Mac.
 
 The owner decided that S6's buildings ship without stored trees. The engine builds each building's tree at its first raycast, on the job workers. The tool keeps its default of 20,000 triangles (`--bvh 20000`), which stores no tree for meshes as small as S6's buildings. S6 builds with that default, not with `--bvh 1`.
 

@@ -35,7 +35,7 @@ should the engine do for that class? How far should it go?
   context. The switches were a third-size scale, shadows off, bloom off and the WebGL2 prepass off.
   They applied at the start of the page. The sources are `reports/tab-a9-e1404.md` and the device
   records.
-- The garden's cost split on the Mac at High on WebGPU is in `reports/perf-garden.md`. The plants'
+- The garden's cost split on a Mac at High on WebGPU is in `reports/perf-garden.md`. The plants'
   main pass is 61 per cent of the frame. The cloud sea is 16. The water, falls and particles together
   are under 10. The cloud steps and half the particles are the cheap cuts. They are worth 15 to 40
   ms. The device splits differ, and this tier's ranking uses those.

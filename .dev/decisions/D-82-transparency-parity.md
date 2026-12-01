@@ -18,7 +18,7 @@ How does null3D draw each one on all three GPU paths? In particular, alpha to co
 
 - Intent parity ([D-52](D-52-intent-parity.md)): these are material options with one meaning in three.js. So each draws what three.js draws, on every path, and the parity scenes compare with three.js's rule.
 - No change to opaque materials, to masked materials without these options, or to the start file's size beyond what their shader code needs. Their shader builds load on first use ([D-56](D-56-first-use-shader-files.md)).
-- Only double-sided blended materials pay for the second draw, about one more draw each; solid double-sided materials never pay, and `forceSinglePass` opts out (decided by the owner). A limit of 5% of GPU time in S2 with every material double-sided (the technique analysis, prototype G3) does not apply. Its worst case costs 118% on the Mac, as three.js's own two draws would (Data, "Cost").
+- Only double-sided blended materials pay for the second draw, about one more draw each; solid double-sided materials never pay, and `forceSinglePass` opts out (decided by the owner). A limit of 5% of GPU time in S2 with every material double-sided (the technique analysis, prototype G3) does not apply. Its worst case costs 118% on a Mac, as three.js's own two draws would (Data, "Cost").
 - Stay within WebGPU's default limits and compatibility mode (AGENTS.md hard rule 6).
 
 ## Data
@@ -43,7 +43,7 @@ So `rg11b10ufloat` cannot turn alpha into coverage. PlayCanvas reads the specifi
 
 ### Parity with three.js
 
-`bun run parity` in Chrome on the Mac's GPU. Each figure is the share of pixels that differ from three.js's frame, and the last column the share by which three.js's two renderers differ.
+`bun run parity` in Chrome on a Mac's GPU. Each figure is the share of pixels that differ from three.js's frame, and the last column the share by which three.js's two renderers differ.
 
 | Scene | WebGPU | Compatibility mode | WebGL2 | three.js's renderers |
 | --- | --- | --- | --- | --- |
@@ -56,8 +56,8 @@ So `rg11b10ufloat` cannot turn alpha into coverage. PlayCanvas reads the specifi
 | `alpha-mask` | 0.000% | 0.000% | 0.000% | 0.051% |
 
 - WebGPU's alpha to coverage writes its own sample mask on `rg11b10ufloat`, and still differs from three.js by less than three.js's two renderers differ.
-- On SwiftShader, `alpha-coverage` on WebGL2 differs from three.js in 0.113% of pixels, where three.js's rule allows 0.1% and its own two renderers differ by 0.063%. The differences are isolated pixels on the cut edges: coverage takes a whole sample of four at each step, so alphas that differ in their last bits flip a sample there. So the scene takes a limit of 0.25% (`ALPHA_COVERAGE_MAX_DIFFERENT_PERCENT`); the Mac's 0.153% sits under it too.
-- The `points` scene's masked clouds take alpha to coverage by default, so its three.js twin turns `alphaToCoverage` on for them, as the glTF twin does. With a hard `alphaTest` in the twin, the scene fails its limit of 0.2% on WebGPU and in compatibility mode (0.210% and 0.243%). With the option on, it passes: 0.093%, 0.125% and 0.015% on SwiftShader, and 0.055%, 0.115% and 0.039% on the Mac.
+- On SwiftShader, `alpha-coverage` on WebGL2 differs from three.js in 0.113% of pixels, where three.js's rule allows 0.1% and its own two renderers differ by 0.063%. The differences are isolated pixels on the cut edges: coverage takes a whole sample of four at each step, so alphas that differ in their last bits flip a sample there. So the scene takes a limit of 0.25% (`ALPHA_COVERAGE_MAX_DIFFERENT_PERCENT`); a Mac's 0.153% sits under it too.
+- The `points` scene's masked clouds take alpha to coverage by default, so its three.js twin turns `alphaToCoverage` on for them, as the glTF twin does. With a hard `alphaTest` in the twin, the scene fails its limit of 0.2% on WebGPU and in compatibility mode (0.210% and 0.243%). With the option on, it passes: 0.093%, 0.125% and 0.015% on SwiftShader, and 0.055%, 0.115% and 0.039% on a Mac.
 - With three.js's sine hash, the alpha hash matches WebGLRenderer to 0.004% on WebGL2. On WebGPU it differs by as much as three.js's WebGPURenderer differs from its WebGLRenderer. The hash multiplies `sin` by 10,000, so the two shading languages' `sin` give other patterns. The integer hash draws a pattern of its own, so the scene takes a sanity limit of 6% (The alpha hash, below).
 - The double-sided solids, the tube with `forceSinglePass` among them, match three.js's frame.
 - three.js's shadows ignore vertex alpha: its depth material copies the map and `alphaTest` alone. null3D cuts the vertex alpha too, which glTF's `COLOR_0` alpha means. So the parity scene casts only from the cards that their map cuts (`?ringShadows=off`), and the other shadow tests keep null3D's own references.
@@ -81,7 +81,7 @@ WebGPU builds a pipeline that draws depth only with no fragment stage, which the
 
 The files `coverage`, `hash` and `cutout` hold 1,648 builds: alpha to coverage's, the hash's and the cutout's, across every module of every device. With them, the engine has 3,217 shader builds, against about 1,570 without. A page builds only the pipelines its materials use: one per masked material kind and one per masked caster kind.
 
-- The Mac ran the image pages in Chrome one at a time, three runs each, at a load of about 6. A whole page with these pipelines took 0.42 to 0.48 s from its start to its held frame. The same page with the plain mask took 0.41 to 0.48 s. These pipelines add no time that the Mac shows.
+- A Mac ran the image pages in Chrome one at a time, three runs each, at a load of about 6. A whole page with these pipelines took 0.42 to 0.48 s from its start to its held frame. The same page with the plain mask took 0.41 to 0.48 s. These pipelines add no time that a Mac shows.
 - The shaders test page compiles every build, in parts of at most 150 GLSL programs: 15 parts with these builds, against 8 without. On CI's software GPU each part takes 13 to 19 s. The browser job's shard weights (`PWTEST_SHARD_WEIGHTS`) place the parts so that the longest shard estimates at 9.7 minutes of tests. The job's limit is 15 minutes.
 - The shader compiler's test that builds every variant of the engine's shaders and compares them with the native build takes about 76 s on CI's runners with these builds. So its limit is 3 minutes, which leaves room for later bits.
 - Phones compile more slowly. The device runs below do not time the cold start of a page with masked materials.
@@ -90,7 +90,7 @@ The files `coverage`, `hash` and `cutout` hold 1,648 builds: alpha to coverage's
 
 The pages `-two-pass` against `-one-pass` take turns in one run (Benchmarks, "Double-sided see-through objects"). Every box of S2 is see-through and double-sided there, the worst case: no box shares a run with another, so every box draws twice.
 
-The Mac, Chrome, S2, 5 runs of 10 s per page, a load of about 5, in a quiet window (run `target/bench/20261007-090804-bench`). The four cost pages ran inside the window. Its build gave the back faces and the front faces of a run a block of draw records each:
+A Mac, Chrome, S2, 5 runs of 10 s per page, a load of about 5, in a quiet window (run `target/bench/20261007-090804-bench`). The four cost pages ran inside the window. Its build gave the back faces and the front faces of a run a block of draw records each:
 
 | Page | CPU ms per frame | GPU ms | Draw calls | Upload per frame | Presented fps |
 | --- | --- | --- | --- | --- | --- |
@@ -111,7 +111,7 @@ The Mac, Chrome, S2, 5 runs of 10 s per page, a load of about 5, in a quiet wind
 | WebGL2, two passes | no timer | 3.80 | 9,662 | 2.74 MB | 16.9 |
 
   On WebGPU the second draw adds 26% of GPU time on the S25. On WebGL2 the frame rate falls from 30 to 17 fps. With one block of records per run (run `20261007-095947-bench`), two draws upload 1.50 MB per frame and run at 17.7 fps. So the WebGL2 cost is the draws themselves: each run's two draws switch pipelines, so about 9,600 single draws cannot join multi-draw calls. The alpha hash cost 2% of GPU time on WebGPU (3.34 ms plain, 3.41 ms hashed), and nothing measurable on WebGL2 (1.10 and 1.12 ms of CPU time, both at 30 fps).
-- The S25 and the iPad drew the integer hash's images within the Mac's tolerance: the 6 hash checks passed at commit 1fd345ab3 on each (runs `20261007-095744-checks` and `20261007-101259-checks`). With the sine hash the iPad differs from the Mac too, in 4.7% of pixels, so that hash's pattern depends on Apple's GPU as well as Adreno's.
+- The S25 and the iPad drew the integer hash's images within a Mac's tolerance: the 6 hash checks passed at commit 1fd345ab3 on each (runs `20261007-095744-checks` and `20261007-101259-checks`). With the sine hash the iPad differs from a Mac too, in 4.7% of pixels, so that hash's pattern depends on Apple's GPU as well as Adreno's.
 - The owner's iPad Pro 11-inch (A12X, Safari 26.6.2), after a 15-minute rest, with the display at 59 Hz before every page, at commit 1fd345ab3 with one block of records per run, 3 runs per page in turns (run `20261007-103322-bench`):
 
 | Page | GPU ms | Busiest thread, CPU ms | Draws | Presented fps |
@@ -126,7 +126,7 @@ The Mac, Chrome, S2, 5 runs of 10 s per page, a load of about 5, in a quiet wind
 | WebGL2, hashed | no timer | 0.92 | | 60.0 |
 
   On the iPad the second draw adds 34% of WebGPU GPU time, and 3.7 times the drawing thread's CPU time on WebGL2, where Safari pays for each of the 9,400 single draws. The alpha hash adds 29% of WebGPU GPU time on this tile GPU, where a shader that drops fragments loses part of the hidden-surface removal, and nothing on WebGL2. A run with the display at 45 Hz ran hot; `.dev/tested-devices.md` keeps it as a hot run.
-- The Mac run's pages of plain S2 and the hash overlapped a shader build and the end of the quiet window, so the hash's cost comes from the iPad.
+- A Mac run's pages of plain S2 and the hash overlapped a shader build and the end of the quiet window, so the hash's cost comes from the iPad.
 - No design with two draws meets a rule of 5% in this worst case, and three.js's own two draws would not.
 
 Decided by the owner: double-sided blended materials keep two draws by default. The back faces must draw before the front faces for the near side to cover the far side whatever the triangle order, and three.js draws the same two. Only double-sided blended materials pay, about one more draw each. Solid double-sided materials never pay, and `forceSinglePass: true` opts out; the materials page and the performance guide say so. The worst case above, every box of S2 blended and double-sided, cost 1.88 ms of WebGPU GPU time with one draw and 4.09 ms with two (+118%).
@@ -155,13 +155,13 @@ The ramp is three.js's: `smoothstep(cutoff, cutoff + fwidth(alpha), alpha)`, wit
 
 A port of three.js's `getAlphaHashThreshold`, Wyman and McGuire's hashed alpha test. It hashes the vertex position in the mesh's own space, before morphs and skinning, as three.js's `vPosition` holds it.
 
-three.js hashes each cell with `fract(1e4 * sin(...) * ...)`. With that hash, the hashed image tests on the cloud Galaxy S25 (Adreno) differ from the Mac's references in 3.3% of their pixels, and in 5.1% with shadows, while every other alpha test passes. The differences are scattered noise inside the see-through parts. Each image's mean brightness matches the Mac's within 0.07 of 255: the same share of each surface draws, in another pattern. A GPU's sine differs from another's in its last bits, and the 10,000 times scale lifts those bits into the hash. So the pattern depends on the GPU.
+three.js hashes each cell with `fract(1e4 * sin(...) * ...)`. With that hash, the hashed image tests on the cloud Galaxy S25 (Adreno) differ from a Mac's references in 3.3% of their pixels, and in 5.1% with shadows, while every other alpha test passes. The differences are scattered noise inside the see-through parts. Each image's mean brightness matches a Mac's within 0.07 of 255: the same share of each surface draws, in another pattern. A GPU's sine differs from another's in its last bits, and the 10,000 times scale lifts those bits into the hash. So the pattern depends on the GPU.
 
 1. A hash of each cell in integer math: `null3d::noise`'s `lattice`, Jarzynski and Olano's pcg3d. Chosen. Every GPU draws the same pattern, so the device image checks stay strict, and a broken hash still fails them. The cells, their blend and the threshold's spread stay three.js's, so the share that draws is the same.
 2. A wide tolerance for the hash tests on devices. Rejected: one that let 5% of the pixels differ would also pass a hash that drew the wrong share of a surface.
 3. Device references for each GPU. Rejected: every new GPU would need its own references, and a three.js port's pattern would still change between devices.
 
-With the integer hash, the Mac's three GPU paths draw the hash images within 0.2% to 0.4% of each other. The pattern does not match three.js's, so the `alpha-hash` parity scene takes a sanity limit of its own (D-52 rule 5), and its references are null3D's own. Sprites hash the corner on their quad: three.js's sprite shader never sets `vPosition`, so its sprites have no pattern to match. The hash is an alpha mode, `alphaMode: 'hash'`, since a surface uses either a cutoff or a hash. It ignores `alphaCutoff`.
+With the integer hash, a Mac's three GPU paths draw the hash images within 0.2% to 0.4% of each other. The pattern does not match three.js's, so the `alpha-hash` parity scene takes a sanity limit of its own (D-52 rule 5), and its references are null3D's own. Sprites hash the corner on their quad: three.js's sprite shader never sets `vPosition`, so its sprites have no pattern to match. The hash is an alpha mode, `alphaMode: 'hash'`, since a surface uses either a cutoff or a hash. It ignores `alphaCutoff`.
 
 ### Alpha to coverage by default
 

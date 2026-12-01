@@ -17,7 +17,7 @@ The window covers the slowest return of memory measured in a browser the engine 
 | Measure | Result | Device and browser |
 | --- | --- | --- |
 | Memory of engines in removed frames, held after the frames went | Came back 16 to 40 s later; at times held for minutes ([D-92](D-92-safari-removed-frames.md)) | GitHub's macOS 15 machines, Safari 26.6.1 |
-| The same, on this Mac, in the restart pages | Came back within 1 s | Mac, Safari 26.6.2 |
+| The same, on a Mac, in the restart pages | Came back within 1 s | Mac, Safari 26.6.2 |
 | Removed-frame probe, a page with no engine, plain Safari with no automation | Held 1 place for at least the 19 s that the probe watched; on CI, held room came back after about 2 minutes ([D-92](D-92-safari-removed-frames.md)) | Mac, Safari 26.6.2 |
 | Engine starts refused with a window of 10 s | 9 tries over 10 s, then E1109, in the same-canvas checks after the frame restart pages | GitHub's macOS 15 machines, Safari 26.6.1 |
 
@@ -60,6 +60,6 @@ Safari first tries each new memory as a "fast" memory. A process has at most 8 o
 
 The engine's memory takes a fast slot while one is free, as the first 8 memories of a page do. JavaScriptCore's own log shows this. The macOS `jsc` shell is the same build as Safari 26.6.2. Run with `--logWasmMemory=1`, it made the first 8 memories of the engine's sizes as fast ones. A fast slot comes back once nothing reaches its memory, as the tests below show.
 
-A test of a dropped fast-slot memory must make sure that nothing reaches it. On the owner's Mac (Safari 26.6.2), test pages filled the area with memories and dropped one that held a fast slot. They then asked for one more every 250 ms. Where the page still reached the dropped memory, Safari refused for the whole 60 s in 18 of 18 rounds. The engine's own retry then ended in E1109 in 6 of 6. A function that was still waiting held the memory, or the page read a weak reference to it before each ask.
+A test of a dropped fast-slot memory must make sure that nothing reaches it. On a Mac (Safari 26.6.2), test pages filled the area with memories and dropped one that held a fast slot. They then asked for one more every 250 ms. Where the page still reached the dropped memory, Safari refused for the whole 60 s in 18 of 18 rounds. The engine's own retry then ended in E1109 in 6 of 6. A function that was still waiting held the memory, or the page read a weak reference to it before each ask.
 
 Where the page kept the memory only in a global and then cleared it, nothing reached it. Safari then granted the next request at the first try, in 6 of 6 rounds. Three of them used the engine's own retry, which needed no second try. The `jsc` shell gave the same answer. So Safari gives a fast slot back once nothing reaches its memory, and this window needs no change for it. A page whose own code still reaches a stopped engine's memory holds its slot the same way, as it holds any memory it reaches.

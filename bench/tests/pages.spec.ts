@@ -78,7 +78,7 @@ const BACKGROUNDS: Record<(typeof SCENES)[number], string | null> = {
 };
 /**
  * Pages whose renderer cannot draw their scene on the GPU that the tests draw with. WebGLRenderer's
- * shader for S3's 256 point lights needs more than the 1,024 uniform vectors that the Mac's GPU
+ * shader for S3's 256 point lights needs more than the 1,024 uniform vectors that a Mac's GPU
  * gives a fragment shader, so the shader fails to build there, and the page must say so.
  * SwiftShader gives 4,096, and the shader builds, but only after minutes, so the tests leave the
  * page out on SwiftShader.

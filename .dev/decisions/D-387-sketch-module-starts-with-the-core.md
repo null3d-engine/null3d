@@ -33,7 +33,7 @@ answers with `Vary: Origin`. A module request carries an `Origin` header, and th
 not. So the worker asked again, and waited 155 to 170 ms for a revalidation each time.
 
 The runs used the production build of the examples at cbdd718e4, served by
-`bun run examples:preview`. Chrome for Testing 156 drew on the MacBook Pro's GPU. The timing
+`bun run examples:preview`. Chrome for Testing 156 drew on a MacBook Pro's GPU. The timing
 helper's script (`measure.ts`) sends each load through a proxy that makes one shared phone link. Its
 round trip is 150 ms, and it carries 10 Mbit/s down and 5 Mbit/s up. The page runs at a quarter of
 the CPU's speed. The workers run at full speed, because Chrome refuses the throttle for workers. The
@@ -111,7 +111,7 @@ Rejected:
   island's cold first frame then came 0.74, 0.91, 0.98 and 0.91 s later. Low priority does not help: the models take the free
   connections before the shader requests exist.
 - **The job workers' report once each batch has settled.** Both workers of a batch become ready
-  within milliseconds of each other on this Mac, so the change saves little here. It does let the
+  within milliseconds of each other on a Mac, so the change saves little here. It does let the
   first task run on the first ready worker. The loader rebuilds its list of workers that take tasks
   whenever the page's list changes.
 

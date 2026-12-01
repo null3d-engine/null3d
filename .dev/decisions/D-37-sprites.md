@@ -23,7 +23,7 @@ Summary: A sprite batch is an instance batch whose update packs each sprite's si
 
 ### Parity with three.js
 
-Pixels that differ from three.js by its rule, Chrome on the Mac's GPU:
+Pixels that differ from three.js by its rule, Chrome on a Mac's GPU:
 
 | Scene | Core WebGPU | Compatibility mode | WebGL2 | three.js's two renderers |
 | --- | --- | --- | --- | --- |
@@ -33,7 +33,7 @@ Pixels that differ from three.js by its rule, Chrome on the Mac's GPU:
 
 ### 100,000 sprites
 
-The `sprites-100k` image test draws one dynamic batch of 100,000 sprites in one draw, on all three tiers. The Mac's GPU drew it on each tier, blended and opaque, in under 4 s a test. CI's software GPU takes tens of seconds for 100,000 rows on WebGPU, as for S1's boxes. A blended field took about a minute there, so the test draws the field opaque, and the `sprites` scene checks blending and sorting.
+The `sprites-100k` image test draws one dynamic batch of 100,000 sprites in one draw, on all three tiers. A Mac's GPU drew it on each tier, blended and opaque, in under 4 s a test. CI's software GPU takes tens of seconds for 100,000 rows on WebGPU, as for S1's boxes. A blended field took about a minute there, so the test draws the field opaque, and the `sprites` scene checks blending and sorting.
 
 A sprite costs what an instance row costs on the GPU and in culling: the same 48-byte matrix, the same culling, the same draw. The batch's update differs. It packs each sprite one at a time, where a mesh batch composes four rows at a time with SIMD. The packing has no trigonometry: the shader turns the corners. The S1 benchmark page takes a `sprites` switch, which draws S1's swarm as one dynamic batch of blended sprites. A timed run of S1 against S1 with `?sprites` gives the cost per sprite against S1's cost per row. It waits for a quiet Mac. With the switch, the allocation check passes on both GPU paths, and no place of the sprite code allocates ([Benchmarks](../benchmarks.md#allocation-and-profiling)).
 
@@ -98,15 +98,15 @@ Pixels that differ from three.js's WebGLRenderer by its rule. three.js's WebGPUR
 
 | Scene | Core WebGPU | Compatibility mode | WebGL2 |
 | --- | --- | --- | --- |
-| `points`, Chrome on the Mac's GPU | 0.056% | 0.110% | 0.020% |
-| `points`, SwiftShader on the Mac | 0.079% | 0.119% | 0.001% |
+| `points`, Chrome on a Mac's GPU | 0.056% | 0.110% | 0.020% |
+| `points`, SwiftShader on a Mac | 0.079% | 0.119% | 0.001% |
 
 `bun run parity -- --scene points --tier webgpu,compat,webgl2` compares the `points` image test with the twin `bench/pages/threejs/points.html`. `CI=1` runs it on SwiftShader. Both draw the scene of `bench/scenes/points.ts`. It holds opaque squares sized in world units at seven depths, cut-out discs of a map, see-through discs, and squares sized in pixels. The twin draws each cloud as one `Points` with vertex colors, and converts each world size with `threePointSize`. three.js takes its `size` and `scale` uniforms from the renderer's size and pixel ratio. So the twin sets the renderer to the image's size at a ratio of 1.
 
 On WebGL2, SwiftShader matches three.js in all but 3 pixels. The edges of the floor and the wall differ in every scene. Every other differing pixel lies on a point's edge that crosses a pixel:
 
 - On WebGPU, SwiftShader differs only at the top and bottom edges of 7 squares, by one row each. WebGPU's samples within a pixel lie mirrored top to bottom against WebGL's, so such an edge covers other samples. The sprites scene shows none of this, because three.js's WebGPURenderer is its reference there.
-- On the Mac's GPU, the same two edge rows differ on all three tiers, WebGL2 included. One covered 50% of a pixel in null3D and 62% in three.js, and the other 100% against about 85%. So that GPU puts the edges of a WebGL point a little apart from the edges of two triangles. The other 31 squares match, and the cut-out discs differ in 15 edge pixels.
+- On a Mac's GPU, the same two edge rows differ on all three tiers, WebGL2 included. One covered 50% of a pixel in null3D and 62% in three.js, and the other 100% against about 85%. So that GPU puts the edges of a WebGL point a little apart from the edges of two triangles. The other 31 squares match, and the cut-out discs differ in 15 edge pixels.
 - In compatibility mode, the 8-bit path averages the samples of an edge after it encodes them, as in the glTF instancing and morph scenes. The edges of bright squares on the blue wall and of the dark marks on the see-through discs differ.
 
 So the parity scene takes a limit of 0.2%, as the morph scene does.

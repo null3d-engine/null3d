@@ -1,4 +1,4 @@
-// What a test that times GPU work starts its browser with: the Mac's own GPU, or the run's own
+// What a test that times GPU work starts its browser with: the computer's own GPU, or the run's own
 // browser for a test that also runs on the software GPU, and the flags that open WebGPU's developer
 // features and turn off Dawn's timestamp quantization. A rounded timestamp hides a cost of a few
 // hundredths of a millisecond, so one shared launch keeps every cost's figure at the timer's step.

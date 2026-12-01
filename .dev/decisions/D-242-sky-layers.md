@@ -107,7 +107,7 @@ or not the map holds them, and the ridge and the pines stand in the water too.
 
 The map's cost is met within the frame budget by filling it per change rather than per frame
 (below), which is a cheaper technique of the same look, not a smaller look. The pass draws every
-frame, and it costs about 0.4 ms of GPU time a frame at 1280 by 720 on the Mac's GPU, from two
+frame, and it costs about 0.4 ms of GPU time a frame at 1280 by 720 on a Mac's GPU, from two
 on/off pairs whose deltas were 0.66 and 0.13 ms, measured while the machine carried other jobs.
 
 ### How the layer reaches the map
@@ -177,7 +177,7 @@ The light read of the ring then fails with "Buffer was destroyed before mapping 
 its fill's light never lands. The map's next fill, a grace of frames later, then supplies it one
 fill late: three of the four light reads of a run failed this way without the kept buffers. With
 them, `sky-layer-light` passes the whole spec on webgpu, compatibility mode and webgl2 on
-SwiftShader, in 8 to 9 seconds on each tier at the Mac's load of 82 to 90 on 18 cores.
+SwiftShader, in 8 to 9 seconds on each tier at a Mac's load of 82 to 90 on 18 cores.
 
 The copy waits for the capture that its own fill made, up to four frames, and publishes without it
 after that; a read slower than four frames still publishes the levels first. The read runs two
@@ -212,7 +212,7 @@ shows the capture binding the chain at that unit. The unit test
 `packages/engine/src/gpu/webgl2/environment.test.ts` builds a layer's programs with a stand-in host
 that answers each lookup from the generated shader build. It refuses with the same message when the
 programs' own code asks a program that samples no cube. With the capture's unit, `demo-aurora`
-passes 3 of 3 on the Mac's GPU and 3 of 3 on the software GPU, the WebGL2 tier among them. The
+passes 3 of 3 on a Mac's GPU and 3 of 3 on the software GPU, the WebGL2 tier among them. The
 lookup belongs to the layer's reach
 into the map (`1441b441d`), not to the per-map transform work, which touches other files.
 
@@ -241,7 +241,7 @@ to follow the map. It runs on every GPU tier through the `sky` plan.
 
 The aurora demo's six pictures hold the layer in the map and the lake's planar reflection, in the
 form that [image tests](../image-tests.md#references) records. The demo has no stand-in ambient
-light. The Mac's GPU draws one reference set, and CI's software GPU draws the other.
+light. A Mac's GPU draws one reference set, and CI's software GPU draws the other.
 
 `sky-layer-light` keeps no pictures: it reads the spheres' colors, so it needs no reference.
 

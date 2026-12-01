@@ -14,7 +14,7 @@ A forest, a skyline or a hill of trees costs one draw and many triangles per tre
 
 ## Data
 
-Three ways were weighed for the impostor cards, and two for the merged geometry. The figures come from the Mac and from a phone, in both GPU paths. `bun run bench:allocation` measures the allocation. `bun run bench:run` gives the cost per preset. `bun run build:check-size` measures the download.
+Three ways were weighed for the impostor cards, and two for the merged geometry. The figures come from a Mac and from a phone, in both GPU paths. `bun run bench:allocation` measures the allocation. `bun run bench:run` gives the cost per preset. `bun run build:check-size` measures the download.
 
 | Option | How it draws | Cost when unused | Risk |
 | --- | --- | --- | --- |

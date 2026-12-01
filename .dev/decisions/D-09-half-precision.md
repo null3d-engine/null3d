@@ -13,7 +13,7 @@ Phone and tablet GPUs can run 16-bit float math faster than 32-bit math, and kee
 Turn half precision on by default for a GPU path when both of these hold:
 
 - It saves at least 5% of the GPU time of S3 or S4 on a device of that path. It costs time on no device of that path. On WebGPU the iPad measures GPU time with timestamp queries. WebGL2 has no GPU timers on phones, so the S24+ and the iPad measure frame time where the GPU sets the frame rate.
-- Every image test passes with it on that path. That holds on the Mac in Chrome, on its GPU and on SwiftShader, and on the device at the device tolerance.
+- Every image test passes with it on that path. That holds on a Mac in Chrome, on its GPU and on SwiftShader, and on the device at the device tolerance.
 
 The engine cannot choose by GPU name (hard rule 14), so the choice is per GPU path. Otherwise, half precision stays off, and `?half=on` keeps it for measurement.
 
@@ -27,31 +27,31 @@ The HALF permutation bit is a bit that the device fixes, like the draw index and
 - The 16-bit GGX distribution takes 1 minus the squared cosine from a cross product, as Filament does. The usual form loses its digits near the highlight's peak. Values that could pass the largest 16-bit float, 65504, are clamped first, because an infinite light turns into NaN in the tone mapping.
 - The direct light's GGX terms take a roughness of at least 0.089, as Filament's half precision path does (M2-R12). They use roughness to the fourth power, which must stay above the smallest normal 16-bit float, about 6.1e-5. At the full precision floor of 0.045, roughness to the fourth is 4.1e-6, which 16-bit floats cannot hold. A smoother surface draws the highlight of the floor's roughness.
 - The tone mapping curves take a color whose brightest channel is at most 16,384. A brighter color scales down until it fits, which keeps its hue. ACES then limits each value after its input matrix at 200, because its fit squares that value. At 200 the fit is within 0.3% of its limit. AgX runs its contrast curve at full precision, because the curve's large terms cancel, and 16-bit floats lose too many digits there.
-- Two simpler limits were rejected. A clip of each channel at 64 before every curve costs color. Take the tone mapping scene at 16 times its exposure, on CI's software GPU. Under AgX, the clip draws colored tiles 4.7 steps of 255 from full precision, and under Neutral 6.8 steps. The tiles move toward white or another hue. A scale at 64 keeps the hue, but it draws worse. A model of the three curves on the same tiles puts it up to 11 steps away, against up to 8 for the clip. The limits above draw 0 steps away in that model. AgX's contrast curve at 16-bit floats draws up to 10 steps away on the Mac's GPU, at any brightness. The tone mapping spec compares half and full precision on those bright tiles, on every path.
+- Two simpler limits were rejected. A clip of each channel at 64 before every curve costs color. Take the tone mapping scene at 16 times its exposure, on CI's software GPU. Under AgX, the clip draws colored tiles 4.7 steps of 255 from full precision, and under Neutral 6.8 steps. The tiles move toward white or another hue. A scale at 64 keeps the hue, but it draws worse. A model of the three curves on the same tiles puts it up to 11 steps away, against up to 8 for the clip. The limits above draw 0 steps away in that model. AgX's contrast curve at 16-bit floats draws up to 10 steps away on a Mac's GPU, at any brightness. The tone mapping spec compares half and full precision on those bright tiles, on every path.
 - `?half=on` asks for half precision and `?half=off` keeps full precision. WebGPU takes it only where the adapter offers `shader-f16`, and then asks the device for that feature. `engine.capabilities.halfPrecision` says what the engine took.
 
 ## Data
 
 ### Image tests
 
-`NULL3D_SWITCHES=half=on bun run test:images` gives every page `?half=on`. Chrome on the MacBook Pro M5 Max drew with half precision on all three tiers. SwiftShader drew with it on WebGL2 only, because its WebGPU adapter has no `shader-f16`.
+`NULL3D_SWITCHES=half=on bun run test:images` gives every page `?half=on`. Chrome on a MacBook Pro M5 Max drew with half precision on all three tiers. SwiftShader drew with it on WebGL2 only, because its WebGPU adapter has no `shader-f16`.
 
 - SwiftShader (`CI=1`): all 299 tests passed.
-- The Mac's GPU: 285 of 299 passed. S4 failed on each tier, by the same share of pixels as with half precision off: 0.300%, 0.174% and 0.180%. Its references on main did not match this Mac at that commit. The other 11 failures were the tests that allow no change of color. These are the scenes 100 km and 1,000 km out, which compare with the image at the origin, and the debug drawing test. Half precision changed 0.2% to 6.6% of their pixels, nearly all by one step of 255, below the output's dither. Those tests check positions, which stay at full precision, so they keep `?half=off`, and they pass.
+- A Mac's GPU: 285 of 299 passed. S4 failed on each tier, by the same share of pixels as with half precision off: 0.300%, 0.174% and 0.180%. Its references on main did not match a Mac at that commit. The other 11 failures were the tests that allow no change of color. These are the scenes 100 km and 1,000 km out, which compare with the image at the origin, and the debug drawing test. Half precision changed 0.2% to 6.6% of their pixels, nearly all by one step of 255, below the output's dither. Those tests check positions, which stay at full precision, so they keep `?half=off`, and they pass.
 - Six tests also draw with `?half=on` in every run, against their own test's references: `standard-grid-half`, `standard-maps-half`, `lights-16-half`, `shadows-half`, `tone-agx-half` and `tone-aces-8-bit-half`. All pass on both reference sets.
 - The S24+ in Chrome 154 ran the device checks with `--switches half=on` (run `20261002-211135-checks`). It has no WebGPU, so it drew WebGL2 only. 202 of its 203 checks passed. 138 of its 168 WebGL2 image tests drew at `mediump`, and the rest keep `?half=off`.
 - The one failure was `shadows-cascades-1`: 0.508% of its pixels differed from the reference, and the device tolerance allows 0.5%. Half precision moved every shadow test further from its reference. In a run at full precision on the S24+ (`20261002-133711-checks`), the shadow tests differed by 0.17%. With half precision on, they differed by 0.25% to 0.51%.
 
-### The Mac
+### A Mac
 
-`bun run bench:run --scenes s3,s4 --pages null3d-webgpu,null3d-webgpu-half,null3d-webgl2,null3d-webgl2-half --runs 3 --seconds 10`, Chrome on the MacBook Pro M5 Max (run `target/bench/20261002-171200-bench`). The GPU time is the median of each run's frames, from timestamp queries. Other helpers used the Mac's GPU during the run, so single runs moved by up to 25%.
+`bun run bench:run --scenes s3,s4 --pages null3d-webgpu,null3d-webgpu-half,null3d-webgl2,null3d-webgl2-half --runs 3 --seconds 10`, Chrome on a MacBook Pro M5 Max (run `target/bench/20261002-171200-bench`). The GPU time is the median of each run's frames, from timestamp queries. Other helpers used a Mac's GPU during the run, so single runs moved by up to 25%.
 
 | Scene | Path | GPU ms, full precision | GPU ms, half precision | Saved |
 | --- | --- | --- | --- | --- |
 | S3 | WebGPU | 2.68 | 2.53 | 6% |
 | S4 | WebGPU | 1.23 | 1.21 | 2% |
 
-S4's opaque pass took 0.932 ms at full precision and 0.918 ms at half, and its final pass 0.883 ms and 0.870 ms. Chrome has no GPU timer for WebGL2 there, and both settings held 129 to 144 frames per second on the 144 Hz display. The Mac is no phone, so its rows do not count for the rule.
+S4's opaque pass took 0.932 ms at full precision and 0.918 ms at half, and its final pass 0.883 ms and 0.870 ms. Chrome has no GPU timer for WebGL2 there, and both settings held 129 to 144 frames per second on the 144 Hz display. A Mac is no phone, so its rows do not count for the rule.
 
 ### The S24+ (WebGL2)
 
@@ -96,7 +96,7 @@ Not judged. In the device checks with `--switches half=on` (run `20261003-002947
 ## Decision
 
 - WebGL2: half precision stays off. On the S24+ it showed no gain, and one image test failed with it on. On the iPad, S4's frames took about 5% longer with it.
-- WebGPU: half precision stays off. The iPad is the only device in the lab with WebGPU and `shader-f16`. There it saved 1.5% of S4's GPU time on average, against the 5% that the rule needs. It cost S3 about 1%. So it gives no gain on either scene. The Mac's 6% saving in S3 does not count, because the Mac is no phone.
+- WebGPU: half precision stays off. The iPad is the only device in the lab with WebGPU and `shader-f16`. There it saved 1.5% of S4's GPU time on average, against the 5% that the rule needs. It cost S3 about 1%. So it gives no gain on either scene. A Mac's 6% saving in S3 does not count, because a Mac is no phone.
 
 `?half=on` keeps half precision on both paths for measurement. A new phone or tablet GPU can be measured with the same two runs.
 

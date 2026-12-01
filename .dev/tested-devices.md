@@ -343,7 +343,7 @@ its settled budget: 37,500, 50,000 and 75,000 splats.
 The 100,000-splat quarter clouds arrived whole on both devices, because each cut made one chunk of
 almost all the splats.
 
-The S24's display ran at 30 Hz and the Mac was loaded, so the timing figures are unreliable. The
+The S24's display ran at 30 Hz and the computer was loaded, so the timing figures are unreliable. The
 rates match the full-count runs of the same cloud: 12.4, 3.29 and 1.07 frames a second.
 
 The runs:

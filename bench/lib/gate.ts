@@ -1,4 +1,4 @@
-// The Mac part of M1's exit gate as a list of steps: each step's command, the gate item it
+// The macOS part of M1's exit gate as a list of steps: each step's command, the gate item it
 // measures, how to read its figure from the output, and how to judge it. Everything here is pure,
 // so `bench/gate.ts` runs the steps and the tests check the readers on fixed output.
 import { readFileSync } from 'node:fs';
@@ -31,7 +31,7 @@ export interface GateStep {
 	what: string;
 	/** The program and its arguments. */
 	command: readonly string[];
-	/** A timing run, which needs the Mac to itself. */
+	/** A timing run, which needs the computer to itself. */
 	timed: boolean;
 	/** Reads the figure and judges it. */
 	read(out: StepOutput): StepResult;
@@ -297,7 +297,7 @@ export interface GateOptions {
 	quick: boolean;
 }
 
-/** The Mac's steps of the exit gate, in the order they run. */
+/** The macOS steps of the exit gate, in the order they run. */
 export function gateSteps({ commit, quick }: GateOptions): GateStep[] {
 	const protocol = quick ? ['--runs', '1', '--seconds', '10'] : [];
 	const benchRun = (args: readonly string[]) => [
@@ -342,7 +342,7 @@ export function gateSteps({ commit, quick }: GateOptions): GateStep[] {
 		{
 			id: 'images-gpu',
 			item: '1',
-			what: "The image test manifest in Chrome on the Mac's GPU, on all three tiers",
+			what: "The image test manifest in Chrome on a Mac's GPU, on all three tiers",
 			command: ['bun', 'run', 'test:images'],
 			timed: false,
 			read: (out) => ({ figure: playwrightCounts(out.output), verdict: byExit(out) }),
@@ -361,7 +361,7 @@ export function gateSteps({ commit, quick }: GateOptions): GateStep[] {
 		{
 			id: 'parity',
 			item: '2',
-			what: "The parity scenes against their three.js twins, in Chrome on the Mac's GPU, on core WebGPU and WebGL2",
+			what: "The parity scenes against their three.js twins, in Chrome on a Mac's GPU, on core WebGPU and WebGL2",
 			command: ['bun', 'run', 'parity', '--', '--tier', 'webgpu,webgl2'],
 			timed: false,
 			read: (out) => ({ figure: parityCount(out.output), verdict: byExit(out) }),
@@ -412,7 +412,7 @@ export function gateSteps({ commit, quick }: GateOptions): GateStep[] {
 		{
 			id: 'scenes',
 			item: '3',
-			what: 'S3, S1-cells and S4 on the Mac against their three.js twins, recorded',
+			what: 'S3, S1-cells and S4 on a Mac against their three.js twins, recorded',
 			command: benchRun([
 				'--scenes',
 				's3,s1-cells,s4',

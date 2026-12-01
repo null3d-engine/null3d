@@ -46,7 +46,7 @@ How the data was produced: the states come from the docs and the code on main be
    - M2-EX34, impostors and merged far geometry, from after 1.0;
    - M2-EX35, terrain, from after 1.0;
    - M2-EX36, subsurface and foliage translucency, which had no place before.
-2. **They start in waves.** The tasks start as helpers come free. The Mac's queue of browser runs limits how many run at once.
+2. **They start in waves.** The tasks start as helpers come free. A Mac's queue of browser runs limits how many run at once.
 
 ### Other rulings
 

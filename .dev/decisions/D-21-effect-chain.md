@@ -97,7 +97,7 @@ What the figures show:
 
 The `bloom` plan draws each phone's own preset. At a base of 128, every WebGL2 page held the screen's rate with bloom on and off (runs `20261005-011315-bloom` and `20261005-011736-bloom`). WebGL2 has no GPU timer on these phones.
 
-The look of a base of 64 against 128 was checked in Chrome on the Mac with WebGPU. It drew at Low, on canvases of 540 x 932 and 932 x 540. The glow keeps its size. The mean distance of its light from the bright shapes moved by at most 0.002 of the shorter side. So did the distances that hold half and 90% of it. The glow holds 1 to 3% less light, and its core around each shape is a little softer. Between the two bases, pixels differ by up to 30 of 255 levels, on at most 0.92% of the pixels. That is the soft test bloom on the landscape canvas.
+The look of a base of 64 against 128 was checked in Chrome on a Mac with WebGPU. It drew at Low, on canvases of 540 x 932 and 932 x 540. The glow keeps its size. The mean distance of its light from the bright shapes moved by at most 0.002 of the shorter side. So did the distances that hold half and 90% of it. The glow holds 1 to 3% less light, and its core around each shape is a little softer. Between the two bases, pixels differ by up to 30 of 255 levels, on at most 0.92% of the pixels. That is the soft test bloom on the landscape canvas.
 
 The governor's bloom step halves the base only above the smallest base, 64. So Low has no bloom step. Its cheapest bloom is the same as with a base of 128, since the governor's step takes 128 down to 64.
 
@@ -141,7 +141,7 @@ With 8 levels, the widest spreads light over about a quarter of the shorter side
 
 ### The levels' format
 
-On the Mac's GPU WebGPU draws the scene in `rg11b10ufloat`, with 6 bits of precision in red and green and 5 in blue. WebGL2 draws it in `rgba16float`. Each level is written twice in a row of dependent steps, and the rounding of those writes adds up. So levels in the scene color's format, as `UnrealBloomPass`'s steps keep them, draw differently on the two paths.
+On a Mac's GPU WebGPU draws the scene in `rg11b10ufloat`, with 6 bits of precision in red and green and 5 in blue. WebGL2 draws it in `rgba16float`. Each level is written twice in a row of dependent steps, and the rounding of those writes adds up. So levels in the scene color's format, as `UnrealBloomPass`'s steps keep them, draw differently on the two paths.
 
 | Strong test bloom, 640 x 360, WebGL2 against WebGPU | Levels in the scene color's format | Levels in `rgba16float` (built) |
 | --- | --- | --- |
@@ -149,7 +149,7 @@ On the Mac's GPU WebGPU draws the scene in `rg11b10ufloat`, with 6 bits of preci
 | Pixels that differ by more than 8 steps | 29% | 0.005% |
 | Largest difference | 22 | 19, on a shape's edge |
 
-`UnrealBloomPass`'s steps' references differ by 0.005% too. So the small format loses light, most in blue, and 16-bit levels avoid it. On the Mac they cost 0.07 to 0.13 ms more: one or two steps of the GPU timer. This likely explains the prototype's WebGL2 difference of up to 7 of 255 as well.
+`UnrealBloomPass`'s steps' references differ by 0.005% too. So the small format loses light, most in blue, and 16-bit levels avoid it. On a Mac they cost 0.07 to 0.13 ms more: one or two steps of the GPU timer. This likely explains the prototype's WebGL2 difference of up to 7 of 255 as well.
 
 ### Mapping three.js's settings
 
@@ -180,9 +180,9 @@ The chain keeps that haze by design. Each step up blends the level below into it
 
 The owner accepted the strong bloom's look beside three.js's. So the parity scene `bloom-strong` takes a sanity limit of 20% of the pixels (`BLOOM_STRONG_MAX_DIFFERENT_PERCENT` in `bench/lib/parity.ts`), against about 17% measured. `bloom-soft` keeps three.js's own 0.1%.
 
-### Bloom's cost on the Mac
+### Bloom's cost on a Mac
 
-The bloom page of the effect cost test ran in Chrome on the MacBook Pro M5 Max. It drew with WebGPU at 1920 x 1080 CSS pixels, a pixel ratio of 1 and the governor off. Each figure is bloom's GPU time, on less off, the median of three rounds, in two runs. The timer counts in steps of about 0.066 ms, and other helpers used the Mac.
+The bloom page of the effect cost test ran in Chrome on a MacBook Pro M5 Max. It drew with WebGPU at 1920 x 1080 CSS pixels, a pixel ratio of 1 and the governor off. Each figure is bloom's GPU time, on less off, the median of three rounds, in two runs. The timer counts in steps of about 0.066 ms, and other helpers used a Mac.
 
 | Base | Scale 1 | Scale 0.5 |
 | --- | --- | --- |
@@ -203,7 +203,7 @@ The prototype measured `UnrealBloomPass`'s steps on the same Mac at about 0.6 to
 | Measure | Bloom off on the 8-bit path | Move to HDR color with FXAA when bloom turns on (built) |
 | --- | --- | --- |
 | Bloom in compatibility mode with MSAA | None | Draws. The image matches the image of bloom turned on in the setup, pixel for pixel, on every tier |
-| Frames until bloom's pipelines are built, live, on the Mac in Chrome | | 2 frames, 66 ms, in compatibility mode. 3 frames, 46 to 48 ms, on core WebGPU and WebGL2, where no switch happens |
+| Frames until bloom's pipelines are built, live, on a Mac in Chrome | | 2 frames, 66 ms, in compatibility mode. 3 frames, 46 to 48 ms, on core WebGPU and WebGL2, where no switch happens |
 | The 99th percentile of frame intervals across the move, live | | 21.0 ms in compatibility mode, against 16.7 ms before the move. 16.7 ms on core WebGPU and WebGL2 |
 | GPU objects made by the move | | 27 in compatibility mode: bloom's textures, bind groups, buffer and sampler, the scene targets again and the new pipelines. 25 to 27 on the other tiers |
 | GPU objects made in the half second after the move | | 0 on every tier |
@@ -211,7 +211,7 @@ The prototype measured `UnrealBloomPass`'s steps on the same Mac at about 0.6 to
 
 The live figures come from `tests/image/bloom-switch.spec.ts`, which logs them; that run drew `UnrealBloomPass`'s steps. The memory figures are computed.
 
-A WebGL2 device whose RGBA16F targets fail has no HDR target in any mode, so bloom cannot draw there. The `bloom-8-bit` image test stands in for such a device with the page's switch that turns HDR off. It draws the scene without bloom, within the 8-bit path's usual edge differences: 0.05% of the pixels on the Mac and on SwiftShader. No device in the engine's tests lacks the targets (T-11).
+A WebGL2 device whose RGBA16F targets fail has no HDR target in any mode, so bloom cannot draw there. The `bloom-8-bit` image test stands in for such a device with the page's switch that turns HDR off. It draws the scene without bloom, within the 8-bit path's usual edge differences: 0.05% of the pixels on a Mac and on SwiftShader. No device in the engine's tests lacks the targets (T-11).
 
 ### Ambient occlusion
 
@@ -224,12 +224,12 @@ The occlusion is ready before the opaque pass only if the depth is. So the depth
 | What darkens | The ambient light and light maps | The whole image, direct light and highlights included |
 | Needs the depth prepass | Yes | No: it reads the opaque pass's depth |
 | Draws on the 8-bit path | Yes: the opaque pass applies it, so it needs no HDR color | Only through the final pass, which the 8-bit path with MSAA does not run |
-| GPU time on the Mac, WebGPU, 3,024 x 1,518, render scale 1 | 2.42 ms more than without it | About 2.42 ms less the prepass's cost: the steps are the same |
+| GPU time on a Mac, WebGPU, 3,024 x 1,518, render scale 1 | 2.42 ms more than without it | About 2.42 ms less the prepass's cost: the steps are the same |
 | The prepass's share of it in the parity scene | Close to 0: with the prepass on in both halves, ambient occlusion still adds 2.42 ms | |
 
-The figures are medians of 4 to 5 runs of the `ao` plan in Chrome 154 on the MacBook Pro M5 Max. The runs are `20261004-030442-ao` to `20261004-031836-ao`. Each page plays 2 s with ambient occlusion off and 2 s with it on, three times each, with the governor off. At render scale 0.5 ambient occlusion adds 1.18 ms, and its passes alone about 1.0 ms. Chrome's GPU timer counts in steps of about 0.07 ms. Other helpers used the Mac during the runs, so single runs differed by up to 0.7 ms. WebGL2 has no GPU timer in Chrome; its frames kept the display's 120 Hz with ambient occlusion on.
+The figures are medians of 4 to 5 runs of the `ao` plan in Chrome 154 on a MacBook Pro M5 Max. The runs are `20261004-030442-ao` to `20261004-031836-ao`. Each page plays 2 s with ambient occlusion off and 2 s with it on, three times each, with the governor off. At render scale 0.5 ambient occlusion adds 1.18 ms, and its passes alone about 1.0 ms. Chrome's GPU timer counts in steps of about 0.07 ms. Other helpers used a Mac during the runs, so single runs differed by up to 0.7 ms. WebGL2 has no GPU timer in Chrome; its frames kept the display's 120 Hz with ambient occlusion on.
 
-The prepass's own cost grows with the scene's vertices: in S2 it made the GPU time per frame 0.12 ms longer on the Mac (D-43). The iPad's figures, which the rule asks for, follow.
+The prepass's own cost grows with the scene's vertices: in S2 it made the GPU time per frame 0.12 ms longer on a Mac (D-43). The iPad's figures, which the rule asks for, follow.
 
 The owner's iPad Pro 11 (2018, A12X, Safari 26.6.2) ran the `ao` plan over the local network, on main at f854dd72d (run `20261011-081430-ao`). Every page passed: 9 of 9. The iPad was on its charger, with Limit Frame Rate on, and the screen held 59 Hz before every page. The page drew a window of 1194 x 722 CSS pixels at a pixel ratio of 2. Each figure is the GPU time on WebGPU with ambient occlusion off and on, and the frame interval off and on.
 
@@ -265,11 +265,11 @@ The upsample has no pass of its own. The opaque pass reads the four half-size te
 | `GTAOPass`'s defaults (`ao-default`) | 0.036% | 0.036% | 0.040% |
 | A wider search, gathered toward the surface, and darker (`ao-wide`) | 0.659% | 0.659% | 0.608% |
 
-`bun run parity -- --scene ao-default,ao-wide --tier webgpu,compat,webgl2`, Chrome 154 on the Mac. Both sides draw without anti-aliasing, as the composer's targets have no MSAA. The defaults pass three.js's own limit of 0.1%. The wide search differs along the soft edges of the darkened areas. null3D rebuilds normals from the depth at half size, and three.js reads them from a normal pass at the whole size. The sanity comparison with three.js holds ambient occlusion to 1%. The `ao-*` image tests keep null3D's own references.
+`bun run parity -- --scene ao-default,ao-wide --tier webgpu,compat,webgl2`, Chrome 154 on a Mac. Both sides draw without anti-aliasing, as the composer's targets have no MSAA. The defaults pass three.js's own limit of 0.1%. The wide search differs along the soft edges of the darkened areas. null3D rebuilds normals from the depth at half size, and three.js reads them from a normal pass at the whole size. The sanity comparison with three.js holds ambient occlusion to 1%. The `ao-*` image tests keep null3D's own references.
 
 Each search sample keeps its own place on the screen and takes only the depth of the texel under it, as three.js does. A sample read at the center of the texel under it moves off the search's line on a flat floor. The floor then seems to hide itself, in grain and in bands.
 
-Reading the depth on every tier. Compatibility mode refuses `textureLoad` on WebGPU's depth texture types (the proposal's restriction 16). It also refuses a depth texture with a non-comparison sampler (restriction 20) and copies of multisampled textures (restriction 12). No restriction covers a depth format bound as a plain float texture (`unfilterable-float`). A probe page read a depth target of 1 sample and of 4 samples that way, with `textureLoad`. It ran in Chrome 154 on the Mac's GPU and on SwiftShader, in core WebGPU and in compatibility mode. Each read the depth that the pass wrote. Safari 26.6.2 and Firefox 157 on the Mac passed the same 8 cases; both give a core adapter when asked for compatibility mode. So every WebGPU path binds the depth as unfilterable floats. Compatibility mode needs no copy and no move away from MSAA. WebGL2 has no multisampled textures. Its backend keeps a copy of one sample of a multisampled depth target that a shader reads. It blits into the copy at the end of each render pass that stores the depth.
+Reading the depth on every tier. Compatibility mode refuses `textureLoad` on WebGPU's depth texture types (the proposal's restriction 16). It also refuses a depth texture with a non-comparison sampler (restriction 20) and copies of multisampled textures (restriction 12). No restriction covers a depth format bound as a plain float texture (`unfilterable-float`). A probe page read a depth target of 1 sample and of 4 samples that way, with `textureLoad`. It ran in Chrome 154 on a Mac's GPU and on SwiftShader, in core WebGPU and in compatibility mode. Each read the depth that the pass wrote. Safari 26.6.2 and Firefox 157 on a Mac passed the same 8 cases; both give a core adapter when asked for compatibility mode. So every WebGPU path binds the depth as unfilterable floats. Compatibility mode needs no copy and no move away from MSAA. WebGL2 has no multisampled textures. Its backend keeps a copy of one sample of a multisampled depth target that a shader reads. It blits into the copy at the end of each render pass that stores the depth.
 
 Where it stays off. Its targets are float: one 32-bit float and two of four 16-bit floats. On WebGL2 they need `EXT_color_buffer_float`, so ambient occlusion draws where the device check's 32-bit float target passes. Elsewhere it stays off, and development builds warn once. It needs no HDR color, so the 8-bit path draws it.
 
@@ -284,7 +284,7 @@ Its preset rows. The quality setting `aoScale` sets its targets' share of the re
    - The frame writes the settings only when an input changes, and finds the textures by name once per compile of the graph.
    - It meets the rules. It reads fewer texels than `UnrealBloomPass`'s steps at every canvas size of the presets, and the final pass reads one texture. A new render scale and the governor's step make no GPU object, and the glow keeps its size. On the Galaxy S25 and the Pixel 9, Low's chain costs less than three.js's steps at both render scales. On the Pixel 11 it costs 0.4 to 0.7 ms more, a known exception to the rule (the owner's ruling). The mapping reaches `UnrealBloomPass`'s and pmndrs's look within the sanity comparison, so the `three-compat` add-on needs no `UnrealBloomPass` halo.
 2. On the 8-bit path that serves only MSAA, turning bloom on moves the engine to HDR color with FXAA. It stays there for the rest of its life. One place decides both outputs, `effectsOutput` in `page/limits.ts`, so the start and the move agree. Where the device has no HDR target in any mode, bloom stays off, and development builds warn once. The docs name that case.
-3. Ambient occlusion darkens the ambient light in the opaque pass, as the plan drew it. That gives the better image. Occlusion measures how much of the light from around a point reaches it, so it belongs to the ambient light. Direct light and highlights stay bright in the shade, where `GTAOPass` darkens them too. The placement costs the depth prepass, which is close to nothing in the parity scene on the Mac. It draws on the 8-bit path with no HDR color. The method is GTAO at half size, with three.js's kernels and denoise: a horizon search whose authors built it to match ray-traced occlusion. It costs 46% of `GTAOPass`'s GPU time on the same scene. With `GTAOPass`'s defaults, 0.04% of the pixels differ, so the shade falls in the same places at the same strength. The upsample is the opaque pass's depth-weighted read of four texels, with no pass of its own. It has not been timed apart from the rest. The rule: the prepass takes at most 10% of the iPad's GPU time where ambient occlusion is on. On the owner's iPad it took 1.6% (0.19 ms of 12.13 ms at render scale 1), so the placement stays.
+3. Ambient occlusion darkens the ambient light in the opaque pass, as the plan drew it. That gives the better image. Occlusion measures how much of the light from around a point reaches it, so it belongs to the ambient light. Direct light and highlights stay bright in the shade, where `GTAOPass` darkens them too. The placement costs the depth prepass, which is close to nothing in the parity scene on a Mac. It draws on the 8-bit path with no HDR color. The method is GTAO at half size, with three.js's kernels and denoise: a horizon search whose authors built it to match ray-traced occlusion. It costs 46% of `GTAOPass`'s GPU time on the same scene. With `GTAOPass`'s defaults, 0.04% of the pixels differ, so the shade falls in the same places at the same strength. The upsample is the opaque pass's depth-weighted read of four texels, with no pass of its own. It has not been timed apart from the rest. The rule: the prepass takes at most 10% of the iPad's GPU time where ambient occlusion is on. On the owner's iPad it took 1.6% (0.19 ms of 12.13 ms at render scale 1), so the placement stays.
 
 ## How the move works
 
@@ -321,7 +321,7 @@ Its preset rows. The quality setting `aoScale` sets its targets' share of the re
 - Turning ambient occlusion on or off adds or removes the prepass and the steps. The frame holds the screen while the pipelines build, as bloom's move does.
 - Every opaque object must be in the prepass, or it has no depth for ambient occlusion. Custom materials and sprites draw their prepass depth with their own vertex shader on both paths ([D-43](D-43-webgl2-prepass.md#custom-materials-and-sprites)). The `ao-custom` image test checks a custom material whose vertex offset swells a sphere.
 - The horizon step rebuilds each surface's normal from the depth beside it, as three.js does. On each side it takes the neighbor whose depth continues the slope best. Reads clamp inside the steps' corner, so a neighbor outside the corner reads the edge texel's own depth. Its slope error would then be 0, and it would always win. At the right and bottom edges its position is the edge texel's own too. The scene pixel that a texel stands for clamps at the render size. The step between them is zero, and the normal is not a number. The image would show dark dots along its bottom row and right column. So a neighbor outside the corner never wins, and the edges take the inside neighbor, as the left and top edges do.
-- A reference cannot catch a fault that it holds, and those dots stay under the image tests' tolerance. They darken 14 to 48 edge pixels per image more than the pixel one in on the Mac's GPU, and 54 to 116 on SwiftShader. So `tests/image/ao-edges.spec.ts` measures that darkening against the scene without occlusion. It fails on every tier without the guard.
+- A reference cannot catch a fault that it holds, and those dots stay under the image tests' tolerance. They darken 14 to 48 edge pixels per image more than the pixel one in on a Mac's GPU, and 54 to 116 on SwiftShader. So `tests/image/ao-edges.spec.ts` measures that darkening against the scene without occlusion. It fails on every tier without the guard.
 - A custom effect that returns each pixel as it reads it must leave the occlusion's image as it was. The `ao-identity-effect` image test checks it on WebGPU and WebGL2, against `ao-wide`'s references. Compatibility mode leaves it out, since its first effect moves it from MSAA to FXAA.
 
 ## Consequences

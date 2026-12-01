@@ -31,7 +31,7 @@ sees, without the shadows flickering as it moves?
 
 ## Data
 
-Prototype S2 ran on the Mac in a parked Chrome 155 window. It drew the visual
+Prototype S2 ran on a Mac in a parked Chrome 155 window. It drew the visual
 page's shadow checks (`bench/lib/visual.ts`) for the benchmark scenes and a 15 m room, with the
 automatic distance and with a fixed one. A one-off script of the task's branch drove them. Its results are in
 [`bench/probes/shadow-distance/`](../../bench/probes/shadow-distance/), one file per page and GPU

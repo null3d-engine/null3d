@@ -16,7 +16,7 @@ The engine must run the preset that the check would choose, with the same settin
 
 ### What the check costs
 
-Before play, the check draws the first frames behind the loading screen, and every figure in this record measures that timing. For each preset it measures, it draws for 250 ms, then measures for 500 ms, so each preset costs at least 0.75 s. It draws up to 2 s more while textures upload. A lower preset adds the wait for its pipelines. In practice one preset took about 0.8 s on the MacBook Pro, in [D-11](D-11-frames-in-flight.md#the-preset-checks-thresholds-m1-g3) and in the table below. On the iPad it took about 1 s.
+Before play, the check draws the first frames behind the loading screen, and every figure in this record measures that timing. For each preset it measures, it draws for 250 ms, then measures for 500 ms, so each preset costs at least 0.75 s. It draws up to 2 s more while textures upload. A lower preset adds the wait for its pipelines. In practice one preset took about 0.8 s on a MacBook Pro, in [D-11](D-11-frames-in-flight.md#the-preset-checks-thresholds-m1-g3) and in the table below. On the iPad it took about 1 s.
 
 From [D-13](D-13-shader-variants.md)'s warm-up time runs, the time from `createEngine` until the first frame was on screen:
 
@@ -26,7 +26,7 @@ From [D-13](D-13-shader-variants.md)'s warm-up time runs, the time from `createE
 | iPad, Safari 26.6, WebGL2 | 1.0 to 2.2 s | the same; loads that lowered the preset once took 1.9 to 2.2 s |
 | S24+, Chrome 154, WebGL2 | 0.23 to 0.43 s | none: a phone starts at Low, which has no lighter preset |
 
-The startup benchmark ran on the MacBook Pro M5 Max, WebGPU. Chrome ran `bun run bench:startup --loads warm`. Safari ran the device runner's `startup` plan. "Ready" is when `createEngine` resolved, and "Frame done" when the GPU finished the first frame. Both measure from navigation start. The page's loading screen waits for the later of the two. Each figure is the median of 5 loads. A warm load repeats the address and the storage of an earlier load, as a repeat visit does. With `?check=fresh`, the engine measures again, as on a first visit.
+The startup benchmark ran on a MacBook Pro M5 Max, WebGPU. Chrome ran `bun run bench:startup --loads warm`. Safari ran the device runner's `startup` plan. "Ready" is when `createEngine` resolved, and "Frame done" when the GPU finished the first frame. Both measure from navigation start. The page's loading screen waits for the later of the two. Each figure is the median of 5 loads. A warm load repeats the address and the storage of an earlier load, as a repeat visit does. With `?check=fresh`, the engine measures again, as on a first visit.
 
 | Browser and thread mode | Ready, stored result | Ready, `?check=fresh` | Frame done, both |
 | --- | --- | --- | --- |
@@ -34,7 +34,7 @@ The startup benchmark ran on the MacBook Pro M5 Max, WebGPU. Chrome ran `bun run
 | Safari 26.6.2, pipelined | 28 ms | 831 ms | 63 to 64 ms |
 | Safari 26.6.2, the other four thread modes | 28 to 30 ms | 826 to 837 ms | 48 to 65 ms |
 
-So a repeat visit on the Mac shows its first view about 0.8 s sooner, in both browsers. The first frame itself does not move: the check runs after it. Safari's cold loads, which start with empty storage, still checked: Ready at 827 to 850 ms.
+So a repeat visit on a Mac shows its first view about 0.8 s sooner, in both browsers. The first frame itself does not move: the check runs after it. Safari's cold loads, which start with empty storage, still checked: Ready at 827 to 850 ms.
 
 The same `startup` plan on the 11-inch iPad Pro, Safari 26.6.2, WebGPU. The iPad was warm from 25 minutes of timing runs.
 

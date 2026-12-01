@@ -1,4 +1,4 @@
-// The Mac's name on the local network, which phones and tablets use to reach its dev server.
+// This computer's name on the local network, which phones and tablets use to reach its dev server.
 import { execFileSync } from 'node:child_process';
 import { hostname } from 'node:os';
 

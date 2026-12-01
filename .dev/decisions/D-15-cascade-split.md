@@ -12,7 +12,7 @@ A second question came with it: can another weighting of the shadow map's texels
 
 ## Rule
 
-The split must give finer texels to the middle distance, where a raised camera such as S4's sees the ground. At the feet of a camera at eye height, shadows may be at most twice as coarse as with a lean of 80%. It must not cost frame time on the Mac or the S24+.
+The split must give finer texels to the middle distance, where a raised camera such as S4's sees the ground. At the feet of a camera at eye height, shadows may be at most twice as coarse as with a lean of 80%. It must not cost frame time on a Mac or the S24+.
 
 ## Data
 
@@ -28,7 +28,7 @@ The light's defaults are 3 cascades of 2,048 texels on each side, over 200 m. Wi
 
 The last cascade always ends at the shadow distance, so its texels depend only on the distance and the map size.
 
-- S4's camera flies 42 m up and sees no ground nearer than about 40 m. At 80%, all its ground draws from the last cascade, with 23 cm texels. Its diagonal shadow edges then show steps on the iPad and on the Mac.
+- S4's camera flies 42 m up and sees no ground nearer than about 40 m. At 80%, all its ground draws from the last cascade, with 23 cm texels. Its diagonal shadow edges then show steps on the iPad and on a Mac.
 - At 65%, S4's ground from 40 to 57 m gets texels 3.5 times finer.
 - A camera at eye height (1.7 m up) sees the ground a few meters ahead. At 50%, its shadows are 2.4 times as coarse as at 80%, and they look soft and streaked. At 65% they are 1.7 times as coarse, and they look close to 80%.
 
@@ -36,7 +36,7 @@ three.js's cascaded shadow addon (`CSM`) splits with its "practical" mode at a l
 
 ### Cost
 
-- Chrome on the MacBook Pro's GPU, `bun run bench:run --compare` between the leans of 80% and 65%. At 65%, S4's nearest cascade pass takes 0.087 ms of GPU time, against 0.070 ms. That cascade reaches 24 m instead of 14 m, so it holds more casters. The frame's GPU time is 1.33 ms at both leans. S2 with 3 cascades changes in no GPU pass. CPU times stay within the noise.
+- Chrome on a MacBook Pro's GPU, `bun run bench:run --compare` between the leans of 80% and 65%. At 65%, S4's nearest cascade pass takes 0.087 ms of GPU time, against 0.070 ms. That cascade reaches 24 m instead of 14 m, so it holds more casters. The frame's GPU time is 1.33 ms at both leans. S2 with 3 cascades changes in no GPU pass. CPU times stay within the noise.
 - S4 on the Galaxy S24+ in Chrome on WebGL2, 5 runs of 30 seconds at 60 Hz, then the governor's run:
 
 | Measure | 80% | 65% |
@@ -51,7 +51,7 @@ WebGL2 on this phone has no GPU timer. The GPU delay stayed at one frame interva
 
 ### Parity with three.js
 
-The shadow scene of `bun run parity` lies closer to three.js at 65% than at 80%. Chrome on the Mac's GPU: 0.229%, 0.264% and 0.235% of the pixels differ on WebGPU, compatibility mode and WebGL2, against 0.313%, 0.351% and 0.317%. SwiftShader: 0.243%, 0.282% and 0.256%, against 0.326%, 0.363% and 0.331%. [Image tests](../image-tests.md#parity-with-threejs) gives the limit.
+The shadow scene of `bun run parity` lies closer to three.js at 65% than at 80%. Chrome on a Mac's GPU: 0.229%, 0.264% and 0.235% of the pixels differ on WebGPU, compatibility mode and WebGL2, against 0.313%, 0.351% and 0.317%. SwiftShader: 0.243%, 0.282% and 0.256%, against 0.326%, 0.363% and 0.331%. [Image tests](../image-tests.md#parity-with-threejs) gives the limit.
 
 ### The filter's weighting
 

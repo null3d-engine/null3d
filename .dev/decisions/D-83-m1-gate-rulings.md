@@ -16,10 +16,10 @@ The owner decides. [Releases](../releases.md#m1-exit-gate) says that every item 
 
 | Measure | Figure | Source |
 | --- | --- | --- |
-| S4's allocation on WebGL2, Chrome on the Mac | The governor's judge step allocates 4.1 bytes per frame against its budget of 4, and 4.6 at most. The cause is the float arrays that #318 put in the governor. #335 keeps the governor's times in 32-bit integers | [Releases](../releases.md#results-on-the-gate-commit-89a1d6295) |
+| S4's allocation on WebGL2, Chrome on a Mac | The governor's judge step allocates 4.1 bytes per frame against its budget of 4, and 4.6 at most. The cause is the float arrays that #318 put in the governor. #335 keeps the governor's times in 32-bit integers | [Releases](../releases.md#results-on-the-gate-commit-89a1d6295) |
 | The iPad's 30-minute soaks | 12 of 12 passed, with no GPU loss and no memory growth. But the frame rate fell to 14.8 fps on WebGPU and 32.2 fps with WebGL2, against 59.1 and 53.3 on 5309dba5. GPU time per frame stayed at 13 to 14 ms | [Releases](../releases.md#results-on-the-gate-commit-89a1d6295) |
 | The iPad's GPU time comparison, second round | Every leg ran below 30 fps, the older commit as slowly as the gate commit, so no leg counts | [Releases](../releases.md#results-on-the-gate-commit-89a1d6295) |
-| Firefox and Safari on the Mac | 825 of 831 passed in each. Firefox failed the room environment on WebGL2 and one GPU timing page. Safari failed two sprite pages, on a Safari 26 fault that hangs the GPU, and four engine start pages, because the screen locked. Those four passed again with the display awake | [Releases](../releases.md#results-on-the-gate-commit-89a1d6295) |
+| Firefox and Safari on a Mac | 825 of 831 passed in each. Firefox failed the room environment on WebGL2 and one GPU timing page. Safari failed two sprite pages, on a Safari 26 fault that hangs the GPU, and four engine start pages, because the screen locked. Those four passed again with the display awake | [Releases](../releases.md#results-on-the-gate-commit-89a1d6295) |
 | T-28 cold start, S24+, pipelined, median of 5 | 4,895 ms on 5309dba5. 4,439 to 4,489 ms on the cold-load fix with #306. 4,532 and 4,557 ms on the gate commit, in two runs. Warm 945 ms in both | [Releases](../releases.md#t-28-the-cores-download) |
 | The start's cost per KB | On Slow 4G, each KB taken off the start saves about 6.5 ms on the S24+ | [Releases](../releases.md#t-28-the-cores-download) |
 
@@ -44,10 +44,10 @@ The owner decides. [Releases](../releases.md#m1-exit-gate) says that every item 
 
 The items that run again on the gate commit:
 
-- S4's allocation on WebGL2, Chrome on the Mac.
+- S4's allocation on WebGL2, Chrome on a Mac.
 - The iPad's soak plan, on a cool iPad.
 - The iPad's GPU time comparison of S4 at Low against the older commit f46c0686, on a cool iPad.
-- Firefox and Safari on the Mac, after the fixes for their failures merge.
+- Firefox and Safari on a Mac, after the fixes for their failures merge.
 
 The coordinator chose the gate commit fdf14a28. It is the first main commit that holds #347, which keeps the refresh meter's frame tick free of allocation. Without #347, S4's allocation on WebGL2 fails. That commit also holds #335. Firefox and Safari run again on the main commit that holds the fixes for their failures, and their rows name that commit.
 

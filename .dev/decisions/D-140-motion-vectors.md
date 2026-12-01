@@ -125,7 +125,7 @@ Download size, after Brotli, measured with `bun run build:check-size` against ma
 - The motion shaders load on first use. Each file holds the motion builds beside the features that a page loads with. A page that never reads the motion never downloads them.
 - Loading the WebGPU motion pipelines on first use as well makes the start bigger, not smaller, so they stay in the start code.
 
-GPU time, measured in Chrome 155 on the Mac's M5 Max at 120 Hz, in a parked window:
+GPU time, measured in Chrome 155 on a Mac's M5 Max at 120 Hz, in a parked window:
 
 - The GPU check follows the rule of [D-109](D-109-gpu-time-guard.md) and passed. On S4 and S6, whose scenes read no motion, this build against main's merge base: S4 medium 3.98 to 4.04 ms, S6 medium 4.61 to 4.60 ms, S4 high 4.31 to 4.26 ms, S6 high 4.82 to 4.79 ms. Every page is within its rule's noise, so nothing reads the motion and the engine pays nothing.
 - The motion pass's own cost, from the cost page at render scales 1 and 0.5, with the effect off and then on: WebGPU 1.33 to 1.34 ms and 1.71 to 1.83 ms; compatibility mode 1.28 to 1.45 ms and 1.14 to 1.26 ms; WebGL2 2.70 to 4.53 ms and 2.77 to 4.14 ms. The WebGPU paths draw the moving objects once more in a pass with few bindings, so it stays under 0.2 ms. WebGL2 replays the camera's draws, which costs more.

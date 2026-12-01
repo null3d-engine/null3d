@@ -11,7 +11,7 @@ Summary: The helper agents run as Claude Code subagents or opencode sessions: on
 
 ## Rule
 
-Helpers must keep working when one model service fails, and nothing may restart a helper that the coordinator stopped. A cloud run must not wait on a person, and must not keep local runs from a slot while it barely loads the Mac.
+Helpers must keep working when one model service fails, and nothing may restart a helper that the coordinator stopped. A cloud run must not wait on a person, and must not keep local runs from a slot while it barely loads the computer.
 
 ## Data
 

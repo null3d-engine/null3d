@@ -10,7 +10,7 @@ The directional light's shadow map and the atlas of spot and point light tiles c
 
 ## Rule
 
-- Adopt 16-bit cascades when no shadow image test changes on any tier, on the Mac's GPU and on SwiftShader. The contact checks must stay within their limits. Memory alone justifies the change when the time is equal: Ultra saves 128 MiB.
+- Adopt 16-bit cascades when no shadow image test changes on any tier, on a Mac's GPU and on SwiftShader. The contact checks must stay within their limits. Memory alone justifies the change when the time is equal: Ultra saves 128 MiB.
 - Keep all bias in the shader. PlayCanvas finds hardware depth bias inconsistent across depth formats on WebGPU, and null3D's casters draw with none.
 - The tiles change only if their precision holds at the far end of a perspective view.
 
@@ -36,7 +36,7 @@ Memory of the cascades (layers x texels squared x bytes per texel):
 | Medium and High (3 x 2,048) | 48 MiB | 24 MiB |
 | Ultra (4 x 4,096) | 256 MiB | 128 MiB |
 
-Image tests with 16-bit cascades against the references of 32-bit cascades, for every test whose scene casts shadows. Chrome 154 drew them on the MacBook Pro M5 Max:
+Image tests with 16-bit cascades against the references of 32-bit cascades, for every test whose scene casts shadows. Chrome 154 drew them on a MacBook Pro M5 Max:
 
 | GPU set | Tests | Passed |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ Image tests with 16-bit cascades against the references of 32-bit cascades, for 
 
 With the depth snap and the blend between cascades of D-73, the filter matches 159 tests. All 159 pass on each GPU set against the same references.
 
-The contact checks of S4's sun, 16-bit against 32-bit cascades on the Mac's GPU (Chrome 154). All 24 shadow checks passed with 16-bit cascades, and all 16 contact checks with 32-bit ones. The gap is the mean light between a box's foot and its shadow, in pixels. The acne is the mean shadow on the lit tops of slabs that cast shadows, in percent. D-16 gives 0.020 and 0.077 pixels for the near and far gaps:
+The contact checks of S4's sun, 16-bit against 32-bit cascades on a Mac's GPU (Chrome 154). All 24 shadow checks passed with 16-bit cascades, and all 16 contact checks with 32-bit ones. The gap is the mean light between a box's foot and its shadow, in pixels. The acne is the mean shadow on the lit tops of slabs that cast shadows, in percent. D-16 gives 0.020 and 0.077 pixels for the near and far gaps:
 
 | View | Measure | WebGPU 16-bit | WebGPU 32-bit | WebGL2 16-bit | WebGL2 32-bit |
 | --- | --- | --- | --- | --- | --- |
@@ -67,7 +67,7 @@ The Automate S25 (Chrome 149) and Pixel 9 ran S4 on each page and its `-depth32`
 
 WebGL2 reports no GPU time, and its CPU time was the same. The contact gap is 0.025 to 0.028 px with 32-bit cascades and 0.030 to 0.032 px with 16-bit ones, under the limit of 0.06 px. On the S25, 219 of 230,400 pixels changed between the two stability frames. They lay from the nearest rows to the farthest. Most were partial values at edges, such as 235 to 255: single reads of the filter that flipped.
 
-The Mac timed commit cd216b832, without the depth snap. Chrome ran each page 5 times on the Mac's GPU, at 144 frames per second, with the load under 3.5. The records are `bench/results/20261005-174632-bench.json` (S4) and `bench/results/20261005-175841-bench.json` (S2):
+A Mac timed commit cd216b832, without the depth snap. Chrome ran each page 5 times on a Mac's GPU, at 144 frames per second, with the load under 3.5. The records are `bench/results/20261005-174632-bench.json` (S4) and `bench/results/20261005-175841-bench.json` (S2):
 
 | Scene and path | Main thread, 16-bit | 32-bit | GPU, 16-bit | 32-bit |
 | --- | --- | --- | --- | --- |
@@ -76,7 +76,7 @@ The Mac timed commit cd216b832, without the depth snap. Chrome ran each page 5 t
 | S2 with 3 cascades, WebGPU | 0.13 ms | 0.16 ms | 0.61 ms | 0.61 ms |
 | S2 with 3 cascades, WebGL2 | 0.30 ms | 0.34 ms | none | none |
 
-The Mac's GPU shows the same failure without the depth snap, and passes with it. The table gives the share of pixels whose shadow changed between frames in each benchmark scene's stability check. The limit is 0.05%. Chrome 154 ran them:
+A Mac's GPU shows the same failure without the depth snap, and passes with it. The table gives the share of pixels whose shadow changed between frames in each benchmark scene's stability check. The limit is 0.05%. Chrome 154 ran them:
 
 | Scene and path | 16-bit, no snap | 16-bit, snap | 32-bit, no snap |
 | --- | --- | --- | --- |
@@ -111,7 +111,7 @@ How the data was produced: `bun run test:images -g "shadow|depth-bias|debug-view
 
 - The cascades store `depth16unorm` on WebGPU and `DEPTH_COMPONENT16` on WebGL2, on every preset. The tiles stay `depth32float`.
 - In each cascade, the receiver's bias toward the light is at least 1.5 steps of stored depth, in meters, before the one-texel cap. The receiver plane's margin is at least 1.5 steps of depth. The shader gets the step in the shadow uniform's spare `kernel.w` and the depth per meter from the cascade's matrix, so the block keeps its size. Both lookups of a receiver in the band between two cascades take each cascade's own floor. A step of 1.5 covers the half step of rounding on each side with room to spare. In S4's last cascade the floor is 21.6 mm. The one-texel cap there is 23 cm, so the cap never cuts the floor.
-- Each cascade's box snaps along the light to whole 16-bit steps, as it snaps across the light to whole texels. Without the snap, the steps slide with the camera, and S4's stability check fails on the Automate S25 and Pixel 9. With it, both phones pass. The Mac's stability table under Data gives the figures with the snap.
+- Each cascade's box snaps along the light to whole 16-bit steps, as it snaps across the light to whole texels. Without the snap, the steps slide with the camera, and S4's stability check fails on the Automate S25 and Pixel 9. With it, both phones pass. A Mac's stability table under Data gives the figures with the snap.
 - `?shadowdepth=32` keeps 32-bit cascades, and the `-depth32` bench pages use it, so a device can time the two in one session.
 - WebGPU reads the cascades with `textureGather` through a plain sampler, not with the comparison sampler. So the Adreno comparison fault of decision 28 touches only the tiles there, and the format change does not widen it. WebGL2 reads the cascades through the comparison sampler.
 

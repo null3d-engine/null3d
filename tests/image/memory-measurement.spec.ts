@@ -12,7 +12,7 @@ const JOB_STARTED = /null3d-job-\d+: started/g;
 
 /**
  * The longest a measurement may take. Without the eager flag, Chrome answers at its next garbage
- * collection, which takes up to 17 s on the Mac. A job worker that never runs the task holds the
+ * collection, which takes up to 17 s on a Mac. A job worker that never runs the task holds the
  * answer back for about a minute.
  */
 const MEASURE_LIMIT_MS = 30_000;

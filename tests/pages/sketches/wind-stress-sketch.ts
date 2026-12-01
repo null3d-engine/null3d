@@ -51,7 +51,7 @@ export default defineSketch((ctx: SketchContext) => {
 	const wind = createWind(ctx, { camera, box: 96 });
 
 	// The device's instance limit counts the scene's own objects too, so the load keeps room for
-	// them. A phone with WebGPU's default limits therefore takes a smaller load than the Mac.
+	// them. A phone with WebGPU's default limits therefore takes a smaller load than a Mac.
 	const CARDS = Math.max(1, Math.min(REQUESTED, ctx.engine.capabilities.maxInstances - 2048));
 
 	scene.createMesh({

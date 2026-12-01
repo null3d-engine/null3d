@@ -30,7 +30,7 @@ How does the engine hold the GPU memory of textures under each preset's budget f
 
 In the frame that holds an old array and its new one, `textures.memoryBytes` counts both, until the next frame's list destroys the old one.
 
-**What drops in the test page.** The image test `texture-budget` loads two 512 x 512 PNG textures and a 64 x 64 one, then sets a budget of 1 MiB. On all three GPU paths and in all five thread modes, on Chrome on the Mac's GPU and on SwiftShader:
+**What drops in the test page.** The image test `texture-budget` loads two 512 x 512 PNG textures and a 64 x 64 one, then sets a budget of 1 MiB. On all three GPU paths and in all five thread modes, on Chrome on a Mac's GPU and on SwiftShader:
 
 - Both large textures dropped one level, from 1,398,100 bytes each to 349,524. The memory fell from 5.4 MiB to under 1 MiB, and the small texture kept its levels.
 - Raised to 64 MiB, the budget gave both levels back from the PNG file, and the textures took 1,398,100 bytes each again.

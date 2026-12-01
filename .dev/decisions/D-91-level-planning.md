@@ -19,7 +19,7 @@ Prototype A3:
 
 ## Data
 
-All runs were on the owner's Mac, with images from Chrome 155 on the Mac's GPU. The models are the four Kenney city kits of the sample content (213 models) and the KayKit Knight.
+All runs were on a Mac, with images from Chrome 155 on a Mac's GPU. The models are the four Kenney city kits of the sample content (213 models) and the KayKit Knight.
 
 ### Which models get levels
 
@@ -70,7 +70,7 @@ S5's image test with the Knight at `simplify: 0.5, simplifyError: 0.05` changed 
 
 ### Merging copies
 
-Over the 214 models, merging joined 26 materials. In the Knight, it joined two equal sword meshes and their 3 accessors. In the tool's test scene, the stand and the posts share 4 accessors. S5's image test and the test scene's image tests pass with the merged files, on the Mac's GPU and on SwiftShader. Their references come from the files without merging.
+Over the 214 models, merging joined 26 materials. In the Knight, it joined two equal sword meshes and their 3 accessors. In the tool's test scene, the stand and the posts share 4 accessors. S5's image test and the test scene's image tests pass with the merged files, on a Mac's GPU and on SwiftShader. Their references come from the files without merging.
 
 How the data was produced: scripts beside the branch ran the tool's steps on each model (`count.mjs`, `variants.mjs`). A page drew each model at a distance in Chrome (`proto-a3-images.ts`), through the shared run slots. A script that ran the merge, `--simplify` and reorder steps gave the Knight's sizes. S5's images came from `bun run test:images -g " s5 on"`, with the Vite plugin's `assets` option set.
 
@@ -123,7 +123,7 @@ takes 15 levels, gives [D-137](D-137-lod-groups.md#how-many-levels-a-mesh-takes)
 
 How the data was produced: `bun packages/cli/bin/null3d.js assets optimize` with `--lod` on the
 desert benchmark's raw props file, through `bench/meshlets/build.ts` of the comparison's checkout,
-on the owner's Mac with no other run beside it. A script read each node's `MSFT_lod` levels and
+on a Mac with no other run beside it. A script read each node's `MSFT_lod` levels and
 `NULL3D_lod_error` from the written file. A unit test in `levels.test.ts` halves a closed sphere of
 32,512 triangles past seven levels down to the floor, with each error at least 1.5 times the one
 above.

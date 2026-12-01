@@ -31,7 +31,7 @@ With a frame reader that does not wait for the engine's first frame:
 
 | Case | The engine's first frame | The test's first read |
 | --- | --- | --- |
-| Chrome on this Mac's real GPU | drawn before the controls appear: the loading overlay was already gone when the HUD showed, a second after the load | the night town, at a mean brightness of 8.04 of 255 against 6.68 in its reference |
+| Chrome on a Mac's real GPU | drawn before the controls appear: the loading overlay was already gone when the HUD showed, a second after the load | the night town, at a mean brightness of 8.04 of 255 against 6.68 in its reference |
 | Chromium on SwiftShader | not drawn | `engine.capture()` fails with E1414, "the frame's pipelines were still building after 30 s", in three runs of three |
 
 The mechanism sits in the code as well as in the figures. The sketch posts the controls at the end of
@@ -45,7 +45,7 @@ is turned on again stayed at a mean of 5.288 of 255, where the check asks for le
 the engine nor the reader is at fault. The frame the check compared with was read while the scene
 was still settling.
 
-Measured on the Mac's software renderer at 400 x 300, with a probe that read the canvas every second
+Measured on a Mac's software renderer at 400 x 300, with a probe that read the canvas every second
 and kept a reference frame of its own:
 
 | What is measured | From the frame read after the settle | From a frame read 40 seconds later |

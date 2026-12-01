@@ -232,7 +232,7 @@ describe('checkSubject', () => {
 
 	it('lets chips, phones, formats, error codes and scenes through', () => {
 		for (const subject of [
-			'perf(engine): win back time on the MacBook Pro M5 Max and the Apple M4',
+			'perf(engine): win back time on a MacBook Pro M5 Max and the Apple M4',
 			'fix(engine): read every L1 coefficient',
 			'docs(dev): record the Tab A9+ and the M32 runs',
 			'feat(engine): load KTX2 files, and report E1405',

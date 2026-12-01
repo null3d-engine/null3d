@@ -10,7 +10,7 @@ The engine and its add-ons make data from their inputs at load: transcoded textu
 
 ## Rule
 
-- Measure first, because no capacity research existed. Use the Mac's Chrome, Safari and Firefox, and the four test devices. Record the storage allowance, and whether persistent storage is granted. Record write and read times at 1, 10 and 100 MiB for each store, from a worker.
+- Measure first, because no capacity research existed. Use a Mac's Chrome, Safari and Firefox, and the four test devices. Record the storage allowance, and whether persistent storage is granted. Record write and read times at 1, 10 and 100 MiB for each store, from a worker.
 - The store that reads fastest on most of those browsers wins, as a repeat visit waits for reads. Writes must not block the thread that runs the sketch.
 - The budget is a share of the browser's own estimate, not a fixed number.
 - The cache of transcoded textures moves onto it with no loss of D-24's figures. On the texture cache page, a repeat visit with the cache is ready no later than with D-24's cache.
@@ -32,7 +32,7 @@ The engine and its add-ons make data from their inputs at load: transcoded textu
 | Galaxy S25, Chrome 152 | 10.0 GiB | refused | no |
 | Galaxy Tab A9 Plus, Chrome 152 | 10.0 GiB | refused | no |
 
-The published limits give the context (MDN, "Storage quotas and eviction criteria"). Chromium and Safari allow an origin about 60% of the disk. Firefox allows 10% of the disk or 10 GiB while storage is best-effort. Chrome reports 10 GiB on the Mac, whose disk has about 2 TB free, and on both Android devices. No browser granted persistent storage to a page without a bookmark or an install, and Firefox answers the request with a prompt. Safari deletes the storage that a site's scripts wrote after seven days of browser use without a visit. A Home Screen web app keeps it. Under storage pressure, every browser deletes whole origins, the least recently used first, unless they are persistent.
+The published limits give the context (MDN, "Storage quotas and eviction criteria"). Chromium and Safari allow an origin about 60% of the disk. Firefox allows 10% of the disk or 10 GiB while storage is best-effort. Chrome reports 10 GiB on a Mac, whose disk has about 2 TB free, and on both Android devices. No browser granted persistent storage to a page without a bookmark or an install, and Firefox answers the request with a prompt. Safari deletes the storage that a site's scripts wrote after seven days of browser use without a visit. A Home Screen web app keeps it. Under storage pressure, every browser deletes whole origins, the least recently used first, unless they are persistent.
 
 ### How fast each store is
 
@@ -94,7 +94,7 @@ Two facts about the file system came from a probe page in Chrome 156 and Firefox
 
 D-24's texture cache page loads the city scene's 120 KTX2 textures at once. It reports three times. Ready runs from navigation until every texture is on the GPU. Textures runs from the engine's start to then, and loads covers the sketch's loads. The old cache is D-24's Cache Storage at `f088a473`, and the new one is this record's.
 
-Chrome 156 on the Mac's GPU, headless, from the production build that `vite preview` served. Each first visit used a new profile with `?clear&fresh`, and each repeat visit one kept profile per build. The builds and the switch took turns in each of 5 rounds. Medians, in milliseconds:
+Chrome 156 on a Mac's GPU, headless, from the production build that `vite preview` served. Each first visit used a new profile with `?clear&fresh`, and each repeat visit one kept profile per build. The builds and the switch took turns in each of 5 rounds. Medians, in milliseconds:
 
 | Visit | Cache | Ready, old | Ready, new | Textures, old | Textures, new | Loads, old | Loads, new |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -103,7 +103,7 @@ Chrome 156 on the Mac's GPU, headless, from the production build that `vite prev
 | Repeat | off | 3,212 | 2,989 | 1,511 | 1,504 | 1,317 | 1,326 |
 | Repeat | on | 2,218 | 1,934 | 543 | 534 | 360 | 361 |
 
-Safari 26.6.2 on the Mac, through the device runner's `texture-cache` plan with 3 runs, once for each build. Medians, in milliseconds:
+Safari 26.6.2 on a Mac, through the device runner's `texture-cache` plan with 3 runs, once for each build. Medians, in milliseconds:
 
 | Visit | Cache | Ready, old | Ready, new | Textures, old | Textures, new | Loads, old | Loads, new |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -116,7 +116,7 @@ With the new cache, a repeat visit was ready 35% sooner than with the cache off 
 
 The new cache also passed both visits of the KTX2 test files in Playwright's Firefox 155 and WebKit. It passed in the single-threaded build and with the sketch on the page's thread too, where it reads without sync handles.
 
-How the data was produced: the storage speed page, `tests/pages/storage-speed.html`, runs its stores from a worker in a profile that holds no data. The page ran on `f088a473`. The four devices ran the device runner's `storage-speed` plan on BrowserStack Automate, with the dev server on the Mac behind the tunnel. The command was `NULL3D_PORT=6351 bun run devices:cloud --only bsiphone17-safari,bsipadpro13-safari,bsgalaxys25-chrome,bsgalaxytaba9plus-chrome --plan storage-speed` (runs 20261103-112517-storage-speed and 20261103-112809-storage-speed). The Mac's Safari ran `bun tests/real-browsers.ts --plan storage-speed Safari` (run 20261103-112151-storage-speed). Firefox did not open the runner page there. So Playwright's own Firefox 155 loaded the page, headless, with a profile of its own, and so did the Mac's installed Chrome. The texture cache page's Safari runs were 20261103-120146-texture-cache with the new cache and a copy of the checkout at `f088a473` with the old one. The Mac ran other work beside every run, at a load average of 40 to 61.
+How the data was produced: the storage speed page, `tests/pages/storage-speed.html`, runs its stores from a worker in a profile that holds no data. The page ran on `f088a473`. The four devices ran the device runner's `storage-speed` plan on BrowserStack Automate, with the dev server on a Mac behind the tunnel. The command was `NULL3D_PORT=6351 bun run devices:cloud --only bsiphone17-safari,bsipadpro13-safari,bsgalaxys25-chrome,bsgalaxytaba9plus-chrome --plan storage-speed` (runs 20261103-112517-storage-speed and 20261103-112809-storage-speed). A Mac's Safari ran `bun tests/real-browsers.ts --plan storage-speed Safari` (run 20261103-112151-storage-speed). Firefox did not open the runner page there. So Playwright's own Firefox 155 loaded the page, headless, with a profile of its own, and so did a Mac's installed Chrome. The texture cache page's Safari runs were 20261103-120146-texture-cache with the new cache and a copy of the checkout at `f088a473` with the old one. A Mac ran other work beside every run, at a load average of 40 to 61.
 
 ## Look
 
@@ -130,7 +130,7 @@ The origin private file system, one file per entry, wins.
 - Writes go through the file's writable stream. Its writes run off the thread, while a sync handle's write blocks it: 1,594 ms for the batch on the Tab A9 Plus. The stream replaces the file only when it closes, so a reader never sees half an entry. A browser without the writable stream writes through a sync handle in a worker. Writes start after the call that asks for them, four at a time, and at most 128 MiB wait in memory, as in D-24.
 - On the main thread, as in the single-threaded build or with `sketchThread: 'main'`, no sync handle exists. There the cache reads each file whole through `getFile()`, the "async calls" rows. It reads the batch more slowly than Cache Storage on the Apple devices, which is the cost of one store for every thread.
 - Each entry's file starts with a header: a mark, the hour of its last use, its length, a check and its key. A read misses when the key, the length or the check differs. The check hashes the length and 1,024 bytes at even places. A hash of every byte would cost more than the read. On the iPad Pro 13 it takes 117 ms for 100 MiB, which the cache reads in 8 ms.
-- The budget is a tenth of the allowance that `navigator.storage.estimate()` reports. All namespaces share it. That is 1 GiB in Chrome and Firefox, 3.8 GiB on the iPhone and the iPad, and 7.7 GiB in Safari on the Mac. When the writes end, the cache compares what the origin uses with the budget. Past it, the cache deletes the entries used longest ago until the rest fit. The origin's figure holds the cache, so a figure under the budget needs no list of the entries. A hit writes the entry's hour again once it is a day old, so an entry in use stays.
+- The budget is a tenth of the allowance that `navigator.storage.estimate()` reports. All namespaces share it. That is 1 GiB in Chrome and Firefox, 3.8 GiB on the iPhone and the iPad, and 7.7 GiB in Safari on a Mac. When the writes end, the cache compares what the origin uses with the budget. Past it, the cache deletes the entries used longest ago until the rest fit. The origin's figure holds the cache, so a figure under the budget needs no list of the entries. A hit writes the entry's hour again once it is a day old, so an entry in use stays.
 - Opening the storage has a time limit of 2 s. The slowest open measured took 85 ms, on the Tab A9 Plus. Past the limit, the thread works without the cache for the visit.
 - The engine never asks for persistent storage. No browser granted it, and Firefox asks the person with a prompt, which a page should decide to show.
 - A namespace is a producer's name and the version of what it makes. Registering a version deletes the entries of the name's other versions. A new layout of the entries deletes the folder of the old one. The first open deletes D-24's caches in Cache Storage, whose names start with `null3d-ktx2-`.

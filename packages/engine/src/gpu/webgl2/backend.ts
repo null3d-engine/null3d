@@ -9,7 +9,7 @@
 // values, which may land in a texture that the GPU still reads for an earlier frame, go through a
 // pixel unpack buffer, so the GPU copies them in order with its other work. A direct write there
 // makes Safari wait until the GPU has finished every frame that reads the texture. Color textures
-// keep direct writes: through an unpack buffer, Chrome on the Mac stored sRGB texels brighter.
+// keep direct writes: through an unpack buffer, Chrome on a Mac stored sRGB texels brighter.
 //
 // GL counts rows from the bottom, and the engine keeps GL's row order in what a render pass draws.
 // The backend flips viewport and scissor rectangles, which the draw list gives from the top, so each

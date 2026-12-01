@@ -342,7 +342,7 @@ The listed files download beside the engine's own shaders, so the start waits on
 <details>
 <summary>Technical details: what a preload list builds before the first frame</summary>
 
-Their shaders compile before the first frame, as far as the files alone allow. On the Mac, a list of three features added about 70 ms to the start. On WebGL2 the feature's first objects then draw at once. On WebGPU a new object's pipeline still needs the scene's targets and its material's state, so it can take a frame to build. Skinned meshes wait for their pipelines in the same way: which ones they need depends on their materials.
+Their shaders compile before the first frame, as far as the files alone allow. On a Mac, a list of three features added about 70 ms to the start. On WebGL2 the feature's first objects then draw at once. On WebGPU a new object's pipeline still needs the scene's targets and its material's state, so it can take a frame to build. Skinned meshes wait for their pipelines in the same way: which ones they need depends on their materials.
 
 </details>
 

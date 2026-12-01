@@ -402,7 +402,7 @@ describe('cargoTargetBase', () => {
 
 describe('sizeCheckLock', () => {
 	it('gives two checkouts two lock files, each inside its own target folder', () => {
-		// A lock in the shared cache root serialised the whole machine: every size check on the Mac
+		// A lock in the shared cache root serialised the whole machine: every size check on a Mac
 		// waited on one file, and a size check holds it across its base build.
 		expect(sizeCheckLock('/work/one')).toBe('/work/one/target/build.lock');
 		expect(sizeCheckLock('/work/two')).not.toBe(sizeCheckLock('/work/one'));

@@ -55,11 +55,11 @@ On tablets and phones, the restart pages ran without the pool (d6292d4b5) and wi
 | BrowserStack's iPad (10th generation), Safari 27.0 | 8 of 8 and 3 of 3; one memory per start | 8 of 8 and 3 of 3; 1 memory for each threaded page |
 | BrowserStack's Galaxy S25, Chrome 149 and 152 | 8 of 8 and 3 of 3; one memory per start | 8 of 8 (run 20261007-161109-checks) and 3 of 3; 1 memory for each threaded page, apart from one run with the sketch on the page, where 6 of 50 stops waited out the 2 s limit and the starts made 7 |
 
-On this Mac, Safari refuses no memory without the pool either. That holds in a clean page, with the address space full, and with the room counted after each start. The refusals of D-92 and D-94 come on CI's slower Mac. So the local gain is fewer memories, and faster starts when the address space is full. The pool removes the request that CI's Safari refuses.
+On a Mac, Safari refuses no memory without the pool either. That holds in a clean page, with the address space full, and with the room counted after each start. The refusals of D-92 and D-94 come on CI's slower Mac. So the local gain is fewer memories, and faster starts when the address space is full. The pool removes the request that CI's Safari refuses.
 
 The restart, failure and engine pages of the checks plan, 53 items, passed in Safari with the pool, twice. The restart pages made 1 memory each in 43 starts. In both runs of the 53, `canvas-kept-restarts-low-latency` found the room at 7 or 8 of 10 after its starts, which is a note. Without the pool, the same 53 pages gave the same note, at 7 of 10. Six runs of the kept-canvas pages on their own found the room at 10 of 10.
 
-How the data was produced: `bun tests/real-browsers.ts --only restarts-pipelined,... --switches 'cycles=50&room=off' Safari`, with `&sketch=heap` or `&ballast=on`. Each pair of runs, without and with the pool, ran back to back, with the Mac's load at 7 to 10. The clearing times come from a small page that fills a shared memory of each size and times `memory.fill` and a typed array's `fill`.
+How the data was produced: `bun tests/real-browsers.ts --only restarts-pipelined,... --switches 'cycles=50&room=off' Safari`, with `&sketch=heap` or `&ballast=on`. Each pair of runs, without and with the pool, ran back to back, with a Mac's load at 7 to 10. The clearing times come from a small page that fills a shared memory of each size and times `memory.fill` and a typed array's `fill`.
 
 ## Decision
 

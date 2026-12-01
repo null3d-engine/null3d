@@ -158,7 +158,7 @@ describe('TurnGuard', () => {
 	it('names the browser, the device and the next step for each kind of runner', () => {
 		const only = ['a', 'b'];
 		expect(memoryResetText('mac-safari', { kind: 'mac', app: 'Safari' }, only)).toBe(
-			'Quit and reopen Safari on this Mac, then run again with --only a,b',
+			'Quit and reopen Safari on this computer, then run again with --only a,b',
 		);
 		expect(
 			memoryResetText('sm-s926b-chrome-beta', { kind: 'android', browser: 'chrome-beta' }, only),

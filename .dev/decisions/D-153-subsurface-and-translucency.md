@@ -11,7 +11,7 @@ The showcase scenes need sunlit leaves, grass and flowers in Creek, and soldiers
 ## Rule
 
 - The intent of glTF's `KHR_materials_diffuse_transmission` ([D-52](D-52-intent-parity.md)). Files that use it look as the Khronos sample renderer draws them.
-- One look on all three GPU paths, with image references on the Mac's GPU and on SwiftShader.
+- One look on all three GPU paths, with image references on a Mac's GPU and on SwiftShader.
 - Zero cost while no material uses it: no shader download, no row read and no binding.
 - No new texture binding in the main pass. WebGPU's maps build reads 15 of its 16 textures already, and WebGL2's 13 of 16.
 - No allocation per frame ([AGENTS.md](../../AGENTS.md#hard-rules), hard rule 1).
@@ -96,23 +96,23 @@ The `subsurface` demo shows wax, jade and soap by candlelight. These choices kee
 
 ## Data
 
-**Checks of the look.** `tests/image/translucency.spec.ts` measures the `translucency` test's image on all three tiers, on the Mac's GPU and on SwiftShader. Four panels with the low sun behind them let 0, 1/3, 2/3 and all of their diffuse light through. Each panel must show more light than the one before, by 0.03 of full brightness, and the last 0.2 more than the first. The box's shadow on the last panel's back must show through at most 0.6 of the lit part's brightness. The lamp behind the second panel must make its lower half redder by 0.1. The thick red volume and the striped maps change the last panel as they should. Both runs pass on every tier.
+**Checks of the look.** `tests/image/translucency.spec.ts` measures the `translucency` test's image on all three tiers, on a Mac's GPU and on SwiftShader. Four panels with the low sun behind them let 0, 1/3, 2/3 and all of their diffuse light through. Each panel must show more light than the one before, by 0.03 of full brightness, and the last 0.2 more than the first. The box's shadow on the last panel's back must show through at most 0.6 of the lit part's brightness. The lamp behind the second panel must make its lower half redder by 0.1. The thick red volume and the striped maps change the last panel as they should. Both runs pass on every tier.
 
 The checks pass with the current shading: the `translucency`, `translucency-volume` and `translucency-maps` checks of part A, and the two part B checks. The part B checks measure the blur: skin light spreads into the box's shadow and turns redder there, the lit skin keeps its level, a box in front takes no blur, and a base color map's stripes soften.
 
 **References.** The ten part A and part B tests hold references in both sets, drawn with the current lit shading after the look checks passed.
 
-**Image tests.** Five tests have references in both sets: `translucency`, `translucency-maps`, `translucency-volume`, `translucency-leaves` and the demo's. `translucency-custom` draws the panels with a custom material and matches the first test's references. With the feature, the whole manifest of 961 tests passes on the Mac's GPU and on SwiftShader, so no other image changes. On SwiftShader, with six tests at once, the first use of the new shaders can take more than 30 s (four of eighteen runs), so the tests have 60 s.
+**Image tests.** Five tests have references in both sets: `translucency`, `translucency-maps`, `translucency-volume`, `translucency-leaves` and the demo's. `translucency-custom` draws the panels with a custom material and matches the first test's references. With the feature, the whole manifest of 961 tests passes on a Mac's GPU and on SwiftShader, so no other image changes. On SwiftShader, with six tests at once, the first use of the new shaders can take more than 30 s (four of eighteen runs), so the tests have 60 s.
 
 **First use.** The page of the `translucency` test downloads one shader file that loads on first use, the `translucency` file, on WebGPU and on WebGL2. A leaf card with alpha to coverage builds with the bits of two first-use features. Those builds go into the file of both, so the coverage and hash files keep their sizes.
 
-**Allocation.** `bun run bench:allocation --translucency` on the Mac's GPU: S1's 100,000 boxes let half their diffuse light through. Both paths pass. On WebGPU the sketch worker allocated 219.1 bytes per frame and the render worker 556.4. On WebGL2 they allocated 212.3 and 165.6.
+**Allocation.** `bun run bench:allocation --translucency` on a Mac's GPU: S1's 100,000 boxes let half their diffuse light through. Both paths pass. On WebGPU the sketch worker allocated 219.1 bytes per frame and the render worker 556.4. On WebGL2 they allocated 212.3 and 165.6.
 
 **Size.** `bun run build:check-size` against main at `ec8f5cca7`, after Brotli. The feature takes the pipelined start from 133.0 to 133.4 KB on WebGPU, and from 130.2 to 130.5 KB on WebGL2, of 140 KB. The material options and their checks make most of it. The glTF worker grows by 1.7%, since it reads one more extension. The WebAssembly files keep their sizes. The twelve new shader files of the `translucency` feature take 24,530 to 29,589 bytes, under their 32 KB limit, and 1,428 KB at most before compression, under 1,536 KB. They load only with the first material that lets light through to its other side. The other shader files grow by at most 0.4%: the material row's field shows in every build's declaration of the row.
 
 ### Part B, the skin blur
 
-**The blur's own checks.** `tests/image/subsurface.spec.ts` measures the blur against the plain panel beside it, on every tier of both sets. Both of its checks pass on the Mac's GPU and on SwiftShader. The box's shadow on the skin lifts by more than 0.01 of full brightness and turns redder by more than 0.02, while the lit skin away from the shadow stays within 0.03 of the plain panel. With no taps the two panels draw alike within 0.01. A box in front of the skin takes no blur. A base color map's stripes soften to less than 0.8 of their sharp edge energy, and half the render scale blurs the same way.
+**The blur's own checks.** `tests/image/subsurface.spec.ts` measures the blur against the plain panel beside it, on every tier of both sets. Both of its checks pass on a Mac's GPU and on SwiftShader. The box's shadow on the skin lifts by more than 0.01 of full brightness and turns redder by more than 0.02, while the lit skin away from the shadow stays within 0.03 of the plain panel. With no taps the two panels draw alike within 0.01. A box in front of the skin takes no blur. A base color map's stripes soften to less than 0.8 of their sharp edge energy, and half the render scale blurs the same way.
 
 **Image tests.** Five tests cover the blur: `subsurface`, `subsurface-off`, `subsurface-maps`, `subsurface-scale-50` and `demo-subsurface`. Their references, in both sets, were drawn after the checks above passed.
 
@@ -120,11 +120,11 @@ The checks pass with the current shading: the `translucency`, `translucency-volu
 
 **First use.** The builds of the blur are the `subsurface` set of the shader manifest: the skin pass's standard material with and without maps, and the blur's two steps. A page downloads them with its first material that gives `subsurfaceRadius`. Their files take 14,075 to 33,549 bytes after Brotli, under the 49 KB limit for a first-use shader file.
 
-**Allocation.** `bun run bench:allocation --subsurface` and `--translucency` on the Mac's GPU, both paths: every run passes. With the blur on S1's 64 scattered spheres, the sketch worker allocated 215.4 bytes per frame on WebGPU and the render worker 564.4; on WebGL2 they allocated 208.6 and 176.2. With S1's boxes letting half their light through, they allocated 224.7 and 487.7 on WebGPU, and 220.4 and 166.1 on WebGL2. The figures for the blur differ from part A's because the two switches add different objects.
+**Allocation.** `bun run bench:allocation --subsurface` and `--translucency` on a Mac's GPU, both paths: every run passes. With the blur on S1's 64 scattered spheres, the sketch worker allocated 215.4 bytes per frame on WebGPU and the render worker 564.4; on WebGL2 they allocated 208.6 and 176.2. With S1's boxes letting half their light through, they allocated 224.7 and 487.7 on WebGPU, and 220.4 and 166.1 on WebGL2. The figures for the blur differ from part A's because the two switches add different objects.
 
 **The builds.** With the translucency bit and the blur's templates, the shader manifest has 21,907 GLSL and 8,668 WGSL builds, against 14,994 and 6,170 without them.
 
-**GPU check.** `bun run bench:gpu-check --measure` on the Mac's GPU, over `a616befb6..2e93cbf5b`. The tool did not judge the run, because the benchmark pages changed between the two commits: the feature adds the `--subsurface` and `--translucency` switches to them. Its line reads: `GPU-Checked: a616befb6..2e93cbf5b not judged: s4 medium 4.08 to 4.09 ms (-0.0%); s6 medium 5.25 to 4.93 ms (-5.6%); s4 high 4.84 to 3.74 ms (-14.3%); s6 high 7.17 to 10.30 ms (+43.7%); the benchmark pages changed between the commits`. Both builds drew the same quality steps in every run.
+**GPU check.** `bun run bench:gpu-check --measure` on a Mac's GPU, over `a616befb6..2e93cbf5b`. The tool did not judge the run, because the benchmark pages changed between the two commits: the feature adds the `--subsurface` and `--translucency` switches to them. Its line reads: `GPU-Checked: a616befb6..2e93cbf5b not judged: s4 medium 4.08 to 4.09 ms (-0.0%); s6 medium 5.25 to 4.93 ms (-5.6%); s4 high 4.84 to 3.74 ms (-14.3%); s6 high 7.17 to 10.30 ms (+43.7%); the benchmark pages changed between the commits`. Both builds drew the same quality steps in every run.
 
 **What the blur costs.** With the blur off, a page draws exactly as without the feature and holds no blur layout. With it on, High draws 17 taps in each step and Ultra 25, over 11 for the lightest setting. The skin pass and its culling pass are one extra draw per scattering object per frame, and the two full-screen steps cost the render size. The render scale bounds all of it.
 

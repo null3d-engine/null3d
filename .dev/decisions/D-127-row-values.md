@@ -11,11 +11,11 @@ The showcase scenes need fields of grass that sway out of step and take a tint p
 ## Rule
 
 - Hard rule 7 ([AGENTS.md](../../AGENTS.md#hard-rules)): per-instance data reaches vertex shaders through vertex buffers or textures, never through storage buffers, so compatibility mode draws it.
-- One look on all three GPU paths, with image references on the Mac's GPU and on SwiftShader.
+- One look on all three GPU paths, with image references on a Mac's GPU and on SwiftShader.
 - No cost for batches without colors or values: no upload, no bind group change and no shader download.
 - No allocation per frame (hard rule 1).
 - The engine's start grows as little as it can. New shader builds load on first use.
-- A field of 100,000 swaying blades draws at its preset's frame rate on the Mac, the S24+ and the iPad (the task's exit rule).
+- A field of 100,000 swaying blades draws at its preset's frame rate on a Mac, the S24+ and the iPad (the task's exit rule).
 
 ## Options
 
@@ -59,18 +59,18 @@ A hot update that adds or removes a vertex offset reloads the page, as the mater
 
 ## Data
 
-Measured on the Mac (Apple M-series GPU, Chrome), and on SwiftShader as CI draws.
+Measured on a Mac (Apple M-series GPU, Chrome), and on SwiftShader as CI draws.
 
 | Measure | Result |
 | --- | --- |
 | Image tests `row-colors`, `row-values` and `row-values-later` | References in both sets on all three GPU paths. WebGPU, compatibility mode and WebGL2 draw the same look |
-| The image tests near the change: rows, custom materials, instances, shadows, blending, skins and morph targets | 127 of 127 and 100 of 100 pass in two runs, on the Mac's GPU and on SwiftShader |
+| The image tests near the change: rows, custom materials, instances, shadows, blending, skins and morph targets | 127 of 127 and 100 of 100 pass in two runs, on a Mac's GPU and on SwiftShader |
 | Allocation check, S1 with `--row-values`, SwiftShader | Pass on both paths. Render worker: 470 bytes per frame on WebGPU, 83 on WebGL2 |
 | The same with `--batch-shadows` | Pass. Render worker: 659 bytes per frame on WebGPU, 79 on WebGL2 |
 | Start, pipelined WebGPU, after Brotli | 130.7 KB on main, 131.2 KB with the branch |
 | Core WebAssembly, after Brotli | 359.8 KB on main, 362.1 KB with the branch (+0.6%) |
 | First-use row values builds | 12 files, one per GPU path and device bits, 16.6 to 20.0 KB each after Brotli |
-| 100,000 grass blades under the sun's shadows, still against swaying, on the Mac's GPU at 120 Hz | Every side kept 8.33 ms per frame. GPU time 4.16 to 4.49 ms on WebGPU, 4.06 to 4.42 ms in compatibility mode, 4.56 to 4.26 ms on WebGL2 (within noise). CPU time below 0.25 ms per frame on every thread |
+| 100,000 grass blades under the sun's shadows, still against swaying, on a Mac's GPU at 120 Hz | Every side kept 8.33 ms per frame. GPU time 4.16 to 4.49 ms on WebGPU, 4.06 to 4.42 ms in compatibility mode, 4.56 to 4.26 ms on WebGL2 (within noise). CPU time below 0.25 ms per frame on every thread |
 | GPU time against main, `bun run bench:gpu-check` | No page slower. S4 medium 1.29 to 1.24 ms, S6 medium 6.64 to 6.45 ms, S4 high 3.91 to 3.90 ms, S6 high 4.76 to 4.80 ms |
 
 How the data was produced: `bun run test:images -g 'row-|custom-|instances|shadow|transparent|alpha-mask|blending|batch'`, with and without `CI=1`; `CI=1 bun run bench:allocation --gpu webgpu --row-values`, and the same on WebGL2 and with `--batch-shadows`; `bun run build:check-size`; `tests/pages/grass-cost.html` on each GPU path in a parked Chrome window, with the load below 4; `bun run bench:gpu-check`.

@@ -181,7 +181,7 @@ describe('budgets', () => {
 		expect(444.4 > swift).toBe(false);
 		// A regression of about a hundred bytes over the healthy figure still fails on SwiftShader.
 		expect(620 > swift).toBe(true);
-		// The Mac's gate keeps the tight figure, so the same sample fails on a real GPU.
+		// The gate on a Mac keeps the tight figure, so the same sample fails on a real GPU.
 		const real = placeBudget('render-worker', frame, { swiftShader: false });
 		expect(real).toBe(192);
 		expect(444.4 > real).toBe(true);

@@ -59,7 +59,7 @@ Compression matters. A host that compresses on the fly often uses Brotli at qual
 
 Other findings:
 
-- Compiling the JavaScript of the 1,338 KB GLSL file took 9.6 ms in V8 and 8.0 ms in JavaScriptCore on the Mac. The 414 KB file of (b3) took 2.2 and 1.9 ms.
+- Compiling the JavaScript of the 1,338 KB GLSL file took 9.6 ms in V8 and 8.0 ms in JavaScriptCore on a Mac. The 414 KB file of (b3) took 2.2 and 1.9 ms.
 - naga cannot write GLSL from a module with override constants, so WebGL2 needs one program per combination under every option. GLSL is 80% of the shader text at five bits.
 - WebGPU needs every vertex input of an entry point in the pipeline's layout. So a bit that adds a vertex input, such as vertex colors, cannot be an override constant. Under (c) such bits need vertex entry points of their own, four for lit.
 - Under (c), a scene of lit and unlit objects with two bits in use made 2 WebGPU shader modules instead of 8. Browsers still turn each pipeline into GPU code on its own.
@@ -68,7 +68,7 @@ How the data was produced: a separate worktree of the branch held the stand-ins 
 
 ### The extra request
 
-Cold loads of the engine test page's production build, pipelined, in Chrome 154 on the MacBook Pro. The network was Slow 4G, and the scene had lit and unlit objects. The two builds took turns, five loads each on each GPU path. In (b1) the render worker starts the file's download as soon as it knows its GPU path.
+Cold loads of the engine test page's production build, pipelined, in Chrome 154 on a MacBook Pro. The network was Slow 4G, and the scene had lit and unlit objects. The two builds took turns, five loads each on each GPU path. In (b1) the render worker starts the file's download as soon as it knows its GPU path.
 
 | GPU path | Build | First frame done, median | Fastest to slowest |
 | --- | --- | --- | --- |
@@ -91,7 +91,7 @@ The page knows both facts as soon as its GPU probe ends. The GPU path comes from
 
 The renderer imports the same module again once the core has started. The browser keeps one module for each address, so the file downloads once, and the page downloads the same files in either order. A failed early download stays quiet: the renderer's own import then reports the failure. A browser test holds the core's download back until a thread asks for the shader file, in every thread mode and on both GPU paths. A start order that asks for the file only after the core fails it.
 
-These are cold and warm loads of the engine test page's production build, WebGL2, Slow 4G. They ran in Chrome 154 on the MacBook Pro (M5 Max), with other work on the Mac. The start code that asks for the file after the core and the start code above ran in turns, two runs of five loads each. So each value is the median of 10 loads. The core was 249.4 KB after Brotli, and the WebGL2 shader file about 28.6 KB. The first frame was done at:
+These are cold and warm loads of the engine test page's production build, WebGL2, Slow 4G. They ran in Chrome 154 on a MacBook Pro (M5 Max), with other work on a Mac. The start code that asks for the file after the core and the start code above ran in turns, two runs of five loads each. So each value is the median of 10 loads. The core was 249.4 KB after Brotli, and the WebGL2 shader file about 28.6 KB. The first frame was done at:
 
 | Thread mode | Cold, after the core | Cold, with the core | Change | Warm, after the core | Warm, with the core |
 | --- | --- | --- | --- | --- | --- |
@@ -124,7 +124,7 @@ These are cold and warm loads of the engine test page's production build, WebGL2
 
 The last three rows come from TestingBot's device cloud ([tested devices](../tested-devices.md)). So Apple's browsers compile WebGL2 programs in the background, and Chrome on the Android phones measured does not.
 
-The warm-up test page builds 10 pipelines on WebGL2, and 11 on WebGPU, where the culling pass is the eleventh. The device runner's checks plan ran it on the MacBook Pro M5 Max. The runs are 20260930-050804-checks and 20260930-052609-checks. `load.warmUpMs` is the time from the first build's start until no build was running. Each browser had compiled these shaders before, so its own shader cache may shorten the times.
+The warm-up test page builds 10 pipelines on WebGL2, and 11 on WebGPU, where the culling pass is the eleventh. The device runner's checks plan ran it on a MacBook Pro M5 Max. The runs are 20260930-050804-checks and 20260930-052609-checks. `load.warmUpMs` is the time from the first build's start until no build was running. Each browser had compiled these shaders before, so its own shader cache may shorten the times.
 
 | Browser | WebGPU | WebGL2 | WebGL2 with `?compile=wait` |
 | --- | --- | --- | --- |
@@ -147,8 +147,8 @@ The pipeline wait is the warm-up, `load.warmUpMs`, plus the first draw, `load.fi
 - On the iPad's WebGL2 path, two scenes took longer with fresh shaders: S4 412 ms and the layers demo 170 ms. On a repeat visit they took 61 and 35 ms.
 - On the iPad's WebGPU path, fresh and repeat loads took the same time. Safari turns WGSL into Metal's shading language, which may drop the comment. Metal may then reuse its own compiled code. So the WebGPU figures may be repeat-visit times.
 - The preset check does not delay the first frame (M2-R6). The runner draws the first frame with every pipeline built, and only then loads and runs the check, while the scene keeps drawing (#147). The 1 to 2 s on the iPad is the time until `createEngine` resolved, and so until the sketch's frame loop starts. The warm-up time page times the first frame from the engine's own record of when the GPU finished it. It tabulates `createEngine`'s time beside it. The iPad's first-frame figures wait for a run of that page on the owner's iPad.
-- On the iPad, the preset check takes most of the time until `createEngine` resolves. It takes about 1 s for each preset that it measures. By its own timing it takes at least 0.75 s, and on the MacBook Pro about 0.8 s ([D-11](D-11-frames-in-flight.md#the-preset-checks-thresholds-m1-g3)). Loads that lowered the preset once took about 1.9 to 2.2 s.
-- With [D-17](D-17-stored-preset-check.md), a repeat visit takes the check's stored result and skips the check. In Safari 26.6.2 on the MacBook Pro, a warm load's `createEngine` then resolved at 28 to 30 ms, against 826 to 837 ms with the check. In Chrome 154 it resolved at 52 ms, against 866 ms. The GPU finished the first frame at 48 to 86 ms either way. In a second run of the warm-up time plan on the iPad, the repeat loads took the stored result. They showed the first frame after 0.25 to 0.52 s, and the first visits after 1.0 to 2.4 s.
+- On the iPad, the preset check takes most of the time until `createEngine` resolves. It takes about 1 s for each preset that it measures. By its own timing it takes at least 0.75 s, and on a MacBook Pro about 0.8 s ([D-11](D-11-frames-in-flight.md#the-preset-checks-thresholds-m1-g3)). Loads that lowered the preset once took about 1.9 to 2.2 s.
+- With [D-17](D-17-stored-preset-check.md), a repeat visit takes the check's stored result and skips the check. In Safari 26.6.2 on a MacBook Pro, a warm load's `createEngine` then resolved at 28 to 30 ms, against 826 to 837 ms with the check. In Chrome 154 it resolved at 52 ms, against 866 ms. The GPU finished the first frame at 48 to 86 ms either way. In a second run of the warm-up time plan on the iPad, the repeat loads took the stored result. They showed the first frame after 0.25 to 0.52 s, and the first visits after 1.0 to 2.4 s.
 - The S24+ starts at Low, which has no lighter preset, so it runs no check. Without WebGPU, the S24+ skipped the 60 WebGPU loads.
 - No scene came near the 15 slow seconds of the Godot port that T-26 was written for. The longest pipeline wait was S4's 412 ms on the iPad's WebGL2 path, with fresh shaders.
 
@@ -185,7 +185,7 @@ null3D does the same work at build time. A page downloads one file with only the
 The decision chose (b3) for the smallest start and the least shader text to parse. Both reasons rest on a 414 KB GLSL file, and through M2 every feature added its variants to every start file. Review R8 (R8-02) and review R6 (R6-03) measured the cost ([the code review](../code-review.md)):
 
 - With every feature in it, each start file was 1.7 to 3.4 MB uncompressed and about 24 KB after Brotli. That is 7 to 8 times the 414 KB above.
-- V8 compiled the largest file in 11.5 ms on the Mac (Apple M5 Max). Parsing took 15 to 20 ms for GLSL and 7.5 to 11 ms for WGSL. Phones take several times longer, on the thread that draws, before the first frame.
+- V8 compiled the largest file in 11.5 ms on a Mac (Apple M5 Max). Parsing took 15 to 20 ms for GLSL and 7.5 to 11 ms for WGSL. Phones take several times longer, on the thread that draws, before the first frame.
 - Every feature grew every start file. GPU occlusion culling added 8.7 to 8.9%, although it is off by default. AO added 9 to 15%, wide lines 2.0 to 2.9 KB, and sprites and outlines 0.7 KB each.
 
 The owner's rulings set the layout that answers this:
@@ -221,7 +221,7 @@ V8 compiles and runs a shader module when a page imports it. Measured in Node 24
 | `shaders-glsl-draw-index-tone-map`, the largest GLSL | 12.1 ms | 9.9 ms |
 | `shaders-wgsl` | about 6 ms | about 6 ms |
 
-The 414 KB file of (b3) took 2.2 ms. A phone takes several times as long as the Mac, and the time falls on the thread that draws, before its first frame.
+The 414 KB file of (b3) took 2.2 ms. A phone takes several times as long as a Mac, and the time falls on the thread that draws, before its first frame.
 
 ### Features that load on first use
 

@@ -6,7 +6,7 @@ Summary: CI's `allocation` job runs `bun run bench:allocation` on S1, once on We
 
 ## Question
 
-Without a CI job, the check runs only by hand and in the Mac's gate. A change can then make it fail on main without anyone seeing it. Pull request #457 did so when it moved each GPU path's drawing step to a file of its own. Should CI run the check, and how, when CI has no real GPU?
+Without a CI job, the check runs only by hand and in a Mac's gate. A change can then make it fail on main without anyone seeing it. Pull request #457 did so when it moved each GPU path's drawing step to a file of its own. Should CI run the check, and how, when CI has no real GPU?
 
 ## Rule
 
@@ -28,16 +28,16 @@ The job must catch a place of the engine's frame code that starts to allocate ea
 
 How the data was produced: `.github/workflows/alloc-experiment.yml` on a branch that was not merged, on GitHub's Linux machines with 4 processors. Each job ran the check alone.
 
-SwiftShader draws far fewer frames than the browser asks for. The page's own frame count was 3 to 10 times the engine's, so the check counts the frames that S1's sketch steps on SwiftShader. In the passing runs, every place of the engine's frame code stayed within the Mac's budget. Only the browser's objects between tasks and the completion tracker's clock reading went over. The browser calls the render worker at the display's rate, several times per drawn frame.
+SwiftShader draws far fewer frames than the browser asks for. The page's own frame count was 3 to 10 times the engine's, so the check counts the frames that S1's sketch steps on SwiftShader. In the passing runs, every place of the engine's frame code stayed within a Mac's budget. Only the browser's objects between tasks and the completion tracker's clock reading went over. The browser calls the render worker at the display's rate, several times per drawn frame.
 
-The browser's optimizing compiler takes a function after 3,000 calls by default, and frame code gets one call per frame. So the full warm-up needs 3,600 frames. With lower counts, 600 frames left a callback of the sketch worker unoptimized, at 14.3 of 4 bytes. At 900 frames the only place over budget was `targetView`. It makes the view of the canvas's texture, a browser object that each frame needs, and the Mac's budget of `colorView` covers it. With the lower counts the browser does not inline it into `colorView`, so it counts the view under its own name.
+The browser's optimizing compiler takes a function after 3,000 calls by default, and frame code gets one call per frame. So the full warm-up needs 3,600 frames. With lower counts, 600 frames left a callback of the sketch worker unoptimized, at 14.3 of 4 bytes. At 900 frames the only place over budget was `targetView`. It makes the view of the canvas's texture, a browser object that each frame needs, and a Mac's budget of `colorView` covers it. With the lower counts the browser does not inline it into `colorView`, so it counts the view under its own name.
 
 ## Decision
 
 - The job runs on SwiftShader with 1,000 boxes. Each frame runs the same engine code whatever the count.
 - On SwiftShader the browser's compilers take a function after 100 and 500 calls, and the warm-up is 1,200 frames. That is a third more than the 900 that passed, against the 600 that failed. With the full counts, 1,200 frames were too few.
 - `targetView` gets the budget of `colorView`, 48 bytes, on every machine, since the same view counts in one or the other.
-- Three budgets change on SwiftShader only: the render worker's `(IDLE)` to 512 bytes, its `(JS)` to 256, and the completion tracker's `giveUpStalled` to 256. All other budgets are the Mac's.
+- Three budgets change on SwiftShader only: the render worker's `(IDLE)` to 512 bytes, its `(JS)` to 256, and the completion tracker's `giveUpStalled` to 256. All other budgets are a Mac's.
 - The page runs as a demo, which runs until the page closes, so no timer of the page stops the engine.
 - Each call to the browser after the warm-up has a time limit of one minute, and names its step when it runs out. A stalled run fails fast and says where.
 - A mouse or key press that never returns gives a warning, not a failure. It stopped 3 of 12 trial jobs after their samples, while S1 went on stepping. The summary line counts the input steps in the samples.

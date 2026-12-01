@@ -1,6 +1,6 @@
 // 32-bit floats as the 16-bit floats of half-float textures, rounded to the nearest half float,
 // with ties to even, as the GPU rounds them. A value past the largest half float, 65,504, becomes
-// that largest value, as Chrome stores it on the Mac's GPU: an infinite texel would turn into
+// that largest value, as Chrome stores it on a Mac's GPU: an infinite texel would turn into
 // black in the tone mapping, and spread through any filter that reads it.
 
 const float = new Float32Array(1);

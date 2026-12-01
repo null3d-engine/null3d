@@ -195,7 +195,7 @@ for (const engine of ['null3d', 'threejs'] as const)
 		page,
 	}) => {
 		test.skip(softwareGpu(), "the software GPU's browser measures no memory");
-		// Chrome answers each measurement of Battle's whole page after about a minute on the Mac, and
+		// Chrome answers each measurement of Battle's whole page after about a minute on a Mac, and
 		// the page measures twice: the memory, and its parts.
 		test.setTimeout(300_000);
 		await page.goto(

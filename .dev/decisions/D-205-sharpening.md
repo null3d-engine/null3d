@@ -2,7 +2,7 @@
 
 Status: decided by the M3-A10 task, for the owner's review. Built: the `post.set({ sharpen })`
 value, RCAS in `final.wgsl`, the two-step pass at the whole canvas's scale, the image tests and the
-cost page. The Mac's cost and the iPad's and the phones' costs are recorded below. Task: M3-A10.
+cost page. A Mac's cost and the iPad's and the phones' costs are recorded below. Task: M3-A10.
 
 Summary: A sharpening value from 0 to 1 sharpens display color with FSR 1's RCAS in the second step
 of the final pass. That step draws at the whole canvas's render scale while the value is set. It is
@@ -41,7 +41,7 @@ ran four.
 How the data was produced: the pass's builds and taps were read from `final.wgsl` and
 `frame_graph.rs`, and D-167 records the split's own figures.
 
-The cost of the sharpening, measured on the Mac, is in the table below. `bun run test:browser --
+The cost of the sharpening, measured on a Mac, is in the table below. `bun run test:browser --
 sharpen-cost.spec.ts` with `NULL3D_SHARPEN_COST=1` drew a wall of 32 x 32 boxes. The canvas was
 1920 x 1080. It timed the frame with the sharpening off and on, in turns, three times each. The
 frame interval was 16.665 ms on every side, the rate of the headless window. The drawing thread's
@@ -61,7 +61,7 @@ mode and 0.382 ms on WebGL2. Each is the cost of one more full-screen pass at th
 four taps that cross each pixel. That is the cost the rule counts, and no preset setting changes. At
 scale 0.5 the value adds nothing on any path, because the upscale sharpens there already.
 
-Chrome rounds a GPU timestamp to a 65.536 µs step unless a run turns the rounding off. The Mac's
+Chrome rounds a GPU timestamp to a 65.536 µs step unless a run turns the rounding off. A Mac's
 run did not, so each whole-scale WebGPU and compatibility figure is a whole multiple of that step,
 and each of those costs is ±0.066 ms. The WebGL2 figures come from timer queries and are not
 rounded.
@@ -94,11 +94,11 @@ displays ran at 30 Hz.
 
 At the whole canvas's scale the sharpening adds 0.948 ms on the iPad, which is 20 percent of its
 4.686 ms frame. On the Galaxy S25 it adds 1.376 ms, which is 36 percent of that device's 3.801 ms
-frame. At half scale it adds nothing on either device, as on the Mac. The S25's four WebGPU
+frame. At half scale it adds nothing on either device, as on a Mac. The S25's four WebGPU
 figures sit on whole multiples of 65.536 µs, Chrome's timestamp step, so each is ±0.066 ms; the
 iPad's Safari figures are not on that step.
 
-The iPad draws at 2,064 by 2,528 pixels, where one full-screen pass costs 0.948 ms. The Mac's
+The iPad draws at 2,064 by 2,528 pixels, where one full-screen pass costs 0.948 ms. A Mac's
 1,920 by 1,080 pixels cost 0.393 ms on the same path. So the tablet pays about 2.4 times as much
 for 2.5 times the pixels. The Galaxy S25's cost per pixel is higher still, which is the shape of a
 phone GPU.

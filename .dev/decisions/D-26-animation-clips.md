@@ -60,14 +60,14 @@ The core shares one time base across a clip's tracks, so a key needs no time of 
 
 ### Speed
 
-`bench_animation_crowd` in `crates/null3d-core/tests/bench.rs` times the frame step natively for characters of 48 joints, each blending two clips. One short run on the Mac (MacBook Pro M5 Max), while other work ran:
+`bench_animation_crowd` in `crates/null3d-core/tests/bench.rs` times the frame step natively for characters of 48 joints, each blending two clips. One short run on a Mac (MacBook Pro M5 Max), while other work ran:
 
 | Characters | 1 thread | 2 threads | 4 threads | 8 threads |
 | --- | --- | --- | --- | --- |
 | 100 | 0.090 ms | 0.054 ms | 0.030 ms | 0.018 ms |
 | 500 | 0.38 ms | 0.17 ms | 0.094 ms | 0.062 ms |
 
-These are medians of 500 frames. Treat them as a rough guide only: the Mac was shared.
+These are medians of 500 frames. Treat them as a rough guide only: a Mac was shared.
 
 The [animation plan](../devices.md#the-animation-plan) times the same step in WebAssembly, on the engine's job workers, for the same characters. One run on the iPad Pro 11-inch in Safari 26.6.2 gave the figures below. It used 6 job workers and timed 240 frames per crowd. The iPad was warm from other runs.
 
@@ -110,7 +110,7 @@ A tolerance relative to the track's own spread cannot work. A track's largest mo
 
 ### Data
 
-The KayKit Knight, after the asset tool, on the Mac. The binary part of the `.glb` after Brotli at quality 11:
+The KayKit Knight, after the asset tool, on a Mac. The binary part of the `.glb` after Brotli at quality 11:
 
 | | Exact constants | Near-constant rule |
 | --- | --- | --- |
@@ -123,7 +123,7 @@ The KayKit Knight, after the asset tool, on the Mac. The binary part of the `.gl
 
 The prototype measured 404,598 B for the same rule outside the core. gltfpack 1.3 with `-c` gives 434,451 B. Of the other sample models, only RiggedSimple (1,443 B to 1,201 B) and RiggedFigure (5,568 B to 5,551 B) changed.
 
-Poses: the `gltf-poses` test plays all 7 pose models, from the source and after the tool, against three.js r186. Every figure matches the exact-constant rule's to three significant digits, in Chrome on the Mac's GPU and in SwiftShader. The Knight after the tool differs by 6.65e-5 in a skinning matrix's rotation and scale and 4.08e-5 in translation, against limits of 1e-3. All 14 loads pass, and the tool's 7 load with 0 clips resampled.
+Poses: the `gltf-poses` test plays all 7 pose models, from the source and after the tool, against three.js r186. Every figure matches the exact-constant rule's to three significant digits, in Chrome on a Mac's GPU and in SwiftShader. The Knight after the tool differs by 6.65e-5 in a skinning matrix's rotation and scale and 4.08e-5 in translation, against limits of 1e-3. All 14 loads pass, and the tool's 7 load with 0 clips resampled.
 
 How the data was produced: `node packages/cli/bin/null3d.js assets optimize` ran on the sample models under each rule. One script compressed each file's chunks with Brotli, and one counted each file's one-key channels by path. The poses came from `cd tests && bunx playwright test image/gltf-poses.spec.ts`, with `--project=chrome-real-gpu` and with `CI=1 --project=chromium-swiftshader`.
 

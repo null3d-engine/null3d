@@ -362,7 +362,7 @@ describe('the trial of a step down', () => {
 	});
 
 	it("keeps a step taken as a load starts, though the load's windows vary", () => {
-		// A second of the stress test's walk on the Mac: the window in which the load began, then
+		// A second of the stress test's walk on a Mac: the window in which the load began, then
 		// three of the load, a fifth apart. Against the load's faster windows alone, as the median of
 		// the four windows or the faster of the last two, the second after the step, no heavier,
 		// read over a tenth slower.
@@ -376,7 +376,7 @@ describe('the trial of a step down', () => {
 	});
 
 	it('keeps a step taken as a load starts half-way through the second', () => {
-		// A second of the stress test's walk on the Mac whose first two windows came before the
+		// A second of the stress test's walk on a Mac whose first two windows came before the
 		// load, both just over the budget. Against a reference that took in either, the second after
 		// the step, no heavier, read over a fifth slower.
 		const { controller, judge, run } = controlled();
@@ -1041,7 +1041,7 @@ describe('the governor in the frame loop', () => {
 		// fires a little late now and then. Held to a 60 Hz display, about every 16th callback draws
 		// nothing, and the next frame comes two callbacks after the last. A quarter second holds one
 		// or two such gaps, so its mean interval varies around the budget, at 60 frames per second in
-		// all. On the Mac, the windows measured 97% to 105% of the budget in Safari.
+		// all. On a Mac, the windows measured 97% to 105% of the budget in Safari.
 		const pacer = new FramePacer(undefined);
 		pacer.holdToDisplay(BUDGET);
 		const times: number[] = [];
@@ -1113,7 +1113,7 @@ describe('the governor in the frame loop', () => {
 	});
 
 	it('keeps a step taken as a load starts, when the frames after it are as heavy as the load', () => {
-		// The stress test's walk on the Mac: the load started within the second that gave the first
+		// The stress test's walk on a Mac: the load started within the second that gave the first
 		// step, so that second's mean held frames from before it. The first second after the step,
 		// as heavy as the load, then read more than a tenth slower, though the step changed nothing.
 		const LOAD = 45;

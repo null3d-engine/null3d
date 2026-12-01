@@ -32,7 +32,7 @@ Each comparison builds its scene the same way in both engines, the way each engi
 5. **The null3D half.** Each arm is a tree of scene objects: the base stands still, and six parts move under their parents. The sketch writes each joint that changed, and the engine works out the world transforms on its job workers. The still parts and the crates hang under the base. A held crate follows the wrist. After the engine moves the trees, `onLateUpdate` reads the wrist's world transform and places the crate in the same frame. Reparenting the crate at each grip would rebuild the draw tables several times a second.
 6. **Making the cells.** The engine queues at most 65,536 structural changes between two frames ([Scene](../../docs/api/scene.md)). Making 5,000 cells at once, 75,000 objects, fails with E1102. Each object takes about four changes, so the sketch makes or destroys 250 cells in each frame until the scene holds the cells that show.
 7. **The stats panel.** The engine's overlay builds its header and card through `StatsPanel`, which `@null3d/engine/stats` exports. `examples/lib/stats-three.ts` fills one with three.js's figures: the worker's frame time split into the scene's code and the render calls, `renderer.info` draws and triangles, instances counted per draw, GPU time from WebGL2's timer queries or WebGPURenderer's timestamps where the page starts with the panel open, and the page's heap and whole-page memory with the overlay's calls. three.js reports no GPU bytes, so those parts stay out of the card. A frame mode, `'one-thread'`, explains a renderer that prepares and draws each frame on one thread. The panel's class and the mode's words add 227 bytes after Brotli (3.6%) to the overlay's file, which loads at its first showing. The file then takes 6,602 bytes, 36% of the 18 KB budget of a file that loads on first use. The engine's start files do not change.
-8. **Factory's scale.** The ramps top out at 50,000 moving parts on desktops, 30,000 on tablets and 20,000 on phones, where three.js's per-object work is expected to show. Each row waits for a device sitting. For the Mac's timing, the page's `?max=` switch raises the desktop maximum to 200,000, since null3D holds the default maximum in every run.
+8. **Factory's scale.** The ramps top out at 50,000 moving parts on desktops, 30,000 on tablets and 20,000 on phones, where three.js's per-object work is expected to show. Each row waits for a device sitting. For a Mac's timing, the page's `?max=` switch raises the desktop maximum to 200,000, since null3D holds the default maximum in every run.
 9. **three.js's renderer.** The comparisons compare the engines on the same GPU path, by the owner's bar for M2-R34. So a WebGPU query puts three.js on WebGPURenderer, and a WebGL2 query on WebGLRenderer. `?renderer=webgl` puts the WebGPU path on WebGLRenderer, to compare the two three.js renderers. [D-174](D-174-apple-gpu-direct-draws.md) holds the figures.
 
 ## Options rejected
@@ -41,7 +41,7 @@ Each comparison builds its scene the same way in both engines, the way each engi
 - **A null3D tree against three.js's batches.** It measures two different programs. Its run ([record](../tested-devices/macbook-pro-chrome/20261009-125644-factory-ramp.md)) also made room in null3D for the ramp's top at every count, and ran on the development server at 60 frames a second. Every engine held the ramp's top of 50,000 there.
 - **One page that swaps engines in place.** Safari reserves address space for each engine's memory, and frees a dropped memory late.
 - **An effect only where both engines draw it pixel for pixel**, the rule of the `demos-vs-threejs` repository. The owner chose intent parity and a review of both engines' held frames instead.
-- **WebGLRenderer on every GPU path.** In Chrome on the Mac, WebGLRenderer uses a quarter of WebGPURenderer's CPU time per frame on Factory. That makes it the fair default for a headline about each engine's fastest build. But the question is whether null3D's WebGPU path beats three.js's WebGPU path, and a WebGLRenderer figure answers another question.
+- **WebGLRenderer on every GPU path.** In Chrome on a Mac, WebGLRenderer uses a quarter of WebGPURenderer's CPU time per frame on Factory. That makes it the fair default for a headline about each engine's fastest build. But the question is whether null3D's WebGPU path beats three.js's WebGPU path, and a WebGLRenderer figure answers another question.
 - **A Busy page comparison**: Night town's scene beside a page that keeps its own thread busy, to measure that thread's long tasks and input delay. The owner rejected it. The engine's own test pages cover that work, and Night town's own comparison draws the scene, so it adds no figure and no look.
 
 ## The look match
@@ -53,7 +53,7 @@ The setups mean the same in both engines, and each engine keeps its own techniqu
 - **A technique difference that stays.** null3D and the GTAO node darken only the ambient light, as ambient occlusion means. GTAOPass darkens the whole image, so WebGLRenderer looks a little darker where parts meet. The page's notes say so.
 - **The test page.** The comparison's test page passes the effect switches, so a held frame can show one effect alone.
 
-Held frames at 640 x 360, scene graph mode, in Chrome on the Mac's GPU. The figure is the mean brightness (0 to 255, sRGB) of the lower 45% of the frame, mostly the floor:
+Held frames at 640 x 360, scene graph mode, in Chrome on a Mac's GPU. The figure is the mean brightness (0 to 255, sRGB) of the lower 45% of the frame, mostly the floor:
 
 | Effects | null3D WebGPU | null3D WebGL2 | three.js WebGLRenderer | three.js WebGPURenderer |
 | --- | --- | --- | --- | --- |
@@ -66,16 +66,16 @@ Held frames at 640 x 360, scene graph mode, in Chrome on the Mac's GPU. The figu
 - Shadows, fog and the grade each moved the engines' floors by the same amount, within 1 step. Ambient occlusion darkened null3D's floor by 3.3 steps and three.js's by 1.0 to 1.6. With no effects, null3D's floor is about 3 steps brighter, under 3%. This run did not trace that small gap.
 - A measure of fine detail, the mean step between neighboring pixels, shows the MSAA. With ambient occlusion alone, WebGPURenderer's frame measured 5.48 with a scene pass without MSAA, and 5.07 with the pass of its own, against 5.06 for WebGLRenderer.
 
-## Figures on the Mac
+## Figures on a Mac
 
-All runs are in Chrome 155 on the owner's Mac (Apple M5 Max).
+All runs are in Chrome 155 on a Mac (Apple M5 Max).
 
 ### How the runs were measured
 
 - A production build of the comparison page, served by `vite preview`. The development server keeps the engine's development checks in every setter, which three.js does not have.
-- A Chrome window that Playwright opened on the Mac's built-in display, which presented 120 frames a second. The canvas was 1280 x 720 CSS pixels at pixel ratio 1, with 4x MSAA and every effect on.
+- A Chrome window that Playwright opened on a Mac's built-in display, which presented 120 frames a second. The canvas was 1280 x 720 CSS pixels at pixel ratio 1, with 4x MSAA and every effect on.
 - The page's fairness rules: null3D's governor off with a fixed preset, High on WebGPU and Medium on WebGL2, and three.js 0.186.1 in one worker. One engine ran at a time, each on a page of its own.
-- Each run started only while the Mac's 1-minute load was below 8. The loads at the pages' ends were 2.2 to 5.4.
+- Each run started only while a Mac's 1-minute load was below 8. The loads at the pages' ends were 2.2 to 5.4.
 - The ramp made room for 200,000 moving parts, warmed up for 10 seconds, then grew from 2,000 by a fifth at each step. A step held at 114 frames a second or more, 95% of the display's rate.
 - A fixed count warmed up for 4 seconds and measured 10. The busiest thread is the thread with the most CPU time per frame. In null3D, that was the sketch worker in every run. three.js prepares and draws each frame on its one worker.
 - Memory is the browser's measurement of the whole page and its workers, with null3D's shared memory counted once. It holds no GPU memory.
@@ -98,7 +98,7 @@ The [run's record](../tested-devices/macbook-pro-chrome/20261010-092218-factory-
 
 ## Device sitting before Factory goes on the page
 
-Factory's ramp on the Mac in Chrome (at 120 Hz) and Safari, the Galaxy S24+, a Pixel, the iPad, and a WebGL-only iPhone, each with the runs recorded in [tested devices](../tested-devices.md).
+Factory's ramp on a Mac in Chrome (at 120 Hz) and Safari, the Galaxy S24+, a Pixel, the iPad, and a WebGL-only iPhone, each with the runs recorded in [tested devices](../tested-devices.md).
 
 ## Night town
 
@@ -112,7 +112,7 @@ Task M2-EX7. Night town is a rainy downtown at night. Each block brings 12 light
 
 ### three.js's light limit on WebGLRenderer
 
-WebGLRenderer builds every light into each material's shader, and a GPU builds such a shader with only so many lights. The three.js half finds the limit when it starts. It builds a standard material with the moon's cascades and each count of blocks' lights, in a binary search. A shader that fails to build counts as too many. In Chrome on the Mac, 192 lights fit, which is 16 blocks. The town stops there, the page shows the limit, and the ramp stops at it.
+WebGLRenderer builds every light into each material's shader, and a GPU builds such a shader with only so many lights. The three.js half finds the limit when it starts. It builds a standard material with the moon's cascades and each count of blocks' lights, in a binary search. A shader that fails to build counts as too many. In Chrome on a Mac, 192 lights fit, which is 16 blocks. The town stops there, the page shows the limit, and the ramp stops at it.
 
 ### The look
 
@@ -134,13 +134,13 @@ Without a fix, Night town's street on WebGLRenderer looks dull and dark with sha
 
 This fix keeps the comparison fair. Without it, three.js's WebGL frames would look worse because of a three.js bug, not because of a weaker technique. The fix changes no lighting math, and it adds no work to a frame. The fault is a three.js bug to report upstream. The report should name `examples/jsm/csm/CSMShader.js`, whose `lights_fragment_begin` lacks the `#ifdef STANDARD` block of the current chunk. The fix in `examples/lib/three-worker.ts` (`withCsmLightFix`) shows the missing lines. When three.js fixes the add-on, remove the fix and check the WebGL frames again.
 
-### Night town's figures on the Mac
+### Night town's figures on a Mac
 
 Not measured yet. Night town's timing runs measure a build with the job worker fix below, on a quiet Mac.
 
 ### Browser faults met while timing
 
-These faults show in timing runs on the owner's MacBook Pro (Apple M5 Max). The timing scripts open the Mac's installed Chrome, as people run it ([Examples](../examples.md#the-ramp)).
+These faults show in timing runs on a MacBook Pro (Apple M5 Max). The timing scripts open a Mac's installed Chrome, as people run it ([Examples](../examples.md#the-ramp)).
 
 - **Chrome 155, three.js's WebGLRenderer, 60 lights.** Night town on three.js 0.186.1 draws no frame at 60 lights, its ramp's first count, and draws at 72. A page that holds 60 lights from its start fails too, so the ramp's change of count is not the cause. Each try logs "THREE.WebGLProgram: Shader Error 0 - VALIDATE_STATUS false" for a `MeshNormalMaterial`, with an empty program log. The error number is 1282 where the light-limit search runs first. Playwright's Chromium 153 draws 60 lights with no error. The ramp steps past one count that draws no frame, when the next count draws, and the page names that count as a fault of the browser. The owner decides whether to report it upstream.
 - **Chromium 153, three.js's WebGPURenderer.** Its shader compiler fails to build `renderPipeline_RTT_57`, one of three.js's render-to-texture pipelines for Night town: "An error occurred while generating Tint IR. error: swizzle view instruction still has usages after lowering". Chrome 155 builds it.
@@ -174,7 +174,7 @@ three.js builds its shaders again for each count of lights, and takes a long tim
 | three.js WebGLRenderer, SwiftShader | not measured | 51 s | 20 s |
 | null3D, both paths, SwiftShader | 10 s | 10 s | 9 s |
 
-The tests hold 96 lights, 8 blocks, and 24 lights, 2 blocks, on SwiftShader, in both engines' tests. They wait up to 180 s. The SwiftShader references show that smaller town. With the Mac's load near 20, WebGPURenderer gives no frame within 180 s at 300 lights on the Mac's GPU. At 48 lights on SwiftShader it gave none in one of four tests.
+The tests hold 96 lights, 8 blocks, and 24 lights, 2 blocks, on SwiftShader, in both engines' tests. They wait up to 180 s. The SwiftShader references show that smaller town. With a Mac's load near 20, WebGPURenderer gives no frame within 180 s at 300 lights on a Mac's GPU. At 48 lights on SwiftShader it gave none in one of four tests.
 
 Sine hashes draw other ripples, clouds and stars on other machines, so the shaders use the integer hash. Firefox on Linux filters the facades' textures another way, so it keeps references of its own. [Image tests](../image-tests.md#ci) gives the figures.
 
@@ -228,7 +228,7 @@ Every comparison meets the look bar of the feature demos and showcases, by the o
 - The sky's clouds are a broken deck of heavy cloud, low and large, which the dusk light leaves dark.
 - The sky's clouds stand still in both engines. Moving clouds would refresh null3D's sky light every frame, and three.js's PMREM pass would need to run again.
 
-### Battle's figures on the Mac
+### Battle's figures on a Mac
 
 The runs are measured as for Factory, on the approved look. Each count had room for that count only. The ramps had room for 40,000 units and started at 200. The [run's record](../tested-devices/macbook-pro-chrome/20261012-002614-battle-modes.md) has each figure.
 
@@ -246,8 +246,8 @@ null3D's figures above 1,024 units are void (task M2-R36). The build that these 
 
 ### Battle's image tests
 
-- Hold mode draws every frame up to the held one. On SwiftShader, CI's software GPU, Battle's held frame at 600 units took 17 to 72 seconds a test. So the SwiftShader references hold 120 units (`swiftShaderHoldCount`), and the Mac's hold 600.
-- At 120 units, the three.js tests take 22 to 58 seconds each, on SwiftShader on the Mac, one test at a time. The null3D tests take 25 to 33 seconds, six tests at once. Factory's tests take 2.2 to 3.5 times as long in CI as on the Mac. So Battle's image tests get a longer limit (`holdTimeoutSeconds`) than the default 90 seconds.
+- Hold mode draws every frame up to the held one. On SwiftShader, CI's software GPU, Battle's held frame at 600 units took 17 to 72 seconds a test. So the SwiftShader references hold 120 units (`swiftShaderHoldCount`), and a Mac's hold 600.
+- At 120 units, the three.js tests take 22 to 58 seconds each, on SwiftShader on a Mac, one test at a time. The null3D tests take 25 to 33 seconds, six tests at once. Factory's tests take 2.2 to 3.5 times as long in CI as on a Mac. So Battle's image tests get a longer limit (`holdTimeoutSeconds`) than the default 90 seconds.
 
 ### Battle's GPU cost and memory
 
@@ -263,7 +263,7 @@ The GPU time:
 
 - Skinned copies of one mesh and material share an instanced draw on WebGPU, custom materials included ([D-20](D-20-webgpu-skinning.md#shared-buckets-and-custom-materials-skin-builds-on-first-use)). With a bucket of its own for each skinned unit, null3D draws 10,214 draws a frame at 1,000 units on WebGPU. That is about 2,100 in the camera's view, 2,000 in the depth prepass and 6,000 in the 3 cascades. WebGL2 draws the same scene in 289 draws.
 
-The figures, without and with these changes, on the Mac's Chrome 155 with WebGPU at High:
+The figures, without and with these changes, on a Mac's Chrome 155 with WebGPU at High:
 
 - "Before" is main at `16a710a2f`. The only engine change between it and the "after" build lets game code turn joints, which Battle does not use.
 - Each page ran in a production build in a visible window, for 10 seconds after 4 seconds of warm-up. Each count ran twice, before and after in turn, and once more with the memory figure. Two "before" pages ended at a load just over 8 and are left out. The table gives the range of the other runs.
@@ -286,5 +286,5 @@ The figures, without and with these changes, on the Mac's Chrome 155 with WebGPU
 
 - The page's memory falls to a fifth.
 - The draws fall by 97%, and the CPU time by about 40% on the 4,000-unit pages, since the sketch worker lays out no bucket for each unit.
-- The GPU's frame time does not change. It varied from 9.7 to 17.1 ms from page to page in both builds, and its largest render pass took 6.8 to 9.6 ms in both. The frame's compute work falls from 1.4 to 1.6 ms to 0.1 ms, as the vertex shaders skin Battle's custom materials. So on the Mac, the draw count does not bound Battle's GPU time; its largest pass does. What that pass spends its time on is open.
+- The GPU's frame time does not change. It varied from 9.7 to 17.1 ms from page to page in both builds, and its largest render pass took 6.8 to 9.6 ms in both. The frame's compute work falls from 1.4 to 1.6 ms to 0.1 ms, as the vertex shaders skin Battle's custom materials. So on a Mac, the draw count does not bound Battle's GPU time; its largest pass does. What that pass spends its time on is open.
 - On the 4,000-unit pages, null3D draws about 89 frames a second in both modes, against about 60 without these changes. There the busiest CPU thread set the rate. The rate rises at 1,000 units too, though the GPU's frame time does not fall. Apple's GPUs work on two frames at once, so a frame time from GPU timestamps does not bound the rate ([Frames in flight](../implementation-notes.md#frames-in-flight)).

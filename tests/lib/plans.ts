@@ -1770,7 +1770,7 @@ export function windStressPlan(): PlanItem<Check>[] {
 				{ kind: 'probe', tier: 'webgpu' },
 				{
 					// The page clamps the load to the device's instance limit, so a phone takes a
-					// smaller load than the Mac and says so.
+					// smaller load than a Mac and says so.
 					switches: ['gpu=webgpu', `preset=${preset}`, 'cards=500000'],
 					timeoutSeconds: 240,
 				},
@@ -2457,7 +2457,7 @@ export function reflectionMotionPlan(): PlanItem<Check>[] {
 }
 
 /**
- * The presets that the Skyway plan fixes on each GPU path. High is the Mac's target: the display's
+ * The presets that the Skyway plan fixes on each GPU path. High is a Mac's target: the display's
  * rate at DPR 2. A WebGL2 device caps it at Medium, and its page draws that preset instead.
  */
 const SKYWAY_PRESETS = ['low', 'medium', 'high'] as const;
@@ -2472,7 +2472,7 @@ const SKYWAY_TIMEOUT_SECONDS = 300;
 /**
  * Skyway's frame on each GPU path, for M3-C1's frame target: the Low, Medium and High presets, each
  * with the governor off and the render scale held at 1, so every figure is the same drawing on
- * every run. High is the preset that the Mac's target names.
+ * every run. High is the preset that a Mac's target names.
  * The render scale is what the governor would otherwise lower under load, and a lowered scale would
  * hide the cost that the task is looking for. A page at each path's chosen preset, with the
  * governor on, says what a visitor's device draws as the demo runs.

@@ -2,7 +2,7 @@
 
 Status: decided by the owner for the desktop target's measure: each engine's own CPU work on its busiest thread. The phone target passes on every device and browser measured. Each core build's budget is 640 KB after Brotli: [D-383](D-383-wasm-size-budget.md) raised it from the 600 KB that this record kept. The owner set T-28's first-frame targets on the S24+, with the cold target in [D-83](D-83-m1-gate-rulings.md). The S24+ has no 120 Hz pass: the owner decides how to hold its display at 120 Hz, or whether to skip the pass.
 
-Summary: The desktop target keeps 50% and measures each engine's own CPU work on its busiest thread, apart from the game's code. In S1 on the Mac, null3D's own work is 26% of three.js's. The phone target (at most 100%) passes on the S24+ and the iPad. [D-383](D-383-wasm-size-budget.md) raised the budget for each core build from 600 KB to 640 KB.
+Summary: The desktop target keeps 50% and measures each engine's own CPU work on its busiest thread, apart from the game's code. In S1 on a Mac, null3D's own work is 26% of three.js's. The phone target (at most 100%) passes on the S24+ and the iPad. [D-383](D-383-wasm-size-budget.md) raised the budget for each core build from 600 KB to 640 KB.
 
 ## Question
 
@@ -10,7 +10,7 @@ Do the 50%, 100% and 600 KB targets stand as written, against M0's data? The dat
 
 ## Rule
 
-The targets are proposals to confirm in M0. M0's exit gate, item 1: S1 on the MacBook Pro in Chrome with WebGPU, null3D's CPU frame time at most 50% of three.js best practice. If item 1 fails: stop feature work, profile, and write a revised plan before M1.
+The targets are proposals to confirm in M0. M0's exit gate, item 1: S1 on a MacBook Pro in Chrome with WebGPU, null3D's CPU frame time at most 50% of three.js best practice. If item 1 fails: stop feature work, profile, and write a revised plan before M1.
 
 ## Data
 
@@ -93,7 +93,7 @@ Caveat to keep in view: in total processor time the two engines do about the sam
 
 The owner's goal: null3D is faster than three.js on the benchmarks, on both GPU paths. Its fixes hold for every kind of scene, not for the three scenes alone.
 
-The least possible frame sets a floor. A page that runs no engine code times it on the MacBook Pro: get the canvas texture, run one empty render pass, submit. It costs 0.075 ms of CPU time per frame in Chrome and 0.06 to 0.1 ms in Safari and Firefox. That holds in a worker or on the main thread, with or without MSAA and depth. The least WebGL2 frame costs 0.015 to 0.04 ms. three.js's whole WebGL frame takes about 0.05 ms with one box. With S1-static's 100,000 still boxes, which it draws without culling them one by one, it takes about 0.07 ms. So no WebGPU renderer can beat three.js's WebGL renderer on very small scenes or on large scenes of still objects. three.js's own WebGPU renderer takes 0.2 to 0.3 ms there.
+The least possible frame sets a floor. A page that runs no engine code times it on a MacBook Pro: get the canvas texture, run one empty render pass, submit. It costs 0.075 ms of CPU time per frame in Chrome and 0.06 to 0.1 ms in Safari and Firefox. That holds in a worker or on the main thread, with or without MSAA and depth. The least WebGL2 frame costs 0.015 to 0.04 ms. three.js's whole WebGL frame takes about 0.05 ms with one box. With S1-static's 100,000 still boxes, which it draws without culling them one by one, it takes about 0.07 ms. So no WebGPU renderer can beat three.js's WebGL renderer on very small scenes or on large scenes of still objects. three.js's own WebGPU renderer takes 0.2 to 0.3 ms there.
 
 The owner chose to keep WebGPU as the first choice, and to accept ties or small losses against three.js's WebGL renderer on those scenes. Reports show both comparisons: against three.js's faster renderer and against three.js on the same API. The owner rejected two options:
 
@@ -288,7 +288,7 @@ The 10-minute sustained S1-static runs at 240,000 boxes (5 minutes of warm-up, 5
 
 The iPad's WebGPU row comes from main at e54f443. Each frame took about 40 ms from submit to done, far more than its timed GPU passes. On main at 21bcf46, with hold mode (#41), the render graph (#42) and the GPU layer operations of #43, those slow frames do not recur. The same 10-minute run presents 58.4 frames per second there, with 3.37 ms of timed GPU work and 10.1 ms from submit to done (run `target/runs/20260929-203959-bench`). Three short runs agree. No run shows which change removed the slow frames, or whether Safari's state caused them.
 
-In Safari on the MacBook Pro, opened directly for 10 measured seconds, S1-static on WebGPU presents 59.8 frames per second. It takes 0.06 ms of CPU time, 0.72 ms in the timed GPU passes and 10.9 ms from submit to done. WebGL2 presents 53.2. The gap between the timed passes and the delay (about 10 ms) shows on the Mac too, so the untimed work can be studied there.
+In Safari on a MacBook Pro, opened directly for 10 measured seconds, S1-static on WebGPU presents 59.8 frames per second. It takes 0.06 ms of CPU time, 0.72 ms in the timed GPU passes and 10.9 ms from submit to done. WebGL2 presents 53.2. The gap between the timed passes and the delay (about 10 ms) shows on a Mac too, so the untimed work can be studied there.
 
 The 10-minute sustained S2 runs (5,096 objects; 5 minutes of warm-up, 5 measured), run `target/runs/20260929-180916-bench`:
 
@@ -302,7 +302,7 @@ S2 holds the display's full rate for the whole 10 minutes on both devices. The S
 
 ## Time to first frame (T-28)
 
-The startup tools of #50 measure the time from navigation start until the GPU has finished the first frame. They load a production build of the engine test page, five cold and five warm loads in each thread mode. A cold load gets a new address for every file, so every file downloads and the browser compiles the core and the scripts from scratch. A warm load repeats an earlier load. Medians in ms; each device loaded from this Mac, over USB (the S24+) or the local network (the iPad).
+The startup tools of #50 measure the time from navigation start until the GPU has finished the first frame. They load a production build of the engine test page, five cold and five warm loads in each thread mode. A cold load gets a new address for every file, so every file downloads and the browser compiles the core and the scripts from scratch. A warm load repeats an earlier load. Medians in ms; each device loaded from a Mac, over USB (the S24+) or the local network (the iPad).
 
 | Device and browser | Network | Pipelined, cold / warm | Low latency, cold / warm | Single-threaded, cold / warm | Main thread, cold / warm |
 | --- | --- | --- | --- | --- | --- |
@@ -326,7 +326,7 @@ Target, set by the owner, at the engine test page's size: on the S24+ in Chrome 
 
 The benchmarks measure a production build of the benchmark pages, as developers ship the engine (#98). The build leaves out the engine's development checks, such as the handle and argument checks. The benchmark run, the CI benchmark job, the device runner's bench plan, the profile, the allocation check and the soak all use the build. With `--dev`, the tools run the dev server's pages instead. The figures in the sections above come from the dev server's pages, with their development checks on.
 
-To see what the checks cost, each scene ran on both GPU paths, on the dev server's pages and on the production build. There were 10 rounds. Each round ran each page once per build, back to back, and the order alternated by round. Each run had 5 s of warm-up and 5 s measured, in Chrome 154 on the MacBook Pro. Other work kept the Mac busy, and the display ran at 120 or 144 Hz. The table gives the medians of the runs. The change is the median over rounds of the production run against the development run, as the CI job computes it.
+To see what the checks cost, each scene ran on both GPU paths, on the dev server's pages and on the production build. There were 10 rounds. Each round ran each page once per build, back to back, and the order alternated by round. Each run had 5 s of warm-up and 5 s measured, in Chrome 154 on a MacBook Pro. Other work kept the computer busy, and the display ran at 120 or 144 Hz. The table gives the medians of the runs. The change is the median over rounds of the production run against the development run, as the CI job computes it.
 
 Main at 38d5c1c, CPU time per frame:
 
@@ -339,7 +339,7 @@ Main at 38d5c1c, CPU time per frame:
 | S2 | WebGPU | 0.145 / 0.153 ms | -5% | 0.133 / 0.143 ms |
 | S2 | WebGL2 | 0.188 / 0.178 ms | +9% | 0.175 / 0.170 ms |
 
-At 38d5c1c the checks cost less than this Mac's noise. S1's runs spread from 1.8 to 4.6 ms, and S1's two paths run the same sketch code. The other changes are 0.01 ms or less, one or two steps of the browser's 5-microsecond timer, and they go both ways. Own work moved by 0.02 ms or less on every page. So the figures in the sections above stand.
+At 38d5c1c the checks cost less than a Mac's noise. S1's runs spread from 1.8 to 4.6 ms, and S1's two paths run the same sketch code. The other changes are 0.01 ms or less, one or two steps of the browser's 5-microsecond timer, and they go both ways. Own work moved by 0.02 ms or less on every page. So the figures in the sections above stand.
 
 The per-frame check of static objects (#93) costs more. The same measurement at 353bbe9:
 
@@ -375,7 +375,7 @@ The runner's bench plan ran S3 and S4 on the S24+ and the iPad, and S1 at phone 
 
 Runs: S24+ in Chrome `target/runs/20261002-053620-bench` (S4), `20261002-054912-bench` (S3) and `20261002-062931-bench` (the long S4 run); in Brave `20261002-130920-bench`; the iPad `20261002-151739-bench` and `20261002-160138-bench`.
 
-On the MacBook Pro in Chrome at 144 Hz, in five runs, S4 on WebGPU took 0.08 ms per frame. three.js took 2.38 ms with its WebGL renderer and 4.87 ms with its WebGPU renderer. S4 held its target in 146 of 146 seconds. S3 on WebGPU took 0.09 ms, against 0.44 ms for three.js's WebGPU renderer.
+On a MacBook Pro in Chrome at 144 Hz, in five runs, S4 on WebGPU took 0.08 ms per frame. three.js took 2.38 ms with its WebGL renderer and 4.87 ms with its WebGPU renderer. S4 held its target in 146 of 146 seconds. S3 on WebGPU took 0.09 ms, against 0.44 ms for three.js's WebGPU renderer.
 
 ## Equal work, not identical pixels
 

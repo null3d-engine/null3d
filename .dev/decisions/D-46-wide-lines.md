@@ -24,7 +24,7 @@ Summary: Line batches are instance batches with one row per segment, whose matri
 
 ### Parity with three.js
 
-Pixels that differ from three.js by its rule, Chrome on the Mac's GPU. Each tier compares with three.js's renderer on the same API, as `bun run parity` does: WebGPU and compatibility mode with `WebGPURenderer`, WebGL2 with `WebGLRenderer`.
+Pixels that differ from three.js by its rule, Chrome on a Mac's GPU. Each tier compares with three.js's renderer on the same API, as `bun run parity` does: WebGPU and compatibility mode with `WebGPURenderer`, WebGL2 with `WebGLRenderer`.
 
 | Scene | Core WebGPU | Compatibility mode | WebGL2 | three.js's two renderers |
 | --- | --- | --- | --- | --- |

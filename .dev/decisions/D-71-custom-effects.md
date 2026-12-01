@@ -29,7 +29,7 @@ How do a sketch's own full-screen effects and its own tone curve join the post-p
 - `crates/null3d-shaders/tests/effect.rs` builds effects and curves into the repository's templates. An effect builds for WebGPU and WebGL2. One that reads depth adds a WebGPU build that reads a multisampled depth. A curve builds into the 8 variants of the final pass that are not `HALF` builds. Its problems name the sketch's own line. A wrong signature says which one the engine calls. Effects and curves import from the shader library.
 - `packages/vite-plugin/src/wgsl.test.ts` checks a bad effect in a tagged template literal. The error names line 5, column 26 of the script, where the unknown name stands.
 - `crates/null3d-render/src/frame_graph.rs` checks that effects run in order between the scene passes and bloom. Their targets share two textures, whatever the chain's length. The 8-bit path runs no effects.
-- The image tests `effects`, `effects-reversed`, `effects-later`, `effects-curve`, `effects-bloom-curve`, `effects-scale-50` and `effects-8-bit` draw on all three tiers. They use two effects: a color split that reads the pixels beside each pixel, and a fog by distance that reads the depth. They also draw Reinhard's curve as a custom tone curve. All 23 pass on the Mac's GPU and on SwiftShader. Effects added in another order, with orders that restore the first, draw the same image. So do effects added during play. In compatibility mode with MSAA the first effect moves the engine to HDR color with FXAA, as bloom does. With HDR turned off, the page draws the scene without effects or the curve, within the 8-bit path's usual edge differences.
+- The image tests `effects`, `effects-reversed`, `effects-later`, `effects-curve`, `effects-bloom-curve`, `effects-scale-50` and `effects-8-bit` draw on all three tiers. They use two effects: a color split that reads the pixels beside each pixel, and a fog by distance that reads the depth. They also draw Reinhard's curve as a custom tone curve. All 23 pass on a Mac's GPU and on SwiftShader. Effects added in another order, with orders that restore the first, draw the same image. So do effects added during play. In compatibility mode with MSAA the first effect moves the engine to HDR color with FXAA, as bloom does. With HDR turned off, the page draws the scene without effects or the curve, within the 8-bit path's usual edge differences.
 
 ### Allocation
 
@@ -40,7 +40,7 @@ How do a sketch's own full-screen effects and its own tone curve join the post-p
 - The render graph shares a target between a pass that draws with depth and one that draws without it, as the scene color and an effect's target. So on WebGL2 a color target keeps its framebuffer without depth apart, beside the one with depth. Resolves use that framebuffer too. With one framebuffer per color target, the backend would make it again whenever the depth target changed. Such a target would then make 2 framebuffers a frame. A unit test replays 3 frames of that pattern: it makes 2 framebuffers in all, against 6 with one framebuffer per target.
 - On the cloud Pixel 10 (PowerVR, Chrome 149), each new framebuffer's completeness check takes about 1.5 ms, because it waits for the browser's GPU process. With one framebuffer per target, 4 effects raised CPU time per frame on WebGL2 from 0.52 to 3.33 ms at a render scale of 1. At 0.5 they raised it from 0.53 to 3.68 ms. WebGPU moved from 0.60 to 0.64 ms.
 - The effect cost page reports each thread's CPU time. With `?gltiming` it also reports each WebGL call's time per frame. On the Pixel 10, the thread that draws took all of the added time, in the checks of 2 framebuffers made in every frame.
-- A pass alone does not cost this: on the Pixel 9 and the Pixel 11, bloom's 15 passes add 0.05 to 0.15 ms on WebGL2. The Mac does not show it either. Even with one framebuffer per target, its Chrome kept CPU time at 0.03 to 0.09 ms per frame with 4 effects. That holds on ANGLE's Metal, OpenGL and SwiftShader back ends.
+- A pass alone does not cost this: on the Pixel 9 and the Pixel 11, bloom's 15 passes add 0.05 to 0.15 ms on WebGL2. A Mac does not show it either. Even with one framebuffer per target, its Chrome kept CPU time at 0.03 to 0.09 ms per frame with 4 effects. That holds on ANGLE's Metal, OpenGL and SwiftShader back ends.
 - Each frame writes the effects' blocks, since each block holds the clock. On the Pixel 10 those writes take 0.04 ms per frame, so they do not wait for the GPU.
 
 | Pixel 10, WebGL2, CPU time per frame with `?gltiming` | Scale 1 | Scale 0.5 |
@@ -50,9 +50,9 @@ How do a sketch's own full-screen effects and its own tone curve join the post-p
 
 - `?gltiming` wraps every WebGL call, which adds about 0.15 to 0.3 ms per frame, so the table compares runs that both had it. With two framebuffers per target, 4 effects add 0.02 and 0.15 ms of CPU time per frame. WebGPU's 4 effects add 0.04 ms. The framebuffer checks fall from 2 per frame to 0.01, which is the frames that add the effects.
 
-### Timings on the Mac
+### Timings on a Mac
 
-The Mac ran both figures in headless Chrome 154 on its GPU, at 1920 x 1080 and a render scale of 1. The load was 7.64 at the start and 3.69 at the end. Each page ran 3 rounds, and every page held 16.665 ms frames (60 Hz). WebGL2 has no GPU timer, so these are WebGPU figures.
+A Mac ran both figures in headless Chrome 154 on its GPU, at 1920 x 1080 and a render scale of 1. The load was 7.64 at the start and 3.69 at the end. Each page ran 3 rounds, and every page held 16.665 ms frames (60 Hz). WebGL2 has no GPU timer, so these are WebGPU figures.
 
 1. One more full-screen pass costs about 0.05 ms of GPU time. The `effects` plan's page adds 4 effects that each read their own pixel, so a quarter of the difference is one pass.
 
@@ -94,7 +94,7 @@ The owner's iPad Pro 11-inch (A12X) ran the `effects` plan in Safari 26.6.2, at 
 | WebGL2, scale 1 | | | | 0.58 ms | 0.72 ms |
 | WebGL2, scale 0.5 | | | | 0.62 ms | 0.80 ms |
 
-- A pass costs about 0.1 ms of GPU time on the A12X at full size. That lies between the Mac's 0.05 ms and the Pixel 10's 0.25 to 0.31 ms.
+- A pass costs about 0.1 ms of GPU time on the A12X at full size. That lies between a Mac's 0.05 ms and the Pixel 10's 0.25 to 0.31 ms.
 - WebGL2 has no GPU timer in Safari. The render worker's CPU time grows by 0.14 to 0.18 ms with 4 effects, about 0.04 ms a pass. That is the range of the Pixel 10 with two framebuffers per target, 0.02 to 0.15 ms.
 - These figures do not change the decision.
 
@@ -102,7 +102,7 @@ The owner's iPad Pro 11-inch (A12X) ran the `effects` plan in Safari 26.6.2, at 
 
 The `effects-joined` plan compares 4 per-pixel effects joined with the same effects in a pass each (`?join=off`), on the same page. The cost of the effects is the time with them minus the time without them.
 
-On the Mac, Chrome 155 ran the plan on its built-in screen at 120 Hz (run `20261006-232700-effects-joined`, 10 of 10 pages passed). The load was 4.94 at the start and 3.47 at the end. Chrome on the Mac offers WebGL2's timer queries, so both GPU paths have GPU time. At a render scale of 1 the effects fold into the final pass; at 0.5 they draw as one group.
+On a Mac, Chrome 155 ran the plan on its built-in screen at 120 Hz (run `20261006-232700-effects-joined`, 10 of 10 pages passed). The load was 4.94 at the start and 3.47 at the end. Chrome on a Mac offers WebGL2's timer queries, so both GPU paths have GPU time. At a render scale of 1 the effects fold into the final pass; at 0.5 they draw as one group.
 
 | Page | Joined | Separate | Saved |
 | --- | --- | --- | --- |
@@ -112,7 +112,7 @@ On the Mac, Chrome 155 ran the plan on its built-in screen at 120 Hz (run `20261
 | WebGL2, scale 0.5 | 0.124 ms | 0.391 ms | 0.27 ms |
 | WebGL2 heavy: 8 effects at the full pixel ratio | 0.076 ms | 0.769 ms | 0.69 ms |
 
-- Every page held 8.33 ms frames, so the Mac's GPU never limited the frame rate. The main thread's CPU time differed by at most 0.03 ms between joined and separate pages.
+- Every page held 8.33 ms frames, so a Mac's GPU never limited the frame rate. The main thread's CPU time differed by at most 0.03 ms between joined and separate pages.
 - Both scale 0.5 pages read more GPU time without effects than the scale 1 pages. The upscale in the final pass may explain it; the difference between joined and separate does not depend on it.
 - A joined shader's first build took 99.9 ms for the group and 205.7 ms for the fold on WebGPU. On WebGL2 it took 66.3 ms and 124.6 ms, and 75.2 ms for the heavy page's group. Later pages that reuse the browser's shader cache built in 3.6 to 7.4 ms. No build failed. The first frame waits for these builds anyway. During play the effects draw alone until the joined shader is built.
 
@@ -126,7 +126,7 @@ A second Mac run used the branch merged with main, in a quiet window. It passed 
 | WebGL2, scale 0.5 | 0.089 ms | 0.392 ms | 0.30 ms |
 | WebGL2 heavy | 0.095 ms | 0.777 ms | 0.68 ms |
 
-- WebGL2 repeats the first run within 0.03 ms. WebGPU's figures moved by up to 0.17 ms between the runs, more than one pass costs on this GPU. So on the Mac's WebGPU, joining saves 0.03 to 0.20 ms, within the noise between runs. Chrome rounds WebGPU timestamps unless its developer features are on.
+- WebGL2 repeats the first run within 0.03 ms. WebGPU's figures moved by up to 0.17 ms between the runs, more than one pass costs on this GPU. So on a Mac's WebGPU, joining saves 0.03 to 0.20 ms, within the noise between runs. Chrome rounds WebGPU timestamps unless its developer features are on.
 - The joined shaders built in 2.3 to 8.5 ms, from the browser's shader cache of the first run. No build failed, and none was kept apart.
 
 On the owner's iPad (Safari, Limit Frame Rate on), the plan passed 10 of 10 pages (run `20261007-071516-effects-joined`). Every page held 15.4 to 15.7 ms frames (59 Hz).
@@ -196,7 +196,7 @@ When a join draws:
 - A fold's pipeline is asked for only while the fold may draw: bloom, depth of field and FXAA off, at a render scale of 1. A fold built beside bloom would never draw. On WebGL2 one failed build would also keep the effects apart for good, even once bloom turned off.
 - A group's or a fold's pipeline is asked for only once every effect in it draws alone. A frame that adds an effect during play waits for every pipeline that builds; a group that asked in that frame would hold it for the group's build too. Asked later, it builds in the background while its effects draw alone, and the core swaps it in once it is built (`PipelineCache::built`). No frame waits for it.
 - Before the first frame, which waits for every pipeline, a group asks at once, so the first frame draws it. Hold mode and the image tests draw that frame.
-- WebGL2 without `KHR_parallel_shader_compile` would wait for a joined program's compile at its first draw. So after the first frame such a device keeps the effects in separate passes. Chrome on the Android phones measured lacks the extension ([D-13](D-13-shader-variants.md)). So on those phones only the effects there before the first frame join. The joined builds' report lists the other templates as kept apart, not failed. A silent fallback would leave a developer wondering why the effects cost a pass each. So development builds say once that effects added after the first frame draw a pass each in this browser, and that adding them before the first frame joins them. The message does not call it a failure, since this is the design there. On the Mac, `?compile=wait` keeps the same two templates of the Pixel 10 run apart, and both build without it. On the Mac and the owner's iPad, which compile in the background, every joined shader built on both GPU paths.
+- WebGL2 without `KHR_parallel_shader_compile` would wait for a joined program's compile at its first draw. So after the first frame such a device keeps the effects in separate passes. Chrome on the Android phones measured lacks the extension ([D-13](D-13-shader-variants.md)). So on those phones only the effects there before the first frame join. The joined builds' report lists the other templates as kept apart, not failed. A silent fallback would leave a developer wondering why the effects cost a pass each. So development builds say once that effects added after the first frame draw a pass each in this browser, and that adding them before the first frame joins them. The message does not call it a failure, since this is the design there. On a Mac, `?compile=wait` keeps the same two templates of the Pixel 10 run apart, and both build without it. On a Mac and the owner's iPad, which compile in the background, every joined shader built on both GPU paths.
 - Uniform changes need no new shader. Adding, removing or reordering effects makes a new one.
 
 Limits:

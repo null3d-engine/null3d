@@ -20,7 +20,7 @@ Which way of reading the canvas's picture should the test use? It must not wait 
 | --- | --- |
 | An element screenshot of the canvas | CI: `locator.screenshot: Test timeout of 180000ms exceeded`, the call log ending at "waiting for element to be stable". An element's picture waits for its box to hold still across two of the page's animation frames. |
 | A page screenshot clipped to the canvas's box | CI: `page.screenshot: Test timeout of 180000ms exceeded`. The browser's capture waits on a frame from the compositor. |
-| The engine's own reader, `capture()` | On the Mac's real GPU: the canvas at 1040x720, its own size, and the same scene. Six reads in a row took 10 to 17 ms each. `capture()` encoded a 1,048,162 byte PNG in 38 ms. |
+| The engine's own reader, `capture()` | On a Mac's real GPU: the canvas at 1040x720, its own size, and the same scene. Six reads in a row took 10 to 17 ms each. `capture()` encoded a 1,048,162 byte PNG in 38 ms. |
 
 The clipped route's picture differs from the element route's by a mean of 0.29 of 255. Two pictures taken the same way differ by 0.39. So the picture is not the trouble. The wait is.
 

@@ -18,7 +18,7 @@ Safari 26 can hang the GPU when one render pass holds two indexed indirect draws
 
 The fault is WebKit bug 321876, which WebKit commit 6dca6330 fixes. Safari 26 shipped without that commit. Safari clamps each indirect draw's arguments into a scratch slot before the draw. Safari 26 keeps one slot per buffer, and nothing makes a draw read the slot before the next draw's clamp writes it again. So a draw can run with the next draw's counts, or a mix of the two.
 
-Safari 26.6.2 on the owner's Mac (M5 Max):
+Safari 26.6.2 on a Mac (M5 Max):
 
 | Page | Result |
 | --- | --- |
@@ -29,7 +29,7 @@ Safari 26.6.2 on the owner's Mac (M5 Max):
 | The same with direct draws, the small draw first, a new pass for the second draw, a buffer for each draw's arguments, or each draw's arguments copied into a buffer of its own | 5 ms |
 | The engine with each draw's arguments copied (this record's choice) | `sprites-100k` passed on WebGPU and in compatibility mode, with no GPU reset |
 
-The cost of the copies in Chrome on the Mac's GPU: S1, S2 and S4 on WebGPU. The run was `bench:run --compare`, main against the fix, 5 rounds of 10 s each.
+The cost of the copies in Chrome on a Mac's GPU: S1, S2 and S4 on WebGPU. The run was `bench:run --compare`, main against the fix, 5 rounds of 10 s each.
 
 | Scene | Measure | Main, ms (median of runs) | With the copies, ms | Change | Noise | Comparison's result |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -40,7 +40,7 @@ The cost of the copies in Chrome on the Mac's GPU: S1, S2 and S4 on WebGPU. The 
 | S1 (one bucket: no copies) | busiest thread | 3.210 | 2.772 | -15.5% | 2.0% | faster |
 | S1 | own work | 0.265 | 0.222 | -12.8% | 3.5% | same |
 
-Chrome 154.0.8037.98 on the Mac at 144 Hz, load 11.9 at the start and 21.2 at the end (results `target/bench/20261006-011859-compare` in the fix's worktree). S1 holds one bucket, so it copies nothing, and its change shows the noise of a busy Mac. In S2 and S4 the change is within the noise.
+Chrome 154.0.8037.98 on a Mac at 144 Hz, load 11.9 at the start and 21.2 at the end (results `target/bench/20261006-011859-compare` in the fix's worktree). S1 holds one bucket, so it copies nothing, and its change shows the noise of a busy Mac. In S2 and S4 the change is within the noise.
 
 ## Options
 
@@ -58,4 +58,4 @@ Option 1. The backend (`gpu/webgpu/indirect-arguments.ts`) finds the pass's inde
 
 - The culled passes run the same draws, from copies of their arguments. The culling pass and the draw list do not change.
 - When Safari's fix has shipped and the engine's minimum Safari has it, the copies can go. [D-64](D-64-minimum-browsers.md) sets the minimum, which is Safari 18.
-- [Implementation notes](../implementation-notes.md#browser-faults) give the evidence. [Device sessions](../devices.md#browser-apps-on-the-mac) say to hunt such faults only while the owner is away, because a GPU reset disturbs the whole Mac.
+- [Implementation notes](../implementation-notes.md#browser-faults) give the evidence. [Device sessions](../devices.md#browser-apps-on-a-mac) say to hunt such faults only while the owner is away, because a GPU reset disturbs the whole Mac.

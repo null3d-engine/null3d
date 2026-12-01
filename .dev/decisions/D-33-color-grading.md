@@ -22,7 +22,7 @@ Summary: Tables and the vignette are values of settings, not shader builds, so t
 
 ### Parity with three.js
 
-Pixels that differ from three.js by its rule, Chrome on the Mac's GPU:
+Pixels that differ from three.js by its rule, Chrome on a Mac's GPU:
 
 | Scene | Core WebGPU | Compatibility mode | WebGL2 |
 | --- | --- | --- | --- |
@@ -32,7 +32,7 @@ The parity test (`bun run parity -- --scene lut-cube,lut-vignette --tier webgpu,
 
 ### The files
 
-The sample content's tables (`sources/luts/`): warm, cool and identity, each as a `.cube` file of 33 texels a side and a `.3dl` file of 17. Read on the Mac in Bun:
+The sample content's tables (`sources/luts/`): warm, cool and identity, each as a `.cube` file of 33 texels a side and a `.3dl` file of 17. Read on a Mac in Bun:
 
 | Measure | Result |
 | --- | --- |

@@ -1,6 +1,6 @@
 Plans: the starter template's install and agent hook, 2026-10-27. The run is on branch
 `feat/m3-r16-agent-hook` at `00873efdc`. The checkout's own `create` command made a project from the
-`empty` template. The project was installed, built and drawn in the Mac's Chrome 156.0.8078.48 on
+`empty` template. The project was installed, built and drawn in a Mac's Chrome 156.0.8078.48 on
 its real GPU. At `0c823fa74`, the hook, rules, settings, sources and create code matched this run's
 code.
 

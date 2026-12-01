@@ -51,14 +51,14 @@ gives the video, so a browser that ignores the copy's resize options fails the r
 
 | Browser and path | A frame at p99 | The page's copy, median | After the pause, at p99 |
 | --- | --- | --- | --- |
-| Chrome on the Mac's GPU, WebGPU | 591,020 bytes | 0.13 ms | 1,196 bytes |
-| Chrome on the Mac's GPU, WebGL2 | 590,832 bytes | 0.12 ms | 1,008 bytes |
+| Chrome on a Mac's GPU, WebGPU | 591,020 bytes | 0.13 ms | 1,196 bytes |
+| Chrome on a Mac's GPU, WebGL2 | 590,832 bytes | 0.12 ms | 1,008 bytes |
 | Chromium on SwiftShader, WebGPU | 591,020 bytes | 0.21 ms | 1,196 bytes |
 | Chromium on SwiftShader, WebGL2 | 590,832 bytes | 0.21 ms | 1,008 bytes |
-| Firefox 158 on the Mac, WebGPU | 591,020 bytes | 1.26 ms | 1,196 bytes |
-| Firefox 158 on the Mac, WebGL2 | 590,832 bytes | 1.26 ms | 1,008 bytes |
-| Safari 26.6.2 on the Mac, WebGPU | 591,280 bytes | 0.04 ms | 1,184 bytes |
-| Safari 26.6.2 on the Mac, WebGL2 | 591,104 bytes | 0.04 ms | 1,008 bytes |
+| Firefox 158 on a Mac, WebGPU | 591,020 bytes | 1.26 ms | 1,196 bytes |
+| Firefox 158 on a Mac, WebGL2 | 590,832 bytes | 1.26 ms | 1,008 bytes |
+| Safari 26.6.2 on a Mac, WebGPU | 591,280 bytes | 0.04 ms | 1,184 bytes |
+| Safari 26.6.2 on a Mac, WebGL2 | 591,104 bytes | 0.04 ms | 1,008 bytes |
 
 A frame of 512 x 288 RGBA8 is 589,824 bytes, which one frame of the Low preset uploads whole. The
 figure after the pause is not the video: the engine writes about a kilobyte of its own every

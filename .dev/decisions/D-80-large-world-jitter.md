@@ -15,7 +15,7 @@ Summary: A camera flies sideways past six squares that face it, 16 frames, at th
 ## Rule
 
 - The figure compares each frame with the next: an object's image must move by the camera's motion only.
-- A flight 1,000 km out and one at the Earth's radius pass in large-world mode. They pass on WebGPU, its compatibility mode and WebGL2. They pass on the Mac's GPU and on SwiftShader. In the device runner they pass on the Mac, the owner's iPad, the S24+ and four cloud phones.
+- A flight 1,000 km out and one at the Earth's radius pass in large-world mode. They pass on WebGPU, its compatibility mode and WebGL2. They pass on a Mac's GPU and on SwiftShader. In the device runner they pass on a Mac, the owner's iPad, the S24+ and four cloud phones.
 - The same flights without cells fail the figure by a wide margin, on the same devices.
 - The check runs in CI in under a minute per GPU path.
 
@@ -33,7 +33,7 @@ The jitter page flies each flight in its own engine, 16 frames of 480 x 270 pixe
 | 1,000 km, no large-world mode, cells on | 3.50 | 3.57 | | |
 | 6,378 km, no large-world mode, cells on | 7.75 | 7.93 | | |
 
-Each range covers WebGPU, compatibility mode and WebGL2. `bun run --cwd tests test jitter.spec.ts`, Chrome on the Mac's GPU and with `CI=1` on SwiftShader. The rows without large-world mode come from a temporary build of the page, on WebGPU only. The table below gives the device runner's figures.
+Each range covers WebGPU, compatibility mode and WebGL2. `bun run --cwd tests test jitter.spec.ts`, Chrome on a Mac's GPU and with `CI=1` on SwiftShader. The rows without large-world mode come from a temporary build of the page, on WebGPU only. The table below gives the device runner's figures.
 
 | Device and browser | GPU path | Far flights, jitter | Flights without cells, jitter | Date |
 | --- | --- | --- | --- | --- |
@@ -46,7 +46,7 @@ Each range covers WebGPU, compatibility mode and WebGL2. `bun run --cwd tests te
 | Galaxy M32, Chrome 149 (Mali-G57 MC3) | WebGL2; its WebGPU adapter offers compatibility mode only | under 0.0001 px (own 0.1996) | 3.4998 px at 1,000 km, 7.7503 px at 6,378 km | 2026-10-06 |
 | Galaxy S24+, Chrome 154 (Xclipse 940, ANGLE on Vulkan) | WebGL2; the phone has no WebGPU adapter | under 0.0001 px (own 0.2001) | 3.5002 px at 1,000 km, 7.7508 px at 6,378 km | 2026-10-05 |
 
-The phones on BrowserStack Automate ran the runner's `jitter` plan, runs 20261006-005305-jitter and 20261006-005648-jitter. The owner's iPad ran it in run 20261007-062320-jitter. Each phone gave the Mac's figures to four decimals on each GPU path. Each GPU path still gave its own frames: the squares' first centers differ between WebGPU and WebGL2 by a thousandth of a pixel. The squares face the camera, and the GPUs draw 4 samples per pixel at the standard sample places. So every GPU covers the same share of each pixel. SwiftShader places its samples elsewhere, and gives its own figures.
+The phones on BrowserStack Automate ran the runner's `jitter` plan, runs 20261006-005305-jitter and 20261006-005648-jitter. The owner's iPad ran it in run 20261007-062320-jitter. Each phone gave a Mac's figures to four decimals on each GPU path. Each GPU path still gave its own frames: the squares' first centers differ between WebGPU and WebGL2 by a thousandth of a pixel. The squares face the camera, and the GPUs draw 4 samples per pixel at the standard sample places. So every GPU covers the same share of each pixel. SwiftShader places its samples elsewhere, and gives its own figures.
 
 ## Decision
 
@@ -87,7 +87,7 @@ The reason: without the warning, a full table fails without a word. The object s
 
 ### Live frames, not hold mode
 
-Hold mode starts an engine for each frame. Five flights of 16 frames would take 80 starts per GPU path. The page instead runs one live engine per flight. The sketch moves the camera when the page asks, and answers after 2 frames at the new place. In pipelined mode the sketch's frame two later means the thread that draws has taken the frame with the new place. Then `captureFrame` reads back the newest frame. Nothing moves between steps, and the governor and dynamic resolution are off, so each frame read back shows one step. The check takes 6 to 9 s per GPU path on the Mac, SwiftShader included.
+Hold mode starts an engine for each frame. Five flights of 16 frames would take 80 starts per GPU path. The page instead runs one live engine per flight. The sketch moves the camera when the page asks, and answers after 2 frames at the new place. In pipelined mode the sketch's frame two later means the thread that draws has taken the frame with the new place. Then `captureFrame` reads back the newest frame. Nothing moves between steps, and the governor and dynamic resolution are off, so each frame read back shows one step. The check takes 6 to 9 s per GPU path on a Mac, SwiftShader included.
 
 ## Consequences
 

@@ -20,7 +20,7 @@ frame draws.
 
 ## Data
 
-| Measure | On this Mac, head `72c8b460f` |
+| Measure | On a Mac, head `72c8b460f` |
 | --- | --- |
 | Full load, 2,095,104 rows, after frame 1 | 649,031,117 bytes held |
 | Frame 1 with the sun's shadows on | 979,304,777 held; refused a padded 134,086,656 block, request 150,847,488 |

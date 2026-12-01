@@ -13,7 +13,7 @@ Branches land on main one after another ([D-157](D-157-direct-pushes-to-main.md)
 - No branch conflicts on generated output.
 - After `bun install`, a fresh clone has `.claude/skills/`, because Claude Code loads project skills only from there. It also has every docs page that a link points to.
 - Readers outside the repository still get every file: the npm packages, the Claude Code plugin, `bunx skills add`, the skill zips and links on GitHub.
-- `bun install` never builds Rust, so the Mac's heavy-run limits hold.
+- `bun install` never builds Rust, so a Mac's heavy-run limits hold.
 - A generated file stays in git only for a reason that this record gives. The owner named three such reasons. The file must exist in a fresh clone before any install or build step. A tool outside the build reads it straight from GitHub. Or generating it needs something that CI lacks.
 
 ## Data

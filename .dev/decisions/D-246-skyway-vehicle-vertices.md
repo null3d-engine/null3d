@@ -4,7 +4,7 @@ Status: decided for the Skyway showcase (M3-C1) and the traffic-lanes example ad
 light hull, which Skyway's lanes draw at Low. Task: M3-C1 follow-up.
 
 Summary: At Low, Skyway's sky lanes draw their 30,000 cars with a light hull, which shares each
-vertex between the faces that meet at it: 24 vertices for the same 36 triangles, against 72. On the
+vertex between the faces that meet at it: 24 vertices for the same 36 triangles, against 72. On a
 Mac, Skyway's frame then costs 3.06 ms of GPU time on WebGPU and 5.38 ms on WebGL2, against 3.79 ms
 and 7.09 ms with the full hull. Night town costs 1.86 ms and 2.90 ms at the same viewport.
 
@@ -44,7 +44,7 @@ builds nor uploads explain the first window. The steady play holds the device's 
 both presets. What stalls a cold phone's first seconds is therefore outside the demo's frame work
 and needs a measurement of its own.
 
-The cost of each feature was measured in Chrome on the Mac's own GPU (M5 Max), at a canvas of
+The cost of each feature was measured in Chrome on a Mac's own GPU (M5 Max), at a canvas of
 618 x 1372 device pixels, which is the pixel size that the cloud phone's screen gives the demo at
 Low. The demo's preset was fixed at Low, and the engine's frame-budget governor ran. The figures
 are the engine's own GPU times, from its timestamp queries on WebGPU.
@@ -96,7 +96,7 @@ shader runs in a frame.
 | WebGL2, the traffic alone | 2.81 ms | 1.11 ms |
 
 How the figures were produced: the diagnostic page ran `demo-frames` with `?demo=skyway&gpu=<path>
-&preset=low&seconds=5` on Chrome 155 on the Mac, once per case, and printed `engine.measure`'s
+&preset=low&seconds=5` on Chrome 155 on a Mac, once per case, and printed `engine.measure`'s
 figures. The full hull's rows are one run, and the welded hull's rows another run of the same page
 and switches, so each frame pair is one command on the same machine. A "traffic alone" figure
 subtracts the same run's load without cars, except the full hull's WebGL2 figure. That one subtracts
@@ -116,7 +116,7 @@ scene that keeps the default keep the full hull too.
 
 That takes 0.73 ms from the WebGPU frame and 1.71 ms from the WebGL2 frame, about a fifth and a
 quarter of the frame. The look changes in one way: the lanes' cars shade smooth instead of faceted.
-Their outline, their tail bars, nose lamps and skirt, and the traffic's density do not change. The
+Their outline, their tail bars, nose lamps and skirt, and the traffic's density do not change. A
 Mac's three pictures stay within their tolerance against the full hull's references. The software
 renderer's three move 0.125 to 0.155 percent of their pixels, past the 0.100 percent limit, so
 their references hold the light hull.
@@ -133,7 +133,7 @@ the same.
   `examples/instances/traffic.ts` keep the full hull.
 - The demo's three software-renderer references hold the smooth shading, which is the only thing
   that moves them: their pixels are that of the same city, pose and traffic, with a
-  car's body shaded smooth instead of faceted. The Mac's three keep their references, because the
+  car's body shaded smooth instead of faceted. A Mac's three keep their references, because the
   preset they draw keeps the full hull.
 - With the light hull, the screen-space reflections are the largest single cost on WebGL2, about
   1.55 ms of 5.38 ms.

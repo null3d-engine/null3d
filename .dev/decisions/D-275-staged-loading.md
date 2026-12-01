@@ -121,7 +121,7 @@ refinement while a page draws.
   WebGL2. The file's first band covers the surface. Each band appends, and the picture refines over
   more than 1% of the pixels. A far camera asks for one band file, and a band limit of 1 asks for
   none.
-- A phone's automatic skip stays open. The far test passes on SwiftShader and the Mac, with one
+- A phone's automatic skip stays open. The far test passes on SwiftShader and a Mac, with one
   stage asked for. A run on a phone's own network has not reported its stage requests.
 
 ## Consequences

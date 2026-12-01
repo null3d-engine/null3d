@@ -48,7 +48,7 @@ How the data was produced:
 
 The browser test `tests/image/light-hooks.spec.ts` draws each case on all three tiers. It compares
 the pictures pixel by pixel, and each picture holds 57,600 pixels. The figures below are from Chrome
-on the Mac's GPU. A run on SwiftShader with `CI=1` on the same Mac gives figures within a few
+on a Mac's GPU. A run on SwiftShader with `CI=1` on the same Mac gives figures within a few
 hundred pixels of these, with the same zeros.
 
 | Case | WebGPU | Compatibility | WebGL2 |

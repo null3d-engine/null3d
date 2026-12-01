@@ -35,7 +35,7 @@ Which path does each failure take to the page, and what may a page do with a can
 | WebGL2 context lost inside a framebuffer check | E1404 | recovers and draws on | `gpu-loss.html?mid-frame` |
 | A WebGPU buffer past the device's limit | a black canvas, no code | E1305 | `tests/image/gpu-errors.spec.ts` |
 
-How the data was produced: the specs ran on the Mac's GPU in Chrome. They ran on this branch, and again with the engine's source of main (3aadcee0) put back. On main, 19 of the 22 tests in `failures.spec.ts` failed. The 3 that passed cover paths that main already guards. Low latency and the single-threaded build report a frame step that throws, and drawing on the page can start again after a cancelled start. The canvas test runs on WebGPU, in compatibility mode and on WebGL2. All 30 of its tests passed with the WebGL2 fix, and all 10 WebGL2 tests failed without it.
+How the data was produced: the specs ran on a Mac's GPU in Chrome. They ran on this branch, and again with the engine's source of main (3aadcee0) put back. On main, 19 of the 22 tests in `failures.spec.ts` failed. The 3 that passed cover paths that main already guards. Low latency and the single-threaded build report a frame step that throws, and drawing on the page can start again after a cancelled start. The canvas test runs on WebGPU, in compatibility mode and on WebGL2. All 30 of its tests passed with the WebGL2 fix, and all 10 WebGL2 tests failed without it.
 
 ## Decision
 

@@ -19,7 +19,7 @@ import type { Tier } from '../../packages/engine/src/shared/tier.ts';
 
 /**
  * Spheres of the GPU-bound page's scene that no GPU of the tests draws at 60 frames per second:
- * the Mac's GPU drew 32,768 at 17 to 28.
+ * a Mac's GPU drew 32,768 at 17 to 28.
  */
 export const HEAVY_SPHERES = 32_768;
 /** The same for CI's software GPU, which drew 8 at 1 to 6 frames per second. */

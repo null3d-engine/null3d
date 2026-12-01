@@ -21,14 +21,14 @@ The question has five parts:
 - Every query gives the answer of testing each triangle and each object in turn. The distances match to the bit, and so do the sets of hits.
 - A frame that syncs the trees and runs queries allocates nothing once the scene stops growing.
 - The format that the asset tool writes and the engine reads has one source: the engine's Rust core, which the tool runs as WebAssembly. Two builds of one mesh give the same bytes on every machine. The reader refuses a damaged file.
-- Build times stay within these budgets, on one thread of the MacBook Pro:
+- Build times stay within these budgets, on one thread of a MacBook Pro:
   - A mesh's tree: at most 1 µs per triangle in WebAssembly. A triangle of a model compressed with meshopt takes about 6 bytes, which download in about 5 µs at 10 Mbit/s. So a job worker builds a model's trees faster than the model downloads.
   - The tree over dynamic objects, rebuilt in each frame that queries: at most 0.1 µs per object.
   - The tree over static objects: at most 0.5 µs per object to rebuild after objects are created or destroyed. At most 0.05 µs per object to refit after static objects move.
 
 ## Data
 
-All figures come from the Rust benchmarks on the MacBook Pro (18 cores), with the release profile. Several other helpers were building and testing on the machine at the same time, at load averages of 28 to 230. The tables give the run at the lowest load, a load average of about 30, which still had more threads waiting than cores. Runs at higher loads were up to four times slower. Under load, the speedup from more threads is smaller than on an idle machine.
+All figures come from the Rust benchmarks on a MacBook Pro (18 cores), with the release profile. Several other helpers were building and testing on the machine at the same time, at load averages of 28 to 230. The tables give the run at the lowest load, a load average of about 30, which still had more threads waiting than cores. Runs at higher loads were up to four times slower. Under load, the speedup from more threads is smaller than on an idle machine.
 
 ### Mesh trees
 
@@ -40,7 +40,7 @@ A height field of random heights, built with the SAH build on one thread. "Brute
 | 100,352 | 23.9 ms | 26.2 ms | 0.76 ms | 15,691 | 21.5 | 0.56 µs | |
 | 999,698 | 250 ms | 298 ms | 6.2 ms | 130,894 | 18.7 | 0.65 µs | |
 
-So a mesh's tree costs 0.20 to 0.30 µs per triangle in WebAssembly, within the budget of 1 µs. A phone's core is slower than the Mac's, and no run has measured its build times.
+So a mesh's tree costs 0.20 to 0.30 µs per triangle in WebAssembly, within the budget of 1 µs. A phone's core is slower than a Mac's, and no run has measured its build times.
 
 The build copies the boxes once into a packed array, which each split bins and partitions in order. Parts of up to 16 primitives split by sorting along each axis instead of by bins. Another build read each primitive's box through its index on every pass, and binned every part. It took 1.07 s for a million triangles at a load of about 180. The packed build took 0.29 s at a load of about 120.
 

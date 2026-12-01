@@ -2,7 +2,7 @@
 
 Status: proposed by the helper of M2-EX17. Built: depth of field is on main (`ea4df4b37`). The owner ruled on the Low preset; no ruling on the rest of the design is recorded. Task: M2-EX17.
 
-Summary: `post.set({ dof })` blurs by distance from the focus, as a camera lens does, with the near and far fields apart, so a sharp object never spreads a halo and a blurred one in front spreads over what lies behind it. It is the gather of KinoBokeh at half the render size: four steps after the custom effects and before bloom, whose code and shaders load on first use. The lens takes a focal length in millimeters on a full-frame sensor, an f-number and a focus distance, or a world point to focus on in each frame. The camera's `setFocalLength` sets the field of view of the same lens. The quality setting `dofSamples` gives the gather 22 taps on Medium, 43 on High and 71 on Ultra, and keeps it off on Low, by the owner's ruling. At 1920 x 1080 on the Mac it costs about 0.6 ms of GPU time per frame at 22 taps with WebGL2 and 0.85 ms with WebGPU, about 0.9 and 1.3 ms at 43 taps, and nothing while it is off.
+Summary: `post.set({ dof })` blurs by distance from the focus, as a camera lens does, with the near and far fields apart, so a sharp object never spreads a halo and a blurred one in front spreads over what lies behind it. It is the gather of KinoBokeh at half the render size: four steps after the custom effects and before bloom, whose code and shaders load on first use. The lens takes a focal length in millimeters on a full-frame sensor, an f-number and a focus distance, or a world point to focus on in each frame. The camera's `setFocalLength` sets the field of view of the same lens. The quality setting `dofSamples` gives the gather 22 taps on Medium, 43 on High and 71 on Ultra, and keeps it off on Low, by the owner's ruling. At 1920 x 1080 on a Mac it costs about 0.6 ms of GPU time per frame at 22 taps with WebGL2 and 0.85 ms with WebGPU, about 0.9 and 1.3 ms at 43 taps, and nothing while it is off.
 
 ## Question
 
@@ -76,7 +76,7 @@ The blur of a point at distance `d` is the thin lens's circle of confusion, as a
 
 ### Cost
 
-GPU time per frame that depth of field adds, from the effect cost page (`tests/pages/effect-cost.html?effect=dof&taps=<n>`) at 1920 x 1080 and a render scale of 1, in Chrome on the Mac (Apple M-series), WebGPU with MSAA and WebGL2. Each figure is the difference of the medians of three rounds of 2 seconds off and on. WebGPU's timer counts in steps of about 0.07 ms.
+GPU time per frame that depth of field adds, from the effect cost page (`tests/pages/effect-cost.html?effect=dof&taps=<n>`) at 1920 x 1080 and a render scale of 1, in Chrome on a Mac (Apple M-series), WebGPU with MSAA and WebGL2. Each figure is the difference of the medians of three rounds of 2 seconds off and on. WebGPU's timer counts in steps of about 0.07 ms.
 
 | Taps | WebGPU, median (lowest to highest) | WebGL2, median (lowest to highest) |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ The start grows by about 0.5 KB: the setter of `post.set`, the camera's focal le
 
 ### Image tests
 
-`dof-off`, `dof-far-field` (focus on the post 2 m away), `dof-near-field` (focus on the lights 16 m away), `dof-both` (focus on the box 6 m away), `dof-hexagon`, `dof-point`, `dof-later`, `dof-scale-50` and `dof-8-bit`, on WebGPU, compatibility mode and WebGL2, with references for the Mac's GPU and for CI's software GPU. The point, the switch during play and the 8-bit path draw their twins' images. WebGL2 and compatibility mode run Medium at most, so their references draw 22 taps, and core WebGPU's draw High's 43.
+`dof-off`, `dof-far-field` (focus on the post 2 m away), `dof-near-field` (focus on the lights 16 m away), `dof-both` (focus on the box 6 m away), `dof-hexagon`, `dof-point`, `dof-later`, `dof-scale-50` and `dof-8-bit`, on WebGPU, compatibility mode and WebGL2, with references for a Mac's GPU and for CI's software GPU. The point, the switch during play and the 8-bit path draw their twins' images. WebGL2 and compatibility mode run Medium at most, so their references draw 22 taps, and core WebGPU's draw High's 43.
 
 ## Decision
 

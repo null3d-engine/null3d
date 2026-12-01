@@ -209,7 +209,7 @@ fourth sat in the check that judges the wake.
 - **The wake check judged the wrong thing.** At eight levels of change a one-pixel lean counts as
   nothing, so the pushes read as absent. The check now holds two pages at the same time: the one
   that pushes the air, and the one that turns `?push=0`. It compares them at one level. The pair
-  measures 0.07940, 0.05505 and 0.07452 of the channels changed on this Mac's card, and 0.07955,
+  measures 0.07940, 0.05505 and 0.07452 of the channels changed on a Mac's card, and 0.07955,
   0.05506 and 0.07448 on its software GPU. With the pushes off on both pages it measures 0.00000.
   The difference is the trail, and a held pair is the same on every run.
   An earlier live pair read 0.002 on the software WebGL2 path. That was the live run's own

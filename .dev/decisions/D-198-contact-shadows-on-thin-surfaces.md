@@ -33,7 +33,7 @@ A blade seen against the light shows a second fault. Creek's grass lights both f
 
 ## Data
 
-Each figure comes from frames that the engine held at sketch times 1/60 s apart, one engine start per frame, as the shadow stability check draws them, in Chrome on the Mac's GPU (WebGPU, High, 960 x 880, a pixel ratio of 1). The camera holds still and the wind runs. A pixel flickers when its luma rises and then falls, or falls and then rises, by more than 3 of 255 over three frames. The figure is the share of pixels of the grass that flicker per frame.
+Each figure comes from frames that the engine held at sketch times 1/60 s apart, one engine start per frame, as the shadow stability check draws them, in Chrome on a Mac's GPU (WebGPU, High, 960 x 880, a pixel ratio of 1). The camera holds still and the wind runs. A pixel flickers when its luma rises and then falls, or falls and then rises, by more than 3 of 255 over three frames. The figure is the share of pixels of the grass that flicker per frame.
 
 | Creek, the owner's view, Afternoon | Flicker | Grass luma |
 | --- | --- | --- |
@@ -67,7 +67,7 @@ In the owner's view the grass's luma is 41.7 with the rules and 25.6 without, ag
 
 The contact faces sketch stands three green cards, lit from behind, on a gray ground, and gives them grass's upward normal. Without the face rule, contact shadows change 99.96% of the cards' pixels on WebGPU, 99.77% in compatibility mode and 99.96% on WebGL2. With it, they change 0.12%, 0.10% and 0.12%, which is the output's dither. About 2,900 pixels of the ground in front of the cards keep their contact shadows either way.
 
-How the data was produced: a probe page, outside the repository, wrapped the Creek sketch, held its camera, and set each configuration. It started the engine once per frame in hold mode, and measured the frames in the page. Runs went through the Mac's job queue, at loads of 40 to 120.
+How the data was produced: a probe page, outside the repository, wrapped the Creek sketch, held its camera, and set each configuration. It started the engine once per frame in hold mode, and measured the frames in the page. Runs went through a Mac's job queue, at loads of 40 to 120.
 
 ## Decision
 
@@ -79,4 +79,4 @@ Both chosen rules are built. The face rule is the engine's default, and it costs
 - The core gives the flag `NO_CONTACT_SHADOWS` (bit 20 of the row flags) for the material feature of the same name. `contactShadows` sits with the standard options, so custom materials take it too.
 - docs/concepts/shadows.md gives both rules and a section on grass and other thin surfaces. docs/api/materials.md lists the option with the options fixed at creation. The develop skill's quick reference and shader notes say when to set it.
 - Tests: the `contact-faces` spec draws the cards with contact shadows on and off on every GPU path. It leaves out the pixels at the cards' edges, which blend a card with the ground behind it, whose contact shadows change. The `contact-shadows-opted-out` image test draws the contact shadow scene with every material opted out, against the reference of `contact-shadows-off`.
-- The rules move no reference but the Creek demo's. The `contact*`, `alpha-mask*`, `shadows-contact*` and `row-values*` image tests, the forest and contact shadow demos and `contact-shadows-opted-out` passed with them: 48 runs on the Mac's GPU and 48 on SwiftShader. The face rule leaves those scenes' pictures within their tolerances, as their surfaces that face away from the sun take little of its light anyway. The Creek demo's Mac reference changes with its brighter grass, and is redrawn with the Creek's other changes. Its SwiftShader run draws Low, which has no contact shadows.
+- The rules move no reference but the Creek demo's. The `contact*`, `alpha-mask*`, `shadows-contact*` and `row-values*` image tests, the forest and contact shadow demos and `contact-shadows-opted-out` passed with them: 48 runs on a Mac's GPU and 48 on SwiftShader. The face rule leaves those scenes' pictures within their tolerances, as their surfaces that face away from the sun take little of its light anyway. The Creek demo's Mac reference changes with its brighter grass, and is redrawn with the Creek's other changes. Its SwiftShader run draws Low, which has no contact shadows.

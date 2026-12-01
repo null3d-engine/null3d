@@ -39,7 +39,7 @@ The levels cost buckets: each level adds a draw bucket for each pipeline key of 
 
 ## Data
 
-All runs were on the owner's MacBook Pro, with other agents' builds and tests running beside them: the load average stood at 48 to 60. So the planner's cost is given in CPU time, which the load does not stretch, and wall times are an upper bound.
+All runs were on a MacBook Pro, with other agents' builds and tests running beside them: the load average stood at 48 to 60. So the planner's cost is given in CPU time, which the load does not stretch, and wall times are an upper bound.
 
 ### One planner
 
@@ -47,12 +47,12 @@ All runs were on the owner's MacBook Pro, with other agents' builds and tests ru
 | --- | --- | --- |
 | The tool's output before and after the move, and after the faster weld: 26 models (the KayKit Knight, Creek's trees and plants, a mech, 19 Kenney buildings and the tool's three test models), with `--lod --stages`, and with `--lod --clusters --simplify 0.5` | 137 files, equal byte for byte | A script that hashes every output file |
 | The planner through the npm package against the engine's task with the vendored modules, in Bun: a bumpy grid of 4,608 triangles, 144 separate cards, and a wall of 576 panels | The same indices, errors and moved positions | `packages/engine/src/scene/levels-task.test.ts` |
-| A bumpy grid of 32,768 triangles: Node's planner against the task on a job worker in Chrome 156 with the Mac's GPU, on WebGPU and WebGL2, pipelined and single-threaded | The same triangles of every level (a hash of each) and the same errors | `tests/image/runtime-levels.spec.ts` |
+| A bumpy grid of 32,768 triangles: Node's planner against the task on a job worker in Chrome 156 with a Mac's GPU, on WebGPU and WebGL2, pipelined and single-threaded | The same triangles of every level (a hash of each) and the same errors | `tests/image/runtime-levels.spec.ts` |
 | The vendored `meshopt_simplifier.wasm` and `meshopt_encoder.wasm` against meshoptimizer 1.3.0's packed modules | Equal | The same unit test |
 
 ### What the levels save
 
-The bumpy grid of 32,768 triangles, scaled to 20 m, drawn alone at the Low preset in Chrome 156 with the Mac's GPU. The figures are the medians of a second of frames.
+The bumpy grid of 32,768 triangles, scaled to 20 m, drawn alone at the Low preset in Chrome 156 with a Mac's GPU. The figures are the medians of a second of frames.
 
 | Path | Triangles drawn, camera 6 m away | Camera 400 m away |
 | --- | --- | --- |
@@ -95,7 +95,7 @@ The planner's files load with the first plan: `js/sketch-worker-mesh-levels.js` 
 
 ### Frames while a mesh plans
 
-`tests/pages/levels-frames.ts` runs `tests/pages/sketches/levels-large-sketch.ts`, which makes a bumpy grid two seconds in, and measures the frame interval in one-second windows. Chrome 156, the Mac's GPU, pipelined, Low preset; the 99th percentile of each window. Without levels the grid has `levels: false`.
+`tests/pages/levels-frames.ts` runs `tests/pages/sketches/levels-large-sketch.ts`, which makes a bumpy grid two seconds in, and measures the frame interval in one-second windows. Chrome 156, a Mac's GPU, pipelined, Low preset; the 99th percentile of each window. Without levels the grid has `levels: false`.
 
 A first build read the whole mesh from the core in the frame that first drew it, and made every level at once when the plan's answer came, giving a split mesh's levels copies of their vertices. Its figures:
 
@@ -160,7 +160,7 @@ The Island showcase builds three meshes in code that get pieces, and two of them
 | Roads | 67,780 | 59,734 | 1 | 16 | 8, of 33,890 triangles |
 | Stone walls | 50,750 | 101,500 | 2 | 12 | none: 25,268 triangles |
 
-Its frames on WebGPU kept the pattern of the levels alone: 10 of 20 one-second windows at 16.7 ms, the first at 55.8 ms, none past 100 ms. Its GPU time per frame, over the same 20 seconds of its camera route after the plans, was 11.8 and 12.55 ms with pieces and 10.35 and 11.08 ms without them, in two pairs of runs. A third pair gave 9.37 ms with pieces, and its run without them timed nothing. The Mac's load stayed near 50 on 18 cores, so these runs cannot tell a change of a millisecond. The pieces cut the triangles by less than 1% and added 170 to 830 draws.
+Its frames on WebGPU kept the pattern of the levels alone: 10 of 20 one-second windows at 16.7 ms, the first at 55.8 ms, none past 100 ms. Its GPU time per frame, over the same 20 seconds of its camera route after the plans, was 11.8 and 12.55 ms with pieces and 10.35 and 11.08 ms without them, in two pairs of runs. A third pair gave 9.37 ms with pieces, and its run without them timed nothing. A Mac's load stayed near 50 on 18 cores, so these runs cannot tell a change of a millisecond. The pieces cut the triangles by less than 1% and added 170 to 830 draws.
 
 The desert benchmark has no scene in code, so a temporary sketch built its meshes with `geometry.fromArrays` from the benchmark's own module and drew the same placements. Every mesh planned its levels and pieces; the ground of 2,000,000 triangles in 16 parts took 17 pieces on each level down to 62,500 triangles. Medians of one 10-second run each, WebGPU, on the camera path from the moment the levels were in:
 

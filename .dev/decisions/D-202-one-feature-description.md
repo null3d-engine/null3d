@@ -397,7 +397,7 @@ its own, because each GPU path draws its own edges and each tier keeps its own r
 spec proves two separate things, and no single number carries both:
 
 - **Placement.** On WebGPU and on WebGL2, the frame with the pass must differ from the frame with
-  `?dof=off` in at least 2% of its pixels. At Medium on this Mac it changed 45.5868% of the pixels on
+  `?dof=off` in at least 2% of its pixels. At Medium on a Mac it changed 45.5868% of the pixels on
   WebGPU and 37.9149% on WebGL2. The pass therefore reached the picture on both paths.
 - **The ready gate.** The sketch publishes the adapter's own `draws` answer, and the spec requires
   false at Low, where `dofSamples` is 0, and true at Medium, where it is 22. The picture cannot carry

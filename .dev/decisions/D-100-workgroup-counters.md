@@ -1,8 +1,8 @@
 # D-100: The culling shader keeps one atomic add per instance, not workgroup counts
 
-Status: rejected by the owner (option A). Task: M2-I5. Prototype G2 failed: every form of the workgroup counts was faster on the Mac and the Galaxy S25, and slower on the iPad (10th generation, A14). The culling shader keeps one atomic add per instance. The shader build's guard against `atomicCompareExchangeWeak` is built, in the form the owner confirmed: an error in the engine's own shaders, a warning in users' shaders. A choice per device at run time (option C in Decision) may become a later task.
+Status: rejected by the owner (option A). Task: M2-I5. Prototype G2 failed: every form of the workgroup counts was faster on a Mac and the Galaxy S25, and slower on the iPad (10th generation, A14). The culling shader keeps one atomic add per instance. The shader build's guard against `atomicCompareExchangeWeak` is built, in the form the owner confirmed: an error in the engine's own shaders, a warning in users' shaders. A choice per device at run time (option C in Decision) may become a later task.
 
-Summary: Each workgroup of the culling shader would count its visible instances per bucket in workgroup memory, and then add the count once to each of the bucket's indirect draws. It cut the culling pass of 240,000 boxes on the Mac by 72% to 77%, and on the Galaxy S25 by 53% in S1. On the iPad's A14 it made the pass 8% to 35% slower in every form tried, so it fails G2's rule, and the engine keeps one atomic add per visible instance.
+Summary: Each workgroup of the culling shader would count its visible instances per bucket in workgroup memory, and then add the count once to each of the bucket's indirect draws. It cut the culling pass of 240,000 boxes on a Mac by 72% to 77%, and on the Galaxy S25 by 53% in S1. On the iPad's A14 it made the pass 8% to 35% slower in every form tried, so it fails G2's rule, and the engine keeps one atomic add per visible instance.
 
 ## Question
 
@@ -10,7 +10,7 @@ How should the culling shader count the visible instances of each bucket? In S1-
 
 ## Rule
 
-Prototype G2: `bun run bench:run --compare` with S1 and S1-static at 240,000 boxes on WebGPU, 10 rounds on the Mac, and runs on the owner's iPad and an Android WebGPU phone. The change stays when the culling pass is faster on one device and slower on none. The images must stay the same.
+Prototype G2: `bun run bench:run --compare` with S1 and S1-static at 240,000 boxes on WebGPU, 10 rounds on a Mac, and runs on the owner's iPad and an Android WebGPU phone. The change stays when the culling pass is faster on one device and slower on none. The images must stay the same.
 
 ## Data
 
@@ -43,7 +43,7 @@ The culling pass is the frame's one compute pass in these scenes. Each figure is
 - On the Pixel 9 the culling pass took 1.901 ms in both of the baseline's runs and 1.835 ms in both of the counts', one step of its timer apart. Arm's GPU gained little, but lost nothing. Its frame's GPU time stayed within the spread of the runs.
 - The cloud iPad failed every page of the counts: Safari 27.0 cannot compile the compare-exchange form ("Safari 27.0 and the slot claim"). The baseline's two runs give the iPad's baseline. Its frame rates come from a BrowserStack session, which holds the GPU for its own video, so only its GPU times compare between commits.
 
-How the data was produced, on the Mac: `bun run bench:run --compare <main>,<branch> --scenes s1,s1-static --pages null3d-webgpu --switches n=240000 --runs 10 --seconds 5` in a quiet window at 120 Hz. The baseline was efead8b5d and the counts 2ed8971bc. One run of the counts in S1 was dropped, as it measured 125 Hz. The run's record is `bench/results/20261007-164404-compare.json`, which keeps each run's GPU time per pass (see Consequences).
+How the data was produced, on a Mac: `bun run bench:run --compare <main>,<branch> --scenes s1,s1-static --pages null3d-webgpu --switches n=240000 --runs 10 --seconds 5` in a quiet window at 120 Hz. The baseline was efead8b5d and the counts 2ed8971bc. One run of the counts in S1 was dropped, as it measured 125 Hz. The run's record is `bench/results/20261007-164404-compare.json`, which keeps each run's GPU time per pass (see Consequences).
 
 On the Galaxy S25, through BrowserStack Automate: `bun tests/real-browsers.ts --plan bench --scenes s1,s1-static --pages null3d-webgpu --runs 3 --n 240000 --cloud bsgalaxys25-chrome`, 4 times, in the order baseline, counts, counts, baseline. The runs are `20261007-170521-bench`, `20261007-171416-bench`, `20261007-172307-bench` and `20261007-173144-bench`. Its screen ran at 30 Hz, so only the GPU times count.
 
@@ -60,7 +60,7 @@ On the Pixel 9 and the cloud iPad (10th generation), through BrowserStack Automa
 
 The compare-exchange form claims a slot with `atomicCompareExchangeWeak` on workgroup memory. Every page of that build fails on a BrowserStack iPad with Safari 27.0: the bench pages with E1404 (a pipeline failed to build) and the image pages with E1408. The Metal compiler rejects WebKit's translation of the shader: "field may not be qualified with an address space ... in instantiation of template class `__atomic_compare_exchange_result<thread unsigned int>`". The baseline build passed 8 of 8 pages on the same iPad.
 
-The cause is in WebKit. For each shader that calls `atomicCompareExchangeWeak`, WebKit's Metal writer (`Source/WebGPU/WGSL/Metal/MetalFunctionWriter.cpp`, `emitNecessaryHelpers`) adds a helper. The helper returns `__atomic_compare_exchange_result<decltype(compare)>`, where `compare` is a parameter passed by value. The Metal compiler of the 27 releases gives that parameter the type `thread unsigned int`, and a struct field may not name an address space. So the fault hits compare-exchange on storage memory too, not only on workgroup memory. A public report shows the same error on a storage buffer (github.com/sbobyn/three-avbd issue 1). WebKit commit bc4c25359fd4 (bug 290327) wrote the helper in this form. Safari 26 compiles it, because its Metal compiler is older. A test compile of that helper with the Metal compiler of macOS 26.6.2 also passed. So the Mac, which runs macOS 26, cannot show the fault.
+The cause is in WebKit. For each shader that calls `atomicCompareExchangeWeak`, WebKit's Metal writer (`Source/WebGPU/WGSL/Metal/MetalFunctionWriter.cpp`, `emitNecessaryHelpers`) adds a helper. The helper returns `__atomic_compare_exchange_result<decltype(compare)>`, where `compare` is a parameter passed by value. The Metal compiler of the 27 releases gives that parameter the type `thread unsigned int`, and a struct field may not name an address space. So the fault hits compare-exchange on storage memory too, not only on workgroup memory. A public report shows the same error on a storage buffer (github.com/sbobyn/three-avbd issue 1). WebKit commit bc4c25359fd4 (bug 290327) wrote the helper in this form. Safari 26 compiles it, because its Metal compiler is older. A test compile of that helper with the Metal compiler of macOS 26.6.2 also passed. So a Mac, which runs macOS 26, cannot show the fault.
 
 WebKit commit 4f56cc248e8a (321006@main) fixes the helper, inside bug 323873, a general fix of failing conformance tests. No WebKit bug names this error. The fix is in Safari Technology Preview 253. It is not in Safari 27.0: WebKit's public branches for that release still hold the faulty line. Whether Safari 27.2 has it is not known yet. The owner chose to file no report.
 
@@ -78,7 +78,7 @@ Other claims weighed:
 - A loop that ends when every bucket has a slot. It needs every thread to read a shared flag the same way, which takes `workgroupUniformLoad` of a flag and one more barrier in every turn. A flag that several threads write without atomics is a data race in WGSL.
 - A test at start-up that builds a pipeline with `atomicCompareExchangeWeak`, and the compare-exchange form where it compiles. It adds a pipeline build to every start, and two forms of the shader to test.
 
-The Mac's figures for the claim in turns, against the baseline ebd64cc21, in Chrome 155 at 120 Hz, 10 rounds as in G2. The run began at a load of 7.75, which rose to 37 by its end, so its CPU figures are noisy. The GPU figures are per pass and suffer less from it.
+A Mac's figures for the claim in turns, against the baseline ebd64cc21, in Chrome 155 at 120 Hz, 10 rounds as in G2. The run began at a load of 7.75, which rose to 37 by its end, so its CPU figures are noisy. The GPU figures are per pass and suffer less from it.
 
 | Measure | One add per instance | Workgroup counts, claimed with loads and stores | Change, median of the rounds |
 | --- | --- | --- | --- |
@@ -104,10 +104,10 @@ The cloud iPad's figures for the claim in turns, against the baseline ebd64cc21,
 | Whole frame's GPU time, S1-static | 8.14 ms | 8.41 ms | +3% |
 
 - The counts' culling pass was slower in all 12 pairs of runs. The baseline's slowest run took 1.365 ms in S1 and 0.965 ms in S1-static, and the counts' fastest 1.361 ms and 1.206 ms.
-- So the change fails G2's rule on the iPad: it is slower on one device. The iPad's A14 GPU takes 240,000 atomic adds on one word in S1-static in under 1 ms, so one add per thread costs little there, and the table's clears, barriers and claim cost more than they save. The Mac's M5 Max took 0.22 ms for the same pass in the baseline, and the workgroup counts cut it to 0.06 ms.
+- So the change fails G2's rule on the iPad: it is slower on one device. The iPad's A14 GPU takes 240,000 atomic adds on one word in S1-static in under 1 ms, so one add per thread costs little there, and the table's clears, barriers and claim cost more than they save. A Mac's M5 Max took 0.22 ms for the same pass in the baseline, and the workgroup counts cut it to 0.06 ms.
 - The runs are `20261007-232334-bench`, `20261007-233141-bench`, `20261007-234117-bench` and `20261007-235016-bench`, made with the command in Data and `--cloud bsipad10-safari`.
 
-Fewer turns cost fewer barriers, so 2 and 1 turns also ran on the same iPad, from builds off the counts' branch: 2 turns at 6625191a5 and 1 turn at 66d2d3a5e. On the Mac, against 3 turns, 2 turns cut the culling pass by 6.5% in S1 and 4% in S1-static, and 1 turn by 13% and 11%, faster in 6 of 6 rounds each. The iPad ran 7 runs of 3, in the order baseline, 2 turns, 1 turn, 3 turns, 1 turn, 2 turns, baseline. All passed 8 of 8 pages. Each figure is the median of a build's runs.
+Fewer turns cost fewer barriers, so 2 and 1 turns also ran on the same iPad, from builds off the counts' branch: 2 turns at 6625191a5 and 1 turn at 66d2d3a5e. On a Mac, against 3 turns, 2 turns cut the culling pass by 6.5% in S1 and 4% in S1-static, and 1 turn by 13% and 11%, faster in 6 of 6 rounds each. The iPad ran 7 runs of 3, in the order baseline, 2 turns, 1 turn, 3 turns, 1 turn, 2 turns, baseline. All passed 8 of 8 pages. Each figure is the median of a build's runs.
 
 | Measure | One add per instance | 1 turn | 2 turns | 3 turns |
 | --- | --- | --- | --- | --- |
@@ -117,7 +117,7 @@ Fewer turns cost fewer barriers, so 2 and 1 turns also ran on the same iPad, fro
 - Every turn count was slower than the baseline in both scenes and in every run. Fewer turns helped a little in S1-static, and made no clear difference in S1. So the barriers of the turns are not the main cost on the A14: clearing the table, the barriers that every form needs, and the atomics in workgroup memory cost more than one add per thread on one word.
 - The whole frame's GPU time does not rank the builds: the third run of every set read 31 to 33 ms in S1 as the tablet warmed.
 - The runs are `20261008-000338-bench`, `20261008-001224-bench`, `20261008-002125-bench`, `20261008-003006-bench`, `20261008-003735-bench`, `20261008-004650-bench` and `20261008-005538-bench`.
-- So no form of the workgroup counts passes G2's rule. The iPad's WebGPU adapter names its vendor and architecture only as "apple", as Safari does on the Mac, so the engine cannot keep the counts on the Mac and not on the iPad from what the GPU reports. Hard rule 14 rules out a choice by GPU name or user agent in any case.
+- So no form of the workgroup counts passes G2's rule. The iPad's WebGPU adapter names its vendor and architecture only as "apple", as Safari does on a Mac, so the engine cannot keep the counts on a Mac and not on the iPad from what the GPU reports. Hard rule 14 rules out a choice by GPU name or user agent in any case.
 
 ## The compare-exchange guard
 
@@ -127,10 +127,10 @@ The engine's shader build fails on `atomicCompareExchangeWeak` in any of the eng
 
 Rejected by the owner, with option A below. No form of the workgroup counts passes G2's rule, because each is slower on the iPad. The choices put to the owner:
 
-- A. Drop the change, and keep one add per instance. This gives up the Galaxy S25's 1.2 ms per frame in S1, about 6% of its frame, and the Mac's 0.17 ms. It keeps the compare-exchange guard, the Safari 27.0 fault in the notes, this record and its run files. It has no run-time risk. Chosen.
+- A. Drop the change, and keep one add per instance. This gives up the Galaxy S25's 1.2 ms per frame in S1, about 6% of its frame, and a Mac's 0.17 ms. It keeps the compare-exchange guard, the Safari 27.0 fault in the notes, this record and its run files. It has no run-time risk. Chosen.
 - B. A form with fewer claim turns. The runs of 2 turns and 1 turn above were slower than the baseline on the iPad too, so it is out.
 - C. Choose per device at run time: in the first culled frames, time both forms of the culling pass with the engine's GPU timer (WebGPU timestamp queries), and keep the faster. Where the device has no `timestamp-query`, use one add per instance, which is never slower than the engine's form. It follows hard rule 14, since it measures instead of reading names. It needs `timestamp-query` on every WebGPU device (the engine asks for it only with metrics on), both forms of the culling shader in the downloads, a short timing phase at start, and a rule for when to time again as scenes change. Browsers may coarsen timestamps outside developer settings, and the pass takes 0.06 to 2 ms, so the timer must resolve it. It is a real task, not a tweak, and may come later as one. It would start with a check that plain Chrome, Safari and Firefox resolve a pass of 0.1 ms, and a run of the claim in turns on the Galaxy S25.
-- D. Keep the counts on GPUs whose WebGPU adapter names a vendor other than Apple. It needs an exception to hard rule 14, as D-87 made for the user agent. It gives up the Mac's gain too, since Chrome on the Mac reports "apple", and it treats browsers that hide the vendor as unknown. Not recommended.
+- D. Keep the counts on GPUs whose WebGPU adapter names a vendor other than Apple. It needs an exception to hard rule 14, as D-87 made for the user agent. It gives up a Mac's gain too, since Chrome on a Mac reports "apple", and it treats browsers that hide the vendor as unknown. Not recommended.
 
 ## Consequences
 
@@ -138,4 +138,4 @@ Rejected by the owner, with option A below. No form of the workgroup counts pass
 - No shader file grows, and no image changes.
 - `crates/null3d-shaders/src/features.rs`: the shader build fails on `atomicCompareExchangeWeak` in the engine's shaders, and warns on it in users' shaders. The Vite plugin prints the warning. `docs/shaders/wgsl-rules.md` and the null3d-develop skill's shader rules state it. [Browser faults](../implementation-notes.md#browser-faults) and [Driver bugs](../driver-bugs.md) hold the fault.
 - `bench/lib/archive.ts`: each archived run keeps its median GPU time per pass, so a record holds the culling pass's figures that this record cites.
-- The run files of the Mac, the Galaxy S25, the Pixel 9 and the cloud iPad in `.dev/tested-devices/` keep every run named here.
+- The run files of a Mac, the Galaxy S25, the Pixel 9 and the cloud iPad in `.dev/tested-devices/` keep every run named here.

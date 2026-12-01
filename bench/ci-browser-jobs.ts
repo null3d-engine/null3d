@@ -1,6 +1,6 @@
 // Prints the jobs of the gate commit's CI run, for the gate's software-renderer picture step. That
 // step judges the image test manifest as CI drew it on Linux SwiftShader, which is the authority
-// for those pictures, rather than drawing them again on the Mac. The gate counts a run of a push to
+// for those pictures, rather than drawing them again on a Mac. The gate counts a run of a push to
 // main or one started by hand, as its workflows step does (D-99): a push to a milestone branch runs
 // no browser jobs. From the repository root:
 //   bun bench/ci-browser-jobs.ts <commit>

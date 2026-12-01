@@ -24,7 +24,7 @@ The owner decides. Each ruling keeps the rules that hold already. They are [D-52
 | Allocation on clip switches | Rare clip switches allocate 4.6 to 5.0 bytes a frame in the animated allocation crowd of 64; weight and blend writes allocate nothing | M2-C9 |
 | Strong bloom against `UnrealBloomPass` | 16.8% (WebGPU) and 17.1% (WebGL2) of pixels differ by three.js's rule, all in the haze near the frame's edges, which three.js fades | M2-F7 |
 | WebGL2 texture units | The standard material's busiest fragment build reaches 16 of 16 after M2-E2 and M2-J5 | [D-65](D-65-webgl2-texture-units.md) |
-| The room's steps | M2-E2's fixed 32 slices take 2.0 to 3.4 ms each on the Mac, and the longest is 4 to 7 times the average. On the cloud phones one whole map takes 39 to 116 ms, and steps cost 368 to 651 ms | [D-66](D-66-step-sizes.md) |
+| The room's steps | M2-E2's fixed 32 slices take 2.0 to 3.4 ms each on a Mac, and the longest is 4 to 7 times the average. On the cloud phones one whole map takes 39 to 116 ms, and steps cost 368 to 651 ms | [D-66](D-66-step-sizes.md) |
 
 ## Decision
 
@@ -45,7 +45,7 @@ The owner decides. Each ruling keeps the rules that hold already. They are [D-52
 
 - Ruling 3: refuse a canvas whose control moved to a worker, with an error that asks for a new canvas element. React components that render `<canvas ref>` under StrictMode would then fail on every mount in development.
 - Ruling 6: accept the bytes under the crowd's allocation budget of 8 bytes a frame, with a recorded reason. The engine's rule is no allocation in the frames of a running scene. A budget would also hide any other allocation of that size in a crowd's frame code.
-- Ruling 9: steps sized by the kind of draw, with no fixed slice count. The Mac's figures alone favor them. The cloud phones' figures rule them out ([D-66](D-66-step-sizes.md)).
+- Ruling 9: steps sized by the kind of draw, with no fixed slice count. A Mac's figures alone favor them. The cloud phones' figures rule them out ([D-66](D-66-step-sizes.md)).
 
 ## Consequences
 

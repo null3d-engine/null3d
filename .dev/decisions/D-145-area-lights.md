@@ -11,7 +11,7 @@ The showcase scenes need light from shop windows, neon tubes and studio panels (
 ## Rule
 
 - The best technique by default, and three.js's intent where three.js has the feature ([D-52](D-52-intent-parity.md)). A rectangle light matches three.js's `RectAreaLight` for the same size, color and intensity.
-- One look on WebGPU, WebGPU's compatibility mode and WebGL2, with image references on the Mac's GPU and on SwiftShader.
+- One look on WebGPU, WebGPU's compatibility mode and WebGL2, with image references on a Mac's GPU and on SwiftShader.
 - Near zero cost while a scene has no area light: no download, no pass, and no measurable GPU time in the lit shaders.
 - The WebGPU path stays within the portable budget of 16 sampled textures per stage. The WebGL2 lit stages keep spare texture units ([D-89](D-89-webgl2-texture-units.md)).
 - No allocation per frame ([AGENTS.md](../../AGENTS.md#hard-rules), hard rule 1).
@@ -43,7 +43,7 @@ How they ship (sizes in bytes; the tables' six used channels as half floats):
 | Six channels, one plane each | 49,152 | 32,874 | 37,544 |
 | The same, each value less its left and upper neighbors, low and high bytes apart | 49,152 | 16,976 | 19,244 |
 
-The engine ships the last form, gzipped, as `vendor/ltc/area-light-tables.bin` in the engine's package: 19,299 bytes with three.js's own half floats. Browsers unpack gzip with `DecompressionStream`. So every server and CDN sends 19.3 KB, whether or not it compresses files itself. A JavaScript module of the same data would need a text form, which compresses worse. It would also count against the 18 KB limit of first-use code. `bun tools/area-light-tables.ts` writes the file from the engine's three.js, and a unit test checks it. The test and `--check` compare the unpacked bytes, never the gzip bytes. A gzip header names the system that wrote it: 19 on the Mac, 3 on Linux. So the packed bytes differ between machines.
+The engine ships the last form, gzipped, as `vendor/ltc/area-light-tables.bin` in the engine's package: 19,299 bytes with three.js's own half floats. Browsers unpack gzip with `DecompressionStream`. So every server and CDN sends 19.3 KB, whether or not it compresses files itself. A JavaScript module of the same data would need a text form, which compresses worse. It would also count against the 18 KB limit of first-use code. `bun tools/area-light-tables.ts` writes the file from the engine's three.js, and a unit test checks it. The test and `--check` compare the unpacked bytes, never the gzip bytes. A gzip header names the system that wrote it: 19 on a Mac, 3 on Linux. So the packed bytes differ between machines.
 
 The third channel of the second table is zero. Its fourth holds the form factor of a horizon-clipped sphere, which three.js replaces by an approximation (`LTC_ClippedSphereFormFactor`). So the file holds six channels.
 
@@ -80,7 +80,7 @@ That is 16 of WebGPU's 16 sampled textures in the lit fragment stage. The decal 
 A rectangle light can take an image, such as a shop window, a sign or a screen. Its light then varies across its area. The shader follows Heitz's demo code. In the frame that each lobe's LTC matrix makes, it reads the image where the surface point's foot meets the light's plane. The mip level grows with the plane's distance over the light's size. So rough lobes and far surfaces see the image blurred, and mirror-like ones see it sharp. Heitz blurs each level of a prefiltered pyramid with a Gaussian, and pads the image with a border. The engine uses plain mip levels and clamps at the edges, which costs no pass and looks the same on soft images.
 
 The sketch thread resamples each image to its own size, a power of two from 128 to 512 texels a
-side, in linear light, and makes its mip levels. In Bun on the Mac, at a load of 12, that took 0.5
+side, in linear light, and makes its mip levels. In Bun on a Mac, at a load of 12, that took 0.5
 to 1.4 ms for images up to 512 x 512 pixels, and 4.5 ms at 1,024 x 1,024. Each image takes a layer
 of the light tables' array, so it needs no binding either. The texture grows to the largest image's
 size with every level, with the tables in a corner of their layers. It makes room for 4 images,
@@ -130,11 +130,11 @@ The `lights-rect` image test lights the floor of the light scenes with three rec
 | Rectangle lights | 0.000% | 0.005% | 0.000% | under 0.1% | 0.008% |
 | Spot lights (control) | 0.000% | 0.019% | 0.000% | under 0.1% | 0.011% |
 
-How the data was produced: Chrome on the Mac's GPU, through `heavy.sh`. The figures are the shares of pixels that differ.
+How the data was produced: Chrome on a Mac's GPU, through `heavy.sh`. The figures are the shares of pixels that differ.
 
 ### Cost
 
-The light grid ranks the area lights and fades them on the CPU, in each view's grid, before it slices the lights. Its whole step, the choice and the slicing, took this long per frame in a release build on the Mac (Apple M5 Max), at a load below 8:
+The light grid ranks the area lights and fades them on the CPU, in each view's grid, before it slices the lights. Its whole step, the choice and the slicing, took this long per frame in a release build on a Mac (Apple M5 Max), at a load below 8:
 
 | Area lights in view | No cap reached | Cap of 4 |
 | --- | --- | --- |

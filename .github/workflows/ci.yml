@@ -128,7 +128,7 @@ jobs:
       # The unit tests that read documentation pages, and the docs tools' own tests, which the
       # docs checks do not cover.
       - run: bun test tests/lib/physics-guide.test.ts tests/lib/bun-version.test.ts tests/lib/release-workflow.test.ts tools/lib/network-use.test.ts tools/lib/release.test.ts
-      - run: bun test tools/lib/docs.test.ts tools/lib/docs-style.test.ts tools/lib/decisions.test.ts tools/lib/skills.test.ts tools/lib/links.test.ts tools/lib/api-docs.test.ts tools/lib/first-use-docs.test.ts tools/lib/screenshots.test.ts tools/hooks/check-screenshots.test.ts tools/lib/shader-library.test.ts tools/dated-comments.test.ts
+      - run: bun test tools/lib/docs.test.ts tools/lib/docs-style.test.ts tools/lib/decisions.test.ts tools/lib/skills.test.ts tools/lib/links.test.ts tools/lib/api-docs.test.ts tools/lib/first-use-docs.test.ts tools/lib/screenshots.test.ts tools/hooks/check-screenshots.test.ts tools/lib/shader-library.test.ts tools/dated-comments.test.ts tools/machine-references.test.ts
       - name: Skill validator
         run: |
           pip install --quiet pyyaml
@@ -208,7 +208,7 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       # TypeScript keeps an incremental record of each project under target/typecheck, by the hash
       # of each file's text, so the newest run's record serves any later commit: the check then
-      # reads again only the files that changed and the files they reach. On the Mac a check with
+      # reads again only the files that changed and the files they reach. On a Mac a check with
       # the record of the same tree took 9 s, against 27 s without it; CI's check without it took
       # 100 to 134 s. A record of another TypeScript version or other compiler options is ignored.
       - uses: actions/cache/restore@v4
@@ -1981,8 +1981,8 @@ jobs:
     # owner's ruling. Each job takes a machine of its own, and the check is the only work there,
     # since a busy machine moves the figures. CI's Chromium draws on SwiftShader, which draws S1's
     # 100,000 boxes at under one frame a second, so the check draws fewer boxes here, counts the
-    # frames that S1 steps, and judges them by CI's own budgets (bench/allocation.ts). The Mac's
-    # gate keeps the full count on a real GPU. On SwiftShader the browser optimizes after fewer
+    # frames that S1 steps, and judges them by CI's own budgets (bench/allocation.ts). The
+    # gate on a Mac keeps the full count on a real GPU. On SwiftShader the browser optimizes after fewer
     # calls, so the warm-up is 1,200 frames. Each GPU path has two jobs, so that no job holds the
     # run's end. The plain job samples S1, and then samples it again with `--canvas`, so S1's own
     # places keep their own budgets and a canvas texture's refresh is judged by its budgets too.

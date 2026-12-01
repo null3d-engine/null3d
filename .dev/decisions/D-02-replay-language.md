@@ -46,7 +46,7 @@ MacBook Pro, Chrome, WebGL2 forced, 120 Hz (`bun run bench:run`, `target/bench/2
 | S1-static | 0.045 ms | 0.045 ms | 100% |
 | S2 | 0.070 ms | 0.065 ms | 93% |
 
-The Mac's times are a few steps of the clock that a cross-origin isolated page gets (5 microseconds), so they cannot tell the loops apart. The S24+ is the device the rule names.
+A Mac's times are a few steps of the clock that a cross-origin isolated page gets (5 microseconds), so they cannot tell the loops apart. The S24+ is the device the rule names.
 
 The WebAssembly loop is slower although the TypeScript loop spends 15% to 29% of its replay in its own code. The WebAssembly loop decodes faster, but every WebGL call leaves WebAssembly through a JavaScript stub that wasm-bindgen generates, and then crosses into the browser's binding. The TypeScript loop calls the binding directly from optimized code. With tens of calls per frame, the stubs cost more than the decoding saves.
 

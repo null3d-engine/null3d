@@ -1,4 +1,4 @@
-// What one frame of steady mesh churn costs on the Mac's GPU, with the removal taken from each end
+// What one frame of steady mesh churn costs on a Mac's GPU, with the removal taken from each end
 // of a mesh page: the 240 models of the mesh-churn-cost page, in a window that changes nothing, a
 // window that replaces the oldest model each frame, and a window that replaces the newest one,
 // three times each. A hole-closing removal moves every model after it in its page and uploads those

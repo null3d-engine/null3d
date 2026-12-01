@@ -1,4 +1,4 @@
-Plans: needle-viewer comparison, in Chrome 156.0.8078.79 on the owner's MacBook Pro, headless, at
+Plans: needle-viewer comparison, in Chrome 156.0.8078.79 on a MacBook Pro, headless, at
 1280 x 720 and pixel ratio 1. The viewer is the static Needle Engine 2.60.4-pre build in
 madjin/lightmap-tests at commit `26b002870c43dde7ab8763f16ed965742969716f`: its bundle
 `assets/index.1c388c0b.js` has the SHA-256

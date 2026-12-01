@@ -10,7 +10,7 @@
 // To add a test, add its entry and run it: bun run test:images -g <name>. Its first run has no
 // reference, so it saves its image as a candidate. Look at it with bun run images:review, and make it
 // the reference with bun run images:review --accept. Then do the same with CI=1 for the SwiftShader
-// reference: on the Mac, Playwright's Chromium draws CI's SwiftShader images byte for byte.
+// reference: on a Mac, Playwright's Chromium draws CI's SwiftShader images byte for byte.
 // bun run check fails until the test has both references.
 import { BENCH_SCENES, type FeatureScene } from '../../bench/lib/parity.ts';
 import { MASK_IMAGE } from '../../bench/scenes/alpha-mask.ts';
@@ -99,7 +99,7 @@ export const eightBitTest = (tone: string) => `tone-${tone}-8-bit`;
 /**
  * How far the 8-bit path's image may stray from the HDR path's. Tile colors match, but the 8-bit
  * path averages the samples of an antialiased edge after the tone mapping, and the HDR path before
- * it, so a bright tile's edge against the dark background differs. On the Mac up to 1.5% of the
+ * it, so a bright tile's edge against the dark background differs. On a Mac up to 1.5% of the
  * pixels differ, all at edges. Dithering keeps pixelmatch from counting them as antialiasing.
  */
 const EIGHT_BIT_TOLERANCE = { maxDiffRatio: 0.03 };
@@ -143,7 +143,7 @@ function toneMappingTests(): ImageTest[] {
 }
 
 /**
- * How far the asset tool's output may stray from its source's image. On the Mac's GPU and on
+ * How far the asset tool's output may stray from its source's image. On a Mac's GPU and on
  * SwiftShader, 1.07% to 1.08% of the pixels differ on each tier, all at the edges of the floor's
  * stripes, where the color map is resized and encoded in ETC1S, and in the ball's highlight. Moved
  * or missing geometry changes far more.
@@ -154,7 +154,7 @@ const OPTIMIZED_TOLERANCE = { threshold: 0.1, maxDiffRatio: 0.02 };
  * How far a level stored over its base mesh's vertices may stray from the same level stored as a
  * mesh of its own, on CI's software GPU. Both draw the same vertices and indices, from another
  * place in the buffer, and SwiftShader's rasterizer rounds a few pixels of the frame by one step
- * of 255 there. The Mac draws both pictures identically, on its GPU and on its software GPU, so it
+ * of 255 there. A Mac draws both pictures identically, on its GPU and on its software GPU, so it
  * keeps the exact tolerance. A device keeps the default one on the real-GPU references.
  */
 const LEVEL_ROUNDING_TOLERANCE = {
@@ -1060,7 +1060,7 @@ const S6_SWIFTSHADER_COUNT = 4_000;
 
 /**
  * The seconds that S6's held frame may take. The first load on a machine builds and optimizes the
- * city's model files, about two minutes on the owner's Mac, while the page waits for its import.
+ * city's model files, about two minutes on a Mac, while the page waits for its import.
  */
 const S6_TIMEOUT_SECONDS = 600;
 
@@ -1085,7 +1085,7 @@ const BENCH_QUIET_SECONDS = 600;
  * pixel where two meet can hold both at the same depth. On WebGPU the culling shader keeps the
  * copies of a mesh in an order that changes from frame to frame, so either copy can win such a
  * pixel. The streets' tiles stand a step apart for that, yet held frames in two thread modes still
- * differed in up to 3 pixels on the Mac, by one step of color. WebGL2, which culls in a fixed
+ * differed in up to 3 pixels on a Mac, by one step of color. WebGL2, which culls in a fixed
  * order, never differed. A second mode would fail at random. The reference's tolerance covers
  * those pixels, and the other benchmark scenes check that every mode draws the same image.
  */
@@ -1299,7 +1299,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// The same file with each level's vertices copied into accessors of its own, which the loader
 	// stores as a separate mesh: a level stored over its base mesh's vertices must draw what the
 	// same level drawn from its own vertex stream drew. Both carry the same arrays and indices, and
-	// the Mac draws the two frames alike, so the exact tolerance holds there. CI's software GPU
+	// a Mac draws the two frames alike, so the exact tolerance holds there. CI's software GPU
 	// rounds a pixel or three of the two buffer layouts by one step, which the SwiftShader
 	// tolerance allows. The test keeps the device tolerance of `asset-scene-lod`, whose picture it
 	// borrows: narrowing it to zero asked a device for a Mac picture bit for bit.
@@ -1913,7 +1913,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// casters that receive shadows, a receiver that casts none, a caster that receives none, and an
 	// unlit box in a shadow. Both GPU paths draw the same shadows, so every tier must draw the
 	// WebGPU image. WebGL2 takes the 8-bit path, which averages antialiased edges after the tone
-	// mapping, so about 0.16% of the pixels differ, all at edges, on the Mac and with SwiftShader.
+	// mapping, so about 0.16% of the pixels differ, all at edges, on a Mac and with SwiftShader.
 	// A shadow drawn wrong changes several percent. The parity test compares the three cascades with
 	// three.js.
 	...[3, 1, 2, 4].map((cascades) => ({
@@ -2242,7 +2242,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// morphs them in the skinning pass, and WebGL2 in the vertex shader of each pass. ?shadows
 	// stands them on a ground under a sun whose shadows must follow each shape. Every tier draws the
 	// same image, and weights set by the targets' names draw it too. With the ground, WebGL2 draws
-	// the outlines' edge pixels a little differently: 0.113% of the pixels on the Mac's GPU.
+	// the outlines' edge pixels a little differently: 0.113% of the pixels on a Mac's GPU.
 	...(['', 'shadows'] as const).map(
 		(variant): ImageTest => ({
 			name: variant ? `morph-${variant}` : 'morph',
@@ -2325,7 +2325,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// and on the page in the single-threaded build, which must compute the same values. WebGL2 lays
 	// out each vertex format in its own code, and must draw the WebGPU image. Dithering keeps
 	// pixelmatch from passing over antialiased edges, where the two differ in 0.14% of the pixels on
-	// the Mac and in 0.34% with SwiftShader. A quad drawn wrong changes over 1%.
+	// a Mac and in 0.34% with SwiftShader. A quad drawn wrong changes over 1%.
 	{
 		name: 'vertex-formats',
 		...VERTEX_FORMATS,
@@ -3166,7 +3166,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// The hill with the casting sun, for the pair that measures what the sun's contact shadows and
 	// screen-space bounce light buy: both keep ambient occlusion's three passes, which cost about
 	// 43 ms of the base frame on the Tab A9 Plus. The two entries differ only in `contact=off` and
-	// `bounce=off`, and on this Mac their drawings are pixel for pixel the same.
+	// `bounce=off`, and on a Mac their drawings are pixel for pixel the same.
 	{
 		name: 'vegetation-grass-contact',
 		sketch: 'tests/pages/sketches/vegetation-grass-sketch.ts',
@@ -3521,7 +3521,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 	// Four panels with a low sun behind them let 0, 1/3, 2/3 and all of their diffuse light through
 	// to the camera's side (glTF's diffuse transmission). A box's shadow shows through the last
 	// panel, and an orange lamp lights the second from behind. The translucency spec measures each.
-	// The first use of these shaders compiles slowly on SwiftShader: on the Mac, with six tests at
+	// The first use of these shaders compiles slowly on SwiftShader: on a Mac, with six tests at
 	// once, four of eighteen runs passed 30 s, so the tests take 60 s.
 	{
 		name: 'translucency',
@@ -3796,28 +3796,28 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			// The screens draw their readings into a 2D canvas, and each browser rasterises that
 			// text its own way. The readings, the bars, the chart and the layout match
 			// everywhere, while the glyphs of the digits differ. Firefox drew 2.615 per cent of
-			// the pixels differently from the Mac's picture, and 2.342 from the one CI's
+			// the pixels differently from a Mac's picture, and 2.342 from the one CI's
 			// software GPU drew, while those two pictures agreed within 0.760. Its 1,506
 			// differing pixels fall in 30 regions, the largest 527 pixels at the left reading's
 			// glyphs, and the four largest hold 81 per cent of them. Every region lies inside a
 			// reading or a small label. The limit sits a third above the highest figure, and it
-			// applies only where a browser or a device compares with the Mac's pictures.
+			// applies only where a browser or a device compares with a Mac's pictures.
 			...(demo.name === 'canvas-screen' && {
 				deviceTolerance: { threshold: 0.1, maxDiffRatio: 0.035 },
 			}),
 			// The window lights, the rain and the lens marks are one pixel each, so each
 			// rasteriser rounds their brightness its own way: every run found the same city, pose
 			// and traffic. Firefox on CI's software GPU drew 1.281 per cent of the pixels
-			// differently from the Mac's picture, and gave the same figure to three decimals in
+			// differently from a Mac's picture, and gave the same figure to three decimals in
 			// three runs. Its 738 differing pixels fall in 434 regions, 295 of them a single
 			// pixel, and the largest is 17 pixels. The limit sits a third above the figure, and
-			// it applies only where a browser or a device compares with the Mac's pictures.
+			// it applies only where a browser or a device compares with a Mac's pictures.
 			...(demo.name === 'skyway' && {
 				deviceTolerance: { threshold: 0.1, maxDiffRatio: 0.017 },
 				// The Linux Firefox draws on a software GPU, which settles on different pixels
 				// wherever bright detail is a pixel or two wide, such as the rain streaks, and the window
 				// and sign edges: two draws on one browser agree exactly, while its picture and
-				// the Mac's differ by 2.358 per cent, all of it on that detail. Its pictures
+				// a Mac's differ by 2.358 per cent, all of it on that detail. Its pictures
 				// compare with their own, so a real change still fails.
 				devices: ['linux'],
 			}),
@@ -3886,7 +3886,7 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 		hold: 0.5,
 		swiftShaderSwitches: ['preset=low'],
 		// Linux Firefox rounds the softened mirror of the close-up another way, past the tolerance
-		// the other devices take against the Mac's picture, so it keeps its own reference. The
+		// the other devices take against a Mac's picture, so it keeps its own reference. The
 		// device's first run after the mirror change failed in CI's Firefox shard 12 while every
 		// page in that shard reported and passed, which is the shape of a device-side comparison.
 		devices: ['linux'],

@@ -10,7 +10,7 @@
 // four bytes, which an 8-bit target stores as the bytes themselves. The sketch turns the key into
 // an object or a batch and a row.
 //
-// On WebGL2, exact equality across two programs is not certain. In Chrome on the Mac (ANGLE on
+// On WebGL2, exact equality across two programs is not certain. In Chrome on a Mac (ANGLE on
 // Metal), the depth template's prepass build and the shading programs gave positions a rounding
 // step apart, though every program marks its position invariant (decision record D-43). The
 // WebGL2 pipeline therefore tests for a nearer depth with a small bias toward the camera, as the

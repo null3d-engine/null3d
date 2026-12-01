@@ -50,7 +50,7 @@ export const GOVERNOR = {
 	stuckMs: 250,
 	/**
 	 * The largest difference of a block's mean color between each capture and the first, in levels
-	 * of 255 per channel (`compareFrames`). On the Mac, a render scale of 0.5 moves it by about 6
+	 * of 255 per channel (`compareFrames`). On a Mac, a render scale of 0.5 moves it by about 6
 	 * levels and the lighter filter by about 3, while a frame without its shadows differs by over
 	 * 100.
 	 */
