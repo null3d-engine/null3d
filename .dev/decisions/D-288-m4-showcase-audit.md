@@ -136,8 +136,7 @@ The veil on high views stands: with fog off, the far sea's red falls by only 9 t
 ## M4-S8: engine
 
 - **`bench:allocation` fails on the milestone and this branch:** `generateMipmaps` in the WebGPU backend takes 160 to 171 bytes a frame on S1's render worker, against a budget of 4. Hard rule 1.
-- **A spent heap reserve stops the engine for good.** `RESERVE_SPENT` clears only at engine start, so after a small request takes the reserve, every frame reports E1109, even if the page frees memory. Let it recover where it can, or write the limit down.
-- `fillHeapForTest` ships in the production core, for the test that needs it. The upload bound now serves only a forecast, and could be simplified.
+- `fillHeapForTest` ships in the production core, for the tests that need it. The upload bound now serves only a forecast, and could be simplified.
 - **WebGL2's reflection arrives a frame late on its first draw (E17).** Its path builds its layout in the cull step, before the frame graph gives the pass its target, so the material keeps its old texture group for a frame. An extra held frame works around it. The fix needs a change of frame order.
 - **The bounce light's cost, for its owner:** S1 on WebGPU 3.18 to 4.36 ms of GPU time, +37.4%. S4 High on WebGPU +8 to +11%, and S4's WebGL2 GPU time +84%, about 4 ms, on that path's Medium row. With it off, S1 reads +4.4% and S4 +1.8%. D-284 gives its figures. WebGL2's noise at a character's feet differs from WebGPU's by 0.12% of pixels, so `skinning-sketch.ts` turns it off to hold the skin alone.
 - **The bounce light and glossy surfaces.** The gather leaves out the plane of a mirror view, for the first two mirrors, but a glossy floor with no mirror view still sends its colour. No buffer holds roughness. The owner ruled out a roughness mask for now, and the guide names the limit.

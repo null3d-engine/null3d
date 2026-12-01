@@ -439,9 +439,10 @@ export interface EngineOptions {
 	 * Receives each distinct error that the sketch's own code, or a core call in a frame, threw
 	 * while the engine runs. The error's message holds the failure, such as `E1102: ...`. The engine
 	 * keeps drawing and presenting frames, so the error alone does not stop it: a frame whose update
-	 * failed is counted in `measure().updateErrors` and left out of `measure().updatedFps`.
-	 * `engine.onSketchError` adds more handlers once the engine has started. Without a handler, the
-	 * error also reaches the console.
+	 * failed is counted in `measure().updateErrors` and left out of `measure().updatedFps`. A
+	 * frame's failure that comes back after 30 frames in a row recorded, such as E1109 after the
+	 * scene freed memory, arrives again. `engine.onSketchError` adds more handlers once the engine
+	 * has started. Without a handler, the error also reaches the console.
 	 */
 	onSketchError?: (error: Error) => void;
 	/**
@@ -899,8 +900,9 @@ export interface Engine {
 	 * Receives each distinct error that the sketch's own code, or a core call in a frame, threw
 	 * while the engine runs. The engine keeps drawing, so this error alone does not stop it: a frame
 	 * whose update failed is counted in `measure().updateErrors` and left out of
-	 * `measure().updatedFps`. The handler receives the errors reported after it was added. Returns a
-	 * function that removes the handler. Without a handler, the error also reaches the console.
+	 * `measure().updatedFps`. A frame's failure that comes back after 30 frames in a row recorded
+	 * arrives again. The handler receives the errors reported after it was added. Returns a function
+	 * that removes the handler. Without a handler, the error also reaches the console.
 	 */
 	onSketchError(handler: (error: Error) => void): () => void;
 	/**

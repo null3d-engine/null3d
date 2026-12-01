@@ -40,7 +40,8 @@ pub fn reserve_keeping<T: Copy>(
 }
 
 /// The room at the top of the memory that only small requests may take, in bytes. They cannot report
-/// a refusal, so the heap keeps this for them, and a frame then stops with E1109 once they have used it.
+/// a refusal, so the heap keeps this for them. Once they use it, frames stop with E1109 until the heap
+/// has room to keep it again.
 pub const HEAP_RESERVE: u64 = 8 << 20;
 
 /// The memory's maximum in bytes that this core's page declared, or 0 where the memory has none. It

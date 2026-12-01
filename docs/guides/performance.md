@@ -103,7 +103,11 @@ console.log(`${Math.round(peak)} of ${engine.mode.memoryMaximumMiB} MiB`);
 
 `?stats=open` in the page's address shows the same figure. Measure with `?direct=on` in the address as well, because that path needs the most.
 
-The engine keeps the last 8 MiB under the limit for its own small requests. A scene that reaches them stops with [E1109](../errors/E1109.md) in its next frame, even though the peak itself fits. So keep the peak well under the limit on both paths, and test on the devices you ship to, because a browser can refuse memory before the limit.
+The engine keeps the last 8 MiB under the limit for its own small requests. A scene that reaches them stops with [E1109](../errors/E1109.md) in its next frame, even though the peak itself fits. Its frames go on stopping until it frees enough memory to give that room back, for example by destroying an instance batch. Then they draw again, and a stop after 30 frames in a row have drawn reports E1109 again.
+
+The engine takes the room back in blocks of up to 4 MiB, and each block needs one unbroken stretch of free memory. Memory freed only in smaller pieces does not bring the frames back.
+
+So keep the peak well under the limit on both paths, and test on the devices you ship to, because a browser can refuse memory before the limit.
 
 When a scene comes too close:
 

@@ -109,11 +109,35 @@ Most of a frame's other requests are plain pushes, which cannot report a refusal
 - **The kept pages.** The last `HEAP_RESERVE`, 8 MiB, under the memory's declared maximum. A request of over 4 MiB may not grow into them, so it reports a refusal. They cost nothing until used.
 - **The held block.** 2 MiB that the heap holds, for a browser that refuses growth before the maximum, and for a build whose memory declares no maximum.
 
-A request of 4 MiB or less that the heap cannot otherwise give takes the reserve, and the next frame stops with E1109, naming 8 MB. A layout's rebuild can push more than that for a large scene, so it checks room for `REBUILD_BYTES_PER_SOURCE` for each source first, with `keep_room`, which counts the pages left under the maximum before it asks the heap.
+A request of 4 MiB or less that the heap cannot otherwise give takes the reserve. Frames then stop with E1109, naming 8 MB. A layout's rebuild can push more than that for a large scene, so it checks room for `REBUILD_BYTES_PER_SOURCE` for each source first, with `keep_room`, which counts the pages left under the maximum before it asks the heap.
+
+In a stopped frame, the cull step and the record step both report E1109. The record step, the frame's last, then tries to take the reserve back (`take_reserve`). The memory never shrinks, so the kept pages that the spent reserve grew into stay in the heap. The heap holds blocks that stand in for them, beside its own 2 MiB block, so the reserve's room is a new engine's again.
+
+Each block is at most 4 MiB, the largest small request, and needs one free run of its own size. So memory freed only in smaller pieces never brings the reserve back. Once fewer than 4 MiB of kept pages are left, a 4 MiB block stands in for them. So the reserve still carries a request of that size.
+
+The heap takes the largest blocks first. The allocator puts each block in the smallest run that holds it. A smaller block taken first could split the only run that fits a larger one.
+
+A block that must grow is freed first, so that a free run beside it joins it. When the larger block does not fit, the slot takes its old size back from the run that it left.
+
+The kept pages stay out of reach while the heap takes the blocks. So each block comes from memory that the heap already holds, or from growth that leaves the kept pages whole. Until every block fits, the reserve stays spent and every frame stops. A new engine takes the reserve the same way, and a start that cannot take it fails with E1109.
+
+The memory can grow to 4 GiB, which a 32-bit size wraps to 0. The heap therefore counts sizes and ends in 64 bits, and a build-time assertion refuses a 32-bit count in the WebAssembly build. The sketch runner reports a frame's failure once until 30 frames in a row have recorded. So a stop after a recovery reaches `onSketchError`, and a failure that comes and goes from frame to frame reports once.
 
 The island scene's peak at High through its whole route is 140 MiB on the indirect path, 204 MiB on the direct path and 161 MiB on WebGL2. Held frames peak at 166, 296 and 177 MiB, as a held frame copies the whole scene at once. All three draw it clean at 256 MiB, the lowest maximum a page can ask for. So the start-up probe's pick does not decide whether this scene fits.
 
-`tests/image/memory-limit.spec.ts` fills the heap with `fillHeapForTest` and makes plain requests, with the maximum known and with it hidden (`?memory-maximum=hidden`). It also raises a scene's mesh data step by step past what the lowest maximum holds, on both draw paths. With the reserve taken out, the same runs trap, and the core prints the refused size through its allocation hook, without allocating.
+`tests/image/memory-limit.spec.ts` fills the heap with `fillHeapForTest(true)` and makes plain requests, with the maximum known and with it hidden (`?memory-maximum=hidden`). It also raises a scene's mesh data step by step past what the lowest maximum holds, on both draw paths. With the reserve taken out, the same runs trap, and the core prints the refused size through its allocation hook, without allocating.
+
+The same file runs a live engine whose sketch fills its memory and frees it twice, through `fillHeapForTest`. The page must hear a stop after each fill. The engine reports a stop once until a frame records. So the second stop shows that the stopped frame took the reserve back after the first free, and that frames then drew.
+
+The Rust tests in `crates/null3d-wasm/src/heap.rs` run the heap on the host, over a buffer that grows as a module's memory does. Each spends the reserve and takes it back:
+
+- with some kept pages left, and with the memory at its maximum;
+- with the memory's end at 4 GiB;
+- from freed runs that lie between blocks still in use;
+- beside the block that the heap still holds;
+- with a block that grows into the free run beside it.
+
+A size on the host has 64 bits, so the 4 GiB case cannot wrap there. The build-time assertion covers the 32-bit build.
 
 ## Levels of detail in the WebGL2 frame order
 

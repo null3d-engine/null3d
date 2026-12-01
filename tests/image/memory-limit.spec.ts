@@ -1,7 +1,9 @@
 // A heap near its memory limit: each first frame either draws or stops with the error that names
 // full memory, whichever way the heap lies, and the core never traps. The draw path sets how much the
-// first frame asks for, so each case runs on both paths.
+// first frame asks for, so each case runs on both paths. A live engine whose frames stopped draws
+// again once the page frees memory.
 import { expect, type Page, test } from '@playwright/test';
+import { pageResult } from '../lib/page-result';
 
 /** How long the page that fills its memory may run before it must have stopped, in milliseconds. */
 const FILL_TIME = 240_000;
@@ -52,6 +54,32 @@ for (const [name, extra] of [
 		expect(error).toContain('could not get 8 MB');
 		expect(printed).toEqual([]);
 	});
+
+// Hold mode stops at a frame's first error, so a live engine shows the frames after a stop. A check
+// after each free reads that the frame which stopped took the reserve back. The engine reports a
+// stop once until the frames recover, so a stop heard after the second fill shows that a stop after
+// a recovery reaches the page.
+test('a live engine draws again once the page frees memory, and reports each stop', async ({
+	page,
+}) => {
+	test.setTimeout(FILL_TIME + 30_000);
+	const sketch = encodeURIComponent('/tests/pages/sketches/memory-recovery-sketch.ts');
+	await page.goto(`/tests/pages/memory-recovery.html?sketch=${sketch}`);
+	const result = await pageResult<{ error?: string; heard?: string[] }>(page, FILL_TIME);
+	expect(result.error).toBeUndefined();
+	// A stop can reach the page twice while the text of the error's fix loads, so repeats count once.
+	const heard = (result.heard ?? []).filter((item, k, all) => item !== all[k - 1]);
+	expect(heard).toEqual([
+		'fill spent',
+		'stop',
+		'free spent',
+		'check whole',
+		'fill spent',
+		'stop',
+		'free spent',
+		'check whole',
+	]);
+});
 
 /** The mesh data to try, in MiB: from a first frame that fits the limit to one that does not. */
 const MESH_MIB = [70, 85, 100, 110, 120, 130, 140, 160, 200];
