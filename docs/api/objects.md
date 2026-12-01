@@ -6,7 +6,7 @@ summary: "Setters and getters; parents; flags; destroy; pointer events."
 
 # Objects and transforms
 
-Groups, meshes, cameras and lights are objects: nodes in the scene with a position, a rotation, a scale and a parent. Each class extends `Object3D`, so the calls in the first sections of this page work on all of them. Meshes have more calls, which [Mesh calls](#mesh-calls) lists, and [Lights](lights.md) gives the calls of each kind of light.
+Groups, meshes, cameras and lights are objects: nodes in the scene with a position, a rotation, a scale and a parent. Each class extends `Object3D`, so the calls in the first sections of this page work on all of them. Meshes have more calls, which [Mesh calls](#mesh-calls) lists, and [Lights](lights.md) gives the calls of each kind of light. The classes are in [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts).
 
 ```ts
 import { defineSketch, vec3 } from '@null3d/engine';
@@ -44,7 +44,7 @@ Each object has a position, a rotation and a scale, all relative to its parent. 
 - `setPose(position, rotation)` sets the position and, when you give it, the rotation, from two arrays that hold them: `[x, y, z]` and the quaternion `[x, y, z, w]`. Give it the arrays that a pose lives in, and no number crosses the call. The controls write a camera's pose this way in every frame.
 - `rotateX(angle)`, `rotateY(angle)` and `rotateZ(angle)` turn the object by an angle about its own X, Y or Z axis.
 - `translate(x, y, z)` moves the object along its own axes. The object's rotation turns the vector, but its scale does not stretch it. So `camera.translate(0, 0, -1)` moves a camera 1 m forward.
-- `lookAt(x, y, z)` turns a mesh or a group so that its +Z axis points at a point. A camera or a light turns its -Z axis there instead. The point is in the parent's space: for a root object that is the world. Under a parent that is moved, turned or scaled, convert a world point with the parent's inverse world matrix first.
+- `lookAt(x, y, z)` turns a mesh or a group so that its +Z axis points at a point. A camera or a light turns its -Z axis there instead. The point is in the parent's space: for a root object that is the world. Under a parent that is moved, turned or scaled, convert a world point with the parent's inverse world matrix first. [rotation.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/rotation.ts) holds it.
 
 <details>
 <summary>Technical details: why setPose takes arrays</summary>
@@ -65,7 +65,7 @@ Getters copy into an array you pass, so they allocate nothing. Make the array on
 - `getWorldPosition(out)` copies the position in the world, and `getWorldQuaternion(out)` the rotation in the world.
 - `getWorldMatrix(out)` copies the world matrix: 16 numbers, column by column, as the [math helpers](math.md) hold them.
 
-The world getters read the engine's last transform update. A change that you make in `onUpdate` shows in them in the same frame's `onLateUpdate`, and from the next `onUpdate` call on. Their positions are 64-bit numbers, which keep their precision far from the origin. Pass a plain array or a `Float64Array`, because a `Float32Array` rounds them to 32 bits.
+The world getters read the engine's last transform update. A change that you make in `onUpdate` shows in them in the same frame's `onLateUpdate`, and from the next `onUpdate` call on. Their positions are 64-bit numbers, which keep their precision far from the origin. Pass a plain array or a `Float64Array`, because a `Float32Array` rounds them to 32 bits. The transforms are stored in [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts), with the maths in [math.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/math.rs).
 
 ## Parents
 
@@ -93,13 +93,15 @@ Two kinds of parent change the result:
 
 Children move with their parent. A static child of a dynamic parent follows it too, because the engine recomputes the child whenever the parent moves.
 
-A parent loop puts an object under itself, or under an object below it, so it cannot work. In development builds, `setParent` throws E1104 when an object is given itself as its parent. The engine skips any other loop when it applies it, and logs E1104 to the console.
+A parent loop puts an object under itself, or under an object below it, so it cannot work. In development builds, `setParent` throws E1104 when an object is given itself as its parent. The engine skips any other loop when it applies it, and logs E1104 to the console. The parent and child data are in [scene.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/scene.rs).
 
 ## Visibility, kind and removal
 
 - `setVisible(false)` hides the object and everything under it. `setVisible(true)` shows it again. Objects under a hidden object cost almost nothing per frame, dynamic ones too: the engine stops recomputing them two frames after they hide. They take their place again in the frame that shows them. Their world getters still give their place, from their local transforms. A camera under a hidden object keeps moving with it.
 - `setDynamic(true)` makes the engine recompute the object in every frame, and `setDynamic(false)` makes it static again. [Static and dynamic objects](../concepts/static-dynamic.md) explains when each kind costs less.
 - `destroy()` removes the object. Its children become root objects and keep their own transforms, except the group of a model's copy, which takes the whole copy with it.
+
+The visible flag and the object's kind are in [scene.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/scene.rs).
 
 These calls change the structure of the scene, so they take effect when the engine processes the frame, after `onUpdate` returns. [Scene](scene.md#when-changes-take-effect) gives the details.
 
@@ -115,11 +117,11 @@ In development builds, a radius that is not finite throws [E1203](../errors/E120
 
 `setLayers(mask)` puts the object on the layers of a 32-bit mask: bit n puts it on layer n. A camera draws the object only when their masks share a bit. New objects are on layer 0, which every new camera draws. The `layers` option sets the mask when you create the object. `getLayers()` returns the mask that the object has now, which a sketch reads before it adds a layer of its own.
 
-The mask belongs to the object alone, so its children keep their own. Like `setVisible`, `setLayers` takes effect when the engine processes the frame, and it rebuilds nothing. In development builds, a mask that is not a whole number of 32 bits throws E1207. [Render layers](../concepts/render-layers.md) explains masks in full.
+The mask belongs to the object alone, so its children keep their own. Like `setVisible`, `setLayers` takes effect when the engine processes the frame, and it rebuilds nothing. In development builds, a mask that is not a whole number of 32 bits throws E1207, as [checks.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/errors/checks.ts) holds it. [layers.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/layers.rs) keeps the mask. [Render layers](../concepts/render-layers.md) explains masks in full.
 
 ## Mesh calls
 
-A mesh has these calls besides the ones above. Like the structural calls, they take effect in the next frame.
+A mesh has these calls besides the ones above. Like the structural calls, they take effect in the next frame. [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) holds every one.
 
 These calls rebuild the draw tables, so call them at setup or behind a loading screen:
 
@@ -135,7 +137,7 @@ These calls rebuild nothing:
 - `shaderId` is the number that a custom material reads as `object.id` for the mesh. Pass it to a uniform to pick out the mesh in a shader, as [Built-in shader inputs](../shaders/builtins.md#object) shows.
 - `setRenderOrder(order)` sets the order in which blended objects draw, lower first. Objects of one order draw farthest first. The engine orders opaque and masked objects itself, for speed, as the depth test decides what shows. [Materials and pipelines](../concepts/materials.md#the-transparent-pass) explains the sort.
 - `setMorphWeight(nameOrIndex, weight)` and `getMorphWeight(nameOrIndex)` set and read a morph target's weight: [Morph targets](animation.md#morph-targets). On WebGPU, a changed weight makes the skinning pass morph the mesh again in that frame.
-- `setOccluder(true)` makes the mesh block the view on WebGL2 while software occlusion culling runs, which every preset leaves off. On WebGPU, GPU occlusion culling needs no mark where it runs: every opaque mesh may hide what lies behind it. There, `setOccluder(false)` keeps a mesh out, and `setOccluder(true)` lets it back in. The `occluder` option of `createMesh` and `instantiate` sets it at the start, and a change needs no rebuild. [Culling](../concepts/culling.md#gpu-occlusion-culling-on-webgpu) explains both methods.
+- `setOccluder(true)` makes the mesh block the view on WebGL2 while software occlusion culling runs, which every preset leaves off, with [occlusion.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/occlusion.rs) holding the blocker. On WebGPU, GPU occlusion culling needs no mark where it runs: every opaque mesh may hide what lies behind it. There, `setOccluder(false)` keeps a mesh out, and `setOccluder(true)` lets it back in. The `occluder` option of `createMesh` and `instantiate` sets it at the start, and a change needs no rebuild. [Culling](../concepts/culling.md#gpu-occlusion-culling-on-webgpu) explains both methods.
 
 A click that outlines the picked object rebuilds them once, which is fine. The [performance guide](../guides/performance.md#objects-during-play) lists the cost of each call.
 
