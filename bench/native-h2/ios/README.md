@@ -41,7 +41,7 @@ Max: Node with JIT 0.016 ms median, 0.105 ms p95; Node with `--jitless`
 desktop jitless median. This measures the replay alone, against a mock GPU.
 See the replay README for the workload and its limits.
 
-The device-matrix record is `artifacts/results-device-matrix-2026-12-01.json`.
+The device-matrix record is `artifacts/results-device-matrix-2026-12-01.json`. The combined iOS and Android matrix is `../runner/results.json`.
 Session links and the earlier record are in
 `bench/native-h2/notes/h2-ios.md`.
 

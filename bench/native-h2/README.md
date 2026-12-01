@@ -21,7 +21,7 @@ For reference, Node 22.19.0 on an Apple M5 Max gives 0.016 ms with V8's JIT and 
 
 ## What the result shows and does not show
 
-The replay alone is 11.8 percent of a 4 ms iPhone budget and 14.7 to 17.4 percent of an 8 ms Android budget. The replay is not the likely bottleneck.
+The replay alone is 11.8 percent of a 4 ms iPhone budget and 12.6 to 14.5 percent of an 8 ms Android budget. The replay is not the likely bottleneck.
 
 The result does not show that H2 meets either budget. The missing pieces are:
 

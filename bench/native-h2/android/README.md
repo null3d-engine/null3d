@@ -174,7 +174,7 @@ Both builds report the same 1425 commands, 614 draws per frame and 0 skipped dra
 
 ## Limitations
 
-- The mock device validates and counts GPU calls; it does no GPU work. The result is a lower
+- The mock device counts GPU calls; it does no GPU work. The result is a lower
   bound on the replay cost, not a frame time.
 - The emulator is not a phone. Its CPU and memory system differ from a Galaxy S24 or a Pixel.
 - The cross-check app's bundle is a syntax-downleveled copy because the r250231 parser cannot
