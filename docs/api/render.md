@@ -35,7 +35,7 @@ export default defineSketch(({ scene, materials, geometry, textures, render }) =
 
 ## Scene passes
 
-`render.addPass({ kind: 'scene', ... })` adds a pass from the next frame on and returns a `RenderPass`.
+`render.addPass({ kind: 'scene', ... })` adds a pass from the next frame on and returns a `RenderPass`. The pass calls are in [render.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/render.ts).
 
 ![A monitor on a wall shows a night camera's grainy view of the yard behind it.](../images/api/render/security-camera.webp)
 
@@ -56,14 +56,23 @@ A scene pass's texture on a material.
 | `clearAlpha` | The alpha that the texture clears to with `clearColor`, from 0 to 1. | 1 |
 
 - A pass runs only while something shows its texture: a texture from `textures.fromPass`, or another running pass that names it in `reads`. A pass that nothing shows costs nothing, not even its texture's memory.
-- The texture holds linear color, after the exposure and before the tone curve. On most devices it holds high dynamic range color. A material that shows it, such as an unlit material, gives the camera the same light that the pass saw. The final pass then maps it as it maps the rest of the scene.
-- Devices that draw 8-bit color tone map in each material's shader: compatibility mode with MSAA, and WebGL2 devices without float targets ([Color management](../concepts/color-management.md)). In compatibility mode the engine turns the pass's colors back to linear as it fills the texture. But they stay tone mapped, so the material that shows the texture applies the tone curve a second time.
-- With the default curve the image then looks a little lighter in the middle tones. On WebGL2 devices without float targets the texture holds display color, so the image looks brighter and flatter.
-- The image stands upright on a plane, with v = 0 at its bottom row. A reflection pass's texture on the HDR WebGPU path is the exception: its rows start at the top, so read it with `reflection_uv`.
 - Each pass texture has the scene's anti-aliasing: with MSAA the pass draws with the same samples, then resolves.
 - A pass never draws an object whose material shows the texture of a pass that it does not read, or its own texture. So a mirror does not show itself, and a minimap's screen does not appear in the minimap. To show a mirror in a mirror, add a second pass for it.
 - A pass with a `scale` fills its whole texture at any render scale, so a material samples it from 0 to 1 across. Its texture follows the render size: when the engine lowers the render scale to keep up, the texture shrinks with it, and the pass costs less too.
 - Passes of every kind share the scene's 32 views with the views of `scene.createView` and with reflection probes. A scene with a probe gives its captures 6 views. The camera takes one view, so at most 31 passes draw at once, and fewer beside other views or a probe. A 32nd pass throws E1220, and a pass with no free view throws [E1501](../errors/E1501.md).
+
+<details>
+<summary>Technical details: the pass texture's color and row order</summary>
+
+The texture holds linear color, after the exposure and before the tone curve. On most devices it holds high dynamic range color. A material that shows it, such as an unlit material, gives the camera the same light that the pass saw. The final pass then maps it as it maps the rest of the scene.
+
+Devices that draw 8-bit color tone map in each material's shader: compatibility mode with MSAA, and WebGL2 devices without float targets ([Color management](../concepts/color-management.md)). In compatibility mode the engine turns the pass's colors back to linear as it fills the texture. But they stay tone mapped, so the material that shows the texture applies the tone curve a second time.
+
+With the default curve the image then looks a little lighter in the middle tones. On WebGL2 devices without float targets the texture holds display color, so the image looks brighter and flatter.
+
+The image stands upright on a plane, with v = 0 at its bottom row. A reflection pass's texture on the HDR WebGPU path is the exception: its rows start at the top, so read it with `reflection_uv`.
+
+</details>
 
 ### What a scene pass draws
 
@@ -95,7 +104,7 @@ flowchart LR
     water --> opaque["The camera's passes"]
 ```
 
-`render.addPass({ kind: 'reflection', ... })` draws what a mirror on a plane shows. It draws the camera's view, mirrored across the plane, into a texture of the render size or a part of it. Everything below the plane is clipped, so a riverbed or the floor's underside never shows in the reflection. A custom material reads the texture where its surface shows on the screen. It gives the color to the engine's lighting as the surface's `reflection` ([Surface functions](../shaders/surface-functions.md#reflections)).
+`render.addPass({ kind: 'reflection', ... })` draws what a mirror on a plane shows. It draws the camera's view, mirrored across the plane, into a texture of the render size or a part of it. Everything below the plane is clipped, so a riverbed or the floor's underside never shows in the reflection. A custom material reads the texture where its surface shows on the screen. It gives the color to the engine's lighting as the surface's `reflection` ([Surface functions](../shaders/surface-functions.md#reflections)). The mirrored draw is in [mirror.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/mirror.rs).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -115,15 +124,7 @@ fn surface(input: SurfaceInput) -> Surface {
 `;
 
 export default defineSketch(({ scene, materials, geometry, textures, render }) => {
-  scene.setBackground({ sky: { sunPosition: [0.4, 1, 0.5] } });
-  const camera = scene.createPerspectiveCamera({ position: [0, 2.5, 8], target: [0, 0.5, 0] });
-  scene.setActiveCamera(camera);
-  scene.createDirectionalLight({ direction: [-0.4, -1, -0.5], intensity: 2.5 });
-  scene.createMesh({
-    mesh: geometry.box(),
-    material: materials.standard({ color: '#e03030' }),
-    position: [0, 0.5, 0],
-  });
+  // A camera, a light and something to reflect.
   const reflection = render.addPass({ kind: 'reflection', writes: 'floor', plane: { point: [0, 0, 0] } });
   const floor = materials.shader({
     wgsl: mirrorFloor,
@@ -158,13 +159,20 @@ export default defineSketch(({ scene, materials, geometry, textures, render }) =
 - With `every` above 1, the reflection lags a moving camera in the frames between draws. Use it where the camera moves slowly.
 - The pass culls the scene once more, with the plane as its near plane, and without occlusion culling.
 
+The [meshes-from-arrays demo](https://github.com/null3d-engine/null3d/blob/main/examples/mesh-arrays/sketch.ts) shows the full scene.
+
 ### What a reflection draws
 
 A reflection draws the scene's objects with their materials, and the scene's background: the color, texture, environment, cube map or sky that `scene.setBackground` sets. It draws the sun, its shadows where the camera's shadow cascades reach, the ambient and hemisphere lights, the environment's light and the fog.
 
 It draws the point, spot and area lights that the mirrored view sees, as a scene pass does. A light casts its shadow in the reflection when the camera's view gives it one. A reflection leaves out what a scene pass leaves out ([What a scene pass draws](#what-a-scene-pass-draws)).
 
+<details>
+<summary>Technical details: a reflection on the 8-bit path</summary>
+
 Devices that draw 8-bit color apply the tone curve twice to a reflection, as to a scene pass's texture. The reflected sky looks a little grayer there.
+
+</details>
 
 ### Cost of a reflection
 
@@ -188,7 +196,7 @@ flowchart LR
     effect --> final["Final pass"]
 ```
 
-`render.addPass({ kind: 'fullscreen', ... })` runs WGSL of your own for each pixel of a texture. The WGSL is a [custom effect's](post.md#custom-effects): it declares `fn effect(input: EffectInput) -> vec4f`, and one compiled WGSL serves both. A pass reads an input image of the camera's view, the scene's depth and textures of its own, and writes its texture, which materials, effects and other passes read.
+`render.addPass({ kind: 'fullscreen', ... })` runs WGSL of your own for each pixel of a texture. The WGSL is a [custom effect's](post.md#custom-effects): it declares `fn effect(input: EffectInput) -> vec4f`, and one compiled WGSL serves both. A pass reads an input image of the camera's view, the scene's depth and textures of its own, and writes its texture, which materials, effects and other passes read. The pass code is in [effect.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/effect.wgsl) and [fullscreen.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/fullscreen.rs).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -206,26 +214,30 @@ fn effect(input: EffectInput) -> vec4f {
 }
 `;
 
-const addGlow = /* wgsl */ `
-var glow: texture_2d<f32>;
+// addGlow, the effect that adds the pass's texture back, is in the details block below.
 
-fn effect(input: EffectInput) -> vec4f {
-    let light = textureSampleLevel(glow, glowSampler, effectPassUv(input.uv), 0.0).rgb;
-    return vec4f(input.color.rgb + light * input.color.a, input.color.a);
-}
-`;
-
-export default defineSketch(({ scene, materials, geometry, textures, render, post }) => {
-  // ... a camera, lights and objects ...
-  const ball = scene.createMesh({ mesh: geometry.sphere(), material: materials.standard({ color: '#d0d4dc' }) });
-  ball.setOutlined(true);
-  // Width 0 draws the outline mask without the engine's line.
+export default defineSketch(({ textures, render, post }) => {
+  // An outlined object, a camera and lights. Width 0 draws the mask alone.
   post.set({ outline: { width: 0 } });
   const glow = render.addPass({ kind: 'fullscreen', wgsl: glowFromMask, writes: 'glow', scale: 0.5, input: 'outlineMask' });
   post.addEffect({ wgsl: addGlow, textures: { glow: textures.fromPass(glow) } });
   return {};
 });
 ```
+
+<details>
+<summary>Technical details: the effect that adds the pass's texture back</summary>
+
+```wgsl
+var glow: texture_2d<f32>;
+
+fn effect(input: EffectInput) -> vec4f {
+    let light = textureSampleLevel(glow, glowSampler, effectPassUv(input.uv), 0.0).rgb;
+    return vec4f(input.color.rgb + light * input.color.a, input.color.a);
+}
+```
+
+</details>
 
 | Option | Meaning | Default |
 | --- | --- | --- |
@@ -242,37 +254,28 @@ export default defineSketch(({ scene, materials, geometry, textures, render, pos
 
 - `input.uv` and `input.pixel` place the pixel on the pass's own texture, from the top left. `input.size` is that texture's size. `input.color` is the input image at the same place, read with a linear filter.
 - `effectColor(uv)` and `effectPixel(pixel)` read the input image at other places, as an effect reads its image. `effectInputSize()` gives the input image's size in pixels, which a pass at half size needs to step one pixel of its input. The depth functions, such as `effectDistance(uv)`, read the scene's depth.
-- A pass texture holds its image's bottom row first, as materials sample it. To read another pass's texture at the place `input.uv`, sample it at `effectPassUv(input.uv)`, as the glow effect above does. A reflection pass's texture on the HDR WebGPU path starts at the top row instead: read it at `input.uv`.
 - `render.setPassUniform(pass, name, value)` changes a uniform from the next frame on. It allocates nothing. The textures are fixed when the pass is added.
 - A pass runs only while something shows or reads its texture: a material, a custom effect, another pass's `textures`, or a scene pass's `reads`.
 - A pass with an `input`, or whose WGSL reads the depth, runs after the camera's passes. A custom effect that reads its texture sees the pass's image of the same frame. A material that shows it shows the image of the frame before.
 - With `input: 'outlineMask'`, red holds the outlined objects' coverage and green the parts that nothing hides. Blue marks the surfaces that keep their display color, which the HDR path's final pass reads, so read red and green alone. The mask draws while outlines are on and an object is outlined, or while a material with `toneMapped: false` draws on the HDR path. `width: 0` draws the mask without the engine's line.
-- The pass texture holds high dynamic range color where the device draws it, as a scene pass's texture does. On devices that draw 8-bit color, values above 1 clip, and the `'sceneColor'` input holds display color, after the tone curve.
+
+<details>
+<summary>Technical details: a full-screen pass's color and row order</summary>
+
+A pass texture holds its image's bottom row first, as materials sample it. To read another pass's texture at the place `input.uv`, sample it at `effectPassUv(input.uv)`, as the glow effect above does. A reflection pass's texture on the HDR WebGPU path starts at the top row instead: read it at `input.uv`.
+
+The pass texture holds high dynamic range color where the device draws it, as a scene pass's texture does. On devices that draw 8-bit color, values above 1 clip, and the `'sceneColor'` input holds display color, after the tone curve.
+
+</details>
 
 ## Compute passes
 
-`render.addPass({ kind: 'compute', ... })` runs a compute shader over a texture of its own. The shader fills the texture as a storage texture, and materials, effects and other passes sample it in the same frame. The render graph orders the pass before its readers, so no copy and no wait is needed.
+`render.addPass({ kind: 'compute', ... })` runs a compute shader over a texture of its own. The shader fills the texture as a storage texture, and materials, effects and other passes sample it in the same frame. The render graph orders the pass before its readers, so no copy and no wait is needed. The compute pass is in [compute.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/compute.rs), and the call that adds it is in [render.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/render.ts).
 
 ```ts
 import { defineFeature, defineSketch } from '@null3d/engine';
 
 const waves = /* wgsl */ `
-struct ComputeBlock {
-    size: vec4f,
-    clock: vec4f,
-    inverseProjection: mat4x4f,
-    u0: vec4f,
-    u1: vec4f,
-    u2: vec4f,
-    u3: vec4f,
-    u4: vec4f,
-    u5: vec4f,
-    u6: vec4f,
-    u7: vec4f,
-    drawn: vec4f,
-    bloom: vec4f,
-}
-
 @group(0) @binding(0) var<uniform> block: ComputeBlock;
 @group(0) @binding(1) var field: texture_storage_2d_array<rgba16float, write>;
 
@@ -286,16 +289,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 `;
 
-const wavesFragments = /* wgsl */ `
-fn effect(input: EffectInput) -> vec4f {
-    // The pass texture holds its first row at the bottom, and input.uv counts from the top left.
-    let p = vec2f(input.uv.x, 1.0 - input.uv.y);
-    let height = sin(p.x * 30.0) * cos(p.y * 24.0);
-    return vec4f(0.5 + 0.5 * height, 0.0, 0.0, 1.0);
-}
-`;
-
-export default defineSketch(({ materials, geometry, scene, textures, render }) => {
+export default defineSketch(({ scene, materials, geometry, textures, render }) => {
   const field = render.addPass({
     kind: 'compute',
     description: defineFeature({
@@ -305,7 +299,6 @@ export default defineSketch(({ materials, geometry, scene, textures, render }) =
       outputs: { waves: { default: 'black' } },
     }),
     wgsl: waves,
-    fallback: { wgsl: wavesFragments },
   });
   const water = materials.unlit({ map: textures.fromPass(field) });
   scene.createMesh({ mesh: geometry.plane({ width: 8, height: 8 }), material: water });
@@ -333,11 +326,29 @@ export default defineSketch(({ materials, geometry, scene, textures, render }) =
 | `every` | The pass runs in one frame of every `every`, and the texture keeps its last image between. | 1: every frame |
 | `name` | The pass's name in `render.dumpGraph()` and errors. | The output's name |
 
+The [ocean demo](https://github.com/null3d-engine/null3d/blob/main/examples/ocean/sketch.ts) has the whole sketch, with a WebGL2 fallback.
+
 ### What the shader declares
 
 The shader declares its own bindings. Group 0 holds the pass's block at binding 0 and its storage texture at binding 1:
 
 ```wgsl
+struct ComputeBlock {
+    size: vec4f,
+    clock: vec4f,
+    inverseProjection: mat4x4f,
+    u0: vec4f,
+    u1: vec4f,
+    u2: vec4f,
+    u3: vec4f,
+    u4: vec4f,
+    u5: vec4f,
+    u6: vec4f,
+    u7: vec4f,
+    drawn: vec4f,
+    bloom: vec4f,
+}
+
 @group(0) @binding(0) var<uniform> block: ComputeBlock;
 @group(0) @binding(1) var output: texture_storage_2d_array<rgba16float, write>;
 ```
@@ -345,20 +356,6 @@ The shader declares its own bindings. Group 0 holds the pass's block at binding 
 - The block holds the render size in `size.xy` and the canvas size in `size.zw`. It holds the sketch time in `clock.x` and the seconds since the frame before in `clock.y`. `inverseProjection` is the inverse of the camera's projection, `u0` to `u7` are the eight vectors of `values`, and `drawn.xy` is the texture's size in texels. It is the same block that a full-screen pass gives its WGSL.
 - The storage texture is read as an array of one layer, as every pass texture is sampled. Write layer 0.
 - Group 1 binds the `textures` option in the order that the array gives it. A texture array sits at each binding from 0, then each one's sampler after every texture, then the displacement map's array and sampler. A texture that the option leaves out samples as white.
-
-### A pass that fills an instance draw's buffers
-
-`buffers: [draw.counts, draw.instances]` makes the pass write the two buffers of an instance draw from [`scene.addComputeInstances`](feature-instances.md) instead of a texture. The description publishes no output. The pass gives its workgroup counts, such as `[1, 1, 1]` for a shader that writes every instance in one workgroup. A pass fills one target: its texture, or the draw's two buffers.
-
-The shader declares the block at binding 0, the count word at binding 1 and the instance rows at binding 2:
-
-```wgsl
-@group(0) @binding(0) var<uniform> block: ComputeBlock;
-@group(0) @binding(1) var<storage, read_write> counts: atomic<u32>;
-@group(0) @binding(2) var<storage, read_write> instances: array<vec4f>;
-```
-
-Each row is four `vec4f`: the three rows of an instance's world matrix, with its translation in each row's `w`, then its ids. The engine copies the count word into the draw's indirect arguments after the pass. The count that the shader writes is then the count that the draw renders. The draw reads the rows through its vertex stage.
 
 ### Reading the texture in the same frame
 
@@ -421,22 +418,20 @@ starts the states empty, as it starts every texture, so a pass begins again from
 
 A pass that does not run keeps the state that its last run wrote, as it keeps its image.
 
-A pass with history costs more than one state. On the WebGPU paths the target holds both states as
-`layers * 2` layers, and the pass keeps two state textures of `layers` layers each: four times the
-texels of one state. On WebGL2 the fragment form keeps both states in the target's layers and adds
-one scratch texture of one layer. Before each layer's run, the engine copies the state that the run
-reads into the scratch.
+A history pass costs about three to four times one state. Size it for its grid, not the canvas. `render.dumpGraph()` does not list the state textures, so count them beside the textures that it lists.
 
-That is `layers * 2 + 1` layers in all. For a pass of one layer, that is
-three times the texels of one state.
+<details>
+<summary>Technical details: the memory of a history pass</summary>
 
-At `rgba16float` such a pass takes 32 bytes for each texel of
-one state on the WebGPU paths and 24 on WebGL2. At `r32float` it takes 16 and 12. Size a history
-pass for its grid, not the canvas. One layer of 128 by 128 takes 512 KiB on the WebGPU paths and 384
-KiB on WebGL2. One layer of 256 by 256 takes 2 MiB and 1.5 MiB.
+On the WebGPU paths the target holds both states as `layers * 2` layers, and the pass keeps two state textures of `layers` layers each: four times the texels of one state. On WebGL2 the fragment form keeps both states in the target's layers and adds one scratch texture of one layer. Before each layer's run, the engine copies the state that the run reads into the scratch.
+
+That is `layers * 2 + 1` layers in all. For a pass of one layer, that is three times the texels of one state.
+
+At `rgba16float` such a pass takes 32 bytes for each texel of one state on the WebGPU paths and 24 on WebGL2. At `r32float` it takes 16 and 12. One layer of 128 by 128 takes 512 KiB on the WebGPU paths and 384 KiB on WebGL2. One layer of 256 by 256 takes 2 MiB and 1.5 MiB.
 
 The largest pass, 4096 by 4096 (the most that `textures.maxSize` allows), would take 512 MiB on the WebGPU paths, which no page should choose by accident.
-`render.dumpGraph()` does not list the state textures, so count them beside the textures that it lists.
+
+</details>
 
 <details>
 <summary>Technical details: the copy after a history pass's runs</summary>
@@ -447,7 +442,7 @@ On the WebGPU paths, each frame that runs the pass copies both states into the t
 
 ### Reading a region back
 
-`render.readPass(pass, region)` reads a small region of a compute pass's texture, through a promise:
+`render.readPass(pass, region)` reads a small region of a compute pass's texture, through a promise. The reads are in [pass-reads.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/pass-reads.ts) and [readback.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/readback.rs):
 
 ```ts
 const { data, width, height, frames } = await render.readPass(field, {
@@ -457,15 +452,8 @@ const { data, width, height, frames } = await render.readPass(field, {
 const red = data[(3 * width + 2) * 4];
 ```
 
-- A frame copies the region after the pass's runs, and the GPU puts its bytes in engine memory. The
-  sketch's frame loop answers the promise, so no thread waits. The answer comes one or more frames
-  after the call, and `frames` gives how many.
-- The rows count as the pass's shader numbers them: the row that its compute form writes at index 0
-  is the region's first row, on every path. A material shows the image with v = 0 at its bottom row ([Scene passes](#scene-passes)). A full-screen pass reads it at `effectPassUv(input.uv)` ([Full-screen passes](#full-screen-passes)).
 - A region is at most 64 texels each way. `data` holds red, green, blue and alpha for each texel:
   8-bit color reads as a share of 255, and a float format gives the values the pass wrote.
-- On WebGL2 the fragment form writes the pass's own `format`, so a read gives the same values as on
-  WebGPU.
 - `layer` names a layer, and it defaults to the state that the pass wrote last. Read one layer of a
   pass of several layers by naming it.
 - A stopped pass gives back the last texels that it wrote, because its texture keeps them.
@@ -479,6 +467,17 @@ const red = data[(3 * width + 2) * 4];
   E1220 as a slow read that never lands, and cannot tell the two apart. A pass with no texture gives
   no answer either.
 
+<details>
+<summary>Technical details: how a read finds its region</summary>
+
+A frame copies the region after the pass's runs, and the GPU puts its bytes in engine memory. The sketch's frame loop answers the promise, so no thread waits. The answer comes one or more frames after the call, and `frames` gives how many.
+
+The rows count as the pass's shader numbers them: the row that its compute form writes at index 0 is the region's first row, on every path. A material shows the image with v = 0 at its bottom row ([Scene passes](#scene-passes)). A full-screen pass reads it at `effectPassUv(input.uv)` ([Full-screen passes](#full-screen-passes)).
+
+On WebGL2 the fragment form writes the pass's own `format`, so a read gives the same values as on WebGPU.
+
+</details>
+
 ### WebGL2
 
 WebGL2 has no compute shaders. A WebGL2 page runs the `fallback` WGSL as a full-screen pass. It gets the same values, textures, size, scale and pace. A pass with `history` runs its fragment form once for each step. The fragment form reads the state of the run before as `input.color`. That holds the state's texels at the pixel.
@@ -489,17 +488,38 @@ A pass of several layers draws each layer in a pass of its own. `input.layer` gi
 
 Give no fallback when the work needs atomics or shared memory. A fragment shader cannot do those, and neither can it write to a place that the shader chooses. Without a fallback, the pass runs on WebGPU only, and `render.addPass` throws E1220 on WebGL2.
 
+### A pass that fills an instance draw's buffers
+
+`buffers: [draw.counts, draw.instances]` makes the pass write the two buffers of an instance draw from [`scene.addComputeInstances`](feature-instances.md) instead of a texture. The description publishes no output. The pass gives its workgroup counts, such as `[1, 1, 1]` for a shader that writes every instance in one workgroup. A pass fills one target: its texture, or the draw's two buffers.
+
+The shader declares the block at binding 0, the count word at binding 1 and the instance rows at binding 2:
+
+```wgsl
+@group(0) @binding(0) var<uniform> block: ComputeBlock;
+@group(0) @binding(1) var<storage, read_write> counts: atomic<u32>;
+@group(0) @binding(2) var<storage, read_write> instances: array<vec4f>;
+```
+
+Each row is four `vec4f`: the three rows of an instance's world matrix, with its translation in each row's `w`, then its ids. The engine copies the count word into the draw's indirect arguments after the pass. The count that the shader writes is then the count that the draw renders. The draw reads the rows through its vertex stage.
+
 ## Switching and removing passes
 
 - `render.setPassEnabled(pass, false)` stops a pass from the next frame on. Its texture keeps the last image that it drew. It keeps it through a change of quality preset too, while the texture's shape and size stay the same. When the change moves between HDR and 8-bit color, a stopped full-screen pass draws once into its new texture, with its values as they stand. A compute pass's stored state survives a change of the edge smoothing, such as from MSAA to FXAA.
-- A pass that has never drawn is out of the plan while it is off, so switching it on compiles the render graph. Once a pass has drawn, its passes stay in the plan while it is off, so the switch compiles nothing. Switch a pass when a feature starts or stops, and pace it with `render.setPassEvery`.
 - `render.setPassEvery(pass, every)` makes a pass draw in one frame of every `every`, from the next frame on, and its texture keeps the last image that it drew in between. It compiles nothing, so a sketch may change the cadence whenever the quality preset or the frame budget moves, as often as once a frame. A cadence of 1 draws every frame. In [hold mode](../guides/testing.md#hold-mode) every pass draws in every frame, so a held frame never shows a pass's older picture. The call allocates nothing.
+- Switch a pass when a feature starts or stops, and pace it with `render.setPassEvery`.
 - `render.removePass(pass)` removes a pass and destroys the textures that `textures.fromPass` made of it.
 - `pass.live` is false after `removePass`, and `pass.enabled` gives the switch.
 
+<details>
+<summary>Technical details: how a switch changes the plan</summary>
+
+A pass that has never drawn is out of the plan while it is off, so switching it on compiles the render graph. Once a pass has drawn, its passes stay in the plan while it is off, so the switch compiles nothing.
+
+</details>
+
 ## The graph as text
 
-`render.dumpGraph()` returns the whole render graph as Graphviz DOT text: the engine's passes and yours, in the order they run, grouped into the GPU's render passes. Each texture shows its format, size, sample count and the texture that it uses. Passes that are switched off show dashed, and so do passes that nothing reads, with the words "culled: nothing uses its output". Paste the text into a Graphviz viewer to see it as a picture.
+`render.dumpGraph()` returns the whole render graph as Graphviz DOT text: the engine's passes and yours, in the order they run, grouped into the GPU's render passes. Each texture shows its format, size, sample count and the texture that it uses. Passes that are switched off show dashed, and so do passes that nothing reads, with the words "culled: nothing uses its output". Paste the text into a Graphviz viewer to see it as a picture. The graph and its text dump are in [frame_graph.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/frame_graph.rs) and [graph.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/graph.rs).
 
 ```ts
 console.log(render.dumpGraph());
@@ -557,9 +577,9 @@ The core checks the whole graph when `render.addPass`, `render.removePass` or `t
 - [The cookbook](../cookbook/index.md#a-screen-that-shows-another-camera): a recipe that draws a camera to a screen.
 - [Cameras](cameras.md): perspective and orthographic cameras.
 - [The security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera): a camera on a pole sweeps a yard behind a wall, and a monitor shows what it sees.
-- [Compute passes](https://github.com/null3d-engine/null3d/tree/main/examples/ocean): the water add-on adds three compute passes that transform the ocean's wave spectra each frame.
-- [Reflection passes](https://github.com/null3d-engine/null3d/tree/main/examples/mesh-arrays): a reflection pass mirrors an island in the water, and a custom material reads it.
-- [Passes with history and instance buffers](https://github.com/null3d-engine/null3d/tree/main/examples/vegetation-wind): the wind add-on's pass keeps history, and the grass add-on's pass fills instance buffers.
+- [The ocean demo](https://github.com/null3d-engine/null3d/tree/main/examples/ocean): it adds three compute passes that transform its wave spectra each frame.
+- [The meshes-from-arrays demo](https://github.com/null3d-engine/null3d/tree/main/examples/mesh-arrays): a reflection pass mirrors an island in the water, and a custom material reads it.
+- [The vegetation-wind demo](https://github.com/null3d-engine/null3d/tree/main/examples/vegetation-wind): its pass keeps history, and the grass add-on's pass fills instance buffers.
 
 ## API reference
 

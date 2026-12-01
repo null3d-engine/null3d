@@ -17,7 +17,7 @@ vec3.add(offset, offset, [0, 1, 0]);   // offset is now [1, 3, 3]
 const length = vec3.length(offset);
 ```
 
-The engine exports five groups of helpers: `vec3` for vectors, `quat` for rotations, `mat4` for matrices, `color` for colors and `math` for single numbers. They work in the sketch and on the page. A simulation that a server replays imports the exact ones from the [maths entry](#the-maths-entry-for-a-deterministic-simulation). A bundler keeps only the helpers that your code calls, so a sketch that calls `vec3.add` downloads that one function.
+The engine exports five groups of helpers: `vec3` for vectors, `quat` for rotations, `mat4` for matrices, `color` for colors and `math` for single numbers. They work in the sketch and on the page. A simulation that a server replays imports the exact ones from the [maths entry](#the-maths-entry-for-a-deterministic-simulation). A bundler keeps only the helpers that your code calls, so a sketch that calls `vec3.add` downloads that one function. The vector, rotation and matrix helpers are in [vec3.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/math/vec3.ts), [quat.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/math/quat.ts) and [mat4.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/math/mat4.ts); the rest are in the [math folder](https://github.com/null3d-engine/null3d/tree/main/packages/engine/src/math).
 
 ## Arrays
 
@@ -73,7 +73,7 @@ The [vector and quaternion math demo](https://github.com/null3d-engine/null3d/tr
 
 ## Colors
 
-The color helpers give linear RGB, the color space that the engine lights in. The color options of materials, lights and the background take hex colors, which are sRGB, and convert them for you. They take three linear components as they are, so the helpers' results go straight into them. The colors of an instance batch are linear too, so convert sRGB colors with the helpers first:
+The color helpers give linear RGB, the color space that the engine lights in. The color options of materials, lights and the background take hex colors, which are sRGB, and convert them for you. They take three linear components as they are, so the helpers' results go straight into them. The colors of an instance batch are linear too, so convert sRGB colors with the helpers first. They are in [color.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/math/color.ts):
 
 ```ts
 // In the setup: a color for each box.
@@ -95,7 +95,7 @@ Each row's color multiplies its material's base color and opacity, as [Instances
 
 ## Random numbers
 
-`math.random()` gives a number from 0 up to but not including 1, as `Math.random` does. Each thread has one generator:
+`math.random()` gives a number from 0 up to but not including 1, as `Math.random` does. Each thread has one generator, in [random.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/math/random.ts); the sketch's seeding is in [random.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/random.ts):
 
 - It starts from an unpredictable seed, so a live sketch draws new numbers on every run.
 - `math.seed(n)` starts it again from the seed `n`, and the same numbers follow on every run.
@@ -109,7 +109,9 @@ The [hold mode demo](https://github.com/null3d-engine/null3d/tree/main/examples/
 A simulation that a server replays must give the same bits on every JavaScript engine, and may not use page APIs. It imports its helpers from the maths entry, never from `@null3d/engine`:
 
 - `@null3d/engine/math/vec3`, `/quat`, `/mat4` and `/math` hold every helper of the namespace of that name that uses exact arithmetic alone. Each is the main entry's own function.
-- `@null3d/engine/math` holds `createMath` and the array types.
+- `@null3d/engine/math` holds `createMath` and the array types, exported through [index.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/math/index.ts) and built in [create-math.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/math/create-math.ts).
+
+The example uses the `dmath` entry of the outside package `@clockwork2/engine`.
 
 ```ts
 import { createMath } from '@null3d/engine/math';
@@ -122,7 +124,7 @@ const turn = exact.quat.setAxisAngle(quat.create(), [0, 1, 0], 0.5);
 
 The entry leaves out the helpers that need a sine, a cosine, an arc cosine or an exponential, which `Math` computes differently on different engines. They are `quat.setAxisAngle`, `fromEuler`, `rotateX`, `rotateY`, `rotateZ` and `slerp`, `vec3.angle` and `math.damp`. The call `createMath({ sin, cos, acos, exp })` builds those eight on the functions that you pass, with the main entry's arithmetic. It throws [E1213](../errors/E1213.md) when one of the four is not a function.
 
-It also leaves out the random helpers, which start from `Math.random`, and `color`. [Using null3D with a deterministic simulation](../guides/deterministic-simulation.md) lists each sub-path's helpers, and says what else stays out of a simulation. The [deterministic simulation demo](https://github.com/null3d-engine/null3d/tree/main/examples/replay) imports from this entry and steps its orb hunt by ticks.
+It also leaves out the random helpers, which start from `Math.random`, and `color`. [Using null3D with a deterministic simulation](../guides/deterministic-simulation.md) lists each sub-path's helpers, and says what else stays out of a simulation. The [deterministic simulation demo](https://github.com/null3d-engine/null3d/tree/main/examples/replay) imports from this entry and steps its orb hunt by ticks; its simulation is in [sim.ts](https://github.com/null3d-engine/null3d/blob/main/examples/replay/sim.ts).
 
 ## API reference
 

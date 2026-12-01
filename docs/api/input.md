@@ -14,7 +14,16 @@ flowchart LR
     frame --> input["ctx.input in onUpdate"]
 ```
 
-The page listens for pointer, touch, keyboard and wheel events, and reads the gamepads. It writes each event into a ring in shared memory. At the start of each frame, before `onUpdate`, the sketch takes every event that came since the previous frame. Only a second drag of the pointer, and wheel scroll after a drag, wait for the next frame, as [The pointer](#the-pointer) explains. Then `ctx.input` gives the same answers for the whole frame. The sketch adds no DOM listeners, and input works the same in every thread mode.
+The page listens for pointer, touch, keyboard and wheel events, and reads the gamepads. It writes each event into a ring in shared memory. At the start of each frame, before `onUpdate`, the sketch takes every event that came since the previous frame. Only a second drag of the pointer, and wheel scroll after a drag, wait for the next frame, as [The pointer](#the-pointer) explains. Then `ctx.input` gives the same answers for the whole frame. The sketch adds no DOM listeners, and input works the same in every thread mode. If more events wait than the ring holds, every key and button reads as released.
+
+<details>
+<summary>Technical details: the input ring's size</summary>
+
+The ring holds 256 events. The page stops writing pointer moves, wheel scroll and stick motion once half of it waits unread, so a long setup or a slow frame drops those before the presses. A press, a release or a key still fills the ring. When the page writes over an event that the sketch never read, the sketch releases every key and button, so no input stays down.
+
+The page fills [input.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/input.ts) and keeps the ring in [input-ring.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/input-ring.ts).
+
+</details>
 
 ```ts
 export default defineSketch(({ scene, input }) => {
@@ -40,7 +49,7 @@ The [input demo](https://github.com/null3d-engine/null3d/tree/main/examples/inpu
 
 ## Names
 
-Every input call takes a name. A name that no key, button or action has throws [E1205](../errors/E1205.md) in development builds. Names are case-sensitive.
+Every input call takes a name. A name that no key, button or action has throws [E1205](../errors/E1205.md) in development builds. Names are case-sensitive. The names and the calls that read them are in [input.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/input.ts).
 
 | Input | Names |
 | --- | --- |
@@ -60,23 +69,40 @@ The sketch counts presses and releases per frame. A key can go down and up betwe
 
 `value(name)` gives how far a key or button is down, from 0 to 1. Keys and most buttons give 0 or 1. The triggers and the stick directions give the values between.
 
+## Actions
+
+An action names a list of keys and buttons, so the sketch asks for `jump` instead of each key. Players can then use a keyboard, a gamepad or a touch control for the same action.
+
+```ts
+input.actions.define({ jump: ['Space', 'GamepadA'], fire: ['Mouse0', 'GamepadRT'] });
+input.wasPressed('jump'); // any of its keys and buttons went down
+```
+
+- An action is down while any of its keys and buttons is down.
+- `wasPressed` is true when the action goes down, and `wasReleased` when the last of its keys and buttons comes up. A second key that goes down while the action is down gives no second press.
+- `value` gives the largest value of its keys and buttons.
+- Defining a name again replaces its list. An action's name must differ from every key and button name.
+
+The action calls are in [input.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/input.ts).
+
+## Gamepads
+
+The page reads the gamepads once per display frame while at least one is connected. Without a connected pad, the page does no gamepad work. A browser shows a pad to the page only after the user presses a button on it.
+
+- Names follow the standard layout, which browsers give common controllers. A pad that the browser reports with another layout keeps its button numbers, so its names may not match its labels.
+- With several pads connected, a button is down while any pad holds it. Each stick direction comes from the pad whose stick is pushed furthest.
+- The engine reads the first four pads, at the browser's indexes 0 to 3. Every pad drives the same names, so the sketch cannot tell players apart. For local multiplayer, read `navigator.getGamepads()` on the page and post each pad's state to the sketch.
+- A stick reads 0 until it moves 0.15 from its center. Its value then rises smoothly, to 1 at 0.95. A stick direction goes down at 0.5 and comes up below 0.4, so it does not flicker on and off near one value.
+
+The pads are read in [gamepads.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/gamepads.ts), with the shared ring state in [control.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/control.ts).
+
 ## The pointer
 
-`input.pointer` follows the main pointer: the mouse, a pen, or the first finger on the canvas. A pen counts as a mouse: the sketch cannot tell a pen from a mouse, and gets no pen pressure or tilt. A page that needs them reads `PointerEvent` itself and posts the values to the sketch.
+`input.pointer` follows the main pointer: the mouse, a pen, or the first finger on the canvas. A pen counts as a mouse: the sketch cannot tell a pen from a mouse, and gets no pen pressure or tilt. A page that needs them reads `PointerEvent` itself and posts the values to the sketch. The pointer's listeners are in [page/input.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/input.ts), and the fields it fills are in [sketch/input.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/input.ts).
 
-| Field | Value |
-| --- | --- |
-| `x`, `y` | The position in CSS pixels from the canvas's top-left corner, at the pointer's last event |
-| `ndcX`, `ndcY` | The position in normalized device coordinates: from -1 at the left and bottom edges to 1 at the right and top edges |
-| `dx`, `dy` | The movement since the previous frame, in CSS pixels |
-| `dragDx`, `dragDy` | The part of `dx` and `dy` made while a button was held. Movement before a press or after a release in the same frame does not count. |
-| `buttons` | The buttons held, as `PointerEvent.buttons` gives them: 1 for the main button, 2 for the right button and 4 for the middle button, added together |
-| `wheel` | The wheel's vertical scroll since the previous frame, in pixels. It is positive where a page would scroll down. A line counts 16 pixels and a page 100. Sideways scroll does not reach the sketch. |
-| `pinch` | The part of `wheel` that came from a pinch on a trackpad. It is positive as the fingers close. |
-| `isTouch` | True when the pointer is a finger |
-| `locked` | True while the canvas holds the pointer lock |
+`input.pointer` gives the position in CSS pixels and in normalized device coordinates, the movement since the previous frame, the buttons held, and whether the pointer is a finger or the canvas holds the pointer lock. `dragDx` and `dragDy` give the part of the movement made while a button was held. The wheel's vertical scroll is in pixels, positive where a page would scroll down; a line counts 16 pixels and a page 100. `pinch` is the part of the wheel that came from a trackpad, positive as the fingers close. [InputPointer](reference/input.md#inputpointer) lists every field.
 
-Use `dragDx` and `dragDy` for drags, such as turning an object with the mouse. A frame can hold the end of a hover and the start of a drag, and `dx` counts both.
+A frame can hold the end of a hover and the start of a drag, and `dx` counts both.
 
 A frame's drag belongs to one press. During a slow frame, one drag can end and the next can start before the sketch reads either. The next press and the events after it then wait for the following frame, so each drag keeps its own button and movement. Two quick clicks between two frames also count as two presses, one in each of the next two frames.
 
@@ -86,11 +112,13 @@ Browsers send a pinch on a trackpad as wheel scroll with the Control key's flag,
 
 When the user presses a button on the canvas, the canvas captures the pointer. A drag that leaves the canvas keeps its movement and ends with a release.
 
-The page can ask for the pointer lock with [`engine.requestPointerLock()`](engine.md#the-running-engine). While the canvas holds the lock, the browser hides the pointer and keeps it still. The fields `x` and `y` then stay where the lock began, and `dx` and `dy` give the mouse's movement, with no edge to stop it. Objects take no pointer events during the lock. [First-person controls](controls.md#pointer-lock) turn the view by the movement.
+The page can ask for the pointer lock with [`engine.requestPointerLock()`](engine.md#the-running-engine). While the canvas holds the lock, the browser hides the pointer and keeps it still. The fields `x` and `y` then stay where the lock began, and `dx` and `dy` give the mouse's movement, with no edge to stop it. Objects take no pointer events during the lock. [First-person controls](controls.md#pointer-lock) turn the view by the movement. The lock is in [pointer-lock.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/pointer-lock.ts).
+
+The [first-person and fly controls demo](https://github.com/null3d-engine/null3d/tree/main/examples/walk-and-fly) turns its view with the pointer lock. The demos' shared runner asks for the lock, not the demo's sketch.
 
 ## Touches
 
-`input.touches` lists the fingers on the canvas, oldest first, up to 10. Each has an `id`, which stays the same while the finger stays down, a position `x` and `y`, and its movement `dx` and `dy` since the previous frame. The list and its entries change in place, so read them in `onUpdate` and keep no copies across frames.
+`input.touches` lists the fingers on the canvas, oldest first, up to 10. Each has an `id`, which stays the same while the finger stays down, a position `x` and `y`, and its movement `dx` and `dy` since the previous frame. The list and its entries change in place, so read them in `onUpdate` and keep no copies across frames. The touch list is read in [input.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/input.ts).
 
 ```ts
 const { touches } = input;
@@ -105,7 +133,7 @@ A canvas that takes touch gestures needs `touch-action: none` in its CSS. Withou
 
 ## Pointer events on objects
 
-`object.on(type, handler)` calls `handler` for each pointer event of `type` on an object, and `object.off(type, handler)` removes it. Instance batches take the same calls, and the event's `instance` names the row. So do [sprite](sprites.md), [point](points.md) and [line](lines.md) batches, whose `instance` names the sprite, the point or the line's segment. The engine finds the object under the pointer itself, so the sketch needs no raycast of its own. The [picking demo](https://github.com/null3d-engine/null3d/tree/main/examples/picking) lights up the shape under the pointer, and outlines the shape that a click selects.
+`object.on(type, handler)` calls `handler` for each pointer event of `type` on an object, and `object.off(type, handler)` removes it. Instance batches take the same calls, and the event's `instance` names the row. So do [sprite](sprites.md), [point](points.md) and [line](lines.md) batches, whose `instance` names the sprite, the point or the line's segment. The engine finds the object under the pointer itself, so the sketch needs no raycast of its own. The [picking demo](https://github.com/null3d-engine/null3d/tree/main/examples/picking) lights up the shape under the pointer, and outlines the shape that a click selects. The code that finds the object and raises the event is in [pointer-events.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/pointer-events.ts).
 
 ```ts
 export default defineSketch(({ scene, geometry, materials, page }) => {
@@ -151,50 +179,13 @@ Any other type throws [E1205](../errors/E1205.md) in development builds. A handl
 
 ### The event
 
-The engine passes one event object to every handler and reuses it, so copy any value that you keep after the handler returns.
-
-| Field | Value |
-| --- | --- |
-| `type` | The event's type |
-| `object` | The object under the pointer, or the batch of a row: an instance, sprite, point or line batch. It can be a child of the object whose handler runs. For `pointerleave`, it is the object that the pointer moved onto, or null |
-| `instance` | The row of a batch: an instance row, a sprite, a point or a line's segment. -1 for an object |
-| `point`, `normal`, `distance`, `triangle` | Where the ray hit `object`, as a [raycast's hit](raycast.md#raycasts) gives them |
-| `uv`, `hasUv` | Where on the surface the ray hit, in the mesh's first texture coordinates, which `hasUv` reports. An in-world screen uses them to turn a click into a pixel of its image |
-| `ray` | The ray from the camera through the pointer, from the frame that was on screen at the event |
-| `x`, `y` | The pointer's position in CSS pixels from the canvas's top-left corner |
-| `pointerId` | The browser's pointer id. Each finger on a touch screen has its own |
-| `isTouch` | True when the pointer is a finger |
-| `button` | The button that went down or came up, as `PointerEvent.button` gives it: 0 for the main button or a finger. -1 for the other types |
-| `buttons` | The buttons held, as `input.pointer.buttons` gives them |
+The engine passes one event object to every handler and reuses it, so copy any value that you keep after the handler returns. The event's `object` is the object under the pointer, or the batch of a row: an instance, sprite, point or line batch. It can be a child of the object whose handler runs, and for `pointerleave` it is the object that the pointer moved onto, or null. The event's `point`, `normal`, `distance`, `triangle`, `uv` and `ray` give the hit, as a [raycast's hit](raycast.md#raycasts) gives them. [ObjectPointerEvent](reference/input.md#objectpointerevent) lists every field.
 
 ### What it costs
 
 In a frame in which no object listens, pointer events cast no ray and copy nothing. Otherwise each event casts one ray, which costs about the same in a large scene as in a small one ([How queries find objects](raycast.md#how-queries-find-objects)). The first ray in a frame also updates the scene's trees, as any query does.
 
 The engine casts only the rays that the handlers need: with only `click` handlers, a move casts none. Moves of one pointer that follow each other in a frame share one ray.
-
-## Actions
-
-An action names a list of keys and buttons, so the sketch asks for `jump` instead of each key. Players can then use a keyboard, a gamepad or a touch control for the same action.
-
-```ts
-input.actions.define({ jump: ['Space', 'GamepadA'], fire: ['Mouse0', 'GamepadRT'] });
-input.wasPressed('jump'); // any of its keys and buttons went down
-```
-
-- An action is down while any of its keys and buttons is down.
-- `wasPressed` is true when the action goes down, and `wasReleased` when the last of its keys and buttons comes up. A second key that goes down while the action is down gives no second press.
-- `value` gives the largest value of its keys and buttons.
-- Defining a name again replaces its list. An action's name must differ from every key and button name.
-
-## Gamepads
-
-The page reads the gamepads once per display frame while at least one is connected. Without a connected pad, the page does no gamepad work. A browser shows a pad to the page only after the user presses a button on it.
-
-- Names follow the standard layout, which browsers give common controllers. A pad that the browser reports with another layout keeps its button numbers, so its names may not match its labels.
-- With several pads connected, a button is down while any pad holds it. Each stick direction comes from the pad whose stick is pushed furthest.
-- The engine reads the first four pads, at the browser's indexes 0 to 3. Every pad drives the same names, so the sketch cannot tell players apart. For local multiplayer, read `navigator.getGamepads()` on the page and post each pad's state to the sketch.
-- A stick reads 0 until it moves 0.15 from its center. Its value then rises smoothly, to 1 at 0.95. A stick direction goes down at 0.5 and comes up below 0.4, so it does not flicker on and off near one value.
 
 ## What the page does
 
@@ -206,11 +197,11 @@ The page reads the gamepads once per display frame while at least one is connect
 - A plain hold gives the sketch no input, so a held frame is the same on every run. A timed script's key and pointer steps reach the sketch at their times ([Testing your sketch](../guides/testing.md#a-held-frame-from-the-command-line)).
 - `createEngine({ input: false })` turns the engine's listening off, for a page whose input another library records, such as a game whose simulation a server replays from a log. [Input off](#input-off) says what changes.
 
-The [first-person and fly controls demo](https://github.com/null3d-engine/null3d/tree/main/examples/walk-and-fly) turns its view with the pointer lock. The demos' shared runner asks for the lock, not the demo's sketch.
+The held input and the pause rule are in [held-input.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/held-input.ts).
 
 ## Input off
 
-`createEngine({ input: false })` is for a page whose input another library records. The engine then adds no listener that takes input, and the canvas's context menu stays the browser's. The [deterministic simulation demo](https://github.com/null3d-engine/null3d/tree/main/examples/replay) starts this way, and its page takes the keys and the pointer lock.
+`createEngine({ input: false })` is for a page whose input another library records. The engine then adds no listener that takes input, and the canvas's context menu stays the browser's. The [deterministic simulation demo](https://github.com/null3d-engine/null3d/tree/main/examples/replay) starts this way, and its page takes the keys and the pointer lock. The off state is in [input-off.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/input-off.ts), and the engine's choice to listen is in [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts).
 
 <details>
 <summary>Technical details: the listeners the engine leaves out and keeps</summary>

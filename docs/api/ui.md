@@ -54,7 +54,7 @@ engine.labels.bind('unit-1', tag);
 
 ## Labels in the sketch
 
-`ui.trackLabel(object, id, options)` tracks a label on `object` from this frame on. The label's place is the object's world matrix applied to `offset`. So the offset is in the object's own space: it turns and scales with the object, as a child of the object would. The default offset is the object's origin.
+`ui.trackLabel(object, id, options)` tracks a label on `object` from this frame on. The label's place is the object's world matrix applied to `offset`. So the offset is in the object's own space: it turns and scales with the object, as a child of the object would. The default offset is the object's origin. The tracking is in [ui.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/ui.ts).
 
 - Tracking an id again moves its label to the new object and offset.
 - `ui.untrackLabel(id)` stops the label, and the page hides its element. An id that is not tracked does nothing.
@@ -74,7 +74,7 @@ One label more than the engine holds fails with [E1219](../errors/E1219.md), and
 
 ## Elements on the page
 
-`engine.labels.bind(id, element)` binds an element to the label with the same id. The sketch can track the label before or after the bind. The element stays hidden until the label's first frame reaches the screen. The code that moves the elements downloads with the first bind, so a page without labels never downloads it.
+`engine.labels.bind(id, element)` binds an element to the label with the same id. The sketch can track the label before or after the bind. The element stays hidden until the label's first frame reaches the screen. The code that moves the elements downloads with the first bind, so a page without labels never downloads it. The element side is in [labels.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/labels.ts).
 
 Labels follow the active camera. A view from `scene.createView` places no labels. To place an element over an object in a view, find its place with `view.worldToScreen` and post it to the page.
 
@@ -100,7 +100,7 @@ A label off the canvas's edge keeps its place, so the container's `overflow: hid
 
 ## Labels as planes of the scene
 
-A label whose `transform` is `'world'` or `'billboard'` puts its element in the scene itself. The browser then draws the element with the camera's perspective. The engine writes only numbers: the element's world matrix, and the camera of the frame on screen.
+A label whose `transform` is `'world'` or `'billboard'` puts its element in the scene itself. The browser then draws the element with the camera's perspective. The engine writes only numbers: the element's world matrix, and the camera of the frame on screen. The plane's place is in [ui.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/ui.ts), and the engine's layout for it is in [labels.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/labels.ts).
 
 ```ts
 // sketch.ts: a card that turns with its panel, and a title that always faces the camera.

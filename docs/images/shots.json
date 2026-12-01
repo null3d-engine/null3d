@@ -1857,7 +1857,7 @@
 		"source": "reference",
 		"images": ["webgpu/demo-galaxy.png"],
 		"alt": "A spiral galaxy of soft glowing points.",
-		"caption": "The galaxy demo: 120,000 soft stars.",
+		"caption": "The galaxy demo: 120,000 soft stars in one batch.",
 		"files": ["examples/galaxy/", "tests/image/references/chrome-real-gpu/webgpu/demo-galaxy.png"],
 		"verdict": "shots-api__points.md; shots-cookbook__index.md",
 		"note": "The picture is the demo, not the code above it."

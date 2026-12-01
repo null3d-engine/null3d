@@ -37,18 +37,6 @@ export default defineSketch(async ({ scene, time }) => {
   }
   const spiral = await scene.createLines({ positions, colors, width: 4, dynamic: true });
 
-  // A dashed square on the ground, 0.05 world units wide, whose dashes march along it.
-  const square = await scene.createLines({
-    positions: [-2, 0, -2, 2, 0, -2, 2, 0, 2, -2, 0, 2],
-    mode: 'loop',
-    width: 0.05,
-    worldUnits: true,
-    dashed: true,
-    dashSize: 0.3,
-    gapSize: 0.2,
-  });
-  const dashes = { dashOffset: 0 }; // one object, changed in place
-
   return {
     onUpdate() {
       const points = spiral.positions; // read the views in each frame
@@ -57,8 +45,6 @@ export default defineSketch(async ({ scene, time }) => {
         points[i * 3] = Math.cos(t * 30 + time.now) * 1.5;
         points[i * 3 + 2] = Math.sin(t * 30 + time.now) * 1.5;
       }
-      dashes.dashOffset = -time.now;
-      square.material.set(dashes);
     },
   };
 });
@@ -66,7 +52,7 @@ export default defineSketch(async ({ scene, time }) => {
 
 ## Create a batch
 
-`scene.createLines(options)` returns a promise of the batch. The first call downloads the line code, so a page without lines never downloads it. Await the call in the setup function, as the example does. If the line code does not download, the promise rejects with [E1406](../errors/E1406.md).
+`scene.createLines(options)` returns a promise of the batch. The first call downloads the line code, so a page without lines never downloads it. Await the call in the setup function, as the example does. If the line code does not download, the promise rejects with [E1406](../errors/E1406.md). The batch is in [lines.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/lines.ts).
 
 `scene.createLines` takes these options:
 
@@ -151,7 +137,24 @@ The engine culls each segment by a sphere around it. With a width in world units
 
 ## Dashes
 
-A dashed line draws `dashSize` along the line, then leaves a gap of `gapSize`, from the start of its first segment. The line divides its world distance by `dashScale` before it compares, so a dash is `dashSize / dashScale` world units long. `dashOffset` moves the dashes along the line. Dashed lines have flat ends with no round caps.
+A dashed line draws `dashSize` along the line, then leaves a gap of `gapSize`, from the start of its first segment. The line divides its world distance by `dashScale` before it compares, so a dash is `dashSize / dashScale` world units long. `dashOffset` moves the dashes along the line. Dashed lines have flat ends with no round caps. The dashes are in [lines.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/lines.rs).
+
+```ts
+// A dashed square on the ground, 0.05 world units wide, whose dashes march along it.
+const square = await scene.createLines({
+  positions: [-2, 0, -2, 2, 0, -2, 2, 0, 2, -2, 0, 2],
+  mode: 'loop',
+  width: 0.05,
+  worldUnits: true,
+  dashed: true,
+  dashSize: 0.3,
+  gapSize: 0.2,
+});
+const dashes = { dashOffset: 0 }; // one object, changed in place
+// in onUpdate:
+dashes.dashOffset = -time.now;
+square.material.set(dashes);
+```
 
 The engine keeps each segment's distance along the line. When a point of a static dashed batch moves, the update finds the distances again from that point to the end, one segment after another. A long dashed line that changes every frame costs more than one without dashes.
 
@@ -179,7 +182,7 @@ The hit's `object` is the batch, and its `instance` is the segment. A line batch
 
 ## Speed
 
-A segment costs about as much as an instance row on the GPU and in culling. The engine packs each segment into the data that it keeps for an instance row. So segments share the culling, sorting and drawing of instance batches. One batch of 100,000 segments draws in one draw on WebGPU and WebGL2.
+A segment costs about as much as an instance row on the GPU and in culling. The engine packs each segment into the data that it keeps for an instance row. So segments share the culling, sorting and drawing of instance batches, and the wide line draws as quads with round ends in [line.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/line.wgsl). One batch of 100,000 segments draws in one draw on WebGPU and WebGL2.
 
 Every segment counts toward the device's limit of objects and instance rows, as an instance row does ([Instances and batching](../concepts/instances.md#limits)). Each point takes about 170 bytes of engine memory. Line batches count toward the limit of 512 instance batches.
 

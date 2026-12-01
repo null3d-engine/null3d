@@ -515,11 +515,27 @@ The built-in outline draws a crisp line ([Outlines](../api/post.md#outlines)). A
 
 [Full-screen passes](../api/render.md#full-screen-passes) shows the pass and the effect that blur the outline mask and add the glow. The pass is in [fullscreen.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/fullscreen.rs).
 
+- `width: 0` draws the outline mask without the crisp line. The mask's red channel holds each outlined object's coverage, and its green channel the parts that nothing hides, for a glow that differs behind walls. Read those two channels alone: the engine writes the blue channel for surfaces that keep their display color.
+- The pass blurs at half size, which shades a quarter of the pixels and blurs further for the same reads.
+- The effect adds the glow before the tone curve and bloom, on HDR color, so a bright glow also blooms.
+
 ## Compute passes
 
 A compute pass runs a compute shader over a texture of its own, on WebGPU. Use one when the work suits a GPU's parallel threads better than a pixel. A wave simulation combines each pixel with its neighbors. A table can fill in a loop, or a field that several materials read.
 
-[Render graph API](../api/render.md#compute-passes) lists its options, the bindings that its shader declares and a full example with its WebGL2 fallback. The pass is in [compute.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/compute.rs). The [Ocean demo](https://github.com/null3d-engine/null3d/tree/main/examples/ocean) runs compute passes through the water add-on.
+[Render graph API](../api/render.md#compute-passes) lists its options and the bindings that its shader declares. The pass is in [compute.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/compute.rs).
+
+```ts
+const field = render.addPass({
+  kind: 'compute',
+  description: defineFeature({ name: 'ripples', frame: 'background', kind: 'compute', outputs: { ripples: { default: 'black' } } }),
+  wgsl: ripples,
+  fallback: { wgsl: ripplesEverywhere },
+});
+const water = materials.unlit({ map: textures.fromPass(field) });
+```
+
+`ripples` is the compute shader and `ripplesEverywhere` its WebGL2 fallback. The [Ocean demo](https://github.com/null3d-engine/null3d/tree/main/examples/ocean) runs compute passes through the water add-on, with both shaders in a whole sketch.
 
 - Materials, effects and passes sample the pass's texture in the same frame. The graph orders the pass before them.
 - A compute shader declares the bindings itself. Group 0 holds the pass's block at binding 0 and its storage texture at binding 1. Group 1 holds the textures of the `textures` option, in that order.
