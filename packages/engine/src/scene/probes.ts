@@ -15,7 +15,7 @@ import type { Vec3 } from './scene';
  * The options of `scene.createReflectionProbe` and `probe.set`. Each call sets every option, and an
  * option left out takes its default.
  *
- * @category api/scene
+ * @category api/environment
  */
 export interface ReflectionProbeOptions {
 	/**
@@ -70,7 +70,7 @@ const OPTIONS = [
  * A reflection probe, which `scene.createReflectionProbe` makes. It lights the surfaces inside its
  * box with the scene around its capture point, in place of the environment.
  *
- * @category api/scene
+ * @category api/environment
  */
 // The class carries the internal members that the expiry check reads. It does not name the
 // interface, because the packed typings leave internal members out, and a named interface would

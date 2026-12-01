@@ -250,7 +250,7 @@ export function packProbes(
  * or elsewhere. `LightProbeGridData` gives the texture and the grid's three-number values, which
  * pass in as they are.
  *
- * @category api/scene
+ * @category api/environment
  */
 export interface LightProbeGridOptions {
 	/** The 3D texture of the probes' coefficients, from `LightProbeGridData.toTexture`. */
@@ -391,7 +391,7 @@ function isTriple(value: unknown): boolean {
  * The options of `bakeProbes`: the box the probes cover, how fine they are, and where the light
  * comes from.
  *
- * @category api/scene
+ * @category api/environment
  */
 export interface BakeProbesOptions {
 	/** The box the probes cover, in the world. */
@@ -437,7 +437,7 @@ export interface BakeProbesOptions {
  * A baked grid: its placement, the L1 coefficients of its probes and the two masks that the shader
  * reads beside them.
  *
- * @category api/scene
+ * @category api/environment
  */
 export class LightProbeGridData {
 	constructor(
@@ -534,7 +534,7 @@ function inverseRotation(rotation: readonly [number, number, number], out: Float
  * grid. Bake a few probes a frame from `onUpdate`, so a loading screen can show progress, or call
  * `finish` once.
  *
- * @category api/scene
+ * @category api/environment
  */
 export class ProbeBake {
 	/** The grid, filled probe by probe. */
@@ -820,7 +820,7 @@ const SKY = new Float32Array(3);
 /**
  * Bakes a light probe grid over `options.box`, progressively (see `ProbeBake`).
  *
- * @category api/scene
+ * @category api/environment
  */
 export function bakeProbes(scene: Scene, options: BakeProbesOptions): ProbeBake {
 	return new ProbeBake(scene, options);

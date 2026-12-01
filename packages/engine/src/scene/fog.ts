@@ -23,7 +23,7 @@ import type { CoreMemory } from './memory';
  * 1 - exp(-(density × d)²). Linear fog, `'linear'`, is clear up to `near` and hides objects from
  * `far`, with a smooth step between them.
  *
- * @category api/scene
+ * @category api/environment
  */
 export type FogCurve = 'exponential' | 'exp2' | 'linear';
 
@@ -31,7 +31,7 @@ export type FogCurve = 'exponential' | 'exp2' | 'linear';
  * Options of `scene.setFog`. Fog measures each object's straight-line distance from the camera, so
  * an object keeps its fog as the camera turns.
  *
- * @category api/scene
+ * @category api/environment
  */
 export interface FogOptions {
 	/** The fog's color. A scene whose background takes the fog needs no other color for it. */
@@ -90,7 +90,7 @@ export interface FogOptions {
  * Options of the volumetric fog in `scene.setFog`. The fog's `density` and `heightFalloff` say
  * where the air holds fog, so the light falls through the same fog that dims the objects.
  *
- * @category api/scene
+ * @category api/environment
  */
 export interface FogVolumeOptions {
 	/**
