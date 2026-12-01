@@ -1,7 +1,7 @@
 ---
 id: concepts/materials
 title: Materials, pipelines and transparency
-summary: "Built-in materials; shader variants; pipeline warm-up; alpha modes; the transparent pass and its sort; weighted and moment blending."
+summary: "Built-in materials; shader variants; pipeline warm-up; why a new combination of shader features costs a build; alpha modes; the transparent pass and its sort; weighted and moment blending."
 ---
 
 # Materials, pipelines and transparency
