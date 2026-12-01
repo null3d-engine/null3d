@@ -6,8 +6,6 @@ summary: "Cascades that stay still as the camera turns and blend where they meet
 
 # Shadows
 
-> The first directional light, spot lights and point lights cast shadows. Instance batches cast and receive them, and the directional light draws contact shadows.
-
 ```mermaid
 flowchart LR
     camera["Camera's view"] --> split{"Split by distance<br/>into cascades"}
@@ -34,125 +32,20 @@ import { defineSketch } from '@null3d/engine';
 export default defineSketch(({ scene, geometry, materials }) => {
   const camera = scene.createPerspectiveCamera({ position: [0, 5, 12], target: [0, 0, 0] });
   scene.setActiveCamera(camera);
-  scene.createDirectionalLight({
-    direction: [-1, -1.5, -0.5],
-    intensity: 3,
-    castShadows: true,
-    shadow: { cascades: 3, mapSize: 2048, distance: 100 },
-  });
+  scene.createDirectionalLight({ direction: [-1, -1.5, -0.5], intensity: 3, castShadows: true,
+    shadow: { cascades: 3, mapSize: 2048, distance: 100 } });
   scene.createAmbientLight({ intensity: 0.4 });
-
   // The ground receives shadows. The box casts them and receives them.
-  scene.createMesh({
-    mesh: geometry.box({ width: 50, height: 0.2, depth: 50 }),
-    material: materials.standard({ color: '#9aa0a8' }),
-    position: [0, -0.1, 0],
-    receiveShadows: true,
-  });
-  scene.createMesh({
-    mesh: geometry.box(),
-    material: materials.standard({ color: '#e8554e' }),
-    position: [0, 0.5, 0],
-    castShadows: true,
-    receiveShadows: true,
-  });
+  scene.createMesh({ mesh: geometry.box({ width: 50, height: 0.2, depth: 50 }),
+    material: materials.standard({ color: '#9aa0a8' }), position: [0, -0.1, 0], receiveShadows: true });
+  scene.createMesh({ mesh: geometry.box(), material: materials.standard({ color: '#e8554e' }),
+    position: [0, 0.5, 0], castShadows: true, receiveShadows: true });
 });
 ```
-
-## Spot and point light shadows
-
-```mermaid
-flowchart LR
-    lights["Spot and point lights with castShadows,<br/>largest on screen first"] --> tiles["Spot light: one tile<br/>Point light: six tiles"]
-    tiles --> check{"Did the light, or a caster<br/>in the tile's view, move?"}
-    check -- "yes" --> draw["The tile draws the casters'<br/>depth from the light"]
-    check -- "no" --> keep["The tile keeps its depth"]
-    draw --> receivers["Receivers in the light's cone<br/>compare their depth with the tile"]
-    keep --> receivers
-```
-
-A spot or point light casts shadows when you create it with `castShadows: true` or call `setCastShadows(true)`. Casters and receivers need `castShadows` and `receiveShadows`, as for the directional light.
-
-Spot and point lights share one shadow atlas: a depth texture of equal tiles. A spot light takes one tile, a view from the light that holds its cone. A cone wider than 85 degrees from its direction casts shadows over its middle part alone. A point light takes six tiles, one for each face of a cube around it.
-
-A surface reads the tile of the face that its direction from the light points through. Each tile's view keeps 3 texels inside each edge, as far as the 5 x 5 filter reads. So the filter never reads past what the tile drew, and no seam shows where two faces meet.
-
-Point light shadows cost six times as much as a spot light's, so the quality preset's `pointLightShadows` setting turns them on for High and Ultra alone. The `pointLightShadows` option of `createEngine` turns them on or off on any preset. Where they are off, point lights still light surfaces. WebGL2 and compatibility mode stop at Medium, so point lights cast no shadows there. Set `pointLightShadows: true` in `createEngine` to turn them on.
-
-```ts
-import { defineSketch } from '@null3d/engine';
-
-export default defineSketch(({ scene, geometry, materials }) => {
-  const camera = scene.createPerspectiveCamera({ position: [0, 5, 10], target: [0, 0, 0] });
-  scene.setActiveCamera(camera);
-  scene.createSpotLight({
-    position: [-3, 6, 2],
-    target: [0, 0, 0],
-    range: 15,
-    angle: 0.6,
-    penumbra: 0.2,
-    intensity: 100,
-    castShadows: true,
-  });
-  scene.createAmbientLight({ intensity: 0.2 });
-
-  scene.createMesh({
-    mesh: geometry.box({ width: 20, height: 0.2, depth: 20 }),
-    material: materials.standard({ color: '#9aa0a8' }),
-    position: [0, -0.1, 0],
-    receiveShadows: true,
-  });
-  scene.createMesh({
-    mesh: geometry.box(),
-    material: materials.standard({ color: '#e8554e' }),
-    position: [0, 0.5, 0],
-    castShadows: true,
-    receiveShadows: true,
-  });
-});
-```
-
-### Which lights get tiles
-
-The quality preset's `shadowTiles` setting caps the tiles, and `shadowTileSize` sets the texels on each side of each tile. [Quality presets](quality-presets.md) lists their values. The atlas grows to as many tiles as the lights that cast shadows can fill, and one more while the sun names a [hero shadow](#a-hero-shadow).
-
-A hero's tile size above `shadowTileSize` sets the size of every layer. It keeps them when a light stops casting, so a light whose shadows turn off and on again does not make the atlas again. It goes when no light casts shadows and no light names a hero.
-
-Each frame, the spot and point lights in the camera's view compete for the tiles. A light's size on screen is its range over its distance from the camera, and the largest lights get tiles first. A point light takes a block of six tiles that starts at a multiple of six. So High's 16 tiles hold two point lights and Ultra's 24 hold four. Ultra holds three while the sun names a hero. A light keeps its tile from frame to frame while it still gets one. The other lights cast no shadows in that frame, and they still light surfaces.
-
-### When a tile draws
-
-A tile keeps its depth from frame to frame. It draws again only when:
-
-- it goes to another light;
-- its light moves or turns, or its range, cone or layers change (a point light's tiles do not change when it turns);
-- a caster in the tile's view moves, turns, scales, shows, hides or changes its layers, or leaves the view;
-- a skinned or morphed caster in the tile's view changes its pose or its weights, even where it stands still;
-- objects are created or destroyed, or their meshes, materials or shadow flags change.
-
-A caster marks only the tiles whose views it touches. A caster near a point light touches one to three of its six faces, so only those draw again.
-
-A tile whose view does not reach into the camera's view waits. No surface on screen reads it, so it draws when the camera turns toward it.
-
-A tile that holds no depth for its light yet draws at once. Other tiles that must draw again share a cap of 12 per frame. More must draw when many casters move near several point lights. Then the lights whose tiles waited longest draw first, then the largest on screen. The others keep their last depth for a frame or two, and their shadows lag for that time. So a burst of movement does not make one long frame.
-
-A scene whose casters and lights stand still draws no tile, where three.js draws each shadowed spot and point light's map in every frame. Make static casters static, and keep moving objects out of the ranges of shadowed spot and point lights when you can.
 
 ## Settings
 
-The `shadow` option of `createDirectionalLight` and the light's `setShadow` call take these settings. Each one has a default, and `setShadow` changes only the settings you give it.
-
-| Setting | Default | What it does |
-| --- | --- | --- |
-| `cascades` | The preset's `shadowCascades` | The cascades, from 1 to 4. More cascades keep shadows sharp further from the camera, and each draws the casters once more. |
-| `mapSize` | The preset's `shadowMapSize` | Texels on each side of each cascade's layer: 256, 512, 1,024, 2,048 or 4,096. |
-| `distance` | `'auto'` | How far from the camera, in meters along its view, shadows fall, or `'auto'` to follow the farthest visible receiver. `'auto'` is at least 1 m, and 200 m until a receiver comes into view. The camera's far plane ends them sooner. Shadows fade out over the last tenth of the distance. A camera under a scaled parent keeps the distance in meters. |
-| `bias` | 0.01 | How far each receiving surface moves toward the light before its test, in meters, up to one texel of its cascade, scaled by its angle to the light. |
-| `normalBias` | 0.02 | How far each receiving surface moves along its mesh normal, before a normal map bends it, in meters, up to one texel of its cascade, scaled by its angle to the light. |
-| `intensity` | 1 | How much of the light's shadow it draws, from 0 for none to 1 for all of it. The shader mixes each lookup toward full light by the rest, so shadows thin out without a new shader variant. |
-| `contactDistance` | 0.3 | How far [contact shadows](#contact-shadows) reach from each surface toward the light, in meters. 0 turns them off for this light. |
-| `hero` | None | The object that gets a [hero shadow](#a-hero-shadow) of its own, or `null` for none. |
-| `heroTileSize` | The preset's `heroTileSize` | Texels on each side of the hero's tile: 1,024, 2,048 or 4,096. A larger tile keeps a larger object's shadow sharp. |
+The `shadow` option of `createDirectionalLight` and the light's `setShadow` call take these settings. [Lights](../api/lights.md#shadows) lists each setting, its default and its range. `setShadow` changes only the settings you give it. The [`shadows.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/shadows.rs) module holds the cascades and their splits, [`shadows.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/shadows.wgsl) filters and biases them, and [`lights.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/lights.rs) holds the light's options.
 
 A value outside its range throws [E1108](../errors/E1108.md) in development builds.
 
@@ -196,12 +89,19 @@ The `shadow` option and `setShadow` of spot and point lights take `bias`, `norma
 
 ## Where the cascades split
 
-The split distances blend two spreads. An even spread gives each cascade the same length. A logarithmic spread makes each cascade a fixed number of times longer than the one before it. The engine leans 65% toward the logarithmic spread. This is a balance between two kinds of view:
+The split distances blend an even spread, which gives each cascade the same length, with a logarithmic spread, which makes each cascade a fixed number of times longer than the one before. The engine leans 65% toward the logarithmic spread, so near ground gets the finest texels. With `distance: 200`, three cascades and a 2,048 map (the Medium and High presets), the cascades cover 0.1 to 24 m at 2.8 cm a texel, 24 to 57 m at 6.6 cm, and 57 to 200 m at 23 cm.
+
+The last cascade always ends at `distance`, so its texels depend only on `distance` and `mapSize`. For a view that sees mostly far ground, shorten `distance` or add a cascade.
+
+<details>
+<summary>Technical details: why the split leans 65%</summary>
+
+The lean is a balance between two kinds of view:
 
 - A camera at eye height sees the ground a few meters ahead. Shadows there need the finest texels.
 - A camera high above a town, as in the [S4 benchmark](../guides/performance.md#phones-and-tablets), a town whose camera flies 42 m up, sees no ground nearer than about 40 m.
 
-With `distance: 200`, three cascades, a 2,048 map (the Medium and High presets), a 60 degree view and a 16:9 canvas, one texel of each cascade covers this much of the ground:
+With `distance: 200`, three cascades, a 2,048 map, a 60 degree view and a 16:9 canvas, one texel of each cascade covers this much of the ground:
 
 | Lean toward logarithmic | First cascade | Second cascade | Third cascade |
 | --- | --- | --- | --- |
@@ -211,7 +111,7 @@ With `distance: 200`, three cascades, a 2,048 map (the Medium and High presets),
 
 At 80%, the town's ground from 40 to 57 m gets 23 cm texels, and its shadow edges show steps. At 50%, the shadows at the feet of a camera at eye height are more than twice as coarse, and they look soft and streaked. The engine's 65% keeps them less than twice as coarse as at 80%, and gives the town most of the texels that 50% gives it.
 
-The last cascade always ends at `distance`, so its texels depend only on `distance` and `mapSize`. For a view that sees mostly far ground, shorten `distance` or add a cascade.
+</details>
 
 ## Stable cascades
 
@@ -244,16 +144,7 @@ Each cascade's texels are larger than those of the cascade before it, so its sha
 
 So over a band at the far end of each cascade but the last, a surface blends the shadows of both cascades. At the band's start the surface takes its own cascade's shadow, and at the cascade's end the next cascade's. Between them the blend changes linearly with the distance from the camera.
 
-The `shadowCascadeBlend` quality setting gives the band as a share of each cascade's length: 0.1 on every preset. With `distance: 200` and three cascades, the first cascade blends into the second from about 21.6 m to 24 m. 0 hands over at once. Only the band's pixels read a second cascade, so a wider band costs a little more. It changes during play:
-
-```ts
-import { defineSketch } from '@null3d/engine';
-
-export default defineSketch(({ quality }) => {
-  // A wider band, for a view that sees much ground across a hand-over.
-  quality.set({ shadowCascadeBlend: 0.2 });
-});
-```
+The `shadowCascadeBlend` quality setting gives the band as a share of each cascade's length: 0.1 on every preset. With `distance: 200` and three cascades, the first cascade blends into the second from about 21.6 m to 24 m. 0 hands over at once. Only the band's pixels read a second cascade, so a wider band costs a little more. It changes during play: `quality.set({ shadowCascadeBlend: 0.2 })` widens the band, for a view that sees much ground across a hand-over.
 
 Each cascade's box starts at the band of the cascade before it, so it holds the band's surfaces as well as its own slice. The last cascade has no band: its shadows fade out over the last tenth of `distance` instead.
 
@@ -267,29 +158,11 @@ Far cascades that hold only still casters keep their turns. A town whose cars dr
 
 A camera high above a scene can see nothing near enough for the nearest cascade. S4's camera flies 42 m up, and Low's nearest cascade ends 38 m from the camera. So every shadow on screen comes from the far cascade. That is why far cascades follow moving casters on Low too.
 
-The `followMovingCasters` quality setting turns this off. Each far cascade then keeps its turns, even while moving casters touch it, and the frames draw fewer shadow passes. A moving shadow in a far cascade then trails its caster until the cascade's next turn: up to 3 frames at Low's interval of 4. The quality governor then leaves `farCascadeInterval` as you set it, so the trail never grows. The setting changes during play:
-
-```ts
-import { defineSketch } from '@null3d/engine';
-
-export default defineSketch(({ quality }) => {
-  // A scene whose moving objects stay far away and small: save the far cascades' passes.
-  quality.set({ followMovingCasters: false });
-});
-```
+The `followMovingCasters` quality setting turns this off. Each far cascade then keeps its turns, even while moving casters touch it, and the frames draw fewer shadow passes. A moving shadow in a far cascade then trails its caster until the cascade's next turn: up to 3 frames at Low's interval of 4. The quality governor then leaves `farCascadeInterval` as you set it, so the trail never grows. The setting changes during play: `quality.set({ followMovingCasters: false })` saves the far cascades' passes for a scene whose moving objects stay far away and small.
 
 A static object that a setter moves does not make its cascade draw. Its far shadow follows it within a few frames.
 
-The `farCascadeInterval` quality setting sets the frames between two draws of a far cascade, from 1 to 8. Low uses 4, Medium 3, and High and Ultra 2. A value of 1 draws every cascade in every frame. It changes during play:
-
-```ts
-import { defineSketch } from '@null3d/engine';
-
-export default defineSketch(({ quality }) => {
-  // Static objects that move often far away: draw every cascade in every frame.
-  quality.set({ farCascadeInterval: 1 });
-});
-```
+The `farCascadeInterval` quality setting sets the frames between two draws of a far cascade, from 1 to 8. Low uses 4, Medium 3, and High and Ultra 2. A value of 1 draws every cascade in every frame. It changes during play: `quality.set({ farCascadeInterval: 1 })` draws every cascade in every frame, for static objects that move often far away.
 
 A cascade that waits keeps the box it drew with. When the camera moves or turns, its view can leave that box. Then the cascade draws at once, out of its turn, so no surface is left without a cascade. This happens after a camera cut, such as a respawn or a switch to another camera, and after a quick turn. A camera that moves smoothly, as S4's does, keeps the far cascades to their turns: the boxes hold its view until their next turns.
 
@@ -297,7 +170,7 @@ When frames run long, the [frame-budget governor](quality-presets.md#the-frame-b
 
 ## Filtering
 
-The filter softens each shadow's edge over a square of shadow map texels. The `shadowFilter` quality setting gives the texels on each side: 3 on Low, and 5 on Medium, High and Ultra. Each read takes four texels. So a 3 x 3 square takes 4 reads, and a 5 x 5 square takes 9. A larger square gives softer edges and costs more on every pixel that receives shadows.
+The filter softens each shadow's edge over a square of shadow map texels. The `shadowFilter` quality setting gives the texels on each side: 3 on Low, and 5 on Medium, High and Ultra. [`shadows.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/shadows.wgsl) filters the receiver's reads. Each read takes four texels. So a 3 x 3 square takes 4 reads, and a 5 x 5 square takes 9. A larger square gives softer edges and costs more on every pixel that receives shadows.
 
 `quality.set({ shadowFilter: 3 })` changes it during play. The tiles of spot and point lights use the same filter, over texels of the tile.
 
@@ -333,6 +206,15 @@ Values that are too large make shadows start a little away from their casters. A
 
 ### Where shadows meet their casters
 
+The engine moves each caster's faces that point away from the light toward the light, so a shadow meets its caster with no lit line. The [`mesh.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/mesh.wgsl) shader moves the faces, and [`shadow_depth.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/shadow_depth.wgsl) draws the casters' depth. Give a ground that needs to cast no shadows `receiveShadows` alone, as S4's streets have.
+
+### Flat casters
+
+A low flat caster's top compares against its bottom, so the directional light's filter compares each texel with the receiving surface's own plane at that texel's center.
+
+<details>
+<summary>Technical details: how casters meet their shadows</summary>
+
 A box's bottom face lies on the ground, and it points away from the light, so it draws into the map at the ground's depth. Near the box's base, some of the filter's reads land under the box. There the ground and the bottom face have equal depths, and those reads come out lit. A thin lit line would then show at the base, even with no bias.
 
 So the engine moves each caster's faces that point away from the light toward the light before it draws them. The move is up to one texel of the map at the face, and at most 5 cm.
@@ -341,9 +223,7 @@ A face that points straight away from the light, such as a box's bottom under a 
 
 The engine's contact check measures the light between a box's base and the start of its shadow, in pixels of full light. For car-sized boxes under S4's sun, in Chrome on a Mac with WebGPU, the move took it from 0.16 to 0.02 pixels near the camera. In the last cascade, it took it from 0.20 to 0.08 pixels. In S4's own frame, it halved the figure.
 
-The 5 cm cap protects floors that cast shadows. Such a floor compares its lit top with its own bottom. Where a texel is larger than the floor is thick, as in a far cascade, its top could shadow itself. With the cap, a floor 20 cm thick stays clear. Give a ground that needs to cast no shadows `receiveShadows` alone, as S4's streets have.
-
-### Flat casters
+The 5 cm cap protects floors that cast shadows. Such a floor compares its lit top with its own bottom. Where a texel is larger than the floor is thick, as in a far cascade, its top could shadow itself. With the cap, a floor 20 cm thick stays clear.
 
 A low flat caster, such as a pavement slab, holds its bottom face in the map under its lit top. The top and the bottom are parallel. So across the filter's square, the bottom rises toward the light as fast as the top does. Suppose every read compared with the depth at the surface's own point. The reads on the side toward the light would then find parts of the bottom nearer the light than that point. The top would shadow itself in stripes and rings.
 
@@ -353,13 +233,75 @@ So a caster just under the surface stays under the plane. A caster below the pla
 
 The filter reads four texels at once and compares each with its own depth. So it takes as many reads as a filter that compares them all with one depth.
 
-The tiles of spot and point lights compare each read with the depth at the surface's own point. Their views are not orthographic, so a surface's plane is not a plane in the tile.
+The tiles of spot and point lights compare each read with the depth at the surface's own point. Their views are not orthographic, so a surface's plane is not a plane in the tile. The [`shadows.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/shadows.wgsl) shader holds the receiver's reads.
+
+</details>
+
+## Spot and point light shadows
+
+```mermaid
+flowchart LR
+    lights["Spot and point lights with castShadows,<br/>largest on screen first"] --> tiles["Spot light: one tile<br/>Point light: six tiles"]
+    tiles --> check{"Did the light, or a caster<br/>in the tile's view, move?"}
+    check -- "yes" --> draw["The tile draws the casters'<br/>depth from the light"]
+    check -- "no" --> keep["The tile keeps its depth"]
+    draw --> receivers["Receivers in the light's cone<br/>compare their depth with the tile"]
+    keep --> receivers
+```
+
+A spot or point light casts shadows when you create it with `castShadows: true` or call `setCastShadows(true)`. Casters and receivers need `castShadows` and `receiveShadows`, as for the directional light.
+
+Spot and point lights share one shadow atlas: a depth texture of equal tiles. The [`shadow_tiles.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/shadow_tiles.rs) module allocates the tiles and redraws them. A spot light takes one tile, a view from the light that holds its cone. A cone wider than 85 degrees from its direction casts shadows over its middle part alone. A point light takes six tiles, one for each face of a cube around it.
+
+A surface reads the tile of the face that its direction from the light points through. Each tile's view keeps 3 texels inside each edge, as far as the 5 x 5 filter reads. So the filter never reads past what the tile drew, and no seam shows where two faces meet.
+
+Point light shadows cost six times as much as a spot light's, so the quality preset's `pointLightShadows` setting turns them on for High and Ultra alone. The `pointLightShadows` option of `createEngine` turns them on or off on any preset. Where they are off, point lights still light surfaces. WebGL2 and compatibility mode stop at Medium, so point lights cast no shadows there. Set `pointLightShadows: true` in `createEngine` to turn them on.
+
+```ts
+scene.createSpotLight({
+  position: [-3, 6, 2],
+  target: [0, 0, 0],
+  range: 15,
+  angle: 0.6,
+  penumbra: 0.2,
+  intensity: 100,
+  castShadows: true,
+});
+```
+
+Casters and receivers take the same flags as in the first example.
+
+### Which lights get tiles
+
+The quality preset's `shadowTiles` setting caps the tiles, and `shadowTileSize` sets the texels on each side of each tile. [Quality presets](quality-presets.md) lists their values. The atlas grows to as many tiles as the lights that cast shadows can fill, and one more while the sun names a [hero shadow](#a-hero-shadow).
+
+A hero's tile size above `shadowTileSize` sets the size of every layer. It keeps them when a light stops casting, so a light whose shadows turn off and on again does not make the atlas again. It goes when no light casts shadows and no light names a hero.
+
+Each frame, the spot and point lights in the camera's view compete for the tiles. A light's size on screen is its range over its distance from the camera, and the largest lights get tiles first. A point light takes a block of six tiles that starts at a multiple of six. So High's 16 tiles hold two point lights and Ultra's 24 hold four. Ultra holds three while the sun names a hero. A light keeps its tile from frame to frame while it still gets one. The other lights cast no shadows in that frame, and they still light surfaces.
+
+### When a tile draws
+
+A tile keeps its depth from frame to frame. It draws again only when:
+
+- it goes to another light;
+- its light moves or turns, or its range, cone or layers change (a point light's tiles do not change when it turns);
+- a caster in the tile's view moves, turns, scales, shows, hides or changes its layers, or leaves the view;
+- a skinned or morphed caster in the tile's view changes its pose or its weights, even where it stands still;
+- objects are created or destroyed, or their meshes, materials or shadow flags change.
+
+A caster marks only the tiles whose views it touches. A caster near a point light touches one to three of its six faces, so only those draw again.
+
+A tile whose view does not reach into the camera's view waits. No surface on screen reads it, so it draws when the camera turns toward it.
+
+A tile that holds no depth for its light yet draws at once. Other tiles that must draw again share a cap of 12 per frame. More must draw when many casters move near several point lights. Then the lights whose tiles waited longest draw first, then the largest on screen. The others keep their last depth for a frame or two, and their shadows lag for that time. So a burst of movement does not make one long frame.
+
+A scene whose casters and lights stand still draws no tile, where three.js draws each shadowed spot and point light's map in every frame. Make static casters static, and keep moving objects out of the ranges of shadowed spot and point lights when you can.
 
 ## Contact shadows
 
 The cascades cannot hold the smallest shadows. Their texels are a few centimeters wide, the filter blurs over 3 or 5 of them, and the biases move each surface toward the light. So a stone in a stream bed, a foot, a wheel or a crate's edge can lose the dark line where it meets the ground. Contact shadows add those short shadows from the camera's depth.
 
-From each surface, a short ray goes toward the light, `contactDistance` meters long. It steps across the depth that the camera's view holds. Where a step lies behind a nearer surface, the ray is blocked, and the surface takes a contact shadow. A step that lies far behind a surface does not count, so a thin pole does not cast a long shadow. The shadow fades over the second half of the ray, so it ends softly.
+From each surface, a short ray goes toward the light, `contactDistance` meters long. It steps across the depth that the camera's view holds. Where a step lies behind a nearer surface, the ray is blocked, and the surface takes a contact shadow. A step that lies far behind a surface does not count, so a thin pole does not cast a long shadow. The shadow fades over the second half of the ray, so it ends softly. The [`ao.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs) module draws them in the ambient occlusion step, and [`ao.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/ao.wgsl) traces the rays.
 
 ```ts
 const sun = scene.createDirectionalLight({
@@ -411,7 +353,7 @@ const grass = materials.standard({
 
 ## A hero shadow
 
-The cascades spread their texels over the whole view, so a car, a character or a product in close-up gets shadows that are a few centimeters coarse. A hero shadow gives one object a shadow map of its own, fitted tightly to it, and surfaces near it read that map instead.
+The cascades spread their texels over the whole view, so a car, a character or a product in close-up gets shadows that are a few centimeters coarse. A hero shadow gives one object a shadow map of its own, fitted tightly to it, and surfaces near it read that map instead. Its tile comes from [`shadow_tiles.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/shadow_tiles.rs).
 
 ![A red car on a launch yard at sunset, with a sharp hero shadow beside the stone blocks' cascade shadows.](../images/concepts/shadows/hero-shadow.webp)
 

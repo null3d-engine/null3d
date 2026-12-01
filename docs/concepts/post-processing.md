@@ -6,12 +6,6 @@ summary: "The passes after the scene: ambient occlusion, reflections, custom eff
 
 # The post-processing chain
 
-![Crates in a neon alley at night, with glowing neon, reflections in the wet ground and a yellow outline round one crate.](../images/concepts/post-processing/post-effects-alley.webp)
-
-The post effects demo: built-in bloom, reflections and outline, and the lens kit's custom effect.
-
-> The chain has HDR scene color, ambient occlusion, screen-space reflections, screen-space bounce light, custom effects, depth of field, bloom, automatic exposure and outlines. The final pass adds color grading, the vignette, sharpening and custom tone curves. A still view blends and then rests the GPU.
-
 ```mermaid
 flowchart LR
     prepass["Depth prepass"] --> ao["Ambient occlusion:<br/>three steps at half size"]
@@ -51,6 +45,10 @@ Steps 4 and 5 run as one pass only while the render scale cannot drop below the 
 
 Every full-screen pass reads and writes the whole screen once more. On a phone at its full resolution that is tens of megabytes per frame, so the engine keeps such passes few. Bloom's passes draw small levels of a fixed size. The outline draws only a mask of the outlined meshes. The final pass reads their results without a pass of its own.
 
+![Crates in a neon alley at night, with glowing neon, reflections in the wet ground and a yellow outline round one crate.](../images/concepts/post-processing/post-effects-alley.webp)
+
+The post effects demo: built-in bloom, reflections and outline, and the lens kit's custom effect.
+
 Turn effects on with `post.set` in the sketch:
 
 ```ts
@@ -68,11 +66,13 @@ export default defineSketch(({ scene, geometry, materials, post }) => {
 });
 ```
 
+The [`post.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/post.ts) module holds `post.set` and `post.addEffect`.
+
 ## Below the whole canvas's render scale
 
 The engine can draw the scene at a lower scale than the canvas, then scale the image up, to hold a frame rate on a slow GPU ([Dynamic resolution](quality-presets.md#dynamic-resolution)). While the render scale can drop below 1, as it can on the Low, Medium and High presets, the final pass runs in two steps.
 
-The first step tone maps the image at the render size into an 8-bit target. The second step scales that target up to the canvas with an upscaler that keeps edges sharp, then draws the outline's line, applies the color grading table and dithers. While the scale cannot drop below 1, one pass does all of this work.
+The first step tone maps the image at the render size into an 8-bit target. The second step scales that target up to the canvas with an upscaler that keeps edges sharp, then draws the outline's line, applies the color grading table and dithers. While the scale cannot drop below 1, one pass does all of this work. The [`final_pass.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/final_pass.rs) module records both steps, and [`final.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/final.wgsl) draws them.
 
 <details>
 <summary>Technical details: the two steps and the upscaler</summary>
@@ -97,29 +97,21 @@ The first step rounds to 8 bits before the second step blends. A frame below the
 
 ## Bloom
 
-Bloom spreads light from the bright parts of the scene into their surroundings, as a camera lens does. It draws a chain of levels, each half the size of the one before, as Bevy, Filament and Unity draw bloom:
+Bloom spreads light from the bright parts of the scene into their surroundings, as a camera lens does. It draws a chain of levels, each half the size of the one before. Steps down keep the light above the threshold and blur it, and steps up blend those levels back into the base. The final pass adds the glow before the tone mapping.
+
+The [post-processing API](../api/post.md#bloom) lists the settings and their defaults. The [`bloom.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/bloom.rs) module draws the chain, and [`bloom.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/bloom.wgsl) holds the filters.
+
+Bloom works before the tone mapping, so it never clips at white on its own. On a transparent canvas it also adds coverage, so the glow shows over the page. The lowest quality tier turns bloom off. The engine keeps the glow off while the tier applies, even when `post.set` turns it on, and draws it again when the tier leaves ([Quality presets](quality-presets.md#the-lowest-quality-tier)).
+
+<details>
+<summary>Technical details: how bloom draws</summary>
 
 1. Steps down. The first step reads the scene color into the largest level, the base. It keeps the light that passes `threshold`, and limits each color to what a 16-bit float holds. A color that is not a number (NaN) becomes black there, so one bad pixel cannot spread over the picture. Each later step reads the level above into the next level.
 2. Each step down reads 13 texels around each texel, with the weights of Call of Duty: Advanced Warfare's bloom. The first step also takes a Karis average: a very bright group of texels counts less. So a small bright point does not flicker as it moves.
 3. Steps up. From the smallest level back to the base, each step blurs the level below with a 3 x 3 tent filter. It blends the result into its own level. The base then holds the light of every level, each with its share of the glow.
 4. The final pass reads the base once for each pixel, and blends it into the scene color before the tone mapping.
 
-| Setting | Values | Default |
-| --- | --- | --- |
-| `intensity` | 0 or more. With the `'mix'` blend, the glow's share of each pixel, at most 1. With `'add'` and `'screen'`, a factor on the glow. | 0.15 |
-| `threshold` | A luminance from 0 up, in linear color before the exposure. The first step reads exposed color, so it scales the threshold and its soft edge by the exposure, and a threshold keeps its meaning at any exposure. | 0 |
-| `knee` | The width of the threshold's soft edge, in luminance: 0 or more. | 0.1 |
-| `blend` | `'mix'`, `'add'` or `'screen'`. | `'mix'` |
-| `weights` | Up to 10 numbers of 0 or more: each level's share of the glow, from the narrowest level to the widest. Not all 0. | Shares for 8 levels |
-
-- The `'mix'` blend moves each pixel's color toward the glow by the intensity, so the image keeps its total light. A lit wall keeps its brightness and turns softer. The `'add'` blend adds the glow, so the image gains light. The `'screen'` blend screens it, so the glow adds less where the scene is already bright.
-- At a threshold of 0, all light glows a little, as in a real lens. At 1, only light brighter than white glows, such as an emissive material with an `emissiveIntensity` above 1.
-- The levels have the canvas's shape and a fixed number of texels on its shorter side. So the glow keeps its size as a share of the screen at any pixel ratio, render scale and screen orientation.
-- Each level spreads light twice as far as the one before. The eighth spreads it over about a quarter of the canvas's shorter side, and the tenth over all of it. The engine divides the weights by their sum. The default gives eight levels a share, most to the narrow ones, for a soft glow that keeps the shape of the light.
-- Levels past the last one with a weight do not draw, so they cost nothing.
-- Bloom works before the tone mapping, so it never clips at white on its own. On a transparent canvas it also adds coverage, so the glow shows over the page.
-- `post.set({ bloom: false })` turns bloom off. The settings keep their values, so `post.set({ bloom: {} })` turns it on again with them.
-- The lowest quality tier turns bloom off. The engine keeps the glow off while the tier applies, even when `post.set` turns it on, and draws it again when the tier leaves ([Quality presets](quality-presets.md#the-lowest-quality-tier)).
+</details>
 
 ### The size of the base
 
@@ -131,36 +123,44 @@ quality.set({ bloomSize: 256 });
 
 A new `bloomSize` makes bloom's targets again. When frames take too long and bloom is on, the frame-budget governor halves the base once, after its shadow steps. Each level then draws into a corner of its target, so that step makes no target. [Quality presets](quality-presets.md) lists the governor's steps.
 
-### Cost
+### What bloom costs
 
-With the default weights, bloom draws 15 small passes: 8 steps down and 7 steps up. The final pass reads one texture for it.
+With the default weights, bloom draws 15 small passes: 8 steps down and 7 steps up. The final pass reads one texture for it. Phone GPUs pay a fixed cost for each pass, so a smaller base, with fewer levels, saves the most there. Each halving of the base removes two passes. The targets exist only while bloom is on.
+
+<details>
+<summary>Technical details: what bloom costs</summary>
 
 - The chain's work does not follow the render scale. A lower scale changes only where the first step reads, and a new scale makes no new target.
 - At 1920 x 1080, with a base of 512, bloom reads about 7.6 texels for each pixel of the canvas, over all its passes. On a phone's canvas of 540 x 932 at a base of 128, it reads about 2.7.
 - Its levels hold 16-bit floats, whatever the scene color's format. In a smaller float format the rounding of the chain's many steps adds up, and the glow loses light. At 1920 x 1080 with a base of 512, the levels take about 5 MB.
 - The bloom scene of the engine's effect cost test ran on a MacBook Pro in Chrome, with WebGPU at 1920 x 1080. Bloom added 0.79 to 0.85 ms of GPU time per frame at a render scale of 1, and 0.79 ms at 0.5. A base of 128 added 0.52 to 0.66 ms.
-- Phone GPUs pay a fixed cost for each pass, so a smaller base, with fewer levels, saves the most there. Each halving of the base removes two passes.
-- The targets exist only while bloom is on.
+
+</details>
 
 ## Depth of field
 
-Depth of field blurs what lies in front of and behind the focus distance, as a camera lens does. Each pixel's blur is the circle of confusion of a thin lens, from the pixel's depth, the focal length, the aperture and the focus distance. The near field, what lies in front of the focus, and the far field, what lies behind it, blur apart:
+Depth of field blurs what lies in front of and behind the focus distance, as a camera lens does. Each pixel's blur is the circle of confusion of a thin lens, from the pixel's depth, the focal length, the aperture and the focus distance. The near field, what lies in front of the focus, and the far field, what lies behind it, blur apart.
 
 ![A low view across a chess board: the far king is sharp, and the near pawns and the string lights are blurred.](../images/concepts/post-processing/depth-of-field.webp)
 
 Depth of field in the camera lens demo.
 
-1. The setup step reads four pixels of the scene's color and depth for each texel of a target at half the render size. It finds each pixel's blur, and writes their color with the smallest blur. In-focus color counts less in the average, so sharp detail does not bleed into the blur.
-2. The gather reads a spiral of taps over a disk around each texel, or over a polygon when the aperture has blades. A tap adds to the far field only where both its own blur and the texel's reach it. It adds to the near field wherever its own blur reaches the texel.
-3. A small tent filter smooths the gather.
-4. The composite mixes the blur into each pixel of the scene's color at the render size. The pixel's own blur, read from the full-size depth, decides how much, and so does how much of it the near field covers.
+[The post-processing API](../api/post.md#depth-of-field) lists the settings, and [Cameras](../api/cameras.md#focal-length) the focal length. The [`dof.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/dof.rs) module draws the passes, and [`dof.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/dof.wgsl) gathers the blur.
 
 ```ts
 camera.setFocalLength(85);
 post.set({ dof: { aperture: 1.8, focusPoint: [0, 1, 0] } });
 ```
 
-[The post-processing API](../api/post.md#depth-of-field) lists the settings, and [Cameras](../api/cameras.md#focal-length) the focal length.
+<details>
+<summary>Technical details: how depth of field draws</summary>
+
+1. The setup step reads four pixels of the scene's color and depth for each texel of a target at half the render size. It finds each pixel's blur, and writes their color with the smallest blur. In-focus color counts less in the average, so sharp detail does not bleed into the blur.
+2. The gather reads a spiral of taps over a disk around each texel, or over a polygon when the aperture has blades. A tap adds to the far field only where both its own blur and the texel's reach it. It adds to the near field wherever its own blur reaches the texel.
+3. A small tent filter smooths the gather.
+4. The composite mixes the blur into each pixel of the scene's color at the render size. The pixel's own blur, read from the full-size depth, decides how much, and so does how much of it the near field covers.
+
+</details>
 
 - A sharp object in front of a blurred background keeps its edges, and its color never spreads into the background as a halo. A blurred object in front spreads over a sharp one behind it, as a lens shows it.
 - With MSAA, the composite reads each pixel's nearest depth sample. An edge pixel's color is mostly the object in front, so where that object is sharp, its smoothed edge stays.
@@ -170,27 +170,33 @@ post.set({ dof: { aperture: 1.8, focusPoint: [0, 1, 0] } });
 
 ### Where depth of field draws
 
-The quality setting `dofSamples` sets the taps of the gather: 22 on Medium, 43 on High and 71 on Ultra. On Low, which phones run, it is 0, so depth of field draws nothing there even when the sketch turns it on. A sketch that wants it on every device sets the taps too:
+The quality setting `dofSamples` sets the taps of the gather. Low sets it to 0, so depth of field draws nothing there even when the sketch turns it on. The engine keeps it off there because 16 taps take about 13% of a 60 Hz frame on an iPad at full render scale, and no Android phone could time it. A sketch that wants it on every device sets the taps too:
 
 ```ts
 quality.set({ dofSamples: 16 });
 post.set({ dof: { aperture: 2 } });
 ```
 
-WebGL2 and WebGPU's compatibility mode run Medium at most, so they draw 22 taps. More taps cost more and fill a wide blur more smoothly. A new tap count changes only the gather's settings, so it makes no GPU object.
+WebGL2 and WebGPU's compatibility mode run Medium at most, so they draw 22 taps, the most that path runs. More taps cost more and fill a wide blur more smoothly. A new tap count changes only the gather's settings, so it makes no GPU object.
 
-### Cost
+### What depth of field costs
 
-Depth of field adds three passes at half the render size and one at the render size. The engine's effect cost test timed its scene on a MacBook Pro in Chrome, at 1920 x 1080. With WebGL2, depth of field added about 0.6 ms of GPU time per frame at 22 taps, and 0.9 ms at 43. With WebGPU and MSAA it added about 0.85 ms at 22 taps, and 1.3 ms at 43. Bloom costs about 0.8 ms on the same Mac.
+Depth of field adds three passes at half the render size and one at the render size. While it is off, it costs nothing: none of its passes run, and its shaders do not download until the first `post.set({ dof })`.
+
+<details>
+<summary>Technical details: what depth of field costs</summary>
+
+The engine's effect cost test timed its scene on a MacBook Pro in Chrome, at 1920 x 1080. With WebGL2, depth of field added about 0.6 ms of GPU time per frame at 22 taps, and 0.9 ms at 43. With WebGPU and MSAA it added about 0.85 ms at 22 taps, and 1.3 ms at 43. Bloom costs about 0.8 ms on the same Mac.
 
 - The gather reaches only as far as the frame's largest blur. A lens closed down to an aperture of 16 reads a smaller disk than one wide open.
 - The scene's render pass keeps its depth for the setup and the composite, where it could be thrown away before.
 - Its half-size targets take 8 bytes per texel. The setup's and the tent's share one texture, so the three take about 4 bytes per pixel of the canvas. The composite's target takes 8 bytes per pixel. They exist only while it draws.
-- While it is off, it costs nothing: none of its passes run, and its shaders do not download until the first `post.set({ dof })`.
+
+</details>
 
 ## Automatic exposure
 
-Automatic exposure adapts the picture to the scene's brightness, as an eye or a camera does. A meter on the GPU reads the color that the final pass reads, in the same frame. It writes the adapted exposure into one texel, and the final pass multiplies the color by it before FXAA, the vignette and the tone curve.
+Automatic exposure adapts the picture to the scene's brightness, as an eye or a camera does. A meter on the GPU reads the color that the final pass reads, in the same frame. It writes the adapted exposure into one texel, and the final pass multiplies the color by it before FXAA, the vignette and the tone curve. The [`exposure.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/exposure.rs) module meters the image, with [`exposure_histogram.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/exposure_histogram.wgsl) and [`exposure.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/exposure.wgsl).
 
 ![A stone hall and a pool under a blue sky, lit after automatic exposure adapted to the scene.](../images/concepts/post-processing/auto-exposure.webp)
 
@@ -224,13 +230,13 @@ Both meters take the same settings and meter the same way. The downsample's cell
 
 It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA. On a device with no HDR target it stays off, and development builds warn once.
 
-### Cost
+### What automatic exposure costs
 
 The meter adds two small steps and reads only a grid of the image, so its cost hardly follows the canvas's size. While automatic exposure is off, it costs nothing: none of its steps run, the final pass skips its texel, and its shaders do not download until the first `post.set({ autoExposure })`.
 
 ## Custom effects and tone curves
 
-A sketch adds effects of its own with `post.addEffect`. Each is a WGSL function that the engine calls for each pixel, in a full-screen pass of its own. [Custom passes](../guides/custom-passes.md) shows how to write one.
+A sketch adds effects of its own with `post.addEffect`. Each is a WGSL function that the engine calls for each pixel, in a full-screen pass of its own. [Custom passes](../guides/custom-passes.md) shows how to write one. The [`effects.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/effects.rs) module draws the passes, and [`effect.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/effect.wgsl) holds the function's entry.
 
 ```ts
 const warm = /* wgsl */ `
@@ -255,7 +261,16 @@ A custom tone curve replaces the built-in curves. Its WGSL declares `fn toneCurv
 
 ## Ambient occlusion
 
-Ambient occlusion darkens the light that comes from all around where nearby surfaces hide a surface from it. That happens in corners, in creases and under objects that rest on the ground. It uses ground-truth ambient occlusion (GTAO), at half the render size:
+Ambient occlusion darkens the light that comes from all around where nearby surfaces hide a surface from it. That happens in corners, in creases and under objects that rest on the ground. It uses ground-truth ambient occlusion (GTAO), at half the render size.
+
+```ts
+post.set({ ao: { radius: 0.5, intensity: 1 } });
+```
+
+The [post-processing API](../api/post.md#ambient-occlusion) lists the settings and their defaults. The [`ao.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs) module draws the targets, [`gtao.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/gtao.wgsl) holds the horizon search, and [`ao.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/ao.wgsl) draws the step in the opaque pass.
+
+<details>
+<summary>Technical details: how ambient occlusion draws</summary>
 
 1. The depth prepass draws the opaque objects' depth. Ambient occlusion turns the prepass on while it draws.
 2. A first step copies the depth of one pixel under each texel.
@@ -263,28 +278,15 @@ Ambient occlusion darkens the light that comes from all around where nearby surf
 4. A blur over a disk of 16 taps smooths the result along each surface, and keeps it apart from other surfaces.
 5. The opaque pass reads the four texels around each pixel, and darkens its ambient light. The texels whose depth lies near the pixel's own get the most weight.
 
-```ts
-post.set({ ao: { radius: 0.5, intensity: 1 } });
-```
-
-| Setting | Values | Default |
-| --- | --- | --- |
-| `radius` | How far from a surface the search reaches, in world units: 0 or more. | 0.25 |
-| `thickness` | How far in front of a surface, along the view, an object still hides it: 0 or more. | 1 |
-| `distanceExponent` | Above 0. Higher values gather the search's steps near the surface. | 1 |
-| `distanceFalloff` | From 0 to 1: how much less the farther steps count. | 1 |
-| `scale` | The power that the occlusion is raised to: above 1 darkens it. | 1 |
-| `samples` | The depth samples of each pixel's search, a whole number from 1 to 64: 3 directions below 30, and 5 from 30. | 16 |
-| `intensity` | From 0 to 1: how much of the occlusion reaches the ambient light. | 1 |
+</details>
 
 - It darkens only the ambient light, and the light that light maps add. Direct light and highlights keep their strength, so a surface in the sun keeps its sunlight in a corner, as in the real world.
 - Blended objects draw over the surfaces that ambient occlusion saw, so they take none.
 - The depth prepass leaves out masked surfaces and levels of detail while they fade, so ambient occlusion may see only what lies behind them. Such a surface takes the occlusion only where ambient occlusion saw a surface at its own depth, such as a leaf on the ground. A petal in front of grass takes none of the grass's occlusion.
-- `post.set({ ao: false })` turns ambient occlusion off. The settings keep their values, so `post.set({ ao: {} })` turns it on again with them.
 
 ### Where ambient occlusion draws
 
-The quality setting `aoScale` sets the size of ambient occlusion's targets, as a share of the render size each way. The High and Ultra presets, which desktops start with, draw at half size. Low and Medium, which phones and tablets start with, set 0, so ambient occlusion draws nothing there even when the sketch turns it on. A sketch that wants it on every device sets the scale too:
+The quality setting `aoScale` sets the size of ambient occlusion's targets, as a share of the render size each way. The High and Ultra presets, which desktops start with, draw at half size. Low and Medium, which phones and tablets start with, set 0, so ambient occlusion draws nothing there even when the sketch turns it on. Half-size ambient occlusion measured 7.5 to 14.4 ms on a Pixel 7 Pro, a large share of a 60 Hz frame, so phone and tablet presets keep it off until a cheaper technique fits. A sketch that wants it on every device sets the scale too:
 
 ```ts
 quality.set({ aoScale: 0.5 });
@@ -293,45 +295,48 @@ post.set({ ao: {} });
 
 Ambient occlusion needs no HDR color, so it draws on the 8-bit path too. Its targets hold floats, which WebGL2 draws into only with the `EXT_color_buffer_float` extension. On a WebGL2 device without it, ambient occlusion stays off, and development builds warn once in the console.
 
-### Cost
+### What ambient occlusion costs
 
-Ambient occlusion adds the depth prepass and three small passes at half the render size. It also adds four texture reads to each pixel that the opaque pass shades. The engine's ambient occlusion scene ran on a MacBook Pro in Chrome, at 3,024 x 1,518 pixels. There it added 2.42 ms of GPU time per frame, and 1.18 ms at a render scale of 0.5. three.js's `GTAOPass` added about 5.3 ms to the same scene and canvas, more than twice as much.
+Ambient occlusion adds the depth prepass and three small passes at half the render size. It also adds four texture reads to each pixel that the opaque pass shades. Its targets follow the render scale, so a lower scale costs less. `aoScale: 0.25` draws at a quarter of the render size each way, with softer occlusion, and its steps then find a quarter as many texels. When frames take too long, the frame-budget governor takes that step, and draws no occlusion at all if the frames still run long.
 
-- Its targets follow the render scale, so a lower scale costs less, and a new scale makes no new target. They take 20 bytes per texel at half size, 5 bytes per pixel of the canvas. They exist only while ambient occlusion draws.
+<details>
+<summary>Technical details: what ambient occlusion costs</summary>
+
+The engine's ambient occlusion scene ran on a MacBook Pro in Chrome, at 3,024 x 1,518 pixels. There it added 2.42 ms of GPU time per frame, and 1.18 ms at a render scale of 0.5. three.js's `GTAOPass` added about 5.3 ms to the same scene and canvas, more than twice as much.
+
+- Its targets take 20 bytes per texel at half size, 5 bytes per pixel of the canvas. They exist only while ambient occlusion draws.
 - The depth prepass costs a second pass over the opaque objects' vertices. In a scene with many vertices it adds time of its own. [Quality presets](quality-presets.md#the-depth-prepass) says when the prepass pays.
-- `aoScale: 0.25` draws at a quarter of the render size each way, with softer occlusion. Its steps then find a quarter as many texels. When frames take too long, the frame-budget governor takes that step, and draws no occlusion at all if the frames still run long.
+
+</details>
+
 - Turning ambient occlusion on or off adds or removes passes. The scene keeps drawing without the new pass until its pipelines are built, so the occlusion shows a few frames later.
 
 ## Screen-space reflections
 
-Screen-space reflections make shiny opaque surfaces reflect what the screen shows along their mirror direction. A wet street shows the lamps and windows above it, a polished floor the furniture on it, and a metal pipe the wall beside it. They work in four steps, the first three at the size of ambient occlusion's grid:
+Screen-space reflections make shiny opaque surfaces reflect what the screen shows along their mirror direction. A wet street shows the lamps and windows above it, a polished floor the furniture on it, and a metal pipe the wall beside it.
 
 ![Puddles that mirror lit windows and neon signs.](../images/concepts/post-processing/ssr-wet-street.webp)
 
 Screen-space reflections in the wet street demo.
-
-1. The depth prepass draws the opaque objects' depth, and a first step copies the depth of one pixel under each texel, as for ambient occlusion.
-2. Six small steps build a depth pyramid. Each texel of a level keeps the nearest depth of the four texels under it, so a level shows where nothing stands in front of a ray.
-3. The trace rebuilds each surface's normal from the depth, and marches its mirror ray through the pyramid. Where a cell holds nothing nearer than the ray, the ray crosses the whole cell and climbs to a larger one. Where it does, the ray drops to a smaller cell, until it meets a surface. A hit counts only where the ray passes no further behind that surface than `thickness`. The trace keeps the ray's length.
-4. The opaque pass casts each pixel's own reflected ray, along its shading normal, for the length of the hits around it. So a normal map's ripples bend the reflection. It reads the frame before's colors where the ray ends, from the copy of the opaque colors that transmission samples too. The rougher the surface and the longer the ray, the blurrier the mip level it reads.
 
 ```ts
 quality.set({ ssrScale: 0.5 });
 post.set({ ssr: { maxDistance: 50, thickness: 0.5 } });
 ```
 
-| Setting | Values | Default |
-| --- | --- | --- |
-| `intensity` | From 0 to 1: how much of the environment's reflection the screen's reflection replaces where a ray hits. | 1 |
-| `maxDistance` | How far a ray travels, in world units: above 0. | 100 |
-| `thickness` | How far behind a surface a ray may pass and still hit it, in world units: 0 or more. | 0.5 |
-| `maxRoughness` | From 0 to 1: the roughest surface that shows them. | 0.5 |
+The [post-processing API](../api/post.md#screen-space-reflections) lists the settings and their defaults. The [`ssr.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ssr.rs) module builds the pyramid and the trace, and [`ssr.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/ssr.wgsl) and [`lib/ssr.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/ssr.wgsl) march the ray.
 
-- The reflection takes the place of the environment's reflection, weighed by the material's Fresnel term, metalness and specular values. A metal floor reflects most of what it sees. A dark plastic floor reflects a few percent straight down and most of it at a low angle, which is what makes a wet street shine.
-- Where a ray leaves the screen, hits nothing, turns back toward the camera or nears `maxDistance`, the reflection fades into the environment's reflection. Rough surfaces fade into it from 70% of `maxRoughness`. So there is no hard edge, but the environment fills those parts: give the scene one, such as the sky's.
-- Rough reflections blur through the copy's mip levels: a level as wide as the cone of the surface's roughness over the ray's length. This blur has no noise, so the reflections stay steady from frame to frame.
-- The frame before's colors hold the opaque objects, the background and the reflections of that frame. Blended objects, particles and surfaces that let light through do not show in the reflections. A fast object's reflection lags it by one frame. The first frame after the reflections turn on shows none.
-- A planar reflection pass's reflection wins on its plane, over both the screen's reflection and the environment. Blended surfaces and surfaces that let light through keep the environment's reflection.
+A reflection takes the place of the environment's reflection where its ray hits the screen. It fades into the environment's reflection where the ray leaves the screen, hits nothing, turns back toward the camera or nears `maxDistance`. Rough surfaces blur through the copy's mip levels with no noise, so the reflections stay steady from frame to frame.
+
+<details>
+<summary>Technical details: how screen-space reflections draw</summary>
+
+1. The depth prepass draws the opaque objects' depth, and a first step copies the depth of one pixel under each texel, as for ambient occlusion.
+2. Six small steps build a depth pyramid. Each texel of a level keeps the nearest depth of the four texels under it, so a level shows where nothing stands in front of a ray.
+3. The trace rebuilds each surface's normal from the depth, and marches its mirror ray through the pyramid. Where a cell holds nothing nearer than the ray, the ray crosses the whole cell and climbs to a larger one. Where it does, the ray drops to a smaller cell, until it meets a surface. A hit counts only where the ray passes no further behind that surface than `thickness`. The trace keeps the ray's length.
+4. The opaque pass casts each pixel's own reflected ray, along its shading normal, for the length of the hits around it. So a normal map's ripples bend the reflection. It reads the frame before's colors where the ray ends, from the copy of the opaque colors that transmission samples too. The rougher the surface and the longer the ray, the blurrier the mip level it reads.
+
+</details>
 
 ### Where screen-space reflections draw
 
@@ -339,16 +344,20 @@ The quality setting `ssrScale` sets the size of the trace's grid, as a share of 
 
 Screen-space reflections and ambient occlusion share one grid, at the larger of their scales. Like ambient occlusion, the reflections need float targets, which WebGL2 draws into only with the `EXT_color_buffer_float` extension. On the 8-bit path the copy holds display color, so the reflections look a little grayer there.
 
-### Cost
+### What screen-space reflections cost
 
-The reflections add the depth prepass, the depth copy, six small steps for the pyramid, the trace and the copy of the opaque colors with its mip levels. Transmission shares that copy.
+The reflections add the depth prepass, the depth copy, six small steps for the pyramid, the trace and the copy of the opaque colors with its mip levels. Transmission shares that copy. While the reflections are off, the frame has none of these passes or targets, and the shaders download only when a sketch first turns them on. When frames take too long, the frame-budget governor lowers `ssrScale` to a quarter, in the step after ambient occlusion's.
 
-The opaque pass reads four texels of the screen texture at each pixel, the same reads that ambient occlusion and contact shadows use. It adds one filtered read to each pixel of a smooth enough surface. While the reflections are off, the frame has none of these passes or targets, and the shaders download only when a sketch first turns them on.
+<details>
+<summary>Technical details: what screen-space reflections cost</summary>
+
+The opaque pass reads four texels of the screen texture at each pixel, the same reads that ambient occlusion and contact shadows use. It adds one filtered read to each pixel of a smooth enough surface.
 
 The engine's benchmark scene of 100,000 boxes over a polished floor ran on a MacBook Pro in Chrome. With WebGPU, the reflections added about 0.7 ms of GPU time per frame on Medium, at a quarter of the render size. On High, at half the size, they added about 1.8 ms. On WebGL2 they added between 0.25 and 1.24 ms. They added no CPU time beyond the noise.
 
 - The trace's targets follow the render scale, and a new scale makes no new target. The pyramid takes about 5 bytes per texel of the grid, and the trace 8.
-- When frames take too long, the frame-budget governor lowers `ssrScale` to a quarter, in the step after ambient occlusion's.
+
+</details>
 
 
 ## Screen-space bounce light
@@ -363,7 +372,7 @@ Bounce light needs no `post.set` call. The High and Ultra presets draw it, and s
 
 A mirror's color holds what it shows this view, not light that its surface sends every way, so the gather leaves out what lies on the plane of a mirror view: the first two mirrors of a scene, and water's reflection among them. A glossy surface with no mirror view, such as a floor that screen-space reflections draw, still sends its color. No buffer holds a surface's roughness for the gather to read.
 
-The light draws on ambient occlusion's grid, at half the render size, and it reuses that feature's depth copy and normals:
+The light draws on ambient occlusion's grid, at half the render size, and it reuses that feature's depth copy and normals. The [`bounce.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/bounce.rs) module draws the pass, and [`bounce.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/bounce.wgsl) traces the light:
 
 1. The trace samples a disk of screen texels around each surface, almost half the grid wide. A wall beside a floor then shows its upper part. A sample whose surface lies above or beside it takes the color that the frame before showed there. The light is weighted by the cosine of the sample's direction, and the surface must lie in the hemisphere and within reach. The trace reads that color from the copy that screen-space reflections read too.
 2. A denoise blurs the traced light over a small disk that stays on each texel's own surface. It compares depth and normal, as ambient occlusion's denoise does, so light does not bend around a corner.
@@ -379,14 +388,14 @@ quality.set({ bounceRays: 8 });
 - A scene with a [light probe grid](lighting.md#light-probe-grid) draws no bounce light. The grid already holds one bounce, with the validity and sky-occlusion terms that the screen cannot supply.
 - The cost follows the render scale, because the grid does. The light is part of the preset table, so a page pays only where the preset asks for it.
 
-### Cost
+### What screen-space bounce light costs
 
 The light costs two passes at half the render size and a few texture reads in the opaque pass. At 1920 x 1080 on the Mac it added 2.5 ms at High and 1.3 ms at Ultra on WebGPU. It added 0.8 ms at WebGL2's Medium. At half the render scale it adds about a millisecond. Ultra's eight rays measured a little less than High's four. The gap is within the spread between runs, so expect about the same cost on both.
 
 
 ## Outlines
 
-Outlines draw a crisp line around the meshes that `setOutlined(true)` marks:
+Outlines draw a crisp line around the meshes that `setOutlined(true)` marks. The [`outline.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/outline.rs) module draws the line, and [`outline_mask.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/outline_mask.wgsl) draws the mask:
 
 1. The mask pass draws the outlined meshes from the camera into a mask of the render size. Its depth test reads the depth that the scene passes drew, so it knows which parts other objects hide. Each mesh draws twice: once to mark all of it, and once to mark the parts that nothing hides.
 2. The final pass reads the mask at each pixel and at 8 places on a circle of the line's width around it. Outside the outlined meshes, a pixel near a marked part is on the line. The line takes `color` beside a part that nothing hides, and `hiddenColor` where every part beside it is hidden.
@@ -400,13 +409,13 @@ Outlines draw a crisp line around the meshes that `setOutlined(true)` marks:
 - The 8-bit path draws the same line as the HDR path.
 - While nothing is outlined, the mask pass and the mask are off, so turning outlines on costs nothing until a mesh is outlined.
 
-### Cost
+### What outlines cost
 
 Outlines draw the outlined meshes twice into the mask. The mask takes 4 bytes per sample of the render size, and a resolved copy with MSAA. The final pass then reads the mask once at each pixel, and 8 more times outside the outlined meshes. No other pass runs, apart from a culling pass for the outlined meshes on WebGPU. The scene's depth stays in memory after the scene's render pass, where it could be thrown away before. On a phone's GPU, which keeps the depth on chip, that costs a write of the depth to memory.
 
 ## Color grading and the vignette
 
-A color grading table, from a `.cube` or a `.3dl` file through `assets.loadLut` or from numbers through `assets.lutFromData`, maps each display color to a graded color. The vignette darkens the picture toward its edges. [The post-processing API](../api/post.md#color-grading) lists their settings.
+A color grading table, from a `.cube` or a `.3dl` file through `assets.loadLut` or from numbers through `assets.lutFromData`, maps each display color to a graded color. The vignette darkens the picture toward its edges. The [`grading.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/grading.rs) module bakes the grading table, and the final pass applies both. [The post-processing API](../api/post.md#color-grading) lists their settings.
 
 - The vignette multiplies HDR color before the tone mapping, as Filament, Unity's URP, Bevy and Babylon.js do. Bright corners then darken as dark corners do, and never turn gray.
 - The grading controls work on display color, after the tone mapping, as most grading tools do. A `.cube` or `.3dl` table works there too: grading tools make tables for display color, so they look as their authors made them.
@@ -419,7 +428,7 @@ A color grading table, from a `.cube` or a `.3dl` file through `assets.loadLut` 
 
 ## Sharpening
 
-Sharpening makes edges and fine detail crisper, as a lens that is stopped down does. `post.set({ sharpen: 0.5 })` turns it on with half its strength, and it is off by default. [The post-processing API](../api/post.md#sharpening) lists its setting.
+Sharpening makes edges and fine detail crisper, as a lens that is stopped down does. `post.set({ sharpen: 0.5 })` turns it on with half its strength, and it is off by default. The [`final_pass.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/final_pass.rs) module records the pass, and [`final.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/final.wgsl) sharpens the display color. [The post-processing API](../api/post.md#sharpening) lists its setting.
 
 ![A small patch of fine detail before and after sharpening, enlarged.](../images/concepts/post-processing/sharpen.webp)
 
@@ -433,34 +442,12 @@ Sharpening, enlarged 4 times.
 
 ## Dithering
 
-An 8-bit canvas holds 256 steps of each color, and a smooth gradient between two close colors shows as bands. The final pass adds noise of up to one step to each pixel, so the bands break up into fine grain. This is dithering. It runs last, after the table and the vignette.
+An 8-bit canvas holds 256 steps of each color, and a smooth gradient between two close colors shows as bands. The final pass adds noise of up to one step to each pixel, so the bands break up into fine grain. This is dithering. It runs last, after the table and the vignette. [`final.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/final.wgsl) holds the noise.
 
 - The noise has the shape of a triangle: values near 0 come most often. Its strength is then the same at every brightness. Noise of even spread still shows bands at some brightness levels, as Mikkel Gjoel showed in "Banding in Games" (2016). Filament and Unity's URP dither with triangle noise too.
 - The noise is the same in every frame, so a still picture does not shimmer.
 - The dither comes after every other step, so no later step shrinks it. In the dark corners of a vignette, where bands show first, it keeps its full step.
 - On the 8-bit path the scene's shaders dither as they draw. The final pass then dithers again only where it changes the color, with a table.
-
-## Temporal anti-aliasing
-
-The still-camera accumulation smooths a view that rests. A moving camera gets no such help, so fine detail can shimmer as the camera turns. Temporal anti-aliasing reprojects the frame before with the camera's motion and each surface's own motion, then blends it into a history. The resolve clamps that history to the colors around each pixel, and drops it where a surface uncovers. `post.set({ taa: {} })` turns it on, and `taa: false` turns it off.
-
-```ts
-post.set({ taa: { feedback: 0.9 } });
-```
-
-- It is off by default, and no quality preset turns it on. It suits a moving camera, which the still-camera accumulation cannot help.
-- It draws only with HDR color. On WebGL2 it also needs the motion target, which needs 32-bit float render targets and two-channel 16-bit float targets. Without them it stays off, with no warning.
-- Its offsets come from the frame number, not the clock, so a replay, a held frame and a capture draw the same picture on every run.
-- It turns the still-camera accumulation off while it runs. A debug view also turns it off.
-- It trades sharpness for calm. Thin geometry that moves can smear, and a fast camera turn leaves a short trail. A lower `feedback` shortens the trail and smooths less.
-- It spends GPU time on an opaque-only copy, a full-screen resolve and a copy into the history each frame. The phone path, `phone: true`, reads one depth sample and four history taps.
-
-<details>
-<summary>Technical details: what TAA adds</summary>
-
-Each frame it adds three passes. The first copies the scene color after the opaque pass. The second resolves the blend into its own target. The third copies the resolve into the history that the next frame reads. It keeps four `rgba16float` targets of the render size: the opaque-only copy, the resolve's target and two histories. The motion pass adds an `rg16float` target, and a culling pass on WebGPU.
-
-</details>
 
 ## Still-camera accumulation
 
@@ -471,13 +458,37 @@ A still view goes through these steps:
 3. The thread that draws then takes frames without drawing them, so the GPU rests, and the canvas keeps the sharp picture.
 4. The first frame that changes draws at once, as a moving view does, and the blending starts again.
 
-The engine finds a still view by comparing each frame's draw commands and uploaded values with those of the frame two frames before. It leaves out only the values that change on their own in every frame: the clock, the sub-pixel offset and the blend's weight. Anything else that changes counts as a change, so the picture never freezes while something moves. The sketch keeps running while the view rests, so `onUpdate` sees input and time as before.
+The engine finds a still view by comparing each frame's draw commands and uploaded values with those of the frame two frames before. It leaves out only the values that change on their own in every frame: the clock, the sub-pixel offset and the blend's weight. Anything else that changes counts as a change, so the picture never freezes while something moves. The sketch keeps running while the view rests, so `onUpdate` sees input and time as before. The [`still.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/still.rs) module decides when a view rests, and [`accumulate.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/accumulate.rs) blends the history.
 
 - While the view blends, the final pass skips FXAA: the blended frames smooth the edges instead. With MSAA, each blended frame keeps its 4 samples.
 - Meshes and sprites move by the sub-pixel offset. Lines, points and particles draw without it.
 - Some views never blend. Their picture can change on the GPU alone, or with the clock alone, or the blend would mix what it cannot average. Those views draw every frame as before. Views with bloom, outlines, automatic exposure, screen-space reflections, temporal anti-aliasing, volumetric fog, particles or custom effects never blend. Nor do views with custom materials, a material with `toneMapped: false` on the HDR path, the physical sky or sharpening. A canvas that keeps its alpha, and the 8-bit color path, never blend either.
 - The history is one 16-bit target the size of the canvas: 8 bytes per pixel, about 17 MB at 1920 × 1080.
 - Hold mode, and so the image tests, draws without it. The option `createEngine({ still: false })` and the page switch `?still-camera=off` turn it off.
+
+## Temporal anti-aliasing
+
+The still-camera accumulation smooths a view that rests. A moving camera gets no such help, so fine detail can shimmer as the camera turns. Temporal anti-aliasing reprojects the frame before with the camera's motion and each surface's own motion, then blends it into a history. The resolve clamps that history to the colors around each pixel, and drops it where a surface uncovers. `post.set({ taa: {} })` turns it on, and `taa: false` turns it off. The [`taa.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/taa.rs) module draws the resolve, [`taa.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/taa.wgsl) blends it, and [`motion.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/motion.rs) writes the vectors it reads.
+
+```ts
+post.set({ taa: { feedback: 0.9 } });
+```
+
+- It is off by default, and no quality preset turns it on. At rest, the still-camera accumulation and MSAA draw the sharper, cleaner picture. It suits a moving camera, which the still-camera accumulation cannot help. The engine's test also measured it noisier on thin lines, smearing grass that moves by itself, and softer than the presets.
+- It draws only with HDR color. On WebGL2 it also needs the motion target, which needs 32-bit float render targets and two-channel 16-bit float targets. Without them it stays off, with no warning. Some WebGL2 devices cannot draw the motion target, so temporal anti-aliasing stays off there.
+- Its offsets come from the frame number, not the clock, so a replay, a held frame and a capture draw the same picture on every run.
+- It turns the still-camera accumulation off while it runs. A debug view also turns it off.
+- It trades sharpness for calm. Thin geometry that moves can smear, and a fast camera turn leaves a short trail. A lower `feedback` shortens the trail and smooths less.
+- It spends GPU time on an opaque-only copy, a full-screen resolve and a copy into the history each frame. The phone path, `phone: true`, reads one depth sample and four history taps. Its test measured 1.4 to 2.0 ms on WebGPU in its thin scene, and 5.1 to 5.8 ms at WebGL2's Medium.
+
+<details>
+<summary>Technical details: TAA on each GPU path</summary>
+
+Each frame it adds three passes. The first copies the scene color after the opaque pass. The second resolves the blend into its own target. The third copies the resolve into the history that the next frame reads. It keeps four `rgba16float` targets of the render size: the opaque-only copy, the resolve's target and two histories. The motion pass adds an `rg16float` target, and a culling pass on WebGPU.
+
+On WebGPU the resolve reads the motion target with MSAA. On WebGL2 it reads a copy of one depth sample. Where a device cannot draw the motion target, temporal anti-aliasing stays off.
+
+</details>
 
 ## Effects on devices without HDR color
 
