@@ -6,7 +6,7 @@ Summary: The temporal resolve does not ship on any preset. It adds noise to stil
 
 ## Question
 
-[D-129](D-129-temporal-anti-aliasing.md) refused temporal anti-aliasing for 1.0. It cut the shimmer of the Creek's far grass by 92%. It also drew the scene at 0.55 to 0.75 of a 64-sample reference's sharpness. It smeared swaying grass and water two to three times as much as MSAA, and made thin lines crawl with a still camera. Its first requirement for another attempt was per-object motion vectors. M2-EX25 built them, and M2-F11 built still-camera accumulation. With them on main, M3-A11 asks whether a temporal resolve now ships for 0.1.0. It also asks whether TAA, the many-lights prototype that needs its noise cleaned up, and the temporal upscaler that keeps MSAA ship with it.
+[D-129](D-129-temporal-anti-aliasing.md) refused temporal anti-aliasing as a preset for 1.0. It cut the shimmer of the Creek's far grass by 92%. It also drew the scene at 0.55 to 0.75 of a 64-sample reference's sharpness. It smeared swaying grass and water two to three times as much as MSAA, and made thin lines crawl with a still camera. Its first requirement for another attempt was per-object motion vectors. M2-EX25 built them, and M2-F11 built still-camera accumulation. With them on main, M3-A11 asks whether a temporal resolve now ships for 0.1.0. It also asks whether TAA, the many-lights prototype that needs its noise cleaned up, and the temporal upscaler that keeps MSAA ship with it.
 
 ## Rule
 
@@ -17,7 +17,7 @@ The resolve ships only if it passes on the engine's real paths and beats what th
 - **The engine's own paths:** a captured frame holds the image the screen shows, so image tests, hold mode and a screenshot see it. A setting may turn on and off while the engine runs.
 - The engine's rules for a feature that ships: no allocation per frame, and nothing costs anything while it is off. Its shaders load on first use ([AGENTS.md](../../AGENTS.md#hard-rules)).
 
-A "no" drops TAA, M3-F3's shipping and M3-F10, as [D-179](D-179-technique-rulings.md) rules.
+A "no" keeps TAA out of the presets, and drops M3-F3's shipping and M3-F10, as [D-179](D-179-technique-rulings.md) rules.
 
 ## The prototype
 

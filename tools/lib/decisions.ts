@@ -101,10 +101,10 @@ export function recordList(records: readonly DecisionRecord[]): string {
 		.join('\n');
 }
 
-/** The user-facing pages: the docs, the README and each package's README. */
+/** The user-facing pages: the docs, the README, each package's README and the changelog. */
 export function userDocFiles(root: string): string[] {
 	const readmes = walkFiles(root, 'packages', (p) => /^packages\/[^/]+\/README\.md$/.test(p));
-	return [...docsFiles(root), 'README.md', ...readmes];
+	return [...docsFiles(root), 'README.md', 'CHANGELOG.md', ...readmes];
 }
 
 /**
