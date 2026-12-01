@@ -536,12 +536,15 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   water it replaced. Its four held pictures pass against the references already in the tree on
   WebGPU, compatibility mode and WebGL2, on a Mac and on SwiftShader, so no Creek reference moved.
 - The page and allocation gates ran in the browser against E4a's engine: the water page starts from
-  another origin under the strict policy, threaded and single-threaded, and the add-on's own code
-  allocates zero bytes a frame on all four presets. That is E4a's first user, end to end.
+  another origin under the strict policy, threaded and single-threaded. That is E4a's first user,
+  end to end. The allocation gate's later measurements found a residue at the call boundaries,
+  which the last two bullets below treat.
 - The add-on's cost gate has run at this head. `bun packages/cli/bin/null3d.js check-addon
   packages/water` passed the page, cost, allocation and size gates. Its cost per preset read 2.03,
   2.85, 2.56 and 2.85 ms of GPU time a frame. Its allocation read zero bytes a frame in the add-on's
-  own code at every preset. The machine stood at a load of about 30 to 44 through the run, so the
+  own code at that run. Later measurements of the same path found 58 to 135 bytes a frame, so that
+  reading was not steady; the audit's same-condition control at `51b4d1f3f` read 74, 77, 63 and 75
+  bytes a frame. The machine stood at a load of about 30 to 44 through the run, so the
   cost figures are notes until a quiet run. The transform's own cost is treated above, with the
   WebGPU quiet window and the older path's closed one.
 - The ocean's simulation costs 2.850 ms a frame on WebGL2. That is the least of three batches of an
@@ -564,7 +567,18 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   place of 20 s, the gate still read 58 to 79, so what is left is not warm-up. It is the numbers
   that the view passes to the water's `surfaceHeight` and `currentAt`, the camera's place, and the
   heights they return: a fraction that crosses a call the browser does not inline becomes an object,
-  in optimized code too. Taking the place as a list would change the public API, so it stays.
+  in optimized code too. The audit's same-condition control at `51b4d1f3f` read 74, 77, 63 and 75
+  bytes a frame at Low through Ultra, inside that band. With the browser's inliners off, the same
+  gate read 166, 161, 153 and 172 bytes and moved the places to the functions that return
+  fractions, so the allocation is the boxes and not the sampling.
+- **The list path.** The frame's view passes the place, the time and the wave settings in lists, and
+  takes the height and the current in a list: `water.sampleAt(place, out)`, with the body and
+  junction queries behind it in list forms, and an `update(air, caustics)` that reads the sketch's
+  time from its context. `waveHeight`, `surfaceHeight` and `currentAt` stay for callers that pass
+  numbers, and write through the list forms. At the fix's head the gate read zero bytes a frame at
+  every preset on Chrome 156. `tests/image/water-frame-alloc.spec.ts` runs the frame path in a loop
+  with the engine paused and finds no allocation in the add-on's own code; on the code before the
+  fix it found 109 bytes an iteration in five places.
 - The demo's tour is one loop of shots through the route of `examples/lib/cinematic.ts`, as a
   function of the time. It drifts down the river along the bank and dives under the lake for about
   24 s. It then rises, turns to face back over the scene, and circles the valley back to its first
