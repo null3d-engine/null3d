@@ -55,15 +55,106 @@ In hold mode, a replay and a recording, the engine loads the module only after i
 
 ## The setup function
 
-The engine calls `setup` once, with the context, before the first frame. `setup` returns the callbacks, or nothing when the sketch needs no frame callback. It can also be `async` and return them through a promise, for example to await data first. The first frame waits for the promise, and `createEngine` resolves only after it.
+The engine calls `setup` once, with the context, before the first frame. `setup` returns the callbacks, or nothing when the sketch needs no frame callback. It can also be `async` and return them through a promise, for example to await data first. The first frame waits for the promise, and `createEngine` resolves only after it. [define-sketch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/define-sketch.ts) holds the setup's type and the context.
 
 The setup reads the page's start data as `ctx.data`. It holds what the page knows before the scene starts, such as the section that its address names. With `defineSketch<Data>(setup)`, its type is `Data | undefined`. It is `undefined` when the page passes no `sketchData`. [Start data](page.md#start-data) shows both sides.
 
 An error that `setup` throws ends the start: `createEngine` rejects with it. An engine error keeps its code, such as [E1204](../errors/E1204.md) for a color the engine cannot read. Any other error arrives as [E1405](../errors/E1405.md), with its message, in every build.
 
+## The callbacks
+
+Each frame runs the callbacks in this order, and each callback is optional. [runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts) runs the order, and [define-sketch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/define-sketch.ts) holds the callbacks' types:
+
+| Callback | When it runs | Use it for |
+| --- | --- | --- |
+| `onFixedUpdate(step)` | Once for each fixed step that falls due, so 0 or more times per frame, before `onUpdate` | Simulation that must step the same at any frame rate, such as physics |
+| `onUpdate(dt)` | Once per frame, before the engine updates transforms | Input, movement and game logic |
+| `onLateUpdate(dt)` | Once per frame, after the engine updates transforms and before it culls and draws | Cameras that follow objects, and other code that needs the frame's world positions |
+
+`step` is the length of a fixed step in seconds, 1/60 at the default rate. `dt` is the frame's step in seconds, the same value as `time.dt`. It is 0 in the first frame and after a pause, and it is never longer than a quarter second. [Time](time.md) gives the details.
+
+`onDestroy()` runs once when the engine stops, on the sketch's thread, before its workers stop. It also runs when the page swaps the scene with `engine.swapScene`. Remove the timers, event listeners and message handlers that the sketch added outside the engine there. After it, every call to the engine fails with [E1420](../errors/E1420.md).
+
+## When changes show
+
+Setters take effect at once. Changes that `onFixedUpdate` and `onUpdate` make show in the frame that the engine draws next. Creating, destroying and reparenting objects take effect when the engine processes the frame, after `onUpdate` returns ([Scene](scene.md#when-changes-take-effect)).
+
+In `onLateUpdate`, world positions already hold the frame's changes, so `getWorldPosition` gives the place where the frame draws an object. Setters that `onLateUpdate` calls also show in the same frame. Before it culls and draws, the engine updates the objects that they move and the objects below them. A camera that follows an object there does not lag a frame behind it.
+
+The engine runs this second update only for a sketch with `onLateUpdate`, and then only for the objects that it moved and the objects below them. Structural changes that `onLateUpdate` makes, such as creating an object, take effect in the next frame.
+
+## The context
+
+The context's type is in [define-sketch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/define-sketch.ts).
+
+| Field | What it holds |
+| --- | --- |
+| `data` | The page's start data, or `undefined` when it passes none: [Start data](page.md#start-data) |
+| `scene` | Objects, cameras, lights, instance batches and the background: [Scene](scene.md) |
+| `geometry` | Mesh generators, such as `geometry.box` and `geometry.sphere`: [Geometry](geometry.md) |
+| `materials` | Material factories: [Materials](materials.md) |
+| `textures` | Textures from decoded images and from data: [Textures](textures.md) |
+| `assets` | Downloads of textures, JSON and binary files, with preloads and progress: [Assets](assets.md) |
+| `input` | Pointer, touch, keyboard and gamepad input, and action maps: [Input](input.md) |
+| `post` | Post-processing: tone mapping, exposure, bloom, ambient occlusion, reflections and custom effects: [Post-processing API](post.md) |
+| `render` | The sketch's own render passes, such as a camera that draws into a texture: [Render graph API](render.md) |
+| `quality` | The quality preset that the engine runs, and its settings: [Quality API](quality.md) |
+| `time` | Sketch time in seconds, the frame's step and the frame number: [Time](time.md) |
+| `engine` | The canvas's size, and what the device can do: [The engine field](#the-engine-field) |
+| `preferences` | What the user's system asks of every page, such as less motion: [Accessibility](../guides/accessibility.md) |
+| `page` | Messages to and from the page: [Messages between sketch and page](page.md) |
+| `ui` | HTML labels that follow scene objects: [Labels that follow objects](ui.md) |
+| `debug` | Lines, boxes, spheres, axes, grids, frustums and lights, drawn for one frame in development builds: [Debug drawing and stats](debug.md) |
+
+## The engine field
+
+The field's type is in [define-sketch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/define-sketch.ts).
+
+`engine.viewport` holds the canvas's size in CSS pixels, as `width` and `height`. Its `pixelRatio` gives the device pixels per CSS pixel that the engine draws with. That is the display's ratio, capped by the `maxPixelRatio` setting of [`ctx.quality`](quality.md). It is lower on a canvas too large for the GPU's largest texture at that ratio.
+
+The engine reads the size at the start of each frame, so it stays the same throughout a frame. The object changes in place, so read its fields when you need them.
+
+`engine.capabilities` holds the values of `engine.capabilities` on the page: the GPU path, its optional features and limits, the depth mode, and the most objects the device draws. [Page API: createEngine](engine.md#what-the-engine-reports) describes them. Check a capability before you use an optional feature, and never check GPU or browser names.
+
+`engine.held` is true when the engine steps the sketch itself, as hold mode and a replay do. It is false when the sketch runs live. Unlike `time.held`, it is true for the whole session, the setup included, and in a replay too.
+
+A sketch that returns before its scene is complete waits for it when this is true. A held frame or a replay then shows the finished scene. A live page starts the work without awaiting it, and the result appears as it lands.
+
+`engine.firstFrame` is a promise that resolves once the GPU has finished the engine's first frame, as `engine.firstFrame` does on the page. Unlike the page's promise, it never resolves when the engine stops first. Start the downloads that the first frame does not need when it resolves; they then leave the network to the first frame's own files, such as its shaders. Never await the promise in the setup, because the first frame waits for the setup. The [Creek showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek) waits for it before it loads its models on a live page.
+
+<details>
+<summary>Technical details: firstFrame in hold mode and replays</summary>
+
+A frame number is no such signal: the thread that draws can still be drawing the first frame while the sketch runs the second. In hold mode and a replay, the promise resolves once the engine has stepped the sketch to its last frame. No frame follows that one, so the work that it starts never changes what those modes show.
+
+</details>
+
+```ts
+export default defineSketch(({ scene, engine }) => {
+  // A portrait screen gets a wider view, so the scene still fits across it.
+  const portrait = engine.viewport.height > engine.viewport.width;
+  const camera = scene.createPerspectiveCamera({ fov: portrait ? 75 : 50, position: [0, 2, 6] });
+  scene.setActiveCamera(camera);
+});
+```
+
+A scene that adds far scenery after the first frame starts its download then, and in hold mode loads it in the setup:
+
+```ts
+// sketch.ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(async ({ assets, engine, scene }) => {
+  const addForest = async () => scene.instantiate(await assets.loadGltf('models/forest.glb'));
+  // Build the first view here.
+  if (engine.held) await addForest(); // a held frame shows the finished scene
+  else void engine.firstFrame.then(addForest).catch((error) => console.error(error)); // the forest appears as it lands
+});
+```
+
 ## Options
 
-`defineSketch` takes options after the setup function. They set the fixed steps, which [Time](time.md#fixed-steps) explains, the files that the setup loads, and where the cache keeps derived data.
+`defineSketch` takes options after the setup function. They set the fixed steps, which [Time](time.md#fixed-steps) explains, the files that the setup loads, and where the cache keeps derived data. The time options are in [clock.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/clock.ts).
 
 | Option | Default | What it sets |
 | --- | --- | --- |
@@ -109,7 +200,7 @@ A live start begins the downloads as soon as the module has loaded. That is ofte
 - Hold mode, a replay and a recording download each file at its load, as without the list, so their runs stay the same.
 - `assets.onProgress` counts the listed files, also the bytes that arrived before the setup added the handler.
 
-An entry that is not a file's address, such as an empty string, fails the start with [E1214](../errors/E1214.md). A listed file that does not download fails the load that takes it with [E1411](../errors/E1411.md).
+An entry that is not a file's address, such as an empty string, fails the start with [E1214](../errors/E1214.md). A listed file that does not download fails the load that takes it with [E1411](../errors/E1411.md). [runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts) reads the list, and [downloads.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/downloads.ts) keeps its files.
 
 ### Loads one after another
 
@@ -123,93 +214,6 @@ When the second file's address comes from the first file, as a level file names 
 An environment that the engine makes with no file counts as an earlier load too. A load that starts only after `assets.builtinEnvironment` or `assets.skyEnvironment` has finished could have started beside it. The engine watches only the loads of a live setup, not a model's own files and not loads after the first frame. A production build has no warning.
 
 </details>
-
-## The context
-
-| Field | What it holds |
-| --- | --- |
-| `data` | The page's start data, or `undefined` when it passes none: [Start data](page.md#start-data) |
-| `scene` | Objects, cameras, lights, instance batches and the background: [Scene](scene.md) |
-| `geometry` | Mesh generators, such as `geometry.box` and `geometry.sphere` |
-| `materials` | Material factories: [Materials](materials.md) |
-| `textures` | Textures from decoded images and from data: [Textures](textures.md) |
-| `assets` | Downloads of textures, JSON and binary files, with preloads and progress: [Assets](assets.md) |
-| `input` | Pointer, touch, keyboard and gamepad input, and action maps: [Input](input.md) |
-| `post` | Post-processing: tone mapping, exposure, bloom, ambient occlusion, reflections and custom effects: [Post-processing API](post.md) |
-| `render` | The sketch's own render passes, such as a camera that draws into a texture: [Render graph API](render.md) |
-| `quality` | The quality preset that the engine runs, and its settings: [Quality API](quality.md) |
-| `time` | Sketch time in seconds, the frame's step and the frame number: [Time](time.md) |
-| `engine` | The canvas's size, and what the device can do: [The engine field](#the-engine-field) |
-| `preferences` | What the user's system asks of every page, such as less motion: [Accessibility](../guides/accessibility.md) |
-| `page` | Messages to and from the page: [Messages between sketch and page](page.md) |
-| `ui` | HTML labels that follow scene objects: [Labels that follow objects](ui.md) |
-| `debug` | Lines, boxes, spheres, axes, grids, frustums and lights, drawn for one frame in development builds: [Debug drawing and stats](debug.md) |
-
-## The engine field
-
-`engine.viewport` holds the canvas's size in CSS pixels, as `width` and `height`. Its `pixelRatio` gives the device pixels per CSS pixel that the engine draws with. That is the display's ratio, capped by the `maxPixelRatio` setting of [`ctx.quality`](quality.md). It is lower on a canvas too large for the GPU's largest texture at that ratio.
-
-The engine reads the size at the start of each frame, so it stays the same throughout a frame. The object changes in place, so read its fields when you need them.
-
-`engine.capabilities` holds the values of `engine.capabilities` on the page: the GPU path, its optional features and limits, the depth mode, and the most objects the device draws. [Page API: createEngine](engine.md#what-the-engine-reports) describes them. Check a capability before you use an optional feature, and never check GPU or browser names.
-
-`engine.held` is true when the engine steps the sketch itself, as hold mode and a replay do. It is false when the sketch runs live. Unlike `time.held`, it is true for the whole session, the setup included, and in a replay too.
-
-A sketch that returns before its scene is complete waits for it when this is true. A held frame or a replay then shows the finished scene. A live page starts the work without awaiting it, and the result appears as it lands.
-
-`engine.firstFrame` is a promise that resolves once the GPU has finished the engine's first frame, as `engine.firstFrame` does on the page. Unlike the page's promise, it never resolves when the engine stops first. Start the downloads that the first frame does not need when it resolves; they then leave the network to the first frame's own files, such as its shaders. Never await the promise in the setup, because the first frame waits for the setup. The [Creek showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek) waits for it before it loads its models on a live page.
-
-<details>
-<summary>Technical details: firstFrame in hold mode and replays</summary>
-
-A frame number is no such signal: the thread that draws can still be drawing the first frame while the sketch runs the second. In hold mode and a replay, the promise resolves once the engine has stepped the sketch to its last frame. No frame follows that one, so the work that it starts never changes what those modes show.
-
-</details>
-
-```ts
-export default defineSketch(({ scene, engine }) => {
-  // A portrait screen gets a wider view, so the scene still fits across it.
-  const portrait = engine.viewport.height > engine.viewport.width;
-  const camera = scene.createPerspectiveCamera({ fov: portrait ? 75 : 50, position: [0, 2, 6] });
-  scene.setActiveCamera(camera);
-});
-```
-
-A scene that adds far scenery after the first frame starts its download then, and in hold mode loads it in the setup:
-
-```ts
-// sketch.ts
-import { defineSketch } from '@null3d/engine';
-
-export default defineSketch(async ({ assets, engine, scene }) => {
-  const addForest = async () => scene.instantiate(await assets.loadGltf('models/forest.glb'));
-  // Build the first view here.
-  if (engine.held) await addForest(); // a held frame shows the finished scene
-  else void engine.firstFrame.then(addForest).catch((error) => console.error(error)); // the forest appears as it lands
-});
-```
-
-## The callbacks
-
-Each frame runs the callbacks in this order, and each callback is optional:
-
-| Callback | When it runs | Use it for |
-| --- | --- | --- |
-| `onFixedUpdate(step)` | Once for each fixed step that falls due, so 0 or more times per frame, before `onUpdate` | Simulation that must step the same at any frame rate, such as physics |
-| `onUpdate(dt)` | Once per frame, before the engine updates transforms | Input, movement and game logic |
-| `onLateUpdate(dt)` | Once per frame, after the engine updates transforms and before it culls and draws | Cameras that follow objects, and other code that needs the frame's world positions |
-
-`step` is the length of a fixed step in seconds, 1/60 at the default rate. `dt` is the frame's step in seconds, the same value as `time.dt`. It is 0 in the first frame and after a pause, and it is never longer than a quarter second. [Time](time.md) gives the details.
-
-`onDestroy()` runs once when the engine stops, on the sketch's thread, before its workers stop. It also runs when the page swaps the scene with `engine.swapScene`. Remove the timers, event listeners and message handlers that the sketch added outside the engine there. After it, every call to the engine fails with [E1420](../errors/E1420.md).
-
-## When changes show
-
-Setters take effect at once. Changes that `onFixedUpdate` and `onUpdate` make show in the frame that the engine draws next. Creating, destroying and reparenting objects take effect when the engine processes the frame, after `onUpdate` returns ([Scene](scene.md#when-changes-take-effect)).
-
-In `onLateUpdate`, world positions already hold the frame's changes, so `getWorldPosition` gives the place where the frame draws an object. Setters that `onLateUpdate` calls also show in the same frame. Before it culls and draws, the engine updates the objects that they move and the objects below them. A camera that follows an object there does not lag a frame behind it.
-
-The engine runs this second update only for a sketch with `onLateUpdate`, and then only for the objects that it moved and the objects below them. Structural changes that `onLateUpdate` makes, such as creating an object, take effect in the next frame.
 
 ## Example: a camera that follows a moving object
 

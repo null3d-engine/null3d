@@ -15,6 +15,8 @@ By default the sketch runs in a worker, and the page runs on the browser's main 
 
 A message has a name, such as `'color'`, and data, which is optional. A handler gets both. The third argument, `transfer`, is also optional. `page.onMessage` and `engine.onSketchMessage` return a function that removes the handler.
 
+The page's calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts), the sketch's in [define-sketch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/define-sketch.ts), and the worker's message queue in [runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts).
+
 A message can reach the sketch only after its setup has run. To give the setup a state that the page knows at the start, pass it as [start data](#start-data).
 
 ## Example: a color picker on the page
@@ -118,6 +120,8 @@ export default defineSketch<StartData>(({ data, scene }) => {
 
 The data must be plain JSON data: objects, arrays, strings, finite numbers, booleans and `null`. Its JSON text may take up to 64 KiB. Any other value, such as a `Date`, a `Map` or a typed array, fails the start with [E1213](../errors/E1213.md), which names where the value sits. A property whose value is `undefined` is left out, as JSON leaves it out. Load larger data in the sketch as a file, with [`ctx.assets`](assets.md).
 
+The limit keeps the start message small: the sketch parses the JSON text once into its own copy, and a recording keeps the text, so a replay's setup reads the recorded data. [sketch-data.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/sketch-data.ts) holds the check.
+
 The sketch gets its own copy of the data on every thread, also when it runs on the page's thread. A change to the copy reaches neither the page nor a recording. A [recording](../guides/testing.md#record-a-session-that-went-wrong) keeps the data, and its replay gives the sketch the recorded data, not the data of the page that plays it.
 
 ## A sketch on the page's thread
@@ -142,9 +146,13 @@ bunx @null3d/cli shot --page "/?stop=city"
 
 ## Related pages
 
-- [Page API: createEngine](engine.md): the `onSketchMessage` option and the full signatures of `postToSketch` and `onSketchMessage`.
+- [Page API: createEngine](engine.md): the `onSketchMessage` option, and `postToSketch` and `onSketchMessage` in use.
 - [Sketch API: defineSketch and the context](sketch.md): the `page` object in the sketch's context.
 - [Architecture: threads and the frame](../concepts/architecture.md): which thread runs what.
 - [3D scenes on content pages](../guides/content-pages.md): messages that drive a camera from the scroll position.
-- [Messages between page and sketch](https://github.com/null3d-engine/null3d/tree/main/examples/gizmos): the page's buttons send a message, and the sketch acts on it.
+- [Messages between page and sketch](https://github.com/null3d-engine/null3d/tree/main/examples/gizmos): the sketch acts on a message. The demos' shared [runner](https://github.com/null3d-engine/null3d/blob/main/examples/lib/run.ts) sends it from the page's buttons.
 - [What a message can carry](https://github.com/null3d-engine/null3d/tree/main/examples/replay): the replay page sends a typed array to the sketch each frame.
+
+## API reference
+
+[The engine reference](reference/engine.md#engine) lists `postToSketch`, `onSketchMessage` and the `onSketchMessage` option. [The sketch reference](reference/sketch.md) lists the sketch's `page` field.
