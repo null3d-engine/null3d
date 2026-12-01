@@ -621,9 +621,9 @@ Some states arrive only after the page has drawn for a while. An idle camera can
 
 Give such a page a longer `--live-ms`, and a longer `--max-ms`, so the recorder is still drawing when the state arrives.
 
-A state that waits for a visitor's action needs a person or a test. Play it with `--manual`, or drive it from a browser test, as [Record by hand](#record-by-hand) and [Record from your browser tests](#record-from-your-browser-tests) show. A project can also give the recorder its own steps with `--steps <file>`: a module whose function of `{ page, log, path }` drives the page, so the same steps record and verify its states.
+A state that waits for a visitor's action needs a person or a test. Play it with `--manual`, or drive it from a browser test, as [Record by hand](#record-by-hand) and [Record from your browser tests](#record-from-your-browser-tests) show. A project can also give the recorder its own steps with `--steps <file>`. Such a module's function of `{ page, log, path }` drives the page, so the same steps record and verify its states.
 
-A page that builds more of its scene as the visitor scrolls needs `--scroll`. The recorder then scrolls each live page down to its end, one window's height at a time. After each step, it waits until the page has asked for nothing for half a second. `--scroll-dwell <ms>` also rests each step for a state that arrives with time.
+A page that builds more of its scene as the visitor scrolls needs `--scroll`. The recorder then scrolls each live page down to its end, one window's height at a time. After each step, it waits until the page has asked for nothing for half a second. The option `--scroll-dwell <ms>` also rests each step for a state that arrives with time.
 
 So each stage that a scroll reveals has loaded its shaders, and its pipelines have asked for their words.
 
