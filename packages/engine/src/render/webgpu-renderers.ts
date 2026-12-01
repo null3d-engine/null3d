@@ -24,7 +24,7 @@ import {
 	type RendererOptions,
 	type Tier,
 } from './renderer';
-import { FrameReplay, recordCounts } from './scene-renderer';
+import { FrameReplay, figuresUncounted, recordCounts } from './scene-renderer';
 
 /**
  * The renderer on a WebGPU device: the scene's renderer for a thread that draws a scene with
@@ -258,8 +258,10 @@ class WebGPUSceneRenderer implements Renderer {
 		this.completions?.afterSubmit(input.frame);
 		record.addPhase(Phase.Replay, performance.now() - start);
 		const culled = backend.culled;
-		// Until the culled draws' counts come back, the frame's figures leave its counts out.
-		const uncounted = figures && !culled?.known;
+		// A frame that culls on the CPU draws each group of objects directly, with the count that it
+		// found, so it knows its figures at once. Only a frame whose draws the GPU culls leaves them
+		// out, and only until their counts come back.
+		const uncounted = figuresUncounted(figures, backend.culledDrawn, culled?.known ?? false);
 		if (culled?.known) {
 			backend.counts.triangles += culled.triangles;
 			backend.counts.instances += culled.instances;

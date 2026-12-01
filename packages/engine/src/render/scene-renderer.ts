@@ -65,6 +65,20 @@ interface SceneBackend {
 }
 
 /**
+ * Whether a frame's record leaves its triangles and objects out: the page samples, the GPU culls
+ * the frame's draws, and their counts have not come back from the GPU yet. A path that culls on the
+ * CPU draws each group of objects directly, with the count that it found, so its frames know their
+ * figures at once even though no readback will ever come.
+ */
+export function figuresUncounted(
+	sampling: boolean,
+	gpuCulls: boolean,
+	countsKnown: boolean,
+): boolean {
+	return sampling && gpuCulls && !countsKnown;
+}
+
+/**
  * Adds what the backend did since its last reset to a frame's record, then resets its counts. While
  * the page reads the frame figures, it also publishes the GPU memory that the backend holds.
  */

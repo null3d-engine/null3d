@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { JoinedBuilds } from '../gpu/effect-join';
 import { GpuMemory } from '../gpu/memory';
 import { controlViews, createControlBuffer, Slot } from '../shared/control';
-import { BUILD_WAIT_LIMIT_MS, FrameReplay } from './scene-renderer';
+import { BUILD_WAIT_LIMIT_MS, FrameReplay, figuresUncounted } from './scene-renderer';
 
 /**
  * A backend whose pipelines build while `building` is true. Each list it prepares is seen with one
@@ -294,5 +294,19 @@ describe('FrameReplay', () => {
 		} finally {
 			performance.now = clock;
 		}
+	});
+});
+
+describe('figuresUncounted', () => {
+	it('leaves a frame’s counts out only while the GPU culls and no readback has come back', () => {
+		// A page that samples frames, whose GPU culls them: the first frames do not know the counts.
+		expect(figuresUncounted(true, true, false)).toBe(true);
+		expect(figuresUncounted(true, true, true)).toBe(false);
+		// A path that culls on the CPU counts each draw as it records it, so no readback is coming
+		// and the frame's counts are known at once.
+		expect(figuresUncounted(true, false, false)).toBe(false);
+		expect(figuresUncounted(true, false, true)).toBe(false);
+		// A page that reads no figures marks nothing.
+		expect(figuresUncounted(false, true, false)).toBe(false);
 	});
 });
