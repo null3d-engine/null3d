@@ -40,7 +40,7 @@ BrowserStack Automate, Chrome 152, the examples page's production build served t
 - The repeat visit does not hit Chrome's cache for the large scenes: their pipelines outgrow the 2 MB cache. Instances, whose 17 pipelines fit, builds four to five times faster on a repeat visit, through the same tunnel and certificate.
 - The builds wait for the setup. On the S25's repeat visit of skyway, the thread that draws had its renderer at 1.4 s. The first frame's first build started at 4.35 s, after the setup.
 - A pipeline whose shader file loads on first use waits for the file, which is asked for only when the first frame names the pipeline. On the S25, island's last pipeline waited 5 s for a file of builds that need two features, after three downloads one after another.
-- Island's ocean creates 17 compute pipelines in the middle of its list, after other commands. The backend built them with the blocking call inside the first frame's replay. On the S25, island's first frame finished 0.37 s after it was drawn, and 0.18 s with option E below (one load each). On the Mac it finished about 0.44 s after it was drawn either way, against 55 to 70 ms for the other showcase scenes. So other work of that frame holds it there.
+- Island's ocean creates 17 compute pipelines in the middle of its list, after other commands. The backend built them with the blocking call inside the first frame's replay. On the S25, island's first frame finished 0.37 s after it was drawn, and 0.18 s with option E below (one load each). On a Mac it finished about 0.44 s after it was drawn either way, against 55 to 70 ms for the other showcase scenes. So other work of that frame holds it there.
 
 ### The stored list on the S25
 
@@ -69,9 +69,9 @@ The same method, from the end of the setup to the first frame. The island's repe
 | Skyway, repeat 1 | 8.5 s | 12.0 s |
 | Skyway, repeat 2 | 13.1 s | 11.5 s |
 
-### The passes' shader files on the Mac
+### The passes' shader files on a Mac
 
-The examples page's production build ran cold, on the timing helper's phone profile, in Chrome for Testing on the MacBook Pro. That profile is a link of 150 ms round trip and 10 Mbit/s, with the page's processor four times slower. The time from the end of the setup until the GPU finished the first frame, the median of four loads in two rounds:
+The examples page's production build ran cold, on the timing helper's phone profile, in Chrome for Testing on a MacBook Pro. That profile is a link of 150 ms round trip and 10 Mbit/s, with the page's processor four times slower. The time from the end of the setup until the GPU finished the first frame, the median of four loads in two rounds:
 
 | Demo | Files asked for by the first frame | Files asked for by the first opaque material |
 | --- | --- | --- |

@@ -1,9 +1,9 @@
 // Pull request guard against stale real-GPU image references (AGENTS.md, "Commit gates"). CI draws
 // the image tests on SwiftShader only. A change that alters an image therefore fails CI until its
-// SwiftShader references are made again, but the references from the Mac's GPU, which other browsers
+// SwiftShader references are made again, but the references from a Mac's GPU, which other browsers
 // and devices compare with, can stay stale unseen. So a pull request that changes a test's SwiftShader
 // reference must change the same test's real-GPU reference too, or carry a `Mac-References:` trailer
-// that says why the real-GPU reference still holds, such as an image test run on the Mac's GPU that
+// that says why the real-GPU reference still holds, such as an image test run on a Mac's GPU that
 // passes with it. CI reads it through check-trailers.ts, over the whole pull request.
 import type { CommitWithFiles } from './check-gpu-ack';
 import { effectiveMessage, findAckValues, isBareAck } from './commit-ack';
@@ -43,5 +43,5 @@ export function macReferencesProblem(commits: readonly CommitWithFiles[]): strin
 		unmatched.length > shown.length ? ` and ${unmatched.length - shown.length} more` : '';
 	return values.length > 0
 		? `${MAC_REFERENCES_TRAILER} value "${values[0]}" gives no reason: say how you know the real-GPU references still hold`
-		: `the pull request changes SwiftShader references without the same tests' real-GPU references (${shown.join(', ')}${more}). Make them again on the Mac's GPU with bun run test:images -g <test> and bun run images:review --accept <test>, or, when the Mac's images still match, put a ${MAC_REFERENCES_TRAILER}: trailer on a commit that says so (.dev/image-tests.md).`;
+		: `the pull request changes SwiftShader references without the same tests' real-GPU references (${shown.join(', ')}${more}). Make them again on a Mac's GPU with bun run test:images -g <test> and bun run images:review --accept <test>, or, when a Mac's images still match, put a ${MAC_REFERENCES_TRAILER}: trailer on a commit that says so (.dev/image-tests.md).`;
 }

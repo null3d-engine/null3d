@@ -2,7 +2,7 @@
 
 Status: decided by the helper of M2-EX15, for the owner's review. Built: planar reflections are on main (`ea5cb60eb`). The owner ruled on the Medium preset's size; the review of the rest is pending. Task: M2-EX15.
 
-Summary: `render.addPass({ kind: 'reflection', writes, plane })` draws the camera's view mirrored across a plane into a texture. The plane is the projection's oblique near plane, so nothing below it shows and no shader pays for the clip. The reflection draws the scene's background and the point and spot lights that it sees. A custom material reads the texture with `null3d::reflection::reflection_uv`. It sets the surface's `reflection`, which the engine lights in place of the environment's reflection. The presets draw it at a quarter, half, half and the whole render size, from Low to Ultra. In S1 on the Mac's GPU, it added 0.63 ms per frame at half size and 0.73 ms at full size on WebGPU, and 0.35 and 0.24 ms on WebGL2.
+Summary: `render.addPass({ kind: 'reflection', writes, plane })` draws the camera's view mirrored across a plane into a texture. The plane is the projection's oblique near plane, so nothing below it shows and no shader pays for the clip. The reflection draws the scene's background and the point and spot lights that it sees. A custom material reads the texture with `null3d::reflection::reflection_uv`. It sets the surface's `reflection`, which the engine lights in place of the environment's reflection. The presets draw it at a quarter, half, half and the whole render size, from Low to Ultra. In S1 on a Mac's GPU, it added 0.63 ms per frame at half size and 0.73 ms at full size on WebGPU, and 0.35 and 0.24 ms on WebGL2.
 
 ## Question
 
@@ -85,7 +85,7 @@ The texture has the render size's share, and the engine makes it again when the 
 
 ## Data
 
-GPU time per frame, S1 with 100,000 boxes and the water under them (`?reflection=half` or `full`), the camera orbiting so the reflection sees most of the swarm. MacBook Pro M5 Max, Chrome, through `bun run bench:run -- --scenes s1 --pages null3d-webgpu,null3d-webgl2 --runs 3 --seconds 10`, with the Mac's load at about 6. Medians of 3 runs:
+GPU time per frame, S1 with 100,000 boxes and the water under them (`?reflection=half` or `full`), the camera orbiting so the reflection sees most of the swarm. MacBook Pro M5 Max, Chrome, through `bun run bench:run -- --scenes s1 --pages null3d-webgpu,null3d-webgl2 --runs 3 --seconds 10`, with a Mac's load at about 6. Medians of 3 runs:
 
 | Reflection | WebGPU GPU ms | Change | WebGL2 GPU ms | Change | Draw calls, WebGPU and WebGL2 | Busiest thread CPU ms, WebGPU and WebGL2 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -93,7 +93,7 @@ GPU time per frame, S1 with 100,000 boxes and the water under them (`?reflection
 | Half size | 2.76 | +0.63 | 3.75 | +0.35 | 5 and 7 | 1.67 and 1.87 |
 | Full size | 2.86 | +0.73 | 3.64 | +0.24 | 5 and 7 | 1.91 and 2.09 |
 
-The runs of one page spread by about 0.15 ms, so on WebGL2 half and full size cost the same within the noise. S1's boxes are small, so most of the reflection's cost is the second culling and the vertices of the boxes it sees, which do not shrink with its size. The reflection's pixels cost little on the Mac's GPU. Phones have far less fill rate, so the size matters more there: the cloud phone check below measures it.
+The runs of one page spread by about 0.15 ms, so on WebGL2 half and full size cost the same within the noise. S1's boxes are small, so most of the reflection's cost is the second culling and the vertices of the boxes it sees, which do not shrink with its size. The reflection's pixels cost little on a Mac's GPU. Phones have far less fill rate, so the size matters more there: the cloud phone check below measures it.
 
 The benchmark page passes only a fixed list of switches to its sketch, and `reflection` is on it. The draw calls show whether the switch reached the sketch: without the reflection they stay at 2 and 3.
 
@@ -118,17 +118,17 @@ Half size costs more than 2 ms on the S25: 8.9 ms against no reflection, and abo
 
 The water's shading cost on phones is a known item for the Creek scene. Its water covers much of the screen, as S1's does, so the shading, not the reflection, sets its cost there.
 
-Allocation, `bun run bench:allocation --reflection`, S1 with 100,000 boxes and the reflection under them, the camera orbiting, on the Mac (Chrome): every place within its budget on both paths. On WebGPU the sketch worker took 318 bytes per frame and the render worker 708. The replay took 335 bytes, 137 more than without the reflection. The browser returns an encoder object for each of the reflection's three passes, about 46 bytes each: its culling, its scene, and the copy that turns its image upright. The check allows 64 bytes per pass with `--reflection`, as it allows bloom's and the custom effects' passes. On WebGL2 the sketch worker took 403 bytes per frame and the render worker 150, within their budgets with no allowance.
+Allocation, `bun run bench:allocation --reflection`, S1 with 100,000 boxes and the reflection under them, the camera orbiting, on a Mac (Chrome): every place within its budget on both paths. On WebGPU the sketch worker took 318 bytes per frame and the render worker 708. The replay took 335 bytes, 137 more than without the reflection. The browser returns an encoder object for each of the reflection's three passes, about 46 bytes each: its culling, its scene, and the copy that turns its image upright. The check allows 64 bytes per pass with `--reflection`, as it allows bloom's and the custom effects' passes. On WebGL2 the sketch worker took 403 bytes per frame and the render worker 150, within their budgets with no allowance.
 
 Size, `bun run build:check-size` against the branch's base after Brotli: the page's start file grew 42 bytes, for the preset row, and the sketch worker's 99 bytes, for the reflection's branch of `render.addPass`. The render worker's shrank 20 bytes. So the pipelined start grew about 0.12 KB, to 137.9 KB. `render.addPass` returns the pass at once, so its code cannot load on first use. Two choices keep the growth small. The option lists that only development checks read live in those checks, which release builds leave out. One core call, `addPass`, adds both kinds of pass. Without them the start grows by 0.3 KB. The core's generated glue, which no start counts, grew 2.0 to 2.3% for that call's arguments and `setReflectionScale`. The WebAssembly files grew 0.5%.
 
 GPU check, `bun run bench:gpu-check` against the branch's base: not judged, as the branch changes the benchmark pages (the `reflection` switch). Every shader that S4 and S6 draw with is the same as the base's, byte for byte. The lit shaders of materials without a surface function must keep their text. A change as small as a value that becomes a variable moves S4 at High from 2.57 to 2.86 ms per frame. S4 draws no background, so its GPU work is the same. Three runs gave S4 at High +12.8%, +5.8% and +7.5%, and at Medium -6.0%, +0.2% and -2.4%. S6 moved by -2.3% to +3.9%. Each figure stays below the check's line of 25% and 0.3 ms, and the two presets move in opposite ways, so the runs show noise.
 
-Image tests: `reflection-mirror`, `reflection-water` and `reflection-quarter` on WebGPU, compatibility mode and WebGL2, with references on the Mac's GPU and on SwiftShader. `reflections.spec.ts` checks that each box's reflection hangs below it on its own side, and that the magenta box below the plane never shows. With the clip turned off on purpose, that check failed on all three paths.
+Image tests: `reflection-mirror`, `reflection-water` and `reflection-quarter` on WebGPU, compatibility mode and WebGL2, with references on a Mac's GPU and on SwiftShader. `reflections.spec.ts` checks that each box's reflection hangs below it on its own side, and that the magenta box below the plane never shows. With the clip turned off on purpose, that check failed on all three paths.
 
 ## Decision
 
-Options A throughout: a reflection pass, an oblique near plane, and the surface's `reflection` read through `reflection_uv`. Presets: Low draws the reflection at a quarter of the render size each way, a sixteenth of its pixels, since phones start on Low and their fill rate is low. Medium and High draw it at half size, as the task asked. Ultra, which only desktops start with, draws it whole: on the Mac it cost 0.1 ms more than half size. By the owner's ruling (above), a preset drops the size only where a quarter saves at least 1 ms on a phone.
+Options A throughout: a reflection pass, an oblique near plane, and the surface's `reflection` read through `reflection_uv`. Presets: Low draws the reflection at a quarter of the render size each way, a sixteenth of its pixels, since phones start on Low and their fill rate is low. Medium and High draw it at half size, as the task asked. Ultra, which only desktops start with, draws it whole: on a Mac it cost 0.1 ms more than half size. By the owner's ruling (above), a preset drops the size only where a quarter saves at least 1 ms on a phone.
 
 ## Consequences
 

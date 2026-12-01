@@ -23,7 +23,7 @@ A preset turns a method on only where it saves more frame time than it costs on 
 
 #### With the check and the occluders that the GPU picks
 
-[D-40](D-40-gpu-occlusion.md#the-room-with-the-check) gives the method and every run. In short, on the Mac (Apple M5 Max) in Chrome 156, at High, with other helpers' work on the Mac throughout:
+[D-40](D-40-gpu-occlusion.md#the-room-with-the-check) gives the method and every run. In short, on a Mac (Apple M5 Max) in Chrome 156, at High, with other helpers' work on a Mac throughout:
 
 | Scene | Run | Culling off | Culling on | Change of the medians |
 | --- | --- | --- | --- | --- |
@@ -32,13 +32,13 @@ A preset turns a method on only where it saves more frame time than it costs on 
 | The desert of the meshlet study, walk view, 3 runs, skewed | No load page | 7.03 ms | 6.93 ms | 1% less |
 | The desert, aerial view, 3 runs, skewed | No load page | 11.23 ms | 10.93 ms | 3% less |
 
-The Mac's load average stayed between 24 and 80, so these runs are not the quiet runs that the rule names. Each side's runs spread by up to 2 ms. Within that noise, culling with its check lost no time in any scene, quiet or under load. Where the passes did not pay, under the load page and in the desert, the check turned them off.
+A Mac's load average stayed between 24 and 80, so these runs are not the quiet runs that the rule names. Each side's runs spread by up to 2 ms. Within that noise, culling with its check lost no time in any scene, quiet or under load. Where the passes did not pay, under the load page and in the desert, the check turned them off.
 
 The two desert rows came from the meshlet study's own runner, on a build with two faults ([D-322](D-322-benchmark-against-threejs-meshlets.md#the-canvas-size-fault)). null3D drew 3840 x 2160 for a page of 1920 x 1080, and so picked levels twice as fine. Each mesh's culling sphere lay off its center, at about twice the true radius for an arch. So their milliseconds are skewed against null3D, and they do not give the desert's cost. Both sides of each row carry the same faults, so the change between the sides still compares culling off with culling on. [D-322](D-322-benchmark-against-threejs-meshlets.md#results-of-the-fair-rematch) gives the desert's figures without the faults. At Medium, a walking frame takes 1.77 ms and an aerial frame 1.55 ms (runs 20261104-151905-bench and 20261104-152824-bench). A run of culling off and on at High on a build with both fixes remains to be taken.
 
 #### Medium on desktops, rejected
 
-Turning it on at Medium for desktops, with the same check, was measured and rejected. Chrome 156 (Chrome for Testing) on the Mac drew each page at Medium from production builds, without the frame cap, on the indirect path, in 3 rounds whose three modes took turns: culling off, held on (`?occlusion-check=off`), and on with its check deciding. GPU time per frame, each mode's median of the rounds' medians, with the fastest and slowest round:
+Turning it on at Medium for desktops, with the same check, was measured and rejected. Chrome 156 (Chrome for Testing) on a Mac drew each page at Medium from production builds, without the frame cap, on the indirect path, in 3 rounds whose three modes took turns: culling off, held on (`?occlusion-check=off`), and on with its check deciding. GPU time per frame, each mode's median of the rounds' medians, with the fastest and slowest round:
 
 | Page | Culling off | Held on | Check deciding | Objects hidden, held on |
 | --- | --- | --- | --- | --- |
@@ -62,11 +62,11 @@ Turning it on at Medium for desktops, with the same check, was measured and reje
 - Hiding thousands of objects did not shorten the main pass at Medium. In the desert walk, culling hid 4,465 objects and the main pass took 0.66 ms against 0.70 ms without it, while the occluders' pass took 0.16 ms. The objects it hides there, pebbles and boulders behind the dunes, cost little to draw.
 - In the Bistro, the setting alone made the main pass about 2 ms longer (2.07 ms against 4.17 to 4.47 ms), with the check deciding too, where culling hid 0 to 3 objects. S7 moved the other way, with no object hidden: its main pass and its copies were shorter with the setting on. Neither change comes from hidden objects, and neither is explained.
 - The Island's gains lie inside the spread of its rounds.
-- The Mac shared the GPU with no other page, but other helpers' builds raised the one-minute load to 8 to 17 during many pages. A repeat of those pages at a lower load spread as widely, with the desert walk's held-on runs at 2.00 to 2.38 ms.
+- A Mac shared the GPU with no other page, but other helpers' builds raised the one-minute load to 8 to 17 during many pages. A repeat of those pages at a lower load spread as widely, with the desert walk's held-on runs at 2.00 to 2.38 ms.
 
 #### Earlier runs without the check, of marked occluders
 
-These figures come from Chrome 154 on the Mac (Apple M5 Max), at the High preset. Other helpers ran builds and tests on the Mac at the same time, so each comparison ran its two sides in turns. Chrome's GPU timer counts in steps of about 0.066 ms here.
+These figures come from Chrome 154 on a Mac (Apple M5 Max), at the High preset. Other helpers ran builds and tests on a Mac at the same time, so each comparison ran its two sides in turns. Chrome's GPU timer counts in steps of about 0.066 ms here.
 
 Where nothing is marked as an occluder, each design's cost in the benchmark scenes, against the engine without occlusion culling. The command was `bun run bench:run --compare <base>,<branch> --scenes s1,s3 --pages null3d-webgpu`, with 6 to 10 rounds of the two builds in turns. CPU time stayed within the job's rules in every run.
 
@@ -85,18 +85,18 @@ Where walls hide most of the scene: the room scene of the GPU occlusion page (`t
 | 32 segments | FXAA | 1.18 ms | 1.70 ms | +44% |
 | 96 segments, about 9,000 triangles each | MSAA | 2.16 ms | 3.70 ms | +71% |
 
-The culling works: in the 96-segment run the opaque pass took 0.92 ms with culling off and 0.39 ms with it on. But the frame grew elsewhere, as [D-40](D-40-gpu-occlusion.md#the-stall-between-passes) says. Those runs shared the Mac's GPU with other helpers' browser tests.
+The culling works: in the 96-segment run the opaque pass took 0.92 ms with culling off and 0.39 ms with it on. But the frame grew elsewhere, as [D-40](D-40-gpu-occlusion.md#the-stall-between-passes) says. Those runs shared the computer's GPU with other helpers' browser tests.
 
 #### Prototype G1 on a quiet Mac
 
-Prototype G1 ran the room scene on a quiet Mac, in Chrome 155 with exact GPU timestamps. [D-40](D-40-gpu-occlusion.md#prototype-g1-on-the-mac) gives the method and the pass times.
+Prototype G1 ran the room scene on a quiet Mac, in Chrome 155 with exact GPU timestamps. [D-40](D-40-gpu-occlusion.md#prototype-g1-on-a-mac) gives the method and the pass times.
 
 | Run | Culling off | Culling on | Change |
 | --- | --- | --- | --- |
 | Quiet (3 runs of 3 rounds) | 2.31 ms | 2.14 ms | 7% less |
 | With a second Chrome loading the GPU (3 runs) | 2.53 ms | 3.83 ms | 38% to 66% more |
 
-All six views matched culling off in every pixel. A first pyramid level at a quarter of the render size cost 3% more quiet, so it is not an option. Another quiet run gave 37% less with 96-segment spheres and MSAA, 1.64 against 1.04 ms. Under another program's GPU load it gave 19% to 40% more ([D-40](D-40-gpu-occlusion.md#prototype-g1-on-the-mac)).
+All six views matched culling off in every pixel. A first pyramid level at a quarter of the render size cost 3% more quiet, so it is not an option. Another quiet run gave 37% less with 96-segment spheres and MSAA, 1.64 against 1.04 ms. Under another program's GPU load it gave 19% to 40% more ([D-40](D-40-gpu-occlusion.md#prototype-g1-on-a-mac)).
 
 #### The owner's iPad and a cloud Galaxy S25
 
@@ -132,7 +132,7 @@ Popping. The gate's popping check means two figures, and both must stay within M
 - Wrongly hidden at rest: objects that the culling hides while they show, with the camera still. This plan measures it. After the timed rounds, the page holds the camera at 24 stops spread along the route. At each stop it reads the frame back twice with the culling off, then once with it on. The two frames with the culling off differ only by the device's own noise. A stop counts when the frame with the culling on differs from the first one by more than that noise plus 8 pixels. A small prop far down a street covers about that many. The limit is no such stop in any load. The culling hides only what lies wholly behind blockers, so one such stop is a fault, not a rate to allow. The page sends the frames of the first two such stops, and the runner saves them beside the run's results.
 - Late in motion: objects that show one or more frames late while the camera moves. The page measures it after the stops, at 24 points spread along the route (M2-L6). At each point it reads back the frames with the culling off at both ends of a jump of a thousandth of the route, twice each, for the references and their noise. A thousandth of the route is about a fifth of a second of the drive. Then, with the culling on, the camera jumps between the two ends in every frame, and the page reads back 4 frames. Each frame shows the view one jump from the frame before, so a culling that used an earlier frame's camera would hide what just came into view. A frame counts as late when it differs from the nearer end's reference by more than the noise plus 8 pixels. The figure is the count of late frames, and the limit is none. The page sends the frames of the first two points with a late frame.
 
-A count of every changed level finds 1 or 2 late frames in 4 of 6 runs on the Mac, all at the route's start. Those frames differ from the references in 18 to 22 pixels, by at most 8 levels, spread over the buildings' shading. Two still frames with the culling off there differ by up to 19 pixels too. So the shading changes a little between frames, and nothing is hidden. A building that the culling hid would change hundreds of pixels by far more than the rule's threshold. Under the image tests' rule, 6 runs in a row on the Mac found no late frame. Under a rule that let each pixel change by 24 levels, 11 runs in a row found none. The page also records how many pixels differ between the two ends. The browser test checks that each jump changes more pixels than the noise and the margin, so a frame one jump late would show. On the Mac each jump changed 457 to 66,454 pixels. The culling uses the frame's own camera and matrices and keeps nothing from earlier frames ([D-41](D-41-software-occlusion.md#same-frame-no-readback)), so no object can show late.
+A count of every changed level finds 1 or 2 late frames in 4 of 6 runs on a Mac, all at the route's start. Those frames differ from the references in 18 to 22 pixels, by at most 8 levels, spread over the buildings' shading. Two still frames with the culling off there differ by up to 19 pixels too. So the shading changes a little between frames, and nothing is hidden. A building that the culling hid would change hundreds of pixels by far more than the rule's threshold. Under the image tests' rule, 6 runs in a row on a Mac found no late frame. Under a rule that let each pixel change by 24 levels, 11 runs in a row found none. The page also records how many pixels differ between the two ends. The browser test checks that each jump changes more pixels than the noise and the margin, so a frame one jump late would show. On a Mac each jump changed 457 to 66,454 pixels. The culling uses the frame's own camera and matrices and keeps nothing from earlier frames ([D-41](D-41-software-occlusion.md#same-frame-no-readback)), so no object can show late.
 
 The preset rows follow from the table that the runner prints for each device. It has one row per preset and buffer size. Each row gives the hidden share, the added and saved times, the frame interval with the culling off and on, and both popping figures.
 
@@ -157,7 +157,7 @@ Wrongly hidden at rest: the phones drew the frames with culling on and off exact
 
 WebGL2: software occlusion culling is off on every preset, decided by the owner. In S6 it cost the job workers 7 to 22 ms per frame on every device, and saved 2.3 ms of render time at most. That is at least 3.5 times its saving on the iPad, and 20 times or more on the phones. It hid 23% to 39% of the entries in view, but fewer than 3% of the draw calls. Most rows it hid belong to batches that still draw. It stays as the `softwareOcclusion` option of `createEngine` and the quality setting of that name. A scene that measures a gain with `?occlusion=on` and `?occlusion=off` may turn it on.
 
-WebGPU: on at High and Ultra, which desktops run. The owner approved overturning the earlier off rows, once a check during play bounds what the passes cost ([D-40](D-40-gpu-occlusion.md#the-check)). Without the check, culling cost 38% to 66% more under load, past the 5% that the loaded rule allows. With it, the room and the desert lost no time with culling on, with or without the load page, within the runs' noise. The runs shared the Mac with other work, so a quiet run under load remains to be made. Medium keeps it off: on at Medium, culling made the frame longer on most pages measured, by up to 127% held on and up to 117% with its check deciding, and saved time only in the Island's views, inside their noise ([Medium on desktops, rejected](#medium-on-desktops-rejected)). Phones and tablets keep it off on every preset, whatever the preset: the chooser leaves it off there unless the page asks for it. On the owner's iPad culling cost 0.34 ms (4%) of GPU time per frame without the check, and 1.1 ms (30%) on the cloud S25. The Android rows wait for G1's image check on the GPUs that Bevy and Unity block. It stays as the `gpuOcclusion` option of `createEngine`, and `?occlusion=on` and `?occlusion=off` compare a scene.
+WebGPU: on at High and Ultra, which desktops run. The owner approved overturning the earlier off rows, once a check during play bounds what the passes cost ([D-40](D-40-gpu-occlusion.md#the-check)). Without the check, culling cost 38% to 66% more under load, past the 5% that the loaded rule allows. With it, the room and the desert lost no time with culling on, with or without the load page, within the runs' noise. The runs shared the computer with other work, so a quiet run under load remains to be made. Medium keeps it off: on at Medium, culling made the frame longer on most pages measured, by up to 127% held on and up to 117% with its check deciding, and saved time only in the Island's views, inside their noise ([Medium on desktops, rejected](#medium-on-desktops-rejected)). Phones and tablets keep it off on every preset, whatever the preset: the chooser leaves it off there unless the page asks for it. On the owner's iPad culling cost 0.34 ms (4%) of GPU time per frame without the check, and 1.1 ms (30%) on the cloud S25. The Android rows wait for G1's image check on the GPUs that Bevy and Unity block. It stays as the `gpuOcclusion` option of `createEngine`, and `?occlusion=on` and `?occlusion=off` compare a scene.
 
 ## Consequences
 

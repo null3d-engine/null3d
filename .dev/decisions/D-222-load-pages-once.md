@@ -18,7 +18,7 @@ The Safari shards were the longest jobs of a full run, at 20 to 24 minutes for a
 | --- | --- |
 | Safari, shard 19 of 22, run 39554447893: the step's start to the dev server's start | 10.8 min, with no output |
 | The same shard's pages | about 12 min |
-| The benchmark pages' build and the startup pages' build on the Mac | 2.6 GB in 7,246 files, and 2.5 GB or more in about 6,300 files each, almost all of it shader modules |
+| The benchmark pages' build and the startup pages' build on a Mac | 2.6 GB in 7,246 files, and 2.5 GB or more in about 6,300 files each, almost all of it shader modules |
 
 How the data was produced: the shard's job log, and the run record that it uploaded, whose dev server log starts once the builds end.
 

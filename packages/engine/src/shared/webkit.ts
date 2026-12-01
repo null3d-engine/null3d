@@ -53,7 +53,7 @@ export interface AdapterNames {
 
 /**
  * Whether a WebGPU adapter's reported names mark an Apple GPU. Safari reports the vendor and the
- * architecture as `apple` on the Mac, the iPhone and the iPad, and Chrome on the Mac reports the
+ * architecture as `apple` on a Mac, the iPhone and the iPad, and Chrome on a Mac reports the
  * vendor `apple`. A browser that hides the names, as Firefox does, reports no Apple GPU.
  */
 export function appleGpu(names: AdapterNames): boolean {
@@ -65,7 +65,7 @@ export function appleGpu(names: AdapterNames): boolean {
 }
 
 /**
- * Whether the device is an Apple GPU in Apple's WebKit: Safari on the Mac, or any browser on iPhone
+ * Whether the device is an Apple GPU in Apple's WebKit: Safari on a Mac, or any browser on iPhone
  * and iPad. WebKit's validation of each indexed indirect draw costs a fixed time there, which the
  * direct draw path removes (D-174). The GPU comes from the adapter's names. The browser engine comes
  * from the user agent, the one signal that tells WebKit from Chrome on the same Mac, since both

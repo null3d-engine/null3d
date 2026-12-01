@@ -116,14 +116,14 @@ Rule, by the coordinator: a decoder's task never holds up a frame.
 
 - A job worker leaves the job loop only between frame chunks. The sketch thread runs every chunk that no job worker claims, so a frame never waits for a worker that is away.
 - With two or more job workers running, the first takes no new task, so one job worker always serves the frames.
-- Measured on the Mac (M5 Max, Chrome, WebGPU, 12 s of S1 with the `decode` switch). The KTX2 sample model's 19 textures loaded round after round, 893 files per run. The meshopt sample model loaded after each round. With 16 job workers and with 2, every run kept 719 or 720 of 720 frames at 60 Hz. The busiest thread's CPU time per frame at the 99th percentile was:
+- Measured on a Mac (M5 Max, Chrome, WebGPU, 12 s of S1 with the `decode` switch). The KTX2 sample model's 19 textures loaded round after round, 893 files per run. The meshopt sample model loaded after each round. With 16 job workers and with 2, every run kept 719 or 720 of 720 frames at 60 Hz. The busiest thread's CPU time per frame at the 99th percentile was:
 
 | Job workers | Without decoding | Transcoder in its own worker | Transcoder in the job workers |
 | --- | --- | --- | --- |
 | 16 | 5.07, 5.04 ms | 5.23, 5.33 ms | 5.51, 5.35 ms |
 | 2 | 4.96, 5.22 ms | 5.13, 5.30 ms | 5.28, 5.24 ms |
 
-Two runs each. The differences are within the Mac's run-to-run spread.
+Two runs each. The differences are within a Mac's run-to-run spread.
 
 ### CDN delivery
 
@@ -193,7 +193,7 @@ Every engine worker starts through `spawnWorker`, the panorama worker of `scene/
 
 ### What proves it
 
-`tests/image/cdn-script-tag.spec.ts` serves the build from another origin and draws a terrain from it. The terrain's shader comes from the pack-time compile, and the add-on's code imports the engine beside it. The page renders on each GPU path that the browser offers, in both thread modes. The four tests are WebGPU, compatibility mode and WebGL2 threaded, and WebGL2 single-threaded without the isolation headers. On the Mac's GPU all four passed (the run that commit 45d0b2b78 records). Every path drew the same frame mean, which shows that each path showed the same ground.
+`tests/image/cdn-script-tag.spec.ts` serves the build from another origin and draws a terrain from it. The terrain's shader comes from the pack-time compile, and the add-on's code imports the engine beside it. The page renders on each GPU path that the browser offers, in both thread modes. The four tests are WebGPU, compatibility mode and WebGL2 threaded, and WebGL2 single-threaded without the isolation headers. On a Mac's GPU all four passed (the run that commit 45d0b2b78 records). Every path drew the same frame mean, which shows that each path showed the same ground.
 
 The Playwright test runs in Playwright's own browser builds. A hand run served the build from another origin and the two pages from their own origin, then opened them in Safari 26.2 and Firefox 158.0.1 on a Mac with an M3 Max. It used no Playwright, and the window stayed in front. Each browser ran the page single-threaded with no isolation headers, and single-threaded through an import map. It also ran the page threaded with the isolation headers, so every worker started from a `blob:` address. Each browser also drew the terrain add-on in threaded mode on core WebGPU. Every case drew, and no page reported an error (the runs that [Safari](../tested-devices/macbook-pro-m3-max-safari/20261027-script-tag.md) and [Firefox](../tested-devices/macbook-pro-m3-max-firefox/20261027-script-tag.md) record).
 
@@ -282,7 +282,7 @@ The streaming runs cut the test cloud of 400,000 splats into 11 chunk files, 5,6
 | iPad Pro 13, WebGL2 | 5 of 11 | 3,451,272 (61%) | 3.28 |
 | iPad Pro 13, WebGPU | 11 of 11 | 5,628,772 (100%) | 1.06 |
 
-The S24's display ran at 30 Hz and the Mac was loaded, so every timing figure there is unreliable. The rates match the runs of the same cloud as one file: 12.4, 3.29 and 1.07 frames a second. The draw held its settled budget on each page, and no chunk failed.
+The S24's display ran at 30 Hz and the computer was loaded, so every timing figure there is unreliable. The rates match the runs of the same cloud as one file: 12.4, 3.29 and 1.07 frames a second. The draw held its settled budget on each page, and no chunk failed.
 
 The iPad's WebGPU path loaded the whole cloud. The engine's startup preset check drew the feature at Medium before it settled at Low. Medium's 250,000-splat budget wanted every chunk at a coarse level. A cloud with many more chunks than the budget covers would load only its share. This one has 11, so the check wanted all of them. No test cloud should be tuned to hide that. A page that minds the check's download can set its own cap for the start, through `setBudget`.
 
@@ -300,7 +300,7 @@ M3-E3's handler API, `assets.registerGltfExtension`, registers for one sketch. A
 
 ### Image tests
 
-The add-on draws from both file kinds: an SPZ file whose cloud a sketch writes in code, and a glTF model that carries `KHR_gaussian_splatting`. The image tests draw a knot of splats above a ground with a bar in front of it, the same cloud under a capped budget, and a ribbon from a glTF model. Each draws on all three tiers and in all five thread modes. All 45 runs passed on the Mac's GPU and all 45 on SwiftShader, and each mode drew the other modes' picture (the runs that commit 110f8ca5e records). The iPhone's figures remain to be measured.
+The add-on draws from both file kinds: an SPZ file whose cloud a sketch writes in code, and a glTF model that carries `KHR_gaussian_splatting`. The image tests draw a knot of splats above a ground with a bar in front of it, the same cloud under a capped budget, and a ribbon from a glTF model. Each draws on all three tiers and in all five thread modes. All 45 runs passed on a Mac's GPU and all 45 on SwiftShader, and each mode drew the other modes' picture (the runs that commit 110f8ca5e records). The iPhone's figures remain to be measured.
 
 ### Not the first user of a GPU-written instance count
 
@@ -318,7 +318,7 @@ The streaming check drew a 400,000-splat cloud whose cards are about 0.05 m wide
 | iPad Pro 13, WebGL2 | Low | 50,000 | 3.29 | 60 Hz |
 | Galaxy S24, WebGL2 | Low, governor at 75% | 37,500 | 12.4 | 30 Hz |
 
-A control ran the same page on the Mac's GPU at the iPad's own pixel count. The canvas was 1032 by 1376 at 2x, so 11.4 million pixels, with the budget pinned:
+A control ran the same page on a Mac's GPU at the iPad's own pixel count. The canvas was 1032 by 1376 at 2x, so 11.4 million pixels, with the budget pinned:
 
 | Drawn | Presented fps | Frame interval | GPU ms per frame |
 | --- | --- | --- | --- |

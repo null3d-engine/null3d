@@ -249,7 +249,7 @@ export const COMPARISONS: readonly Comparison[] = [
 		swiftShaderHoldCount: NIGHT_HOLD.softwareCount,
 		holdTimeoutSeconds: NIGHT_HOLD.timeoutSeconds,
 		// Firefox on Linux filters three.js's facade textures with its own anisotropic samples.
-		// null3D's windows come from the facades add-on, and Firefox draws them as the Mac does.
+		// null3D's windows come from the facades add-on, and Firefox draws them as a Mac does.
 		imageDevices: { threejs: ['linux'] },
 		objectsAt: nightObjects,
 		shadowTiles: 0,

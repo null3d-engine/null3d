@@ -45,7 +45,7 @@ D-34 measured meshopt at 6.9 times on a dense grid (8.98 MB from 1.31 MB). Draco
 
 ### The hostile files after the fix
 
-Bun 1.3.14 on the Mac, `parseGltf`, scratch timing script:
+Bun 1.3.14 on a Mac, `parseGltf`, scratch timing script:
 
 | File | Bytes | Time | Result |
 | --- | --- | --- | --- |
@@ -183,7 +183,7 @@ glTF-Transform's meshopt writer packs every index list of one width into one com
 
 - `itemBytes` bounds one array because one array becomes one GPU buffer. A decoded view never becomes one: the parser copies each accessor out of it, and each copy meets `itemBytes`. So a view answers to the file's total alone, through `FileBudget.takeBlock`. The parser applies that limit twice: when it checks the view's extension, and when it takes the decoded bytes. A view whose count passes the file's total fails before the decode allocates, as the hostile view of `gltf-meshopt.test.ts` does.
 - A cluster tree's arrays (`NULL3D_clusters`) count once. The parser reads them as accessors, which copies them and takes their bytes, and the worker sends those copies on. The desert's trees hold 179.8 MiB. Counted twice, the file would take 1,153.6 MiB of its 1,024 MiB.
-- The parser reads the desert file at 973.8 MiB of its 1,024 MiB, in 0.7 s, with all 17 trees. A `bun` script on the Mac ran `parseGltf` with the shipped meshopt decoder, and summed what `FileBudget` took.
+- The parser reads the desert file at 973.8 MiB of its 1,024 MiB, in 0.7 s, with all 17 trees. A `bun` script on a Mac ran `parseGltf` with the shipped meshopt decoder, and summed what `FileBudget` took.
 - One helper checks the indices of meshes, trees and blockers with a counted loop. A `for ... of` loop over a typed array makes an object for each index until Bun's JavaScript engine optimizes the loop. In the test of a 270 MiB block, 63 million indices make about 500 MiB of such objects. The test's process then peaks at 1,110 MiB and parses in 0.5 s. With the counted loop it peaks at 610 to 625 MiB and parses in 0.3 s.
 - Rejected: raising `itemBytes`. It is WebGPU's portable limit on a buffer, which every accessor must still meet.
 

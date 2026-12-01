@@ -261,7 +261,7 @@ The owner ruled that the page build stops building the engine inside the add-on 
 | a page build that bundles the shader files | 10,520 MiB here, and 12,930 to 13,120 MiB on CI | minutes |
 | the page build that links them | 790 MiB | 8 s |
 
-Runs of the linked build measured 720 to 818 MiB on the Mac. CI Linux has read about a quarter higher for this build, near 1,020 MiB, and the heavy check's ceiling adds about a tenth above that: 1,152 MiB. The server's own pair of runs is owed before the figure is final.
+Runs of the linked build measured 720 to 818 MiB on a Mac. CI Linux has read about a quarter higher for this build, near 1,020 MiB, and the heavy check's ceiling adds about a tenth above that: 1,152 MiB. The server's own pair of runs is owed before the figure is final.
 
 The heavy check proves the build's shape: it reads the built code and its maps and never loads a page. The page gates are what load it.
 

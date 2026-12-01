@@ -23,7 +23,7 @@ M2-F10's rule, from prototype P1: GSR 1 is within 0.2 ms of the one pass at scal
 Galaxy S25 with WebGL2 forced. The upscaled image must also be closer to the scale-1 image than the
 one pass's is. The prototype compares GSR 1, a bilinear upscale, an EASU with RCAS, and the one
 pass. It runs with the mip bias on and off, and with a nearest baseline at 0.5. The devices are the
-iPad, the Mac and the cloud S25, Pixel 9 and Pixel 11. Design principle 1 adds the engine's rule:
+iPad, a Mac and the cloud S25, Pixel 9 and Pixel 11. Design principle 1 adds the engine's rule:
 nothing ships without the measurement.
 
 ## Data
@@ -35,14 +35,14 @@ nothing ships without the measurement.
 | Low's lowest render scale | 0.5 | `packages/engine/src/quality/presets.ts` |
 | GSR 1 over a bilinear upscale | 0.14 to 0.23 ms | Qualcomm, `snapdragon-gsr`, `sgsr/v1/README.md`, recorded as S-15 |
 | FSR 1 EASU and RCAS | 1.8 ms and 0.9 ms, iPhone 12, 1772x819 to 2532x1170 | atyuwen, recorded as S-15 |
-| GPU time of S4 and S6 on the Mac, the split against its base | within the check's noise band on every page | `bun run bench:gpu-check`, c22b14aec..f1b9a07d0 |
+| GPU time of S4 and S6 on a Mac, the split against its base | within the check's noise band on every page | `bun run bench:gpu-check`, c22b14aec..f1b9a07d0 |
 
 How the data was produced: the final pass's four-tap loop and the preset table were read from the
 code. The upscaler figures come from Qualcomm's `snapdragon-gsr` repository at
 `sgsr/v1/README.md` (SGSR 1.0.0) and atyuwen's note on optimizing FSR. The post-processing study
-records both as S-15. The GPU check ran in Chrome 155 on the Mac's M5 Max. The benchmark pages there
+records both as S-15. The GPU check ran in Chrome 155 on a Mac's M5 Max. The benchmark pages there
 draw at the whole canvas's scale, where the split is off. Prototype P1's Mac figures are
-[below](#prototype-p1-on-the-mac), and [D-195](D-195-gsr-as-the-render-scale-upscaler.md) holds the
+[below](#prototype-p1-on-a-mac), and [D-195](D-195-gsr-as-the-render-scale-upscaler.md) holds the
 phone figures that chose GSR 1.
 
 ## Decision
@@ -180,11 +180,11 @@ scale.
 `the_sharpening_draws_the_two_step_pass_on_the_first_frame` pin the passes of the first frame. Both
 fail when the request reads the declaration's flag.
 
-## Prototype P1 on the Mac
+## Prototype P1 on a Mac
 
 Prototype P1's page is one file of raw WebGL2, in the `bench/probes/f10-upscalers/` folder. It runs
 from any static server and needs no engine build. The runner beside it serves the page and opens it
-in the Mac's installed Chrome on the real GPU. The runner writes the figures to a JSON file beside
+in a Mac's installed Chrome on the real GPU. The runner writes the figures to a JSON file beside
 the page.
 
 ### What the page draws
@@ -242,7 +242,7 @@ at bias 0. Its sequence costs 0.563 ms at 1920x1080, against the one pass's 0.18
 ### Output cost
 
 Every figure below is the GPU time of a candidate's whole output sequence, in milliseconds. Step 1
-is common to every two-step candidate. The Mac figures show the shape of the cost. They do not
+is common to every two-step candidate. A Mac figures show the shape of the cost. They do not
 decide the S25 rule.
 
 | Canvas | Mip bias | One pass | Bilinear | Nearest | GSR 1 | EASU + RCAS |
@@ -260,7 +260,7 @@ At 1920x1080 with no mip bias, GSR 1's whole output sequence costs 0.137 ms agai
 0.024 ms faster. EASU with RCAS costs about 3 times the one pass. The image table above holds that
 cost against the closeness of each image.
 
-The rule names the Galaxy S25 with WebGL2 forced. The Mac figures show that the band is not tight
+The rule names the Galaxy S25 with WebGL2 forced. A Mac figures show that the band is not tight
 with the engine's sampling. The phone runs decide the rule, and
 [D-195](D-195-gsr-as-the-render-scale-upscaler.md) records them.
 

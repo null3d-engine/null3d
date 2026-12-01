@@ -75,7 +75,7 @@ surface can lie nearly flat and still ripple. The view from under the water read
 waterline. The Creek's water takes a tenth of the base height. At its default wind of 4 m/s the
 lift reaches 0.14 m at a crest, against 0.044 m for the three long waves together. The wind's lift
 therefore dominates the height, and the long waves set the crossing crests at 1 m to 3 m. The four
-Creek pictures draw the calmer surface, and the Mac's references are redrawn. Those references were
+Creek pictures draw the calmer surface, and a Mac's references are redrawn. Those references were
 already stale for the valley's new plants, so the redrawn set holds both changes. The software set
 is owed to a CI run.
 
@@ -189,7 +189,7 @@ meshes. Its texels are 0.25 m, and it covers each overlap with a margin of about
 
 `packages/water/src/junction.test.ts` lays out the demo's river and lake. It proves that each point
 draws once with no hole, and that the lake and the river own their sides. The share runs smoothly
-from 1 to 0. The surface lies flat at the meeting, and both meshes carry one current there. The Mac's three `demo-water` pictures are drawn again, and the held frame
+from 1 to 0. The surface lies flat at the meeting, and both meshes carry one current there. A Mac's three `demo-water` pictures are drawn again, and the held frame
 shows the mouth only from far away. The other three, the software set, still show the previous tour:
 a frame of the loop differs from them in most of its pixels, so a software image run of this branch
 is red until a CI run draws them and `images:review` takes them from it.
@@ -271,13 +271,13 @@ states no cost there. The smallest resolved bound is about 1.4 ms.
 preset does not change the bands or the grid. Its bands, the mesh's segments and reach, and the
 reflection's cadence are `createOcean`'s options. The transform's grid is the module's fixed 128.
 The add-on's only preset row is `reflectionEvery`, which paces the reflection. So the figure above
-is the figure at every preset. The Mac's 2.850 ms on WebGL2 is 5.7 times the estimate. That is a
-finding about the estimate, and the cause is the fragment form. The Mac's ocean sits well inside a
+is the figure at every preset. A Mac's 2.850 ms on WebGL2 is 5.7 times the estimate. That is a
+finding about the estimate, and the cause is the fragment form. A Mac's ocean sits well inside a
 16.7 ms frame at 60 frames a second. The only per-preset reflection figure is the Galaxy S25's,
 1.7 ms at Low and Medium and 3.4 ms at High and Ultra ([D-120](D-120-planar-reflections.md)). No
-reflection figure exists for the Mac, so the two are not one frame. The phone's reflection beside
-the Mac's ocean is a ceiling across two devices. The phone has no ocean figure. This clause does
-not ask for one, and a later row that names the class's stand-in device will need it. The Mac's
+reflection figure exists for a Mac, so the two are not one frame. The phone's reflection beside
+a Mac's ocean is a ceiling across two devices. The phone has no ocean figure. This clause does
+not ask for one, and a later row that names the class's stand-in device will need it. A Mac's
 WebGPU and compatibility chain adds at most about 1.4 ms, so its ocean stays inside the frame there
 too.
 
@@ -534,7 +534,7 @@ just under 4,000 triangles, below the count at which the engine plans levels for
 - The Creek's pictures draw the add-on, as the add-on's demo does. The Creek keeps the columns and
   rows of the water that it drew itself, so each sheet has the same vertices and triangles as the
   water it replaced. Its four held pictures pass against the references already in the tree on
-  WebGPU, compatibility mode and WebGL2, on the Mac and on SwiftShader, so no Creek reference moved.
+  WebGPU, compatibility mode and WebGL2, on a Mac and on SwiftShader, so no Creek reference moved.
 - The page and allocation gates ran in the browser against E4a's engine: the water page starts from
   another origin under the strict policy, threaded and single-threaded, and the add-on's own code
   allocates zero bytes a frame on all four presets. That is E4a's first user, end to end.
@@ -548,7 +548,7 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   on/off ablation in separate page loads, against the plan's 0.5 ms estimate. On WebGPU and in
   compatibility mode the same method resolves no cost. The batches straddle zero inside the frame's
   own variation, and the bound is about 1.4 ms. The preset does not change the bands or the grid, so
-  the figure is the figure at every preset. The Mac's ocean sits inside a 16.7 ms frame on its own.
+  the figure is the figure at every preset. A Mac's ocean sits inside a 16.7 ms frame on its own.
   The only per-preset reflection figure is the S25's, and the two devices are not added.
 - The add-on's tests cover the shape, the mesh's coverage and winding, a shape's own current, bed
   and mesh, the carried wave set, the wave copies, the foam map and the size gates. The demo
@@ -575,7 +575,7 @@ just under 4,000 triangles, below the count at which the engine plans levels for
 - The demo's channel runs the whole valley. So the river starts near the ground's west edge, and a
   second stream leaves the lake's east shore for the east edge. The channel holds water from end to
   end. The lake meets a stream at both ends, which the junction map handles as two meetings.
-- The held frame shows the tour at 1 s, so the six `demo-water` pictures change. The Mac's set is
+- The held frame shows the tour at 1 s, so the six `demo-water` pictures change. A Mac's set is
   drawn again at 3.003, 1.021 and 1.149 per cent of their pixels moved. The software set is owed.
   Those three pictures show the previous tour until a CI run of this range draws them, so a software
   image run is red until then.

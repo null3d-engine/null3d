@@ -25,7 +25,7 @@ The bisect ran eleven sessions on the iPad Pro 13, one per pass. Each page fixed
 | 8 | Low, with the sky, the environment light, the shadows and the bloom off | Wedged |
 | 9 | Low, in compatibility mode | Wedged |
 | 10 | Low, without the engine's mobile texture copies | Wedged |
-| 11 | Low, in Safari on the Mac | Ran |
+| 11 | Low, in Safari on a Mac | Ran |
 
 What the bisect shows:
 
@@ -122,7 +122,7 @@ The plain builds read their one record at index 0 and link, but fail when they r
 
 Smallest known case: the engine's `unlit` build `webgl2_draw_index`, with its own fragment shader.
 
-Workaround in the engine: the multi-draw builds read their draw records from a texture (`crates/null3d-shaders/wgsl/lib/mesh.wgsl`). The renderer still binds the records as a uniform buffer range. The WebGL2 backend copies the range into a texture on the GPU, once for each write of the buffer ([Browser faults](implementation-notes.md#browser-faults)). A unit test fails when a multi-draw vertex shader reads a uniform array at the draw index. The texture costs no measurable time on a Pixel 9 or on the Mac ([D-154](decisions/D-154-webgl2-draw-records-texture.md)).
+Workaround in the engine: the multi-draw builds read their draw records from a texture (`crates/null3d-shaders/wgsl/lib/mesh.wgsl`). The renderer still binds the records as a uniform buffer range. The WebGL2 backend copies the range into a texture on the GPU, once for each write of the buffer ([Browser faults](implementation-notes.md#browser-faults)). A unit test fails when a multi-draw vertex shader reads a uniform array at the draw index. The texture costs no measurable time on a Pixel 9 or on a Mac ([D-154](decisions/D-154-webgl2-draw-records-texture.md)).
 
 To report: Qualcomm, through Chromium's issue tracker (component Internals>GPU>ANGLE), with the failing program's two shaders.
 
@@ -229,7 +229,7 @@ Smallest known case: a new device, an index buffer and a vertex buffer, five `dr
 
 Workaround in the engine: before a device's first frame, the WebGPU scene renderer draws one point into a 1x1 target (`gpu/webgpu/first-pass.ts`). Its pipeline builds in the background with the frame's own pipelines, and the first frame waits for it. The engine writes the arguments of its indirect draws from the CPU each frame, and culling then adds the counts on the GPU. So without the pass, the first frame after each device start could lose its indirect draws on such a device. An image test cannot see this, because a capture draws the frame a second time ([Image tests](image-tests.md#other-browsers-and-devices)).
 
-The pass makes the first frame no later. The startup bench, `bun run bench:startup`, loaded the engine test page 8 times per case on the Mac (Apple M5 Max, Chrome 155). It took turns with and without the pass. Each figure is the median time from navigation until the GPU finished the first frame. Single loads spread by up to 400 ms.
+The pass makes the first frame no later. The startup bench, `bun run bench:startup`, loaded the engine test page 8 times per case on a Mac (Apple M5 Max, Chrome 155). It took turns with and without the pass. Each figure is the median time from navigation until the GPU finished the first frame. Single loads spread by up to 400 ms.
 
 | GPU path | Load | With the pass, ms | Without it, ms |
 | --- | --- | --- | --- |

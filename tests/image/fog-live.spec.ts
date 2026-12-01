@@ -21,7 +21,7 @@ interface FogLiveResult {
 }
 
 // The blend settles on a still camera: a cell keeps its sample point, so the last frame's grid stops
-// changing, and a page that waits for the blend's frames draws the same image on every load. On the
+// changing, and a page that waits for the blend's frames draws the same image on every load. On a
 // Mac, three loads of WebGPU's page drew the same image, with no pixel apart in a channel of 16. A
 // history read from the wrong place moves the whole blend, far past that, so the bound sits well
 // above it.

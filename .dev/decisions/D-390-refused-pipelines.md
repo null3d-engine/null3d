@@ -23,7 +23,7 @@ rule 40).
 ## Data
 
 The island showcase on a Samsung Galaxy Tab A9 Plus (SM-X216B, Adreno 619, 4 GB, Android 14, Chrome
-152) in BrowserStack Automate. The examples' production build is at `cbdd718e4`, served through this
+152) in BrowserStack Automate. The examples' production build is at `cbdd718e4`, served through a
 Mac's BrowserStack Local tunnel. Each session is a fresh browser. It makes a first visit, then visits
 the same address again after a wait on `about:blank`.
 
@@ -57,7 +57,7 @@ The driver's message is "CreateGraphicsPipelines failed with VK_ERROR_UNKNOWN", 
 render pipeline "custom material 135", from `CheckVkSuccessImpl`. It comes 1.5 to 14 s after the
 first frame, after the quality update that steps the preset down. Custom material 135 is the
 impostor add-on's card material. Creek's 133 is the water add-on's material. The numbers come from
-the order in which the two scenes take their templates on this Mac.
+the order in which the two scenes take their templates on a Mac.
 
 During a repeat visit, Chrome keeps the first visit's page in its back/forward cache, with its engine
 and its GPU device. That page's `pagehide` says `persisted: true`, and the page freezes. It does so

@@ -1,6 +1,6 @@
 # D-203: Multiple views draw into rectangles of the camera's scene color
 
-Status: decided by the M3-K1 task, for the owner's review. Built: `scene.createView`, the render graph's rectangle viewport, both frame builders, the `multiple-views` demo with the second view in the joint overrides demo, and the tests. The GPU time and memory on the Mac, the iPad and an S24-class phone are not recorded yet. Task: M3-K1.
+Status: decided by the M3-K1 task, for the owner's review. Built: `scene.createView`, the render graph's rectangle viewport, both frame builders, the `multiple-views` demo with the second view in the joint overrides demo, and the tests. The GPU time and memory on a Mac, the iPad and an S24-class phone are not recorded yet. Task: M3-K1.
 
 Summary: A view draws the scene again from its own camera into a rectangle of the camera's scene color, after the camera's passes, through the viewport and the scissor, with a depth target of its own. It adds one cull and one scene draw at the rectangle's pixels, with no color target and no copy, on both GPU paths and in every thread mode. The camera's view still draws the whole canvas first, so a split screen draws the scene once more than its halves need.
 
@@ -32,7 +32,7 @@ The render graph tests (`crates/null3d-render/tests/multiple_views.rs`) record f
 | 8-bit path with MSAA | The same view pass, and the resolve pass joins its step last, so the rectangle resolves into the canvas with the camera's image |
 | Render scale below 1 | The viewport that the view draws at follows the render scale, as the camera's does |
 
-GPU time and memory on the Mac, the iPad and an S24-class phone are not recorded yet; the plan asks for them with the task's measurements.
+GPU time and memory on a Mac, the iPad and an S24-class phone are not recorded yet; the plan asks for them with the task's measurements.
 
 ## Options rejected
 

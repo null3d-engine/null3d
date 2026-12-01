@@ -46,7 +46,7 @@ The mask adds host text to `final.wgsl` that a join of effects ([D-71](D-71-cust
 
 - `createEngine({ hdr: false })` takes the 8-bit path, as the page switch `?hdr=off` does; a shipped build ignores the switch. The option chooses the device's path during the start, and changes no shader and no pipeline.
 - The image test `tone-mapped` draws one bright unlit color on two panels, the left with `toneMapped: false`, on every tier. `tests/image/tone-mapped.spec.ts` reads a square of pixels inside each panel. It checks on both paths that the flagged panel shows the material's own sRGB color and that the two panels stand apart, so it fails even without references.
-- On the Mac's GPU, the 8-bit path draws the flagged panel at (255, 204, 102), the material's own sRGB color, and the mapped panel at (198, 158, 79): 57 steps apart in red. WebGL2 draws HDR color on that machine.
+- On a Mac's GPU, the 8-bit path draws the flagged panel at (255, 204, 102), the material's own sRGB color, and the mapped panel at (198, 158, 79): 57 steps apart in red. WebGL2 draws HDR color on that machine.
 - The test `tone-mapped-8-bit` draws the same scene with the switch that turns HDR color off, on WebGPU and WebGL2. The WebGL2 build of the material shaders is not the build that compatibility mode runs, so both must keep the flagged panel's color. On SwiftShader those two copies draw (255, 204, 102) and (198, 158, 79), as compatibility mode does.
 - The demo `examples/tone-mapped` draws seven bright colors twice, on the 8-bit path that its start asks for. The top row keeps each color as the display shows it, and the bottom row takes the curve.
 

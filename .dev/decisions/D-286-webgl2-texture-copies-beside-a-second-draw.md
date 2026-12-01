@@ -28,7 +28,7 @@ a scene that draws itself a second time, and what should the render graph do ins
 
 ## Data
 
-The run that found the cost, on the development machine, Chrome on an Apple GPU, Creek at Low and
+The run that found the cost, on a Mac in Chrome on an Apple GPU, Creek at Low and
 Medium on the WebGL2 path, three seconds after a warm-up. Each row is one page.
 
 | Scene | Frame interval | Frames in 3 s | Uploaded per frame |
@@ -84,7 +84,7 @@ object. The scene makes 0 objects a frame after the fix, against 360 beside the 
 
 ### Creek after the fix
 
-Creek keeps its wind grid and its leaves' state form on the WebGL2 path. On the Mac's GPU, three
+Creek keeps its wind grid and its leaves' state form on the WebGL2 path. On a Mac's GPU, three
 seconds after a warm-up, with the reflection drawn every frame. The machine carried other sessions'
 builds and browser runs through these figures, at a load average of about 40, so a single frame
 stutters and the median is the figure:
@@ -114,4 +114,4 @@ against 43.9, the S24 at 33 against 33.3 at both presets, and the Tab's Creek Lo
 
 - The upload figure per frame holds the scene's own, the same as the scene without the pass.
 - The frame that a pass fallback shares with a second draw costs no more than the frame without it.
-- The iPad Pro 13's pair and the other three cloud devices' rows are recorded beside the Mac's, above.
+- The iPad Pro 13's pair and the other three cloud devices' rows are recorded beside a Mac's, above.

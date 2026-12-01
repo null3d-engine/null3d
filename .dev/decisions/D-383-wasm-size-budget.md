@@ -20,9 +20,9 @@ figures it answers. It also names the work it makes room for.
 
 | Measure | 600 KB budget | 640 KB budget | Device and browser |
 | --- | --- | --- | --- |
-| Query-sync fix, threaded core | 614,748 bytes, 348 over | 41 KB under | This Mac, `bun run build` |
-| Query-sync fix, single core | 613,641 bytes, 759 under | 42 KB under | This Mac, `bun run build` |
-| Seven trims for the same fix | 614,375 to 615,328, no direction | inside the band | This Mac, `bun run build` |
+| Query-sync fix, threaded core | 614,748 bytes, 348 over | 41 KB under | A Mac, `bun run build` |
+| Query-sync fix, single core | 613,641 bytes, 759 under | 42 KB under | A Mac, `bun run build` |
+| Seven trims for the same fix | 614,375 to 615,328, no direction | inside the band | A Mac, `bun run build` |
 
 How the data was produced: `bun run build` in the worktree at the branch's head, with the fix's
 sources applied. Seven shapes were built, each passing the same tests, clippy and rustfmt. The

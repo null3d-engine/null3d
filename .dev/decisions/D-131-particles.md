@@ -11,7 +11,7 @@ The owner's look bar ([D-132](D-132-showcase-look-and-features.md), after [D-117
 ## Rule
 
 - The best technique by default ([D-52](D-52-intent-parity.md)): the look of three.quarks and Unity's particle systems, at a frame cost that a phone can pay.
-- Both backends are first-class (design principle 9): one look on WebGPU, compatibility mode and WebGL2, with image references on the Mac's GPU and on SwiftShader.
+- Both backends are first-class (design principle 9): one look on WebGPU, compatibility mode and WebGL2, with image references on a Mac's GPU and on SwiftShader.
 - Pay only for what you use (design principle 8). Without a particle system there is no pass, target, bind group or download, and without a soft one no depth copy.
 - No allocation per frame in the add-on's `update` or the engine's frame code (hard rule 1).
 - A held frame at a given time is the same whatever frames came before it, as the image tests need.
@@ -67,9 +67,9 @@ Two faults make such a page measure nothing. A compute route that binds its reco
 
 How the data was produced: a scratch page draws each route with raw WebGPU and WebGL2, served with the isolation headers. Playwright runs it in headless Chrome: 3 warm-up rounds, then 12 rounds of 8 iterations, and the median of the rounds.
 
-**Allocation.** `bun run bench:allocation --particles` on the Mac's GPU, S1 with two systems that emit 5,500 particles per second, one of them soft. The add-on keeps each particle's numbers in typed arrays and fields, and the buffer's `write` takes a typed array. Passed as arguments to calls that the engine does not inline, every number boxes: 3,671 bytes per frame on the sketch's thread. The thread allocates 345 bytes per frame on WebGPU and 342 on WebGL2, the same as S1 without particles within a few bytes, apart from the sample's own loop. The culling sphere changes only when the births outgrow it or shrink well inside it, as a call that sets it boxes its radius. The soft system's depth copy adds one render pass, whose encoder takes 64 bytes on WebGPU, as each of bloom's passes does.
+**Allocation.** `bun run bench:allocation --particles` on a Mac's GPU, S1 with two systems that emit 5,500 particles per second, one of them soft. The add-on keeps each particle's numbers in typed arrays and fields, and the buffer's `write` takes a typed array. Passed as arguments to calls that the engine does not inline, every number boxes: 3,671 bytes per frame on the sketch's thread. The thread allocates 345 bytes per frame on WebGPU and 342 on WebGL2, the same as S1 without particles within a few bytes, apart from the sample's own loop. The culling sphere changes only when the births outgrow it or shrink well inside it, as a call that sets it boxes its radius. The soft system's depth copy adds one render pass, whose encoder takes 64 bytes on WebGPU, as each of bloom's passes does.
 
-**Cost per preset.** `bun run bench:run` on S1, with and without the `particles` switch, on the Mac's GPU in a quiet window (1-minute load 3.1 to 6.4). The switch adds about 12,500 live particles in two systems, one of them soft. Each figure is the median of 3 runs of 10 seconds:
+**Cost per preset.** `bun run bench:run` on S1, with and without the `particles` switch, on a Mac's GPU in a quiet window (1-minute load 3.1 to 6.4). The switch adds about 12,500 live particles in two systems, one of them soft. Each figure is the median of 3 runs of 10 seconds:
 
 | Preset | Page | CPU ms, without | CPU ms, with | GPU ms, without | GPU ms, with |
 | --- | --- | --- | --- | --- | --- |

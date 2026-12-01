@@ -11,7 +11,7 @@ The owner asked for the demos to be "as amazing as possible" (D-142). The analyt
 ## Rule
 
 - The best technique by default ([D-52](D-52-intent-parity.md)). The analytic sky stays, for ports of three.js's `Sky` and for phones.
-- One look on WebGPU, compatibility mode and WebGL2, with image references on the Mac's GPU and on SwiftShader.
+- One look on WebGPU, compatibility mode and WebGL2, with image references on a Mac's GPU and on SwiftShader.
 - Tables drawn again only when what they hold changes. No pass, no texture and no shader download while no scene draws the physical sky ([AGENTS.md](../../AGENTS.md#design-principles), principle 8).
 - No allocation per frame ([AGENTS.md](../../AGENTS.md#hard-rules), hard rule 1).
 - It fits the sky's environment (D-118), the scene fog and the lit fog (D-133).
@@ -69,7 +69,7 @@ The coordinator asked that the Low preset keep the analytic sky. The quality set
 
 ## Data
 
-The `physical-sky` timing plan ran on the Mac (Apple M5 Max, Chrome 155, 120 Hz) at a load of 3.3 ([devices](../devices.md), [run file](../tested-devices/macbook-pro-chrome/20261012-214141-physical-sky.md)). Its page draws a ground of boxes under a low sun and clouds, with the window at 1512 x 758 points and 2 pixels to a point. Each item times three.js's analytic sky (off) against the physical sky (on), with the haze on the boxes. The figures are each side's median GPU time per frame, from the page's GPU timer.
+The `physical-sky` timing plan ran on a Mac (Apple M5 Max, Chrome 155, 120 Hz) at a load of 3.3 ([devices](../devices.md), [run file](../tested-devices/macbook-pro-chrome/20261012-214141-physical-sky.md)). Its page draws a ground of boxes under a low sun and clouds, with the window at 1512 x 758 points and 2 pixels to a point. Each item times three.js's analytic sky (off) against the physical sky (on), with the haze on the boxes. The figures are each side's median GPU time per frame, from the page's GPU timer.
 
 | Item | Analytic sky (ms) | Physical sky (ms) | Difference (ms) |
 | --- | --- | --- | --- |
@@ -86,7 +86,7 @@ The `physical-sky` timing plan ran on the Mac (Apple M5 Max, Chrome 155, 120 Hz)
 - With the sun moving in every frame, the sky view table is drawn in every frame. That costs 0.04 to 0.41 ms per frame. The transmittance and multiple scattering tables are drawn only when the air's settings change, so a moving sun never draws them.
 - Every item held the display's 120 Hz, so no frame was late on either side.
 - The CPU time per frame of both workers stayed at 0.07 to 0.21 ms on both sides. The diffuse light from the CPU's copy of the model adds no time that the page can measure, even with the sun moving.
-- The page's timer measures whole frames, so the plan gives no GPU time for each table alone. SwiftShader's times say nothing about a real GPU, so the plan runs on the Mac's GPU only.
+- The page's timer measures whole frames, so the plan gives no GPU time for each table alone. SwiftShader's times say nothing about a real GPU, so the plan runs on a Mac's GPU only.
 - The Low preset draws the analytic sky, so its cost does not change. Medium, High and Ultra draw the physical sky at the costs above.
 - The allocation check (`bun run bench:allocation --atmosphere`, also with `--atmosphere-environment`, and on WebGL2) passes: no allocation per frame in the sketch worker or the render worker.
 - Download sizes are under Consequences.

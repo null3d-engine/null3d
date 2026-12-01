@@ -10,11 +10,11 @@ How should the splats add-on draw a real scan of 1.7 million splats, so that it 
 
 ## Rule
 
-The scan must look as it does in the viewer of the site that publishes it, at the preset's budget, and the frame must stay inside the preset's frame budget on the owner's Mac. The better look wins where options differ (hard rule 40).
+The scan must look as it does in the viewer of the site that publishes it, at the preset's budget, and the frame must stay inside the preset's frame budget on a Mac. The better look wins where options differ (hard rule 40).
 
 ## Data
 
-All figures are from the splats demo on the owner's MacBook Pro (M3 Max), in Chrome 153 under Playwright with a visible window at 1280 x 800 CSS pixels and a device pixel ratio of 2, on WebGPU, with the stats overlay's GPU steps. The camera circles the site from 26 units away and 24 up.
+All figures are from the splats demo on a MacBook Pro (M3 Max), in Chrome 153 under Playwright with a visible window at 1280 x 800 CSS pixels and a device pixel ratio of 2, on WebGPU, with the stats overlay's GPU steps. The camera circles the site from 26 units away and 24 up.
 
 | Draw | Splats | GPU time of the splat pass | Frame rate |
 | --- | --- | --- | --- |

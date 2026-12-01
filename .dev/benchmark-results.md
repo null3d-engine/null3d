@@ -14,32 +14,32 @@ Both engines run the same scene code each frame: the code that moves S1's boxes,
 
 The targets use them as follows ([D-06](decisions/D-06-success-targets.md)):
 
-- The desktop target uses own work: S1's own work at most 50% of three.js's, in Chrome on the Mac on WebGPU. The scene code alone takes more than that budget, so the whole frame would measure the scene code, not the engine.
+- The desktop target uses own work: S1's own work at most 50% of three.js's, in Chrome on a Mac on WebGPU. The scene code alone takes more than that budget, so the whole frame would measure the scene code, not the engine.
 - The phone target uses the whole frame. S1 at phone scale takes at most 100% of three.js's CPU time per frame, on the S24+ and the iPad.
 - S3, S1-cells and S4 are measured against three.js and recorded. S4 also has a frame rate target, which its traces show.
 
 ## How to read the tables
 
 - Date is the date in the run's name, in UTC.
-- Device and browser names the device runner's runner, or the Mac for runs of `bun run bench:run`:
+- Device and browser names the device runner's runner, or a Mac for runs of `bun run bench:run`:
   - `ipad-safari` and `ipad-brave`: the iPad Pro 11-inch, over the local network.
   - `sm-s926b-chrome` and `sm-s926b-brave`: the Galaxy S24+, over USB.
-  - `mac-safari` and `mac-firefox`: the MacBook Pro M5 Max's browser apps, through the device runner.
-  - `Apple M5 Max, Chrome`: the MacBook Pro M5 Max in Chrome, through Playwright.
+  - `mac-safari` and `mac-firefox`: a MacBook Pro M5 Max's browser apps, through the device runner.
+  - `Apple M5 Max, Chrome`: a MacBook Pro M5 Max in Chrome, through Playwright.
 - GPU path is null3D's path, and its variant where it has one, such as low latency.
 - three.js is the renderer with the lower median in that run, named in brackets. It can differ between the two measures. "failed" means that no three.js page drew the scene.
 - Share is null3D's median as a percentage of three.js's.
 - fps is the frames per second that each engine presented. An empty three.js figure means that its page did not report it.
-- GPU ms is null3D's GPU time per frame, where the browser gives a GPU timer. Chrome on the Mac has none on WebGL2.
+- GPU ms is null3D's GPU time per frame, where the browser gives a GPU timer. Chrome on a Mac has none on WebGL2.
 - Commit is the engine commit that the run measured. The gate and comparisons record it. For other runs it is the commit that the checkout held when the run started, from git's reflog. Edits that were not committed do not show.
 - Source is the run's name, and its record is `bench/results/<run>.json`. A row from a guide links to it.
 - Figures are medians of the runs of each page, usually 3 or 5 runs.
 - A build without the canvas watcher's box check draws null3D at twice three.js's width and height in a parked window. A row of `Apple M5 Max, Chrome` taken that way leans against null3D. Its GPU time and share show it most ([Benchmarks](benchmarks.md#what-a-report-measures)). No row here is of that kind. The rows dated 27 September to 4 October ran in an ordinary window, on a display of 144 Hz. The timing tools parked their windows only later. Their records keep no drawn size, so whether the fault touched them is not known.
-- The rows of 4 November ran with the box check, in parked windows on the Mac's own 120 Hz screen. They follow the quiet rules of [Benchmarks](benchmarks.md#what-a-report-measures). Their commit is the engine's. The run's checkout held later commits, which change only the benchmark tools. null3D's GPU time there is higher than in the older rows, because High now draws more. S1 draws 9 calls a frame where it drew 2. High turns on screen-space bounce light and the sun's contact shadows. Both read ambient occlusion's depth copy and horizon step, which run after a depth prepass. In S1 the prepass takes 1.20 ms of GPU time. Ambient occlusion's three steps take 0.46 to 0.51 ms each, and bounce light's two steps 0.64 and 0.97 ms. The passes overlap on the GPU. So compare GPU times only between rows of one engine state.
+- The rows of 4 November ran with the box check, in parked windows on a Mac's own 120 Hz screen. They follow the quiet rules of [Benchmarks](benchmarks.md#what-a-report-measures). Their commit is the engine's. The run's checkout held later commits, which change only the benchmark tools. null3D's GPU time there is higher than in the older rows, because High now draws more. S1 draws 9 calls a frame where it drew 2. High turns on screen-space bounce light and the sun's contact shadows. Both read ambient occlusion's depth copy and horizon step, which run after a depth prepass. In S1 the prepass takes 1.20 ms of GPU time. Ambient occlusion's three steps take 0.46 to 0.51 ms each, and bounce light's two steps 0.64 and 0.97 ms. The passes overlap on the GPU. So compare GPU times only between rows of one engine state.
 
 ## S1
 
-S1 moves 100,000 boxes every frame with the same scene code in both engines. It is the scene of the desktop target: own work at most 50% of three.js, in Chrome on the Mac on WebGPU ([D-06](decisions/D-06-success-targets.md)).
+S1 moves 100,000 boxes every frame with the same scene code in both engines. It is the scene of the desktop target: own work at most 50% of three.js, in Chrome on a Mac on WebGPU ([D-06](decisions/D-06-success-targets.md)).
 
 | Date | Device and browser | GPU path | Objects | Whole frame, ms: null3D / three.js | Share | Own work, ms: null3D / three.js | Share | fps: null3D / three.js | GPU ms, null3D | Commit | Source |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -68,7 +68,7 @@ S1 moves 100,000 boxes every frame with the same scene code in both engines. It 
 
 - The run folders of the rows of 27 and 28 September name the engine by another name. The archive gives their pages null3D's names.
 - Rows without three.js's own work come from runs without a scene-code page.
-- The gate rehearsal's desktop target is 20261003-053621-bench: 0.35 ms against 3.25 ms of own work, 11%. Other work loaded the Mac in that run ([Releases](releases.md#rehearsal-on-the-mac)).
+- The gate rehearsal's desktop target is 20261003-053621-bench: 0.35 ms against 3.25 ms of own work, 11%. Other work loaded the computer in that run ([Releases](releases.md#rehearsal-on-a-mac)).
 - A full run of `bun run gate` at 21de365f, a commit that is not on main, measured the desktop target in 20261003-173411-bench: 14%.
 
 ## S1 at phone scale
@@ -263,7 +263,7 @@ S7 draws one paved surface under a sky with a layer over it. Its two runs differ
 | 2026-10-31 | bsipadpro13-safari, Safari 26.6.1 | WebGPU | High | 2.72 / 2.52 | 0.20 ms, 8% | 8d2fb64a | 20261031-023430-bench |
 | 2026-10-31 | bsgalaxys25-chrome, Chrome 152.0.7977.54 | WebGPU | High | 5.44 / 4.98 | 0.46 ms, 8% | 8d2fb64a | 20261031-024942-bench |
 
-The WebGL2 timer's rounds on the Mac differ by more than the reflection costs, so its row measures no difference. The off run read slower in that run. The iPad and the Galaxy S25 give no GPU timer on WebGL2 either: their CPU times do not separate the two runs. The Galaxy S25's display ran at 30 Hz, so its frame figures are unreliable; its GPU times do not depend on the screen. The reflection's own memory comes from the `?memory-figures` run 20261031-032342-bench. It adds 6.90 MiB of GPU textures and 3.50 MiB of buffers, and the page's memory rises by 10.80 MiB ([D-281](decisions/D-281-ground-reflection-cost.md)). The run's record, `bench/results/20261031-032342-bench.json`, keeps the byte figures under each page's `memory` field.
+The WebGL2 timer's rounds on a Mac differ by more than the reflection costs, so its row measures no difference. The off run read slower in that run. The iPad and the Galaxy S25 give no GPU timer on WebGL2 either: their CPU times do not separate the two runs. The Galaxy S25's display ran at 30 Hz, so its frame figures are unreliable; its GPU times do not depend on the screen. The reflection's own memory comes from the `?memory-figures` run 20261031-032342-bench. It adds 6.90 MiB of GPU textures and 3.50 MiB of buffers, and the page's memory rises by 10.80 MiB ([D-281](decisions/D-281-ground-reflection-cost.md)). The run's record, `bench/results/20261031-032342-bench.json`, keeps the byte figures under each page's `memory` field.
 
 ## Feature GPU costs on phones
 

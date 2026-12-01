@@ -2,7 +2,7 @@
 
 Status: method decided and built. T-36's runs on the S24+ and the iPad set it off on every preset (M2-I3, [D-22](D-22-occlusion-presets.md)). Task: M2-I2.
 
-Summary: Masked software occlusion culling runs on the job workers for the camera's view, in the same frame, and is off on every preset. Each blocker clears the pixels its outline touches, so the buffer hides 66% of what a buffer four times finer hides, and nothing else. In Chrome on the Mac, a street of the test city hides 627 of 971 entries for 0.35 ms more CPU time per frame.
+Summary: Masked software occlusion culling runs on the job workers for the camera's view, in the same frame, and is off on every preset. Each blocker clears the pixels its outline touches, so the buffer hides 66% of what a buffer four times finer hides, and nothing else. In Chrome on a Mac, a street of the test city hides 627 of 971 entries for 0.35 ms more CPU time per frame.
 
 ## Question
 
@@ -94,7 +94,7 @@ Three choices make the drawing about 2.6 times faster than a plain version, whic
 
 ### Cost and saving in the browser
 
-The occlusion cost page (`tests/pages/occlusion-cost.html`) draws a city of 64 buildings, 3,000 spheres and 20,000 boxes in a static batch, at 1280 x 720 on WebGL2. Chrome 154 on the Mac's GPU, headless, four rounds of 2 s per side in turns. The figures are medians per frame:
+The occlusion cost page (`tests/pages/occlusion-cost.html`) draws a city of 64 buildings, 3,000 spheres and 20,000 boxes in a static batch, at 1280 x 720 on WebGL2. Chrome 154 on a Mac's GPU, headless, four rounds of 2 s per side in turns. The figures are medians per frame:
 
 | Measure | Culling off | Culling on |
 | --- | --- | --- |
@@ -106,7 +106,7 @@ The occlusion cost page (`tests/pages/occlusion-cost.html`) draws a city of 64 b
 | Render worker | 0.07 ms | 0.07 ms |
 | Every thread, together | 0.31 ms | 0.65 ms |
 
-The culling hides about two thirds of what the frustum test keeps, for about 0.35 ms more CPU time per frame on the Mac. WebGL2 has no GPU timer in this browser, so the GPU time that the hidden objects save is not measured here. The Mac's GPU draws the city in far less than a frame either way. The saving matters on phones, where T-36 measures it.
+The culling hides about two thirds of what the frustum test keeps, for about 0.35 ms more CPU time per frame on a Mac. WebGL2 has no GPU timer in this browser, so the GPU time that the hidden objects save is not measured here. A Mac's GPU draws the city in far less than a frame either way. The saving matters on phones, where T-36 measures it.
 
 A measurement that holds no finished frame measures again for twice as long. The occlusion spec runs the page with half-second measurements and a tenth of the spheres and boxes (`?light`). On a busy Mac, SwiftShader draws a frame of it only every 2.4 to 2.8 s, so a half-second measurement can hold no frame.
 
@@ -129,9 +129,9 @@ How the data was produced: `cargo test -p null3d-core --release --test occlusion
 
 ### Images
 
-The image tests `occlusion-off` and `occlusion-on` draw a lighter city in hold mode, and both match the references of `occlusion-off` at the usual tolerance. The occlusion spec then draws the city with the culling off and on at six times along the street, in one run on one machine, and requires the same pixels. With the culling on, WebGL2 draws the same image to the bit as with it off, on the Mac's GPU and on SwiftShader.
+The image tests `occlusion-off` and `occlusion-on` draw a lighter city in hold mode, and both match the references of `occlusion-off` at the usual tolerance. The occlusion spec then draws the city with the culling off and on at six times along the street, in one run on one machine, and requires the same pixels. With the culling on, WebGL2 draws the same image to the bit as with it off, on a Mac's GPU and on SwiftShader.
 
-The image test cannot require the same pixels as the `occlusion-off` reference, which SwiftShader on the Mac draws. CI's SwiftShader, on x86, rounds one pixel of that city one step of red apart, with the culling off too. A zero tolerance would compare images from two kinds of processor. Drawn in Docker on x86 Linux with Playwright's CI image, the culling-off and culling-on images are the same at 20 times along the street.
+The image test cannot require the same pixels as the `occlusion-off` reference, which SwiftShader on a Mac draws. CI's SwiftShader, on x86, rounds one pixel of that city one step of red apart, with the culling off too. A zero tolerance would compare images from two kinds of processor. Drawn in Docker on x86 Linux with Playwright's CI image, the culling-off and culling-on images are the same at 20 times along the street.
 
 ## Decision
 

@@ -24,7 +24,7 @@ test.describe.configure({ mode: 'parallel' });
  * The most that a channel of a tile's mean color may differ between the engines, out of 255. The
  * 8-bit path and 16-bit floats come within 1 of three.js. The small float format that core WebGPU
  * uses where it can keeps 6 bits of red's and green's mantissa and 5 of blue's, and a GPU may round
- * toward zero when it writes one. On the Mac that drew blue up to 2.4 darker, and the worst case of
+ * toward zero when it writes one. On a Mac that drew blue up to 2.4 darker, and the worst case of
  * the format is about 3.5.
  */
 const MAX_DIFFERENCE = 4;

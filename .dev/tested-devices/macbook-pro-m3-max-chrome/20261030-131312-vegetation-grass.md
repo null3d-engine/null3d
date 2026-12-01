@@ -4,7 +4,7 @@ Result: 8 passed, 0 skipped, 0 failed
 
 The branch is `feat/m3-v8-grass` on top of `1d89af7fa`, with the grass reading the wind add-on's
 field, which this page holds still. The page came from the dev server in
-`/Users/ram/dev/null3d-evidence`, through the job queue's quiet window. It ran in Chrome
+a separate copy of the repository, through the job queue's quiet window. It ran in Chrome
 156.0.8078.79 on macOS 26.2.
 
 The plan runs `vegetation-grass` at each preset and GPU path that its tier offers. The page draws a
@@ -44,4 +44,4 @@ The iPad, the S24-class phone and the Tab A9 Plus rows are owed. The compute-bui
 built yet, so the Ultra preset draws wider rows rather than more of them, and the distance bands
 are not built either.
 
-results: /Users/ram/dev/null3d-evidence/target/runs/20261030-131312-vegetation-grass
+results: target/runs/20261030-131312-vegetation-grass

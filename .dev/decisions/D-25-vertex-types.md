@@ -2,7 +2,7 @@
 
 Status: decided and built. Task: M2-A1.
 
-Summary: Take every type that glTF's `KHR_mesh_quantization` allows for each attribute, and keep it on the GPU. WebGPU reads plain integers as normalized fractions, and a pipeline constant multiplies them back: integer meshes drew their float twins' image exactly on the Mac's GPU and on SwiftShader.
+Summary: Take every type that glTF's `KHR_mesh_quantization` allows for each attribute, and keep it on the GPU. WebGPU reads plain integers as normalized fractions, and a pipeline constant multiplies them back: integer meshes drew their float twins' image exactly on a Mac's GPU and on SwiftShader.
 
 ## Question
 
@@ -35,7 +35,7 @@ three.js builds each shader for its geometry, so its WebGPU renderer can declare
 | Bytes per vertex, float position, normal and coordinates | 32 | `vertex::stride` |
 | The same with 16-bit plain positions, 8-bit normals and 16-bit coordinates | 16 | Rust test `a_quantized_mesh_uploads_half_the_vertex_bytes_of_its_float_twin_on_both_paths` |
 | Upload of a grid of 4,225 vertices, floats against integers | 135,200 against 67,600 bytes, on both paths | the same test |
-| The image test `vertex-types` against its float twin, Chrome on the Mac's GPU, WebGPU, compatibility mode and WebGL2 | No pixel differs, at a threshold of 0 | `bun run test:images -g vertex-types`, 2026-10-03 |
+| The image test `vertex-types` against its float twin, Chrome on a Mac's GPU, WebGPU, compatibility mode and WebGL2 | No pixel differs, at a threshold of 0 | `bun run test:images -g vertex-types`, 2026-10-03 |
 | The same with SwiftShader, the software GPU of CI | 0 of 129,600 pixels differ, on each tier | `CI=1 bun run test:images -g vertex-types`, 2026-10-03 |
 | The same test with the WebGPU constants left out | 7.3% of the pixels differ, and the test fails | a run with the constants removed |
 | The engine's JavaScript of a pipelined page, after Brotli | 86.8 KB, against 84.9 KB without the types. The checks and copies of typed arrays take about 1 KB, and the type tables of both GPU paths about 0.5 KB | `bun run build:check-size` against main, 2026-10-03 |

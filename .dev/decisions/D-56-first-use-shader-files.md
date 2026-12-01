@@ -111,7 +111,7 @@ So the shader build writes each device module as plain JavaScript. The main modu
 
 ### A feature turned on during play
 
-These are the bloom switch test's figures, in Chrome 154 on the Mac's GPU. Bloom's file downloads and its pipelines build, while the frames keep the final pass without bloom:
+These are the bloom switch test's figures, in Chrome 154 on a Mac's GPU. Bloom's file downloads and its pipelines build, while the frames keep the final pass without bloom:
 
 | Tier | Frames until bloom drew | Milliseconds | Longest frame interval across the change, 99th percentile | Skipped draws |
 | --- | --- | --- | --- | --- |
@@ -119,7 +119,7 @@ These are the bloom switch test's figures, in Chrome 154 on the Mac's GPU. Bloom
 | Compatibility mode | 2 | 98 to 295 | 88.7 ms, from the move to HDR color that bloom needs there, as D-21 measured | 0 |
 | WebGL2 | 3 to 4 | 63 | 16.67 to 21.0 ms | 0 |
 
-The ranges span runs with the Mac idle and runs beside other test suites. With bloom's builds in the start file, D-21 measured 3 frames and 46 to 48 ms.
+The ranges span runs with a Mac idle and runs beside other test suites. With bloom's builds in the start file, D-21 measured 3 frames and 46 to 48 ms.
 
 The skinning test adds skinned meshes during play, on all three tiers. No frame skips a draw across the change, and the page downloads the skinning file once. The frame after the change matches the same scene whose meshes stand from the start, within 0.2% of the pixels.
 
@@ -183,7 +183,7 @@ Decided by the owner: a game can have every shader it needs before play starts, 
   - WebGL2 compiles a program for each build of the file, in the background where the browser can. A program depends only on its template and its build, so the feature's first objects draw with it at once. The file holds only the builds for the device's fixed bits: 1 to 4 programs for each feature.
   - WebGPU creates each build's shader module, which the feature's pipelines then share, and builds the skinning pass's pipeline. A render pipeline also needs the targets, the vertex format and the state of the objects that draw with it. Only the scene gives those, so `scene.warmUp()` builds them, as for any material.
   - Skinning's and morph targets' builds vary in every material bit. On the merge of main at 62add54f, each device's WebGPU skinning file held 34 to 39 builds, its WebGL2 one 70, and its morph file 34. A scene's materials draw with a few of them, so the preload compiles none of them, and `scene.warmUp()` builds the ones the scene uses.
-- The cost was measured on the Mac in Chrome, with the preload test's scene. It started 5 times with the list of skinning, bloom and lines, and 5 times without, on the dev server. With the list, the first frame came at a median of 1,247 ms on WebGL2, against 1,176 ms without. On WebGPU it came at 1,207 ms, against 1,149 ms. So the list adds about 60 to 70 ms to the start. When the sketch then turned the three features on, WebGL2 skipped no draw in 5 runs of 5. WebGPU skipped 1 draw in each run, the line batch's first frame while its pipeline built.
+- The cost was measured on a Mac in Chrome, with the preload test's scene. It started 5 times with the list of skinning, bloom and lines, and 5 times without, on the dev server. With the list, the first frame came at a median of 1,247 ms on WebGL2, against 1,176 ms without. On WebGPU it came at 1,207 ms, against 1,149 ms. So the list adds about 60 to 70 ms to the start. When the sketch then turned the three features on, WebGL2 skipped no draw in 5 runs of 5. WebGPU skipped 1 draw in each run, the line batch's first frame while its pipeline built.
 - `ShaderPreloads.needAll` takes a list of features. M2-B5's list of what each asset needs, which the asset tool will record, can feed it.
 - Bundling every feature into the start's file is not the default: it would grow every page's start, also the pages that never use a feature. A preload list puts the cost on the games that ask for it.
 
@@ -230,7 +230,7 @@ The addresses of the combined files do not sit in the main module. There, 157 ha
 
 - The rule adds about 0.4 KB after Brotli to the renderer that every page loads at its start: 5.1% for the page's renderer, 5.0% for the sketch worker's and 3.8% for the render worker. About half is the keys of the combined files: 805 bytes uncompressed for both paths, about 0.2 KB after Brotli. The rest is the loader of the tables, the check that starts a table early, and the preload's choice of files. These cannot move into a file that loads on first use. A preload and the early check must know which combined files exist before any of them loads. Without the keys, a page would have to fetch a table as soon as it used two features, and most pages use bloom and ambient occlusion. It would then download 0.7 to 1.7 KB that it never reads. Each table takes 0.7 KB after Brotli for WebGPU and 1.7 KB for WebGL2 at that commit, and loads only with the first combined file.
 
-**Files that pages fetch.** The demos ran for 12 seconds each in Chrome on the Mac, on the dev server, on both GPU paths. The count is the first-use shader files that each fetched, without the environment generator's. With each build of several features in the file of one of its features, a page fetches one file per feature.
+**Files that pages fetch.** The demos ran for 12 seconds each in Chrome on a Mac, on the dev server, on both GPU paths. The count is the first-use shader files that each fetched, without the environment generator's. With each build of several features in the file of one of its features, a page fetches one file per feature.
 
 | Page | Features | One file per feature | Files of several features |
 | --- | --- | --- | --- |
@@ -257,7 +257,7 @@ A table per shader was rejected. A device module file holds the builds that need
 
 ## The build compiles only the entries that changed
 
-**Question.** A build that composes and compiles every entry of the manifest on each run, and compares the modules only afterwards, recompiles every entry for one edit. With the manifest's 54 entries, one `.wgsl` edit cost about 8 minutes on the Mac. The modules' cache in `tools/lib/shader-modules.ts` keys on a hash of every WGSL file. So the edit that causes the work changes its key, and that cache cannot help.
+**Question.** A build that composes and compiles every entry of the manifest on each run, and compares the modules only afterwards, recompiles every entry for one edit. With the manifest's 54 entries, one `.wgsl` edit cost about 8 minutes on a Mac. The modules' cache in `tools/lib/shader-modules.ts` keys on a hash of every WGSL file. So the edit that causes the work changes its key, and that cache cannot help.
 
 **Rule.** The build keys each entry on that entry's own inputs, and reuses the entry's compiled output when they are unchanged:
 
@@ -270,7 +270,7 @@ The shared tables, `shaders.ts` and the feature and combination modules, are ass
 
 The cache lives in `~/.cache/null3d/shader-cache/`, and every checkout on the machine shares it. Each folder's `compiler` file records a SHA-256 of the bytes of the compiled `shader-build` program that wrote its entries. A build reads the folder with its program's fingerprint, and the fullest one when several match. A folder that records none takes its fingerprint from the kept program. The source stamp of every compiler source names a new folder and forms CI's keys.
 
-**Data.** All figures are the wall time of `cargo run -p null3d-shaders --bin shader-build -- --root .` on the Mac, with the cargo build warm. The machine was otherwise busy, so the figures carry some load. The manifest held 54 entries in these runs.
+**Data.** All figures are the wall time of `cargo run -p null3d-shaders --bin shader-build -- --root .` on a Mac, with the cargo build warm. The machine was otherwise busy, so the figures carry some load. The manifest held 54 entries in these runs.
 
 | What changed | Entries compiled | Entries reused | Time |
 | --- | --- | --- | --- |
@@ -289,7 +289,7 @@ The program's fingerprint, measured with 79 entries: the source stamps `380d3d5b
 - Keep the modules' cache alone and rebuild it whenever any WGSL file changes. It costs 442 s for any edit, however small.
 - Key one cache entry on the whole manifest, as the modules' cache does. An edit to one shader would still miss every entry, so this saves nothing.
 - Key each entry on its own file alone. A change to a shared library module would then serve a stale entry, so this is wrong.
-- Name the folder by a stamp of every compiler source. A comment, a test or a layout constant that cannot change one generated WGSL line would then miss all 79 entries: 50 to 70 minutes on the Mac, holding the machine-wide lock.
+- Name the folder by a stamp of every compiler source. A comment, a test or a layout constant that cannot change one generated WGSL line would then miss all 79 entries: 50 to 70 minutes on a Mac, holding the machine-wide lock.
 - Key each entry on its file, its manifest table, the library modules it imports and the compiler program's bytes, as the rule says. This compiles exactly what changed.
 
 **Decision.** Keep a per-entry cache, keyed on the entry's own inputs and the library modules it imports, in a folder that one compiler wrote, chosen by the bytes of its program. A hit skips the composition and the GLSL translation for that entry and reuses its recorded output. `--no-cache`, and `NULL3D_NO_SHADER_CACHE=1`, compile every entry again. The Vite plugin's own shader cache ([D-175](D-175-vite-plugin-shader-cache.md)) uses the same environment variable for the same reason.

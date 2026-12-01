@@ -1,6 +1,6 @@
 # D-263: What the untaken wide shadow filter costs
 
-Status: decided: the wide path stays in every build. Measured for M3-R7 in one direct run on the
+Status: decided: the wide path stays in every build. Measured for M3-R7 in one direct run on a
 Mac, under a 1-minute load of 11.1 falling to 9.1, above the guide's 8. At the Low preset the
 filter's square is 3, so the wide path never runs there. Task: M3-R7.
 
@@ -45,7 +45,7 @@ of this measurement.
 
 S4 ran at the Low preset on WebGPU. The canvas was 1,400 by 778 pixels at a pixel ratio of 1. The
 quality governor was off, with no step in any run. Three rounds ran, and the two builds took turns in
-them. Each run had 5 s of warm-up and 5 s measured. The browser was Chrome 155 on the MacBook Pro's
+them. Each run had 5 s of warm-up and 5 s measured. The browser was Chrome 155 on a MacBook Pro's
 Apple M5 Max.
 
 | Build | GPU time per round, ms | Median, ms |
@@ -96,7 +96,7 @@ which draw it.
 
 How the data was produced: `bun run bench:run -- --compare <prepared baseline of 1c76d6c>,.
 --scenes s4 --pages null3d-webgpu --runs 3 --seconds 5 --switches preset=low`. The run was in Chrome
-on the Mac. It went directly rather than through the job queue. The archived
+on a Mac. It went directly rather than through the job queue. The archived
 record is [`bench/results/20261025-150017-compare.json`](../../bench/results/20261025-150017-compare.json).
 The run folder is `target/bench/20261025-150017-compare`.
 
@@ -124,6 +124,6 @@ No engine change, no picture change and no budget change. The measurement build 
 `fix/m3-r7-shadow-branch-absent`, commit d4abe39. It removes the wide square from `sun_filtered` and
 `filtered` in `crates/null3d-shaders/wgsl/lib/shadows.wgsl`, so this comparison can be run again.
 
-The measurement covers S4 alone, at the Low preset, on WebGPU, on the Mac's Apple GPU. A larger
+The measurement covers S4 alone, at the Low preset, on WebGPU, on a Mac's Apple GPU. A larger
 scene, the WebGL2 path or a phone's driver could show a different cost. Any of those would reopen
 this decision.

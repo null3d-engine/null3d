@@ -2,7 +2,7 @@
 // GPU timer, so a change that slows only the GPU passes it. The GPU check compares two builds' GPU
 // time per frame on the pages with the most GPU work, in Chrome on a computer's own GPU. A pull
 // request that changes shaders or how the engine draws records its line in a trailer, and the
-// nightly comparison of main on the owner's Mac logs it. .dev/decisions/D-109-gpu-time-guard.md
+// nightly comparison of main on a Mac logs it. .dev/decisions/D-109-gpu-time-guard.md
 // gives the reasons.
 import { GPU_CHECK_TRAILER } from '../../tools/hooks/check-gpu-ack';
 import type { Comparison } from './compare';

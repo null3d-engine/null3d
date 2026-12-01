@@ -75,7 +75,7 @@ traffic.update(eye, time.now);
 
 - A frame's CPU work is nearly the same at 30,000 and at 100,000 vehicles: everything moves on the
   GPU. The real-light search reads the rows of the lanes near the camera four times a second, so
-  only those lanes cost anything. Measured on the Mac at a load near 55, one search takes about
+  only those lanes cost anything. Measured on a Mac at a load near 55, one search takes about
   0.3 ms at 30,000 rows and 1.1 ms at 100,000 rows, with medians of 0.6 and 2.5 ms. A search
   lands whole in one frame, so the cost is a spike every quarter second, not a spread. The instances
   demo keeps all of its lanes in range of its camera and pays the 100,000-row figure at Ultra;

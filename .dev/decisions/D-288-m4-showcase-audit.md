@@ -40,7 +40,7 @@ Run each method on each showcase scene, on every rendering mode and preset. A wh
 | Whole-route speed | Frame rate, frame work, triangles, render scale | Open the demo with `stats=open`, read the overlay's text each second for the whole route, and print average, 5th percentile, slowest second and seconds under 60. Set `deviceScaleFactor` to fix the pixel ratio. Note the machine's load |
 | GPU call and thread cost | What a slow thread does | `bun run bench:profile`, with `--thread sketch` and a core built by `bun tools/build-wasm.ts --names`. Wrap WebGL calls on the render worker with a timer to find a blocking call |
 
-Modes: `?gpu=webgpu&direct=off`, `?gpu=webgpu&direct=on`, `?gpu=compat`, `?gpu=webgl2`, and `?preset=low` to `ultra`. A request for High on WebGL2 and compatibility runs at Medium, from the tier ceiling. With no preset, the start-up check picks one, and on this Mac it picks Low on WebGL2.
+Modes: `?gpu=webgpu&direct=off`, `?gpu=webgpu&direct=on`, `?gpu=compat`, `?gpu=webgl2`, and `?preset=low` to `ultra`. A request for High on WebGL2 and compatibility runs at Medium, from the tier ceiling. With no preset, the start-up check picks one, and on a Mac it picks Low on WebGL2.
 
 Look for: popping as levels and cards hand over; flicker on still and moving cameras; a route's speed changes and whips; levels of detail on at the start (the shared showcase controls leave them off unless a scene asks); memory on each path; flashes in the first and last frames of a page; the page returning to its loading screen.
 

@@ -27,7 +27,7 @@ The test is `tests/image/texture-residency.spec.ts`, on the page `tests/pages/te
 | Pending upload count when residency reported | 0 | 0 |
 | A scene with no texture: frames between the first frame and residency | 1 | 1 |
 
-The runs were headless in Chrome for Testing on this checkout, on the Mac's GPU. Their figures are behaviour measures rather than timings.
+The runs were headless in Chrome for Testing on this checkout, on a Mac's GPU. Their figures are behaviour measures rather than timings.
 
 ## Look
 

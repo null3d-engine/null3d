@@ -43,7 +43,7 @@ The largest takes 17 of the 32 numbers. The only effects found that do not fit a
 
 ### Texture sampling
 
-`crates/null3d-shaders/tests/material.rs` builds a material with two textures into every variant of the template. The surface function and the vertex offset both read them. The WebGL2 builds, the skinned ones included, read the height texture in the vertex stage and both textures in the fragment stage. The image tests `custom-textures` (all three tiers, every thread mode) and `skinning-custom-textures` (all three tiers, one image for all) draw them on the Mac's GPU and in SwiftShader. `crates/null3d-render/tests/custom_materials.rs` checks both frame builders. A textured custom material draws with the bind group of its map slots, and gets each texture's layer once its texels are on the GPU.
+`crates/null3d-shaders/tests/material.rs` builds a material with two textures into every variant of the template. The surface function and the vertex offset both read them. The WebGL2 builds, the skinned ones included, read the height texture in the vertex stage and both textures in the fragment stage. The image tests `custom-textures` (all three tiers, every thread mode) and `skinning-custom-textures` (all three tiers, one image for all) draw them on a Mac's GPU and in SwiftShader. `crates/null3d-render/tests/custom_materials.rs` checks both frame builders. A textured custom material draws with the bind group of its map slots, and gets each texture's layer once its texels are on the GPU.
 
 ## Options
 

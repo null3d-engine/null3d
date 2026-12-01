@@ -40,7 +40,7 @@ A test page with no engine shows the fault. A worker makes an instance of a smal
 | 26.0 (Playwright 1.57.0, build 2227, inside the window between the two changes) | 1 page | "Out of bounds memory access" | still 1 page, still fails | 18 pages, the fill works |
 | 26.6 (Playwright 1.63.0, build 2359) | 17 pages | works | works | works |
 
-Skyway first visits in Playwright's WebKit 26.0 (build 2227), each in a new browser, from production builds served on this Mac:
+Skyway first visits in Playwright's WebKit 26.0 (build 2227), each in a new browser, from production builds served on a Mac:
 
 | Build | Runs | Failed | Fault |
 | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ Island in WebKit 26.0 gave the same picture. Without the fix 5 of 5 visits faile
 
 Main fails as well. There the job workers start later, after the first frame's growth, and the sketch thread falls behind a job worker's growth instead.
 
-The check's cost, from `bun run bench:run --compare <head>,. --scenes s4,s6 --pages null3d-webgpu --runs 6 --seconds 5`. It ran in Chrome 156 on this Mac at 60 Hz, at the High preset, with the Mac's load at 4 to 6 (run 20261124-123835-compare). The compare passed: no page is slower than its rule allows.
+The check's cost, from `bun run bench:run --compare <head>,. --scenes s4,s6 --pages null3d-webgpu --runs 6 --seconds 5`. It ran in Chrome 156 on a Mac at 60 Hz, at the High preset, with a Mac's load at 4 to 6 (run 20261124-123835-compare). The compare passed: no page is slower than its rule allows.
 
 | Scene | Measure | Head, median ms (lowest to highest run) | With the fix | Noise | Compare's result |
 | --- | --- | --- | --- | --- | --- |

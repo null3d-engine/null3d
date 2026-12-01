@@ -8,7 +8,7 @@
 - GPU paths: WebGPU, compatibility mode and WebGL2, as the cluster cost run passes on all three. The
   terrain add-on ran on core WebGPU, and the page cases recorded no adapter. Firefox offers no
   `WEBGL_multi_draw`, so the WebGL2 path takes the engine's fallback wherever a feature has one.
-- Where: the owner's Mac, the server
+- Where: a Mac, the server
 
 ## Known issues
 

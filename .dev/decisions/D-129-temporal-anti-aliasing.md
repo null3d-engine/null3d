@@ -2,11 +2,11 @@
 
 Status: decided by the owner: TAA does not ship, and the anti-aliasing presets stay. Per-object motion vectors are built ([D-140](D-140-motion-vectors.md), task M2-EX25). [D-179](D-179-technique-rulings.md) left TAA to M3-A11, whose second look ([D-206](D-206-temporal-resolve.md)) refused it, so TAA is dropped. The prototype stays behind the internal setting, off on every preset. Task: M2-EX18.
 
-Summary: The engine ships no temporal anti-aliasing (TAA): FXAA stays on Low and MSAA 4x from Medium up. A prototype cut the far grass's shimmer by 92%, but drew at 0.55 to 0.75 of a reference's sharpness and smeared swaying grass. It cost 1 to 2 ms in a light scene on the Mac with WebGPU, and 7.5 ms in the Creek with WebGL2.
+Summary: The engine ships no temporal anti-aliasing (TAA): FXAA stays on Low and MSAA 4x from Medium up. A prototype cut the far grass's shimmer by 92%, but drew at 0.55 to 0.75 of a reference's sharpness and smeared swaying grass. It cost 1 to 2 ms in a light scene on a Mac with WebGPU, and 7.5 ms in the Creek with WebGL2.
 
 ## Question
 
-Dense grass draws with alpha to coverage under 4x MSAA. Does it shimmer when the camera moves, and do thin lines and fences? What does a temporal anti-aliasing pass (TAA) cost on the Mac, what does it fix, and what does it break? Should the engine ship TAA, and as the default where ([D-117](D-117-showcase-features-before-1-0.md))?
+Dense grass draws with alpha to coverage under 4x MSAA. Does it shimmer when the camera moves, and do thin lines and fences? What does a temporal anti-aliasing pass (TAA) cost on a Mac, what does it fix, and what does it break? Should the engine ship TAA, and as the default where ([D-117](D-117-showcase-features-before-1-0.md))?
 
 ## Rule
 
@@ -14,7 +14,7 @@ The owner rules from these figures:
 
 - **Shimmer:** how much frame-to-frame change each mode adds beyond the true image's, in the Creek's grass and in thin geometry, with the camera still and moving.
 - **Smear:** how much true change each mode loses, and how soft each mode draws against a reference of 64 samples per pixel.
-- **Cost:** GPU time per frame at 1920 x 1080 on the Mac at High, with and without each mode.
+- **Cost:** GPU time per frame at 1920 x 1080 on a Mac at High, with and without each mode.
 - The engine's rules for any feature that ships: no allocation per frame, nothing costs anything while it is off, and its shaders load on first use ([AGENTS.md](../../AGENTS.md#hard-rules)).
 
 ## The prototype
@@ -53,11 +53,11 @@ Each pixel's center reprojects through the projections without their offsets. Th
 | Sharpness | The mean size of each frame's gradients over the reference's: 1 is as sharp, below 1 softer |
 | Still | Frame-to-frame change where the reference does not change at all, as the still regions of the still camera |
 
-**Cost.** The effect cost page (`tests/pages/effect-cost.html?effect=taa` and `effect=msaafxaa`) at 1920 x 1080, render scale 1, at High, in headless Chrome on the Mac's GPU. It plays the scene with the mode off and on in turns, three rounds of 2 seconds each, and reports the medians of GPU time per frame. Each run had the Mac to itself, at loads of 2.3 to 4.3. TAA without MSAA ran against no anti-aliasing (`&antialias=none`). A per-pass probe (`tests/pages/taa-sequence.html?measure=3`) timed each mode for 3 seconds at the same size.
+**Cost.** The effect cost page (`tests/pages/effect-cost.html?effect=taa` and `effect=msaafxaa`) at 1920 x 1080, render scale 1, at High, in headless Chrome on a Mac's GPU. It plays the scene with the mode off and on in turns, three rounds of 2 seconds each, and reports the medians of GPU time per frame. Each run had a Mac to itself, at loads of 2.3 to 4.3. TAA without MSAA ran against no anti-aliasing (`&antialias=none`). A per-pass probe (`tests/pages/taa-sequence.html?measure=3`) timed each mode for 3 seconds at the same size.
 
 ## Data
 
-All shimmer, smear and sharpness figures come from the 16-frame sequences at 960 x 540 on the Mac's GPU with WebGPU. All 44 sequences hold consecutive frames, 121 to 136. "TAA, no MSAA" is the same TAA drawn over a scene without MSAA. Lower shimmer and smear are better; sharpness is best near 1.
+All shimmer, smear and sharpness figures come from the 16-frame sequences at 960 x 540 on a Mac's GPU with WebGPU. All 44 sequences hold consecutive frames, 121 to 136. "TAA, no MSAA" is the same TAA drawn over a scene without MSAA. Lower shimmer and smear are better; sharpness is best near 1.
 
 ### The Creek, slow orbit (0.1 radians per second)
 
@@ -131,7 +131,7 @@ Less history is a little sharper and shimmers a little more. The linear filter i
 
 ### Cost
 
-GPU time per frame that each mode adds, at 1920 x 1080 and render scale 1, at High. All runs used headless Chrome on the Mac (Apple M5 Max). Each figure is the difference of the medians, off and on, in one page:
+GPU time per frame that each mode adds, at 1920 x 1080 and render scale 1, at High. All runs used headless Chrome on a Mac (Apple M5 Max). Each figure is the difference of the medians, off and on, in one page:
 
 | Scene and path | Base | MSAA + FXAA | TAA over MSAA | TAA, no MSAA (against no anti-aliasing) |
 | --- | --- | --- | --- | --- |
@@ -143,7 +143,7 @@ GPU time per frame that each mode adds, at 1920 x 1080 and render scale 1, at Hi
 
 WebGPU's timer counts in steps of about 0.07 ms. The thin scene draws as fast with MSAA as without it (1.84 ms both ways).
 
-The per-pass probe (`tests/pages/taa-sequence.html?measure=3`) splits the frame into its first six render passes and puts every later pass into the sixth. On the Mac the passes overlap, so their times do not add up to the frame's. Medians of two rounds:
+The per-pass probe (`tests/pages/taa-sequence.html?measure=3`) splits the frame into its first six render passes and puts every later pass into the sixth. On a Mac the passes overlap, so their times do not add up to the frame's. Medians of two rounds:
 
 | Frame | Thin scene with bloom | Creek |
 | --- | --- | --- |
@@ -156,11 +156,11 @@ In the thin scene the extra time falls in the passes right after the scene pass,
 
 ### Why TAA's cost differs so much
 
-- **Thin scene against the Creek on WebGPU.** The resolve takes the nearest depth of 3 x 3 pixels of 4 samples each: 36 depth reads per pixel. In the thin scene these cost about 1.5 ms (2.3 to 2.7 ms against 1.0 ms with one sample). In the Creek they cost nothing that the probe can see. The shader and the size are the same, so the GPU must run it faster in the Creek. The likely cause is the GPU's clock. The thin scene keeps the GPU busy for about 2 ms in each 16.7 ms frame. The Mac then runs the GPU at a low clock, so each step takes longer. The Creek keeps it busy for 6 to 8 ms, at a higher clock. [D-119](D-119-depth-of-field.md) measured a like cost: reading every depth sample cost depth of field about 0.5 ms more per frame. A second cause adds a little in the thin scene. No other step there reads the depth, so the scene pass would keep its multisampled depth on chip and throw it away. TAA makes it write that depth to memory, about 33 MB per frame at 1920 x 1080. The Creek's ambient occlusion already reads its depth.
+- **Thin scene against the Creek on WebGPU.** The resolve takes the nearest depth of 3 x 3 pixels of 4 samples each: 36 depth reads per pixel. In the thin scene these cost about 1.5 ms (2.3 to 2.7 ms against 1.0 ms with one sample). In the Creek they cost nothing that the probe can see. The shader and the size are the same, so the GPU must run it faster in the Creek. The likely cause is the GPU's clock. The thin scene keeps the GPU busy for about 2 ms in each 16.7 ms frame. A Mac then runs the GPU at a low clock, so each step takes longer. The Creek keeps it busy for 6 to 8 ms, at a higher clock. [D-119](D-119-depth-of-field.md) measured a like cost: reading every depth sample cost depth of field about 0.5 ms more per frame. A second cause adds a little in the thin scene. No other step there reads the depth, so the scene pass would keep its multisampled depth on chip and throw it away. TAA makes it write that depth to memory, about 33 MB per frame at 1920 x 1080. The Creek's ambient occlusion already reads its depth.
 - **TAA without MSAA** reads 9 depth values per pixel in place of 36, and the scene's depth has one sample. It costs about 1 ms in the thin scene and 0.1 to 0.5 ms in the Creek.
 - **WebGL2.** The cost comes with MSAA. Without MSAA, TAA costs 0.75 ms in the Creek and 1.45 ms in the thin scene. With MSAA it costs 7.5 ms and 2.8 ms. A WebGL2 shader cannot read a multisampled depth. So after each pass that keeps the depth, the backend copies one sample of each pixel into a texture with a blit. ANGLE on Metal draws each such blit as a pass of its own. TAA reads the depth after the last scene pass, so each pass that writes the depth must keep it and copy it. The Creek draws its scene in more passes than the thin scene, which fits its larger cost. The runs did not count the copies per frame. The WebGL2 timer has no per-pass figures.
 
-So in a light scene on this Mac, TAA's own work costs about 1 ms without MSAA and 2 ms over it. In a busy scene it costs little. A phone's GPU is several times slower, and its cost there is unknown.
+So in a light scene on a Mac, TAA's own work costs about 1 ms without MSAA and 2 ms over it. In a busy scene it costs little. A phone's GPU is several times slower, and its cost there is unknown.
 
 ## Trade-offs
 
@@ -175,7 +175,7 @@ What it breaks:
 - **Smear.** Grass and water that move by themselves smear two to three times as much as with MSAA, because nothing tells TAA how they moved.
 - **Flicker on a still camera.** Thin lines that MSAA holds still crawl with TAA. The mean change per frame reaches 2 levels over MSAA and 4 without it.
 - **Distance from the reference.** MSAA is closer than TAA in five of the six runs.
-- **Cost.** In a light scene on the Mac, 1 to 2 ms with WebGPU and about 3 ms with WebGL2. In the Creek with WebGL2 and MSAA, 7.5 ms.
+- **Cost.** In a light scene on a Mac, 1 to 2 ms with WebGPU and about 3 ms with WebGL2. In the Creek with WebGL2 and MSAA, 7.5 ms.
 
 TAA without MSAA saves the MSAA sample cost, but it fails worst on the thinnest geometry. The far fence shimmers four times as much as with MSAA.
 

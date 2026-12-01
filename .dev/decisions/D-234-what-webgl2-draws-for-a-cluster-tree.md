@@ -119,7 +119,7 @@ tree.
 
 The test is the desert benchmark of the meshlet comparison, with its ground alone (`props=0`). The
 ground has 2,000,000 triangles, 1,002,001 vertices of 12 bytes and a tree of 32,768 patches and
-13,154,310 indices. Chrome on the Mac, at Medium, `view=walk`:
+13,154,310 indices. Chrome on a Mac, at Medium, `view=walk`:
 
 | Build | Triangles a frame | Frame interval | GPU process |
 | --- | --- | --- | --- |
@@ -135,7 +135,7 @@ The mesh's own pages and whole levels stay, because the fallbacks draw them. Wit
 in calls of up to 256. Each frame's list replayed in under 50 ms, and the engine's threads were
 idle.
 
-The cause is ANGLE on Metal, which Chrome on the Mac runs WebGL2 on. Before each draw whose program
+The cause is ANGLE on Metal, which Chrome on a Mac runs WebGL2 on. Before each draw whose program
 has a flat varying, it copies the whole bound index buffer into a new one. The copy turns GLSL's
 last provoking vertex into Metal's first. The engine's programs all have flat varyings, from WGSL's
 `@interpolate(flat, either)`. A copy of a page's index list is small. The tree's list is 52.6 MB,
@@ -169,7 +169,7 @@ either way. Its index list holds about 3 MB at most, against the ground's 52.6 M
 costs far less. No browser with `WEBGL_multi_draw` and without the extension was measured.
 
 Chrome offers the extension. Playwright's WebKit 26.6, a proxy for Safari, offers it and
-`WEBGL_multi_draw`. Safari itself is not checked: its remote automation is off on this Mac, and
+`WEBGL_multi_draw`. Safari itself is not checked: its remote automation is off on a Mac, and
 turning it on opens a window on the owner's screen. Firefox offers neither, so it draws whole
 levels.
 
@@ -241,10 +241,10 @@ Each fallback case has a test that fails if the case draws patched instead:
 
 Firefox is the browser that takes that route, and no run in it has drawn this branch yet. The
 frame builder's tests with no multi-draw prove the choice on the engine, but not on the browser. A
-run of the `checks` plan in Firefox on this Mac, `bun run test:real-browsers Firefox`, draws the
+run of the `checks` plan in Firefox on a Mac, `bun run test:real-browsers Firefox`, draws the
 manifest, the three cluster pictures among it, against the `chrome-real-gpu` references. CI's
 Firefox job draws the same manifest. Either settles the browser claim, and the run can be arranged
-here while the Mac's Firefox answers.
+here while a Mac's Firefox answers.
 
 The casters' layout draws a tree only where the scene's layout draws the same object's tree, whose
 buffers the scene's upload makes. `each_shadow_view_draws_the_patches_that_its_own_walk_picks` in
@@ -274,7 +274,7 @@ byte, so its new levels are part of this change.
   expectation was that they stay within the test's tolerance. They did.
 - `cluster-coarse` at 16 pixels changes strongly: the expectation was a picture well outside
   `cluster`'s, and the WebGL2 drawing shows much coarser triangles. It has its own reference in
-  each set. The Mac set is accepted here; the Linux SwiftShader set comes from a CI run.
+  each set. A Mac set is accepted here; the Linux SwiftShader set comes from a CI run.
 - The fixture carries whole levels as well. A viewer that draws no patches draws them, but every
   path that draws patches ignores them, so no other picture moves. The `lod` pictures use their own
   meshes. `cluster-no-multi-draw` draws them.

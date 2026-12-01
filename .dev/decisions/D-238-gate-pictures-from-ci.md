@@ -16,7 +16,7 @@ Which pictures must the gate prove for the commit, and on which machine should i
 
 ## Data
 
-Gate run on `16628a5dd`, in the Mac's SwiftShader. The `images-gpu` step passed 1,448 pictures on the Mac's real GPU in the step before.
+Gate run on `16628a5dd`, in a Mac's SwiftShader. The `images-gpu` step passed 1,448 pictures on a Mac's real GPU in the step before.
 
 | Measure | Mac's SwiftShader, against CI's references |
 | --- | --- |
@@ -27,9 +27,9 @@ Gate run on `16628a5dd`, in the Mac's SwiftShader. The `images-gpu` step passed 
 
 The saved diff `test-results/images/chromium-swiftshader/webgpu/demo-canvas-screen-diff.png` shows three clusters on the readings' digits and nothing else. The demo draws those readings into a 2D canvas, and each browser rasterizes that text its own way. The manifest's canvas-screen entry records the same fault on other devices: Safari differed in 1.0% of the pixels and Firefox in 1.8%. That is why the test allows 2.5% on a device. The skyway demo's rain and lens marks sit on pixels that each GPU rounds its own way. Its entry allows 1.2% on a device.
 
-The references of the `chromium-swiftshader` set are drawn on CI's Linux machines. A Mac run with `CI=1` draws its own text and runs at its own speed. It therefore tests the Mac against a picture that another machine made.
+The references of the `chromium-swiftshader` set are drawn on CI's Linux machines. A Mac run with `CI=1` draws its own text and runs at its own speed. It therefore tests a Mac against a picture that another machine made.
 
-`tests/lib/images.ts` takes a SwiftShader run's tolerance from `swiftShaderTolerance`. When the test sets none, it takes the test's tolerance, whatever the machine. A tolerance written for this Mac's text would therefore loosen CI's own check of the same pictures.
+`tests/lib/images.ts` takes a SwiftShader run's tolerance from `swiftShaderTolerance`. When the test sets none, it takes the test's tolerance, whatever the machine. A tolerance written for a Mac's text would therefore loosen CI's own check of the same pictures.
 
 How the data was produced: the gate's record and log in `target/gate/`, the saved diff, and `tests/lib/images.ts` and `tests/image/manifest.ts`.
 
@@ -44,11 +44,11 @@ The step counts a run of a push or a run started by hand, as the `workflows` ste
 Two options were rejected:
 
 - A `swiftShaderTolerance` for the canvas-screen and skyway demos. It would apply to CI's Linux run too, which is the run the references come from. It would let a real move of up to 2.5% pass there.
-- A third reference set drawn on the Mac's SwiftShader. It would compare the Mac with itself, so a picture that only the Mac draws wrongly would pass. Every look change would also need 1,448 pictures drawn by hand again.
+- A third reference set drawn on a Mac's SwiftShader. It would compare a Mac with itself, so a picture that only a Mac draws wrongly would pass. Every look change would also need 1,448 pictures drawn by hand again.
 
 ## Consequences
 
-- The gate's record carries CI's verdict for the SwiftShader pictures. The Mac's slow pages and text differences do not fail it.
+- The gate's record carries CI's verdict for the SwiftShader pictures. A Mac's slow pages and text differences do not fail it.
 - The step fails, with the reason in its figure, when the commit has no counted CI run. It fails too when CI skipped the browser jobs, or when any of them did not pass. A branch therefore needs a full CI run started by hand before the gate, as the `workflows` step needs its runs.
-- The step opens no browser, so it costs the gate seconds, against 36 minutes for the Mac run. It holds nothing that the timing steps wait for.
+- The step opens no browser, so it costs the gate seconds, against 36 minutes for a Mac run. It holds nothing that the timing steps wait for.
 - `AGENTS.md`, `.dev/releases.md` and `.dev/image-tests.md` describe the step's evidence, and `bench/lib/gate.test.ts` checks the reader.

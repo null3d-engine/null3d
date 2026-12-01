@@ -2,7 +2,7 @@
 
 Status: decided. Built: the GPU pick on both GPU paths, and its texture coordinates from a raycast.
 Also built: the rejection of a pick that waits when the GPU device is lost. Not built yet: the
-device proof of the depth test on the Mac, the iPad and an Adreno phone. Task: M2-D6, M3-A1,
+device proof of the depth test on a Mac, the iPad and an Adreno phone. Task: M2-D6, M3-A1,
 M3-R35.
 
 Summary: `scene.pick(x, y)` draws the camera's opaque objects once more into an id target of four
@@ -170,7 +170,7 @@ describe the mesh's own triangle, and can differ from the drawn pose. The API pa
   and the decoding. `scene.pick` is the public call, and `docs/api/raycast` describes it.
 - The three.js mapping takes no entry, as three.js offers no pixel pick. The raycast mapping
   entries stay as they are.
-- The device proof of the depth test that D-30's addendum asks for is still to run. It covers the
+- The device proof of the depth test that D-30's addendum asks for is still to run. It covers a
   Mac, the iPad and an Adreno phone. The pick template's WebGL2 path asserts the test with the
   bias. The browser image test draws a thin and a masked object on both GPU paths in Chrome. The
   prototype G7 on the iPad and the cloud S25 follows.

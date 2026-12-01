@@ -40,7 +40,7 @@ A maximum also sets how many engines' memories a page can hold at once. The shar
 | 2048 MiB | 4 | 64 or more |
 | 4096 MiB | 3 | 64 or more |
 
-The page stops counting at 64. Run 20260929-154854-memory. On the Mac, Safari 26.6 holds 35 to 39 memories with a 1 GiB maximum, and Chrome 64 or more. The iPad's counts do not fall in proportion to the maximum, so Safari reserves more than the maximum for each memory.
+The page stops counting at 64. Run 20260929-154854-memory. On a Mac, Safari 26.6 holds 35 to 39 memories with a 1 GiB maximum, and Chrome 64 or more. The iPad's counts do not fall in proportion to the maximum, so Safari reserves more than the maximum for each memory.
 
 Safari never frees a shared memory that a thread held when it was stopped inside a blocking wait. Such a memory stays until the tab closes, so a page on the iPad can start the engine only about six times. The engine does not stop its job workers inside a blocking wait (#33). So the room comes back after each stop: 10 starts and stops in each thread mode left room for 6 before and after.
 

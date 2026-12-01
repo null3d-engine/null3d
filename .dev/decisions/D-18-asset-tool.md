@@ -2,7 +2,7 @@
 
 Status: decided by the owner and built, with the clip step, and measured on S6's content. Near-constant tracks keep one key, by the owner's ruling. A mesh's extras can keep its positions as floats, as the owner approved for S6's merged towers. Tasks: M2-B1, M2-B7.
 
-Summary: JavaScript on the WebAssembly encoder built from Basis Universal's sources and the pinned meshoptimizer encoder, with the formats that the engine also reads from its Rust core built to WebAssembly, and the Vite plugin running the same steps with a cache. Every machine writes the same bytes. One encoder per thread did S6's 144 textures in 18 to 26 s on the Mac, against 130 s for the native encoder with all cores on one texture at a time.
+Summary: JavaScript on the WebAssembly encoder built from Basis Universal's sources and the pinned meshoptimizer encoder, with the formats that the engine also reads from its Rust core built to WebAssembly, and the Vite plugin running the same steps with a cache. Every machine writes the same bytes. One encoder per thread did S6's 144 textures in 18 to 26 s on a Mac, against 130 s for the native encoder with all cores on one texture at a time.
 
 ## Question
 
@@ -45,7 +45,7 @@ Single textures, MacBook Pro (Apple M5 Max, 18 cores), Node 24.2, default settin
 
 ### The built tool on S6's content
 
-S6's textures are the 40 ambientCG texture sets of the sample content. They hold 144 images of 1024 x 1024 and 1024 x 512, as color, normal, roughness and occlusion maps. A generated glTF file gives each set one material. The tool encodes color and data maps in ETC1S at quality 128 and effort 2, and normal maps in UASTC with Zstandard. The native runs used the basisu 2.50 command with the same settings: `-q 128 -comp_level 2`, and `-uastc -normal_map` for normal maps. Other helpers worked on the Mac during these runs, at load averages of 9 to 30, so the times are rough.
+S6's textures are the 40 ambientCG texture sets of the sample content. They hold 144 images of 1024 x 1024 and 1024 x 512, as color, normal, roughness and occlusion maps. A generated glTF file gives each set one material. The tool encodes color and data maps in ETC1S at quality 128 and effort 2, and normal maps in UASTC with Zstandard. The native runs used the basisu 2.50 command with the same settings: `-q 128 -comp_level 2`, and `-uastc -normal_map` for normal maps. Other helpers worked on a Mac during these runs, at load averages of 9 to 30, so the times are rough.
 
 | Run | Wall time | CPU time | Texture files |
 | --- | --- | --- | --- |
@@ -75,7 +75,7 @@ How the data was produced:
 
 - The tool: `node packages/cli/bin/null3d.js assets optimize materials.gltf out --report report.json`, and the same with `--jobs 4`, timed with `/usr/bin/time -l`.
 - The native runs: a script that ran `basisu` on the same 144 images, with and without `-no_multithreading`.
-- The unit test `optimize.test.ts` checks the bytes of the test scene's outputs against the files in the repository. So each CI run on Linux checks that its bytes match the Mac's.
+- The unit test `optimize.test.ts` checks the bytes of the test scene's outputs against the files in the repository. So each CI run on Linux checks that its bytes match a Mac's.
 
 ### The clip step
 
@@ -108,7 +108,7 @@ Poses: the `gltf-poses` test plays each sample model's clips after the tool on t
 
 Load: every model's output loads with no clip resampled. In the same test, the Knight's clips were ready in 7.9 ms on two job workers. From the source file they took 16.5 ms, and the core resampled 69 of the 76 clips. Parse time did not change measurably.
 
-How the data was produced: `node packages/cli/bin/null3d.js assets optimize` without the step and with it, and `bunx gltfpack@1.3.0 -c`. A script split each binary part by buffer view and compressed each part. The poses and load times came from `cd tests && NULL3D_PORT=14273 bunx playwright test gltf-poses.spec.ts`, in Chrome on the Mac.
+How the data was produced: `node packages/cli/bin/null3d.js assets optimize` without the step and with it, and `bunx gltfpack@1.3.0 -c`. A script split each binary part by buffer view and compressed each part. The poses and load times came from `cd tests && NULL3D_PORT=14273 bunx playwright test gltf-poses.spec.ts`, in Chrome on a Mac.
 
 ## Decision
 

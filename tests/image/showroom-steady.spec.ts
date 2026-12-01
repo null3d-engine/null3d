@@ -47,7 +47,7 @@ const LEAST = 8;
 /**
  * The sketch time that the capture spans, in seconds, so the car's turn moves the frame. The car
  * swings 0.4 radians either way over a nine-second period, and half a second of frames by the widest
- * point of its swing, two and a quarter seconds into play, shows it nearly still: on this Mac's GPU
+ * point of its swing, two and a quarter seconds into play, shows it nearly still: on a Mac's GPU
  * those frames changed the moving part by 0.4 to 0.8 levels. Three seconds of the sketch's time hold
  * a clear part of the turn wherever the capture starts. Each frame moves the sketch by its own
  * interval, up to the engine's longest step, so a software GPU's slow frames move it less than the
@@ -60,8 +60,8 @@ const POLL_MS = 500;
 /**
  * How long the page may take to start, and the capture after it. The start publishes the engine,
  * draws the first frame and ends the preset check, which measures the first frames of play. CI's
- * software GPU did not finish it within 180 s, and this Mac's did not within 360 s under other
- * helpers' load: on this Mac's software GPU the first frame came 31 s after the engine and the check
+ * software GPU did not finish it within 180 s, and a Mac's did not within 360 s under other
+ * helpers' load: on a Mac's software GPU the first frame came 31 s after the engine and the check
  * ended 80 s after that. The start takes ten minutes at most, and the capture takes a minute, where
  * a software frame can take seconds and the measure needs at least eight of them.
  */

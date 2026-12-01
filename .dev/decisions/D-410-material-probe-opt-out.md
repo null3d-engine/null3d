@@ -25,7 +25,7 @@ The test is `tests/image/probe-noreflect.spec.ts`, on the page `tests/pages/prob
 | Floor's mean color, WebGPU | 206.7 | | 0.1 |
 | Floor's mean color, WebGL2 | 207.6 | | 0.1 |
 
-The runs were headless in Chrome for Testing on this checkout, on the Mac's GPU, at the High preset. The figures are behaviour measures of one frame, not timings.
+The runs were headless in Chrome for Testing on this checkout, on a Mac's GPU, at the High preset. The figures are behaviour measures of one frame, not timings.
 
 ## Look
 

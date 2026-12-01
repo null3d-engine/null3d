@@ -17,7 +17,7 @@ How should the examples page and the two servers deliver the demos' files to a p
 
 ## Data
 
-The phone profile: a TCP proxy makes one shared link of 150 ms round trip, 10 Mbit/s down and 5 Mbit/s up. Each new connection takes one more round trip. The page's CPU runs 4 times slower; the workers run at full speed. Chrome for Testing 156.0.8078.80, headless, on this Mac's GPU, a fresh profile per cold load. A reload is a new tab after one first visit. The "before" columns are the timing helper's runs of the same commit, script and profile.
+The phone profile: a TCP proxy makes one shared link of 150 ms round trip, 10 Mbit/s down and 5 Mbit/s up. Each new connection takes one more round trip. The page's CPU runs 4 times slower; the workers run at full speed. Chrome for Testing 156.0.8078.80, headless, on a Mac's GPU, a fresh profile per cold load. A reload is a new tab after one first visit. The "before" columns are the timing helper's runs of the same commit, script and profile.
 
 Production build, `bun run examples:preview`:
 
@@ -43,7 +43,7 @@ Dev server, `bun run dev` on this branch. A cell gives the median and the range 
 
 Both pages ask for about 400 and 700 files before their first frame. Over HTTP/1.1 they wait in the browser's queue for six connections.
 
-Compression, on this Mac's CPU, one thread:
+Compression, on a Mac's CPU, one thread:
 
 | File | Raw | Brotli 5 | Brotli 11 | gzip 6, Vite's preview default |
 | --- | --- | --- | --- | --- |

@@ -21,13 +21,13 @@ Measured on a MacBook Pro (18 logical cores), Chrome, production builds of the b
 | three.js S1, 1,000 boxes, WebGPURenderer | 48 MiB | | 1 |
 | three.js S1, 1,000 boxes, WebGLRenderer | 40 MiB | | 1 |
 
-- Each job worker costs about 3.5 MiB of real memory while it waits: a whole browser thread with its own JS isolate (0.6 MiB of heap), its copy of the core's glue code and instance, and a 1 MiB stack in the shared memory. The 16 job workers of the Mac are 52 MiB of the 80 MiB gap.
+- Each job worker costs about 3.5 MiB of real memory while it waits: a whole browser thread with its own JS isolate (0.6 MiB of heap), its copy of the core's glue code and instance, and a 1 MiB stack in the shared memory. The 16 job workers of a Mac are 52 MiB of the 80 MiB gap.
 - Per object, null3D and three.js are close. From 1,000 to 100,000 boxes, null3D's WebAssembly memory grew by about 230 bytes per box, and three.js's renderer process by about 140 to 200 bytes. The gap is the fixed cost.
-- The S1 scene with 1,000 boxes never asked for a job worker. In the prototype's run, S1 with 100,000 boxes and S6 started all 16, and the real memory was the same as with every job worker started at once (166 MiB and 171 MiB). In the timing runs below, S1 with 100,000 boxes started 4 to 16 on WebGPU, more when the Mac was busy, and all 16 on WebGL2.
+- The S1 scene with 1,000 boxes never asked for a job worker. In the prototype's run, S1 with 100,000 boxes and S6 started all 16, and the real memory was the same as with every job worker started at once (166 MiB and 171 MiB). In the timing runs below, S1 with 100,000 boxes started 4 to 16 on WebGPU, more when the computer was busy, and all 16 on WebGL2.
 
 ## Options
 
-| Option | Saving, S1 with 1,000 boxes on the Mac | Cost |
+| Option | Saving, S1 with 1,000 boxes on a Mac | Cost |
 | --- | --- | --- |
 | Start the job workers as the work grows (chosen) | 51 MiB | A scene that needs job workers runs its first frames with fewer of them (see Cost) |
 | Fewer job workers by default, such as 4 | about 42 MiB | Large scenes lose speed: in D-07, 8 workers beat 2 by 6% of the sketch worker's frame on a phone |
@@ -75,7 +75,7 @@ Measured on the same Mac, Chrome 155, production builds of main (2f54175) and of
 | S5 | WebGL2 | 0.985 ms | 0.960 ms | -2.5% | 1.3% | 16 |
 
 - The comparison flags only a slowdown larger than its rule and its noise. That run, of 3 rounds at a load of 7 to 14, flagged S1 on WebGPU. A second run of S1 alone, of 5 rounds, passed: +16.9% with a noise of 16.0% on WebGPU, and -3.4% on WebGL2. Its load rose from 7 to 33 during the run.
-- The S1 difference is all in the sketch's update, the benchmark's own JavaScript loop that writes 100,000 poses. This change does not touch that code, and its time moved with the Mac's load: from 1.5 ms to 3.9 ms per frame in the same build. The engine's own work on the sketch thread was the same within noise: 0.190 and 0.195 ms in the first run.
+- The S1 difference is all in the sketch's update, the benchmark's own JavaScript loop that writes 100,000 poses. This change does not touch that code, and its time moved with a Mac's load: from 1.5 ms to 3.9 ms per frame in the same build. The engine's own work on the sketch thread was the same within noise: 0.190 and 0.195 ms in the first run.
 - S2 runs 16 to 18% faster on its busiest thread, with 2 to 4 job workers to wake each frame in place of 16.
 - The GPU time did not change in any scene.
 

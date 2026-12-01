@@ -49,7 +49,7 @@ export interface VisualLimits {
 }
 
 /**
- * The limits of each scene that the checks measure, on both GPU paths, with Chrome on the Mac's GPU
+ * The limits of each scene that the checks measure, on both GPU paths, with Chrome on a Mac's GPU
  * and with SwiftShader in CI. Each sits between the figures of the engine as it is and the figures
  * of two faults put back on purpose, which .dev/image-tests.md lists with the figures. Cascades
  * that no longer snap to whole texels fail the share of changed pixels in every scene. The edge
@@ -58,7 +58,7 @@ export interface VisualLimits {
  * other edge limits catch only large faults, as that split leaves those figures alone or lowers
  * them. The shadow scene's seam limit fails its frame without the blend between cascades, where the
  * long edge's softness jumps where the first cascade hands over to the second. S4's contact limit fails its frame without the casters' offset in CI, and catches only
- * larger faults on the Mac's GPU. S4's acne limit fails its frame when the filter's reads compare
+ * larger faults on a Mac's GPU. S4's acne limit fails its frame when the filter's reads compare
  * with the receiver's depth at its point instead of its plane. The shadow scene's contact limit
  * fails it far from the origin without large-world mode, where 32-bit positions part the casters'
  * feet from their shadows. S5's limits are the other scenes' limits, and a contact limit about
@@ -103,7 +103,7 @@ export interface ContactLimits {
 }
 
 /**
- * The contact checks' views and limits, on both GPU paths, with Chrome on the Mac's GPU and with
+ * The contact checks' views and limits, on both GPU paths, with Chrome on a Mac's GPU and with
  * SwiftShader in CI. .dev/decisions/D-16-moving-casters-and-bias.md gives the figures. Each gap's
  * limit sits between the figures with the casters' offset and without it, which fails each of
  * them. The rims' limits and the casting ground's share in shadow sit between the figures with the

@@ -1,5 +1,5 @@
 Plans: the sky layer exposure figure and the aurora demo's pictures, 2026-10-26. The branch is
-`fix/m3-r24-ground-reflections`, at `fa88e407e`. The runs used the Mac's installed Chrome
+`fix/m3-r24-ground-reflections`, at `fa88e407e`. The runs used a Mac's installed Chrome
 155.0.8059.85 on its GPU, which the `chrome-real-gpu` references name, and Playwright's Chromium
 153.0.8010.12 on SwiftShader, which the `chromium-swiftshader` set names. Both ran through the
 shared queue.

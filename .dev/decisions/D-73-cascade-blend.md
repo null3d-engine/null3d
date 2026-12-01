@@ -2,7 +2,7 @@
 
 Status: decided. Built: the band, the box fit, the out-of-turn draws and the shadow distance in meters. The band's cost on the phones waits on prototype S4. Task: M2-R1.
 
-Summary: Each cascade blends into the next over the last 10% of its length (`shadowCascadeBlend`), linearly, and only the band's pixels read a second layer. The band cuts the seam figure from 3.19 px to 0.63 px, for 0.01 ms of GPU time in S4 at Low on the Mac. Each box holds every point whose distance from the camera falls in its slice, from the band before it, so narrow views have no lit holes.
+Summary: Each cascade blends into the next over the last 10% of its length (`shadowCascadeBlend`), linearly, and only the band's pixels read a second layer. The band cuts the seam figure from 3.19 px to 0.63 px, for 0.01 ms of GPU time in S4 at Low on a Mac. Each box holds every point whose distance from the camera falls in its slice, from the band before it, so narrow views have no lit holes.
 
 ## Question
 
@@ -29,16 +29,16 @@ The visual checks have a seam figure (`seamJump` in `tests/pages/lib/shadow-chec
 
 | Measure | No band | Band of 10% | Device and browser |
 | --- | --- | --- | --- |
-| Seam figure, WebGPU | 3.19 px | 0.63 px | Chrome on the MacBook Pro's GPU |
-| Seam figure, WebGL2 | 3.18 px | 0.68 px | Chrome on the MacBook Pro's GPU |
+| Seam figure, WebGPU | 3.19 px | 0.63 px | Chrome on a MacBook Pro's GPU |
+| Seam figure, WebGL2 | 3.18 px | 0.68 px | Chrome on a MacBook Pro's GPU |
 | Seam figure, WebGPU | 2.87 px | 0.65 px | Chromium on SwiftShader (CI's GPU) |
 | Seam figure, WebGL2 | 2.88 px | 0.67 px | Chromium on SwiftShader |
-| Stair steps of the long edge | 0.151 px | 0.152 px | Chrome on the Mac, WebGPU |
-| S4's edge offset from the reference | about 0.10 px (D-15) | 0.085 px WebGPU, 0.081 px WebGL2 | Chrome on the Mac |
+| Stair steps of the long edge | 0.151 px | 0.152 px | Chrome on a Mac, WebGPU |
+| S4's edge offset from the reference | about 0.10 px (D-15) | 0.085 px WebGPU, 0.081 px WebGL2 | Chrome on a Mac |
 
 Without the band, the edge's soft width falls from 5.1 px to 1.7 px in one row, where the first cascade ends. With it, the width falls over 6 rows, at most 0.6 px per row. Elsewhere along the edge, neighboring rows differ by about 0.3 px. The limit of the seam figure is 1.2 px.
 
-The band changes 154 of the shadow scene's 129,600 pixels, all in the band's rows. 172 image tests draw shadows. Of these, 166 draw the same image with and without the band on the Mac's GPU, and 160 on SwiftShader. The others include the seam test and the float twin of the vertex types test.
+The band changes 154 of the shadow scene's 129,600 pixels, all in the band's rows. 172 image tests draw shadows. Of these, 166 draw the same image with and without the band on a Mac's GPU, and 160 on SwiftShader. The others include the seam test and the float twin of the vertex types test.
 
 ### The boxes
 
@@ -60,20 +60,20 @@ A far cascade that skips a frame keeps its box. It draws out of turn when its bo
 
 ### Cost
 
-S4 on WebGPU in Chrome on the MacBook Pro (Apple M5 Max), governor off. Each round ran Low and High with the band at 0 and at 0.1, one run of each, in turns. The figure is each run's median GPU time per frame:
+S4 on WebGPU in Chrome on a MacBook Pro (Apple M5 Max), governor off. Each round ran Low and High with the band at 0 and at 0.1, one run of each, in turns. The figure is each run's median GPU time per frame:
 
 | Preset | No band, rounds 1 to 4 | Band of 10%, rounds 1 to 4 | Quiet rounds 3 and 4: no band, band |
 | --- | --- | --- | --- |
 | Low | 2.957, 1.429, 1.214, 1.228 ms | 1.244, 1.227, 1.226, 1.236 ms | 1.221 ms, 1.231 ms |
 | High | 1.558, 3.194, 1.504, 1.503 ms | 1.486, 1.516, 1.500, 1.507 ms | 1.504 ms, 1.504 ms |
 
-Other programs used the Mac's GPU in rounds 1 and 2, and two runs took about twice as long. In the quiet rounds, the band cost 0.010 ms per frame at Low and nothing measurable at High. S4's camera looks down on the town from 42 m, so few pixels lie in a band. The records are `bench/results/20261005-094430-bench.json` to `20261005-095758-bench.json`.
+Other programs used a Mac's GPU in rounds 1 and 2, and two runs took about twice as long. In the quiet rounds, the band cost 0.010 ms per frame at Low and nothing measurable at High. S4's camera looks down on the town from 42 m, so few pixels lie in a band. The records are `bench/results/20261005-094430-bench.json` to `20261005-095758-bench.json`.
 
 S4 at Low draws 56 draw calls in most frames and 63 in one frame of 4, with or without the band. The band adds one vector to the shadow uniform block, which holds 368 bytes. The band adds no pass, draw or texture.
 
 S4 at Low on the cloud Galaxy S25 in Chrome, governor off (run `20261005-122500-bench`): 22 of 22 pages passed. On WebGPU, the median of 5 runs' GPU time per frame was 7.67 ms with the band and 7.60 ms without it, 0.9% more. That lies within the spread of the runs without the band, 7.34 to 7.73 ms, so the band passes. Chrome on this phone gives WebGL2 no GPU timer. There, the CPU time was 0.88 ms per frame both ways, with 56 draw calls both ways. The phone's screen ran at 24 to 30 Hz, so only the GPU times compare, not the frame times.
 
-S4 on the MacBook Pro in Chrome at 144 Hz, band on against off, median of 5 runs each. The Mac's load was 2.6 to 6.5 (runs `20261005-172243-bench` at Low and `20261005-173437-bench` at High):
+S4 on a MacBook Pro in Chrome at 144 Hz, band on against off, median of 5 runs each. A Mac's load was 2.6 to 6.5 (runs `20261005-172243-bench` at Low and `20261005-173437-bench` at High):
 
 | Preset | WebGPU CPU, on / off | WebGPU GPU, on / off | WebGL2 CPU, on / off |
 | --- | --- | --- | --- |

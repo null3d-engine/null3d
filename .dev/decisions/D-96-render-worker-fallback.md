@@ -16,7 +16,7 @@ Drawing on the page costs the page's thread for the whole session, so a passing 
 
 CI's Firefox job on Linux failed one page (run 37580372008). It ran Firefox 156 on llvmpipe, and the page said `image-held-webgl2-pipelined: drew on main, expected render-worker`. The page took 16 s, and the pages around it took about 1.5 s. The same page passed in 16 other runs, one of them on the same code. The engine draws on the page only when its probe says that a worker cannot draw. So the probe worker gave no answer within its 5 s, or answered that it had no WebGL2 context. The record of that run does not say which, because it holds no trail of the page's steps.
 
-The table gives the probe worker's time from its script's start to its answer, over 12 probes in one page. They ran on the Mac (M5 Max), at a load average of 17 to 21 from other work:
+The table gives the probe worker's time from its script's start to its answer, over 12 probes in one page. They ran on a Mac (M5 Max), at a load average of 17 to 21 from other work:
 
 | Browser | Answer, median | Answer, slowest (the first) | WebGL2 check, median |
 | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ A second CI run failed one Firefox page on Linux (run 37592179592, #384): `same-
 
 The Firefox jobs of 30 CI runs held 46 logs. Two failed this way: the `drew on main` page above (run 37580372008) and this E1301. The same pages passed in the other 44 jobs.
 
-The tests ran stock Firefox 157 for Linux (arm64) in a container on the Mac, under a virtual display. WebGL2 then draws with llvmpipe, as on CI. The test pages came from the Mac's dev server.
+The tests ran stock Firefox 157 for Linux (arm64) in a container on a Mac, under a virtual display. WebGL2 then draws with llvmpipe, as on CI. The test pages came from a Mac's dev server.
 
 | Test | Result |
 | --- | --- |
@@ -52,7 +52,7 @@ The tests ran stock Firefox 157 for Linux (arm64) in a container on the Mac, und
 
 A link that starts while an engine stops delays that engine's stop too. The next start then waits for the stop, and its probe comes after the link. A stall reaches a probe only when the work queued before it outlasts the probe's limits. On CI that work is the shader links of an engine that stopped a moment before, which Firefox still runs. CI's Firefox reports no `KHR_parallel_shader_compile`, so its links block the queue.
 
-How the data was produced: a scratch page ran the same-canvas pages in frames, one after another, as the runner page does. It posted each result and its steps to a small server on the Mac. A worker linked one large shader at a chosen moment. The pages and scripts were not committed.
+How the data was produced: a scratch page ran the same-canvas pages in frames, one after another, as the runner page does. It posted each result and its steps to a small server on a Mac. A worker linked one large shader at a chosen moment. The pages and scripts were not committed.
 
 ## Decision
 

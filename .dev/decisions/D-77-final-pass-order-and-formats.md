@@ -29,7 +29,7 @@ Summary: The vignette multiplies light before the tone curve on both paths, with
 
 As a multiply of linear color, three.js's falloff `1 - d²` darkens much less than three.js. Its `VignetteShader` multiplies display color, and a display factor f is about f^2.2 in linear color. On the grading scene with `VignetteShader`'s offset 1.2 and darkness 1.1, three.js's top-left corner is sRGB (40, 42, 40). That falloff leaves it at (90, 99, 102). Under ACES, a falloff power of 2 brings the look back, so the default falloff is 2.
 
-The parity scenes against three.js's `LUTPass` and `VignetteShader` under ACES, Chrome on the Mac's GPU (`bun run parity -- --scene lut-cube,lut-vignette --tier webgpu,compat,webgl2`):
+The parity scenes against three.js's `LUTPass` and `VignetteShader` under ACES, Chrome on a Mac's GPU (`bun run parity -- --scene lut-cube,lut-vignette --tier webgpu,compat,webgl2`):
 
 | Scene | Core WebGPU | Compatibility mode | WebGL2 |
 | --- | --- | --- | --- |
@@ -38,7 +38,7 @@ The parity scenes against three.js's `LUTPass` and `VignetteShader` under ACES, 
 
 Only the outer corners differ: with a darkness above 1, three.js's blend passes black sooner. `lut-vignette` is a sanity comparison with a limit of 2% (`VIGNETTE_MAX_DIFFERENT_PERCENT`). A missing vignette differs in tens of percent.
 
-The falloff of 2 fits ACES. [D-79](D-79-lighting-defaults.md) makes AgX the default, and the grading tests and their twin draw with plain AgX. With the ACES mapping, 4.7 to 11.0% of their pixels differ on the Mac and 9.7 to 10.5% on SwiftShader. null3D's corners go darker than three.js's gray blend. A sweep of the falloff from 2 to 4.5 and the intensity from 0.9 to 1.1 fits the mapping under AgX. With an intensity of 1.1, the darkness itself, no falloff comes under 2%: 2.5 gives 2.7%. An intensity of 1 with a falloff of 2.5, 3 or 3.5 gives 0.000% on all three paths, on the Mac's GPU and on SwiftShader. So under AgX a port keeps the intensity at 1 or less and sets the falloff to 3, the middle of that range. Under ACES the mapping stays as above. The check catches a wrong vignette. One of a size 0.1 too small or too large differs in 11.5 to 40.5% and 2.2 to 2.3%. A missing one differs in 52 to 67%. The limit is 2%.
+The falloff of 2 fits ACES. [D-79](D-79-lighting-defaults.md) makes AgX the default, and the grading tests and their twin draw with plain AgX. With the ACES mapping, 4.7 to 11.0% of their pixels differ on a Mac and 9.7 to 10.5% on SwiftShader. null3D's corners go darker than three.js's gray blend. A sweep of the falloff from 2 to 4.5 and the intensity from 0.9 to 1.1 fits the mapping under AgX. With an intensity of 1.1, the darkness itself, no falloff comes under 2%: 2.5 gives 2.7%. An intensity of 1 with a falloff of 2.5, 3 or 3.5 gives 0.000% on all three paths, on a Mac's GPU and on SwiftShader. So under AgX a port keeps the intensity at 1 or less and sets the falloff to 3, the middle of that range. Under ACES the mapping stays as above. The check catches a wrong vignette. One of a size 0.1 too small or too large differs in 11.5 to 40.5% and 2.2 to 2.3%. A missing one differs in 52 to 67%. The limit is 2%.
 
 ### The 8-bit path
 
@@ -63,7 +63,7 @@ The triangle noise changes the image of each test whose tolerance counts every c
 
 The probe tests `R11F_G11F_B10F` as it tests `RGBA16F` and `RGBA32F`. It checks for a complete framebuffer, a clear to (2, 0.5, 0.25) that reads back exactly, and the samples a renderbuffer takes. The small format needs `RGBA16F` too, because bloom's levels and the effects' targets keep 16-bit floats ([D-21](D-21-effect-chain.md)).
 
-Chrome on the Mac (Apple GPU) passes the probe for all three formats, and so does SwiftShader. With `?scene-format=rg11b10`, WebGL2 draws `dark-gradient`, a point light's falloff from sRGB 45 down to 0, within the default tolerance of the `RGBA16F` image on both. The phones are P3's: their cost, their banding, and whether a Valhall Mali older than the G710 compresses the small format (S-14).
+Chrome on a Mac (Apple GPU) passes the probe for all three formats, and so does SwiftShader. With `?scene-format=rg11b10`, WebGL2 draws `dark-gradient`, a point light's falloff from sRGB 45 down to 0, within the default tolerance of the `RGBA16F` image on both. The phones are P3's: their cost, their banding, and whether a Valhall Mali older than the G710 compresses the small format (S-14).
 
 ### The phones (P3)
 
@@ -86,7 +86,7 @@ Four phones held their screen's rate with both formats, so the small format save
 
 Memory needs no run. The small format takes 4 bytes a pixel against 8. At 1080 x 2400 with no MSAA, it saves about 9.9 MiB of scene color. The memory plan measures which memory maximum starts the engine, not a peak. Its run also drew on WebGPU, where the format switch does not apply.
 
-P3's plan also named the iPad, which this record does not need. One default covers every device, because the engine cannot pick the format by GPU (hard rule 14). The Pixel 6's cost keeps that default at `RGBA16F`, so no iPad result could change it. The dither and the dark tone tests draw on the Mac's Apple GPU, and the merge queue's Safari job runs them against the same references. P3's anti-aliasing part on Low belongs to the presets, not to this record.
+P3's plan also named the iPad, which this record does not need. One default covers every device, because the engine cannot pick the format by GPU (hard rule 14). The Pixel 6's cost keeps that default at `RGBA16F`, so no iPad result could change it. The dither and the dark tone tests draw on a Mac's Apple GPU, and the merge queue's Safari job runs them against the same references. P3's anti-aliasing part on Low belongs to the presets, not to this record.
 
 ## Decision
 

@@ -1,4 +1,4 @@
-// Runs the benchmark protocol in a visible Chrome or Brave window on this Mac: each scene's null3d
+// Runs the benchmark protocol in a visible Chrome or Brave window on this computer: each scene's null3d
 // page, three.js pages and scene-code page, several fresh runs each, then prints and saves a
 // summary. The scene-code page times the scene code both engines run, so the summary also compares
 // each engine's own work. With --sweep it runs each scene from one object up to far more than the

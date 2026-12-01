@@ -154,10 +154,10 @@ describe('choosePreset', () => {
 		const iPad = hints({ coarsePointer: true, screenMinEdge: 834 });
 		const galaxy = hints({ coarsePointer: true, screenMinEdge: 384, deviceMemoryGB: 8 });
 		const cases: [name: string, hints: DeviceHints, tier: Tier, preset: QualityPreset][] = [
-			['the MacBook Pro in Chrome and Brave', mac, 'webgpu', 'high'],
-			['the MacBook Pro in Safari and Firefox', macWithoutReading, 'webgpu', 'high'],
-			['the MacBook Pro with WebGL2 forced', mac, 'webgl2', 'medium'],
-			['the MacBook Pro in compatibility mode', mac, 'webgpu-compat', 'medium'],
+			['a MacBook Pro in Chrome and Brave', mac, 'webgpu', 'high'],
+			['a MacBook Pro in Safari and Firefox', macWithoutReading, 'webgpu', 'high'],
+			['a MacBook Pro with WebGL2 forced', mac, 'webgl2', 'medium'],
+			['a MacBook Pro in compatibility mode', mac, 'webgpu-compat', 'medium'],
 			['the iPad Pro in Safari and Brave', iPad, 'webgpu', 'medium'],
 			['the iPad Pro with WebGL2 forced', iPad, 'webgl2', 'medium'],
 			['the Galaxy S24+ in Chrome and Brave', galaxy, 'webgl2', 'low'],

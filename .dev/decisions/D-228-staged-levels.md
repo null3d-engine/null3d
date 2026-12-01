@@ -49,7 +49,7 @@ The model is the cluster test's heightfield of 32,768 triangles, optimized with 
 | Stage files | 6 files, 6,168 to 196,632 bytes each, 387,216 bytes in all |
 | The bytes that arrive after the first picture | 85% of the staged model's bytes |
 | The finest stage, the full mesh's 32,768 triangles | 196,632 bytes, of which 98,304 indices at 2 bytes |
-| Browser test `staged-levels`, first picture against the last | Passes on SwiftShader under `CI=1` and on the Mac's GPU, on all three tiers. The stage files arrive, the mesh carries every level, and more than 1% of the pixels change, with the ground over more than 40% of the picture. The first picture is the file's own level: a load with the limit of 1, which takes no stage, draws the same picture |
+| Browser test `staged-levels`, first picture against the last | Passes on SwiftShader under `CI=1` and on a Mac's GPU, on all three tiers. The stage files arrive, the mesh carries every level, and more than 1% of the pixels change, with the ground over more than 40% of the picture. The first picture is the file's own level: a load with the limit of 1, which takes no stage, draws the same picture |
 | The same with `maxLevels: 1` | Passes: the page requests no stage file, the mesh keeps no level, and the two pictures are equal within 0.1% of their pixels |
 
 How the data was produced: `bun packages/cli/src/assets/staged-fixture.ts`, which prints each file's size. The browser test runs with `bun run test:browser -- image/staged-levels.spec.ts`, and with `CI=1` for the software GPU's set: four tests, three tiers and the level limit.
@@ -101,5 +101,5 @@ must agree within 0.1% of its pixels.
 
 - The frame-budget governor, on a loaded software renderer, takes its first step below the whole render scale, finds that the step does not pay, and raises the scale again (D-237, `tests/pages/governor-trap.ts`). Two reads of the page's own frame can land either side of that step, and the scene at a scale of 0.95 draws half the picture differently while the flat background stays the same. A run of consecutive frames recorded at 16 workers shows the picture change by 0.509 exactly when `quality.renderScale` reads 0.95, and change back by 0.509 when it returns to 1.
 - With the governor on, CI's software renderer fails the level-limit test at `changed` 0.509, with no stage file asked for and the mesh at 0 levels. The loader does not run on that page at all: with `maxLevels` 1 the first line of the stage loop returns before any watch, download or timer.
-- With the governor off, the level-limit test passed 32 of 32 on the software renderer at 16 workers, where with it on the same conditions failed 1 run of 12. The whole spec passed 16 of 16 twice on the software renderer and 8 of 8 on the Mac's GPU.
+- With the governor off, the level-limit test passed 32 of 32 on the software renderer at 16 workers, where with it on the same conditions failed 1 run of 12. The whole spec passed 16 of 16 twice on the software renderer and 8 of 8 on a Mac's GPU.
 - The guide for tests that compare their own frames, [Image tests](../image-tests.md), names the governor among the things such a page must hold still.

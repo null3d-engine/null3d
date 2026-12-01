@@ -10,7 +10,7 @@ The showcase scenes and three.js ports need every input of a custom shader that 
 
 ## Rule
 
-- One look on all three GPU paths, with image references on the Mac's GPU and on SwiftShader.
+- One look on all three GPU paths, with image references on a Mac's GPU and on SwiftShader.
 - Design principle 8: a material that reads none of the new inputs gets no new build, binding, upload or shader code.
 - The WebGPU main pass uses all 16 texture slots of a stage for the parallax materials that displacement maps bring. The inputs come from uniforms or vertex data, never from new textures.
 - Hard rule 6: compatibility mode passes at most 15 values between the vertex and the fragment stage, and 14 into a fragment shader that reads `front_facing`.
@@ -81,7 +81,7 @@ It binds at binding 17 of WebGPU's frame and depth groups, and at binding 8 of W
 
 ## Data
 
-All figures compare this change with main at `540d38cff`, on the Mac's GPU unless a line says otherwise.
+All figures compare this change with main at `540d38cff`, on a Mac's GPU unless a line says otherwise.
 
 ### Download size
 
@@ -122,7 +122,7 @@ Both paths pass their budgets. The table of object ids is built when the layout 
 - Rust: 637 of 637 pass in the render, GPU and WebAssembly crates. The shader compiler's material tests: 26 of 26.
 - Unit tests pass, with two new cases for the GPU library's affine matrices. The library test passes on all three GPU paths.
 - The custom inputs image test draws the same picture on WebGPU, WebGPU compatibility mode and WebGL2.
-- Image regression on the Mac's GPU: 185 of 191 pass against main's references. The other 6 are the new tests, which have references on the Mac and on SwiftShader.
+- Image regression on a Mac's GPU: 185 of 191 pass against main's references. The other 6 are the new tests, which have references on a Mac and on SwiftShader.
 
 ## Decision
 

@@ -2,7 +2,7 @@
 
 Status: decided by the helper of M2-EX22, for the owner's review. The owner approved the wet street demo's look. Built: `post.set({ ssr })`, the quality settings `ssrScale` and `ssrSteps`, the join that a planar reflection pass makes over them, the `ssr-*` image tests and the wet street demo. Task: M2-EX22.
 
-Summary: `post.set({ ssr })` reflects the screen in opaque surfaces: a half-size trace finds each ray's length, and the opaque pass samples last frame's color, blurred by roughness. The reflection fades into the environment's light at the screen's edges and on misses, and planar reflections win on their plane. Low keeps it off; Medium traces at a quarter size and High at half, for about 0.7 ms and 1.8 ms on the Mac's WebGPU.
+Summary: `post.set({ ssr })` reflects the screen in opaque surfaces: a half-size trace finds each ray's length, and the opaque pass samples last frame's color, blurred by roughness. The reflection fades into the environment's light at the screen's edges and on misses, and planar reflections win on their plane. Low keeps it off; Medium traces at a quarter size and High at half, for about 0.7 ms and 1.8 ms on a Mac's WebGPU.
 
 ## Question
 
@@ -98,7 +98,7 @@ GPU check, `bun run bench:gpu-check` against main `7d4b28ac9`: not judged, as th
 
 Size, `bun run build:check-size` against main `7d4b28ac9`, after Brotli. The ambient occlusion shader set holds the pyramid and the trace, and loads on first use: 5.5 KB on WebGL2 and 5.3 KB on WebGPU, against main's 3.4 KB and 3.2 KB. Every lit shader build reads the trace's length and last frame's color copy, so the builds that need several features grow 3.5 to 13.6%. `Size-Growth:` trailers name those 124 combination files. The WebAssembly files grow 1.0 to 5.9%. The pipelined start grows 1.5 KB on WebGPU, to 143.1 KB, and 1.6 KB on WebGL2, to 139.4 KB. That growth is the engine's own code: `post.set({ ssr })` with its settings, the governor's step, hold mode's second frame, and the shared screen read.
 
-Image tests: the `ssr-*` tests and the `wet-street` demo run on WebGPU, compatibility mode and WebGL2. They have references on the Mac's GPU and on SwiftShader. `ssr.spec.ts` checks that each box's reflection hangs below it on its own side. It also checks that a rough floor blurs it, and that the floor shows no box without the reflections. Its `ssr-planar` case draws a planar reflection pass over half of a custom material's floor. It checks that the red box's reflection shows on the floor's planar half, and the green box's on its screen half. `ssr.spec.ts` passes 7 of 7.
+Image tests: the `ssr-*` tests and the `wet-street` demo run on WebGPU, compatibility mode and WebGL2. They have references on a Mac's GPU and on SwiftShader. `ssr.spec.ts` checks that each box's reflection hangs below it on its own side. It also checks that a rough floor blurs it, and that the floor shows no box without the reflections. Its `ssr-planar` case draws a planar reflection pass over half of a custom material's floor. It checks that the red box's reflection shows on the floor's planar half, and the green box's on its screen half. `ssr.spec.ts` passes 7 of 7.
 
 Worktrees that share the build cache's `~/.cache/null3d/cargo-target` can compile another checkout's crate. A page then fails with E1402, or the build with `cannot find value SSR_REDUCE in module template`. A stale core can also fail a picture for a reason outside the feature. `NULL3D_NO_CACHE=1` does not prevent it. A `touch` of the crate's files in that checkout clears it.
 
@@ -110,7 +110,7 @@ A `REFLECTIONS` permutation bit would move the reflections' lit code into a firs
 
 ## Decision
 
-Option D: a depth pyramid and a trace at the screen texture's size run before the opaque pass. The opaque pass then samples last frame's color by the roughness's cone. Presets: Low keeps the reflections off, so phones keep the environment's light. Medium traces at a quarter of the render size with 24 steps, which costs about a third of half size on the Mac. High traces at half size with 48 steps, and Ultra with 64, which costs only 0.07 ms more. When frames take too long, the governor lowers `ssrScale` to a quarter in the step after ambient occlusion's.
+Option D: a depth pyramid and a trace at the screen texture's size run before the opaque pass. The opaque pass then samples last frame's color by the roughness's cone. Presets: Low keeps the reflections off, so phones keep the environment's light. Medium traces at a quarter of the render size with 24 steps, which costs about a third of half size on a Mac. High traces at half size with 48 steps, and Ultra with 64, which costs only 0.07 ms more. When frames take too long, the governor lowers `ssrScale` to a quarter in the step after ambient occlusion's.
 
 ## Consequences
 

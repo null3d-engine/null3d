@@ -12,8 +12,8 @@ on a computer.
 
 ## Question
 
-A bug shows on a phone and not on the Mac. How does the owner capture what led to it, so that the
-same frames run on the Mac, when the phone's frame rate, its hitches and its input timing cannot be
+A bug shows on a phone and not on a Mac. How does the owner capture what led to it, so that the
+same frames run on a Mac, when the phone's frame rate, its hitches and its input timing cannot be
 repeated?
 
 ## Rule
@@ -91,12 +91,12 @@ keys cannot mix with the recording's.
 **Saving.** The `?record` switch shows a save button, which saves the session's file and puts the
 bytes on the page as `__null3dRecording`, for a tool that reads them. `engine.saveRecording()`
 returns the same bytes for a sketch or a tool, and `bunx @null3d/cli shot --replay <file>` serves a file to
-the page and draws the replay's last frame, so the Mac replays a phone's file with one command.
+the page and draws the replay's last frame, so a Mac replays a phone's file with one command.
 
 ## Evidence
 
 A Galaxy S24 on Chrome 152, through BrowserStack, recorded a session of 20 frames whose longest
-step was 0.25 seconds, with a key and a touch. The file replayed on the Mac, and every one of the
+step was 0.25 seconds, with a key and a touch. The file replayed on a Mac, and every one of the
 20 frame lines matched the phone's: the frame number, the sketch time, the step, the key state, the
 pointer position and the seeded number. The long step is part of what matched, so the replay
 carries a hitch instead of smoothing it. The run is in `.dev/tested-devices/`, its recording is kept in

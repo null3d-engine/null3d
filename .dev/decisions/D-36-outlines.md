@@ -37,14 +37,14 @@ Pixels that differ from three.js by its rule:
 
 | Scene | GPU | Core WebGPU | Compatibility mode | WebGL2 |
 | --- | --- | --- | --- | --- |
-| `outline-plain`: a white line of 2 pixels, no hidden line | Chrome on the Mac's GPU | 0.015% | 0.015% | 0.000% |
+| `outline-plain`: a white line of 2 pixels, no hidden line | Chrome on a Mac's GPU | 0.015% | 0.015% | 0.000% |
 | `outline-plain` | SwiftShader | 0.105% | 0.105% | 0.000% |
-| `outline-hidden`: an orange line of 3 pixels, a blue hidden line | Chrome on the Mac's GPU | 0.015% | 0.015% | 0.000% |
+| `outline-hidden`: an orange line of 3 pixels, a blue hidden line | Chrome on a Mac's GPU | 0.015% | 0.015% | 0.000% |
 | `outline-hidden` | SwiftShader | 0.106% | 0.106% | 0.000% |
 
 `bun run parity -- --scene outline-plain,outline-hidden`, and the same with `CI=1` for SwiftShader, gives these figures. On SwiftShader's WebGPU, most of the pixels that differ lie on the ground's far edge, and on the top edge of the plain box. Those are the scene's own edges, which SwiftShader's WebGPU draws a row apart from WebGL. So the outline scenes pass under a limit of 0.15% (`OUTLINE_MAX_DIFFERENT_PERCENT` in `bench/lib/parity.ts`).
 
-A fault put on purpose into the twin shows what the limit catches. The twin drew its line around the hidden parts as if nothing hid them, in the visible color. The scenes then differed in 0.173% to 0.188% (`outline-plain`) and 0.215% to 0.230% (`outline-hidden`) on the Mac's GPU, so the fault fails on every tier.
+A fault put on purpose into the twin shows what the limit catches. The twin drew its line around the hidden parts as if nothing hid them, in the visible color. The scenes then differed in 0.173% to 0.188% (`outline-plain`) and 0.215% to 0.230% (`outline-hidden`) on a Mac's GPU, so the fault fails on every tier.
 
 The outlined box floats 10 cm above the ground. `OutlinePass` packs the depth of the other objects into the four channels of a half float target. Near a contact line that depth is too coarse, and three.js counts the lowest rows of a box on the ground as hidden. null3D tests against the scene's own depth, so those rows count as visible.
 
@@ -72,7 +72,7 @@ A slope term breaks the mask where a surface turns edge-on, at the top and botto
 
 ## Options rejected
 
-- `OutlinePass`'s soft outline as the default. An edge step and a blur of the thickness's radius run at half size, and the glow's blur at a quarter of the size. The final pass adds them before the tone mapping. It matches three.js in 0.015% of the pixels on the Mac's GPU. It costs 5 passes and 2 more targets, and its edge grows blurrier on dense screens. A crisp line is the better default by D-52. A build of those steps in the core is in pull request #280's history at commit 798ec599, and on the branch `keep/three-compat-soft-outline`.
+- `OutlinePass`'s soft outline as the default. An edge step and a blur of the thickness's radius run at half size, and the glow's blur at a quarter of the size. The final pass adds them before the tone mapping. It matches three.js in 0.015% of the pixels on a Mac's GPU. It costs 5 passes and 2 more targets, and its edge grows blurrier on dense screens. A crisp line is the better default by D-52. A build of those steps in the core is in pull request #280's history at commit 798ec599, and on the branch `keep/three-compat-soft-outline`.
 - The soft outline as a mode of the core, beside the crisp line. D-52 keeps three.js-look modes out of the core: a second path to test and document, and code that every page with outlines would load.
 - Fewer reads for the line, such as 4 across and down only. The line along a diagonal edge then thins to about 0.7 of the width, so a circle's line thins at its diagonals.
 - A line through jump flooding, which finds the distance to the nearest outlined pixel at any width. It needs passes of its own: a seed pass, and one pass for each doubling of the width. It is planned for outlines wider than about 4 pixels, where the 8 reads can step over parts thinner than the width.

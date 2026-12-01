@@ -3,7 +3,7 @@
 // Automate's list of devices and the account's plan, then starts the device runner, which opens a
 // session per device through BrowserStack Local and ends it when the device's turn ends. Devices
 // whose browsers may lack core WebGPU run in a run of their own, with --allow-no-webgpu.
-// BrowserStack Local must run on this Mac, and the dev server must answer HTTPS with a certificate
+// BrowserStack Local must run on this computer, and the dev server must answer HTTPS with a certificate
 // for bs-local.com, as the device guide's Automate section says. From the repository root:
 //   bun run devices:cloud --tier A
 //   bun run devices:cloud --tier A,B --parallel 2 --plan smoke

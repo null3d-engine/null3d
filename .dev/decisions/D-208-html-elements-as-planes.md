@@ -99,7 +99,7 @@ ports, each with a picture test.
   `CSS3DRenderer` rendition of the same scene. Both stages are a fixed 960 x 540. The example draws
   to the window, so a held stage must fix the size and the camera's aspect.
 - `tests/image/css3d-periodictable.spec.ts` compares the two pictures. Both come from the same
-  browser in one run, so the comparison is a DOM comparison and not a stored reference. On the Mac's
+  browser in one run, so the comparison is a DOM comparison and not a stored reference. On a Mac's
   GPU the two stages drew with no differing pixel. The test allows a thousandth of the picture to
   differ, the limit of the reference images.
 - The port draws the table layout, the example's first settled state. The example's other three

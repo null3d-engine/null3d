@@ -75,7 +75,7 @@ step, so a state that a script names is the same state on any machine and at any
 references therefore show the state that their steps name, not whatever the machine happened to be
 doing when the picture was taken.
 
-The Mac's Chrome 156 drew the island script twice on the real GPU, 46 minutes apart. The
+A Mac's Chrome 156 drew the island script twice on the real GPU, 46 minutes apart. The
 second drawing came from the image test's own run of the command line tool, which compares each
 image with its reference. The first ran the command below at the High preset:
 
@@ -117,16 +117,16 @@ route's opening and from the other states' positions.
 drives a key, the pointer, a property write and a dump. That test checks that each of the three
 images differs from the other two, and those images have no references. In the repository the
 spec draws the showcase script at 320 by 180 pixels and compares each of the three images with its
-reference. On this Mac the spec passed four of four on Chrome's real GPU in 10.0 seconds, and all
+reference. On a Mac the spec passed four of four on Chrome's real GPU in 10.0 seconds, and all
 three images matched their references. The runs are `script-demo-island-turned`, `-walked` and `-closer` in
 `tests/image/script-runs.ts`, and each keeps its own references. The real GPU draws at the High
 preset, and the software GPU at Low, as the image manifest's showcase tests do.
 
-The real GPU's three references are in the repository, drawn on this Mac. A software GPU's
+The real GPU's three references are in the repository, drawn on a Mac. A software GPU's
 reference comes from a SwiftShader drawing: the spec saves each new picture as a candidate, and
 accepting one makes it a reference. CI run `40445667147` drew the three and saved them as
 candidates, and it failed only because those references did not exist yet, as a run that draws new
-references does. The redraw replaced those three with drawings made on this Mac at the landed head,
+references does. The redraw replaced those three with drawings made on a Mac at the landed head,
 because a push to a milestone branch runs no image job; `local-references.json` records them. A local run with `CI=1` then compared the accepted references and passed four of
 four in 1.4 minutes.
 

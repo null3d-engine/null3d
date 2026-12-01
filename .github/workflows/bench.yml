@@ -25,7 +25,7 @@ name: Benchmarks
 
 on:
   # At 19:07 UTC: away from the top of the hour, when GitHub delays the most scheduled runs, and in
-  # the hour with the fewest merges to main, when CI's Safari jobs need the Mac machines least.
+  # the hour with the fewest merges to main, when CI's Safari jobs need the macOS runners least.
   # GitHub runs a schedule on the default branch only.
   schedule:
     - cron: "7 19 * * *"
@@ -152,7 +152,7 @@ jobs:
 
   build:
     # Each commit builds on a Linux machine of its own, with that commit's build script. The build's
-    # files are the same on every platform, as CI's build job relies on too, so the Mac shards only
+    # files are the same on every platform, as CI's build job relies on too, so the macOS shards only
     # download them.
     name: build (${{ matrix.build }})
     needs: commits
@@ -223,7 +223,7 @@ jobs:
           retention-days: 30
 
   shard:
-    # The Mac machine draws with a real GPU, shared with other machines. On the Linux machine the
+    # The macOS runner draws with a real GPU, shared with other machines. On the Linux machine the
     # software GPU draws the larger scenes at under one frame per second and takes the processor
     # from the engine's threads, so its CPU times vary far more between identical builds. Each shard
     # runs every ninth page of the plan in both builds, and fails when its own pages fail. Every CI
@@ -256,7 +256,7 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - uses: ./.github/actions/bun-install
       # The benchmark draws both builds' pages on the real GPU with the pinned Chrome for Testing
-      # alone, which the Mac machine lacks. Its version and its archive's hash live in the launcher,
+      # alone, which the macOS runner lacks. Its version and its archive's hash live in the launcher,
       # which keys the cache.
       - uses: actions/cache/restore@v4
         id: chrome-restore

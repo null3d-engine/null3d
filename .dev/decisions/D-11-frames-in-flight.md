@@ -12,7 +12,7 @@ This record settles three questions. M1-G1 answers the third, frames in flight, 
 | --- | --- | --- |
 | Frames in flight | Decided by the owner: at most two frames unfinished on the GPU, on both paths | The iPad's rows of the GPU-bound page. The four Mac browsers and the S24+ support the decision, so these rows can only confirm it or reopen it |
 | The preset check's thresholds | Proposed by M1-G3. [D-124](D-124-target-frame-rate.md) settles the target on 120 Hz displays | The owner's answer on the grace and the window (below) |
-| The governor's thresholds | Proposed by M1-G5 and kept by M1-G6. M1-K5 puts the step-down line at the line where the benchmark reports count a held second, and gives each setting its own wait after a failed step up (below). The stress test passes on the Mac, the S24+ and the iPad. M2-R3 gives the page's thread a measurement of the display of its own, for Safari with `?render=main`. The iPad's S4 rerun at Low held 60 fps in 300 of 300 seconds | The owner's answer. The iPad's governor plan with `?render=main`, and the A/B run of its display checks |
+| The governor's thresholds | Proposed by M1-G5 and kept by M1-G6. M1-K5 puts the step-down line at the line where the benchmark reports count a held second, and gives each setting its own wait after a failed step up (below). The stress test passes on a Mac, the S24+ and the iPad. M2-R3 gives the page's thread a measurement of the display of its own, for Safari with `?render=main`. The iPad's S4 rerun at Low held 60 fps in 300 of 300 seconds | The owner's answer. The iPad's governor plan with `?render=main`, and the A/B run of its display checks |
 | The preset values | Set by M1-G6 (#215). The S24+ passes its S4 gate at Low, and at Medium. Warm, the iPad holds about 45 fps at Medium, so the owner judges its gate at Low. It passes at Low: 298 of 299 seconds at 60 fps | Open: the chooser starts the S24+ at Low, though it held Medium for 5 minutes. A follow-up measures the render scale on tile-based GPUs |
 | The live shadow-map resize test | Not built | No setting that changes during play resizes a shadow map, so the presets do not need it (below) |
 | Budgets for a sketch's own systems | Decided by the owner, as M2-P3 proposed: one shared scale in steps of 0.25, whose steps alternate with the render scale's, a budget's step first (below) | A device run of the governor plan's walk, which registers a budget |
@@ -108,7 +108,7 @@ Run 20260930-074130-overload, Galaxy S24+, 60 Hz display, from the main checkout
 | Brave, Shields on | WebGL2 | 2 | 8,192 | 21.1 | 21.1 | no | 98.9 / 101.1 | 2.1 |
 | Brave, Shields on | WebGL2 | none | 8,192 | 20.5 | 21.2 | no | 365.6 / 412.5 | 7.8 |
 
-Without the limit, frames queued on the phone's GPU as they did in Chrome and Brave on the Mac. About 8 frames waited, with 360 ms of delay. The limit cut the delay to about 100 ms at the same frame rate.
+Without the limit, frames queued on the phone's GPU as they did in Chrome and Brave on a Mac. About 8 frames waited, with 360 ms of delay. The limit cut the delay to about 100 ms at the same frame rate.
 
 No run has measured the iPad's rows. The tablet runs the page from the main checkout:
 
@@ -118,7 +118,7 @@ bun tests/real-browsers.ts --plan overload --lan ipad-safari,ipad-brave --shield
 
 The S24+ has no WebGPU, so its WebGPU pages counted as skipped.
 
-How the data was produced: `NULL3D_PORT=63173 bun tests/real-browsers.ts --plan overload Safari Firefox "Google Chrome" "Brave Browser"`. The runs came from the worktree of the branch `feat/frame-completion`. The Mac has a 120 Hz built-in display and a 144 Hz external display, and each browser drew on the display its window was on. Safari runs a worker's frame callbacks from a timer, at about 64 Hz. The Firefox limits came from the same plan with limits 3 and 4 added for one run. The Chrome rounds opened the page in Playwright's Chrome, which starts its window on the built-in display. Other helpers built and tested on the same Mac during every run. The results are in the worktree's `target/runs`.
+How the data was produced: `NULL3D_PORT=63173 bun tests/real-browsers.ts --plan overload Safari Firefox "Google Chrome" "Brave Browser"`. The runs came from the worktree of the branch `feat/frame-completion`. A Mac has a 120 Hz built-in display and a 144 Hz external display, and each browser drew on the display its window was on. Safari runs a worker's frame callbacks from a timer, at about 64 Hz. The Firefox limits came from the same plan with limits 3 and 4 added for one run. The Chrome rounds opened the page in Playwright's Chrome, which starts its window on the built-in display. Other helpers built and tested on the same Mac during every run. The results are in the worktree's `target/runs`.
 
 ## Decision
 
@@ -162,7 +162,7 @@ Status: proposed by M1-G3, and built; the grace and the window wait for the owne
 
 ### Data
 
-Headless Chrome 154 through Playwright on the MacBook Pro M5 Max, with the Mac's GPU. The canvas was 320 x 180 at a pixel ratio of 1, so each preset drew the same pixels. Other helpers built and tested on the same Mac.
+Headless Chrome 154 through Playwright on a MacBook Pro M5 Max, with a Mac's GPU. The canvas was 320 x 180 at a pixel ratio of 1, so each preset drew the same pixels. Other helpers built and tested on the same Mac.
 
 A light scene held the target. The engine test page's empty scene measured 60 presented and 60 completed frames per second on WebGPU and WebGL2, in 3 of 3 runs each. The call to `createEngine` then took 991 to 1,045 ms with the check, and 144 to 279 ms with `?preset=` fixing the preset. The first frame was done at 164 to 303 ms in both cases. So the check before play adds about 0.8 s before `createEngine` resolves, and nothing before the first frame. During play, the default of [D-386](D-386-preset-check-during-play.md), it adds nothing before either. On the iPad, [D-13](D-13-shader-variants.md#device-warm-up-times-t-26)'s warm-up time runs found about 1 s for each preset measured. With [D-17](D-17-stored-preset-check.md), a repeat visit takes the check's stored result and skips this time.
 
@@ -224,17 +224,17 @@ A step up only after about five seconds under 80% of the budget, as M1-G4 propos
 
 ### Data
 
-The stress test (`tests/pages/governor.html`) on the Mac in Chrome, both GPU paths, 60 Hz:
+The stress test (`tests/pages/governor.html`) on a Mac in Chrome, both GPU paths, 60 Hz:
 
 - The walk took every step down, one every 1.9 to 2 s, and every step back up, one every 6 s. No frame stuck: the 99th percentile of presented intervals was 50 ms under the load and 16.7 ms after it. No pipeline built and no draw was skipped. Each capture's largest block difference from the first frame was about 2 to 6 levels. A frame drawn without its shadows differs by about 113.
 - The hold grew the plane's loop until the lower rate fell under 45 fps, at about 33,000 to 66,000 steps per pixel. The governor then held 55 to 60 fps in the last 15 seconds, at render scales of 0.5 to 0.8. At the heavier load it reached 0.5, tried 0.55 once, fell behind and stepped back within 2 s.
-- The Mac's software GPU draws the scene at about 40 fps on WebGL2 without a load, and passes the walk with `?fps=30`. CI's takes 300 to 400 ms for some frames, so CI skips both stages.
+- A Mac's software GPU draws the scene at about 40 fps on WebGL2 without a load, and passes the walk with `?fps=30`. CI's takes 300 to 400 ms for some frames, so CI skips both stages.
 
 The S24+ passed both stages on WebGL2.
 
 On the iPad (Safari 26.6), the governor's inputs need the fixes below; its rules do not. Without them, the iPad failed all 4 pages:
 
-- The hold: the page held 44 to 46 fps against the 60 fps target for the last 15 seconds on both paths. The render scale never dropped. Safari runs a drawing worker's frame callbacks from a timer, which slows while the worker waits for the GPU. The refresh meter read the slow callbacks as a slow display, and the budget grew with the frames. In Playwright's WebKit on the Mac, the meter read 29 to 48 Hz under the load. The page's own callbacks kept the display's 72 Hz.
+- The hold: the page held 44 to 46 fps against the 60 fps target for the last 15 seconds on both paths. The render scale never dropped. Safari runs a drawing worker's frame callbacks from a timer, which slows while the worker waits for the GPU. The refresh meter read the slow callbacks as a slow display, and the budget grew with the frames. In Playwright's WebKit on a Mac, the meter read 29 to 48 Hz under the load. The page's own callbacks kept the display's 72 Hz.
 - The walk: each step went down in order. Only 1 of the 4 steps came back up on WebGPU, and none on WebGL2. At 60 fps, Safari's timer skips a callback about every 16th frame, so some intervals are 31 ms. In WebKit, `?fps=60` holds the frames as a 60 Hz display does. There, quarter-second windows measured 97% to 105% of the budget. A window over 102% started the 5 seconds of room again every second or two.
 
 The fixes (#222): the metrics hold the page's display rate once a worker's callbacks have matched no display's rate. Room is the mean since the room started. Options rejected:
@@ -242,7 +242,7 @@ The fixes (#222): the metrics hold the page's display rate once a worker's callb
 - A looser room line for each window. At 105% it would count 57 fps as room.
 - The highest rate measured since the start. It would miss a real drop of the display's rate, such as a low power mode at 30 Hz.
 
-In WebKit with the fixes, the walk took every step down and back up on both paths, one step up every 6 s. The hold lowered the scale to 0.5 on WebGPU and 0.7 on WebGL2. Chrome on the Mac still passed all 4 pages.
+In WebKit with the fixes, the walk took every step down and back up on both paths, one step up every 6 s. The hold lowered the scale to 0.5 on WebGPU and 0.7 on WebGL2. Chrome on a Mac still passed all 4 pages.
 
 With the fixes, the iPad passed all 4 pages (`bun tests/real-browsers.ts --plan governor --lan ipad-safari`). The refresh rate held 60 Hz in every measurement:
 
@@ -255,7 +255,7 @@ With the fixes, the iPad passed all 4 pages (`bun tests/real-browsers.ts --plan 
 
 ### Drawing on the page's thread (M2-R3)
 
-#222's fix needs a thread that does not draw. With `?render=main`, the page draws on its own thread, and its callbacks are the only display clock. Safari 26.6.2 on the Mac, 72 Hz display, without the fix below (`--plan governor --switches render=main Safari`):
+#222's fix needs a thread that does not draw. With `?render=main`, the page draws on its own thread, and its callbacks are the only display clock. Safari 26.6.2 on a Mac, 72 Hz display, without the fix below (`--plan governor --switches render=main Safari`):
 
 - The hold on WebGL2 failed. The meter read 34 to 35 Hz, so the budget grew to 29 ms, and the render scale never dropped. The last 15 seconds held 33 to 35 fps.
 - The hold on WebGPU passed. Safari's page callbacks kept 72 Hz on that path.
@@ -279,7 +279,7 @@ Rejected:
 - Longer pauses to measure: each would show as a stall.
 - A fixed stretch of 30 frames: it costs a page that stays slow for good the most, and the display rarely changes.
 
-With the fix, the governor plan with `?render=main` passed 4 of 4 in Safari on the Mac, in three runs. The refresh rate held 72 Hz in every measurement. The last run (`20261005-093503-governor`):
+With the fix, the governor plan with `?render=main` passed 4 of 4 in Safari on a Mac, in three runs. The refresh rate held 72 Hz in every measurement. The last run (`20261005-093503-governor`):
 
 | Stage | Path | Result |
 | --- | --- | --- |
@@ -408,15 +408,15 @@ The unit tests in `quality/governor.test.ts` walk the ladder with budgets of 4, 
 
 The browser test's walk (`tests/pages/lib/governor.ts`) registers a budget with a floor of 0.5. Its load spins the sketch's thread at every scale, so no step helps. The walk expects 6 steps down and back up: budget, scale, budget, scale, the far cascades, the filter.
 
-The walk passed on WebGPU and WebGL2 in Chrome on the Mac's GPU, with all 46 tests of `governor.spec.ts` and `quality.spec.ts`. No phone or tablet has run the walk with a budget.
+The walk passed on WebGPU and WebGL2 in Chrome on a Mac's GPU, with all 46 tests of `governor.spec.ts` and `quality.spec.ts`. No phone or tablet has run the walk with a budget.
 
 ## The preset values (M1-G6)
 
-Status: set by M1-G6, from the Mac's runs and the reruns on the S24+ and the iPad. The S24+ holds its gate at Low. The iPad misses its gate at Medium once it is warm, for reasons that no shadow value changes ("The reruns" below). So the owner judges the iPad's gate at Low ("Decision on the iPad's gate" below), where it passes. M1-G6 keeps the governor's thresholds of M1-G5: in every measured second of the reruns, the render scale held still, with no step up or down.
+Status: set by M1-G6, from a Mac's runs and the reruns on the S24+ and the iPad. The S24+ holds its gate at Low. The iPad misses its gate at Medium once it is warm, for reasons that no shadow value changes ("The reruns" below). So the owner judges the iPad's gate at Low ("Decision on the iPad's gate" below), where it passes. M1-G6 keeps the governor's thresholds of M1-G5: in every measured second of the reruns, the render scale held still, with no step up or down.
 
 ### Rule
 
-Each device's chosen preset holds its target on S4 for a 10-minute run, with dynamic resolution at the preset's default range of render scales. Its completed rate stays at the target in at least 95% of the seconds after warm-up. The chooser picks Low on the S24+ (WebGL2), Medium on the iPad (WebGPU) and High on the Mac. The iPad's gate runs at Low, by the owner's decision below, although the chooser starts it at Medium. Within that rule, a preset draws the sharpest shadows that its devices hold.
+Each device's chosen preset holds its target on S4 for a 10-minute run, with dynamic resolution at the preset's default range of render scales. Its completed rate stays at the target in at least 95% of the seconds after warm-up. The chooser picks Low on the S24+ (WebGL2), Medium on the iPad (WebGPU) and High on a Mac. The iPad's gate runs at Low, by the owner's decision below, although the chooser starts it at Medium. Within that rule, a preset draws the sharpest shadows that its devices hold.
 
 ### Values
 
@@ -438,7 +438,7 @@ Shadow map memory, 4 bytes per texel in each cascade: Low 8 MiB, Medium and High
 
 ### Data
 
-Chrome 154 drew S4 through Playwright on the MacBook Pro M5 Max, on WebGPU and WebGL2. The window was 1,400 x 778 CSS pixels at a pixel ratio of 1, on a 144 Hz display. Each page ran three times for 10 s, with `bun run bench:run --scenes s4 --pages null3d-webgpu,null3d-webgl2 --switches preset=<preset> --runs 3 --seconds 10`. Other helpers built and tested on the same Mac.
+Chrome 154 drew S4 through Playwright on a MacBook Pro M5 Max, on WebGPU and WebGL2. The window was 1,400 x 778 CSS pixels at a pixel ratio of 1, on a 144 Hz display. Each page ran three times for 10 s, with `bun run bench:run --scenes s4 --pages null3d-webgpu,null3d-webgl2 --switches preset=<preset> --runs 3 --seconds 10`. Other helpers built and tested on the same Mac.
 
 | Preset | Shadows | GPU ms per frame, WebGPU | Busiest thread ms, WebGPU | Busiest thread ms, WebGL2 |
 | --- | --- | --- | --- | --- |
@@ -450,7 +450,7 @@ Chrome 154 drew S4 through Playwright on the MacBook Pro M5 Max, on WebGPU and W
 
 Every run held its target of 60 fps in every measured second, at a render scale of 1, with no quality step. The figures are medians of the three runs. The starting values ran before the proposed values, in one session.
 
-The Mac holds every preset with room to spare, so its timings cannot choose between them. Its GPU time per frame stays within the noise of the runs. The phone and the tablet decide.
+A Mac holds every preset with room to spare, so its timings cannot choose between them. Its GPU time per frame stays within the noise of the runs. The phone and the tablet decide.
 
 ### Runs on the S24+ and the iPad
 

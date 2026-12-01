@@ -2,7 +2,7 @@
 
 Status: decided and built in `packages/wind/src/wind.ts`: Low's rows step a page's own grid, and a live frame's cycles have a cap. The rows are [D-283](D-283-fluid-wind-cost.md)'s smallest grid row, which the owner accepted; the cap is this record's choice. Pending: no CI run has drawn the allocation check's field at 64 texels with these rows.
 
-Summary: A page's own grid at Low makes 150 runs of the pass a second, where it made 1,320, and the governor lightens it. A live frame runs at most 2 cycles at a 66 ms step, 3 at 33 ms and 5 at 16 ms. On this Mac's SwiftShader at Low, a 64-texel field's WebGL2 frame fell from 48.9 to 36.1 ms, and Medium, High and Ultra run as before.
+Summary: A page's own grid at Low makes 150 runs of the pass a second, where it made 1,320, and the governor lightens it. A live frame runs at most 2 cycles at a 66 ms step, 3 at 33 ms and 5 at 16 ms. On a Mac's SwiftShader at Low, a 64-texel field's WebGL2 frame fell from 48.9 to 36.1 ms, and Medium, High and Ultra run as before.
 
 ## Question
 
@@ -19,9 +19,9 @@ A page that names its own wind grid keeps it at Low, the preset of the slowest d
 
 ## Data
 
-Every figure below comes from a local probe on this Mac, an Apple M3 Max with 36 GB, through the job queue. The probe opens S1 with 1,000 boxes and the field of the `--wind` switch, as `bun run bench:allocation` does. It waits for the scene and the preset check, then counts S1's frames over a window. A probe-only wrapper around `setPassSteps`, never committed, counts the runs and cycles of each frame's pass and the air that ran.
+Every figure below comes from a local probe on a Mac, an Apple M3 Max with 36 GB, through the job queue. The probe opens S1 with 1,000 boxes and the field of the `--wind` switch, as `bun run bench:allocation` does. It waits for the scene and the preset check, then counts S1's frames over a window. A probe-only wrapper around `setPassSteps`, never committed, counts the runs and cycles of each frame's pass and the air that ran.
 
-SwiftShader runs take CI's flags, a pixel ratio of 0.5 and a 45-second window. The preset check picks Low there on both paths. Real-GPU runs take Chrome for Testing 156 on the Mac's GPU at 60 Hz and a 30-second window.
+SwiftShader runs take CI's flags, a pixel ratio of 0.5 and a 45-second window. The preset check picks Low there on both paths. Real-GPU runs take Chrome for Testing 156 on a Mac's GPU at 60 Hz and a 30-second window.
 
 Other sessions' jobs ran beside every run, at loads of 2 to 26, so a frame time moves by a few milliseconds between runs. The before runs used main's add-on at `cc7c724cc`, and the after runs this record's.
 
@@ -71,7 +71,7 @@ The real GPU at a fixed frame rate (`?fps=`), with the add-on's cap. 15 frames a
 
 A 30 Hz display at Ultra owes up to 4 cycles in a frame. A late frame also carries the part of a step that the frame before left. At 15 frames a second Ultra lost about 0.2% of its air, in the few frames longer than 80 ms. No other row lost any.
 
-The cap on a device where one cycle takes longer than its step. This Mac's SwiftShader with a 512-texel grid stands in for it: a run there costs more than a run at 64 texels on CI's runners. A probe-only switch set the cap to none, to the add-on's rule, or to one cycle a frame. The engine's own step of at most a quarter of a second held every run.
+The cap on a device where one cycle takes longer than its step. A Mac's SwiftShader with a 512-texel grid stands in for it: a run there costs more than a run at 64 texels on CI's runners. A probe-only switch set the cap to none, to the add-on's rule, or to one cycle a frame. The engine's own step of at most a quarter of a second held every run.
 
 "Sketch time" is the share of the wall clock that the sketch's time covered. "Air" is the share that the field's cycles covered. Loads ran from 14 to 31.
 
@@ -102,7 +102,7 @@ One cycle a frame gave the fastest frames, but it would cut a healthy 30 Hz disp
 
 Medium's row looks better than Low's. Its 16 pressure runs keep the air from piling up better than 8, and it steps twice as often on WebGPU. The readers blend the field's two states, so a slower field still moves smoothly ([D-265](D-265-wind-field-first-stage.md)).
 
-Medium's row breaks Low's budget of 0.5 ms a frame where it was measured. [D-283](D-283-fluid-wind-cost.md) models it at 0.77 ms on the Mac's WebGL2.
+Medium's row breaks Low's budget of 0.5 ms a frame where it was measured. [D-283](D-283-fluid-wind-cost.md) models it at 0.77 ms on a Mac's WebGL2.
 
 That record measured 2.77 ms for 22 runs on the iPhone's busiest thread. At that rate, Medium's 540 runs a second would cost about 1.1 ms there. Low's 150 cost about 0.3 ms.
 
@@ -150,7 +150,7 @@ Each option rejected, and why:
 - `wind.test.ts` holds the live cap, a held frame's ten seconds and a replay's drawn frame. It holds frames up to a fifteenth of a second that never meet the cap, and a slow device whose frames stay bounded. With the cap switched off, the live cap's test and the slow device's test fail.
 - The stress test, `tests/image/wind-stress.spec.ts`, judges whether a preset has a field by its grid. Low's pressure row is no longer 0.
 - `docs/api/wind.md`, the package's README and the develop skill's API row give Low's rows, the cap and what a slow device's air does. D-283's addendum table and D-265's stall ruling point here.
-- On SwiftShader the allocation check's wind switch keeps its 16-texel grid ([Benchmarks](../benchmarks.md#allocation-and-profiling)). On the Mac's SwiftShader its WebGL2 frames ran one cycle of 10 runs at most. Before, they ran up to 12 cycles of 22 runs.
-- `CI=1 bun run bench:allocation --wind --gpu <path> --seconds 7`, CI's wind check, passes on the Mac's SwiftShader on both paths. The sketch worker read 1,160.4 bytes a frame on WebGL2 and 1,173.0 on WebGPU. The place closest to its budget was the loader's `run`, at 471.8 and 465.7 of 560 bytes a call. No budget needs to move.
-- The pictures hold. Among the pictures drawn at Low, the Island and the still-air grass pictures name their own grid; the software GPU draws every showcase at Low. With `CI=1` on this Mac, they drew byte for byte the same with main's add-on and with this one. That covers `demo-island` on three tiers, the Island script's three states and the grass pictures.
+- On SwiftShader the allocation check's wind switch keeps its 16-texel grid ([Benchmarks](../benchmarks.md#allocation-and-profiling)). On a Mac's SwiftShader its WebGL2 frames ran one cycle of 10 runs at most. Before, they ran up to 12 cycles of 22 runs.
+- `CI=1 bun run bench:allocation --wind --gpu <path> --seconds 7`, CI's wind check, passes on a Mac's SwiftShader on both paths. The sketch worker read 1,160.4 bytes a frame on WebGL2 and 1,173.0 on WebGPU. The place closest to its budget was the loader's `run`, at 471.8 and 465.7 of 560 bytes a call. No budget needs to move.
+- The pictures hold. Among the pictures drawn at Low, the Island and the still-air grass pictures name their own grid; the software GPU draws every showcase at Low. With `CI=1` on a Mac, they drew byte for byte the same with main's add-on and with this one. That covers `demo-island` on three tiers, the Island script's three states and the grass pictures.
 - Every picture at another preset is a held frame, which the cap leaves alone, at rows that did not change.

@@ -1,8 +1,8 @@
 # D-174: The Apple GPU gap, the measured start-up probe and the direct-draw path
 
-Status: decided by the owner, and built. The engine takes the direct path only where the start-up probe measures it faster and the device is an Apple GPU in WebKit. Built: the probe, that gate and the direct-draw path, measured on the Mac, a cloud iPhone 17 and a cloud Galaxy S25. On the iPhone 17 the bar holds on WebGL2 and misses on WebGPU.
+Status: decided by the owner, and built. The engine takes the direct path only where the start-up probe measures it faster and the device is an Apple GPU in WebKit. Built: the probe, that gate and the direct-draw path, measured on a Mac, a cloud iPhone 17 and a cloud Galaxy S25. On the iPhone 17 the bar holds on WebGL2 and misses on WebGPU.
 
-Summary: A WebKit validation pass costs a fixed amount for each indexed indirect draw with vertex buffers in each pass. That is about 8.5 us on the Mac's Safari and 2.5 us on the iPhone 17. On an Apple GPU in WebKit, a start-up probe of a real draw picks a direct-draw path with CPU culling. In the Mac's Safari it halves Battle's GPU time, from 15.55 to 7.79 ms. Every other device keeps the indirect path: a noisy probe in Chrome on the Mac picked the direct path and slowed the desert comparison from 1.24 to 1.67 ms a frame.
+Summary: A WebKit validation pass costs a fixed amount for each indexed indirect draw with vertex buffers in each pass. That is about 8.5 us on a Mac's Safari and 2.5 us on the iPhone 17. On an Apple GPU in WebKit, a start-up probe of a real draw picks a direct-draw path with CPU culling. In a Mac's Safari it halves Battle's GPU time, from 15.55 to 7.79 ms. Every other device keeps the indirect path: a noisy probe in Chrome on a Mac picked the direct path and slowed the desert comparison from 1.24 to 1.67 ms a frame.
 
 ## Question
 
@@ -10,7 +10,7 @@ Battle on the iPhone 17 runs at 13 fps in null3D and 40 fps in three.js, both on
 
 ## Rule
 
-- The measured cause, WebKit's clamp of each indexed indirect draw, belongs to one combination: an Apple GPU in Apple's WebKit. That is Safari on the Mac, and every browser on iPhone and iPad. So the engine takes the direct path only where two things hold. The start-up probe measures it clearly faster on a real draw, and the device is that combination. A probe elsewhere measures only noise, so it never takes the path. This follows hard rule 14 as the owner ruled it, and this record is its first case.
+- The measured cause, WebKit's clamp of each indexed indirect draw, belongs to one combination: an Apple GPU in Apple's WebKit. That is Safari on a Mac, and every browser on iPhone and iPad. So the engine takes the direct path only where two things hold. The start-up probe measures it clearly faster on a real draw, and the device is that combination. A probe elsewhere measures only noise, so it never takes the path. This follows hard rule 14 as the owner ruled it, and this record is its first case.
 - A software renderer, named by the adapter's reported description, never takes the direct path either. Its slow indirect draws say nothing about the per-draw GPU cost that the path removes. Its held frames must stay the ones that the indirect path draws.
 - Keep per-instance data in vertex buffers (hard rule 7).
 - Never draw wrongly. The probe picks from a real first-frame draw, and the current path stays the fallback.
@@ -31,7 +31,7 @@ GPU ms per frame, 1,024 draws, one instance and 128 triangles each:
 | indirect, plus 1,024 empty draws | 13.81 | 5.88 | 8.85 |
 | direct or indirect, instances pulled from storage (no vertex buffers) | 0.06 | 0.32 | 0.46 |
 
-An empty draw costs almost as much as a drawn one, so the cost does not follow the drawn work. It follows the draw. That is about 2.8 us per draw on the iPhone 17, 4.3 on the iPad 10 and 7.3 on the Mac. The separate argument buffers of D-87 cost nothing extra.
+An empty draw costs almost as much as a drawn one, so the cost does not follow the drawn work. It follows the draw. That is about 2.8 us per draw on the iPhone 17, 4.3 on the iPad 10 and 7.3 on a Mac. The separate argument buffers of D-87 cost nothing extra.
 
 Battle's device figures split the frame by feature (an iPhone 17 ablation run, Safari 26.5). On WebGPU the shadow passes cost 83.1 ms at 973 draws. The effects cost 41.6 ms at 276 draws. Factory's shadows cost 18.1 ms at 82 draws, and its effects-off frame is 13.6 ms.
 
@@ -49,7 +49,7 @@ With M2-EX41's draw merging, a run on the same device and settings ([the run](..
 
 ### The probe outside WebKit
 
-Chrome has no per-draw clamp, so a probe there can pick the direct path only from noise. In Chrome on the owner's Mac (M5 Max), the probe took the direct path in some starts of the desert comparison. Other work on the machine most likely loaded it. The direct path draws no cluster trees. So the desert's ground drew about 1 million triangles instead of 62 thousand. The frame interval rose from 1.24 ms to 1.67 ms. A measurement alone cannot keep such a pick out, because load can slow one arm's runs and not the other's.
+Chrome has no per-draw clamp, so a probe there can pick the direct path only from noise. In Chrome on a Mac (M5 Max), the probe took the direct path in some starts of the desert comparison. Other work on the machine most likely loaded it. The direct path draws no cluster trees. So the desert's ground drew about 1 million triangles instead of 62 thousand. The frame interval rose from 1.24 ms to 1.67 ms. A measurement alone cannot keep such a pick out, because load can slow one arm's runs and not the other's.
 
 ## The probe
 
@@ -63,12 +63,12 @@ The probe picks the direct path only when the direct arm is at least 25 percent 
 
 The probe runs only on an Apple GPU in WebKit. Elsewhere the worker skips its draws, which saves that start-up work. `skipDrawPathProbe` in `gpu/webgpu/draw-path-probe.ts` makes the choice, from `appleGpuInWebKit` in `shared/webkit.ts`. That function reads two signals, both in the probe worker:
 
-- The GPU: the adapter's vendor, architecture or description holds the word `apple`. Safari reports `apple` as the vendor and the architecture on the Mac, the iPhone and the iPad. Chrome on the Mac reports the vendor `apple` too. Firefox hides the names, so it reports no Apple GPU.
+- The GPU: the adapter's vendor, architecture or description holds the word `apple`. Safari reports `apple` as the vendor and the architecture on a Mac, the iPhone and the iPad. Chrome on a Mac reports the vendor `apple` too. Firefox hides the names, so it reports no Apple GPU.
 - The browser engine: the user agent names Apple's WebKit, `AppleWebKit/` with a number of 600 or more, as `isAppleWebKit` reads it. Chromium freezes its own number at 537, and Gecko gives none. Chrome and Safari on one Mac report the same adapter, and no feature tells their engines apart. So the user agent is the one sound signal for the engine, and it comes last.
 
 A software renderer is checked first and gives its own reason. `engine.capabilities.drawPath` reports why the engine took its path. The probe's own results are `probe-faster`, `probe-not-faster` and `probe-failed`. A device the probe skipped reports `not-apple-gpu-in-webkit` or `software-renderer`. `?direct=on` and `?direct=off` still force a path on any WebGPU device, and report `forced`. The benchmark pages record the reason beside their figures, and the results archive keeps it for each page.
 
-`shared/webkit.test.ts` holds the detection. It covers Safari on the Mac, and Safari, Chrome and Firefox on iPhone and iPad. It also covers Chrome on the Mac, Firefox, Android, Linux and a software renderer. `gpu/webgpu/draw-path-probe.test.ts` holds the skip, which leaves the device untouched. `page/limits.test.ts` holds the reason under each switch.
+`shared/webkit.test.ts` holds the detection. It covers Safari on a Mac, and Safari, Chrome and Firefox on iPhone and iPad. It also covers Chrome on a Mac, Firefox, Android, Linux and a software renderer. `gpu/webgpu/draw-path-probe.test.ts` holds the skip, which leaves the device untouched. `page/limits.test.ts` holds the reason under each switch.
 
 ## The direct-draw path
 
@@ -97,7 +97,7 @@ GPU ms per frame at 1,024 draws, 16 instances per draw, indirect with vertex buf
 | depth only, 1x, indirect | 9.33 | 5.74 | 9.45 |
 | depth only, 1x, direct | 0.40 | 4.16 | 10.85 |
 
-Per draw the clamp costs about 9 us on the Mac, and 1.5 to 3 us on the phones. That matches its cost at one instance. Multiplying the draw's vertex work by 16 changes almost nothing. The two barriers are a fixed cost per draw, not a drain that follows the drawn work.
+Per draw the clamp costs about 9 us on a Mac, and 1.5 to 3 us on the phones. That matches its cost at one instance. Multiplying the draw's vertex work by 16 changes almost nothing. The two barriers are a fixed cost per draw, not a drain that follows the drawn work.
 
 The pass count changes that. One pass per frame is not the engine's shape, because Battle draws its casters once for each shadow cascade. A Mac Safari run with three passes per frame, the same draws and the same 16 instances, gives this, in GPU ms:
 
@@ -109,21 +109,21 @@ GPU ms per frame, 16 instances per draw, measured at a load near 6:
 | 256 | 2.98 | 8.14 | 1.11 |
 | 1,024 | 9.77 | 27.01 | 1.14 |
 
-At 1,024 draws the indirect cost is 27.0 ms with three passes against 9.8 ms with one. So it grows about with the passes and not faster. Per draw and per pass it is about 8.5 us on the Mac's Safari. The clamp is a fixed cost for each draw in each pass it lands in, so the pass count sets what a frame pays.
+At 1,024 draws the indirect cost is 27.0 ms with three passes against 9.8 ms with one. So it grows about with the passes and not faster. Per draw and per pass it is about 8.5 us on a Mac's Safari. The clamp is a fixed cost for each draw in each pass it lands in, so the pass count sets what a frame pays.
 
 A three-pass run at a load of 22 gives 54.4 ms for the same cell. The load inflates that figure, so the table takes the run near 6. The table's one-pass column comes from the 16-instance table above.
 
-The iPhone 17 gives the same shape, from its own slices (Safari 26.6, three passes, 16 instances). Color at 64, 256 and 1,024 draws cost 9.20, 8.69 and 8.80 ms of direct GPU time against 9.56, 9.09 and 13.93 indirect. Depth only at 256 and 1,024 draws cost 7.26 and 7.25 against 7.37 and 13.86. The clamp adds about 5.3 to 6.9 us for each draw, so about 1.8 to 2.3 us for each draw in each pass. The phone agrees with the Mac that the cost is a fixed amount per draw and per pass.
+The iPhone 17 gives the same shape, from its own slices (Safari 26.6, three passes, 16 instances). Color at 64, 256 and 1,024 draws cost 9.20, 8.69 and 8.80 ms of direct GPU time against 9.56, 9.09 and 13.93 indirect. Depth only at 256 and 1,024 draws cost 7.26 and 7.25 against 7.37 and 13.86. The clamp adds about 5.3 to 6.9 us for each draw, so about 1.8 to 2.3 us for each draw in each pass. The phone agrees with a Mac that the cost is a fixed amount per draw and per pass.
 
 ## Battle's own passes
 
 Battle draws its buckets indirectly in six passes. Its render graph on main 8c1e39af6 holds 34 passes. Five are compute (LightClusters, Culling and ShadowCulling0 to 2). Three are shadow cascades at 2048 by 2048, and three are scene passes (DepthPrepass, Opaque and Transparent). The other 23 are fullscreen, three for ambient occlusion, 19 for bloom and the final pass. The six that draw the buckets with `drawIndexedIndirect` are ShadowCascade0, ShadowCascade1, ShadowCascade2, DepthPrepass, Opaque and Transparent.
 
-The engine's pass timer lumps every pass after the fifth into its last bucket, so it cannot separate those six. On the Mac in Safari, a Battle frame at High drew 324.6 times and took 12.68 ms of GPU time. Its timer gave copies 0.004 ms and compute 0.096 ms. Render 1 to 6 took 0.641, 0.657, 0.602, 0.569, 0.080 and 10.461 ms. Render 6 holds every pass from the sixth on. Chrome, over a larger canvas, drew 335.7 times in 5.51 ms. The page is `compare=battle&r34probe=1`, and both runs were marked at a load above 8.
+The engine's pass timer lumps every pass after the fifth into its last bucket, so it cannot separate those six. On a Mac in Safari, a Battle frame at High drew 324.6 times and took 12.68 ms of GPU time. Its timer gave copies 0.004 ms and compute 0.096 ms. Render 1 to 6 took 0.641, 0.657, 0.602, 0.569, 0.080 and 10.461 ms. Render 6 holds every pass from the sixth on. Chrome, over a larger canvas, drew 335.7 times in 5.51 ms. The page is `compare=battle&r34probe=1`, and both runs were marked at a load above 8.
 
-Those six passes are what the direct path would change, and the 324.6 draws count each draw in each pass. The probe's cost on the Mac is 8.5 us for each draw in each pass. So they come to about 2.8 ms, a fifth of the 12.68 ms. The iPhone 17's cost is 2.5 us, so the same draws come to about 0.8 ms of its 23.2 ms. So on the phone the prize is near a millisecond, and its frames are dominated by other work.
+Those six passes are what the direct path would change, and the 324.6 draws count each draw in each pass. The probe's cost on a Mac is 8.5 us for each draw in each pass. So they come to about 2.8 ms, a fifth of the 12.68 ms. The iPhone 17's cost is 2.5 us, so the same draws come to about 0.8 ms of its 23.2 ms. So on the phone the prize is near a millisecond, and its frames are dominated by other work.
 
-Factory's own graph on the same main holds 39 passes with the same shape. Eight are compute, six are shadow tiles at 1024 by 1024, five are scene and full screen passes, and twenty are bloom and final passes. The eight that draw the buckets indirectly are ShadowTile0 to ShadowTile5, DepthPrepass and Opaque. On the Mac, Factory costs 4.88 ms of GPU time in Safari over 115 draws. In Chrome it is 4.76 ms over 117 draws, both at a load above 8. On the iPhone 17 the same scene costs 35.3 ms, about seven times the Mac. So Factory's gap is device-side work, and its 115 draws cannot hold more than about a fifth of a millisecond of it.
+Factory's own graph on the same main holds 39 passes with the same shape. Eight are compute, six are shadow tiles at 1024 by 1024, five are scene and full screen passes, and twenty are bloom and final passes. The eight that draw the buckets indirectly are ShadowTile0 to ShadowTile5, DepthPrepass and Opaque. On a Mac, Factory costs 4.88 ms of GPU time in Safari over 115 draws. In Chrome it is 4.76 ms over 117 draws, both at a load above 8. On the iPhone 17 the same scene costs 35.3 ms, about seven times a Mac. So Factory's gap is device-side work, and its 115 draws cannot hold more than about a fifth of a millisecond of it.
 
 ## Options
 
@@ -132,7 +132,7 @@ Factory's own graph on the same main holds 39 passes with the same shape. Eight 
 3. Reduce the number of draws, as M2-EX41's draw merging does. It is on main, and it takes Battle from 13 fps and 1,230 draws to 32 fps and 261 draws.
 4. Pull instances from storage buffers. The probe's `direct-pull` and `own-pull` arms remove the clamp with no probe at all, and they cost as much as direct draws. Per-instance data would leave the vertex buffers, which hard rule 7 refuses.
 5. Leave the draw path alone and measure the frame's other work. Factory pays 25 fps against three.js's 41 on WebGPU over 115 draws, so its gap is pass and pixel work.
-6. The probe alone, on every device. Rejected: in Chrome on the Mac a noisy probe took the direct path, and the desert comparison's frame slowed by about a third.
+6. The probe alone, on every device. Rejected: in Chrome on a Mac a noisy probe took the direct path, and the desert comparison's frame slowed by about a third.
 7. Detection alone, with no probe. Rejected: the probe keeps the indirect path on an Apple GPU in WebKit whose draws gain nothing, or whose device is too slow to measure.
 
 ## Decision
@@ -141,7 +141,7 @@ The owner chose option 2: the direct-draw path, chosen by a measured start-up pr
 
 ## The measured result
 
-The comparison pages ran on the Mac, in Safari 26.6.2 and Chrome 155, at High with the governor off. Both engines drew into a 1040 by 848 canvas in Safari, so the work was equal. Chrome drew null3D into 2080 by 1600 and three.js into 1040 by 800, so its null3D figures do four times the pixels.
+The comparison pages ran on a Mac, in Safari 26.6.2 and Chrome 155, at High with the governor off. Both engines drew into a 1040 by 848 canvas in Safari, so the work was equal. Chrome drew null3D into 2080 by 1600 and three.js into 1040 by 800, so its null3D figures do four times the pixels.
 
 Safari chose the direct path and Chrome kept the indirect one, as their probes measured. With the gate, Chrome keeps it without a probe. Battle and Factory against three.js, in frames a second, at the canvas given beside each figure:
 
@@ -156,7 +156,7 @@ Safari with the same pages forced to the indirect path, `?direct=off`: Battle 51
 
 WebGLRenderer draws the three.js WebGPU columns of that table, so they are not same-path figures ([D-121](D-121-comparison-tier.md#decision)). The same-path Mac figures are not measured. The phone run below measures them on a cloud device.
 
-So the bar holds on the Mac: null3D beats three.js on Battle and Factory on both backends in Safari, where every run drew 1040 by 848. In Chrome null3D beats three.js on both Battle backends at four times the pixels, and Factory reaches the display's 120 frames like three.js. Factory's remaining gap on the iPhone 17 is pass and pixel work that no draw path removes.
+So the bar holds on a Mac: null3D beats three.js on Battle and Factory on both backends in Safari, where every run drew 1040 by 848. In Chrome null3D beats three.js on both Battle backends at four times the pixels, and Factory reaches the display's 120 frames like three.js. Factory's remaining gap on the iPhone 17 is pass and pixel work that no draw path removes.
 
 ## The two paths draw one frame
 
@@ -207,7 +207,7 @@ So the direct path helps the phone as far as the clamp reaches, and the phone's 
 
 The engine has the start-up probe, its gate and the direct-draw path. `engine.capabilities.directDraws` reports the choice, and `engine.capabilities.drawPath` the reason. `?direct=on|off` forces either path for a test. GPU occlusion culling and `?instances=index` do not run on the direct path, which needs the instance counts that the GPU culls.
 
-The devices measured: the owner's Mac in Safari and in Chrome, and the micro-probe on a cloud iPhone 17 and iPad 10. The comparison pages also ran on a cloud iPhone 17 and Galaxy S25. The direct path's gains are on the Mac's Safari and the iPhone 17, both inside the gate. The Galaxy S25's rows record no direct path and no gain from it, so the gate gives up nothing measured there.
+The devices measured: a Mac in Safari and in Chrome, and the micro-probe on a cloud iPhone 17 and iPad 10. The comparison pages also ran on a cloud iPhone 17 and Galaxy S25. The direct path's gains are on a Mac's Safari and the iPhone 17, both inside the gate. The Galaxy S25's rows record no direct path and no gain from it, so the gate gives up nothing measured there.
 
 ## The instance buffer follows the largest buffer
 

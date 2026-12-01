@@ -2,8 +2,8 @@
 
 Status: decided by the helper of M3-B5, for the owner's review. Built: the model in
 `examples/addons/car-paint/`, with a shader-crate test that builds it on both paths, and its
-picture references in both sets, drawn by the Mac and by CI. Measured: its cost at each preset on a
-phone, and the flake count's own share. Owed: its cost on the Mac, which needs a quiet window on a
+picture references in both sets, drawn by a Mac and by CI. Measured: its cost at each preset on a
+phone, and the flake count's own share. Owed: its cost on a Mac, which needs a quiet window on a
 computer with a GPU of its own. Task: M3-B5.
 
 Summary: The flakes are the metal's microfacets. For each pixel, the paint counts the facets in the
@@ -69,7 +69,7 @@ function cannot see a light, so the model needs the material lobe hook
   rounds of 1 second, and the sides take opposite orders on alternate rounds, so a clock that drifts
   moves both alike. The page draws none of the preset's screen-space passes, so a preset changes the
   pixel count alone.
-- The Mac times the page in a quiet window: `NULL3D_PAINT_COST=1 bun run test:browser --
+- A Mac times the page in a quiet window: `NULL3D_PAINT_COST=1 bun run test:browser --
   car-paint-cost.spec.ts --workers=1`. The device plans `car-paint-cost` and `car-paint-loop` run the
   same page on a phone, as the next section gives.
 
@@ -136,7 +136,7 @@ in the engine either.
 - Tests: `crates/null3d-shaders/tests/material.rs` builds the shipped WGSL on both paths. The
   add-on's pictures hold the glints, and the paint spec measures each part against the body without
   it.
-- Owed: the cost on the Mac. The cost page's own gate waits for a 1-minute load under 8 and fails
+- Owed: the cost on a Mac. The cost page's own gate waits for a 1-minute load under 8 and fails
   after ten minutes. The GPU check's rule also wants ten minutes with nothing drawn. A quiet window
   on a computer with a GPU of its own gives the row with `NULL3D_PAINT_COST=1 bun run test:browser --
   car-paint-cost.spec.ts --workers=1`.
@@ -158,7 +158,7 @@ does not draw at all, and a test that only compares the two pictures passes such
 The default is 0.25 radians, a softbox 28.6 degrees across. These figures are radii, not widths: a
 radius of 0.02 radians spans 2.3 degrees, and one of 0.25 spans 28.6.
 
-Measured on the Mac's GPU with the paint test's own body, the pixels that grew brighter than 8 steps
+Measured on a Mac's GPU with the paint test's own body, the pixels that grew brighter than 8 steps
 were none at 0.02 radians. They were 14 at 0.08, 49 at 0.15, 161 at 0.25 and 442 at 0.4, with the
 test sketch's flake cells of that sweep. The brightest glint fell from 154 to 103 to 58 steps over
 that range. The default is the fourth of the five sizes tried. There the sparkle is many flakes,
@@ -176,24 +176,24 @@ choice belongs to the owner's eye, and the demo keeps its settings until the own
 
 ## Runs
 
-The light-size sweep above is a live measurement on the Mac's GPU, by a probe spec that is not
+The light-size sweep above is a live measurement on a Mac's GPU, by a probe spec that is not
 kept. The other figures of the light's size are the two reference sets' picture pairs. The runs below measure the flakes' share at 0.01630 to 0.01653 and
 the weave's at 0.12952 to 0.13030. Both sit a little above the pairs' 0.01607 to 0.01631 and 0.12667
-to 0.12770. The first two runs below are the ones that commit `491a4a077` records, and the full image run is the one that commit `3b77c0268` records. All three ran on the Mac that holds this checkout, before the fix was committed as `40b6e92c4`. No log of any run below is kept:
+to 0.12770. The first two runs below are the ones that commit `491a4a077` records, and the full image run is the one that commit `3b77c0268` records. All three ran on a Mac that holds this checkout, before the fix was committed as `40b6e92c4`. No log of any run below is kept:
 
-- On the Mac's GPU, `images.spec.ts car-paint.spec.ts -g car-paint`: 7
+- On a Mac's GPU, `images.spec.ts car-paint.spec.ts -g car-paint`: 7
   passed and 9 failed (31.6 s). The failures were the nine paint pictures against references without
   glints, and this run drew their candidates. The part test passed, with flakes mean 0.00267,
   share 0.01650 and 228 glints.
 - `car-paint.spec.ts` with `CI=1`, on SwiftShader, 1 passed (53.7 s): mean
   0.00267, share 0.01651, 232 glints.
-- `bun run test:images` on the Mac's GPU, in about 27 minutes: 1,590 passed and 1 failed.
+- `bun run test:images` on a Mac's GPU, in about 27 minutes: 1,590 passed and 1 failed.
   `demo-aurora` on webgl2 failed with E1408. That is the sky layer's fault
   ([D-242](D-242-sky-layers.md#the-cubes-texture-unit-on-webgl2)), not this paint.
   `demo-coat-and-sheen` passed on all three tiers. The 0.25 default therefore moves that picture by
   less than the comparison's 0.1 percent.
 - On the merged tip 383c16bde, `images.spec.ts car-paint.spec.ts -g car-paint`, 16 passed (36.7 s)
-  on the Mac's GPU. The same run with `CI=1` passed 16 (1.0 m) against the software set that CI
+  on a Mac's GPU. The same run with `CI=1` passed 16 (1.0 m) against the software set that CI
   drew.
 - CI run 40192893324 drew that software set, and the nine paint candidates of
   its browser shards 13 and 14 were accepted.

@@ -29,7 +29,7 @@ const names = (vendor: string, architecture = '', description = ''): AdapterName
 
 /** The adapter names that each browser reports, as the tested devices record them. */
 const ADAPTER = {
-	/** Safari on the Mac, iPhone and iPad names the vendor and the architecture `apple`. */
+	/** Safari on a Mac, iPhone and iPad names the vendor and the architecture `apple`. */
 	webKit: names('apple', 'apple'),
 	/** Chrome on an Apple silicon Mac. */
 	macChrome: names('apple', 'metal-3'),
@@ -40,12 +40,12 @@ const ADAPTER = {
 };
 
 describe('an Apple GPU in WebKit', () => {
-	it('is Safari on the Mac, and every browser on iPhone and iPad, on an Apple GPU', () => {
+	it('is Safari on a Mac, and every browser on iPhone and iPad, on an Apple GPU', () => {
 		for (const userAgent of [UA.macSafari, UA.iPhoneSafari, UA.iPhoneChrome, UA.iPadFirefox])
 			expect(appleGpuInWebKit(ADAPTER.webKit, userAgent), userAgent).toBe(true);
 	});
 
-	it('is not Chrome on the Mac, which reports the same Apple GPU', () => {
+	it('is not Chrome on a Mac, which reports the same Apple GPU', () => {
 		expect(appleGpu(ADAPTER.macChrome)).toBe(true);
 		expect(appleGpuInWebKit(ADAPTER.macChrome, UA.macChrome)).toBe(false);
 	});

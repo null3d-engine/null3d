@@ -1,7 +1,7 @@
 // The one walk over a folder of the repository's own files. It never enters `node_modules` and never
 // follows a symbolic link. The workspace packages link to each other through `node_modules`, and two
 // that name each other make a cycle of links: `readdirSync` with `recursive: true` follows the links
-// on Linux and stops with ELOOP, while the Mac's walk does not follow them. No tool reads an installed
+// on Linux and stops with ELOOP, while macOS's walk does not follow them. No tool reads an installed
 // package's files, so the walk leaves them out on both.
 import { type Dirent, readdirSync } from 'node:fs';
 import { join } from 'node:path';

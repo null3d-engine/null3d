@@ -107,7 +107,7 @@ land. The checker is never the author, and never the session that pushes that br
   milestone branch fail it. By the owner's ruling, the 9 stay, named as known in
   `tools/hooks/check-merges.ts`, and the rule holds for every other merge. Their content is on the
   branch, and rewriting them would risk more than it fixes.
-- The GPU check's and the Mac references' trailers are read over the whole range. An earlier commit
+- The GPU check's and the real-GPU references' trailers are read over the whole range. An earlier commit
   of the branch may carry the trailer that a later one needs, so the hook reads the messages over the
   whole branch. Read over their own commits alone, landings that CI passed fail such a trailer,
   among them 642c8e9ed and 0e88e6b86.

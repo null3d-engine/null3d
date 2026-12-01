@@ -53,7 +53,7 @@ The temporal anti-aliasing work starts as a prototype. It measures whether dense
   - a design note and a decision record with its figures;
   - tests and image references on all three GPU paths;
   - docs, skills and the three.js mapping;
-  - a measurement before and after on the Mac, the S24+ and the iPad.
+  - a measurement before and after on a Mac, the S24+ and the iPad.
 
   Its cost when no scene uses it stays near zero, and it fits the download budgets.
 - **Showcase scenes:** the first one is Creek, in `examples/showcase/creek/`. Its terrain, stones, grass and water are made in code. Trees, plants and the cave mouth are built by script in Blender, and live in the sample-assets repository. [Examples](../examples.md#showcase-scenes) says how the showcase tier works.

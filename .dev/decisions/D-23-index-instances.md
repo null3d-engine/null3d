@@ -10,7 +10,7 @@ On WebGPU, each view's culling pass copies every visible instance into a compact
 
 ## Rule
 
-Adopt the index path behind a capability flag if it saves at least 5% of the GPU time in S1-static or S6. The Mac or the iPad must show the saving. Its images must be identical, and it must cost time in no scene on either device. The owner allowed the measurement as an exception to hard rule 7 (question 2 of the milestone's plan). The owner also allowed a capability flag if the path wins.
+Adopt the index path behind a capability flag if it saves at least 5% of the GPU time in S1-static or S6. A Mac or the iPad must show the saving. Its images must be identical, and it must cost time in no scene on either device. The owner allowed the measurement as an exception to hard rule 7 (question 2 of the milestone's plan). The owner also allowed a capability flag if the path wins.
 
 ## The two ways
 
@@ -41,9 +41,9 @@ The index path costs the default path a little too. Each bucket record has a wor
 
 | Measure | Result | Where |
 | --- | --- | --- |
-| Twelve scenes drawn both ways in one run, compared pixel for pixel: objects and an instance batch, cells 1,000 km out, the standard material's maps, cascaded shadows, point light shadows, skinned characters from the skinning pass and skinned in the vertex shader, hidden outlines, see-through objects, custom materials with textures, S1-cells and S4 | 0 pixels differ in each scene | Chrome on the Mac's GPU, and SwiftShader, 2026-10-05 |
+| Twelve scenes drawn both ways in one run, compared pixel for pixel: objects and an instance batch, cells 1,000 km out, the standard material's maps, cascaded shadows, point light shadows, skinned characters from the skinning pass and skinned in the vertex shader, hidden outlines, see-through objects, custom materials with textures, S1-cells and S4 | 0 pixels differ in each scene | Chrome on a Mac's GPU, and SwiftShader, 2026-10-05 |
 | The twelve copies in the image test manifest (`-index`), against their tests' references | All pass on both reference sets | `bun run test:images -g "-index"` |
-| A fault that moved each instance read by index 1 m along x | Four of five scenes failed, with 6.1% to 15.5% of their pixels changed. The custom material scene kept its image, as custom materials keep the copies | The Mac's GPU, 2026-10-05 |
+| A fault that moved each instance read by index 1 m along x | Four of five scenes failed, with 6.1% to 15.5% of their pixels changed. The custom material scene kept its image, as custom materials keep the copies | A Mac's GPU, 2026-10-05 |
 
 The fault check shows that the copies of the image tests draw through the index path.
 
@@ -68,7 +68,7 @@ These runs drew a build whose index builds sat in the start files, and whose mes
 
 On the S25, S1 gains 13%, but S1-static, where the rule looks, gains only 1.3%. On the iPad every scene is 0.1% to 1.4% slower, and the five runs of each page overlap by more than the change. No device meets the rule's 5% in S1-static.
 
-The Mac ran Chrome on WebGPU, five runs of each page, with its load about 3.9 (run `20261005-162153-bench`). Its GPU times are equal: S1 takes 2.11 ms with the copies and 2.13 ms with the indices, and S1-static changes by 0%. On the main thread, S1 takes 2.05 ms with the copies and 2.33 ms with the indices, 0.28 ms more. S1-static takes 0.07 ms both ways, and S4 0.12 ms with the copies and 0.10 ms with the indices.
+A Mac ran Chrome on WebGPU, five runs of each page, with its load about 3.9 (run `20261005-162153-bench`). Its GPU times are equal: S1 takes 2.11 ms with the copies and 2.13 ms with the indices, and S1-static changes by 0%. On the main thread, S1 takes 2.05 ms with the copies and 2.33 ms with the indices, 0.28 ms more. S1-static takes 0.07 ms both ways, and S4 0.12 ms with the copies and 0.10 ms with the indices.
 
 The owner's iPad Pro 11 (2018, A12X, Safari 26.6.2) ran the same plan over the local network, on main at f854dd72d (run `20261011-092631-bench`). It ran `bun tests/real-browsers.ts --plan bench --lan ipad-safari --scenes s1,s1-static,s4 --pages null3d-webgpu,null3d-webgpu-index`. Every page passed: 33 of 33. The iPad was on its charger, with Limit Frame Rate on, and the screen ran at 60 Hz.
 
@@ -90,7 +90,7 @@ What to expect: per visible instance and pass, the index path writes 60 bytes le
 
 ## Decision
 
-No device meets the rule's 5% in S1-static. The Galaxy S25 gains 1.3% and the owner's iPad 2.1%. The cloud iPad loses 1.4%, and the Mac shows no change. So the copies stay the only default, and `?instances=index` stays a test switch, off by default. A run of S6 can still reopen this. If a device then meets the rule, the index path ships behind a capability flag for core WebGPU, and the transparent pass's instances follow it.
+No device meets the rule's 5% in S1-static. The Galaxy S25 gains 1.3% and the owner's iPad 2.1%. The cloud iPad loses 1.4%, and a Mac shows no change. So the copies stay the only default, and `?instances=index` stays a test switch, off by default. A run of S6 can still reopen this. If a device then meets the rule, the index path ships behind a capability flag for core WebGPU, and the transparent pass's instances follow it.
 
 ## Consequences
 

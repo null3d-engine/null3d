@@ -86,7 +86,7 @@ This section says what wind driven by bones takes in null3D, and whether it is b
 - Unreal's main reasons, cluster bounds and its rasterizer, do not apply to null3D's renderer.
 - Leaf flutter, grass and small plants stay per vertex in either design.
 
-No source gives phone figures for either method on the web. So M3-V10 builds branch poses beside the per-vertex wind of M3-V7 and measures both on the Mac, the iPad and an S24-class phone. The owner then picks the trees' default from the figures.
+No source gives phone figures for either method on the web. So M3-V10 builds branch poses beside the per-vertex wind of M3-V7 and measures both on a Mac, the iPad and an S24-class phone. The owner then picks the trees' default from the figures.
 
 ## Wind by branch poses, built and measured
 
@@ -128,7 +128,7 @@ preset switch, and that the branch-pose path is removed. The figures below measu
 both methods on the same grove, and they are the comparison that led to the ruling. A preset may
 switch only when its figure holds D-241's frame ceiling.
 
-**Guides from a loaded machine.** These single runs were taken while other sessions used the Mac, so
+**Guides from a loaded machine.** These single runs were taken while other sessions used a Mac, so
 they direct the work and are not the record's figures. The grove was dense, as the page's measurement
 places it. The quarter-scale rows drew with the sun's shadows off.
 
@@ -142,20 +142,20 @@ places it. The quarter-scale rows drew with the sun's shadows off.
 | iPad, compatibility, Low | 6.40 | 6.38 | - | - |
 | iPad, compatibility, Medium | 38.01 | 51.74 | - | - |
 
-The Mac's vertex view is where the method saves the most, at High: 3.87 ms against 2.85 ms. Its
+A Mac's vertex view is where the method saves the most, at High: 3.87 ms against 2.85 ms. Its
 opaque pass reads 2.92 against 1.41 ms. At Low on the iPad, few trees stand inside the eight meter
 sway distance. The pass's own work then costs more than the branches save, so the pose method is
 slower. The compatibility mode rows at Medium came from unpaired pages of the cancelled first plan.
 They are guides only, and the record's runs place the methods in turns.
 
-**The record's runs.** The Mac, the iPad Pro 13 and the Galaxy S25 ran both methods in turns at each
+**The record's runs.** A Mac, the iPad Pro 13 and the Galaxy S25 ran both methods in turns at each
 preset and path. The Galaxy S25 stands in for the S24 class, by the owner's ruling. WebGL2 and
 compatibility mode cap the preset at Medium, so their rows stop there. Each figure is the median GPU
 time per frame over five seconds, after a three second settle. The vertex view is the same page at a
 quarter of the render scale with the sun's shadows off. Its frame then follows the vertex work that
-the two methods differ in. The Mac ran with the machine to itself. The iPad and the S25 are cloud
+the two methods differ in. A Mac ran with the machine to itself. The iPad and the S25 are cloud
 sessions, whose heat and refresh rate are not controlled. Their rows are close comparisons in turns,
-not tight budgets. The run files are the `vegetation-poses` runs `20261031-021631` on the Mac and
+not tight budgets. The run files are the `vegetation-poses` runs `20261031-021631` on a Mac and
 `20261031-020718` on the iPad and the S25, which main's commit `cbdd718e4` holds in the tested-devices
 folder.
 
@@ -188,17 +188,17 @@ pick does not rest on them.
 
 The iPad's and the S25's WebGL2 pages give the CPU time of the busiest thread instead of a GPU time.
 It does not separate the methods: 1.24 to 3.47 ms on the iPad and 0.71 to 0.99 ms on the S25, across
-both methods and both presets. The Mac's WebGL2 timer gives the answer there.
+both methods and both presets. A Mac's WebGL2 timer gives the answer there.
 
 **What the figures say.** The pose method wins in some cells and loses in others, and the figures do
-not support a preset switch. On the Mac's WebGPU at Low its frame is 4.13 ms against 4.52 ms, 8.7
+not support a preset switch. On a Mac's WebGPU at Low its frame is 4.13 ms against 4.52 ms, 8.7
 per cent faster, while its vertex view is 11.5 per cent slower. At High its vertex view is 3.87 ms
 against 4.00 ms, 3.3 per cent faster, while its frame is 8.3 per cent slower. Its frame is 4.6 to
-8.3 per cent slower at the Mac's other WebGPU presets. On the iPad its frames are 1.9 to 8.3 per
+8.3 per cent slower at a Mac's other WebGPU presets. On the iPad its frames are 1.9 to 8.3 per
 cent slower, and its vertex view is 23.9 and 1.0 per cent slower at Low and Medium, 4.6 per cent
 faster at High and 4.6 per cent slower at Ultra. The S25's rows are marked unreliable, and they
 show no more: its vertex view is 5.4 and 1.0 per cent slower at Low and Medium, and 5.6 and 3.1
-per cent faster at High and Ultra. The compatibility mode rows in the Mac's run read the same
+per cent faster at High and Ultra. The compatibility mode rows in a Mac's run read the same
 figure twice, within its timer's steps. On WebGL2 the pose method is clearly slower: 34 and 16.6
 per cent on the frame, and 63.6 and 158 per cent in the vertex view.
 
@@ -358,12 +358,12 @@ landing ([Driver bug reports](../driver-bugs.md#adreno-619-a-pipeline-fails-to-b
   budget takes the larger Apple figure.
 - **Memory:** the GPU textures must stay within the measured figures for the same demo and preset.
 
-### M3-V7's cost per preset, on the Mac
+### M3-V7's cost per preset, on a Mac
 
 M3-V7's look is a grove of grown oaks in the wind add-on's field, with the leaf and bark materials
 swaying and the sun's shadows following. Its page is `tests/pages/vegetation-cost.html`, run with
 the governor's target at one frame a second so the render scale stays at 1. The page and the grove's
-four pictures no longer exist, so the figures below record a run that cannot be repeated. The Mac's Chrome drew
+four pictures no longer exist, so the figures below record a run that cannot be repeated. A Mac's Chrome drew
 it at 1280 by 720 at each preset and path
 ([its run](../tested-devices/macbook-pro-m3-max-chrome/20261030-1700-vegetation-wind.md)). The
 machine was shared and the load sat between 4 and 7, so a row within about a millisecond of its
@@ -533,7 +533,7 @@ add-on, and [D-173](D-173-addon-hooks.md) gives the rule for one add-on that dep
 
 The wind's own cost at each preset, and the rows and the budget that each preset proposes, are in
 [D-283](D-283-fluid-wind-cost.md). That record is the plan's addendum for the fluid wind: it gives
-the field's cost on the Mac, the iPhone 17 and the Galaxy S24, the readers on the grove, and what
+the field's cost on a Mac, the iPhone 17 and the Galaxy S24, the readers on the grove, and what
 each figure is, whether measured, modelled from measured parts or a bound. It also names the rows
 that M3-V16 declares, and what the look runs and the owner's ruling still owe.
 
@@ -562,7 +562,7 @@ one ring.
 
 **The second build looked right and saved nothing, so the split left the code.** That build placed
 every band's tufts at the same blade width and took the saving from the segments alone, 39 triangles
-a tuft past the first edge against 65. It drew the hill at 3.54 ms at High on the Mac, a little
+a tuft past the first edge against 65. It drew the hill at 3.54 ms at High on a Mac, a little
 above the 3.47 ms of one band, because the far rows fell only to 60 per cent of the triangles while
 the second batch and its band test cost the frame their own share. The review's rule was that a
 saving which cannot hold the hill's look at its price is not taken, and this one cannot hold its
@@ -570,7 +570,7 @@ price at all. So the distance bands were removed rather than shipped unused: no 
 and a picture of the split would have recorded the rejected look as expected output. The record of
 both attempts stays, because the arithmetic is the value that the work produced.
 
-**What it costs.** The default hill holds 20,000 tufts at the High count, and Chrome on the Mac drew
+**What it costs.** The default hill holds 20,000 tufts at the High count, and Chrome on a Mac drew
 it at 960 by 540 drawing pixels at each preset and path that its tier offers
 ([its run](../tested-devices/macbook-pro-m3-max-chrome/20261030-131312-vegetation-grass.md)).
 WebGPU took 1.38, 2.36, 3.47 and 4.19 ms a frame from Low to Ultra at the median, with the wind

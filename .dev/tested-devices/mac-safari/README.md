@@ -5,7 +5,7 @@
 - Browser: Safari 26.6.2
 - GPU: Apple GPU; WebGPU adapter: apple
 - GPU paths: WebGPU, compatibility mode, WebGL2
-- Where: the owner's Mac
+- Where: a Mac
 
 ## Known issues
 

@@ -5,7 +5,7 @@ view's slices to the depth range that the frame before measured, and lists fewer
 cluster. Low and WebGL2 keep the CPU's slicing, because the header read that a fitted fragment
 makes costs more on a weak phone than the shorter light loop saves. Occupancy words are not built,
 because a packed index list leaves no empty group of 32 lights to skip. The before-and-after GPU
-times on the Mac, the iPad and an S24-class phone are recorded below.
+times on a Mac, the iPad and an S24-class phone are recorded below.
 
 Summary: A census of S3, the many-lights benchmark, shows that depth-fitted slices halve the
 average number of listed lights per shaded fragment, from 14.6 to 7.5, and raise the index list
@@ -13,7 +13,7 @@ from 2,470 to 5,458 entries, or 8 percent of its cap. The light loop costs 2.25 
 GPU frame on the M5 Max, or 53 percent. The fit takes S3 on the iPad from 8.41 to 6.23 ms of GPU
 time per frame at Medium, with the new pass at 0.16 ms, and on the M3 Max Mac from 4.46 to 4.20 ms
 at High. At Low it cost the Galaxy S25 2.29 ms, so Low keeps the CPU's slicing and the phone's
-frame stays at 19.1 ms. On S6, the city, the fit adds 0.52 ms to the High frame on the Mac, so the
+frame stays at 19.1 ms. On S6, the city, the fit adds 0.52 ms to the High frame on a Mac, so the
 header read it pays on every lit fragment and its reduction pass can outweigh the lists it
 shortens.
 
@@ -132,12 +132,12 @@ they can exceed the saving.
 
 ### Before and after the fit
 
-The Mac ran S3 on null3D's WebGPU page, on the protocol canvas at High, three rounds a side in
+A Mac ran S3 on null3D's WebGPU page, on the protocol canvas at High, three rounds a side in
 turns, with 10 s of warm-up and 10 s measured (`bun run bench:run --compare <baseline>,. --scenes
 s3 --pages null3d-webgpu --runs 3 --seconds 10`). The baseline side is commit 2196803c5, and the
 new side is the same commit with this change uncommitted, so the report names both sides alike. The
 comparison ran on the 14 cores of an Apple M3 Max in Chrome 156.0.8078.79. The figures come from
-this session's Mac, a MacBook Pro with an M3 Max, not the MacBook Pro with an M5 Max whose loop
+this session's Mac, a MacBook Pro with an M3 Max, not a MacBook Pro with an M5 Max whose loop
 cost the ceiling above measured. The GPU time per frame
 fell from 4.462 ms (4.309 to 4.498) to 4.197 ms (4.021 to 4.207), 6.5 percent at a noise of
 0.2 percent. The busiest thread and the engine's own work did not move. No run was dropped, and

@@ -29,7 +29,7 @@ All naming happens in one pass of the client build's `generateBundle`. Only that
 
 The hash follows a dash, as the names of the copied device modules do. The size report's table readers, `tools/build-wasm.ts` and the `Size-Growth:` trailer check all read `-<8 characters>` before the extension. The preview server's `HASHED_ASSET` reads the same form, so it sends a table with an immutable cache. A dot before the hash would hide a table from those readers, and the size gate would then drop it without a failure.
 
-The plan follows a measured run. `bun test packages/vite-plugin/src` ran 255 tests on this Mac: 215 pass, 40 skip and 0 fail. The test runner took 2.95 s of its own time, and 2.96 s of real time. The 1-minute load average was 6.9 as the run ended.
+The plan follows a measured run. `bun test packages/vite-plugin/src` ran 255 tests on a Mac: 215 pass, 40 skip and 0 fail. The test runner took 2.95 s of its own time, and 2.96 s of real time. The 1-minute load average was 6.9 as the run ended.
 
 A fixture build with a two-word list and two device modules wrote its narrowed and rewritten files in 3 temp files, 1,000 bytes together. A whole build reads one importing module's head and copies the rest in 1 MiB chunks. Its memory therefore follows neither the module nor the set.
 

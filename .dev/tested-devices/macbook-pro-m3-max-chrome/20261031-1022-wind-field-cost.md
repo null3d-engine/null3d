@@ -6,7 +6,7 @@ byte-identical at `c4504a038`, at `5e29e392c` and at `8e74d0dec`, where the audi
 There are three runs of `NULL3D_WIND_FIELD_COST=1 bun run test:browser -- wind-field-cost.spec.ts`,
 one for each value of `NULL3D_WIND_GPU` (webgpu, compat, webgl2). Each run went through the heavy
 queue with its own dev server on port 6173 and `NULL3D_PRODUCTION_PAGES=skip`. The browser is the
-installed Chrome 156 on this Mac's Apple M3 Max, at macOS 26.2. The window is 640 by 400 at a device
+installed Chrome 156 on a Mac's Apple M3 Max, at macOS 26.2. The window is 640 by 400 at a device
 pixel ratio of 1. The WebGPU run began at a 1-minute load of 7.9 and ended between 3.6 and 13.9.
 Compatibility mode ran from 8.0 to between 8.0 and 19.7, and WebGL2 from 7.6 to between 5.5 and
 9.7. The raw logs are `target/v14-logs/field-webgpu.log`, `field-compat.log` and `field-webgl2.log`

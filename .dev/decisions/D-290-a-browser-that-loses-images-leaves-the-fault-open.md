@@ -29,7 +29,7 @@ CI run 41436706177 ran a branch whose loader refused a parse answer without its 
 
 The run before the change loaded and drew the same models on the same browser: `gltf-dispersion` differed from its reference in 4.781 per cent of pixels, which needs the model drawn, and `gltf-texture-linear-interpolation` in 8.199 per cent. In the same run, Firefox loaded and passed `gltf-clearcoat-car-paint`, `gltf-sheen-cloth`, `gltf-sheen-grid-env`, `gltf-texture-coordinates` and `gltf-morph-colors`.
 
-A probe that posts the upload queue, the GPU bytes and the textures' layers in every frame read the same on this Mac's Safari 26.2 and on Chrome: both images arrive at 2 by 1 and 512 by 256 pixels, the first frame that uploads them uploads 524,300 bytes with the GPU memory at 2,796,256, and no warning names the browser. So the loss is that WebKit version's, not a late upload.
+A probe that posts the upload queue, the GPU bytes and the textures' layers in every frame read the same on a Mac's Safari 26.2 and on Chrome: both images arrive at 2 by 1 and 512 by 256 pixels, the first frame that uploads them uploads 524,300 bytes with the GPU memory at 2,796,256, and no warning names the browser. So the loss is that WebKit version's, not a late upload.
 
 ## Look
 

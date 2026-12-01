@@ -5,7 +5,7 @@ import { encodePng } from '../png.js';
 import { encodeTexture } from './encoder.js';
 
 // A 4096-pixel encode holds the source, its mip chain and the encoder's own work: about a gigabyte
-// on the Mac, and minutes on a loaded machine. The heavy run gives it a process of its own.
+// on a Mac, and minutes on a loaded machine. The heavy run gives it a process of its own.
 setDefaultTimeout(scaledBudget(600_000));
 
 /** A picture with gradients and fine bands, which exercise every step of the encoder. */

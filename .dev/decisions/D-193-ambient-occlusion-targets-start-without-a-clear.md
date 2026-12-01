@@ -41,7 +41,7 @@ corner that the render scale sets. The call profile run `20261014-060504-ao-call
 4.07 ms in six `clear` calls a frame, and 0.20 ms in two calls without ambient occlusion. That is
 about 0.95 ms for each of the four clears that ambient occlusion adds.
 
-The Mac's Safari 26.6.2 hides the iPhone's cost: ambient occlusion adds 0.04 to 0.20 ms of
+A Mac's Safari 26.6.2 hides the iPhone's cost: ambient occlusion adds 0.04 to 0.20 ms of
 render-worker time there, with cleared and loaded targets alike, which is the noise of a 0.6 ms
 frame. The call profile shows the difference instead. The count follows the engine's draw list, not
 the device:
@@ -57,7 +57,7 @@ at 0.5.
 
 How the data was produced: `bun tests/real-browsers.ts --plan ao` and `--plan ao-calls-sync` on
 each device, through the device runner. The iPhone figures come from the records in
-[`tested-devices`](../tested-devices/iphone-18-pro-safari/20261018-030850-ao.md). The Mac runs are
+[`tested-devices`](../tested-devices/iphone-18-pro-safari/20261018-030850-ao.md). A Mac runs are
 `20261019-053734-ao`, `20261019-061226-ao` and `20261019-061308-ao-calls-sync` in
 [`mac-safari`](../tested-devices/mac-safari/).
 

@@ -17,7 +17,7 @@ The examples and the three.js comparison pages need one overlay that any page ca
 
 ## Data
 
-All runs are in Chrome on the owner's Mac (Apple M5 Max), on the stats test page and on S1.
+All runs are in Chrome on a Mac (Apple M5 Max), on the stats test page and on S1.
 
 **How Chrome counts the shared memory.** `performance.measureUserAgentSpecificMemory` on the stats test page, threaded build, pipelined:
 
@@ -118,7 +118,7 @@ The file `debug/overlay.ts` holds what shows, where and when. The file `debug/ov
 
 ### Cost and size
 
-All runs are in Chrome on the owner's Mac. It is an Apple M5 Max with a 120 Hz display, and its load was 2 to 7.
+All runs are in Chrome on a Mac. It is an Apple M5 Max with a 120 Hz display, and its load was 2 to 7.
 
 **Frame time.** `bun run bench:run --scenes s4,s6 --pages null3d-webgpu,null3d-webgl2 --runs 5 --seconds 10`, with no overlay, then `--switches stats=collapsed`, then `stats=open`, then no overlay again. Medians of 5 runs; CPU is the busiest thread per frame:
 
@@ -131,7 +131,7 @@ All runs are in Chrome on the owner's Mac. It is an Apple M5 Max with a 120 Hz d
 
 Every page held 120 frames a second in every run. The two runs without the overlay differ by up to 0.03 ms of CPU time and up to 8% of WebGL2's GPU time. Against their mean, the open card adds at most 1.9% CPU and 2.0% GPU, both inside that spread. On WebGPU's GPU time, where the two runs agree within 1%, it adds 1.1 to 1.3%. The collapsed overlay shows no difference beyond the spread. So the open card meets the owner's rule of under 2%, and the GPU timer stays at one frame in eleven. The benchmark pages measure with `engine.measure`, which turns the GPU timer on in every run. So the figures without the overlay include the timer's cost. The open card's extra is the culled counts' readback, the memory figures and the page's memory sampler.
 
-**On a phone (a cloud timing, a rough guide).** A Galaxy S24 (SM-S921B) on BrowserStack Automate ran the examples page's production build. It used Chrome 152.0.7977.54 on Android 16, with the Samsung Xclipse 940 GPU through ANGLE on Vulkan. The page was the instances demo on WebGL2, served from the Mac through BrowserStack Local. The engine chose the Low preset, in the pipelined mode with 8 job workers. Each load ran 30 seconds, then `engine.measure(30)` read the engine's own figures:
+**On a phone (a cloud timing, a rough guide).** A Galaxy S24 (SM-S921B) on BrowserStack Automate ran the examples page's production build. It used Chrome 152.0.7977.54 on Android 16, with the Samsung Xclipse 940 GPU through ANGLE on Vulkan. The page was the instances demo on WebGL2, served from a Mac through BrowserStack Local. The engine chose the Low preset, in the pipelined mode with 8 job workers. Each load ran 30 seconds, then `engine.measure(30)` read the engine's own figures:
 
 | Overlay | Frame rate | Busiest thread, mean (median) | Drawing thread, mean | Slowest job worker, mean |
 | --- | --- | --- | --- | --- |
@@ -154,7 +154,7 @@ All six pass. Collapsed matches hidden on both paths. On WebGPU, the open card's
 
 **Size.** These are the figures of `bun run build:check-size`, after Brotli. The overlay's file loads at its first showing, and takes 6,253 B of the 18 KB budget of a file that loads on first use. The start grows by the switch's two values and the setup that the start hands the overlay. The file `page.js` grows from 31,394 to 31,501 B, and `page-renderer.js` from 32,426 to 32,495 B. The workers' start files do not change.
 
-**Browser tests.** The stats test passes 26 of 26 in Chrome on the Mac's GPU, with the production build. It passes 26 of 26 with `CI=1` too, on SwiftShader with the production build. It covers every thread mode and the figures that the browser does not give. In each thread mode, it checks that the overlay sits on the canvas's top-right corner. It also checks that the button stays put as the card closes and opens. It also covers the toggle by pointer and keyboard, the focus ring and drags through the card. And it checks both mode symbols and their tooltips, and the closed overlay's GPU calls. The first-use tests pass both ways: 26 pass, and 6 skip by their own conditions.
+**Browser tests.** The stats test passes 26 of 26 in Chrome on a Mac's GPU, with the production build. It passes 26 of 26 with `CI=1` too, on SwiftShader with the production build. It covers every thread mode and the figures that the browser does not give. In each thread mode, it checks that the overlay sits on the canvas's top-right corner. It also checks that the button stays put as the card closes and opens. It also covers the toggle by pointer and keyboard, the focus ring and drags through the card. And it checks both mode symbols and their tooltips, and the closed overlay's GPU calls. The first-use tests pass both ways: 26 pass, and 6 skip by their own conditions.
 
 ## GPU memory
 
@@ -191,7 +191,7 @@ The owner approved this design.
 
 **The card.** The legend has four items, two of them `GPU textures` and `GPU buffers`. They wrap onto two lines in the card's width. The split shows at once whether a scene's memory is in images or in rows and vertices. The memory bar's parts add up to the total in its heading, and the stats test checks it. The type `StatsMemory` gives `gpuTextureBytes` and `gpuBufferBytes`. The type `FrameStats` gives the scene's `textureBytes` and `meshBytes` beside them.
 
-**Figures.** All runs are in Chrome on the owner's Mac (Apple M5 Max). The instances demo ran on the dev server at 1440 x 900, with `?stats=open`, and the card was read after 6 seconds:
+**Figures.** All runs are in Chrome on a Mac (Apple M5 Max). The instances demo ran on the dev server at 1440 x 900, with `?stats=open`, and the card was read after 6 seconds:
 
 | Path | The scene's bytes only | Every object |
 | --- | --- | --- |
@@ -200,7 +200,7 @@ The owner approved this design.
 
 The memory total is 70.9 MiB on WebGPU, against 29.8 MiB with the scene's bytes only, and 93.8 against 30.0 MiB on WebGL2. The canvas's targets and the engine's buffers make up the GPU parts, since the demo has no textures and no shadow map. Its 10,000 rows take 0.6 MiB of the buffers.
 
-- **Browser tests.** The stats test adds 20,000 instance rows and turns on the shadows of the first directional light. It checks that the buffers hold at least 64 bytes per row, and the textures at least 2 bytes per texel of each shadow cascade. It passes on both GPU paths, in Chrome on the Mac's GPU and with `CI=1`, with the production build too. The other 26 stats tests pass both ways.
+- **Browser tests.** The stats test adds 20,000 instance rows and turns on the shadows of the first directional light. It checks that the buffers hold at least 64 bytes per row, and the textures at least 2 bytes per texel of each shadow cascade. It passes on both GPU paths, in Chrome on a Mac's GPU and with `CI=1`, with the production build too. The other 26 stats tests pass both ways.
 - **Allocation.** `bun run bench:allocation` on S1, bytes per frame of the sketch worker and the render worker. Hidden: WebGPU 327 and 568, WebGL2 376 and 161, the figures of a page without the overlay. Open (`--stats`): WebGPU 310 and 652, WebGL2 371 and 182. All four pass, and no place of the totals' code allocates.
 - **Size.** Against a build without these totals, after Brotli: `page-renderer.js` grows by 604 B (1.9%), `sketch-worker-renderer.js` by 545 B and `render-worker.js` by 503 B. The overlay's file grows by 119 B, and the reader of the culled counts by 71 B. The pipelined start takes 137.5 KB of its 140 KB budget, against 136.9 KB without the totals.
 
@@ -224,7 +224,7 @@ The sketch thread publishes the memory of textures and meshes in the first frame
 - A unit test (`sketch/runner.test.ts`) starts sampling on a frame whose number is not a multiple of 8. It fails under the multiple-of-8 rule.
 - Publishing in every frame is rejected. It reads the texture budget and the core's mesh memory each frame, for figures that change slowly.
 - The page gets every figure after about 4 sampled frames. They cover one 500 ms window and a refresh of the overlay. They also cover the reads back from the GPU: the GPU time, and on WebGPU the culled counts. The mesh memory comes with the first window. With 24 copies of the test at once, frames took 0.4 s to 0.7 s, and the page waited 1.5 s to 2.5 s. The test waits up to 20 s, so 4 frames of up to 5 s each still fit.
-- On the Mac, 20 copies of the test at once, in CI's settings, show the same. The multiple-of-8 rule failed 8 of 40 runs, each with `meshBytes` 0 alone. The rule above passed 40 of 40, twice. In the second round, WebGL2 frames took 1.4 s, as in CI, and the page waited 3.3 s to 5.5 s.
+- On a Mac, 20 copies of the test at once, in CI's settings, show the same. The multiple-of-8 rule failed 8 of 40 runs, each with `meshBytes` 0 alone. The rule above passed 40 of 40, twice. In the second round, WebGL2 frames took 1.4 s, as in CI, and the page waited 3.3 s to 5.5 s.
 
 ## Consequences
 

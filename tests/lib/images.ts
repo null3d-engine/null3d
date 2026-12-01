@@ -47,7 +47,7 @@ import { type ItemResult, slug } from './runs.ts';
 import { REPO_ROOT } from './server.ts';
 
 // Each environment keeps a full set of references, one folder each: Chromium on SwiftShader, the
-// software GPU that CI draws with, and Chrome on the real GPU of the Mac that makes the references.
+// software GPU that CI draws with, and Chrome on the real GPU of a Mac that makes the references.
 // The two differ at object edges.
 // The tolerance against the references of the place that drew an image is the command-line
 // tool's, so a project's image tests judge images as the engine's own do.
@@ -71,8 +71,8 @@ export const SWIFTSHADER: Environment = 'chromium-swiftshader';
 
 /**
  * The tolerance of other browsers and devices against the real-GPU references, for GPUs that
- * rasterize edges a little differently. SwiftShader differs from the Mac's GPU in up to 0.35% of
- * S1's pixels, at box edges. Safari and Firefox on the Mac draw Chrome's images there. A test whose
+ * rasterize edges a little differently. SwiftShader differs from a Mac's GPU in up to 0.35% of
+ * S1's pixels, at box edges. Safari and Firefox on a Mac draw Chrome's images there. A test whose
  * scene covers little of its frame records a tighter tolerance, so a frame that lost it still fails.
  */
 export const DEVICE_TOLERANCE: Tolerance = { threshold: 0.1, maxDiffRatio: 0.005 };

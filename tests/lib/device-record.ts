@@ -201,7 +201,7 @@ export const noFramesText = (visibility: string | undefined) =>
 		: 'the browser gives the page no animation frames, although it does not report the page hidden';
 
 /**
- * How the runner reached a browser: an app on this Mac, the phone over USB, the network, or a
+ * How the runner reached a browser: an app on this computer, the phone over USB, the network, or a
  * session that it opened on a device cloud.
  */
 export type LaunchKind = 'mac' | 'linux' | 'android' | 'lan' | 'cloud';
@@ -313,12 +313,12 @@ function pathsText(gpu: GpuFacts | undefined): string {
 		.join(', ');
 }
 
-/** Where the browser ran: the owner's Mac or phone, or a cloud that the page's address names. */
+/** Where the browser ran: a Mac or phone, or a cloud that the page's address names. */
 function whereText(launch: LaunchKind, origin: string | undefined): string {
 	if (launch === 'cloud') return 'BrowserStack Automate';
 	if (origin?.includes('bs-local.com')) return 'BrowserStack Live';
 	if (origin?.includes('testingbot')) return "TestingBot's device cloud";
-	if (launch === 'mac') return "the owner's Mac";
+	if (launch === 'mac') return 'a Mac';
 	if (launch === 'linux') return 'a Linux machine';
 	if (launch === 'android') return "the owner's phone";
 	return '';

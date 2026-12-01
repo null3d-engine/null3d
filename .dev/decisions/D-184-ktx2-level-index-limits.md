@@ -22,7 +22,7 @@ The smallest file that a reader without the index check accepts, and that the tr
 
 One 32-bit word of the index is not enough, which is why a sweep of single header words comes back empty. The two size words of the header are separate fields, and either one alone stays under a megabyte; both together cost 253 MiB. The cheapest single change is the level's declared length, eight bytes, and no header word at all.
 
-Each figure is the transcoder's own `Module.HEAP8.buffer.byteLength`, which never shrinks under `ALLOW_MEMORY_GROWTH`. The process figures are the maximum resident set size of `/usr/bin/time -l`. Each run started alone, while the Mac carried other work, so the figures below are loaded ones.
+Each figure is the transcoder's own `Module.HEAP8.buffer.byteLength`, which never shrinks under `ALLOW_MEMORY_GROWTH`. The process figures are the maximum resident set size of `/usr/bin/time -l`. Each run started alone, while a Mac carried other work, so the figures below are loaded ones.
 
 | A 149-byte file that declares | Heap before the refusal, without the index check | Heap before the refusal, with it |
 | --- | --- | --- |

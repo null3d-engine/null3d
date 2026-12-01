@@ -10,7 +10,7 @@ import { STAGE } from '../pages/lib/css3d-shared.ts';
 
 /**
  * The most of the picture that may differ: a thousandth, the limit of the reference images. The two
- * stages drew with no differing pixel on the Mac's GPU, so the allowance is for the rasterisation of
+ * stages drew with no differing pixel on a Mac's GPU, so the allowance is for the rasterisation of
  * another machine, not for the placement, which comes from the same matrices.
  */
 const MAX_DIFFERENCE = 0.001;

@@ -28,7 +28,7 @@ The render tests of both builders show the cost:
 | Draw calls | One per run of a bucket | One per run of the buckets that remain, never more |
 | Draw-table rebuilds | On each structural change | One when the override changes |
 
-How the data was produced: `cargo test -p null3d-render --test override_material` on the Mac, for the WebGPU builder and the WebGL2 builder with and without multi-draw.
+How the data was produced: `cargo test -p null3d-render --test override_material` on a Mac, for the WebGPU builder and the WebGL2 builder with and without multi-draw.
 
 ## Decision
 

@@ -1,4 +1,4 @@
-// Runs the phones study's page on this Mac in Chrome for Testing, in a window parked past the
+// Runs the phones study's page on this computer in Chrome for Testing, in a window parked past the
 // screen's edge, and saves each load's result with the machine's load at both ends. It builds the
 // page for production first, holds the quiet-window marker while it measures, and waits for a
 // 1-minute load under the study's limit before each load.
@@ -24,7 +24,7 @@ const [planFile, outDir] = args as [string, string];
 const rounds = Number(args[args.indexOf('--rounds') + 1] || 1) || 1;
 const build = !args.includes('--no-build');
 // Without the frame cap the page draws as fast as it can, so the GPU never idles and keeps its full
-// clock: a capped light frame lets the Mac's GPU slow down, which hides what a part of the frame costs.
+// clock: a capped light frame lets a Mac's GPU slow down, which hides what a part of the frame costs.
 const UNCAPPED_ARGS = args.includes('--uncapped')
 	? ['--disable-gpu-vsync', '--disable-frame-rate-limit']
 	: [];

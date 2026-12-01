@@ -250,7 +250,7 @@ describe('userWording', () => {
 
 	it('keeps names that share the form: chips, phones, formats, error codes and scenes', () => {
 		for (const text of [
-			'Run on the MacBook Pro M5 Max and the Apple M4',
+			'Run on a MacBook Pro M5 Max and the Apple M4',
 			'Read every L1 coefficient',
 			'Record the Tab A9+ and the M32 runs',
 			'Load KTX2 files, and report E1405',

@@ -32,7 +32,7 @@ learn that a setup loads its files one after another?
 
 The runs used production builds of the examples from this branch's worktree. The examples'
 preview server sent them over HTTP/1.1, and a copy whose server allows it sent them over HTTP/2.
-Chrome for Testing 156 drew on the MacBook Pro's GPU. The timing helper's script (`measure.ts`)
+Chrome for Testing 156 drew on a MacBook Pro's GPU. The timing helper's script (`measure.ts`)
 sends each load through a proxy that makes one shared phone link. Its round trip is 150 ms, and it
 carries 10 Mbit/s down and 5 Mbit/s up. The page runs at a quarter of the CPU's speed, and the service worker is off.
 Each value is the median of 3 cold loads, in seconds from navigation start. Each run took the shared

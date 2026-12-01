@@ -30,7 +30,7 @@ Grid cells keep world matrices precise far from the origin ([Large worlds and pr
 | Nine batch rows 1 mm apart around an origin at the Earth's radius | Each row within 1e-4 m of its place; the four-lane and one-row paths agree bit for bit | `instances.rs` tests |
 | The cells scene at 6,378,137.3 m with large-world mode and batch origins, against the scene at the origin, Mac GPU | 0.009% of pixels differ on WebGPU, 0.002% in compatibility mode, 0.005% on WebGL2: at most 5 of 57,600 pixels, with any change of color counted | `cells-6378km` image test |
 | The same scene without large-world mode | 3.5% of pixels differ on WebGPU, 2.5% in compatibility mode, 3.5% on WebGL2 | A temporary manifest entry |
-| The raycast scene at the Earth's radius, 600 rays and a batch of 10,000, large-world mode | 271 closest hits and 442 hits in all, every one as three.js's `Raycaster` finds it, on WebGPU and WebGL2. Hit points taken to the screen and back as rays pass within 2.3e-14 m | `raycast.spec.ts`, Chrome on the Mac |
+| The raycast scene at the Earth's radius, 600 rays and a batch of 10,000, large-world mode | 271 closest hits and 442 hits in all, every one as three.js's `Raycaster` finds it, on WebGPU and WebGL2. Hit points taken to the screen and back as rays pass within 2.3e-14 m | `raycast.spec.ts`, Chrome on a Mac |
 | The same rays without large-world mode | 710 mismatches with three.js | Same test |
 | `bun run bench:allocation`, S1, both GPU paths | Passes: no new allocation in the sketch worker or the render worker | The allocation check |
 

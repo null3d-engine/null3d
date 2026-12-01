@@ -13,7 +13,7 @@ The cascades spread their texels over the whole view. A subject in close-up, suc
 - The hero's own shadow has at least four times the texel density of the cascade that holds 10 m, at each preset's default tile size, for the demo's 4.4 m car and for an object a few meters wide. A page may raise the tile size for a larger object.
 - Changing the hero, or moving it, costs no more than one extra shadow pass per frame.
 - A scene that names no hero pays nothing for the feature: no extra pass, texture or uniform read.
-- One look on all three GPU paths, with image references on the Mac's GPU and on SwiftShader (D-52).
+- One look on all three GPU paths, with image references on a Mac's GPU and on SwiftShader (D-52).
 - No allocation per frame ([hard rule 1](../../AGENTS.md#hard-rules)).
 
 ## Options
@@ -47,14 +47,14 @@ The ratio is the tile's texels over the object's width, so it falls as the objec
 
 ## Cost
 
-The hero cost spec (`tests/image/hero-cost.spec.ts`) timed the hero demo's car and yard on the Mac's
+The hero cost spec (`tests/image/hero-cost.spec.ts`) timed the hero demo's car and yard on a Mac's
 own GPU. The sun's hero was off and on in turns, four rounds for each side, with each round in the
 opposite order from the one before. Each round measured 2 s after a 2 s warm-up, at 1920 x 1080 and
 a pixel ratio of 1. The run went beside the job queue's fresh-project test, a node process on one
 core. Each page held the 1-minute load between 3.1 and 4.9, under the cost specs' limit of 8.
 Every case recorded the display's 60 Hz rate and a 16.665 ms median frame interval. The figures are
 the medians of each side's rounds, in ms. The pass figures come from the GPU timer, not from two
-frames subtracted. The run's record is [the Mac's hero cost run](../tested-devices/macbook-pro-chrome/20261028-143438-hero-cost.md).
+frames subtracted. The run's record is [a Mac's hero cost run](../tested-devices/macbook-pro-chrome/20261028-143438-hero-cost.md).
 
 | GPU path | Preset | Hero tile | Case | Draws off / on | GPU off | GPU on | Change | `shadow hero` on | CPU off / on | Sketch off / on | Render off / on |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

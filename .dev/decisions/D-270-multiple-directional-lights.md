@@ -11,7 +11,7 @@ A `KHR_lights_punctual` file may hold several directional lights, as a key, a fi
 ## Rule
 
 - Intent parity with three.js ([D-52](D-52-intent-parity.md)): every directional light that a view sees lights surfaces. A file that three.js lights must look the same here.
-- One look on WebGPU, WebGPU's compatibility mode and WebGL2 ([AGENTS.md](../../AGENTS.md#hard-rules), rule 9), with image references on the Mac's GPU and on SwiftShader.
+- One look on WebGPU, WebGPU's compatibility mode and WebGL2 ([AGENTS.md](../../AGENTS.md#hard-rules), rule 9), with image references on a Mac's GPU and on SwiftShader.
 - No new permutation bit, so a light added during play builds no pipeline ([D-156](D-156-template-scoped-permutation-bits.md)).
 - The first directional light created keeps the shadows. A fill light casts none, and has no contact shadows.
 - No allocation in the frame's work ([AGENTS.md](../../AGENTS.md#hard-rules), rule 1).
@@ -27,13 +27,13 @@ A `KHR_lights_punctual` file may hold several directional lights, as a key, a fi
 
 ## Data
 
-`bun run test:images -g "lights-fills|demo-gizmos|demo-css3d-labels"` draws the three tests on WebGPU, its compatibility mode and WebGL2, and all nine pass on the Mac's GPU at `e72f8b906`. CI run 40491125964 drew the six SwiftShader references.
+`bun run test:images -g "lights-fills|demo-gizmos|demo-css3d-labels"` draws the three tests on WebGPU, its compatibility mode and WebGL2, and all nine pass on a Mac's GPU at `e72f8b906`. CI run 40491125964 drew the six SwiftShader references.
 
-`bun run parity -- --scene lights-fills` compares the scene with three.js on the Mac's GPU. WebGPU differs over 0.053% of the pixels, compatibility mode 0.082% and WebGL2 0.049%. The scene's limit is 0.15%, and three.js's two renderers differ by 0.025%.
+`bun run parity -- --scene lights-fills` compares the scene with three.js on a Mac's GPU. WebGPU differs over 0.053% of the pixels, compatibility mode 0.082% and WebGL2 0.049%. The scene's limit is 0.15%, and three.js's two renderers differ by 0.025%.
 
 `bun run bench:gpu-check -- --measure --base <control checkout>` compared the branch's own work over the base it merged onto, `300918b96..e72f8b906`. The control checkout held the branch's benchmark pages on the base engine, so both sides drew the same pages. It passed: s4 at Medium 4.08 to 4.10 ms (+0.6%, noise 2.7 per cent), s6 at Medium 4.62 to 4.72 ms (-0.7%, 2.2), s4 at High 4.46 to 4.70 ms (-0.6%, 1.8) and s6 at High 5.71 to 5.56 ms (-2.2%, 0.7).
 
-GPU time per frame for one more directional light. The figures come from `NULL3D_FILL_COST=1 bun run test:browser -- fill-cost.spec.ts` on the MacBook Pro (Apple M5 Max), in Chrome. The window was 1600 x 900, with the render scale at 1. Each run draws one fewer fill and then the next, in turns, and prints the medians of three rounds. The load before each run was 2.7 to 6.8.
+GPU time per frame for one more directional light. The figures come from `NULL3D_FILL_COST=1 bun run test:browser -- fill-cost.spec.ts` on a MacBook Pro (Apple M5 Max), in Chrome. The window was 1600 x 900, with the render scale at 1. Each run draws one fewer fill and then the next, in turns, and prints the medians of three rounds. The load before each run was 2.7 to 6.8.
 
 | GPU path | 1 light | 2 lights | 3 lights | 4 lights |
 | --- | --- | --- | --- | --- |

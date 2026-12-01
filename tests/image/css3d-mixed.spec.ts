@@ -9,7 +9,7 @@ import { expectSameElements, GPU_PATHS } from '../lib/css3d-compare.ts';
 
 /**
  * The most of the drawn scene that may differ: three.js's own rule. The correct port drew no
- * differing pixel on this Mac, and a port without the example's cut-out plane differs in 0.243%, so
+ * differing pixel on a Mac, and a port without the example's cut-out plane differs in 0.243%, so
  * the rule catches a plane that goes missing.
  */
 const MAX_SCENE_DIFFERENCE = 0.001;

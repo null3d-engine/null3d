@@ -3,31 +3,31 @@
 		"test": "asset-bent-grid",
 		"tier": "compat",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/compat/asset-card-level.png": {
 		"test": "asset-card-level",
 		"tier": "compat",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/compat/bounce-bounce.png": {
 		"test": "bounce-bounce",
 		"tier": "compat",
 		"date": "2026-10-31",
-		"reason": "the Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
+		"reason": "a Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
 	},
 	"chromium-swiftshader/compat/bounce-off.png": {
 		"test": "bounce-off",
 		"tier": "compat",
 		"date": "2026-10-31",
-		"reason": "the Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
+		"reason": "a Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
 	},
 	"chromium-swiftshader/compat/cluster-shadows.png": {
 		"test": "cluster-shadows",
 		"tier": "compat",
 		"date": "2026-11-03",
-		"reason": "drawn on the Mac's SwiftShader because the branch is not pushed for a CI run; a CI drawing replaces it"
+		"reason": "drawn on a Mac's SwiftShader because the branch is not pushed for a CI run; a CI drawing replaces it"
 	},
 	"chromium-swiftshader/compat/custom-cutout-motion.png": {
 		"test": "custom-cutout-motion",
@@ -51,13 +51,13 @@
 		"test": "demo-bounce-light",
 		"tier": "compat",
 		"date": "2026-11-02",
-		"reason": "the Mac drew these pictures with CI=1 for the demo's new room; the session that checks the landings replaces them from CI's own SwiftShader when a run draws them"
+		"reason": "a Mac drew these pictures with CI=1 for the demo's new room; the session that checks the landings replaces them from CI's own SwiftShader when a run draws them"
 	},
 	"chromium-swiftshader/compat/demo-depth-only.png": {
 		"test": "demo-depth-only",
 		"tier": "compat",
 		"date": "2026-10-27",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch's CI run has not drawn them yet"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch's CI run has not drawn them yet"
 	},
 	"chromium-swiftshader/compat/demo-ocean.png": {
 		"test": "demo-ocean",
@@ -69,7 +69,7 @@
 		"test": "demo-post-effects",
 		"tier": "compat",
 		"date": "2026-10-31",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that fixes the look review's faults; CI's own drawing replaces the set when the branch runs there"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that fixes the look review's faults; CI's own drawing replaces the set when the branch runs there"
 	},
 	"chromium-swiftshader/compat/demo-replay.png": {
 		"test": "demo-replay",
@@ -81,31 +81,31 @@
 		"test": "demo-splats",
 		"tier": "compat",
 		"date": "2026-11-02",
-		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on this Mac's SwiftShader for the new demo before CI's first run of the branch"
+		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on a Mac's SwiftShader for the new demo before CI's first run of the branch"
 	},
 	"chromium-swiftshader/compat/demo-spot-cookies.png": {
 		"test": "demo-spot-cookies",
 		"tier": "compat",
 		"date": "2026-10-31",
-		"reason": "drawn on this Mac's software GPU with CI=1 from the cookie branch at dcfef367f, whose CI run has not drawn them; CI's own software drawings of the branch replace them"
+		"reason": "drawn on a Mac's software GPU with CI=1 from the cookie branch at dcfef367f, whose CI run has not drawn them; CI's own software drawings of the branch replace them"
 	},
 	"chromium-swiftshader/compat/demo-terrain.png": {
 		"test": "demo-terrain",
 		"tier": "compat",
 		"date": "2026-10-27",
-		"reason": "the software GPU's drawing of the terrain's per-pixel normals and height-blended layers; drawn on this Mac because the shared queue blocked a CI image run"
+		"reason": "the software GPU's drawing of the terrain's per-pixel normals and height-blended layers; drawn on a Mac because the shared queue blocked a CI image run"
 	},
 	"chromium-swiftshader/compat/feature-instances-shadow.png": {
 		"test": "feature-instances-shadow",
 		"tier": "compat",
 		"date": "2026-10-25",
-		"reason": "M3-E9's picture draws no text and no 2D canvas, so this Mac's Chromium and CI's SwiftShader round the same frame alike. CI run 40223106242 compared it on both tiers and passed, so the reference stands until a later CI drawing replaces it."
+		"reason": "M3-E9's picture draws no text and no 2D canvas, so a Mac's Chromium and CI's SwiftShader round the same frame alike. CI run 40223106242 compared it on both tiers and passed, so the reference stands until a later CI drawing replaces it."
 	},
 	"chromium-swiftshader/compat/gltf-clearcoat-car-paint.png": {
 		"test": "gltf-clearcoat-car-paint",
 		"tier": "compat",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/compat/gltf-iridescence-dielectric.png": {
 		"test": "gltf-iridescence-dielectric",
@@ -129,25 +129,25 @@
 		"test": "gltf-sheen-chair",
 		"tier": "compat",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/compat/gltf-sheen-cloth.png": {
 		"test": "gltf-sheen-cloth",
 		"tier": "compat",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/compat/gltf-texture-transform.png": {
 		"test": "gltf-texture-transform",
 		"tier": "compat",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/compat/gltf-toy-car.png": {
 		"test": "gltf-toy-car",
 		"tier": "compat",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/compat/impostor-turn-azimuth.png": {
 		"test": "impostor-turn-azimuth",
@@ -159,7 +159,7 @@
 		"test": "impostor-turn-lean-azimuth",
 		"tier": "compat",
 		"date": "2026-10-31",
-		"reason": "drawn on this Mac's SwiftShader on the branch that fixes the hand-over band and adds the turned-copy light picture; the branch was not pushed when the set was drawn"
+		"reason": "drawn on a Mac's SwiftShader on the branch that fixes the hand-over band and adds the turned-copy light picture; the branch was not pushed when the set was drawn"
 	},
 	"chromium-swiftshader/compat/impostor-turn.png": {
 		"test": "impostor-turn",
@@ -171,7 +171,7 @@
 		"test": "particles-wind",
 		"tier": "compat",
 		"date": "2026-11-12",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the change that added the picture; CI has not drawn its own reference yet, and its next drawing replaces this one"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the change that added the picture; CI has not drawn its own reference yet, and its next drawing replaces this one"
 	},
 	"chromium-swiftshader/compat/probe-grid-wall-night.png": {
 		"test": "probe-grid-wall-night",
@@ -189,97 +189,97 @@
 		"test": "shadows-contact-far",
 		"tier": "compat",
 		"date": "2026-11-02",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/compat/shadows-contact-near.png": {
 		"test": "shadows-contact-near",
 		"tier": "compat",
 		"date": "2026-11-02",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/compat/shadows-contact.png": {
 		"test": "shadows-contact",
 		"tier": "compat",
 		"date": "2026-11-02",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/compat/splats-budget.png": {
 		"test": "splats-budget",
 		"tier": "compat",
 		"date": "2026-11-02",
-		"reason": "The splats add-on grows a coarse level's splats by the share of the chunk's surface that they leave uncovered, so the knot kept at a quarter of its splats draws at its own thickness; drawn on this Mac's SwiftShader before CI's first run of the branch"
+		"reason": "The splats add-on grows a coarse level's splats by the share of the chunk's surface that they leave uncovered, so the knot kept at a quarter of its splats draws at its own thickness; drawn on a Mac's SwiftShader before CI's first run of the branch"
 	},
 	"chromium-swiftshader/compat/splats-gltf.png": {
 		"test": "splats-gltf",
 		"tier": "compat",
 		"date": "2026-11-02",
-		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on this Mac's SwiftShader for the new demo before CI's first run of the branch"
+		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on a Mac's SwiftShader for the new demo before CI's first run of the branch"
 	},
 	"chromium-swiftshader/compat/splats.png": {
 		"test": "splats",
 		"tier": "compat",
 		"date": "2026-11-02",
-		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on this Mac's SwiftShader for the new demo before CI's first run of the branch"
+		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on a Mac's SwiftShader for the new demo before CI's first run of the branch"
 	},
 	"chromium-swiftshader/compat/spot-map-probe.png": {
 		"test": "spot-map-probe",
 		"tier": "compat",
 		"date": "2026-10-31",
-		"reason": "drawn on this Mac's software GPU with CI=1 from the cookie branch at dcfef367f, whose CI run has not drawn them; CI's own software drawings of the branch replace them"
+		"reason": "drawn on a Mac's software GPU with CI=1 from the cookie branch at dcfef367f, whose CI run has not drawn them; CI's own software drawings of the branch replace them"
 	},
 	"chromium-swiftshader/compat/spot-map.png": {
 		"test": "spot-map",
 		"tier": "compat",
 		"date": "2026-11-04",
-		"reason": "the bounce light (f67173495) moved the WebGPU and WebGL2 pictures, and each tier now keeps a picture of its own; this Mac's SwiftShader drew the set before the branch's CI run, and CI's own SwiftShader redraws it"
+		"reason": "the bounce light (f67173495) moved the WebGPU and WebGL2 pictures, and each tier now keeps a picture of its own; a Mac's SwiftShader drew the set before the branch's CI run, and CI's own SwiftShader redraws it"
 	},
 	"chromium-swiftshader/compat/terrain-baked-normals.png": {
 		"test": "terrain-baked-normals",
 		"tier": "compat",
 		"date": "2026-11-02",
-		"reason": "drawn on this Mac's SwiftShader with CI=1; this Mac's software drawing stands in for CI's own Linux SwiftShader, and CI's redraw is owed and replaces these if it differs"
+		"reason": "drawn on a Mac's SwiftShader with CI=1; a Mac's software drawing stands in for CI's own Linux SwiftShader, and CI's redraw is owed and replaces these if it differs"
 	},
 	"chromium-swiftshader/compat/terrain.png": {
 		"test": "terrain",
 		"tier": "compat",
 		"date": "2026-10-29",
-		"reason": "drawn on this Mac's SwiftShader with CI=1, for the block morph that moves the far blocks' silhouette; the branch was not pushed when the set was drawn"
+		"reason": "drawn on a Mac's SwiftShader with CI=1, for the block morph that moves the far blocks' silhouette; the branch was not pushed when the set was drawn"
 	},
 	"chromium-swiftshader/compat/weather.png": {
 		"test": "weather",
 		"tier": "compat",
 		"date": "2026-10-30",
-		"reason": "No CI run has drawn this picture yet: run 41006111918 drew the three weather pictures and lost them when its shard reached the job's time limit, before the guard let a timed-out shard upload. This Mac's SwiftShader drew these three, and the next CI drawing of them replaces them."
+		"reason": "No CI run has drawn this picture yet: run 41006111918 drew the three weather pictures and lost them when its shard reached the job's time limit, before the guard let a timed-out shard upload. A Mac's SwiftShader drew these three, and the next CI drawing of them replaces them."
 	},
 	"chromium-swiftshader/webgl2/asset-bent-grid.png": {
 		"test": "asset-bent-grid",
 		"tier": "webgl2",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgl2/asset-card-level.png": {
 		"test": "asset-card-level",
 		"tier": "webgl2",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgl2/bounce-bounce.png": {
 		"test": "bounce-bounce",
 		"tier": "webgl2",
 		"date": "2026-10-31",
-		"reason": "the Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
+		"reason": "a Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
 	},
 	"chromium-swiftshader/webgl2/bounce-off.png": {
 		"test": "bounce-off",
 		"tier": "webgl2",
 		"date": "2026-10-31",
-		"reason": "the Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
+		"reason": "a Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
 	},
 	"chromium-swiftshader/webgl2/cluster-shadows.png": {
 		"test": "cluster-shadows",
 		"tier": "webgl2",
 		"date": "2026-11-03",
-		"reason": "drawn on the Mac's SwiftShader because the branch is not pushed for a CI run; a CI drawing replaces it"
+		"reason": "drawn on a Mac's SwiftShader because the branch is not pushed for a CI run; a CI drawing replaces it"
 	},
 	"chromium-swiftshader/webgl2/custom-cutout-motion.png": {
 		"test": "custom-cutout-motion",
@@ -297,13 +297,13 @@
 		"test": "demo-bounce-light",
 		"tier": "webgl2",
 		"date": "2026-11-02",
-		"reason": "the Mac drew these pictures with CI=1 for the demo's new room; the session that checks the landings replaces them from CI's own SwiftShader when a run draws them"
+		"reason": "a Mac drew these pictures with CI=1 for the demo's new room; the session that checks the landings replaces them from CI's own SwiftShader when a run draws them"
 	},
 	"chromium-swiftshader/webgl2/demo-depth-only.png": {
 		"test": "demo-depth-only",
 		"tier": "webgl2",
 		"date": "2026-10-27",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch's CI run has not drawn them yet"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch's CI run has not drawn them yet"
 	},
 	"chromium-swiftshader/webgl2/demo-ocean.png": {
 		"test": "demo-ocean",
@@ -315,7 +315,7 @@
 		"test": "demo-post-effects",
 		"tier": "webgl2",
 		"date": "2026-10-31",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that fixes the look review's faults; CI's own drawing replaces the set when the branch runs there"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that fixes the look review's faults; CI's own drawing replaces the set when the branch runs there"
 	},
 	"chromium-swiftshader/webgl2/demo-replay.png": {
 		"test": "demo-replay",
@@ -327,19 +327,19 @@
 		"test": "demo-spot-cookies",
 		"tier": "webgl2",
 		"date": "2026-10-31",
-		"reason": "drawn on this Mac's software GPU with CI=1 from the cookie branch at dcfef367f, whose CI run has not drawn them; CI's own software drawings of the branch replace them"
+		"reason": "drawn on a Mac's software GPU with CI=1 from the cookie branch at dcfef367f, whose CI run has not drawn them; CI's own software drawings of the branch replace them"
 	},
 	"chromium-swiftshader/webgl2/demo-terrain.png": {
 		"test": "demo-terrain",
 		"tier": "webgl2",
 		"date": "2026-10-27",
-		"reason": "the software GPU's drawing of the terrain's per-pixel normals and height-blended layers; drawn on this Mac because the shared queue blocked a CI image run"
+		"reason": "the software GPU's drawing of the terrain's per-pixel normals and height-blended layers; drawn on a Mac because the shared queue blocked a CI image run"
 	},
 	"chromium-swiftshader/webgl2/gltf-clearcoat-car-paint.png": {
 		"test": "gltf-clearcoat-car-paint",
 		"tier": "webgl2",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgl2/gltf-iridescence-dielectric.png": {
 		"test": "gltf-iridescence-dielectric",
@@ -363,25 +363,25 @@
 		"test": "gltf-sheen-chair",
 		"tier": "webgl2",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgl2/gltf-sheen-cloth.png": {
 		"test": "gltf-sheen-cloth",
 		"tier": "webgl2",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgl2/gltf-texture-transform.png": {
 		"test": "gltf-texture-transform",
 		"tier": "webgl2",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgl2/gltf-toy-car.png": {
 		"test": "gltf-toy-car",
 		"tier": "webgl2",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgl2/impostor-turn-azimuth.png": {
 		"test": "impostor-turn-azimuth",
@@ -393,7 +393,7 @@
 		"test": "impostor-turn-lean-azimuth",
 		"tier": "webgl2",
 		"date": "2026-10-31",
-		"reason": "drawn on this Mac's SwiftShader on the branch that fixes the hand-over band and adds the turned-copy light picture; the branch was not pushed when the set was drawn"
+		"reason": "drawn on a Mac's SwiftShader on the branch that fixes the hand-over band and adds the turned-copy light picture; the branch was not pushed when the set was drawn"
 	},
 	"chromium-swiftshader/webgl2/impostor-turn.png": {
 		"test": "impostor-turn",
@@ -405,19 +405,19 @@
 		"test": "lens-aberration",
 		"tier": "webgl2",
 		"date": "2026-10-31",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that fixes the look review's faults; CI's own drawing replaces the set when the branch runs there"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that fixes the look review's faults; CI's own drawing replaces the set when the branch runs there"
 	},
 	"chromium-swiftshader/webgl2/lens-streak.png": {
 		"test": "lens-streak",
 		"tier": "webgl2",
 		"date": "2026-10-31",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that fixes the look review's faults; CI's own drawing replaces the set when the branch runs there"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that fixes the look review's faults; CI's own drawing replaces the set when the branch runs there"
 	},
 	"chromium-swiftshader/webgl2/particles-wind.png": {
 		"test": "particles-wind",
 		"tier": "webgl2",
 		"date": "2026-11-12",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the change that added the picture; CI has not drawn its own reference yet, and its next drawing replaces this one"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the change that added the picture; CI has not drawn its own reference yet, and its next drawing replaces this one"
 	},
 	"chromium-swiftshader/webgl2/probe-grid-wall-night.png": {
 		"test": "probe-grid-wall-night",
@@ -453,103 +453,103 @@
 		"test": "shadows-contact-far",
 		"tier": "webgl2",
 		"date": "2026-11-02",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgl2/shadows-contact-near.png": {
 		"test": "shadows-contact-near",
 		"tier": "webgl2",
 		"date": "2026-11-02",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgl2/shadows-contact.png": {
 		"test": "shadows-contact",
 		"tier": "webgl2",
 		"date": "2026-11-02",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgl2/sky-layer-scene-pass.png": {
 		"test": "sky-layer-scene-pass",
 		"tier": "webgl2",
 		"date": "2026-10-29",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that added the picture; the branch is not pushed, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the picture; the branch is not pushed, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgl2/splats-budget.png": {
 		"test": "splats-budget",
 		"tier": "webgl2",
 		"date": "2026-11-02",
-		"reason": "The splats add-on grows a coarse level's splats by the share of the chunk's surface that they leave uncovered, so the knot kept at a quarter of its splats draws at its own thickness; drawn on this Mac's SwiftShader before CI's first run of the branch"
+		"reason": "The splats add-on grows a coarse level's splats by the share of the chunk's surface that they leave uncovered, so the knot kept at a quarter of its splats draws at its own thickness; drawn on a Mac's SwiftShader before CI's first run of the branch"
 	},
 	"chromium-swiftshader/webgl2/splats-gltf.png": {
 		"test": "splats-gltf",
 		"tier": "webgl2",
 		"date": "2026-11-02",
-		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on this Mac's SwiftShader for the new demo before CI's first run of the branch"
+		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on a Mac's SwiftShader for the new demo before CI's first run of the branch"
 	},
 	"chromium-swiftshader/webgl2/splats.png": {
 		"test": "splats",
 		"tier": "webgl2",
 		"date": "2026-11-02",
-		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on this Mac's SwiftShader for the new demo before CI's first run of the branch"
+		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on a Mac's SwiftShader for the new demo before CI's first run of the branch"
 	},
 	"chromium-swiftshader/webgl2/spot-map-probe.png": {
 		"test": "spot-map-probe",
 		"tier": "webgl2",
 		"date": "2026-10-31",
-		"reason": "drawn on this Mac's software GPU with CI=1 from the cookie branch at dcfef367f, whose CI run has not drawn them; CI's own software drawings of the branch replace them"
+		"reason": "drawn on a Mac's software GPU with CI=1 from the cookie branch at dcfef367f, whose CI run has not drawn them; CI's own software drawings of the branch replace them"
 	},
 	"chromium-swiftshader/webgl2/spot-map.png": {
 		"test": "spot-map",
 		"tier": "webgl2",
 		"date": "2026-11-04",
-		"reason": "the bounce light (f67173495) moved the WebGPU and WebGL2 pictures, and each tier now keeps a picture of its own; this Mac's SwiftShader drew the set before the branch's CI run, and CI's own SwiftShader redraws it"
+		"reason": "the bounce light (f67173495) moved the WebGPU and WebGL2 pictures, and each tier now keeps a picture of its own; a Mac's SwiftShader drew the set before the branch's CI run, and CI's own SwiftShader redraws it"
 	},
 	"chromium-swiftshader/webgl2/terrain-baked-normals.png": {
 		"test": "terrain-baked-normals",
 		"tier": "webgl2",
 		"date": "2026-11-02",
-		"reason": "drawn on this Mac's SwiftShader with CI=1; this Mac's software drawing stands in for CI's own Linux SwiftShader, and CI's redraw is owed and replaces these if it differs"
+		"reason": "drawn on a Mac's SwiftShader with CI=1; a Mac's software drawing stands in for CI's own Linux SwiftShader, and CI's redraw is owed and replaces these if it differs"
 	},
 	"chromium-swiftshader/webgl2/terrain.png": {
 		"test": "terrain",
 		"tier": "webgl2",
 		"date": "2026-10-29",
-		"reason": "drawn on this Mac's SwiftShader with CI=1, for the block morph that moves the far blocks' silhouette; the branch was not pushed when the set was drawn"
+		"reason": "drawn on a Mac's SwiftShader with CI=1, for the block morph that moves the far blocks' silhouette; the branch was not pushed when the set was drawn"
 	},
 	"chromium-swiftshader/webgl2/weather.png": {
 		"test": "weather",
 		"tier": "webgl2",
 		"date": "2026-10-30",
-		"reason": "No CI run has drawn this picture yet: run 41006111918 drew the three weather pictures and lost them when its shard reached the job's time limit, before the guard let a timed-out shard upload. This Mac's SwiftShader drew these three, and the next CI drawing of them replaces them."
+		"reason": "No CI run has drawn this picture yet: run 41006111918 drew the three weather pictures and lost them when its shard reached the job's time limit, before the guard let a timed-out shard upload. A Mac's SwiftShader drew these three, and the next CI drawing of them replaces them."
 	},
 	"chromium-swiftshader/webgpu/asset-bent-grid.png": {
 		"test": "asset-bent-grid",
 		"tier": "webgpu",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgpu/asset-card-level.png": {
 		"test": "asset-card-level",
 		"tier": "webgpu",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgpu/bounce-bounce.png": {
 		"test": "bounce-bounce",
 		"tier": "webgpu",
 		"date": "2026-10-31",
-		"reason": "the Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
+		"reason": "a Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
 	},
 	"chromium-swiftshader/webgpu/bounce-off.png": {
 		"test": "bounce-off",
 		"tier": "webgpu",
 		"date": "2026-10-31",
-		"reason": "the Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
+		"reason": "a Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
 	},
 	"chromium-swiftshader/webgpu/cluster-shadows.png": {
 		"test": "cluster-shadows",
 		"tier": "webgpu",
 		"date": "2026-11-03",
-		"reason": "drawn on the Mac's SwiftShader because the branch is not pushed for a CI run; a CI drawing replaces it"
+		"reason": "drawn on a Mac's SwiftShader because the branch is not pushed for a CI run; a CI drawing replaces it"
 	},
 	"chromium-swiftshader/webgpu/custom-cutout-motion.png": {
 		"test": "custom-cutout-motion",
@@ -567,13 +567,13 @@
 		"test": "demo-bounce-light",
 		"tier": "webgpu",
 		"date": "2026-11-02",
-		"reason": "the Mac drew these pictures with CI=1 for the demo's new room; the session that checks the landings replaces them from CI's own SwiftShader when a run draws them"
+		"reason": "a Mac drew these pictures with CI=1 for the demo's new room; the session that checks the landings replaces them from CI's own SwiftShader when a run draws them"
 	},
 	"chromium-swiftshader/webgpu/demo-depth-only.png": {
 		"test": "demo-depth-only",
 		"tier": "webgpu",
 		"date": "2026-10-27",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch's CI run has not drawn them yet"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the pictures; the branch's CI run has not drawn them yet"
 	},
 	"chromium-swiftshader/webgpu/demo-impostors.png": {
 		"test": "demo-impostors",
@@ -585,13 +585,13 @@
 		"test": "demo-ocean",
 		"tier": "webgpu",
 		"date": "2026-10-28",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that added the demo; the branch's CI run has not drawn it yet"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the demo; the branch's CI run has not drawn it yet"
 	},
 	"chromium-swiftshader/webgpu/demo-post-effects.png": {
 		"test": "demo-post-effects",
 		"tier": "webgpu",
 		"date": "2026-10-31",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that fixes the look review's faults; CI's own drawing replaces the set when the branch runs there"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that fixes the look review's faults; CI's own drawing replaces the set when the branch runs there"
 	},
 	"chromium-swiftshader/webgpu/demo-replay.png": {
 		"test": "demo-replay",
@@ -603,25 +603,25 @@
 		"test": "demo-splats",
 		"tier": "webgpu",
 		"date": "2026-11-02",
-		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on this Mac's SwiftShader for the new demo before CI's first run of the branch"
+		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on a Mac's SwiftShader for the new demo before CI's first run of the branch"
 	},
 	"chromium-swiftshader/webgpu/demo-spot-cookies.png": {
 		"test": "demo-spot-cookies",
 		"tier": "webgpu",
 		"date": "2026-10-31",
-		"reason": "drawn on this Mac's software GPU with CI=1 from the cookie branch at dcfef367f, whose CI run has not drawn them; CI's own software drawings of the branch replace them"
+		"reason": "drawn on a Mac's software GPU with CI=1 from the cookie branch at dcfef367f, whose CI run has not drawn them; CI's own software drawings of the branch replace them"
 	},
 	"chromium-swiftshader/webgpu/demo-terrain.png": {
 		"test": "demo-terrain",
 		"tier": "webgpu",
 		"date": "2026-10-27",
-		"reason": "the software GPU's drawing of the terrain's per-pixel normals and height-blended layers; drawn on this Mac because the shared queue blocked a CI image run"
+		"reason": "the software GPU's drawing of the terrain's per-pixel normals and height-blended layers; drawn on a Mac because the shared queue blocked a CI image run"
 	},
 	"chromium-swiftshader/webgpu/gltf-clearcoat-car-paint.png": {
 		"test": "gltf-clearcoat-car-paint",
 		"tier": "webgpu",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgpu/gltf-iridescence-dielectric.png": {
 		"test": "gltf-iridescence-dielectric",
@@ -645,19 +645,19 @@
 		"test": "gltf-sheen-chair",
 		"tier": "webgpu",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgpu/gltf-sheen-cloth.png": {
 		"test": "gltf-sheen-cloth",
 		"tier": "webgpu",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgpu/gltf-texture-transform.png": {
 		"test": "gltf-texture-transform",
 		"tier": "webgpu",
 		"date": "2026-10-25",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgpu/impostor-turn-azimuth.png": {
 		"test": "impostor-turn-azimuth",
@@ -669,7 +669,7 @@
 		"test": "impostor-turn-lean-azimuth",
 		"tier": "webgpu",
 		"date": "2026-10-31",
-		"reason": "drawn on this Mac's SwiftShader on the branch that fixes the hand-over band and adds the turned-copy light picture; the branch was not pushed when the set was drawn"
+		"reason": "drawn on a Mac's SwiftShader on the branch that fixes the hand-over band and adds the turned-copy light picture; the branch was not pushed when the set was drawn"
 	},
 	"chromium-swiftshader/webgpu/impostor-turn.png": {
 		"test": "impostor-turn",
@@ -681,19 +681,19 @@
 		"test": "lens-aberration",
 		"tier": "webgpu",
 		"date": "2026-10-31",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that fixes the look review's faults; CI's own drawing replaces the set when the branch runs there"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that fixes the look review's faults; CI's own drawing replaces the set when the branch runs there"
 	},
 	"chromium-swiftshader/webgpu/lens-streak.png": {
 		"test": "lens-streak",
 		"tier": "webgpu",
 		"date": "2026-10-31",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that fixes the look review's faults; CI's own drawing replaces the set when the branch runs there"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that fixes the look review's faults; CI's own drawing replaces the set when the branch runs there"
 	},
 	"chromium-swiftshader/webgpu/particles-wind.png": {
 		"test": "particles-wind",
 		"tier": "webgpu",
 		"date": "2026-11-12",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the change that added the picture; CI has not drawn its own reference yet, and its next drawing replaces this one"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the change that added the picture; CI has not drawn its own reference yet, and its next drawing replaces this one"
 	},
 	"chromium-swiftshader/webgpu/probe-grid-wall-night.png": {
 		"test": "probe-grid-wall-night",
@@ -735,67 +735,67 @@
 		"test": "shadows-contact-far",
 		"tier": "webgpu",
 		"date": "2026-11-02",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgpu/shadows-contact-near.png": {
 		"test": "shadows-contact-near",
 		"tier": "webgpu",
 		"date": "2026-11-02",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgpu/shadows-contact.png": {
 		"test": "shadows-contact",
 		"tier": "webgpu",
 		"date": "2026-11-02",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that gives this family its per-tier software set; the branch was not pushed yet, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgpu/skinning-shadows.png": {
 		"test": "skinning-shadows",
 		"tier": "webgpu",
 		"date": "2026-10-27",
-		"reason": "drawn on this Mac's SwiftShader from the branch that redrew the skinning-shadow picture; the branch was not pushed when the set was drawn"
+		"reason": "drawn on a Mac's SwiftShader from the branch that redrew the skinning-shadow picture; the branch was not pushed when the set was drawn"
 	},
 	"chromium-swiftshader/webgpu/sky-layer-scene-pass.png": {
 		"test": "sky-layer-scene-pass",
 		"tier": "webgpu",
 		"date": "2026-10-29",
-		"reason": "drawn on this Mac's SwiftShader with CI=1 from the branch that added the picture; the branch is not pushed, so no CI run could draw it"
+		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that added the picture; the branch is not pushed, so no CI run could draw it"
 	},
 	"chromium-swiftshader/webgpu/splats-budget.png": {
 		"test": "splats-budget",
 		"tier": "webgpu",
 		"date": "2026-11-02",
-		"reason": "The splats add-on grows a coarse level's splats by the share of the chunk's surface that they leave uncovered, so the knot kept at a quarter of its splats draws at its own thickness; drawn on this Mac's SwiftShader before CI's first run of the branch"
+		"reason": "The splats add-on grows a coarse level's splats by the share of the chunk's surface that they leave uncovered, so the knot kept at a quarter of its splats draws at its own thickness; drawn on a Mac's SwiftShader before CI's first run of the branch"
 	},
 	"chromium-swiftshader/webgpu/splats-gltf.png": {
 		"test": "splats-gltf",
 		"tier": "webgpu",
 		"date": "2026-11-02",
-		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on this Mac's SwiftShader for the new demo before CI's first run of the branch"
+		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on a Mac's SwiftShader for the new demo before CI's first run of the branch"
 	},
 	"chromium-swiftshader/webgpu/splats.png": {
 		"test": "splats",
 		"tier": "webgpu",
 		"date": "2026-11-02",
-		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on this Mac's SwiftShader for the new demo before CI's first run of the branch"
+		"reason": "The splats draw unlit in a one-sample layer, with each card along its ellipse's own axes, prefixes that grow their splats, and glTF splats whose color the alpha multiplies; drawn on a Mac's SwiftShader for the new demo before CI's first run of the branch"
 	},
 	"chromium-swiftshader/webgpu/spot-map-probe.png": {
 		"test": "spot-map-probe",
 		"tier": "webgpu",
 		"date": "2026-10-31",
-		"reason": "drawn on this Mac's software GPU with CI=1 from the cookie branch at dcfef367f, whose CI run has not drawn them; CI's own software drawings of the branch replace them"
+		"reason": "drawn on a Mac's software GPU with CI=1 from the cookie branch at dcfef367f, whose CI run has not drawn them; CI's own software drawings of the branch replace them"
 	},
 	"chromium-swiftshader/webgpu/terrain-baked-normals.png": {
 		"test": "terrain-baked-normals",
 		"tier": "webgpu",
 		"date": "2026-11-02",
-		"reason": "drawn on this Mac's SwiftShader with CI=1; this Mac's software drawing stands in for CI's own Linux SwiftShader, and CI's redraw is owed and replaces these if it differs"
+		"reason": "drawn on a Mac's SwiftShader with CI=1; a Mac's software drawing stands in for CI's own Linux SwiftShader, and CI's redraw is owed and replaces these if it differs"
 	},
 	"chromium-swiftshader/webgpu/terrain.png": {
 		"test": "terrain",
 		"tier": "webgpu",
 		"date": "2026-10-29",
-		"reason": "drawn on this Mac's SwiftShader with CI=1, for the block morph that moves the far blocks' silhouette; the branch was not pushed when the set was drawn"
+		"reason": "drawn on a Mac's SwiftShader with CI=1, for the block morph that moves the far blocks' silhouette; the branch was not pushed when the set was drawn"
 	},
 	"chromium-swiftshader/webgpu/water-bounds.png": {
 		"test": "water-bounds",
@@ -807,6 +807,6 @@
 		"test": "weather",
 		"tier": "webgpu",
 		"date": "2026-10-30",
-		"reason": "No CI run has drawn this picture yet: run 41006111918 drew the three weather pictures and lost them when its shard reached the job's time limit, before the guard let a timed-out shard upload. This Mac's SwiftShader drew these three, and the next CI drawing of them replaces them."
+		"reason": "No CI run has drawn this picture yet: run 41006111918 drew the three weather pictures and lost them when its shard reached the job's time limit, before the guard let a timed-out shard upload. A Mac's SwiftShader drew these three, and the next CI drawing of them replaces them."
 	}
 }

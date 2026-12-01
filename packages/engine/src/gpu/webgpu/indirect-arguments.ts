@@ -9,7 +9,7 @@
 // It does so only in Apple's WebKit. Chrome checks each indexed indirect draw on the GPU before
 // its render pass, with one small compute pass for each buffer that the pass's draws read. A buffer
 // for each draw then costs a compute pass for each draw, and the render passes no longer overlap:
-// in Chrome on the Mac that doubles the GPU time of a scene with shadow cascades. No feature test
+// in Chrome on a Mac that doubles the GPU time of a scene with shadow cascades. No feature test
 // can show the fault without hanging the GPU, so the user agent decides.
 
 import * as G from '../../generated/gpu';

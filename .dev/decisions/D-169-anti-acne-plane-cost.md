@@ -21,17 +21,17 @@ So [D-79](D-79-lighting-defaults.md) does not make the task moot. The task's pro
 | Measure | Value | Source |
 | --- | --- | --- |
 | Plane off against main, S4 at Low on the owner's iPad Pro 11 | 9.70 ms against 10.90 ms, so 1.19 ms, 11% of the frame | [D-16](D-16-moving-casters-and-bias.md#the-receiver-planes-cost-on-the-ipad-and-a-cheaper-form) |
-| Plane off against main, S4 at Low on the Mac in Chrome | 0.10 ms of about 1.33 ms, 7.5% | [D-16](D-16-moving-casters-and-bias.md#the-receiver-planes-cost-on-the-ipad-and-a-cheaper-form) |
+| Plane off against main, S4 at Low on a Mac in Chrome | 0.10 ms of about 1.33 ms, 7.5% | [D-16](D-16-moving-casters-and-bias.md#the-receiver-planes-cost-on-the-ipad-and-a-cheaper-form) |
 | Plane's arithmetic rewritten (#371) | 11.10 ms against 11.20 ms on the iPad, about 0.1 ms | [D-16](D-16-moving-casters-and-bias.md#the-receiver-planes-cost-on-the-ipad-and-a-cheaper-form) |
-| Per-texel comparison (#313) | 1.454 ms against 1.560 ms on the Mac, 0.106 ms faster | [D-16](D-16-moving-casters-and-bias.md#one-depth-per-texel) |
+| Per-texel comparison (#313) | 1.454 ms against 1.560 ms on a Mac, 0.106 ms faster | [D-16](D-16-moving-casters-and-bias.md#one-depth-per-texel) |
 
-Two figures separate the plane's two parts. The plane's arithmetic, rewritten by #371, wins about 0.1 ms on the iPad. Switching the whole plane off wins 1.19 ms there. So most of the iPad's cost lies in the per-texel comparison (#313), not in the arithmetic. The same comparison makes the Mac's frame 0.106 ms faster, so the cost follows Apple's GPU, not the shader's work.
+Two figures separate the plane's two parts. The plane's arithmetic, rewritten by #371, wins about 0.1 ms on the iPad. Switching the whole plane off wins 1.19 ms there. So most of the iPad's cost lies in the per-texel comparison (#313), not in the arithmetic. The same comparison makes a Mac's frame 0.106 ms faster, so the cost follows Apple's GPU, not the shader's work.
 
 ## What a cheaper form gives up
 
 The anti-acne effect is the comparison itself. [concepts/shadows](../../docs/concepts/shadows.md#flat-casters) gives it: the filter compares each texel with the receiving surface's plane at that texel's center, so a slab's own bottom stays below the plane and its lit top stays lit. Three levers remain, and none is free.
 
-1. The plane's arithmetic. #371 reduces it to one matrix product of the normal and three dot products. A uniform that holds each cascade's light axes and its depth per meter would remove that matrix product too. It keeps the images, but #371's 0.1 ms bounds the gain, and it adds uniform data and a GPU check for less than one step of the Mac's GPU timer (0.066 ms).
+1. The plane's arithmetic. #371 reduces it to one matrix product of the normal and three dot products. A uniform that holds each cascade's light axes and its depth per meter would remove that matrix product too. It keeps the images, but #371's 0.1 ms bounds the gain, and it adds uniform data and a GPU check for less than one step of a Mac's GPU timer (0.066 ms).
 2. One plane depth for each block of four texels (#257). It leaves stripes on S4's pavements at Low. One texel's bottom rises toward the light by more than the slab's own thickness, so a texel toward the light still shadows the lit top. The acne limits sit between the two forms: in the `far-slabs-low` view, 10.733% for the block form and 0.385% for the per-texel form, against a limit of 1.5% ([D-16](D-16-moving-casters-and-bias.md)).
 3. The plane off. The owner rejected it ([D-16](D-16-moving-casters-and-bias.md#the-receiver-planes-cost-on-the-ipad-and-a-cheaper-form)), because Low's slabs show the stripes again. The same check fails at 0.870% of open lit ground against a limit of 0.2%.
 
@@ -70,7 +70,7 @@ A run that alternates the two squares in one session gives the warm figures:
 | The square of 5 | 29.5 | 24.67 ms | 265 |
 
 - Warm, the two squares differ by less than the session's drift of about 1 ms. The smaller square saves nothing measurable on this phone, and it makes edges harder, so the default stays.
-- On the Mac's Safari at 1,000 units the same change saves about 1.1 ms of 14.2, and 1.4 ms with the other effects off. Neither device justifies a device default.
+- On a Mac's Safari at 1,000 units the same change saves about 1.1 ms of 14.2, and 1.4 ms with the other effects off. Neither device justifies a device default.
 - Rejected: one read of each 2 x 2 block through the comparison sampler's own filter, with the block's weights and the plane at the sample's place. WebGPU refuses it: the cascades bind as a float texture, so that compatibility mode can read four texels at once, and a comparison sample needs a depth texture. The shader build refuses all 45 affected variants.
 
 The per-texel receiver plane and the preset's square stay. A comparison discards the first page of a session, because that page is not one to judge an engine by ([Battle's figures on the iPhone](../benchmarks.md#battles-iphone-webgpu-figure-and-the-cold-first-page)).

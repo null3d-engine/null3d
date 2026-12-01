@@ -21,11 +21,11 @@ The engine reads two constants that a bundler defines: whether the build is a de
 | Measure | Value | Where it comes from |
 | --- | --- | --- |
 | Built engine files that name a build constant | 4: `lib/shared/dev.js`, `lib/gpu/webgpu/pipelines.js`, `lib/gpu/webgl2/programs.js`, `lib/scene/ktx2.js` | A search of the built `lib/` of the CDN build |
-| The whole CDN build | 9,872 files, 4.01 GB | `bun run build:cdn` on this record's branch, on the MacBook Pro |
+| The whole CDN build | 9,872 files, 4.01 GB | `bun run build:cdn` on this record's branch, on a MacBook Pro |
 | Its generated shader modules, `lib/generated` | 8,685 files, about 3.8 GB | The same build |
 | The add-ons' code | 177 MB, most of it compiled shader modules | The same build |
 | The development entry's own copies | 92 files, 1.7 MB: 55 of the engine's, 37 of the add-ons' | The build's report |
-| The development check of batch rows written without `markDirty`, before its cap of rows per frame | About 0.94 ms of the sketch worker's frame, for 16 static batches of 63,000 rows in all | A CPU profile of the desert comparison in Chrome 156 on the MacBook Pro M5 Max ([Writes that skip a mark](../implementation-notes.md#writes-that-skip-a-mark)) |
+| The development check of batch rows written without `markDirty`, before its cap of rows per frame | About 0.94 ms of the sketch worker's frame, for 16 static batches of 63,000 rows in all | A CPU profile of the desert comparison in Chrome 156 on a MacBook Pro M5 Max ([Writes that skip a mark](../implementation-notes.md#writes-that-skip-a-mark)) |
 
 That one development check took more of the frame than the scene's whole batch update. A page that runs as a development build pays such checks in every frame, and so does every timing of it.
 

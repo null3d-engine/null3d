@@ -10,7 +10,7 @@ Should the WebGPU path record a draw bundle for each grid cell? A view would the
 
 ## Rule
 
-M2-I6's rule: S6's empty draws fall by most of their count on WebGPU with identical images. The GPU time saving is measured on the Mac and the iPad. [D-22](D-22-occlusion-presets.md) and design principle 1 add the engine's rule. A technique ships only where it saves more time than it costs, shown by a measurement.
+M2-I6's rule: S6's empty draws fall by most of their count on WebGPU with identical images. The GPU time saving is measured on a Mac and the iPad. [D-22](D-22-occlusion-presets.md) and design principle 1 add the engine's rule. A technique ships only where it saves more time than it costs, shown by a measurement.
 
 ## Data
 
@@ -19,9 +19,9 @@ M2-I6's rule: S6's empty draws fall by most of their count on WebGPU with identi
 | S6 draws a pass, before #439 | 1,971, of which 82 to 97% were empty | the s6-draws study |
 | S6 draws a pass, after #439 | About 322 | [D-106](D-106-s6-city.md), in the commit of #439 |
 | Cost of one indexed indirect draw with no instances | 40 to 60 ns | s6-draws: 8,000 such draws took 0.30 to 0.34 ms of GPU time |
-| Empty-draw saving measured before #439, every empty draw left out | 0.35 to 0.45 ms of GPU time a frame on the Mac, 6 to 12% of S6 after the lit-shader fix | s6-draws |
+| Empty-draw saving measured before #439, every empty draw left out | 0.35 to 0.45 ms of GPU time a frame on a Mac, 6 to 12% of S6 after the lit-shader fix | s6-draws |
 | Passes a frame that draw, at S6's Medium preset | 4, each about 322 draws: a shadow cascade, the occluders' pass and the opaque pass | s6-draws |
-| Chrome's GPU timer step on the Mac | 0.066 ms | [D-40](D-40-gpu-occlusion.md) |
+| Chrome's GPU timer step on a Mac | 0.066 ms | [D-40](D-40-gpu-occlusion.md) |
 
 The ceiling of the saving after #439 is the draws a frame times the cost of one empty draw. S6 draws about 322 times a pass, over 4 passes, so about 1,288 draws a frame. At 40 to 60 ns each that is 0.05 to 0.08 ms, even if every draw were empty. The bound counts the draws that must stay in the shared bundle too, so the real saving is smaller.
 
@@ -34,7 +34,7 @@ So the most a cell bundle can skip is the 200 tower draws a pass, in the frames 
 
 The change also does not fit what a shipping asset pipeline produces. #439 and [D-106](D-106-s6-city.md) merge static meshes by material. That is what a city file ships. A merged mesh's bucket spans the cells its boxes cover. So the change would help only a scene of many static meshes. Each would lie in one grid cell and be often out of view. S6 is not that scene.
 
-How the data was produced: the s6-draws study on the MacBook Pro M5 Max in Chrome 155. It read S6's indirect draw arguments back, and measured empty draws on a micro test page. [D-106](D-106-s6-city.md), in the commit of #439, gives S6's merged towers and about 322 draws a pass. [D-40](D-40-gpu-occlusion.md) gives the GPU timer's step. These figures are on main.
+How the data was produced: the s6-draws study on a MacBook Pro M5 Max in Chrome 155. It read S6's indirect draw arguments back, and measured empty draws on a micro test page. [D-106](D-106-s6-city.md), in the commit of #439, gives S6's merged towers and about 322 draws a pass. [D-40](D-40-gpu-occlusion.md) gives the GPU timer's step. These figures are on main.
 
 ## Decision
 

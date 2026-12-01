@@ -5,7 +5,7 @@
 - Browser: Chrome 157.0.8103.39
 - GPU: Apple M3 Max (ANGLE on Metal; WebGPU adapter: apple)
 - GPU paths: WebGPU, compatibility mode, WebGL2
-- Where: the owner's Mac, the server
+- Where: a Mac, the server
 
 ## Known issues
 

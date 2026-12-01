@@ -86,7 +86,7 @@ The MORPH bit changes only the vertex shader. Each WebGL2 stage is written from 
 | The 8 morph files | 14.4 to 16.3 KB | 115.9 to 171.4 KB | 910 to 1,042 KB |
 | The 8 WebGL2 start shader files | 17.4 to 18.1 KB | 118.7 to 160.6 KB | 902 to 1,034 KB |
 
-Chrome on the MacBook Pro (M5 Max) parses and runs a morph shader file about as fast as a start shader file. The page imported each file seven times from memory, so no download counts. Medians:
+Chrome on a MacBook Pro (M5 Max) parses and runs a morph shader file about as fast as a start shader file. The page imported each file seven times from memory, so no download counts. Medians:
 
 | File | Parse and run |
 | --- | --- |
@@ -96,7 +96,7 @@ Chrome on the MacBook Pro (M5 Max) parses and runs a morph shader file about as 
 
 ### Measurements
 
-The image tests `morph`, `morph-shadows`, `morph-names` and `morph-closeup` draw three spheres of one mesh at their own weights, with the shadow passes and with weights set by name. Every tier draws the WebGPU image. On the Mac's GPU, WebGL2 differs in 0.128% of the pixels without the ground and 0.113% with it, all on outline edges. The test with the ground takes a tolerance of 0.2%. `morph-cap` draws the scene on WebGL2 with a cap of 2. It matches `morph-capped`, which draws the same scene with the third sphere's smallest weight set to 0.
+The image tests `morph`, `morph-shadows`, `morph-names` and `morph-closeup` draw three spheres of one mesh at their own weights, with the shadow passes and with weights set by name. Every tier draws the WebGPU image. On a Mac's GPU, WebGL2 differs in 0.128% of the pixels without the ground and 0.113% with it, all on outline edges. The test with the ground takes a tolerance of 0.2%. `morph-cap` draws the scene on WebGL2 with a cap of 2. It matches `morph-capped`, which draws the same scene with the third sphere's smallest weight set to 0.
 
 The parity check compares each scene with three.js r186 by three.js's own image rule, under 0.1% of the pixels. Figures with the deltas in half floats:
 
@@ -145,10 +145,10 @@ The parity check compares it with three.js r186's WebGLRenderer on every tier, b
 
 | GPU set | WebGPU | Compatibility mode | WebGL2 |
 | --- | --- | --- | --- |
-| The Mac's GPU | 0.000% | 0.000% | 0.000% |
+| A Mac's GPU | 0.000% | 0.000% | 0.000% |
 | SwiftShader | 0.000% | 0.000% | 0.000% |
 
-Against three.js's WebGPURenderer, which leaves the color targets out, 13.0% of the pixels differ. So the scene catches color targets that a renderer does not draw. Color targets change no other morph scene. The 26 morph image tests pass on both sets, and their parity figures on the Mac stay within 0.01% of those above.
+Against three.js's WebGPURenderer, which leaves the color targets out, 13.0% of the pixels differ. So the scene catches color targets that a renderer does not draw. Color targets change no other morph scene. The 26 morph image tests pass on both sets, and their parity figures on a Mac stay within 0.01% of those above.
 
 ## How three.js handles it
 

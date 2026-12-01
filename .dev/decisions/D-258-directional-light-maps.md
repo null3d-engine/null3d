@@ -40,16 +40,16 @@ comparison of the same file on both sides, and let it say what it settles. <!-- 
 | GPU bytes, 1,024 x 1,024, `rgb8` radiance uploaded as RGBA8 | 4,194,304 (4 MiB) | 8,388,608 (8 MiB) | none |
 | GPU bytes, 1,024 x 1,024, `rgba16float` radiance | 8,388,608 (8 MiB) | 16,777,216 (16 MiB) | none |
 | Ratio | 1.00 | 2.00 | none |
-| GPU time per frame, 1600 x 900, WebGPU | 0.99 ms | 1.05 ms | Chrome on this Mac, 25 October 2026 |
-| GPU time per frame, 1600 x 900, compatibility mode | 0.99 ms | 1.06 ms | Chrome on this Mac, 26 October 2026, High preset, pixel ratio 1, gate 7.8 (below) |
-| GPU time per frame, 1600 x 900, WebGL2 | 1.48 ms | 1.58 ms | Chrome on this Mac, 25 October 2026 |
+| GPU time per frame, 1600 x 900, WebGPU | 0.99 ms | 1.05 ms | Chrome on a Mac, 25 October 2026 |
+| GPU time per frame, 1600 x 900, compatibility mode | 0.99 ms | 1.06 ms | Chrome on a Mac, 26 October 2026, High preset, pixel ratio 1, gate 7.8 (below) |
+| GPU time per frame, 1600 x 900, WebGL2 | 1.48 ms | 1.58 ms | Chrome on a Mac, 25 October 2026 |
 
 The GPU figures count the one level that `assets.loadLightMap` makes, which holds no mip chain for
 either encoding, at 4 bytes for each texel of an `rgb8` radiance and 8 for one of `rgba16float`.
 They are what the texture store holds for a texture of that size and format, not an estimate
 from the file.
 
-The `lightmap-cost` page measured the cost in headless Chrome on the Mac's GPU.
+The `lightmap-cost` page measured the cost in headless Chrome on a Mac's GPU.
 The figures were taken on `1c76d6cf8`, whose drawing code is the code that this record describes.
 The page draws 24 lit quads that fill a 1600 by 900 view once, so every pixel shades one fragment.
 The plain and directional builds swap in turns for four rounds each, and the order reverses on

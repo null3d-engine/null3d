@@ -63,7 +63,7 @@ async function openPage(page: Page, query: string): Promise<number> {
 const RESIZE_TIMEOUT_MS = 30_000;
 /**
  * How long a test that resizes may run. Its poll reads the buffer's size at once, but the thread
- * that draws still makes the frame's targets again at each size: on the Mac's software renderer at
+ * that draws still makes the frame's targets again at each size: on a Mac's software renderer at
  * twice the density, a new size reaches an engine that draws on a worker in 0.14 to 1.55 s, and
  * CI's software renderer is about ten times slower. A test of the pixel ratio cap sets two caps and
  * walks three window sizes under each, so its six resizes and the start outlast the default limit

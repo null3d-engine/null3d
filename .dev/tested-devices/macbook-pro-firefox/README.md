@@ -5,7 +5,7 @@
 - Browser: Firefox 158.0
 - GPU: Hidden: "Apple M1, or similar", and empty WebGPU adapter details
 - GPU paths: WebGPU, compatibility mode, WebGL2
-- Where: The owner's Mac
+- Where: A Mac
 
 ## Known issues
 

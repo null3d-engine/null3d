@@ -65,7 +65,7 @@ render scale of 1, on both WebGPU paths at every preset. WebGL2 reads 0.85 ms at
 0.38 and 0.05 at Medium, High and Ultra. Compatibility mode and WebGL2 stop at Medium, so their
 High and Ultra cells measure Medium's work: the 0.05 to 0.49 spread over those three cells is the
 run's, and the material costs under about half a millisecond there. Every row held the display's
-16.665 ms interval. The quiet run on the Mac's M3 Max in Chrome 156 held a load of 2.0 to 2.9, and
+16.665 ms interval. The quiet run on a Mac's M3 Max in Chrome 156 held a load of 2.0 to 2.9, and
 it is [the record](../tested-devices/macbook-pro-m3-max-chrome/20261027-093120-facades-cost.md).
 The cost test waits for a load under 8, and its command is in the add-on's README.
 

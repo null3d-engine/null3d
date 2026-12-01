@@ -105,7 +105,7 @@ figures, and a reviewer judges them.
 
 The build tests are `cargo test -p null3d-shaders --test material`: a lobe in every variant, a wrong
 signature refused, the two call sites of every path, and the car paint on both paths. The suite
-passed 34 of 34 on the Mac for this branch, in 117.7 s, and its log is not kept. The full shader
+passed 34 of 34 on a Mac for this branch, in 117.7 s, and its log is not kept. The full shader
 build, `bun tools/shaders.ts`, compiled all 80 entries of the manifest with the changed library.
 
 ## The two light loops must move together

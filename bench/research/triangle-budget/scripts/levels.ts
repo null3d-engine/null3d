@@ -16,7 +16,7 @@
 // `--samples <n>` camera times over the lap, `--out <file.json>`.
 // Run from the repository's root: bun bench/research/triangle-budget/scripts/levels.ts
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { glTFIO } from '../../../../packages/cli/src/assets/pipeline.js';
 import { MeshoptClusterizer } from '../../../node_modules/three-r187/examples/jsm/libs/meshopt_clusterizer.module.js';
 import { MeshoptSimplifier } from '../../../node_modules/three-r187/examples/jsm/libs/meshopt_simplifier.module.js';
@@ -592,7 +592,9 @@ const chains = Object.fromEntries(
 			},
 		]),
 );
-const result = { view, samples, null3dFile: null3dPath, chains, camera, shadow, arches };
+// The file's path within the repository, so the results name no folder of the machine that ran them.
+const null3dFile = relative(root, null3dPath);
+const result = { view, samples, null3dFile, chains, camera, shadow, arches };
 mkdirSync(join(out, '..'), { recursive: true });
 writeFileSync(out, `${JSON.stringify(result, null, '\t')}\n`);
 const M = (n: number) => (n / 1e6).toFixed(3);

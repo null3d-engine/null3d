@@ -1,6 +1,6 @@
 # D-226: An alpha-masked lit fragment under MSAA
 
-Status: decided by the helper of M3-R6, for the owner's review. Measured on the owner's Mac in
+Status: decided by the helper of M3-R6, for the owner's review. Measured on a Mac in
 Chrome and Safari. Not built: nothing follows from it, since the cost it measures stays under the
 rule. Task: M3-R6.
 
@@ -14,13 +14,13 @@ The engine study measured a fragment shader that reads a runtime-sized storage a
 discards at +22.5 ms under MSAA 4x against 1x on an Apple M4, and a fixed-size array at +2.9 ms
 (chapter 03 of the study, kept outside the repository). null3D's ALPHA_MASK lit build does exactly
 that: its fragment shader reads its material from a runtime-sized storage array, tests the alpha
-last, after the lighting, and then discards. Does that pattern cost null3D the same on the Mac, in
+last, after the lighting, and then discards. Does that pattern cost null3D the same on a Mac, in
 Chrome and in Safari, and does a change have to land?
 
 ## Rule
 
 A full screen of masked lit fragments may cost up to 1 ms more than the same screen of opaque lit
-fragments under MSAA on the Mac, about 6% of a 60 Hz frame. That is the worst case for a scene, as
+fragments under MSAA on a Mac, about 6% of a 60 Hz frame. That is the worst case for a scene, as
 every pixel of the window then shades through the masked build. A larger cost is real, and a change
 has to remove it. The study's two options are a fixed-size array, which the engine's growing
 material table does not allow without a cap, and the values that the test needs passed through the
@@ -42,7 +42,7 @@ engine's start. The masked build's cost is the difference between the two sides 
 mode. The frame holds a culling step, one opaque pass and one final pass, so a full screen of masked
 shading is the whole scene pass.
 
-In the runs that commit `0ce99a741` records: Chrome 155.0.8059.85 on the MacBook Pro (Apple M5 Max, 18 cores, macOS 26.6.2), at a 1600 by 900
+In the runs that commit `0ce99a741` records: Chrome 155.0.8059.85 on a MacBook Pro (Apple M5 Max, 18 cores, macOS 26.6.2), at a 1600 by 900
 window in device pixels, in a quiet lane of the coordination queue with the machine's
 1-minute load between 20 and 28 from other work:
 
@@ -105,4 +105,4 @@ The pattern stays. No change to the shader, the material table or the instance d
 - The `alpha-mask-cost` page, its browser test and the device plan stay in the repository as the
   measurement that answers the question again.
 - A scene with large masked areas under MSAA may spend this cost freely: a full screen of it costs
-  under a third of a millisecond on Safari and nothing measurable on Chrome, on this Mac.
+  under a third of a millisecond on Safari and nothing measurable on Chrome, on a Mac.

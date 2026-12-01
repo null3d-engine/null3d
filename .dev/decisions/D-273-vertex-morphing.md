@@ -34,7 +34,7 @@ band? Which kinds of shape should morph, in which layer, and what is out of scop
 | Vertices of one block | 353: a 17 by 17 grid and a 64-vertex skirt | `chunk.ts`, a grid of 16 faces |
 | A block's vertex bytes without the record | 11,296: positions, normals and one texture coordinate | 32 bytes a vertex |
 | A block's vertex record | 5,648 bytes a block, 50% more vertex bytes for the ground | 16 bytes a vertex, four floats |
-| A block's switch in a picture | morph off moves 0.026% of the frame, morph on 0.000%, on WebGPU and compatibility mode; 0.035% against 0.000% on WebGL2 | `tests/image/terrain-morph.spec.ts` on the Mac's GPU, three GPU paths |
+| A block's switch in a picture | morph off moves 0.026% of the frame, morph on 0.000%, on WebGPU and compatibility mode; 0.035% against 0.000% on WebGL2 | `tests/image/terrain-morph.spec.ts` on a Mac's GPU, three GPU paths |
 | The block morph's frame cost | no difference that this method resolves: WebGPU 2.99 against 3.30 ms of GPU time, compatibility 2.68 against 2.36, WebGL2 4.17 against 4.45, with both signs across three runs; the same build's frame read 2.7 to 4.3 ms from one run to the next, and the frame interval stayed at the display's 16.67 ms | the cost page in a quiet window, below |
 | The record's bytes in a frame of the terrain demo | Low: about 134,000 triangles over every pass are about 232 block draws, 82,000 vertices and 1.31 MB of record a frame, 39 MB a second at 30 frames. Medium: about 481,000 triangles are about 834 block draws, 295,000 vertices and 4.71 MB a frame, 141 MB a second | arithmetic from the S25 pairs' triangles, `chunk.ts`'s 576 triangles and 353 vertices a block, and 16 bytes a vertex |
 | The block morph on the demo, the camera held | MacBook Pro M3 Max at 120 Hz: at every preset and path the pair draws the same calls and triangles, and objects within one, being 1,566 against 1,567 at High; the GPU times with the morph on against off are 2.62 against 2.69 ms at Low on WebGPU, 2.62 against 2.75 on compatibility mode, 2.97 against 2.60 on WebGL2, 3.41 against 3.87 at Medium on WebGPU, 3.60 against 3.60 on compatibility mode, 6.33 against 6.52 on WebGL2, 4.06 against 3.87 at High and 4.13 against 3.87 at Ultra, with both signs and a timer step of 0.0655 ms, so the offset's cost is under the machine's own difference; every interval is the display's 8.33 ms. Galaxy S25: 10.09 against 10.09 ms at Low and 19.07 against 19.07 at Medium, 311 and 2,067 calls, at the display's 33.3 ms. Galaxy S24: 33.33 ms on both sides at Low and Medium, 176 and 632 calls | the `terrain` plan's morph pair, runs `20261030-114047-terrain`, `20261030-115301-terrain` and `20261030-114759-terrain` |
@@ -46,7 +46,7 @@ The only change between two frames is then the hand-over, by the terrain's allow
 the morph on, because it over-morphs the block at its own split; that run is what showed the record
 slot must carry the block's height box. The frame figures come from
 `QUIET_OK=1 zsh heavy.sh env NULL3D_TERRAIN_MORPH_COST=1 NULL3D_PORT=6182 NULL3D_PRODUCTION_PAGES=skip
-bun run test:browser -- terrain-morph-cost.spec.ts --workers=1` on this Mac's GPU, the third of
+bun run test:browser -- terrain-morph-cost.spec.ts --workers=1` on a Mac's GPU, the third of
 three such runs. The page measures both sides on the same blocks, the same triangles and the same
 draws, and swaps the sides each round so a drift in the machine does not favour one. The offset's
 own work is a few vertex instructions, and the runs cannot separate it from the machine's noise: two
@@ -141,7 +141,7 @@ picture did not move, because its camera leaves every block outside its band.
 
 ## What a machine run would settle
 
-- The split pages are measured on the Mac's three GPU paths; a SwiftShader run and a filmstrip
+- The split pages are measured on a Mac's three GPU paths; a SwiftShader run and a filmstrip
   across the switch at High and Low would still show the look at the other end of the range.
 
 ## Consequences

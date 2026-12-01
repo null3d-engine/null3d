@@ -28,7 +28,7 @@ The rules of [D-18](D-18-asset-tool.md) hold. Users install nothing native, and 
 | Option | Why not, or why |
 | --- | --- |
 | A ufbx package from npm | The two that the study found (`@forgeax/engine-fbx`, `lecodes-assets`) are young packages from single authors, and each wraps ufbx in its own output format. The tool would ship code that nobody here has read |
-| The Rust crate `ufbx` in `null3d-assets-wasm` | The crate compiles the C file with the cc crate, so it still needs a C compiler that targets WebAssembly, which the Mac and CI lack. It adds Rust bindings over the same code |
+| The Rust crate `ufbx` in `null3d-assets-wasm` | The crate compiles the C file with the cc crate, so it still needs a C compiler that targets WebAssembly, which a Mac and CI lack. It adds Rust bindings over the same code |
 | Build ufbx and the tool's own C code with Emscripten, and keep the built file in git | Chosen. The repository already builds the Basis transcoder this way, with the same pinned SDK, 4.0.15. CI lacks Emscripten, so the built file stays in git, as [D-105](D-105-generated-files-out-of-git.md) allows for the Basis files |
 
 The tool's C code (`packages/cli/native/fbx.c`) asks ufbx for the scene in glTF's terms and writes it as JSON with one block of binary arrays. So ufbx does the work that it does best: triangulating polygons, welding vertices, normals from smoothing groups, skin weights, and baking clips. The JavaScript side (`fbx.js`) builds the glTF document. The module imports one function, which reports memory growth, and needs no JavaScript glue.
@@ -38,7 +38,7 @@ The tool's C code (`packages/cli/native/fbx.c`) asks ufbx for the scene in glTF'
 The reader ships as `packages/cli/vendor/ufbx/ufbx.wasm`, kept in git under [D-105](D-105-generated-files-out-of-git.md)'s rule for files that a fresh clone cannot build:
 
 - No build on npm can be trusted, as the table above says.
-- A fresh clone, CI and most contributors' machines have no compiler that turns C into WebAssembly. Apple's clang has no WebAssembly target. Building on install would add the SDK, 1.8 GB on disk on the Mac, to every `bun install`.
+- A fresh clone, CI and most contributors' machines have no compiler that turns C into WebAssembly. Apple's clang has no WebAssembly target. Building on install would add the SDK, 1.8 GB on disk on a Mac, to every `bun install`.
 
 Anyone can rebuild it and check that it matches:
 

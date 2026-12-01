@@ -117,7 +117,7 @@ Every picture of a scene with a sky layer draws the layer at the exposure. At th
 night exposure of 1.1 the layer enters the scene 10 per cent brighter in linear light than without
 the scale, so the held frame moves. The image test passes because the move stays inside its
 tolerance: it counts a pixel only when it moves by more than about 13 levels, and it fails only when
-more than 0.1 per cent of pixels do. Runs of `demo-aurora` on the Mac's GPU and with `CI=1` on
+more than 0.1 per cent of pixels do. Runs of `demo-aurora` on a Mac's GPU and with `CI=1` on
 SwiftShader both pass all three tiers, though a pass does not show that no pixel moved. D-242
 records an aurora picture that passes with 48.9 per cent of its pixels more than ten levels from the
 drawn one, so the pass says little about these pictures. Their redraw belongs to M3-R27.
@@ -143,7 +143,7 @@ The branch changes how the GPU draws, so it carries a judged check. The tool pri
 GPU-Checked: 668b7a423..113de653a passed: s4 medium 4.28 to 4.23 ms (-0.9%); s6 medium 4.49 to 4.79 ms (+7.8%); s4 high 4.47 to 4.35 ms (-6.8%); s6 high 7.21 to 9.41 ms (+5.7%)
 ```
 
-The comparison ran on the Mac's GPU at both presets, medium and high, with 120 Hz on every page.
+The comparison ran on a Mac's GPU at both presets, medium and high, with 120 Hz on every page.
 The load was 39 before the run and 4 after it. The 39 was the prepare's own build decaying: the
 timed part began 47 seconds after the prepare ended, and the load fell to 4.
 

@@ -88,7 +88,7 @@ async function turnOn(page: Page, tab: string, group: string, label: string): Pr
 /**
  * A mean difference that only a change of the look gives; the scene at rest differs less. Held at
  * its opening hour with its trees grown, the island at rest differs by 0.002 to 0.031 between two
- * frames on this Mac's software GPU. Of the parts, the fog's switch changes the least, 1.06, against
+ * frames on a Mac's software GPU. Of the parts, the fog's switch changes the least, 1.06, against
  * 3.71 for the environment light and 47.5 for the sky. The limit sits at half the fog's change and
  * sixteen times the largest change at rest.
  */

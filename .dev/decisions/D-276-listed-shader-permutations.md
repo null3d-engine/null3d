@@ -40,7 +40,7 @@ The sizes are the apparent bytes of every file in `packages/engine/src/generated
 
 ## Look
 
-The two sets draw the same pixels, because a word's shader text does not change: the narrowing removes words that no page asks for, and a missing word leaves a mesh pipeline's draws drawing nothing while the rest of the scene draws, with the word reported ([D-405](D-405-shader-word-missing.md)). Every demo's picture passes on the listed set, 183 of 183 on the Mac's real GPU, and the three showcase scenes pass 9 of 9 on WebGPU, in compatibility mode and on WebGL2. The four controls-HUD tests pass too, and they turn the shadows, bloom, quality, sky, fog and environment light on at run time. The recording that wrote the list pressed the same buttons, so those words are in it.
+The two sets draw the same pixels, because a word's shader text does not change: the narrowing removes words that no page asks for, and a missing word leaves a mesh pipeline's draws drawing nothing while the rest of the scene draws, with the word reported ([D-405](D-405-shader-word-missing.md)). Every demo's picture passes on the listed set, 183 of 183 on a Mac's real GPU, and the three showcase scenes pass 9 of 9 on WebGPU, in compatibility mode and on WebGL2. The four controls-HUD tests pass too, and they turn the shadows, bloom, quality, sky, fog and environment light on at run time. The recording that wrote the list pressed the same buttons, so those words are in it.
 
 ## Decision
 

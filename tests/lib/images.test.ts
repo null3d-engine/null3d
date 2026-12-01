@@ -403,7 +403,7 @@ describe('the files in the folder of references', () => {
 		expect(referenceFileProblems(RUNS, NEEDED)).toEqual([]);
 	});
 
-	it('name a missing real-GPU reference, and the run on the Mac that makes it', () => {
+	it('name a missing real-GPU reference, and the run on a Mac that makes it', () => {
 		expect(referenceFileProblems(RUNS, without('chrome-real-gpu/compat/boxes.png'))).toEqual([
 			'chrome-real-gpu/compat/boxes.png is missing. Make it: bun run test:images -g "boxes on compat", then bun run images:review --accept boxes',
 		]);

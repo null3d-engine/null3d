@@ -17,7 +17,7 @@ interface Frame {
 const BEFORE = 2;
 /**
  * The most that two frames may lie apart, in levels of 255. The sweep's three steps moved the light
- * 3 to 4 levels each, on the Mac's GPU and on its software GPU alike, at a sun 8 to 6.5 degrees up,
+ * 3 to 4 levels each, on a Mac's GPU and on its software GPU alike, at a sun 8 to 6.5 degrees up,
  * which is where the sky changes fastest. A map that lagged another whole step would show twice this.
  */
 const STEP = 8;

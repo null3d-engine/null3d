@@ -2,7 +2,7 @@
 
 Status: decided and built. The light clustering's and the depth reduction's compute pipelines come with the first frame only where it runs them, and so does the final pass's second step. Otherwise they build behind it. GPU culling and occlusion culling keep their pipelines in the first frame. Pending: a first visit on a phone, measured with the device runner. No phone was attached for this run.
 
-Summary: A first frame on WebGPU built the 8 compute pipelines of the light clustering and its depth reduction in every scene. Both paths built the upscale's pipeline wherever the render scale could drop. A small lit page at Low now builds 4 pipelines in its first frame on WebGPU instead of 13, and 4 instead of 5 on WebGL2. On a software GPU its first-frame warm-up fell from 2.17 to 2.09 s; on the Mac's GPU the start did not move. The rest build in the background once the first frame shows, and no picture changes.
+Summary: A first frame on WebGPU built the 8 compute pipelines of the light clustering and its depth reduction in every scene. Both paths built the upscale's pipeline wherever the render scale could drop. A small lit page at Low now builds 4 pipelines in its first frame on WebGPU instead of 13, and 4 instead of 5 on WebGL2. On a software GPU its first-frame warm-up fell from 2.17 to 2.09 s; on a Mac's GPU the start did not move. The rest build in the background once the first frame shows, and no picture changes.
 
 ## Question
 
@@ -31,7 +31,7 @@ The page has no point, spot or area light, and Low leaves the depth fit off and 
 
 GPU culling writes the counts of every indirect draw, so each first frame on the indirect path runs it. Occlusion culling runs on WebGPU at High and Ultra on desktops only. Its first frame already tests its objects against the pyramid that it draws ([D-40](D-40-gpu-occlusion.md)). Leaving it out of the first frame would change the frame's plan, and no phone runs it.
 
-The start bench ran on the MacBook Pro (`bun run bench:startup`): five cold loads of each kind, in Chrome for Testing 156, of the engine test page's production build. `?sketch=lit` draws the small lit page above, without a sky, at the preset's own range of render scales. The empty sketch has no scene and keeps the whole scale. Main is 47488a89a, built in a worktree of its own; the branch is the same commit with this change. Each pair ran one after the other.
+The start bench ran on a MacBook Pro (`bun run bench:startup`): five cold loads of each kind, in Chrome for Testing 156, of the engine test page's production build. `?sketch=lit` draws the small lit page above, without a sky, at the preset's own range of render scales. The empty sketch has no scene and keeps the whole scale. Main is 47488a89a, built in a worktree of its own; the branch is the same commit with this change. Each pair ran one after the other.
 
 | Sketch, GPU path, preset | First-frame pipelines, main | Branch | Setup to first frame done at full speed, main | Branch | The same on Slow 4G, main | Branch |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -43,11 +43,11 @@ The start bench ran on the MacBook Pro (`bun run bench:startup`): five cold load
 | Empty, WebGPU, High | 10 | 2 | 28 ms | 25 ms | 33 ms | 29 ms |
 | Empty, WebGL2, Low and High | 1 | 1 | 36 and 41 ms | 38 and 38 ms | 40 and 26 ms | 43 and 34 ms |
 
-The setup's end is the bench's Ready column, and each figure is the difference of two medians. The Mac's GPU builds the light pipelines in a few milliseconds and in parallel. So its start moves by at most 16 ms, within the spread of the loads. The loads on Slow 4G at High wait about a second for files that the first frame's other pipelines need.
+The setup's end is the bench's Ready column, and each figure is the difference of two medians. A Mac's GPU builds the light pipelines in a few milliseconds and in parallel. So its start moves by at most 16 ms, within the spread of the loads. The loads on Slow 4G at High wait about a second for files that the first frame's other pipelines need.
 
 A software GPU compiles slowly, as a weak phone's driver does. The same builds drew the lit sketch on WebGPU in headless Chromium 153 on SwiftShader. The first frame's warm-up (`load.warmUpMs`) took a median of 2,167 ms on main over 3 loads (2,165 to 2,295). It took 2,085 ms on the branch over 7 loads (2,013 to 2,200). At High one load of each drew: 3,346 ms on main and 2,977 ms on the branch. Most loads of both builds lost their GPU before the first frame (E1302) in this setup, so these figures are few.
 
-How the data was produced: `bun run bench:startup --runs 5 --gpu <path> --network slow-4g,full --switches "sketch=<sketch>&preset=<preset>"` in each checkout, in turns. The load average was 2.3 to 6.4, with other work on the Mac. The Pipelines column is `engine.measure().load.firstFramePipelines`. For the SwiftShader loads, a script served each checkout's start pages with `vite preview` and read the page's result in headless Chromium. The script is kept with the maintainers' notes.
+How the data was produced: `bun run bench:startup --runs 5 --gpu <path> --network slow-4g,full --switches "sketch=<sketch>&preset=<preset>"` in each checkout, in turns. The load average was 2.3 to 6.4, with other work on a Mac. The Pipelines column is `engine.measure().load.firstFramePipelines`. For the SwiftShader loads, a script served each checkout's start pages with `vite preview` and read the page's result in headless Chromium. The script is kept with the maintainers' notes.
 
 ## Look
 
@@ -78,6 +78,6 @@ Rejected:
 - `cargo test -p null3d-core -p null3d-render` passes 1,631 tests.
 - `bun test ./bench/lib/startup.test.ts ./tests/lib/runs.test.ts` passes 105 tests.
 - `bun run build` passes. `bun run build:check-size` finds no measured file past its limit, and the largest start is pipelined, WebGL2 at 223,054 of 262,144 bytes after Brotli.
-- `bun run bench:gpu-check` passes on the Mac's GPU. The GPU time per frame is the same at Medium and High for both scenes; the branch's trailer commit holds the full line.
+- `bun run bench:gpu-check` passes on a Mac's GPU. The GPU time per frame is the same at Medium and High for both scenes; the branch's trailer commit holds the full line.
 - CI runs the browser and picture tests on both GPU paths, so every first frame and held picture is compared with its reference.
 - A first visit on a phone is still to be measured with the device runner. No phone was attached for this work.

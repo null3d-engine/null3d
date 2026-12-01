@@ -43,9 +43,9 @@ The offline reload in each browser. The fresh project's production build has the
 
 | Browser | First visit | Offline reload | Run |
 | --- | --- | --- | --- |
-| Chrome 155 (Playwright, the Mac's GPU) | Threaded, isolated; the cache holds exactly the page, the start and the sprites | Threaded, isolated; no failed request but the worker's own check of the list | `bun run test:packages` |
-| Safari 26.6.2, the owner's Mac | Threaded, isolated; 59 files cached | Threaded, isolated, under the worker's control | offline-check-1791390521124 |
-| Firefox 157, the owner's Mac | Threaded, isolated; 59 files cached | Threaded, isolated, under the worker's control; only the browser's own `favicon.ico` request failed | offline-check-1791390669975 |
+| Chrome 155 (Playwright, a Mac's GPU) | Threaded, isolated; the cache holds exactly the page, the start and the sprites | Threaded, isolated; no failed request but the worker's own check of the list | `bun run test:packages` |
+| Safari 26.6.2, a Mac | Threaded, isolated; 59 files cached | Threaded, isolated, under the worker's control | offline-check-1791390521124 |
+| Firefox 157, a Mac | Threaded, isolated; 59 files cached | Threaded, isolated, under the worker's control; only the browser's own `favicon.ico` request failed | offline-check-1791390669975 |
 
 How the browser runs were made: a script served the build with the isolation headers. It added a reporting script to the page, which posted to a second port. The page reported its first start once the cache held the page. The script then stopped the server, and the page reloaded itself and reported again. Last, the page removed its worker and caches and closed its window. Safari and Firefox ran at 95aa3f907.
 

@@ -4,7 +4,7 @@ Branch `research/island-phones`, from `perf/beat-meshlets` at `0df1bf2e2`. Date:
 
 This study asks why the Island's town view is slow on phones, and what would make it run well
 there. It uses the cloud phones' records from the terrain-batching runs, and new measurements on
-this Mac with a phone's drawing size forced. It changes no engine default and nothing in the
+a Mac with a phone's drawing size forced. It changes no engine default and nothing in the
 Island's look. Every change below that alters what a phone shows needs the owner's ruling.
 
 ## Summary
@@ -19,22 +19,22 @@ Island's look. Every change below that alters what a phone shows needs the owner
 - Triangles are not the main cost. About 80% of the frame's triangles at Medium (2.65 M of
   3.26 M) go into the shadow maps, and the S25 draws all its shadow maps in 3.5 ms. The cost is in
   shading the main view's pixels.
-- On this Mac, with the phone's drawing size forced, the largest parts of the frame are the far
+- On a Mac, with the phone's drawing size forced, the largest parts of the frame are the far
   tree cards (21% to 49%), the shadows (25% to 54%) and the near tree meshes (10% to 44%). The
   town, the ground, the grass's reach and the water's reflection each cost little.
-- The Mac stands in fairly for the iPhone: both are Apple GPUs that draw the same way, and the
-  iPhone's GPU time was 15 to 28 times the Mac's on the same drawing. The S25 was 30 to 40 times
-  slower than the Mac, and its shadow maps took 3% of its frame where the Mac's take a third to a
+- A Mac stands in fairly for the iPhone: both are Apple GPUs that draw the same way, and the
+  iPhone's GPU time was 15 to 28 times a Mac's on the same drawing. The S25 was 30 to 40 times
+  slower than a Mac, and its shadow maps took 3% of its frame where a Mac's take a third to a
   half. So a cost specific to its GPU (an Adreno 830) is likely in the main pass. Only a run on the
   phone can name it, and the new `island-phones` device plan does that.
-- The engine's own fallback is not enough. Scaled from the Mac by those ratios, a visitor's S25 at
+- The engine's own fallback is not enough. Scaled from a Mac by those ratios, a visitor's S25 at
   Low would take about 50 to 80 ms a frame at its own pixel ratio, and about 40 to 50 ms at the
   lowest render scale that the governor reaches. The iPhone 17 would take about 25 to 55 ms, and
   20 to 36 ms at that scale. These are estimates, not measurements, and the phone plan measures
   them. The scene itself has to get lighter on phones.
 - The best levers, by gain per effort: a shorter shadow reach on phones (16% at Low, 43% at
   Medium for 150 m), cards drawn from one atlas view (6% and 24%), no shadow-casting cards (5% and
-  27%), and a less frequent or smaller water reflection on phones (5% to 8% on the Mac, up to
+  27%), and a less frequent or smaller water reflection on phones (5% to 8% on a Mac, up to
   15 ms on the S25). Each of these changes the look, so each needs the owner's call.
 
 ## 1. What a phone draws
@@ -106,14 +106,14 @@ each pass's GPU time. Medians of each visit's four windows of 3 seconds, five vi
 
 - Apple GPUs run passes side by side, so their per-pass times overlap: on the iPhone the main
   pass, the transmission copy and the later passes each read about the whole frame. Read only the
-  iPhone's whole frame. The Mac's passes overlap in the same way.
+  iPhone's whole frame. A Mac's passes overlap in the same way.
 - Both phones were held by the GPU. Their render thread took 0.9 to 2.6 ms a frame.
 - The far cascade drew in every frame on both phones, though Medium gives it every third frame.
   The Island has moving casters (grass and shrubs in the wind, and the ground's level morph), and
   every preset redraws a far cascade that a moving caster touches. On the S25 that is about 2.4 ms;
   on the iPhone 5 to 7.6 ms, about a tenth of its frame.
 
-## 3. Measurements on this Mac
+## 3. Measurements on a Mac
 
 ### Method
 
@@ -129,12 +129,12 @@ each pass's GPU time. Medians of each visit's four windows of 3 seconds, five vi
   run the same way, applied for one window and undone after it.
 - The script `scripts/run.ts` builds the page for production, holds the quiet-window marker, waits
   for a 1-minute load under 6 before each load, and opens Chrome for Testing 156 in a window parked
-  past the screen's edge. The Mac is an M5 Max.
-- The frame cap is off (`--uncapped`). With it on, the Mac's GPU lowered its clock on these light
+  past the screen's edge. A Mac is an M5 Max.
+- The frame cap is off (`--uncapped`). With it on, a Mac's GPU lowered its clock on these light
   frames: the GPU time stayed at 4.0 to 4.9 ms whichever part was hidden, so no part's cost showed.
   That first load is kept in `results/mac-capped`, and none of its figures are used here.
 - Every load started under a load of 6 and ended at 4.4 to 7.9; the page's own threads raise it.
-  The only other session on the Mac did no browser work. Each load's figures are in its result
+  The only other session on a Mac did no browser work. Each load's figures are in its result
   file, with its load at both ends.
 - Figures differ a lot from one page load to the next: the same Medium view read 2.62 ms in one
   load and 3.54 ms in another, and one load without moment transparency spread from 3.95 to
@@ -185,18 +185,18 @@ Savings when each part is hidden, as a share of the whole frame in the same load
 ### Start-time choices
 
 Low at 576 x 1248, two loads of each, in turns: as it ships 1.95 to 2.03 ms, moment transparency
-off 1.91 to 1.95 ms, the depth prepass on 1.96 to 2.06 ms. On the Mac neither choice changes the
+off 1.91 to 1.95 ms, the depth prepass on 1.96 to 2.06 ms. On a Mac neither choice changes the
 frame. An Apple GPU removes hidden pixels itself, so the prepass is not expected to help there.
 The Adreno GPU differs, so the phone plan times both.
 
-### The Mac as a stand-in
+### A Mac as a stand-in
 
-- The iPhone 17's GPU time on the cloud view was 52 to 73 ms. The Mac's on the same drawing was
+- The iPhone 17's GPU time on the cloud view was 52 to 73 ms. A Mac's on the same drawing was
   2.6 to 3.5 ms, so the iPhone is 15 to 28 times slower. Both are Apple GPUs with the same way of
-  drawing. The Mac's shares should hold roughly for the iPhone.
-- The S25's frame was about 100 ms, 30 to 40 times the Mac. Its shadow maps took only 3% of its
-  frame, where on the Mac shadows are a third to a half. So the S25 spends its time elsewhere in
-  the main pass, and the Mac's shares do not describe it.
+  drawing. A Mac's shares should hold roughly for the iPhone.
+- The S25's frame was about 100 ms, 30 to 40 times a Mac. Its shadow maps took only 3% of its
+  frame, where on a Mac shadows are a third to a half. So the S25 spends its time elsewhere in
+  the main pass, and a Mac's shares do not describe it.
 - Likely causes on the Adreno, each untested: alpha-masked leaves and cards that turn off its
   early depth test for later draws, so hidden pixels are shaded; moment transparency's float
   targets in its tile memory; Medium's MSAA. The phone plan's part-by-part visits and its
@@ -206,7 +206,7 @@ The Adreno GPU differs, so the phone plan times both.
 
 - **The shadow reach on phones.** The Island casts shadows over 600 m on every preset, so the
   shadow maps take every house and every tree card over most of the island, and the main pass
-  filters them. A shorter reach halves the shadow cost on the Mac at Medium. The reach is the
+  filters them. A shorter reach halves the shadow cost on a Mac at Medium. The reach is the
   Island's own value; the presets do not scale it.
 - **A far cascade that redraws every frame.** The grass, the shrubs and the ground's level morph
   count as moving casters, so the far cascade never keeps its layer. On phones that costs about 3%
@@ -246,25 +246,25 @@ The Adreno GPU differs, so the phone plan times both.
 
 ## 5. Proposed changes, by gain per effort
 
-Savings are from the Mac at a visitor's Low (576 x 1248) and at the cloud runs' Medium. They
+Savings are from a Mac at a visitor's Low (576 x 1248) and at the cloud runs' Medium. They
 overlap, so they do not add. Every item changes what a phone shows, so every item needs the
 owner's call before it lands.
 
-| # | Change | Where | Effort | Saving on the Mac, Low / Medium | Owner's call |
+| # | Change | Where | Effort | Saving on a Mac, Low / Medium | Owner's call |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Shadow reach on Low of about 150 to 250 m, not 600 m | The Island's shadow reach, per preset | A few lines | 4% to 16% / 26% to 43% | Yes: far shadows end nearer, and high views lose shadows on far hills |
 | 2 | Far tree cards drawn from one atlas view on Low | The impostor add-on's preset row, or the Island | A few lines | 6% / 24% | Yes: a card's look can jump as the camera turns |
 | 3 | No shadow-casting cards past the shadow reach, or none on Low | The Island's trees | Small | 5% / 27% | Yes: the cards' shadows were added so near and far trees cast alike (D-288) |
-| 4 | Water reflection on phones at a quarter of the render size, or every 4th frame | The Island's sea | One line | 5% to 8% / 4% to 7% on the Mac; up to 15 ms on the S25 | Yes: the reflection softens, or lags (D-288's ruling) |
+| 4 | Water reflection on phones at a quarter of the render size, or every 4th frame | The Island's sea | One line | 5% to 8% / 4% to 7% on a Mac; up to 15 ms on the S25 | Yes: the reflection softens, or lags (D-288's ruling) |
 | 5 | A lower pixel ratio on phones, such as 1.25 for Low | The preset table | One line | About the share of pixels: 30% fewer pixels at 1.25 than 1.5 | Yes: an engine default |
 | 6 | Fewer or nearer far cards on Low (the far canopy reaches 6000 m) | The Island's trees | Small | Up to 32% / 40% with none | Yes: the far forest thins |
-| 7 | Moment transparency off, or the depth prepass on, for phones | The demo page, or the preset table | One line each | 0 on the Mac; unknown on the S25 | Wait for the phone plan |
+| 7 | Moment transparency off, or the depth prepass on, for phones | The demo page, or the preset table | One line each | 0 on a Mac; unknown on the S25 | Wait for the phone plan |
 | 8 | The far cascade keeps its turns on Low despite moving casters | The preset table | One line | About 3% (S25) to 10% (iPhone 17) | Yes: reverses D-16 on phones |
 
-- Items 1 to 4 together, at a visitor's Low, would save roughly 25% to 30% on the Mac, and so on
-  the iPhone. Scaled from the Mac, a visitor's iPhone 17 would then take about 18 to 40 ms a frame
+- Items 1 to 4 together, at a visitor's Low, would save roughly 25% to 30% on a Mac, and so on
+  the iPhone. Scaled from a Mac, a visitor's iPhone 17 would then take about 18 to 40 ms a frame
   at full render scale, and less where the governor lowers the scale.
-- The S25 needs its own diagnosis first. Its main pass is the cost, and the Mac does not show what
+- The S25 needs its own diagnosis first. Its main pass is the cost, and a Mac does not show what
   in it. The phone plan's part-by-part visits on the S25 decide between items 2, 3, 6 and 7.
 
 ## 6. The device plan
@@ -314,8 +314,8 @@ terrain-batching run did.
 ## Files
 
 - `pages/`: the page and its sketch.
-- `scripts/run.ts`: runs a plan of loads on the Mac. `scripts/summary.py` and `scripts/show.py`
+- `scripts/run.ts`: runs a plan of loads on a Mac. `scripts/summary.py` and `scripts/show.py`
   read the results. `scripts/make-plan.py` and `scripts/make-trials.py` write the plans.
-- `plans/`: the plans that the Mac ran.
+- `plans/`: the plans that a Mac ran.
 - `results/mac-uncapped`, `results/mac-trials`: the figures above. `results/mac-capped`: the first
   load, with the frame cap on, which the clock fault spoiled.

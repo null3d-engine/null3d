@@ -1,4 +1,4 @@
-Plans: vegetation-grass 2026-11-02. The branch is `feat/m3-v8-gpu-grass` at `70a124e6d`, from `landing/range-7` at `a344b83d7`, whose pages the dev server in `/Users/ram/dev/null3d-grass` served. BrowserStack Automate served the pages over HTTPS through BrowserStack Local, in Chrome 152.0.7977.54 on the Samsung Galaxy S24, Android 16.0.
+Plans: vegetation-grass 2026-11-02. The branch is `feat/m3-v8-gpu-grass` at `70a124e6d`, from `landing/range-7` at `a344b83d7`, whose pages the dev server in a separate copy of the repository served. BrowserStack Automate served the pages over HTTPS through BrowserStack Local, in Chrome 152.0.7977.54 on the Samsung Galaxy S24, Android 16.0.
 
 Result: 2 passed, 6 skipped, 0 failed. The device has no WebGPU path: its Samsung Xclipse 940 gives WebGL2 only, so the runner skipped the plan's four core-WebGPU pages and its two compatibility-mode pages, and the two WebGL2 pages are its rows. The display runs at 30 Hz, so both rows hold that rate and their frame time is the display's.
 

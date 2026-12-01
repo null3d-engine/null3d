@@ -35,7 +35,7 @@ readers, with the open clauses that its addendum lists. The canopy drag and the 
 it built for the vegetation add-on left the repository with that add-on
 ([D-378](D-378-vegetation-add-on-removed.md)). Task: M3-V14.
 
-Summary: On the Mac's WebGPU path the field costs 0.10 ms a frame at the Medium row and 0.73 ms at
+Summary: On a Mac's WebGPU path the field costs 0.10 ms a frame at the Medium row and 0.73 ms at
 the Ultra row, which is the volume's shape; the flat 256x256 grid that stands in until it is built
 costs 0.58. The grid's size moves the cost far less than the pressure count and the field rate do.
 WebGL2 pays a fixed cost per solver run, so its row sets the field rate. The owner accepted budgets
@@ -44,7 +44,7 @@ vegetation's own GPU time.
 
 ## Question
 
-What does the fluid wind cost a frame at each grid shape and solver setting, on the Mac, the phones
+What does the fluid wind cost a frame at each grid shape and solver setting, on a Mac, the phones
 and the tablets? What does each pass that reads the field pay? What budget does the wind take at
 each preset?
 
@@ -81,7 +81,7 @@ harness files are byte-identical to `c4504a038`'s, which no ref reaches now, and
 which a reader can reach and where the audit checked them. The readers' and the phones' figures
 come from the runs at `c4504a038`, whose harness matches this head's byte for byte. Those two runs
 were timed on that tree's engine core, not this head's, so the harness matches while the engine
-around it does not. The machine is the Mac's installed Chrome 156, on an Apple M3 Max with 36 GB of
+around it does not. The machine is a Mac's installed Chrome 156, on an Apple M3 Max with 36 GB of
 memory. The display is 60 Hz and the window is 640 by 400. The field runs began at a 1-minute load
 of 7.6 to 7.9 and ended between 3.6 and 19.7. Each side is the median GPU time of three rounds,
 alternating the order. WebGPU and compatibility mode time each pass. WebGL2 on a phone has no pass
@@ -107,7 +107,7 @@ and [the Galaxy Tab A9 Plus](../tested-devices/galaxy-tab-a9-plus-sm-x216b-chrom
 Three kinds of figure appear below, and each table says which it holds.
 
 - **Measured:** a time that the device timed itself. The real cycle, the chain steps, the drag, the
-  per-pass reader deltas and every field figure on the Mac's WebGPU and WebGL2 paths are measured
+  per-pass reader deltas and every field figure on a Mac's WebGPU and WebGL2 paths are measured
   this way.
 - **Modelled:** a preset's row, built from a measured floor and a measured step, because the solver
   on this tree fixes twenty pressure steps and sixty cycles a second. The formula is
@@ -174,7 +174,7 @@ and 0.075 nanoseconds a cell. The machine's load began at 8.0 and ended between 
 that run as other sessions worked. The per-pass figures stand on the GPU's own timestamps, and a frame-level
 figure from that run would not.
 
-### WebGL2 on the Mac
+### WebGL2 on a Mac
 
 The field's whole-frame GPU time less the same frame without it, median of three rounds. WebGL2 has
 no per-pass timer, so the figure carries the field's pass as the frame's commands show it.
@@ -199,7 +199,7 @@ The drag is one more read in a step's six. On WebGL2 it adds 0.118 ms to flat 64
 64x64 answered after 62.910 ms, 4 frames late, in that run.
 
 Low's row is a cycle of ten runs at 15 cycles a second. That cycle is eight pressure steps, the
-advection and the projection. The rate is 2.5 runs a frame. At the Mac's 0.17 ms a run that is about
+advection and the projection. The rate is 2.5 runs a frame. At a Mac's 0.17 ms a run that is about
 0.43 ms. At 30 cycles a second it is 0.85 ms. Medium's eighteen-run cycle is 0.77 ms a frame at 15
 cycles a second and 1.53 ms at 30. So Medium takes 15 cycles a second on this path, inside its
 1.2 ms ceiling.
@@ -402,7 +402,7 @@ So this section does not measure their passes or the reflections.
 
 The pose method is measured on its own branch, not here. M3-V10's record covers the spring tree
 sweep. It gives the frame and the vertex view with per-vertex wind and with branch poses. The two
-methods ran in turns at each preset and path on the Mac, the iPad Pro 13 and the Galaxy S25, with
+methods ran in turns at each preset and path on a Mac, the iPad Pro 13 and the Galaxy S25, with
 the spring's figures and the pose pictures. This task does not repeat them.
 
 ## Look
@@ -453,7 +453,7 @@ case as its test.
   bound is looser than the 0.5 ms planning ceiling, because 22 runs a frame may cost as much as the
   display's interval. Low's 2.5 runs a frame is therefore bounded by a fraction of that interval,
   not by 0.5 ms. The iPhone's busiest thread rises 2.77 ms for the 22 runs, which puts Low's rate
-  near 0.3 ms of CPU there. On the Mac's WebGL2 the row costs about 0.43 ms at 0.17 ms a run, inside
+  near 0.3 ms of CPU there. On a Mac's WebGL2 the row costs about 0.43 ms at 0.17 ms a run, inside
   the ceiling. So the formula field stays the safe row, and it is also the fallback for a device
   without a float target. The owner has judged the smallest-tier look, having said that he can tell Low
   from Medium and that he finds little difference between Medium and High, so the tier he cannot tell
@@ -481,7 +481,7 @@ case as its test.
 - The flag and the water surface read the field through one texture. Their vertex read is not
   measured, and no task owns that measurement, though the plan asks this task to time it. The water
   material uses three of six texture slots, so three are free for a flag or a ripple.
-- The device rows are measured on this Mac's Apple M3 Max, the iPhone 17, the Galaxy S24, the iPad
+- The device rows are measured on a Mac's Apple M3 Max, the iPhone 17, the Galaxy S24, the iPad
   Pro 13, the Galaxy S25 and the Galaxy Tab A9 Plus. The owner dropped the M5 Max row this task
   once named: no M5 Max ran the plan, and the M3 Max rows are the ones the task is judged on.
   <!-- outside date --> The solver on this tree fixes 20 pressure
@@ -550,10 +550,10 @@ the figure and the budget, not for the governor's input.
   moves the interval and the pressure count, and that the budget's floor holds. They show too that a
   preset change that changes the grid makes a pass of the new size.
 - The stress page drives the governor down and back up with a load of cards that read the field. It
-  ran on this Mac at 2,097,152 cards. It ran on the cloud iPad Pro 13 and Galaxy S25 at 500,000.
+  ran on a Mac at 2,097,152 cards. It ran on the cloud iPad Pro 13 and Galaxy S25 at 500,000.
   Every preset with a field stepped at least one step on every device, and every one came back.
-  The records sit in the tested-devices folder for this Mac, the iPad and the S25.
-- The load is the figure that makes the page work. At 400,000 cards the Mac stayed at its display's
+  The records sit in the tested-devices folder for a Mac, the iPad and the S25.
+- The load is the figure that makes the page work. At 400,000 cards a Mac stayed at its display's
   60 Hz. At 250,000 the S25 stayed inside its 33.3 ms frame in one run and stepped in another. A
   load that leaves the frame inside its budget gives the governor nothing to act on. The page
   therefore reads the heavy phase's frame and reports whether the load was over the budget before
@@ -569,7 +569,7 @@ the figure and the budget, not for the governor's input.
   owner's three options for that ceiling therefore stand. This task neither changes nor settles
   them.
 - The field's picture tests hold their old references. `wind-cards`, `wind-page`,
-  `wind-cards-later` and the four vegetation wind tests pass. That is 21 tests on the Mac's GPU and
+  `wind-cards-later` and the four vegetation wind tests pass. That is 21 tests on a Mac's GPU and
   21 on the software GPU. The change therefore moves no picture past its limit, and no reference is
   redrawn.
 - The GPU check over the branch's own commits reads S4 and S6 at Medium and High as the same, each
@@ -673,7 +673,7 @@ run, because the session ended after the first page.
 ### The WebGL2 cost that the Creek rows carried
 
 The Creek rows above miss their WebGL2 ceilings by nine to ten times, far beyond what the field's
-own pass explains. A bisect found the cause on the development machine, between a milestone head
+own pass explains. A bisect found the cause on a computer with a GPU of its own, between a milestone head
 and the branch, at Creek's Low preset and the WebGL2 path, three seconds after a warm-up. The head
 is `fcafb9cd7`, eighteen commits before `f800cc662`, the merge the branch was cut from; the wind
 preset work between the two does not touch Creek.
@@ -756,7 +756,7 @@ so that miss is the scene's on that device. Creek Medium draws no frame on eithe
 ### The pictures this branch owes
 
 The task asks that every picture the change moves is redrawn in both reference sets. The manifest
-was then run on the Mac's GPU at the branch's head `582706315`, and it measured which pictures move
+was then run on a Mac's GPU at the branch's head `582706315`, and it measured which pictures move
 ([the run](../tested-devices/macbook-pro-m3-max-chrome/20261101-1803-creek-images.md)). Four Creek
 tests move on every path, against the 0.1 per cent limit:
 
@@ -778,7 +778,7 @@ picture's frame, so it re-runs after the references are drawn. `creek-lod` also 
 M3-V11 removed it with the model files that it measured, so nothing re-runs there.
 
 Those four are owed a drawing in each set. The machine's milestone gate bars browser image runs, so
-the Mac's drawings wait for it to lift, and `bun run images:review --accept` then makes them
+a Mac's drawings wait for it to lift, and `bun run images:review --accept` then makes them
 references. The software set comes only from CI's drawing: a full run on the branch saves the
 images, and `bun run images:review --ci <run> --accept <name>` accepts them, as
 [the image tests guide](../../.dev/image-tests.md#references) says.

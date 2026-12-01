@@ -6,7 +6,7 @@ Summary: An object under a hidden object, dynamic or static, is left alone by th
 
 ## Question
 
-Without a skip, the engine recomputes and uploads every dynamic object in every frame, shown or not. A Factory comparison page shows the cost. With room for 200,000 arm parts and all but 2,000 hidden, the hidden moving parts take about 5.5 ms per frame on the Mac. How should the engine treat objects that a hidden ancestor hides?
+Without a skip, the engine recomputes and uploads every dynamic object in every frame, shown or not. A Factory comparison page shows the cost. With room for 200,000 arm parts and all but 2,000 hidden, the hidden moving parts take about 5.5 ms per frame on a Mac. How should the engine treat objects that a hidden ancestor hides?
 
 ## Rule
 

@@ -2,7 +2,7 @@
 
 Status: decided. Built: the screens example add-on, its LCD material and the demos that use it.
 Owed: the measured cost of the LCD look. A timing run waited the whole ten-minute quiet limit while
-other jobs held the Mac at a load of 37 to 57, so no figure is recorded yet. Task: M3-B3.
+other jobs held the computer at a load of 37 to 57, so no figure is recorded yet. Task: M3-B3.
 
 Summary: An example add-on draws a display on an `OffscreenCanvas` as one canvas-backed texture with
 its own refresh rate, changed-rectangle uploads and a click mapped back to the canvas. Its LCD

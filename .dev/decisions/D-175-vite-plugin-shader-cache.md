@@ -14,7 +14,7 @@ A build after a change to the WGSL, to a variant spec or to the compiler must co
 
 ## Data
 
-The project is `target/shader-bench`, a page that imports two `.wgsl` files. It holds four custom materials and two post effects in tagged literals. A custom material builds into every variant of the engine's standard material, so those are the expensive compiles. Each figure is the wall time of `bunx vite build` in that folder, three runs each. The Mac's `sysctl -n vm.loadavg` reported 12.4 to 12.7 during the runs, from other helpers' builds.
+The project is `target/shader-bench`, a page that imports two `.wgsl` files. It holds four custom materials and two post effects in tagged literals. A custom material builds into every variant of the engine's standard material, so those are the expensive compiles. Each figure is the wall time of `bunx vite build` in that folder, three runs each. A Mac's `sysctl -n vm.loadavg` reported 12.4 to 12.7 during the runs, from other helpers' builds.
 
 | Measure | Cold cache | Warm cache | Cache off |
 | --- | --- | --- | --- |

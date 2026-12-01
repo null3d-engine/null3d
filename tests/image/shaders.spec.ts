@@ -80,7 +80,7 @@ for (let part = 1; part <= PARTS; part++)
 		// which Chrome on a real GPU always has.
 		if (result.multiDraw) expect(result.skipped).toEqual([]);
 		if (realGpu) {
-			// Chrome on the Mac's GPU offers 16-bit floats, so it compiles the half precision modules too.
+			// Chrome on a Mac's GPU offers 16-bit floats, so it compiles the half precision modules too.
 			expect(result.wgslSkipped).toBe(0);
 			expect(result.multiDraw).toBe(true);
 			expect(result.renderer.toLowerCase()).not.toContain('swiftshader');

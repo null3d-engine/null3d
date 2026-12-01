@@ -3,7 +3,7 @@
 // tier, the null3d page must match the three.js page by three.js's own image rule, or at least as
 // closely as three.js's two renderers match each other on the same frame. A scene with a limit of
 // its own, such as the shadows, passes under that limit instead. It opens the pages in the browser
-// tests' environment through Playwright: Chrome on the Mac's GPU, or SwiftShader with CI=1. It
+// tests' environment through Playwright: Chrome on a Mac's GPU, or SwiftShader with CI=1. It
 // compares the two frames, and saves them side by side with a diff image under
 // test-results/parity/. It prints one line per scene and comparison, and exits with 1 when any
 // comparison fails. From the repository root:

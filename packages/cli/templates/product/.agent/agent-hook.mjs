@@ -345,8 +345,8 @@ async function main() {
 /**
  * True when an agent runs this file, rather than a test or another module importing it.
  *
- * The paths go through their real names, because a project under a symbolic link, such as the
- * Mac's temporary folder, otherwise reads as a different file.
+ * The paths go through their real names, because a project under a symbolic link, such as one
+ * in macOS's temporary folder, otherwise reads as a different file.
  */
 function isEntryPoint() {
 	try {

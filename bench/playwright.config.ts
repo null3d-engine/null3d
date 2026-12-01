@@ -30,7 +30,7 @@ export default defineConfig({
 			env: { NULL3D_HTTPS: '0' },
 			reuseExistingServer: false,
 			// The first build on a machine builds S6's city files and optimizes them, which takes
-			// about four minutes on the owner's Mac; later builds take them from the caches.
+			// about four minutes on a Mac; later builds take them from the caches.
 			timeout: 600_000,
 		},
 	],

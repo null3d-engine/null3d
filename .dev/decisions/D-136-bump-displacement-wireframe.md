@@ -119,7 +119,7 @@ Option A for each part. A page pays nothing for a feature it does not use: no sh
 
 The relief-cost page (`tests/pages/relief-cost.ts`) draws a hillside from the relief demo's height maps: displaced terrain, 40 displaced boulders, brick walls with parallax, bump-mapped cap stones and a wireframe frame, under the sun's shadows. It times one feature off and on in turns: displacement (the terrain and boulders draw their materials without the map), parallax (the quality setting), bump maps (the cap stones without the map) or wireframe (the frame's triangles instead of its edges). `NULL3D_RELIEF_COST=1 bun run test:browser -- relief-cost.spec.ts` runs it on each GPU path and preset.
 
-GPU time per frame that each feature adds, in ms: the median with the feature on less the median with it off, at 1600 x 900. MacBook Pro (Apple M5 Max), Chrome through Playwright on the Mac's GPU, one run of each pair with the Mac to itself, at loads of 2.8 to 7.3:
+GPU time per frame that each feature adds, in ms: the median with the feature on less the median with it off, at 1600 x 900. MacBook Pro (Apple M5 Max), Chrome through Playwright on a Mac's GPU, one run of each pair with a Mac to itself, at loads of 2.8 to 7.3:
 
 | Feature | Path | Low | Medium | High | Ultra |
 | --- | --- | --- | --- | --- | --- |
@@ -136,7 +136,7 @@ GPU time per frame that each feature adds, in ms: the median with the feature on
 - The GPU timer's medians fall on steps of about 0.07 ms, so the parallax and bump figures say only that their cost on this view is below a step or two. The walls with parallax and the cap stones with bump maps fill a small part of the screen. Parallax is off on Low by its quality setting.
 - CPU time per frame did not change by more than 0.02 ms for any feature.
 - WebGL2's timer gave no usable figures: the same scene with the feature off measured from 2.45 to 6.02 ms between runs, and its differences ran from -1.09 to +1.35 ms with no pattern.
-- The page's frame interval read 16.67 ms throughout, because headless Chrome on the Mac reports a 60 Hz display. It is not a frame rate.
+- The page's frame interval read 16.67 ms throughout, because headless Chrome on a Mac reports a 60 Hz display. It is not a frame rate.
 
 ## Consequences
 

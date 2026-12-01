@@ -28,7 +28,7 @@ The scene is 480 x 270, drawn without MSAA or FXAA, with a 128 x 128 noise map r
 | Change from the first still frame to the settled one, in levels | | 1.87 | WebGL2 |
 | Two runs of frames 60 and 70, held camera | | byte-identical | both |
 
-The runs were headless in Chrome for Testing on this checkout, with the pinned preset High, on the Mac's GPU. The figures are behaviour measures, not timings, so a busy machine changes no row. The test prints each figure to its run's log.
+The runs were headless in Chrome for Testing on this checkout, with the pinned preset High, on a Mac's GPU. The figures are behaviour measures, not timings, so a busy machine changes no row. The test prints each figure to its run's log.
 
 D-206 holds the resolve's quality against a 64-sample reference and its cost, and those figures stand. The resolve stays softer than the presets' MSAA at rest.
 

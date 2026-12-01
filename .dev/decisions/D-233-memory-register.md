@@ -31,7 +31,7 @@ The areas cover the tables that D-130's study named, plus the animation table, w
 | `draw lists` | The recorded draw lists and the still-camera snapshots |
 | `animation` | Skeletons, clips, animated instances and their joint matrices |
 
-Battle on the Mac, Chrome, WebGPU, the High preset, every effect on. Each run measured at a fixed count with `tests/pages/compare.html?compare=battle&engine=null3d&gpu=webgpu&measure=<count>&seconds=12&warmup=2`, the overlay's card opened, and each row's exact bytes read from its tooltip:
+Battle on a Mac, Chrome, WebGPU, the High preset, every effect on. Each run measured at a fixed count with `tests/pages/compare.html?compare=battle&engine=null3d&gpu=webgpu&measure=<count>&seconds=12&warmup=2`, the overlay's card opened, and each row's exact bytes read from its tooltip:
 
 | Row | 1,500 units, 4,604 objects | 3,000 units, 9,182 objects | Bytes per object added | D-130's figure |
 | --- | --- | --- | --- | --- |

@@ -288,7 +288,7 @@ export class GpuTimer {
 		// A frame with no timed pass goes unrecorded.
 		if (first >= timedEnd && !laterTimed) return;
 		// A start mark that a browser left unwritten, or that ends after the first pass begins, as
-		// Firefox's passes on the Mac can, leaves the frame starting at its first timed pass, with its
+		// Firefox's passes on a Mac can, leaves the frame starting at its first timed pass, with its
 		// copies untimed.
 		const markBegin = times[0] as number;
 		const markEnd = times[1] as number;

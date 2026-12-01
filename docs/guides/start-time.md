@@ -296,7 +296,7 @@ The demos built these pipelines for their first frame, on a first visit:
 | iPhone 17 | 2.4 s | 11.8 s | 13.1 s | 16.5 s |
 | MacBook Pro | 0.1 s | 0.2 s | 0.3 s | 0.7 s |
 
-The phones built 16 to 17, 53 to 55, 61 to 63 and 45 to 46 pipelines for the four demos. The MacBook Pro built 31, 73, 84 and 73 at its higher preset, in a fraction of the time.
+The phones built 16 to 17, 53 to 55, 61 to 63 and 45 to 46 pipelines for the four demos. A MacBook Pro built 31, 73, 84 and 73 at its higher preset, in a fraction of the time.
 
 On a repeat visit, Safari reused its compiled shaders, and the iPhone 17 built each demo's pipelines in 0.2 seconds or less. In Chrome on Android, the small demo built its pipelines 4 to 5 times faster, and the larger demos built theirs no faster.
 

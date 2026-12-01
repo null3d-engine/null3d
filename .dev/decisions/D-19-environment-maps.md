@@ -34,7 +34,7 @@ Last: how does the built-in room reach a page? As a file in the engine's package
 
 ## Data
 
-All figures read 4,096 directions on a Fibonacci spiral. The tool's file is sampled on the CPU, as a shader samples a cube map. three.js 0.186.1's PMREM is sampled with its own `textureCubeUV`, in Chrome on the Mac's GPU. Each value is tone mapped with Reinhard's operator, at an exposure that puts the environment's average light at a third of white. The figures are steps of 1/255: the mean step, and the step that 99% of the values stay within (p99). Tone mapping first makes a sun count as much as it shows on screen. Raw light values gave errors of over 2,000% at roughness 0. They all came from a few sun texels, which one side spread over a texel four times as large.
+All figures read 4,096 directions on a Fibonacci spiral. The tool's file is sampled on the CPU, as a shader samples a cube map. three.js 0.186.1's PMREM is sampled with its own `textureCubeUV`, in Chrome on a Mac's GPU. Each value is tone mapped with Reinhard's operator, at an exposure that puts the environment's average light at a third of white. The figures are steps of 1/255: the mean step, and the step that 99% of the values stay within (p99). Tone mapping first makes a sun count as much as it shows on screen. Raw light values gave errors of over 2,000% at roughness 0. They all came from a few sun texels, which one side spread over a texel four times as large.
 
 The files are Poly Haven's Venice Sunset (a low sun, peak light 8,320) and Potsdamer Platz (an overcast street, peak 12.8). Both are 2048 x 1024 Radiance files.
 
@@ -63,7 +63,7 @@ Each level filters the environment with the GGX distribution, view along the nor
 | 512 | 0.16 / 13.3, 0.18 / 5.4, 0.13 / 4.0, 0.08 / 2.0, 0.00 / 0.0 |
 | 1024 | 0.10 / 10.7, 0.09 / 3.8, 0.06 / 2.3, 0.00 / 0.0, 0.00 / 0.0 |
 
-The largest steps lie at the sun's edge. With the same 512 directions at every level, level 5 lay 1.17 steps from the reference on average, so the doubling matters. A 2048 x 1024 file took 4.7 s of CPU time at the defaults on the Mac (Apple M5 Max), in one thread.
+The largest steps lie at the sun's edge. With the same 512 directions at every level, level 5 lay 1.17 steps from the reference on average, so the doubling matters. A 2048 x 1024 file took 4.7 s of CPU time at the defaults on a Mac (Apple M5 Max), in one thread.
 
 ### Parity with three.js's PMREM
 
@@ -89,7 +89,7 @@ How the data was produced: `NULL3D_ENV_PARITY_FIT=1 NULL3D_PORT=<port> bun run -
 
 ### The lookup in lit scenes
 
-Two lookups were built and drawn against three.js's `scene.environment`, through `PMREMGenerator`, on the standard material's grid of 15 spheres (`tests/pages/sketches/standard-sketch.ts?scene=grid&env=...`, `bench/pages/threejs/environment.ts`). One reads each material's own roughness from the levels. The other reads the GGX roughness of the table above, `THREE_PMREM_ROUGHNESS`, blended between its steps. The scenes light the grid with the environment alone, with no tone mapping, on the Mac's GPU in Chrome. The figures are steps of 1/255 between the two engines' pixels, mean / p99, over the pixels that either image covers with a sphere. "Rule" is the share of pixels that three.js's image rule counts as different. It allows under 0.1%, or under the share by which three.js's own two renderers differ.
+Two lookups were built and drawn against three.js's `scene.environment`, through `PMREMGenerator`, on the standard material's grid of 15 spheres (`tests/pages/sketches/standard-sketch.ts?scene=grid&env=...`, `bench/pages/threejs/environment.ts`). One reads each material's own roughness from the levels. The other reads the GGX roughness of the table above, `THREE_PMREM_ROUGHNESS`, blended between its steps. The scenes light the grid with the environment alone, with no tone mapping, on a Mac's GPU in Chrome. The figures are steps of 1/255 between the two engines' pixels, mean / p99, over the pixels that either image covers with a sphere. "Rule" is the share of pixels that three.js's image rule counts as different. It allows under 0.1%, or under the share by which three.js's own two renderers differ.
 
 | Scene and tier | Own roughness | Table | Rule, own / table | three.js's renderers differ by |
 | --- | --- | --- | --- | --- |
@@ -138,7 +138,7 @@ No GPU path draws into `rgb9e5ufloat`. So each draw packs its texels into the fo
 
 The table compares each texel with the tool's map of the room, tone mapped as above. It gives mean / p99 steps of 1/255, then the total light of each level over the tool's:
 
-| Level (roughness) | Chrome on the Mac's GPU, every tier | SwiftShader, every tier |
+| Level (roughness) | Chrome on a Mac's GPU, every tier | SwiftShader, every tier |
 | --- | --- | --- |
 | 0 (0) | 0.003 / 0.12, 1.0000 | 0.002 / 0.11, 1.0000 |
 | 1 (0.11) | 0.015 / 0.15, 1.0004 | 0.014 / 0.15, 1.0003 |
@@ -153,7 +153,7 @@ The GPU makes the whole room in one submit, at load (D-66, M2-E9). `assets.built
 
 The generator builds its pipelines in the background, after its code loads and before it counts as arrived. So no frame waits for a compile. With an empty shader cache, a compile in the map's own frame takes 382 ms on WebGPU and 195 to 394 ms on WebGL2. A new GPU device builds them at its first map.
 
-The whole map in one go, from the call until the GPU had finished it, in Chrome. The Mac's figures come from `tests/image/environment-generator.spec.ts` with `NULL3D_ENV_RUNS=4`, three rounds. The Mac's load average was 23 to 37. The phones' come from prototype L1's second cloud run, `load=1`, on a first page with no shader cache. It has the same steps and shaders, and draws one texel with each pipeline first. On the phones, WebGPU's figure is the GPU's own time.
+The whole map in one go, from the call until the GPU had finished it, in Chrome. A Mac's figures come from `tests/image/environment-generator.spec.ts` with `NULL3D_ENV_RUNS=4`, three rounds. A Mac's load average was 23 to 37. The phones' come from prototype L1's second cloud run, `load=1`, on a first page with no shader cache. It has the same steps and shaders, and draws one texel with each pipeline first. On the phones, WebGPU's figure is the GPU's own time.
 
 | Device, path | Pipelines, in the background | The first map, at load | Later maps |
 | --- | --- | --- | --- |
@@ -163,11 +163,11 @@ The whole map in one go, from the call until the GPU had finished it, in Chrome.
 | Galaxy S25, Pixel 9, 10 and 11, WebGPU | 92.7 to 128.7 ms | 47.8 to 99.7 ms | 16.6 to 95.0 ms |
 | The same phones, WebGL2 | 100.3 to 225.5 ms | 57.7 to 107.3 ms | 42.8 to 111.6 ms |
 
-The thread that draws spends under 1 ms of its own time in the call on the Mac; the rest is the GPU's. The WebGL2 generator waits for the GPU after each step's pack, because Firefox fills the pack buffer late ([implementation notes](../implementation-notes.md#browser-faults)). The thread that draws then waits in the call for most of the map. In Firefox on the Mac, it waits 15.4 ms of the 20.8 ms map. The table's WebGL2 times leave that wait out. Prototype L1 draws one texel with each pipeline first, and the engine does not. On the Mac its first map on WebGL2 showed no wait for the driver, since the pipelines build in the background first. SwiftShader on the Mac took 0.8 to 0.9 s for the whole room.
+The thread that draws spends under 1 ms of its own time in the call on a Mac; the rest is the GPU's. The WebGL2 generator waits for the GPU after each step's pack, because Firefox fills the pack buffer late ([implementation notes](../implementation-notes.md#browser-faults)). The thread that draws then waits in the call for most of the map. In Firefox on a Mac, it waits 15.4 ms of the 20.8 ms map. The table's WebGL2 times leave that wait out. Prototype L1 draws one texel with each pipeline first, and the engine does not. On a Mac its first map on WebGL2 showed no wait for the driver, since the pipelines build in the background first. SwiftShader on a Mac took 0.8 to 0.9 s for the whole room.
 
-Each ray of the trace finds its nearest surface first and shades only that one, and the boxes' turns are constants. A trace that shades every surface a ray meets takes 570 ms of the room's 1.5 s on SwiftShader, by WebGL2's timer queries. It also works out each box's sine and cosine for each ray. The nearest-surface trace takes 75 ms there, and 5 ms against 9 ms on the Mac's GPU. It makes the same map: level 0 lies 0.002 / 0.09 steps from the tool's.
+Each ray of the trace finds its nearest surface first and shades only that one, and the boxes' turns are constants. A trace that shades every surface a ray meets takes 570 ms of the room's 1.5 s on SwiftShader, by WebGL2's timer queries. It also works out each box's sine and cosine for each ray. The nearest-surface trace takes 75 ms there, and 5 ms against 9 ms on a Mac's GPU. It makes the same map: level 0 lies 0.002 / 0.09 steps from the tool's.
 
-The image tests hold their frame, so each of their runs makes the whole room in one frame. CI's runners share a few cores among the tests that run side by side, so a software GPU there takes many seconds for the room. The Mac's SwiftShader runs the room's image test on three tiers side by side. Each tier takes 23 to 25 s for its five thread modes, against 45 to 52 s with the trace that shades every surface. So each run of the room's image test may take 60 s, not the usual 30. The time is the software GPU's alone: the Mac's GPU makes the room in 17 ms.
+The image tests hold their frame, so each of their runs makes the whole room in one frame. CI's runners share a few cores among the tests that run side by side, so a software GPU there takes many seconds for the room. A Mac's SwiftShader runs the room's image test on three tiers side by side. Each tier takes 23 to 25 s for its five thread modes, against 45 to 52 s with the trace that shades every surface. So each run of the room's image test may take 60 s, not the usual 30. The time is the software GPU's alone: a Mac's GPU makes the room in 17 ms.
 
 Cheaper work was measured against a map made with 8 x 8 rays per texel, a finer blur and 4,096 directions at level 1. The engine's map lay 0.32 / 2.5 steps from it at its worst roughness, and the options below lay further:
 
@@ -245,7 +245,7 @@ The Radiance reader follows the tool's: flat rows, or Radiance's run-length rows
 Options rejected for the readers:
 
 - The tool's own readers, built to WebAssembly for the engine. The same bytes would come out on every machine. But the `exr` crate is most of the tool's 115 KB after Brotli, against 5.8 KB for the TypeScript readers.
-- Reading on the sketch's thread. A 2K file takes about 100 ms on the Mac, and several times that on a phone. That would hold the sketch's frames, and in the modes without a sketch worker, the page.
+- Reading on the sketch's thread. A 2K file takes about 100 ms on a Mac, and several times that on a phone. That would hold the sketch's frames, and in the modes without a sketch worker, the page.
 - Reading on the thread that draws. That thread must keep drawing frames.
 
 #### Memory
@@ -254,7 +254,7 @@ The panorama on the GPU is at most 2,048 texels wide, 8 MB as shared-exponent te
 
 #### Results
 
-The test `tests/image/environment-generator.spec.ts` makes each file's map with the engine's readers and generator on every GPU path. It compares each level with the tool's map of the same file, tone mapped as above. The figures are steps of 1/255 as mean / p99, and the total light over the tool's. Chrome on the Mac's GPU:
+The test `tests/image/environment-generator.spec.ts` makes each file's map with the engine's readers and generator on every GPU path. It compares each level with the tool's map of the same file, tone mapped as above. The figures are steps of 1/255 as mean / p99, and the total light over the tool's. Chrome on a Mac's GPU:
 
 | File | Level 0 | Level 1 | Level 5 | Total light, levels 0 to 5 | Diffuse light, largest difference |
 | --- | --- | --- | --- | --- | --- |
@@ -266,11 +266,11 @@ The three paths gave the same figures. Each level stays within the room's tolera
 
 The sunset from its Radiance file draws the sphere grid as its tool map does. Its image test, `environment-venice-hdr`, borrows the references of `environment-venice`. On all three tiers they lie at most 2 steps of 255 apart per pixel, with no pixel past the image rule. Against three.js's `HDRLoader` and `PMREMGenerator`, 0.000% of pixels differ on WebGPU and WebGL2, and 0.044% in compatibility mode. The studio's OpenEXR file passes three.js's image rule against `EXRLoader` on WebGPU (0.086%) and WebGL2 (0.093%). In compatibility mode 0.498% differ, past three.js's own 0.350% between its renderers. The differences lie on the spheres' bright edges, where that mode's 8-bit MSAA path differs, as above. The studio's map matches the tool's on every path, so the parity list keeps only the sunset.
 
-The times come from Chrome on the Mac (Apple M5 Max), at a load of 15 to 26. The readers took 94 to 125 ms per file on the page's main thread. The worker runs the same code. The map took 19 to 21 ms from the call until the GPU had finished, as the room's does. On WebGL2 it took 16 to 17 ms by timer queries. The `panorama` step replaces the trace and the blur, and the filter costs most.
+The times come from Chrome on a Mac (Apple M5 Max), at a load of 15 to 26. The readers took 94 to 125 ms per file on the page's main thread. The worker runs the same code. The map took 19 to 21 ms from the call until the GPU had finished, as the room's does. On WebGL2 it took 16 to 17 ms by timer queries. The `panorama` step replaces the trace and the blur, and the filter costs most.
 
 `loadEnvironment` asks for the generator's code and shaders at the call, when the address ends in `.hdr` or `.exr`. Otherwise it asks once the file's first bytes show an HDR file. It starts the reader's worker then too. The sketch sends a reserved name among the shader features to preload. The thread that draws then loads the code and builds the pipelines, before any generator arrives. So the download and the reading overlap the generator's setup. Without the preload, the code loads only when the first generator reaches the thread that draws. That comes after the download and the reading, so the two waits add up.
 
-On cloud devices, the device runner's `environment-load` plan asks for each environment during play (BrowserStack Automate). The figures are milliseconds from the request until the first captured frame that used the environment. The HDR files came through the cloud's tunnel from the Mac, so their times include a download of 5.7 MB (`.hdr`) or 1.3 MB (`.exr`). The runs `20261005-145731` to `20261005-151647`, each ending in `-environment-load`, took turns between a build without the preload and one with it. Every run passed, and in every frame that used an environment, the sphere showed its light. In each pair, one run was slowed by a stall of 10 to 14 s in the cloud's tunnel. So the table takes the faster run of each pair. A stall only adds time. Milliseconds to the first lit frame, without the preload and with it:
+On cloud devices, the device runner's `environment-load` plan asks for each environment during play (BrowserStack Automate). The figures are milliseconds from the request until the first captured frame that used the environment. The HDR files came through the cloud's tunnel from a Mac, so their times include a download of 5.7 MB (`.hdr`) or 1.3 MB (`.exr`). The runs `20261005-145731` to `20261005-151647`, each ending in `-environment-load`, took turns between a build without the preload and one with it. Every run passed, and in every frame that used an environment, the sphere showed its light. In each pair, one run was slowed by a stall of 10 to 14 s in the cloud's tunnel. So the table takes the faster run of each pair. A stall only adds time. Milliseconds to the first lit frame, without the preload and with it:
 
 | Device, path | `.hdr` | `.exr` | Room |
 | --- | --- | --- | --- |
@@ -289,7 +289,7 @@ Two parts make each figure. Runs `20261005-134447-environment-load` and `2026100
 
 The task's done-when line asks only that an HDR file lights a scene on all three tiers, and sets no time. Its note took prototype L1's rule: under 200 ms in all on the slowest cloud phone. Option A ([D-66](D-66-step-sizes.md)) makes the map in one submit, so the rule's 200 ms is the map's own cost. Here, the part after the environment resolved holds the map, its frame and the capture. It stayed under 200 ms on every device and path: at most 150 ms for the room and 173 ms for a file. The first second or more is the download and the background setup, during which frames keep their pace. So the room's 1 s on phones passes the rule.
 
-On the Mac (Apple M5 Max, Chrome on its GPU), the room light test ran 3 times with each build. The load was 3.4 to 4.0. All 27 tests passed in each round. The table gives median milliseconds to the environment resolving, then to the first lit frame, without the preload and with it:
+On a Mac (Apple M5 Max, Chrome on its GPU), the room light test ran 3 times with each build. The load was 3.4 to 4.0. All 27 tests passed in each round. The table gives median milliseconds to the environment resolving, then to the first lit frame, without the preload and with it:
 
 | File, path | Without the preload | With the preload |
 | --- | --- | --- |
@@ -300,9 +300,9 @@ On the Mac (Apple M5 Max, Chrome on its GPU), the room light test ran 3 times wi
 | `.exr`, compatibility mode | 95 / 139 | 86 / 141 |
 | `.exr`, WebGL2 | 103 / 160 | 87 / 141 |
 
-With the preload, the files resolve 8 to 17 ms sooner. The first lit frame comes up to 19 ms sooner on WebGL2 and at the same time on WebGPU. The room took 10 to 17 ms to resolve and 53 to 61 ms to light, in both rounds. The Mac downloads the file from its own server in a few milliseconds and builds the shaders fast, so there is little to overlap. The saving shows on phones, where the download and the shader builds take far longer.
+With the preload, the files resolve 8 to 17 ms sooner. The first lit frame comes up to 19 ms sooner on WebGL2 and at the same time on WebGPU. The room took 10 to 17 ms to resolve and 53 to 61 ms to light, in both rounds. A Mac downloads the file from its own server in a few milliseconds and builds the shaders fast, so there is little to overlap. The saving shows on phones, where the download and the shader builds take far longer.
 
-The owner's iPad Pro 11 (A12X, Safari 26.6.2) and S24+ (Chrome 154, WebGL2 only) ran the same plan over the local network. The iPad ran on main at f854dd72d (run `20261011-082829-environment-load`), on its charger, with Limit Frame Rate on. The Mac that served its pages ran at a load of 18 to 23. That can slow the files' download, but not the iPad's own work. The S24+ ran on main at 3ca165cc3 (run `20261007-053943-environment-load`). Every item passed: 6 of 6 on the iPad, and 3 of 3 on the S24+, whose Chrome has no WebGPU. No frame that used the environment lacked its light. Milliseconds to the first lit frame, with the time until the environment resolved in brackets:
+The owner's iPad Pro 11 (A12X, Safari 26.6.2) and S24+ (Chrome 154, WebGL2 only) ran the same plan over the local network. The iPad ran on main at f854dd72d (run `20261011-082829-environment-load`), on its charger, with Limit Frame Rate on. A Mac that served its pages ran at a load of 18 to 23. That can slow the files' download, but not the iPad's own work. The S24+ ran on main at 3ca165cc3 (run `20261007-053943-environment-load`). Every item passed: 6 of 6 on the iPad, and 3 of 3 on the S24+, whose Chrome has no WebGPU. No frame that used the environment lacked its light. Milliseconds to the first lit frame, with the time until the environment resolved in brackets:
 
 | Device, path | Room | Venice Sunset, 2K `.hdr` | Studio, 1K `.exr` |
 | --- | --- | --- | --- |
@@ -350,7 +350,7 @@ The lookup's code adds 0.7 to 2.2 KB after Brotli to each device module, 2.9% to
 - `assets.loadEnvironment(url)` reads the tool's files. Its reader loads on first use, under 1 KB after Brotli. An HDR file loads its reader and worker, 6.4 KB after Brotli, and the generator. `assets.builtinEnvironment('room')` makes the room on the GPU. Its code and shaders load on first use ([The built-in room on the GPU](#the-built-in-room-on-the-gpu) gives their sizes).
 - The image tests `environment-room`, `environment-venice` and `environment-venice-rotated` draw the grid on all three tiers, and the parity scenes of the same names compare it with three.js. The dev server builds the Venice map from the sample content's HDR file with the tool, on the first request (`tools/lib/sample-environments.ts`).
 - On WebGL2 the cube map takes one texture unit of the fragment stage. The standard material with all six maps read 13 of the 16 that every device allows. With the eight maps of [D-63](D-63-specular-and-ior.md), an alpha mask and shadows, it reads all 16.
-- The lookup's cost. The device runner's `environment` plan measures it (`tests/pages/environment-cost.html`). Its scene draws 8 planes of the standard material over the whole window, without and with the room in turns. The difference over the layers is the lookup's cost. The plan has one page per GPU path, WebGPU and WebGL2. A functional run in Chrome on the Mac (Apple M5 Max) drew 1280 x 800 pixels. It gave 0.46 ms of GPU time without the room and 0.52 ms with it.
+- The lookup's cost. The device runner's `environment` plan measures it (`tests/pages/environment-cost.html`). Its scene draws 8 planes of the standard material over the whole window, without and with the room in turns. The difference over the layers is the lookup's cost. The plan has one page per GPU path, WebGPU and WebGL2. A functional run in Chrome on a Mac (Apple M5 Max) drew 1280 x 800 pixels. It gave 0.46 ms of GPU time without the room and 0.52 ms with it.
 - The owner's iPad Pro 11 ran the plan over the local network, on main at f854dd72d (run `20261011-082446-environment`). Both pages passed. The window was 1194 x 722 CSS pixels at a pixel ratio of 2, and the screen held 59 Hz. On WebGPU the GPU time rose from 7.03 to 7.36 ms with the room. That is 0.33 ms for 8 layers, or about 0.04 ms per layer over the whole window. Its frames held the screen's rate, every 15.5 ms. WebGL2 has no GPU timer in Safari. Its frames came every 15.6 ms without the room and every 30.5 ms with it, half the screen's rate. So on this iPad's WebGL2 path the lookup pushes 8 full-window layers past the frame's budget. The run cannot say by how much. The drawing thread's CPU time hardly changed: 0.82 and 0.86 ms.
 - Open: the frame time at a GPU-bound size on the S24+, from the same plan.
 - Open: after the browser replaces the GPU, an environment whose texels the store freed draws as none until the sketch loads it again. Every texture from data does the same, as M2-R6 notes for #76.

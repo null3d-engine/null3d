@@ -28,10 +28,10 @@ The frame record holds the whole-frame time, up to seven pass times with their s
 
 The cheap route to a feature's time inside a shared pass is a timestamp between its draws, with no split. The two paths answer it differently:
 
-- **WebGPU:** `GPUCommandEncoder.writeTimestamp` writes only outside a pass. A write inside one needs the optional `timestamp-query-inside-passes` feature, which lets a pass encoder write a query. On this Mac's Chrome (Apple GPU) the adapter reports `timestamp-query` but not `timestamp-query-inside-passes`, and the engine requests only the first. Where a device offers the feature, the timer can widen to two markers around a feature's draws. Where it does not, the pass must end and reopen, which is the split.
+- **WebGPU:** `GPUCommandEncoder.writeTimestamp` writes only outside a pass. A write inside one needs the optional `timestamp-query-inside-passes` feature, which lets a pass encoder write a query. On a Mac's Chrome (Apple GPU) the adapter reports `timestamp-query` but not `timestamp-query-inside-passes`, and the engine requests only the first. Where a device offers the feature, the timer can widen to two markers around a feature's draws. Where it does not, the pass must end and reopen, which is the split.
 - **WebGL2:** `EXT_disjoint_timer_query_webgl2` times whatever commands run between its begin and end, so a query pair may wrap a feature's draws inside a bound pass. The engine's WebGL2 timer wraps the whole replay. Widening it means one query pair per feature per sampled frame, polled a few frames later.
 
-So the engine's timer exposes whole passes alone on both paths. The WebGL2 half of a per-draw scope is a small widening; the WebGPU half waits on a device feature that this Mac lacks. A figure for the splats draw that holds on both paths therefore needs the pass split, which the decision below refuses.
+So the engine's timer exposes whole passes alone on both paths. The WebGL2 half of a per-draw scope is a small widening; the WebGPU half waits on a device feature that a Mac lacks. A figure for the splats draw that holds on both paths therefore needs the pass split, which the decision below refuses.
 
 ## Look
 
@@ -50,7 +50,7 @@ The overlay lists the frame's steps in the card's order. The work bars come firs
 - The water add-on declares its reflection pass as its GPU scope. The overlay shows the pass's time on the water row. The add-on's memory figure counts the mesh arrays and the foam texture that it made; the reflection target is the render graph's.
 - Each feature host sends its add-on's name with its figures, and the page keeps one list for each add-on. Two add-ons on one page show side by side, and an add-on that stops keeps the other's rows.
 - A feature reads its figures afresh when the add-on calls `refresh` on its handle. Use it for a memory figure that changes after the link is made, such as the splats batch's row count.
-- The splats add-on draws inside the transparent pass and reports no GPU time. The subsection above states what each path allows for a timestamp inside that pass. WebGL2 could widen its timer to time the draw. WebGPU cannot without the optional feature, which this Mac's Chrome lacks.
+- The splats add-on draws inside the transparent pass and reports no GPU time. The subsection above states what each path allows for a timestamp inside that pass. WebGL2 could widen its timer to time the draw. WebGPU cannot without the optional feature, which a Mac's Chrome lacks.
 - `FeatureStats.scope` and `FrameStats.gpuSteps` are public. The `place` of each is internal and the docs leave it out.
 - `tests/image/water-stats.spec.ts` draws a small lake with the water add-on and reads its overlay row on WebGPU and WebGL2. It checks the Medium cadence and budget, the memory, and the reflection pass's GPU time where the device times passes. It then switches to Low and checks that the cadence follows.
 - The GPU check's prepared pages carry a stamp of the commit and the working tree. Every commit makes them stale, so its four minutes of timing come after a full page build.

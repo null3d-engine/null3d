@@ -25,7 +25,7 @@ The capability probe runs the startup test at every engine start and reports it 
 | Brave, MacBook Pro | passes | passes | 20260927-094634-checks |
 | Brave, iPad, Shields on | passes | passes | 20260929-153640-checks |
 
-How the data was produced: the device runner's checks plan (`bun tests/real-browsers.ts --lan ipad-safari`, `--lan ipad-brave --shields on`, and the Mac and Android runs named above). The capabilities page reports the probe's result.
+How the data was produced: the device runner's checks plan (`bun tests/real-browsers.ts --lan ipad-safari`, `--lan ipad-brave --shields on`, and a Mac and Android runs named above). The capabilities page reports the probe's result.
 
 ## Decision
 

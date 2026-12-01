@@ -28,7 +28,7 @@ applies: fix the fault, and do not drop the feature.
 
 ## Data
 
-The image page (`tests/pages/image.html`) drew each scene in the installed Chrome 156 on the Mac's
+The image page (`tests/pages/image.html`) drew each scene in the installed Chrome 156 on a Mac's
 M3 Max, at `gpu=webgl2`, `hold=1`, `preset=high` and a size of 640 by 360. The sketch is
 `tests/pages/sketches/reflection-particle-trap-sketch.ts`, whose switches leave each part out.
 

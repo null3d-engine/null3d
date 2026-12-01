@@ -27,7 +27,7 @@ What the scenes need, against what the engine draws without the feature:
 | Blur on fast motion | Not built | Motion blur, M3 |
 | Light that bounces between surfaces | Environment light, from the built-in room or the sky, and the light probe grid ([D-146](D-146-light-probe-grid.md)) | Global illumination in M3, with a technique that phones can run, chosen there. DDGI is too heavy for phones |
 
-The memory gap comes from the Factory comparison ([D-121](D-121-comparison-tier.md#figures-on-the-mac)). It is the browser's measurement of the whole page and its workers, on a Mac in Chrome:
+The memory gap comes from the Factory comparison ([D-121](D-121-comparison-tier.md#figures-on-a-mac)). It is the browser's measurement of the whole page and its workers, on a Mac in Chrome:
 
 | Factory at 50,000 moving parts | null3D, WebGPU | three.js, WebGLRenderer |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ The memory gap comes from the Factory comparison ([D-121](D-121-comparison-tier.
 
 In the scene graph mode, null3D held 22 to 27 times three.js's count. A memory cut must keep that lead.
 
-How the data was produced: the needs come from the owner's review of Creek's frames, and from the plans for Battle and Night town. The memory figures come from [D-121](D-121-comparison-tier.md#figures-on-the-mac).
+How the data was produced: the needs come from the owner's review of Creek's frames, and from the plans for Battle and Night town. The memory figures come from [D-121](D-121-comparison-tier.md#figures-on-a-mac).
 
 ## Decision
 

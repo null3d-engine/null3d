@@ -16,7 +16,7 @@ Every value of the 32-bit permutation word has a name. Area lights need one more
 
 ## Data
 
-The area lights' code in the shared light loop costs S4 5% more GPU time, though S4 has no area light. These are `bun run bench:gpu-check` figures on the Mac (Apple M5 Max, Chrome 155), against main at `3ed5e6c61`:
+The area lights' code in the shared light loop costs S4 5% more GPU time, though S4 has no area light. These are `bun run bench:gpu-check` figures on a Mac (Apple M5 Max, Chrome 155), against main at `3ed5e6c61`:
 
 | GPU time per frame | Medium | High |
 | --- | --- | --- |

@@ -24,7 +24,7 @@ a build.
 
 ## Data
 
-On the Mac (18 cores), with a warm cargo target that several checkouts shared and `bun run build
+On a Mac (18 cores), with a warm cargo target that several checkouts shared and `bun run build
 --pages-only`. Each checkout builds into its own folder
 ([D-177](D-177-build-cache-module.md#one-rust-build-folder-per-checkout)).
 

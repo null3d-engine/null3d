@@ -142,7 +142,7 @@ therefore captures again when the array's size changes.
 **Cost.** A picture of 128 x 128 texels takes 175 KB with every level, 256 takes 699 KB, and 512
 takes 2.8 MB. The tables keep room for four pictures once a scene has one. A scene with one
 detailed picture therefore takes 11 MB of the shared array. A scene that uses no picture pays
-nothing. Resampling runs once per picture: on the Mac at a load near 85, a 512 x 512 source took
+nothing. Resampling runs once per picture: on a Mac at a load near 85, a 512 x 512 source took
 12.5 ms at its fastest and a 1,024 x 1,024 source took 25.0 ms. A texture that a sketch gives the
 light costs one GPU copy at the same time. The shader gains two integer operations per mapped
 light, and it samples the light tables as it did.

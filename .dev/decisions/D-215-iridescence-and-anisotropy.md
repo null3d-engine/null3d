@@ -11,7 +11,7 @@ glTF files describe thin films and brushed metal with two extensions. Without th
 ## Rule
 
 - The intent of the two extensions, with three.js's `MeshPhysicalMaterial` (0.186.1) as the reference ([D-52](D-52-intent-parity.md)).
-- One look on all three GPU paths, with image references on the Mac's GPU and on SwiftShader.
+- One look on all three GPU paths, with image references on a Mac's GPU and on SwiftShader.
 - A page that uses neither pays nothing: no download, no bind group change, no new row reads, and the other materials' builds stay as they are.
 - No new permutation value, so the shader build count stays within the figure of [BUILD_BUDGET](../../crates/null3d-shaders/src/manifest.rs).
 - No new sampled texture binding on either path.
@@ -120,7 +120,7 @@ The second half is why this is not a one-line change. A material with no map nev
 ### Consequences
 
 - An untextured anisotropy material loads the standard material's maps template on its first use. That template already loads on first use for every textured standard material. A page that draws this case downloads it, where a page without it does not.
-- The model scenes draw the real Khronos AnisotropyStrengthTest, a 94,444-byte file that the repository keeps beside its tests, since the sample rule lets a file that size stay in this repository. [Sample content](../sample-content.md) names it. Its pictures sit in both reference sets. CI drew the SwiftShader set, and it differs from the Mac set in 0.016% of the pixels or less. It compares with three.js on all three tiers: 0.521%, 0.403% and 0.511% of the pixels differ on the Mac's GPU, and 0.507%, 0.382% and 0.506% on SwiftShader. The scene's limit is 0.6%. With the loader's old zeroing put back, the picture differs in 1.474% of WebGPU's pixels.
+- The model scenes draw the real Khronos AnisotropyStrengthTest, a 94,444-byte file that the repository keeps beside its tests, since the sample rule lets a file that size stay in this repository. [Sample content](../sample-content.md) names it. Its pictures sit in both reference sets. CI drew the SwiftShader set, and it differs from a Mac set in 0.016% of the pixels or less. It compares with three.js on all three tiers: 0.521%, 0.403% and 0.511% of the pixels differ on a Mac's GPU, and 0.507%, 0.382% and 0.506% on SwiftShader. The scene's limit is 0.6%. With the loader's old zeroing put back, the picture differs in 1.474% of WebGPU's pixels.
 - [Image tests](../image-tests.md) gives the comparison's figures.
 
 ## Addendum: the first-use shader budget rises to 53 KB
@@ -155,19 +155,19 @@ camera frames each sphere grid at a radius of 9, so the spheres fill the picture
 
 | Scene | GPU set | webgpu | compat | webgl2 |
 | --- | --- | --- | --- | --- |
-| dielectric | The Mac's GPU | 0.519% | 0.527% | 0.076% |
+| dielectric | A Mac's GPU | 0.519% | 0.527% | 0.076% |
 | dielectric | SwiftShader | 0.519% | 0.518% | 0.087% |
-| metallic | The Mac's GPU | 2.248% | 2.485% | 2.071% |
+| metallic | A Mac's GPU | 2.248% | 2.485% | 2.071% |
 | metallic | SwiftShader | 2.274% | 2.556% | 2.112% |
-| Suzanne | The Mac's GPU | 0.366% | 0.367% | 0.352% |
+| Suzanne | A Mac's GPU | 0.366% | 0.367% | 0.352% |
 | Suzanne | SwiftShader | 0.340% | 0.346% | 0.341% |
 
-three.js's two renderers differ by 0.369% on the dielectric scene on the Mac. On the metal grid they
-differ by 5.929% on the Mac and 5.954% under SwiftShader, because r186's WebGPURenderer draws the
+three.js's two renderers differ by 0.369% on the dielectric scene on a Mac. On the metal grid they
+differ by 5.929% on a Mac and 5.954% under SwiftShader, because r186's WebGPURenderer draws the
 film without its colors. The measurement removes the scene's `webglOnly` flag, because that flag
 makes `twinPath` draw both pages of a pair run with WebGLRenderer. The metal scene therefore takes
 WebGLRenderer's frame as the reference on every tier, as `WEBGL_ONLY_MODELS` lists. On the Suzanne
-scene the two renderers differ by 0.067% on the Mac and 0.050% under SwiftShader, so that scene
+scene the two renderers differ by 0.067% on a Mac and 0.050% under SwiftShader, so that scene
 keeps three.js's WebGPU frame on the WebGPU and compatibility tiers.
 
 The dielectric scene takes a limit of 0.6%. Its largest share is 0.527%, and the early frame at a
@@ -176,7 +176,7 @@ puts each limit just above the largest measured share. The anisotropy scene's 0.
 0.561%, and the metal-rough scene's 0.34% above 0.316%. The metal scene takes 2.7%, above its
 largest share of 2.556%. Its highlights are large and thin, so the two specular anti-aliasing
 kernels cross more pixels there than on any other scene. The Suzanne scene takes 0.4%, above its
-largest share of 0.367%, on compatibility mode on the Mac.
+largest share of 0.367%, on compatibility mode on a Mac.
 
 CI's run 40226184684 drew the two grid scenes' tests on its Linux SwiftShader and passed. Its
 browser shard 7 ran all 141 of its tests green, with the six images that this machine drew. The two
