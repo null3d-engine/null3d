@@ -1,6 +1,6 @@
 # D-416: The governor's thresholds, and a sketch's own budgets
 
-Status: proposed by M1-G5, kept by M1-G6 from the S4 traces of the three devices, and changed by M1-K5. The stress test and the Safari runs pass. A sketch's own budgets are decided by the owner, as M2-P3 proposed. Pending: the owner's answer on a CPU-bound scene and on low-latency mode; the iPad's governor plan with `?render=main`; the A/B run of its display checks; and the walk with a budget on a phone or tablet. Task: M1-G5, M1-K5, M2-R3, M2-P3.
+Status: proposed by M1-G5, kept by M1-G6 from the S4 traces of the three devices, and changed by M1-K5. The stress test passes, and the Safari runs that have run pass. A sketch's own budgets are decided by the owner, as M2-P3 proposed. Pending: the owner's answer on a CPU-bound scene and on low-latency mode; the iPad's governor plan with `?render=main`; the A/B run of its display checks; and the walk with a budget on a phone or tablet. Task: M1-G5, M1-K5, M2-R3, M2-P3.
 
 Summary: The governor steps the render scale first, then the far cascades, the shadow filter and bloom, and steps up only after 5 s with room. Each step down needs a second over the budget, and each setting keeps its own wait. A sketch's own systems share one scale in steps of 0.25, and a budget's step comes before the render scale's.
 
