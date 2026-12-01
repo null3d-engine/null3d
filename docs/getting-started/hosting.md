@@ -15,6 +15,8 @@ flowchart TD
 
 null3D runs on worker threads that share memory, and browsers allow shared memory only on pages that are cross-origin isolated. A page becomes isolated when its server sends two HTTP headers. Without them the engine still runs, on one thread.
 
+Two guides cover the tasks that build on these headers: [offline play](../guides/offline-play.md) and [Electron apps](../guides/electron.md).
+
 ## The two headers
 
 Send these on the HTML page's response:

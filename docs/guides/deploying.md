@@ -129,6 +129,7 @@ To shorten the start, begin the first view's downloads at the top of the setup. 
 
 - [Hosting and cross-origin isolation](../getting-started/hosting.md)
 - [Offline play](offline-play.md)
+- [Desktop apps with Electron](electron.md)
 - [A fast start](start-time.md)
 - [Network use](../getting-started/network-use.md)
 - [A page with no bundler: the CDN build](../getting-started/cdn.md)
