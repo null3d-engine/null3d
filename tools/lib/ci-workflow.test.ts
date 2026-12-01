@@ -116,6 +116,9 @@ function commandsOf(job: Job): Command[] {
 const TIME_SPLIT_JOBS = ['browser', 'browser-heavy'];
 const SHARD_CHECK = 'browser-shards';
 
+/** The jobs that start the heavy work, which a documentation-only pull request skips (D-413). */
+const DOCS_SKIP_ROOTS = ['rust-lint', 'passes', 'shader-entries', 'browser-caches', 'size-base'];
+
 /** The archive action, which hands the build job's files and the load builds on (D-222). */
 const ARCHIVE = './.github/actions/archive';
 
@@ -200,7 +203,7 @@ describe("CI's workflow", () => {
 			);
 	});
 
-	it('lets only the commit check skip on a push to main, and a job that passed before', () => {
+	it('lets only the commit check, a passed job and the docs-only path skip', () => {
 		const step = jobNamed('ci-passed').steps?.find(({ name }) => name === 'Every job passed');
 		// A merge into main squashes a pull request whose run checked each of its commits, so the
 		// commit check runs on every other event, and ci-passed accepts its skip on a push alone.
@@ -216,14 +219,42 @@ describe("CI's workflow", () => {
 		}
 		expect(step?.env?.PASSED).toBe(expression("needs.passes.outputs.passed || '[]'"));
 		expect(step?.run).toContain('(.key | IN($passed[]))');
+		// A documentation-only pull request skips the heavy jobs, and ci-passed accepts each skip,
+		// but not a skip of the job that decides whether the pull request is documentation-only.
+		expect(step?.env?.DOCS_ONLY).toBe(expression("needs.changes.outputs.docs_only || 'false'"));
+		expect(step?.run).toContain('($docs and .key != "changes")');
+		// The docs-only check skips on every other run, and that skip is expected.
+		expect(step?.run).toContain('.key == "docs-checks"');
 		// Every other job that ci-passed waits for runs in every run, a pull request's run included.
 		// The check of the browser shards' split runs after a shard's failure too, since a failing
 		// shard still records its split.
 		for (const name of needsOf(jobs['ci-passed']))
 			if (name !== 'commits' && !(name in PASS_KEYED))
 				expect(jobNamed(name).if, name).toBe(
-					name === SHARD_CHECK ? expression('!cancelled()') : undefined,
+					name === SHARD_CHECK
+						? expression("!cancelled() && needs.changes.outputs.docs_only != 'true'")
+						: DOCS_SKIP_ROOTS.includes(name)
+							? expression("needs.changes.outputs.docs_only != 'true'")
+							: name === 'docs-checks'
+								? expression("needs.changes.outputs.docs_only == 'true'")
+								: undefined,
 				);
+	});
+
+	it('runs only the docs and commit checks when every changed file is documentation', () => {
+		expect(jobNamed('changes').outputs?.docs_only).toBe(expression('steps.docs.outputs.docs_only'));
+		expect(jobNamed('changes').if).toBeUndefined();
+		for (const name of DOCS_SKIP_ROOTS) expect(needsOf(jobNamed(name)), name).toContain('changes');
+		expect(needsOf(jobNamed('docs-checks'))).toEqual(['changes']);
+		expect(jobNamed('docs-checks').if).toBe(
+			expression("needs.changes.outputs.docs_only == 'true'"),
+		);
+		// The build and every job after it cascade from a skipped shader-entries, size-base or build.
+		expect(needsOf(jobNamed('build'))).toEqual(['shader-entries']);
+		// The docs tools read the sources, so the docs checks start none of the build job's files.
+		const steps = jobNamed('docs-checks').steps ?? [];
+		expect(steps.some(({ run }) => run?.includes('bun run docs:check'))).toBe(true);
+		expect(steps.some(({ uses }) => uses === ARCHIVE)).toBe(false);
 	});
 
 	it('runs every shard of each numbered matrix once', () => {
@@ -274,7 +305,7 @@ describe("CI's workflow", () => {
 			expect(upload?.with?.['if-no-files-found'], name).toBe('error');
 		}
 		const check = jobNamed(SHARD_CHECK);
-		expect(needsOf(check).sort()).toEqual([...TIME_SPLIT_JOBS].sort());
+		expect(needsOf(check).sort()).toEqual(['changes', ...TIME_SPLIT_JOBS].sort());
 		const download = check.steps?.find(({ uses }) => uses === 'actions/download-artifact@v4');
 		expect(download?.with?.pattern).toBe('shard-tests-*');
 		const command = check.steps?.find(({ run }) => run?.includes('tools/check-shards.ts'))?.run;
@@ -450,7 +481,8 @@ describe("CI's workflow", () => {
 
 	it('fills the browser and sample caches in a job that no other job waits for', () => {
 		const filler = jobNamed('browser-caches');
-		expect(needsOf(filler)).toEqual([]);
+		// It reads which run it is in, and no job waits for it.
+		expect(needsOf(filler)).toEqual(['changes']);
 		for (const action of ['./.github/actions/playwright-chromium', './.github/actions/samples']) {
 			const fill = (filler.steps ?? []).find(({ uses }) => uses === action);
 			expect(fill?.with?.['cache-only'], action).toBe('true');
@@ -700,9 +732,10 @@ describe("CI's workflow", () => {
 		expect(trim?.if).toBe(save?.if);
 	});
 
-	it('runs every job on each pull request to main and each push to main', () => {
+	it('answers each pull request to main and each push to main', () => {
 		// A pull request's run judges the work before it merges, so it takes GitHub's default events:
-		// opened, every new push, and reopened. No path filter, since ci-passed must answer each one.
+		// opened, every new push, and reopened. No path filter, since ci-passed must answer each one;
+		// a documentation-only pull request skips the heavy jobs inside the run instead (D-413).
 		expect(Object.keys(workflow.on).sort()).toEqual(['pull_request', 'push', 'workflow_dispatch']);
 		expect(workflow.on.push?.branches).toEqual(['main']);
 		expect(workflow.on.pull_request).toEqual({ branches: ['main'] });
@@ -913,7 +946,9 @@ describe("CI's workflow", () => {
 		// The references are most of a checkout. These jobs read every set, as the reference check
 		// does, or check out history, which a sparse checkout would leave without its files.
 		const whole = new Set([
+			'changes',
 			'commits',
+			'docs-checks',
 			'docs-and-tools',
 			'generated-branch',
 			'size-base',
