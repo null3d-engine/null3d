@@ -16,7 +16,9 @@ flowchart LR
     rule -->|"the bound covers<br/>under a pixel,<br/>or lies outside its band"| hide["Draws nothing"]
 ```
 
-An object far from the camera covers few pixels. Its full mesh then costs vertex work that no one sees. A level of detail is a simpler copy of the mesh with fewer triangles. The copy differs from the full mesh by a small distance, its error. Where that distance covers less than about a pixel on the screen, the copy looks the same as the full mesh.
+An object far from the camera covers few pixels. Its full mesh then costs vertex work that no one sees. A level of detail is a simpler copy of the mesh with fewer triangles. The copy differs from the full mesh by a small distance, its error.
+
+Where that distance covers less than about a pixel on the screen, the copy looks the same as the full mesh.
 
 A mesh with levels draws one of them per frame in every object and every instance row that uses it. The engine picks the level on the GPU on WebGPU, and on its job workers on WebGL2. Both use the same rule, so a level switches in at the same distance on every GPU path.
 
@@ -32,7 +34,9 @@ A level given by its error switches in where that error covers fewer pixels than
 pixels = error × scale × render height / (2 × distance × tan(field of view / 2))
 ```
 
-The engine folds the render height, the field of view and the threshold into one number per view, the factor. A level switches in where error × scale × factor / distance falls under 1. The threshold is 1 pixel from Medium up, and 2 on Low. The render height includes the render scale. So on a taller screen, or at a higher render scale, such a level switches in farther away.
+The engine folds the render height, the field of view and the threshold into one number per view, the factor. A level switches in where error × scale × factor / distance falls under 1. The threshold is 1 pixel from Medium up, and 2 on Low. The render height includes the render scale.
+
+So on a taller screen, or at a higher render scale, such a level switches in farther away.
 
 When the frame-budget governor lowers the render scale, coarser levels draw. When frames still take too long, the governor doubles this threshold and the shadow maps' threshold together, twice at most. `quality.set({ governorLevels: false })` keeps it from doing so ([The frame-budget governor](quality-presets.md#the-frame-budget-governor)).
 
@@ -53,7 +57,9 @@ A level given by its distance switches where the camera is that far from the obj
 
 An orthographic camera's pixels do not shrink with distance. So its levels given by an error follow the object's scale and the camera's zoom alone. A level given by a distance, and a distance band, measure the camera's distance to the object's nearest point in every view, so an orthographic camera still switches and hides them by that distance.
 
-A level given by its distance or its coverage measures to the nearest point of the bounding sphere, as its author set it. Turning the camera never changes a level. A camera inside the bounds, or near its middle, measures almost no distance, so the object keeps its full detail. A view with a camera of its own, such as a render pass, picks with that camera. Mirrors and the outline effect pick as the main camera does.
+A level given by its distance or its coverage measures to the nearest point of the bounding sphere, as its author set it. Turning the camera never changes a level. A camera inside the bounds, or near its middle, measures almost no distance, so the object keeps its full detail. A view with a camera of its own, such as a render pass, picks with that camera.
+
+Mirrors and the outline effect pick as the main camera does.
 
 The same threshold hides an object of a mesh with levels that has nothing left to show. A bound that covers fewer pixels than the threshold draws nothing, and the mesh's last level holds no geometry. [Small objects](#small-objects) gives the distance and the fade.
 
@@ -65,7 +71,9 @@ A mesh made in code plans its levels the first time the scene draws it. It plans
 
 A copy counts however the page made it: `scene.createMesh`, `scene.clone`, `scene.instantiate` or an instance batch. This holds whether `geometry.fromArrays` or a generator made it. A page's meshes and an add-on's plan alike. A mesh that no object draws plans nothing, and the plan sees the material that draws the mesh first.
 
-The plan runs on the job workers, never in a frame, and the mesh draws its full shape until the levels arrive. It runs the same planner as the asset tool's `--lod`, with the same build of meshoptimizer's simplifier. So the same mesh gets the same levels in code as in a file. The copies that already draw the mesh then pick their levels, as the streamed levels of a file refine in place. The planner is in [mesh-levels.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/mesh-levels.ts), and its task is in [levels-task.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/levels-task.ts).
+The plan runs on the job workers, never in a frame, and the mesh draws its full shape until the levels arrive. It runs the same planner as the asset tool's `--lod`, with the same build of meshoptimizer's simplifier. So the same mesh gets the same levels in code as in a file. The copies that already draw the mesh then pick their levels, as the streamed levels of a file refine in place.
+
+The planner is in [mesh-levels.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/mesh-levels.ts), and its task is in [levels-task.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/levels-task.ts).
 
 ```ts
 const rock = geometry.fromArrays(rockArrays(20_000));
@@ -73,9 +81,13 @@ scene.createInstances(rock, 5_000, { material: stone }); // the first draw plans
 await rock.buildLevels(); // resolves with the levels once they are in
 ```
 
-Each level about halves the triangles of the level above, down to a few dozen. It keeps its measured error, so it switches in at once where the error covers less than the `lodThreshold` setting's pixels. The threshold is live. The [frame-budget governor](quality-presets.md#the-frame-budget-governor), which lowers quality when frames run late, can raise it to 4 or 8 pixels, where such a switch shows. A measured level then fades, as [Fading between levels](#fading-between-levels) describes.
+Each level about halves the triangles of the level above, down to a few dozen. It keeps its measured error, so it switches in at once where the error covers less than the `lodThreshold` setting's pixels. The threshold is live. The [frame-budget governor](quality-presets.md#the-frame-budget-governor), which lowers quality when frames run late, can raise it to 4 or 8 pixels, where such a switch shows.
 
-The levels name the mesh's own vertices, so they cost indices alone. The mesh keeps its vertex and triangle order, so raycasts and `updateVertices` see the mesh as it was made. The [geometry page](../api/geometry.md#levels-of-detail) gives the `levels` option, which turns the plan off or on. It also names the meshes that plan none. These are meshes that pose or move, meshes that a shader shapes, meshes whose vertices change, and meshes whose levels you set by hand.
+A measured level then fades, as [Fading between levels](#fading-between-levels) describes.
+
+The levels name the mesh's own vertices, so they cost indices alone. The mesh keeps its vertex and triangle order, so raycasts and `updateVertices` see the mesh as it was made. The [geometry page](../api/geometry.md#levels-of-detail) gives the `levels` option, which turns the plan off or on. It also names the meshes that plan none.
+
+These are meshes that pose or move, meshes that a shader shapes, meshes whose vertices change, and meshes whose levels you set by hand.
 
 A mesh of separate quads plans as any other mesh unless it asks for cards with `levels: { cards: true }`. The walls of a building kit are separate quads too, and thinning them as cards would cut holes in them. Without cards, a level drops only whole small pieces, such as a shutter's slats, where they cover under a pixel.
 
@@ -99,7 +111,9 @@ tree.setLevels([
 scene.createInstances(tree, 20_000, { material: bark });
 ```
 
-The switch distances grow from level to level, whatever their measures. The `fov` option of `setLevels` checks that order when the mesh takes the levels. Each frame compares a level's error or coverage with the field of view of the view that draws it, so `fov` moves no switch. Levels set by hand win over planned ones: `setLevels` ends a plan that runs, and the planned levels go. The asset tool works out each level's error for you, as the next section shows.
+The switch distances grow from level to level, whatever their measures. The `fov` option of `setLevels` checks that order when the mesh takes the levels. Each frame compares a level's error or coverage with the field of view of the view that draws it, so `fov` moves no switch. Levels set by hand win over planned ones: `setLevels` ends a plan that runs, and the planned levels go.
+
+The asset tool works out each level's error for you, as the next section shows.
 
 ## A material per level
 
@@ -149,11 +163,17 @@ A camera that comes close enough to draw a level that the loader set aside bring
 <details>
 <summary>Technical details: how a file stores its levels</summary>
 
-Each level has about half the triangles of the level above, down to a few dozen triangles. A mesh of a million triangles takes 15 levels to get there. Each level shares the mesh's vertices. The loader stores each level over the base mesh's own vertices, so the level costs the GPU its indices alone. The tool orders the vertices coarsest level first, so a coarse level reads a stretch at the start of the vertex buffer.
+Each level has about half the triangles of the level above, down to a few dozen triangles. A mesh of a million triangles takes 15 levels to get there. Each level shares the mesh's vertices. The loader stores each level over the base mesh's own vertices, so the level costs the GPU its indices alone.
 
-Some levels keep a copy of their vertices instead. A level of cards brings positions of its own, and a level whose base mesh the engine had to split into parts cannot share them. Each level stores its error in the units of the mesh's own positions. The tool stores the levels with the `MSFT_lod` glTF extension. Each node with levels keeps its errors in its extras, as `NULL3D_lod_error`. It also writes the screen coverage that each error implies, in `MSFT_screencoverage`, for a screen 1,080 pixels high.
+The tool orders the vertices coarsest level first, so a coarse level reads a stretch at the start of the vertex buffer.
 
-The loader reads the coverage that comes beside an error to tell a measured error from a hand-set one. It reads the coverage alone as the measure for a file that holds no errors. `assets.loadGltf` gives each mesh its levels. So a model's copies and its instance batches pick their levels with no code. Other glTF loaders draw the full mesh.
+Some levels keep a copy of their vertices instead. A level of cards brings positions of its own, and a level whose base mesh the engine had to split into parts cannot share them. Each level stores its error in the units of the mesh's own positions. The tool stores the levels with the `MSFT_lod` glTF extension.
+
+Each node with levels keeps its errors in its extras, as `NULL3D_lod_error`. It also writes the screen coverage that each error implies, in `MSFT_screencoverage`, for a screen 1,080 pixels high.
+
+The loader reads the coverage that comes beside an error to tell a measured error from a hand-set one. It reads the coverage alone as the measure for a file that holds no errors. `assets.loadGltf` gives each mesh its levels. So a model's copies and its instance batches pick their levels with no code.
+
+Other glTF loaders draw the full mesh.
 
 </details>
 
@@ -163,7 +183,9 @@ A file may bring its own levels, such as levels made in Blender, with errors in 
 
 ## Cluster levels
 
-A level covers the whole mesh at one detail. A mesh that is close at one end and far at the other picks one detail for all of it. A cluster tree splits the mesh into patches of about 128 triangles instead. Each patch has its own error and its own bounds. One mesh can then draw fine triangles near the camera and coarse ones far from it. Its near and far parts switch detail separately.
+A level covers the whole mesh at one detail. A mesh that is close at one end and far at the other picks one detail for all of it. A cluster tree splits the mesh into patches of about 128 triangles instead. Each patch has its own error and its own bounds.
+
+One mesh can then draw fine triangles near the camera and coarse ones far from it. Its near and far parts switch detail separately.
 
 The asset tool builds the tree with `--clusters`, as [the asset pipeline](../guides/assets-pipeline.md#cluster-levels) explains. It splits a large static mesh into patches, then simplifies groups of patches into the patches above them. Every patch's indices name the mesh's own vertices, so the tree adds no vertex. It costs about twice the mesh's indices.
 
@@ -173,7 +195,9 @@ Each error is tested at the distance to its own patch's bounds. A patch that fai
 
 A patch's bounds hold its children's bounds, and its error is at least theirs. So a patch never passes where one of its children fails, and the patches cover the mesh once. Neighbors of different detail meet at their edges with no gap.
 
-A tree can stream as a model loads, with `--clusters --stages`. The model file then holds the tree's first band, and that band draws the first picture. Each later band downloads from a file of its own. A band appends its patches below the patches that already arrived, so the tree refines as the bands come and no new object appears. The patches that a page holds always form a whole tree from the root.
+A tree can stream as a model loads, with `--clusters --stages`. The model file then holds the tree's first band, and that band draws the first picture. Each later band downloads from a file of its own. A band appends its patches below the patches that already arrived, so the tree refines as the bands come and no new object appears.
+
+The patches that a page holds always form a whole tree from the root.
 
 A patch whose children have not arrived draws where the camera is close, so the first picture is coarse and still covers the whole surface. The loader holds a band until a view draws a patch of the band above it. `maxLevels` counts a band as it counts a level. [The asset pipeline](../guides/assets-pipeline.md#levels-as-separate-downloads) has the detail.
 
@@ -202,7 +226,9 @@ The patches are in [patches.rs](https://github.com/null3d-engine/null3d/blob/mai
 
 ## Pieces of a large level
 
-A copy that the view cuts through, or that turns half its surface away from the camera, still draws every triangle of its level. So `--lod` also sorts each level of 32,768 triangles or more into 8 to 16 pieces. Each piece faces about one way and has its own bounds. The file stores them in `NULL3D_pieces`, and other viewers draw the same triangles in the new order. The pieces are in [pieces.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/pieces.rs) and, for a mesh made in code, [level-pieces.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/level-pieces.ts).
+A copy that the view cuts through, or that turns half its surface away from the camera, still draws every triangle of its level. So `--lod` also sorts each level of 32,768 triangles or more into 8 to 16 pieces. Each piece faces about one way and has its own bounds. The file stores them in `NULL3D_pieces`, and other viewers draw the same triangles in the new order.
+
+The pieces are in [pieces.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/pieces.rs) and, for a mesh made in code, [level-pieces.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/level-pieces.ts).
 
 Each copy picks its level as before. It then skips each piece of that level that lies outside the view. In the camera's own view it also skips each piece whose triangles all face away from the camera. With GPU occlusion culling on, it skips each piece that the occluders hide as well.
 
@@ -247,7 +273,9 @@ hero.setLevelBias(0.5); // the hero keeps its detail twice as far out
 scenery.setLevelBias(2); // the scenery turns coarse twice as soon
 ```
 
-The same factor moves the distance at which the object hides. A detailed hero object therefore stays visible farther out. The default is 1. The bias belongs to the object, so two objects that draw one mesh keep different detail. A change rebuilds the engine's tables of what it draws. In a scene without levels the bias does nothing.
+The same factor moves the distance at which the object hides. A detailed hero object therefore stays visible farther out. The default is 1. The bias belongs to the object, so two objects that draw one mesh keep different detail.
+
+A change rebuilds the engine's tables of what it draws. In a scene without levels the bias does nothing.
 
 ## Fading between levels
 
@@ -275,7 +303,9 @@ The fragments that the dither drops cost a tile GPU, such as a phone's or an App
 
 [Custom materials](../shaders/surface-functions.md) fade too, through their own builds, which download with the material's first use. Three kinds switch at once: a material that tests its mask by the [alpha hash](../api/materials.md#alpha-modes), a skinned material, and a material whose displacement moves its vertices.
 
-One add-on morphs a level instead of fading it. The terrain add-on moves each block's vertices toward its parent block's surface over the last part of the approach. The block then matches its parent when the selection hands over. It writes the target in the mesh's four-number vertex record, which its own custom material's `vertexOffset` reads. The morph adds no draw and writes no vertex in a frame.
+One add-on morphs a level instead of fading it. The terrain add-on moves each block's vertices toward its parent block's surface over the last part of the approach. The block then matches its parent when the selection hands over. It writes the target in the mesh's four-number vertex record, which its own custom material's `vertexOffset` reads.
+
+The morph adds no draw and writes no vertex in a frame.
 
 The impostors add-on's hand-over from meshes to cards fades with the dither instead. The cards stand at full coverage before the meshes thin out, so no pixel drops out of both. File meshes keep the dither too: the asset tool's simplifier records no mapping between one level's vertices and the next.
 
@@ -291,7 +321,9 @@ pixels = diameter × factor / distance
 
 The object hides where its diameter gives fewer pixels than the `lodThreshold` setting, that is past the distance diameter × factor. The render height, the render scale and the governor's doubled threshold all feed the factor, so they move the hide distance too. An orthographic camera hides an object by its diameter and the camera's zoom alone.
 
-The object draws nothing past the band that follows the hide distance. That band, 8% of the hide distance long, thins the coarsest level out with the same dither. A shrinking object then fades away instead of popping. The band needs a fading build, which a level that fades has. A mesh whose levels all switch at once, which a small threshold keeps, disappears at the hide distance.
+The object draws nothing past the band that follows the hide distance. That band, 8% of the hide distance long, thins the coarsest level out with the same dither. A shrinking object then fades away instead of popping. The band needs a fading build, which a level that fades has.
+
+A mesh whose levels all switch at once, which a small threshold keeps, disappears at the hide distance.
 
 A shadow map hides a caster whose bounds cover fewer of the map's texels than the `lodShadowThreshold` setting. A pebble 1 cm across draws nothing in a cascade whose texels are 2 cm wide, wherever the camera stands. The shadow passes draw no band.
 
@@ -318,7 +350,9 @@ The view reads the level that the culling picks, so it needs no shader for each 
 
 ## Shadows
 
-Each shadow map picks its casters' levels in its own texels. A cascade of the sun's shadows is an orthographic view, so its texels have one size at every distance. A caster's level draws there while its error covers fewer of the cascade's texels than the `lodShadowThreshold` quality setting. A spot or point light's tile measures from the light, as a camera measures from its eye. The setting is 1 texel on every preset. Low's smaller maps have larger texels, so they pick coarser levels already.
+Each shadow map picks its casters' levels in its own texels. A cascade of the sun's shadows is an orthographic view, so its texels have one size at every distance. A caster's level draws there while its error covers fewer of the cascade's texels than the `lodShadowThreshold` quality setting. A spot or point light's tile measures from the light, as a camera measures from its eye.
+
+The setting is 1 texel on every preset. Low's smaller maps have larger texels, so they pick coarser levels already.
 
 The choice does not depend on the camera. Far cascades and the tiles of spot and point lights keep their depth between draws. That depth stays right as the camera moves. A cascade picks the same level for a caster while the camera moves inside it.
 

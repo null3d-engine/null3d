@@ -6,8 +6,6 @@ summary: "Error codes; the in-page inspector; the MCP server; the render-graph d
 
 # Debugging
 
-> The in-page inspector and the MCP server run in development builds only.
-
 ```mermaid
 flowchart TD
     start["createEngine"] -- "the start fails" --> rejects["createEngine rejects<br/>with an EngineError"]

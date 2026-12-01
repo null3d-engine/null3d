@@ -347,9 +347,9 @@ export default defineSketch(async ({ scene, assets }) => {
 
 ## Baked light
 
-`loadLightProbeGrid` reads a version 1 probe grid that a tool outside the engine baked. It gives the texture and the three placement values that [`scene.setLightProbeGrid`](scene.md#the-light-probe-grid) takes. `loadLightMap` reads a version 2 light map. Its metadata is a small file that names a binary radiance file and, for a direction, a binary direction file beside it. It gives a texture for a material's `lightMap`, and the light's direction at each texel. `lightProbeGridFile` writes the file of a grid that `bakeProbes` made. The engine's own bake and a bake elsewhere therefore give one format.
+`loadLightProbeGrid` reads a probe grid that a tool outside the engine baked. It gives the texture and the three placement values that [`scene.setLightProbeGrid`](scene.md#the-light-probe-grid) takes. `loadLightMap` reads a light map: a small metadata file that names a binary radiance file and, for a direction, a binary direction file beside it. It gives a texture for a material's `lightMap`, and the light's direction at each texel. `lightProbeGridFile` writes the file of a grid that `bakeProbes` made. The engine's own bake and a bake elsewhere therefore give one format.
 
-The parts of a light map download together through `assets`, so each one counts in `onProgress`. Version 1 light maps, which held their texels as base64 in the JSON, are retired. A reader refuses one with [E1434](../errors/E1434.md), and the message names the split format. [Baked light data](../guides/baked-light-data.md) gives a complete file of each kind, the members and a migration note.
+The parts of a light map download together through `assets`, so each one counts in `onProgress`. [Baked light data](../guides/baked-light-data.md) gives a complete file of each kind and the members.
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -527,7 +527,7 @@ Each call rejects with an engine error that says how to fix the problem:
 | [E1416](../errors/E1416.md) | `loadGltf` got a file that is not a glTF 2.0 model it can read: broken JSON, an offset or a count past the data, a missing buffer or image, or a loop of nodes. Or its Draco data does not decode to what its accessors say. Or the file passes a limit on what one file may decode to, as [Assets and prefabs](../concepts/assets.md#limits-on-each-file) lists |
 | [E1109](../errors/E1109.md) | `loadGltf` made a mesh too large for engine memory |
 | [E1417](../errors/E1417.md) | `loadGltf` got a file that requires an extension the engine does not read |
-| [E1434](../errors/E1434.md) | `loadLightProbeGrid` or `loadLightMap` got a file that is not a baked light file that the engine reads: a wrong version, a count that does not match its payload, a retired version 1 light map, or text that stopped early |
+| [E1434](../errors/E1434.md) | `loadLightProbeGrid` or `loadLightMap` got a file that is not a baked light file that the engine reads: a wrong version, a count that does not match its payload, or text that stopped early |
 | [E1406](../errors/E1406.md) | The files of the KTX2 transcoder, the glTF loader or its decoders, the table makers, the environment map reader or the baked light reader did not download, when the first such file, table or grid loads |
 | [E1213](../errors/E1213.md) | `builtinEnvironment` got a name that no built-in environment has |
 | [E1413](../errors/E1413.md) | A file from another origin, whose server did not allow the page to read it |
@@ -552,6 +552,14 @@ Every loader also checks each file's limits before it allocates, as [Assets and 
 ## Files from other origins
 
 The browser reads a file from another origin, such as a CDN, only when its server allows the page's origin with an `Access-Control-Allow-Origin` header. The engine downloads with `fetch`, so the file needs that header on every page, threaded or not. [Hosting](../getting-started/hosting.md) covers the headers.
+
+## Related pages
+
+- [Assets and prefabs](../concepts/assets.md): formats, prefabs, budgets and memory.
+- [The asset pipeline](../guides/assets-pipeline.md): the tool that writes the optimized files.
+- [Scene API: models and copies](scene.md#models-and-copies): `instantiate` and prefabs.
+- [Textures API](textures.md): GPU textures, KTX2 and canvases.
+- [Baked light data](../guides/baked-light-data.md): the format that `loadLightProbeGrid` reads.
 
 ## API reference
 

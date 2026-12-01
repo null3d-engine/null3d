@@ -16,6 +16,8 @@ flowchart LR
 
 `ctx.render` adds passes of your own to the engine's [render graph](../concepts/render-graph.md). A scene pass draws the scene from a second camera into a texture. `textures.fromPass` gives that texture to materials and sprites, so a minimap, a security camera's screen or a portal shows it.
 
+The pass calls are in [render.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/render.ts).
+
 A reflection pass draws the camera's view mirrored across a plane, for water and polished floors ([Reflection passes](#reflection-passes)). A full-screen pass runs WGSL of your own over a texture, such as a blur step or a texture that the GPU paints ([Full-screen passes](#full-screen-passes)). A compute pass runs a compute shader over a storage texture that materials, effects and passes sample in the same frame ([Compute passes](#compute-passes)). The render graph orders the passes, plans their memory and checks them as one.
 
 ## A minimap

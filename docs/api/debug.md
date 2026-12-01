@@ -8,6 +8,8 @@ summary: "debug.line, box, sphere, arrow, axes, grid, frustum, light and skeleto
 
 Debug drawing shows where things are in the scene: lines, boxes, spheres, arrows, axes, grids, camera frustums, lights and skeletons. Debug views draw the whole scene with one debug shading, such as its normals, its wireframe or its shadows. The overlay of `debug.stats` shows the engine's frame figures over the top-right or bottom-right corner of the canvas, and `debug.frameStats` gives them to the sketch. On the page, `engine.measure` measures the running engine.
 
+The debug calls are in [frame-stats.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/frame-stats.ts).
+
 ## Debug drawing
 
 ![A grid, a box, a sphere, two sets of axes, an arrow, a line, a camera frustum and a light, drawn as thin lines over a small scene.](../images/api/debug/debug-shapes.webp)
@@ -70,11 +72,15 @@ Colors take the same forms as material colors: a hex string such as `'#ff0000'`,
 
 ### Objects and cameras
 
-`debug.axes(object)`, `debug.frustum(camera)`, `debug.light(light)` and `debug.skeleton(object)` draw at the object's place in the frame that draws them. A skeleton takes the pose that the frame's [animation](animation.md) step gave its joints. A light draws where it stands unless its `position` option gives another place, which suits a directional light, whose position does not change its light. They wait until the engine has updated the frame's transforms and poses, so they never trail a moving object by one frame. A camera's frustum takes the shape of the canvas, as its view does.
+`debug.axes(object)`, `debug.frustum(camera)`, `debug.light(light)` and `debug.skeleton(object)` draw at the object's place in the frame that draws them. A skeleton takes the pose that the frame's [animation](animation.md) step gave its joints. A light draws where it stands unless its `position` option gives another place, which suits a directional light, whose position does not change its light. They wait until the engine has updated the frame's transforms and poses, so they never trail a moving object by one frame.
+
+A camera's frustum takes the shape of the canvas, as its view does.
 
 ### Release builds
 
-Debug drawing works in development builds only. In a production build, every drawing call and `debug.view` do nothing. The build holds neither the drawing code nor the shaders of the lines and the views. The calls themselves still run. So work that only feeds debug drawing still costs time: wrap it in `if (import.meta.env.DEV)`, which Vite sets to false in production builds. The stats overlay and `debug.frameStats` work in every build.
+Debug drawing works in development builds only. In a production build, every drawing call and `debug.view` do nothing. The build holds neither the drawing code nor the shaders of the lines and the views. The calls themselves still run.
+
+So work that only feeds debug drawing still costs time: wrap it in `if (import.meta.env.DEV)`, which Vite sets to false in production builds. The stats overlay and `debug.frameStats` work in every build.
 
 ### Limits
 
@@ -144,7 +150,9 @@ The levels view.
 
 ### The view from the address
 
-`?view=<name>` picks any debug view on any page, as `?stats` does: in development builds, and in a production build only when the Vite plugin's `urlSwitches` option is on. The views themselves draw in development builds only, as the section above says. A person, or `bunx @null3d/cli shot --page '/your-page?view=levels'`, can then see any demo's levels with no code change. A name that no view has draws the materials. The [forest demo](https://github.com/null3d-engine/null3d/tree/main/examples/forest) shows its levels with `?view=levels`.
+`?view=<name>` picks any debug view on any page, as `?stats` does: in development builds, and in a production build only when the Vite plugin's `urlSwitches` option is on. The views themselves draw in development builds only, as the section above says. A person, or `bunx @null3d/cli shot --page '/your-page?view=levels'`, can then see any demo's levels with no code change. A name that no view has draws the materials.
+
+The [forest demo](https://github.com/null3d-engine/null3d/tree/main/examples/forest) shows its levels with `?view=levels`.
 
 ### Views from add-ons
 
@@ -170,7 +178,9 @@ host.add(
 
 ### Watch the shadow cascades from elsewhere
 
-`debug.shadowCamera(camera)` places the main directional light's [shadow cascades](../concepts/shadows.md) from another camera. The active camera still draws the frame. Keep the active camera still, and move and turn the other one as a player would. In the `'shadows'` view, a shadow edge that crawls or shimmers then shows at once. Nothing else in the frame moves. `debug.shadowCamera()` with no camera places the cascades from the active camera again.
+`debug.shadowCamera(camera)` places the main directional light's [shadow cascades](../concepts/shadows.md) from another camera. The active camera still draws the frame. Keep the active camera still, and move and turn the other one as a player would. In the `'shadows'` view, a shadow edge that crawls or shimmers then shows at once.
+
+Nothing else in the frame moves. `debug.shadowCamera()` with no camera places the cascades from the active camera again.
 
 ```ts
 export default defineSketch(({ scene, debug, time }) => {
@@ -230,7 +240,9 @@ The page draws the overlay and updates it four times a second. A held engine for
 
 The header stays in the corner when the card opens, and the card opens under it or above it, aligned to the right. At the bottom right, the header sits at the bottom of the part of the canvas that is on screen. So a canvas taller than the screen, or a full-screen canvas under a phone browser's toolbar, still shows it. There it keeps clear of a phone's home bar, on a page whose viewport reaches under it (`viewport-fit=cover`).
 
-The card's height stops at the room on screen beside the header, and the figures under its tabs scroll past that. The header of the card and its tabs always show. The room is the screen's, so a card over a small canvas can run past the canvas onto the page. Only the header button, the card's two symbols, its tab buttons and figures that scroll take the pointer. Drags anywhere else on the overlay reach the canvas.
+The card's height stops at the room on screen beside the header, and the figures under its tabs scroll past that. The header of the card and its tabs always show. The room is the screen's, so a card over a small canvas can run past the canvas onto the page. Only the header button, the card's two symbols, its tab buttons and figures that scroll take the pointer.
+
+Drags anywhere else on the overlay reach the canvas.
 
 ### The card
 
@@ -257,7 +269,9 @@ The display symbol is a button whose tooltip explains the figures, as the mode's
 
 ### The work bars
 
-Each thread has its own bar, because the threads run at the same time. The bars come in this order: `Sketch`, `Drawing`, `Jobs`, `Page`, then `GPU`. A thread that the engine's thread mode does not run has no bar. Every bar spans twice the target's interval, so the target's dark mark sits in the middle of each. Where the display refreshes faster than the target, a faint second mark shows the display's interval, such as 8.3 ms at 120 Hz. Each bar is colored by who did the work:
+Each thread has its own bar, because the threads run at the same time. The bars come in this order: `Sketch`, `Drawing`, `Jobs`, `Page`, then `GPU`. A thread that the engine's thread mode does not run has no bar. Every bar spans twice the target's interval, so the target's dark mark sits in the middle of each.
+
+Where the display refreshes faster than the target, a faint second mark shows the display's interval, such as 8.3 ms at 120 Hz. Each bar is colored by who did the work:
 
 - Your code: the sketch's own callbacks, the `update` phase.
 - Engine: every other phase on the thread, such as commands, culling, recording, uploads and replay.
@@ -295,7 +309,9 @@ A feature whose work records inside a pass of the engine's own reads `gpu not me
 
 ### Figures that the browser gives
 
-The frame rate, the work bars, the engine's and the GPU's memory and the counts show in every browser that runs the engine. The page's JavaScript heap comes from `performance.memory`, and the whole page's memory from `performance.measureUserAgentSpecificMemory`. Some browsers have neither. Where the browser lacks one, the overlay leaves it out, and the memory total adds up what it lists. Where the GPU path has no timer queries, the GPU bar reads `not measured` and stays empty.
+The frame rate, the work bars, the engine's and the GPU's memory and the counts show in every browser that runs the engine. The page's JavaScript heap comes from `performance.memory`, and the whole page's memory from `performance.measureUserAgentSpecificMemory`. Some browsers have neither. Where the browser lacks one, the overlay leaves it out, and the memory total adds up what it lists.
+
+Where the GPU path has no timer queries, the GPU bar reads `not measured` and stays empty.
 
 ### Frame figures in the sketch
 
@@ -412,7 +428,9 @@ A texture counts every mip level of every layer, as the GPU stores it. A compres
 
 `@null3d/engine/stats` exports the overlay's panel, its figure types, a text layout of the figures and the page's meters. A page that draws with another engine, such as three.js, shows its own figures in the same panel. The same code measures both engines' page figures, so a comparison of the two stays fair. The [battle comparison](https://github.com/null3d-engine/null3d/tree/main/examples/compare/battle) shows the panel over its three.js half.
 
-`new StatsPanel(canvas, options)` puts the panel over the canvas's top-right corner, as the engine puts its overlay. Its header button opens and closes the card. The option `collapsed: true` starts it closed. The option `corner: 'bottom-right'` puts it over the canvas's bottom-right corner. The callback `onToggle` tells the page when it opens or closes, so the page measures its costly figures only while the card is open.
+`new StatsPanel(canvas, options)` puts the panel over the canvas's top-right corner, as the engine puts its overlay. Its header button opens and closes the card. The option `collapsed: true` starts it closed. The option `corner: 'bottom-right'` puts it over the canvas's bottom-right corner.
+
+The callback `onToggle` tells the page when it opens or closes, so the page measures its costly figures only while the card is open.
 
 - `showRate(frames, fps, refreshHz, maxTargetFps?)` shows the frame rate in the header.
 - `update(figures, frame)` shows a set of figures in the card. `frame` gives the display's refresh rate, whether the GPU's work is timed, and how the threads share each frame. A renderer that prepares and draws each frame on one thread passes `mode: 'one-thread'`. It names that thread in `bothSteps`.
@@ -469,9 +487,13 @@ function showFigures(fps: number, cpuMs: number, info: { calls: number; triangle
 
 ## Frame measurement
 
-`engine.measure(seconds)` on the page measures the running engine for that many seconds. It returns a `FrameMetrics` object. That holds CPU time per frame by thread and step, GPU time per frame and per pass, frame rates, uploads and draw calls. It also holds memory, load times and the frame rates of each second. Each figure that varies from frame to frame comes as `Percentiles`: the median, the 95th and 99th percentiles, the mean and the number of frames.
+`engine.measure(seconds)` on the page measures the running engine for that many seconds. It returns a `FrameMetrics` object. That holds CPU time per frame by thread and step, GPU time per frame and per pass, frame rates, uploads and draw calls. It also holds memory, load times and the frame rates of each second.
 
-Each thread writes a few numbers per frame into a buffer that the page reads, so a measurement costs the frame almost nothing. GPU timing runs only while the page measures or the stats overlay samples, and only on one frame in eleven. The engine tracks every frame that the GPU finishes, all the time, because it holds new frames back while two are unfinished. The [FrameSummary reference](reference/debug.md#framesummary) lists the frame's figures, and the [FrameMetrics reference](reference/debug.md#framemetrics) lists the measurement's own. [Performance guide](../guides/performance.md#measure-fairly) explains how to measure fairly.
+Each figure that varies from frame to frame comes as `Percentiles`: the median, the 95th and 99th percentiles, the mean and the number of frames.
+
+Each thread writes a few numbers per frame into a buffer that the page reads, so a measurement costs the frame almost nothing. GPU timing runs only while the page measures or the stats overlay samples, and only on one frame in eleven. The engine tracks every frame that the GPU finishes, all the time, because it holds new frames back while two are unfinished. The [FrameSummary reference](reference/debug.md#framesummary) lists the frame's figures, and the [FrameMetrics reference](reference/debug.md#framemetrics) lists the measurement's own.
+
+[Performance guide](../guides/performance.md#measure-fairly) explains how to measure fairly.
 
 ### Example: measure a running scene
 
@@ -495,7 +517,9 @@ for (const part of stats.gpuPassMs ?? []) {
 
 `gpuMs` and `gpuPassMs` need GPU timer queries. Some WebGPU devices offer timestamp queries. On WebGL2, most desktop browsers offer `EXT_disjoint_timer_query_webgl2` and most phones do not; there `gpuMs` covers the frame as a whole, and `gpuPassMs` is empty. Without timer queries both are null.
 
-`gpuMs` is the latest pass end less the earliest pass begin, not the sum of the passes' own times. A tile GPU overlaps the spans of its passes, so a sum counts the shared time more than once. A browser gives no period for its timestamps, so `gpuStepMs` finds the step between them as the greatest common divisor of the offsets that the timer reads back. It is null when they look exact. Start Chrome with `--enable-webgpu-developer-features --disable-dawn-features=timestamp_quantization` to turn off its timestamp rounding.
+`gpuMs` is the latest pass end less the earliest pass begin, not the sum of the passes' own times. A tile GPU overlaps the spans of its passes, so a sum counts the shared time more than once. A browser gives no period for its timestamps, so `gpuStepMs` finds the step between them as the greatest common divisor of the offsets that the timer reads back. It is null when they look exact.
+
+Start Chrome with `--enable-webgpu-developer-features --disable-dawn-features=timestamp_quantization` to turn off its timestamp rounding.
 
 `gpuPassMs` splits `gpuMs` into the parts of the frame, in the order the GPU runs them. Each pass is named by what it draws for, so a figure belongs to a named pass and not to the slot that it happened to land in:
 
@@ -514,7 +538,16 @@ These figures time the GPU's work only. Work that the browser does outside the p
 
 ## The in-page inspector
 
-`?inspect` opens a panel at the left edge of the page, over the canvas, that lists the scene's objects, outlines the one you select and edits its fields. On the page, `engine.inspect(call, args)` runs the same calls from your own code, and `window.__null3dInspector` holds them for [the MCP server](../guides/debugging.md#the-mcp-server), which lets a coding agent read and change the scene. These exist in a development build only. A held page or a replay publishes no bridge and opens no panel. [The in-page inspector](../guides/debugging.md#the-in-page-inspector) lists the calls.
+`?inspect` opens a panel at the left edge of the page, over the canvas, that lists the scene's objects, outlines the one you select and edits its fields. On the page, `engine.inspect(call, args)` runs the same calls from your own code, and `window.__null3dInspector` holds them for [the MCP server](../guides/debugging.md#the-mcp-server), which lets a coding agent read and change the scene. These exist in a development build only. A held page or a replay publishes no bridge and opens no panel.
+
+[The in-page inspector](../guides/debugging.md#the-in-page-inspector) lists the calls.
+
+## Related pages
+
+- [Performance guide](../guides/performance.md#measure-fairly): how to measure a scene fairly.
+- [Debugging](../guides/debugging.md): the inspector, the MCP server and common failures.
+- [Add-on feature descriptions](features.md#stats): a feature's own figures in the overlay.
+- [Render graph](../concepts/render-graph.md): the passes that the graph dump lists.
 
 ## API reference
 

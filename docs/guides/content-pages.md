@@ -6,7 +6,7 @@ summary: "Product and marketing pages: the fallback page, a load deadline, pausi
 
 # 3D scenes on content pages
 
-On a product page or a marketing page, the visitor came for the page. The 3D scene supports it. So the page must work without the scene, show its content on time, and spend nothing on a scene that nobody can see.
+On a product page or a marketing page, the visitor came for the page. The 3D scene supports it. So the page must work without the scene, show its content on time, and spend nothing on a scene that nobody can see. The Vite plugin that serves and builds the page is in [index.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/index.ts).
 
 A game or a full-screen app is different, because there the scene is the product. Each section says where its advice changes for such pages.
 

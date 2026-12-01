@@ -10,6 +10,8 @@ summary: "post.set for tone mapping, exposure and a camera's EV100, automatic ex
 
 Every effect is off until `post.set` turns it on. The tone mapping (AgX punchy) and an exposure of 1 always apply.
 
+The effect settings are in [post.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/post.ts).
+
 | Effect | `post.set` key | [Quality setting that turns it off](../concepts/quality-presets.md) | [Without HDR color](../concepts/post-processing.md#effects-on-devices-without-hdr-color) |
 | --- | --- | --- | --- |
 | Automatic exposure | `autoExposure` | None (`exposureMeter` picks the meter) | Stays off |
