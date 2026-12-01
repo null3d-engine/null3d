@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import { readRecords, recordFiles, recordList } from './decisions';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readRecords, recordFiles, recordList, userDocDecisionLinks } from './decisions';
 
 const record = (id: string, title: string) =>
 	`# ${id}: ${title}\n\nStatus: decided. Date: 2026-10-06.\n\nSummary: Keep the first\noption.\n\n## Question\n`;
@@ -81,6 +84,28 @@ describe('recordList', () => {
 		expect(recordList(records)).toBe(
 			'D-07: Job worker count (.dev/decisions/D-07-job-workers.md)\n  Status: decided. Date: 2026-10-06.\n  Summary: Keep the first option.\n',
 		);
+	});
+});
+
+describe('userDocDecisionLinks', () => {
+	it('reports a user-facing page that links or names a decision record', () => {
+		const root = mkdtempSync(join(tmpdir(), 'decisions-'));
+		try {
+			mkdirSync(join(root, 'docs'));
+			mkdirSync(join(root, 'packages', 'engine'), { recursive: true });
+			writeFileSync(join(root, 'README.md'), 'See [the ruling](../.dev/decisions/D-379-x.md).\n');
+			writeFileSync(join(root, 'docs', 'guide.md'), 'A page of its own.\n');
+			writeFileSync(join(root, 'packages', 'engine', 'README.md'), '```\n.dev/decisions\n```\n');
+			expect(userDocDecisionLinks(root)).toEqual([
+				'README.md:1: a user-facing page never points at a decision record; state what a user needs here',
+			]);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it('finds none in this repository', () => {
+		expect(userDocDecisionLinks(process.cwd())).toEqual([]);
 	});
 });
 

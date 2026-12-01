@@ -30,7 +30,7 @@ export const MERGE_RULE_SINCE = '2026-10-15T14:28:48+0800';
 /**
  * Merges in the history of the 0.2 release work that hold new work beyond their resolutions, from
  * before the check ran on them. By the owner's ruling they stay, named here, and the rule holds for
- * every other merge: rewriting them would risk more than it fixes (D-259). Main holds that work as
+ * every other merge: rewriting them would risk more than it fixes (D-379). Main holds that work as
  * one squashed commit, so only a branch that still carries that history reaches these merges.
  *
  * The owner widened this set, answering a request that named the forty-three merges bringing the
