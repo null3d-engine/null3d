@@ -1044,6 +1044,16 @@ impl SceneStorage {
         &self.draw_ranges
     }
 
+    /// True when any object's draw range departs from every distance, 0 to infinity, which is
+    /// what a slot holds until [`op::SET_DRAW_RANGE`] writes it.
+    pub fn any_draw_range(&self) -> bool {
+        self.draw_ranges
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .any(|range| range[0] > 0.0 || range[1].is_finite())
+    }
+
     /// Parent slots, [`NO_PARENT`] for roots.
     pub fn parents(&self) -> &[u32] {
         &self.parents
