@@ -15,7 +15,7 @@ The short answer: the replay measurement is real and the numbers reproduce, but 
 | 5 | The Android result is valid; the emulator is not a phone. JSC_useJIT=false disables the JIT. | REFUTED as the primary; CONFIRMED for the exact-bundle phone results | The primary Android records are the r294992 exact-bundle build (`4f5f1650`): Galaxy S24 1.009 ms p50 and 1.075 p95; Pixel 9 1.157 and 1.771, from the device log, with `jit: false`, 1,425 commands, 614 draws and 0 skipped. The r250231 build (`26276e2f`, downleveled bundle `bb098b2d`) gives 1.176/1.596 and 1.394/1.792 and is a labelled cross-check only. The emulator logs on disk are the older r250231 build and are not the primary. |
 | 6 | The Node JIT figure is 10 times faster than the browser's 0.16 ms replay; explain the gap and whether the benchmark undercounts. | CONFIRMED there is a gap; REFUTED that the two figures are comparable | The 0.16 ms figures are not a like-for-like replay. One is total CPU for a 70-draw scene; the other is a replay phase for a 2-draw scene with 4.8 MB of uploads. The browser's replay phase is 0.04 to 0.21 ms for 100 to 1,134 draws. The Node JIT figure is a pure-JS mock that V8 can inline and partly eliminate. It undercounts the real browser replay. |
 | 7 | The pass criteria are not met yet. | CONFIRMED | The paired replay alone is 12.5 percent of the 4 ms iPhone budget and 14.3 to 14.7 percent of the 8 ms Android budget. The four-integer hook adds 12.6 percent on iPhone and 13.4 to 14.8 percent on Android. The real WebGPU marshalling, scene update, first-use work and GPU time are unmeasured. The pass cannot be claimed from this data. |
-| 8 | Traceability is consistent; no placeholder result contaminated the runs. | CONFIRMED, with build churn | Bundle `5beec6de`, IPA `ce0923c3`, primary Android APK `4f5f1650` (27,060,712 bytes, r294992), cross-check APK `26276e2f` (r250231, downleveled bundle `bb098b2d`), commit `3b83250`. The primary apps embed the canonical 581,028-byte bundle. Android results come from the device log with full counts and name the uploaded app hash. The r250231 records are in a separate labelled file. No placeholder result is present. The local APK hash churned through `e706bc11` and now matches the uploaded `4f5f1650`. |
+| 8 | Traceability is consistent; no placeholder result contaminated the runs. | CONFIRMED, with build churn | Replay matrix: bundle `5beec6de`, IPA `ce0923c3`, primary Android APK `4f5f1650` (27,060,712 bytes, r294992), cross-check APK `26276e2f` (r250231, downleveled bundle `bb098b2d`), commit `3b83250`. The primary apps embed the canonical 581,028-byte bundle. Android results come from the device log with full counts and name the uploaded app hash. The r250231 records are in a separate labelled file. No placeholder result is present. The local APK hash churned through `e706bc11` and now matches the uploaded `4f5f1650`. Binding run: bundle `8719a14c`, iOS app `0cc54324`, Android app `72f34bcb`; see the native-call section. |
 | 9 | The PR can claim a measured H2 replay cost, not a measured H2 frame. | CONFIRMED | The statement and the forbidden statements are set out below. |
 
 ## Claim detail
@@ -69,7 +69,7 @@ The result comes from the real bundle. It reports 1,425 commands, 614 draws, 225
 
 The 0.472 ms is plausible against Node `--jitless` 0.337 ms. The iPhone 17 is faster than the Android phones, and its interpreter is 1.4 times the V8 interpreter on an M5 Max. The final record and the earlier artifact both give 0.472 ms. A still earlier runner session gave 0.467 ms, so the run-to-run spread is about 1 percent. The iPad gives 0.458 ms.
 
-Two qualifications. The result is read from the screen, not the device log, because App Automate's iOS log does not carry the app's NSLog line. The app's summary is what the screen shows, so this is app output, not a placeholder. But only the compact summary is captured. The full JSON with `gpuCallsPerFrame` and `commandsByOp` stays on the screen and is not saved. The app also does not directly report the JIT state; the no-JIT conclusion rests on the platform rule, the entitlements, and the simulator ratio.
+Two qualifications. The result is read from the screen, not the device log, because App Automate's iOS log does not carry the app's NSLog line. The app's summary is what the screen shows, so this is app output, not a placeholder. The earlier replay record captured only the compact summary. The binding record's `raw` contains the full JSON, because the runner parsed the full object from the screen; the app's log line is still the compact summary. The app also does not directly report the JIT state; the no-JIT conclusion rests on the platform rule, the entitlements, and the simulator ratio.
 
 ### 5. Android result
 
@@ -128,7 +128,8 @@ The artifact hashes are consistent:
 - iOS IPA: `ce0923c317b0dfb4646e195c6283bb218b5102b3493a89e346fc553cc0989eed`, matching `runner/apps.json` and the result records.
 - Primary Android APK: `4f5f1650df0501de53246eb5a2e8d4b3d2f2bc7a64da39042e29c86c025de57b`, 27,060,712 bytes, engine r294992, with the canonical asset. The local APK now hashes the same value; an earlier local hash `e706bc11...` was transient and was not uploaded.
 - Cross-check Android APK: `26276e2f1885df1086f4f81491b82b9ed9cc96a45bdf959a9935869965e9aeda`, 7,226,104 bytes, engine r250231, with the ES2017-downleveled asset `bb098b2d...` at 599,991 bytes. The old APK is not on disk, so this hash rests on the record. It is in a separate labelled file.
-- Commit: `3b832509241ed69b95572592c88c3c783a1760df`, matching the checkout HEAD.
+- Replay matrix commit: `3b832509241ed69b95572592c88c3c783a1760df`, the checkout HEAD when the replay results were recorded. The binding run is at `1ca31215...`; the Android binding rows keep `23d82e92...`.
+- Binding run pins: bundle `8719a14c...`, iOS app `0cc54324...`, Android app `72f34bcb...`.
 
 The Android device logs carry `H2META` with `jit: false`, the full `H2RESULT` object, 1,425 commands, 614 draws, and no error line. The runner's source is `device-log`. The primary records name the uploaded app hash and the canonical asset hash. The r250231 records carry the downleveled asset hash and a note that they are not the primary matrix.
 
@@ -153,12 +154,12 @@ The PR may say this:
 
 The PR must not say:
 
-- "H2 costs 0.47 ms per frame", "the frame budget is met", "60 fps is assured", or any frames-per-second figure derived from the replay.
+- "H2 costs 0.50 ms per frame", "the frame budget is met", "60 fps is assured", or any frames-per-second figure derived from the replay.
 - "The native binding is measured." Only a four-integer hook is measured; the real WebGPU marshalling is not.
 - "The native binding is negligible." The hook alone adds 0.503 ms on iPhone and 1.070 to 1.185 ms on the Android phones; the real binding is higher.
 - "The binding costs 0.5 ms on iPhone or 1.1 ms on Android." Those are the hook figures, not the binding.
 - "The native hook includes WebGPU object or descriptor marshalling." It does not; it passes four integers.
-- "The iPhone frame costs 0.98 ms." That is the replay plus the hook, not a frame.
+- "The iPhone frame costs 1.00 ms." That is the replay plus the hook, not a frame.
 - "The workload is representative of Creek." It is synthesized and conservative on draw count only.
 - "The 7,261 triangles and 606 instances are the whole frame." They exclude the eight indirect draws.
 - "Android JIT is measured on a phone." The phone runs are no-JIT; the JIT case is measured only on the emulator.
@@ -243,7 +244,7 @@ Severity of the binding findings:
 6. The iPhone result uses in-process JavaScriptCore without the JIT. The no-JIT state rests on the platform rule and the entitlement check, not on a runtime query.
 7. The primary Android no-JIT state is requested with `JSC_useJIT=false`. The r294992 integer probe supports the mode; the float probe does not. The JIT-on-phone case is not measured.
 8. The Android emulator is not a phone. The emulator logs on disk are the older r250231 build. The phone results are no-JIT only.
-9. The iPhone result is read from the screen, and only the compact summary is saved. The full per-call maps are not captured.
+9. The iPhone result is read from the screen. The binding record's `raw` is the full JSON, so the per-call maps are captured there; the app's log line is the compact summary.
 10. The Node JIT figure is a pure-JS mock result. It is not a browser result and not an embedded-V8-with-binding result.
 11. One host and one session for the Node reference; one run per mode for the emulator; one run per phone. Run-to-run variance is not fully characterized.
 12. The primary Android app uses JavaScriptCore r294992. The r250231 cross-check uses an older engine and a downleveled bundle. The two builds differ in both engine and syntax, so they are not a controlled engine comparison.
@@ -285,7 +286,7 @@ Binding proxy:
 
 - The proxy passes four integers and no objects. It does not convert the 41 descriptor calls, the 114 bind group entries or the 172 KB of uploads. The delta is the hook cost, not the binding cost.
 - The 1,455 count omits the two per-frame `GPUBuffer.mapAsync` calls and the read `getMappedRange` and `unmap`. A real binding has more crossings.
-- The call ids are unused; the runner checks the total, not the per-method sum; the iOS summary drops `gpuCallsPerFrame`. Add a sum check and a compact call total.
+- The call ids are unused; the runner checks the `gpuCallsPerFrame` sum when the full map is present, but not the per-method distribution; the compact summary drops the map. Add the distribution check and a compact call total.
 - The top-level and iOS rows carry the binding commit `1ca31215`; the Android rows keep `23d82e92` because they were not rerun. Use the bundle and app hashes as the pins.
 - The hardened iOS app `0cc54324` is the uploaded one; the earlier `6a05352f` sessions are replaced. The local build path matches `0cc54324`, and the artifact copy is `artifacts/H2Bench-summary-hardening-2026-12-02.ipa`.
 - The runner's accepted flags check the two-mode counters, not the app hash or the embedded bundle. The bundle is recorded but not verified; add a hash check.
