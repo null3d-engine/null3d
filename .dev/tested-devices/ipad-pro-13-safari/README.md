@@ -9,6 +9,10 @@
 
 ## Known issues
 
+The stats page reports 0 objects and 0 triangles on WebGPU while its scene draws, so `stats-webgpu`
+fails ([run](20261201-192046-smoke.md)). The same failure appears on the Mac's Safari, and Chrome
+and Firefox pass, so it is Safari's WebGPU stats path.
+
 Under BrowserStack Automate, the engine can refuse pages for memory (E1109) after about 20 pages.
 The runner then ends the session and starts a new one ([run](20261004-earlier-runs.md), [D-12](../../decisions/D-12-memory-budgets.md)).
 
