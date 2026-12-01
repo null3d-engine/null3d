@@ -136,7 +136,6 @@ The veil on high views stands: with fog off, the far sea's red falls by only 9 t
 ## M4-S8: engine
 
 - **`bench:allocation` fails on the milestone and this branch:** `generateMipmaps` in the WebGPU backend takes 160 to 171 bytes a frame on S1's render worker, against a budget of 4. Hard rule 1.
-- **`hasReflection` allocates a closure per frame on 8-bit pages,** through `passes.some(...)`. Hard rule 1.
 - **A spent heap reserve stops the engine for good.** `RESERVE_SPENT` clears only at engine start, so after a small request takes the reserve, every frame reports E1109, even if the page frees memory. Let it recover where it can, or write the limit down.
 - `fillHeapForTest` ships in the production core, for the test that needs it. The upload bound now serves only a forecast, and could be simplified.
 - **WebGL2's reflection arrives a frame late on its first draw (E17).** Its path builds its layout in the cull step, before the frame graph gives the pass its target, so the material keeps its old texture group for a frame. An extra held frame works around it. The fix needs a change of frame order.

@@ -486,7 +486,12 @@ export class Render {
 
 	/** @internal True while a reflection pass lives, whose picture a surface lights with. */
 	get hasReflection(): boolean {
-		return this.passes.some((pass) => pass.kind === 'reflection');
+		// A frame asks this on every 8-bit page, so the scan takes no closure of its own.
+		const passes = this.passes;
+		for (let i = 0; i < passes.length; i++) {
+			if (passes[i]?.kind === 'reflection') return true;
+		}
+		return false;
 	}
 
 	/** @internal */

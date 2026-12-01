@@ -158,14 +158,14 @@ runs:
 describe('heldKeys', () => {
 	const refsOf: CacheRefs = async (key) =>
 		({
-			'on-this-branch': ['refs/heads/m3-start'],
+			'on-this-branch': ['refs/heads/feature/forest'],
 			'on-main': ['refs/heads/main'],
 			'on-another-branch': ['refs/heads/fix/other'],
 		})[key] ?? [];
 
 	it("holds a key saved on the run's own ref or the default branch, as the cache action restores", async () => {
 		const keys = ['on-this-branch', 'on-main', 'on-another-branch', 'nowhere'];
-		const held = await heldKeys(keys, ['refs/heads/m3-start', 'refs/heads/main'], refsOf);
+		const held = await heldKeys(keys, ['refs/heads/feature/forest', 'refs/heads/main'], refsOf);
 		expect([...held].sort()).toEqual(['on-main', 'on-this-branch']);
 	});
 
