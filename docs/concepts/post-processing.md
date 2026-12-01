@@ -139,7 +139,7 @@ With the default weights, bloom draws 15 small passes: 8 steps down and 7 steps 
 
 ## Depth of field
 
-Depth of field blurs what lies in front of and behind the focus distance, as a camera lens does. Each pixel's blur is the circle of confusion of a thin lens, from the pixel's depth, the focal length, the aperture and the focus distance. The near field, what lies in front of the focus, and the far field, what lies behind it, blur apart:
+Depth of field blurs what lies in front of and behind the focus distance, as a camera lens does. Each pixel's blur is the circle of confusion of a thin lens, from the pixel's depth, the focal length, the aperture and the focus distance. The near field, what lies in front of the focus, and the far field, what lies behind it, blur apart.
 
 ![A low view across a chess board: the far king is sharp, and the near pawns and the string lights are blurred.](../images/concepts/post-processing/depth-of-field.webp)
 
@@ -475,7 +475,7 @@ post.set({ taa: { feedback: 0.9 } });
 ```
 
 - It is off by default, and no quality preset turns it on. At rest, the still-camera accumulation and MSAA draw the sharper, cleaner picture. It suits a moving camera, which the still-camera accumulation cannot help. The engine's test also measured it noisier on thin lines, smearing grass that moves by itself, and softer than the presets.
-- It draws only with HDR color. On WebGL2 it also needs the motion target, which needs 32-bit float render targets and two-channel 16-bit float targets. Without them it stays off, with no warning. Some WebGL2 devices cannot draw the target; there the resolve reprojects with the camera's motion alone.
+- It draws only with HDR color. On WebGL2 it also needs the motion target, which needs 32-bit float render targets and two-channel 16-bit float targets. Without them it stays off, with no warning. Some WebGL2 devices cannot draw the motion target, so temporal anti-aliasing stays off there.
 - Its offsets come from the frame number, not the clock, so a replay, a held frame and a capture draw the same picture on every run.
 - It turns the still-camera accumulation off while it runs. A debug view also turns it off.
 - It trades sharpness for calm. Thin geometry that moves can smear, and a fast camera turn leaves a short trail. A lower `feedback` shortens the trail and smooths less.
@@ -486,7 +486,7 @@ post.set({ taa: { feedback: 0.9 } });
 
 Each frame it adds three passes. The first copies the scene color after the opaque pass. The second resolves the blend into its own target. The third copies the resolve into the history that the next frame reads. It keeps four `rgba16float` targets of the render size: the opaque-only copy, the resolve's target and two histories. The motion pass adds an `rg16float` target, and a culling pass on WebGPU.
 
-On WebGPU the resolve reads the motion target with MSAA. On WebGL2 it reads a copy of one depth sample. Where a device cannot draw the motion target, no motion pass runs, and the resolve adds the camera's part from the depth and the last frame's camera alone.
+On WebGPU the resolve reads the motion target with MSAA. On WebGL2 it reads a copy of one depth sample. Where a device cannot draw the motion target, temporal anti-aliasing stays off.
 
 </details>
 
