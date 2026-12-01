@@ -64,7 +64,7 @@ The grid's sampling sits in its own first-use templates, `probe_grid` and `probe
 
 ### M3-F1's cost
 
-`bun run bench:gpu-check` compared this branch with main's merge base at 120 Hz, with three runs of each build and 4 s warm-up and measured each. It judged no page: the benchmark pages differ between the two commits, which includes the milestone branch's own page changes before this work, so its per-page figures do not measure the grid alone. It printed `GPU-Checked: 9369b1380..d264370f3 not judged: s4 medium 4.13 to 5.14 ms (+14.7%, same, noise 11.4%); s6 medium 4.91 to 4.93 ms (+4.3%, same, noise 1.5%); s4 high 4.39 to 4.97 ms (+13.1%, same, noise 6.9%); s6 high 10.60 to 11.99 ms (+13.0%, same, noise 12.8%); the benchmark pages changed between the commits`.
+`bun run bench:gpu-check` compared this branch with main's merge base at 120 Hz, with three runs of each build and 4 s warm-up and measured each. It judged no page: the benchmark pages differ between the two commits, which includes page changes from other work before this one, so its per-page figures do not measure the grid alone. It printed `GPU-Checked: 9369b1380..d264370f3 not judged: s4 medium 4.13 to 5.14 ms (+14.7%, same, noise 11.4%); s6 medium 4.91 to 4.93 ms (+4.3%, same, noise 1.5%); s4 high 4.39 to 4.97 ms (+13.1%, same, noise 6.9%); s6 high 10.60 to 11.99 ms (+13.0%, same, noise 12.8%); the benchmark pages changed between the commits`.
 
 **The phone figure.** M3-F1's clause names the cloud Pixel 9 with WebGL2 forced, so that is the path that answers it. The `probe-cost` plan runs the effect cost page there (Google Pixel 9, Android 17.0, Chrome 152.0.7977.54), at render scale 1 and a pixel ratio of 2, so the drawing buffer is 823 x 1506. The page draws a room of boxes under 2,048 stacked lit slabs, with the grid off and on in turns, three two-second rounds each.
 
@@ -86,7 +86,7 @@ The runs are `target/runs/20261103-003818-probe-cost` on WebGL2 and `target/runs
 
 The owner ruled on the grid's place in M3 ([D-179](D-179-technique-rulings.md), rulings 12 and 13), and M3-F1 builds both items:
 
-- **M3's global illumination is a leak-free probe volume on this grid.** Each probe holds a validity mask for the leaks that the normal offset cannot stop, and a sky-occlusion term for how much sky it sees. The live sky color multiplies that term, so time of day needs no new bake. A grid baked elsewhere loads from a stable, documented format (hook H6 of [D-173](D-173-addon-hooks.md)), which [D-243](D-243-baked-light-format.md) defines.
+- **M3's global illumination is a leak-free probe volume on this grid.** Each probe holds a validity mask for the leaks that the normal offset cannot stop, and a sky-occlusion term for how much sky it sees. The live sky color multiplies that term, so time of day needs no new bake. A grid baked elsewhere loads from a stable, documented format (hook H6 of [D-418](D-418-public-hooks-and-marketplace.md)), which [D-243](D-243-baked-light-format.md) defines.
 - **Probe detail stays L1**, as decision 1 says.
 
 ## Consequences

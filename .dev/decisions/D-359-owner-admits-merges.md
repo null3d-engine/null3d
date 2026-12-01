@@ -5,16 +5,16 @@ Status: decided by the owner; both rules are built. Task: none.
 Summary: The owner ruled, in their words: "1. widen. 2. they're in." The commit-message check now
 skips a subject that starts `merge(`, as it already skipped one that starts `Merge `. A real merge
 whose lower-case subject names its type passes. The merge guard's known list names the forty-three
-vegetation integration merges beside the nine D-259 named. The guard refuses no merge in the landing
-range.
+vegetation integration merges beside nine others from the 0.2 release work. The guard refuses no
+merge that a branch from that work's history carries.
 
 ## Question
 
-A two-parent merge on the branch carries the subject `merge(vegetation): ...`. The check ignored a
-subject starting `Merge ` only, so this merge failed on a type the conventional list does not name.
-Separately, the merge guard refused forty-three merges that bring vegetation branches into the
-landing range, each holding work its resolutions settled. May the merge's subject pass, and may those
-forty-three merges stay?
+A two-parent merge carries the subject `merge(vegetation): ...`. The check ignored a subject starting
+`Merge ` only, so this merge failed on a type the conventional list does not name. Separately, the
+merge guard refused forty-three merges that bring vegetation branches into a pull request from the
+0.2 release work's history, each holding work its resolutions settled. May the merge's subject pass,
+and may those forty-three merges stay?
 
 ## Rule
 
@@ -30,7 +30,7 @@ guard's rule holds for every merge made from then on.
 | Measure | Figure |
 | --- | --- |
 | Merges the request named | 43, carrying 16,720 words of new work |
-| The nine D-259 already named | 2,625 words |
+| The nine already named | 2,625 words |
 | The ledger's count of refused merges | 52, being 43 + 9, at 19,345 words |
 | The guard after the ruling | `merges OK in 584ac4606d304e0e281fb4361fc83f11ac219f02..HEAD`, exit 0 |
 | The merge that prompted the widening | `7f7908988`, a two-parent merge, 105 commits back |
@@ -47,8 +47,7 @@ The options do not change how anything looks.
 ## Decision
 
 The owner's two rulings stand as given. Rewriting the range was rejected: it would risk more than
-the rule protects, and the merge guard already reads each merge's own changes. The ruling was given
-on <!-- outside date -->15 November 2026.
+the rule protects, and the merge guard already reads each merge's own changes.
 
 ## Consequences
 

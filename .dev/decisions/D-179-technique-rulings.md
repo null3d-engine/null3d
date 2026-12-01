@@ -1,8 +1,8 @@
 # D-179: Technique and deferral rulings
 
-Status: decided by the owner. M3-A11 refused the temporal resolve, so TAA, the shipping of many lights and the temporal upscaler are dropped. WebXR, OpenPBR, distance-field shadows and hair wait until after 1.0. Built: hook H4 with car paint's glints ([D-252](D-252-material-lobes.md)), spot-light cookies (M3-K3) and the `three-compat` add-on (M3-F7); the other rulings are M3 tasks. A few smaller items got no ruling ("Items not ruled on"). Task: M3-plan.
+Status: decided by the owner. M3-A11 refused the temporal resolve, so no preset ships TAA, many lights at a fixed cost, or the temporal upscaler. A sketch may turn the temporal resolve on as an opt-in ([D-408](D-408-opt-in-temporal-resolve.md)). WebXR, OpenPBR, distance-field shadows and hair wait until after 1.0. Built: hook H4 with car paint's glints ([D-252](D-252-material-lobes.md)), spot-light cookies (M3-K3) and the `three-compat` add-on (M3-F7); the other rulings are M3 tasks. A few smaller items got no ruling ("Items not ruled on"). Task: M3-plan.
 
-Summary: M3's global illumination is a leak-free probe volume on the L1 probe grid, and splats get detail levels, streaming, a budget and depth mixing. Glints, directional light maps, video textures, `three-compat`, the water add-on with its FFT ocean, the glTF gaps, six API features, the script-tag build, screen-space bounce light, moment transparency and GPU grass come in M3, and ACES stays in the core. TAA, many lights and the temporal upscaler are dropped with the temporal resolve, and WebXR, OpenPBR, distance-field shadows and hair come after 1.0.
+Summary: M3's global illumination is a leak-free probe volume on the L1 probe grid, and splats get detail levels, streaming, a budget and depth mixing. Glints, directional light maps, video textures, `three-compat`, the water add-on with its FFT ocean, the glTF gaps, six API features, the script-tag build, screen-space bounce light, moment transparency and GPU grass come in M3, and ACES stays in the core. No preset ships TAA, many lights or the temporal upscaler; the resolve is an opt-in, and WebXR, OpenPBR, distance-field shadows and hair come after 1.0.
 
 ## Question
 
@@ -52,11 +52,11 @@ The owner ruled on the coordinator's list. "Adjusted" marks a ruling where the c
 16. **A temporal upscaler that keeps MSAA** is dropped, because M3-A11 refused the temporal resolve. three.js's `TAAUNode` needs MSAA off.
 17. **Glints** (Deliot and Belcour, 2023) make M3-B5's car-paint flakes, through hook H4 ([Glints and hook H4](#glints-and-hook-h4)). No web engine checked has them, and the flakes stop shimmering far away.
 18. **Directional light maps and reading `NEEDLE_lightmaps`** come in M3, in the core. Light maps that a glTF file carries are intent.
-19. **The water add-on** gets river and lake water in M3, after splats. Adjusted: the FFT ocean comes in M3 too (M3-F9), about 2 hw. It is H1's first user ([D-173](D-173-addon-hooks.md)).
+19. **The water add-on** gets river and lake water in M3, after splats. Adjusted: the FFT ocean comes in M3 too (M3-F9), about 2 hw. It is H1's first user ([D-418](D-418-public-hooks-and-marketplace.md)).
 20. **Six techniques that no planned demo needed:** GPU grass, OpenPBR, hair, distance-field shadows, moment transparency and screen-space bounce light. The owner rules on them with the engine's aim in mind, an engine for demanding games rather than for demos:
     - **Screen-space bounce light is an M3 core task (M3-F12)**, after M3-A11, at half resolution and on High and above. It is core because it feeds the lighting model; an add-on pass could only tint the final picture.
     - **Moment transparency is an M3 core task (M3-F13)**, off by default and turned on by a scene's setting. It resolves once per pixel, and MSAA stays on for opaque geometry. The surfaces it resolves take the post-process anti-alias the setting names rather than MSAA's samples, because per-sample OIT multiplies its bandwidth by the sample count.
-    - **GPU grass comes in M3, in a foundation add-on of its own, `@null3d/grass`** ([D-241](D-241-vegetation-foundation.md)). Creek's hills are the vegetation-heavy ground that is its trigger. WebGPU makes and culls the blades in a compute pass and draws them through H2. WebGL2 draws grass tiles that the CPU builds into instance batches.
+    - **GPU grass comes in M3, in a foundation add-on of its own, `@null3d/grass`** ([D-419](D-419-gpu-grass.md)). Creek's hills are the vegetation-heavy ground that is its trigger. WebGPU makes and culls the blades in a compute pass and draws them through H2. WebGL2 draws grass tiles that the CPU builds into instance batches.
     - **OpenPBR is on the post-1.0 roadmap**, and waits for the file formats to carry it: glTF and MaterialX shipping OpenPBR is the signal.
     - **Distance-field shadows are on the post-1.0 roadmap**, behind a future hook that lets an add-on or a core path own the shadow term. Until then cascades and contact shadows carry the ground.
     - **Hair is on the post-1.0 roadmap** as a content pack. Its trigger is a groomed character asset, and it also needs an asset path for grooming before the renderer is worth building.
@@ -68,7 +68,7 @@ The owner ruled on the coordinator's list. "Adjusted" marks a ruling where the c
 21. **glTF intent gaps come in M3 (M3-G1 to M3-G4),** before 1.0: `KHR_animation_pointer` with property animation, iridescence, anisotropy, and transmission and thickness maps. A file that uses one draws wrong without it. About 6 hw.
 22. **Video textures come in M3,** with the in-world screens, which share M3-A2's upload path.
 23. **ACES stays in the core.** It is one curve, tested strictly, so it is a shared building block like flat clouds. The `three-compat` add-on comes in M3 with Reinhard, Cineon, and `OutlinePass`'s glow, pulse and blurred edge ([The three-compat add-on](#the-three-compat-add-on)). This overrides [D-53](D-53-technique-defaults.md)'s ruling 4 and settles [D-79](D-79-lighting-defaults.md)'s ruling 5.
-24. **TAA is dropped, not deferred.** M3-A11 refused the temporal resolve ([D-206](D-206-temporal-resolve.md)): its prototype did not pass the engine's capture and live-toggle paths, and its WebGL2 cost was too high. The three.js mapping says that TAA, `TRAANode`, `TAAUNode` and `TemporalReprojectNode` have no equivalent ([D-129](D-129-temporal-anti-aliasing.md)).
+24. **No preset ships TAA.** M3-A11 refused the temporal resolve for the presets ([D-206](D-206-temporal-resolve.md)): its prototype did not pass the engine's capture and live-toggle paths, and its WebGL2 cost was too high. A sketch may turn it on as an opt-in, off by default ([D-408](D-408-opt-in-temporal-resolve.md)). The three.js mapping points a page that wants TAA to `post.set({ taa })`, and says that `TRAANode`, `TAAUNode` and `TemporalReprojectNode` have no equivalent ([D-129](D-129-temporal-anti-aliasing.md)).
 25. **The script-tag build** (test T-32) comes in M3 (M3-O1). It lets people try null3D in CodePen-style pages before the 1.0 launch.
 26. **Adjusted: six API features come in M3 (M3-K1 to M3-K6),** about 4 to 6 hw. They are multiple views, gizmos, spot-light cookies and CSS3D labels. The others are a material override for a whole pass and a tone-mapping flag per material. They are built early in M3, not last: they cost little, but they add public surface just before the API freezes, and time to use them is what makes that surface safe to freeze. `CubeCamera` maps to a reflection-probe update in M3.
 27. **Browser-gated items are adopted as browsers ship them,** with no date: multi-draw indirect, 64-bit atomics, mesh clusters, the visibility buffer, ray tracing and subgroups. The GPU layer keeps their capability flags.
@@ -179,7 +179,7 @@ edge. It ships as a foundation add-on (M3-F7) with this shape:
   before the camera's passes, so a chain after the mask needs that marker, or the graph reports a
   cycle (E1504). `guides/custom-passes` records the rule for users.
 - **Why an add-on.** The add-on extends the outline only through the core feature's own settings and
-  the public passes and effects ([D-173](D-173-addon-hooks.md) ruling 11), so another developer
+  the public passes and effects ([D-173](D-173-addon-hooks.md)), so another developer
   could build it. The engine's start code is unchanged.
 
 ## Glints and hook H4
@@ -196,7 +196,7 @@ reasons:
   specular after the surface function returns. So a surface function can bend the normal and change
   the roughness, and nothing more.
 
-[Hook H4](D-173-addon-hooks.md) is the place this belongs. The clear-coat check (F6) closed it for
+[Hook H4](D-418-public-hooks-and-marketplace.md) is the place this belongs. The clear-coat check (F6) closed it for
 the hashed-normal model, but that model does not meet ruling 17, so H4 is needed. H4 is built as a
 material's own specular lobe ([D-252](D-252-material-lobes.md)), and car paint's glints declare it.
 
@@ -218,6 +218,6 @@ material's own specular lobe ([D-252](D-252-material-lobes.md)), and car paint's
 
 - **Records:** [D-52](D-52-intent-parity.md), [D-53](D-53-technique-defaults.md), [D-79](D-79-lighting-defaults.md), [D-129](D-129-temporal-anti-aliasing.md), [D-142](D-142-more-techniques-before-1-0.md) and [D-146](D-146-light-probe-grid.md) point here.
 - **Technique review:** a section of its own holds the research. It gives what three.js gained and still lacks, the browsers' GPU features, the 17 techniques with their verdicts, and the sources. It also gives the `three-compat` contents, the ACES porting verdict, and the gap rows for TAA, light maps, water and WebXR.
-- **The three.js mapping:** entries for `TAAUNode`, `TRAANode`, `FSR1Node`, `SSGINode`, `LightProbeGrid`, the clustered lights, `GaussianSplat`, `SunLight` and the screen-space shadows. Entries give the version that brings each feature. WebXR says "not in version 1", and TAA says "no equivalent". The porting skill and the develop skill follow.
+- **The three.js mapping:** entries for `TAAUNode`, `TRAANode`, `FSR1Node`, `SSGINode`, `LightProbeGrid`, the clustered lights, `GaussianSplat`, `SunLight` and the screen-space shadows. Entries give the version that brings each feature. WebXR says "not in version 1", and the TAA rows point to the opt-in `post.set({ taa })`. The porting skill and the develop skill follow.
 - **Roadmap:** steps 0.3 and 1.0 hold the features of these rulings.
 - **Plans:** the tasks of these rulings are in M3's task list.

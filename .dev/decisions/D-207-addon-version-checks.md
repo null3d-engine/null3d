@@ -1,6 +1,6 @@
 # D-207: Add-on version checks and the upgrade command
 
-Status: decided and built. Task: M3-D2. This record gives the shape of the run-time version check that [D-173](D-173-addon-hooks.md) ruling 13 requires of each foundation add-on. It also gives the shape of the command that brings a project's null3D packages back to one version.
+Status: decided and built. Task: M3-D2. This record gives the shape of the run-time version check that [D-173](D-173-addon-hooks.md) ruling 6 requires of each foundation add-on. It also gives the shape of the command that brings a project's null3D packages back to one version.
 
 Summary: Each add-on calls `checkAddonVersion(name, version)` as its module loads, and the engine throws E1432, naming the add-on and both versions, when they differ. The match is exact, because an add-on pins the engine version it was built for. The command `bunx @null3d/cli upgrade` writes the installed engine's version into each `@null3d` package of the manifest, and leaves file, workspace and git specifiers alone.
 
@@ -61,4 +61,4 @@ A self-built add-on takes the same command: its `peerDependencies` and `devDepen
 - The release writes one more copy per add-on: `src/version.ts`. `tools/lib/release.ts` finds each such file by name, so a new add-on's constant needs no edit there either.
 - `docs/api/engine.md` describes the check for add-on authors, `docs/cli/null3d.md` documents the command, and the develop skill's command table and troubleshooting table name both.
 - The fresh-project run shows the packaged command moving a manifest's null3D package to the engine's version, and its dry run writing nothing. The check skips with a message when the checkout has no built asset tool.
-- Add-ons from other sellers need ranges rather than exact pins ([D-173](D-173-addon-hooks.md)). A second function, `checkPluginInterface(name, range)`, checks those ([D-223](D-223-plugin-interface-version.md)), and this one keeps its exact match. The engine's own add-ons keep the exact pin: their versions stay in step with the engine's, so a range would only weaken a check that the release makes exact anyway.
+- Add-ons from other sellers need ranges rather than exact pins ([D-418](D-418-public-hooks-and-marketplace.md)). A second function, `checkPluginInterface(name, range)`, checks those ([D-223](D-223-plugin-interface-version.md)), and this one keeps its exact match. The engine's own add-ons keep the exact pin: their versions stay in step with the engine's, so a range would only weaken a check that the release makes exact anyway.

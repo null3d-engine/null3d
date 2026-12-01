@@ -36,7 +36,7 @@ M4 holds six tasks:
 
 ## Consequences
 
-- `tools/hooks/task-ids.txt` lists M4-O1 to M4-O6, so commits can name them.
+- The milestone plan lists M4-O1 to M4-O6.
 - The compiler writes the Rust toolchain's folder and cargo's home into a WebAssembly module's
   panic locations, and with them the builder's user name. Left as they are, the shader compiler
   module that `@null3d/vite-plugin` publishes holds 183 such paths. Of those, 22 come from the

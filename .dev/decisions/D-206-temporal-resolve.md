@@ -1,12 +1,12 @@
 # D-206: The temporal resolve's second look, and the techniques that waited on it
 
-Status: decided by task M3-A11 from its own measurements. The engine's own paths pass on both GPU paths with MSAA and one sample. The six fixes that D-199 made test cases are built, and each has a test that fails without it. Against D-129's quality bar the resolve still loses, at every preset on both paths, so it does not ship. TAA, the many-lights prototype (M3-F3) and the temporal upscaler (M3-F10) are dropped with it ([D-179](D-179-technique-rulings.md), rulings 15, 16 and 24). The owner has ruled that the engine carries on without them, and no scene that ships depends on any of the three. Task: M3-A11.
+Status: decided by task M3-A11 from its own measurements. The engine's own paths pass on both GPU paths with MSAA and one sample. The six fixes that D-199 made test cases are built, and each has a test that fails without it. Against D-129's quality bar the resolve still loses, at every preset on both paths, so no preset turns it on. TAA, the many-lights prototype (M3-F3) and the temporal upscaler (M3-F10) are dropped from the presets with it ([D-179](D-179-technique-rulings.md), rulings 15, 16 and 24). A sketch may turn the temporal resolve on as an opt-in, off by default ([D-408](D-408-opt-in-temporal-resolve.md)). The owner has ruled that the engine carries on without them as preset features, and no scene that ships depends on any of the three. Task: M3-A11.
 
-Summary: The temporal resolve does not ship for 0.1.0. It adds noise to still thin lines and smears grass that moves by itself. It draws softer and farther from a 64-sample reference than the presets. It neither cleans up thin rain nor reaches the fog. It adds 1.4 to 2.0 ms on WebGPU in the thin scene and 5.1 to 5.8 ms at WebGL2's Medium. TAA is dropped with the shipping of many lights and the temporal upscaler.
+Summary: The temporal resolve does not ship on any preset. It adds noise to still thin lines and smears grass that moves by itself. It draws softer and farther from a 64-sample reference than the presets. It neither cleans up thin rain nor reaches the fog. It adds 1.4 to 2.0 ms on WebGPU in the thin scene and 5.1 to 5.8 ms at WebGL2's Medium. TAA is dropped from the presets with the many lights and the temporal upscaler, and a sketch may turn it on as an opt-in ([D-408](D-408-opt-in-temporal-resolve.md)).
 
 ## Question
 
-[D-129](D-129-temporal-anti-aliasing.md) refused temporal anti-aliasing for 1.0. It cut the shimmer of the Creek's far grass by 92%. It also drew the scene at 0.55 to 0.75 of a 64-sample reference's sharpness. It smeared swaying grass and water two to three times as much as MSAA, and made thin lines crawl with a still camera. Its first requirement for another attempt was per-object motion vectors. M2-EX25 built them, and M2-F11 built still-camera accumulation. With them on main, M3-A11 asks whether a temporal resolve now ships for 0.1.0. It also asks whether TAA, the many-lights prototype that needs its noise cleaned up, and the temporal upscaler that keeps MSAA ship with it.
+[D-129](D-129-temporal-anti-aliasing.md) refused temporal anti-aliasing as a preset for 1.0. It cut the shimmer of the Creek's far grass by 92%. It also drew the scene at 0.55 to 0.75 of a 64-sample reference's sharpness. It smeared swaying grass and water two to three times as much as MSAA, and made thin lines crawl with a still camera. Its first requirement for another attempt was per-object motion vectors. M2-EX25 built them, and M2-F11 built still-camera accumulation. With them on main, M3-A11 asks whether a temporal resolve now ships for 0.1.0. It also asks whether TAA, the many-lights prototype that needs its noise cleaned up, and the temporal upscaler that keeps MSAA ship with it.
 
 ## Rule
 
@@ -17,7 +17,7 @@ The resolve ships only if it passes on the engine's real paths and beats what th
 - **The engine's own paths:** a captured frame holds the image the screen shows, so image tests, hold mode and a screenshot see it. A setting may turn on and off while the engine runs.
 - The engine's rules for a feature that ships: no allocation per frame, and nothing costs anything while it is off. Its shaders load on first use ([AGENTS.md](../../AGENTS.md#hard-rules)).
 
-A "no" drops TAA, M3-F3's shipping and M3-F10, as [D-179](D-179-technique-rulings.md) rules.
+A "no" keeps TAA out of the presets, and drops M3-F3's shipping and M3-F10, as [D-179](D-179-technique-rulings.md) rules.
 
 ## The prototype
 
@@ -28,7 +28,7 @@ The prototype follows the shape that D-129 described, on the engine's real passe
 - **History.** Two kept targets of 16-bit floats take turns by frame number. A copy writes the resolve's result into the history of this frame's parity.
 - **Rejection.** The history's alpha holds its surface's distance, and a history from another distance is dropped. Its color is clamped in YCoCg to a box around this frame's 3 x 3 neighborhood. A pixel keeps 90% of the history, less where the brightness changed much.
 - **Order.** The resolve runs after the opaque, transparent and subsurface passes and before the fog, the effects, depth of field, bloom and the final pass. The chain after it reads its target in place of the scene color. It reads a multisampled depth as it is on WebGPU, and the copy of one depth sample that WebGL2 keeps. It turns off the still-camera accumulation.
-- **Off costs nothing.** The setting is an internal `post.set({ taa: true })`, off on every preset. While off, no pass is declared, no texture is made and its shaders are not downloaded.
+- **Off costs nothing.** The setting is public, `post.set({ taa: true })`, off on every preset ([D-408](D-408-opt-in-temporal-resolve.md)). While off, no pass is declared, no texture is made and its shaders are not downloaded.
 
 In code: `crates/null3d-render/src/taa.rs`, `crates/null3d-shaders/wgsl/taa.wgsl` and `taa_copy.wgsl`, the render graph's four passes, pipeline templates 80 to 82, the measurement pages (`tests/pages/taa-quality.html`, `taa-fixes.html` and `taa-creek-cost.html`) and the capture proof (`tests/image/taa-capture.spec.ts`).
 
@@ -192,21 +192,21 @@ The presets look better. The resolve trades their shimmer for a softness and a s
 
 ## Decision
 
-1. **The temporal resolve does not ship.** On the thin scene it loses on shimmer, smear, sharpness and error at every tier on both paths. On the grass it cuts the shimmer 10% to 43% and loses on smear, sharpness and error. Its still camera crawls where the presets hold still. Its cost does not rescue it. It adds 1.4 to 2.0 ms on WebGPU in the thin scene. At WebGL2's Medium it adds 5.1 to 5.8 ms, on a 3.1 to 3.4 ms frame. The presets keep FXAA on Low and MSAA 4x from Medium up.
-2. **TAA is dropped, not deferred.** The mapping says that null3D has no temporal anti-aliasing and that no version plans it. The three.js rows follow.
+1. **The temporal resolve does not ship on any preset.** On the thin scene it loses on shimmer, smear, sharpness and error at every tier on both paths. On the grass it cuts the shimmer 10% to 43% and loses on smear, sharpness and error. Its still camera crawls where the presets hold still. Its cost does not rescue it. It adds 1.4 to 2.0 ms on WebGPU in the thin scene. At WebGL2's Medium it adds 5.1 to 5.8 ms, on a 3.1 to 3.4 ms frame. The presets keep FXAA on Low and MSAA 4x from Medium up. A sketch may turn it on as an opt-in, off by default ([D-408](D-408-opt-in-temporal-resolve.md)).
+2. **No preset defers it.** The presets keep FXAA on Low and MSAA 4x from Medium up. A sketch may turn the resolve on as an opt-in ([D-408](D-408-opt-in-temporal-resolve.md)).
 3. **M3-F3 does not ship.** The many-lights prototype is dropped with the resolve that its noise needed ([D-179](D-179-technique-rulings.md), ruling 15).
 4. **M3-F10 is dropped.** There is no temporal upscaler, and the governor's render scale with the final pass's scaling stays the phone speed path (ruling 16).
-5. **The prototype and the six fixes stay behind the internal setting.** They are off on every preset, so they cost nothing while off. The measurement pages and the tests stay with them, so a later attempt starts from the measured figures.
+5. **The resolve and the six fixes are public as an opt-in.** They are off on every preset, so they cost nothing while off. The measurement pages and the tests stay with them, so a later attempt starts from the measured figures.
 6. **The capture and plan-generation fixes stay.** They serve every feature that records draw lists.
-7. **Motion vectors stay.** They serve the motion debug view and any later attempt, and they cost nothing while nothing reads them.
-8. **The phone path stays a setting of the prototype.** It saves 0.6 to 1.3 ms of the resolve's cost on the thin scene and nothing on the grass. The picture still loses, so no preset turns it on.
+7. **Motion vectors stay.** They serve the motion debug view and the opt-in resolve, and they cost nothing while nothing reads them.
+8. **The phone path stays a setting of the opt-in.** It saves 0.6 to 1.3 ms of the resolve's cost on the thin scene and nothing on the grass. The picture still loses, so no preset turns it on.
 
 ## Consequences
 
-- **Technique review:** the TAA row and the temporal upscaler rows say dropped.
-- **Three.js mapping:** the anti-aliasing rows say that TAA is not planned and that `TRAANode`, `TAAUNode` and `TemporalReprojectNode` have no equivalent. The generated porting guide and the porting skill follow.
+- **Technique review:** the TAA row says no preset turns it on, and the temporal upscaler rows say dropped.
+- **Three.js mapping:** the anti-aliasing rows point to the opt-in `post.set({ taa })` and say that `TRAANode`, `TAAUNode` and `TemporalReprojectNode` have no equivalent. The generated porting guide and the porting skill follow.
 - **D-129** points here. **D-179's** rulings 15, 16 and 24 are settled.
-- **The six fixes stay** behind the internal setting with their tests, so a later attempt starts from them.
+- **The six fixes stay** in the code with their tests, and they serve every feature that records draw lists, so a later attempt starts from them.
 
 ## What a later attempt needs
 

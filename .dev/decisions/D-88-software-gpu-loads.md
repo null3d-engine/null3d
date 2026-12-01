@@ -42,7 +42,7 @@ CI's browser shards run 2 Playwright workers on machines with 2 processor cores.
 | One preset test on a Mac, SwiftShader, 2 at once | 60 reads: 11.0 to 11.6 s on WebGPU, 8.3 to 9.8 s on WebGL2. 24 reads: 5.1 to 5.8 s | `CI=1 bun run test:browser moving-shadow.spec.ts --project chromium-swiftshader --workers 2` |
 | 24 reads with the fault | With Low's `followMovingCasters` turned off in the engine, the Low test failed 6 of 6 runs, on both GPU paths | The same with `-g "at low" --repeat-each 3` |
 | 24 reads without the fault | 40 of 40 passed. On a Mac's GPU, with 60 reads, 8 of 8 passed | `--repeat-each 5`, and the `chrome-real-gpu` project |
-| Modeled shard times, the 5 runs above | With the weights that those runs used: slowest shard 15.5 minutes at the median times, up to 19.9 in one run. With weights 255:366:168:131:136:132:170: 9.3 at the median, 9.0 to 9.8 in each run. With savings a quarter smaller than measured: 9.8 at the median and 10.8 at most | A copy of `tools/shard-weights.ts` that scales the CI times of S5's tests by 0.45 and of the preset tests by 0.5, and again by 0.55 and 0.65 |
+| Modeled shard times, the 5 runs above | With the weights that those runs used: slowest shard 15.5 minutes at the median times, up to 19.9 in one run. With weights 255:366:168:131:136:132:170: 9.3 at the median, 9.0 to 9.8 in each run. With savings a quarter smaller than measured: 9.8 at the median and 10.8 at most | A copy of the shard-weight tool that scales the CI times of S5's tests by 0.45 and of the preset tests by 0.5, and again by 0.55 and 0.65 |
 
 ## Decision
 

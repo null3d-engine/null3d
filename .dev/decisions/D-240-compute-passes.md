@@ -12,7 +12,7 @@ so it runs a fragment form that the add-on gives, or refuses the pass with E1220
 
 ## Question
 
-D-173's hook H1 asks for a compute pass whose storage output materials, effects and passes read in
+D-418's hook H1 asks for a compute pass whose storage output materials, effects and passes read in
 the same frame. What does an add-on write, what binds that output, how does the render graph order
 the pass before its readers, and what happens on WebGL2?
 
@@ -25,7 +25,7 @@ the pass before its readers, and what happens on WebGL2?
   copy and no wait.
 - The output is a texture, because a material samples a texture. H2's count word, which the
   engine reads to draw, is a different surface, and it comes with M3-E9.
-- Both GPU paths work, or the docs state the fallback (D-173). WebGL2 runs the add-on's fragment
+- Both GPU paths work, or the docs state the fallback (D-418). WebGL2 runs the add-on's fragment
   form where the work fits a fragment shader, and the call throws otherwise.
 
 ## Data

@@ -66,7 +66,7 @@ three.js sets no memory budget. `renderer.info.memory` counts the geometries and
 
 ## Each preset's memory (M1-G6)
 
-M1-G6 tuned the shadow settings of each preset (D-11), and their shadow maps share the GPU memory that the texture budget plans for. The table gives each preset's planned GPU memory, and the WebAssembly maximum:
+M1-G6 tuned the shadow settings of each preset ([D-417](D-417-preset-values.md)), and their shadow maps share the GPU memory that the texture budget plans for. The table gives each preset's planned GPU memory, and the WebAssembly maximum:
 
 | Preset | Serves | Texture budget | Shadow maps | WebAssembly maximum | Under half the lowest point of its devices |
 | --- | --- | --- | --- | --- | --- |

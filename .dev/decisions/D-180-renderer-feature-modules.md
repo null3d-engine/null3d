@@ -16,7 +16,7 @@ The design and each step of the migration must meet all of these:
 2. No change in what the GPU draws. Each landing keeps every draw list the same, after the GPU object ids are renamed in order of first use. Every image reference stays unchanged on both reference sets.
 3. No per-frame allocation (hard rule 1) and no dynamic dispatch in the frame loop. The step list is fixed when the code compiles.
 4. Both GPU paths stay first-class (design principle 9). A template on one path only names its fallback.
-5. Each step lands alone by direct push ([D-157](D-157-direct-pushes-to-main.md)), passes the local checks, and stays within the size check's 2% rule.
+5. Each step lands alone through its own pull request ([D-379](D-379-one-pull-request-per-piece-of-work.md)), passes its checks, and stays within the size check's 2% rule.
 
 ## Data
 
@@ -247,7 +247,7 @@ The migration moves code without changing behavior, so it needs a check that see
 
 ## Migration plan
 
-Each step lands alone, by direct push, with the full local checks of D-157. These are the build, `cargo nextest run -p null3d-render -p null3d-gpu --no-fail-fast`, the unit tests, the image tests of both sets, the size check and the GPU check. No step changes an image reference. Steps 2 and 4 can run beside the others; the rest touch `frame_graph.rs` and go one after another.
+Each step lands alone, through its own pull request, after the branch passes the local checks: the build, `cargo nextest run -p null3d-render -p null3d-gpu --no-fail-fast`, the unit tests, the image tests of both sets, the size check and the GPU check. The pull request's CI run then takes the full run. No step changes an image reference. Steps 2 and 4 can run beside the others; the rest touch `frame_graph.rs` and go one after another.
 
 | Step | Change | Main files | Effort (helper-days) | What it removes |
 | --- | --- | --- | --- | --- |
@@ -276,7 +276,7 @@ After step 5, a new post step changes no hub function. Two branches then conflic
 - The `frame_graph.rs`, role arm and wiring conflicts (79 hunks) fall to the one-line lists.
 - The template list conflicts (28 hunks) fall to adjacent rows, and the generated constants become regenerate-only.
 
-Over the measured merges, that would remove 55% to 60% of the renderer's conflict hunks. That is the 184 hunks of the first three classes, less some conflicts of adjacent list lines. The 16 generated ones still conflict, but need no hand merge. The remaining 105 hunks belong to the permutation bits, the shader manifest, the materials' feature bits and the public setters. D-156 and D-173's hooks cover those.
+Over the measured merges, that would remove 55% to 60% of the renderer's conflict hunks. That is the 184 hunks of the first three classes, less some conflicts of adjacent list lines. The 16 generated ones still conflict, but need no hand merge. The remaining 105 hunks belong to the permutation bits, the shader manifest, the materials' feature bits and the public setters. D-156 and [D-418](D-418-public-hooks-and-marketplace.md)'s hooks cover those.
 
 ## Not covered
 

@@ -56,7 +56,7 @@ The first release needs these. By the owner's ruling, 0.1.0 goes out once item 3
 
 ## Every change goes into the release notes
 
-Main lands by direct push ([D-157](D-157-direct-pushes-to-main.md)). Branches merge into main without a squash, so main's history holds each branch's commits and the merge commits. The owner ruled, in writing: "any and all changes should go into release notes and be able to do a new release."
+Each piece of work lands on main through a pull request, squash-merged, so main's history holds one commit for each piece ([D-379](D-379-one-pull-request-per-piece-of-work.md)). The owner ruled, in writing: "any and all changes should go into release notes and be able to do a new release."
 
 So the release notes list every commit that is not a merge, whichever branch brought it to main. A release lists each commit that the released commit reaches and the last release tag does not. The release command (`tools/release.ts`) reads git's log as it streams, so the notes have no size limit.
 

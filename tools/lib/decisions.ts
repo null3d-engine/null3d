@@ -2,7 +2,8 @@
 // and the list of records is made from them, so a pull request that adds a record edits no file
 // that other pull requests edit too.
 import { posix } from 'node:path';
-import { readIfExists, walkFiles } from './files';
+import { docsFiles, readIfExists, walkFiles } from './files';
+import { stripCode } from './links';
 
 export const DECISIONS_DIR = '.dev/decisions';
 
@@ -98,4 +99,33 @@ export function recordList(records: readonly DecisionRecord[]): string {
 	return records
 		.map((r) => `${r.id}: ${r.title} (${r.path})\n  Status: ${r.status}\n  Summary: ${r.summary}\n`)
 		.join('\n');
+}
+
+/** The user-facing pages: the docs, the README, the changelog and every package's or example's README. */
+export function userDocFiles(root: string): string[] {
+	const readmes = walkFiles(root, 'packages', (p) => /^packages\/[^/]+\/README\.md$/.test(p));
+	const exampleReadmes = walkFiles(root, 'examples', (p) => /^examples\/.+README\.md$/.test(p));
+	return [...docsFiles(root), 'README.md', 'CHANGELOG.md', ...readmes, ...exampleReadmes];
+}
+
+/**
+ * User-facing pages that point at a decision record, by path or by link. Such a page states what a
+ * user needs itself; the records are for maintainers.
+ */
+export function userDocDecisionLinks(root: string): string[] {
+	const problems: string[] = [];
+	const target = /\.dev\/decisions\b|\]\([^)\s]*D-\d+-[a-z0-9-]+\.md/;
+	for (const path of userDocFiles(root)) {
+		const text = readIfExists(root, path);
+		if (text === null) continue;
+		stripCode(text)
+			.split('\n')
+			.forEach((line, i) => {
+				if (target.test(line))
+					problems.push(
+						`${path}:${i + 1}: a user-facing page never points at a decision record; state what a user needs here`,
+					);
+			});
+	}
+	return problems;
 }

@@ -24,8 +24,7 @@ happens on WebGL2?
 
 ## Rule
 
-D-173's hook table sets the rules: one place per feature, the public API only, and both GPU paths or
-a stated fallback. A count that a compute pass writes must be final before the pass that reads it
+The hook table of [D-418](D-418-public-hooks-and-marketplace.md) sets the hook rules, and [D-173](D-173-addon-hooks.md) sets one place per feature and the public API. A count that a compute pass writes must be final before the pass that reads it
 begins, because Apple's WebKit copies each indirect draw's words when the pass opens. A GPU-written
 count cannot be bounded by the engine without an extra pass, so the add-on keeps it within the
 capacity and the docs say so.
@@ -45,7 +44,7 @@ What the engine provides:
   shader adds visible sources with `atomicAdd` on each entry's instance-count word.
 - **The count surface.** Without this hook, no compute pass binds a buffer for an add-on, and no
   draw takes its count from memory that the page does not write through the CPU.
-- **The compute surface (M3-E8).** One storage texture at a fixed binding. D-173's addendum keeps
+- **The compute surface (M3-E8).** One storage texture at a fixed binding. [D-418](D-418-public-hooks-and-marketplace.md)'s H1 shape keeps
   it one texture and defers a storage buffer to its first user, which is this hook.
 - **WebGL2.** No compute shaders and no storage buffers. The engine's instance batches carry a
   capacity, an active count and per-row matrices, and their rows are culled by the CPU.
@@ -153,7 +152,7 @@ Consequences:
 ### Rejected
 
 - **A second buffer surface for compute.** The count is a buffer that a compute pass writes, so
-  this hook is the storage buffer that D-173's addendum deferred. The engine makes the buffer and
+  this hook is the storage buffer that [D-418](D-418-public-hooks-and-marketplace.md)'s H1 shape deferred. The engine makes the buffer and
   the pass binds it; the add-on declares no layout of its own.
 - **A separate count buffer copied into the indirect draw by a pass of its own.** The copy sits
   outside every pass; a pass would add a pipeline and a dispatch to every frame.

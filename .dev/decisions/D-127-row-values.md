@@ -94,5 +94,5 @@ from `ALPHA_COVERAGE` and `ALPHA_HASH`, and the frame builder no longer exempts 
 the mask's own test. A batch's rows now test a mask as the same material's mesh does: by the cutoff,
 by coverage or by the hash. The builds still stay apart from skins, morph targets, transmission and
 index-read instances, and each of them loads on first use with the row-values feature or the mask's
-feature. [D-241](D-241-vegetation-foundation.md#addendum-how-custom-materials-cut-their-shape)
+feature. [D-420](D-420-wind-on-custom-materials.md#addendum-how-custom-materials-cut-their-shape)
 holds the figures.

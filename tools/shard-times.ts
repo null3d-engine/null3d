@@ -139,8 +139,8 @@ function browserJobs(runId: string): Job[] {
 
 /**
  * The runs whose test times count, each with its browser jobs: the runs that --run names, or else
- * main's newest passing runs that ran the browser job. Main's runs from before D-99 kept only
- * caches and ran no browser job, so the search skips them.
+ * main's newest passing runs that ran the browser job. Older main runs kept only caches and ran no
+ * browser job, so the search skips them.
  */
 function chooseRuns(): { id: string; jobs: Job[] }[] {
 	const named = args.flatMap((arg, at) => (args[at - 1] === '--run' ? [arg] : []));

@@ -2,7 +2,7 @@
 
 Status: decided by the owner for the Falmouth boathouse client. The resolve is built and public through `post.set({ taa })`. It is off by default, and no quality preset turns it on. D-206's ruling against a preset's use stands; this record adds the opt-in case that a client asks for. Task: Falmouth boathouse AAA fixes.
 
-Summary: A sketch may turn on the temporal resolve that D-206 measured and dropped. On a detailed floor under a slow drag, it at least halves the mean change between frames that follow one another: 4.29 to 1.63 8-bit luma levels on WebGPU, and 4.28 to 1.52 on WebGL2, at a feedback of 0.98. The first still frame after the drag lies within 1.36 and 1.87 levels of the settled one, and a still frame is byte-identical in two runs.
+Summary: A sketch may turn on the temporal resolve that D-206 measured and left out of the presets. On a detailed floor under a slow drag, it at least halves the mean change between frames that follow one another: 4.29 to 1.63 8-bit luma levels on WebGPU, and 4.28 to 1.52 on WebGL2, at a feedback of 0.98. The first still frame after the drag lies within 1.36 and 1.87 levels of the settled one, and a still frame is byte-identical in two runs.
 
 ## Question
 

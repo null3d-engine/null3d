@@ -50,5 +50,5 @@ Options rejected:
 - [D-395](D-395-limits-without-promises.md) no longer keeps a notice on each page that the API can change.
 - The develop skill no longer tells agents to read a page's status.
 - The website shows no tags until the owner adds a label to a page. It tells a generated page from a written one by `generated: true`, and gives a written page its link to the source on GitHub.
-- A new add-on hook carries no experimental label in its docs ([D-173](D-173-addon-hooks.md) ruling 3). The hooks table in that record says which hooks are still experimental.
+- A new add-on hook carries no experimental label in its docs ([D-418](D-418-public-hooks-and-marketplace.md) ruling 1). The hooks table in that record says which hooks are still experimental.
 - The port skill's evals no longer expect a version mark on a mapped API.

@@ -108,7 +108,7 @@ run read Creek Low at 15.94 ms with 445,988 bytes uploaded a frame at the median
 99th percentile: the scene's own writes, far below the preset's 2 MiB budget. The three other cloud
 devices hold their ceilings too, in their own records: the iPhone at 15 against 15.7 ms and 31
 against 43.9, the S24 at 33 against 33.3 at both presets, and the Tab's Creek Low at 1059 against
-1268.5. D-241 gives the Tab no Creek ceiling above Low, so no row is owed there.
+1268.5. D-241 says the Tab's High and Ultra ceiling is owed, and it waits on the E1404 fault.
 
 ## What the fix shows
 
