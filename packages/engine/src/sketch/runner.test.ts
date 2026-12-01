@@ -595,6 +595,35 @@ describe('SketchRunner', () => {
 		}
 	});
 
+	it('reports a frame that stops again after a frame that recorded, and each stop once', async () => {
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			let stopped = false;
+			const failing = () => (stopped ? 1 : 0);
+			const { runner } = await start(() => ({}), undefined, {
+				answers: {
+					cullFrame: failing,
+					recordFrame: failing,
+					lastErrorCode: () => 1109,
+					lastErrorDetail: (index) => (index === 0 ? 8 << 20 : 0),
+				},
+			});
+			stopped = true;
+			runner.step(0);
+			runner.step(1000 / 60);
+			expect(error).toHaveBeenCalledTimes(1);
+			stopped = false;
+			runner.step(2000 / 60);
+			stopped = true;
+			runner.step(3000 / 60);
+			runner.step(4000 / 60);
+			expect(error).toHaveBeenCalledTimes(2);
+			expect(String(error.mock.calls[1]?.[0])).toContain('E1109');
+		} finally {
+			error.mockRestore();
+		}
+	});
+
 	it('warns once, from the first frame in which the grid cells ran out', async () => {
 		const warn = spyOn(console, 'warn').mockImplementation(() => {});
 		try {

@@ -189,8 +189,11 @@ export interface CoreGlue extends CoreErrors {
 	/** The number of memory areas that `updateMemoryRegister` reports. */
 	/** Notes the shared memory's declared maximum in MiB, ahead of `initEngine`. */
 	setMemoryMaximum(mib: number): void;
-	/** For a test: fills the heap until only its reserve's reach is left. */
-	fillHeapForTest(): void;
+	/**
+	 * For a test: with `fill`, fills the heap until a small request spends its reserve. Without it,
+	 * frees what the fills took, as a page frees memory. Returns whether the reserve is spent.
+	 */
+	fillHeapForTest(fill: boolean): boolean;
 	memoryAreas(): number;
 	/**
 	 * Makes room for `points` points of debug lines, keeping those written since the last recorded

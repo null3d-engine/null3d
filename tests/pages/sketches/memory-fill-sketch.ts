@@ -30,8 +30,8 @@ export default defineSketch((ctx) => {
 			if (!filled && time.frame > 2) {
 				filled = true;
 				(
-					scene as unknown as { core: { glue: { fillHeapForTest(): void } } }
-				).core.glue.fillHeapForTest();
+					scene as unknown as { core: { glue: { fillHeapForTest(fill: boolean): boolean } } }
+				).core.glue.fillHeapForTest(true);
 			}
 			for (let k = 0; k < MESHES_PER_FRAME; k++) {
 				const mesh = geometry.fromArrays({ positions, indices, computeNormals: true });

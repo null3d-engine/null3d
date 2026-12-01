@@ -13,8 +13,9 @@
 //! engine's error table.
 #![feature(alloc_error_hook)]
 
+use std::alloc::Layout;
 use std::cell::{Cell, UnsafeCell};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use null3d_core::animation::{
@@ -585,24 +586,50 @@ pub fn last_error_detail(index: u32) -> u32 {
 /// The scene starts with room for `expected_objects` objects, or for `START_OBJECTS` with 0, and
 /// grows when it needs more (`ensure_room`, `grow_ahead`). Every other capacity is fixed from here
 /// on.
-/// Fills the heap, for a test, until it refuses a request just too large for its reserve, and then
-/// makes plain requests, so that the reserve must carry them.
+/// The chunks that the heap's fills for a test took, as a list that each chunk's first word links.
+static FILLED: AtomicUsize = AtomicUsize::new(0);
+
+/// For a test: with `fill`, fills the heap until it refuses a request just too large for its
+/// reserve, and then makes plain requests until one spends the reserve. Without it, frees what the
+/// fills took, apart from the plain requests, as a page frees memory. Returns whether the reserve is
+/// spent.
 #[wasm_bindgen(js_name = fillHeapForTest)]
-pub fn fill_heap_for_test() {
-    const CHUNK: usize = (4 << 20) + 1;
+pub fn fill_heap_for_test(fill: bool) -> bool {
     const PLAIN_BYTES: usize = 64 << 10;
-    const PLAIN_REQUESTS: usize = 80;
+    /// The most plain requests, which bound a fill in a heap that keeps no reserve.
+    const MOST_PLAIN: usize = 1024;
+    // One byte too large for the reserve, so the heap refuses a chunk rather than carry it.
+    let chunk =
+        Layout::from_size_align((4 << 20) + 1, align_of::<usize>()).expect("a valid layout");
+    if !fill {
+        let mut at = FILLED.swap(0, Ordering::Relaxed);
+        while at != 0 {
+            // SAFETY: each chunk on the list came from the allocator with this layout, and its first
+            // word names the next chunk.
+            let next = unsafe { (at as *const usize).read() };
+            unsafe { std::alloc::dealloc(at as *mut u8, chunk) };
+            at = next;
+        }
+        return heap_reserve_spent();
+    }
     loop {
-        let mut chunk: Vec<u8> = Vec::new();
-        if chunk.try_reserve_exact(CHUNK).is_err() {
+        // SAFETY: the layout's size is not zero.
+        let at = unsafe { std::alloc::alloc(chunk) };
+        if at.is_null() {
             break;
         }
-        std::mem::forget(chunk);
+        // SAFETY: the chunk holds a word at its start, aligned for it.
+        unsafe { (at as *mut usize).write(FILLED.load(Ordering::Relaxed)) };
+        FILLED.store(at as usize, Ordering::Relaxed);
     }
-    // Plain requests, which cannot report a refusal, up to more than the fill can have left free.
-    for _ in 0..PLAIN_REQUESTS {
+    // Plain requests, which cannot report a refusal, until one spends the reserve.
+    for _ in 0..MOST_PLAIN {
+        if heap_reserve_spent() {
+            break;
+        }
         std::mem::forget(vec![0u8; PLAIN_BYTES]);
     }
+    heap_reserve_spent()
 }
 
 /// True while a small request has spent the heap's reserve, so that a frame should stop with E1109.
@@ -621,10 +648,11 @@ fn reserve_spent_failure() -> u32 {
 }
 
 /// Takes the heap's reserve back after a frame that it stopped, where the heap has room for it again:
-/// once the page has freed enough memory, the next frame draws.
+/// once the page has freed enough memory, the next frame draws. A block that does not fit leaves the
+/// reserve spent, which the next frame reports.
 fn take_back_reserve() {
     #[cfg(target_arch = "wasm32")]
-    heap::take_reserve();
+    let _ = heap::take_reserve();
 }
 
 /// Notes the shared memory's declared maximum in MiB, ahead of `initEngine`. A build whose memory
@@ -658,8 +686,11 @@ pub fn init_engine(
     direct_draws: bool,
     shadow_depth_bits: u32,
 ) -> u32 {
+    // An engine never runs without the heap's reserve, which its small requests need.
     #[cfg(target_arch = "wasm32")]
-    heap::take_reserve();
+    if let Err(bytes) = heap::take_reserve() {
+        return out_of_memory(bytes as u64);
+    }
     // A panic stops the core with a bare trap, so its message and place go to the console first.
     std::panic::set_hook(Box::new(|info| {
         console_error(&format!("null3D core: {info}"))
