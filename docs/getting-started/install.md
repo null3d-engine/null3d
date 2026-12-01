@@ -12,6 +12,8 @@ To use the engine in one HTML file with no bundler, after a build from source, s
 
 The commands on these pages use [Bun](https://bun.sh) 1.4.3 or newer. Older Bun can drop its link to the browser that `bunx @null3d/cli test` and the tool's other browser commands drive, and the command then waits forever. npm, pnpm and Yarn work too, with their own install and run commands.
 
+The engine's repository builds and tests on macOS and Linux. Windows is not supported for development.
+
 ## Install the packages
 
 ```sh

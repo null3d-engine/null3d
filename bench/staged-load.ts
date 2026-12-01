@@ -8,8 +8,8 @@
 // it sent up to that moment. It then polls the server until the downloads stop, so the share of
 // the download that arrived after the first picture is the stage files' own.
 //
-// From the repository root, in a quiet window through the job queue:
-//   QUIET_OK=1 zsh .internal/coordination/heavy.sh bun bench/staged-load.ts
+// From the repository root, in a quiet window: set NULL3D_QUIET_PASSED=1 for the run, or start it
+// through a local job queue if one is installed.
 // Options:
 //   --runs <n>        loads of each kind: 3
 //   --gpu <path>      webgpu or webgl2: webgpu

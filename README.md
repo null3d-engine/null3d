@@ -261,6 +261,8 @@ To work on the engine itself, install these tools:
 - Node.js 24 or newer, which runs the browser tests
 - [mkcert](https://github.com/FiloSottile/mkcert), which makes the local HTTPS certificate
 
+The repository builds, tests and packs on macOS and Linux. Windows is not supported for development.
+
 ```sh
 git clone https://github.com/null3d-engine/null3d.git
 cd null3d
@@ -270,8 +272,13 @@ bun run chrome:install   # installs the pinned Chrome for Testing that the brows
 bun run dev-cert         # makes the local HTTPS certificate
 bun run test             # unit tests for the engine, the docs and the repository tools
 bun run test:browser     # image tests on WebGPU and WebGL2 in Chrome
+bun run test:packages    # packs every public package and tests it in a fresh project
 bun run dev              # serves the benchmark pages and the feature demos over HTTPS
 ```
+
+The job queue that serialises heavy work is optional. It is a local tool kept outside the repository, so a fresh clone does not have it. The required build, test and pack commands run directly without it. A timing run that takes the machine for itself sets `NULL3D_QUIET_PASSED=1`.
+
+The parked background window is a macOS convenience. Timed runs on other systems open an ordinary window.
 
 The dev server serves the feature demos at `https://localhost:5174/examples/`, one short sketch for each feature. [AGENTS.md](AGENTS.md) has the rules, the commands and the commit checks.
 

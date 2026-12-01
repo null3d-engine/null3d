@@ -5,22 +5,31 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { localHostName } from './lib/host.ts';
+import { lanHostName } from './lib/host.ts';
 
 const root = process.cwd();
 const caDir = join(root, 'target/dev-ca');
 const certDir = join(root, 'target/dev-cert');
 
+/** How to install mkcert on the platform that this command runs on. */
+function mkcertHint(): string {
+	if (process.platform === 'darwin') return 'On macOS: brew install mkcert';
+	if (process.platform === 'linux')
+		return 'On Linux: install the mkcert package, or see https://github.com/FiloSottile/mkcert#installation';
+	return 'See https://github.com/FiloSottile/mkcert#installation';
+}
+
 try {
 	execFileSync('mkcert', ['-help'], { stdio: 'ignore' });
 } catch {
-	console.error('mkcert is not installed. On macOS: brew install mkcert');
+	console.error(`mkcert is not installed. ${mkcertHint()}`);
+	console.error('To serve plain HTTP on the loopback instead: NULL3D_HTTPS=0 bun run dev');
 	process.exit(1);
 }
 
 mkdirSync(caDir, { recursive: true });
 mkdirSync(certDir, { recursive: true });
-const host = `${localHostName()}.local`;
+const host = lanHostName();
 execFileSync(
 	'mkcert',
 	[

@@ -6,7 +6,8 @@
 //   bun tests/proto-s3-run.ts --timing --tiers=webgpu,webgl2 --rates=0.5,0.25 --rounds=5
 //   bun tests/proto-s3-run.ts --pictures --tiers=webgpu,webgl2 --rates=0.5,0.25
 //
-// A timing run needs a quiet machine: start it through the job queue with `QUIET_OK=1`.
+// A timing run needs a quiet machine: start it through the job queue with `QUIET_OK=1` if your
+// machine has one, or set `NULL3D_QUIET_PASSED=1` for the run itself.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';

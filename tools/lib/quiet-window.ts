@@ -44,7 +44,7 @@ export function quietRefusal(
 	// machine stops building for an afternoon and nobody can say why.
 	if (!window.held || window.stale) return null;
 	const holder = window.holder;
-	return `${what} did not start: a timing run holds this machine quiet${holder ? ` (${holder})` : ''}, and its figures hold only while nothing else loads the machine. Start it through the job queue, which runs it once the window closes, or start it again once ${file} is gone.`;
+	return `${what} did not start: a timing run holds this machine quiet${holder ? ` (${holder})` : ''}, and its figures hold only while nothing else loads the machine. Start it through the job queue, which runs it once the window closes, or start it again once ${file} is gone. A run that holds the window itself sets NULL3D_QUIET_PASSED=1.`;
 }
 
 /**

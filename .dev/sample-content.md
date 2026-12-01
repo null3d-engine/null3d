@@ -15,6 +15,10 @@ Tests, benchmarks and demos load large models, characters, textures, environment
 
 The pinned commit holds 794 files, 372 MB in all. A fetch with the cache in place returns at once, in about 0.02 seconds on a Mac.
 
+## Programs the sample tools need
+
+`bun run samples:fetch` extracts the archive with `tar`, which macOS and most Linux systems hold. The splat script also runs `unzip` and libwebp's `dwebp`, an optional content pipeline that no required test needs. Install them with `brew install webp` on macOS, or `apt install unzip webp` or `dnf install unzip libwebp-tools` on Linux. Set `DWEBP` to another decoder executable.
+
 ## What the content covers
 
 | Content | For |
@@ -61,7 +65,7 @@ The splats add-on reads SPZ files and splat streams, and the scans that sites pu
 | --- | --- |
 | `tools/samples/splats/bolton-priory.ts` | The Bolton Priory stream from the SOG file that SuperSplat publishes |
 
-Build the stream with `bun tools/samples/splats/bolton-priory.ts <folder>`. It needs libwebp's `dwebp` (`brew install webp`), or the executable that `DWEBP` names, and takes about a second. A SOG file is a zip of lossless WebP images, and `dwebp` gives every byte exactly. A browser's decoder may multiply a pixel's color by its alpha, and every splat's color pixel in a SOG file is partly transparent, so a browser would change the colors. The script turns the cloud upright, since the training wrote it with its vertical axis pointing down, moves the ground to height 0 and the site over the origin, keeps the first spherical-harmonic band, and cuts and writes the chunks with the add-on's own `chunkSplats` and `encodeSpz`. To publish it:
+Build the stream with `bun tools/samples/splats/bolton-priory.ts <folder>`. It needs libwebp's `dwebp` (`brew install webp` on macOS, `apt install webp` or `dnf install libwebp-tools` on Linux), or the executable that `DWEBP` names, and takes about a second. A SOG file is a zip of lossless WebP images, and `dwebp` gives every byte exactly. A browser's decoder may multiply a pixel's color by its alpha, and every splat's color pixel in a SOG file is partly transparent, so a browser would change the colors. The script turns the cloud upright, since the training wrote it with its vertical axis pointing down, moves the ground to height 0 and the site over the origin, keeps the first spherical-harmonic band, and cuts and writes the chunks with the add-on's own `chunkSplats` and `encodeSpz`. To publish it:
 
 1. Copy the folder into `sources/splats/bolton-priory-stream/` of the sample-assets repository, and run `bun scripts/manifest.ts --write` there.
 2. Commit, push, and pin the commit here, as "Add or change an asset" says.

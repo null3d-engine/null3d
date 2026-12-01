@@ -10,8 +10,8 @@
 // for it.
 //
 // Usage, from the repository root, with the pages served by `bun run examples:preview`, which
-// serves HTTPS by default:
-//   bun tools/shader-permutations.ts --base https://localhost:5173 --out examples/shader-permutations.txt
+// serves HTTPS on the port that NULL3D_PORT names, or on 5173:
+//   bun tools/shader-permutations.ts --out examples/shader-permutations.txt
 //     [--pages demos] [--workers 4] [--extra a,b] [--click <selector>] [--scroll] [--live-ms <ms>]
 // `--pages demos` runs every demo of `examples/demos.ts` in hold mode at each quality preset on
 // both GPU paths, and then live, where it advances the scene and presses every button of a
@@ -39,6 +39,7 @@ import {
 } from '../packages/cli/src/shader-record.js';
 import { writeWordList } from '../packages/cli/src/shader-words.js';
 import { launchRepoBrowser } from '../tests/lib/chrome-for-testing.ts';
+import { HTTP_PORT } from '../tests/lib/server.ts';
 
 /**
  * The address a demo's recorded pages take, for a scene whose state changes what it draws and
@@ -75,7 +76,8 @@ const value = (name: string): string | undefined => {
 };
 const all = (name: string): string[] =>
 	args.flatMap((arg, at) => (arg === name ? [args[at + 1] ?? ''] : []));
-const base = value('--base') ?? 'https://localhost:5173';
+// The examples preview serves HTTPS on the shared HTTP port, which NULL3D_PORT moves.
+const base = value('--base') ?? `https://localhost:${HTTP_PORT}`;
 const out = value('--out') ?? 'examples/shader-permutations.txt';
 // The page that runs a demo: the examples preview serves it at the root, and the repository's dev
 // server at its own path.

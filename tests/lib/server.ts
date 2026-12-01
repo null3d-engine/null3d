@@ -7,7 +7,7 @@ import { createWriteStream, mkdirSync, realpathSync } from 'node:fs';
 import { constants } from 'node:os';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
-import { localHostName } from '../../tools/lib/host.ts';
+import { lanHostName } from '../../tools/lib/host.ts';
 import { refuseInQuietWindow } from '../../tools/lib/quiet-window.ts';
 import { RUNS_DIR } from './report-collector.ts';
 
@@ -99,7 +99,7 @@ export function devServerPort(value: string | undefined): number {
 const START_TIMEOUT_MS = 90_000;
 
 export interface DevServer {
-	/** The address browsers use: localhost for HTTP, the computer's .local name for HTTPS. */
+	/** The address browsers use: localhost for HTTP, the machine's local network name for HTTPS. */
 	url: string;
 	/** The address this computer uses: localhost for both. */
 	selfUrl: string;
@@ -301,9 +301,7 @@ export async function startServer(
 	env: Record<string, string> = {},
 ): Promise<DevServer> {
 	refuseInQuietWindow('The dev server');
-	const url = https
-		? `https://${localHostName()}.local:${HTTPS_PORT}`
-		: `http://localhost:${HTTP_PORT}`;
+	const url = https ? `https://${lanHostName()}:${HTTPS_PORT}` : `http://localhost:${HTTP_PORT}`;
 	const selfUrl = https ? `https://localhost:${HTTPS_PORT}` : url;
 	if (await answers(`${selfUrl}${probe ?? DEV_PROBE}`)) {
 		await refuseOtherCopy(selfUrl);
