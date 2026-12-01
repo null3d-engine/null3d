@@ -53,7 +53,7 @@ export function formatBytes(bytes) {
 	return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
 }
 
-/** A time stamp for a build name, such as 2026-12-01-231500. */
+/** A time stamp for a build name, such as a date and a time joined by hyphens. */
 export function buildStamp(date = new Date()) {
 	return date.toISOString().replace(/[:.]/g, '-').replace('T', '-').slice(0, 19);
 }
