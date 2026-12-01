@@ -445,7 +445,7 @@ A cubic spline track, as glTF stores one, keeps an in-tangent and an out-tangent
 
 Rotations between keys and rotations in a blend use a corrected form of normalized linear interpolation. It stays within 0.0001 radians of spherical interpolation for rotations up to 2 radians apart.
 
-The keys are stored in [clip.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/animation/clip.rs) and put at the rate in [resample.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/animation/resample.rs). Blends are composed in [pose.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/animation/pose.rs).
+The keys are stored in [clip.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/animation/clip.rs) and put at the rate in [resample.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/animation/resample.rs). Blends are composed in [pose.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/animation/pose.rs). The frame step over every clip, its sampling and its blends is in [system.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/animation/system.rs).
 
 </details>
 
@@ -474,7 +474,7 @@ A skinned mesh culls with a sphere that its pose moves. The engine keeps a spher
 
 ### Limits of skinning
 
-- On WebGPU, each copy that the skinning pass skins or morphs keeps its skinned vertices in GPU memory, even when copies share a mesh. Positions take 32-bit floats. Normals and tangents take 8 bits per component, as unit directions, which is as precise as the asset tool's optimized meshes store them. The other attributes keep their types. With the skinning pass, a knight of the [S5 benchmark](../porting/threejs-overview.md#what-gets-faster) takes 20 bytes per vertex, so its 500 knights of about 5,000 vertices take about 50 MB.
+- On WebGPU, each copy that the skinning pass skins or morphs keeps its skinned vertices in GPU memory, even when copies share a mesh. Positions take 32-bit floats. Normals and tangents take 8 bits per component, as unit directions, which is as precise as the asset tool's optimized meshes store them. The other attributes keep their types. With `?skinning=compute`, a knight of the [S5 benchmark](../porting/threejs-overview.md#what-gets-faster) takes 20 bytes per vertex, so its 500 knights of about 5,000 vertices take about 50 MB.
 - Those vertices fill at most 8 GPU buffers, each as large as the device lets a shader read. That is 1 GiB in all at WebGPU's default limit of 128 MiB per buffer.
 - Skinned meshes fill at most 32 mesh buffers. Each mesh buffer holds meshes with one set of vertex attributes, up to that same size.
 - A scene past either limit draws nothing in its frames, and gives [E1501](../errors/E1501.md), which names the limit. The canvas keeps the last whole frame, and the scene draws again once it fits.

@@ -109,7 +109,7 @@ The [hold mode demo](https://github.com/null3d-engine/null3d/tree/main/examples/
 A simulation that a server replays must give the same bits on every JavaScript engine, and may not use page APIs. It imports its helpers from the maths entry, never from `@null3d/engine`:
 
 - `@null3d/engine/math/vec3`, `/quat`, `/mat4` and `/math` hold every helper of the namespace of that name that uses exact arithmetic alone. Each is the main entry's own function.
-- `@null3d/engine/math` holds `createMath` and the array types, built in [create-math.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/math/create-math.ts).
+- `@null3d/engine/math` holds `createMath` and the array types, exported through [index.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/math/index.ts) and built in [create-math.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/math/create-math.ts).
 
 The example uses the `dmath` entry of the outside package `@clockwork2/engine`.
 

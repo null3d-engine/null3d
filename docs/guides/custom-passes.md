@@ -530,7 +530,7 @@ const field = render.addPass({
 const water = materials.unlit({ map: textures.fromPass(field) });
 ```
 
-`ripples` is the compute shader and `ripplesEverywhere` its WebGL2 fallback. [Render graph API](../api/render.md#compute-passes) shows them, and the [Ocean demo](https://github.com/null3d-engine/null3d/tree/main/examples/ocean) has a whole sketch.
+`ripples` is the compute shader and `ripplesEverywhere` its WebGL2 fallback. The [Ocean demo](https://github.com/null3d-engine/null3d/tree/main/examples/ocean) has both in a whole sketch.
 
 - Materials, effects and passes sample the pass's texture in the same frame. The graph orders the pass before them.
 - A compute shader declares the bindings itself. Group 0 holds the pass's block at binding 0 and its storage texture at binding 1. Group 1 holds the textures of the `textures` option, in that order.

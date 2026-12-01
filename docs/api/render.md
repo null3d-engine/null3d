@@ -196,7 +196,7 @@ flowchart LR
     effect --> final["Final pass"]
 ```
 
-`render.addPass({ kind: 'fullscreen', ... })` runs WGSL of your own for each pixel of a texture. The WGSL is a [custom effect's](post.md#custom-effects): it declares `fn effect(input: EffectInput) -> vec4f`, and one compiled WGSL serves both. A pass reads an input image of the camera's view, the scene's depth and textures of its own, and writes its texture, which materials, effects and other passes read. The pass code is in [effect.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/effect.wgsl).
+`render.addPass({ kind: 'fullscreen', ... })` runs WGSL of your own for each pixel of a texture. The WGSL is a [custom effect's](post.md#custom-effects): it declares `fn effect(input: EffectInput) -> vec4f`, and one compiled WGSL serves both. A pass reads an input image of the camera's view, the scene's depth and textures of its own, and writes its texture, which materials, effects and other passes read. The pass code is in [effect.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/effect.wgsl) and [fullscreen.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/fullscreen.rs).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -214,6 +214,15 @@ fn effect(input: EffectInput) -> vec4f {
 }
 `;
 
+const addGlow = /* wgsl */ `
+var glow: texture_2d<f32>;
+
+fn effect(input: EffectInput) -> vec4f {
+    let light = textureSampleLevel(glow, glowSampler, effectPassUv(input.uv), 0.0).rgb;
+    return vec4f(input.color.rgb + light * input.color.a, input.color.a);
+}
+`;
+
 export default defineSketch(({ textures, render, post }) => {
   // An outlined object, a camera and lights. Width 0 draws the mask alone.
   post.set({ outline: { width: 0 } });
@@ -222,20 +231,6 @@ export default defineSketch(({ textures, render, post }) => {
   return {};
 });
 ```
-
-<details>
-<summary>Technical details: the effect that adds the pass's texture back</summary>
-
-```wgsl
-var glow: texture_2d<f32>;
-
-fn effect(input: EffectInput) -> vec4f {
-    let light = textureSampleLevel(glow, glowSampler, effectPassUv(input.uv), 0.0).rgb;
-    return vec4f(input.color.rgb + light * input.color.a, input.color.a);
-}
-```
-
-</details>
 
 | Option | Meaning | Default |
 | --- | --- | --- |
@@ -440,7 +435,7 @@ On the WebGPU paths, each frame that runs the pass copies both states into the t
 
 ### Reading a region back
 
-`render.readPass(pass, region)` reads a small region of a compute pass's texture, through a promise. The reads are in [pass-reads.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/pass-reads.ts):
+`render.readPass(pass, region)` reads a small region of a compute pass's texture, through a promise. The reads are in [pass-reads.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/pass-reads.ts) and [readback.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/readback.rs):
 
 ```ts
 const { data, width, height, frames } = await render.readPass(field, {
@@ -504,6 +499,7 @@ Each row is four `vec4f`: the three rows of an instance's world matrix, with its
 
 - `render.setPassEnabled(pass, false)` stops a pass from the next frame on. Its texture keeps the last image that it drew. It keeps it through a change of quality preset too, while the texture's shape and size stay the same. When the change moves between HDR and 8-bit color, a stopped full-screen pass draws once into its new texture, with its values as they stand. A compute pass's stored state survives a change of the edge smoothing, such as from MSAA to FXAA.
 - `render.setPassEvery(pass, every)` makes a pass draw in one frame of every `every`, from the next frame on, and its texture keeps the last image that it drew in between. It compiles nothing, so a sketch may change the cadence whenever the quality preset or the frame budget moves, as often as once a frame. A cadence of 1 draws every frame. In [hold mode](../guides/testing.md#hold-mode) every pass draws in every frame, so a held frame never shows a pass's older picture. The call allocates nothing.
+- Switch a pass when a feature starts or stops, and pace it with `render.setPassEvery`.
 - `render.removePass(pass)` removes a pass and destroys the textures that `textures.fromPass` made of it.
 - `pass.live` is false after `removePass`, and `pass.enabled` gives the switch.
 

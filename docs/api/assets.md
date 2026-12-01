@@ -31,6 +31,8 @@ export default defineSketch(
 
 ## The calls
 
+The calls are in [assets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/assets.ts).
+
 | Call | Gives |
 | --- | --- |
 | `loadGltf(url)` | A `Prefab`: a glTF model, whose objects `scene.instantiate` copies |
