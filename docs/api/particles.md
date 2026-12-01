@@ -24,6 +24,8 @@ So a system of a million particles costs the CPU one call in a frame, and it dra
 
 Five particle systems in one sketch.
 
+The package's source is [`packages/particles`](https://github.com/null3d-engine/null3d/tree/main/packages/particles), and the demo's five systems are in [sketch.ts](https://github.com/null3d-engine/null3d/blob/main/examples/particles/sketch.ts).
+
 ```sh
 bun add @null3d/particles
 ```
@@ -67,7 +69,7 @@ export default defineSketch(async (ctx) => {
 
 ## Emitters
 
-An emitter gives birth to particles at a steady `rate` per second, in `bursts`, or both. Births fall at even times through each frame, so a stream looks the same at 30 and 120 frames per second.
+An emitter gives birth to particles at a steady `rate` per second, in `bursts`, or both. Births fall at even times through each frame, so a stream looks the same at 30 and 120 frames per second. The add-on's [system.ts](https://github.com/null3d-engine/null3d/blob/main/packages/particles/src/system.ts) makes the emitter and its buffer.
 
 | Option | What it does | Default |
 | --- | --- | --- |
@@ -110,18 +112,18 @@ Update the sub-emitter's system after its parent's in each frame, so its bursts 
 
 ## Motion
 
-The GPU moves each particle in closed form. Every vector is in the space of the system's object.
+The GPU moves each particle in closed form. Every vector is in the space of the system's object. The engine's [particles.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/particles.ts) holds the motion, and [particle.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/particle.wgsl) works it out on the GPU.
 
-| Option | What it does |
-| --- | --- |
-| `gravity` | An acceleration, in meters per second squared. |
-| `drag`, `wind` | How fast, per second, particles take on the wind's velocity. Smoke and leaves drift with it. `wind` is one velocity for the whole system; `windField` gives the fluid wind instead. |
-| `turbulence` | How far simplex noise moves each particle from its path, in meters. `turbulenceScale` sets the swirls' size, and `turbulenceSpeed` how fast they change. |
-| `groundHeight`, `groundMode` | A ground plane where particles `bounce` (up to twice, with `restitution` and `friction`), `stick` or `kill`. |
+| Option | What it does | Default |
+| --- | --- | --- |
+| `gravity` | An acceleration, in meters per second squared. | None |
+| `drag`, `wind` | How fast, per second, particles take on the wind's velocity. Smoke and leaves drift with it. `wind` is one velocity for the whole system; `windField` gives the fluid wind instead. | 0, still air |
+| `turbulence` | How far simplex noise moves each particle from its path, in meters. `turbulenceScale` sets the swirls' size, and `turbulenceSpeed` how fast they change. | 0 |
+| `groundHeight`, `groundMode` | A ground plane where particles `bounce` (up to twice, with `restitution` and `friction`), `stick` or `kill`. | None, `bounce` |
 
 ### Wind
 
-A system can read the wind add-on's field, so dust, motes, smoke and rain move with the same gusts as the plants around them. Give the field as `windField`, and call the wind's `update()` before the system's `update()` in each frame.
+A system can read the [wind add-on](wind.md)'s field, so dust, motes, smoke and rain move with the same gusts as the plants around them. Give the field as `windField`, and call the wind's `update()` before the system's `update()` in each frame.
 
 ```ts
 import { createWind } from '@null3d/wind';
@@ -158,22 +160,22 @@ The field's box follows the camera, and its newest state changes in every frame.
 
 ## Look
 
-| Option | What it does |
-| --- | --- |
-| `size`, `sizeOverLife` | The start size in meters, `[min, max]`, and a curve that scales it over life. |
-| `colors` | The color at birth, or two colors that each particle mixes at random. Colors take a hex string or number in sRGB, or three linear components. |
-| `colorOverLife`, `alphaOverLife` | A tint over life that multiplies the birth color, and the alpha over life. |
-| `intensity`, `opacity` | Factors on the color and the alpha. An intensity above 1 makes light that blooms, as fire and sparks need. |
-| `rotation`, `spin` | The start turn in radians and the spin in radians per second, each `[min, max]`. |
-| `facing` | `camera`, `velocity` (stretched by `stretch`, for sparks and rain), `ground` (flat, for ripples) or `tumble` (for leaves). |
-| `blending` | `additive` for fire, sparks and glows, or `normal` for smoke and leaves. |
-| `map`, `flipbook` | A texture, or a grid of frames that each particle plays through. |
-| `softness` | Fades particles where they near the surfaces behind them, over this distance in meters. |
-| `nearFade` | Fades particles within this distance of the camera, so none fills the view. |
+| Option | What it does | Default |
+| --- | --- | --- |
+| `size`, `sizeOverLife` | The start size in meters, `[min, max]`, and a curve that scales it over life. | 0.1, 1 |
+| `colors` | The color at birth, or two colors that each particle mixes at random. Colors take a hex string or number in sRGB, or three linear components. | White |
+| `colorOverLife`, `alphaOverLife` | A tint over life that multiplies the birth color, and the alpha over life. | White throughout, 1 throughout |
+| `intensity`, `opacity` | Factors on the color and the alpha. An intensity above 1 makes light that blooms, as fire and sparks need. | 1, 1 |
+| `rotation`, `spin` | The start turn in radians and the spin in radians per second, each `[min, max]`. | None, none |
+| `facing` | `camera`, `velocity` (stretched by `stretch`, for sparks and rain), `ground` (flat, for ripples) or `tumble` (for leaves). | `camera` |
+| `blending` | `additive` for fire, sparks and glows, or `normal` for smoke and leaves. | `additive` |
+| `map`, `flipbook` | A texture, or a grid of frames that each particle plays through. | No map, no flipbook |
+| `softness` | Fades particles where they near the surfaces behind them, over this distance in meters. | 0 |
+| `nearFade` | Fades particles within this distance of the camera, so none fills the view. | 0 |
 
 Curves over life give values at even steps from birth to death, and the GPU blends between steps. Each curve keeps up to 16 steps.
 
-Without a map, each particle is a soft round dot. `particleTextures` makes textures in code, so a page downloads no image for them. Each function takes the sketch's `textures`, and returns a map with its flipbook to spread into the options.
+Without a map, each particle is a soft round dot. `particleTextures` makes textures in code, so a page downloads no image for them. The add-on's [textures.ts](https://github.com/null3d-engine/null3d/blob/main/packages/particles/src/textures.ts) makes them. Each function takes the sketch's `textures`, and returns a map with its flipbook to spread into the options.
 
 | Texture | Use |
 | --- | --- |
@@ -186,7 +188,7 @@ Without a map, each particle is a soft round dot. `particleTextures` makes textu
 
 ### Soft particles
 
-A particle that crosses the ground or a wall shows a hard line where it cuts into it. With `softness`, the particle fades out as it nears the surface behind it.
+A particle that crosses the ground or a wall shows a hard line where it cuts into it. With `softness`, the particle fades out as it nears the surface behind it. The engine's [particle_depth.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/particle_depth.wgsl) holds that fade.
 
 The camera's view then copies its opaque depth once per frame, after its opaque objects, and the copy costs one full-screen pass. Frames without a soft system copy nothing. Views other than the camera's draw particles without the fade. The Low preset turns the `softParticles` quality setting off, so phones keep one render pass and draw particles with hard edges.
 
@@ -208,7 +210,9 @@ A system draws its quads from its own records, not from a mesh, so it has no lev
 
 ## Speed
 
-Each live particle costs the GPU one quad, whose vertex shader works out its state. The core writes 32 bytes per birth, and the engine uploads only the records born in the frame. A system with a large capacity costs vertex work for every record, live or not, so size `capacity` for the particles you need.
+Each live particle costs the GPU one quad, whose vertex shader works out its state. The core's [particles.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/particles.ts) writes 32 bytes per birth, and the engine uploads only the records born in the frame.
+
+A system with a large capacity costs vertex work for every record, live or not, so size `capacity` for the particles you need.
 
 A system that runs for hours adds no long frame.
 

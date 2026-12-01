@@ -23,13 +23,29 @@ A 32-bit float holds about seven significant digits. Far from the origin, a 32-b
 
 ## Grid cells
 
-The engine divides space into cells, cubes 1,024 m wide. The cell at the origin spans -512 m to 512 m along each axis. A root object takes the cell that holds its position, and its children take its cell. An instance row takes the cell that holds its position. Each world matrix is relative to its cell's center, so its numbers stay under 512 m.
+The engine divides space into cells, cubes 1,024 m wide. The cell at the origin spans -512 m to 512 m along each axis. A root object takes the cell that holds its position, and its children take its cell. An instance row takes the cell that holds its position. Each world matrix is relative to its cell's center, so its numbers stay under 512 m. The cells are in [cells.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/cells.rs).
 
 Each frame, the engine computes the offset from the camera to each cell in use, in 64-bit numbers. The GPU adds a cell's offset to the positions of the cell's objects. So every position that the GPU draws is relative to the camera, and most precise near it. Still objects keep their matrices on the GPU while the camera moves, because only the offsets change. [Culling](culling.md) skips whole cells out of view first.
 
 A scene within 512 m of the origin uses the origin's cell alone, which covers most games. Its only cost is one offset per frame.
 
 Lights, shadow cascades, raycasts, overlap queries, `screenToRay`, `worldToScreen` and debug lines all work from the cells in 64-bit numbers. So they keep their precision far from the origin too.
+
+Write world positions as usual, and the engine picks the cells:
+
+![A tray of small keys and a brass wheel, drawn sharp.](../images/concepts/culling/far-from-origin.webp)
+
+2 cm keys 1,000 km from the origin, drawn without jitter.
+
+```ts
+const base = [250_000, 0, -80_000] as const;
+const camera = scene.createPerspectiveCamera({
+  position: [base[0], 5, base[2] + 12],
+  target: base,
+});
+scene.setActiveCamera(camera);
+scene.createMesh({ mesh: geometry.box(), material: stone, position: base });
+```
 
 ## Large-world mode
 
@@ -69,7 +85,7 @@ export default defineSketch(({ scene, geometry, materials }) => {
 });
 ```
 
-Each setter splits each number into a whole number of cells and a 32-bit rest of at most half a cell. The rest keeps 0.03 mm or better, at any distance. The engine adds the whole cells to the cell of the rest. `getPosition`, `translate` and `lookAt` read the whole position back. So a move of a millimeter stays a millimeter.
+Each setter splits each number into a whole number of cells and a 32-bit rest of at most half a cell. The rest keeps 0.03 mm or better, at any distance. The engine adds the whole cells to the cell of the rest. `getPosition`, `translate` and `lookAt` read the whole position back. So a move of a millimeter stays a millimeter ([scene.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/scene.rs)).
 
 The mode costs a few operations in each position setter. It also takes 12 bytes of engine memory for each place in the scene's object tables. That is about 12 KB at the start, and more as the tables grow. Use it for scenes that reach beyond about 100 km from the origin. There, a 32-bit position moves in steps of 8 mm or more. Instance batches do not need the mode: give each one an origin instead.
 

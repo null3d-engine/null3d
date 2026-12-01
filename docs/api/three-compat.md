@@ -17,6 +17,12 @@ flowchart LR
 
 The engine's core holds the looks that most scenes use. This add-on holds the few three.js looks that a port asks for. They are Reinhard's and Cineon's tone curves, and the soft outline of three.js's `OutlinePass`, with its glow, its pulse and its blurred edge. It uses only the engine's public API.
 
+Install the [package](https://github.com/null3d-engine/null3d/tree/main/packages/three-compat) beside the engine:
+
+```sh
+bun add @null3d/three-compat
+```
+
 ## What it is not
 
 The add-on is not a compatibility layer. It holds the two tone curves and the outline, and nothing more. It does not run three.js code, and it takes no three.js scene, object, material, shader or pass.
@@ -29,15 +35,9 @@ A port of a three.js scene is a rewrite in null3D's own API, with or without thi
 
 [Porting from three.js](../porting/threejs-overview.md#a-port-is-a-rewrite) gives the workflow and the limits that a port meets.
 
-Install it beside the engine:
-
-```sh
-bun add @null3d/three-compat
-```
-
 ## Tone curves
 
-`post.set({ toneMapping })` takes a built-in curve's name or a custom curve. The add-on gives three.js's two curves as custom curves:
+`post.set({ toneMapping })` takes a built-in curve's name or a custom curve. The add-on gives three.js's two curves as custom curves, in [tone.ts](https://github.com/null3d-engine/null3d/blob/main/packages/three-compat/src/tone.ts) with [reinhard.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/three-compat/src/reinhard.wgsl) and [cineon.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/three-compat/src/cineon.wgsl):
 
 ```ts
 import { cineon, reinhard } from '@null3d/three-compat';
@@ -86,7 +86,9 @@ outline.set({ strength: 5 });
 | `edgeGlow` | `glow` | 0 |
 | `pulsePeriod` | `pulsePeriod` | 0, no pulse |
 
-The core draws the outline's mask for the marked meshes, and the add-on turns the mask into the edge. A full-screen pass finds the mask's gradient at half the render size. Two gaussian blurs soften it at the radius that `thickness` gives, and two wider blurs at a quarter of the render size make the glow. An effect adds the edge and the glow to the scene's color.
+The core draws the outline's mask for the marked meshes, and the add-on turns the mask into the edge. The add-on's [outline.ts](https://github.com/null3d-engine/null3d/blob/main/packages/three-compat/src/outline.ts) holds the passes, with [outline-edge.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/three-compat/src/outline-edge.wgsl), [outline-blur.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/three-compat/src/outline-blur.wgsl) and [outline-composite.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/three-compat/src/outline-composite.wgsl).
+
+A full-screen pass finds the mask's gradient at half the render size. Two gaussian blurs soften it at the radius that `thickness` gives, and two wider blurs at a quarter of the render size make the glow. An effect adds the edge and the glow to the scene's color.
 
 The add-on sets the core's outline width to 0, so the crisp line stays off. A scene that also wants the crisp line sets `post.set({ outline: { width } })` after the call. One style covers every outlined mesh.
 
@@ -106,6 +108,13 @@ A custom effect needs HDR color, on WebGL2 as on WebGPU. On a device without it,
 - `patternTexture` and `usePatternTexture` have no setting.
 - `downSampleRatio` is fixed at 2, its default.
 - three.js draws one `OutlinePass` for each style. The add-on draws one style for every outlined mesh, as the core's outline does.
+
+## Related pages
+
+- [Post-processing API](post.md): the engine's own effects, its outline and its custom tone curves.
+- [Porting shaders](../porting/threejs-shaders.md): how a three.js shader becomes WGSL.
+- [Porting post-processing](../porting/threejs-postprocessing.md): how an `EffectComposer` chain becomes `post.set` and `post.addEffect`.
+- [Porting from three.js](../porting/threejs-overview.md): the workflow and the limits that a port meets.
 
 ## API reference
 

@@ -6,8 +6,6 @@ summary: "When to mark objects static; setters versus direct array writes; dirty
 
 # Static and dynamic objects
 
-> A single object takes no direct array writes: move it with its setters.
-
 ```mermaid
 flowchart TB
     subgraph static["Static object (the default)"]
@@ -28,6 +26,8 @@ Every scene object is static or dynamic. The engine recomputes a static object o
 | GPU data | Uploaded once, then left alone | Uploaded every frame |
 | Culling in a scene over several [grid cells](culling.md#grid-cells) | Skipped with its whole cell when the cell is out of view, unless a parent above it is dynamic | Tested in every view, every frame |
 | Best for | Scenery, buildings, a door that opens now and then | Characters, projectiles, anything that moves most frames |
+
+The recompute rule is in [scene.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/scene.rs).
 
 Objects are static unless you create them with `dynamic: true`. Cameras are the exception: they are dynamic unless you pass `dynamic: false`. `setDynamic` changes the kind from the next frame:
 
@@ -51,7 +51,7 @@ Grid cells are 1,024 m wide, so a scene within 512 m of the origin fits in one c
 
 ## Hidden objects
 
-An object under a hidden object draws nothing, so the engine stops recomputing it, dynamic or static. It recomputes it in the first two frames after the hide, once for each of its two world buffers, and then leaves it alone. Such an object uploads nothing, and its moves cost only the setter calls. In the frame that shows the hidden object again, every object under it is recomputed, so it draws in its right place at once.
+An object under a hidden object draws nothing, so the engine stops recomputing it, dynamic or static. It recomputes it in the first two frames after the hide, once for each of its two world buffers, and then leaves it alone. Such an object uploads nothing, and its moves cost only the setter calls. In the frame that shows the hidden object again, every object under it is recomputed, so it draws in its right place at once ([scene.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/scene.rs)).
 
 ```ts
 const spares = scene.createGroup();
@@ -69,9 +69,11 @@ The object that you hide keeps updating as before. Only the objects under it sto
 
 ## Setters and direct writes
 
+A single object takes no direct array writes: move it with its setters.
+
 Move a mesh, a camera or a group with its setters, such as `setPosition`. Every setter marks its object dirty, and the engine recomputes a static object only in a frame where a setter marked it.
 
-Development builds check this rule in every frame:
+Development builds check this rule in every frame ([unmarked-writes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/unmarked-writes.ts)):
 
 - A static object that changes without a setter raises [E1110](../errors/E1110.md), which names the object.
 - A static [instance batch](instances.md#static-and-dynamic-batches) row that changes without a `markDirty` mark raises the same error.
@@ -88,30 +90,6 @@ Batch rows take turns, at most 4,096 a frame over all batches, so a scene of man
 </details>
 
 Instance batches are where sketch code writes the engine's arrays directly. A loop writes a batch's rows into its typed arrays, with no call per row. Such a write skips every setter, so the engine cannot see it. A dynamic batch needs no mark, because it uploads every row in every frame. A static batch uploads only the rows you mark with `markDirty`. The development check finds a row that you forgot to mark ([Instances and batching](instances.md#static-and-dynamic-batches) tells how).
-
-## Dirty ranges in instance batches
-
-An instance batch is one mesh and one material drawn many times, with one row per copy. Your code writes the rows straight into the batch's typed arrays:
-
-```ts
-// A dynamic batch uploads every row in every frame.
-const birds = scene.createInstances(birdMesh, 10_000, { material: feathers, dynamic: true });
-
-// In onUpdate:
-const p = birds.positions; // Float32Array, 3 floats per row
-for (let i = 0; i < birds.count; i++) p[i * 3 + 1] += 0.5 * dt;
-```
-
-A static batch uploads only the rows you mark:
-
-```ts
-const trees = scene.createInstances(treeMesh, 5_000, { material: bark }); // static
-
-trees.positions[42 * 3 + 1] = 3; // move row 42
-trees.markDirty(42, 1); // upload one row, starting at row 42
-```
-
-Each row has its own bounds, so culling works per instance. A batch whose rows you mark in most frames loses the WebGL2 savings, because a marked frame tests it row by row ([Culling](culling.md#how-each-path-culls) explains). The [terrain demo](https://github.com/null3d-engine/null3d/tree/main/examples/terrain) marks its boulders this way: it writes them into a static batch and calls `markDirty`.
 
 On WebGPU, each moving row uploads its 48-byte world matrix in every frame, so 100,000 moving boxes upload 4.8 MB per frame. The same boxes standing still in a static batch upload no matrices after the first frame.
 

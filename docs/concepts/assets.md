@@ -24,6 +24,8 @@ Assets are the models, textures and meshes that a scene draws. A glTF model load
 
 `assets.loadGltf` loads a glTF 2.0 model. A worker parses the file outside the sketch's frames, so a large model never stalls a frame. The loader then makes each mesh, material and texture of the file once, and returns a prefab. Then `scene.instantiate(prefab)` creates the model's objects under one new group, with one batch of queued changes. Each copy shares the prefab's GPU data, so ten copies of a model add only their own objects. The skins, clips and morph targets of glTF files load and animate.
 
+The loader is in [gltf.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/gltf.ts), its worker in [gltf-worker.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/workers/gltf-worker.ts), and the prefab in [prefab.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/prefab.ts).
+
 ![The Khronos BoomBox on a polished turntable in a dark studio.](../images/concepts/assets/gltf-model.webp)
 
 The glTF models demo: the Khronos BoomBox on a turntable.
@@ -56,6 +58,8 @@ The loader reads `.glb` files, and `.gltf` files with the files they name. It re
 
 </details>
 
+The extension lists are in [gltf-parse.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/gltf-parse.ts).
+
 An add-on can read an extension that the engine leaves out. It registers a handler with `assets.registerGltfExtension`, and the loader draws the primitives that carry the extension through that handler. Without the handler, a file that requires such an extension fails with E1417, and the message names the package to import. [Assets](../api/assets.md#extensions-that-add-ons-read) gives the handler's shape.
 
 ### Compressed meshes
@@ -67,7 +71,7 @@ meshopt compression makes a model's vertex and index data several times smaller 
 | meshopt | About 4 KB | Every model, and the only choice that also compresses animation clips and morph targets |
 | Draco | About 60 KB | Large static meshes, such as scans and product models on a page that loads several hundred KB of them, where it is 14 to 27% smaller |
 
-Each decoder downloads with the first file that needs it, and compiles once per page.
+Each decoder downloads with the first file that needs it, and compiles once per page. The decoders are in [gltf-meshopt.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/gltf-meshopt.ts) and [gltf-draco.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/gltf-draco.ts).
 
 ```ts
 // sketch.ts: the same call loads a compressed model
@@ -75,21 +79,30 @@ const city = await assets.loadGltf('/models/city-meshopt.glb');
 scene.instantiate(city);
 ```
 
-The loader reads both names of the meshopt extension: `KHR_meshopt_compression`, and the older `EXT_meshopt_compression`. A file can carry a fallback buffer with the uncompressed data, for loaders without a decoder.
+The loader reads both names of the meshopt extension: `KHR_meshopt_compression`, and the older `EXT_meshopt_compression`.
 
-The engine never downloads that buffer, because it always decodes. A file whose compressed data breaks the extension's rules, or does not decode, fails with [E1416](../errors/E1416.md).
+A file whose compressed data breaks the extension's rules, or does not decode, fails with [E1416](../errors/E1416.md).
 
 The loader reads Draco compression too, `KHR_draco_mesh_compression`, which many older models use. It decodes each mesh in its worker with Draco's own decoder for glTF files.
 
-The loader stores the decoded normals and tangents as 8-bit integers, and texture coordinates between 0 and 1 as 16-bit integers. These are the types that the asset tool writes, and they take half the GPU memory of the floats that other loaders keep, or less. Positions stay floats. In development builds, the loader warns about each Draco file and names the command that converts it.
+In development builds, the loader warns about each Draco file and names the command that converts it.
 
 Convert Draco files to meshopt with `bunx @null3d/cli assets optimize` when you can. Draco does not compress animation clips or morph targets, so an animated or morphed file is 3 to 4 times larger than its meshopt copy. Blender 5.2 reads and writes meshopt. Keep a Draco copy only for older Blender versions, which read Draco and not meshopt.
+
+<details>
+<summary>Technical details: what the loader keeps from a compressed mesh</summary>
+
+A file can carry a fallback buffer with the uncompressed data, for loaders without a decoder. The engine never downloads that buffer, because it always decodes.
+
+The loader stores the decoded normals and tangents as 8-bit integers, and texture coordinates between 0 and 1 as 16-bit integers. These are the types that the asset tool writes, and they take half the GPU memory of the floats that other loaders keep, or less. Positions stay floats.
+
+</details>
 
 ## Textures
 
 `assets.loadTexture` loads PNG, JPEG, WebP and AVIF images, and KTX2 files of Basis Universal data. The browser decodes images off the main thread. Every browser that runs null3D decodes WebP and AVIF, so the engine ships no decoder for them. An image that does not decode fails with [E1412](../errors/E1412.md).
 
-Workers transcode KTX2 data into the compressed format that the device supports. A frame never waits for them. The GPU then keeps it at a quarter or an eighth of the memory of plain RGBA. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) loads models whose textures the asset tool stored as KTX2 files.
+Workers transcode KTX2 data into the compressed format that the device supports. A frame never waits for them. The GPU then keeps it at a quarter or an eighth of the memory of plain RGBA. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) loads models whose textures the asset tool stored as KTX2 files. The KTX2 path is in [ktx2.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/ktx2.ts) and its transcoder in [ktx2-transcode.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/ktx2-transcode.ts).
 
 <details>
 <summary>Technical details: which workers transcode KTX2 data</summary>
@@ -126,7 +139,7 @@ const tile = geometry.fromArrays({
 scene.createMesh({ mesh: tile, material: materials.standard(), scale: [0.001, 0.001, 0.001] });
 ```
 
-Integer positions keep their own units. The object's transform turns them into meters, as a glTF node's transform does for a quantized mesh. So the bounds that culling tests are in meters, and the scene draws as the file intends. [Geometry](../api/geometry.md#integer-attributes) lists the types that each attribute takes. The [meshes from arrays demo](https://github.com/null3d-engine/null3d/tree/main/examples/mesh-arrays) builds an island and a crystal with `geometry.fromArrays`. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) draws models whose meshes the asset tool stored as quantized integers.
+Integer positions keep their own units. The object's transform turns them into meters, as a glTF node's transform does for a quantized mesh. So the bounds that culling tests are in meters, and the scene draws as the file intends. [Geometry](../api/geometry.md#integer-attributes) lists the types that each attribute takes. `geometry.fromArrays` is in [mesh-arrays.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/mesh-arrays.ts). The [meshes from arrays demo](https://github.com/null3d-engine/null3d/tree/main/examples/mesh-arrays) builds an island and a crystal with `geometry.fromArrays`. The [Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island) draws models whose meshes the asset tool stored as quantized integers.
 
 Meshes whose attributes have the same types share GPU buffers, and they draw with few changes of GPU state. Keep the meshes of a scene in few such formats.
 
@@ -146,6 +159,8 @@ A model or texture file can come from a user, or be broken. So the loaders check
 | The pixels of every image that a model's materials decode | The `decodedMemoryMiB` budget, 1 GiB by default, 4 bytes per pixel | E1416 |
 | The sides of an image that `loadTexture` decodes, or that a model names by address | `textures.maxSize`, from the header before it decodes | E1412 |
 | The sides of an image that `loadImageBitmap` decodes | 16,384, the largest canvas of browsers | E1412 |
+
+The limits are in [file-limits.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/file-limits.ts).
 
 The model limit grows with the file, because compressed data decodes to several times its size. The sample models decode to at most 3 times their bytes, so a real model stays far below the limit. A model that does pass it is broken, or holds more than a scene can draw. Split it into several files.
 
@@ -168,10 +183,20 @@ A primitive that names an accessor another primitive also names shares that acce
 
 ## Uploads and memory
 
-Each frame sends at most the preset's texture upload budget to the GPU: 2 MiB on Low, up to 16 MiB on Ultra. A larger texture goes up over several frames, and the engine then makes its mip levels on the GPU. A mesh goes up whole in the frame after the call that makes it. [Quality presets](quality-presets.md) lists the budget of each preset, and `quality.set({ uploadBytesPerFrame })` changes it.
+Each frame sends at most the preset's texture upload budget to the GPU: 2 MiB on Low, up to 16 MiB on Ultra. A larger texture goes up over several frames, and the engine then makes its mip levels on the GPU. A mesh goes up whole in the frame after the call that makes it. [Quality presets](quality-presets.md) lists the budget of each preset, and `quality.set({ uploadBytesPerFrame })` changes it. The budgets are in [presets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts).
 
 Each texture reports its GPU memory in `bytes`, and `textures.memoryBytes` counts every texture. Its `decodedBytes` estimates the bytes of all its levels, and `textures.decodedBytes` adds the estimates up. A texture whose budget dropped no level has equal `bytes` and `decodedBytes`.
 
 The quality preset's texture memory budget holds textures under `textureMemoryMiB`. Past it, the engine drops the largest mip levels of textures from files. It loads them again from the file once room returns, as [Quality presets](quality-presets.md#texture-memory) explains. `geometry.memoryBytes` gives the GPU memory of all meshes.
 
 `prefab.destroy()` frees a model with its meshes, materials, textures, skeleton and clips, and `mesh.destroy()` frees one mesh. The next models and meshes take the memory that they gave back. [Freeing a model](../api/assets.md#freeing-a-model) gives the order of the calls.
+
+## Related pages
+
+- [The asset pipeline](../guides/assets-pipeline.md): the commands that compress and optimize files.
+- [Assets](../api/assets.md): the calls, the extensions and the cache.
+- [Textures](../api/textures.md): the formats and memory of textures.
+- [Geometry](../api/geometry.md): `geometry.fromArrays` and the integer attributes.
+- [The glTF models demo](https://github.com/null3d-engine/null3d/tree/main/examples/gltf-model): a model loaded into a prefab.
+- [The meshes from arrays demo](https://github.com/null3d-engine/null3d/tree/main/examples/mesh-arrays): an island and a crystal built from arrays.
+- [The Island showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/island): models with KTX2 textures and quantized meshes.

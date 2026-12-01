@@ -190,6 +190,10 @@ camera.setRotation(turned[0], turned[1], turned[2], turned[3]);
 
 A game whose page module another build makes can take null3D's files as one folder. [Deploying](deploying.md#build-the-engine-files-into-one-folder-for-a-game) gives the full sequence, with the shader list that keeps the folder small.
 
-## API reference
+## Related pages
 
-The [Math helpers reference](../api/reference/math.md) lists `createMath` and its types, and the [createEngine reference](../api/reference/engine.md) lists the `input` option.
+- [The deterministic simulation demo](https://github.com/null3d-engine/null3d/tree/main/examples/replay): a replay of recorded input with an exact math library.
+- [Using a physics library](physics.md): the events that a simulation turns into sound and motion.
+- [Messages between the page and the sketch](../api/page.md): sending a simulation's state to the sketch.
+- [The Math helpers reference](../api/reference/math.md): `createMath` and its types.
+- [The createEngine reference](../api/reference/engine.md): the `input` option.

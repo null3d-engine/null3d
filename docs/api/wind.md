@@ -21,6 +21,8 @@ flowchart LR
 
 A gust therefore bends through the scene, and a body leaves a wake that outlives it. A steady wind slows near the ground, and swirls turn without piling up. A page can also shove the air at a point, as a body moving through it does.
 
+The package's source is [`packages/wind`](https://github.com/null3d-engine/null3d/tree/main/packages/wind).
+
 ```sh
 bun add @null3d/wind
 ```
@@ -63,23 +65,17 @@ A `read` in each frame also takes the task's promise, which the engine makes. Un
 
 ## The calls
 
-| Call | What it does |
-| --- | --- |
-| `createWind(ctx, options)` | Makes the field and the pass that fills it. `camera` is required: the box follows its ground place. `box` is the box's width in meters, and `grid` its texels across each way. |
-| `setBase(speed, heading)` | The steady wind in meters a second, and the heading it blows toward in radians. |
-| `gust(at, strength)` | Sends a gust from a ground place `[x, z]`. Its wave then travels along the heading, turning the air as it passes. |
-| `push(at, strength)` | Shoves the air about a ground place, as a body moving through it does. A negative strength turns the other way. |
-| `sample(x, y, z, out)` | The analytic air at a world place, in meters a second: the field that the solver pulls toward, with the pushes and the gust it injects. It writes `[x, y, z]` into `out`. The solved air itself is on the GPU. This call works in TypeScript: a frame can use it for a level, such as a sound bed, and a test or a read outside a frame can use it too. A page that moves its own objects with the solved air asks `read`. |
-| `read(points, out)` | The air at many places, worked out in a job worker. `points` holds three numbers a place across the ground, and `out` takes three numbers a place. One call takes up to 5,400 places; split more across frames. The answer lands before the next frame's update. Use it in a frame, which is what moves a sketch's own objects with the air. |
-| `update()` | Places the box about the camera, runs the steps that the sketch time owes and sends the values. Call it once in each frame. |
-| `destroy()` | Removes the pass and its texture. |
-| `settings` | The feature's settings as the preset and the governor resolve them now: `windStepMs`, `windPressureSteps` and `windGrid`. The object stays the same, so read it in a frame without allocating. |
-| `budget` | The field's budget as the preset and the governor leave it: `ms` at full quality, the governor's `scale` from its floor to 1, and `allowedMs` now. The object stays the same, so read it in a frame without allocating. |
-| `field` | The texture, its box and the steady settings that a reader works the air out from beyond the box. |
+`createWind(ctx, options)` makes the field and the pass that fills it. `camera` is required, because the box follows its ground place. `box` is the box's width in meters, and `grid` its texels across each way.
+
+`setBase(speed, heading)` sets the steady wind in meters a second, and the heading it blows toward in radians. `gust(at, strength)` sends a gust from a ground place `[x, z]`, whose wave travels along the heading. `push(at, strength)` shoves the air about a place, as a body moving through it does; a negative strength turns the other way.
+
+`sample(x, y, z, out)` gives the analytic air at a world place in TypeScript, for a level or a test. `update()` places the box about the camera and sends the values. The [API reference](reference/wind.md#wind) lists every member with its type.
 
 The ring holds the three newest pushes, and each fades over three seconds. A page that pushes often therefore keeps a wake behind the body it moves. The newest gust has a slot of its own, so a page's pushes never push its gust out. A gust's wave travels for as long as its reach holds it.
 
-`read` works out the air on the engine's job workers. The answer gives the air at the frame's own time and lands before the next frame's update.
+`read(points, out)` works out the air at many places in a job worker, through [field-task.ts](https://github.com/null3d-engine/null3d/blob/main/packages/wind/src/field-task.ts) and [the Rust crate](https://github.com/null3d-engine/null3d/tree/main/crates/null3d-wind-wasm). `points` holds three numbers a place across the ground, and `out` takes three numbers a place.
+
+One call takes up to 5,400 places; split more across frames. The answer gives the air at the frame's own time and lands before the next frame's update. Use it in a frame, which is what moves a sketch's own objects with the air.
 
 At most one ask waits behind the one in flight. A newer call replaces it, and the replaced call's `out` keeps its old numbers. Make one `read` call per frame.
 
@@ -89,6 +85,52 @@ At most one ask waits behind the one in flight. A newer call replaces it, and th
 The field's walk over the pushes runs in the add-on's WebAssembly, on the engine's job workers. A call that arrives while an answer is still on its way sends one more ask when that answer comes. A third call that arrives before either answer replaces the queued one: the newest ask wins, the one it replaces is dropped, and its array keeps the numbers it held. A page that asks in every frame therefore queues about one ask a frame, and the add-on reports a dropped ask once.
 
 </details>
+
+## What the field is
+
+The field keeps its state between frames. One pass holds two states and steps the air forward by the preset's step interval at a time. [grid.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/wind/src/grid.wgsl) holds the solver, and [field.ts](https://github.com/null3d-engine/null3d/blob/main/packages/wind/src/field.ts) makes the field.
+
+The air starts when a page makes the wind, so a field made late in a sketch runs no air from before it.
+
+In [hold mode](../guides/testing.md#hold-mode), the engine steps the sketch's updates up to the held time. The first frame that draws runs the air that the hold owes, so a held picture carries the air that the hold built. [Costs and limits](#costs-and-limits) gives the hold's limit.
+
+Beyond its box the field carries on. The box sets the detail, not the field's extent. So a plant past the box reads the air at its own place.
+
+The far field is the steady field: the base wind, the swirl and the field's own traveling gust, at the height that the grid samples at. The box's edge takes that field, so the grid and the far field meet there instead of stepping where a push reached the edge. A cell beside the edge carries advected air, which lags a push.
+
+A page's pushes and its sent gust reach readers as [Costs and limits](#costs-and-limits) says.
+
+<details>
+<summary>Technical details: how the field steps</summary>
+
+A live frame runs the steps that the sketch time owes, up to a few. Each cycle pulls the air toward an analytic field of place and time. It injects the pushes and the gust, and keeps the eddies with vorticity confinement. It solves the pressure, and takes the pressure's slope out of the air. A wake therefore lasts after the body that made it has gone, and a gust sent upwind crosses the scene.
+
+A hitch is a frame longer than a fifteenth of a second, for example a garbage collection or a first shader build. So is every slow frame of a page that chooses its own preset, because the preset check then does not run.
+
+</details>
+
+## Presets and the governor
+
+The add-on declares its work to the engine as one feature. [wind.ts](https://github.com/null3d-engine/null3d/blob/main/packages/wind/src/wind.ts) holds the preset rows, and the frame-budget governor lightens them when frames take too long.
+
+| Setting | Low | Medium | High | Ultra | Governor |
+| --- | --- | --- | --- | --- | --- |
+| `windStepMs`, the time between field steps | 66 | 33 | 33 | 16 | `double`, up to 133 ms |
+| `windPressureSteps`, the pressure iterations of a cycle | 8 | 16 | 24 | 40 | `scale` |
+| `windGrid`, the grid's texels across each way | 0, no grid | 64 | 128 | 256 | `none` |
+
+Low keeps no grid: every reader works the air out from the steady field. A page that gives `grid` keeps it, whatever the preset says. At Low, that grid steps at Low's own rows: 15 times a second, with 8 pressure steps, on both GPU paths.
+
+That is the cheapest field of any preset, and the governor lightens it as it lightens the others. WebGL2 takes its own step row, 66 ms at every preset, because a step costs far more there.
+
+The grid is one flat slice at the crown's height, with no layered or volume grid. High and Ultra use the flat 128 and 256 grids.
+
+The field's own budget is 0.5, 1.2, 4.9 and 6.25 ms a frame from Low to Ultra.
+
+- The governor lowers the field's share by a quarter at each of its steps, down to a quarter of the budget. The field still moves at the lowest step: the step interval reaches at most 133 ms, and the pressure count stays above zero.
+- The overlay row reads the field's cost in a frame, which grows when a slow display owes the field more than one cycle in that frame. This example is the Medium row, with an example GPU time: `wind  gpu 0.62 ms  windStepMs 33 · windPressureSteps 16 · windGrid 64 · budget 1.2 of 1.2 ms · memory 0.1 MiB`.
+
+A preset change that changes the grid makes the grid again at the new size. The air starts empty on the new grid. A reader takes `field.texture` again after that, because the texture is a new one.
 
 ## Reading the field in your own WGSL
 
@@ -295,7 +337,7 @@ fn wind_sample(world: vec3f, origin: vec2f, size: f32, layer: i32, air: WindAir)
 
 Inside the box, the sampling function gives the air with one texture read. Outside it, it works the air out from the steady field, at the height that the grid samples at. So the two meet at the box's edge, and a plant past the box moves with the air at its own place.
 
-A page's pushes turn the air inside the box, so a plant past the box does not see them. A gust that the page sends reaches every reader: the grid inside the box and the steady field outside it both carry its wave. A device that keeps no grid works the air out everywhere.
+Pushes and a sent gust reach readers as [Costs and limits](#costs-and-limits) says.
 
 ```ts
 const leaf = ctx.materials.shader({
@@ -355,59 +397,16 @@ A tree loaded from a glTF file sways the same way: give its meshes such a materi
 
 Every reader takes the field as a plain texture and its box, so it needs no code from this add-on. A page's own material reads it, as the forest demo's does. The grass package's blades read it, and the water add-on's `wind` option lifts a water surface. They read the same sampling block, and each copy costs the reader one of its material's six texture slots. Tests hold the readers' blocks equal to this page's.
 
-## What the field is
-
-The field keeps its state between frames. One pass holds two states and steps the air forward by the preset's step interval at a time. [grid.wgsl](https://github.com/null3d-engine/null3d/blob/main/packages/wind/src/grid.wgsl) holds the solver. It runs as many steps as the sketch time owes, up to a few in one live frame.
-
-Each cycle pulls the air toward an analytic field of place and time. It injects the pushes and the gust, and keeps the eddies with vorticity confinement. It solves the pressure, and takes the pressure's slope out of the air, so the air never piles up. A wake therefore lasts after the body that made it has gone, and a gust sent upwind crosses the scene.
-
-The air starts when a page makes the wind, so a field made late in a sketch runs no air from before it.
-
-In [hold mode](../guides/testing.md#hold-mode), the engine steps the sketch's updates up to the held time. The first frame that draws runs the air that the hold owes, up to ten seconds of it. So a held picture carries the air that the hold built. Two held pages at two times within ten seconds of the wind's start therefore differ by the air that moved between them. A longer hold runs only ten seconds of air.
-
-Beyond its box the field carries on. The box sets the detail, not the field's extent. So a plant past the box reads the air at its own place.
-
-The far field is the steady field: the base wind, the swirl and the field's own traveling gust, at the height that the grid samples at. The box's edge takes that field, so the grid and the far field meet there instead of stepping where a push reached the edge. A cell beside the edge carries advected air, which lags a push.
-
-A page's pushes turn the air inside the box only, so a place outside the box reads no push. A gust that the page sends reaches every reader, through the grid inside the box and the steady field outside it.
-
-The preset gives the field's step interval, its pressure count and its grid. A frame runs the cycles that the sketch time owes at that interval. A live frame runs at most the cycles that a frame of a fifteenth of a second can owe. That is 2 at a 66 ms step, 3 at 33 ms and 5 at 16 ms.
-
-A device whose frames all stay under a fifteenth of a second runs all of its air. A device that holds the preset check's target frame rate draws such frames, apart from a hitch. Any frame longer than that runs at most those cycles and drops the rest, so a slow frame never makes the next frame owe more.
-
-A hitch is such a frame, for example a garbage collection or a first shader build. So is every slow frame of a page that chooses its own preset, because the preset check then does not run. A held frame runs at most ten seconds of air, and a longer hold skips the air before that.
-
-## Presets and the governor
-
-The add-on declares its work to the engine as one feature. [wind.ts](https://github.com/null3d-engine/null3d/blob/main/packages/wind/src/wind.ts) holds the preset rows, and the frame-budget governor lightens them when frames take too long.
-
-| Setting | Low | Medium | High | Ultra | Governor |
-| --- | --- | --- | --- | --- | --- |
-| `windStepMs`, the time between field steps | 66 | 33 | 33 | 16 | `double`, up to 133 ms |
-| `windPressureSteps`, the pressure iterations of a cycle | 8 | 16 | 24 | 40 | `scale` |
-| `windGrid`, the grid's texels across each way | 0, no grid | 64 | 128 | 256 | `none` |
-
-Low keeps no grid: every reader works the air out from the steady field. A page that gives `grid` keeps it, whatever the preset says. At Low, that grid steps at Low's own rows: 15 times a second, with 8 pressure steps, on both GPU paths.
-
-That is the cheapest field of any preset, and the governor lightens it as it lightens the others. WebGL2 takes its own step row, 66 ms at every preset, because a step costs far more there.
-
-The grid is one flat slice at the crown's height, with no layered or volume grid. High and Ultra use the flat 128 and 256 grids.
-
-The field's own budget is 0.5, 1.2, 4.9 and 6.25 ms a frame from Low to Ultra.
-
-- The governor lowers the field's share by a quarter at each of its steps, down to a quarter of the budget. The field still moves at the lowest step: the step interval reaches at most 133 ms, and the pressure count stays above zero.
-- The overlay row reads the field's cost in a frame, which grows when a slow display owes the field more than one cycle in that frame. This example is the Medium row, with an example GPU time: `wind  gpu 0.62 ms  windStepMs 33 · windPressureSteps 16 · windGrid 64 · budget 1.2 of 1.2 ms · memory 0.1 MiB`.
-
-A preset change that changes the grid makes the grid again at the new size. The air starts empty on the new grid. A reader takes `field.texture` again after that, because the texture is a new one.
-
 ## Costs and limits
 
 - The pass fills one `rgba16float` texture of `grid` by `grid` texels, and holds two states of it. A reader spends one texture slot on it.
 - One cycle takes the preset's pressure steps and two more runs, the advection and the projection. The add-on runs one cycle for each step interval that the sketch time owes, so a page at sixty frames a second runs one cycle a frame at a 16 ms step.
+- A live frame runs at most the cycles that a frame of a fifteenth of a second can owe: 2 at a 66 ms step, 3 at 33 ms and 5 at 16 ms. Any frame longer than that runs those cycles and drops the rest, so a slow frame never makes the next frame owe more.
 - On a device whose frames take longer than a fifteenth of a second, the grid's air runs slower than the sketch's time. The grid follows the pushes and the gusts more loosely there. A push leaves a fainter wake, which travels and fades more slowly. The steady field, and every reader past the box, keep the sketch's time. A frame there runs at most 2 cycles at Low's step, so the field adds at most 20 runs of the pass to it.
 - A vertex inside the box costs one texture read. A vertex outside it costs the steady field's arithmetic instead: four reads of the engine's value noise, with a few trigonometric and exponential calls.
 - A WebGL2 device whose float targets fail the engine's probe cannot hold the grid, so it keeps no pass. There `field.size` is zero and a reader's samples are the steady field worked out, so a plant still moves. The texture it declares holds a single black texel that it never reaches.
-- With no grid, every reader works the steady field out: the base wind, the swirl, the preset's own traveling gust and the gust that a page sends. A reader takes that gust in the fourth vector of its settings, so the surface, the leaves or the blades it draws answer it. The sent gust travels from the place it was sent and fades over 8 s. A push reaches readers only through the grid, so a point with no grid, or beyond the box, reads no push.
+- With no grid, every reader works the steady field out: the base wind, the swirl, the preset's own traveling gust and the gust that a page sends. A reader takes that gust in the fourth vector of its settings, so the surface, the leaves or the blades it draws answer it. The sent gust travels from the place it was sent and fades over 8 s. A push reaches readers only through the grid, so a point with no grid, or beyond the box, reads no push. A sent gust reaches every reader, through the grid inside the box and the steady field outside it.
+- A held frame runs at most ten seconds of air, and a longer hold skips the air before that.
 - The add-on makes no object of its own in a frame, and its texture exists only while something reads it. `read` sends one request to a job worker and takes the task's promise; [field-task.ts](https://github.com/null3d-engine/null3d/blob/main/packages/wind/src/field-task.ts) and [the wind crate](https://github.com/null3d-engine/null3d/tree/main/crates/null3d-wind-wasm) hold the walk. The engine's repository measures the bytes with `bun run bench:allocation --wind`.
 
 <details>
