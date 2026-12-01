@@ -1,137 +1,208 @@
-# The develop skill's evaluation
+# The skills' evaluation
 
-The plan asks for an evaluation of each skill. Its cases run with and without the skill, and the
-run records the expectation pass rate, the time and the tokens. A set of trigger queries tests
-whether the skill's description finds the requests that it should. This page records one run for
-`skills/null3d-develop`. The run read the skill file below, with its feature-intake section and its
-"search before you hand-roll" table. The skill and its evaluation set have changed since, so the
-figures describe that version, not the current one.
+The plan asks for an evaluation of each agent skill. Its cases run with and without the
+skill, and the run records the expectation pass rate, the time and the tokens. A set of
+trigger queries tests whether each skill's description finds the requests that it should.
 
-Result: with the skill, 55 of 60 graded expectations passed, 92%. Without it, 44 of 60 passed,
-73%. The trigger queries selected the right skill for 20 of 20. That version of the skill
-therefore met the 90% expectation and trigger gates that section 12.6 proposes for release 0.3.
+This page records the run of 2 December 2026 for both skills, on the current files. It
+then keeps the earlier run of 26 October 2026 as history.
 
-The PR audit session graded the same twenty kept answers once more, with the same grader. It gave 54
-of 60 with the skill (90.0%) and 45 of 60 without, a gap of 9. Two grades changed, both in case 4
-and both on wording. The skill's third point, that a layer mask limits picking to units, went from
-pass to fail. The baseline's first point went from fail to pass. The grader's noise is about one
-point a side, and the bar holds on both readings.
+Result: with the skill, 96 of 115 graded expectations passed, 83.5%. Without it, 87
+passed, 75.7%. The trigger queries selected the right skill for 41 of 42, 97.6%.
+
+| Skill | Expectations, with the skill | Without it | Trigger accuracy |
+| --- | --- | --- | --- |
+| `null3d-develop` | 60 of 75 (80.0%) | 54 of 75 (72.0%) | 21 of 22 (95.5%) |
+| `null3d-port-threejs` | 36 of 40 (90.0%) | 33 of 40 (82.5%) | 20 of 20 (100%) |
+| Both | 96 of 115 (83.5%) | 87 of 115 (75.7%) | 41 of 42 (97.6%) |
+
+The port skill meets the two gates this run measures, from section 12.6: at least 90% of
+expectations with the skill and at least 90% trigger accuracy. The section's porting
+corpus parity gate is not part of this run. The develop skill meets the trigger gate and
+is clearly above its baseline, but its 80.0% is below the 90% expectation gate. The
+October run of the develop skill met it on the older, smaller case set.
 
 ## What ran
 
 | Item | Value |
 | --- | --- |
-| Skill | `skills/null3d-develop/SKILL.md`, SHA-256 `f5f7f480bf56026120e9112ffe3ecd51d3b01a41cf0c7e50b468d6f70871a76b`, 260 lines |
-| Cases | 10 cases and 60 expectations, from the run's copy of `evals.json`. The current file holds 12 cases and 75 expectations |
-| Trigger queries | 20 queries, from the run's copy of `trigger-queries.json`. The current file holds 22: 11 that should trigger the skill and 11 that should not |
-| Date | 26 October 2026, on the task branch after it merged `m3-start` |
-| Model | deepseek-flash[1m] through the Claude Code command line |
-| Tools | read, file search and directory listing; no file writes, so every answer is the run's final message |
-| Environment | a copy of the repository at the merge commit, with both skills' `evals/` folders and this page removed, and no `.internal` folder |
+| Tree | `origin/main` at `3b832509241ed69b95572592c88c3c783a1760df` |
+| `null3d-develop` | `skills/null3d-develop/SKILL.md`, SHA-256 `1d40aea5f71279c09acab12f10c8f70e53f4ada1ff7ad5fd829bd6ec4f9d5d48`, 270 lines |
+| `null3d-port-threejs` | `skills/null3d-port-threejs/SKILL.md`, SHA-256 `d37756939d717489753eb17fd462d0afef261826abb9b9099846f7fc65db124f`, 237 lines |
+| Cases | 12 develop cases with 75 expectations, and 6 port cases with 40 expectations |
+| Trigger queries | 22 develop-set queries and 20 port-set queries |
+| Date | 2 December 2026 |
+| Model | `deepseek-flash[1m]` through the Claude Code command line |
+| Tools | Read, file search and directory listing; no file writes, so every answer is the run's final message |
+| Environment | a copy of the checkout with both skills' `evals/` folders, the maintainers' private folder and this page removed, and `node_modules` linked from the main worktree |
 
 ## Method
 
 Two conditions for every case, one run each:
 
-- **With the skill.** The run reads `skills/null3d-develop/SKILL.md` first and follows it and the
-  files that it points to. Every one of the ten runs read the skill file.
-- **Without it.** The run is told that the skill is not installed, and that it may read nothing
-  under `skills/` or `.claude/skills/`. It keeps the engine's docs under `docs/`. No baseline run
-  read a file under either folder.
+- **With the skill.** The run reads the skill's `SKILL.md` first and follows it and the
+  files that it points to.
+- **Without it.** The run is told that no null3D skill is installed, and that it may read
+  nothing under `skills/` or `.claude/skills/`. It keeps the engine's docs under `docs/`.
 
-The repository is the project in both conditions, so both runs see the engine's source and docs.
-Case 2's input file was copied to a folder outside the repository that holds only that file.
+The repository is the project in both conditions, so both runs see the engine's source
+and docs. The comparison measures what the skill adds on top of the docs, not against a
+model with no material about null3D. The cases that name an input file read it from a
+folder outside the repository copy that holds only the input files.
 
-Neither condition may read evaluation material. The copy the runs used holds no case file and no
-evaluation report, and both prompts forbid every evaluation folder and the maintainers' private
-folder. Every session's tool calls and tool results were searched for the evaluation folders'
-paths, the case file's key names and the names of the run's files. None matched. A wider scan of
-the sessions found only harmless text: exclusion globs, a link to this page, and the deleted-file
-names noted below.
+Neither condition may read evaluation material. The copy the runs used holds no case
+file and no evaluation report, and both prompts forbid every evaluation folder and the
+maintainers' private folder. The harness makes only Read, Grep and Glob available and
+disables every MCP server. Every kept session's tool calls and results were searched for
+the evaluation folders' paths, the case file's key names and the run's file names. None
+matched. The discarded first baseline, described below, is not in the kept set and is
+not in this scan.
 
-One detail of the sanitized copy: its git status still names the deleted case file and the deleted
-`slow-sketch.ts` fixture. Those names therefore appear in a session's own file listing. Only the
-names were visible, not the contents, so the measurement is unaffected.
+One baseline answer was rerun. Its first run left the repository copy, found the real
+website project elsewhere on the machine, read its source and took a browser screenshot.
+The harness now adds the tool restrictions above and tells the run to stay inside the
+copy. The rerun used that harness, stayed inside and used only the three read tools. Its
+answer replaces the first. The other 35 runs read no path outside the copy except an
+input file named in the request.
 
-Grading is blind per case. A separate model call receives the case's request, its expectations and
-both answers as A and B. The order is a seeded random draw: the answer without the skill came
-first in cases 1 to 5, and the answer with it came first in cases 6 to 10. The judge is told to
-ignore any sentence about which sources the author used. It answers "pass" or "not pass" for each
-expectation, with a short reason. This page maps each side back through the recorded order.
+Grading is blind per case. A separate model call receives the case's request, its
+expected output, its expectations and both answers as A and B. The order is a seeded
+random draw (seed 20261201). The judge is told to ignore any sentence about which sources
+the author used. It answers "pass" or "not pass" for each expectation, with a short
+reason. This page maps each side back through the recorded order.
 
-The trigger test gives a model the two skills' names and descriptions, and the 20 queries, and asks
-which skill applies to each. Two queries ask for a three.js port, and the port skill is the right
-answer for them; the other eight are for no skill.
+The trigger test gives one model call per query set the two skills' names and
+descriptions, and asks which skill applies to each query. A port request goes to the port
+skill, a new null3D request to the develop skill, and anything else to none.
 
 ## Results
 
-Each row gives the expectations met, then the run's own figures: the command line's wall time and
-turn count, and the tokens it reported. "In" counts the fresh input of each request; "cached"
-counts the context that the harness read from its cache.
+Each row gives the expectations met per side. The run's own figures are kept in the
+evaluation report.
 
-| Case | Expectations | With the skill | Without it | With: run | With: tokens | Without: run | Without: tokens |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 8 | 7 | 5 | 14 turns, 162 s | 131,671 in, 478,080 cached, 26,547 out | 38 turns, 232 s | 140,915 in, 2,705,280 cached, 37,964 out |
-| 2 | 7 | 7 | 5 | 26 turns, 109 s | 66,531 in, 914,176 cached, 16,596 out | 30 turns, 129 s | 68,229 in, 1,166,848 cached, 20,267 out |
-| 3 | 7 | 7 | 6 | 22 turns, 116 s | 88,189 in, 1,017,728 cached, 17,981 out | 25 turns, 150 s | 87,950 in, 809,216 cached, 24,957 out |
-| 4 | 6 | 6 | 4 | 25 turns, 99 s | 92,391 in, 1,081,344 cached, 15,400 out | 42 turns, 143 s | 57,043 in, 1,057,024 cached, 24,031 out |
-| 5 | 6 | 4 | 1 | 15 turns, 53 s | 58,924 in, 343,552 cached, 6,713 out | 54 turns, 155 s | 104,608 in, 2,309,120 cached, 19,918 out |
-| 6 | 4 | 4 | 4 | 37 turns, 183 s | 88,939 in, 1,869,056 cached, 29,785 out | 52 turns, 161 s | 89,534 in, 2,270,080 cached, 23,023 out |
-| 7 | 4 | 4 | 4 | 17 turns, 64 s | 58,717 in, 498,816 cached, 8,625 out | 15 turns, 49 s | 41,633 in, 312,064 cached, 6,428 out |
-| 8 | 6 | 6 | 6 | 19 turns, 52 s | 45,376 in, 385,280 cached, 7,091 out | 14 turns, 36 s | 36,363 in, 208,384 cached, 3,838 out |
-| 9 | 6 | 5 | 4 | 10 turns, 36 s | 37,343 in, 150,144 cached, 4,760 out | 13 turns, 40 s | 32,309 in, 165,376 cached, 5,630 out |
-| 10 | 6 | 5 | 5 | 26 turns, 120 s | 61,961 in, 812,288 cached, 17,099 out | 16 turns, 84 s | 45,475 in, 351,360 cached, 12,318 out |
-| **All** | **60** | **55** | **44** | | | | |
+| Case | Expectations | With the skill | Without it |
+| --- | --- | --- | --- |
+| develop 1 | 8 | 8 | 7 |
+| develop 2 | 7 | 5 | 6 |
+| develop 3 | 7 | 6 | 6 |
+| develop 4 | 6 | 4 | 3 |
+| develop 5 | 6 | 5 | 2 |
+| develop 6 | 4 | 4 | 3 |
+| develop 7 | 4 | 4 | 4 |
+| develop 8 | 6 | 6 | 5 |
+| develop 9 | 5 | 5 | 4 |
+| develop 10 | 6 | 6 | 5 |
+| develop 11 | 9 | 6 | 7 |
+| develop 12 | 7 | 1 | 2 |
+| port 1 | 12 | 10 | 7 |
+| port 2 | 7 | 6 | 7 |
+| port 3 | 7 | 7 | 7 |
+| port 4 | 5 | 5 | 5 |
+| port 5 | 5 | 5 | 5 |
+| port 6 | 4 | 3 | 2 |
+| **All** | **115** | **96** | **87** |
 
-The trigger queries: 20 of 20 selected the right skill. The ten develop queries all chose
-`null3d-develop`, the two port queries chose `null3d-port-threejs`, and the eight queries for other
-tools and engines chose none.
+The trigger queries: 41 of 42 selected the right skill. The develop set scored 21 of 22
+and the port set 20 of 20. The one miss is the develop-set query "implement the WebGL2
+state cache in crates/null3d-gpu of the null3d engine repo". The model chose
+`null3d-develop`; the request is engine work, not a request to build an experience with
+the engine, so no skill applies.
 
 ## What the misses show
 
-- **Case 5, the hosting headers.** The baseline meets one of six. It diagnoses a sub-path base,
-  missing build files, the sketch's discovery and a content policy, but not cross-origin isolation.
-  The skill names the two headers, but not Safari's missing `credentialless` support or the hosting
-  page.
-- **Case 1, both conditions.** Both name `bunx @null3d/cli assets optimize` without the (0.2)
-  marker that the case asks for. The baseline also clamps the orbit camera above half pi and builds
-  no shadow-only floor.
-- **Case 2, the baseline.** It gives no before-and-after measurement and never names the Android
-  WebGL2 path.
-- **Case 4, the baseline.** It sets no layer mask on picking and does not present `scene.raycast`.
-- **Case 9, both conditions.** Neither calls the raw-physics approach temporary until the add-on
-  ships. The baseline also leaves out the library's own per-call objects.
-- **Case 3 without the skill, and case 10 in both conditions.** None of those three answers suggests
-  checking the WebGL2 path. Case 3's answer with the skill names `?gpu=webgl2` and passes.
+- **The homepage review, develop case 12.** This is the weakest case on both sides: the
+  skill answer meets 1 of 7 expectations and the baseline 2. The marketing homepage is a
+  separate repository, so neither run could see the scene; both were graded on the review
+  they proposed. The skill answer asks how the frame rate was measured, for a phone, for a
+  pause off screen and for rest under reduced motion. It does not recommend
+  `engine.measure` or the CLI bench, does not ask for the crash marker, does not ask to
+  mark the canvas `aria-hidden`, does not ask about pipelines,
+  `skippedDraws` or long tasks, and does not ask what the Low preset leaves out.
+- **The cache case, develop case 11.** The skill answer gives the derived-data cache and
+  fire-and-forget writes, but misses three details: a new version deletes older entries,
+  the stored preset check is built, and a first view can be built in setup with the rest
+  added behind `scene.warmUp()`.
+- **Measurement, develop case 2.** The baseline tells the reader to compare the busiest
+  thread with the stats overlay; the skill answer cites documented costs and a laptop
+  benchmark but gives no before-and-after method with `engine.measure`, `debug.stats` or
+  the CLI bench.
+- **Single points, both sides.** Neither side in case 2 names the Android WebGL2 path or
+  `?gpu=webgl2`. Neither side in case 4 presents `scene.raycast` or limits picking with a
+  layer mask. The skill answer for case 3 updates the phase from JavaScript instead of
+  using `frame.time` for the animation. The skill answer for case 5 omits that Safari does
+  not support COEP `credentialless`.
+- **The port skill.** It loses four points in total. It omits lil-gui from the page split
+  and does not use `camera.screenToRay` in case 1. It never mentions React StrictMode's
+  double mount in case 2. In case 6 it presents the estimate as real hours instead of a
+  rough planning aid.
+- **Where the baseline beat the skill.** The baseline met one more expectation on develop
+  case 2 (6 against 5), develop case 11 (7 against 6), develop case 12 (2 against 1) and
+  port case 2 (7 against 6). These are the points above, and they show that the skill's
+  guidance does not yet carry every detail the cases ask for.
 
 ## Limits of this run
 
-- This is one answer per case and condition, graded twice. The two gradings differ by one point on
-  each side, so a one-point difference is not a trend.
-- More runs happened than the table shows. Cases 1 and 2, both conditions, started twice and were
-  killed after 64 seconds with exit code 143. Those four starts produced no answer. Cases 3 and 4,
-  both conditions, ran to completion, but a second pair replaced them and neither old pair was
-  graded. Every run appends a line to the run summary. The kept file holds only the twenty graded
-  runs, so the killed and replaced runs are not in it.
-- Two skill runs ended with a saved answer that held no usable code. Case 10 returned
-  `{"ok": true}`. Case 1's first answer ended with "The code above is checked": the code sat in an
-  earlier message, which the harness does not keep. The run was repeated to get a complete answer,
-  and the table uses the second answers.
-- Case 9's sixth point was a known miss of the run. Intake step 5 asked what a later version
-  changes, and step 2 asked for the step that adds a missing feature. The physics and text rows in
-  the skill and in the template named no step, so the answer with the skill named no later version.
-  The current case 9 holds five points, and none asks for a later version.
-- The time and token figures come from the command line's own report. The cache figures cover the
-  context that the harness re-reads on each turn, so they are not a price.
-- The judge is one model call per case, so a judgement is not cross-checked. Each answer and verdict
-  behind the table is kept out of git, in the helper's report folder, for a person who wants to
-  re-check one.
-- The baseline keeps the engine's docs. The comparison therefore measures what the skill adds on
-  top of the docs, not against a model with no material about null3D.
-- Case 3 asks for a liquid-mercury surface, which `@null3d/water` does not cover. For a water
-  surface the add-on is the answer, so a baseline answer that chose it would lose five
-  expectations. The case would then reward a hand-rolled surface that the skill's table warns
-  against.
-- No figure above comes from a run that read a case file. A thrown-away run's case 6 session with
-  the skill read the case file under `skills/null3d-develop/evals/`, which holds the expectations,
-  and used that file's phone-cost line. One of its sessions listed the helper's report folder.
+- This is one answer per case and condition, graded once. The October run was graded
+  twice and the two readings differed by one point on each side, so a one-point
+  difference is not a trend. The develop skill is ten points below the 90% gate, so
+  grader noise does not explain its result.
+- The 35 first runs used the earlier prompt, which forbade evaluation material but did
+  not say to stay inside the copy. The case 12 baseline rerun used the added sentence.
+  The other runs stayed inside the copy.
+- The run recorded the command line's own time and token figures for every case. The
+  cache figures cover the context that the harness re-reads on each turn, so they are not
+  a price.
+- The judge is one model call per case, so a judgement is not cross-checked. Each answer
+  and verdict behind the table is kept out of git, in the evaluation report's folder, for
+  a person who wants to re-check one.
+- The baseline keeps the engine's docs. A run may read the repository copy and an input
+  file named in its request; no other outside path is allowed.
+- The trigger queries were judged once per set, and the develop set carries two port
+  requests and the port set three develop requests. Those cross-skill answers are scored
+  against the description they should select.
+
+## The run of 26 October 2026
+
+That run covered `null3d-develop` only, on the task branch after it merged `m3-start`. It
+read `skills/null3d-develop/SKILL.md`, SHA-256
+`f5f7f480bf56026120e9112ffe3ecd51d3b01a41cf0c7e50b468d6f70871a76b`, 260 lines. The tree
+held 10 cases with 60 expectations and 20 trigger queries; the current files hold 12
+cases with 75 expectations and 22 queries.
+
+Result: with the skill, 55 of 60 graded expectations passed, 92%. Without it, 44 of 60
+passed, 73%. The trigger queries selected the right skill for 20 of 20. That version of
+the skill met both proposed gates.
+
+The PR audit session graded the same twenty kept answers once more, with the same grader.
+It gave 54 of 60 with the skill (90.0%) and 45 of 60 without, a gap of 9. Two grades
+changed, both in case 4 and both on wording. The grader's noise is about one point a
+side, and the bar held on both readings.
+
+### What the misses showed then
+
+- **Case 5, the hosting headers.** The baseline met one of six; cross-origin isolation was
+  not among its points. The skill named the two headers, but not Safari's missing
+  `credentialless` support or the hosting page.
+- **Case 1, both conditions.** Both named `bunx @null3d/cli assets optimize` without the
+  (0.2) marker that the case asked for.
+- **Case 2, the baseline.** It gave no before-and-after measurement and never named the
+  Android WebGL2 path.
+- **Case 4, the baseline.** It set no layer mask on picking and did not present
+  `scene.raycast`.
+- **Case 9, both conditions.** Neither called the raw-physics approach temporary until the
+  add-on shipped. The baseline also left out the library's own per-call objects.
+- **Case 3 without the skill, and case 10 in both conditions.** None of those three
+  answers suggested checking the WebGL2 path.
+
+### Limits of that run
+
+- One answer per case and condition, graded twice, with a one-point difference on each
+  side.
+- Four starts were killed after 64 seconds and produced no answer; a second pair replaced
+  two completed pairs, and only the twenty graded runs were kept.
+- Two skill runs ended with a saved answer that held no usable code; those cases were
+  repeated.
+- Case 9's sixth point was a known miss: the skill and its template named no later
+  version for the physics and text rows.
+- Case 3 asked for a liquid-mercury surface, which `@null3d/water` does not cover, so a
+  baseline answer that chose the add-on would lose expectations.
