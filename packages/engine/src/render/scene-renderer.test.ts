@@ -130,6 +130,8 @@ describe('FrameReplay', () => {
 		Atomics.store(slots, Slot.DrawListWords0, 10);
 		Atomics.store(slots, Slot.DrawListAddress1, 800);
 		Atomics.store(slots, Slot.DrawListWords1, 10);
+		Atomics.store(slots, Slot.DrawListFrame0, 4);
+		Atomics.store(slots, Slot.DrawListFrame1, 5);
 		words[100] = 0x0104;
 		words[103] = 5;
 		words[200] = 0x0104;
@@ -140,7 +142,7 @@ describe('FrameReplay', () => {
 		// Frames go on during the wait, and the sketch thread records frame 5 into frame 3's list.
 		Atomics.store(slots, Slot.FramesTaken, 4);
 		backend.building = false;
-		expect(await taken).toBe(4);
+		expect((await taken).frame).toBe(4);
 	});
 
 	it('starts the builds of each list once, though a capture replays a frame the loop has passed', async () => {
@@ -150,6 +152,8 @@ describe('FrameReplay', () => {
 		Atomics.store(slots, Slot.DrawListAddress1, 800);
 		Atomics.store(slots, Slot.DrawListWords0, 10);
 		Atomics.store(slots, Slot.DrawListWords1, 10);
+		Atomics.store(slots, Slot.DrawListFrame0, 4);
+		Atomics.store(slots, Slot.DrawListFrame1, 5);
 		words[100] = 0x0104;
 		words[103] = 5;
 		words[200] = 0x0104;
@@ -159,9 +163,9 @@ describe('FrameReplay', () => {
 		Atomics.store(slots, Slot.FramesTaken, 4);
 		// The loop prepares frame 5 before its turn comes, and a capture of frame 4 comes first.
 		expect(replay.prepare(5)).toBe(true);
-		const frame = await replay.builtTaken();
-		expect(frame).toBe(4);
-		replay.replay(frame);
+		const list = await replay.builtTaken();
+		expect(list.frame).toBe(4);
+		replay.replay(list.frame);
 		expect(replay.prepare(5)).toBe(true);
 		replay.replay(5);
 		expect(backend.prepared).toEqual([100, 200]);
@@ -180,8 +184,10 @@ describe('FrameReplay', () => {
 		// The next frame records a list whose draw section holds an op.
 		words[200] = 0x0104;
 		words[203] = 5;
+		Atomics.store(slots, Slot.DrawListFrame1, 3);
 		Atomics.store(slots, Slot.FramesTaken, 3);
-		await expect(taken).resolves.toBe(3);
+		const list = await taken;
+		expect(list.frame).toBe(3);
 	});
 
 	it('waits for a list that the GPU device that draws now recorded, after a GPU loss', async () => {
@@ -200,8 +206,10 @@ describe('FrameReplay', () => {
 		const taken = replay.builtTaken();
 		// The next frame records for the device that draws now.
 		Atomics.store(slots, Slot.FrameEpoch0 + 1, 1);
+		Atomics.store(slots, Slot.DrawListFrame1, 3);
 		Atomics.store(slots, Slot.FramesTaken, 3);
-		await expect(taken).resolves.toBe(3);
+		const list = await taken;
+		expect(list.frame).toBe(3);
 	});
 
 	it('waits for a list that the plan that draws now recorded, after its targets were made again', async () => {
@@ -220,33 +228,46 @@ describe('FrameReplay', () => {
 		const taken = replay.builtTaken();
 		// The next frame records under the current plan.
 		Atomics.store(slots, Slot.FramePlan0 + 1, 2);
+		Atomics.store(slots, Slot.DrawListFrame1, 3);
 		Atomics.store(slots, Slot.FramesTaken, 3);
-		await expect(taken).resolves.toBe(3);
+		const list = await taken;
+		expect(list.frame).toBe(3);
 	});
 
-	it("replays the other frame's list when a failed device cleared the taken one", () => {
+	it("names the other frame's list when a failed device cleared the taken one", async () => {
 		const { slots, backend, replay, words } = setup();
-		// Frame 2's list begins with zero, where a cleared list begins; frame 3's slot still holds
-		// the list that drew last.
+		// Frame 2's list begins with zero, where a cleared list begins; the other slot holds frame
+		// 5's list, which the sketch recorded ahead of the frame taken last.
 		Atomics.store(slots, Slot.DrawListAddress0, 400);
 		Atomics.store(slots, Slot.DrawListWords0, 10);
 		Atomics.store(slots, Slot.DrawListAddress1, 800);
 		Atomics.store(slots, Slot.DrawListWords1, 10);
+		Atomics.store(slots, Slot.DrawListFrame0, 2);
+		Atomics.store(slots, Slot.DrawListFrame1, 5);
 		words[200] = 5;
-		replay.replayForCapture(2);
+		Atomics.store(slots, Slot.FramesTaken, 2);
+		const list = await replay.builtTaken();
+		// The capture draws the other slot's list and names the frame that the list holds, even
+		// when that frame is ahead of the one taken last.
+		expect(list.frame).toBe(5);
+		replay.replayForCapture(list);
 		expect(backend.replayedFrom).toEqual([200]);
 	});
 
-	it("finds the draw section again once the sketch recorded into the frame's list again", () => {
+	it("finds the draw section again once the sketch recorded into the frame's list again", async () => {
 		const { slots, backend, replay, words } = setup();
 		// The renderer prepared frame 4 when its list created one pipeline, and the sketch then
 		// recorded into that list again, so the place found then holds a word of the pipeline.
 		Atomics.store(slots, Slot.DrawListAddress0, 400);
 		Atomics.store(slots, Slot.DrawListWords0, 20);
+		Atomics.store(slots, Slot.DrawListFrame0, 4);
 		words[100] = 0x0104;
 		words[101] = 0;
 		words[103] = 5;
-		replay.replayForCapture(4);
+		Atomics.store(slots, Slot.FramesTaken, 4);
+		const list = await replay.builtTaken();
+		expect(list.frame).toBe(4);
+		replay.replayForCapture(list);
 		expect(backend.replayedFrom).toEqual([103]);
 	});
 

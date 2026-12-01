@@ -102,10 +102,15 @@ class WebGL2Renderer implements Renderer {
 		record.addPhase(Phase.Replay, performance.now() - start);
 	}
 
-	async capture(input: FrameInput): Promise<{ width: number; height: number; pixels: Uint8Array }> {
+	async capture(input: FrameInput): Promise<{
+		width: number;
+		height: number;
+		pixels: Uint8Array;
+		frame: number;
+	}> {
 		this.clear(input.background);
 		const { width, height } = this.canvas;
-		return { width, height, pixels: readbackWebGL2(this.gl, width, height) };
+		return { width, height, pixels: readbackWebGL2(this.gl, width, height), frame: input.frame };
 	}
 
 	simulateLoss(): void {
@@ -248,8 +253,13 @@ class WebGL2SceneRenderer implements Renderer {
 	 * Replays the frame taken last into an offscreen stand-in for the canvas, of the canvas's format
 	 * and size, once every pipeline is built, and reads its pixels back.
 	 */
-	async capture(): Promise<{ width: number; height: number; pixels: Uint8Array }> {
-		const frame = await this.frames.builtTaken();
+	async capture(): Promise<{
+		width: number;
+		height: number;
+		pixels: Uint8Array;
+		frame: number;
+	}> {
+		const list = await this.frames.builtTaken();
 		const gl = this.gl;
 		const { width, height } = this.canvas;
 		const framebuffer = gl.createFramebuffer();
@@ -261,7 +271,7 @@ class WebGL2SceneRenderer implements Renderer {
 		gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
 		this.backend.canvasTarget = { framebuffer, width, height };
 		try {
-			this.frames.replayForCapture(frame);
+			this.frames.replayForCapture(list);
 		} catch (error) {
 			this.lostDuring(error);
 			throw new Error('the browser took the WebGL2 context away during the capture');
@@ -274,7 +284,7 @@ class WebGL2SceneRenderer implements Renderer {
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 		gl.deleteFramebuffer(framebuffer);
 		gl.deleteRenderbuffer(color);
-		return { width, height, pixels };
+		return { width, height, pixels, frame: list.frame };
 	}
 
 	simulateLoss(): void {

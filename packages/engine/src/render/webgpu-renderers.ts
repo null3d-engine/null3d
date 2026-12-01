@@ -122,12 +122,17 @@ class WebGPURenderer implements Renderer {
 		record.addPhase(Phase.Replay, performance.now() - start);
 	}
 
-	async capture(input: FrameInput): Promise<{ width: number; height: number; pixels: Uint8Array }> {
+	async capture(input: FrameInput): Promise<{
+		width: number;
+		height: number;
+		pixels: Uint8Array;
+		frame: number;
+	}> {
 		const { width, height } = this.canvas;
 		const pixels = await captureWebGPU(this.device, width, height, 'rgba8unorm', (texture) =>
 			this.clear(texture.createView(), input.background),
 		);
-		return { width, height, pixels };
+		return { width, height, pixels, frame: input.frame };
 	}
 
 	simulateLoss(): void {
@@ -275,21 +280,26 @@ class WebGPUSceneRenderer implements Renderer {
 	 * Replays the frame taken last into an offscreen copy of the canvas, once every pipeline is
 	 * built, and reads its pixels back.
 	 */
-	async capture(): Promise<{ width: number; height: number; pixels: Uint8Array }> {
-		const frame = await this.frames.builtTaken();
+	async capture(): Promise<{
+		width: number;
+		height: number;
+		pixels: Uint8Array;
+		frame: number;
+	}> {
+		const list = await this.frames.builtTaken();
 		await this.firstPass.built;
 		this.firstPass.draw();
 		const { width, height } = this.canvas;
 		const pixels = await captureWebGPU(this.device, width, height, this.format, (texture) => {
 			this.backend.canvasTarget = texture;
 			try {
-				this.frames.replayForCapture(frame);
+				this.frames.replayForCapture(list);
 			} finally {
 				this.backend.endCapture();
 				this.backend.resetCounts();
 			}
 		});
-		return { width, height, pixels };
+		return { width, height, pixels, frame: list.frame };
 	}
 
 	simulateLoss(): void {

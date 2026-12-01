@@ -2736,6 +2736,7 @@ export class SketchRunner {
 		const parity = frame & 1;
 		Atomics.store(slots, Slot.DrawListAddress0 + parity, glue.drawListAddress(parity));
 		Atomics.store(slots, Slot.DrawListWords0 + parity, glue.drawListWords(frame));
+		Atomics.store(slots, Slot.DrawListFrame0 + parity, frame);
 		Atomics.store(slots, Slot.FrameRest0 + parity, glue.frameRests() ? 1 : 0);
 		Atomics.store(slots, Slot.FrameEpoch0 + (frame & 1), epoch);
 		// The frame may have made the plan's targets again, which leaves the other parity's list

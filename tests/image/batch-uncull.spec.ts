@@ -1,7 +1,8 @@
 // A batch whose rows sit behind the camera, drawn in front of it by a vertex offset, with its
 // culling turned off and on in turn in every frame of play. Each frame marks itself in the
 // picture, green while culling is off and blue while it is on, so a frame must draw the batch
-// exactly when its own marker says that the frame turned culling off, on every GPU path.
+// exactly when its own marker says that the frame turned culling off, on every GPU path. The
+// capture reports the frame it drew, so the marker and the reported number agree.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -18,7 +19,7 @@ interface Result {
 	/** The first frame's shares, which shows the batch culled and holds no marker. */
 	before: Shares;
 	/** Each drawn frame after the sketch began, in the order the captures took them. */
-	frames: Shares[];
+	frames: ({ frame: number } & Shares)[];
 	failures: string[];
 }
 
@@ -44,20 +45,30 @@ for (const gpu of PATHS)
 		// The sketch turns culling off in each green frame, before the engine draws it, and on in
 		// each blue one. The marker and the culling come from the same frame, so a change that
 		// waits for a later table rebuild leaves every green frame without the rows. A frame's
-		// background, not the number that a capture reports, names its culling: the capture can
-		// replay a later frame than that number while a pipeline builds.
+		// background names the state that its own picture shows, and the capture now reports the
+		// frame it drew, so the marker and the reported number agree.
 		const green = result.frames.filter(({ green }) => green > 0.5);
 		const blue = result.frames.filter(({ blue }) => blue > 0.5);
 		expect(green.length).toBeGreaterThanOrEqual(3);
 		expect(blue.length).toBeGreaterThanOrEqual(3);
-		for (const frame of green)
+		for (const frame of green) {
+			expect(
+				frame.frame % 2,
+				`green ${frame.green.toFixed(3)} frame ${frame.frame}: the capture names the frame it drew`,
+			).toBe(0);
 			expect(
 				frame.red,
 				`green ${frame.green.toFixed(3)} red ${frame.red.toFixed(3)}: the frame draws the unculled batch`,
 			).toBeGreaterThan(0.005);
-		for (const frame of blue)
+		}
+		for (const frame of blue) {
+			expect(
+				frame.frame % 2,
+				`blue ${frame.blue.toFixed(3)} frame ${frame.frame}: the capture names the frame it drew`,
+			).toBe(1);
 			expect(
 				frame.red,
 				`blue ${frame.blue.toFixed(3)} red ${frame.red.toFixed(3)}: the frame culls the batch again`,
 			).toBe(0);
+		}
 	});
