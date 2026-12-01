@@ -6356,7 +6356,7 @@ impl FrameGraph {
         let mask = id(SURFACE_MASK);
         let copy = id(TRANSMISSION_COLOR);
         let raw = id(BOUNCE_RAW);
-        let sources = [[depth, normals, mask, copy], [depth, normals, mask, raw]];
+        let sources = [[depth, normals, copy, mask], [depth, normals, raw, mask]];
         let corner = ao::corner(self.canvas, self.scale, self.screen_scale());
         let (canvas, scale, made) = (self.canvas, self.scale, self.textures_made);
         self.bounce_steps()
@@ -11176,6 +11176,70 @@ mod tests {
                 "the prepass of view {index} draws with a color attached"
             );
         }
+    }
+
+    #[test]
+    fn the_camera_prepass_writes_a_resolving_surface_mask_that_clears_to_diffuse() {
+        let lens = ([1.0; 16], [1.0; 16]);
+        let mut frames = frame_graph(format::RGBA16_FLOAT, Antialias::Msaa, true, true);
+        frames.sync(&[View::default()]);
+        let mut list = DrawList::with_capacity(65536);
+        frames
+            .prepare(&mut list, (320, 180), RenderScale::FULL)
+            .unwrap();
+        frames.set_ao(Some(Ao::default()), None, Some(lens), 0.5);
+        frames.set_bounce(Some(BounceFrame {
+            bounce: crate::bounce::Bounce::default(),
+            projection: (Mat4::default(), Mat4::default()),
+            mirrors: Default::default(),
+        }));
+        frames.request_pipelines(&mut PipelineCache::default(), 0);
+        frames.sync(&[View::default()]);
+        frames
+            .prepare(&mut list, (320, 180), RenderScale::FULL)
+            .unwrap();
+        let graph = frames.graph();
+        let plan = graph.plan().unwrap();
+        let pass = graph.find_pass("DepthPrepass").unwrap();
+        let step = plan.step_of(pass).unwrap();
+        let attachments = plan.attachments(&plan.steps()[step]);
+        let at = attachments
+            .iter()
+            .position(|attachment| !attachment.depth)
+            .expect("the prepass writes the surface term");
+        let mask = &attachments[at];
+        assert_eq!(mask.format, format::R8_UNORM);
+        assert_eq!(mask.load, LoadOp::Clear);
+        assert!(
+            mask.resolve.is_some(),
+            "the multisampled mask resolves for the gather to read"
+        );
+        // The prepass clears its color to one, so a pixel that no surface covers is diffuse when the
+        // gather reads it.
+        let mut arena = UploadArena::default();
+        arena.begin_frame().unwrap();
+        frames
+            .upload(&mut list, &mut arena, Output::default(), Grading::default())
+            .unwrap();
+        list.clear();
+        frames
+            .record(
+                &mut list,
+                |_| [0.25, 0.5, 0.75, 1.0],
+                |_| false,
+                |_, _| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+                |_| Ok(()),
+            )
+            .unwrap();
+        let passes = operands(&list, Op::BeginRenderPass);
+        let diffuse = [1.0f32.to_bits(); 4];
+        assert_eq!(
+            passes.iter().filter(|pass| pass[3..7] == diffuse).count(),
+            1,
+            "the depth prepass alone clears its color to diffuse"
+        );
     }
 
     #[test]

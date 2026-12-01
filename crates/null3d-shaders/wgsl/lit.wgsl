@@ -3114,13 +3114,18 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
 #endif
     // A fragment has one return: the Metal backend declares the fragment's result once for each
     // return it finds, and refuses a program whose paths each declare it.
+    //
+    // The prepass keeps a color for a masked custom material, whose row names its metalness and
+    // roughness, and writes the surface term's diffuse share there. The default row is a matte
+    // dielectric, so it writes one; the hole that the mask cuts never reaches here.
+    let share = vec4f(
+        (1.0 - clamp(material_row.surface.x, 0.0, 1.0)) * clamp(material_row.surface.y, 0.0, 1.0),
+    );
 #ifdef SAMPLE_MASK
     // Every sample of the fragment, which the opaque pass covers alike where the mask keeps it whole.
-    return MaskedFragment(vec4f(1.0, 1.0, 1.0, 1.0), 0xfu);
+    return MaskedFragment(share, 0xfu);
 #else
-    // The surface term's diffuse share, where the prepass writes it: a custom material's metalness
-    // is not the engine's to read, so its surface counts as diffuse.
-    return vec4f(1.0, 1.0, 1.0, 1.0);
+    return share;
 #endif
 #else
 #ifdef CUSTOM_UNLIT
@@ -3311,12 +3316,16 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
 #endif
 
 /// Writes the surface's diffuse share, which the bounce light's gather weights each sampled surface
-/// by: a metal sends all of its screen color as specular light, so it sends no diffuse light. The
-/// depth prepass draws this build where the bounce light reads the depth, so the share matches the
-/// surface at the sample. The gather makes the share Fresnel-aware from the sample's own normal and
-/// view direction.
+/// by. A metal sends all of its screen color as specular light, so it sends no diffuse light, and a
+/// smooth surface concentrates its light into a specular reflection, so its screen color is mostly
+/// specular too. The share is therefore one minus the metalness, times the roughness; the gather
+/// makes it Fresnel-aware from the sample's own normal and view direction. The depth prepass draws
+/// this build where the bounce light reads the depth, so the share matches the surface at the
+/// sample.
 @fragment
 fn fs_mask(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     let m = material_of(in.material);
-    return vec4f(1.0 - clamp(m.surface.x, 0.0, 1.0));
+    let metal = clamp(m.surface.x, 0.0, 1.0);
+    let rough = clamp(m.surface.y, 0.0, 1.0);
+    return vec4f((1.0 - metal) * rough);
 }

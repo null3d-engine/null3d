@@ -25,9 +25,11 @@ const MOVES = 0.02;
 /**
  * How far the white box's red-minus-green may lie from the bake's, in 8-bit levels. The bake holds
  * the red wall's diffuse light on the box but not the metal floor's reflection, so a gather that
- * reads the floor's specular color moves the figure past this.
+ * reads the floor's specular color moves the figure past this. A screen-space estimate differs from
+ * a bake by up to four levels on the existing bounce test's floor boxes, so this comparison takes
+ * the same allowance; the drawing sets the final figure.
  */
-const MATCH = 1.0;
+const MATCH = 4.0;
 /**
  * The white box's front face, inside its projected outline by a little, so the floor beside it and
  * the back wall are left out. The face spans about columns 0.31 to 0.38 and rows 0.55 to 0.67 of

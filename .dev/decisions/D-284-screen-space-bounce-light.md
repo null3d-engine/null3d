@@ -43,10 +43,12 @@ An add-on pass could only tint the final color. Only the core can feed what surf
   holds its specular light, such as the sky that a metal reflects, which the gather must not bounce
   as diffuse. The depth prepass therefore writes each lit surface's diffuse share into a one-byte
   `R8` target at the render size, in the same draw that writes its depth, so the share matches the
-  depth copy the gather reads. The share is `1 - metalness` from the material's row; the gather
-  weights it by the sample's Fresnel. A metal sends none of its screen color as diffuse; a glossy
-  floor's reflection reaches the scene only as specular light. A pair that no prepass draw covers,
-  and a custom template whose prepass build cannot name a metalness, count as diffuse.
+  depth copy the gather reads. The share is `(1 - metalness) * roughness` from the material's row;
+  the gather weights it by the sample's Fresnel. A metal sends none of its screen color as diffuse,
+  and a smooth surface concentrates its light into a specular reflection, so a glossy floor's
+  reflection reaches the scene only as specular light. A pair that no prepass draw covers, a sprite
+  or another template whose build names no material, count as diffuse. A custom material's build
+  carries the mask, so it stores its own row's share.
 - It is off on the 8-bit path. The copy there holds the display's color, which is no radiance to
   bounce.
 - It makes no GPU object while it is off, and its shaders load on first use with ambient
@@ -127,12 +129,15 @@ The figures are in "Figures", from the cost page and the image test.
    and the grid replaces the environment's diffuse light. This rule keeps the two from counting the
    same light twice.
 8. **The gather reads a surface term from the depth prepass.** The prepass writes each opaque
-   surface's diffuse share, `1 - metalness` from the material's row, into an `R8` target at the
-   render size, in the same draw that writes its depth. The gather multiplies each sample by that
-   share and by the sample's Fresnel, so a metal or glossy surface's specular color is not bounced
-   as diffuse light. The mask is not the opaque pass's color, which is a frame behind the depth that
-   the gather tests the sample against. A metal-rough map's own metalness is not read in the
-   prepass, only the material's factor.
+   surface's diffuse share, `(1 - metalness) * roughness` from the material's row, into an `R8`
+   target at the render size, in the same draw that writes its depth. The gather multiplies each
+   sample by that share and by the sample's Fresnel, so a metal or glossy surface's specular color
+   is not bounced as diffuse light. The mask is not the opaque pass's color, which is a frame behind
+   the depth that the gather tests the sample against. The mask is the current frame's while the
+   gather's color is the frame before's, so a moving metal surface weights last frame's color by this
+   frame's share. A metal-rough map's own values are not read in the prepass, only the material's
+   factors. A masked custom material keeps its coverage build, which discards a hole rather than
+   writing depth and a mask through it.
 
 ## Figures
 

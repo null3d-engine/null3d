@@ -1516,6 +1516,37 @@ mod tests {
     }
 
     #[test]
+    fn a_masked_custom_pair_keeps_its_cutout_when_it_writes_the_surface_mask() {
+        let masked = DrawKey {
+            template: template::CUSTOM_FIRST,
+            permutation: permutation::ALPHA_MASK | permutation::RECEIVE_SHADOWS,
+            state: state_flags::CULL_NONE | state_flags::ALPHA_TO_COVERAGE,
+            ..lit(vertex::UV0)
+        };
+        let targets = PassTargets {
+            mask_format: format::R8_UNORM,
+            ..TARGETS
+        };
+        let mut cache = PipelineCache::default();
+        let (_, depth) = cache.opaque_with(masked, targets, Prepass::DepthTemplate, true);
+        let depth = cache.keys()[depth as usize - 1];
+        assert_eq!(
+            depth.color_format,
+            format::R8_UNORM,
+            "the prepass writes the mask"
+        );
+        assert_eq!(
+            depth.state & state_flags::NO_COLOR_WRITE,
+            0,
+            "it keeps its color for the mask"
+        );
+        // The build keeps the alpha mask and the prepass bit, so the backend still chooses its
+        // coverage fragment: a hole is discarded instead of writing depth and a mask through it.
+        assert_ne!(depth.permutation & permutation::ALPHA_MASK, 0);
+        assert_ne!(depth.permutation & permutation::PREPASS, 0);
+    }
+
+    #[test]
     fn a_double_sided_pair_that_blends_splits_into_its_back_and_front_faces() {
         let glass = DrawKey {
             state: state_flags::CULL_NONE | state_flags::BLEND_NORMAL,

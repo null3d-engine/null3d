@@ -134,8 +134,8 @@ pub(crate) struct BounceIds {
 }
 
 /// The textures that each step reads at bindings 1 to 4: the depth copy, the horizon step's
-/// target, the depth prepass's surface term, and the color copy for the trace or the traced light
-/// for the denoise.
+/// target, the color copy for the trace or the traced light for the denoise, and the depth
+/// prepass's surface term.
 pub(crate) type StepSources = [[u32; 4]; STEPS];
 
 /// The pipeline of a step: one triangle into its target.
@@ -448,6 +448,63 @@ mod tests {
         assert!(
             gather.contains("color * share"),
             "the sample's light takes that bounded share"
+        );
+    }
+
+    #[test]
+    fn the_gather_binds_the_copy_at_binding_three_and_the_mask_at_four() {
+        let ids = BounceIds {
+            buffer: 1,
+            first_group: 2,
+        };
+        let mut pass = BouncePass::new(ids);
+        let mut pipelines = PipelineCache::default();
+        pass.request_pipelines(&mut pipelines);
+        let mut list = DrawList::with_capacity(4096);
+        let mut arena = UploadArena::default();
+        // Distinct values, so a swap of two slots shows: depth 11, normals 12, copy 13, mask 14,
+        // and the traced light 15.
+        let sources = [[11, 12, 13, 14], [11, 12, 15, 14]];
+        let frame = BounceFrame {
+            mirrors: Default::default(),
+            bounce: Bounce::default(),
+            projection: (Mat4::default(), Mat4::default()),
+        };
+        arena.begin_frame().unwrap();
+        pass.prepare(
+            &mut list,
+            &mut arena,
+            &frame,
+            (320, 180),
+            RenderScale::FULL,
+            (160, 90),
+            &sources,
+            false,
+        )
+        .unwrap();
+        let groups: Vec<&[u32]> = null3d_gpu::drawlist::decode(list.words())
+            .filter_map(|command| command.ok())
+            .filter(|command| command.op == Op::CreateBindGroup)
+            .map(|command| command.operands)
+            .collect();
+        assert_eq!(groups.len(), STEPS);
+        // A group's operands are its id, layout and count, the uniform entry's five words, then five
+        // words for each texture: binding, resource kind, resource id, and two zeros. The layout puts
+        // the color copy at binding 3 and the surface term at binding 4.
+        let bound = |step: usize, texture: usize| groups[step][8 + 5 * texture + 2];
+        assert_eq!(bound(0, 0), 11, "binding 1 reads the depth copy");
+        assert_eq!(bound(0, 1), 12, "binding 2 reads the normals");
+        assert_eq!(bound(0, 2), 13, "binding 3 reads the color copy");
+        assert_eq!(bound(0, 3), 14, "binding 4 reads the surface term");
+        assert_eq!(
+            bound(1, 2),
+            15,
+            "the denoise reads the traced light at binding 3"
+        );
+        assert_eq!(
+            bound(1, 3),
+            14,
+            "the denoise keeps the surface term at binding 4"
         );
     }
 

@@ -49,7 +49,17 @@ function combinations(bits: number): number[] {
  * entry points that the templates ask for.
  */
 function customShaders(name: string, bits: number): ShaderVariants {
-	const pipelines = new Proxy({}, { get: () => ({ vertex: 'vs', fragment: 'fs' }) });
+	// The mask pipeline's fragment is named apart from the main one, as the lit entry's own is, so a
+	// test can tell which build a prepass pipeline picked.
+	const pipelines = new Proxy(
+		{},
+		{
+			get: (_target, pipeline) =>
+				pipeline === 'mask'
+					? { vertex: 'vs', fragment: 'fs_mask' }
+					: { vertex: 'vs', fragment: 'fs' },
+		},
+	);
 	return Object.fromEntries(
 		combinations(bits).map((permutation) => [
 			`${name} ${permutation}`,
@@ -251,6 +261,22 @@ describe('the WebGPU pipeline layouts', () => {
 			found.push(...templateFaults(pipelines, id));
 		}
 		expect(found).toEqual([]);
+	});
+
+	it('keeps a masked custom prepass on its coverage build rather than the mask build', () => {
+		const pipelines = new Pipelines(fakeDevice(), deviceShaders());
+		const id = G.TEMPLATE_CUSTOM_FIRST + 11;
+		const bits = G.PERMUTATION_ALPHA_MASK | G.PERMUTATION_PREPASS;
+		pipelines.defineCustom(id, { ...custom(undefined, 0, bits), coverage: true, alpha: true });
+		const render = (permutation: number) =>
+			pipelines.render(id, permutation, 'r8unorm', 'depth32float', 1, 0, G.VERTEX_ALL, 0, 0);
+		// A masked pair keeps the fragment that discards the hole, and writes the surface term there,
+		// rather than the mask build that would write depth and a share through the hole.
+		expect(render(G.PERMUTATION_PREPASS | G.PERMUTATION_ALPHA_MASK).fragment?.entryPoint).toBe(
+			'fs',
+		);
+		// A prepass with no mask takes the template's mask build at this color.
+		expect(render(G.PERMUTATION_PREPASS).fragment?.entryPoint).toBe('fs_mask');
 	});
 
 	it('keep the compute pipelines within the default limits', () => {

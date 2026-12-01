@@ -236,10 +236,14 @@ fn vs_mask(v: VertexIn, i: InstanceIn) -> MaskOut {
 }
 
 /// Writes the surface's diffuse share, which the bounce light's gather weights each sampled surface
-/// by: a metal sends all of its screen color as specular light, so it sends no diffuse light. The
-/// gather makes the share Fresnel-aware from the sample's own normal and view direction.
+/// by. A metal sends all of its screen color as specular light, so it sends no diffuse light, and a
+/// smooth surface concentrates its light into a specular reflection, so its screen color is mostly
+/// specular too. The share is therefore one minus the metalness, times the roughness; the gather
+/// makes it Fresnel-aware from the sample's own normal and view direction.
 @fragment
 fn fs_mask(in: MaskOut) -> @location(0) vec4f {
     let m = material_of(in.material);
-    return vec4f(1.0 - clamp(m.surface.x, 0.0, 1.0));
+    let metal = clamp(m.surface.x, 0.0, 1.0);
+    let rough = clamp(m.surface.y, 0.0, 1.0);
+    return vec4f((1.0 - metal) * rough);
 }

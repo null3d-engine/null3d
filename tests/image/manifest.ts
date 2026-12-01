@@ -2459,6 +2459,8 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			hold: 0,
 			size: [480, 270],
 			timeoutSeconds: 60,
+			// Compatibility mode draws no bounce light, so there its picture is the plain room's.
+			...(variant === 'bounce' && { samePicture: 'bounce-gloss-off' }),
 		}),
 	),
 	// The room's light with a hemisphere light added, which the parity test compares with three.js:
