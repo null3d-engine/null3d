@@ -581,7 +581,7 @@ export default defineSketch(async ({ scene, assets }) => {
 });
 ```
 
-[Lighting and environment](../concepts/lighting.md#environment-maps) says how the environment lights each surface.
+[Sky, fog and environment light](../concepts/environment.md#environment-maps) says how the environment lights each surface.
 
 ## Build only the shader permutations you draw with
 

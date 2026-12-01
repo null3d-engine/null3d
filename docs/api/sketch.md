@@ -90,7 +90,7 @@ The context's type is in [define-sketch.ts](https://github.com/null3d-engine/nul
 | Field | What it holds |
 | --- | --- |
 | `data` | The page's start data, or `undefined` when it passes none: [Start data](page.md#start-data) |
-| `scene` | Objects, cameras, lights, instance batches and the background: [Scene](scene.md) |
+| `scene` | Objects, cameras, lights and instance batches: [Scene](scene.md). The background, the environment and the fog: [Sky, environment and fog](environment.md) |
 | `geometry` | Mesh generators, such as `geometry.box` and `geometry.sphere`: [Geometry](geometry.md) |
 | `materials` | Material factories: [Materials](materials.md) |
 | `textures` | Textures from decoded images and from data: [Textures](textures.md) |

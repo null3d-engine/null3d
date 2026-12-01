@@ -95,7 +95,7 @@ Roughness and metalness.
 | `specularIntensity` | 0 to 1 | 1 | The strength of the non-metallic part's specular reflection, at every angle |
 | `specularColor` | A [color](#color), or linear components of 0 or more | White | Tints the non-metallic part's specular reflection head on |
 | `envIntensity` | 0 or more | 1 | The factor of the scene environment's light on the surface. It multiplies the intensity that `scene.setEnvironment` gives |
-| `probeReflections` | `true` or `false` | `true` | Whether the surface takes the reflections and diffuse light of the scene's [reflection probes](../concepts/lighting.md#reflection-probes) where it lies in their boxes. `false` leaves it the environment's light alone. It is fixed when the material is created |
+| `probeReflections` | `true` or `false` | `true` | Whether the surface takes the reflections and diffuse light of the scene's [reflection probes](../concepts/environment.md#reflection-probes) where it lies in their boxes. `false` leaves it the environment's light alone. It is fixed when the material is created |
 | `transmission` | 0 to 1 | 0 | How much of the light behind the surface passes through it, for glass and clear water. See [Transmission](#transmission) |
 | `thickness` | 0 or more | 0 | The thickness of the volume under a surface that lets light through, in the mesh's own units |
 | `attenuationColor` | A [color](#color) | White | The color that white light takes inside the volume over `attenuationDistance` |
@@ -117,7 +117,7 @@ Roughness and metalness.
 | `uvTransform` | An offset, a repeat and a rotation | None | Where every map sits on the texture coordinates |
 | `mapUvTransforms` | A transform for a map, by the map's option name | None | Where one map sits, where it differs from the others |
 
-The next sections explain the specular, transmission, diffuse transmission and layer values. The two diffuse transmission values follow glTF's `KHR_materials_diffuse_transmission`. A metal takes its color from what it reflects. Without an environment, a smooth metal shows little more than its highlights, so give the scene one with [`scene.setEnvironment`](scene.md#the-environment).
+The next sections explain the specular, transmission, diffuse transmission and layer values. The two diffuse transmission values follow glTF's `KHR_materials_diffuse_transmission`. A metal takes its color from what it reflects. Without an environment, a smooth metal shows little more than its highlights, so give the scene one with [`scene.setEnvironment`](environment.md#the-environment).
 
 ## Specular reflection and index of refraction
 
@@ -653,7 +653,7 @@ These options are fixed when you create the material. Most of them choose the ma
 | `diffuseTransmission` | Standard | None | Given at all, even as 0, lets light through to the surface's other side, and `set` can then change its value. See [Light through thin surfaces](#light-through-thin-surfaces) |
 | `subsurfaceRadius` | Standard | None | Given at all, even as 0, spreads the surface's light under it, and `set` can then change its value. See [Light under the surface](#light-under-the-surface) |
 | The layer values and maps | Standard | None | Any of them gives the material its layers above the surface, even a coat of 0, and `set` can then change their values. See [Clear coat and sheen](#clear-coat-and-sheen) and [Iridescence and anisotropy](#iridescence-and-anisotropy) |
-| `fog` | Both | true | Takes the scene's fog. With `false`, the material keeps its color at every distance. [Scene](scene.md#fog) sets the fog |
+| `fog` | Both | true | Takes the scene's fog. With `false`, the material keeps its color at every distance. [Sky, environment and fog](environment.md#fog) sets the fog |
 | `toneMapped` | Both | true | With `false`, the tone curve leaves the color alone, so it shows as the display shows it. The exposure still scales it, so it shows brighter than the same color tone mapped. On the HDR path a blended surface keeps the curve. [Color management](../concepts/color-management.md#materials-that-keep-their-display-color) explains each path |
 | `contactShadows` | Standard | true | Takes the main directional light's contact shadows. With `false`, the surface takes none and keeps the shadow map's shadows. Use it on grass, leaf cards and other thin surfaces that crowd together or sway, where contact shadows make them dark and grainy and flicker as they move. [Shadows](../concepts/shadows.md#grass-and-other-thin-surfaces) explains why |
 | `wireframe` | Both | false | Draws the edges of each triangle as lines one pixel wide, with the material's own shading. See [Wireframe](#wireframe) |

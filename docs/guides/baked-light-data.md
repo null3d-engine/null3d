@@ -15,7 +15,7 @@ flowchart LR
     mapFile --> map["assets.loadLightMap:<br/>a material's lightMap"]
 ```
 
-A baked light file holds light that a tool worked out before the page runs. The engine reads two kinds: a probe grid for [`scene.setLightProbeGrid`](../api/scene.md#the-light-probe-grid), and a light map for a material's `lightMap`. A tool outside the engine writes the same files that the engine's own [`bakeProbes`](../api/scene.md#the-light-probe-grid) writes. This page is the format's reference, so a bake tool in any language can write a file that the engine reads.
+A baked light file holds light that a tool worked out before the page runs. The engine reads two kinds: a probe grid for [`scene.setLightProbeGrid`](../api/environment.md#the-light-probe-grid), and a light map for a material's `lightMap`. A tool outside the engine writes the same files that the engine's own [`bakeProbes`](../api/environment.md#the-light-probe-grid) writes. This page is the format's reference, so a bake tool in any language can write a file that the engine reads.
 
 The loader is in [light-probes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts) and [assets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/assets.ts).
 
@@ -167,7 +167,7 @@ With `lightMapDirection`, the engine weights the light map at each pixel. The we
 
 ## Save a grid that the engine baked
 
-[`assets.lightProbeGridFile`](../api/assets.md#baked-light) writes the file of a grid that [`bakeProbes`](../api/scene.md#the-light-probe-grid) made. Send the bytes to your server, or save them from the page. The bake is in [light-probes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts), and the writer is in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts).
+[`assets.lightProbeGridFile`](../api/assets.md#baked-light) writes the file of a grid that [`bakeProbes`](../api/environment.md#the-light-probe-grid) made. Send the bytes to your server, or save them from the page. The bake is in [light-probes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts), and the writer is in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts).
 
 ```ts
 import { defineSketch, bakeProbes } from '@null3d/engine';
@@ -230,5 +230,5 @@ The loader makes a material for each node that places a light map of its own, so
 
 ## Related pages
 
-- [The light probe grid](../api/scene.md#the-light-probe-grid): `bakeProbes`, `scene.setLightProbeGrid` and the grid's settings.
+- [The light probe grid](../api/environment.md#the-light-probe-grid): `bakeProbes`, `scene.setLightProbeGrid` and the grid's settings.
 - [Assets API: baked light](../api/assets.md#baked-light): the loading calls and the file members.

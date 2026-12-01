@@ -63,7 +63,7 @@ A light's scale changes neither its range, its cone nor its size.
 
 Each color is a hex string or a number, which are sRGB, or three linear components from 0 to 1. The default is white. The intensity scales the color, and the default is 1. A hemisphere light's intensity scales both of its colors.
 
-The intensity of a point or spot light is in candela. A directional light's intensity is in lux: the light that reaches a surface facing it. Take a white directional light with an intensity of π, about 3.14, and no ambient light. A rough surface that faces it shows nearly its full color. [Lighting and environment](../concepts/lighting.md#units-and-exposure) covers the units in full.
+The intensity of a point or spot light is in candela. A directional light's intensity is in lux: the light that reaches a surface facing it. Take a white directional light with an intensity of π, about 3.14, and no ambient light. A rough surface that faces it shows nearly its full color. [Lighting](../concepts/lighting.md#units-and-exposure) covers the units in full.
 
 The `intensityUnit` option names another unit for the intensity and for `setIntensity`:
 
@@ -97,7 +97,7 @@ Every setter allocates nothing, `setColor` and `setGroundColor` included. So `on
 - Surfaces show up to four directional lights that are visible and share a layer with the camera: the first four you created. The first one lights and casts the shadows. The next three light as fill and rim lights, without shadows. A fifth directional light gives no light.
 - Every ambient light that is visible and shares a layer with the camera adds its light.
 - Point and spot lights light the surfaces that their ranges reach. Each frame the engine finds the ones whose ranges reach into the camera's view. It lists each one in the clusters of the view that it reaches. The camera lists up to 1,024 of them, the nearest, and up to 128 in each cluster.
-- The clusters share an index list of 65,536 entries. Past it, a cluster keeps the lights first in the list. Clusters further from the camera lose lights first. [Lighting and environment](../concepts/lighting.md#clustered-forward-shading) explains clusters.
+- The clusters share an index list of 65,536 entries. Past it, a cluster keeps the lights first in the list. Clusters further from the camera lose lights first. [Lighting](../concepts/lighting.md#clustered-forward-shading) explains clusters.
 - Rectangle and tube lights light the surfaces that their ranges reach, in the same clusters. The quality preset's `areaLights` caps how many one frame shades: 4 on Low, 8 on Medium, 16 on High and 32 on Ultra. Past it, the ones that give the camera the most light shade: the brightest and largest for their distance. A light that joins or leaves them fades over a few frames, so none switches on or off at once. [Area lights](#area-lights) says more.
 - Every hemisphere light that is visible and shares a layer with the camera adds its light. [Hemisphere lights](#hemisphere-lights) says how.
 - Without lights, standard materials draw black.
@@ -185,7 +185,7 @@ export default defineSketch(({ scene, time }) => {
 
 A directional light gives the sun's own light. The light of the sky around it comes from an environment. [`assets.skyEnvironment()`](assets.md#environments) makes one of the sky that `scene.setBackground({ sky })` draws, and it follows the sky as the sun moves.
 
-[`timeOfDay`](scene.md#time-of-day) gives the sun's direction, color and intensity for an hour, and the sky that matches them. At night it gives the moon, and a navy sky lit from the moon's place.
+[`timeOfDay`](environment.md#time-of-day) gives the sun's direction, color and intensity for an hour, and the sky that matches them. At night it gives the moon, and a navy sky lit from the moon's place.
 
 ```ts
 import { defineSketch, timeOfDay } from '@null3d/engine';
@@ -336,7 +336,7 @@ Code that draws a picture, such as a canvas or a generated pattern, gives its sR
 
 ## Related pages
 
-- [Lighting and environment](../concepts/lighting.md): light units, and how the engine finds each frame's lights.
+- [Lighting](../concepts/lighting.md): light units, and how the engine finds each frame's lights.
 - [Scene](scene.md): creating lights.
 - [Objects and transforms](objects.md): the calls that lights share with every object.
 - [Materials](materials.md): the standard material, which lights shade, and the unlit material, which they do not.

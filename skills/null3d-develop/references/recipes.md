@@ -596,7 +596,7 @@ const day = timeOfDay(hours, { model: 'physical' });
 scene.setBackground({ atmosphere: { ...day.atmosphere, cloudCoverage: 0.3, aerialPerspective: 2 } });
 ```
 
-Its `skyIntensity` is 1, so the environment takes no intensity. `aerialPerspective` scales the haze: 1 is the real air, which shows over kilometers, so a small scene takes more. Set `metersPerUnit` when the scene's units are not meters. Docs: `concepts/lighting`, `api/scene`.
+Its `skyIntensity` is 1, so the environment takes no intensity. `aerialPerspective` scales the haze: 1 is the real air, which shows over kilometers, so a small scene takes more. Set `metersPerUnit` when the scene's units are not meters. Docs: `concepts/environment`, `api/environment`.
 
 ## 11. Physics with a library in the sketch worker
 
@@ -1012,7 +1012,7 @@ const controls = createOrbitControls(ctx, camera, {
 - Where a valley must run out of the scene, stand a row of unlit, blended sheets across its far end, in the fog's color. Each hides more than the one before. Give them `fog: false` and `depthWrite: false`.
 - Give far scenery `receiveShadows: false`. The automatic shadow distance measures to the far side of each receiver's bounds, so a far mountain that receives shadows makes the near shadows coarse.
 
-Docs: `concepts/lighting` (Where the land ends) has the ground clamp and the haze sheets in code, `api/controls`, `concepts/shadows`.
+Docs: `concepts/environment` (Where the land ends) has the ground clamp and the haze sheets in code, `api/controls`, `concepts/shadows`.
 
 ## 24. Trees that sway in the wind
 

@@ -132,7 +132,7 @@ On WebGPU, the compute work for light clustering, culling and skinning comes fir
 
 On WebGL2 the job workers cull, and test the occluders when software occlusion culling is on. They also list the lights of each cluster before the frame records. The vertex shaders of the shadow and scene passes skin and morph the meshes. So the frame has no compute passes there.
 
-A new environment from a file, or the built-in room, adds GPU work to the next frame once. The GPU filters its map for each roughness before the frame draws ([Lighting and environment](lighting.md#environment-maps)). The graph works out the order only when the passes change, so a frame whose passes stay the same pays nothing for it.
+A new environment from a file, or the built-in room, adds GPU work to the next frame once. The GPU filters its map for each roughness before the frame draws ([Sky, fog and environment light](environment.md#environment-maps)). The graph works out the order only when the passes change, so a frame whose passes stay the same pays nothing for it.
 
 ## Precision far from the origin
 

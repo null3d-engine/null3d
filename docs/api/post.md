@@ -62,7 +62,7 @@ The `exposure` setting then scales that, as exposure compensation does. Setting 
 <details>
 <summary>Technical details: the exposure formula</summary>
 
-The engine scales the scene by 1 / (1.2 × 2^ev100), the formula of Filament, Bevy and Unity's HDRP. [Lighting and environment](../concepts/lighting.md) covers the units in full.
+The engine scales the scene by 1 / (1.2 × 2^ev100), the formula of Filament, Bevy and Unity's HDRP. [Lighting](../concepts/lighting.md) covers the units in full.
 
 </details>
 

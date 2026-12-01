@@ -66,7 +66,7 @@ Option B. The core sums the hemisphere lights in the frame's light pass (`LightT
 
 ## Consequences
 
-- `docs/api/lights.md` and `docs/concepts/lighting.md` describe hemisphere lights and the rule for environments. The three.js mapping and both skills follow.
+- `docs/api/lights.md` and `docs/concepts/lighting.md` describe hemisphere lights, and `docs/concepts/environment.md` describes the rule for environments. The three.js mapping and both skills follow.
 - The image tests add `lights-hemisphere`, `lights-hemisphere-split` and `environment-room-hemisphere`. The parity list compares the first and the last with three.js.
 - Every shader that declares the frame's values carries the three fields. After Brotli, they add 150 bytes (2.3%) to the WebGPU builds of the lines. They add 67 to 72 bytes (2.8% and 3.9%) to the small texture coordinate builds. Every other file grows by less than 2%.
 - `bun run bench:allocation --hemisphere` samples S1 with two hemisphere lights whose intensities change in every frame.

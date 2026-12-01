@@ -89,7 +89,7 @@ How the data was produced: the phone runs on BrowserStack Automate, Chrome 149.0
 
 ## Consequences
 
-- `scene.setBackground(background, { intensity, blur, rotation })` takes a texture, an environment, a `Cubemap` or `{ sky }`. `assets.loadCubemap(urls)` returns a `Cubemap`. Docs: `api/scene`, `api/assets`, `concepts/lighting`. Mapping entries: `scene.background`, `backgroundRotation`, `backgroundBlurriness / backgroundIntensity`, `CubeTextureLoader / CubeTexture`, `Sky / SkyMesh`.
+- `scene.setBackground(background, { intensity, blur, rotation })` takes a texture, an environment, a `Cubemap` or `{ sky }`. `assets.loadCubemap(urls)` returns a `Cubemap`. Docs: `api/environment`, `api/assets`, `concepts/environment`. Mapping entries: `scene.background`, `backgroundRotation`, `backgroundBlurriness / backgroundIntensity`, `CubeTextureLoader / CubeTexture`, `Sky / SkyMesh`.
 - The shaders load on first use (D-56). The cube map's builds (`background_cube.wgsl`) sit with the texture background's in the `background` feature. The sky's builds (`sky.wgsl`) have a `sky` feature of their own. `setBackground` asks for the feature's file with the first background of its kind, and `createEngine({ preload })` takes both names. The view shows the background color until the pipeline is built.
 - Against the first-use branch, the backgrounds add at most 90 bytes after Brotli to a start shader file (+0.4%). The cube map adds about 1.1 KB to the `background` files, which take 2.2 to 3.4 KB, and the `sky` files take 3.6 to 4.8 KB. Both kept in the device modules would add 2.6 to 2.9 KB to every start shader file.
 - The bench pages `null3d-webgpu-sky` and `null3d-webgl2-sky` run S1 with the sky (`?sky`), so a bench run takes turns between a page and its sky twin.

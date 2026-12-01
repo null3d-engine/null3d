@@ -80,7 +80,7 @@ The runs are `target/runs/20261103-003818-probe-cost` on WebGL2 and `target/runs
 - **Image tests.** `probe-grid`, `probe-grid-off` and `probe-grid-mirror` draw a room with a red wall at the left and a green wall at the right, with three gray spheres. The sketch bakes the grid in the browser. The first image shows the spheres taking red light at the left and green at the right. The second draws the same room with no grid. The third lays a mirror on the floor, whose reflection pass reads the grid at each reflected sphere's own place. `probe-grid-wall` adds a partition thick enough to hold a row of probes, whose light the validity mask stops, and `probe-grid-wall-night` turns the environment after the bake, which lights the grid again with no new bake. Without them, a grid that lights nothing, or one that leaks, passes every other test.
 - **First-use entry.** The manifest's `[first_use.probe_grid]` table names the grid's builds. The generated first-use page lists the feature, and the first-use test covers its download on both paths.
 - **Allocation switch.** `bench/allocation.ts` takes `--probes`, which sets a small grid over S1's swarm, so the allocation sample covers the lit draws' grid reads on both GPU paths.
-- **Docs.** [Lighting](../../docs/concepts/lighting.md) has a "Light probe grid" section: what takes its light, its limits, its cost and its first-use loading. The scene page links to it.
+- **Docs.** [Sky, fog and environment light](../../docs/concepts/environment.md) has a "Light probe grid" section: what takes its light, its limits, its cost and its first-use loading. The environment page links to it.
 
 ## M3's global illumination
 

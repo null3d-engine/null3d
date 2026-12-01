@@ -11,14 +11,14 @@
  * The named times of `timeOfDay`: `'afternoon'` (15:00), `'goldenHour'` (17:36, the sun 5 degrees
  * up), `'blueHour'` (18:24, the sun 5 degrees down) and `'night'` (23:00, under the moon).
  *
- * @category api/scene
+ * @category api/environment
  */
 export type TimeOfDayPreset = 'afternoon' | 'goldenHour' | 'blueHour' | 'night';
 
 /**
  * The options of `timeOfDay`. An option left out takes its default.
  *
- * @category api/scene
+ * @category api/environment
  */
 export interface TimeOfDayOptions {
 	/**
@@ -43,7 +43,7 @@ export interface TimeOfDayOptions {
  * The physical sky's settings that a time of day gives, in the form that `timeOfDay` writes them:
  * a call fills the arrays in place, so they are not read-only.
  *
- * @category api/scene
+ * @category api/environment
  */
 export interface TimeOfDayAtmosphere {
 	/** The sun's place, in a unit direction, as `scene.setBackground({ atmosphere })` takes it. */
@@ -62,7 +62,7 @@ export interface TimeOfDayAtmosphere {
  * The settings of one time of day, which `timeOfDay` works out. Apply them to the sky
  * background, the sky's environment, the main directional light, the fog and the exposure.
  *
- * @category api/scene
+ * @category api/environment
  */
 export interface TimeOfDay {
 	/** The hour, from 0 up to 24. */
@@ -225,7 +225,7 @@ const EXPOSURE: readonly (readonly [number, number])[] = [
  * post.set({ exposure: day.exposure });
  * ```
  *
- * @category api/scene
+ * @category api/environment
  */
 export function timeOfDay(
 	time: number | TimeOfDayPreset,
@@ -397,7 +397,7 @@ const AIR_HIGH: Air = { sun: [0, 0, 0], betaR: [0, 0, 0], betaM: [0, 0, 0], sunE
 /**
  * The settings of a time of day with every array empty, for a call that is given no object.
  *
- * @category api/scene
+ * @category api/environment
  */
 export function emptyTimeOfDay(): TimeOfDay {
 	return {

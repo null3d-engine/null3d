@@ -76,7 +76,7 @@ export class Environment {
 /**
  * The options of `scene.setEnvironment`. A call that leaves an option out takes its default.
  *
- * @category api/scene
+ * @category api/environment
  */
 export interface EnvironmentOptions {
 	/**

@@ -133,7 +133,8 @@ Open the address that Vite prints. A blue box turns on a dark background. If the
 - [Show a model](../cookbook/index.md#a-loading-screen-for-models): load a glTF file and an environment, and wait for the first frame.
 - [glTF model example](https://github.com/null3d-engine/null3d/tree/main/examples/gltf-model): a full sketch that shows a model on a turntable.
 - [Orbit controls](../api/controls.md): let the user turn and zoom the camera.
-- [Lighting and environment](../concepts/lighting.md): light types, environment maps and fog.
+- [Lighting](../concepts/lighting.md): light types, units and the light grid.
+- [Sky, fog and environment light](../concepts/environment.md): environment maps, the sky, fog and time of day.
 - [Objects and transforms](../api/objects.md): move, turn, parent and hide objects.
 - [Static and dynamic objects](../concepts/static-dynamic.md): when to pass `dynamic: true`.
 - [Instances and batching](../concepts/instances.md): draw thousands of copies of one mesh.
