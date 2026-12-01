@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { jpegHeader, pngHeader } from '../../../../tests/pages/lib/image-headers';
@@ -182,6 +182,32 @@ describe('assets', () => {
 		expect(await codeOf(assets.loadJson('/bad.json'))).toStartWith(
 			'E1412: assets.loadJson() could not read https://game.example/bad.json as JSON',
 		);
+	});
+
+	test('warns in development when a JSON response is large, and names the binary pattern', async () => {
+		const warnings: string[] = [];
+		const warn = spyOn(console, 'warn').mockImplementation((text: string) => {
+			warnings.push(text);
+		});
+		try {
+			const large = `{"x":"${'a'.repeat(1 << 20)}"}`;
+			serve({
+				'https://game.example/big.json': large,
+				'https://game.example/small.json': '{"x":1}',
+			});
+			const assets = new Assets(fakeTextures().textures, PAGE);
+			await assets.loadJson('/small.json');
+			expect(warnings).toHaveLength(0);
+			await assets.loadJson('/big.json');
+			expect(warnings).toHaveLength(1);
+			expect(warnings[0]).toContain('https://game.example/big.json');
+			expect(warnings[0]).toContain('assets.loadBinary()');
+			// A second load of the same file warns once.
+			await assets.loadJson('/big.json');
+			expect(warnings).toHaveLength(1);
+		} finally {
+			warn.mockRestore();
+		}
 	});
 
 	test('gives a namespace of the cache of derived data, which keeps nothing with the switch off', async () => {
@@ -657,6 +683,22 @@ describe('baked light files', () => {
 	/** The baked light files that the tests serve, which a tool outside the engine wrote. */
 	const LIGHT = join(import.meta.dir, '../../../../tests/pages/assets/light');
 	const fixture = (name: string) => readFileSync(join(LIGHT, `${name}.json`), 'utf8');
+	const bytesOf = (name: string) => readFileSync(join(LIGHT, name));
+	/** The metadata of the split light map and its two binary payloads. */
+	const served = () => ({
+		'https://game.example/light/light-map.json': fixture('light-map'),
+		'https://game.example/light/radiance.bin': bytesOf('radiance.bin'),
+		'https://game.example/light/direction.bin': bytesOf('direction.bin'),
+	});
+	/** A 32-bit hash of bytes, so a test names the whole direction payload in one figure. */
+	const hash = (bytes: ArrayLike<number>) => {
+		let value = 0x811c9dc5;
+		for (let at = 0; at < bytes.length; at++) {
+			value ^= bytes[at] as number;
+			value = Math.imul(value, 0x01000193) >>> 0;
+		}
+		return value;
+	};
 
 	test('loads a probe grid baked outside the engine into the setter’s options', async () => {
 		serve({ 'https://game.example/light/probe-grid.json': fixture('probe-grid') });
@@ -671,48 +713,95 @@ describe('baked light files', () => {
 		]);
 	});
 
-	test('loads a light map baked outside the engine as a linear-light texture', async () => {
-		serve({ 'https://game.example/light/light-map.json': fixture('light-map') });
+	test('loads a split light map that a tool outside the engine baked', async () => {
+		serve(served());
 		const { textures, datas } = fakeTextures();
 		const map = await new Assets(textures, PAGE).loadLightMap('/light/light-map.json');
 		expect([map.width, map.height]).toEqual([2, 2]);
-		expect(datas[0]).toMatchObject({ width: 2, height: 2, colorSpace: 'srgb' });
-		// The three radiance bytes of each texel gain an opaque alpha.
+		// The radiance goes to the texture as an rgb8 source, so no host expands it to rgba.
+		expect(datas[0]).toMatchObject({
+			width: 2,
+			height: 2,
+			colorSpace: 'srgb',
+			sourceFormat: 'rgb8',
+		});
 		expect(Array.from(datas[0]?.data ?? [])).toEqual([
-			255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+			255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255,
 		]);
-		expect(Array.from(map.direction ?? [])).toEqual([0, 127, 0, 127, 0, 0, 0, 0, 127, -127, 0, 0]);
+		expect(Array.from(map.direction ?? [])).toEqual([0, 127, 0, 0, 127, 0, 0, 127, 0, 0, 127, 0]);
 		// The direction takes a texture of its own, in the radiance's own format: both share one
 		// texture array, so a shader reads the direction through the light map's binding. Its
 		// sRGB bytes are the ones that decode closest to the axes' values, +1, 0 and -1, and so on.
 		expect(datas[1]).toMatchObject({ width: 2, height: 2, colorSpace: 'srgb' });
 		const direction = datas[1]?.data as Uint8Array;
 		expect(direction.length).toBe(16);
-		const decode = (byte: number) => {
-			const c = byte / 255;
-			return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-		};
-		const axes = [0, 1, 2].map((c) => decode(direction[c] as number) * 2 - 1);
-		// The closest sRGB byte lands within a step of the value it encodes.
-		[0, 1, 0].forEach((wanted, c) => {
-			expect(Math.abs((axes[c] as number) - wanted)).toBeLessThan(0.01);
+		// Each of the four texels is the same axis, up: 0.5, 1 and 0.5 in linear light.
+		expect(Array.from(direction)).toEqual([
+			188, 255, 188, 255, 188, 255, 188, 255, 188, 255, 188, 255, 188, 255, 188, 255,
+		]);
+		expect(hash(direction)).toBe(3323066149);
+	});
+
+	test('reports each part of a split light map to onProgress', async () => {
+		const answers = served();
+		serve(answers);
+		const assets = new Assets(fakeTextures().textures, PAGE);
+		const events: [number, number, string][] = [];
+		assets.onProgress((loaded, total, url) => events.push([loaded, total, url]));
+		await assets.loadLightMap('/light/light-map.json');
+		const urls = new Set(events.map((event) => event[2]));
+		expect(urls).toContain('https://game.example/light/light-map.json');
+		expect(urls).toContain('https://game.example/light/radiance.bin');
+		expect(urls).toContain('https://game.example/light/direction.bin');
+		// The total is the length of every response, so the parts count into it.
+		const expected = (answers['https://game.example/light/light-map.json'] as string).length;
+		const last = events.at(-1);
+		expect(last?.[1]).toBe(expected + 12 + 3);
+		expect(last?.[0]).toBe(expected + 12 + 3);
+	});
+
+	test('scales a light map’s radiance into linear half floats', async () => {
+		serve({
+			'https://game.example/light/scaled.json': fixture('light-map').replace(
+				'"scale": 1',
+				'"scale": 2',
+			),
+			'https://game.example/light/radiance.bin': bytesOf('radiance.bin'),
+			'https://game.example/light/direction.bin': bytesOf('direction.bin'),
 		});
+		const { textures, datas } = fakeTextures();
+		await new Assets(textures, PAGE).loadLightMap('/light/scaled.json');
+		// A scale other than 1 stores the linear values as half floats, so values above 1 keep
+		// their range. The first fixture texel is red at 1, which becomes 2.
+		expect(datas[0]).toMatchObject({
+			width: 2,
+			height: 2,
+			format: 'rgba16float',
+			colorSpace: 'linear',
+		});
+		const halves = datas[0]?.data as Uint16Array;
+		expect(halves[0]).toBe(0x4000);
+		expect(halves[1]).toBe(0);
+		expect(halves[3]).toBe(0x3c00);
+		// The direction takes the radiance's new format, half floats in linear light.
+		expect(datas[1]).toMatchObject({ format: 'rgba16float', colorSpace: 'linear' });
 	});
 
 	test('loads an rgba16float light map as a linear texture of half floats', async () => {
 		const halves = new Uint16Array([0x3c00, 0x3800, 0x3400, 0x3c00]);
-		const radiance = btoa(String.fromCharCode(...new Uint8Array(halves.buffer)));
 		serve({
 			'https://game.example/light/hdr.json': `{
   "format": "null3d.baked-light",
-  "version": 1,
+  "version": 2,
   "kind": "light-map",
   "width": 1,
   "height": 1,
   "encoding": "rgba16float",
-  "radiance": "${radiance}"
+  "scale": 1,
+  "radianceFile": "hdr.bin"
 }
 `,
+			'https://game.example/light/hdr.bin': new Uint8Array(halves.buffer),
 		});
 		const { textures, datas } = fakeTextures();
 		const map = await new Assets(textures, PAGE).loadLightMap('/light/hdr.json');
@@ -738,7 +827,7 @@ describe('baked light files', () => {
 		});
 		const assets = new Assets(fakeTextures().textures, PAGE);
 		expect(await codeOf(assets.loadLightProbeGrid('/light/version.json'))).toBe(
-			'E1434: assets.loadLightProbeGrid() could not read https://game.example/light/version.json: its version is 2, and this engine reads version 1.',
+			'E1434: assets.loadLightProbeGrid() could not read https://game.example/light/version.json: its version is 2, and a probe grid takes version 1.',
 		);
 		expect(await codeOf(assets.loadLightProbeGrid('/light/count.json'))).toBe(
 			'E1434: assets.loadLightProbeGrid() could not read https://game.example/light/count.json: its coefficients hold 3 bytes, not a whole number of 4-byte floats.',

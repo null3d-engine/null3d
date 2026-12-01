@@ -37,6 +37,16 @@ function roundShift(value: number, shift: number): number {
 	return rest > half || (rest === half && (kept & 1) === 1) ? kept + 1 : kept;
 }
 
+/** The float that a 16-bit float's bits give. */
+export function halfToFloat(half: number): number {
+	const sign = (half & 0x8000) === 0 ? 1 : -1;
+	const exponent = (half >> 10) & 0x1f;
+	const mantissa = half & 0x3ff;
+	if (exponent === 0) return sign * mantissa * 2 ** -24;
+	if (exponent === 31) return mantissa === 0 ? sign * Infinity : Number.NaN;
+	return sign * (1 + mantissa / 1024) * 2 ** (exponent - 15);
+}
+
 /** Writes each value of `from` into `to` as a half float. */
 export function toHalfFloats(from: Float32Array, to: Uint16Array): void {
 	for (let k = 0; k < from.length; k++) to[k] = toHalfFloat(from[k] as number);

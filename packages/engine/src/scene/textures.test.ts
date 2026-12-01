@@ -609,6 +609,66 @@ describe('textures.fromData', () => {
 		expect(created[1]?.slice(3, 5)).toEqual([TEXTURE_FORMAT_SRGB, 1]);
 	});
 
+	test('expands an rgb8 source and gives each texel an opaque alpha', () => {
+		const { textures, memory } = fakeCore();
+		const data = Uint8Array.from([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]);
+		const texture = textures.fromData({ width: 2, height: 2, sourceFormat: 'rgb8', data });
+		expect([texture.format, texture.colorSpace]).toEqual(['rgba8unorm', 'linear']);
+		expect([...new Uint8Array(memory.buffer, DATA_ADDRESS, 16)]).toEqual([
+			255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+		]);
+	});
+
+	test('flipY turns a top-down source into the texture’s bottom-up rows', () => {
+		const { textures, memory } = fakeCore();
+		// The source's first row is its top row, red; its second is the bottom row, blue.
+		textures.fromData({
+			width: 1,
+			height: 2,
+			flipY: true,
+			data: Uint8Array.from([255, 0, 0, 255, 0, 0, 255, 255]),
+		});
+		expect([...new Uint8Array(memory.buffer, DATA_ADDRESS, 8)]).toEqual([
+			0, 0, 255, 255, 255, 0, 0, 255,
+		]);
+	});
+
+	test('flipY works with an rgb8 source, and turns each layer on its own', () => {
+		const { textures, memory } = fakeCore();
+		textures.fromData({
+			width: 1,
+			height: 2,
+			depth: 2,
+			sourceFormat: 'rgb8',
+			flipY: true,
+			// Layer 1 holds a top red row and a bottom green row; layer 2 holds blue then white.
+			data: Uint8Array.from([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]),
+		});
+		expect([...new Uint8Array(memory.buffer, DATA_ADDRESS, 16)]).toEqual([
+			0, 255, 0, 255, 255, 0, 0, 255, 255, 255, 255, 255, 0, 0, 255, 255,
+		]);
+	});
+
+	test('throws E1208 for an rgb8 source that does not fit or changes the format', () => {
+		const { textures } = fakeCore();
+		expect(() =>
+			textures.fromData({ width: 2, height: 2, sourceFormat: 'rgb8', data: new Uint8Array(16) }),
+		).toThrow('got 16 numbers for 2 x 2 x 1 texels, not 12: give three per texel');
+		expect(() =>
+			textures.fromData({
+				width: 1,
+				height: 1,
+				format: 'rgba16float',
+				sourceFormat: 'rgb8',
+				data: new Uint8Array(3),
+			}),
+		).toThrow("sourceFormat 'rgb8' for rgba16float texels");
+		const sourceFormat = 'rgb16' as unknown as 'rgb8';
+		expect(() =>
+			textures.fromData({ width: 1, height: 1, sourceFormat, data: new Uint8Array(4) }),
+		).toThrow("got the sourceFormat 'rgb16'. Use 'rgba8' or 'rgb8'");
+	});
+
 	test('stores rgba16float data as half floats, from 16-bit words or 32-bit floats', () => {
 		const { textures, created, memory } = fakeCore();
 		textures.fromData({

@@ -211,14 +211,23 @@ The page side, the upload budget and what a paused video sends are in [Video tex
 
 ## Data
 
-`textures.fromData` takes four numbers per texel, in rows from the bottom up. It stores them in one of two formats:
+`textures.fromData` takes four numbers per texel, or three with an `rgb8` source, in rows from the bottom up unless `flipY` is true. It stores them in one of two formats:
 
 | Format | Data | Use |
 | --- | --- | --- |
 | `rgba8unorm`, the default | A `Uint8Array` or `Uint8ClampedArray` of values from 0 to 255 | Colors and data from 0 to 1. It can be `srgb` or `linear`. |
 | `rgba16float` | A `Uint16Array` of half floats, or a `Float32Array`, which the engine turns into half floats | Values outside 0 to 1, such as light levels above 1. It is always `linear`, and has no mip levels. |
 
-A texture with `depth` above 1 holds that many layers, up to 256, one after another in `data`. Its layers are a texture array of their own. Materials read its first layer.
+Two options remove work from the host that calls it:
+
+| Option | Value | Effect |
+| --- | --- | --- |
+| `sourceFormat` | `'rgba8'`, the default, or `'rgb8'` | An `rgb8` source gives each texel an alpha of 255. It needs three bytes for each texel in the source, against four, so the host does not build a four-channel buffer. The engine writes the four channels into texture memory. An `rgb8` source takes no `rgba16float` texture. |
+| `flipY` | `true` or `false`, the default | True reads the source's first row as the top of a plane, and the engine turns the rows over as it writes them. The host does not copy or reverse them. |
+
+An `rgb8` source helps most with a large payload whose rows already run bottom-up, such as a baked light map. A payload of 4096 x 4096 texels holds 48 MiB as `rgb8`, against 64 MiB as `rgba8`. `flipY` costs one turn of the rows in the engine core, and no host loop.
+
+A texture with `depth` above 1 holds that many layers, up to 256, one after another in `data`. Its layers are a texture array of their own, and `flipY` turns each layer's rows on its own. Materials read its first layer.
 
 In development builds, data of the wrong length or type for the size and format throws [E1208](../errors/E1208.md). A production build copies a shorter array and leaves the rest of the texture as it was. A longer `Uint8Array`, `Uint8ClampedArray` or `Uint16Array` throws a `RangeError`, and a longer `Float32Array` writes the values that fit. Data textures have no mip levels unless `mipmaps` is true. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) makes its ground maps with `textures.fromData`.
 

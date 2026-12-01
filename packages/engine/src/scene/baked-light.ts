@@ -1,11 +1,13 @@
 // The reader and the writer of baked light files: one documented format for probe grids and light
-// maps that a tool outside the engine baked (decision record D-243, and hook H6 of D-173). A file
-// is JSON with a marker, a version and a kind, and its large numbers travel as base64 so that a
-// reader sees one value per element rather than a JSON number array.
+// maps that a tool outside the engine baked (decision record D-243, and hook H6 of D-173, with the
+// split light map of D-412). A file is JSON with a marker, a version and a kind. A probe grid is
+// version 1, and its large numbers travel as base64 so that a reader sees one value per element
+// rather than a JSON number array. A light map is version 2: its metadata names binary files beside
+// it, which a download gives whole, so the reader never parses or base64-decodes a texture.
 //
 // A probe-grid file holds the four values of `LightProbeGridData`, so a grid that `bakeProbes` made
-// in the browser writes the same format that a bake in another tool writes. A light-map file holds
-// a radiance picture and, for a directional light map, the light's direction at each texel.
+// in the browser writes the same format that a bake in another tool writes. A light-map file names
+// a radiance payload and, for a directional light map, the light's direction at each texel.
 //
 // Every fault names itself: a wrong marker, a version that this engine does not read, a kind that
 // the call does not take, an element count that does not match the file's own size, and text that
@@ -26,8 +28,11 @@ import type { Texture } from './textures';
 /** The marker that every baked light file carries. */
 export const BAKED_LIGHT_FORMAT = 'null3d.baked-light';
 
-/** The version of the format that this engine reads. */
-export const BAKED_LIGHT_VERSION = 1;
+/** The version of a probe-grid file, whose payloads are base64 in the JSON. */
+export const PROBE_GRID_VERSION = 1;
+
+/** The version of a light-map file, whose payloads are binary files beside the metadata. */
+export const LIGHT_MAP_VERSION = 2;
 
 /**
  * How a light map's file encodes its radiance.
@@ -42,23 +47,44 @@ export interface BakedProbeGrid {
 	readonly grid: LightProbeGridData;
 }
 
-/** A light map baked outside the engine. */
-export interface BakedLightMap {
+/** The metadata of a split light map: where its binary payloads lie and how to read them. */
+export interface BakedLightMapFile {
 	readonly kind: 'light-map';
 	readonly width: number;
 	readonly height: number;
 	readonly encoding: LightMapEncoding;
 	/**
-	 * Three bytes per texel for `rgb8`, in sRGB, and eight bytes per texel for `rgba16float`, as
-	 * little-endian half floats. Rows run along v from the first texel at u = 0, v = 0.
+	 * The factor of the radiance's linear values. A value other than 1 makes the engine store the
+	 * map as `rgba16float`, so values above 1 keep their range.
 	 */
-	readonly radiance: Uint8Array;
-	/** Three signed bytes per texel, each axis times 127, or undefined without one. */
-	readonly direction: Int8Array | undefined;
+	readonly scale: number;
+	/** The texels across and down of the direction payload. */
+	readonly directionWidth: number;
+	readonly directionHeight: number;
+	/** The name of the radiance file, relative to the metadata file's address. */
+	readonly radianceFile: string;
+	/** The name of the direction file, or undefined for a light map without a direction. */
+	readonly directionFile: string | undefined;
 }
 
 /** A baked light file that this engine reads. */
-export type BakedLight = BakedProbeGrid | BakedLightMap;
+export type BakedLight = BakedProbeGrid | BakedLightMapFile;
+
+/** A light map's payloads, with its direction at the radiance's size. */
+export interface BakedLightMapData {
+	readonly width: number;
+	readonly height: number;
+	readonly encoding: LightMapEncoding;
+	readonly scale: number;
+	/**
+	 * The radiance bytes, as the file holds them: three bytes per texel for `rgb8`, in sRGB, and
+	 * eight bytes per texel for `rgba16float`, as little-endian half floats. Rows run along v from
+	 * the first texel at u = 0, v = 0.
+	 */
+	readonly radiance: Uint8Array;
+	/** Three signed bytes per texel at the radiance's size, or undefined without a direction. */
+	readonly direction: Int8Array | undefined;
+}
 
 /**
  * A light map from `assets.loadLightMap`: its radiance texture, ready for a material's `lightMap`,
@@ -98,11 +124,12 @@ const DIRECTION_BYTES = 3;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 /**
- * Reads a baked light file's text, or throws an `Error` whose message names the fault.
+ * Reads a baked light file's text, or throws an `Error` whose message names the fault. `wanted`
+ * names the kind that the call reads, so a file of the other kind reports it before its version.
  *
  * @internal
  */
-export function readBakedLight(text: string): BakedLight {
+export function readBakedLight(text: string, wanted?: 'probe-grid' | 'light-map'): BakedLight {
 	let value: unknown;
 	try {
 		value = JSON.parse(text);
@@ -118,15 +145,32 @@ export function readBakedLight(text: string): BakedLight {
 				? 'it has no format member'
 				: `it is not a null3D baked light file: its format is ${quote(file.format)}, not "${BAKED_LIGHT_FORMAT}"`,
 		);
-	if (file.version !== BAKED_LIGHT_VERSION)
-		throw new Error(
-			file.version === undefined
-				? 'it has no version'
-				: `its version is ${quote(file.version)}, and this engine reads version ${BAKED_LIGHT_VERSION}`,
-		);
-	if (file.kind === 'probe-grid') return readProbeGrid(file);
-	if (file.kind === 'light-map') return readLightMap(file);
+	if (file.kind === 'probe-grid') {
+		if (wanted !== undefined && wanted !== 'probe-grid')
+			throw new Error(`its kind is "probe-grid", and this call reads a "light-map" file`);
+		requireVersion(file, PROBE_GRID_VERSION, 'a probe grid');
+		return readProbeGrid(file);
+	}
+	if (file.kind === 'light-map') {
+		if (wanted !== undefined && wanted !== 'light-map')
+			throw new Error(`its kind is "light-map", and this call reads a "probe-grid" file`);
+		requireVersion(file, LIGHT_MAP_VERSION, 'a light map');
+		return readLightMapFile(file);
+	}
 	throw new Error(`its kind is ${quote(file.kind)}; it takes "probe-grid" or "light-map"`);
+}
+
+/** Throws when a file's version is not `version`, which `kind` names. */
+function requireVersion(file: Record<string, unknown>, version: number, kind: string): void {
+	if (file.version === version) return;
+	if (file.version === undefined) throw new Error('it has no version');
+	const retired =
+		version === LIGHT_MAP_VERSION && file.version === PROBE_GRID_VERSION
+			? ` Version ${PROBE_GRID_VERSION} light maps are retired: regenerate the bake with a ${quote('radianceFile')} and, for a direction, a ${quote('directionFile')}.`
+			: '';
+	throw new Error(
+		`its version is ${quote(file.version)}, and ${kind} takes version ${version}.${retired}`,
+	);
 }
 
 /**
@@ -151,7 +195,7 @@ export function writeBakedProbeGrid(grid: LightProbeGridData): string {
 		`[${values[0] as number}, ${values[1] as number}, ${values[2] as number}]`;
 	return `{
 \t"format": "${BAKED_LIGHT_FORMAT}",
-\t"version": ${BAKED_LIGHT_VERSION},
+\t"version": ${PROBE_GRID_VERSION},
 \t"kind": "probe-grid",
 \t"origin": ${three(grid.origin)},
 \t"spacing": ${three(grid.spacing)},
@@ -242,37 +286,128 @@ function mask(value: unknown, name: string, probes: number, missing: number): Fl
 	return out;
 }
 
-/** Reads a light-map file's members, or throws an `Error` that names the first fault. */
-function readLightMap(file: Record<string, unknown>): BakedLightMap {
+/** Reads a light-map file's metadata, or throws an `Error` that names the first fault. */
+function readLightMapFile(file: Record<string, unknown>): BakedLightMapFile {
 	const width = side(file.width, 'width');
 	const height = side(file.height, 'height');
 	const encoding = file.encoding;
 	if (encoding !== 'rgb8' && encoding !== 'rgba16float')
 		throw new Error(`its encoding is ${quote(encoding)}; it takes "rgb8" or "rgba16float"`);
+	const scale = file.scale === undefined ? 1 : file.scale;
+	if (typeof scale !== 'number' || !Number.isFinite(scale) || scale < 0)
+		throw new Error(`its scale is ${quote(scale)}, and it takes a finite number of 0 or more`);
+	const directionWidth = optionalSide(file.directionWidth, width, 'directionWidth');
+	const directionHeight = optionalSide(file.directionHeight, height, 'directionHeight');
+	const radianceFile = fileName(file.radianceFile, 'radianceFile');
+	const directionFile =
+		file.directionFile === undefined ? undefined : fileName(file.directionFile, 'directionFile');
+	return {
+		kind: 'light-map',
+		width,
+		height,
+		encoding,
+		scale,
+		directionWidth,
+		directionHeight,
+		radianceFile,
+		directionFile,
+	};
+}
+
+/**
+ * Reads a split light map's payloads. `radiance` and `direction` are the bytes of the files that
+ * its metadata names. The direction comes back at the radiance's size, sampled bilinearly where
+ * the metadata gives it smaller or larger. Throws an `Error` that names the first fault.
+ *
+ * @internal
+ */
+export function readLightMapPayloads(
+	file: BakedLightMapFile,
+	radiance: ArrayBuffer,
+	direction?: ArrayBuffer,
+): BakedLightMapData {
+	const { width, height, encoding, scale } = file;
 	const texels = width * height;
 	const expected = texels * (RADIANCE_BYTES[encoding] as number);
-	const encoded = base64Text(file.radiance, 'radiance');
-	const size = base64Bytes(encoded);
-	takeBytes(size, 'radiance');
-	if (size !== expected)
+	if (radiance.byteLength !== expected)
 		throw new Error(
-			`its radiance holds ${size} bytes, and ${width} x ${height} texels of ${RADIANCE_BYTES[encoding]} bytes need ${expected}`,
+			`its ${quote(file.radianceFile)} holds ${radiance.byteLength} bytes, and ${width} x ${height} texels of ${RADIANCE_BYTES[encoding]} bytes need ${expected}`,
 		);
-	const radiance = decodeBase64(encoded, 'radiance');
-	let direction: Int8Array | undefined;
-	if (file.direction !== undefined) {
-		const wanted = texels * DIRECTION_BYTES;
-		const text = base64Text(file.direction, 'direction');
-		const bytes = base64Bytes(text);
-		takeBytes(bytes, 'direction');
-		if (bytes !== wanted)
+	const bytes = new Uint8Array(radiance);
+	let signed: Int8Array | undefined;
+	if (file.directionFile !== undefined) {
+		if (!direction) throw new Error(`its ${quote(file.directionFile)} was not downloaded`);
+		const directionTexels = file.directionWidth * file.directionHeight;
+		const wanted = directionTexels * DIRECTION_BYTES;
+		if (direction.byteLength !== wanted)
 			throw new Error(
-				`its direction holds ${bytes} bytes, and ${width} x ${height} texels of ${DIRECTION_BYTES} bytes need ${wanted}`,
+				`its ${quote(file.directionFile)} holds ${direction.byteLength} bytes, and ${file.directionWidth} x ${file.directionHeight} texels of ${DIRECTION_BYTES} bytes need ${wanted}`,
 			);
-		const raw = decodeBase64(text, 'direction');
-		direction = new Int8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+		const raw = new Int8Array(direction);
+		signed =
+			file.directionWidth === width && file.directionHeight === height
+				? raw
+				: resampleDirection(raw, file.directionWidth, file.directionHeight, width, height);
 	}
-	return { kind: 'light-map', width, height, encoding, radiance, direction };
+	return { width, height, encoding, scale, radiance: bytes, direction: signed };
+}
+
+/**
+ * Samples signed direction bytes at `width` x `height` texels from a grid of another size, by the
+ * bilinear weight of each output texel's center. A direction is a smooth field, so the samples
+ * between its texels blend their axes.
+ */
+function resampleDirection(
+	raw: Int8Array,
+	fromWidth: number,
+	fromHeight: number,
+	width: number,
+	height: number,
+): Int8Array {
+	const out = new Int8Array(width * height * DIRECTION_BYTES);
+	for (let y = 0; y < height; y++) {
+		const at = clamp(((y + 0.5) * fromHeight) / height - 0.5, 0, fromHeight - 1);
+		const top = Math.floor(at);
+		const bottom = Math.min(top + 1, fromHeight - 1);
+		const down = at - top;
+		for (let x = 0; x < width; x++) {
+			const along = clamp(((x + 0.5) * fromWidth) / width - 0.5, 0, fromWidth - 1);
+			const left = Math.floor(along);
+			const right = Math.min(left + 1, fromWidth - 1);
+			const across = along - left;
+			const topLeft = (top * fromWidth + left) * DIRECTION_BYTES;
+			const topRight = (top * fromWidth + right) * DIRECTION_BYTES;
+			const bottomLeft = (bottom * fromWidth + left) * DIRECTION_BYTES;
+			const bottomRight = (bottom * fromWidth + right) * DIRECTION_BYTES;
+			const to = (y * width + x) * DIRECTION_BYTES;
+			for (let c = 0; c < DIRECTION_BYTES; c++) {
+				const upper =
+					(raw[topLeft + c] as number) * (1 - across) + (raw[topRight + c] as number) * across;
+				const lower =
+					(raw[bottomLeft + c] as number) * (1 - across) +
+					(raw[bottomRight + c] as number) * across;
+				out[to + c] = Math.round(upper * (1 - down) + lower * down);
+			}
+		}
+	}
+	return out;
+}
+
+/** `value` kept between `least` and `most`. */
+function clamp(value: number, least: number, most: number): number {
+	return value < least ? least : value > most ? most : value;
+}
+
+/** Reads a light map's width, height or direction side. */
+function optionalSide(value: unknown, missing: number, name: string): number {
+	return value === undefined ? missing : side(value, name);
+}
+
+/** Reads a payload's file name, or throws an `Error` that names it. */
+function fileName(value: unknown, name: string): string {
+	if (typeof value !== 'string' || value.length === 0)
+		throw new Error(`its ${name} is ${quote(value)}, and it takes a file name`);
+	return value;
 }
 
 /** Reads a member of three numbers, or throws an `Error` that names it and what it takes. */

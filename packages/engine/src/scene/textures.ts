@@ -228,6 +228,14 @@ interface VideoSource {
 }
 
 /**
+ * The numbers in each texel of `textures.fromData`'s data: four, red, green, blue and alpha, or
+ * three, red, green and blue, which the engine gives an alpha of 255.
+ *
+ * @category api/textures
+ */
+export type TextureSourceFormat = 'rgb8' | 'rgba8';
+
+/**
  * A texture's size and texels for `textures.fromData`, with its options.
  *
  * @category api/textures
@@ -242,8 +250,20 @@ export interface TextureData extends TextureOptions {
 	/** The default is `rgba8unorm`. */
 	format?: TextureFormat;
 	/**
-	 * Four numbers per texel, in rows from the first to the last, layer after layer. The first
-	 * row is at v = 0, the bottom of a plane.
+	 * The numbers in each texel of `data`: `'rgba8'`, the default, or `'rgb8'`, which needs a
+	 * `Uint8Array` or a `Uint8ClampedArray` and gives every texel an alpha of 255. An `rgb8`
+	 * source takes no `rgba16float` texture.
+	 */
+	sourceFormat?: TextureSourceFormat;
+	/**
+	 * True to read the rows of `data` from the top down, so its first row is the top of a plane.
+	 * The default is false, which puts the first row at v = 0, the bottom. The engine turns the
+	 * rows over as it writes them into engine memory.
+	 */
+	flipY?: boolean;
+	/**
+	 * Four numbers per texel, from the first row to the last, layer after layer, or three for an
+	 * `rgb8` source. The first row is at v = 0, the bottom of a plane, unless `flipY` is true.
 	 */
 	data: TextureDataArray;
 }
@@ -1057,17 +1077,27 @@ export class Textures {
 	}
 
 	/**
-	 * A texture from data: four numbers per texel, in rows from the bottom up, layer after layer.
-	 * A texture of several layers is a texture array of its own. In development builds, throws
-	 * E1208 when the data does not fit the size and format, and for options the engine does not
-	 * know.
+	 * A texture from data: four numbers per texel, or three for an `rgb8` source, in rows from the
+	 * bottom up unless `flipY` is true, layer after layer. A texture of several layers is a texture
+	 * array of its own. In development builds, throws E1208 when the data does not fit the size and
+	 * format, and for options the engine does not know.
 	 */
 	fromData(texture: TextureData): Texture {
 		const call = 'textures.fromData';
-		const { width, height, depth = 1, format = 'rgba8unorm', data } = texture;
+		const {
+			width,
+			height,
+			depth = 1,
+			format = 'rgba8unorm',
+			data,
+			flipY = false,
+			sourceFormat = 'rgba8',
+		} = texture;
 		if (DEV) {
 			if (!FORMATS[format as TextureFormat])
 				throw invalid(call, `got the format ${quote(format)}. Use 'rgba8unorm' or 'rgba16float'.`);
+			if (sourceFormat !== 'rgba8' && sourceFormat !== 'rgb8')
+				throw invalid(call, `got the sourceFormat ${quote(sourceFormat)}. Use 'rgba8' or 'rgb8'.`);
 			for (const [name, value, max] of [
 				['width', width, this.maxSize],
 				['height', height, this.maxSize],
@@ -1076,9 +1106,11 @@ export class Textures {
 				if (!(Number.isInteger(value) && value >= 1 && value <= max))
 					throw invalid(call, `got the ${name} ${value}: give a whole number from 1 to ${max}.`);
 		}
+		if (sourceFormat === 'rgb8' && format !== 'rgba8unorm')
+			throw invalid(call, `got sourceFormat 'rgb8' for ${format} texels. Give rgba8unorm texels.`);
 		const made = this.create(width, height, depth, format, texture, 'data', call);
 		try {
-			this.setData(made, data, call);
+			this.setData(made, data, call, false, flipY, sourceFormat);
 		} catch (error) {
 			made.destroy();
 			throw error;
@@ -1351,11 +1383,22 @@ export class Textures {
 	/**
 	 * @internal Copies data of the texture's size and format into engine memory for its upload.
 	 * `fromCanvas` turns the rows over once they arrive, because a canvas counts them from its top
-	 * and a texture from the bottom; the turn runs in the core, where a frame's work belongs.
+	 * and a texture from the bottom. `flipY` does the same for a source that counts its rows from
+	 * the top. An `rgb8` source gains an alpha of 255 as it copies. The turns run in the core,
+	 * where the work over a texture's pixels belongs.
 	 */
-	setData(texture: Texture, data: TextureDataArray, call: string, fromCanvas = false): void {
+	setData(
+		texture: Texture,
+		data: TextureDataArray,
+		call: string,
+		fromCanvas = false,
+		flipY = false,
+		sourceFormat: TextureSourceFormat = 'rgba8',
+	): void {
 		const { width, height, depth, format } = texture;
-		const values = width * height * depth * 4;
+		const texels = width * height * depth;
+		const values = texels * 4;
+		const sourceValues = sourceFormat === 'rgb8' ? texels * 3 : values;
 		if (DEV) {
 			const half = format === 'rgba16float';
 			const fits = half
@@ -1366,19 +1409,32 @@ export class Textures {
 					call,
 					`got a ${data?.constructor?.name ?? typeof data} for ${format} data. Give ${half ? 'a Uint16Array of half floats or a Float32Array' : 'a Uint8Array or a Uint8ClampedArray'}.`,
 				);
-			if (data.length !== values)
+			if (data.length !== sourceValues)
 				throw invalid(
 					call,
-					`got ${data.length} numbers for ${width} x ${height} x ${depth} texels, not ${values}: give four per texel.`,
+					`got ${data.length} numbers for ${width} x ${height} x ${depth} texels, not ${sourceValues}: give ${sourceFormat === 'rgb8' ? 'three' : 'four'} per texel.`,
 				);
 		}
 		const address = this.texelAddress(texture, width, height, call);
 		const { core } = this;
-		if (data instanceof Float32Array) toHalfFloats(data, core.view(Uint16Array, address, values));
+		if (sourceFormat === 'rgb8') {
+			const out = core.view(Uint8Array, address, values);
+			for (let texel = 0, from = 0, at = 0; texel < texels; texel++, from += 3, at += 4) {
+				out[at] = data[from] as number;
+				out[at + 1] = data[from + 1] as number;
+				out[at + 2] = data[from + 2] as number;
+				out[at + 3] = 255;
+			}
+		} else if (data instanceof Float32Array)
+			toHalfFloats(data, core.view(Uint16Array, address, values));
 		else if (data instanceof Uint16Array) core.view(Uint16Array, address, values).set(data);
 		else core.view(Uint8Array, address, values).set(data);
-		// A canvas has one layer, so its depth is 1 and the rows are its height alone.
-		if (fromCanvas) core.glue.turnRows(address, width * 4, height);
+		if (fromCanvas || flipY) {
+			// Each layer turns over on its own, so a texture array keeps its layers in order.
+			const row = width * (format === 'rgba16float' ? 8 : 4);
+			for (let layer = 0; layer < depth; layer++)
+				core.glue.turnRows(address + layer * row * height, row, height);
+		}
 	}
 
 	/**
