@@ -1,6 +1,8 @@
 // The public API of @null3d/terrain.
-// Each name that the package's entry points export, with its type, as its built type
-// declarations give it. Members marked @internal and private members are not API.
+// Each name that the package's entry points export, with its type, as a project that
+// installs the package sees it. `export type` marks a value that users get as a type only,
+// and such a class shows no constructor, since no user code can call it. Members marked
+// @internal, and private members other than a constructor, are not API.
 // `bun run api:update` writes this file, and `bun run api:check` fails when the API
 // differs from it. The release version reads as <release version>.
 //

@@ -1,6 +1,8 @@
 // The public API of @null3d/engine.
-// Each name that the package's entry points export, with its type, as its built type
-// declarations give it. Members marked @internal and private members are not API.
+// Each name that the package's entry points export, with its type, as a project that
+// installs the package sees it. `export type` marks a value that users get as a type only,
+// and such a class shows no constructor, since no user code can call it. Members marked
+// @internal, and private members other than a constructor, are not API.
 // `bun run api:update` writes this file, and `bun run api:check` fails when the API
 // differs from it. The release version reads as <release version>.
 //
@@ -41,8 +43,9 @@ export declare class AddonNamespaces {
 
 export type AlphaMode = 'blend' | 'hash' | 'mask' | 'opaque';
 
-export declare class AmbientLight extends Light {
+declare class AmbientLight extends Light {
 }
+export type { AmbientLight };
 
 export interface AmbientLightOptions extends LightOptions {
 	intensityUnit?: 'lux';
@@ -56,8 +59,7 @@ export interface AnimationEvent {
 
 export type AnimationEventHandler = (event: AnimationEvent) => void;
 
-export declare class Animator implements Described {
-	protected constructor();
+declare class Animator implements Described {
 	addJointRotation(joint: number | string, rotation: QuatLike, weight?: number): void;
 	clearJoint(joint: number | string): void;
 	get clips(): readonly string[];
@@ -80,6 +82,7 @@ export declare class Animator implements Described {
 	get timeScale(): number;
 	get updateInterval(): number;
 }
+export type { Animator };
 
 export interface AoSettings {
 	distanceExponent?: number;
@@ -91,8 +94,7 @@ export interface AoSettings {
 	thickness?: number;
 }
 
-export declare class Assets {
-	protected constructor();
+declare class Assets {
 	builtinEnvironment(name: BuiltinEnvironmentName): Promise<Environment>;
 	cache(name: string, version: number | string): DerivedCache;
 	lightProbeGridFile(grid: LightProbeGridData): Promise<Uint8Array>;
@@ -112,6 +114,7 @@ export declare class Assets {
 	registerGltfExtension(handler: GltfExtensionHandler): () => void;
 	skyEnvironment(): Promise<Environment>;
 }
+export type { Assets };
 
 export interface AtmosphereBackground {
 	atmosphere: AtmosphereOptions;
@@ -212,8 +215,7 @@ export interface CacheStore {
 	namespace(name: string, version: string): DerivedCache;
 }
 
-export declare abstract class Camera extends Object3D {
-	protected constructor();
+declare abstract class Camera extends Object3D {
 	get far(): number;
 	abstract readonly isOrthographic: boolean;
 	get lensShift(): readonly [number, number];
@@ -225,6 +227,7 @@ export declare abstract class Camera extends Object3D {
 	setNearFar(near: number, far: number): void;
 	worldToScreen(point: Vec3Like, out: Vec3Like): void;
 }
+export type { Camera };
 
 export interface CameraOptions extends NodeOptions {
 	far?: number;
@@ -273,8 +276,7 @@ export interface ChunkRowData {
 	readonly scales: Float32Array;
 }
 
-export declare class ChunkRowWriter implements ViewHolder {
-	protected constructor();
+declare class ChunkRowWriter implements ViewHolder {
 	destroy(): void;
 	dropViews(): void;
 	forget(slot: number): void;
@@ -282,6 +284,7 @@ export declare class ChunkRowWriter implements ViewHolder {
 	reserve(slots: number): void;
 	write(slot: number, rows: ChunkRowData): void;
 }
+export type { ChunkRowWriter };
 
 export interface CircleOptions extends ShapeLevels {
 	radius?: number;
@@ -307,8 +310,7 @@ export interface ComputeFallback<Wgsl extends CompiledWgsl | string = CompiledWg
 export type ComputeFormat = 'r32float' | 'rgba16float' | 'rgba8unorm';
 export type ComputeInstanceVertices = MeshArrays;
 
-export declare class ComputeInstances<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> {
-	protected constructor();
+declare class ComputeInstances<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> {
 	get count(): number;
 	readonly counts: FeatureInstanceBuffer;
 	destroy(): void;
@@ -320,6 +322,7 @@ export declare class ComputeInstances<Wgsl extends CompiledWgsl | string = Compi
 	setInstances(values: Float32Array, count: number): this;
 	setVisible(visible: boolean): void;
 }
+export type { ComputeInstances };
 
 export interface ComputeInstancesOptions<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> extends Omit<ShaderOptions<Wgsl>, 'wgsl'> {
 	readonly capacity: number;
@@ -361,12 +364,12 @@ export interface ConeOptions extends ShapeLevels {
 	thetaStart?: number;
 }
 
-export declare class Cubemap {
-	protected constructor();
+declare class Cubemap {
 	get bytes(): number;
 	destroy(): void;
 	readonly size: number;
 }
+export type { Cubemap };
 
 export interface CylinderOptions extends ShapeLevels {
 	height?: number;
@@ -442,12 +445,13 @@ export interface DeviceHints {
 
 export type DeviceKind = 'desktop' | 'phone' | 'tablet';
 
-export declare class DirectionalLight extends Light {
+declare class DirectionalLight extends Light {
 	setCastShadows(cast: boolean): void;
 	setDirection(x: number, y: number, z: number): void;
 	setHeroShadow(hero: Object3D | null, tileSize?: 1024 | 2048 | 4096): void;
 	setShadow(shadow: DirectionalShadowOptions): void;
 }
+export type { DirectionalLight };
 
 export interface DirectionalLightOptions extends LightOptions {
 	castShadows?: boolean;
@@ -488,10 +492,10 @@ export interface DrawingStart {
 	shadersMs: null | number;
 }
 
-export declare class Effect<Values = UniformValues<string>> {
-	protected constructor();
+declare class Effect<Values = UniformValues<string>> {
 	get live(): boolean;
 }
+export type { Effect };
 
 export interface EffectOptions<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> {
 	bloomLevel?: number;
@@ -630,14 +634,14 @@ export interface EngineOptions {
 	transparent?: boolean;
 }
 
-export declare class Environment {
-	protected constructor();
+declare class Environment {
 	get bytes(): number;
 	destroy(): void;
 	readonly format: EnvironmentFormat;
 	readonly levels: number;
 	readonly size: number;
 }
+export type { Environment };
 
 export type EnvironmentFormat = 'rgb9e5ufloat' | 'rgba16float';
 
@@ -692,8 +696,7 @@ export interface FeatureDescription {
 	readonly writes?: readonly FeatureResource[];
 }
 
-export declare class FeatureDraw<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> {
-	protected constructor();
+declare class FeatureDraw<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> {
 	destroy(): void;
 	readonly material: Material<ShaderValues<Wgsl>>;
 	readonly name: string;
@@ -704,6 +707,7 @@ export declare class FeatureDraw<Wgsl extends CompiledWgsl | string = CompiledWg
 	setVisible(visible: boolean): void;
 	updateVertices(name: Parameters<MeshGeometry['updateVertices']>[0], values: Parameters<MeshGeometry['updateVertices']>[1], start?: number, count?: number): void;
 }
+export type { FeatureDraw };
 
 export interface FeatureDrawOptions<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> extends Omit<ShaderOptions<Wgsl>, 'wgsl'> {
 	readonly layers?: number;
@@ -775,8 +779,7 @@ export interface FeatureInstanceBuffer {
 	readonly bytes: number;
 }
 
-export declare class FeatureInstances<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> {
-	protected constructor();
+declare class FeatureInstances<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> {
 	readonly batch: InstanceBatch;
 	get count(): number;
 	destroy(): void;
@@ -787,6 +790,7 @@ export declare class FeatureInstances<Wgsl extends CompiledWgsl | string = Compi
 	setUniform<Name extends keyof ShaderValues<Wgsl> & string>(name: Name, value: NonNullable<ShaderValues<Wgsl>[Name]>): void;
 	updateVertices(name: Parameters<MeshGeometry['updateVertices']>[0], values: Parameters<MeshGeometry['updateVertices']>[1], start?: number, count?: number): void;
 }
+export type { FeatureInstances };
 
 export interface FeatureInstancesOptions<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> extends FeatureDrawOptions<Wgsl> {
 	readonly instances: number;
@@ -973,8 +977,7 @@ export interface FullscreenPassOptions<Wgsl extends CompiledWgsl | string = Comp
 	readonly writes: string;
 }
 
-export declare class Geometry {
-	constructor(core: CoreMemory);
+declare class Geometry {
 	get automaticCopyTriangles(): number;
 	get automaticDrawnTriangles(): number;
 	get automaticLevelTriangles(): number;
@@ -990,6 +993,7 @@ export declare class Geometry {
 	sphere(options?: SphereOptions): MeshGeometry;
 	torus(options?: TorusOptions): MeshGeometry;
 }
+export type { Geometry };
 
 export interface GltfExtensionContext {
 	readonly geometry: Geometry;
@@ -1042,8 +1046,9 @@ export interface GradingSettings {
 	whiteBalance?: WhiteBalanceSettings | false;
 }
 
-export declare class Group extends Object3D {
+declare class Group extends Object3D {
 }
+export type { Group };
 
 export interface HeldFrame {
 	clusterPatches: boolean | null;
@@ -1060,9 +1065,10 @@ export interface HeldFrame {
 	width: number;
 }
 
-export declare class HemisphereLight extends Light {
+declare class HemisphereLight extends Light {
 	setGroundColor(color: ColorInput): void;
 }
+export type { HemisphereLight };
 
 export interface HemisphereLightOptions extends NodeOptions {
 	groundColor?: ColorInput;
@@ -1168,8 +1174,7 @@ export interface InputTouch {
 	readonly y: number;
 }
 
-export declare class InstanceBatch implements ViewHolder {
-	protected constructor();
+declare class InstanceBatch implements ViewHolder {
 	get colors(): Float32Array | undefined;
 	readonly count: number;
 	createChunkRows(): Promise<ChunkRowWriter>;
@@ -1193,6 +1198,7 @@ export declare class InstanceBatch implements ViewHolder {
 	get shaderId(): number;
 	get values(): Float32Array | undefined;
 }
+export type { InstanceBatch };
 
 export interface InstanceOptions {
 	castShadows?: boolean;
@@ -1254,12 +1260,13 @@ export interface LevelView {
 
 export type LevelsOption = 'pieces' | BuildLevelsOptions | boolean;
 
-export declare class Light extends Object3D {
+declare class Light extends Object3D {
 	destroy(): void;
 	protected get looksDownMinusZ(): boolean;
 	setColor(color: ColorInput): void;
 	setIntensity(intensity: number): void;
 }
+export type { Light };
 
 export interface LightImagePixels {
 	data: Uint8Array | Uint8ClampedArray;
@@ -1308,8 +1315,7 @@ export interface LightShadowOptions {
 	normalBias?: number;
 }
 
-export declare class LineBatch implements ViewHolder {
-	protected constructor();
+declare class LineBatch implements ViewHolder {
 	get colors(): Float32Array;
 	readonly count: number;
 	destroy(): void;
@@ -1323,11 +1329,12 @@ export declare class LineBatch implements ViewHolder {
 	setLayers(mask: number): void;
 	setWidth(width: number): void;
 }
+export type { LineBatch };
 
-export declare class LineMaterial {
-	protected constructor();
+declare class LineMaterial {
 	set(values: LineValues): void;
 }
+export type { LineMaterial };
 
 export type LineMode = 'loop' | 'segments' | 'strip';
 
@@ -1390,8 +1397,7 @@ export interface LookAtOptions {
 	shares?: readonly number[];
 }
 
-export declare class Lut {
-	protected constructor();
+declare class Lut {
 	get bytes(): number;
 	destroy(): void;
 	readonly domainMax: LutDomain;
@@ -1399,6 +1405,7 @@ export declare class Lut {
 	readonly size: number;
 	readonly title: string | undefined;
 }
+export type { Lut };
 
 export interface LutData {
 	data: Float32Array | Float64Array | readonly number[];
@@ -1422,14 +1429,14 @@ export type Mat4Like = {
 	[index: number]: number;
 };
 
-export declare class Material<Values extends MaterialOptions = MaterialOptions> {
-	protected constructor();
+declare class Material<Values extends MaterialOptions = MaterialOptions> {
 	protected readonly call: string;
 	destroy(): void;
 	protected readonly oneCall: string;
 	set(options: Values): void;
 	setUniform<Name extends keyof Values & string>(name: Name, value: NonNullable<Values[Name]>): void;
 }
+export type { Material };
 
 export interface MaterialFeatures {
 	alphaMode?: AlphaMode;
@@ -1453,14 +1460,14 @@ export interface MaterialOptions {
 	opacity?: number;
 }
 
-export declare class Materials {
-	protected constructor();
+declare class Materials {
 	decal(options?: DecalOptions): Material<DecalValues>;
 	shader<const Wgsl extends CompiledWgsl | string>(options: ShaderOptions<Wgsl>): Material<ShaderValues<Wgsl>>;
 	shadowCatcher(options?: ShadowCatcherOptions): Material<ShadowCatcherValues>;
 	standard(options?: StandardOptions): Material<StandardValues>;
 	unlit(options?: UnlitOptions): Material<UnlitValues>;
 }
+export type { Materials };
 
 export interface MeasureOptions {
 	slowMs?: number;
@@ -1479,7 +1486,7 @@ export interface MemoryStats {
 	wasmBytes: null | number;
 }
 
-export declare class Mesh extends Object3D {
+declare class Mesh extends Object3D {
 	destroy(): void;
 	getMorphWeight(target: number | string): number;
 	setCastShadows(cast: boolean): void;
@@ -1495,6 +1502,7 @@ export declare class Mesh extends Object3D {
 	setRenderOrder(order: number): void;
 	get shaderId(): number;
 }
+export type { Mesh };
 
 export interface MeshArrays {
 	colors?: VertexValues;
@@ -1513,8 +1521,7 @@ export interface MeshArrays {
 	weights?: VertexValues;
 }
 
-export declare class MeshGeometry {
-	protected constructor();
+declare class MeshGeometry {
 	buildLevels(options?: BuildLevelsOptions): Promise<readonly MeshLevel[]>;
 	get center(): readonly [number, number, number];
 	destroy(): void;
@@ -1525,6 +1532,7 @@ export declare class MeshGeometry {
 	setLevels(levels: readonly MeshLevel[], options?: MeshLevelOptions): void;
 	updateVertices(name: UpdatableAttribute, values: Float32Array | IntegerArray | readonly number[], start?: number, count?: number): void;
 }
+export type { MeshGeometry };
 
 export interface MeshLevel {
 	coverage?: number;
@@ -1566,8 +1574,7 @@ export interface NodeOptions {
 	scale?: Vec3;
 }
 
-export declare class Object3D implements Described {
-	protected constructor();
+declare class Object3D implements Described {
 	animator(): Animator;
 	describe(): string;
 	destroy(): void;
@@ -1597,6 +1604,7 @@ export declare class Object3D implements Described {
 	setVisible(visible: boolean): void;
 	translate(x: number, y: number, z: number): void;
 }
+export type { Object3D };
 
 export type ObjectEventHandler = (event: ObjectPointerEvent) => void;
 export type ObjectEventType = 'click' | 'pointerdown' | 'pointerenter' | 'pointerleave' | 'pointermove' | 'pointerup';
@@ -1621,13 +1629,13 @@ export interface ObjectPointerEvent {
 	readonly y: number;
 }
 
-export declare class OrthographicCamera extends Camera {
-	protected constructor();
+declare class OrthographicCamera extends Camera {
 	get height(): number;
 	readonly isOrthographic = true;
 	setOrthoHeight(height: number): void;
 	get width(): number | undefined;
 }
+export type { OrthographicCamera };
 
 export interface OrthographicCameraOptions extends CameraOptions {
 	bottom?: number;
@@ -1654,8 +1662,7 @@ export interface ParentOptions {
 	keepWorld?: boolean;
 }
 
-export declare class ParticleBuffer implements ViewHolder {
-	protected constructor();
+declare class ParticleBuffer implements ViewHolder {
 	readonly capacity: number;
 	commit(): void;
 	configureEmitter(options: ParticleEmitterOptions): void;
@@ -1675,6 +1682,7 @@ export declare class ParticleBuffer implements ViewHolder {
 	write(index: number, record: ArrayLike<number>, seed: number): void;
 	writeRecords(block: Float32Array, count: number, first: number): void;
 }
+export type { ParticleBuffer };
 
 export interface ParticleBufferOptions extends ParticleValues {
 	blending?: 'additive' | 'normal';
@@ -1821,14 +1829,14 @@ export interface Percentiles {
 	p99: number;
 }
 
-export declare class PerspectiveCamera extends Camera {
-	protected constructor();
+declare class PerspectiveCamera extends Camera {
 	get focalLength(): number;
 	get fov(): number;
 	readonly isOrthographic = false;
 	setFocalLength(millimeters: number): void;
 	setFov(degrees: number): void;
 }
+export type { PerspectiveCamera };
 
 export interface PerspectiveCameraOptions extends CameraOptions {
 	fov?: number;
@@ -1866,8 +1874,7 @@ export interface PluginInterfaceRange {
 	readonly min: number;
 }
 
-export declare class PointBatch {
-	protected constructor();
+declare class PointBatch {
 	get colors(): Float32Array;
 	get count(): number;
 	destroy(): void;
@@ -1880,13 +1887,15 @@ export declare class PointBatch {
 	setLayers(mask: number): void;
 	setSize(size: number): void;
 }
+export type { PointBatch };
 
-export declare class PointLight extends Light {
+declare class PointLight extends Light {
 	setCastShadows(cast: boolean): void;
 	setDecay(decay: number): void;
 	setRange(range: number): void;
 	setShadow(shadow: LightShadowOptions): void;
 }
+export type { PointLight };
 
 export interface PointLightOptions extends LightOptions {
 	castShadows?: boolean;
@@ -1914,10 +1923,7 @@ export interface PointerLockOptions {
 	unadjustedMovement?: boolean;
 }
 
-export declare class Post implements ViewHolder {
-	constructor(core: CoreMemory, hdrEffects?: boolean, occlusionTargets?: boolean, shaders?: ShaderPreloads, templates?: ShaderTemplates, joinEffects?: boolean, gradeTable?: undefined | {
-		write(texels: Float32Array): number;
-	}, featureQuality?: Quality | undefined);
+declare class Post implements ViewHolder {
 	addEffect<const Wgsl extends CompiledWgsl | string>(options: EffectOptions<Wgsl>): Effect<UniformValues<Wgsl>>;
 	addFeatureEffect<const Wgsl extends CompiledWgsl | string>(description: FeatureDescription, options: FeatureEffectOptions<Wgsl>): Promise<FeatureEffect<UniformValues<Wgsl>>>;
 	dropViews(): void;
@@ -1925,6 +1931,7 @@ export declare class Post implements ViewHolder {
 	set(settings: PostSettings): void;
 	setEffectUniform<Values, Name extends keyof Values & string>(effect: Effect<Values>, name: Name, value: NonNullable<Values[Name]>): void;
 }
+export type { Post };
 
 export interface PostSettings {
 	ao?: AoSettings | false;
@@ -1944,8 +1951,7 @@ export interface PostSettings {
 	vignette?: VignetteSettings | false;
 }
 
-export declare class Prefab {
-	protected constructor();
+declare class Prefab {
 	readonly bounds: PrefabBounds;
 	get clips(): readonly string[];
 	destroy(): void;
@@ -1954,6 +1960,7 @@ export declare class Prefab {
 	readonly textures: readonly Texture[];
 	readonly url: string;
 }
+export type { Prefab };
 
 export interface PrefabBounds {
 	readonly center: readonly [number, number, number];
@@ -1962,12 +1969,13 @@ export interface PrefabBounds {
 	readonly radius: number;
 }
 
-export declare class PrefabInstance extends Group {
+declare class PrefabInstance extends Group {
 	batches: readonly InstanceBatch[];
 	destroy(): void;
 	find(name: string): Object3D | undefined;
 	setOutlined(outlined: boolean): void;
 }
+export type { PrefabInstance };
 
 export interface PrefabMaps {
 	readonly aoMap?: Texture | undefined;
@@ -2014,8 +2022,7 @@ export declare class ProbeBake {
 
 export type ProgressHandler = (loaded: number, total: number, url: string) => void;
 
-export declare class PropertyAnimation {
-	protected constructor();
+declare class PropertyAnimation {
 	get loop(): boolean;
 	get playing(): boolean;
 	setLoop(loop: boolean): void;
@@ -2026,6 +2033,7 @@ export declare class PropertyAnimation {
 	stop(): void;
 	get time(): number;
 }
+export type { PropertyAnimation };
 
 export type PropertyInterpolation = 'cubic' | 'linear' | 'step';
 
@@ -2171,13 +2179,14 @@ export interface RaycastOptions extends QueryOptions {
 	pointThreshold?: number;
 }
 
-export declare class RectAreaLight extends Light {
+declare class RectAreaLight extends Light {
 	destroy(): void;
 	setDirection(x: number, y: number, z: number): void;
 	setImage(image: LightImagePixels | null): void;
 	setRange(range: number): void;
 	setSize(width: number, height: number): void;
 }
+export type { RectAreaLight };
 
 export interface RectAreaLightOptions extends LightOptions {
 	direction?: Vec3;
@@ -2206,12 +2215,12 @@ export interface ReflectionPlane {
 	readonly point: Vec3;
 }
 
-export declare class ReflectionProbe {
-	protected constructor();
+declare class ReflectionProbe {
 	capture(): void;
 	destroy(): void;
 	set(options: ReflectionProbeOptions): void;
 }
+export type { ReflectionProbe };
 
 export interface ReflectionProbeOptions {
 	readonly blend?: number;
@@ -2227,8 +2236,7 @@ export interface ReflectionProbeOptions {
 	readonly refresh?: 'always' | 'once';
 }
 
-export declare class Render {
-	protected constructor();
+declare class Render {
 	addPass<const Wgsl extends CompiledWgsl | string>(options: RenderPassOptions<Wgsl>): RenderPass;
 	dumpGraph(): string;
 	readPass(pass: RenderPass, region: PassReadRegion): Promise<PassReadResult>;
@@ -2240,11 +2248,11 @@ export declare class Render {
 	setPassUniform(pass: RenderPass, name: string, value: UniformValue): void;
 	setPassUniforms(pass: RenderPass, values: readonly number[]): void;
 }
+export type { Render };
 
 export type RenderFallback = 'no-surface' | WorkerProbeFailure['failure'];
 
-export declare class RenderPass {
-	protected constructor();
+declare class RenderPass {
 	get enabled(): boolean;
 	readonly height: number;
 	readonly kind: 'compute' | 'fullscreen' | 'reflection' | 'scene';
@@ -2253,6 +2261,7 @@ export declare class RenderPass {
 	readonly width: number;
 	readonly writes: string;
 }
+export type { RenderPass };
 
 export type RenderPassOptions<Wgsl extends CompiledWgsl | string = CompiledWgsl | string> = ComputePassOptions<Wgsl> | FullscreenPassOptions<Wgsl> | ReflectionPassOptions | ScenePassOptions;
 export type RenderPassSize = readonly [width: number, height: number];
@@ -2273,8 +2282,7 @@ export interface RingOptions extends ShapeLevels {
 	thetaStart?: number;
 }
 
-export declare class Scene implements ViewHolder {
-	protected constructor();
+declare class Scene implements ViewHolder {
 	addComputeInstances<const Wgsl extends CompiledWgsl | string = CompiledWgsl | string>(description: FeatureDescription, options: ComputeInstancesOptions<Wgsl>): Promise<ComputeInstances<Wgsl>>;
 	addFeatureDraw<const Wgsl extends CompiledWgsl | string>(description: FeatureDescription, options: FeatureDrawOptions<Wgsl>): Promise<FeatureDraw<Wgsl>>;
 	addFeatureInstances<const Wgsl extends CompiledWgsl | string>(description: FeatureDescription, options: FeatureInstancesOptions<Wgsl>): Promise<FeatureInstances<Wgsl>>;
@@ -2324,6 +2332,7 @@ export declare class Scene implements ViewHolder {
 	viewAt(x: number, y: number): SceneView | undefined;
 	warmUp(): Promise<void>;
 }
+export type { Scene };
 
 export type SceneInput = 'motionVectors' | 'normals' | 'sceneColor' | 'sceneDepth';
 
@@ -2348,8 +2357,7 @@ export interface SceneSwapOptions {
 	sketchData?: unknown;
 }
 
-export declare class SceneView {
-	protected constructor();
+declare class SceneView {
 	get camera(): Camera;
 	contains(x: number, y: number): boolean;
 	destroy(): void;
@@ -2360,6 +2368,7 @@ export declare class SceneView {
 	setRect(rect: SceneViewRect): void;
 	worldToScreen(point: Vec3Like, out: Vec3Like): void;
 }
+export type { SceneView };
 
 export interface SceneViewOptions {
 	readonly camera: Camera;
@@ -2549,7 +2558,7 @@ export interface SplitToningSettings {
 	strength?: number;
 }
 
-export declare class SpotLight extends Light {
+declare class SpotLight extends Light {
 	destroy(): void;
 	setAngle(angle: number): void;
 	setCastShadows(cast: boolean): void;
@@ -2560,6 +2569,7 @@ export declare class SpotLight extends Light {
 	setRange(range: number): void;
 	setShadow(shadow: LightShadowOptions): void;
 }
+export type { SpotLight };
 
 export interface SpotLightOptions extends PointLightOptions {
 	angle?: number;
@@ -2576,8 +2586,7 @@ export interface SpriteAtlas {
 	rows: number;
 }
 
-export declare class SpriteBatch implements ViewHolder {
-	protected constructor();
+declare class SpriteBatch implements ViewHolder {
 	get colors(): Float32Array;
 	readonly count: number;
 	destroy(): void;
@@ -2593,6 +2602,7 @@ export declare class SpriteBatch implements ViewHolder {
 	setLayers(mask: number): void;
 	get sizes(): Float32Array;
 }
+export type { SpriteBatch };
 
 export interface SpriteOptions extends SpriteValues, Omit<MaterialFeatures, 'doubleSided' | 'forceSinglePass' | 'vertexColors'> {
 	alphaMode?: MaterialFeatures['alphaMode'];
@@ -2750,8 +2760,7 @@ export interface TaskResult {
 
 export type TaskStage = 'load' | 'run';
 
-export declare class Texture {
-	protected constructor();
+declare class Texture {
 	get bytes(): number;
 	readonly colorSpace: TextureColorSpace;
 	get decodedBytes(): number;
@@ -2767,6 +2776,7 @@ export declare class Texture {
 	readonly uvSet: 0 | 1;
 	get width(): number;
 }
+export type { Texture };
 
 export type TextureColorSpace = 'linear' | 'srgb';
 
@@ -2812,8 +2822,7 @@ export type TextureValues<Wgsl> = string extends WgslTextures<Wgsl> ? {
 
 export type TextureWrap = 'clamp' | 'mirror' | 'repeat';
 
-export declare class Textures {
-	protected constructor();
+declare class Textures {
 	get decodedBytes(): number;
 	fromCanvas(canvas: HTMLCanvasElement | OffscreenCanvas, options?: CanvasTextureOptions): Texture;
 	fromData(texture: TextureData): Texture;
@@ -2824,6 +2833,7 @@ export declare class Textures {
 	get memoryBytes(): number;
 	get pendingUploads(): number;
 }
+export type { Textures };
 
 export interface ThreadStats {
 	busyMs: Percentiles;
@@ -2889,11 +2899,12 @@ export interface TorusOptions extends ShapeLevels {
 	tubularSegments?: number;
 }
 
-export declare class TubeLight extends Light {
+declare class TubeLight extends Light {
 	setDirection(x: number, y: number, z: number): void;
 	setRange(range: number): void;
 	setSize(length: number, radius: number): void;
 }
+export type { TubeLight };
 
 export interface TubeLightOptions extends LightOptions {
 	direction?: Vec3;
@@ -2903,11 +2914,11 @@ export interface TubeLightOptions extends LightOptions {
 	target?: Vec3;
 }
 
-export declare class Ui {
-	protected constructor();
+declare class Ui {
 	trackLabel(object: Object3D, id: string, options?: LabelOptions): void;
 	untrackLabel(id: string): void;
 }
+export type { Ui };
 
 export type UniformType = 'f32' | 'i32' | 'u32' | 'vec2f' | 'vec3f' | 'vec4f';
 export type UniformValue = number | readonly number[] | string;
@@ -3546,28 +3557,18 @@ export declare function statsText(figures: StatsFigures): string;
 
 // Types that the API names and no entry point exports
 
-// AfterComment, from packages/engine/src/scene/wgsl-uniforms.ts
 type AfterComment<Rest extends string> = Rest extends `/${string}` ? Rest extends `${string}\n${infer After}` ? After : '' : Rest extends `*${string}*/${infer After}` ? After : '';
 
-// AnyUniforms, from packages/engine/src/scene/wgsl-uniforms.ts
 type AnyUniforms = {
 	readonly [name: string]: UniformType;
 };
 
-// BuildsLoader, from packages/engine/src/scene/shader-templates.ts
-type BuildsLoader = (target: ShaderTarget, set: number) => Promise<ShaderVariants>;
-
-// BuildsSender, from packages/engine/src/shared/images.ts
-type BuildsSender = (template: number, set: number, builds: ShaderVariants | string) => void;
-
-// CompiledTextures, from packages/engine/src/scene/wgsl-uniforms.ts
 type CompiledTextures<Wgsl> = Wgsl extends {
 	readonly textures: readonly (infer Texture extends {
 		name: string;
 	})[];
 } ? Texture['name'] : string;
 
-// CompiledUniforms, from packages/engine/src/scene/wgsl-uniforms.ts
 type CompiledUniforms<Wgsl> = Wgsl extends {
 	readonly uniforms: readonly (infer Uniform extends {
 		name: string;
@@ -3577,401 +3578,10 @@ type CompiledUniforms<Wgsl> = Wgsl extends {
 	[Each in Uniform as Each['name']]: Each['type'];
 }> : AnyUniforms;
 
-// CoreDevice, from packages/engine/src/page/limits.ts
-interface CoreDevice {
-	antialias: number;
-	capabilities: number;
-	cellCulling: boolean;
-	depth: DepthMode;
-	depthPrepass: boolean;
-	derivedCache: boolean;
-	directDraws: boolean;
-	effectsAntialias: number;
-	effectsSceneColor: number;
-	expectedObjects: number;
-	freshShaders: boolean;
-	gpuOcclusion: boolean;
-	indexInstances: boolean;
-	joinEffects: boolean;
-	largeWorld: boolean;
-	maxTextureSize: number;
-	memoryMaximumMiB?: number;
-	motionTargets: readonly [oneSample: boolean, multisampled: boolean];
-	multiDraw: boolean;
-	occlusionBuffer: number;
-	occlusionCheck: boolean;
-	occlusionTargets: boolean;
-	parallelCompile: boolean;
-	prepassColor: number;
-	sceneColor: number;
-	shaderBits: number;
-	shadowDepthBits: ShadowDepthBits;
-	sharedUploads: boolean;
-	skinning: number;
-	softwareRenderer: boolean;
-	storageBindingBytes: number;
-	transparent: boolean;
-	webgl2: boolean;
-}
-
-// CoreErrors, from packages/engine/src/errors/core-failure.ts
-interface CoreErrors {
-	lastErrorCode(): number;
-	lastErrorDetail(index: number): number;
-	renderGraphMessage?(): string;
-}
-
-// CoreGlue, from packages/engine/src/shared/core.ts
-interface CoreGlue extends CoreErrors {
-	addComputePass(pass: string, target: string, width: number, height: number, scale: number, every: number, template: number, format: number, workgroup: number, counts: number, afterScene: number, countsBuffer: number, instancesBuffer: number, instancesBytes: number, history: number, layers: number, steps: number): number;
-	addFullscreenPass(pass: string, target: string, width: number, height: number, scale: number, every: number, template: number, flags: number, source: number, fallback: number, history: number, layers: number, steps: number, format: number): number;
-	addPass(kind: number, pass: string, target: string, reads: string, width: number, height: number, clears: boolean, r: number, g: number, b: number, a: number, scale: number, every: number, layers: number, nx: number, ny: number, nz: number, px: number, py: number, pz: number): number;
-	addSceneView(): number;
-	addSkyMap(texture: number, stages: number, capture: number): number;
-	allowMotion(oneSample: boolean, multisampled: boolean): number;
-	animatedInstanceJoints(instance: number): number;
-	animationArrays(field: number): number;
-	animationCapacity(): number;
-	animationStaging(words: number): number;
-	animatorPlay(instance: number, clip: number, layer: number, flags: number): number;
-	animatorPlayBlend(instance: number, count: number, layer: number, flags: number): number;
-	animatorStop(instance: number, clip: number): number;
-	appendMeshPatches(mesh: number, patches: number, indices: number): number;
-	areaLightTables(): number;
-	arraysMovedAddress(): number;
-	backgroundValues(): number;
-	batchArrays(batch: number, field: number): number;
-	beginFrame(frame: number, timeMs: number, stepUs: number): number;
-	burstParticles(id: number, count: number): number;
-	callJobWorker(index: number): void;
-	callValues(): number;
-	captureReflectionProbe(slot: number): number;
-	cellsRefused(): number;
-	clearShadowCamera(): number;
-	clipReady(ticket: number): number;
-	commandRing(field: number): number;
-	configureParticleEmitter(id: number): number;
-	copyLight(light: number, handle: number): number;
-	copyLightImage(from: number, to: number): number;
-	createAnimatedInstance(skeleton: number, object: number): number;
-	createBatch(capacity: number, dynamic: boolean, rowValues: boolean, mesh: number, material: number): number;
-	createBatchPart(source: number, capacity: number, dynamic: boolean, rowValues: boolean, mesh: number, material: number, part: Float32Array): number;
-	createClip(skeleton: number, tracks: number, rate: number): number;
-	createClipLater(skeleton: number, tracks: number, rate: number): number;
-	createCubeTexture(size: number, levels: number, format: number): number;
-	createFeatureInstances(slot: number, capacity: number): number;
-	createJointMask(skeleton: number): number;
-	createLevelCopy(base: number, indices: number): number;
-	createLevelMesh(base: number, indices: number): number;
-	createLight(handle: number, kind: number): number;
-	createLineBatch(points: number, dynamic: boolean, mesh: number, material: number, mode: number, width: number, worldUnits: boolean, dashed: boolean): number;
-	createMaterial(shading: number, features: number, r: number, g: number, b: number, a: number, biasConstant: number, biasSlope: number, swayDistance: number, singleLayer: number): number;
-	createMeshFromArrays(vertices: number, indices: number, layout: number, types: number, targets: number, morph: number): number;
-	createMorphWeights(count: number): number;
-	createParticles(slot: number, capacity: number): number;
-	createPassTexture(place: number, width: number, height: number): number;
-	createShapeMesh(shape: number, a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number): number;
-	createSkeleton(joints: number): number;
-	createSplitLevel(base: number, count: number, groups: number, indices: number): number;
-	createSpriteBatch(capacity: number, dynamic: boolean, mesh: number, material: number, columns: number, rows: number, screenSize: boolean, points: boolean): number;
-	createTexture(width: number, height: number, depth: number, format: number, mipmaps: boolean, levels: number, wrapU: number, wrapV: number, magFilter: number, minFilter: number, mipFilter: number, anisotropy: number): number;
-	createVertexDraw(slot: number, vertices: number, instances: number): number;
-	createVolumeTexture(width: number, height: number, depth: number, format: number): number;
-	cullFrame(frame: number, width: number, height: number, scale: number, built: number): number;
-	debugLineArrays(field: number): number;
-	debugTwoStep(): number;
-	destroyBatch(batch: number, frame: number): number;
-	destroyEngine(): void;
-	destroyFeatureInstances(id: number): number;
-	destroyLight(light: number): number;
-	destroyMaterial(material: number): number;
-	destroyMeshes(count: number): number;
-	destroyMorphWeights(id: number): number;
-	destroyParticles(id: number): number;
-	destroySkeleton(skeleton: number): number;
-	destroyTexture(texture: number, frame: number): number;
-	destroyVertexDraw(id: number): number;
-	drawDebugLines(points: number): number;
-	drawListAddress(parity: number): number;
-	drawListWords(frame: number): number;
-	drawTablesRebuilt(): boolean;
-	dropMemoryViews?(): void;
-	effectTextures(): number;
-	effectValues(): number;
-	emitParticleFrame(id: number): number;
-	enableJointOverrides(): number;
-	engineVersion(): string;
-	environmentValues(): number;
-	failTextureReload(texture: number): void;
-	featureInstanceBuffer(id: number): number;
-	featureInstanceCountBuffer(id: number): number;
-	fillHeapForTest(): void;
-	finishAreaLightTables(): number;
-	finishLightImage(light: number): number;
-	frameRests(): boolean;
-	generateTexture(texture: number): number;
-	gpuFrameTime(frame: number, micros: number): number;
-	hasLevels(): number;
-	holdOcclusionCheck(held: boolean): number;
-	holdsFrameBefore(): number;
-	initAnimations(instances: number, joints: number): number;
-	initEngine(jobWorkers: number, expectedObjects: number, maxBatches: number, commands: number, storageBindingBytes: number, webgl2: boolean, capabilities: number, maxTextureSize: number, sceneColor: number, antialias: number, transparent: boolean, cellCulling: boolean, depthPrepass: boolean, prepassColor: number, skinning: number, indexInstances: boolean, largeWorld: boolean, gpuOcclusion: boolean, directDraws: boolean, shadowDepthBits: number): number;
-	initSync(options: InitOptions): {
-		memory?: WebAssembly.Memory;
-	};
-	isThreadedBuild(): boolean;
-	jobWorkerCallDone(index: number): void;
-	jobWorkerCalls(index: number): number;
-	jobWorkerFailed(index: number): void;
-	jobWorkerLoop(index: number): number;
-	jobsStopAddress(): number;
-	jobsWakeAddress(): number;
-	jobsYieldAddress(): number;
-	lightImage(light: number, size: number): number;
-	lightImagesWaiting(): number;
-	lightProbeValues(): number;
-	linkMorphWeights(id: number, instance: number, joint: number): number;
-	markBatchDirty(batch: number, start: number, count: number): number;
-	markParticleRecords(id: number, start: number, count: number): number;
-	markParticleValues(id: number): number;
-	memoryAreas(): number;
-	memoryEpoch(): number;
-	meshArrays(words: number): number;
-	meshCenter(mesh: number, axis: number): number;
-	meshFormat(mesh: number): number;
-	meshMemoryBytes(): number;
-	meshPlanningPart(mesh: number, part: number): number;
-	meshRadius(mesh: number): number;
-	meshVertexCount(mesh: number): number;
-	morphWeightsAddress(): number;
-	morphWeightsFirst(id: number): number;
-	occludedEntries(frame: number): number;
-	overlap(kind: number, layers: number): number;
-	particleEmitterBlock(id: number, floats: number): number;
-	particleRecordBlock(count: number): number;
-	particleRecords(id: number): number;
-	particleSubMatrices(id: number): number;
-	particleValues(id: number): number;
-	passReadAddress(): number;
-	passReadStride(): number;
-	patchRanges(frame: number): number;
-	pickCoversScene(): number;
-	pickFrame(): number;
-	pickResultAddress(): number;
-	pickTargetId(key: number): number;
-	pickTargetRow(key: number): number;
-	planEpoch(): number;
-	postValues(): number;
-	prepareJobs(): void;
-	probeGenerator(): number;
-	probesWaiting(): number;
-	queryArrays(field: number): number;
-	raycast(kind: number, layers: number): number;
-	raycastBatch(count: number, layers: number): number;
-	readsLastFrame(): number;
-	recordFrame(frame: number, width: number, height: number, scale: number, built: number): number;
-	releaseInstance?(): void;
-	removeAnimatedInstance(instance: number): number;
-	removeLightImage(light: number): number;
-	removeReflectionProbe(slot: number): number;
-	removeScenePass(place: number): number;
-	removeSceneView(place: number): number;
-	renderGraphDot(): string;
-	renderGraphMessage(): string;
-	replaceMeshIndices(mesh: number, indices: number): number;
-	requestPassRead(place: number, x: number, y: number, width: number, height: number, layer: number, ring: number, slot: number): number;
-	requestPick(x: number, y: number, ring: number, slot: number): number;
-	resampledClips(): number;
-	reserveBatchRanges(batch: number): number;
-	reserveDebugLines(points: number): number;
-	reserveObject(): number;
-	reserveObjects(count: number): number;
-	reserveRays(count: number): number;
-	resetComputeState(place: number): number;
-	resetGpu(): number;
-	sceneArrays(field: number): number;
-	sceneCapacity(): number;
-	setAo(on: boolean): number;
-	setAoScale(thousandths: number): number;
-	setAreaLightCap(cap: number): number;
-	setAutoExposure(on: boolean): number;
-	setBackground(): number;
-	setBackgroundSource(kind: number, texture: number): number;
-	setBatchActiveCount(batch: number, count: number): number;
-	setBatchBounds(batch: number): number;
-	setBatchDrawRange(batch: number): number;
-	setBatchLayers(batch: number, mask: number): number;
-	setBatchOrigin(batch: number): number;
-	setBatchShadows(batch: number, bits: number): number;
-	setBatchUnculled(batch: number, unculled: boolean): number;
-	setBloom(on: boolean): number;
-	setBloomChain(size: number, halvings: number): number;
-	setBounceRays(rays: number): number;
-	setCanvasOutput(sceneColor: number, antialias: number): number;
-	setClipEvents(clip: number, count: number): number;
-	setCloudSteps(steps: number): number;
-	setComputeSteps(place: number, steps: number): number;
-	setComputeValues(place: number): number;
-	setContactSteps(steps: number): number;
-	setCubeImages(texture: number, flags: number): number;
-	setDebugTwoStep(on: boolean): void;
-	setDebugView(view: number): number;
-	setDecalLayers(mask: number): number;
-	setDepthPrepass(on: boolean): number;
-	setDof(on: boolean): number;
-	setDofTaps(taps: number): number;
-	setEffect(index: number, template: number, flags: number): number;
-	setEffectFold(index: number, template: number): number;
-	setEffectGroup(index: number, length: number, template: number): number;
-	setEnvironment(texture: number): number;
-	setExposureMeter(meter: number): number;
-	setFeatureInstanceCount(id: number, count: number): number;
-	setFeatureInstanceReady(id: number, ready: boolean): number;
-	setFeatureInstanceRows(id: number, start: number, count: number, values: Float32Array): number;
-	setFog(curve: number): number;
-	setFogHalvings(halvings: number): number;
-	setFogSlices(slices: number): number;
-	setFogVolume(on: boolean): number;
-	setGrade(texture: number): number;
-	setLayerMask(instance: number, layer: number, mask: number): number;
-	setLevelQuality(fades: boolean, governed: boolean): number;
-	setLightColor(light: number, which: number): number;
-	setLightDefault(which: number): number;
-	setLightFit(enabled: number): number;
-	setLightHero(light: number, object: number): number;
-	setLightMapTexture(light: number, texture: number, size: number): number;
-	setLightProbeGrid(texture: number): number;
-	setLightValue(light: number, which: number): number;
-	setLineWidth(batch: number): number;
-	setLut(texture: number): number;
-	setMaterialDisplacement(material: number, scale: number, bias: number): number;
-	setMaterialFlag(material: number, bit: number, enabled: number): number;
-	setMaterialMap(material: number, slot: number, texture: number, secondUv: number): number;
-	setMaterialValue(material: number, param: number): number;
-	setMaterialValues(material: number, at: number, count: number): number;
-	setMemoryMaximum(mib: number): void;
-	setMeshBlocker(mesh: number, vertices: number, indices: number): number;
-	setMeshBvh(mesh: number, bytes: number): number;
-	setMeshLevels(base: number, count: number, flags: number): number;
-	setMeshPatches(mesh: number, patches: number, indices: number, root: number): number;
-	setMeshPieceList(mesh: number, count: number, groups: number, indices: number): number;
-	setMeshPieces(mesh: number, count: number, groups: number): number;
-	setMomentTransparency(on: boolean): number;
-	setMorphTargets(cap: number): number;
-	setOcclusionBuffer(pixels: number): number;
-	setOcclusionReadSlot(slot: number): number;
-	setOrthographicCamera(camera: number, layers: number, target: number): number;
-	setOutline(on: boolean): number;
-	setOutput(toneMapping: number): number;
-	setOverrideMaterial(material: number): number;
-	setParallax(on: boolean): number;
-	setPassValues(place: number): number;
-	setPerspectiveCamera(camera: number, layers: number, target: number): number;
-	setPhysicalSky(on: boolean): number;
-	setPixelRatio(): number;
-	setProbeSize(size: number): number;
-	setReflectionProbe(slot: number, lowX: number, lowY: number, lowZ: number, highX: number, highY: number, highZ: number, captureX: number, captureY: number, captureZ: number, blend: number, intensity: number, flags: number, layers: number, priority: number): number;
-	setReflectionScale(): number;
-	setRenderScaling(scaling: boolean): number;
-	setScenePassEnabled(place: number, enabled: boolean): number;
-	setScenePassEvery(place: number, every: number): number;
-	setSceneViewRect(place: number): number;
-	setShadowQuality(filter: number, farInterval: number, followMovers: boolean): number;
-	setShadowTiles(tiles: number, size: number, pointShadows: boolean): number;
-	setSharpen(on: boolean): number;
-	setSkyLayer(template: number, map: number, sun: number, opacity: number, refresh: number, slot: number): number;
-	setSoftParticles(on: boolean): number;
-	setSoftwareOcclusion(on: boolean): number;
-	setSsr(on: boolean): number;
-	setSsrQuality(thousandths: number, steps: number): number;
-	setStillEnabled(enabled: boolean): void;
-	setSubsurfaceTaps(taps: number): number;
-	setTaa(feedback: number, jitter: boolean, phone: boolean, reactive: number, exposure: boolean): number;
-	setTextureData(texture: number, width: number, height: number): number;
-	setTextureImage(texture: number, width: number, height: number, flags: number): number;
-	setTextureOption(option: number, value: number): number;
-	setTextureRegion(texture: number, x: number, y: number, width: number, height: number): number;
-	setTextureReloadable(texture: number): number;
-	setToneCurve(template: number): number;
-	setVertexDrawCounts(id: number, vertices: number, instances: number): number;
-	setVignette(on: boolean): number;
-	shadowCasters(): number;
-	shiftParticleRecords(id: number, from: number, to: number, seconds: number): number;
-	splatChunkDestroy(cloud: number, slot: number): number;
-	splatChunkField(cloud: number, slot: number, field: number): number;
-	splatChunkPrepare(cloud: number, slot: number, count: number): number;
-	splatChunksDrop(cloud: number): number;
-	splatChunksReserve(cloud: number, slots: number): number;
-	splatPack(batch: number, cloud: number, slots: number): number;
-	splatPackPlan(slots: number): number;
-	splatPackedCount(): number;
-	stageBandPicks(base: number): number;
-	stageFrames(base: number): number;
-	stageLevelPicks(base: number): number;
-	syncTextures(imagesArrived: number, framesTaken: number): void;
-	takeHandedUs(): number;
-	takeJobBusyUs(index: number): number;
-	takeTextureReload(): number;
-	textureLayer(texture: number): number;
-	textureStat(field: number, texture: number): number;
-	timeHandedLoops(on: boolean): void;
-	turnRows(address: number, rowBytes: number, height: number): void;
-	unwatchStageLevels(base: number): number;
-	updateAnimations(stepUs: number): number;
-	updateBatches(frame: number): number;
-	updateLateTransforms(): number;
-	updateMemoryRegister(): number;
-	updateTransforms(): number;
-	updateVertices(mesh: number, location: number, components: number, start: number, count: number): number;
-	visibleEntries(frame: number): number;
-	watchStageLevels(base: number): number;
-	worldMatrix(handle: number): number;
-	worldMatrixAddress(): number;
-	writeParticleRecords(id: number, count: number, first: number): number;
-}
-
-// CoreMemory, from packages/engine/src/scene/memory.ts
-declare class CoreMemory extends MemoryViews implements ViewHolder {
-	constructor(glue: CoreGlue, memory: WebAssembly.Memory, movedAddress?: number);
-	callValues(): Float64Array;
-	check(result: number, call: string, what?: string, isStatus?: boolean): number;
-	checkGrowth(result: number, call: string, what?: string, isStatus?: boolean): number;
-	dropViews(): void;
-	fail(call: string, what?: string): never;
-	failure(call: string, what?: string): EngineError;
-	glue: CoreGlue;
-	heap<T>(type: HeapConstructor<T>): T;
-	readWorldMatrix(handle: number, out: Float64Array): number;
-	refresh(): boolean;
-	stop(): void;
-	get stopped(): boolean;
-	view<T>(type: ViewConstructor<T>, address: number, length: number): T;
-}
-
-// CustomShader, from packages/engine/src/shared/images.ts
-interface CustomShader {
-	readonly alpha?: boolean;
-	readonly bloom?: boolean;
-	readonly builds?: boolean;
-	readonly buildsSet?: number;
-	readonly coverage?: boolean;
-	readonly curve?: number;
-	readonly kind?: 'compute' | 'effect' | 'effectFold' | 'effectGroup' | 'final' | 'finalBloom' | 'skyLayer' | 'skyLayerMap';
-	readonly locations: readonly number[];
-	readonly members?: readonly JoinedEffect[];
-	readonly meshless?: boolean;
-	readonly pieces?: EffectPieces;
-	readonly sceneDepth?: boolean;
-	readonly textures: number;
-	readonly variants: ShaderVariants;
-}
-
-// Described, from packages/engine/src/errors/checks.ts
 interface Described {
 	describe(): string;
 }
 
-// ENGINE_DEBUG_VIEWS, from packages/engine/src/debug/view-names.ts
 declare const ENGINE_DEBUG_VIEWS: readonly [
 	"lit",
 	"normals",
@@ -3983,7 +3593,6 @@ declare const ENGINE_DEBUG_VIEWS: readonly [
 	"levels"
 ];
 
-// ERROR_FIXES, from packages/engine/src/errors/fixes.ts
 declare const ERROR_FIXES: {
 	E1101: string;
 	E1102: string;
@@ -4068,99 +3677,20 @@ declare const ERROR_FIXES: {
 	E1506: string;
 };
 
-// EffectPieces, from packages/engine/src/gpu/effect-join.ts
-interface EffectPieces {
-	readonly fold: PieceBuilds;
-	readonly group: PieceBuilds;
-}
-
-// Field, from packages/engine/src/scene/wgsl-uniforms.ts
 type Field<Text extends string> = Trim<Text> extends '' ? unknown : Trim<Text> extends `${infer Name}:${infer Type}` ? Squeeze<Type> extends keyof Spellings ? {
 	readonly [Key in Trim<Name>]: Spellings[Squeeze<Type>];
 } : Unread : Unread;
 
-// Fields, from packages/engine/src/scene/wgsl-uniforms.ts
 type Fields<Text extends string, Done = unknown> = Text extends `${infer First},${infer Rest}` ? Field<First> extends infer Read ? Read extends Unread ? Unread : Fields<Rest, Done & Read> : never : Field<Text> extends infer Read ? Read extends Unread ? Unread : Done & Read : never;
-
-// FieldsText, from packages/engine/src/scene/wgsl-uniforms.ts
 type FieldsText<Text extends string, Done extends string = ''> = Text extends `${infer Head}/${infer Rest}` ? Head extends `${infer Fields}}${string}` ? `${Done}${Fields}` : Rest extends `*${string}` | `/${string}` ? FieldsText<AfterComment<Rest>, `${Done}${Head} `> : Unread : Text extends `${infer Fields}}${string}` ? `${Done}${Fields}` : Unread;
 
-// Flat, from packages/engine/src/scene/wgsl-uniforms.ts
 type Flat<Record> = {
 	readonly [Key in keyof Record]: Record[Key];
 };
 
-// GlslPiece, from packages/engine/src/gpu/effect-join.ts
-interface GlslPiece extends WgslPiece {
-	readonly textures: readonly GlslTexture[];
-	readonly uniformBlocks: readonly GlslUniformBlock[];
-}
-
-// GlslProgram, from packages/engine/src/generated/shaders.ts
-interface GlslProgram {
-	readonly fragment: GlslStage;
-	readonly vertex: GlslStage;
-}
-
-// GlslStage, from packages/engine/src/generated/shaders.ts
-interface GlslStage {
-	readonly source: string;
-	readonly textures: readonly GlslTexture[];
-	readonly uniformBlocks: readonly GlslUniformBlock[];
-}
-
-// GlslTexture, from packages/engine/src/generated/shaders.ts
-interface GlslTexture extends ShaderBinding {
-	readonly name: string;
-	readonly sampler: ShaderBinding | null;
-}
-
-// GlslUniformBlock, from packages/engine/src/generated/shaders.ts
-interface GlslUniformBlock extends ShaderBinding {
-	readonly name: string;
-}
-
-// HeapConstructor, from packages/engine/src/shared/memory-views.ts
-type HeapConstructor<T> = ViewConstructor<T> & {
-	readonly BYTES_PER_ELEMENT: number;
-};
-
-// InitOptions, from packages/engine/src/shared/core.ts
-interface InitOptions {
-	memory?: WebAssembly.Memory;
-	module: WebAssembly.Module;
-	thread_stack_size?: number;
-}
-
-// JoinedEffect, from packages/engine/src/shared/images.ts
-interface JoinedEffect {
-	readonly slot: number;
-	readonly template: number;
-}
-
-// MapValues, from packages/engine/src/scene/resources.ts
 type MapValues = 'bumpScale' | 'displacementBias' | 'displacementScale' | 'uvTransform';
-
-// MemoryViews, from packages/engine/src/shared/memory-views.ts
-declare class MemoryViews {
-	constructor(memory: WebAssembly.Memory);
-	get bytes(): number;
-	f32(address: number, length: number): Float32Array;
-	f64(address: number, length: number): Float64Array;
-	generation: number;
-	grown(): boolean;
-	heap<T>(type: HeapConstructor<T>): T;
-	holdViews(holder: ViewHolder): void;
-	i32(address: number, length: number): Int32Array;
-	readonly memory: WebAssembly.Memory;
-	u32(address: number, length: number): Uint32Array;
-	view<T>(type: ViewConstructor<T>, address: number, length: number): T;
-}
-
-// OpenStruct, from packages/engine/src/scene/wgsl-uniforms.ts
 type OpenStruct<Text extends string> = Text extends `${string}struct${Space}${infer Rest}` ? TrimStart<Rest> extends `Uniforms${infer Name}` ? TrimStart<Name> extends `{${infer Body}` ? Body : OpenStruct<Rest> : OpenStruct<Rest> : never;
 
-// PHASE_NAMES, from packages/engine/src/shared/metrics.ts
 declare const PHASE_NAMES: readonly [
 	"update",
 	"commands",
@@ -4172,20 +3702,6 @@ declare const PHASE_NAMES: readonly [
 	"replay"
 ];
 
-// PassFacts, from packages/engine/src/scene/shader-preloads.ts
-interface PassFacts {
-	device: Pick<CoreDevice, 'directDraws' | 'gpuOcclusion' | 'sceneColor'>;
-	settings: () => Pick<QualitySettings, 'bounceRays' | 'cloudSteps'>;
-	tier: Tier;
-}
-
-// PieceBuilds, from packages/engine/src/gpu/effect-join.ts
-type PieceBuilds = Readonly<Record<string, ShaderPiece>>;
-
-// PreloadSender, from packages/engine/src/shared/images.ts
-type PreloadSender = (features: readonly string[]) => void;
-
-// SHADER_FEATURES, from packages/engine/src/generated/shader-features.ts
 declare const SHADER_FEATURES: readonly [
 	"ao",
 	"area_lights",
@@ -4230,64 +3746,8 @@ declare const SHADER_FEATURES: readonly [
 	"weighted"
 ];
 
-// ShaderBinding, from packages/engine/src/generated/shaders.ts
-interface ShaderBinding {
-	readonly binding: number;
-	readonly group: number;
-}
-
-// ShaderPiece, from packages/engine/src/gpu/effect-join.ts
-interface ShaderPiece {
-	readonly glsl: GlslPiece | null;
-	readonly permutation: number;
-	readonly wgsl: WgslPiece | null;
-}
-
-// ShaderPreloads, from packages/engine/src/scene/shader-preloads.ts
-declare class ShaderPreloads {
-	constructor(send?: PreloadSender);
-	need(feature: ShaderFeature): void;
-	needAll(features: Iterable<ShaderFeature>): void;
-	needClouds(coverage: number): void;
-	needGenerators(): void;
-	needListed(names: Iterable<string>): void;
-	needPasses(): void;
-	setPassFacts(facts: PassFacts): void;
-	setUsable(feature: ShaderFeature, usable: boolean): void;
-}
-
-// ShaderSender, from packages/engine/src/shared/images.ts
-type ShaderSender = (template: number, shader: CustomShader) => void;
-
-// ShaderTarget, from packages/engine/src/scene/shader-templates.ts
-type ShaderTarget = 'glsl' | 'wgsl';
-
-// ShaderTemplates, from packages/engine/src/scene/shader-templates.ts
-declare class ShaderTemplates {
-	constructor(send?: ShaderSender, target?: ShaderTarget | undefined, sendBuilds?: BuildsSender, deviceSet?: number);
-	answer(template: number, set: number): void;
-	of(compiled: object, shaders: () => readonly CustomShader[], hot?: string, later?: BuildsLoader): number;
-	ofKey(key: string, shader: () => CustomShader): number;
-	update(key: string, shaders: readonly CustomShader[]): void;
-}
-
-// ShaderVariant, from packages/engine/src/generated/shaders.ts
-interface ShaderVariant<Pipeline extends string = string> {
-	readonly glsl: Readonly<Record<Pipeline, GlslProgram>> | null;
-	readonly permutation: number;
-	readonly wgsl: WgslShader<Pipeline> | null;
-}
-
-// ShaderVariants, from packages/engine/src/generated/shaders.ts
-type ShaderVariants<Pipeline extends string = string> = Readonly<Record<string, ShaderVariant<Pipeline>>>;
-
-// ShadowDepthBits, from packages/engine/src/page/switches.ts
-type ShadowDepthBits = 16 | 32;
-
-// Space, from packages/engine/src/scene/wgsl-uniforms.ts
 type Space = ' ' | '\n' | '\r' | '\t';
 
-// Spellings, from packages/engine/src/scene/wgsl-uniforms.ts
 interface Spellings {
 	f32: 'f32';
 	i32: 'i32';
@@ -4300,52 +3760,15 @@ interface Spellings {
 	vec4f: 'vec4f';
 }
 
-// Squeeze, from packages/engine/src/scene/wgsl-uniforms.ts
 type Squeeze<Text extends string, Done extends string = ''> = Text extends `${infer Head}${Space}${infer Rest}` ? Squeeze<Rest, `${Done}${Head}`> : `${Done}${Text}`;
-
-// StructFields, from packages/engine/src/scene/wgsl-uniforms.ts
 type StructFields<Wgsl extends string> = Wgsl extends `${infer Head}/${infer Rest}` ? [OpenStruct<Head>] extends [never] ? Rest extends `*${string}` | `/${string}` ? StructFields<AfterComment<Rest>> : StructFields<Rest> : FieldsText<`${OpenStruct<Head>}/${Rest}`> : [OpenStruct<Wgsl>] extends [never] ? null : FieldsText<OpenStruct<Wgsl>>;
-
-// TextTextures, from packages/engine/src/scene/wgsl-uniforms.ts
 type TextTextures<Wgsl extends string, Found extends string = never> = string extends Wgsl ? string : Wgsl extends `${string}var ${infer Rest}` ? Rest extends `${infer Name}:${infer Type};${infer After}` ? Trim<Name> extends `${string}${'(' | ';' | '<' | '=' | '{' | Space}${string}` ? TextTextures<Rest, Found> : Squeeze<Type> extends 'texture_2d<f32>' | 'texture_2d_array<f32>' ? TextTextures<After, Found | Trim<Name>> : TextTextures<Rest, Found> : Found : Found;
-
-// TextUniforms, from packages/engine/src/scene/wgsl-uniforms.ts
 type TextUniforms<Wgsl extends string> = string extends Wgsl ? AnyUniforms : StructFields<Wgsl> extends infer Text extends string ? Text extends Unread ? AnyUniforms : Fields<Text> extends infer Read ? Read extends Unread ? AnyUniforms : Flat<Read> : never : Record<never, never>;
-
-// Trim, from packages/engine/src/scene/wgsl-uniforms.ts
 type Trim<Text extends string> = TrimEnd<TrimStart<Text>>;
-
-// TrimEnd, from packages/engine/src/scene/wgsl-uniforms.ts
 type TrimEnd<Text extends string> = Text extends `${infer Rest}${Space}` ? TrimEnd<Rest> : Text;
-
-// TrimStart, from packages/engine/src/scene/wgsl-uniforms.ts
 type TrimStart<Text extends string> = Text extends `${Space}${infer Rest}` ? TrimStart<Rest> : Text;
-
-// Unread, from packages/engine/src/scene/wgsl-uniforms.ts
 type Unread = 'unread';
 
-// ViewConstructor, from packages/engine/src/shared/memory-views.ts
-type ViewConstructor<T> = new (buffer: ArrayBufferLike, byteOffset: number, length: number) => T;
-
-// ViewHolder, from packages/engine/src/shared/memory-views.ts
 interface ViewHolder {
 	dropViews(): void;
-}
-
-// WgslPiece, from packages/engine/src/gpu/effect-join.ts
-interface WgslPiece {
-	readonly items: readonly string[];
-	readonly run: string;
-}
-
-// WgslPipeline, from packages/engine/src/generated/shaders.ts
-interface WgslPipeline {
-	readonly fragment: string;
-	readonly vertex: string;
-}
-
-// WgslShader, from packages/engine/src/generated/shaders.ts
-interface WgslShader<Pipeline extends string = string> {
-	readonly pipelines: Readonly<Record<Pipeline, WgslPipeline>>;
-	readonly source: string;
 }

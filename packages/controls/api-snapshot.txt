@@ -1,6 +1,8 @@
 // The public API of @null3d/controls.
-// Each name that the package's entry points export, with its type, as its built type
-// declarations give it. Members marked @internal and private members are not API.
+// Each name that the package's entry points export, with its type, as a project that
+// installs the package sees it. `export type` marks a value that users get as a type only,
+// and such a class shows no constructor, since no user code can call it. Members marked
+// @internal, and private members other than a constructor, are not API.
 // `bun run api:update` writes this file, and `bun run api:check` fails when the API
 // differs from it. The release version reads as <release version>.
 //
@@ -11,8 +13,7 @@
 
 export type DragAction = 'pan' | 'rotate';
 
-export declare class DragControls {
-	constructor(context: SketchContext, camera: OrthographicCamera | PerspectiveCamera, objects: Object3D[], options: DragControlsOptions);
+declare class DragControls {
 	get dragging(): Object3D | null;
 	enabled: boolean;
 	end(): void;
@@ -26,6 +27,7 @@ export declare class DragControls {
 	transformGroup: boolean;
 	update(_dt: number): boolean;
 }
+export type { DragControls };
 
 export interface DragControlsOptions {
 	enabled?: boolean;
@@ -47,8 +49,7 @@ export interface DragTouchActions {
 	ONE: DragAction | null;
 }
 
-export declare class FirstPersonControls {
-	constructor(context: SketchContext, camera: OrthographicCamera | PerspectiveCamera, options: FirstPersonControlsOptions);
+declare class FirstPersonControls {
 	autoForward: boolean;
 	constrainVertical: boolean;
 	dampingFactor: number;
@@ -71,6 +72,7 @@ export declare class FirstPersonControls {
 	verticalMax: number;
 	verticalMin: number;
 }
+export type { FirstPersonControls };
 
 export interface FirstPersonControlsOptions {
 	autoForward?: boolean;
@@ -91,8 +93,7 @@ export interface FirstPersonControlsOptions {
 	verticalMin?: number;
 }
 
-export declare class FlyControls {
-	constructor(context: SketchContext, camera: OrthographicCamera | PerspectiveCamera, options: FlyControlsOptions);
+declare class FlyControls {
 	autoForward: boolean;
 	dragToLook: boolean;
 	enabled: boolean;
@@ -100,6 +101,7 @@ export declare class FlyControls {
 	rollSpeed: number;
 	update(dt: number): boolean;
 }
+export type { FlyControls };
 
 export interface FlyControlsOptions {
 	autoForward?: boolean;
@@ -113,9 +115,9 @@ export type GizmoAxis = 'E' | 'X' | 'XY' | 'XYZ' | 'XZ' | 'Y' | 'YZ' | 'Z';
 export type GizmoMode = 'rotate' | 'scale' | 'translate';
 export type GizmoSpace = 'local' | 'world';
 
-export declare class MapControls extends OrbitControls {
-	constructor(context: SketchContext, camera: OrthographicCamera | PerspectiveCamera, options: OrbitControlsOptions);
+declare class MapControls extends OrbitControls {
 }
+export type { MapControls };
 
 export type MouseAction = 'dolly' | 'pan' | 'rotate';
 
@@ -127,8 +129,7 @@ export interface MouseButtons {
 
 export type OneFingerAction = 'pan' | 'rotate';
 
-export declare class OrbitControls {
-	constructor(context: SketchContext, camera: OrthographicCamera | PerspectiveCamera, options: OrbitControlsOptions, grabsGround: boolean);
+declare class OrbitControls {
 	autoRotate: boolean;
 	autoRotateSpeed: number;
 	readonly cursor: [number, number, number];
@@ -177,6 +178,7 @@ export declare class OrbitControls {
 	zoomSpeed: number;
 	zoomToCursor: boolean;
 }
+export type { OrbitControls };
 
 export interface OrbitControlsOptions {
 	autoRotate?: boolean;
@@ -223,8 +225,7 @@ export interface TouchActions {
 	TWO: TwoFingerAction | null;
 }
 
-export declare class TransformControls {
-	constructor(context: SketchContext, camera: OrthographicCamera | PerspectiveCamera, options: TransformControlsOptions);
+declare class TransformControls {
 	attach(object: Object3D): void;
 	get axis(): GizmoAxis | null;
 	destroy(): void;
@@ -255,6 +256,7 @@ export declare class TransformControls {
 	translationSnap: null | number;
 	update(dt: number): boolean;
 }
+export type { TransformControls };
 
 export interface TransformControlsOptions {
 	enabled?: boolean;

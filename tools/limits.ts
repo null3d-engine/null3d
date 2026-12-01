@@ -3,8 +3,9 @@
 // noticing, and each failure then reads as a mystery in a job log (AGENTS.md, "Commands").
 // This measures what needs no browser and no build: the picture references, the commit gates over
 // the commits that a merge into main would keep, the public API of each published package against
-// its snapshot, and the download sizes of the last build that this checkout wrote. A limit that only a build or a heavy run can measure is listed with its command,
-// so no limit is silently missing from the report.
+// its snapshot, and the download sizes of the last build that this checkout wrote. A limit that
+// only a build or a heavy run can measure is listed with its command, so no limit is silently
+// missing from the report.
 // From the repository root:
 //   bun run limits
 import { execFileSync } from 'node:child_process';
@@ -13,7 +14,7 @@ import { join } from 'node:path';
 import { IMAGE_RUNS } from '../tests/image/manifest.ts';
 import { SCRIPT_RUNS } from '../tests/image/script-runs.ts';
 import { referenceProblemsOnDisk } from '../tests/lib/images.ts';
-import { readSurfaces, SNAPSHOT, surfaceDifferences } from './lib/api-surface.ts';
+import { apiLimit } from './lib/api-surface.ts';
 import { shaderModulesFresh } from './lib/shader-modules.ts';
 import { budgetProblems, downloadSizes, type SizeEntry, START_BUDGET } from './lib/size-report.ts';
 
@@ -87,36 +88,15 @@ function trailerRow(): Row {
 }
 
 /**
- * The public API of each published package against the snapshot that git keeps beside it. The
- * engine's declarations name the shader features, so the row reads the API only while the shader
- * modules match their sources, and names the command that builds them otherwise.
+ * The public API of each published package against the snapshot that git keeps beside it, read
+ * only while the shader modules match their sources (tools/lib/api-surface.ts).
  */
 function apiRow(): Row {
-	const limit = 'public API';
-	const owner = 'tools/lib/api-surface.ts';
-	if (!shaderModulesFresh(ROOT))
-		return {
-			limit,
-			owner,
-			state: 'unmeasured',
-			detail: 'the shader modules are out of date; bun run api:check builds them, then compares',
-		};
-	try {
-		const surfaces = readSurfaces(ROOT);
-		const differences = surfaceDifferences(ROOT, surfaces);
-		const [first] = differences;
-		return {
-			limit,
-			owner,
-			state: first ? 'past' : 'within',
-			detail: first
-				? `${differences.length} packages differ from their ${SNAPSHOT}, the first is packages/${first.folder}; bun run api:check shows each difference`
-				: `each of ${surfaces.size} packages matches its ${SNAPSHOT}`,
-		};
-	} catch (error) {
-		const [line] = `${(error as Error).message}`.trim().split('\n');
-		return { limit, owner, state: 'past', detail: `the API cannot be read: ${line}` };
-	}
+	return {
+		limit: 'public API',
+		owner: 'tools/lib/api-surface.ts',
+		...apiLimit(ROOT, shaderModulesFresh(ROOT)),
+	};
 }
 
 /** The download sizes of the last build this checkout wrote, against their budgets. */

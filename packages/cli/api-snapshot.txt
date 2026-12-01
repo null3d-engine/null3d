@@ -1,14 +1,15 @@
 // The public API of @null3d/cli.
-// Each name that the package's entry points export, with its type, as its built type
-// declarations give it. Members marked @internal and private members are not API.
+// Each name that the package's entry points export, with its type, as a project that
+// installs the package sees it. `export type` marks a value that users get as a type only,
+// and such a class shows no constructor, since no user code can call it. Members marked
+// @internal, and private members other than a constructor, are not API.
 // `bun run api:update` writes this file, and `bun run api:check` fails when the API
 // differs from it. The release version reads as <release version>.
 //
 // Entry points:
-//   @null3d/cli/agent-rules
-//   @null3d/cli/assets
+//   @null3d/cli/agent-rules (JavaScript with no declarations: its types come from its JSDoc)
+//   @null3d/cli/assets (JavaScript with no declarations: its types come from its JSDoc)
 //   @null3d/cli/shaders
-// Commands: null3d
 
 // Entry point @null3d/cli/agent-rules
 
@@ -140,18 +141,178 @@ export function writeWordList(file: string, words: Iterable<number>, options?: {
 	words: number[];
 };
 
+// The null3d command: each command, with the options that it takes
+
+null3d assets convert <arguments>
+	--compression: string
+	--help, -h: boolean = false
+null3d assets env <arguments>
+	--builtin: string
+	--format: string = "rgb9e5ufloat"
+	--help, -h: boolean = false
+	--size: string
+null3d assets impostor <arguments>
+	--help, -h: boolean = false
+	--out: string
+	--texels: string
+	--views: string
+null3d assets normal-from-bump <arguments>
+	--clamp: boolean = false
+	--help, -h: boolean = false
+	--max-texture-size: string
+	--scale: string
+null3d assets optimize <arguments>
+	--bvh: string
+	--clusters: boolean = false
+	--compression: string
+	--help, -h: boolean = false
+	--jobs: string
+	--lod: boolean = false
+	--max-texture-size: string
+	--no-blockers: boolean = false
+	--no-roughness-bake: boolean = false
+	--report: string
+	--simplify: string
+	--simplify-error: string
+	--stages: boolean = false
+	--texture-quality: string = "size"
+null3d assets pack-orm <arguments>
+	--help, -h: boolean = false
+	--max-texture-size: string
+	--metalness: string
+	--occlusion: string
+	--roughness: string
+null3d bench
+	--gpu: string
+	--help, -h: boolean = false
+	--out: string = "bench.json"
+	--page: string = "/"
+	--runs: string
+	--seconds: string
+	--size: string = "1280x720"
+	--timeout: string = "60"
+	--warmup: string
+null3d check-addon <arguments>
+	--help, -h: boolean = false
+	--page: string
+	--skip-browser: boolean = false
+	--skip-cost: boolean = false
+null3d create <arguments>
+	--help, -h: boolean = false
+	--template: string = "empty"
+null3d mcp
+	--connect: string
+	--gpu: string
+	--help, -h: boolean = false
+	--page: string = "/"
+	--size: string = "1280x720"
+	--timeout: string = "60"
+	--url: string
+null3d shaders (parseRecordArgs)
+	--base: string
+	--click: string
+	--extra: string
+	--gpu: string
+	--help, -h: boolean = false
+	--live: string, repeatable
+	--live-ms: string
+	--manual: boolean = false
+	--max-ms: string
+	--out: string = "shader-permutations.txt"
+	--page: string, repeatable
+	--preset: string
+	--replace: boolean = false
+	--scroll: boolean = false
+	--scroll-dwell: string
+	--settle-ms: string
+	--steps: string
+null3d shaders (parseVerifyArgs)
+	--base: string
+	--click: string
+	--gpu: string
+	--help, -h: boolean = false
+	--live: string, repeatable
+	--max-ms: string
+	--scroll: boolean = false
+	--scroll-dwell: string
+	--settle-ms: string
+	--steps: string
+	--timeout-ms: string
+null3d shot
+	--gpu: string
+	--help, -h: boolean = false
+	--out: string = "shot.png"
+	--page: string = "/"
+	--replay: string
+	--script: string
+	--size: string = "1280x720"
+	--time: string
+	--timeout: string = "60"
+null3d test
+	--gpu: string
+	--help, -h: boolean = false
+	--update-references: boolean = false
+null3d upgrade
+	--dry-run: boolean = false
+	--help, -h: boolean = false
+	--to: string
+
+// The tools of its agent server, each with the input that it takes
+
+capture
+errors
+get_object
+	object: ZodUnion<readonly [ZodString, ZodNumber]>
+list_objects
+	filter: ZodOptional<ZodString>
+	limit: ZodOptional<ZodNumber>
+render_graph
+set_gpu
+	tier: ZodEnum<{ webgpu: "webgpu"; compat: "compat"; webgl2: "webgl2"; }>
+set_material
+	color: ZodOptional<ZodString>
+	emissive: ZodOptional<ZodString>
+	emissiveIntensity: ZodOptional<ZodNumber>
+	envIntensity: ZodOptional<ZodNumber>
+	ior: ZodOptional<ZodNumber>
+	metalness: ZodOptional<ZodNumber>
+	object: ZodUnion<readonly [ZodString, ZodNumber]>
+	opacity: ZodOptional<ZodNumber>
+	roughness: ZodOptional<ZodNumber>
+	specularIntensity: ZodOptional<ZodNumber>
+set_quality
+	preset: ZodOptional<ZodEnum<{ low: "low"; medium: "medium"; high: "high"; ultra: "ultra"; }>>
+	settings: ZodOptional<ZodRecord<ZodString, ZodUnion<readonly [ZodNumber, ZodBoolean, ZodString]>>>
+set_transform
+	dynamic: ZodOptional<ZodBoolean>
+	layers: ZodOptional<ZodNumber>
+	object: ZodUnion<readonly [ZodString, ZodNumber]>
+	position: ZodOptional<ZodArray<ZodNumber>>
+	rotation: ZodOptional<ZodArray<ZodNumber>>
+	rotationEuler: ZodOptional<ZodArray<ZodNumber>>
+	scale: ZodOptional<ZodArray<ZodNumber>>
+	visible: ZodOptional<ZodBoolean>
+stats
+
+// The settings of a test in the "tests" list of null3d.json
+
+hold
+name
+page
+script
+size
+sketch
+tiers
+
 // Types that the API names and no entry point exports
 
-// BVH_MIN_TRIANGLES, from packages/cli/src/assets/spatial.js
 const BVH_MIN_TRIANGLES: 20000;
 
-// BakeSkip, from packages/cli/src/assets/textures.js
 type BakeSkip = {
 	material: string;
 	reason: string;
 };
 
-// ClusterSummary, from packages/cli/src/assets/clusters.js
 type ClusterSummary = {
 	base: number;
 	bytes: number;
@@ -161,13 +322,9 @@ type ClusterSummary = {
 	triangles: number;
 };
 
-// Codec, from packages/cli/src/assets/encoder.js
 type Codec = "etc1s" | "uastc";
-
-// DEFAULT_TEXTURE_SIDE, from packages/cli/src/assets/images.js
 const DEFAULT_TEXTURE_SIDE: 2048;
 
-// DedupReport, from packages/cli/src/assets/dedup.js
 type DedupReport = {
 	accessors: number;
 	materials: number;
@@ -175,7 +332,6 @@ type DedupReport = {
 	textures: number;
 };
 
-// DrawBucket, from packages/cli/src/assets/shaders.js
 type DrawBucket = {
 	format: string;
 	key: string;
@@ -184,7 +340,6 @@ type DrawBucket = {
 	template: string;
 };
 
-// EncodedTexture, from packages/cli/src/assets/encoder.js
 type EncodedTexture = {
 	alpha: boolean;
 	height: number;
@@ -195,7 +350,6 @@ type EncodedTexture = {
 	width: number;
 };
 
-// ModelReport, from packages/cli/src/assets/report.js
 type ModelReport = {
 	bounds: {
 		max: number[];
@@ -240,7 +394,6 @@ type ModelReport = {
 	vertices: number;
 };
 
-// OptimizeOptions, from packages/cli/src/assets/pipeline.js
 type OptimizeOptions = {
 	blockers: boolean;
 	bvh: number;
@@ -256,7 +409,6 @@ type OptimizeOptions = {
 	textureQuality: TextureQuality;
 };
 
-// OptimizedModel, from packages/cli/src/assets/pipeline.js
 type OptimizedModel = {
 	files: Map<string, Uint8Array>;
 	glb: Uint8Array;
@@ -264,10 +416,8 @@ type OptimizedModel = {
 	stages: Map<string, Uint8Array>;
 };
 
-// PRESET_NAMES, from packages/cli/src/assets/report.js
 const PRESET_NAMES: readonly ["low", "medium", "high", "ultra"];
 
-// PresetWarning, from packages/cli/src/assets/report.js
 type PresetWarning = {
 	bytes: number;
 	figure: "bc7" | "etc2";
@@ -275,10 +425,8 @@ type PresetWarning = {
 	preset: QualityPresetName;
 };
 
-// QualityPresetName, from packages/cli/src/assets/report.js
 type QualityPresetName = (typeof PRESET_NAMES)[number];
 
-// RoughnessBake, from packages/cli/src/assets/roughness.js
 type RoughnessBake = {
 	bytes: Uint8Array;
 	factor: number;
@@ -286,17 +434,14 @@ type RoughnessBake = {
 	scale: number;
 };
 
-// SIMPLIFY_MAX_ERROR, from packages/cli/src/assets/levels.js
 const SIMPLIFY_MAX_ERROR: 0.01;
 
-// ShaderList, from packages/cli/src/assets/shaders.js
 type ShaderList = {
 	buckets: DrawBucket[];
 	features: string[];
 	permutations: string[];
 };
 
-// SpatialReport, from packages/cli/src/assets/spatial.js
 type SpatialReport = {
 	blockerTriangles: number;
 	blockers: number;
@@ -309,10 +454,8 @@ type SpatialReport = {
 	trees: number;
 };
 
-// TEXTURE_FOLDER, from packages/cli/src/assets/textures.js
 const TEXTURE_FOLDER: "textures";
 
-// TextureBytes, from packages/cli/src/assets/report.js
 type TextureBytes = {
 	bc7: number;
 	codec: "etc1s" | "uastc";
@@ -323,13 +466,11 @@ type TextureBytes = {
 	width: number;
 };
 
-// TextureGroup, from packages/cli/src/assets/report.js
 type TextureGroup = {
 	count: number;
 	key: string;
 };
 
-// TextureJob, from packages/cli/src/assets/encoder.js
 type TextureJob = {
 	bake?: RoughnessBake | undefined;
 	bytes: Uint8Array;
@@ -339,13 +480,9 @@ type TextureJob = {
 	mimeType: string;
 };
 
-// TextureKind, from packages/cli/src/assets/encoder.js
 type TextureKind = "color" | "data" | "normal";
-
-// TextureQuality, from packages/cli/src/assets/textures.js
 type TextureQuality = "high" | "size";
 
-// TextureRecord, from packages/cli/src/assets/textures.js
 type TextureRecord = {
 	alpha: boolean;
 	baked: boolean;

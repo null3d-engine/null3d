@@ -1,18 +1,31 @@
 // The public API of each published package, and the snapshot of it that git keeps beside the
-// package. The API is every name that a package's public entry points export, with its type, as
-// the package's built type declarations give it to a project that installs it. A change to the API
-// must update the snapshot in the same change, so the change shows in the snapshot's diff, where
-// a reviewer reads it.
+// package. The API is every name that a package's public entry points export, with its type, as a
+// project that installs the package sees it, and the command-line interface of the package's
+// command (tools/lib/cli-surface.ts). A change to the API must update the snapshot in the same
+// change, so the change shows in the snapshot's diff, where a reviewer reads it.
 //
 // The declarations come from TypeScript's declaration emit, with the pack's options, held in memory:
 // members marked @internal are left out as the pack leaves them out, and a class whose constructor
 // is internal gets the protected constructor that the pack gives it. A second program then reads
 // those declarations as a project that installs the packages would, through the entry points that
-// each manifest's `exports` names, so a name re-exported from several modules is one name. The
+// each manifest's `exports` names, so a name re-exported from several modules is one name. A file
+// that the program reads beside them imports and uses each value that an entry point exports, as a
+// user's code would, and the compiler's refusals there mark the values exported as types only. The
 // repository-only entry points, which only the source condition reaches, are not public.
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+	existsSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import ts from 'typescript';
+import { renderCommands } from './cli-surface.ts';
 import { exportTargets, type Manifest, publicPackages, shippedDeclarations } from './packages.ts';
 import { SOURCE_CONDITION } from './source-condition.ts';
 
@@ -25,6 +38,9 @@ export const VERSION_MARK = '<release version>';
 /** The command that writes the snapshots, which the check names when they differ. */
 export const UPDATE_COMMAND = 'bun run api:update';
 
+/** The command that compares the snapshots with the API. */
+export const CHECK_COMMAND = 'bun run api:check';
+
 /** The module files that an entry point can name: source, declarations or JavaScript. */
 const MODULE_FILE = /\.(?:d\.ts|ts|js)$/;
 
@@ -33,6 +49,16 @@ const SHORT_TUPLE = 60;
 
 /** A declaration file, which a program reads as it is. */
 const DECLARATION_FILE = /\.d\.ts$/;
+
+/**
+ * The compiler's refusals of a value that an export gives as a type only: one exported with
+ * `export type`, one imported with `import type`, and one that `verbatimModuleSyntax` asks to
+ * import as a type.
+ */
+const TYPE_ONLY_CODES = new Set([1361, 1362, 1485]);
+
+/** The most lines of difference that a package prints. */
+const MOST_LINES = 200;
 
 /** Text in a fixed order that does not depend on the locale. */
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -43,9 +69,21 @@ export interface ApiEntry {
 	readonly specifier: string;
 	/** The module that the program reads for it, or undefined for an entry point of plain files. */
 	readonly module?: string;
+	/**
+	 * False for a module of plain JavaScript, which ships without declarations: its types are those
+	 * that the compiler reads from its JSDoc.
+	 */
+	readonly declared: boolean;
 }
 
-/** A published package's public entry points. */
+/** A command that a package's manifest installs. */
+export interface ApiCommand {
+	readonly name: string;
+	/** The path of its bin module. */
+	readonly bin: string;
+}
+
+/** A published package's public entry points and commands. */
 export interface ApiPackage {
 	/** Its folder in `packages/`. */
 	readonly folder: string;
@@ -53,8 +91,8 @@ export interface ApiPackage {
 	readonly version: string;
 	/** Its entry points: the main entry first, then the others in order of their specifiers. */
 	readonly entries: readonly ApiEntry[];
-	/** The commands that its manifest's `bin` installs. */
-	readonly commands: readonly string[];
+	/** The commands that its manifest's `bin` installs, in order of name. */
+	readonly commands: readonly ApiCommand[];
 }
 
 /** The module that a manifest's export target reads, by the conditions a program resolves. */
@@ -71,9 +109,9 @@ function moduleOf(target: unknown): string | undefined {
 }
 
 /**
- * The public entry points of the package in `packages/<folder>`, from its manifest's `exports`. An
- * entry point that only the source condition reaches serves the repository alone, and a project
- * that installs the package never sees it. The manifest itself is no API.
+ * The public entry points and commands of the package in `packages/<folder>`, from its manifest's
+ * `exports` and `bin`. An entry point that only the source condition reaches serves the repository
+ * alone, and a project that installs the package never sees it. The manifest itself is no API.
  */
 export function apiPackage(root: string, folder: string): ApiPackage {
 	const dir = join(root, 'packages', folder);
@@ -87,8 +125,8 @@ export function apiPackage(root: string, folder: string): ApiPackage {
 		const module = moduleOf(target);
 		entries.push(
 			module && !subpath.includes('*') && MODULE_FILE.test(module)
-				? { specifier, module: join(dir, module) }
-				: { specifier },
+				? { specifier, module: join(dir, module), declared: !module.endsWith('.js') }
+				: { specifier, declared: true },
 		);
 	}
 	entries.sort((a, b) =>
@@ -98,8 +136,14 @@ export function apiPackage(root: string, folder: string): ApiPackage {
 				? 1
 				: compareText(a.specifier, b.specifier),
 	);
-	const commands =
-		typeof manifest.bin === 'string' ? [manifest.name] : Object.keys(manifest.bin ?? {}).sort();
+	// A single bin takes the package's name without its scope, as npm installs it.
+	const bins: Record<string, string> =
+		typeof manifest.bin === 'string'
+			? { [manifest.name.replace(/^@[^/]+\//, '')]: manifest.bin }
+			: { ...manifest.bin };
+	const commands = Object.entries(bins)
+		.map(([name, bin]) => ({ name, bin: join(dir, bin) }))
+		.sort((a, b) => compareText(a.name, b.name));
 	return { folder, name: manifest.name, version: manifest.version, entries, commands };
 }
 
@@ -218,30 +262,61 @@ class Declarations {
 	}
 }
 
+/** A file that imports and uses each value that the entry points export, as a user's code would. */
+interface Probe {
+	/** Where the program reads it. No file is there. */
+	readonly path: string;
+	readonly text: string;
+	/** The declaration file of each entry point that the probe imports, by its specifier. */
+	readonly entries: ReadonlyMap<string, string>;
+	/** Each line of the probe, by its span, with the export that it uses (`exportKey`). */
+	readonly uses: readonly { readonly start: number; readonly end: number; readonly key: string }[];
+}
+
+/** The key of an export of an entry point, or of a member of a namespace that it exports. */
+const exportKey = (specifier: string, name: string, member?: string) =>
+	`${specifier}\0${name}${member === undefined ? '' : `.${member}`}`;
+
 /**
  * A program that reads the declarations that `declarations` hold, as a project that installs the
  * packages would, from the declaration files in `roots`, with `options`. A declaration file names
  * the modules that its source names, so each address resolves as the source's does, to the
- * declarations of the module that it reaches.
+ * declarations of the module that it reaches. A probe, when one is given, imports the entry points
+ * by their specifiers.
  */
 function declarationProgram(
 	root: string,
 	declarations: Declarations,
 	roots: readonly string[],
 	options: ts.CompilerOptions,
+	probe?: Probe,
+	old?: ts.Program,
 ): ts.Program {
 	const cache = ts.createModuleResolutionCache(root, (name) => name, options);
 	const host = ts.createCompilerHost(options, true);
 	const readSource = host.getSourceFile.bind(host);
+	const text = (name: string) => (probe?.path === name ? probe.text : declarations.files.get(name));
 	host.getSourceFile = (name, language, onError, fresh) => {
-		const text = declarations.files.get(name);
-		return text === undefined
+		const held = text(name);
+		return held === undefined
 			? readSource(name, language, onError, fresh)
-			: ts.createSourceFile(name, text, language, true);
+			: ts.createSourceFile(name, held, language, true);
 	};
-	host.fileExists = (name) => declarations.files.has(name) || ts.sys.fileExists(name);
-	host.readFile = (name) => declarations.files.get(name) ?? ts.sys.readFile(name);
+	host.fileExists = (name) => text(name) !== undefined || ts.sys.fileExists(name);
+	host.readFile = (name) => text(name) ?? ts.sys.readFile(name);
 	host.resolveModuleNameLiterals = (literals, containing) => {
+		if (probe?.path === containing)
+			return literals.map((literal) => {
+				const file = probe.entries.get(literal.text);
+				if (!file) throw new Error(`the probe imports ${literal.text}, which is no entry point`);
+				return {
+					resolvedModule: {
+						resolvedFileName: file,
+						extension: ts.Extension.Dts,
+						isExternalLibraryImport: false,
+					},
+				};
+			});
 		const from = declarations.sources.get(containing) ?? containing;
 		return literals.map((literal) => {
 			const found = ts.resolveModuleName(literal.text, from, options, ts.sys, cache);
@@ -255,24 +330,37 @@ function declarationProgram(
 			};
 		});
 	};
-	return ts.createProgram({ rootNames: roots, options: { ...options, noEmit: true }, host });
+	const rootNames = probe ? [...roots, probe.path] : [...roots];
+	return ts.createProgram({
+		rootNames,
+		options: { ...options, noEmit: true },
+		host,
+		oldProgram: old,
+	});
 }
 
-/** One export of an entry point: its name and the symbol that it names. */
+/** One export of an entry point: its name, the symbol that it names, and how it exports it. */
 interface Exported {
 	readonly name: string;
 	readonly symbol: ts.Symbol;
+	/** True when the entry point gives the symbol's value too, false when it gives the type only. */
+	readonly value: boolean;
 }
 
 /** A package's entry points as one program reads them. */
 interface ReadPackage {
 	readonly pkg: ApiPackage;
+	/** The program of the package's declarations. */
 	readonly program: ts.Program;
 	readonly checker: ts.TypeChecker;
+	/** The program of the package's source, which reads its commands too. */
+	readonly source: ts.Program;
 	/** The declaration file of each entry point that reads a module, by its specifier. */
 	readonly entryFiles: ReadonlyMap<string, string>;
 	/** The exports of each entry point, by its specifier, in name order. */
 	readonly exports: ReadonlyMap<string, readonly Exported[]>;
+	/** The keys (`exportKey`) of the exported values that users get as types only. */
+	readonly typeOnly: ReadonlySet<string>;
 	/** The source file that each declaration file written in memory comes from. */
 	readonly sources: ReadonlyMap<string, string>;
 }
@@ -282,9 +370,95 @@ function target(symbol: ts.Symbol, checker: ts.TypeChecker): ts.Symbol {
 	return symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
 }
 
+/** True for a symbol that has a value as well as a type, such as a class or a function. */
+const hasValue = (symbol: ts.Symbol) => (symbol.flags & ts.SymbolFlags.Value) !== 0;
+
+/** True for the symbol of a whole module, which `export * as name` exports. */
+const isModule = (symbol: ts.Symbol) => {
+	const [first] = symbol.declarations ?? [];
+	return first !== undefined && ts.isSourceFile(first);
+};
+
+/** The exports of each entry point that `program` reads, by its specifier, in name order. */
+function exportsOf(
+	program: ts.Program,
+	entryFiles: ReadonlyMap<string, string>,
+): Map<string, { name: string; symbol: ts.Symbol }[]> {
+	const checker = program.getTypeChecker();
+	const exports = new Map<string, { name: string; symbol: ts.Symbol }[]>();
+	for (const [specifier, file] of entryFiles) {
+		const source = program.getSourceFile(file);
+		const module = source && checker.getSymbolAtLocation(source);
+		exports.set(
+			specifier,
+			(module ? checker.getExportsOfModule(module) : [])
+				.map((symbol) => ({ name: symbol.name, symbol: target(symbol, checker) }))
+				.sort((a, b) => compareText(a.name, b.name)),
+		);
+	}
+	return exports;
+}
+
+/**
+ * A probe that imports each value that an entry point exports and uses it, and each value of a
+ * namespace that it exports, at `path`.
+ */
+function probeOf(
+	path: string,
+	checker: ts.TypeChecker,
+	entryFiles: ReadonlyMap<string, string>,
+	exports: ReadonlyMap<string, readonly { name: string; symbol: ts.Symbol }[]>,
+): Probe {
+	let text = '';
+	const uses: { start: number; end: number; key: string }[] = [];
+	const add = (line: string, key: string) => {
+		uses.push({ start: text.length, end: text.length + line.length, key });
+		text += `${line}\n`;
+	};
+	let count = 0;
+	for (const [specifier, list] of exports)
+		for (const { name, symbol } of list) {
+			if (!hasValue(symbol)) continue;
+			const local = `p${count++}`;
+			const key = exportKey(specifier, name);
+			add(`import { ${name} as ${local} } from ${JSON.stringify(specifier)};`, key);
+			add(`${local};`, key);
+			if (!isModule(symbol)) continue;
+			for (const member of checker.getExportsOfModule(symbol))
+				if (hasValue(target(member, checker)))
+					add(`${local}.${member.name};`, exportKey(specifier, name, member.name));
+		}
+	return { path, text, entries: entryFiles, uses };
+}
+
+/**
+ * The keys of the exports that the probe's program refuses to use as values. Any other error in
+ * the probe stops the check, since it would hide the answer.
+ */
+function typeOnlyExports(root: string, program: ts.Program, probe: Probe): Set<string> {
+	const file = program.getSourceFile(probe.path);
+	if (!file) throw new Error('the probe of the exported values is not in the program');
+	const typeOnly = new Set<string>();
+	const diagnostics = [
+		...program.getSyntacticDiagnostics(file),
+		...program.getSemanticDiagnostics(file),
+	];
+	for (const diagnostic of diagnostics) {
+		const start = diagnostic.start ?? -1;
+		const use = probe.uses.find((u) => start >= u.start && start < u.end);
+		if (!use || !TYPE_ONLY_CODES.has(diagnostic.code))
+			throw new Error(
+				`the probe of the exported values fails for another reason:\n${diagnosticText(root, [diagnostic])}`,
+			);
+		typeOnly.add(use.key);
+	}
+	return typeOnly;
+}
+
 /**
  * The entry points of each package in `packages`. Packages of the same options share one program
- * of their source, and one program of their declarations.
+ * of their source, and one program of their declarations. A package's commands join its source
+ * program, so the command-line interface reads from it.
  */
 function readPackages(root: string, packages: readonly ApiPackage[]): ReadPackage[] {
 	const groups = new Map<string, { options: ts.CompilerOptions; packages: ApiPackage[] }>();
@@ -300,37 +474,53 @@ function readPackages(root: string, packages: readonly ApiPackage[]): ReadPackag
 	const programs = new Map<string, ts.Program>();
 	for (const group of groups.values()) {
 		const program = ts.createProgram({
-			rootNames: modules(group.packages).map((e) => e.module as string),
+			rootNames: [
+				...modules(group.packages).map((e) => e.module as string),
+				...group.packages.flatMap((pkg) => pkg.commands.map((command) => command.bin)),
+			],
 			options: emitOptions(group.options),
 		});
 		for (const pkg of group.packages) programs.set(pkg.folder, program);
 	}
 	const declarations = new Declarations(root, programs);
 	const read: ReadPackage[] = [];
-	for (const group of groups.values()) {
+	[...groups.values()].forEach((group, index) => {
 		const entryFiles = new Map(
 			modules(group.packages).map(
 				(e) => [e.specifier, declarations.of(e.module as string)] as const,
 			),
 		);
-		const program = declarationProgram(root, declarations, [...entryFiles.values()], group.options);
+		const roots = [...entryFiles.values()];
+		const first = declarationProgram(root, declarations, roots, group.options);
+		const path = join(root, 'packages', `.api-probe-${index}.ts`);
+		if (existsSync(path)) throw new Error(`${relative(root, path)} exists, where the probe goes`);
+		const probe = probeOf(path, first.getTypeChecker(), entryFiles, exportsOf(first, entryFiles));
+		const program = declarationProgram(root, declarations, roots, group.options, probe, first);
 		const checker = program.getTypeChecker();
+		const typeOnly = typeOnlyExports(root, program, probe);
+		const exports = exportsOf(program, entryFiles);
 		for (const pkg of group.packages) {
-			const exports = new Map<string, Exported[]>();
-			for (const entry of pkg.entries) {
-				const file = entryFiles.get(entry.specifier);
-				const source = file ? program.getSourceFile(file) : undefined;
-				const module = source && checker.getSymbolAtLocation(source);
-				exports.set(
+			const own = new Map(
+				pkg.entries.map((entry) => [
 					entry.specifier,
-					(module ? checker.getExportsOfModule(module) : [])
-						.map((symbol) => ({ name: symbol.name, symbol: target(symbol, checker) }))
-						.sort((a, b) => compareText(a.name, b.name)),
-				);
-			}
-			read.push({ pkg, program, checker, entryFiles, exports, sources: declarations.sources });
+					(exports.get(entry.specifier) ?? []).map((e) => ({
+						...e,
+						value: hasValue(e.symbol) && !typeOnly.has(exportKey(entry.specifier, e.name)),
+					})),
+				]),
+			);
+			read.push({
+				pkg,
+				program,
+				checker,
+				source: programs.get(pkg.folder) as ts.Program,
+				entryFiles,
+				exports: own,
+				typeOnly,
+				sources: declarations.sources,
+			});
 		}
-	}
+	});
 	return read;
 }
 
@@ -381,11 +571,25 @@ function sortedMembers<T extends ts.Node>(members: readonly T[]): T[] {
 		.map(({ member }) => member);
 }
 
-/** A class member that a project cannot reach: a private member, or the mark of private fields. */
+/**
+ * A class member that users cannot reach: a private member, or the mark of private fields. A
+ * private constructor is API: it stops users from constructing or extending the class.
+ */
 function isPrivateMember(member: ts.ClassElement): boolean {
+	if (ts.isConstructorDeclaration(member)) return false;
 	if (member.name && ts.isPrivateIdentifier(member.name)) return true;
 	const modifiers = ts.canHaveModifiers(member) ? ts.getModifiers(member) : undefined;
 	return modifiers?.some((m) => m.kind === ts.SyntaxKind.PrivateKeyword) ?? false;
+}
+
+/** A type that the API names and no entry point exports. */
+interface Named {
+	readonly symbol: ts.Symbol;
+	/**
+	 * True when a declaration names its value with `typeof`, so users can reach a class's
+	 * constructor through it.
+	 */
+	value: boolean;
 }
 
 /** What rendering one package needs to share between its declarations. */
@@ -396,7 +600,7 @@ interface RenderContext {
 	/** Every symbol that any public entry point exports, by its key. */
 	readonly exported: ReadonlySet<string>;
 	/** The types that the API names and no entry point exports, by key, in the order found. */
-	readonly named: Map<string, ts.Symbol>;
+	readonly named: Map<string, Named>;
 }
 
 /** The declaration files that the packages ship, which the API's named types are looked up in. */
@@ -407,14 +611,17 @@ function isPackageDeclaration(root: string, file: string): boolean {
 }
 
 /** Notes a type that a declaration names, when no entry point exports it. */
-function noteNamed(context: RenderContext, symbol: ts.Symbol | undefined): void {
+function noteNamed(context: RenderContext, symbol: ts.Symbol | undefined, value: boolean): void {
 	if (!symbol) return;
 	const named = target(symbol, context.read.checker);
 	if (named.flags & ts.SymbolFlags.TypeParameter) return;
 	const file = named.declarations?.[0]?.getSourceFile().fileName;
 	if (!file || !isPackageDeclaration(context.root, file)) return;
 	const key = symbolKey(context.root, named);
-	if (!context.exported.has(key) && !context.named.has(key)) context.named.set(key, named);
+	if (context.exported.has(key)) return;
+	const known = context.named.get(key);
+	if (known) known.value ||= value;
+	else context.named.set(key, { symbol: named, value });
 }
 
 /** The symbol of a type that a node names, if the node names one. */
@@ -432,21 +639,28 @@ function namedSymbol(node: ts.Node, checker: ts.TypeChecker): ts.Symbol | undefi
 
 /**
  * A declaration in the snapshot's form. Private members and the order of members go, since neither
- * is API. A union's members go in a fixed order, because an inferred union's order follows the
- * compiler's work and not the source. A type that a declaration imports inline goes by its name,
- * since a moved file is no change of the API. The release version reads as a mark. Each type that
- * the declaration names is noted.
+ * is API, and so does a constructor that no user can call. A union's members go in a fixed order,
+ * because an inferred union's order follows the compiler's work and not the source. A type that a
+ * declaration imports inline goes by its name, since a moved file is no change of the API. The
+ * release version reads as a mark. Each type that the declaration names is noted.
  */
-function normalized(node: ts.Node, source: ts.SourceFile, context: RenderContext): ts.Node {
+function normalized(
+	node: ts.Node,
+	source: ts.SourceFile,
+	context: RenderContext,
+	constructible: boolean,
+): ts.Node {
 	const { checker } = context.read;
 	const { version } = context.read.pkg;
+	const kept = (member: ts.ClassElement) =>
+		!isPrivateMember(member) && (constructible || !ts.isConstructorDeclaration(member));
 	const result = ts.transform(node, [
 		(transform) => {
 			const { factory } = transform;
 			const visit = (child: ts.Node): ts.Node => {
-				noteNamed(context, namedSymbol(child, checker));
+				noteNamed(context, namedSymbol(child, checker), ts.isTypeQueryNode(child));
 				if (ts.isClassDeclaration(child)) {
-					const members = sortedMembers(child.members.filter((m) => !isPrivateMember(m)));
+					const members = sortedMembers(child.members.filter(kept));
 					return factory.updateClassDeclaration(
 						child,
 						child.modifiers,
@@ -567,52 +781,83 @@ function printed(context: RenderContext, node: ts.Node, source: ts.SourceFile): 
 		.replace(/^(?: {4})+/gm, (spaces) => '\t'.repeat(spaces.length / 4));
 }
 
+/** How the snapshot shows a symbol's declarations. */
+interface Showing {
+	/** True when an entry point or a namespace exports the symbol by the name shown. */
+	readonly exported: boolean;
+	/** True when users get its value too, false when they get its type only. */
+	readonly value: boolean;
+	/** True outside a namespace, where a declaration keeps `declare`. */
+	readonly ambient: boolean;
+	/** The entry point that exports it, or the entry point and the namespace, for messages and keys. */
+	readonly at: string;
+	/** True when users can reach a class's constructor. */
+	readonly constructible: boolean;
+}
+
 /**
- * A symbol's declarations under the name `name`: each one with `export` when the name is its own,
- * else without, then an export of it by the name. A namespace of a module that is an entry point
- * names that entry point; any other namespace lists its module's exports.
+ * A symbol's declarations under the name `name`. Each one takes `export` when the name is its own
+ * and users get its value; otherwise an export statement follows them, with `export type` for a
+ * value that users get as a type only. A namespace of a module that is an entry point names that
+ * entry point; any other namespace lists its module's exports.
  */
 function renderDeclarations(
 	context: RenderContext,
 	name: string,
 	symbol: ts.Symbol,
-	{ exported, ambient }: { exported: boolean; ambient: boolean },
+	showing: Showing,
 ): string {
+	const { exported, ambient, at } = showing;
 	const declarations = symbol.declarations ?? [];
 	const [first] = declarations;
-	if (!first) throw new Error(`${name} has no declaration that the snapshot can show`);
+	if (!first)
+		throw new Error(
+			`${at} exports ${name}, which its shipped declarations do not declare: a declaration marked @internal leaves them, while its export stays. Remove the export, or the @internal tag.`,
+		);
+	const typeOnly = exported && hasValue(symbol) && !showing.value;
 	if (ts.isSourceFile(first)) {
 		const entry = [...context.read.entryFiles].find(([, file]) => file === first.fileName);
-		if (entry) return `export * as ${name} from '${entry[0]}';`;
-		const module = context.read.checker.getExportsOfModule(symbol);
-		const members = module
+		if (entry) return `export${typeOnly ? ' type' : ''} * as ${name} from '${entry[0]}';`;
+		const members = context.read.checker
+			.getExportsOfModule(symbol)
 			.map((member) => ({ name: member.name, symbol: target(member, context.read.checker) }))
 			.sort((a, b) => compareText(a.name, b.name))
-			.map((member) =>
-				indented(
-					renderDeclarations(context, member.name, member.symbol, {
-						exported: true,
-						ambient: false,
-					}),
-					1,
-				),
-			);
-		const head = exported ? 'export declare' : 'declare';
-		return `${head} namespace ${name} {\n${members.join('\n')}\n}`;
+			.map((member) => {
+				const value =
+					hasValue(member.symbol) && !context.read.typeOnly.has(exportKey(at, name, member.name));
+				const shown = renderDeclarations(context, member.name, member.symbol, {
+					exported: true,
+					value,
+					ambient: false,
+					at: `${at}, namespace ${name},`,
+					constructible: value,
+				});
+				return indented(shown, 1);
+			});
+		const head = exported && !typeOnly ? 'export declare' : 'declare';
+		const body = `${head} namespace ${name} {\n${members.join('\n')}\n}`;
+		return typeOnly ? `${body}\nexport type { ${name} };` : body;
 	}
 	const own = declarations.every((d) => ts.getNameOfDeclaration(d)?.getText() === name);
 	const parts: string[] = [];
 	for (const declaration of declarations) {
 		const statement = statementOf(declaration);
 		if (!statement) throw new Error(`${name} has a declaration that the snapshot cannot show`);
-		const shown = withModifiers(statement, { exported: exported && own, ambient });
+		const shown = withModifiers(statement, { exported: exported && own && !typeOnly, ambient });
 		const source = declaration.getSourceFile();
-		parts.push(printed(context, normalized(shown, source, context), source));
+		parts.push(printed(context, normalized(shown, source, context, showing.constructible), source));
 	}
-	if (exported && !own) {
+	if (exported && (!own || typeOnly)) {
 		const local = ts.getNameOfDeclaration(first)?.getText();
 		if (!local) throw new Error(`${name} has a declaration with no name`);
-		parts.push(name === 'default' ? `export default ${local};` : `export { ${local} as ${name} };`);
+		const as = local === name ? name : `${local} as ${name}`;
+		parts.push(
+			typeOnly
+				? `export type { ${as} };`
+				: name === 'default'
+					? `export default ${local};`
+					: `export { ${as} };`,
+		);
 	}
 	return parts.join('\n');
 }
@@ -620,7 +865,7 @@ function renderDeclarations(
 /** An entry point that holds no module: its ambient declarations, such as `declare module '*.x'`. */
 function renderScript(context: RenderContext, source: ts.SourceFile): string {
 	return source.statements
-		.map((statement) => printed(context, normalized(statement, source, context), source))
+		.map((statement) => printed(context, normalized(statement, source, context, true), source))
 		.join('\n');
 }
 
@@ -651,6 +896,34 @@ function joinBlocks(blocks: readonly string[]): string {
 	return text;
 }
 
+/**
+ * The types that the API names and no entry point exports. A declaration shows its file only when
+ * another such type has its name, since the file that declares a type is no API. A class shows a
+ * constructor only when a declaration names its value with `typeof`, the one way users reach it.
+ */
+function renderNamed(context: RenderContext): string[] {
+	// Rendering a named type can name another, so the list grows while it is read.
+	const named: { name: string; where: string; text: string }[] = [];
+	for (const { symbol, value } of context.named.values()) {
+		const file = symbol.declarations?.[0]?.getSourceFile().fileName ?? '';
+		const text = renderDeclarations(context, symbol.name, symbol, {
+			exported: false,
+			value,
+			ambient: true,
+			at: context.read.pkg.name,
+			constructible: value,
+		});
+		named.push({
+			name: symbol.name,
+			where: relative(context.root, context.read.sources.get(file) ?? file),
+			text,
+		});
+	}
+	named.sort((a, b) => compareText(a.name, b.name) || compareText(a.where, b.where));
+	const shared = (name: string) => named.filter((n) => n.name === name).length > 1;
+	return named.map((n) => (shared(n.name) ? `// ${n.name}, from ${n.where}\n${n.text}` : n.text));
+}
+
 /** The snapshot of one package's API. */
 function renderPackage(root: string, read: ReadPackage, exported: ReadonlySet<string>): string {
 	const context: RenderContext = {
@@ -663,7 +936,7 @@ function renderPackage(root: string, read: ReadPackage, exported: ReadonlySet<st
 	const { pkg } = read;
 	const sections: string[] = [];
 	// The entry point that first exports a symbol shows its declaration, and a later entry point
-	// that exports it again names that one.
+	// that exports it again, in the same way, names that one.
 	const shown = new Map<string, { specifier: string; name: string }>();
 	for (const entry of pkg.entries) {
 		const file = read.entryFiles.get(entry.specifier);
@@ -673,50 +946,58 @@ function renderPackage(root: string, read: ReadPackage, exported: ReadonlySet<st
 		if (!source) blocks.push('// Files only, with no module.');
 		else if (!read.checker.getSymbolAtLocation(source)) blocks.push(renderScript(context, source));
 		else if (exports.length === 0) blocks.push('// A module with no exports.');
-		for (const { name, symbol } of exports) {
-			const key = symbolKey(root, symbol);
+		for (const { name, symbol, value } of exports) {
+			const typeOnly = hasValue(symbol) && !value;
+			const key = `${symbolKey(root, symbol)}${typeOnly ? ' type' : ''}`;
 			const earlier = shown.get(key);
 			if (earlier) {
 				const as = earlier.name === name ? name : `${earlier.name} as ${name}`;
-				blocks.push(`export { ${as} } from '${earlier.specifier}';`);
+				blocks.push(`export${typeOnly ? ' type' : ''} { ${as} } from '${earlier.specifier}';`);
 				continue;
 			}
 			shown.set(key, { specifier: entry.specifier, name });
-			blocks.push(renderDeclarations(context, name, symbol, { exported: true, ambient: true }));
+			blocks.push(
+				renderDeclarations(context, name, symbol, {
+					exported: true,
+					value,
+					ambient: true,
+					at: entry.specifier,
+					constructible: value,
+				}),
+			);
 		}
 		sections.push(`// Entry point ${entry.specifier}\n\n${joinBlocks(blocks)}`);
 	}
-	// Rendering a named type can name another, so the list grows while it is read. It is shown in
-	// order of name, so a type named first by another export keeps its place.
-	const named: { name: string; where: string; text: string }[] = [];
-	for (const symbol of context.named.values()) {
-		const file = symbol.declarations?.[0]?.getSourceFile().fileName ?? '';
-		const where = relative(root, read.sources.get(file) ?? file);
-		const text = renderDeclarations(context, symbol.name, symbol, {
-			exported: false,
-			ambient: true,
-		});
-		named.push({ name: symbol.name, where, text: `// ${symbol.name}, from ${where}\n${text}` });
-	}
-	named.sort((a, b) => compareText(a.name, b.name) || compareText(a.where, b.where));
+	const commands = pkg.commands.map((command) =>
+		renderCommands(
+			root,
+			read.source,
+			join(root, 'packages', pkg.folder),
+			command.name,
+			command.bin,
+		),
+	);
+	const named = renderNamed(context);
 	const header = [
 		`// The public API of ${pkg.name}.`,
-		"// Each name that the package's entry points export, with its type, as its built type",
-		'// declarations give it. Members marked @internal and private members are not API.',
-		`// \`${UPDATE_COMMAND}\` writes this file, and \`bun run api:check\` fails when the API`,
+		"// Each name that the package's entry points export, with its type, as a project that",
+		'// installs the package sees it. `export type` marks a value that users get as a type only,',
+		'// and such a class shows no constructor, since no user code can call it. Members marked',
+		'// @internal, and private members other than a constructor, are not API.',
+		`// \`${UPDATE_COMMAND}\` writes this file, and \`${CHECK_COMMAND}\` fails when the API`,
 		`// differs from it. The release version reads as ${VERSION_MARK}.`,
 		'//',
 		'// Entry points:',
-		...pkg.entries.map((e) => `//   ${e.specifier}`),
+		...pkg.entries.map(
+			(e) =>
+				`//   ${e.specifier}${e.declared ? '' : ' (JavaScript with no declarations: its types come from its JSDoc)'}`,
+		),
 	];
-	if (pkg.commands.length > 0) header.push(`// Commands: ${pkg.commands.join(', ')}`);
 	const plugin = pluginInterface(context);
 	if (plugin !== undefined) header.push(`// Plugin interface version: ${plugin}`);
-	const parts = [header.join('\n'), ...sections];
+	const parts = [header.join('\n'), ...sections, ...commands];
 	if (named.length > 0)
-		parts.push(
-			`// Types that the API names and no entry point exports\n\n${joinBlocks(named.map((n) => n.text))}`,
-		);
+		parts.push(`// Types that the API names and no entry point exports\n\n${joinBlocks(named)}`);
 	return `${parts.join('\n\n')}\n`;
 }
 
@@ -767,4 +1048,84 @@ export function surfaceDifferences(
 		if (!surfaces.has(folder) && existsSync(snapshotPath(root, folder)))
 			differences.push({ folder, snapshot: readFileSync(snapshotPath(root, folder), 'utf8') });
 	return differences;
+}
+
+/**
+ * Writes each snapshot that differs from its package's API, and removes each snapshot of a package
+ * that is not published. Returns what it did to each, as `wrote <path>` or `removed <path>`.
+ */
+export function writeSnapshots(root: string, differences: readonly SurfaceDifference[]): string[] {
+	return differences.map(({ folder, surface }) => {
+		const path = snapshotPath(root, folder);
+		if (surface === undefined) rmSync(path);
+		else writeFileSync(path, surface);
+		return `${surface === undefined ? 'removed' : 'wrote'} ${relative(root, path)}`;
+	});
+}
+
+/**
+ * The difference between a snapshot and the API as git prints it, without git's own header lines,
+ * cut to its first lines.
+ */
+export function snapshotDiff(snapshot: string | undefined, surface: string | undefined): string {
+	const dir = mkdtempSync(join(tmpdir(), 'null3d-api-'));
+	try {
+		writeFileSync(join(dir, 'snapshot'), snapshot ?? '');
+		writeFileSync(join(dir, 'api'), surface ?? '');
+		let text = '';
+		try {
+			execFileSync('git', ['diff', '--no-index', '--no-color', 'snapshot', 'api'], {
+				cwd: dir,
+				encoding: 'utf8',
+			});
+		} catch (error) {
+			// git exits with 1 when the files differ, and prints the difference. Any other exit is a
+			// fault of its own.
+			const { status, stdout } = error as { status?: number; stdout?: string };
+			if (status !== 1) throw error;
+			text = `${stdout ?? ''}`;
+		}
+		const lines = text.split('\n').filter((line) => !/^(diff |index |--- |\+\+\+ )/.test(line));
+		const cut = lines.length > MOST_LINES;
+		return [
+			...lines.slice(0, MOST_LINES),
+			...(cut ? [`... and ${lines.length - MOST_LINES} more lines`] : []),
+		]
+			.join('\n')
+			.trimEnd();
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+/** How the API's limit stands, for `bun run limits`. */
+export interface ApiLimit {
+	readonly state: 'within' | 'past' | 'unmeasured';
+	readonly detail: string;
+}
+
+/**
+ * Whether each package's API matches its snapshot. The engine's declarations name the shader
+ * features, so the answer needs shader modules that match their sources, which `fresh` says.
+ */
+export function apiLimit(root: string, fresh: boolean): ApiLimit {
+	if (!fresh)
+		return {
+			state: 'unmeasured',
+			detail: `the shader modules are out of date; ${CHECK_COMMAND} builds them, then compares`,
+		};
+	try {
+		const surfaces = readSurfaces(root);
+		const differences = surfaceDifferences(root, surfaces);
+		const [first] = differences;
+		return first
+			? {
+					state: 'past',
+					detail: `${differences.length} packages differ from their ${SNAPSHOT}, the first is packages/${first.folder}; ${CHECK_COMMAND} shows each difference`,
+				}
+			: { state: 'within', detail: `each of ${surfaces.size} packages matches its ${SNAPSHOT}` };
+	} catch (error) {
+		const [line] = `${(error as Error).message}`.trim().split('\n');
+		return { state: 'past', detail: `the API cannot be read: ${line}` };
+	}
 }
