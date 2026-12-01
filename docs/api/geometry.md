@@ -49,7 +49,7 @@ scene.createMesh({ mesh: crate, material: materials.standard({ color: '#c8a064' 
 
 Every shape is centered on its origin. The API reference below gives each option and its default. Angles are in radians. Segment counts round down to whole numbers. Each count has a least, which the API reference gives, and a smaller count rises to it. A sphere, for example, has at least 3 segments around it.
 
-The generators give each vertex a position, a normal and texture coordinates. The [geometry generators demo](https://github.com/null3d-engine/null3d/tree/main/examples/generators) draws all nine shapes.
+The generators give each vertex a position, a normal and texture coordinates. The [geometry generators demo](https://github.com/null3d-engine/null3d/tree/main/examples/generators) draws all nine shapes. The generators are in [resources.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts).
 
 ## Extra shapes
 
@@ -63,7 +63,7 @@ Extra shapes from @null3d/geometry.
 bun add @null3d/geometry
 ```
 
-Each function takes named options, and an option that you leave out takes its default. It returns arrays for `geometry.fromArrays`. The arrays hold a position, a normal and texture coordinates for each vertex, and indices for some shapes. The mesh that `fromArrays` makes from them plans its [levels of detail](#levels-of-detail) as any mesh made in code does, and keeps its vertices in their order.
+Each function takes named options, and an option that you leave out takes its default. It returns arrays for `geometry.fromArrays`. The arrays hold a position, a normal and texture coordinates for each vertex, and indices for some shapes. The mesh that `fromArrays` makes from them plans its [levels of detail](#levels-of-detail) as any mesh made in code does, and keeps its vertices in their order. The package's exports are in [index.ts](https://github.com/null3d-engine/null3d/blob/main/packages/geometry/src/index.ts).
 
 ```ts
 // sketch.ts
@@ -90,7 +90,7 @@ A mesh has one material, and an extrusion's caps and sides form one mesh. To giv
 
 ## Meshes from arrays
 
-`geometry.fromArrays` takes one flat array per vertex attribute: the values of vertex 0, then vertex 1, and so on. Typed arrays and plain arrays of numbers both work. An attribute can also come as 8-bit or 16-bit integers, as [integer attributes](#integer-attributes) shows.
+`geometry.fromArrays` takes one flat array per vertex attribute: the values of vertex 0, then vertex 1, and so on. Typed arrays and plain arrays of numbers both work. An attribute can also come as 8-bit or 16-bit integers, as [integer attributes](#integer-attributes) shows. The checks are in [mesh-arrays.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/mesh-arrays.ts).
 
 ```ts
 // sketch.ts: a quad that faces +z, with texture coordinates
@@ -119,7 +119,7 @@ The arrays follow these rules:
 
 - `positions` is required. Give `normals`, or set `computeNormals: true`.
 - `indices` takes a `Uint16Array`, a `Uint32Array` or an array of numbers, with three indices per triangle. Without indices, each three vertices in a row make one triangle.
-- `joints` and `weights` come together. A mesh keeps them for [skinning](animation.md#skinned-meshes). A mesh that you build draws in the pose that its positions give.
+- `joints` and `weights` come together. A mesh keeps them for [skinning](animation.md#skinned-meshes). A mesh that you build draws in the pose that its positions give: no call skins it, so its joints and weights do not move its vertices.
 - `targets` takes floats only, and a mesh takes it or `morphTargets`, never both: the two share one vertex record.
 - `targets` is for a shape whose material moves its vertices between levels of detail, as the [terrain](terrain.md#how-it-works) does. The material's vertex offset reads the four numbers as `input.vertexRecord` ([Vertex offsets](../shaders/surface-functions.md#vertex-offsets)). Leave it out unless your vertex offset reads it.
 - A triangle's front face has its vertices in counter-clockwise order.
@@ -193,7 +193,7 @@ A mesh takes from 1 to 256 targets in each list. A vertex takes up to 255 of the
 <details>
 <summary>Technical details: how morph targets are stored</summary>
 
-The engine stores, for each vertex, only the targets that move it. So a face whose targets each move a small part of it takes far less memory than a copy of every vertex for every target. Each of a vertex's positions, normals, tangents and colors counts once. The GPU keeps each delta in a 16-bit float, which is exact to 1/2048 of the delta's size, and each weight in a 32-bit float. A morphed color stays between 0 and 1, as the glTF specification asks.
+The engine stores, for each vertex, only the targets that move it. So a face whose targets each move a small part of it takes far less memory than a copy of every vertex for every target. Each of a vertex's positions, normals, tangents and colors counts once. The GPU keeps each delta in a 16-bit float, which is exact to 1/2048 of the delta's size, and each weight in a 32-bit float. A morphed color stays between 0 and 1, as the glTF specification asks. [morph.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/morph.rs) sets the delta texture's size and its 32 MiB cap.
 
 </details>
 
@@ -251,7 +251,7 @@ Meshes of one vertex format share GPU buffers, so the engine draws them with few
 
 ## Levels of detail
 
-A mesh made in code plans its own levels of detail the first time the scene draws it, when it holds 4,096 triangles or more, or when its copies hold 65,536 triangles together and it holds at least 256, as a batch of pebbles does. Meshes from `geometry.fromArrays` and from the generators both plan. The plan runs on the job workers, never in a frame.
+A mesh made in code plans its own levels of detail the first time the scene draws it, when it holds 4,096 triangles or more, or when its copies hold 65,536 triangles together and it holds at least 256, as a batch of pebbles does. Meshes from `geometry.fromArrays` and from the generators both plan. The plan runs on the job workers, never in a frame. The planner is in [levels-task.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/levels-task.ts).
 
 It uses the planner of the asset tool's `--lod`, with the same simplifier, so a mesh made in code gets the levels that the same mesh in a file gets. The mesh draws its full shape until the levels arrive, a few frames later. Then every object and instance batch that draws it picks its level:
 
@@ -367,17 +367,12 @@ The engine uses 16-bit indices, and WebGL2 always reads the largest one, 65,535,
 
 </details>
 
-## Limits
-
-No call skins a mesh that you build, so its joints and weights do not move its vertices.
-
 ## Related pages
 
-- [Levels of detail](../concepts/lod.md): the levels that a mesh plans.
-- [Animation](animation.md#morph-targets): morph targets and skinned meshes.
-- [Impostors](impostors.md#make-a-card-read-as-its-mesh): a card that reads as its mesh.
-- [Terrain](terrain.md#how-it-works): the ground that a terrain builds.
-- [Surface functions](../shaders/surface-functions.md#vertex-offsets): a vertex offset in WGSL.
+- [Levels of detail](../concepts/lod.md): the three measures, the hide distance and the fading bands.
+- [Instances and batching](../concepts/instances.md): many objects that draw one mesh.
+- [Animation](animation.md): morph targets and skinned meshes.
+- [Impostors](impostors.md): a far object that draws as a card.
 
 ## API reference
 

@@ -23,8 +23,8 @@ flowchart LR
     bloom["bloom's chain"] --> effect
 ```
 
-The kit is an example add-on in the repository, in the `examples/addons/lens-kit` folder. It is not
-an npm package. Copy the folder into your project and import its entry point.
+The kit is an example add-on in the repository, in the [examples/addons/lens-kit](https://github.com/null3d-engine/null3d/tree/main/examples/addons/lens-kit) folder. It is not
+an npm package. Copy the folder into your project and import its entry point, [index.ts](https://github.com/null3d-engine/null3d/blob/main/examples/addons/lens-kit/index.ts).
 
 ## Use it
 
@@ -68,6 +68,8 @@ The **grade**, the **sharpening** and the **vignette** are the engine's own sett
 writes with `post.set`. The grade is the core's grading controls, and a job worker bakes them into
 the table that the final pass reads. The kit therefore keeps no color table of its own, and a look
 that must show a surface's own color passes `grading: false`.
+
+The shader is in [lens.wgsl](https://github.com/null3d-engine/null3d/blob/main/examples/addons/lens-kit/lens.wgsl).
 
 The **color fringes** move the red and the blue channels apart toward the edges. The offset grows
 with the distance from the middle, so the center stays sharp. The outermost band of the frame keeps
@@ -113,14 +115,14 @@ at 0, such as one that wants the grade alone, adds no pass at all.
 
 The grade and the vignette run inside the final pass and add no pass of their own. The sharpening adds one full-screen pass, about 1 ms at the size below.
 
-On a MacBook Pro with an Apple M3 Max, the canvas is 3840 by 2160 CSS pixels with the pixel ratio held at 2. That draws 33 megapixels. There the whole look costs about 3 to 4 ms of GPU time a frame, on WebGPU and in compatibility mode. The cost follows the pixels: a megapixel costs about a tenth of a millisecond. The add-on's README gives the figure at each preset and for each mark.
+On a MacBook Pro with an Apple M3 Max, the canvas is 3840 by 2160 CSS pixels with the pixel ratio held at 2. That draws 33 megapixels. There the whole look costs about 3 to 4 ms of GPU time a frame, on WebGPU and in compatibility mode. The cost follows the pixels: a megapixel costs about a tenth of a millisecond. The add-on's [README](https://github.com/null3d-engine/null3d/blob/main/examples/addons/lens-kit/README.md) gives the figure at each preset and for each mark.
 
 <details>
 <summary>Technical details: how the kit's passes join, and WebGL2</summary>
 
 The sharpening reads display color, so it splits the final pass into two steps at every render scale ([Sharpening](../concepts/post-processing.md#sharpening)). The streak reads bloom's chain, so the kit's effect always draws a pass of its own, at every render scale ([Custom effects and tone curves](../concepts/post-processing.md#custom-effects-and-tone-curves)).
 
-WebGL2 keeps no figure for the whole look. Its whole-frame timer reads about 9 ms and varies by about 1 ms between rounds, which hides the look's own cost. The README gives WebGL2 a figure for each mark instead.
+WebGL2 keeps no figure for the whole look. Its whole-frame timer reads about 9 ms and varies by about 1 ms between rounds, which hides the look's own cost. The [README](https://github.com/null3d-engine/null3d/blob/main/examples/addons/lens-kit/README.md) gives WebGL2 a figure for each mark instead.
 
 </details>
 

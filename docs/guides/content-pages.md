@@ -15,9 +15,11 @@ A game or a full-screen app is different, because there the scene is the product
 Every failure leads to the same page: the content, with a poster image in place of the canvas. Four things lead there:
 
 - JavaScript is off.
-- `createEngine` rejects, for example because the browser is Safari before 18 (E1306), lacks WebAssembly SIMD (E1303) or has no usable GPU path (E1301).
-- `engine.onFailure` reports a failure after the start, such as a GPU the engine could not get back (E1302).
+- `createEngine` rejects, for example because the browser is Safari before 18 ([E1306](../errors/E1306.md)), lacks WebAssembly SIMD ([E1303](../errors/E1303.md)) or has no usable GPU path ([E1301](../errors/E1301.md)).
+- `engine.onFailure` reports a failure after the start, such as a GPU the engine could not get back ([E1302](../errors/E1302.md)).
 - The page crashed on its last visit (see [After a crash](#after-a-crash)).
+
+The checks behind these are in [browser-check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/browser-check.ts).
 
 Build this page before the scene. Search engines and link previews see it too.
 
@@ -63,6 +65,8 @@ Decide how long a visitor waits for the scene, and count it from the moment the 
 - Within a phase, never let a progress value move back. Keep the largest value shown so far in that phase. When a new phase starts, name it beside its number ([Loading screens](loading-screens.md#draw-the-bar-on-the-page)).
 - Reveal the canvas only when `engine.firstFrame` and `engine.texturesResident` resolve. Before that, it shows nothing. Either promise rejects when drawing stops before the first frame, and the page then keeps its poster.
 - Chromium browsers report `navigator.connection.saveData`. When it is true, go straight to the late state.
+
+The two promises are in [first-frame.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/first-frame.ts).
 
 ```ts
 // page.ts
@@ -222,7 +226,7 @@ root.classList.add('ready');
 
 A page without scroll-driven cameras awaits `engine.firstFrame` and `engine.texturesResident`.
 
-A canvas behind the page's text often wants its subject beside the text, not under it. Shift the lens rather than turn the camera: `camera.setLensShift(-0.25, 0)` puts the camera's target three quarters of the way across, and upright lines stay upright. A section can change the shift as the scroll moves, in the same `onUpdate` ([Cameras](../api/cameras.md#lens-shift)).
+A canvas behind the page's text often wants its subject beside the text, not under it. Shift the lens rather than turn the camera: `camera.setLensShift(-0.25, 0)` puts the camera's target three quarters of the way across, and upright lines stay upright. A section can change the shift as the scroll moves, in the same `onUpdate` ([Cameras](../api/cameras.md#lens-shift)). The [camera lens demo](https://github.com/null3d-engine/null3d/tree/main/examples/camera-lens) shifts one.
 
 ## Second visits and navigation
 
@@ -255,7 +259,7 @@ async function cached(key: string, generate: () => Float32Array): Promise<Float3
 }
 ```
 
-The cache writes after the call that asks for it, off the sketch's frames, and a failed or slow storage counts as a miss. So the sketch needs no timer of its own, and no message from the page.
+The cache writes after the call that asks for it, off the sketch's frames, and a failed or slow storage counts as a miss. So the sketch needs no timer of its own, and no message from the page. The cache is in [derived-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/derived-cache.ts).
 
 ## After a crash
 
@@ -284,7 +288,7 @@ else {
 
 Wrap every storage access, because private browsing can make it throw. A second tab of the same page can leave a marker behind too, so let a marker expire. For a game, show a message after a crash and offer a normal start, instead of the fallback page.
 
-The engine keeps a note of its own for each sketch. After a start that crashed the tab, the next start runs one quality preset lower, and `engine.mode.crashedStarts` gives the count ([Quality presets](../concepts/quality-presets.md#starts-that-crashed-the-tab)).
+The engine keeps a note of its own for each sketch, in [start-marker.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/start-marker.ts). After a start that crashed the tab, the next start runs one quality preset lower, and `engine.mode.crashedStarts` gives the count ([Quality presets](../concepts/quality-presets.md#starts-that-crashed-the-tab)).
 
 ## Related pages
 

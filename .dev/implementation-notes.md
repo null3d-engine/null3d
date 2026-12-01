@@ -1427,7 +1427,7 @@ paragraph, so it reads no whole file into memory.
 
 ### The build's work is a product of its bits
 
-`BUILD_BUDGET` holds the manifest to 66,531 GLSL builds and 25,795 WGSL builds. The translucency bit of M2-EX36 joins the lit, standard-material, probe grid and custom
+`BUILD_BUDGET` holds the manifest to 66,532 GLSL builds and 25,796 WGSL builds. The translucency bit of M2-EX36 joins the lit, standard-material, probe grid and custom
 material templates, and its two subsurface templates add one more pair. The count includes the
 probe grid's translucency builds, which the engine draws when a translucent mesh stands in a scene
 with a probe grid. The still view adds an accumulate build on each target, and the motion pass's
@@ -1449,7 +1449,9 @@ percent of the large variants. The rare lit features cost less: area lights and 
 
 `BUILD_BUDGET` in `crates/null3d-shaders/src/manifest.rs` records the figures above, and a commit
 that adds builds on purpose raises them here and in the constant together. The unlit surface hook lets
-a custom material show its own color with no lighting. It adds one WGSL build and one GLSL build. The test
+a custom material show its own color with no lighting. It adds one WGSL build and one GLSL build. The
+shader library's test-only `WRAP` variant adds one build on each target, for the two library cases
+of `wrap_relative` and `wrap_around`. The test
 `the_manifests_builds_stay_within_the_recorded_figure` in the shader crate counts the manifest's
 builds and fails when either target passes its figure. The test builds no shader, so it costs a
 test run almost nothing. Its problem names the figure, the file that holds it and this guide.

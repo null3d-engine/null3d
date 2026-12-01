@@ -38,6 +38,8 @@ The loader reports these phases, in this order:
 
 A determinate phase has a total, so its bar fills by the share done. An indeterminate phase has no total, so its bar moves and the phase name carries the meaning. Never make a number from a timer or from the phase's place in the start.
 
+The download phase covers every file that the loading calls fetch, whatever its type: images, models, environments, JSON, binary files, and each part of a split asset such as a baked light map. A parse or a build that has no count of its own is an indeterminate stage, which the sketch posts before it starts and which names the work.
+
 The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve, not at the last message. The last message says that the scene is built. The promises say that the GPU has finished the first frame and that every map is in place. A loader that hides at the message shows a blank canvas; [the first frame](#the-first-frame) gives the promises' failures.
 
 `onProgress` also reports `sketch` after the setup and `first-frame` when the GPU finishes the first frame. The page uses the promises to hide the loader, so a handler for those stages is optional. The `texture-decode` and `texture-upload` stages count textures rather than bytes ([texture-progress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/texture-progress.ts)), so a page can show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself. The upload stage can report after `engine.firstFrame`, because textures upload over the frames that follow.

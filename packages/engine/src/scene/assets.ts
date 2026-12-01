@@ -11,13 +11,13 @@ import { EngineError } from '../errors/engine-error';
 import type { ErrorCode } from '../errors/fixes';
 import { reasonOf } from '../errors/message';
 import { Cubemap, writeSkyDefaults } from './background';
-import type { BakedLight, LightMapData } from './baked-light';
+import type { BakedLight, BakedLightMapData, LightMapData } from './baked-light';
 import { type DerivedCache, defaultCacheStore, deferredNamespace } from './derived-cache';
 import { Downloads } from './downloads';
 import { type BuiltinEnvironmentName, Environment } from './environment';
 import { FILE_LIMITS, imageSize, imageTooLarge } from './file-limits';
 import { GltfExtensions } from './gltf-extensions';
-import { toHalfFloat } from './half-float';
+import { halfToFloat, toHalfFloat } from './half-float';
 import type { LightProbeGridData, LightProbeGridOptions } from './light-probes';
 import { Lut, type LutData } from './lut';
 import type { CoreMemory } from './memory';
@@ -247,6 +247,9 @@ export type ProgressHandler = (loaded: number, total: number, url: string) => vo
 export class Assets {
 	/** The namespaces that `cache` gave, by producer and version, so a call gets the same one. */
 	private readonly caches = new Map<string, DerivedCache>();
+
+	/** In a development build, the JSON files that already warned that they are large. */
+	private readonly largeJsonWarned: Set<string> | undefined = DEV ? new Set() : undefined;
 
 	/** @internal */
 	constructor(
@@ -494,7 +497,15 @@ export class Assets {
 				`${call}() could not read ${address} as a color grading table: ${reasonOf(error)}.`,
 			);
 		}
-		return this.lut(table, call);
+		this.progress?.expect();
+		try {
+			const lut = this.lut(table, call);
+			this.progress?.decodedTexture(lut.texture);
+			return lut;
+		} catch (error) {
+			this.progress?.failedTexture();
+			throw error;
+		}
 	}
 
 	/**
@@ -544,7 +555,15 @@ export class Assets {
 		const call = 'assets.loadEnvironment';
 		const address = this.resolve(url);
 		if (HDR_FILE.test(address.pathname)) this.prepareHdr();
-		return this.environment(address, call);
+		this.progress?.expect();
+		try {
+			const environment = await this.environment(address, call);
+			this.progress?.decodedTexture(environment.texture);
+			return environment;
+		} catch (error) {
+			this.progress?.failedTexture();
+			throw error;
+		}
 	}
 
 	/**
@@ -664,93 +683,82 @@ export class Assets {
 	async loadLightProbeGrid(url: string | URL): Promise<LightProbeGridOptions> {
 		const call = 'assets.loadLightProbeGrid';
 		const address = this.resolve(url);
-		const text = await (await this.downloads.load(address, call)).text();
-		const file = await bakedLightFile(text, address, call);
-		if (file.kind !== 'probe-grid') wrongKind(address, call, file.kind, 'probe-grid');
-		const { grid } = file;
-		return {
-			texture: grid.toTexture(this.textures),
-			origin: grid.origin,
-			spacing: grid.spacing,
-			counts: grid.counts,
-		};
+		this.progress?.expect();
+		try {
+			const text = await (await this.downloads.load(address, call)).text();
+			const file = await bakedLightFile(text, address, call, 'probe-grid');
+			const { grid } = file;
+			const texture = grid.toTexture(this.textures);
+			this.progress?.decodedTexture(texture);
+			return {
+				texture,
+				origin: grid.origin,
+				spacing: grid.spacing,
+				counts: grid.counts,
+			};
+		} catch (error) {
+			this.progress?.failedTexture();
+			throw error;
+		}
 	}
 
 	/**
 	 * Downloads a light map that a tool outside the engine baked, in the [baked light
-	 * file](../../guides/baked-light-data.md) format. It gives the radiance as a texture for a
-	 * material's `lightMap`, and, for a directional light map, the light's direction at each texel
-	 * as a second texture for the same material's `lightMapDirection`. The first light map loads
-	 * the reader, about 2 KB after Brotli. Throws E1411 or E1413 as `loadTexture` does, E1434 when
-	 * the file is not a light map that this engine reads, and E1406 when the reader does not load.
+	 * file](../../guides/baked-light-data.md) format. A light map is version 2: a small metadata
+	 * file, which names a radiance payload and, for a directional map, a direction payload in
+	 * binary files beside it. The parts download together through the asset loader, so each one
+	 * counts in `onProgress`. The call gives the radiance as a texture for a material's `lightMap`,
+	 * and the light's direction at each texel as a second texture for the same material's
+	 * `lightMapDirection`. The first light map loads the reader, about 2 KB after Brotli. Throws
+	 * E1411 or E1413 as `loadTexture` does, E1434 when a file is not a light map that this engine
+	 * reads, and E1406 when the reader does not load.
 	 */
 	async loadLightMap(url: string | URL): Promise<LightMapData> {
 		const call = 'assets.loadLightMap';
 		const address = this.resolve(url);
 		const text = await (await this.downloads.load(address, call)).text();
-		const file = await bakedLightFile(text, address, call);
-		if (file.kind !== 'light-map') wrongKind(address, call, file.kind, 'light-map');
-		const { width, height, encoding, radiance, direction } = file;
-		let texture: Texture;
-		let directionTexture: Texture | undefined;
-		if (encoding === 'rgb8') {
-			// A texture holds four channels, so the radiance's three bytes gain an opaque alpha.
-			const data = new Uint8Array(width * height * 4);
-			for (let at = 0, from = 0; at < data.length; at += 4, from += 3) {
-				data[at] = radiance[from] as number;
-				data[at + 1] = radiance[from + 1] as number;
-				data[at + 2] = radiance[from + 2] as number;
-				data[at + 3] = 255;
+		const file = await bakedLightFile(text, address, call, 'light-map');
+		const radianceUrl = partAddress(file.radianceFile, address, call);
+		const directionUrl =
+			file.directionFile === undefined ? undefined : partAddress(file.directionFile, address, call);
+		const expected = directionUrl === undefined ? 1 : 2;
+		this.progress?.expect();
+		if (directionUrl) this.progress?.expect();
+		let decoded = 0;
+		try {
+			const [radiance, direction] = await Promise.all([
+				this.downloads.load(radianceUrl, call).then((blob) => blob.arrayBuffer()),
+				directionUrl === undefined
+					? undefined
+					: this.downloads.load(directionUrl, call).then((blob) => blob.arrayBuffer()),
+			]);
+			const files = await bakedLightReader(`${call}() of ${address}`);
+			let map: BakedLightMapData;
+			try {
+				map = files.readLightMapPayloads(file, radiance, direction);
+			} catch (error) {
+				throw new EngineError('E1434', `${call}() could not read ${address}: ${reasonOf(error)}.`);
 			}
-			texture = this.textures.fromData({ width, height, colorSpace: 'srgb', data });
-			if (direction) {
-				// The direction shares the radiance's texture array, so that a shader reads it
-				// through the light map's binding. It therefore takes the radiance's sRGB format,
-				// and each byte is the one whose decoded value comes closest to the axis's.
-				const closest = sRGBBytes();
-				const texels = new Uint8Array(width * height * 4);
-				for (let at = 0, from = 0; at < texels.length; at += 4, from += 3) {
-					for (let c = 0; c < 3; c++) {
-						// A file may hold the one signed byte past -1, which the table's first entry takes.
-						const entry = Math.max(0, Math.min(254, (direction[from + c] as number) + 127));
-						texels[at + c] = closest[entry] as number;
-					}
-					texels[at + 3] = 255;
-				}
-				directionTexture = this.textures.fromData({
-					width,
-					height,
-					colorSpace: 'srgb',
-					data: texels,
-				});
+			const texture = radianceTexture(this.textures, map);
+			decoded++;
+			this.progress?.decodedTexture(texture);
+			let directionTexture: Texture | undefined;
+			if (map.direction) {
+				directionTexture = directionTextureFor(this.textures, map);
+				decoded++;
+				this.progress?.decodedTexture(directionTexture);
 			}
-		} else {
-			const halves = new Uint16Array(radiance.buffer, radiance.byteOffset, radiance.byteLength / 2);
-			texture = this.textures.fromData({
-				width,
-				height,
-				format: 'rgba16float',
-				colorSpace: 'linear',
-				data: halves,
-			});
-			if (direction) {
-				// Linear texels keep each axis at half precision, which needs no sRGB round trip.
-				const texels = new Uint16Array(width * height * 4);
-				for (let at = 0, from = 0; at < texels.length; at += 4, from += 3) {
-					for (let c = 0; c < 3; c++)
-						texels[at + c] = toHalfFloat((direction[from + c] as number) / 127 / 2 + 0.5);
-					texels[at + 3] = toHalfFloat(1);
-				}
-				directionTexture = this.textures.fromData({
-					width,
-					height,
-					format: 'rgba16float',
-					colorSpace: 'linear',
-					data: texels,
-				});
-			}
+			return {
+				width: map.width,
+				height: map.height,
+				texture,
+				direction: map.direction,
+				directionTexture,
+			};
+		} catch (error) {
+			for (let k = decoded; k < expected; k++) this.progress?.failedTexture();
+			throw error;
 		}
-		return { width, height, texture, direction, directionTexture };
 	}
 
 	/**
@@ -776,12 +784,25 @@ export class Assets {
 	/**
 	 * Downloads a JSON file and parses it. Throws E1411 or E1413 as `loadTexture` does, and E1412
 	 * when the file is not valid JSON.
+	 *
+	 * A file of several megabytes stalls the thread that runs the sketch while it downloads and
+	 * parses, and on a page that runs the sketch on its main thread, it stalls the page too. Put
+	 * large data in binary files beside a small metadata file, and load each part with
+	 * `loadBinary`, as the baked light format does. In development builds, a response above 1 MiB
+	 * prints a warning that names the file and this pattern.
 	 */
 	async loadJson<T = unknown>(url: string | URL): Promise<T> {
 		const call = 'assets.loadJson';
 		const address = this.resolve(url);
-		const text = await (await this.downloads.load(address, call)).text();
-		if (DEV) this.downloads.noteText(address, text);
+		const blob = await this.downloads.load(address, call);
+		const text = await blob.text();
+		if (DEV) {
+			this.downloads.noteText(address, text);
+			if (blob.size > LARGE_JSON_BYTES && !this.largeJsonWarned?.has(address.href)) {
+				this.largeJsonWarned?.add(address.href);
+				console.warn(largeJsonWarning(address, blob.size, call));
+			}
+		}
 		try {
 			return JSON.parse(text) as T;
 		} catch (error) {
@@ -974,22 +995,31 @@ async function bakedLightReader(what: string): Promise<typeof import('./baked-li
 	}
 }
 
-/** Reads a downloaded file as a baked light file, or throws E1434 that names the fault. */
-async function bakedLightFile(text: string, address: URL, call: string): Promise<BakedLight> {
-	const files = await bakedLightReader(`${call}() of ${address}`);
+/** The address of a payload that a light map's metadata names, or E1434 for a name that is not one. */
+function partAddress(name: string, metadata: URL, call: string): URL {
 	try {
-		return files.readBakedLight(text);
-	} catch (error) {
-		throw new EngineError('E1434', `${call}() could not read ${address}: ${reasonOf(error)}.`);
+		return new URL(name, metadata);
+	} catch {
+		throw new EngineError(
+			'E1434',
+			`${call}() could not read ${metadata}: its file name ${JSON.stringify(name)} is not an address.`,
+		);
 	}
 }
 
-/** Throws E1434 for a file of the other kind, which names both kinds. */
-function wrongKind(address: URL, call: string, found: string, wanted: string): never {
-	throw new EngineError(
-		'E1434',
-		`${call}() could not read ${address}: its kind is "${found}", and this call reads a "${wanted}" file.`,
-	);
+/** Reads a downloaded file as a baked light file of `wanted`'s kind, or throws E1434. */
+async function bakedLightFile<K extends BakedLight['kind']>(
+	text: string,
+	address: URL,
+	call: string,
+	wanted: K,
+): Promise<Extract<BakedLight, { kind: K }>> {
+	const files = await bakedLightReader(`${call}() of ${address}`);
+	try {
+		return files.readBakedLight(text, wanted) as Extract<BakedLight, { kind: K }>;
+	} catch (error) {
+		throw new EngineError('E1434', `${call}() could not read ${address}: ${reasonOf(error)}.`);
+	}
 }
 
 /**
@@ -1053,6 +1083,15 @@ async function loadModule(address: URL, call: string): Promise<typeof import('./
  */
 const HEADER_BYTES = 1 << 20;
 
+/** The size above which `loadJson` warns, in development builds, that a JSON file stalls a start. */
+const LARGE_JSON_BYTES = 1 << 20;
+
+/** The warning for a JSON response above `LARGE_JSON_BYTES`, which names the file and the pattern. */
+function largeJsonWarning(address: URL, bytes: number, call: string): string {
+	const mib = (bytes / (1024 * 1024)).toFixed(1);
+	return `null3D: ${call}() read ${mib} MiB of JSON from ${address}. Parsing a JSON file this size stalls the thread that runs the sketch, and on a page that runs the sketch on its main thread it stalls the page. Put the large values in binary files beside a small metadata file, and load each part with assets.loadBinary(), as the baked light format does. A page that shows a loading bar posts a phase of its own while it parses.`;
+}
+
 /** The largest side of a cube map's faces that every GPU path allows: WebGL2's least cube map size. */
 const CUBE_FACE_LIMIT = 2048;
 
@@ -1096,16 +1135,116 @@ async function decode(
 	}
 }
 
+/**
+ * The radiance texture of a split light map. A `scale` of 1 keeps the file's own format, so an
+ * rgb8 file needs no per-texel work beyond the source's expansion. Another scale multiplies each
+ * linear value and stores the map as `rgba16float`, so values above 1 keep their range.
+ */
+function radianceTexture(textures: Textures, map: BakedLightMapData): Texture {
+	const { width, height, encoding, scale, radiance } = map;
+	if (encoding === 'rgb8' && scale === 1)
+		return textures.fromData({
+			width,
+			height,
+			colorSpace: 'srgb',
+			sourceFormat: 'rgb8',
+			data: radiance,
+		});
+	const texels = width * height * 4;
+	if (encoding === 'rgba16float' && scale === 1) {
+		const source = new Uint16Array(radiance.buffer, radiance.byteOffset, texels);
+		return textures.fromData({
+			width,
+			height,
+			format: 'rgba16float',
+			colorSpace: 'linear',
+			data: source,
+		});
+	}
+	const halves = new Uint16Array(texels);
+	if (encoding === 'rgb8') {
+		const linear = sRGBLinear();
+		for (let from = 0, at = 0; at < texels; at += 4, from += 3) {
+			halves[at] = toHalfFloat((linear[radiance[from] as number] as number) * scale);
+			halves[at + 1] = toHalfFloat((linear[radiance[from + 1] as number] as number) * scale);
+			halves[at + 2] = toHalfFloat((linear[radiance[from + 2] as number] as number) * scale);
+			halves[at + 3] = toHalfFloat(1);
+		}
+	} else {
+		const source = new Uint16Array(radiance.buffer, radiance.byteOffset, texels);
+		for (let at = 0; at < texels; at += 4) {
+			halves[at] = toHalfFloat(halfToFloat(source[at] as number) * scale);
+			halves[at + 1] = toHalfFloat(halfToFloat(source[at + 1] as number) * scale);
+			halves[at + 2] = toHalfFloat(halfToFloat(source[at + 2] as number) * scale);
+			halves[at + 3] = source[at + 3] as number;
+		}
+	}
+	return textures.fromData({
+		width,
+		height,
+		format: 'rgba16float',
+		colorSpace: 'linear',
+		data: halves,
+	});
+}
+
+/**
+ * The direction texture of a split light map, in the radiance's format and color space so that
+ * both share one texture array and one binding. An sRGB texture holds the byte whose decoded value
+ * comes closest to each axis's value. A linear texture keeps each axis at half precision.
+ */
+function directionTextureFor(textures: Textures, map: BakedLightMapData): Texture {
+	const { width, height, encoding, scale, direction } = map;
+	if (!direction) throw new Error('the light map has no direction');
+	if (encoding === 'rgb8' && scale === 1) {
+		const closest = sRGBBytes();
+		const texels = new Uint8Array(width * height * 4);
+		for (let from = 0, at = 0; at < texels.length; at += 4, from += 3) {
+			for (let c = 0; c < 3; c++) {
+				// A file may hold the one signed byte past -1, which the table's first entry takes.
+				const entry = Math.max(0, Math.min(254, (direction[from + c] as number) + 127));
+				texels[at + c] = closest[entry] as number;
+			}
+			texels[at + 3] = 255;
+		}
+		return textures.fromData({ width, height, colorSpace: 'srgb', data: texels });
+	}
+	const texels = new Uint16Array(width * height * 4);
+	for (let from = 0, at = 0; at < texels.length; at += 4, from += 3) {
+		for (let c = 0; c < 3; c++)
+			texels[at + c] = toHalfFloat((direction[from + c] as number) / 127 / 2 + 0.5);
+		texels[at + 3] = toHalfFloat(1);
+	}
+	return textures.fromData({
+		width,
+		height,
+		format: 'rgba16float',
+		colorSpace: 'linear',
+		data: texels,
+	});
+}
+
+/** The decoded value of each sRGB byte, as the sampler gives it. */
+let srgbLinear: Float32Array | undefined;
+
+function sRGBLinear(): Float32Array {
+	if (srgbLinear) return srgbLinear;
+	const linear = new Float32Array(256);
+	for (let byte = 0; byte < 256; byte++) {
+		const c = byte / 255;
+		linear[byte] = c < 0.04045 ? c * 0.0773993808 : (c * 0.9478672986 + 0.0521327014) ** 2.4;
+	}
+	srgbLinear = linear;
+	return linear;
+}
+
 /** The decoded value of each sRGB byte, as the sampler gives it, and the byte closest to each of
  * 255 evenly spaced linear values. Built once, when a light map with a direction first loads. */
 let srgbBytes: Uint8Array | undefined;
 
 function sRGBBytes(): Uint8Array {
 	if (srgbBytes) return srgbBytes;
-	const linear = Float32Array.from({ length: 256 }, (_, byte) => {
-		const c = byte / 255;
-		return c < 0.04045 ? c * 0.0773993808 : (c * 0.9478672986 + 0.0521327014) ** 2.4;
-	});
+	const linear = sRGBLinear();
 	const closest = new Uint8Array(255);
 	for (let entry = 0; entry < 255; entry++) {
 		const target = entry / 254;

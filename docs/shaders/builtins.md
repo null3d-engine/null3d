@@ -6,7 +6,11 @@ summary: "Camera, time, object and instance values available to custom shaders, 
 
 # Built-in shader inputs
 
-A custom material's WGSL reads four built-in values besides its inputs: `frame`, `camera`, `object` and `material`. The engine fills them before it calls your functions, in the vertex offset and in the surface function alike. Read them anywhere in your WGSL, as global values. A [full shader](../guides/custom-shaders.md#full-shaders) imports `frame`, `camera` and `object` from `null3d::builtins`, and fills them with `fill_builtins`.
+> The built-in values hold no light values. Pass a light's direction or color to a material as a uniform.
+
+A custom material's WGSL reads four built-in values besides its inputs: `frame`, `camera`, `object` and `material`. The engine fills them before it calls your functions, in the vertex offset and in the surface function alike. Read them anywhere in your WGSL, as global values.
+
+A [full shader](../guides/custom-shaders.md#full-shaders) imports `frame`, `camera` and `object` from `null3d::builtins`, and fills them with `fill_builtins`. The module declares their structs in [builtins.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/builtins.wgsl).
 
 The values are declared in [builtins.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/builtins.wgsl).
 
@@ -76,6 +80,8 @@ The values of the object that the draw shows. For instances of a batch, they are
 | `worldMatrix` | `mat4x4f` | The object's or instance's world matrix, with its translation relative to the camera |
 | `normalMatrix` | `mat3x3f` | The matrix that turns a normal from the mesh's space into world space: the inverse transpose of the world matrix's 3 x 3 part. Normalize the result |
 | `id` | `u32` | The object's id, the same number as the mesh's `shaderId` in the sketch. Every row of a batch has the batch's id, `batch.shaderId` |
+
+The [shader inputs demo](https://github.com/null3d-engine/null3d/tree/main/examples/shader-inputs) reads `object.worldMatrix` and `object.id` to give each stone its look.
 
 Use `object.position` to give each object or instance a look of its own from one material, such as a hue or a phase. Use `object.values` for what the sketch sets row by row, such as a phase of the wind, an age or a tint. The sketch writes them in the batch's `values` array ([Instances and batching](../concepts/instances.md#per-row-values)). A full shader reads zeros there, as `fill_builtins` leaves them.
 

@@ -8,7 +8,7 @@ summary: "Split screens and picture in picture with scene.createView: a camera a
 
 A view draws the scene again from another camera, into a rectangle of the canvas, in the same frame as the camera's view. Use it for a split screen, a picture in picture, a rear-view mirror or a tactical inset. A view is not a render pass:
 
-- A **view** draws into the canvas, so the user sees it in place. `scene.createView` makes one.
+- A **view** draws into the canvas, so the user sees it in place. `scene.createView` makes one, in [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts).
 - A **pass** draws into a texture, which a material shows in the world, as a minimap on a screen does. [render.addPass](custom-passes.md#render-to-a-texture) makes one.
 
 The view code is in [frame-cameras.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/frame-cameras.ts).
@@ -99,7 +99,7 @@ A view's calls use the view's camera of the frame that last ran, with its lens a
 
 ## Cost
 
-Each view culls the scene once more and draws it once more, at its rectangle's pixels. A picture in picture at a tenth of the canvas costs about a tenth of a scene draw. The camera's view always draws first, so a split screen of two halves costs the camera's draw and two view draws.
+Each view culls the scene once more and draws it once more, at its rectangle's pixels, in [view.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/view.rs). A picture in picture at a tenth of the canvas costs about a tenth of a scene draw. The camera's view always draws first, so a split screen of two halves costs the camera's draw and two view draws.
 
 The shadows cost nothing more: a view reuses the sun's cascades and the point and spot lights' shadows that the camera's view made.
 

@@ -48,6 +48,9 @@
 #ifdef VERTEX
 #import null3d::vertex
 #endif
+#ifdef WRAP
+#import null3d::wrap
+#endif
 
 /// Each case's function number, then its inputs, one row per case.
 @group(0) @binding(0) var cases: texture_2d<u32>;
@@ -394,6 +397,14 @@ fn run(function: u32, u: array<vec4u, 8>, f: array<vec4f, 8>) -> Results {
             // as whole numbers, whose bits would otherwise be the color's.
             return triple(null3d::fog::fogged_background(
                 test_fog(u, f), f[5].yzw, f[4].xyz, f[5].x, f[6].xyz, f[7].xyz));
+        }
+#endif
+#ifdef WRAP
+        case 125u: {
+            return triple(null3d::wrap::wrap_relative(f[0].xyz, f[1].xyz));
+        }
+        case 126u: {
+            return triple(null3d::wrap::wrap_around(f[0].xyz, f[1].xyz, f[2].xyz));
         }
 #endif
         // Any other number gives back its first input texel. The page's probe draws such a row,

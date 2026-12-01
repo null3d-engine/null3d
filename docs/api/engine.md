@@ -6,7 +6,7 @@ summary: "createEngine options and start errors; memory; capabilities and mode; 
 
 # Page API: createEngine
 
-`createEngine` starts the engine on a canvas and runs a sketch. It returns an `Engine`, the page's handle on the running engine. The page keeps the HTML, and the sketch builds the scene in a worker of its own. The page's entry is [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts).
+`createEngine` starts the engine on a canvas and runs a sketch. It returns an `Engine`, the page's handle on the running engine. The page keeps the HTML, and the sketch builds the scene in a worker of its own. The page's calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts).
 
 ```ts
 // page.ts
@@ -30,13 +30,17 @@ try {
 
 ## The start
 
-`createEngine` tests what the browser offers, and picks the build and the GPU path (tier) from those tests, not from browser or GPU names. One later choice on WebGPU does read names: a start-up measurement of the draw path runs only on an Apple GPU in WebKit ([Never branch on GPU names](../concepts/backends.md#never-branch-on-gpu-names)). It starts the engine's threads, loads the sketch module and runs the sketch's setup. It resolves once the setup has run.
+`createEngine` tests what the browser offers, and picks the build and the GPU path (tier) from those tests, not from browser or GPU names. One later choice on WebGPU does read names: a start-up measurement of the draw path runs only on an Apple GPU in WebKit ([Never branch on GPU names](../concepts/backends.md#never-branch-on-gpu-names)). It starts the engine's threads, loads the sketch module and runs the sketch's setup. It resolves once the setup has run. The start's stages are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts), [browser-check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/browser-check.ts) and [loader.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/loader.ts).
+
+### Wait for the first frame
 
 `engine.firstFrame` resolves once the GPU has finished the first frame. If the engine stops drawing before that frame, `engine.firstFrame` rejects with the failure that ended its frames, such as [E1404](../errors/E1404.md) when the thread that draws fails. A destroy before the first frame rejects it with [E1420](../errors/E1420.md).
 
 `engine.texturesResident` resolves once every texture of the scene holds its texels on the GPU. A large compressed texture uploads a band of rows per frame, so its material draws with its base color alone until the upload ends, which can follow the first frame by several frames. Await both promises before the page reports the scene ready. A scene with no texture, or only small ones, resolves the second promise as the first frame arrives, so the wait adds nothing there. It rejects with the same failures as `engine.firstFrame`.
 
 When the engine chose the preset itself, its [preset check](../concepts/quality-presets.md#the-preset-check) measures the first frames of play, and `engine.presetChecked` resolves once the check has ended. With the `presetCheck` option's `before-play`, the check runs before play, and `createEngine` waits for it. The first frame is then on the screen before `createEngine` resolves. On a repeat visit, the engine takes the check's stored result instead, and runs no check.
+
+### Report the start's progress
 
 `onProgress` reports each stage of the start:
 
@@ -62,6 +66,8 @@ Before `core`, `memory-wait` comes when the browser has refused the engine's mem
 A worker's script, or a file that the script imports, can fail to load now and then. The engine starts one more copy of such a worker before it reports the failure. It calls `onWorkerRetry` with the worker's role and the address of its script, and warns in the console. When the second copy fails too, the start rejects with [E1405](../errors/E1405.md), whose message names the worker and its script.
 
 An `AbortSignal` in `signal` cancels a start in progress. Then `createEngine` stops the engine's threads and rejects with the signal's reason.
+
+### Start errors
 
 `createEngine` rejects with an `EngineError` when the engine cannot start:
 
@@ -95,7 +101,7 @@ An error that the sketch's setup throws also rejects the start ([Sketch API](ske
 
 ## Options
 
-`canvas` and `sketch` are required. `sketch` is the address of the sketch module, usually `new URL('./sketch.ts', import.meta.url)`.
+`canvas` and `sketch` are required. `sketch` is the address of the sketch module, usually `new URL('./sketch.ts', import.meta.url)`. The options and their checks are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts).
 
 The engine reads these switches only in development builds; [Switches for tests](../guides/testing.md#switches-for-tests) says how a production build turns them on.
 
@@ -160,11 +166,11 @@ const engine = await createEngine({
 });
 ```
 
-Use it to put a model over the page's own background, such as a product on a marketing page. [Color management](../concepts/color-management.md#transparent-canvases) covers how the edges of objects blend with the page. The [depth-only holdout demo](https://github.com/null3d-engine/null3d/tree/main/examples/depth-only) shows the pattern. The demos' shared runner starts the engine with the option, not the demo's sketch.
+Use it to put a model over the page's own background, such as a product on a marketing page. [Color management](../concepts/color-management.md#transparent-canvases) covers how the edges of objects blend with the page. The [depth-only holdout demo](https://github.com/null3d-engine/null3d/tree/main/examples/depth-only) shows the pattern. The demos' shared [runner](https://github.com/null3d-engine/null3d/blob/main/examples/lib/run.ts) starts the engine with the option, not the demo's sketch.
 
 ## Memory
 
-On a page with worker threads, the engine's threads share one WebAssembly memory, which holds the scene. The memory's maximum is 1024 MiB on every quality preset. A scene that needs more can ask for up to 4096 MiB, in whole MiB:
+On a page with worker threads, the engine's threads share one WebAssembly memory, which holds the scene. The memory's maximum is 1024 MiB on every quality preset. A scene that needs more can ask for up to 4096 MiB, in whole MiB, which [loader.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/loader.ts) and [memory-pool.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/memory-pool.ts) set and share:
 
 ```ts
 const engine = await createEngine({ canvas, sketch, memory: { maximumMiB: 2048 } });
@@ -190,17 +196,41 @@ The single-threaded build's memory is not shared. It grows as the scene needs, s
 - `engine.capabilities` gives the GPU path that the engine chose and what that path offers: its tier, its features and limits, HDR, depth, and the most objects it draws. [EngineCapabilities](reference/engine.md#enginecapabilities) lists every field. [GPU tiers and backends](../concepts/backends.md) explains each.
 - `engine.mode` gives how the engine runs on this device: its build, its threads, its quality preset and its memory maximum. [EngineMode](reference/engine.md#enginemode) lists every field. `presetCheck` is null while a check runs during play, and `engine.presetChecked` resolves when the check is done. The job workers start as the work grows ([Architecture](../concepts/architecture.md#when-the-job-workers-start)).
 - `engine.report` holds every result of the start's tests, as plain JSON.
-- `deviceKind(readDeviceHints())` gives `'phone'`, `'tablet'` or `'desktop'` before the engine starts, from the same hints that pick the preset.
+- `deviceKind(readDeviceHints())` gives `'phone'`, `'tablet'` or `'desktop'` before the engine starts, from the same hints that pick the preset. [device-hints.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/device-hints.ts) reads them.
+
+These values are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts), [capabilities.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/capabilities.ts) and [limits.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/limits.ts).
 
 ## The running engine
 
+These calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts), and the stats figures in [frame-stats.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/frame-stats.ts).
+
+### Pause and detach
+
 - `setPaused(true)` stops the sketch's frames, and `setPaused(false)` resumes them. The first step after a pause is 0 seconds.
 - `detach()` takes the canvas off the page and pauses the engine, and `attach(container)` puts it back. Use them when a single-page app leaves the view with the canvas and comes back. The engine keeps its threads, its GPU resources and the scene.
+
+### Failures and sketch errors
+
 - `onFailure(handler)` receives a failure after the start. A failure that ends the frames reaches these handlers before the `onStop` handlers. The first handler that attaches after a failure that no handler heard still receives it, and the engine also logs the failure to the console. The handler is the only place where these failures show: no promise rejects for them. [Failures after the start](#failures-after-the-start) lists each code and what happens next.
 - `onStop(handler)` calls the handler once, when the engine stops drawing for good. That happens as `destroy()` begins, or at a failure after which it draws no new frames. At such a failure, the `onFailure` handlers hear it first.
 - A handler added after that runs at once. A handler that throws reaches the console, and the other handlers and the stop go on. Use it to end the page's own work for the engine, such as a frame loop that sends the sketch messages. It returns a function that removes the handler.
 - `onSketchError(handler)` receives each distinct error that the sketch's frame code threw, or a core call in a frame. The engine keeps drawing frames, so such an error does not stop it. `measure()` counts each frame whose update failed in `updateErrors`, and leaves it out of `updatedFps`. Without a handler, the error reaches the console. The `onSketchError` option adds a handler from the start.
 - `simulateGpuLoss()` acts out a loss of the GPU, so you can test how the page handles one. The engine starts a new GPU device and draws the whole scene again.
+
+### Failures after the start
+
+| Code | What happens next |
+| --- | --- |
+| [E1302](../errors/E1302.md) | The browser took the GPU away, and no new device started. The engine stops drawing new frames: destroy it and start again. |
+| [E1404](../errors/E1404.md) | An engine thread, or the drawing on the page, failed. The engine stops drawing new frames: destroy it and start again. |
+| [E1424](../errors/E1424.md) | A file of a custom shader's builds that a pipeline needs did not download. The engine stops drawing new frames: destroy it and start again. |
+| [E1405](../errors/E1405.md) | A job worker did not start. The engine draws on without that worker's share of the work. |
+| [E1304](../errors/E1304.md) | The GPU ran out of memory. The engine draws on without the objects that failed. |
+| [E1305](../errors/E1305.md) | The GPU rejected the engine's work. The engine draws on without the objects that failed. |
+| [E1307](../errors/E1307.md) | The GPU's driver refused a pipeline of the scene's objects twice. The engine draws on without the objects that failed. |
+
+### Measure and capture
+
 - `measure(seconds)` measures the running engine: CPU time per frame by thread, GPU time, frame intervals, uploads, draw calls, memory and load time. [Performance guide](../guides/performance.md) explains the numbers. It measures whatever build the page runs. In a development build, the development checks add to the CPU times, so time a production build ([Measure fairly](../guides/performance.md#measure-fairly)).
 - `stats(true)` shows the stats overlay over the canvas, and `stats(false)` hides it: [Stats overlay and frame figures](debug.md#stats-overlay-and-frame-figures). Options in place of `true` set whether the card starts closed and the canvas's corner that the overlay sits in, on a shown overlay too. The sketch's `debug.stats` shows and hides the same overlay, and the last call from either side wins.
 - `capture()` resolves with a PNG image of the next frame that the engine draws: [Screenshots](#screenshots).
@@ -214,7 +244,6 @@ The thread that draws waits for its frame loop to take a new frame, then draws t
 </details>
 
 - `saveRecording()` resolves with the recording of the session so far, or `undefined` when the page records none. A page records with the `?record` switch, and `?replay=<file>` plays a saved recording: [Record a session that went wrong](../guides/testing.md#record-a-session-that-went-wrong).
-- `postToSketch` and `onSketchMessage` send and receive [messages](page.md).
 - `inspect(call, args)` runs an inspection call against the live scene, for the in-page inspector and the MCP server. The method exists only in a development build, which carries the channel, and a production build leaves it out. Code that uses it checks for it first: `await engine.inspect?.('objects')`. [Debugging](../guides/debugging.md#the-in-page-inspector) shows the calls.
 
 <details>
@@ -224,9 +253,12 @@ The thread that draws waits for its frame loop to take a new frame, then draws t
 
 </details>
 
+### Messages, labels, video and pointer lock
+
+- `postToSketch` and `onSketchMessage` send and receive [messages](page.md).
 - `labels.bind(id, element)` moves an HTML element over the label that the sketch tracks under `id`: [Labels that follow objects](ui.md).
 - `registerVideo(video, { name, maxSize, frameRate })` shows a video element on the page as a texture in the sketch, which makes it with `textures.fromVideo(name)`: [Video textures](../guides/video-textures.md). The page sends one image per frame that the video presents, scaled to `maxSize`, 512 texels by default. The call returns a function that stops the frames.
-- `requestPointerLock()` locks the pointer to the canvas, for [first-person controls](controls.md#pointer-lock) and games that turn with the mouse. Call it in a click or key handler: browsers lock the pointer only right after the user acts. It resolves once the lock begins. It fails with [E1425](../errors/E1425.md) when the browser refuses the lock: on a phone, in a frame without `allow-pointer-lock`, or just after the user pressed Esc. `{ unadjustedMovement: true }` asks for raw mouse movement; a browser that cannot give it refuses the lock with the same error.
+- `requestPointerLock()` locks the pointer to the canvas, for [first-person controls](controls.md#pointer-lock) and games that turn with the mouse, as [pointer-lock.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/pointer-lock.ts) holds it. Call it in a click or key handler: browsers lock the pointer only right after the user acts. It resolves once the lock begins. It fails with [E1425](../errors/E1425.md) when the browser refuses the lock: on a phone, in a frame without `allow-pointer-lock`, or just after the user pressed Esc. `{ unadjustedMovement: true }` asks for raw mouse movement; a browser that cannot give it refuses the lock with the same error.
 - While the lock holds, the sketch's `input.pointer.locked` is true. The user ends the lock with Esc, and the page with `document.exitPointerLock()`. Destroying the engine ends a lock that it took or that its input read.
 
 <details>
@@ -236,19 +268,9 @@ On an engine started with `input: false`, the code that records the page's input
 
 </details>
 
-- `destroy()` stops the engine and its threads, and the engine cannot start again. The sketch's `onDestroy` runs first, and every later call from the sketch's code fails with [E1420](../errors/E1420.md). Wait for its promise before you start another engine on the same page.
+### Destroy
 
-### Failures after the start
-
-| Code | What happens next |
-| --- | --- |
-| [E1302](../errors/E1302.md) | The browser took the GPU away, and no new device started. The engine stops drawing new frames: destroy it and start again. |
-| [E1404](../errors/E1404.md) | An engine thread, or the drawing on the page, failed. The engine stops drawing new frames: destroy it and start again. |
-| [E1424](../errors/E1424.md) | A file of a custom shader's builds that a pipeline needs did not download. The engine stops drawing new frames: destroy it and start again. |
-| [E1405](../errors/E1405.md) | A job worker did not start. The engine draws on without that worker's share of the work. |
-| [E1304](../errors/E1304.md) | The GPU ran out of memory. The engine draws on without the objects that failed. |
-| [E1305](../errors/E1305.md) | The GPU rejected the engine's work. The engine draws on without the objects that failed. |
-| [E1307](../errors/E1307.md) | The GPU's driver refused a pipeline of the scene's objects twice. The engine draws on without the objects that failed. |
+- `destroy()` stops the engine and its threads, and the engine cannot start again. The sketch's `onDestroy` runs first, and every later call from the sketch's code fails with [E1420](../errors/E1420.md). Wait for its promise before you start another engine on the same page. The canvas and its memory pass to a new engine in [ownership.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/ownership.ts) and [memory-pool.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/memory-pool.ts).
 
 ### Destroy and start again
 
@@ -282,7 +304,7 @@ its WebAssembly core, its GPU device, its texture decoder and its canvas, so the
 core download and compile, the worker start, the device request and every pipeline that its shaders
 share with the old scene. Use it to switch between venues, models or sketch modules in one page.
 [Loading screens](../guides/loading-screens.md#change-the-scene-without-a-cold-start) shows a loader
-for it.
+for it. Its stages are in [runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts) and [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts).
 
 ```ts
 await engine.swapScene({
@@ -296,13 +318,18 @@ await engine.swapScene({
 ```
 
 The call frees the old scene, then runs the new sketch's setup over the same engine. The old sketch's
-`onDestroy` runs first, while its scene still exists; then the old objects, instance batches,
-geometry, materials, textures, render passes, lights and models are freed. The engine's own render
-targets and its shadow atlas stay, because the next scene reuses them; the old scene's lights give up
-their shadow casters and tiles as they are destroyed. `sketchData` becomes the new setup's `ctx.data`,
+`onDestroy` runs first, while its scene still exists. `sketchData` becomes the new setup's `ctx.data`,
 the new sketch's `time` starts at 0, and its `engine.firstFrame` resolves at the new scene's first
-frame. The call resolves once that frame has drawn with every pipeline that it
-needs.
+frame. The call resolves once that frame has drawn with every pipeline that it needs.
+
+<details>
+<summary>Technical details: what a swap frees and what it keeps</summary>
+
+The engine frees the old objects, instance batches, geometry, materials, textures, render passes,
+lights and models. Its own render targets and its shadow atlas stay, because the next scene reuses
+them; the old scene's lights give up their shadow casters and tiles as they are destroyed.
+
+</details>
 
 `onProgress` reports `prepare` while the new sketch module loads before anything is freed, then
 `dispose`, `setup` and `first-frame`, and the `texture-decode` and `texture-upload` counts of the new
@@ -340,7 +367,7 @@ swap, or time `swapScene` beside a `destroy()` and a new `createEngine` on the s
 
 ## Screenshots
 
-`engine.capture()` resolves with an image of the next frame that the engine draws, as a PNG `Blob`. The page cannot read a frame from the canvas itself: a worker usually draws on it, and the browser clears it after each frame.
+`engine.capture()` resolves with an image of the next frame that the engine draws, as a PNG `Blob`. The page cannot read a frame from the canvas itself: a worker usually draws on it, and the browser clears it after each frame. The capture calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts) and [frame-image.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/frame-image.ts).
 
 ```ts
 shotButton.onclick = async () => {
@@ -364,7 +391,7 @@ The thread that draws reads the frame back from the GPU and encodes the image. W
 
 ## Add-on versions
 
-An add-on package ships in step with the engine and pins the version that it was built for. It reads the engine's `VERSION` as it loads, and a page that mixes two versions stops with [E1432](../errors/E1432.md) before it draws. The message names the add-on, its version and the engine version.
+An add-on package ships in step with the engine and pins the version that it was built for. It reads the engine's `VERSION` as it loads, and a page that mixes two versions stops with [E1432](../errors/E1432.md) before it draws. The message names the add-on, its version and the engine version. The check is in [version.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/version.ts).
 
 ```sh
 bunx @null3d/cli upgrade   # every null3D package takes one version

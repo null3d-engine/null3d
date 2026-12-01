@@ -97,7 +97,6 @@ The video's own frame rate sets the cost. A 30 frames a second video uploads its
 - A browser plays the video formats that it supports, as for any video element. An H.264 MP4 file plays in the browsers that the engine runs on.
 - A video with sound plays only after the user acts, unless it is muted. A refused video sends no frames, and the material draws with its color alone, with no error. Start a muted video as the example does, or play it from a click.
 - A video from another origin needs `video.crossOrigin = 'anonymous'` and the server's CORS headers. Without them, the browser refuses to copy the video's pixels into an image. No frames arrive, and the texture keeps the frame it had.
-- Safari and Firefox cannot make a `VideoFrame` from a video element.
 - Keep the element in the page's layout, out of sight. An element that `display: none` hides may give no frame in some browsers.
 - Some browsers report no frames for a video that the page never shows.
 - A phone plays a video at the rate that its heat allows, and the browser may lower that rate. A video that must keep time with the scene, such as a synchronized caption track, reads the video's time in the page.
@@ -105,7 +104,9 @@ The video's own frame rate sets the cost. A 30 frames a second video uploads its
 <details>
 <summary>Technical details: how the page reads each frame</summary>
 
-The page makes each frame with `createImageBitmap`, which every supported browser has, so it does not need `VideoFrame`. It waits for the browser's report of each presented frame. When a browser gives no reports, the page checks the video's time on each display frame while the video plays, and stops that check while it is paused.
+The page makes each frame with `createImageBitmap`, which every supported browser has, so it does not need `VideoFrame`. The page waits for the browser's report of each presented frame. Safari and Firefox cannot make a `VideoFrame` from a video element. When a browser gives no reports, the page checks the video's time on each display frame while the video plays, and stops that check while it is paused.
+
+The page's side is in [videos.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/videos.ts), and the messages it sends are in [shared/videos.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/videos.ts).
 
 </details>
 

@@ -37,7 +37,7 @@ The [deterministic simulation demo](https://github.com/null3d-engine/null3d/tree
 
 ## Keyboard
 
-The engine reads key presses from the whole window. It leaves them to the page while any `<input>`, a text area, a select box or editable content has focus, including sliders and check boxes.
+The engine reads key presses from the whole window, in [input.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/input.ts). It leaves them to the page while any `<input>`, a text area, a select box or editable content has focus. That covers sliders and check boxes, as [held-input.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/held-input.ts) applies.
 
 - Give every pointer action a keyboard way to do it, such as arrow keys to turn a model, and tell users which keys work.
 - Never trap focus. The Tab key must always move on to the rest of the page.
@@ -47,7 +47,7 @@ The [input demo](https://github.com/null3d-engine/null3d/tree/main/examples/inpu
 
 ## Motion
 
-Some users get dizzy or sick from motion on screen, so their system asks every page for less of it. In the sketch, `preferences.reducedMotion` is true while it does. In hold mode it is always false, so a held frame is the same on every machine.
+Some users get dizzy or sick from motion on screen, so their system asks every page for less of it. The page reads the setting in [preferences.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/preferences.ts), and the sketch worker passes it on in [runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts). In the sketch, `preferences.reducedMotion` is true while it does. In hold mode it is always false, so a held frame is the same on every machine.
 
 `preferences.onChange` calls a handler at the start of the first frame after the setting changes:
 

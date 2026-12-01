@@ -36,11 +36,47 @@ fn surface(input: SurfaceInput) -> Surface {
 const red = materials.shader({ wgsl: rings, color: '#e04040', roughness: 0.5 });
 ```
 
-The WGSL can declare uniforms as `struct Uniforms` and read each field as `material.name`, and `set()` changes them at any time. For a value that changes every frame, use `setUniform(name, value)`, which allocates nothing. It can declare textures as `var name: texture_2d<f32>;`, or texture arrays whose layers the shader picks as `var name: texture_2d_array<f32>;`, which the `textures` option gives. A vertex offset, `fn vertexOffset`, moves the mesh's vertices. A lobe, `fn lobe`, adds specular beside the base lobe for the main directional light and for each point and spot light. [Surface functions](../shaders/surface-functions.md) describes the surface input, the surface record, `defaultSurface`, uniforms, textures, vertex offsets and lobes. [Built-in shader inputs](../shaders/builtins.md) lists the values that every custom material reads, such as `frame.time`. The [custom shader inputs demo](https://github.com/null3d-engine/null3d/tree/main/examples/shader-inputs) makes 900 crystals from one custom material.
+The WGSL can declare these:
+
+- Uniforms, as `struct Uniforms`, which the shader reads as `material.name`. `set()` changes them at any time. `setUniform(name, value)` changes one every frame, and allocates nothing. [Uniforms](../shaders/surface-functions.md#uniforms) describes them.
+- Textures, as `var name: texture_2d<f32>;`, and texture arrays, as `var name: texture_2d_array<f32>;`. The `textures` option gives them. [Textures](../shaders/surface-functions.md#textures) describes them.
+- A vertex offset, `fn vertexOffset`, which moves the mesh's vertices. [Vertex offsets](../shaders/surface-functions.md#vertex-offsets) describes them.
+- A lobe, `fn lobe`, which adds specular beside the base lobe for the main directional light and for each point and spot light. The car paint's [paint.wgsl](https://github.com/null3d-engine/null3d/blob/main/examples/addons/car-paint/paint.wgsl) declares one.
+
+Each WGSL is its own shader and its own pipelines ([Custom materials share shaders](../concepts/materials.md#custom-materials-share-shaders)). They are among the slowest to build on phones ([Pipelines on phones](start-time.md#pipelines-on-phones)), and a driver can refuse one ([E1307](../errors/E1307.md)).
+
+[Surface functions](../shaders/surface-functions.md) describes the surface input, the surface record and `defaultSurface`. [Built-in shader inputs](../shaders/builtins.md) lists the values that every custom material reads, such as `frame.time`. The [custom shader inputs demo](https://github.com/null3d-engine/null3d/tree/main/examples/shader-inputs) makes 900 crystals from one custom material, and it declares a vertex offset.
 
 ## Full shaders
 
 A full shader draws a custom material with WGSL of your own from end to end: a `@vertex` and a `@fragment` entry point. Use it for a look that the engine's lighting cannot give, such as a hologram. The engine gives a full shader its meshes, its instances and the frame's values, but no lighting, shadows or fog. A surface that only shows its own color keeps a custom material's uniforms, textures and scene depth with an [unlit function](../shaders/surface-functions.md#unlit-surfaces) instead.
+
+The plugin takes WGSL as a full shader when its `@vertex` entry point takes an `InstanceIn`. The shader follows these rules:
+
+- It has one `@vertex` and one `@fragment` entry point.
+- The vertex entry point reads the mesh at the engine's locations, in the table below. A mesh draws only when it has every attribute that the shader reads.
+- Pass the position through `mesh_position`, and texture coordinates through `mesh_uv` and `mesh_second_uv`, from `null3d::vertex`. They give the values that the mesh holds on every GPU path. WebGPU reads plain integer attributes as fractions, and these functions scale them back. Floats and normalized integers pass through unchanged.
+- It finds its instance with `InstanceIn` and `find_instance` from `null3d::mesh`. On each GPU path, the engine gives each instance's transform in its own way, and these hide the difference.
+- `null3d::mesh` also gives `clip_position(found, position)`, `relative_position(found, position)` and `world_normal(found, normal)`. Positions are relative to the camera, as in the engine's own shaders.
+- The fragment entry point writes its linear color through `finish(color, clip.xy)` from `null3d::mesh`, which prepares it for the engine's output. `finish` multiplies the color by the exposure, as the engine does with an unlit material's color.
+- For color that the engine already exposed, such as the sum of the frame's lights, write it through `finish_exposed` instead.
+- `fill_builtins(origin)` from `null3d::builtins` fills `frame`, `camera` and `object` in a stage. Pass the object's origin relative to the camera, or zero when the shader does not read `object`.
+- The options for faces and depth apply, such as `doubleSided` and `depthBias`.
+- The standard values, uniforms and textures do not reach a full shader. `vertexColors` and the `mask` alpha mode change nothing. The shader reads the colors and discards pixels itself. The build stops at a texture that a full shader declares.
+
+| Location | Attribute | WGSL type |
+| --- | --- | --- |
+| 0 | Position | `vec3f` |
+| 1 | Normal | `vec3f` |
+| 2 | First texture coordinates | `vec2f` |
+| 3 | Second texture coordinates | `vec2f` |
+| 4 | Tangent | `vec4f` |
+| 5 | Color | `vec4f` |
+| 6 | Joints | `vec4u` |
+| 7 | Weights | `vec4f` |
+
+<details>
+<summary>Technical details: a complete full shader</summary>
 
 ```ts
 // sketch.ts
@@ -80,29 +116,7 @@ fn fs(in: Varyings) -> @location(0) vec4f {
 const ghost = materials.shader({ wgsl: hologram, doubleSided: true });
 ```
 
-The plugin takes WGSL as a full shader when its `@vertex` entry point takes an `InstanceIn`. The shader follows these rules:
-
-- It has one `@vertex` and one `@fragment` entry point.
-- The vertex entry point reads the mesh at the engine's locations, in the table below. A mesh draws only when it has every attribute that the shader reads.
-- Pass the position through `mesh_position`, and texture coordinates through `mesh_uv` and `mesh_second_uv`, from `null3d::vertex`. They give the values that the mesh holds on every GPU path. WebGPU reads plain integer attributes as fractions, and these functions scale them back. Floats and normalized integers pass through unchanged.
-- It finds its instance with `InstanceIn` and `find_instance` from `null3d::mesh`. On each GPU path, the engine gives each instance's transform in its own way, and these hide the difference.
-- `null3d::mesh` also gives `clip_position(found, position)`, `relative_position(found, position)` and `world_normal(found, normal)`. Positions are relative to the camera, as in the engine's own shaders.
-- The fragment entry point writes its linear color through `finish(color, clip.xy)` from `null3d::mesh`, which prepares it for the engine's output. `finish` multiplies the color by the exposure, as the engine does with an unlit material's color.
-- For color that the engine already exposed, such as the sum of the frame's lights, write it through `finish_exposed` instead.
-- `fill_builtins(origin)` from `null3d::builtins` fills `frame`, `camera` and `object` in a stage. Pass the object's origin relative to the camera, or zero when the shader does not read `object`.
-- The options for faces and depth apply, such as `doubleSided` and `depthBias`.
-- The standard values, uniforms and textures do not reach a full shader. `vertexColors` and the `mask` alpha mode change nothing. The shader reads the colors and discards pixels itself. The build stops at a texture that a full shader declares.
-
-| Location | Attribute | WGSL type |
-| --- | --- | --- |
-| 0 | Position | `vec3f` |
-| 1 | Normal | `vec3f` |
-| 2 | First texture coordinates | `vec2f` |
-| 3 | Second texture coordinates | `vec2f` |
-| 4 | Tangent | `vec4f` |
-| 5 | Color | `vec4f` |
-| 6 | Joints | `vec4u` |
-| 7 | Weights | `vec4f` |
+</details>
 
 ## WGSL in sketch code
 
@@ -137,9 +151,11 @@ The plugin puts the compiled shader where the literal was. Your code therefore r
 - A backquote ends the literal, in a WGSL comment too. Write names in WGSL comments without backquotes.
 - The plugin compiles every tagged literal in your own files, and leaves the packages in `node_modules` alone. Remove the tag from WGSL that null3D does not draw, such as WGSL for another library.
 
+The plugin's WGSL handling is in [wgsl.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/wgsl.ts).
+
 ## What the plugin compiles
 
-The plugin compiles these kinds of WGSL:
+The plugin compiles these kinds of WGSL. The compile is in [wgsl.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/wgsl.ts), and its build sets are in [material-builds.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/material-builds.ts):
 
 - WGSL without entry points that declares `fn surface`, `fn vertexOffset`, `fn lobe`, `fn coverage` or `fn unlit` is a custom material's WGSL. The plugin builds it into the standard material's shader, once for each of that shader's variants.
 - WGSL without entry points that declares `fn effect` or `fn toneCurve` is a [custom effect or tone curve](custom-passes.md#custom-effects). The plugin builds it into every variant of its template.
@@ -156,7 +172,7 @@ The plugin compiles each shader once and caches the result, so a later build com
 
 A shader can import the engine's library modules, such as `#import null3d::math`. The plugin resolves each import. [Shader library and imports](../shaders/library.md) lists the modules.
 
-Each shader builds twice. The WebGPU build is WGSL. The WebGL2 build holds one GLSL ES 3.00 program for each render pipeline, and it sets the shader def `WEBGL2`:
+Each shader builds twice. The WebGPU build is WGSL. The WebGL2 build holds one GLSL ES 3.00 program for each render pipeline, and it sets the shader def `WEBGL2`. The WebGL2 build is in [glsl.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/glsl.rs):
 
 ```wgsl
 #ifdef WEBGL2
@@ -187,6 +203,8 @@ For example, the [battle comparison's sketch](https://github.com/null3d-engine/n
 <summary>Technical details: the build files and their sizes</summary>
 
 A custom material has many builds: one for each variant of the standard material, on each GPU path. The plugin puts them in files of their own, one for each GPU path, each kind of device, and the builds that skin meshes. These are 4 files for WebGPU and 8 for WebGL2, named `material-*.js`. The files of a module hold the builds of all its custom materials, from one `.wgsl` file or from the tagged literals of one script. The text that the builds share is in each file once.
+
+Custom materials build without the half-precision builds that the standard material uses on devices with `shader-f16`. Their color math therefore runs at 32-bit precision.
 
 The material's value in your module holds only its uniforms, its textures, its vertex inputs and a function that imports a file. A device downloads another file only when it needs one: the builds that skin, for the material's first skinned mesh, or the builds without tone mapping, when bloom or depth of field turns on. In `vite build`, the files go into the assets folder with the build's other files. On the dev server, the plugin serves them from memory.
 
@@ -222,7 +240,7 @@ The engine raises these errors for a custom material:
 
 ## Hot reload
 
-On the dev server, the plugin sends a shader that you change to the running page. The page does not reload, so the sketch keeps its state, its camera and its time:
+On the dev server, the plugin sends a shader that you change to the running page, as [hot.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/hot.ts) does. The page does not reload, so the sketch keeps its state, its camera and its time:
 
 1. You save a `.wgsl` file, or a script file in which only the WGSL of tagged literals changed.
 2. The plugin compiles the new WGSL and sends it to each page of the dev server, with its builds.
@@ -243,7 +261,7 @@ The plugin compiles WGSL on worker threads, so the dev server answers the page's
 <details>
 <summary>Technical details: how the plugin compiles on worker threads</summary>
 
-It starts one thread for each core but one, at most 8, and each takes about 20 MB. It splits each custom material's variants among the threads.
+It starts one thread for each core but one, at most 8, and each takes about 20 MB. It splits each custom material's variants among the threads. The pool is in [compile-pool.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/compile-pool.ts).
 
 </details>
 
@@ -282,6 +300,8 @@ banded.set({ width: 0.3, roughness: 0.4 });
 banded.set({ widht: 0.3 }); // Type error: widht is not a uniform. Did you mean width?
 banded.set({ offset: [0, 1, 2] }); // Type error: a vec2f takes two numbers.
 ```
+
+The declarations are written in [declarations.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/declarations.ts), from the uniform packing in [uniforms.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/uniforms.rs).
 
 `set()` takes the standard values too, such as `color` and `roughness`. So a material's uniform cannot have the name of a standard value, and `materials.shader` throws [E1216](../errors/E1216.md) for one. Name a color uniform `tint` or `glow`, never `color`.
 

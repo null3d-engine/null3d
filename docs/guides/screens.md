@@ -20,8 +20,8 @@ flowchart LR
     uv --> point["a point on the canvas,<br/>for the next drawing"]
 ```
 
-The screens add-on in the repository, in the `examples/addons/screens` folder, holds the pattern.
-It is not an npm package. Copy the folder into your project and import its entry point. The [screens painted on an OffscreenCanvas](https://github.com/null3d-engine/null3d/tree/main/examples/canvas-screen) demo shows wall panels and a console, each at its own refresh rate.
+The screens add-on in the repository, in the [examples/addons/screens](https://github.com/null3d-engine/null3d/tree/main/examples/addons/screens) folder, holds the pattern.
+It is not an npm package. Copy the folder into your project and import its entry point, [index.ts](https://github.com/null3d-engine/null3d/blob/main/examples/addons/screens/index.ts). The [screens painted on an OffscreenCanvas](https://github.com/null3d-engine/null3d/tree/main/examples/canvas-screen) demo shows wall panels and a console, each at its own refresh rate.
 
 ## Make a screen
 
@@ -99,6 +99,8 @@ and a share of the texels stays dead. The pattern's size comes from the texture 
 derivatives, so the look follows the distance without a camera value. A distant panel draws as a
 smooth image.
 
+The shader is in [screen.wgsl](https://github.com/null3d-engine/null3d/blob/main/examples/addons/screens/screen.wgsl).
+
 `screen.boot()` runs a boot glitch. Rows tear sideways, a dark band rolls up the panel, and the
 picture fades in. `screen.set` changes the look and the power at any time.
 
@@ -117,7 +119,7 @@ takes no values.
 ## Clicks on a screen
 
 A pointer hit on a mesh carries its texture coordinates. `screen.pointOf(event)` turns them into a
-canvas point. `screen.texelOf(event)` gives the whole texel under the point. The [picking demo](https://github.com/null3d-engine/null3d/tree/main/examples/picking) shows an object's click handler and the point that the ray hit.
+canvas point. `screen.texelOf(event)` gives the whole texel under the point, in [map.ts](https://github.com/null3d-engine/null3d/blob/main/examples/addons/screens/map.ts). The [picking demo](https://github.com/null3d-engine/null3d/tree/main/examples/picking) shows an object's click handler and the point that the ray hit.
 
 ```ts
 screen.onClick((point) => {

@@ -5,6 +5,8 @@
 // camera turns. The fog can thin with height, and can glow toward the sun. The engine's shaders mix
 // their exposed linear color with the fog before any tone mapping and encoding.
 //
+// Technical details: what the fog costs per pixel
+//
 // Per pixel, the fog costs a square root, one `exp` and a `pow` for the sun glow. Fog that thins
 // with height adds an `exp` and a division. The fog is a branch on the frame's values, not a
 // permutation bit, so every scene shares the same shader builds.
@@ -58,10 +60,13 @@ fn fog_exponential(distance: f32, density: f32) -> f32 {
 
 /// The mean density along a ray from the camera, as a share of the density at the camera's height.
 /// Its input, the climb, is the falloff times the ray's rise, where the falloff is how fast the
-/// density falls with height. The share is (1 - exp(-climb)) / climb. Near 0 the share takes the
-/// first terms of its series: 1 - climb/2 + climb²/6. It takes the series below a climb of 0.01,
-/// where the exact form loses digits to cancellation, and limits the exponent to 40, so the share
-/// stays finite in 32-bit floats.
+/// density falls with height. The share is (1 - exp(-climb)) / climb.
+///
+/// Technical details: how the share stays finite
+///
+/// Near 0 the share takes the first terms of its series: 1 - climb/2 + climb²/6. It takes the
+/// series below a climb of 0.01, where the exact form loses digits to cancellation, and limits the
+/// exponent to 40, so the share stays finite in 32-bit floats.
 fn fog_height_ratio(climb: f32) -> f32 {
     // Local constants, which the shader builds write as numbers rather than as names.
     const EXPONENT_LIMIT = 40.0;
