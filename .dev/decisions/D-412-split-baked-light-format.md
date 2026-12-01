@@ -29,13 +29,13 @@ The two formats draw the same light, because the engine builds the same textures
 ## Decision
 
 - A light map is version 2 of the baked light format. Its metadata names `radianceFile` and `directionFile`, which are binary files relative to the metadata. Probe grids stay at version 1, with their base64 payloads in the JSON.
-- The engine reads a light map only at version 2. The reader refuses any other version with E1434, and the message names the file's version and the version that the kind takes. Probe grids stay at version 1, because the engine's own `bakeProbes` writes them and a grid is small.
+- The engine has no public release, so a version 1 light map never shipped and the reader keeps no legacy for it. The reader refuses any other version with E1434, and the message names the file's version and the version that the kind takes.
 - `textures.fromData` takes `sourceFormat: 'rgb8'` and `flipY`. An `rgb8` source expands into engine memory as it copies. The host therefore does not allocate a four-channel buffer for a large payload. `flipY` turns rows in the core, so the host does not copy or reverse them.
 - `assets.loadJson` warns in development builds above 1 MiB. Production builds leave the warning out.
 
 Rejected:
 
-- Keeping version 1 light maps as well. It would keep the base64 decode and a second reader path for a format that a bake tool can regenerate.
+- Keeping version 1 light maps as well. It would keep the base64 decode and a second reader path for a format that never shipped.
 - Expanding RGB to RGBA in the host. That loop is the stall, and it belongs to the engine when the engine documents the format.
 - Storing the direction at its own size. A material reads the radiance and the direction through one texture array and one binding, so both textures share one size, format and color space. The engine samples the direction to the radiance's size instead.
 - A nearest sample of a smaller direction. A direction is a smooth field, and bilinear blending looks better at the same cost in a start.
