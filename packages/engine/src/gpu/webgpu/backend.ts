@@ -70,6 +70,7 @@ TEXTURE_FORMATS[G.FORMAT_R32_FLOAT] = 'r32float';
 TEXTURE_FORMATS[G.FORMAT_RGBA32_UINT] = 'rgba32uint';
 TEXTURE_FORMATS[G.FORMAT_RG16_FLOAT] = 'rg16float';
 TEXTURE_FORMATS[G.FORMAT_R16_FLOAT] = 'r16float';
+TEXTURE_FORMATS[G.FORMAT_R8_UNORM] = 'r8unorm';
 
 /** The bytes that each row of texels in a buffer copy must be a multiple of. */
 const ROW_ALIGNMENT = 256;

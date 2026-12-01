@@ -114,6 +114,7 @@ pub const TARGETS: PassTargets = PassTargets {
     depth_format: format::DEPTH32_FLOAT,
     samples: 1,
     permutation: 0,
+    mask_format: format::NONE,
 };
 
 /// The tiles of a point light's shadows: one per face of a cube.

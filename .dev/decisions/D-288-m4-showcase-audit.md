@@ -138,7 +138,6 @@ The veil on high views stands: with fog off, the far sea's red falls by only 9 t
 - **`bench:allocation` fails on the milestone and this branch:** `generateMipmaps` in the WebGPU backend takes 160 to 171 bytes a frame on S1's render worker, against a budget of 4. Hard rule 1.
 - `fillHeapForTest` ships in the production core, for the tests that need it. The upload bound now serves only a forecast, and could be simplified.
 - **The bounce light's cost, for its owner:** S1 on WebGPU 3.18 to 4.36 ms of GPU time, +37.4%. S4 High on WebGPU +8 to +11%, and S4's WebGL2 GPU time +84%, about 4 ms, on that path's Medium row. With it off, S1 reads +4.4% and S4 +1.8%. D-284 gives its figures. WebGL2's noise at a character's feet differs from WebGPU's by 0.12% of pixels, so `skinning-sketch.ts` turns it off to hold the skin alone.
-- **The bounce light and glossy surfaces.** The gather leaves out the plane of a mirror view, for the first two mirrors, but a glossy floor with no mirror view still sends its colour. No buffer holds roughness. The owner ruled out a roughness mask for now, and the guide names the limit.
 - **S4 WebGL2's busiest thread,** 0.11 to 0.21 ms, on the milestone too. A profile puts about 0.085 ms in `LevelChoice::pick`, on 5,000 objects of CPU culling, which gained nearest-point distance, hiding and fades. Not bisected to one commit.
 - S4 Medium's noise, 30 to 60%, leaves its small shifts unmeasurable.
 - Compatibility mode loses MSAA for FXAA in a scene with a reflection, which is the named cost of fixing its double tone map.

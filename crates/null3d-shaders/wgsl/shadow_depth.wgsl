@@ -33,9 +33,7 @@ enable draw_index;
 // takes the light's pixels. Alpha to coverage casts at its cutoff, where its fade starts.
 #import null3d::mesh::{InstanceIn, caster_clip, find_instance, relative_position}
 #import null3d::vertex::{mesh_position}
-#ifdef CUTOUT
 #import null3d::mesh::{material_of}
-#endif
 #ifdef MAP
 #import null3d::mesh::{map_layer, map_ready}
 #import null3d::vertex::{mesh_second_uv, mesh_uv}
@@ -194,3 +192,54 @@ fn fs(in: VertexOut) {
 fn fs() {
 }
 #endif
+
+/// The vertex position and the material that the fragment stage reads, for the depth prepass's
+/// surface term: the share of a surface's screen color that is diffuse light, one byte per pixel.
+struct MaskOut {
+    @invariant @builtin(position) clip: vec4f,
+    @location(0) @interpolate(flat, either) material: u32,
+}
+
+/// Places a vertex as the depth template does and carries its material to the fragment stage.
+@vertex
+fn vs_mask(v: VertexIn, i: InstanceIn) -> MaskOut {
+    let found = find_instance(i);
+#ifdef MORPH
+    var source = Morphed(mesh_position(v.position), v.normal, vec3f(0.0), vec4f(1.0));
+#ifdef VERTEX_COLOR
+    source.color = v.vertex_color;
+#endif
+    let rest = morph_vertex(found, v.morph, source);
+    let rest_position = rest.position;
+    let rest_normal = rest.normal;
+#else
+    let rest_position = mesh_position(v.position);
+    let rest_normal = v.normal;
+#endif
+#ifdef SKIN
+    let skin = skin_of(found, v.joints, v.weights);
+    let position = skinned_point(skin, rest_position);
+    let normal = skinned_direction(skin, rest_normal);
+#else
+    let position = rest_position;
+    let normal = rest_normal;
+#endif
+    let relative = relative_position(found, position);
+    var clip = caster_clip(found, relative, normal);
+#ifndef PREPASS
+    clip.z = min(clip.z, clip.w);
+#endif
+    var out: MaskOut;
+    out.clip = clip;
+    out.material = found.material;
+    return out;
+}
+
+/// Writes the surface's diffuse share, which the bounce light's gather weights each sampled surface
+/// by: a metal sends all of its screen color as specular light, so it sends no diffuse light. The
+/// gather makes the share Fresnel-aware from the sample's own normal and view direction.
+@fragment
+fn fs_mask(in: MaskOut) -> @location(0) vec4f {
+    let m = material_of(in.material);
+    return vec4f(1.0 - clamp(m.surface.x, 0.0, 1.0));
+}

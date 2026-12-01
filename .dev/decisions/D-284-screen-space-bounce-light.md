@@ -39,6 +39,14 @@ An add-on pass could only tint the final color. Only the core can feed what surf
   its share, as the light probe grid does ([D-146](D-146-light-probe-grid.md)). The environment
   keeps the light of the directions whose rays left the screen. The two do not count the same
   light twice.
+- The gather takes only the light that a surface sends every way. A surface's screen color also
+  holds its specular light, such as the sky that a metal reflects, which the gather must not bounce
+  as diffuse. The depth prepass therefore writes each lit surface's diffuse share into a one-byte
+  `R8` target at the render size, in the same draw that writes its depth, so the share matches the
+  depth copy the gather reads. The share is `1 - metalness` from the material's row; the gather
+  weights it by the sample's Fresnel. A metal sends none of its screen color as diffuse; a glossy
+  floor's reflection reaches the scene only as specular light. A pair that no prepass draw covers,
+  and a custom template whose prepass build cannot name a metalness, count as diffuse.
 - It is off on the 8-bit path. The copy there holds the display's color, which is no radiance to
   bounce.
 - It makes no GPU object while it is off, and its shaders load on first use with ambient
@@ -118,6 +126,13 @@ The figures are in "Figures", from the cost page and the image test.
    illumination ([D-179](D-179-technique-rulings.md) ruling 12). Its bake already holds one bounce,
    and the grid replaces the environment's diffuse light. This rule keeps the two from counting the
    same light twice.
+8. **The gather reads a surface term from the depth prepass.** The prepass writes each opaque
+   surface's diffuse share, `1 - metalness` from the material's row, into an `R8` target at the
+   render size, in the same draw that writes its depth. The gather multiplies each sample by that
+   share and by the sample's Fresnel, so a metal or glossy surface's specular color is not bounced
+   as diffuse light. The mask is not the opaque pass's color, which is a frame behind the depth that
+   the gather tests the sample against. A metal-rough map's own metalness is not read in the
+   prepass, only the material's factor.
 
 ## Figures
 

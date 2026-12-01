@@ -546,6 +546,10 @@ const PARTICLE_DEPTH: &str = "particleDepth";
 /// prepass's render pass the formats that its pipelines draw into, so each render pass ends without
 /// storing it, and it can share a texture with the scene color, whose life starts after it.
 const PREPASS_COLOR: &str = "prepassColor";
+/// The depth prepass's surface term for the camera: the diffuse share of the surface at each lit
+/// pixel, which the depth prepass writes beside its depth and the bounce light's gather reads. Each
+/// other view writes its own, named after the view.
+const SURFACE_MASK: &str = "surfaceMask";
 
 /// How the depth prepass starts the stand-in color that it draws into and never writes, while a
 /// screen step splits it from the opaque pass. A framebuffer that holds such a color and invalidates
@@ -1987,18 +1991,38 @@ impl FrameGraph {
             depth_format: DEPTH_FORMAT,
             samples: self.samples,
             permutation: 0,
+            mask_format: format::NONE,
         }
     }
 
     /// What the scene's render pipelines and bundles draw into: the scene color's format, the depth
-    /// format and the sample count, with the permutation bits that the scene color sets.
+    /// format and the sample count, with the permutation bits that the scene color sets. While the
+    /// bounce light draws, the depth prepass also writes the surface term into an `R8` target, so
+    /// `mask_format` names it.
     pub(crate) fn scene_targets(&self) -> PassTargets {
         PassTargets {
             color_format: self.scene_color.format(),
             depth_format: DEPTH_FORMAT,
             samples: self.samples,
             permutation: self.scene_color.permutation(),
+            mask_format: self.surface_mask(),
         }
+    }
+
+    /// The format of the depth prepass's surface term, which the bounce light's gather reads, or
+    /// [`format::NONE`] while no prepass writes one. It draws wherever the bounce light draws, so
+    /// the mask matches the depth copy that the gather reads.
+    pub(crate) fn surface_mask(&self) -> u32 {
+        if self.bounce.is_some() {
+            format::R8_UNORM
+        } else {
+            format::NONE
+        }
+    }
+
+    /// True while the depth prepass writes the bounce light's surface term.
+    pub(crate) fn draws_surface_mask(&self) -> bool {
+        self.surface_mask() != format::NONE
     }
 
     /// What the decal pass's pipelines draw into: the scene color alone, as the scene's pipelines
@@ -2014,6 +2038,7 @@ impl FrameGraph {
         PassTargets {
             depth_format: format::NONE,
             permutation: scene.permutation | multisampled,
+            mask_format: format::NONE,
             ..scene
         }
     }
@@ -2675,6 +2700,7 @@ impl FrameGraph {
             depth_format: DEPTH_FORMAT,
             samples: 1,
             permutation: 0,
+            mask_format: format::NONE,
         }
     }
 
@@ -3034,6 +3060,7 @@ impl FrameGraph {
             depth_format: DEPTH_FORMAT,
             samples: self.samples,
             permutation: 0,
+            mask_format: format::NONE,
         }
     }
 
@@ -3588,26 +3615,40 @@ impl FrameGraph {
                     prepass = prepass.reads(SKINNED);
                 }
                 let screen = if camera { self.screen_target() } else { None };
-                if screen.is_some() {
-                    // The screen's steps give the prepass a render pass of its own, and none of
-                    // them reads this color: it gives the pass the formats that its pipelines draw
-                    // into, and the pass ends without storing it. WebGPU clears it, which is cheap
-                    // there.
-                    prepass = if self.gpu_culling {
-                        prepass.creates(PREPASS_COLOR, color)
-                    } else {
-                        match self.prepass_color {
-                            PrepassColor::Load => prepass.creates_overwriting(PREPASS_COLOR, color),
-                            PrepassColor::Clear => prepass.creates(PREPASS_COLOR, color),
-                            PrepassColor::None => prepass,
-                        }
-                    };
-                }
-                // A view that shares the canvas draws after the screen's steps, which split its prepass
-                // from its opaque pass too. WebGPU's prepass pipelines name a color, so it takes a
-                // stand-in color of its own.
-                if !camera && canvas && self.gpu_culling && self.screen_target().is_some() {
-                    prepass = prepass.creates(format!("{}Color", names.prepass), color);
+                if self.draws_surface_mask() {
+                    // The prepass writes the bounce light's surface term into this view's target:
+                    // one byte of the surface's diffuse share at each lit pixel, so the gather's
+                    // sampled surface matches the depth copy it reads. Each view writes its own,
+                    // and its pipelines name this format; the camera's resolves at the scene's
+                    // samples for the gather to read.
+                    prepass = prepass.creates(
+                        names.mask.clone(),
+                        Target::color(self.surface_mask()).samples(self.samples),
+                    );
+                } else {
+                    if screen.is_some() {
+                        // The screen's steps give the prepass a render pass of its own, and none of
+                        // them reads this color: it gives the pass the formats that its pipelines
+                        // draw into, and the pass ends without storing it. WebGPU clears it, which
+                        // is cheap there.
+                        prepass = if self.gpu_culling {
+                            prepass.creates(PREPASS_COLOR, color)
+                        } else {
+                            match self.prepass_color {
+                                PrepassColor::Load => {
+                                    prepass.creates_overwriting(PREPASS_COLOR, color)
+                                }
+                                PrepassColor::Clear => prepass.creates(PREPASS_COLOR, color),
+                                PrepassColor::None => prepass,
+                            }
+                        };
+                    }
+                    // A view that shares the canvas draws after the screen's steps, which split its
+                    // prepass from its opaque pass too. WebGPU's prepass pipelines name a color, so
+                    // it takes a stand-in color of its own.
+                    if !camera && canvas && self.gpu_culling && self.screen_target().is_some() {
+                        prepass = prepass.creates(format!("{}Color", names.prepass), color);
+                    }
                 }
                 prepass = reads_targets(prepass, views, &named, index);
                 let prepass = if canvas {
@@ -4472,6 +4513,7 @@ impl FrameGraph {
                 .size(ao::SIZE)
                 .reads(AO_TARGETS[0])
                 .reads(AO_TARGETS[1])
+                .reads(SURFACE_MASK)
                 .reads_so_far(TRANSMISSION_COLOR)
                 .creates(BOUNCE_RAW, Target::color(bounce::FORMAT).array());
             self.add(trace, Role::Bounce(0));
@@ -6311,9 +6353,10 @@ impl FrameGraph {
         };
         let depth = id(AO_TARGETS[0]);
         let normals = id(AO_TARGETS[1]);
+        let mask = id(SURFACE_MASK);
         let copy = id(TRANSMISSION_COLOR);
         let raw = id(BOUNCE_RAW);
-        let sources = [[depth, normals, copy], [depth, normals, raw]];
+        let sources = [[depth, normals, mask, copy], [depth, normals, mask, raw]];
         let corner = ao::corner(self.canvas, self.scale, self.screen_scale());
         let (canvas, scale, made) = (self.canvas, self.scale, self.textures_made);
         self.bounce_steps()
@@ -6757,6 +6800,15 @@ impl FrameGraph {
                     });
                     let clear = if masks {
                         [0.0; 4]
+                    } else if self.draws_surface_mask()
+                        && passes
+                            .iter()
+                            .any(|&pass| matches!(self.roles[pass.index()], Role::Prepass(_)))
+                    {
+                        // The depth prepass's color is the bounce light's surface term: a pixel
+                        // that no opaque surface covered is diffuse, so the gather that reads it
+                        // falls back to the surface it cannot name.
+                        [1.0; 4]
                     } else {
                         clear(self.view_of(passes))
                     };
@@ -7326,6 +7378,9 @@ struct ViewPassNames {
     copy: Cow<'static, str>,
     /// The targets of other views that the view reads.
     reads: Vec<Cow<'static, str>>,
+    /// The depth prepass's surface term: the bounce light's diffuse share at each pixel, which the
+    /// camera's gather reads. Each view writes its own.
+    mask: Cow<'static, str>,
 }
 
 impl ViewPassNames {
@@ -7343,6 +7398,7 @@ impl ViewPassNames {
                 image: SCENE_COLOR.into(),
                 copy: "Copy".into(),
                 reads,
+                mask: SURFACE_MASK.into(),
             };
         }
         if view.is_removed() || names.pass.is_empty() {
@@ -7357,6 +7413,7 @@ impl ViewPassNames {
                 image: numbered("image", index),
                 copy: numbered("Copy", index),
                 reads,
+                mask: numbered("surfaceMask", index),
             };
         }
         let pass = names.pass.as_str();
@@ -7376,6 +7433,7 @@ impl ViewPassNames {
             copy: joined(pass, "Copy"),
             color,
             reads,
+            mask: joined(pass, "SurfaceMask"),
         }
     }
 }
@@ -11892,6 +11950,7 @@ mod tests {
                     depth_format: DEPTH_FORMAT,
                     samples: 1,
                     permutation: scene.permutation,
+                    mask_format: format::NONE,
                 },
                 "the layer's surfaces keep the scene's shader builds"
             );

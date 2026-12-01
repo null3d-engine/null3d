@@ -97,13 +97,15 @@ impl DepthBias {
 
 /// What a pass draws into, which every pipeline in the pass shares: the formats and the sample
 /// count of its targets, and the permutation bits that the pass sets, such as the draw index where
-/// WebGL2 draws with multi-draw.
+/// WebGL2 draws with multi-draw. `mask_format` is the format of the depth prepass's surface term,
+/// the bounce light's diffuse share, or [`format::NONE`] while no prepass writes one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PassTargets {
     pub color_format: u32,
     pub depth_format: u32,
     pub samples: u32,
     pub permutation: u32,
+    pub mask_format: u32,
 }
 
 impl PassTargets {
@@ -132,6 +134,7 @@ impl PassTargets {
         PassTargets {
             color_format: format::NONE,
             samples: 1,
+            mask_format: format::NONE,
             ..self.depth_only()
         }
     }
@@ -599,6 +602,9 @@ impl PipelineCache {
         prepass: Prepass,
         masked: bool,
     ) -> (u32, u32) {
+        // While the depth prepass writes the bounce light's surface term, its pipeline draws into
+        // the mask's format and keeps its color: the fragment writes the surface's diffuse share.
+        let mask = targets.mask_format != format::NONE;
         if masked && prepass == Prepass::DepthTemplate && key.mask_prepass_fits() {
             let shading = key.in_pass(targets);
             let shading = PipelineKey {
@@ -607,9 +613,17 @@ impl PipelineCache {
             };
             let faces = state_flags::CULL_NONE | state_flags::CULL_FRONT;
             let depth = PipelineKey {
-                color_format: shading.color_format,
+                color_format: if mask {
+                    targets.mask_format
+                } else {
+                    shading.color_format
+                },
                 permutation: shading.permutation | permutation::PREPASS,
-                state: (key.state & faces) | state_flags::NO_COLOR_WRITE,
+                state: if mask {
+                    key.state & faces
+                } else {
+                    (key.state & faces) | state_flags::NO_COLOR_WRITE
+                },
                 ..shading
             };
             return (self.id(shading), self.id(depth));
@@ -619,12 +633,17 @@ impl PipelineCache {
             _ => return (self.id(key.in_pass(targets)), 0),
         };
         let shading = key.after_prepass().in_pass(targets);
+        // The depth template's own mask build draws the surface term, or the shading template's
+        // where the pair places its own vertices.
         let depth = if prepass == Prepass::OwnVertexShader || key.places_own_vertices() {
             // The WebGL2 prepass draws with the shading build's own shader, whose fragment stage
-            // writes nothing. Its pipeline therefore names no color target: a screen step may split
-            // the prepass from the opaque pass into a framebuffer of depth alone, and the pipeline
-            // fits either pass (D-269).
-            let color_format = if prepass == Prepass::OwnVertexShader {
+            // writes nothing, or the surface term's share. Its pipeline therefore names a color
+            // only where the prepass writes the surface term; otherwise a screen step may split the
+            // prepass from the opaque pass into a framebuffer of depth alone, and the pipeline fits
+            // either pass (D-269).
+            let color_format = if mask {
+                targets.mask_format
+            } else if prepass == Prepass::OwnVertexShader {
                 format::NONE
             } else {
                 shading.color_format
@@ -632,11 +651,23 @@ impl PipelineCache {
             PipelineKey {
                 color_format,
                 permutation: shading.permutation | permutation::PREPASS,
-                state: depth.state,
+                state: if mask {
+                    depth.state & !state_flags::NO_COLOR_WRITE
+                } else {
+                    depth.state
+                },
                 ..shading
             }
         } else {
-            depth.in_pass(targets.depth_only())
+            let mut depth = depth.in_pass(targets.depth_only());
+            if mask {
+                depth = PipelineKey {
+                    color_format: targets.mask_format,
+                    state: depth.state & !state_flags::NO_COLOR_WRITE,
+                    ..depth
+                };
+            }
+            depth
         };
         (self.id(shading), self.id(depth))
     }
@@ -695,6 +726,7 @@ mod tests {
         depth_format: format::DEPTH32_FLOAT,
         samples: 4,
         permutation: permutation::DRAW_INDEX,
+        mask_format: format::NONE,
     };
 
     fn lit(vertex_format: u32) -> DrawKey {
@@ -1326,6 +1358,32 @@ mod tests {
             depth.state & state_flags::NO_COLOR_WRITE,
             state_flags::NO_COLOR_WRITE
         );
+    }
+
+    #[test]
+    fn the_surface_mask_makes_the_prepass_write_the_mask() {
+        let targets = PassTargets {
+            mask_format: format::R8_UNORM,
+            ..TARGETS
+        };
+        let mut cache = PipelineCache::default();
+        // The depth template's prepass writes the surface term into the r8 target, so it keeps its
+        // color instead of writing none.
+        let (_, depth) = cache.opaque(lit(0), targets, Prepass::DepthTemplate);
+        let depth = cache.keys()[depth as usize - 1];
+        assert_eq!(depth.color_format, format::R8_UNORM);
+        assert_eq!(depth.state & state_flags::NO_COLOR_WRITE, 0);
+        // The shading template's own prepass build writes it too, where the pair places its own
+        // vertices.
+        let mut cache = PipelineCache::default();
+        let (_, own) = cache.opaque(lit(0), targets, Prepass::OwnVertexShader);
+        let own = cache.keys()[own as usize - 1];
+        assert_eq!(own.color_format, format::R8_UNORM);
+        assert_eq!(own.state & state_flags::NO_COLOR_WRITE, 0);
+        // The occluders' pass of occlusion culling still draws depth alone.
+        let (occluders, _) = cache.occluder(lit(0), targets);
+        let occluders = cache.keys()[occluders as usize - 1];
+        assert_eq!(occluders.color_format, format::NONE);
     }
 
     #[test]

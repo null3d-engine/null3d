@@ -2914,6 +2914,7 @@ mod tests {
             depth_format: format::DEPTH32_FLOAT,
             samples: 4,
             permutation: 0,
+            mask_format: format::NONE,
         };
         layout
             .rebuild(
@@ -3008,6 +3009,7 @@ mod tests {
             depth_format: format::DEPTH32_FLOAT,
             samples: 4,
             permutation: 0,
+            mask_format: format::NONE,
         };
         layout
             .rebuild(
@@ -3070,6 +3072,7 @@ mod tests {
             depth_format: format::DEPTH32_FLOAT,
             samples: 4,
             permutation: 0,
+            mask_format: format::NONE,
         };
         layout
             .rebuild(
@@ -3129,6 +3132,7 @@ mod tests {
             depth_format: format::DEPTH32_FLOAT,
             samples: 4,
             permutation: 0,
+            mask_format: format::NONE,
         };
         layout
             .rebuild(
@@ -3225,6 +3229,7 @@ mod tests {
             depth_format: format::DEPTH32_FLOAT,
             samples: 4,
             permutation: 0,
+            mask_format: format::NONE,
         };
         layout
             .rebuild(
@@ -3305,6 +3310,7 @@ mod tests {
                 depth_format: format::DEPTH32_FLOAT,
                 samples: 4,
                 permutation: 0,
+                mask_format: format::NONE,
             };
             layout
                 .rebuild(
@@ -3397,6 +3403,7 @@ mod tests {
             depth_format: format::DEPTH32_FLOAT,
             samples: 4,
             permutation: 0,
+            mask_format: format::NONE,
         };
         layout
             .rebuild(
@@ -3483,6 +3490,7 @@ mod tests {
             depth_format: format::DEPTH32_FLOAT,
             samples: 4,
             permutation: 0,
+            mask_format: format::NONE,
         };
         layout
             .rebuild(
@@ -3550,6 +3558,7 @@ mod tests {
                 depth_format: format::DEPTH32_FLOAT,
                 samples: 4,
                 permutation: 0,
+                mask_format: format::NONE,
             };
             layout
                 .rebuild(
@@ -3681,6 +3690,7 @@ mod tests {
             depth_format: format::DEPTH32_FLOAT,
             samples: 4,
             permutation: 0,
+            mask_format: format::NONE,
         };
         let mut layout = Layout::default();
         layout
@@ -3832,6 +3842,7 @@ mod tests {
             depth_format: format::DEPTH32_FLOAT,
             samples: 4,
             permutation: 0,
+            mask_format: format::NONE,
         };
         layout
             .rebuild(

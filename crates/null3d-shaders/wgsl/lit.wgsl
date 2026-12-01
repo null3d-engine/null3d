@@ -3116,9 +3116,11 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     // return it finds, and refuses a program whose paths each declare it.
 #ifdef SAMPLE_MASK
     // Every sample of the fragment, which the opaque pass covers alike where the mask keeps it whole.
-    return MaskedFragment(vec4f(0.0, 0.0, 0.0, 1.0), 0xfu);
+    return MaskedFragment(vec4f(1.0, 1.0, 1.0, 1.0), 0xfu);
 #else
-    return vec4f(0.0, 0.0, 0.0, 1.0);
+    // The surface term's diffuse share, where the prepass writes it: a custom material's metalness
+    // is not the engine's to read, so its surface counts as diffuse.
+    return vec4f(1.0, 1.0, 1.0, 1.0);
 #endif
 #else
 #ifdef CUSTOM_UNLIT
@@ -3307,3 +3309,14 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
 }
 #endif
 #endif
+
+/// Writes the surface's diffuse share, which the bounce light's gather weights each sampled surface
+/// by: a metal sends all of its screen color as specular light, so it sends no diffuse light. The
+/// depth prepass draws this build where the bounce light reads the depth, so the share matches the
+/// surface at the sample. The gather makes the share Fresnel-aware from the sample's own normal and
+/// view direction.
+@fragment
+fn fs_mask(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+    let m = material_of(in.material);
+    return vec4f(1.0 - clamp(m.surface.x, 0.0, 1.0));
+}
