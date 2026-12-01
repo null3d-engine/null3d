@@ -372,7 +372,9 @@ These times come from Chrome. The phones loaded a page with no shader cache. On 
 
 ## Reflection probes
 
-An environment map holds light from infinitely far away. In a room, a polished floor then reflects the sky, not the walls. A reflection probe holds the light around one point of the scene, and lights the surfaces inside its box in place of the environment. The [`probes.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/probes.ts) module holds the probe's settings, and [`probes.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/probes.rs) captures and filters it. The [reflection probes demo](https://github.com/null3d-engine/null3d/tree/main/examples/reflection-probes) puts a probe in each of two rooms, and B toggles box projection:
+An environment map holds light from infinitely far away. In a room, a polished floor then reflects the sky, not the walls. A reflection probe holds the light around one point of the scene, and lights the surfaces inside its box in place of the environment.
+
+The [`probes.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/probes.ts) module holds the probe's settings, and [`probes.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/probes.rs) captures and filters it. The [reflection probes demo](https://github.com/null3d-engine/null3d/tree/main/examples/reflection-probes) puts a probe in each of two rooms, and B toggles box projection:
 
 ![A warm room and a cool room over one polished floor, each reflected in place.](../images/concepts/lighting/reflection-probes.webp)
 
@@ -602,7 +604,9 @@ Give the sheets the fog's color, and change it with `material.set({ air })` when
 
 ### The physical sky
 
-The physical sky models the earth's air: a layer 100 km deep over a planet of the earth's size. Its molecules scatter blue light more than red (Rayleigh scattering), its haze scatters every color and mostly forward (Mie scattering), and its ozone absorbs some orange. The engine follows Hillaire's method of 2020, which Unreal Engine and Bevy use. The [`physical_sky.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/physical_sky.rs) module holds the tables, [`atmosphere.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/atmosphere.wgsl) scatters the air's light, and [`sky_physical.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/sky_physical.wgsl) draws the sky. Three small tables hold what each pixel would otherwise work out along its ray:
+The physical sky models the earth's air: a layer 100 km deep over a planet of the earth's size. Its molecules scatter blue light more than red (Rayleigh scattering). Its haze scatters every color and mostly forward (Mie scattering), and its ozone absorbs some orange.
+
+The engine follows Hillaire's method of 2020, which Unreal Engine and Bevy use. The [`physical_sky.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/physical_sky.rs) module holds the tables, [`atmosphere.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/atmosphere.wgsl) scatters the air's light, and [`sky_physical.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/sky_physical.wgsl) draws the sky. Three small tables hold what each pixel would otherwise work out along its ray:
 
 ![A valley at sunset under the physical sky, with rose clouds and ridges fading into the evening air.](../images/concepts/lighting/atmosphere.webp)
 
