@@ -86,7 +86,7 @@ export class Cubemap {
  * The settings of the analytic sky, the Preetham daylight model with a sun disc and drifting
  * clouds. A call that leaves a setting out takes its default.
  *
- * @category api/scene
+ * @category api/environment
  */
 export interface SkyOptions {
 	/**
@@ -136,7 +136,7 @@ export interface SkyOptions {
 /**
  * The analytic sky as a background: `scene.setBackground({ sky: { sunPosition } })`.
  *
- * @category api/scene
+ * @category api/environment
  */
 export interface SkyBackground {
 	/** The sky's settings. */
@@ -148,7 +148,7 @@ export interface SkyBackground {
  * lit by the sun and the moon. The same air hazes distant objects (aerial perspective). A call
  * that leaves a setting out takes its default.
  *
- * @category api/scene
+ * @category api/environment
  */
 export interface AtmosphereOptions {
 	/**
@@ -212,7 +212,7 @@ export interface AtmosphereOptions {
 /**
  * The physical sky as a background: `scene.setBackground({ atmosphere: { sunPosition } })`.
  *
- * @category api/scene
+ * @category api/environment
  */
 export interface AtmosphereBackground {
 	/** The physical sky's settings. */
@@ -223,7 +223,7 @@ export interface AtmosphereBackground {
  * The options of `scene.setBackground` for a texture, an environment, a cube map or the sky. A
  * call that leaves an option out takes its default.
  *
- * @category api/scene
+ * @category api/environment
  */
 export interface BackgroundOptions {
 	/** The factor of the background's light, 0 or more. The default is 1. */
@@ -324,7 +324,7 @@ const ATMOSPHERE_RANGES: Readonly<Record<AtmosphereNumber, readonly [number, num
  * What `scene.setBackground` draws behind every object in place of a plain color: a texture, an
  * environment, a cube map, the analytic sky or the physical sky.
  *
- * @category api/scene
+ * @category api/environment
  */
 export type BackgroundSource =
 	| Texture
@@ -338,7 +338,7 @@ export type BackgroundSource =
  * opacity, the share of the sun that it hides, and how often the sky's environment map captures it.
  * A value that a later call leaves out keeps its own.
  *
- * @category api/scene
+ * @category api/environment
  */
 export interface SkyLayerValues {
 	/** How much of the layer's color draws, from 0 for none to 1 for all of it. The default is 1. */
@@ -363,7 +363,7 @@ export interface SkyLayerValues {
  * Options of `scene.setSkyLayer`: the layer's WGSL, compiled by the null3D Vite plugin, and its
  * first values.
  *
- * @category api/scene
+ * @category api/environment
  */
 export interface SkyLayerOptions extends SkyLayerValues {
 	/**
@@ -379,7 +379,7 @@ export interface SkyLayerOptions extends SkyLayerValues {
  * A sky layer that `scene.setSkyLayer` installed over the background. `set` changes its values,
  * and `scene.clearSkyLayer` removes it.
  *
- * @category api/scene
+ * @category api/environment
  */
 export interface SkyLayer {
 	/** Changes the layer's opacity, the share of the sun that it hides, or both. */

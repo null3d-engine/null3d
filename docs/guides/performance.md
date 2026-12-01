@@ -454,7 +454,7 @@ So in a large world, keep the objects that never move static, under static paren
 
 ## Point and spot lights
 
-The engine lights each pixel with the point and spot lights of its cluster only, as [Lighting and environment](../concepts/lighting.md#clustered-forward-shading) explains ([light_grid.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/light_grid.rs)). So a light costs GPU time only in the clusters that its range reaches:
+The engine lights each pixel with the point and spot lights of its cluster only, as [Lighting](../concepts/lighting.md#clustered-forward-shading) explains ([light_grid.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/light_grid.rs)). So a light costs GPU time only in the clusters that its range reaches:
 
 - A pixel's cost grows with the lights whose ranges reach its cluster. Give each light the shortest range that keeps its look, because a longer range reaches more clusters.
 - A light near the camera covers much of the screen, and its range reaches many clusters. Many large lights near the camera cost the most.

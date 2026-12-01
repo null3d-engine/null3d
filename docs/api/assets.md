@@ -272,7 +272,7 @@ The environments are in [environment.ts](https://github.com/null3d-engine/null3d
 
 Prefer the tool's KTX2 file for maps that ship with a game; use an HDR file for maps that change, such as user uploads. The [environment light demo](https://github.com/null3d-engine/null3d/tree/main/examples/environment) shows an HDR file's light, an EXR file's light and the built-in room.
 
-`builtinEnvironment('room')` makes a white room with six boxes, six glowing panels and one point light. It gives soft, neutral light. `skyEnvironment()` makes the light of the sky that [`scene.setBackground({ sky })`](scene.md#environments-cube-maps-and-the-sky) draws. The GPU draws each of them and filters it, so no file downloads. Give any of them to [`scene.setEnvironment`](scene.md#the-environment).
+`builtinEnvironment('room')` makes a white room with six boxes, six glowing panels and one point light. It gives soft, neutral light. `skyEnvironment()` makes the light of the sky that [`scene.setBackground({ sky })`](environment.md#environments-cube-maps-and-the-sky) draws. The GPU draws each of them and filters it, so no file downloads. Give any of them to [`scene.setEnvironment`](environment.md#the-environment).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -310,15 +310,15 @@ The OpenEXR reader reads single-part files of scanlines with R, G and B channels
 
 The room's map takes about 20 ms of GPU time on a MacBook Pro, and 50 to 110 ms on recent phones. The sky's map takes about 10 ms on a MacBook Pro. The sky refreshes in 20 stages, each about 1 ms of GPU time on a MacBook Pro; a sun that turns less than half a degree leaves the map as it is, and so does a color value that drifts by less than 2%.
 
-After Brotli, Venice Sunset's 2K Radiance file takes 3.8 MB and its map 1.4 MB. A 1K OpenEXR file and its map take about 1.3 MB each. [Lighting and environment](../concepts/lighting.md#sky-and-backgrounds) gives the detail.
+After Brotli, Venice Sunset's 2K Radiance file takes 3.8 MB and its map 1.4 MB. A 1K OpenEXR file and its map take about 1.3 MB each. [Sky, fog and environment light](../concepts/environment.md#sky-and-backgrounds) gives the detail.
 
 </details>
 
-[Lighting and environment](../concepts/lighting.md#environment-maps) says how an environment lights the scene.
+[Sky, fog and environment light](../concepts/environment.md#environment-maps) says how an environment lights the scene.
 
 ## Cube maps
 
-`loadCubemap` loads six images into a cube map. Give their addresses in this order: the faces toward +X, -X, +Y, -Y, +Z and -Z. The engine reads the faces as seen from inside the cube, mirrored across x, so a common six-image sky box shows the right way round. Each face is square, every face has the same size, and a face takes at most 2,048 pixels a side. Give the cube map to [`scene.setBackground`](scene.md#environments-cube-maps-and-the-sky).
+`loadCubemap` loads six images into a cube map. Give their addresses in this order: the faces toward +X, -X, +Y, -Y, +Z and -Z. The engine reads the faces as seen from inside the cube, mirrored across x, so a common six-image sky box shows the right way round. Each face is square, every face has the same size, and a face takes at most 2,048 pixels a side. Give the cube map to [`scene.setBackground`](environment.md#environments-cube-maps-and-the-sky).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -338,7 +338,7 @@ export default defineSketch(async ({ scene, assets }) => {
 
 ## Baked light
 
-`loadLightProbeGrid` reads a probe grid that a tool outside the engine baked. It gives the texture and the three placement values that [`scene.setLightProbeGrid`](scene.md#the-light-probe-grid) takes. `loadLightMap` reads a light map: a small metadata file that names a binary radiance file and, for a direction, a binary direction file beside it. It gives a texture for a material's `lightMap`, and the light's direction at each texel. `lightProbeGridFile` writes the file of a grid that `bakeProbes` made. The engine's own bake and a bake elsewhere therefore give one format. The reader is in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts).
+`loadLightProbeGrid` reads a probe grid that a tool outside the engine baked. It gives the texture and the three placement values that [`scene.setLightProbeGrid`](environment.md#the-light-probe-grid) takes. `loadLightMap` reads a light map: a small metadata file that names a binary radiance file and, for a direction, a binary direction file beside it. It gives a texture for a material's `lightMap`, and the light's direction at each texel. `lightProbeGridFile` writes the file of a grid that `bakeProbes` made. The engine's own bake and a bake elsewhere therefore give one format. The reader is in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts).
 
 The parts of a light map download together through `assets`, so each one counts in `onProgress`. [Baked light data](../guides/baked-light-data.md) gives a complete file of each kind and the members.
 

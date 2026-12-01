@@ -20,7 +20,7 @@ none of the aurora, where does it lose it?
 A surface must show what the map holds: a mirror plane under a map of the sky reads that map's own
 color, whatever sky the map was made from. A sky layer is a scene color, so the pass that draws it
 applies the scene's exposure and the background's intensity, as the sky around it does
-(`docs/api/scene.md`, the `SkyLayer.color` row). The fix needs a test that fails before it and passes
+(`docs/api/environment.md`, the `SkyLayer.color` row). The fix needs a test that fails before it and passes
 after it, on WebGPU, compatibility mode and WebGL2.
 
 ## Data

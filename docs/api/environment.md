@@ -1,0 +1,541 @@
+---
+id: api/environment
+title: Sky, environment and fog
+summary: "The background and sky; the environment map; reflection probes; the light probe grid; fog and volumetric fog; time of day."
+---
+
+# Sky, environment and fog
+
+The environment is the light that reaches the scene from every direction, and the background is what the camera shows behind the objects. Fog hazes both with distance, the reflection probes and the light probe grid vary the light by place, and `timeOfDay` works out a day's settings together. The calls live on the scene, in the [scene module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts).
+
+## The background
+
+`setBackground` takes a color. The default background is black, or the page behind a transparent canvas. Exposure and tone mapping change the background as they change the objects: [Color management](../concepts/color-management.md#the-background).
+
+`setBackground` also takes a [texture](textures.md). The texture fills the camera's view behind every object. It stretches to the shape of the view. A texture that loads with the default `flipY` stands upright.
+
+<details>
+<summary>Technical details: how a background texture draws</summary>
+
+The engine samples it with the texture's own filter and ignores its alpha. The texture draws behind every object, in the pixels that no object covers.
+
+</details>
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets }) => {
+  scene.setBackground('#20242a'); // shows until the picture is on the GPU
+  scene.setBackground(await assets.loadTexture('/tex/sky.jpg'));
+  return {};
+});
+```
+
+The color set before a texture shows until the texture's texels are on the GPU, and again if you destroy the texture. A later color takes the place of the texture. The [background module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/background.ts) draws both.
+
+### Environments, cube maps and the sky
+
+`setBackground` also takes four backgrounds that surround the scene:
+
+- An environment from [`assets.loadEnvironment` or `assets.builtinEnvironment`](assets.md#environments). It can blur.
+- A cube map of six images from [`assets.loadCubemap`](assets.md#cube-maps), a sky box.
+- The analytic sky: `{ sky: { sunPosition } }`, the Preetham daylight model with a sun disc and drifting clouds.
+- The physical sky: `{ atmosphere: { sunPosition } }`, the earth's air lit by the sun and the moon. The same air hazes distant objects ([The physical sky](#the-physical-sky)).
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets }) => {
+  const sunset = await assets.loadEnvironment('/env/sunset.ktx2');
+  scene.setEnvironment(sunset);
+  // The same light behind the objects, blurred, dimmed and turned a quarter turn.
+  scene.setBackground(sunset, { blur: 0.3, intensity: 0.7, rotation: [0, Math.PI / 2, 0] });
+  return {};
+});
+```
+
+| Option | Takes | Default | What it sets |
+| --- | --- | --- | --- |
+| `intensity` | Every background but a color | 1 | The factor of the background's light, 0 or more |
+| `blur` | Environments | 0 | How much the background blurs, from 0 (sharp) to 1 |
+| `rotation` | Environments and cube maps | `[0, 0, 0]` | The background's turn, as Euler angles in radians in the order X, Y, Z |
+
+An environment's map holds its light blurred for each roughness. So the background reads the level of the blur's roughness. A blurred background costs no more than a sharp one. The background and `setEnvironment` are separate: a scene can show one environment and take its light from another.
+
+A cube map shows its six images without blur, and it does not light the scene.
+
+The analytic sky takes these settings:
+
+| Setting | Default | What it sets |
+| --- | --- | --- |
+| `sunPosition` | `[0, 0.0349, -0.9994]` | A point toward the sun. Its direction places the sun. The default puts the sun 2 degrees over the horizon, toward -Z |
+| `turbidity` | 2 | The haze in the air |
+| `rayleigh` | 1 | The scattering by the air's molecules, which makes the sky blue |
+| `mieCoefficient` | 0.005 | The scattering by haze |
+| `mieDirectionalG` | 0.8 | How much the haze scatters toward the sun, from 0 to below 1 |
+| `cloudCoverage` | 0.4 | The share of the sky that clouds cover, from 0 to 1. 0 draws no clouds |
+| `cloudDensity` | 0.4 | How solid the clouds are |
+| `cloudElevation` | 0.5 | The height of the clouds, from 0 to 1 |
+| `cloudScale` | 0.0002 | The size of the clouds' pattern. Larger values make smaller clouds |
+| `cloudSpeed` | 0.00002 | How fast the clouds drift as `time` grows |
+| `time` | 0 | The time in seconds that moves the clouds, such as the sketch's time |
+| `showSunDisc` | true | Whether the sky shows the sun's disc |
+
+The quality preset's [`cloudSteps`](../concepts/quality-preset-tables.md#settings-of-each-preset) chooses which layer draws: Low and Medium draw the flat layer, and High and Ultra draw volumetric clouds, ray marched through a noise volume. Both read the same settings above, so a setting keeps its meaning when the preset changes. A `cloudSteps` of 0 draws the flat layer.
+
+WebGL2 and compatibility mode stop at Medium, so they draw the flat layer unless the page sets `cloudSteps` above 0, with `quality.set({ cloudSteps: 32 })` or the `cloudSteps` option of `createEngine`. The tier's noise and shaders load at its first use, and a page on the flat presets downloads neither.
+
+The analytic sky is drawn by [sky.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/sky.wgsl), and the volumetric clouds by [sky_volume.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/sky_volume.wgsl).
+
+The sky's environment map takes the clouds too, with two limits. A map marches at most 16 steps. It draws them only when the page starts with `cloudSteps` above 0, because the map picks the tier's shaders at the page's start. To show clouds in reflections on WebGL2, give the `cloudSteps` option of `createEngine`.
+
+Two more settings add a second sky, which `timeOfDay` uses to fade the moon's sky in as night falls:
+
+| Setting | Default | What it sets |
+| --- | --- | --- |
+| `secondSunPosition` | `[0, 1, 0]` | A point toward the second sky's sun. The second sky has the first sky's air and clouds |
+| `secondSkyWeight` | 0 | The weight of the second sky's light beside the first sky's. 0 draws no second sky and costs nothing |
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ scene, time }) => {
+  const sun: [number, number, number] = [0, 0.1, -1];
+  const settings = { sunPosition: sun, turbidity: 10, rayleigh: 3, time: 0 };
+  const sky = { sky: settings };
+  return {
+    onUpdate() {
+      // The sun rises and sets, and the clouds drift with the sketch's time.
+      sun[1] = 0.1 + 0.05 * Math.sin(time.now * 0.1);
+      settings.time = time.now;
+      scene.setBackground(sky);
+    },
+  };
+});
+```
+
+### The physical sky
+
+`{ atmosphere }` draws the sky of the earth's air. The air scatters the sun's light by Rayleigh scattering (its molecules) and Mie scattering (its haze), and ozone absorbs some of it. So the sky is deep blue overhead and paler near the horizon. The sun reddens as it sets, and the earth's shadow rises opposite it.
+
+After sunset the sky keeps a twilight that fades over about 12 degrees of the sun's fall.
+
+The same air lies between the camera and each object. It dims what lies behind it and adds the light that it scatters toward the camera, so far hills turn blue and pale, and warm toward the sun. This is the aerial perspective. It applies to every material that takes fog, before the fog.
+
+A material with `fog: false` takes neither.
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets }) => {
+  // An evening sun over a scene whose units are meters, with the haze three times the real air's.
+  scene.setBackground({
+    atmosphere: { sunPosition: [0, 0.12, -1], aerialPerspective: 3, cloudCoverage: 0.3 },
+  });
+  scene.setEnvironment(await assets.skyEnvironment());
+  scene.createDirectionalLight({ direction: [0, -0.12, 1], color: '#ffc58f', intensity: 2.5 });
+  return {};
+});
+```
+
+| Setting | Default | What it sets |
+| --- | --- | --- |
+| `sunPosition` | `[0, 0.342, -0.94]` | A point toward the sun. The default puts the sun 20 degrees over the horizon |
+| `sunIntensity` | 3.6 | The sun's light above the air. The air dims it to about 3.2 for a high sun |
+| `showSunDisc` | true | Whether the sky shows the sun's disc |
+| `rayleigh` | 1 | The factor of the scattering by the air's molecules, which makes the sky blue |
+| `haze` | 1 | The factor of the haze, which whitens the sky and glows around the sun |
+| `ozone` | 1 | The factor of ozone, which keeps the twilight sky blue |
+| `mieDirectionalG` | 0.8 | How much the haze scatters toward the light, from 0 to below 1 |
+| `groundAlbedo` | 0.3 | The share of light that the ground under the horizon reflects |
+| `altitude` | 0 | The height of the scene's y = 0 above the ground, in meters |
+| `metersPerUnit` | 1 | The meters in one unit of the scene |
+| `aerialPerspective` | 1 | The factor of the haze on objects: 0 for none, 1 for the real air. More makes a small scene look as large as a landscape |
+| `cloudCoverage`, `cloudDensity`, `cloudElevation`, `cloudScale`, `cloudSpeed`, `time` | As the analytic sky's | The clouds, lit by the physical sky's sun, moon and sky. The preset's `cloudSteps` chooses the flat layer or the volumetric clouds, as for the analytic sky |
+| `moonPosition` | `[0, 1, 0]` | A point toward the moon |
+| `moonIntensity` | 0 | The moon's light above the air. It lights the air as the sun does, and the sky shows its disc, lit from the sun's side. 0 draws no moon |
+| `stars` | 0 | The stars' brightness. They show only where the sky is dark enough. 0 draws no stars |
+
+The sky's light is in the units of a directional light's intensity, so the exposure that suits the scene's lights suits the sky. It does not move a light: set the main light's direction and color with it, or take them from [`timeOfDay`](#time-of-day).
+
+The quality setting [`physicalSky`](../concepts/quality-presets.md) is off on Low. There the analytic sky stands in, with the same sun, moon, air and clouds, matched to the physical sky's brightness. The haze on objects stays. The first physical sky downloads its shaders, `'physical_sky'`, and the view shows the background color until its tables are drawn.
+
+The sky lights nothing by itself. [`assets.skyEnvironment()`](assets.md#environments) makes an environment of it, which follows the sky's settings as they change: [Sky, fog and environment light](../concepts/environment.md#sky-and-backgrounds) shows how.
+
+### Rules for every background
+
+The first background of each kind downloads its shaders, `'background'`, `'sky'` or `'physical_sky'`, and the view shows the background color until they are built. [Loading screens](../guides/loading-screens.md#loading-everything-up-front) shows how to load them before the first frame.
+
+Each call sets every option and every setting, and one left out takes its default. The settings are values, not shader builds, and the call allocates nothing. So a sketch can move the sun or turn a cube map in every frame. The engine's allocation benchmark checks it.
+
+Each background draws behind every object, in the pixels that no object covers, and exposure and tone mapping change it with the rest of the scene. An orthographic camera's view rays are parallel, so an environment, a cube map or the sky fills its view with one color. The color set before an environment or a cube map shows until its texels are on the GPU, and again after you destroy it.
+
+A value out of its range, `blur` on a background that is not an environment, `rotation` on a texture or the sky, or a background that was destroyed throws one of the codes in [Errors](#errors). [Sky, fog and environment light](../concepts/environment.md#sky-and-backgrounds) says how each background draws, and what it costs.
+
+### Sky layers
+
+`scene.setSkyLayer(description, { wgsl })` draws an add-on's own layer over the sky: the top of the sky, a second layer of clouds, an aurora or a space backdrop. The description is a [feature description](features.md): it names the feature and records at the `'background'` point, as a `'draw'`, provides `'sky'`, and draws in the `'main'`, `'scenePass'` and `'reflection'` views. The layer binds no scene resource, so a description that names a read or a write throws E1223.
+
+![Green aurora curtains over dark pines, mirrored in a frozen lake.](../images/api/scene/aurora-sky-layer.webp)
+
+A sky layer from the aurora add-on.
+
+The layer's WGSL declares `fn skyLayer(input: SkyLayerInput) -> SkyLayer` and the null3D Vite plugin builds it into the engine's sky-layer template, which owns the box around the camera, the bindings, the depth state and the blend. The layer draws right after the background, in the pixels that no object covers, on WebGPU, WebGL2 and in compatibility mode.
+
+```ts
+import { defineFeature, defineSketch } from '@null3d/engine';
+import curtain from './curtain.wgsl';
+
+export default defineSketch(({ scene, time }) => {
+  scene.setBackground({ sky: { cloudCoverage: 0.1 } });
+  const description = defineFeature({
+    name: 'curtain',
+    frame: 'background',
+    kind: 'draw',
+    provides: ['sky'],
+    views: ['main', 'scenePass', 'reflection'],
+  });
+  const layer = scene.setSkyLayer(description, { wgsl: curtain, sun: 0.2 });
+  return {
+    onUpdate() {
+      layer.set({ opacity: 0.8 + 0.2 * Math.sin(time.now) });
+    },
+  };
+});
+```
+
+| Option | Takes | Default | What it sets |
+| --- | --- | --- | --- |
+| `wgsl` | Compiled WGSL that declares `fn skyLayer` | | The layer's function, from a `.wgsl` file or a tagged template literal |
+| `opacity` | 0 to 1 | 1 | How much of the layer's color draws, which multiplies its coverage |
+| `sun` | 0 to 1 | 0 | The share of the sun that the layer hides. The core sky dims its disc and glow by the rest |
+| `refresh` | seconds | 1 | How often the sky's environment map captures a layer that its clock moves. Give 0 for a layer that stands still |
+
+The layer's function reads one input and returns one value:
+
+| Field | What it holds |
+| --- | --- |
+| `SkyLayerInput.direction` | The fragment's view ray in the world, from the camera |
+| `SkyLayerInput.clouds` | The core sky's cloud coverage, density, elevation and scale, as the four numbers |
+| `SkyLayerInput.time` | The sketch time in seconds |
+| `SkyLayerInput.sun` | The share of the sun that the layer hides, from 0 to 1 |
+| `SkyLayer.color` | The layer's linear color, which the pass tone maps with the scene's exposure |
+| `SkyLayer.coverage` | How much of the pixel the layer covers, from 0 to 1. 0 draws nothing there |
+
+A layer declares no uniforms, textures or bindings of its own: the engine binds the frame and the layer's values, and the add-on's numbers are constants in its WGSL. It draws in the camera's view, in scene passes and in reflections, and it draws nothing where the background draws nothing, as in a debug view. A second call replaces the layer, `set` changes its values, and `scene.clearSkyLayer()` removes it and gives the core sky its full sun back.
+
+The layer reaches the sky's environment map as well as the background, so every place that a sky is seen shows it. A lake or a window reflects the layer, and the diffuse light that the sky gives the scene carries its color. So the layer lights the ground under it.
+
+A fill spreads over some twenty frames, one stage a frame. A layer that its clock moves sets `refresh`, in seconds, to tell the map how often to capture it again. The map starts one fill each `refresh` seconds, so a shorter time follows a faster layer. A layer with `refresh: 0` stands still and costs one fill for each change.
+
+<details>
+<summary>Technical details: how a sky layer reaches the environment map</summary>
+
+The engine builds the layer's WGSL a second time into the shader that fills the map's cube faces. A small pass sums a level of the map onto the nine coefficients of its diffuse light. The engine reads them back once for each fill. The read is asynchronous and runs in no frame, so nothing waits. A fill that cannot start while another runs starts on a later frame. None of this is the add-on's work, and the light matches the reflections because it comes from them. At the default of one second, that is about 20 stage draws a second.
+
+</details>
+
+Until the first capture of a new layer lands, the scene keeps the core sky's own light, and a frame or two passes before the map's light follows its texels. The [aurora example add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/aurora) draws one, over a frozen lake that reflects it. The layer's contract is in [sky_layer.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/sky_layer.wgsl), and the [background module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/background.ts) draws it.
+
+## The environment
+
+`setEnvironment` lights the scene with an environment map from [`assets.loadEnvironment`, `assets.builtinEnvironment` or `assets.skyEnvironment`](assets.md#environments). Standard materials reflect it, sharply when smooth and blurred when rough, and take its diffuse light. `setEnvironment(null)` removes it. The background stays as `setBackground` set it.
+
+```ts
+const sunset = await assets.loadEnvironment('/env/sunset.ktx2');
+scene.setEnvironment(sunset, { intensity: 0.8, rotation: [0, Math.PI / 2, 0] });
+```
+
+| Option | Default | What it sets |
+| --- | --- | --- |
+| `intensity` | 1 | The factor of the environment's light, 0 or more |
+| `rotation` | `[0, 0, 0]` | The environment's turn, as Euler angles in radians in the order X, Y, Z |
+
+Each call sets both options, and an option left out takes its default. The call allocates nothing, so a sketch can turn the environment in every frame. The engine's allocation benchmark checks it. A material's `envIntensity` scales the light on that material.
+
+The scene draws without a file's environment until its map is on the GPU. The built-in room's map and the sky's map are whole in the first frame that uses them. The sky's map follows the sky background: after a change that shows, the scene takes the new light up to 19 frames later, and a smaller change waits for its next step. The scene draws without the environment again after `environment.destroy()`.
+
+Development builds throw E1203, E1108 and E1213 for values that they refuse, and every build throws E1101 for an environment that was destroyed ([Errors](#errors)). [Sky, fog and environment light](../concepts/environment.md#environment-maps) says how the environment lights a surface, and what it costs.
+
+## The light probe grid
+
+`setLightProbeGrid` lights the scene with a grid of irradiance probes, so light that changes with a surface's place, bounced from colored walls or sky, reaches it. Each probe holds L1 spherical harmonics of the light that its surroundings bounce back. Standard materials read the grid per pixel, with four filtered reads each. Its light takes the place of the environment's diffuse light, and the environment keeps its reflections.
+
+A grid baked elsewhere passes in through `LightProbeGridData`, which packs its coefficients and its two masks into the texture. Each probe holds four RGB coefficients, 12 numbers: L0, then L1 along y, z and x. It also holds a validity and a sky visibility. The validity is 1 where the probe stands in open space and 0 where geometry encloses it, which stops its light leaking through the wall around it.
+
+The sky visibility is the share of the sky that its rays reached.
+
+A grid that a tool outside the engine baked can also come from a file: [`assets.loadLightProbeGrid`](assets.md#baked-light) reads the [baked light file](../guides/baked-light-data.md) format and gives the options below, with the texture already made. `assets.lightProbeGridFile` writes that format from a grid that `bakeProbes` made.
+
+```ts
+const grid = new LightProbeGridData(
+  new Float32Array([-12, 0, -12]), // origin
+  new Float32Array([1, 2, 1]), // spacing in meters
+  [25, 5, 25], // probes along each axis
+  baked, // 25 * 5 * 25 * 12 numbers
+  valid, // one number per probe, 0 to 1
+  sky, // one number per probe, 0 to 1
+);
+scene.setLightProbeGrid({
+  texture: grid.toTexture(textures),
+  origin: grid.origin,
+  spacing: grid.spacing,
+  counts: grid.counts,
+});
+```
+
+| Option | Default | What it sets |
+| --- | --- | --- |
+| `texture` | required | The `rgba16float` 3D texture of the probes' coefficients and masks, from `LightProbeGridData.toTexture` |
+| `origin` | required | The grid's corner of least x, y and z, in the world. This and the next two take an array or a typed array |
+| `spacing` | required | The distance between probes along each axis, in meters |
+| `counts` | required | The probes along each axis, each 2 or more |
+| `intensity` | 1 | The factor of the grid's light, 0 or more. A factor of 0 gives none of it |
+| `environmentWeight` | 1 | The share of the environment's diffuse light that the grid takes over, 0 to 1 |
+
+`bakeProbes` bakes a grid in the browser. A ray that reaches the sky counts toward the probe's sky visibility, which the live environment's light multiplies at draw time, weighted by how much the surface faces the sky above the horizon, so a change of the hour needs no new bake.
+
+<details>
+<summary>Technical details: how the bake works</summary>
+
+The bake casts directions from each probe with `scene.raycastBatch`, testing both faces of every triangle. A ray that meets a surface's back adds nothing to the probe.
+
+</details>
+
+A probe that more than half of its rays leave through back faces stands inside geometry. The bake gives it no validity, and fills it from the probes around it.
+
+Where a ray hits a surface's front, `albedo` gives the surface's color for one colored bounce: the surface sends back that share of the environment's light at its normal, as a matte surface does. The bake counts no lamps, so the grid holds one colored bounce, its occlusion of the sky and which probes are enclosed.
+
+| Option | Default | What it sets |
+| --- | --- | --- |
+| `box` | required | The box the probes cover, in the world, as `min` and `max` corners |
+| `spacing` | 2 | The distance between probes along each axis, in meters, or one number for every axis. The grid starts at the box's least corner and takes as many probes as fit, at least two along each axis |
+| `samples` | 64 | The directions cast from each probe, 8 to 1024 |
+| `distance` | the box's diagonal | How far a ray reaches before it counts as the sky, in meters |
+| `environment` | none | The environment whose light a hit surface sends back. Without one, the bake counts no bounce light |
+| `environmentOptions` | those of `scene.setEnvironment` | The intensity and rotation that `scene.setEnvironment` got, so the bounce matches the scene |
+| `albedo` | none | A function that gives a hit surface's color. Without it, the bake holds sky visibility and validity alone |
+
+`bake.step(n)` bakes up to n probes, 4 by default, and returns true once every probe is baked. `bake.done` counts the probes baked so far. `bake.grid` holds the result. `bake.finish()` bakes the rest at once and returns the grid.
+
+Bake a few probes a frame so a loading screen can show progress.
+
+```ts
+import { bakeProbes, defineSketch } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets }) => {
+  const environment = await assets.skyEnvironment();
+  const bake = bakeProbes(scene, {
+    box: { min: [-12, 0, -12], max: [12, 8, 12] },
+    spacing: [1, 2, 1],
+    environment,
+  });
+  return {
+    onUpdate() {
+      if (!bake.step(4)) return;
+      // Then set the grid as above.
+    },
+  };
+});
+```
+
+A texture that is not a 3D texture throws [E1222](../errors/E1222.md): make the grid's texture with `LightProbeGridData.toTexture()`. The grid takes 32 bytes of GPU memory per probe, plus a padding slice at either end of each sub-volume, and each lit pixel reads it four times. [Sky, fog and environment light](../concepts/environment.md#light-probe-grid) gives the grid's limits, what takes its light, and how its shaders load. The [light probe module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts) builds it.
+
+## Reflection probes
+
+`createReflectionProbe` lights the surfaces inside a box with the scene around a point, in place of the environment. A polished floor then reflects the room's walls where they stand. [Sky, fog and environment light](../concepts/environment.md#reflection-probes) says how probes capture, blend and cost.
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets, input }) => {
+  scene.setEnvironment(await assets.builtinEnvironment('room'));
+  // The hall, and the smaller shop inside it, which wins where the boxes overlap.
+  scene.createReflectionProbe({ box: { min: [-10, 0, -6], max: [10, 5, 6] }, blend: 2 });
+  const shop = scene.createReflectionProbe({
+    box: { min: [2, 0, -2], max: [6, 3, 2] },
+    position: [4, 1.2, 0],
+    blend: 0.5,
+  });
+  return {
+    onUpdate() {
+      // The shop's window display changes on a key: capture it again in a frame soon.
+      if (input.wasPressed('KeyR')) shop.capture();
+    },
+  };
+});
+```
+
+| Option | Default | What it sets |
+| --- | --- | --- |
+| `box` | Required | `{ min, max }`: the box that the probe lights, from its corner of least x, y and z to the opposite one, in meters in the world |
+| `position` | The box's center | The point that the probe captures the scene from |
+| `blend` | 1 | How far beyond the box's sides the probe fades out, in meters. The probe lights its whole box. 0 gives a hard edge |
+| `intensity` | 1 | The factor of the probe's light |
+| `boxProjection` | true | Reflections meet the box's sides. false reads the probe as light from far away |
+| `refresh` | `'once'` | `'once'` captures when the probe is made or moved, and on `probe.capture()`. `'always'` captures again and again, one probe a frame in turns |
+| `layers` | The default layer | The layers of the objects that the captures draw |
+| `priority` | 0 | Where boxes overlap, the higher priority wins, then the smaller box |
+
+`probe.set(options)` sets every option again. A new position or new layers capture again. `probe.capture()` captures again in a frame soon after the call, as after an object around the probe moved. The surfaces in its box read the new map from that frame.
+
+Without a call, a probe that refreshes once keeps its last map.
+
+`probe.destroy()` removes the probe. Its box takes the light of other probes or of the environment from the next frame.
+
+A scene has at most 16 probes, and their captures take 6 of the 32 views that the scene and its [passes](render.md) share. A scene past either limit throws [E1430](../errors/E1430.md). Each view reads at most 8 probes whose boxes it sees: the highest priority first, then the smallest box. An option that probes do not take, or a call on a probe that was destroyed, throws one of the codes in [Errors](#errors).
+
+The [probe module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/probes.ts) holds it.
+
+## Fog
+
+`setFog` covers every object in fog that thickens with its distance from the camera. The distance is the straight line from the camera to the point, so an object keeps its fog as the camera turns. A curve sets how the fog thickens:
+
+- `'exponential'`, the default: an even haze. An object at distance d takes the fog color by a factor of 1 - exp(-density × d).
+- `'exp2'`: thicker with the square of the distance, 1 - exp(-(density × d)²).
+- `'linear'`: clear up to `near`, and hides objects from `far`, with a smooth change between them.
+
+The fog can also thin with height, as mist lies in a valley, and glow toward the main directional light. `setFog(null)` removes the fog. The call allocates nothing, so a sketch can change the fog in every frame. The engine's allocation benchmark checks it, the volumetric fog included.
+
+```ts
+scene.setBackground('#b8c4d0');
+scene.setFog({ color: '#b8c4d0', density: 0.04 });
+// Mist on the ground that thins upward:
+scene.setFog({ color: '#b8c4d0', density: 0.1, height: 0, heightFalloff: 0.5 });
+// A low sun that lights the haze around it:
+scene.setFog({ color: '#b8c4d0', density: 0.04, sunGlow: 1.5 });
+```
+
+| Option | Curves | Default | What it sets |
+| --- | --- | --- | --- |
+| `color` | All | none | The fog's color, in any form that `setBackground` takes |
+| `curve` | All | `'exponential'` | How the fog thickens: `'exponential'`, `'exp2'` or `'linear'` |
+| `density` | Exponential and exp2 | 0.01 | How fast the fog thickens, 0 or more. At 0.01, exponential fog hides about two thirds of an object 100 units away |
+| `near` | Linear | 1 | The distance where the fog starts |
+| `far` | Linear | 1000 | The distance from which the fog hides every object. It must be above `near` |
+| `height` | All | 0 | The height where the fog has its `density`, or its `near` and `far` |
+| `heightFalloff` | All | 0 | How fast the fog thins with height, 0 or more. The fog's density falls to about a third every 1 / `heightFalloff` units up, and grows below `height`. 0 keeps the fog the same at every height |
+| `sunGlow` | All | 0 | How much of the main directional light the fog scatters toward the camera, 0 or more. Fog toward that light glows in its color |
+| `sunGlowExponent` | All | 8 | How tightly the glow gathers around the light's direction, above 0. Higher values make a smaller glow |
+| `background` | All | 0 | How much of the fog the sky and the background take, from 0 to 1. At 1 they take the fog of a surface at the camera's far plane, so the haze over the land continues over the sky it meets; 0 leaves them unfogged |
+
+Height fog sums the fog along each line of sight. A view down into the mist then sees thick fog, and a view up sees clear air. The sun glow takes the color and the intensity of the scene's main directional light, so it follows the light as it moves. Shadows do not block the glow.
+
+`background` mixes the scene's fog into the sky and the background, as if they stood at the camera's far plane. The haze over the land then runs on over the sky it meets, so a scene needs no haze sheet. It runs from 0 to 1 and defaults to 0.
+
+At 0 the background takes no fog, and the background's color or the scene's own sheets must blend the edge; [Where the land ends](../concepts/environment.md#where-the-land-ends) says how. A material created with `fog: false` keeps its color at every distance, as [Materials](materials.md#options-fixed-at-creation) says.
+
+The engine mixes the fog into each pixel as it shades the pixel, before the tone mapping, so fog adds almost no work. The fog applies from the next frame. The `null3d::fog` module of the [shader library](../shaders/library.md#null3dfog) holds the same formulas for WGSL shaders, and the [fog module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/fog.ts) holds the engine's own code, with its curves in [fog.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/fog.wgsl).
+
+### Volumetric fog
+
+With `volumetric`, the main directional light and the point and spot lights light the fog through their shadows. A low sun's light falls between trees in rays, and each lamp casts a glowing cone. `volumetric: true` takes the defaults.
+
+```ts
+scene.setFog({
+  color: '#56606e',
+  density: 0.03,
+  heightFalloff: 0.1,
+  sunGlow: 0.8,
+  volumetric: { intensity: 2, anisotropy: 0.7, distance: 60 },
+});
+```
+
+| Option | Default | What it sets |
+| --- | --- | --- |
+| `intensity` | 1 | How much of the lights' light the fog scatters toward the camera, 0 or more. At 1 it scatters as much as its density gives. Raise it for bolder rays |
+| `anisotropy` | 0.6 | How much light the fog scatters forward, from -0.95 to 0.95. At 0 it scatters light evenly in every direction. Values toward 0.95 gather the light around the lights, as haze around a low sun does |
+| `distance` | 100 | How far along the view the lit fog reaches, above 0. A shorter reach gives finer rays near the camera |
+
+The lit fog takes the fog's `density` and `heightFalloff`, so it lights the same air that dims the objects. It takes `density` with every curve, the linear one too. While it draws, its own light of the sun replaces `sunGlow`, with the shadows. Past its `distance`, the fog still scatters the sun's light, without shadows, so no edge shows.
+
+The lit fog needs HDR color. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA, as bloom does, once `fogSlices` is above 0. On a device with no HDR target, the fog keeps its sun glow. The quality setting `fogSlices` sets its detail: 32 slices on Medium, 64 on High and 96 on Ultra.
+
+On Low it is 0, so phones draw the fog with its sun glow at no cost.
+
+Surfaces that blend or let light through, such as water and glass, take the lit fog of the whole line of sight to the opaque surface behind them. [Sky, fog and environment light](../concepts/environment.md#volumetric-fog) says how it works and what it costs.
+
+## Time of day
+
+`timeOfDay(hours)` works out the settings of a time of day. They are the sky, the main light (the sun, or the moon at night), the fog's color and glow, an ambient light, the sky's intensity and the exposure. It takes an hour from 0 to 24, or a preset: `'afternoon'`, `'goldenHour'`, `'blueHour'` or `'night'`.
+
+It returns plain values, which the sketch applies to its own objects. Pass its exposure to `post.set({ exposure })`, or set one of your own. At dusk and at night the default exposure shows the scene several times too dark.
+
+A second argument takes `heading` and `noonElevation`. `heading` turns the sun's path about the up axis. `noonElevation` is the noon sun's height in radians, π/3 by default.
+
+At night the sky is lit from the moon's place, a navy blue, and the sky's sun disc draws the moon. As night falls the sunset's sky fades straight into the moon's sky.
+
+```ts
+import { defineSketch, timeOfDay } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets, post }) => {
+  const day = timeOfDay('afternoon');
+  scene.setBackground({ sky: day.sky }, { intensity: day.skyIntensity });
+  scene.setEnvironment(await assets.skyEnvironment(), { intensity: day.skyIntensity });
+  scene.createDirectionalLight(day.light);
+  scene.setFog({ color: day.fog.color, density: 0.01, sunGlow: day.fog.sunGlow });
+  post.set({ exposure: day.exposure });
+  return {};
+});
+```
+
+With `{ model: 'physical' }`, the light, the ambient light and the exposure match the physical sky, and `day.atmosphere` holds its sun, its moon and its stars. The exposure then follows the sky's light, as an eye adapts: it rises through dusk and settles at night. The moon gives its most light at midnight, where it stands highest, and fades as it sinks toward dusk and dawn.
+
+```ts
+import { defineSketch, timeOfDay } from '@null3d/engine';
+
+export default defineSketch(async ({ scene, assets, post }) => {
+  const day = timeOfDay('goldenHour', { model: 'physical' });
+  scene.setBackground({ atmosphere: { ...day.atmosphere, cloudCoverage: 0.3 } });
+  scene.setEnvironment(await assets.skyEnvironment());
+  scene.createDirectionalLight(day.light);
+  post.set({ exposure: day.exposure });
+  return {};
+});
+```
+
+A third argument is an object that the call fills, in place of making one: `timeOfDay(hour, {}, day)` writes the new settings into `day`, so a day cycle that moves the time in every frame makes no settings object and no arrays of its own.
+
+<details>
+<summary>Technical details: what the per-frame calls allocate</summary>
+
+The browser still makes an object of each fraction that one step of the sky model hands to another step that it has not inlined, as it does in any code of this size. The engine's allocation benchmark, [bench/allocation.ts](https://github.com/null3d-engine/null3d/blob/main/bench/allocation.ts), measures both.
+
+</details>
+
+`emptyTimeOfDay()` makes the first such object. The [atmosphere demo](https://github.com/null3d-engine/null3d/tree/main/examples/atmosphere) passes one and moves the hour with the pointer.
+
+[Sky, fog and environment light](../concepts/environment.md#time-of-day) explains each value, the presets and the sun's path, and the [time-of-day module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/time-of-day.ts) makes the values. A value that is not a finite number, or an unknown preset, throws a `RangeError`. The [time of day demo](https://github.com/null3d-engine/null3d/tree/main/examples/time-of-day) passes a whole day over a lighthouse in 40 seconds, and lights its windows and its lamp at dusk.
+
+## Errors
+
+| Code | Cause |
+| --- | --- |
+| [E1101](../errors/E1101.md) | A call on a background, environment, probe or grid that was destroyed. |
+| [E1108](../errors/E1108.md) | A number out of its range, such as a negative blend or intensity, or a box whose `min` is not below its `max`. Development builds throw it. |
+| [E1203](../errors/E1203.md) | A number that is not finite. Development builds throw it. |
+| [E1204](../errors/E1204.md) | A color that `setBackground` or `setFog` cannot read. |
+| [E1213](../errors/E1213.md) | A value that a call does not take, such as a background option on the wrong kind of background, a value that is not an environment, or a probe option that probes do not take. Development builds throw it. |
+| [E1215](../errors/E1215.md) | WGSL that `setSkyLayer` cannot draw with, such as a module that the null3D Vite plugin did not compile. |
+| [E1222](../errors/E1222.md) | A light-probe texture that is not a 3D texture. |
+| [E1223](../errors/E1223.md) | A sky layer description that the call cannot take. |
+| [E1430](../errors/E1430.md) | Past the scene's limit of 16 reflection probes. |
+
+## Related pages
+
+- [Sky, fog and environment light](../concepts/environment.md): how each feature works and what it costs.
+- [Assets](assets.md#environments): the calls that load environments and cube maps.
+- [Lights](lights.md): the directional light that the sky follows, and the lights that the fog scatters.
+- [Materials](materials.md): the standard material that reads the environment.
+- [Loading screens](../guides/loading-screens.md#loading-everything-up-front): loading the background and sky shaders before the first frame.
+- [Baked light data](../guides/baked-light-data.md): the format of a light probe grid file.
+- [The cookbook](../cookbook/index.md#a-sky-with-a-moving-sun-and-fog): a recipe for a moving sun, fog and the sky.
+- [The physical sky](https://github.com/null3d-engine/null3d/tree/main/examples/atmosphere): a day over a valley of ridges under the physical sky.
+- [Sky layers](https://github.com/null3d-engine/null3d/tree/main/examples/aurora): curtains of green and violet light over a frozen lake.
+- [Reflection probes](https://github.com/null3d-engine/null3d/tree/main/examples/reflection-probes): two rooms over one polished floor, each with a probe.
+- [Volumetric fog](https://github.com/null3d-engine/null3d/tree/main/examples/light-shafts): sun rays and lantern cones in a pine wood at dusk.
+- [The environment](https://github.com/null3d-engine/null3d/tree/main/examples/environment): spheres lit by an HDR file, an EXR file and the built-in room.
+
+## API reference
+
+[The API reference](reference/environment.md) lists the exported types and functions of this page, such as `FogOptions`, `bakeProbes` and `timeOfDay`, with their types and descriptions. The engine's doc comments make it. The `Scene` methods that set these values, such as `setBackground`, `setEnvironment` and `setFog`, are in [the Scene API reference](reference/scene.md#scene).

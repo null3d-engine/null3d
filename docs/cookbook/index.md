@@ -412,7 +412,7 @@ export default defineSketch(({ scene, geometry, materials, time }) => {
 });
 ```
 
-The fog covers objects but not the sky, so give the fog a color near the sky's color at the horizon. [Fog](../api/scene.md#fog) gives every fog setting, and [the sky](../api/scene.md#environments-cube-maps-and-the-sky) every sky setting.
+The fog covers objects but not the sky, so give the fog a color near the sky's color at the horizon. [Fog](../api/environment.md#fog) gives every fog setting, and [the sky](../api/environment.md#environments-cube-maps-and-the-sky) every sky setting.
 
 
 ## Glow and a custom effect

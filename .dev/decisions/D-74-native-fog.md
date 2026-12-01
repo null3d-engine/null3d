@@ -137,4 +137,4 @@ Option C.
 - `null3d::fog` in the shader library has `EXPONENTIAL`, `fog_exponential`, `fog_height_ratio` and `fog_color`, and no `fog_depth`. The `Fog` struct holds the fields of the frame's values above.
 - The image tests `fog-linear`, `fog-exp2`, `lines-lit` and S4 draw linear fog by straight-line distance. Their parity with three.js is a sanity comparison.
 - The image tests `fog-exponential`, `fog-height` and `fog-sun` draw the other curve, the height and the glow. The browser test `fog-turn.spec.ts` checks that a box keeps its fogged color as the camera turns.
-- Docs: `api/scene` (fog), `concepts/lighting` (fog), the shader library. Mapping entries `Fog` and `FogExp2`.
+- Docs: `api/environment` (fog), `concepts/environment` (fog), the shader library. Mapping entries `Fog` and `FogExp2`.

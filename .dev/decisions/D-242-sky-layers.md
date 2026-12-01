@@ -73,7 +73,7 @@ custom effects already follow.
   the nine light coefficients that the engine reads back once a fill. [The environment map and the
   CPU sky light](#the-environment-map-and-the-cpu-sky-light) gives the build and its costs.
 - The aurora example add-on in `examples/addons/aurora/` is the first user, with the `aurora` demo
-  and its image test on every GPU tier. `docs/api/scene.md` and `docs/api/features.md` record the
+  and its image test on every GPU tier. `docs/api/environment.md` and `docs/api/features.md` record the
   call, and the hook is off the list that waits for a declaration.
 - The layout `BACKGROUND_LAYER` takes id 59. Id 53 is the compute pass's `COMPUTE_RGBA16_FLOAT`
   layout, and two layouts at one id stop the render worker.

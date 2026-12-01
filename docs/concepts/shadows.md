@@ -501,7 +501,7 @@ WebGL2's shading language has no such read, so there it reads each texel on its 
 
 - [Lights](../api/lights.md): the directional light's options and calls.
 - [Objects and transforms](../api/objects.md): `setCastShadows` and `setReceiveShadows`.
-- [Lighting and environment](lighting.md): how lights reach surfaces.
+- [Lighting](lighting.md): how lights reach surfaces.
 - [Render graph](render-graph.md): the passes that draw each frame.
 - [Quality presets](quality-presets.md): `shadowCascades`, `shadowMapSize`, `shadowFilter`, `farCascadeInterval`, `followMovingCasters`, `shadowCascadeBlend` and their values on each preset.
 - [The hero shadow demo](https://github.com/null3d-engine/null3d/tree/main/examples/hero-shadow): a car on a launch pad whose own shadow map turns off and on every 3 seconds, beside shadows from the cascades.

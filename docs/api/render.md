@@ -90,7 +90,7 @@ A pass leaves out what only the camera's view draws:
 - the [weighted blending](materials.md#weighted-blending) layer, so its surfaces draw farthest first, as `'normal'` ones;
 - the copy of [the scene behind a surface](materials.md#the-scene-behind-a-surface), so a depth read gives 0;
 - an add-on's [instance draws](feature-instances.md#limits);
-- the light shafts of the [volumetric fog](../concepts/lighting.md#volumetric-fog).
+- the light shafts of the [volumetric fog](../concepts/environment.md#volumetric-fog).
 
 ## Reflection passes
 

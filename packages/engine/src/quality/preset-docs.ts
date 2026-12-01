@@ -182,7 +182,7 @@ export const SETTING_DOCS: {
 	},
 	fogSlices: {
 		label: 'Volumetric fog',
-		page: 'concepts/lighting.md#volumetric-fog',
+		page: 'concepts/environment.md#volumetric-fog',
 		print: (value) => (Number(value) > 0 ? `${value} slices` : 'off, sun glow only'),
 	},
 	reflectionScale: {
@@ -195,7 +195,7 @@ export const SETTING_DOCS: {
 	},
 	probeSize: {
 		label: 'Reflection probe maps',
-		page: 'concepts/lighting.md#cost-of-probes',
+		page: 'concepts/environment.md#cost-of-probes',
 		print: (value) => `${value} x ${value}`,
 	},
 	areaLights: { label: 'Area lights per frame', page: 'api/lights.md#area-lights' },
@@ -222,12 +222,12 @@ export const SETTING_DOCS: {
 	},
 	physicalSky: {
 		label: 'Physical sky',
-		page: 'api/scene.md#the-physical-sky',
+		page: 'api/environment.md#the-physical-sky',
 		print: (value) => (value ? 'from its tables' : 'the analytic sky stands in'),
 	},
 	cloudSteps: {
 		label: 'Cloud march steps',
-		page: 'api/scene.md#environments-cube-maps-and-the-sky',
+		page: 'api/environment.md#environments-cube-maps-and-the-sky',
 		print: (value) => (Number(value) === 0 ? 'flat layer' : String(value)),
 	},
 	governor: {
