@@ -38,14 +38,14 @@ const red = materials.shader({ wgsl: rings, color: '#e04040', roughness: 0.5 });
 
 The WGSL can declare these:
 
-- Uniforms, as `struct Uniforms`, which the shader reads as `material.name`. `set()` changes them at any time. `setUniform(name, value)` changes one every frame, and allocates nothing.
-- Textures, as `var name: texture_2d<f32>;`, and texture arrays, as `var name: texture_2d_array<f32>;`. The `textures` option gives them.
-- A vertex offset, `fn vertexOffset`, which moves the mesh's vertices.
+- Uniforms, as `struct Uniforms`, which the shader reads as `material.name`. `set()` changes them at any time. `setUniform(name, value)` changes one every frame, and allocates nothing. [Uniforms](../shaders/surface-functions.md#uniforms) describes them.
+- Textures, as `var name: texture_2d<f32>;`, and texture arrays, as `var name: texture_2d_array<f32>;`. The `textures` option gives them. [Textures](../shaders/surface-functions.md#textures) describes them.
+- A vertex offset, `fn vertexOffset`, which moves the mesh's vertices. [Vertex offsets](../shaders/surface-functions.md#vertex-offsets) describes them.
 - A lobe, `fn lobe`, which adds specular beside the base lobe for the main directional light and for each point and spot light. The car paint's [paint.wgsl](https://github.com/null3d-engine/null3d/blob/main/examples/addons/car-paint/paint.wgsl) declares one.
 
 Each WGSL is its own shader and its own pipelines ([Custom materials share shaders](../concepts/materials.md#custom-materials-share-shaders)). They are among the slowest to build on phones ([Pipelines on phones](start-time.md#pipelines-on-phones)), and a driver can refuse one ([E1307](../errors/E1307.md)).
 
-[Surface functions](../shaders/surface-functions.md) describes the surface input, the surface record, `defaultSurface`, uniforms, textures, vertex offsets and lobes. [Built-in shader inputs](../shaders/builtins.md) lists the values that every custom material reads, such as `frame.time`. The [custom shader inputs demo](https://github.com/null3d-engine/null3d/tree/main/examples/shader-inputs) makes 900 crystals from one custom material, and it declares a vertex offset.
+[Surface functions](../shaders/surface-functions.md) describes the surface input, the surface record and `defaultSurface`. [Built-in shader inputs](../shaders/builtins.md) lists the values that every custom material reads, such as `frame.time`. The [custom shader inputs demo](https://github.com/null3d-engine/null3d/tree/main/examples/shader-inputs) makes 900 crystals from one custom material, and it declares a vertex offset.
 
 ## Full shaders
 
@@ -120,7 +120,7 @@ const ghost = materials.shader({ wgsl: hologram, doubleSided: true });
 
 ## WGSL in sketch code
 
-The plugin compiles WGSL in two forms. The plugin's WGSL handling is in [wgsl.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/wgsl.ts). The first is a `.wgsl` file that a module imports:
+The plugin compiles WGSL in two forms. The first is a `.wgsl` file that a module imports:
 
 ```ts
 // sketch.ts
@@ -150,6 +150,8 @@ The plugin puts the compiled shader where the literal was. Your code therefore r
 - Each literal compiles on its own. It cannot call a function from another literal, and code that joins strings cannot add one. `#import` reaches only the engine's [shader library](../shaders/library.md). So two shaders that share a function, such as a water surface and an effect that finds the same waterline, each hold a copy. Add a test that reads both copies from your source files and fails when they differ.
 - A backquote ends the literal, in a WGSL comment too. Write names in WGSL comments without backquotes.
 - The plugin compiles every tagged literal in your own files, and leaves the packages in `node_modules` alone. Remove the tag from WGSL that null3D does not draw, such as WGSL for another library.
+
+The plugin's WGSL handling is in [wgsl.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/wgsl.ts).
 
 ## What the plugin compiles
 
