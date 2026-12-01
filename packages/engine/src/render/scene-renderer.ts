@@ -83,6 +83,20 @@ export function recordCounts(record: FrameRecorder, backend: SceneBackend): void
 }
 
 /**
+ * The list that a capture draws, and the frame whose recording it holds. When the taken frame's
+ * own list is missing, the capture draws the other parity's list, whose frame is the one taken
+ * before it: frames are taken in order and their parities alternate.
+ */
+export interface CaptureList {
+	/** The sketch frame that the list records, whose draw the captured pixels show. */
+	frame: number;
+	/** Where the list starts in engine memory. */
+	from: number;
+	/** Where the list ends. */
+	end: number;
+}
+
+/**
  * The replay of each frame's draw list, as the sketch thread published it, which both scene
  * renderers share. Its views of engine memory are made again only when the memory grows. A frame's
  * pipelines start to build the first time the frame is prepared or replayed. Until a frame has
@@ -168,28 +182,25 @@ export class FrameReplay {
 		this.listBuilds = undefined;
 	}
 
-	/** Replays the list that a capture draws for the frame taken last. */
-	replayForCapture(frame: number): void {
-		const range = this.captureRange(frame);
+	/** Replays the list that a capture draws. */
+	replayForCapture(list: CaptureList): void {
 		const words = this.views.heap(Uint32Array);
 		const floats = this.views.heap(Float32Array);
-		// With neither list holding an op there is nothing to draw, and the empty replay draws none.
-		const from = range?.from ?? this.end;
-		const end = range?.end ?? this.end;
-		this.backend.replay(words, floats, from, end, words.buffer);
+		this.backend.replay(words, floats, list.from, list.end, words.buffer);
 	}
 
 	/**
-	 * The part of a list that a capture draws. The list of the frame taken last draws from the place
-	 * after the pipelines it creates, which the renderer found when it prepared the frame. A view
-	 * that rests records every frame, so the sketch rewrites that frame's list after the renderer
-	 * took it, and the pipelines at the front then hold different words: the draw section is found
-	 * again, starting no build. A list that a failed device cleared holds no op, so the other
-	 * frame's slot then holds the list that drew last, which is the frame the screen shows. A list
-	 * that a device that the browser took away recorded names that device's objects, so neither it
-	 * nor its slot draws. Null when no list draws.
+	 * The list that a capture draws, and the frame whose recording it holds. The list of the frame
+	 * taken last draws from the place after the pipelines it creates, which the renderer found when
+	 * it prepared the frame. A view that rests records every frame, so the sketch rewrites that
+	 * frame's list after the renderer took it, and the pipelines at the front then hold different
+	 * words: the draw section is found again, starting no build. A list that a failed device cleared
+	 * holds no op, so the other frame's slot then holds the list that drew last, which is the frame
+	 * the screen shows, and that frame names the pixels. A list that a device that the browser took
+	 * away recorded names that device's objects, so neither it nor its slot draws. Null when no list
+	 * draws.
 	 */
-	private captureRange(frame: number): { from: number; end: number } | null {
+	private captureRange(frame: number): CaptureList | null {
 		const words = this.views.heap(Uint32Array);
 		const parity = frame & 1;
 		const start = (Atomics.load(this.slots, Slot.DrawListAddress0 + parity) >>> 0) / 4;
@@ -200,13 +211,15 @@ export class FrameReplay {
 			const found = this.restOf(frame);
 			const rest =
 				end > found && words[found] !== 0 ? found : this.backend.restStart(words, start, end);
-			if (end > rest && words[rest] !== 0) return { from: rest, end };
+			if (end > rest && words[rest] !== 0) return { frame, from: rest, end };
 		}
 		const other = parity ^ 1;
 		const otherStart = (Atomics.load(this.slots, Slot.DrawListAddress0 + other) >>> 0) / 4;
 		const otherEnd = otherStart + Atomics.load(this.slots, Slot.DrawListWords0 + other);
-		if (this.drawable(other) && otherEnd > otherStart && words[otherStart] !== 0)
-			return { from: otherStart, end: otherEnd };
+		// The other slot holds the newest list of the other parity, which is the frame taken just
+		// before this one: frames are taken in order and their parities alternate.
+		if (frame > 0 && this.drawable(other) && otherEnd > otherStart && words[otherStart] !== 0)
+			return { frame: frame - 1, from: otherStart, end: otherEnd };
 		return null;
 	}
 
@@ -225,21 +238,24 @@ export class FrameReplay {
 	}
 
 	/**
-	 * Resolves with the frame that this thread took last, once every pipeline is built, including
-	 * those of that frame's list. Frames go on while it waits, and the sketch thread records into a
-	 * taken frame's list again once the next frame is taken, so the caller replays the frame at
-	 * once, before this thread can take another. It fails when the renderer is destroyed during the
-	 * wait, as after a GPU loss, or when the builds take longer than the wait's limit. A frame that
-	 * a failure cleared recorded no list, so the capture waits for a frame with a list to draw:
-	 * after a GPU loss the frame taken then is the cleared one, and the next frame records again.
+	 * Resolves with the list that the capture draws and the frame whose recording it holds, once
+	 * every pipeline is built, including those of that list. Frames go on while it waits, and the
+	 * sketch thread records into a taken frame's list again once the next frame is taken, so the
+	 * caller replays the list at once, before this thread can take another. It fails when the
+	 * renderer is destroyed during the wait, as after a GPU loss, or when the builds take longer
+	 * than the wait's limit. A frame that a failure cleared recorded no list, so the capture draws
+	 * the other parity's list and names that frame, the one before the taken frame.
 	 */
-	async builtTaken(): Promise<number> {
+	async builtTaken(): Promise<CaptureList> {
 		const deadline = performance.now() + BUILD_WAIT_LIMIT_MS;
 		for (;;) {
 			if (this.abandoned)
 				throw new Error('the GPU was lost or the engine stopped during the capture');
 			const frame = Atomics.load(this.slots, Slot.FramesTaken);
-			if (!this.backend.building && this.captureRange(frame) !== null) return frame;
+			if (!this.backend.building) {
+				const list = this.captureRange(frame);
+				if (list) return list;
+			}
 			if (performance.now() >= deadline)
 				throw new Error(
 					`the frame's pipelines were still building after ${BUILD_WAIT_LIMIT_MS / 1000} s`,

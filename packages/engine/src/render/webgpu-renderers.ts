@@ -286,20 +286,20 @@ class WebGPUSceneRenderer implements Renderer {
 		pixels: Uint8Array;
 		frame: number;
 	}> {
-		const frame = await this.frames.builtTaken();
+		const list = await this.frames.builtTaken();
 		await this.firstPass.built;
 		this.firstPass.draw();
 		const { width, height } = this.canvas;
 		const pixels = await captureWebGPU(this.device, width, height, this.format, (texture) => {
 			this.backend.canvasTarget = texture;
 			try {
-				this.frames.replayForCapture(frame);
+				this.frames.replayForCapture(list);
 			} finally {
 				this.backend.endCapture();
 				this.backend.resetCounts();
 			}
 		});
-		return { width, height, pixels, frame };
+		return { width, height, pixels, frame: list.frame };
 	}
 
 	simulateLoss(): void {
