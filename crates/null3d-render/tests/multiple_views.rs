@@ -333,3 +333,44 @@ fn removing_a_view_draws_the_camera_alone() {
         "the rectangle draws nothing: {areas:?}"
     );
 }
+
+/// Draws a view into the right half of the canvas, switches it off, and then changes the canvas's
+/// size. The view stays off: the builder does not cull it, and its rectangle draws nothing.
+fn switched_off_view_stays_off_through_a_resize<B: FrameBuilder>(mut world: World<B>, path: &str) {
+    let mut mock = MockBackend::default();
+    let view = add_view(&mut world, [0.0, 0.0, 8.0], RIGHT);
+    world.renderer.check_graph().unwrap();
+    world.step(&mut mock, true);
+    assert!(
+        world.renderer.settings().view_draws(view),
+        "{path}: the view draws"
+    );
+    world.renderer.settings_mut().set_view_enabled(view, false);
+    world.step(&mut mock, false);
+    assert!(
+        !world.renderer.settings().view_draws(view),
+        "{path}: the switch stops the view"
+    );
+    world.canvas = (320, 180);
+    for frame in 0..2 {
+        let commands = world.step(&mut mock, false);
+        assert!(
+            !world.renderer.settings().view_draws(view),
+            "{path}: frame {frame} after the resize culls the view that is off"
+        );
+        assert_eq!(
+            draws_in_pass(&commands, [160, 0, 160, 180]),
+            0,
+            "{path}: frame {frame} after the resize draws into the rectangle of the view that is off"
+        );
+    }
+}
+
+#[test]
+fn a_view_switched_off_stays_off_when_the_canvas_changes_size() {
+    switched_off_view_stays_off_through_a_resize(World::new(), "WebGPU");
+    switched_off_view_stays_off_through_a_resize(
+        World::build(CpuCulledRenderer::new(CpuCulledConfig::default())),
+        "WebGL2",
+    );
+}

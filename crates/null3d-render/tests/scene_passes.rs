@@ -602,3 +602,66 @@ fn a_cadenced_view_culls_the_objects_of_its_turn() {
         "a cadenced view's turns draw its objects: {draws:?}"
     );
 }
+
+/// Draws a scene pass, removes it, and adds a pass switched off that takes its place: with a frame
+/// between the removal and the new pass when `frame_between`, and in the same update otherwise.
+/// The new pass has never drawn, so its passes stay out of the plan.
+fn pass_in_a_removed_place_stays_out_of_the_plan<B: FrameBuilder>(
+    mut world: World<B>,
+    graph: fn(&B) -> &null3d_render::graph::RenderGraph,
+    frame_between: bool,
+    path: &str,
+) {
+    let mut mock = MockBackend::default();
+    let map = add_map(&mut world, [0.0, 10.0, 6.0], &[]);
+    world.show(map);
+    world.renderer.check_graph().unwrap();
+    world.step(&mut mock, true);
+    world.step(&mut mock, false);
+    world.renderer.settings_mut().remove_view(map);
+    world.renderer.check_graph().unwrap();
+    if frame_between {
+        world.step(&mut mock, true);
+    }
+    let later = add_pass(&mut world, [0.0, 10.0, 6.0], "Later", "later", &[]);
+    assert_eq!(
+        later, map,
+        "{path}: the new pass takes the removed pass's place"
+    );
+    world.renderer.settings_mut().set_view_enabled(later, false);
+    world.show(later);
+    world.renderer.check_graph().unwrap();
+    for frame in 0..2 {
+        world.step(&mut mock, frame == 0);
+        let planned: Vec<String> = steps(&world, graph)
+            .into_iter()
+            .flatten()
+            .filter(|name| name.starts_with("Later"))
+            .collect();
+        assert!(
+            planned.is_empty(),
+            "{path}, a frame between: {frame_between}: frame {frame} plans the passes of a pass \
+             that is off and has never drawn: {planned:?}"
+        );
+    }
+}
+
+/// The mark that keeps a drawn pass's passes in the plan while it is off belongs to the pass, not
+/// to its place in the list of views.
+#[test]
+fn a_pass_that_takes_a_removed_pass_s_place_has_never_drawn() {
+    for frame_between in [true, false] {
+        pass_in_a_removed_place_stays_out_of_the_plan(
+            World::new(),
+            GpuDrivenRenderer::render_graph,
+            frame_between,
+            "WebGPU",
+        );
+        pass_in_a_removed_place_stays_out_of_the_plan(
+            World::build(CpuCulledRenderer::new(CpuCulledConfig::default())),
+            CpuCulledRenderer::render_graph,
+            frame_between,
+            "WebGL2",
+        );
+    }
+}
