@@ -125,7 +125,7 @@ debug.sphere([0, 1, 0], 2, '#ff0000');               // a trigger zone
 debug.arrow(muzzle, aim, 10);                        // where a shot goes, from two vectors of yours
 ```
 
-Only development builds draw the lines. [Debug drawing and stats](../api/debug.md) lists every call.
+Only development builds draw the lines. [Debug drawing and views](../api/debug.md) lists every call.
 
 To check normals, depth, overdraw, triangle edges, shadows or levels of detail, draw the whole scene with a debug view. In the sketch, `debug.view('wireframe')` draws every triangle's edges, and `debug.view('lit')` draws the materials again. `?view=levels` in the page's address shows a demo's levels with no code change. [Debug views](../api/debug.md#debug-views) lists the views.
 
@@ -145,7 +145,7 @@ It also saves the errors and warnings that the page logged, with their stacks, i
 
 ## Measure
 
-Show the stats overlay with `createEngine({ stats: true })`, `engine.stats(true)`, the `?stats` switch, or `debug.stats(true)` from the sketch. `debug.frameStats()` gives the sketch the engine's figures, and `engine.measure(seconds)` measures the running engine from the page. Both work in production builds too. [Debug drawing and stats](../api/debug.md#stats-overlay-and-frame-figures) lists the figures and shows an example, and the [performance guide](performance.md) explains the numbers.
+Show the stats overlay with `createEngine({ stats: true })`, `engine.stats(true)`, the `?stats` switch, or `debug.stats(true)` from the sketch. `debug.frameStats()` gives the sketch the engine's figures, and `engine.measure(seconds)` measures the running engine from the page. Both work in production builds too. [Stats overlay and frame measurement](../api/stats.md#stats-overlay-and-frame-figures) lists the figures and shows an example, and the [performance guide](performance.md) explains the numbers.
 
 To test a page's handling of a lost GPU, call `engine.simulateGpuLoss()`. The engine starts a new GPU device and draws the whole scene again, as it does after a real loss. The `gpuLosses` figure of `engine.measure()` counts the losses that the engine carried on after since it started, the simulated ones included.
 
@@ -212,7 +212,8 @@ A call that names no live object, an unknown call or arguments of the wrong shap
 
 - [Error codes](../errors/index.md): every code, with its cause and fix.
 - [Testing your sketch](testing.md): hold mode, image tests and switches.
-- [Debug drawing and stats](../api/debug.md): lines over the scene, the stats overlay, and `engine.measure`.
+- [Debug drawing and views](../api/debug.md): lines over the scene, the debug views and the in-page inspector.
+- [Stats overlay and frame measurement](../api/stats.md): the overlay, `debug.frameStats` and `engine.measure`.
 - [Performance guide](performance.md): what to do when frames take too long.
 - [The objects demo](https://github.com/null3d-engine/null3d/tree/main/examples/objects): crates on a turntable that step between two parents.
 - [Hold mode](https://github.com/null3d-engine/null3d/tree/main/examples/hold-mode): a frame that every run draws the same, for a test that compares pictures.

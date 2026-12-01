@@ -85,7 +85,7 @@ The engine's [features.ts](https://github.com/null3d-engine/null3d/blob/main/pac
 | `writes` | The scene resources that the feature writes. Only a full-screen effect binds one, of `'sceneColor'`. The other adapters refuse a write with E1223, as [Scene resources](#scene-resources) says. | None |
 | `outputs` | The textures that the feature publishes, by name, each with a neutral default. A compute pass publishes its one output as a texture that materials, effects and passes read through `textures.fromPass`. | None |
 | `provides` | The lighting slots that the feature claims. The registry keeps one owner for each slot, and no part of the engine reads the owner. | None |
-| `debugViews` | The debug views that the feature adds, each with a name and a `set` callback. See [Debug drawing and stats](debug.md#views-from-add-ons). | None |
+| `debugViews` | The debug views that the feature adds, each with a name and a `set` callback. See [Debug drawing and views](debug.md#views-from-add-ons). | None |
 | `views` | The views that the feature records in, as its view mask. | `['main']` |
 | `ready` | Called when the engine needs to know whether the feature draws. `false` means no cost for the adapters that ask it, the full-screen and instance adapters. | Always ready |
 | `settings` | The feature's own settings, by name, each with a value on every preset and the values it takes. | None |
@@ -360,7 +360,7 @@ Each adapter then checks the fields that it reads. It throws E1223 for a descrip
 - [The render graph](../concepts/render-graph.md): how the engine orders passes from their reads and writes.
 - [Render graph API](render.md): the sketch's own scene, reflection and full-screen passes.
 - [Quality API](quality.md): the preset and settings that a feature's `quality` callback receives, and the budgets' scale.
-- [Debug drawing and stats](debug.md#stats-overlay-and-frame-figures): the overlay's figures, the add-on rows among them.
+- [Stats overlay and frame measurement](stats.md#stats-overlay-and-frame-figures): the overlay's figures, the add-on rows among them.
 - [Post-processing API](post.md): the engine's effects, which run at the resolve and post points.
 - [The aurora demo](https://github.com/null3d-engine/null3d/tree/main/examples/aurora): its add-on file, [examples/addons/aurora/index.ts](https://github.com/null3d-engine/null3d/blob/main/examples/addons/aurora/index.ts), declares a sky layer at the background frame point and provides the sky slot.
 - [The water demo](https://github.com/null3d-engine/null3d/tree/main/examples/water): the water add-on sets a cadence on its reflection pass.

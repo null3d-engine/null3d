@@ -104,7 +104,7 @@ The context's type is in [define-sketch.ts](https://github.com/null3d-engine/nul
 | `preferences` | What the user's system asks of every page, such as less motion: [Accessibility](../guides/accessibility.md) |
 | `page` | Messages to and from the page: [Messages between sketch and page](page.md) |
 | `ui` | HTML labels that follow scene objects: [Labels that follow objects](ui.md) |
-| `debug` | Lines, boxes, spheres, axes, grids, frustums and lights, drawn for one frame in development builds: [Debug drawing and stats](debug.md) |
+| `debug` | Lines, boxes, spheres, axes, grids, frustums and lights, drawn for one frame in development builds: [Debug drawing and views](debug.md) |
 
 ## The engine field
 

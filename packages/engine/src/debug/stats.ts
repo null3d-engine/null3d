@@ -30,7 +30,7 @@ import type { Tier } from '../shared/tier';
 /**
  * One thread's CPU time per frame, in `FrameStats.threads`.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface FrameStatsThread {
 	/**
@@ -48,7 +48,7 @@ export interface FrameStatsThread {
  * The GPU time per frame of one step of the frame, as the stats overlay shows it and
  * `debug.frameStats` returns it.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface FrameStatsStep {
 	/** The step's name, such as `shadows` or `bloom 2`, or a sketch pass's own name. */
@@ -72,7 +72,7 @@ export interface FrameStatsStep {
  * presented frames. The figures change when a window ends, and stay the same while the engine
  * presents no frames.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface FrameStats {
 	/** Frames that the engine presented in the window, or 0 before the first window ended. */

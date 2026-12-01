@@ -50,7 +50,7 @@ The options look the same. The change is text and navigation only.
 | Custom effects (`post.addEffect`) | api/post | guides/custom-passes: worked examples |
 | Shadow settings | api/lights | concepts/shadows: how shadows work, linking the table |
 | Exposure and `ev100` | api/post | concepts/lighting: the light units |
-| Measuring a scene | api/debug | guides/performance: how to measure fairly, at its top |
+| Measuring a scene | api/stats | guides/performance: how to measure fairly, at its top |
 | Pipeline warm-up and shaders that load on first use | guides/start-time | a summary and a link |
 | The asset tool's options | cli/null3d | guides/assets-pipeline: what each option does |
 | The quality preset check | concepts/quality-presets | a summary and a link |

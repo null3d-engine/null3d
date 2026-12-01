@@ -27,7 +27,7 @@ import type { StatsMainThread } from './stats-text';
  * The memory of the whole page and its workers, from the browser's own measurement, in
  * `StatsMemory.page`.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface PageMemory {
 	/**
@@ -47,7 +47,7 @@ export interface PageMemory {
  * resolves with: the bytes of the whole page, and the bytes of each part, with the scope and the
  * script address of the thread that the part belongs to.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface MemoryMeasurement {
 	/** The memory of the whole page and its workers, in bytes. */
@@ -124,7 +124,7 @@ function requestMeasurement(measure: MeasureMemory): Promise<MemoryMeasurement> 
  * the measurement. Undefined where the browser offers no measurement, or after the page stopped
  * asking because the browser left its first request unanswered.
  *
- * @category api/debug
+ * @category api/stats
  */
 export function measurePageMemory(): Promise<MemoryMeasurement> | undefined {
 	const measure = measureOf();
@@ -155,7 +155,7 @@ export function countSharedOnce(measurement: MemoryMeasurement, sharedBytes: num
  * most one measurement is in flight on the page. When the browser leaves the first one unanswered
  * for two minutes, the page asks no more, and `page` is null until an answer comes after all.
  *
- * @category api/debug
+ * @category api/stats
  */
 export class PageMemorySampler {
 	/** The newest measurement as the browser gave it, or undefined before the first. */
@@ -244,7 +244,7 @@ function measureOf(): MeasureMemory | undefined {
  * The JavaScript heap of the page's own thread in bytes, from `performance.memory`, or null where
  * the browser does not have it.
  *
- * @category api/debug
+ * @category api/stats
  */
 export function pageHeapBytes(): number | null {
 	const memory = (performance as { memory?: { usedJSHeapSize: number } }).memory;
@@ -260,7 +260,7 @@ interface EventTimingEntry extends PerformanceEntry {
  * input delay. They come from the browser's long task and event timing entries, where the browser
  * reports them.
  *
- * @category api/debug
+ * @category api/stats
  */
 export class MainThreadWindow {
 	private readonly observers: PerformanceObserver[] = [];

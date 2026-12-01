@@ -5,7 +5,7 @@
  * The corner of the canvas that the stats overlay's header button sits in. At the top right the
  * card opens under the button, and at the bottom right it opens above it.
  *
- * @category api/debug
+ * @category api/stats
  */
 export type StatsCorner = 'top-right' | 'bottom-right';
 
@@ -13,7 +13,7 @@ export type StatsCorner = 'top-right' | 'bottom-right';
  * Options for the stats overlay, which `debug.stats`, `engine.stats` and the `stats` option of
  * `createEngine` take in place of `true`. A field that a call leaves out keeps its last value.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface StatsOverlayOptions {
 	/**

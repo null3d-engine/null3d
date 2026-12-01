@@ -67,5 +67,5 @@ The cost of recording:
 - `crates/null3d-gpu/src/pass_role.rs` holds the roles and their names. `drawlist.rs` generates `PASS_ROLE_NAMES`, `PASS_ROLE_PLACES` and `PASS_ROLE_PLACE_SHIFT` into `gpu.ts`.
 - `frame_graph.rs` labels the passes that it records. `exposure.rs`, `fullscreen.rs`, `physical_sky.rs` and `feature_rows.rs` label the passes that they record themselves.
 - `shared/metrics.ts` reads and writes `passRoles` in a GPU record, and `page/frame-stats.ts` names the parts.
-- [The debug page](../../docs/api/debug.md) lists the names that a measurement prints.
+- [The stats page](../../docs/api/stats.md) lists the names that a measurement prints.
 - [D-219](D-219-hero-shadow.md) gains the hero's own pass figure for the moving cases.
