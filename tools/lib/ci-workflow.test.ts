@@ -272,10 +272,20 @@ describe("CI's workflow", () => {
 		expect(changes).toContain(
 			'tools/lib/(docs|api-docs|docs-style|first-use-docs|decisions|skills)',
 		);
-		expect(changes).toContain('packages/engine/src/quality/preset-docs');
+		// The preset table source is engine and bench code, so it keeps the full run.
+		expect(changes).not.toContain('preset-docs');
 		// Their own unit tests run on the docs-only path.
-		expect(runs).toContain('tools/lib/docs.test.ts');
-		expect(runs).toContain('tools/lib/docs-style.test.ts');
+		for (const test of [
+			'tools/lib/docs.test.ts',
+			'tools/lib/docs-style.test.ts',
+			'tools/lib/api-docs.test.ts',
+			'tools/lib/first-use-docs.test.ts',
+			'tools/lib/screenshots.test.ts',
+			'tools/hooks/check-screenshots.test.ts',
+			'tests/lib/shader-library.test.ts',
+			'tools/dated-comments.test.ts',
+		])
+			expect(runs, test).toContain(test);
 	});
 
 	it('runs every shard of each numbered matrix once', () => {
