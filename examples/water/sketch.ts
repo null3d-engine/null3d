@@ -122,7 +122,7 @@ export default defineSketch(async (ctx) => {
 			}
 			view.update(dt);
 			camera.getPosition(at);
-			underwater.update(t, air, caustics);
+			underwater.update(air, caustics);
 			terrain.update(at);
 			water.update();
 		},

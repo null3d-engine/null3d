@@ -121,7 +121,12 @@ function smoothLine(points: readonly (readonly [number, number])[]): {
 		slope(x) {
 			if (x <= (xs[0] as number)) return tangents[0] as number;
 			if (x >= (xs[n - 1] as number)) return tangents[n - 1] as number;
-			const { k, h, t } = piece(x);
+			// The piece is found here rather than through `piece`, whose record would be an object
+			// in every frame that reads the current.
+			let k = 0;
+			while (k < n - 2 && x > (xs[k + 1] as number)) k++;
+			const h = (xs[k + 1] as number) - (xs[k] as number);
+			const t = (x - (xs[k] as number)) / h;
 			const t2 = t * t;
 			return (
 				((6 * t2 - 6 * t) * (zs[k] as number)) / h +
@@ -211,14 +216,27 @@ export const streamDepth = (x: number, z: number) =>
  * the sills and toward each lip, where the water is shallow.
  */
 export function streamCurrent(x: number, _z = 0): readonly [number, number] {
+	const out: [number, number] = [0, 0];
+	streamCurrentInto([x], out);
+	return out;
+}
+
+/**
+ * The creek's current at a point, written into `out`, with the point in a list that holds x first.
+ * The frame's path reads this form: the call passes no fraction as an argument and builds no tuple.
+ */
+export function streamCurrentInto(place: ArrayLike<number>, out: [number, number]): void {
+	const x = place[0] as number;
 	const away = x - POOL.x;
 	const speed =
 		Math.sign(away) *
 		FLOW *
 		smoothstep(Math.abs(away), 0, POOL.length * 2.2) *
 		Math.min(2.4, 0.62 / Math.max(0.2, channelDepth(x)));
-	const length = Math.hypot(1, streamSlope(x));
-	return [speed / length, (speed * streamSlope(x)) / length];
+	const slope = creekLine.slope(x);
+	const length = Math.hypot(1, slope);
+	out[0] = speed / length;
+	out[1] = (speed * slope) / length;
 }
 
 /**
