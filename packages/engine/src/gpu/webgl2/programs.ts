@@ -230,7 +230,7 @@ export interface GlslTemplate {
  */
 const PREPASS_FRAGMENT: GlslStage = {
 	source:
-		'#version 300 es\nlayout(location = 0) out vec4 surface_mask;\nvoid main() { surface_mask = vec4(1.0); }\n',
+		'#version 300 es\nprecision highp float;\nlayout(location = 0) out vec4 surface_mask;\nvoid main() { surface_mask = vec4(1.0); }\n',
 	uniformBlocks: [],
 	textures: [],
 };
