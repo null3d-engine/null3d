@@ -163,18 +163,6 @@ The radiance texture is an `rgba8unorm` texture in sRGB, or an `rgba16float` tex
 
 With `lightMapDirection`, the engine weights the light map at each pixel. The weight follows how far the shaded normal turns toward the stored direction from the mesh's own normal. A normal map's relief then brightens where it faces the light of the bake and darkens where it turns away. A surface without a normal map keeps the light that the bake gave it.
 
-## Migrate a version 1 light map
-
-Version 1 light maps are retired. A version 1 file held its radiance and direction as base64 strings in the JSON. The reader refuses such a file with [E1434](../errors/E1434.md), and the message names the split format.
-
-Regenerate the bake in version 2:
-
-1. Write the radiance texels to a binary file, with rows bottom-up.
-2. Write the direction texels, if any, to a second binary file, with three signed bytes for each texel.
-3. Write a small JSON metadata file with `version` 2, the sizes, the encoding and the two file names.
-
-The engine reads a split light map without parsing its texels as text. A start then does not wait for a multi-megabyte JSON parse or a base64 decode. Probe grids stay at version 1, and a version 1 probe-grid file still reads.
-
 ## Save a grid that the engine baked
 
 [`assets.lightProbeGridFile`](../api/assets.md#baked-light) writes the file of a grid that [`bakeProbes`](../api/scene.md#the-light-probe-grid) made. Send the bytes to your server, or save them from the page. The bake is in [light-probes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts), and the writer is in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts).
