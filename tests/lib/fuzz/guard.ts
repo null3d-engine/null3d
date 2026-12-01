@@ -3,14 +3,22 @@
 // the case's allowance before its memory exists. An array past the allowance, or a case whose
 // arrays together pass a multiple of it, trips the guard: the constructor throws, the array is never
 // made, and the case is a fault even when the reader catches the throw. The allowance is the one
-// the engine's readers keep to (`modelAllowance` in file-limits.ts), so a small hostile file that
-// asks for gigabytes fails here instead of taking the machine's memory.
+// the engine's readers keep to (`modelAllowance` in file-limits.ts), unless the target gives a
+// larger one for a format that the input allows to expand further, such as a compressed image. So a
+// small hostile file that asks for gigabytes fails here instead of taking the machine's memory.
 //
-// Memory that a WebAssembly module grows, and buffers that the runtime makes itself, such as a
-// decompressed stream's, are not arrays that a constructor makes. The child process watches its
-// resident memory for those (child.ts).
+// The guard wraps the constructors alone. Memory that a WebAssembly module grows, and arrays that
+// the runtime makes another way, such as a typed array's `slice`, `Buffer.alloc` or plain arrays,
+// do not count against the allowance. The resident memory is checked during each case as well as
+// after it, so a case that grows without end still stops at the ceiling.
 
 import { modelAllowance } from '../../../packages/engine/src/scene/file-limits.ts';
+
+/** The memory that the process may hold during or after a case, which only an unbounded allocation passes. */
+export const RESIDENT_CEILING = 3 * 1024 * 1024 * 1024;
+
+/** How many bytes a case's arrays may take between checks of its resident memory. */
+const CHECK_EVERY = 64 * 1024 * 1024;
 
 /** The error that a tripped guard throws in the reader's code. */
 export class AllocationFault extends Error {}
@@ -18,10 +26,33 @@ export class AllocationFault extends Error {}
 /** How many times the allowance a case's arrays may take in all, since a reader frees as it goes. */
 const TOTAL_FACTOR = 8;
 
+/**
+ * The most bytes of pixels that a byte of a compressed image may hold, by the readers' own bounds:
+ * deflate's 1,032 to 1, and the 4 bytes of an RGBA texel for each 2-byte sample of the deepest PNG.
+ * A run-length TGA reaches 512, and a JPEG's blocks code at least 28 pixels a byte.
+ */
+const IMAGE_EXPANSION = 4096;
+
+/** The largest allowance that an image's expansion reaches: the engine's cap on what a file decodes to. */
+const IMAGE_ALLOWANCE_MOST = 1024 * 1024 * 1024;
+
+/** The bytes that a compressed image of `bytes` bytes may decode to, as its reader's own bound allows. */
+export function imageAllowance(bytes: number): number {
+	return Math.min(IMAGE_ALLOWANCE_MOST, Math.max(modelAllowance(bytes), IMAGE_EXPANSION * bytes));
+}
+
+/** Why a case tripped: an array past the allowance, or memory past the ceiling. */
+export interface Trip {
+	kind: 'allocation' | 'memory';
+	message: string;
+}
+
 let armed = false;
 let allowance = 0;
 let used = 0;
-let tripped: string | undefined;
+let nextCheck = CHECK_EVERY;
+let tripped: Trip | undefined;
+let sampling = false;
 
 /** The constructors that the guard wraps, by their global names. */
 const GUARDED = [
@@ -54,7 +85,36 @@ function bytesOf(type: { BYTES_PER_ELEMENT?: number }, args: readonly unknown[])
 	return 0;
 }
 
-/** Counts `bytes` against the case, and trips the guard past its allowance. */
+/** Ends the case as a fault, and throws in the reader's code. */
+function trip(kind: Trip['kind'], fault: string): never {
+	// The stack names the reader's line that asked, below the guard's own frames.
+	tripped ??= {
+		kind,
+		message: `${fault}\n${(new Error().stack ?? '').split('\n').slice(3, 9).join('\n')}`,
+	};
+	// The arrays after the trip stay unmade too, and the case ends as soon as it can.
+	armed = false;
+	throw new AllocationFault(`the allocation guard stopped ${fault}`);
+}
+
+/** Stops a case whose resident memory passed the ceiling, for memory that no constructor counted. */
+function checkResident(): void {
+	if (sampling) return;
+	sampling = true;
+	let held = 0;
+	try {
+		held = process.memoryUsage.rss();
+	} finally {
+		sampling = false;
+	}
+	if (held > RESIDENT_CEILING)
+		trip(
+			'memory',
+			`the process held ${Math.round(held / 1048576)} MiB of resident memory during the case, past the ${RESIDENT_CEILING / 1048576} MiB ceiling`,
+		);
+}
+
+/** Counts `bytes` against the case, and trips the guard past its allowance or ceiling. */
 function take(bytes: number, name: string): void {
 	if (!armed || bytes === 0) return;
 	used += bytes;
@@ -64,12 +124,11 @@ function take(bytes: number, name: string): void {
 			: used > TOTAL_FACTOR * allowance
 				? `arrays of ${used} bytes in all, more than ${TOTAL_FACTOR} times the ${allowance} bytes that the input allows`
 				: undefined;
-	if (!fault) return;
-	// The stack names the reader's line that asked, below the guard's own frames.
-	tripped ??= `${fault}\n${(new Error().stack ?? '').split('\n').slice(3, 9).join('\n')}`;
-	// The arrays after the first that trips stay unmade too, and the case ends as soon as it can.
-	armed = false;
-	throw new AllocationFault(`the allocation guard stopped ${fault}`);
+	if (fault) trip('allocation', fault);
+	if (used >= nextCheck) {
+		nextCheck = used + CHECK_EVERY;
+		checkResident();
+	}
 }
 
 /** Wraps the constructors. Call once, before the targets' modules make their arrays. */
@@ -88,16 +147,17 @@ export function installGuard(): void {
 	}
 }
 
-/** Starts a case of `inputBytes` bytes. */
-export function armGuard(inputBytes: number): void {
-	allowance = modelAllowance(inputBytes);
+/** Starts a case of `inputBytes` bytes, with `limit` in place of the model allowance when given. */
+export function armGuard(inputBytes: number, limit?: number): void {
+	allowance = limit ?? modelAllowance(inputBytes);
 	used = 0;
+	nextCheck = CHECK_EVERY;
 	tripped = undefined;
 	armed = true;
 }
 
 /** Ends a case, and returns why the guard tripped in it, or undefined. */
-export function disarmGuard(): string | undefined {
+export function disarmGuard(): Trip | undefined {
 	armed = false;
 	return tripped;
 }

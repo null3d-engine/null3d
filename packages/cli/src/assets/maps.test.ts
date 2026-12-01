@@ -165,6 +165,11 @@ describe('image files', () => {
 			expect(() => readHeights(readFileSync(join(FUZZ_SEEDS, name)), name)).toThrow(
 				'the JPEG file is damaged',
 			);
+		// A JPEG file of 1.6 KB whose header claims 16,384 x 16,384 pixels: the decoder made its
+		// arrays from the header alone.
+		expect(() =>
+			readHeights(readFileSync(join(FUZZ_SEEDS, 'refused-jpeg-claim.jpg')), 'h.jpg'),
+		).toThrow('more than its 1627 bytes can hold');
 		// A header chunk after another chunk, which the decoder still read, with 2147483647 rows; and
 		// a cut stream of a 4 x 4 image, on which the decoder's inflater grew its buffer to 537 MB.
 		const seed = (name: string) => readFileSync(join(FUZZ_SEEDS, name));

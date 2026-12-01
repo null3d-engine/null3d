@@ -21,6 +21,8 @@ import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { type Counts, causeOf, type Fault } from './lib/fuzz/child.ts';
+import { rerunLine } from './lib/fuzz/report.ts';
+import { RUST_TARGETS, unknownTargets } from './lib/fuzz/rust-targets.ts';
 import { writeSeeds } from './lib/fuzz/seeds.ts';
 import { TARGETS } from './lib/fuzz/targets.ts';
 
@@ -201,7 +203,7 @@ function runChild(args: string[]): Promise<ChildRun> {
 }
 
 /** The lines that report one target's run: its counts, then each cause of fault with its first case. */
-function report(name: string, cases: number, result: Result): string[] {
+function report(name: string, cases: number, seed: number, result: Result): string[] {
 	const { counts, faults } = result;
 	const lines = [
 		`${name.padEnd(20)} ${cases} cases: ${counts.read} read, ${counts.refused} refused, ${faults.length} faults`,
@@ -218,8 +220,7 @@ function report(name: string, cases: number, result: Result): string[] {
 		);
 		if (fault.from) lines.push(`    from seed ${fault.from}: ${fault.changes?.join('; ')}`);
 		if (fault.kept) lines.push(`    input kept in ${fault.kept}`);
-		if (typeof fault.case === 'number')
-			lines.push(`    again: bun run fuzz --target ${name} --case ${fault.case}`);
+		if (typeof fault.case === 'number') lines.push(rerunLine(name, seed, fault.case));
 	}
 	return lines;
 }
@@ -242,7 +243,7 @@ async function runTypeScript(options: Options): Promise<number> {
 				options.single === undefined ? [0, cases] : [options.single, options.single + 1];
 			const result = await runTarget(target.name, options.seed, from, end);
 			faults += result.faults.length;
-			blocks[at] = report(target.name, end - from, result);
+			blocks[at] = report(target.name, end - from, options.seed, result);
 			while (printed < blocks.length && blocks[printed])
 				console.log((blocks[printed++] as string[]).join('\n'));
 		}
@@ -306,6 +307,17 @@ function runRust(options: Options, env: Record<string, string> = {}): Promise<nu
 
 async function main(): Promise<void> {
 	const options = readOptions(process.argv.slice(2));
+	const unknown = unknownTargets(
+		TARGETS.map((target) => target.name),
+		options.targets ?? [],
+	);
+	if (unknown.length > 0) {
+		const known = [...TARGETS.map((target) => target.name), ...RUST_TARGETS];
+		console.error(
+			`there is no fuzz target named ${unknown.join(', ')}; the targets are ${known.join(', ')}`,
+		);
+		process.exit(1);
+	}
 	if (options.writeSeeds) {
 		const written = await writeSeeds();
 		for (const path of written) console.log(`wrote ${path}`);
@@ -316,7 +328,7 @@ async function main(): Promise<void> {
 		process.exit(failed > 0 ? 1 : 0);
 	}
 	console.log(
-		`fuzz: seed ${options.seed}, ${options.single === undefined ? `${options.cases} cases a target` : `case ${options.single}`}`,
+		`fuzz: seed ${options.seed}, ${options.single === undefined ? `${options.cases} cases for a target of weight 1, fewer for the costly readers` : `case ${options.single}`}`,
 	);
 	let faults = 0;
 	if (options.only !== 'rust') faults += await runTypeScript(options);

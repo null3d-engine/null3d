@@ -162,6 +162,41 @@ mod tests {
         assert!(message.contains("texels on each side"), "{message}");
     }
 
+    /// Writes the fuzz harness's DWA seeds, which the asset tool's reader takes and the engine's
+    /// panorama reader refuses. Run it with
+    /// `cargo test -p null3d-assets-wasm -- --ignored write_dwa_seeds`.
+    #[test]
+    #[ignore = "writes the fuzz harness's DWA seeds"]
+    fn write_dwa_seeds() {
+        use exr::prelude::{Blocks, Compression, LineOrder, f16};
+        let folder = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/fuzz/environment-source"
+        );
+        std::fs::create_dir_all(folder).expect("the seeds' folder");
+        for (name, compression) in [
+            ("exr-dwaa-half.exr", Compression::DWAA(Some(45.0))),
+            ("exr-dwab-half.exr", Compression::DWAB(Some(45.0))),
+        ] {
+            let encoding = Encoding {
+                compression,
+                blocks: Blocks::ScanLines,
+                line_order: LineOrder::Increasing,
+            };
+            let size = (21, 37);
+            let light = |at: Vec2<usize>, c| fixture_light(at.x(), at.y(), c);
+            let half = SpecificChannels::rgba(|at: Vec2<usize>| {
+                let h = |c| f16::from_f32(light(at, c));
+                (h(0), h(1), h(2), f16::ONE)
+            });
+            exr::prelude::Image::from_encoded_channels(size, encoding, half)
+                .write()
+                .non_parallel()
+                .to_file(format!("{folder}/{name}"))
+                .expect("a DWA file");
+        }
+    }
+
     /// The light of the engine's OpenEXR reader fixtures at a texel: smooth waves with one bright
     /// texel. `packages/engine/src/scene/panorama-files.test.ts` computes the same values.
     fn fixture_light(x: usize, y: usize, channel: usize) -> f32 {

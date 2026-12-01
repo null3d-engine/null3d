@@ -26,7 +26,7 @@ use std::io::Write;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::Once;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 /// Cases for a target of weight 1 when `NULL3D_FUZZ_CASES` is unset: the bounded pass.
@@ -439,9 +439,10 @@ pub fn mutate(seeds: &[Vec<u8>], random: &mut Random, mutators: &[Mutator]) -> I
 
 /// A global allocator that counts what a case's thread allocates against the case's allowance:
 /// the engine's own, 64 MiB and 32 bytes for each byte of the input, up to 1 GiB. One allocation
-/// past the allowance, or allocations past 8 times it in all, trip the case. An allocation past
-/// [`HARD_CEILING`] is refused outright, after a line that names the case, since the process
-/// cannot give it. A test binary installs it with `#[global_allocator]`.
+/// past the allowance, or allocations past 8 times it in all, trip the case, and every later
+/// allocation in it is refused, so a reader that keeps allocating cannot take the machine's memory
+/// before the case ends. An allocation past [`HARD_CEILING`] is refused outright, after a line that
+/// names the case or the seed file. A test binary installs it with `#[global_allocator]`.
 pub struct BudgetAllocator;
 
 /// The largest allocation that the allocator lets a case make, tripped or not.
@@ -455,8 +456,21 @@ thread_local! {
     static USED: Cell<u64> = const { Cell::new(0) };
     /// The size of the allocation that tripped the case, and the bytes used then, or zeros.
     static TRIPPED: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
-    /// The target and the case that the thread runs, for the line before a refused allocation.
-    static RUNNING: Cell<(&'static str, u64)> = const { Cell::new(("", 0)) };
+    /// True after the case's first refused allocation, so its line prints once.
+    static REFUSED: Cell<bool> = const { Cell::new(false) };
+    /// What the thread runs, for the line before a refused allocation.
+    static RUNNING: RefCell<Option<Running>> = const { RefCell::new(None) };
+}
+
+/// The work that a thread runs, for a refused allocation's line: the target, the case, the seed
+/// file of a seed check, and the run's seed.
+struct Running {
+    target: &'static str,
+    /// The case's number, or `u64::MAX` for a seed check.
+    case: u64,
+    /// The seed file's name during a seed check.
+    seed_file: Option<String>,
+    run_seed: u32,
 }
 
 /// The bytes that an input of `bytes` bytes may make a reader allocate in one array: the engine's
@@ -505,46 +519,91 @@ fn put_number(buffer: &mut [u8], mut value: u64) -> usize {
     n
 }
 
+/// True when an allocation of `size` bytes is refused: a case that already tripped its allowance,
+/// or an allocation past the hard ceiling.
+fn allocation_refused(size: u64, tripped: u64) -> bool {
+    tripped != 0 || size > HARD_CEILING
+}
+
+/// True when an allocation of `size` bytes, with `used` bytes taken in the case, passes either of
+/// the case's limits: one array's allowance, or the total that a case may take.
+fn over_allowance(size: u64, used: u64, allowance: u64) -> bool {
+    size > allowance || used > TOTAL_FACTOR * allowance
+}
+
 impl BudgetAllocator {
-    /// Counts `size` bytes against the running case; false refuses the allocation.
+    /// Counts `size` bytes against the running case; false refuses the allocation. An allocation
+    /// past [`HARD_CEILING`], and every allocation after the case tripped, is refused with a line
+    /// that names the case or the seed file, since the process cannot give it.
     fn take(size: usize) -> bool {
         if !ARMED.with(Cell::get) {
             return true;
         }
         let size = size as u64;
+        let tripped = TRIPPED.with(Cell::get).0;
+        if allocation_refused(size, tripped) {
+            Self::refuse(size, tripped != 0);
+            return false;
+        }
         let used = USED.with(|used| {
             used.set(used.get().saturating_add(size));
             used.get()
         });
         let allowance = ALLOWANCE.with(Cell::get);
-        if (size > allowance || used > TOTAL_FACTOR * allowance) && TRIPPED.with(Cell::get).0 == 0 {
-            TRIPPED.with(|tripped| tripped.set((size, used)));
+        if over_allowance(size, used, allowance) {
+            TRIPPED.with(|t| t.set((size, used)));
         }
-        if size <= HARD_CEILING {
-            return true;
+        true
+    }
+
+    /// Writes one line that names the case or the seed file, and stops the process, since the
+    /// allocation stays unmade and the runtime cannot continue without it. `after_trip` is true
+    /// for an allocation that the case asked for once it had already passed its allowance.
+    fn refuse(size: u64, after_trip: bool) {
+        if REFUSED.with(|refused| refused.replace(true)) {
+            return;
         }
-        // The process cannot give it: name the case before the runtime ends the process.
         ARMED.with(|armed| armed.set(false));
-        let (target, case) = RUNNING.with(Cell::get);
-        write_unallocated(&[
-            &|b| put_text(b, "fuzz "),
-            &|b| put_text(b, target),
-            &|b| put_text(b, " case "),
-            &|b| put_number(b, case),
-            &|b| put_text(b, ": an allocation of "),
-            &|b| put_number(b, size),
-            &|b| {
-                put_text(
-                    b,
-                    " bytes, which the harness refuses; bun run fuzz --target ",
-                )
-            },
-            &|b| put_text(b, target),
-            &|b| put_text(b, " --case "),
-            &|b| put_number(b, case),
-            &|b| put_text(b, " keeps its input\n"),
-        ]);
-        false
+        RUNNING.with(|running| {
+            let running = running.borrow();
+            let target = running.as_ref().map_or("", |r| r.target);
+            let seed = running.as_ref().map_or(0, |r| r.run_seed);
+            let why = if after_trip {
+                " bytes after the input passed its allowance, which the harness refuses; "
+            } else {
+                " bytes, which the harness refuses; "
+            };
+            if let Some(file) = running.as_ref().and_then(|r| r.seed_file.as_deref()) {
+                write_unallocated(&[
+                    &|b| put_text(b, "fuzz "),
+                    &|b| put_text(b, target),
+                    &|b| put_text(b, " seed "),
+                    &|b| put_text(b, file),
+                    &|b| put_text(b, ": an allocation of "),
+                    &|b| put_number(b, size),
+                    &|b| put_text(b, why),
+                    &|b| put_text(b, "the seed file holds its input\n"),
+                ]);
+                return;
+            }
+            let case = running.as_ref().map_or(u64::MAX, |r| r.case);
+            write_unallocated(&[
+                &|b| put_text(b, "fuzz "),
+                &|b| put_text(b, target),
+                &|b| put_text(b, " case "),
+                &|b| put_number(b, case),
+                &|b| put_text(b, ": an allocation of "),
+                &|b| put_number(b, size),
+                &|b| put_text(b, why),
+                &|b| put_text(b, "bun run fuzz --target "),
+                &|b| put_text(b, target),
+                &|b| put_text(b, " --seed "),
+                &|b| put_number(b, u64::from(seed)),
+                &|b| put_text(b, " --case "),
+                &|b| put_number(b, case),
+                &|b| put_text(b, " keeps its input\n"),
+            ]);
+        });
     }
 }
 
@@ -669,18 +728,30 @@ fn setting(name: &str, fallback: usize) -> usize {
         .unwrap_or(fallback)
 }
 
-/// Reads one input with the case's budget armed and its panic caught.
+/// Reads one input with the case's budget armed and its panic caught. `seed_file` names the file
+/// of a seed check, and is absent for a case.
 fn run_case(
     target: &Target,
     case: u64,
     bytes: &[u8],
     read: &dyn Fn(&[u8]) -> Result<(), String>,
+    seed_file: Option<&str>,
+    run_seed: u32,
 ) -> Outcome {
+    // The description is made before the budget is armed, so it allocates freely.
+    RUNNING.with(|running| {
+        *running.borrow_mut() = Some(Running {
+            target: target.name,
+            case,
+            seed_file: seed_file.map(str::to_owned),
+            run_seed,
+        });
+    });
     let allowance = allowance(bytes.len()).max(target.floor);
-    RUNNING.with(|running| running.set((target.name, case)));
     ALLOWANCE.with(|a| a.set(allowance));
     USED.with(|used| used.set(0));
     TRIPPED.with(|tripped| tripped.set((0, 0)));
+    REFUSED.with(|refused| refused.set(false));
     CATCHING.with(|catching| catching.set(true));
     ARMED.with(|armed| armed.set(true));
     let result = panic::catch_unwind(AssertUnwindSafe(|| read(bytes)));
@@ -724,6 +795,28 @@ fn cause_of(kind: &str, message: &str) -> String {
         }
     }
     out
+}
+
+/// The work that has run past the hang limit: a seed check, by its place in the folder, or a case.
+#[derive(Debug, PartialEq)]
+enum Hung {
+    Seed(usize),
+    Case(u64),
+}
+
+/// The work that has run past the hang limit, if any. `millis` is the run's length, `since` when
+/// the current work started, and `seed` the seed check's place or -1. Idle time is no hang.
+fn hung_work(millis: u64, since: u64, seed: i64, case: u64) -> Option<Hung> {
+    if millis.saturating_sub(since) <= HANG.as_millis() as u64 {
+        return None;
+    }
+    if seed >= 0 {
+        return Some(Hung::Seed(seed as usize));
+    }
+    if case != u64::MAX {
+        return Some(Hung::Case(case));
+    }
+    None
 }
 
 /// Keeps a case's input in the repository's `target/fuzz-inputs/<name>/`, and returns where.
@@ -789,63 +882,89 @@ pub fn fuzz(
     let mut faults: Vec<Fault> = Vec::new();
     let mut read_count = 0;
     let mut refused = 0;
-    if single.is_none() {
-        for (file, bytes) in files.iter().zip(&seeds) {
-            let expected_read = !file.starts_with("refused-");
-            let fault = match run_case(target, u64::MAX, bytes, &read) {
-                Outcome::Fault(kind, message) => Some((kind, message)),
-                Outcome::Read if !expected_read => Some((
-                    "seed",
-                    "the seed reads, and a seed whose name starts with refused- must be refused".into(),
-                )),
-                Outcome::Refused if expected_read => Some((
-                    "seed",
-                    "the seed is refused, and a seed must read unless its name starts with refused-. Make the seeds again with bun run fuzz --write-seeds, or replace the file".into(),
-                )),
-                _ => None,
-            };
-            if let Some((kind, message)) = fault {
-                faults.push(Fault {
-                    case: file.clone(),
-                    kind,
-                    message,
-                    changes: None,
-                    kept: None,
-                });
-            }
-        }
-    }
 
-    // The case that runs and when it started, which a watchdog reads to stop a case that hangs.
+    // The case or seed that runs and when it started, which a watchdog reads to stop work that
+    // hangs. The watchdog starts before the seed checks, so a reader that hangs on a seed stops
+    // too.
     let started = Instant::now();
     let running = AtomicU64::new(u64::MAX);
+    let seed_running = AtomicI64::new(-1);
     let since = AtomicU64::new(0);
     let finished = AtomicBool::new(false);
     std::thread::scope(|scope| {
         scope.spawn(|| {
             while !finished.load(Ordering::Acquire) {
                 std::thread::sleep(Duration::from_millis(200));
-                let case = running.load(Ordering::Acquire);
-                let elapsed = started.elapsed().as_millis() as u64 - since.load(Ordering::Acquire);
-                if case != u64::MAX && elapsed > HANG.as_millis() as u64 {
-                    let input = mutate(
-                        &seeds,
-                        &mut case_random(seed, target.name, case as usize),
-                        target.mutators,
-                    );
-                    let kept = keep(target.name, &case.to_string(), &input.bytes);
-                    println!(
-                        "fuzz-block\n{:<20} fault in case {case} (crash): the reader ran for more than {} seconds on the case, so the harness stopped the process\n    from seed {}: {}\n    input kept in {}\nfuzz-end",
-                        target.name,
-                        HANG.as_secs(),
-                        files[input.seed],
-                        input.changes.join("; "),
-                        kept.map(|p| p.display().to_string()).unwrap_or_default()
-                    );
-                    std::process::abort();
+                let millis = started.elapsed().as_millis() as u64;
+                let hung = hung_work(
+                    millis,
+                    since.load(Ordering::Acquire),
+                    seed_running.load(Ordering::Acquire),
+                    running.load(Ordering::Acquire),
+                );
+                let Some(hung) = hung else {
+                    continue;
+                };
+                match hung {
+                    Hung::Seed(at) => {
+                        println!(
+                            "fuzz-block\n{:<20} fault in seed {} (crash): the reader ran for more than {} seconds on the seed, so the harness stopped the process\nfuzz-end",
+                            target.name,
+                            files[at],
+                            HANG.as_secs()
+                        );
+                        std::process::abort();
+                    }
+                    Hung::Case(case) => {
+                        let input = mutate(
+                            &seeds,
+                            &mut case_random(seed, target.name, case as usize),
+                            target.mutators,
+                        );
+                        let kept = keep(target.name, &case.to_string(), &input.bytes);
+                        println!(
+                            "fuzz-block\n{:<20} fault in case {case} (crash): the reader ran for more than {} seconds on the case, so the harness stopped the process\n    from seed {}: {}\n    input kept in {}\nfuzz-end",
+                            target.name,
+                            HANG.as_secs(),
+                            files[input.seed],
+                            input.changes.join("; "),
+                            kept.map(|p| p.display().to_string()).unwrap_or_default()
+                        );
+                        std::process::abort();
+                    }
                 }
             }
         });
+        if single.is_none() {
+            for (at, (file, bytes)) in files.iter().zip(&seeds).enumerate() {
+                since.store(started.elapsed().as_millis() as u64, Ordering::Release);
+                seed_running.store(at as i64, Ordering::Release);
+                let outcome = run_case(target, u64::MAX, bytes, &read, Some(file), seed);
+                seed_running.store(-1, Ordering::Release);
+                let expected_read = !file.starts_with("refused-");
+                let fault = match outcome {
+                    Outcome::Fault(kind, message) => Some((kind, message)),
+                    Outcome::Read if !expected_read => Some((
+                        "seed",
+                        "the seed reads, and a seed whose name starts with refused- must be refused".into(),
+                    )),
+                    Outcome::Refused if expected_read => Some((
+                        "seed",
+                        "the seed is refused, and a seed must read unless its name starts with refused-. Make the seeds again with bun run fuzz --write-seeds, or replace the file".into(),
+                    )),
+                    _ => None,
+                };
+                if let Some((kind, message)) = fault {
+                    faults.push(Fault {
+                        case: file.clone(),
+                        kind,
+                        message,
+                        changes: None,
+                        kept: None,
+                    });
+                }
+            }
+        }
         let mut kept_causes = std::collections::BTreeSet::new();
         for case in range.clone() {
             let input = mutate(
@@ -860,7 +979,7 @@ pub fn fuzz(
             }
             since.store(started.elapsed().as_millis() as u64, Ordering::Release);
             running.store(case as u64, Ordering::Release);
-            let outcome = run_case(target, case as u64, &input.bytes, &read);
+            let outcome = run_case(target, case as u64, &input.bytes, &read, None, seed);
             running.store(u64::MAX, Ordering::Release);
             match outcome {
                 Outcome::Read => read_count += 1,
@@ -884,13 +1003,20 @@ pub fn fuzz(
         finished.store(true, Ordering::Release);
     });
 
-    let report = report(target.name, range.len(), read_count, refused, &faults);
+    let report = report(target.name, range.len(), read_count, refused, &faults, seed);
     println!("fuzz-block\n{report}\nfuzz-end");
     assert!(faults.is_empty(), "{report}");
 }
 
 /// The lines that report a target's run: its counts, then each cause of fault with its first case.
-fn report(name: &str, cases: usize, read: usize, refused: usize, faults: &[Fault]) -> String {
+fn report(
+    name: &str,
+    cases: usize,
+    read: usize,
+    refused: usize,
+    faults: &[Fault],
+    seed: u32,
+) -> String {
     let mut lines = vec![format!(
         "{name:<20} {cases} cases: {read} read, {refused} refused, {} faults",
         faults.len()
@@ -931,10 +1057,52 @@ fn report(name: &str, cases: usize, read: usize, refused: usize, faults: &[Fault
         }
         if !seed_file {
             lines.push(format!(
-                "    again: bun run fuzz --target {name} --case {}",
+                "    again: bun run fuzz --target {name} --seed {seed} --case {}",
                 fault.case
             ));
         }
     }
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hang_names_the_seed_or_the_case() {
+        let limit = HANG.as_millis() as u64;
+        assert_eq!(hung_work(limit, 0, -1, u64::MAX), None);
+        assert_eq!(hung_work(limit + 1, 0, -1, u64::MAX), None);
+        assert_eq!(hung_work(limit + 1, 0, 3, u64::MAX), Some(Hung::Seed(3)));
+        assert_eq!(hung_work(limit + 1, 0, -1, 7), Some(Hung::Case(7)));
+        // The time is measured from when the current work started, not the whole run's length.
+        assert_eq!(hung_work(10 * limit, 10 * limit - 5, -1, 7), None);
+    }
+
+    #[test]
+    fn a_case_refuses_every_allocation_after_it_trips() {
+        assert!(!allocation_refused(16, 0));
+        assert!(allocation_refused(16, 1), "a later allocation is refused");
+        assert!(allocation_refused(HARD_CEILING + 1, 0));
+        assert!(over_allowance(10, 0, 5));
+        assert!(!over_allowance(5, 0, 5));
+        assert!(over_allowance(1, TOTAL_FACTOR * 5 + 1, 5));
+    }
+
+    #[test]
+    fn the_rerun_line_carries_the_seed_and_the_case() {
+        let faults = [Fault {
+            case: "67".into(),
+            kind: "allocation",
+            message: "an array past the allowance".into(),
+            changes: Some(("a seed".into(), Vec::new())),
+            kept: None,
+        }];
+        let report = report("tga", 1, 0, 0, &faults, 7);
+        assert!(
+            report.contains("--target tga --seed 7 --case 67"),
+            "{report}"
+        );
+    }
 }

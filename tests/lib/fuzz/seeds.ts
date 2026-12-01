@@ -15,7 +15,17 @@ import { chunkSplats } from '../../../packages/splats/src/chunks.ts';
 import { encodeSpz } from '../../../packages/splats/src/spz-write.ts';
 import { STREAM_FORMAT } from '../../../packages/splats/src/stream.ts';
 import { splatCloud } from '../../../tests/lib/splat-cloud.ts';
-import { armBuilder, morphBuilder } from '../../../tests/pages/lib/gltf-files.ts';
+import {
+	armBuilder,
+	blenderMorphBuilder,
+	boxArrays,
+	boxPrimitive,
+	GltfBuilder,
+	type GltfJson,
+	morphBuilder,
+	pngBytes,
+	sunsBuilder,
+} from '../../../tests/pages/lib/gltf-files.ts';
 import {
 	avifHeader,
 	jpegHeader,
@@ -376,6 +386,232 @@ function grayPng16(width: number, height: number): Uint8Array {
 	return out;
 }
 
+/** The materials that each extension of `materialsSeed` reads, with the factors it needs. */
+const MATERIAL_EXTENSIONS: readonly [name: string, extensions: GltfJson][] = [
+	['KHR_materials_unlit', { KHR_materials_unlit: {} }],
+	['KHR_materials_emissive_strength', { KHR_materials_emissive_strength: { emissiveStrength: 2 } }],
+	[
+		'KHR_materials_specular',
+		{ KHR_materials_specular: { specularFactor: 0.4, specularColorFactor: [1, 0.7, 0.5] } },
+	],
+	['KHR_materials_ior', { KHR_materials_ior: { ior: 1.4 } }],
+	[
+		'KHR_materials_transmission',
+		{
+			KHR_materials_transmission: { transmissionFactor: 0.6 },
+			KHR_materials_volume: {
+				thicknessFactor: 0.3,
+				attenuationDistance: 0.5,
+				attenuationColor: [0.9, 0.8, 0.7],
+			},
+			KHR_materials_dispersion: { dispersion: 0.1 },
+		},
+	],
+	[
+		'KHR_materials_diffuse_transmission',
+		{
+			KHR_materials_diffuse_transmission: {
+				diffuseTransmissionFactor: 0.5,
+				diffuseTransmissionColorFactor: [0.8, 0.9, 1],
+			},
+			KHR_materials_volume: { attenuationDistance: 1 },
+		},
+	],
+	[
+		'KHR_materials_volume_scatter',
+		{
+			KHR_materials_volume_scatter: { multiscatterColor: [0.5, 0.6, 0.7], scatterAnisotropy: 0.2 },
+			KHR_materials_volume: { attenuationDistance: 0.75 },
+		},
+	],
+	['KHR_materials_clearcoat', { KHR_materials_clearcoat: { clearcoatFactor: 0.5 } }],
+	[
+		'KHR_materials_sheen',
+		{ KHR_materials_sheen: { sheenColorFactor: [1, 0.6, 0.3], sheenRoughnessFactor: 0.4 } },
+	],
+	[
+		'KHR_materials_iridescence',
+		{ KHR_materials_iridescence: { iridescenceFactor: 0.6, iridescenceThicknessMaximum: 400 } },
+	],
+	[
+		'KHR_materials_anisotropy',
+		{ KHR_materials_anisotropy: { anisotropyStrength: 0.5, anisotropyRotation: 0.3 } },
+	],
+];
+
+/** A box in a material of every material extension that the engine reads. */
+function materialsSeed(): Uint8Array {
+	const b = new GltfBuilder();
+	MATERIAL_EXTENSIONS.forEach(([name, extensions], index) => {
+		b.uses(name);
+		b.material({
+			name,
+			pbrMetallicRoughness: {
+				baseColorFactor: [0.5, 0.45, 0.4, 1],
+				metallicFactor: 0,
+				roughnessFactor: 0.5,
+			},
+			extensions,
+		});
+		// The first material draws the box; the others are in the file for their parsers.
+		if (index === 0) b.mesh([boxPrimitive(b, index)], 'box');
+	});
+	b.node({ name: 'Box', mesh: 0 });
+	return b.glb();
+}
+
+/** A box whose primitive carries a tree of two cluster patches over its triangles. */
+function clustersSeed(): Uint8Array {
+	const b = new GltfBuilder();
+	const box = boxArrays(1);
+	const triangles = Uint32Array.from(box.indices);
+	const indices = b.accessor(triangles, 1);
+	const bounds = b.accessor(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1]), 4);
+	const patches = b.accessor(
+		new Uint32Array([0, 18, 0, Math.round(0.1 * 2 ** 24), 18, 18, 1, 0]),
+		4,
+	);
+	b.uses('NULL3D_clusters');
+	const primitive: GltfJson = {
+		attributes: { POSITION: b.positions(box.positions), NORMAL: b.accessor(box.normals, 3) },
+		indices: b.accessor(box.indices, 1),
+		extensions: {
+			NULL3D_clusters: { indices, bounds, patches, root: 0, version: 2 },
+		},
+	};
+	b.mesh([primitive], 'patched');
+	b.node({ name: 'Patched', mesh: 0 });
+	return b.glb();
+}
+
+/** A box with a Needle light map, and a node renderer that names it. */
+function needleSeed(): Uint8Array {
+	const b = new GltfBuilder();
+	const mesh = b.mesh([boxPrimitive(b)], 'box');
+	const texels = new Uint8Array(2 * 2 * 4);
+	for (let k = 0; k < texels.length; k++) texels[k] = k % 4 === 3 ? 255 : (k * 40) & 0xff;
+	const image = b.view(pngBytes(2, 2, texels));
+	b.json.images = [{ bufferView: image, mimeType: 'image/png' }];
+	b.json.textures = [{ source: 0 }];
+	b.json.samplers = [{ magFilter: 9728, minFilter: 9728, wrapS: 33071, wrapT: 33071 }];
+	b.json.extensions = {
+		NEEDLE_lightmaps: { textures: [{ type: 0, index: 0, pointer: 'textures/0' }] },
+	};
+	b.uses('NEEDLE_lightmaps').uses('NEEDLE_components');
+	b.node({
+		name: 'Box',
+		mesh,
+		extensions: {
+			NEEDLE_components: {
+				builtin_components: [
+					{
+						name: 'MeshRenderer',
+						lightmapIndex: 0,
+						lightmapScaleOffset: { x: 1, y: 1, z: 0, w: 0 },
+					},
+				],
+			},
+		},
+	});
+	return b.glb();
+}
+
+/** A box with a lower level of detail that `MSFT_lod` names, and its error and coverage. */
+function lodSeed(): Uint8Array {
+	const b = new GltfBuilder();
+	const detailed = b.mesh([boxPrimitive(b, undefined, 1)], 'detailed');
+	const coarse = b.mesh([boxPrimitive(b, undefined, 0.5)], 'coarse');
+	// The level's node is outside the scene, as a lower level may be.
+	const level = b.node({ name: 'Coarse', mesh: coarse }, true);
+	b.uses('MSFT_lod');
+	b.node({
+		name: 'Detailed',
+		mesh: detailed,
+		extensions: { MSFT_lod: { ids: [level] } },
+		extras: { NULL3D_lod_error: [0.05], MSFT_screencoverage: [0.8] },
+	});
+	return b.glb();
+}
+
+/** A box whose node names staged levels and cluster bands, as the asset tool writes them. */
+function stagesSeed(): Uint8Array {
+	const b = new GltfBuilder();
+	const mesh = b.mesh([boxPrimitive(b)], 'box');
+	b.node({
+		name: 'Box',
+		mesh,
+		extras: {
+			NULL3D_stages: {
+				error: 0.2,
+				levels: [
+					{ url: 'stage-1.bin', bytes: 512, error: 0.1 },
+					{ url: 'stage-2.bin', bytes: 2048, error: 0.01 },
+				],
+				bands: [{ primitive: 0, url: 'band-0.bin', bytes: 128 }],
+			},
+		},
+	});
+	return b.glb();
+}
+
+/** A box drawn as a triangle strip and again as a triangle fan. */
+function stripFanSeed(): Uint8Array {
+	const b = new GltfBuilder();
+	const box = boxArrays(1);
+	const position = b.positions(box.positions);
+	const normal = b.accessor(box.normals, 3);
+	const indices = b.accessor(box.indices, 1);
+	b.mesh(
+		[
+			{ attributes: { POSITION: position, NORMAL: normal }, indices, mode: 5 },
+			{ attributes: { POSITION: position, NORMAL: normal }, indices, mode: 6 },
+		],
+		'strip and fan',
+	);
+	b.node({ name: 'StripFan', mesh: 0 });
+	return b.glb();
+}
+
+/** A box whose clip moves the base color of its material through `KHR_animation_pointer`. */
+function animationPointerSeed(): Uint8Array {
+	const b = new GltfBuilder();
+	const material = b.material({
+		pbrMetallicRoughness: {
+			baseColorFactor: [1, 1, 1, 1],
+			metallicFactor: 0,
+			roughnessFactor: 0.5,
+		},
+	});
+	const mesh = b.mesh([boxPrimitive(b, material)], 'box');
+	b.node({ name: 'Box', mesh });
+	b.uses('KHR_animation_pointer');
+	b.json.animations = [
+		{
+			name: 'Fade',
+			samplers: [
+				{
+					input: b.accessor(new Float32Array([0, 1]), 1, { min: [0], max: [1] }),
+					output: b.accessor(new Float32Array([1, 0, 0, 1, 0, 1, 0, 1]), 4),
+				},
+			],
+			channels: [
+				{
+					sampler: 0,
+					target: {
+						path: 'pointer',
+						extensions: {
+							KHR_animation_pointer: {
+								pointer: '/materials/0/pbrMetallicRoughness/baseColorFactor',
+							},
+						},
+					},
+				},
+			],
+		},
+	];
+	return b.glb();
+}
+
 /** Writes every made seed file, and returns their paths. */
 export async function writeSeeds(): Promise<string[]> {
 	const legacy = await encodeSpz(splatCloud(24));
@@ -384,6 +620,15 @@ export async function writeSeeds(): Promise<string[]> {
 		'gltf/arm.glb': armBuilder().glb(),
 		'gltf/morph.glb': morphBuilder().glb(),
 		'gltf/morph.gltf': morphBuilder().gltf(),
+		'gltf/materials.glb': materialsSeed(),
+		'gltf/sparse.glb': blenderMorphBuilder().glb(),
+		'gltf/lights.glb': sunsBuilder().glb(),
+		'gltf/clusters.glb': clustersSeed(),
+		'gltf/needle.glb': needleSeed(),
+		'gltf/lod.glb': lodSeed(),
+		'gltf/stages.glb': stagesSeed(),
+		'gltf/strip-fan.glb': stripFanSeed(),
+		'gltf/animation-pointer.glb': animationPointerSeed(),
 		'gltf-stages/levels.bin': stageFile([
 			new Uint32Array([0, 1, 2, 2, 1, 3]),
 			new Uint32Array([0, 70000, 2]),

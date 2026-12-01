@@ -10,11 +10,8 @@
 
 import { mkdirSync, readdirSync, readFileSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
-import { armGuard, disarmGuard, installGuard } from './guard.ts';
+import { armGuard, disarmGuard, installGuard, RESIDENT_CEILING } from './guard.ts';
 import { caseRandom, mutate } from './mutate.ts';
-
-/** The memory that the process may hold after a case, which only an unbounded allocation passes. */
-const RESIDENT_CEILING = 3 * 1024 * 1024 * 1024;
 
 /** A fault, as the command reports it. */
 export interface Fault {
@@ -78,7 +75,7 @@ async function main(): Promise<void> {
 
 	/** Reads one input: 'read', 'refused', or a fault without its case. */
 	const run = async (bytes: Uint8Array): Promise<'read' | 'refused' | Omit<Fault, 'case'>> => {
-		armGuard(bytes.length);
+		armGuard(bytes.length, target.allowance?.(bytes.length));
 		let outcome: 'read' | 'refused' | Omit<Fault, 'case'>;
 		try {
 			await target.read(bytes, context);
@@ -87,7 +84,7 @@ async function main(): Promise<void> {
 			outcome = target.refuses(error) ? 'refused' : { kind: 'crash', message: described(error) };
 		}
 		const tripped = disarmGuard();
-		if (tripped) return { kind: 'allocation', message: `the allocation guard stopped ${tripped}` };
+		if (tripped) return { kind: tripped.kind, message: tripped.message };
 		if (process.memoryUsage.rss() > RESIDENT_CEILING) {
 			Bun.gc(true);
 			const held = process.memoryUsage.rss();

@@ -78,6 +78,74 @@ export function linearToSrgb(linear) {
  */
 export const srgbToLinear = (srgb) => /** @type {number} */ (SRGB_TO_LINEAR[srgb]);
 
+/** The JPEG markers of a frame header (SOF0 to SOF15, less DHT, JPG and DAC), which give the size. */
+const JPEG_FRAMES = new Set([
+	0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf,
+]);
+
+/**
+ * The most pixels that a JPEG file of a byte may hold. A JPEG's blocks code each group of pixels in
+ * at least a few bits: 4:4:4 color takes at least 28 pixels a byte, and 4:2:0 more. The reader's
+ * limit leaves many times that room, so a small file cannot ask for a vast image's arrays.
+ */
+const JPEG_MOST_PIXELS_PER_BYTE = 256;
+
+/**
+ * The width and height that a JPEG file's frame header gives, or undefined for a header that is cut
+ * short or holds no frame. Each segment after the file's start holds a marker, its kind and its
+ * length, which counts the two length bytes.
+ *
+ * @param {Uint8Array} bytes
+ * @returns {[number, number] | undefined}
+ */
+function jpegFrameSize(bytes) {
+	if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return undefined;
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	for (let at = 2; at + 4 <= bytes.length; ) {
+		if (bytes[at] !== 0xff) return undefined;
+		const kind = /** @type {number} */ (bytes[at + 1]);
+		if (kind === 0xff) {
+			at++;
+			continue;
+		}
+		// Markers without a segment: the temporary marker and the restart markers.
+		if (kind === 0x01 || (kind >= 0xd0 && kind <= 0xd7)) {
+			at += 2;
+			continue;
+		}
+		const length = view.getUint16(at + 2);
+		if (length < 2) return undefined;
+		if (JPEG_FRAMES.has(kind)) {
+			if (at + 9 > bytes.length) return undefined;
+			return [view.getUint16(at + 7), view.getUint16(at + 5)];
+		}
+		at += 2 + length;
+	}
+	return undefined;
+}
+
+/**
+ * Throws for a JPEG file whose frame header is missing or claims more pixels than its bytes can
+ * hold. The decoder makes its arrays from the header alone, so a small file that names a vast
+ * image, or one whose header hides the size from this check, would otherwise allocate hundreds of
+ * megabytes.
+ *
+ * @param {Uint8Array} bytes
+ */
+function checkJpegPixels(bytes) {
+	const size = jpegFrameSize(bytes);
+	if (!size)
+		throw new Error(
+			'the JPEG file is damaged or too large (its frame header could not be read); save or download it again',
+		);
+	const [width, height] = size;
+	const pixels = width * height;
+	if (pixels > JPEG_MOST_PIXELS_PER_BYTE * bytes.length)
+		throw new Error(
+			`the JPEG file gives ${width} x ${height} pixels, more than its ${bytes.length} bytes can hold; save or download it again`,
+		);
+}
+
 /**
  * The image in a PNG or JPEG file, as 8-bit RGBA pixels. A PNG of 16 bits per channel keeps the
  * high byte of each value. Throws for any other kind of file.
@@ -88,6 +156,7 @@ export const srgbToLinear = (srgb) => /** @type {number} */ (SRGB_TO_LINEAR[srgb
  */
 export function decodeImage(bytes, mimeType) {
 	if (mimeType === 'image/jpeg') {
+		checkJpegPixels(bytes);
 		let decoded;
 		try {
 			decoded = jpeg.decode(bytes, {

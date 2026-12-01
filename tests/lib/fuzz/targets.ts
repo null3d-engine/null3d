@@ -47,6 +47,7 @@ import { checkImpostorFile } from '../../../packages/impostors/src/atlas-file.ts
 import { decodeSpz } from '../../../packages/splats/src/spz.ts';
 import { parseStreamIndex } from '../../../packages/splats/src/stream.ts';
 import { shippedDecoder } from '../../../tests/lib/meshopt-checks.ts';
+import { imageAllowance } from './guard.ts';
 import { BYTE_MUTATORS, type Mutator, type Random, TEXT_MUTATORS } from './mutate.ts';
 
 /** The repository. */
@@ -65,6 +66,11 @@ export interface Target {
 	readonly mutators: readonly Mutator[];
 	/** The share of the run's case count that this target runs: costly readers run fewer. */
 	readonly weight?: number;
+	/**
+	 * The bytes that a case of this input may allocate, in place of the model allowance, for a
+	 * format that the input itself allows to expand further, such as a compressed image.
+	 */
+	allowance?(inputBytes: number): number;
 	/** Makes what the reads need once per process, such as a WebAssembly decoder. */
 	setup?(): Promise<unknown>;
 	/** Reads one input. Throws a refusal or a fault. */
@@ -177,7 +183,33 @@ const WRONG_VALUES: readonly unknown[] = [
 	{},
 ];
 
-/** Sets one value of a GLB file's JSON to a value of the wrong kind or range, or leaves it out. */
+/** Keys that a glTF object may gain, which reach the readers of extensions and of primitives. */
+const ADDED_KEYS = [
+	'extensions',
+	'extras',
+	'children',
+	'skin',
+	'camera',
+	'animations',
+	'mode',
+	'sparse',
+	'targets',
+	'indices',
+	'weights',
+	'primitives',
+	'KHR_lights_punctual',
+	'KHR_materials_transmission',
+	'KHR_materials_volume',
+	'NEEDLE_components',
+	'NEEDLE_lightmaps',
+	'NULL3D_clusters',
+	'MSFT_lod',
+];
+
+/**
+ * Sets one value of a GLB file's JSON to a value of the wrong kind or range, or leaves it out, or
+ * adds a key that the object did not have. The added key reaches a reader that no seed names.
+ */
 const gltfJson: Mutator = (bytes: Uint8Array, random: Random) => {
 	const glb = splitGlb(bytes);
 	if (!glb) return { bytes: bytes.slice(), what: 'no GLB JSON to change' };
@@ -187,6 +219,14 @@ const gltfJson: Mutator = (bytes: Uint8Array, random: Random) => {
 	const value = WRONG_VALUES[random(WRONG_VALUES.length)];
 	let at = glb.json as Record<string | number, unknown>;
 	for (const key of path.slice(0, -1)) at = at[key] as Record<string | number, unknown>;
+	if (!Array.isArray(at) && random(3) === 0) {
+		const key = ADDED_KEYS[random(ADDED_KEYS.length)] as string;
+		at[key] = value;
+		return {
+			bytes: joinGlb(glb.json, glb.bin),
+			what: `add ${key} = ${JSON.stringify(value)} at ${path.join('.')}`,
+		};
+	}
 	const last = path[path.length - 1] as string | number;
 	if (value === undefined && !Array.isArray(at)) delete at[last];
 	else at[last] = value;
@@ -270,6 +310,46 @@ async function transcoder(): Promise<Transcoder> {
 /** The bytes of a task's answer, or undefined for an answer with none. */
 const answerBytes = (answer: TaskAnswer | undefined) =>
 	(answer?.[1] as ArrayBuffer | undefined)?.byteLength;
+
+/**
+ * The JPEG markers of a frame header (SOF0 to SOF15, less DHT, JPG and DAC), which give the size.
+ */
+const JPEG_FRAMES = new Set([
+	0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf,
+]);
+
+/**
+ * Sets both size fields of a JPEG file's frame header to a size that a file that small cannot hold,
+ * so the reader's bound on the claimed pixels is reached.
+ */
+const jpegSize: Mutator = (bytes) => {
+	const out = bytes.slice();
+	if (out.length < 4 || out[0] !== 0xff || out[1] !== 0xd8)
+		return { bytes: out, what: 'no JPEG frame header to change' };
+	const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+	for (let at = 2; at + 9 <= out.length; ) {
+		if (out[at] !== 0xff) break;
+		const kind = out[at + 1] as number;
+		if (kind === 0xff) {
+			at++;
+			continue;
+		}
+		if (kind === 0x01 || (kind >= 0xd0 && kind <= 0xd7)) {
+			at += 2;
+			continue;
+		}
+		const length = view.getUint16(at + 2);
+		if (length < 2) break;
+		if (JPEG_FRAMES.has(kind)) {
+			const side = 16384;
+			view.setUint16(at + 5, side);
+			view.setUint16(at + 7, side);
+			return { bytes: out, what: `set the JPEG frame to ${side} x ${side} pixels` };
+		}
+		at += 2 + length;
+	}
+	return { bytes: out, what: 'no JPEG frame header to change' };
+};
 
 // --- The targets ---------------------------------------------------------------------------------
 
@@ -487,14 +567,16 @@ export const TARGETS: readonly Target[] = [
 		name: 'tga',
 		reads: 'Truevision TGA images, for the asset commands (`decodeTga`)',
 		mutators: BINARY,
+		allowance: imageAllowance,
 		read: (bytes) => decodeTga(bytes),
 		refuses: plainError,
 	},
 	{
 		name: 'height-maps',
 		reads: 'height maps in 8-bit and 16-bit PNG and in JPEG, for `assets terrain` (`readHeights`)',
-		mutators: BINARY,
+		mutators: [...BINARY, jpegSize],
 		weight: 0.5,
+		allowance: imageAllowance,
 		read(bytes) {
 			const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
 			readHeights(bytes, jpeg ? 'heights.jpg' : 'heights.png');
