@@ -120,7 +120,7 @@ file's memory.
 | Bounded, `bun run fuzz` | 10,000, and fewer for the costly readers | Each pull request. CI's `fuzz` job runs the TypeScript targets with `--only typescript`. The `rust-tests` parts run the Rust targets among the workspace's tests, with the same seed and count |
 | Long, `bun run fuzz --long` | 1,000,000 | The Fuzz workflow (`.github/workflows/fuzz.yml`), once a day, with the run's number as its seed, so each run tries new cases. The Rust targets build with the `fuzz` profile, which optimizes and keeps a test build's overflow checks and unwinding |
 
-On the Mac, at a load average of 5, the bounded pass took 2.3 s for the TypeScript targets. The Rust targets took 14 s, with their test build cached. The blocker request takes most of that. One of its cases samples the module's default grid, which takes a test build about a quarter of a second, so it runs 40 cases.
+On this computer, at a load average of 5, the bounded pass took 2.3 s for the TypeScript targets. The Rust targets took 14 s, with their test build cached. The blocker request takes most of that. One of its cases samples the module's default grid, which takes a test build about a quarter of a second, so it runs 40 cases.
 
 ### A fault, again
 
