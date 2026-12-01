@@ -2,8 +2,8 @@
 // frame shows. The batch's rows sit behind the camera, and a vertex offset draws them in front of
 // it, so a frame shows the rows exactly while culling leaves them in. Each frame also gives the
 // background a color of its own, green while culling is off and blue while it is on, and that color
-// travels in the same frame's list as the culling: a capture names its frame's culling by its own
-// picture, so the frame number a capture reports cannot misclassify it.
+// travels in the same frame's list as the culling. The picture therefore names its own frame's
+// culling, and the capture reports the frame it drew, so the marker and the number agree.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 
@@ -48,15 +48,16 @@ run('batch-uncull', async () => {
 	await started;
 	// Each capture is a drawn frame, marked by its own background. A capture that replays a frame
 	// before the sketch began holds no marker and is left out.
-	const frames: ReturnType<typeof figures>[] = [];
+	const frames: ({ frame: number } & ReturnType<typeof figures>)[] = [];
 	const marked = (share: number) => share > 0.5;
 	const enough = () =>
 		frames.filter((frame) => marked(frame.green)).length >= 3 &&
 		frames.filter((frame) => marked(frame.blue)).length >= 3;
 	const deadline = performance.now() + 15_000;
 	while (performance.now() < deadline && !enough()) {
-		const frame = figures((await engine.captureFrame()).pixels);
-		if (marked(frame.green) || marked(frame.blue)) frames.push(frame);
+		const capture = await engine.captureFrame();
+		const frame = figures(capture.pixels);
+		if (marked(frame.green) || marked(frame.blue)) frames.push({ frame: capture.frame, ...frame });
 	}
 	const capabilities = engine.capabilities;
 	await engine.destroy();
