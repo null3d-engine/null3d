@@ -95,6 +95,8 @@ null3d({ shaders: { list: 'shader-permutations.txt' } });
   the headers, and a certificate for HTTPS on a phone.
 - [Custom shaders](https://github.com/null3d-engine/null3d/blob/generated/docs/guides/custom-shaders.md)
   and [the asset pipeline](https://github.com/null3d-engine/null3d/blob/generated/docs/guides/assets-pipeline.md).
+- [Ship only the shaders you draw with](https://github.com/null3d-engine/null3d/blob/generated/docs/guides/shader-builds.md):
+  the shader list and the GPU paths that a production build ships.
 
 ## License
 

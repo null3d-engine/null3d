@@ -65,5 +65,5 @@ The plugin plans the tables and names every file by the hash of its final bytes.
 - The worker builds emit no table. The main build emits every table, so the client and the workers use one name for one table.
 - `null3d-files.json` lists the hashed tables in each module's `loads`.
 - A module that imports a name its table lacks stops the build with a message that names the module, the table and the names.
-- Docs: [D-102](D-102-offline-play.md) point 5, `getting-started/hosting`, and `guides/assets-pipeline`.
+- Docs: [D-102](D-102-offline-play.md) point 5, `getting-started/hosting`, and `guides/shader-builds`.
 - The error page of E1404 names the table case, which an older build or a mixed deploy causes, and its fix.

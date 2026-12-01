@@ -77,4 +77,4 @@ Options rejected:
 - The WebGPU backend skips a pipeline of any template, and an engine pass whose shader is missing or failed to load. The WebGL2 backend uses a refused program for the same rule, and skips a mip or copy pass whose shader is missing.
 - `packages/engine/src/page/engine.ts` publishes `window.__null3dMissingWords`, warns once per word, and warns once for each failed shader download.
 - `packages/cli/src/shader-verify.js` holds the check, and `packages/cli/src/shader-record.js` holds the stable-set wait and the steps module.
-- `guides/assets-pipeline`, `cli/null3d` and `guides/deterministic-simulation` describe the check and the recording options.
+- `guides/shader-builds`, `cli/null3d` and `guides/deterministic-simulation` describe the check and the recording options.

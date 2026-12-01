@@ -83,5 +83,5 @@ Options rejected:
   - `pack.ts`, which narrows a packed add-on module.
 - `packages/engine/src/page/engine.ts` filters the tier choice by the shipped paths and throws E1308. `shared/tier.ts` names the path of a tier. `shared/permutation-words.ts` carries the event that the dev server reads.
 - `crates/null3d-shaders/src/typescript.rs` writes `SHIPPED_GPU_PATHS` into the marker module, null for both paths.
-- `docs/guides/assets-pipeline.md` adds "Ship a subset of the GPU paths". The hosting, deploying and backends pages link to it. The plugin's README and the install page name the option. `docs/errors/E1308.md` is generated from the error table. The develop skill's recipes and startup checks name the option.
+- `docs/guides/shader-builds.md` adds "Ship a subset of the GPU paths". The hosting, deploying and backends pages link to it. The plugin's README and the install page name the option. `docs/errors/E1308.md` is generated from the error table. The develop skill's recipes and startup checks name the option.
 - A build that ships one path still holds the WebGL2 renderer's JavaScript and the shared module's own-pass GLSL text. It also holds both paths of an add-on that a page loads from a CDN at run time.

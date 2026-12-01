@@ -655,7 +655,7 @@ flowchart LR
     plugin --> build["A production build that<br/>copies only those builds"]
 ```
 
-`shaders record` writes the list of the shader permutation words that your pages draw with ([shader-record.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shader-record.js)). The Vite plugin's `shaders.list` option names the list, and a production build then copies only the builds of those words. Without a list, a build copies the engine's whole shader set: thousands of files and gigabytes, although a page downloads a few of them. [Build only the shader permutations you draw with](../guides/assets-pipeline.md#build-only-the-shader-permutations-you-draw-with) explains the list.
+`shaders record` writes the list of the shader permutation words that your pages draw with ([shader-record.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shader-record.js)). The Vite plugin's `shaders.list` option names the list, and a production build then copies only the builds of those words. Without a list, a build copies the engine's whole shader set: thousands of files and gigabytes, although a page downloads a few of them. [Build only the shader permutations you draw with](../guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with) explains the list.
 
 ```sh
 bunx @null3d/cli shaders record
@@ -701,7 +701,7 @@ So each level or mode can be recorded in a run of its own into one list. The lis
 
 With `--manual`, the command opens one page in a window on your screen. Play through its menus, settings and levels, then press Enter in the terminal. Run it on both GPU paths at the low and high presets, as the automatic run records them. A reload starts a new recording, so record each page in a run of its own.
 
-A project's browser tests can write the list too, with `saveRecordedWords` from `@null3d/cli/shaders`, as [Record from your browser tests](../guides/assets-pipeline.md#record-from-your-browser-tests) shows.
+A project's browser tests can write the list too, with `saveRecordedWords` from `@null3d/cli/shaders`, as [Record from your browser tests](../guides/shader-builds.md#record-from-your-browser-tests) shows.
 
 A production build ignores the recording switch, so a page that `--base` names must come from a development build: the dev server, or `vite build --mode development`. The plugin's `urlSwitches` option also lets a production build read it.
 
@@ -757,7 +757,7 @@ The check finds each page's engine through the `?bench` switch, and forces each 
 
 A start that fails with any other uncaught engine error fails its page at once. A page that catches the error, as a loading screen does, fails when `--timeout-ms` runs out. A build that ships the shaders of one GPU path fails on the other with [E1308](../errors/E1308.md): name its path with `--gpu`.
 
-Run the check before the build ships, with the same list. [When the list lacks a word](../guides/assets-pipeline.md#when-the-list-lacks-a-word) explains what a page does without a word.
+Run the check before the build ships, with the same list. [When the list lacks a word](../guides/shader-builds.md#when-the-list-lacks-a-word) explains what a page does without a word.
 
 ## Where the commands draw
 

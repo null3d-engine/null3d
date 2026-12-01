@@ -94,7 +94,7 @@ export interface ShaderOptions {
 	 * frame always offers WebGPU, as an Electron desktop app's does. A build then drops the other
 	 * path's shader files and fails with E1308 on a device that would need them. The default is
 	 * both paths. `webgpu` is required, because the shader compiler builds every shader for it. The
-	 * dev server keeps both paths. Docs: guides/assets-pipeline.md#ship-a-subset-of-the-gpu-paths.
+	 * dev server keeps both paths. Docs: guides/shader-builds.md#ship-a-subset-of-the-gpu-paths.
 	 */
 	gpuPaths?: readonly GpuPath[];
 }

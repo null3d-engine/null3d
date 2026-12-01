@@ -212,4 +212,4 @@ Run the suite against the production build with the list too. A page that asks f
 
 Give the recorder the suite's own steps with `--steps ./steps.mjs`, so an action-gated state needs no hand-added word. The module's default export takes `{ page, log, path }`, where `page` is the Playwright page, and drives the states. `shaders verify --steps ./steps.mjs` runs the same steps against the production build.
 
-Some apps get their content while they run: models that users upload, a CMS catalogue, glTF files from another server. No recording sees their words, so build them without a list. Docs: `guides/assets-pipeline`, sections "When to ship the full set" and "Record from your browser tests".
+Some apps get their content while they run: models that users upload, a CMS catalogue, glTF files from another server. No recording sees their words, so build them without a list. Docs: `guides/shader-builds`, sections "When to ship the full set" and "Record from your browser tests".
