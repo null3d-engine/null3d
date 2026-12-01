@@ -29,22 +29,22 @@ The two formats draw the same light, because the engine builds the same textures
 ## Decision
 
 - A light map is version 2 of the baked light format. Its metadata names `radianceFile` and `directionFile`, which are binary files relative to the metadata. Probe grids stay at version 1, with their base64 payloads in the JSON.
-- Version 1 light maps are retired. Their base64 payloads are the cost that this change removes, and keeping their reader would keep a second assembly path and its tests. The reader refuses one with E1434, and the message tells the bake tool to write the split format. Probe grids are unchanged, because the engine's own `bakeProbes` writes them and a grid is small.
+- The engine has no public release, so a version 1 light map never shipped and the reader keeps no legacy for it. The reader refuses any other version with E1434, and the message names the file's version and the version that the kind takes.
 - `textures.fromData` takes `sourceFormat: 'rgb8'` and `flipY`. An `rgb8` source expands into engine memory as it copies. The host therefore does not allocate a four-channel buffer for a large payload. `flipY` turns rows in the core, so the host does not copy or reverse them.
 - `assets.loadJson` warns in development builds above 1 MiB. Production builds leave the warning out.
 
 Rejected:
 
-- Keeping version 1 light maps as well. It would keep the base64 decode and a second reader path for a format that a bake tool can regenerate.
+- Keeping version 1 light maps as well. It would keep the base64 decode and a second reader path for a format that never shipped.
 - Expanding RGB to RGBA in the host. That loop is the stall, and it belongs to the engine when the engine documents the format.
 - Storing the direction at its own size. A material reads the radiance and the direction through one texture array and one binding, so both textures share one size, format and color space. The engine samples the direction to the radiance's size instead.
 - A nearest sample of a smaller direction. A direction is a smooth field, and bilinear blending looks better at the same cost in a start.
 
 ## Consequences
 
-- `docs/guides/baked-light-data.md` describes both versions, the split payloads, `scale`, the direction sampling and the migration from version 1.
+- `docs/guides/baked-light-data.md` describes both versions, the split payloads, `scale` and the direction sampling.
 - `docs/api/assets.md` and `docs/concepts/assets.md` state how large data travels and why a large JSON file stalls a start.
 - `docs/api/textures.md` documents `sourceFormat` and `flipY`, with the source size and the cost of each.
-- The E1434 fix in `packages/engine/src/errors/fixes.ts` names version 2 light maps and the retired version 1.
+- The E1434 fix in `packages/engine/src/errors/fixes.ts` names version 2 light maps and describes the current format of each kind.
 - A light map's radiance and direction count in the setup's texture decode and upload phases, as `loadTexture` does.
 - No demo shows a baked light map, so no demo or reference picture moves.

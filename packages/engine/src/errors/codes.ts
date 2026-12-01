@@ -592,7 +592,7 @@ const DOCS = {
 		cause:
 			'assets.loadLightProbeGrid() or assets.loadLightMap() downloaded a file that this engine cannot read as baked light data. The file may not be JSON, may have the wrong format marker, version or kind, or may have a field whose size does not match the counts or size that the file gives. The message names the fault.',
 		example:
-			'E1434: assets.loadLightProbeGrid() could not read https://example.com/light/grid.json: its version is 2, and this engine reads version 1.',
+			'E1434: assets.loadLightProbeGrid() could not read https://example.com/light/grid.json: its version is 2, and a probe grid takes version 1.',
 		see: ['guides/baked-light-data'],
 	},
 	E1435: {

@@ -166,7 +166,7 @@ test('a version that the engine does not read is named', () => {
 		'its version is 3, and a light map takes version 2.',
 	);
 	expect(refusal(changed('light-map', 'version', '1'))).toBe(
-		'its version is 1, and a light map takes version 2. Version 1 light maps are retired: regenerate the bake with a "radianceFile" and, for a direction, a "directionFile".',
+		'its version is 1, and a light map takes version 2.',
 	);
 });
 
