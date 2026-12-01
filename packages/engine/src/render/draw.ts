@@ -159,11 +159,11 @@ export async function captureFrame(
 	slots: Int32Array,
 ): Promise<{ width: number; height: number; pixels: Uint8Array; frame: number }> {
 	await drawing.nextFrame();
-	// The frame that the thread draws took last, which the replay below holds even when the scene
-	// changed since the sketch recorded it.
+	// The frame taken last names the empty renderer's background. A scene renderer ignores it: it
+	// replays the frame it took last once that frame's pipelines are built, and reports that frame,
+	// which the pixels belong to even when frames went on during the wait.
 	const frame = Atomics.load(slots, Slot.FramesTaken);
-	const { width, height, pixels } = await drawing.renderer.capture(emptySceneInput(frame));
-	return { width, height, pixels, frame };
+	return drawing.renderer.capture(emptySceneInput(frame));
 }
 
 /**

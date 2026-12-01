@@ -65,10 +65,16 @@ export interface Renderer extends CanvasHolder {
 	drawFrame(input: FrameInput, record: FrameRecorder): void;
 	/**
 	 * Draws the frame taken last into an offscreen target and returns its pixels as RGBA8 rows, top
-	 * row first. A renderer that first waits for its pipelines reads the frame taken last again once
-	 * they are built, since frames go on during the wait and `input` falls behind.
+	 * row first, with the frame that it drew. A renderer that first waits for its pipelines reads the
+	 * frame taken last again once they are built, since frames go on during the wait and `input` falls
+	 * behind; the returned frame names the list that drew the pixels, not `input`'s frame.
 	 */
-	capture(input: FrameInput): Promise<{ width: number; height: number; pixels: Uint8Array }>;
+	capture(input: FrameInput): Promise<{
+		width: number;
+		height: number;
+		pixels: Uint8Array;
+		frame: number;
+	}>;
 	/** Resolves with the browser's reason if it takes the GPU away; destroying the renderer does not. */
 	readonly lost: Promise<string>;
 	/** Acts out a loss of the GPU, as a driver reset would cause, so the page can test recovery. */
