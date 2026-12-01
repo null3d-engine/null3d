@@ -104,6 +104,30 @@ The source imports its own modules without an extension or with `.ts`. After Typ
 
 The controls build without the source condition. TypeScript then reads the engine's built declarations, as in a project that installs both, and the engine's source stays out of the controls' `lib/`.
 
+### The API snapshot
+
+The snapshot of each published package's public API, `packages/<name>/api-snapshot.txt`, sits beside its manifest. It holds every name that the package's entry points export, with its type, as a project that installs the package sees it. The mark `export type { Name }` shows a value that users get as a type only. The engine's snapshot also states the plugin interface version.
+
+The command-line tool's snapshot also holds its commands, with the options that each one reads from its option table. It holds the tools of its agent server with their input, and the settings of a test in `null3d.json`.
+
+A command whose option table the check cannot find stops the check: keep each command's options in a table that it passes to `readOptions` or `readArguments`. A command that reads more than one table stops the check too. Name its subcommands in a `COMMANDS` table instead, as `assets` and `shaders` do.
+
+`bun run api:check` fails when the API differs from a snapshot, and prints the difference. CI's `docs-and-tools` job runs it on each pull request, and `bun run limits` reports it ([D-414](decisions/D-414-api-snapshot.md)).
+
+When a change to the API is meant:
+
+1. Run `bun run api:update`. It writes each snapshot whose API changed.
+2. Read the diff of the snapshots. Each changed line is a change that users see. A name that goes or changes its type can break their code.
+3. Commit the snapshots with the change. Update the API's docs page and the skills too, as [hard rule 18](../AGENTS.md#hard-rules) says.
+
+When the check fails and no change to the API was meant, undo the change. A type under "Types that the API names and no entry point exports" counts too, because a public declaration shows it to users.
+
+The snapshot leaves out what a project cannot reach. Internal entry points, such as the engine's `./internal`, are out of scope, and so are members marked `@internal` and private members.
+
+A private constructor stays, because it stops users from constructing the class. A class that users get as a type only shows no constructor, since no user code can call it. It keeps its constructor when a public declaration names its value with `typeof`.
+
+Doc comments, the order of members and the file that declares a type are not API either. The release version reads as `<release version>`, so a release changes no snapshot.
+
 ### Pack with Bun, publish with npm
 
 The publish job packs each package with `bun pm pack`, then publishes each tarball with `npm publish`:

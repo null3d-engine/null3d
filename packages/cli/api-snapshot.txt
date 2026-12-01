@@ -1,0 +1,500 @@
+// The public API of @null3d/cli.
+// Each name that the package's entry points export, with its type, as a project that
+// installs the package sees it. `export type` marks a value that users get as a type only.
+// Such a class shows no constructor, since no user code can call it, unless a declaration
+// names its value with `typeof`. Members marked @internal, and private members other than a
+// constructor, are not API.
+// `bun run api:update` writes this file, and `bun run api:check` fails when the API
+// differs from it. The release version reads as <release version>.
+//
+// Entry points:
+//   @null3d/cli/agent-rules (JavaScript with no declarations: its types come from its JSDoc)
+//   @null3d/cli/assets (JavaScript with no declarations: its types come from its JSDoc)
+//   @null3d/cli/shaders
+
+// Entry point @null3d/cli/agent-rules
+
+export type Finding = {
+	id: string;
+	message: string;
+};
+
+export const MESSAGE_PHRASES: readonly string[];
+export const RULES: readonly Rule[];
+
+export type Rule = {
+	action: "flag" | "refuse";
+	id: string;
+	kind: "command" | "source";
+	summary: string;
+};
+
+export type ShellSegment = {
+	heredocs: string[];
+	piped: boolean;
+	substitutions: string[];
+	words: string[];
+};
+
+export function engineDeclarations(root: string): string;
+export function refusedCommand(command: string, depth?: number): Finding | null;
+
+export function refusedSource(file: string, source: string, { declarations }?: {
+	declarations?: string;
+}): Finding | null;
+
+export function ruleFor(id: string): Rule | undefined;
+export function shellSegments(command: string): ShellSegment[];
+
+// Entry point @null3d/cli/assets
+
+export const ASSET_PERMUTATIONS: readonly [
+	"VERTEX_COLOR",
+	"ALPHA_MASK",
+	"VERTEX_TANGENT",
+	"SKIN",
+	"MORPH",
+	"TRANSMISSION",
+	"LOD_FADE",
+	"COAT_SHEEN"
+];
+
+export const ASSET_SHADER_FILES: readonly [
+	"cutout",
+	"coverage",
+	"lod_fade",
+	"morph",
+	"skinning",
+	"transmission",
+	"coat_sheen"
+];
+
+export const ASSET_TEMPLATES: readonly ["lit", "standard_maps", "unlit", "unlit_map"];
+
+export namespace DEFAULT_OPTIONS {
+	export let lod: false;
+	export let stages: false;
+	export let clusters: false;
+	export let simplify: 1;
+	export { SIMPLIFY_MAX_ERROR as simplifyError };
+	export { DEFAULT_TEXTURE_SIDE as maxTextureSize };
+	export let textureQuality: "size";
+	export let roughnessBake: true;
+	export let meshopt: true;
+	export let blockers: true;
+	export { BVH_MIN_TRIANGLES as bvh };
+	export { TEXTURE_FOLDER as textureFolder };
+}
+
+export const GENERATOR: string;
+export const NULL3D_SHADERS: "NULL3D_shaders";
+export const VERSION: string;
+export function defaultJobs(): number;
+export function encodeOnce(encode: (job: TextureJob) => Promise<EncodedTexture>): (job: TextureJob) => Promise<EncodedTexture>;
+
+export function encoderPool(size: number): {
+	close(): Promise<void>;
+	encode(job: TextureJob): Promise<EncodedTexture>;
+};
+
+export function namedFiles(path: string): string[];
+export function optimizeModel(path: string, options: OptimizeOptions, encode: (job: TextureJob) => Promise<EncodedTexture>): Promise<OptimizedModel>;
+export function reportLines(report: ModelReport): string[];
+
+export function shaderList(doc: Document, { lodOf }: {
+	lodOf: (node: Node) => unknown;
+}): ShaderList;
+
+// Entry point @null3d/cli/shaders
+
+export interface RecordingPage {
+	evaluate(fn: () => unknown): Promise<unknown>;
+	waitForFunction(fn: () => unknown, arg: undefined, options: {
+		polling: number;
+		timeout: number;
+	}): Promise<unknown>;
+}
+
+export const WRITER: string;
+export function listText(words: Iterable<number>, writer?: string): string;
+export function parseWordList(text: string, file: string): number[];
+export function readWordList(file: string): number[];
+
+export function recordedWords(page: RecordingPage, options?: {
+	timeoutMs?: number;
+}): Promise<number[]>;
+
+export function saveRecordedWords(page: RecordingPage, file: string, options?: {
+	replace?: boolean;
+	timeoutMs?: number;
+}): Promise<{
+	added: number;
+	words: number[];
+}>;
+
+export function withRecordingSwitch(address: string): string;
+
+export function writeWordList(file: string, words: Iterable<number>, options?: {
+	replace?: boolean;
+	writer?: string;
+}): {
+	added: number;
+	words: number[];
+};
+
+// The null3d command: each command, with the options that it takes
+
+null3d assets convert <arguments>
+	--compression: string
+	--help, -h: boolean = false
+null3d assets env <arguments>
+	--builtin: string
+	--format: string = "rgb9e5ufloat"
+	--help, -h: boolean = false
+	--size: string
+null3d assets impostor <arguments>
+	--help, -h: boolean = false
+	--out: string
+	--texels: string
+	--views: string
+null3d assets normal-from-bump <arguments>
+	--clamp: boolean = false
+	--help, -h: boolean = false
+	--max-texture-size: string
+	--scale: string
+null3d assets optimize <arguments>
+	--bvh: string
+	--clusters: boolean = false
+	--compression: string
+	--help, -h: boolean = false
+	--jobs: string
+	--lod: boolean = false
+	--max-texture-size: string
+	--no-blockers: boolean = false
+	--no-roughness-bake: boolean = false
+	--report: string
+	--simplify: string
+	--simplify-error: string
+	--stages: boolean = false
+	--texture-quality: string = "size"
+null3d assets pack-orm <arguments>
+	--help, -h: boolean = false
+	--max-texture-size: string
+	--metalness: string
+	--occlusion: string
+	--roughness: string
+null3d bench
+	--gpu: string
+	--help, -h: boolean = false
+	--out: string = "bench.json"
+	--page: string = "/"
+	--runs: string
+	--seconds: string
+	--size: string = "1280x720"
+	--timeout: string = "60"
+	--warmup: string
+null3d check-addon <arguments>
+	--help, -h: boolean = false
+	--page: string
+	--skip-browser: boolean = false
+	--skip-cost: boolean = false
+null3d create <arguments>
+	--help, -h: boolean = false
+	--template: string = "empty"
+null3d mcp
+	--connect: string
+	--gpu: string
+	--help, -h: boolean = false
+	--page: string = "/"
+	--size: string = "1280x720"
+	--timeout: string = "60"
+	--url: string
+null3d shaders record
+	--base: string
+	--click: string
+	--extra: string
+	--gpu: string
+	--help, -h: boolean = false
+	--live: string, repeatable
+	--live-ms: string
+	--manual: boolean = false
+	--max-ms: string
+	--out: string = "shader-permutations.txt"
+	--page: string, repeatable
+	--preset: string
+	--replace: boolean = false
+	--scroll: boolean = false
+	--scroll-dwell: string
+	--settle-ms: string
+	--steps: string
+null3d shaders verify
+	--base: string
+	--click: string
+	--gpu: string
+	--help, -h: boolean = false
+	--live: string, repeatable
+	--max-ms: string
+	--scroll: boolean = false
+	--scroll-dwell: string
+	--settle-ms: string
+	--steps: string
+	--timeout-ms: string
+null3d shot
+	--gpu: string
+	--help, -h: boolean = false
+	--out: string = "shot.png"
+	--page: string = "/"
+	--replay: string
+	--script: string
+	--size: string = "1280x720"
+	--time: string
+	--timeout: string = "60"
+null3d test
+	--gpu: string
+	--help, -h: boolean = false
+	--update-references: boolean = false
+null3d upgrade
+	--dry-run: boolean = false
+	--help, -h: boolean = false
+	--to: string
+
+// The tools of its agent server, each with the input that it takes
+
+capture
+errors
+get_object
+	object: ZodUnion<readonly [ZodString, ZodNumber]>
+list_objects
+	filter: ZodOptional<ZodString>
+	limit: ZodOptional<ZodNumber>
+render_graph
+set_gpu
+	tier: ZodEnum<{ webgpu: "webgpu"; compat: "compat"; webgl2: "webgl2"; }>
+set_material
+	color: ZodOptional<ZodString>
+	emissive: ZodOptional<ZodString>
+	emissiveIntensity: ZodOptional<ZodNumber>
+	envIntensity: ZodOptional<ZodNumber>
+	ior: ZodOptional<ZodNumber>
+	metalness: ZodOptional<ZodNumber>
+	object: ZodUnion<readonly [ZodString, ZodNumber]>
+	opacity: ZodOptional<ZodNumber>
+	roughness: ZodOptional<ZodNumber>
+	specularIntensity: ZodOptional<ZodNumber>
+set_quality
+	preset: ZodOptional<ZodEnum<{ low: "low"; medium: "medium"; high: "high"; ultra: "ultra"; }>>
+	settings: ZodOptional<ZodRecord<ZodString, ZodUnion<readonly [ZodNumber, ZodBoolean, ZodString]>>>
+set_transform
+	dynamic: ZodOptional<ZodBoolean>
+	layers: ZodOptional<ZodNumber>
+	object: ZodUnion<readonly [ZodString, ZodNumber]>
+	position: ZodOptional<ZodArray<ZodNumber>>
+	rotation: ZodOptional<ZodArray<ZodNumber>>
+	rotationEuler: ZodOptional<ZodArray<ZodNumber>>
+	scale: ZodOptional<ZodArray<ZodNumber>>
+	visible: ZodOptional<ZodBoolean>
+stats
+
+// The settings of a test in the "tests" list of null3d.json
+
+hold
+name
+page
+script
+size
+sketch
+tiers
+
+// Types that the API names and no entry point exports
+
+const BVH_MIN_TRIANGLES: 20000;
+
+type BakeSkip = {
+	material: string;
+	reason: string;
+};
+
+type ClusterSummary = {
+	base: number;
+	bytes: number;
+	leaves: number;
+	meshes: number;
+	patches: number;
+	triangles: number;
+};
+
+type Codec = "etc1s" | "uastc";
+const DEFAULT_TEXTURE_SIDE: 2048;
+
+type DedupReport = {
+	accessors: number;
+	materials: number;
+	meshes: number;
+	textures: number;
+};
+
+type DrawBucket = {
+	format: string;
+	key: string;
+	objects: number;
+	permutations: string[];
+	template: string;
+};
+
+type EncodedTexture = {
+	alpha: boolean;
+	height: number;
+	ktx2: Uint8Array;
+	ms: number;
+	sourceHeight: number;
+	sourceWidth: number;
+	width: number;
+};
+
+type ModelReport = {
+	bounds: {
+		max: number[];
+		min: number[];
+	};
+	buckets: DrawBucket[];
+	budgetWarnings: PresetWarning[];
+	clusters: ClusterSummary;
+	inputBytes: number;
+	lodMeshes: number;
+	lodTriangles: number[];
+	merged: DedupReport;
+	meshes: number;
+	modelBytes: number;
+	ms: number;
+	name: string;
+	objects: number;
+	outputBytes: number;
+	partialBlocks: string[];
+	parts: number;
+	shaders: {
+		features: string[];
+		permutations: string[];
+	};
+	spatial: SpatialReport;
+	stages: {
+		bytes: number;
+		kind: "band" | "level";
+		name: string;
+	}[];
+	textureBytes: TextureBytes[];
+	textureGroups: TextureGroup[];
+	textureMemory: {
+		bc7: number;
+		etc2: number;
+		rgba8: number;
+	};
+	textureMs: number;
+	textures: TextureRecord[];
+	triangles: number;
+	unbaked: BakeSkip[];
+	vertices: number;
+};
+
+type OptimizeOptions = {
+	blockers: boolean;
+	bvh: number;
+	clusters: boolean;
+	lod: boolean;
+	maxTextureSize: number;
+	meshopt: boolean;
+	roughnessBake: boolean;
+	simplify: number;
+	simplifyError: number;
+	stages: boolean;
+	textureFolder: string;
+	textureQuality: TextureQuality;
+};
+
+type OptimizedModel = {
+	files: Map<string, Uint8Array>;
+	glb: Uint8Array;
+	report: ModelReport;
+	stages: Map<string, Uint8Array>;
+};
+
+const PRESET_NAMES: readonly ["low", "medium", "high", "ultra"];
+
+type PresetWarning = {
+	bytes: number;
+	figure: "bc7" | "etc2";
+	limitMiB: number;
+	preset: QualityPresetName;
+};
+
+type QualityPresetName = (typeof PRESET_NAMES)[number];
+
+type RoughnessBake = {
+	bytes: Uint8Array;
+	factor: number;
+	mimeType: string;
+	scale: number;
+};
+
+const SIMPLIFY_MAX_ERROR: 0.01;
+
+type ShaderList = {
+	buckets: DrawBucket[];
+	features: string[];
+	permutations: string[];
+};
+
+type SpatialReport = {
+	blockerTriangles: number;
+	blockers: number;
+	noBlocker: {
+		mesh: string;
+		reason: string;
+	}[];
+	ownBlockers: number;
+	treeBytes: number;
+	trees: number;
+};
+
+const TEXTURE_FOLDER: "textures";
+
+type TextureBytes = {
+	bc7: number;
+	codec: "etc1s" | "uastc";
+	etc2: number;
+	height: number;
+	name: string;
+	rgba8: number;
+	width: number;
+};
+
+type TextureGroup = {
+	count: number;
+	key: string;
+};
+
+type TextureJob = {
+	bake?: RoughnessBake | undefined;
+	bytes: Uint8Array;
+	codec: Codec;
+	kind: TextureKind;
+	maxSide: number;
+	mimeType: string;
+};
+
+type TextureKind = "color" | "data" | "normal";
+type TextureQuality = "high" | "size";
+
+type TextureRecord = {
+	alpha: boolean;
+	baked: boolean;
+	bytes: number;
+	codec: Codec;
+	height: number;
+	kind: "kept" | TextureKind;
+	ms: number;
+	name: string;
+	sourceHeight: number;
+	sourceWidth: number;
+	uri: string;
+	width: number;
+};

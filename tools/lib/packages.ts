@@ -436,6 +436,17 @@ export function protectedConstructors(declarations: string, classes: ReadonlySet
 	return applyEdits(declarations, edits);
 }
 
+/**
+ * The declarations that a package ships for a TypeScript `source` file, from those that TypeScript
+ * wrote, which `written` reads: with a protected constructor in each class whose constructor the
+ * source marks @internal. Undefined when the source has no such class, and the written
+ * declarations ship as they are.
+ */
+export function shippedDeclarations(source: string, written: () => string): string | undefined {
+	const classes = internalConstructorClasses(source);
+	return classes.length === 0 ? undefined : protectedConstructors(written(), new Set(classes));
+}
+
 /** Runs a command in `cwd`, and fails with its output when it fails. */
 export function run(command: string, args: readonly string[], cwd: string): string {
 	const result = spawnSync(command, args, { cwd, encoding: 'utf8' });
@@ -601,13 +612,11 @@ async function compile(
 	}
 	await compileShaders(root, dir, compiler);
 	for (const path of walkFiles(dir, 'src', (path) => /(?<!\.test|\.d)\.ts$/.test(path))) {
-		const classes = internalConstructorClasses(readFileSync(join(dir, path), 'utf8'));
-		if (classes.length === 0) continue;
 		const declarations = join(lib, path.slice('src/'.length).replace(/\.ts$/, '.d.ts'));
-		writeFileSync(
-			declarations,
-			protectedConstructors(readFileSync(declarations, 'utf8'), new Set(classes)),
+		const shipped = shippedDeclarations(readFileSync(join(dir, path), 'utf8'), () =>
+			readFileSync(declarations, 'utf8'),
 		);
+		if (shipped !== undefined) writeFileSync(declarations, shipped);
 	}
 	// A packaged module that imports a repository-only entry point then answers no built file, and
 	// the rewrite below fails on it.

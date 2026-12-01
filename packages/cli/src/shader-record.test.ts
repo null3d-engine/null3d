@@ -10,7 +10,7 @@ import {
 	scrollToEnd,
 } from './shader-record.js';
 import { listText, WRITER } from './shader-words.js';
-import { parseRecordArgs } from './shaders.js';
+import { parseRecordArgs } from './shaders/record.js';
 
 describe('recordTargets', () => {
 	it('holds each page at each preset on each GPU path', () => {

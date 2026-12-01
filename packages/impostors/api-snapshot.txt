@@ -1,0 +1,178 @@
+// The public API of @null3d/impostors.
+// Each name that the package's entry points export, with its type, as a project that
+// installs the package sees it. `export type` marks a value that users get as a type only.
+// Such a class shows no constructor, since no user code can call it, unless a declaration
+// names its value with `typeof`. Members marked @internal, and private members other than a
+// constructor, are not API.
+// `bun run api:update` writes this file, and `bun run api:check` fails when the API
+// differs from it. The release version reads as <release version>.
+//
+// Entry points:
+//   @null3d/impostors
+//   @null3d/impostors/atlas-file
+//   @null3d/impostors/bake
+
+// Entry point @null3d/impostors
+
+export type Direction = readonly [number, number, number];
+export declare const EDGE_BAND = 0.08;
+
+export interface FarPart {
+	readonly arrays: MeshArrays;
+	readonly transform?: Mat4Like;
+}
+
+export declare const HAND_OVER_GROUPS = 4;
+export declare const HAND_OVER_SPREAD = 0.06;
+export declare const IMPOSTOR_FILE_FORMAT = "null3d-impostor";
+
+export interface ImpostorAtlasFile {
+	readonly atlas: OctahedralAtlas;
+	readonly color: string;
+	readonly depth: number;
+	readonly format: typeof IMPOSTOR_FILE_FORMAT;
+	readonly max: readonly [number, number, number];
+	readonly min: readonly [number, number, number];
+	readonly room: number;
+	readonly size: readonly [number, number];
+	readonly surface: string;
+	readonly texels: number;
+	readonly version: number;
+}
+
+export interface ImpostorBake {
+	readonly atlas: OctahedralAtlas;
+	readonly color: {
+		data: Uint8Array;
+		height: number;
+		width: number;
+	};
+	readonly depth: number;
+	readonly room: number;
+	readonly size: readonly [number, number];
+	readonly surface: {
+		data: Uint8Array;
+		height: number;
+		width: number;
+	};
+}
+
+export interface ImpostorBakeMap {
+	readonly cell?: readonly [number, number];
+	readonly cells?: readonly [number, number];
+	readonly data: Uint8Array | Uint8ClampedArray;
+	readonly height: number;
+	readonly tiles?: number;
+	readonly width: number;
+	readonly wrap?: 'clamp' | 'repeat';
+}
+
+export interface ImpostorBakeOptions {
+	readonly atlas: OctahedralAtlas;
+	readonly max: readonly [number, number, number];
+	readonly min: readonly [number, number, number];
+	readonly parts: readonly ImpostorBakePart[];
+	readonly texels: number;
+}
+
+export interface ImpostorBakePart {
+	readonly alphaCutoff?: number;
+	readonly color?: ImpostorBakeMap;
+	readonly colors?: ArrayLike<number>;
+	readonly coverage?: ImpostorBakeMap;
+	readonly doubleSided?: boolean;
+	readonly indices: ArrayLike<number>;
+	readonly normals?: ArrayLike<number>;
+	readonly positions: ArrayLike<number>;
+	readonly tint?: readonly [number, number, number];
+	readonly uvs?: ArrayLike<number>;
+}
+
+export declare class ImpostorBatch {
+	protected constructor();
+	readonly batch: InstanceBatch;
+	get count(): number;
+	destroy(): void;
+	markDirty(start?: number, count?: number): void;
+	setViews(views: 1 | 3): void;
+}
+
+export interface ImpostorContext {
+	readonly geometry: {
+		fromArrays(arrays: MeshArrays): MeshGeometry;
+	};
+	readonly materials: Materials;
+	readonly scene: Scene;
+}
+
+export interface ImpostorOptions {
+	readonly alphaCutoff?: number;
+	readonly alphaMode?: 'blend' | 'mask' | 'opaque';
+	readonly atlas: OctahedralAtlas;
+	readonly castShadows?: boolean;
+	readonly castsStill?: boolean;
+	readonly color: Texture;
+	readonly depth?: number;
+	readonly layers?: number;
+	readonly metalness?: number;
+	readonly positions: ArrayLike<number>;
+	readonly receiveShadows?: boolean;
+	readonly room?: number;
+	readonly roughness?: number;
+	readonly size?: number | readonly [number, number];
+	readonly surface: Texture;
+	readonly tint?: ColorInput;
+	readonly turn?: ArrayLike<number>;
+}
+
+export interface LoadedImpostorAtlas {
+	readonly atlas: OctahedralAtlas;
+	readonly color: Texture;
+	readonly depth: number;
+	readonly room: number;
+	readonly size: readonly [number, number];
+	readonly surface: Texture;
+}
+
+export interface OctahedralAtlas {
+	readonly columns: number;
+	readonly rows: number;
+}
+
+export type OctahedralUv = [number, number];
+export declare function bakeImpostorAtlas(options: ImpostorBakeOptions): ImpostorBake;
+export declare function createImpostors(ctx: ImpostorContext, options: ImpostorOptions): ImpostorBatch;
+export declare function decodeOctahedral(uv: OctahedralUv, out?: [number, number, number]): Direction;
+export declare function encodeImpostorSurface(normal: Direction, depth: number, coverage?: number, out?: Uint8Array): Uint8Array;
+export declare function encodeOctahedral(direction: Direction, out?: OctahedralUv): OctahedralUv;
+export declare function farCellGroups(centers: readonly (readonly [number, number, number])[], cellSize: number): number[][];
+export declare function frameDirection(frame: number, atlas: OctahedralAtlas, out?: [number, number, number]): Direction;
+export declare function handOverCards(cards: InstanceBatch, earliestSwitch: number): void;
+export declare function handOverMeshes(meshes: InstanceBatch, switchDistance: number, start?: number): void;
+export declare function handOverSwitches(switchDistance: number, count?: number, spread?: number): number[];
+export declare function handOverToCards(meshes: InstanceBatch, cards: InstanceBatch, switchDistance: number, start?: number): void;
+export declare function impostorFrame(direction: Direction, atlas: OctahedralAtlas): number;
+export declare function loadImpostorAtlas(assets: Pick<Assets, 'loadJson' | 'loadTexture'>, url: URL | string): Promise<LoadedImpostorAtlas>;
+export declare function mergeFarGeometry(parts: readonly FarPart[]): MeshArrays;
+export declare function nearestFrame(direction: Direction, directions: readonly Direction[]): number;
+export declare function octahedralAtlas(views: number): OctahedralAtlas;
+export declare function octahedralCells(atlas: OctahedralAtlas): number;
+
+// Entry point @null3d/impostors/atlas-file
+
+export { IMPOSTOR_FILE_FORMAT } from '@null3d/impostors';
+export declare const IMPOSTOR_FILE_VERSION = 1;
+export { ImpostorAtlasFile } from '@null3d/impostors';
+export declare function checkImpostorFile(value: unknown, name: string): ImpostorAtlasFile;
+
+// Entry point @null3d/impostors/bake
+
+export { ImpostorBake } from '@null3d/impostors';
+export { ImpostorBakeMap } from '@null3d/impostors';
+export { ImpostorBakeOptions } from '@null3d/impostors';
+export { ImpostorBakePart } from '@null3d/impostors';
+export { OctahedralAtlas } from '@null3d/impostors';
+export { bakeImpostorAtlas } from '@null3d/impostors';
+export { frameDirection } from '@null3d/impostors';
+export { octahedralAtlas } from '@null3d/impostors';
+export declare function viewFrame(direction: readonly [number, number, number], right: [number, number, number], up: [number, number, number]): void;

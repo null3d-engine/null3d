@@ -1,0 +1,99 @@
+// The public API of @null3d/terrain.
+// Each name that the package's entry points export, with its type, as a project that
+// installs the package sees it. `export type` marks a value that users get as a type only.
+// Such a class shows no constructor, since no user code can call it, unless a declaration
+// names its value with `typeof`. Members marked @internal, and private members other than a
+// constructor, are not API.
+// `bun run api:update` writes this file, and `bun run api:check` fails when the API
+// differs from it. The release version reads as <release version>.
+//
+// Entry points:
+//   @null3d/terrain
+
+// Entry point @null3d/terrain
+
+export declare class Heightfield {
+	constructor(options: HeightfieldOptions);
+	heightAt(x: number, z: number): number;
+	readonly heights: Float32Array;
+	readonly max: number;
+	readonly min: number;
+	normalAt(x: number, z: number, out: Float32Array | number[]): void;
+	readonly resolution: number;
+	sample(col: number, row: number): number;
+	readonly size: number;
+	slopeAt(x: number, z: number): number;
+	writeNormalMap(resolution: number, data: Uint8Array): void;
+}
+
+export interface HeightfieldOptions {
+	height: ((x: number, z: number) => number) | Float32Array;
+	resolution?: number;
+	size: number;
+}
+
+export type SplatFunction = (x: number, z: number, out: number[]) => void;
+
+export declare class Terrain {
+	protected constructor();
+	get building(): boolean;
+	destroy(): void;
+	get drawn(): number;
+	heightAt(x: number, z: number): number;
+	get heightfield(): Heightfield;
+	normalAt(x: number, z: number, out: Float32Array | number[]): void;
+	setMorph(enabled: boolean): void;
+	setTint(tint: readonly [number, number, number]): void;
+	setVisible(visible: boolean): void;
+	get size(): number;
+	get triangles(): number;
+	update(eye: Vec3Like): void;
+}
+
+export interface TerrainLayer {
+	contrast?: number;
+	heightFrom?: 'alpha' | 'brightness';
+	map: Texture;
+	roughness?: number;
+	tile?: number;
+}
+
+export interface TerrainOptions {
+	bakedNormals?: boolean;
+	blocksPerUpdate?: number;
+	camera?: {
+		readonly fov: number;
+	};
+	castShadows?: boolean;
+	chunkQuads?: number;
+	error?: number;
+	height: ((x: number, z: number) => number) | Float32Array;
+	layers: readonly TerrainLayer[];
+	maxBlocks?: number;
+	maxLevel?: number;
+	metalness?: number;
+	morph?: boolean;
+	receiveShadows?: boolean;
+	resolution?: number;
+	size: number;
+	skirt?: number;
+	splat?: SplatFunction;
+	splatResolution?: number;
+	steepFaces?: boolean;
+}
+
+export interface TerrainTextureOptions {
+	seed?: number;
+	size?: number;
+}
+
+export interface TerrainTextures {
+	grass: Texture;
+	rock: Texture;
+	snow: Texture;
+	soil: Texture;
+}
+
+export declare function createHeightfield(options: HeightfieldOptions): Heightfield;
+export declare function createTerrain(context: SketchContext, options: TerrainOptions): Terrain;
+export declare function terrainTextures(textures: SketchContext['textures'], options?: TerrainTextureOptions): TerrainTextures;

@@ -251,12 +251,14 @@ Never merge a generated file by hand. Take main's side, run the file's generator
 
 - For a file that git does not keep, main's side is its deletion: `git rm --cached <path>`. The file stays on disk, and the generator writes it again.
 - Git keeps the constants that TypeScript shares with Rust, `packages/engine/src/generated/core.ts` and `gpu.ts`, and the render graph's text dump in `crates/null3d-render/tests/snapshots/`. Take either side, then run `NULL3D_UPDATE_GENERATED=1 cargo test -p null3d-wasm -p null3d-gpu -p null3d-render`, and stage what it writes. Run it after every merge of main, also when git reports no conflict.
+- Git keeps each published package's API snapshot, `packages/<name>/api-snapshot.txt`. Take either side, then run `bun run api:update`, and stage what it writes. The pull request's diff of the snapshot then shows only the branch's own changes to the API ([The API snapshot](releases.md#the-api-snapshot)).
 
 ### Generated files that git keeps
 
 [D-105](decisions/D-105-generated-files-out-of-git.md) gives the reason for each. They are:
 
 - The constants shared with Rust, and the Rust tests' snapshots
+- The API snapshot of each published package
 - The three.js test fixtures, the meshopt test files and the image references
 - The vendored Basis and meshopt builds
 - The benchmark records and the README's animation

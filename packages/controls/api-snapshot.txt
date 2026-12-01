@@ -1,0 +1,292 @@
+// The public API of @null3d/controls.
+// Each name that the package's entry points export, with its type, as a project that
+// installs the package sees it. `export type` marks a value that users get as a type only.
+// Such a class shows no constructor, since no user code can call it, unless a declaration
+// names its value with `typeof`. Members marked @internal, and private members other than a
+// constructor, are not API.
+// `bun run api:update` writes this file, and `bun run api:check` fails when the API
+// differs from it. The release version reads as <release version>.
+//
+// Entry points:
+//   @null3d/controls
+
+// Entry point @null3d/controls
+
+export type DragAction = 'pan' | 'rotate';
+
+declare class DragControls {
+	get dragging(): Object3D | null;
+	enabled: boolean;
+	end(): void;
+	get hovered(): Object3D | null;
+	readonly mouseButtons: DragMouseButtons;
+	readonly objects: Object3D[];
+	recursive: boolean;
+	rotateSpeed: number;
+	get state(): DragAction | null;
+	readonly touches: DragTouchActions;
+	transformGroup: boolean;
+	update(_dt: number): boolean;
+}
+export type { DragControls };
+
+export interface DragControlsOptions {
+	enabled?: boolean;
+	layers?: number;
+	mouseButtons?: Partial<DragMouseButtons>;
+	recursive?: boolean;
+	rotateSpeed?: number;
+	touches?: Partial<DragTouchActions>;
+	transformGroup?: boolean;
+}
+
+export interface DragMouseButtons {
+	LEFT: DragAction | null;
+	MIDDLE: DragAction | null;
+	RIGHT: DragAction | null;
+}
+
+export interface DragTouchActions {
+	ONE: DragAction | null;
+}
+
+declare class FirstPersonControls {
+	autoForward: boolean;
+	constrainVertical: boolean;
+	dampingFactor: number;
+	enabled: boolean;
+	getDirection<T extends Vec3Like>(out: T): T;
+	heightCoef: number;
+	heightMax: number;
+	heightMin: number;
+	heightSpeed: boolean;
+	lookAt(x: number, y: number, z: number): void;
+	lookSpeed: number;
+	lookVertical: boolean;
+	maxPolarAngle: number;
+	minPolarAngle: number;
+	moveForward(distance: number): void;
+	moveRight(distance: number): void;
+	movementSpeed: number;
+	pointerSpeed: number;
+	update(dt: number): boolean;
+	verticalMax: number;
+	verticalMin: number;
+}
+export type { FirstPersonControls };
+
+export interface FirstPersonControlsOptions {
+	autoForward?: boolean;
+	constrainVertical?: boolean;
+	dampingFactor?: number;
+	enabled?: boolean;
+	heightCoef?: number;
+	heightMax?: number;
+	heightMin?: number;
+	heightSpeed?: boolean;
+	lookSpeed?: number;
+	lookVertical?: boolean;
+	maxPolarAngle?: number;
+	minPolarAngle?: number;
+	movementSpeed?: number;
+	pointerSpeed?: number;
+	verticalMax?: number;
+	verticalMin?: number;
+}
+
+declare class FlyControls {
+	autoForward: boolean;
+	dragToLook: boolean;
+	enabled: boolean;
+	movementSpeed: number;
+	rollSpeed: number;
+	update(dt: number): boolean;
+}
+export type { FlyControls };
+
+export interface FlyControlsOptions {
+	autoForward?: boolean;
+	dragToLook?: boolean;
+	enabled?: boolean;
+	movementSpeed?: number;
+	rollSpeed?: number;
+}
+
+export type GizmoAxis = 'E' | 'X' | 'XY' | 'XYZ' | 'XZ' | 'Y' | 'YZ' | 'Z';
+export type GizmoMode = 'rotate' | 'scale' | 'translate';
+export type GizmoSpace = 'local' | 'world';
+
+declare class MapControls extends OrbitControls {
+}
+export type { MapControls };
+
+export type MouseAction = 'dolly' | 'pan' | 'rotate';
+
+export interface MouseButtons {
+	LEFT: MouseAction | null;
+	MIDDLE: MouseAction | null;
+	RIGHT: MouseAction | null;
+}
+
+export type OneFingerAction = 'pan' | 'rotate';
+
+declare class OrbitControls {
+	autoRotate: boolean;
+	autoRotateSpeed: number;
+	readonly cursor: [number, number, number];
+	dampingFactor: number;
+	dollyIn(dollyScale: number): void;
+	dollyOut(dollyScale: number): void;
+	enableDamping: boolean;
+	enablePan: boolean;
+	enableRotate: boolean;
+	enableZoom: boolean;
+	enabled: boolean;
+	getAzimuthalAngle(): number;
+	getDistance(): number;
+	getPolarAngle(): number;
+	keyPanSpeed: number;
+	keyRotateSpeed: number;
+	readonly keys: OrbitKeys;
+	listenToKeyEvents(): void;
+	maxAzimuthAngle: number;
+	maxDistance: number;
+	maxPolarAngle: number;
+	maxTargetRadius: number;
+	maxZoom: number;
+	minAzimuthAngle: number;
+	minDistance: number;
+	minPolarAngle: number;
+	minTargetRadius: number;
+	minZoom: number;
+	readonly mouseButtons: MouseButtons;
+	pan(deltaX: number, deltaY: number): void;
+	panSpeed: number;
+	readonly position0: [number, number, number];
+	reset(): void;
+	rotateLeft(angle: number): void;
+	rotateSpeed: number;
+	rotateUp(angle: number): void;
+	saveState(): void;
+	screenSpacePanning: boolean;
+	stop(): void;
+	stopListenToKeyEvents(): void;
+	readonly target: [number, number, number];
+	readonly target0: [number, number, number];
+	readonly touches: TouchActions;
+	update(dt: number): boolean;
+	zoom0: number;
+	zoomSpeed: number;
+	zoomToCursor: boolean;
+}
+export type { OrbitControls };
+
+export interface OrbitControlsOptions {
+	autoRotate?: boolean;
+	autoRotateSpeed?: number;
+	cursor?: Vec3Like;
+	dampingFactor?: number;
+	enableDamping?: boolean;
+	enablePan?: boolean;
+	enableRotate?: boolean;
+	enableZoom?: boolean;
+	enabled?: boolean;
+	keyPanSpeed?: number;
+	keyRotateSpeed?: number;
+	keys?: Partial<OrbitKeys>;
+	maxAzimuthAngle?: number;
+	maxDistance?: number;
+	maxPolarAngle?: number;
+	maxTargetRadius?: number;
+	maxZoom?: number;
+	minAzimuthAngle?: number;
+	minDistance?: number;
+	minPolarAngle?: number;
+	minTargetRadius?: number;
+	minZoom?: number;
+	mouseButtons?: Partial<MouseButtons>;
+	panSpeed?: number;
+	rotateSpeed?: number;
+	screenSpacePanning?: boolean;
+	target?: Vec3Like;
+	touches?: Partial<TouchActions>;
+	zoomSpeed?: number;
+	zoomToCursor?: boolean;
+}
+
+export interface OrbitKeys {
+	BOTTOM: string;
+	LEFT: string;
+	RIGHT: string;
+	UP: string;
+}
+
+export interface TouchActions {
+	ONE: OneFingerAction | null;
+	TWO: TwoFingerAction | null;
+}
+
+declare class TransformControls {
+	attach(object: Object3D): void;
+	get axis(): GizmoAxis | null;
+	destroy(): void;
+	detach(): void;
+	get dragging(): boolean;
+	enabled: boolean;
+	maxX: number;
+	maxY: number;
+	maxZ: number;
+	minX: number;
+	minY: number;
+	minZ: number;
+	mode: GizmoMode;
+	get object(): Object3D | undefined;
+	rotationSnap: null | number;
+	scaleSnap: null | number;
+	setMode(mode: GizmoMode): void;
+	setSize(size: number): void;
+	setSpace(space: GizmoSpace): void;
+	showX: boolean;
+	showXY: boolean;
+	showXZ: boolean;
+	showY: boolean;
+	showYZ: boolean;
+	showZ: boolean;
+	size: number;
+	space: GizmoSpace;
+	translationSnap: null | number;
+	update(dt: number): boolean;
+}
+export type { TransformControls };
+
+export interface TransformControlsOptions {
+	enabled?: boolean;
+	layers?: number;
+	maxX?: number;
+	maxY?: number;
+	maxZ?: number;
+	minX?: number;
+	minY?: number;
+	minZ?: number;
+	mode?: GizmoMode;
+	pickLayers?: number;
+	rotationSnap?: null | number;
+	scaleSnap?: null | number;
+	showX?: boolean;
+	showXY?: boolean;
+	showXZ?: boolean;
+	showY?: boolean;
+	showYZ?: boolean;
+	showZ?: boolean;
+	size?: number;
+	space?: GizmoSpace;
+	translationSnap?: null | number;
+}
+
+export type TwoFingerAction = 'dolly-pan' | 'dolly-rotate';
+export declare function createDragControls(context: SketchContext, camera: OrthographicCamera | PerspectiveCamera, objects: Object3D[], options?: DragControlsOptions): DragControls;
+export declare function createFirstPersonControls(ctx: SketchContext, camera: OrthographicCamera | PerspectiveCamera, options?: FirstPersonControlsOptions): FirstPersonControls;
+export declare function createFlyControls(ctx: SketchContext, camera: OrthographicCamera | PerspectiveCamera, options?: FlyControlsOptions): FlyControls;
+export declare function createMapControls(ctx: SketchContext, camera: OrthographicCamera | PerspectiveCamera, options?: OrbitControlsOptions): MapControls;
+export declare function createOrbitControls(ctx: SketchContext, camera: OrthographicCamera | PerspectiveCamera, options?: OrbitControlsOptions): OrbitControls;
+export declare function createTransformControls(context: SketchContext, camera: OrthographicCamera | PerspectiveCamera, options?: TransformControlsOptions): TransformControls;

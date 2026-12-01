@@ -2,17 +2,23 @@
 // names itself here instead of in CI. A branch can pass one limit and fail another without anyone
 // noticing, and each failure then reads as a mystery in a job log (AGENTS.md, "Commands").
 // This measures what needs no browser and no build: the picture references, the commit gates over
-// the commits that a merge into main would keep, and the download sizes of the last build that this
-// checkout wrote. A limit that only a build or a heavy run can measure is listed with its command,
-// so no limit is silently missing from the report.
+// the commits that a merge into main would keep, the public API of each published package against
+// its snapshot, and the download sizes of the last build that this checkout wrote. A limit that
+// only a build or a heavy run can measure is listed with its command, so no limit is silently
+// missing from the report.
 // From the repository root:
 //   bun run limits
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { IMAGE_RUNS } from '../tests/image/manifest.ts';
 import { SCRIPT_RUNS } from '../tests/image/script-runs.ts';
 import { referenceProblemsOnDisk } from '../tests/lib/images.ts';
+import { apiLimit } from './lib/api-surface.ts';
+import { shaderModulesFresh } from './lib/shader-modules.ts';
 import { budgetProblems, downloadSizes, type SizeEntry, START_BUDGET } from './lib/size-report.ts';
+
+const ROOT = join(import.meta.dirname, '..');
 
 /** How a limit stands: within it, past it, or not measurable without a build or a run. */
 type State = 'within' | 'past' | 'unmeasured';
@@ -81,6 +87,18 @@ function trailerRow(): Row {
 	}
 }
 
+/**
+ * The public API of each published package against the snapshot that git keeps beside it, read
+ * only while the shader modules match their sources (tools/lib/api-surface.ts).
+ */
+function apiRow(): Row {
+	return {
+		limit: 'public API',
+		owner: 'tools/lib/api-surface.ts',
+		...apiLimit(ROOT, shaderModulesFresh(ROOT)),
+	};
+}
+
 /** The download sizes of the last build this checkout wrote, against their budgets. */
 function budgetRows(): Row[] {
 	if (!existsSync(SIZE_RECORD))
@@ -137,7 +155,7 @@ function unmeasuredRows(): Row[] {
 }
 
 function main(): void {
-	const rows = [referenceRow(), trailerRow(), ...budgetRows(), ...unmeasuredRows()];
+	const rows = [referenceRow(), trailerRow(), apiRow(), ...budgetRows(), ...unmeasuredRows()];
 	const width = Math.max(...rows.map(({ limit }) => limit.length));
 	const mark = { within: 'ok  ', past: 'OVER', unmeasured: '--  ' } as const;
 	for (const { limit, state, detail, owner } of rows)

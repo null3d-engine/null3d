@@ -5,7 +5,7 @@ import { PassThrough } from 'node:stream';
 import { fixture } from '../../../tools/lib/fixture';
 import { parseShaderList } from '../../vite-plugin/src/shader-list.ts';
 import * as words from './shader-words.js';
-import { askToSave } from './shaders.js';
+import { askToSave } from './shaders/record.js';
 
 const {
 	parseWordList,
