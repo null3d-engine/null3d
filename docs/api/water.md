@@ -233,6 +233,9 @@ It follows the camera, so the reflection draws in every frame while the view mov
 `surfaceHeight` and `currentAt` use the body that the point lies over, so a boat, a leaf or a
 swimmer floats and drifts with the water under it. Where a river meets a lake, `currentAt` gives the
 current of the body that owns the point, and `surfaceHeight` follows the flat, mixed surface there.
+A frame's view that asks for both takes `sampleAt(place, out)`: `place` holds x, z and the time,
+and `out` takes the height and the current. The lists carry the fractions, so the call allocates
+nothing.
 
 ## The tint of the water
 
@@ -268,9 +271,10 @@ The package's [underwater.ts](https://github.com/null3d-engine/null3d/blob/main/
 | `ready` | A number, in meters | 0.6 | How near above the surface the camera comes before the effect is added |
 | `release` | A number, in meters | 1 | How far above the surface the camera goes before the effect is removed |
 
-Call `update(t, air, caustics)` in each frame with the sketch's time, the light of the air at the
-horizon, and the light of the caustics. The surface seen from below shows the world above through a
-window overhead, and turns the light back past that window's edge.
+Call `update(air, caustics)` in each frame with the light of the air at the horizon and the light of
+the caustics. The view reads the sketch's time from the context that made it, so the waterline
+follows the surface. The surface seen from below shows the world above through a window overhead,
+and turns the light back past that window's edge.
 
 The camera under the water adds the effect, and sets the caustics on the bed:
 
@@ -283,7 +287,7 @@ water.setCaustics(caustics);
 
 return {
   onUpdate() {
-    underwater.update(ctx.time.now, [0.7, 0.85, 1], caustics);
+    underwater.update([0.7, 0.85, 1], caustics);
   },
 };
 ```

@@ -1,0 +1,85 @@
+// A river that runs into a lake, drawn by @null3d/water, for the test that checks the add-on's frame
+// path allocates nothing. The engine runs this sketch on the page's own thread, so the loop is a
+// function on the page's global object that the test calls. The camera sits low over the river's
+// mouth, where the junction mixes the two bodies' waves and the view from under the water adds its
+// effect, so the loop reaches the whole per-frame path. Each iteration calls the two updates that a
+// frame calls, as the add-on's own page does.
+import { defineSketch } from '@null3d/engine';
+import { createUnderwater, createWater } from '@null3d/water';
+
+/** The page's global object, which holds the loop and the time that the test sets. */
+const scope = globalThis as {
+	__null3dWaterFrameLoop?: (iterations: number) => void;
+	__null3dWaterSetTime?: (now: number) => void;
+};
+
+/** The lake's middle and its two radii, in meters. */
+const LAKE = { x: 18, z: 0, rx: 16, rz: 12 } as const;
+
+/** The z of the river's middle at x, and the half width of its water there. */
+const middleZ = (x: number) => 1.4 * Math.sin(x * 0.12 + 0.3);
+const halfWidth = (x: number) => 2.6 + 0.4 * Math.sin(x * 0.2);
+
+/** The river's shape and the lake's, from their descriptions. */
+function shapes() {
+	const middle: [number, number][] = [];
+	for (let x = -60; x <= 6; x += 2) middle.push([x, middleZ(x)]);
+	const shore = Array.from({ length: 48 }, (_, i) => {
+		const angle = (i / 48) * Math.PI * 2;
+		return [LAKE.x + Math.cos(angle) * LAKE.rx, Math.sin(angle) * LAKE.rz] as [number, number];
+	});
+	return [
+		{
+			kind: 'river' as const,
+			middle,
+			halfWidth: middle.map(([x]) => halfWidth(x)),
+			depth: 1.3,
+			speed: 0.5,
+		},
+		{ kind: 'lake' as const, shore, depth: 1.3, shoreWidth: 3 },
+	];
+}
+
+export default defineSketch((ctx) => {
+	const { scene, geometry, materials, time } = ctx;
+	scene.setBackground('#0b0e14');
+	scene.createDirectionalLight({ direction: [-0.4, -1, -0.3] });
+	// A bed below the surface, which the water's shore fades against and the reflection mirrors.
+	scene.createMesh({
+		mesh: geometry.box({ width: 90, height: 0.2, depth: 90 }),
+		material: materials.standard({ color: '#556b3f', roughness: 1 }),
+		position: [0, -1.3, 0],
+	});
+	// Low over the river's mouth, inside the lake, where the junction mixes the two bodies' waves.
+	// The place is fractional, as an orbiting camera's is, so a call that boxes its fractions shows.
+	const camera = scene.createPerspectiveCamera({
+		fov: 50,
+		near: 0.05,
+		far: 300,
+		position: [4.37, 0.31, 2.61],
+		target: [4, 0, 0],
+	});
+	scene.setActiveCamera(camera);
+	const water = createWater(ctx, { shapes: shapes() });
+	const caustics: [number, number, number] = [0.6, 0.55, 0.4];
+	water.setCaustics(caustics);
+	const underwater = createUnderwater(ctx, camera, water);
+	const air: [number, number, number] = [0.7, 0.85, 1];
+	// The engine's first frame sets the sketch time to 0, so the test gives a fractional time that
+	// the paused engine keeps. A time kept as a fraction is what an orbiting view passes each frame.
+	scope.__null3dWaterSetTime = (now) => {
+		(time as { now: number }).now = now;
+	};
+	scope.__null3dWaterFrameLoop = (iterations) => {
+		for (let i = 0; i < iterations; i++) {
+			water.update();
+			underwater.update(air, caustics);
+		}
+	};
+	return {
+		onUpdate() {
+			water.update();
+			underwater.update(air, caustics);
+		},
+	};
+});

@@ -70,7 +70,7 @@ export default defineSketch((ctx) => {
 
   return {
     onUpdate() {
-      underwater.update(ctx.time.now, [0.7, 0.85, 1], caustics);
+      underwater.update([0.7, 0.85, 1], caustics);
       water.update();
     },
   };
@@ -79,7 +79,9 @@ export default defineSketch((ctx) => {
 
 The mesh, the material and the reflection come from the shapes. Call `update` once in each frame,
 so it draws the reflection in its turn. For a boat or a leaf that floats on the water, read
-`surfaceHeight` and `currentAt` at its point. A shape resolves on its own with `waterBody(shape)`.
+`surfaceHeight` and `currentAt` at its point. A frame that reads both takes `sampleAt(place, out)`,
+which writes the height and the current into one list without allocating. A shape resolves on its
+own with `waterBody(shape)`.
 
 An open sea takes one call:
 

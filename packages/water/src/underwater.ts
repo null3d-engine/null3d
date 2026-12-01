@@ -59,11 +59,10 @@ export interface UnderwaterOptions {
  */
 export interface Underwater {
 	/**
-	 * Turns the effect on while the camera is under the water's surface at the sketch time `t`, and
+	 * Turns the effect on while the camera is under the water's surface at the sketch's time, and
 	 * fits it to the frame's light.
 	 */
 	update(
-		t: number,
 		air: readonly [red: number, green: number, blue: number],
 		caustics: readonly [red: number, green: number, blue: number],
 	): void;
@@ -79,7 +78,7 @@ export interface Underwater {
  * @category api/water
  */
 export function createUnderwater(
-	{ post }: SketchContext,
+	{ post, time }: SketchContext,
 	camera: PerspectiveCamera,
 	water: Water,
 	options: UnderwaterOptions = {},
@@ -96,6 +95,10 @@ export function createUnderwater(
 	const tint: [number, number, number] = [0, 0, 0];
 	const caustics: [number, number, number] = [0, 0, 0];
 	const current: [number, number] = [0, 0];
+	// The point that the surface is asked about, and its height and current, in lists, since a call
+	// that the browser does not inline boxes each fraction that it passes.
+	const place = new Float64Array(3);
+	const sample = new Float64Array(3);
 	// Where the middle of a shifted view lies, in the view's half sizes.
 	const shift: [number, number] = [0, 0];
 	let effect: Effect | null = null;
@@ -103,9 +106,13 @@ export function createUnderwater(
 	let fov = Number.NaN;
 	let lens = 0;
 	return {
-		update(t, air, light) {
+		update(air, light) {
 			camera.getPosition(eye);
-			const above = (eye[1] as number) - water.surfaceHeight(eye[0] as number, eye[2] as number, t);
+			place[0] = eye[0] as number;
+			place[1] = eye[2] as number;
+			place[2] = time.now;
+			water.sampleAt(place, sample);
+			const above = (eye[1] as number) - (sample[0] as number);
 			if (above > (effect ? release : ready)) {
 				if (effect) post.removeEffect(effect);
 				effect = null;
@@ -115,7 +122,8 @@ export function createUnderwater(
 			vec3.transformQuat(right, RIGHT, turn);
 			vec3.transformQuat(up, UP, turn);
 			vec3.transformQuat(back, BACK, turn);
-			water.currentAt(eye[0] as number, eye[2] as number, current);
+			current[0] = sample[1] as number;
+			current[1] = sample[2] as number;
 			for (let c = 0; c < 3; c++) {
 				tint[c] = (air[c] as number) * (color[c] as number);
 				caustics[c] = light[c] as number;
@@ -141,7 +149,7 @@ export function createUnderwater(
 						waveAmplitude: water.waveAmplitude,
 						shift,
 						eye,
-						current: [current[0], current[1]],
+						current,
 						lens,
 						up,
 						near: camera.near,

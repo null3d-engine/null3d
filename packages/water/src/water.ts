@@ -20,7 +20,7 @@ import {
 import { cadenceRow, REFLECT_EVERY_MAX, REFLECT_MS, reflectionCadence } from './cadence';
 import { type Junctions, junctions } from './junction';
 import { bodyMesh, type MeshDetail } from './mesh';
-import { type WaterBody, type WaterShape, waterBody } from './shape';
+import { type SampledBody, type WaterBody, type WaterShape, waterBody } from './shape';
 import waterShader from './water.wgsl';
 
 /** The add-on's names, claimed once as the sketch's module loads. */
@@ -225,6 +225,12 @@ export interface Water {
 	 */
 	surfaceHeight(x: number, z: number, t: number): number;
 	/**
+	 * The surface's height and the current at a point and a sketch time, in one call for a frame's
+	 * view. `place` holds x, z and the time; `out` takes the height, then the current's x and z.
+	 * The lists carry the fractions, so a call that the browser does not inline boxes none.
+	 */
+	sampleAt(place: ArrayLike<number>, out: Float64Array): void;
+	/**
 	 * The current of the body that a point lies over, as a velocity in meters a second, written into
 	 * `out`. It is zero for still water and outside every body. Where a river runs into
 	 * a lake, the lake owns the water inside its shore.
@@ -249,57 +255,60 @@ function rainAmount(amount: number): number {
 let passes = 0;
 
 /** The bodies that a shape or a list of shapes gives. */
-function bodyList(shapes: WaterShape | readonly WaterShape[]): WaterBody[] {
+function bodyList(shapes: WaterShape | readonly WaterShape[]): SampledBody[] {
 	const list = Array.isArray(shapes) ? shapes : [shapes as WaterShape];
 	if (list.length === 0) throw new Error('@null3d/water: createWater needs at least one shape');
-	return list.map((shape) => waterBody(shape));
+	// A resolved body offers the list-based queries that the frame path uses beside the public ones.
+	return list.map((shape) => waterBody(shape) as SampledBody);
 }
 
 /** The seconds over which a pattern rides the current before it fades into a fresh copy. */
 export const CARRY_CYCLE = 2;
 
-/** The part of a number past its whole part, from 0 up to 1, as WGSL's `fract` gives it. */
-function fract(value: number): number {
-	return value - Math.floor(value);
-}
-
-/** A number from 0 to 1 that changes each time a copy starts afresh, as the shaders' `cycle_seed`. */
-function cycleSeed(t: number, which: number): number {
-	return fract(Math.floor(t / CARRY_CYCLE + which) * 0.618034 + which);
-}
+/** The place, settings and answer of a wave-height call that a caller makes with numbers. */
+const HEIGHT_PLACE = new Float64Array(3);
+const HEIGHT_SETTINGS = new Float64Array(3);
+const HEIGHT_OUT = new Float64Array(1);
 
 /**
- * The height of a water surface at a point and a sketch time, in meters, as its long waves move it.
- * A `current` carries the whole set downstream, with each wave's direction turned into the
- * current's frame, in two copies that take turns as the surface's shader draws them; still water
- * keeps the authored directions and each wave's own speed. `ripple` scales them, and
- * `waveAmplitude` scales the surface's height above the level.
- *
- * @category api/water
+ * Writes the height of the water's surface at the point and time in `place` into `out[0]`. The
+ * level, the ripple and the amplitude arrive in `settings`. A frame's view calls this, so every
+ * fraction is read from a list and none crosses a call as an argument.
  */
-export function waveHeight(
-	x: number,
-	z: number,
-	t: number,
-	level: number,
-	current: readonly [x: number, z: number],
-	ripple: number,
-	waveAmplitude = 1,
-): number {
-	const speed = Math.sqrt(current[0] * current[0] + current[1] * current[1]);
+function waveHeightAt(
+	place: ArrayLike<number>,
+	current: ArrayLike<number>,
+	settings: Float64Array,
+	out: Float64Array,
+): void {
+	const x = place[0] as number;
+	const z = place[1] as number;
+	const t = place[2] as number;
+	const level = settings[0] as number;
+	const ripple = settings[1] as number;
+	const waveAmplitude = settings[2] as number;
+	const speed = Math.sqrt(
+		(current[0] as number) * (current[0] as number) +
+			(current[1] as number) * (current[1] as number),
+	);
 	const moving = speed > 1e-5;
-	const cx = moving ? current[0] / speed : 0;
-	const cz = moving ? current[1] / speed : 0;
+	const cx = moving ? (current[0] as number) / speed : 0;
+	const cz = moving ? (current[1] as number) / speed : 0;
 	let height = level;
 	// Two copies of the waves that the current carries, half a cycle apart, as the shaders' `carried`
-	// gives them: the seconds that each has ridden the current, and their weights.
-	const firstShare = fract(t / CARRY_CYCLE);
+	// gives them: the seconds that each has ridden the current, and their weights. The parts past
+	// each whole part are worked out here, since a helper that returns a fraction makes an object.
+	const cycles = t / CARRY_CYCLE;
+	const firstShare = cycles - Math.floor(cycles);
 	const firstTime = firstShare * CARRY_CYCLE;
-	const secondTime = fract(t / CARRY_CYCLE + 0.5) * CARRY_CYCLE;
+	const secondCycles = cycles + 0.5;
+	const secondTime = (secondCycles - Math.floor(secondCycles)) * CARRY_CYCLE;
 	const firstWeight = 1 - Math.abs(2 * firstShare - 1);
 	const secondWeight = 1 - firstWeight;
-	const firstSeed = cycleSeed(t, 0);
-	const secondSeed = cycleSeed(t, 0.5);
+	const firstSeedRaw = Math.floor(cycles) * 0.618034;
+	const firstSeed = firstSeedRaw - Math.floor(firstSeedRaw);
+	const secondSeedRaw = Math.floor(secondCycles) * 0.618034 + 0.5;
+	const secondSeed = secondSeedRaw - Math.floor(secondSeedRaw);
 	for (let index = 0; index < LONG_WAVES.length; index++) {
 		// Read by index: destructuring would make an iterator in every frame.
 		const wave = LONG_WAVES[index] as (typeof LONG_WAVES)[number];
@@ -326,7 +335,35 @@ export function waveHeight(
 		const second = base - run * secondTime + secondSeed * turn;
 		height += amplitude * (firstWeight * Math.sin(first) + secondWeight * Math.sin(second));
 	}
-	return height;
+	out[0] = height;
+}
+
+/**
+ * The height of a water surface at a point and a sketch time, in meters, as its long waves move it.
+ * A `current` carries the whole set downstream, with each wave's direction turned into the
+ * current's frame, in two copies that take turns as the surface's shader draws them; still water
+ * keeps the authored directions and each wave's own speed. `ripple` scales them, and
+ * `waveAmplitude` scales the surface's height above the level.
+ *
+ * @category api/water
+ */
+export function waveHeight(
+	x: number,
+	z: number,
+	t: number,
+	level: number,
+	current: readonly [x: number, z: number],
+	ripple: number,
+	waveAmplitude = 1,
+): number {
+	HEIGHT_PLACE[0] = x;
+	HEIGHT_PLACE[1] = z;
+	HEIGHT_PLACE[2] = t;
+	HEIGHT_SETTINGS[0] = level;
+	HEIGHT_SETTINGS[1] = ripple;
+	HEIGHT_SETTINGS[2] = waveAmplitude;
+	waveHeightAt(HEIGHT_PLACE, current, HEIGHT_SETTINGS, HEIGHT_OUT);
+	return HEIGHT_OUT[0] as number;
 }
 
 /** The bytes of one array that a water mesh was made from: a typed array's bytes, or four a number. */
@@ -429,6 +466,9 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	const { scene, geometry, materials, textures, render, quality } = ctx;
 	const level = options.level ?? 0;
 	const waveAmplitude = options.waveAmplitude ?? WAVE_AMPLITUDE;
+	const ripple = options.ripple ?? RIPPLE;
+	// The level, the ripple and the amplitude ride in a list that every wave-height call reads.
+	const waveSettings = new Float64Array([level, ripple, waveAmplitude]);
 	let rain = rainAmount(options.rain ?? 0);
 	const bodies = bodyList(options.shapes);
 	const foam = options.foam;
@@ -483,7 +523,7 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		sceneInputs: ['sceneDepth'],
 		textures: { mirror, foamMap, junctionMap, wind: windTexture, airSettings },
 		uniforms: {
-			ripple: options.ripple ?? RIPPLE,
+			ripple,
 			waveAmplitude,
 			softness: options.softness ?? SOFTNESS,
 			viewPath: options.colorAlongView ?? 0,
@@ -562,20 +602,56 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 	const causticLight: [number, number, number] = [0, 0, 0];
 	const still: [number, number] = [0, 0];
 	const carried: [number, number] = [0, 0];
+	// The share of the river's waves and the surface's flatness at a point, and the lists that the
+	// public calls with numbers write before they reach the list forms.
+	const mix = new Float64Array(2);
+	const callPlace = new Float64Array(3);
+	const callSample = new Float64Array(3);
 	// The body that owns a point: the one that the junction map names, else a lake whose shore holds
 	// it, else the first body that holds it, as the surface draws them.
-	const over = (x: number, z: number): WaterBody | undefined => {
-		const owner = junction?.ownerAt(x, z) ?? -1;
+	const overAt = (place: ArrayLike<number>): SampledBody | undefined => {
+		const owner = junction?.ownerAt(place) ?? -1;
 		if (owner >= 0) return bodies[owner];
-		let first: WaterBody | undefined;
+		let first: SampledBody | undefined;
 		// An indexed loop, since the view from under the water asks for the surface every frame.
 		for (let index = 0; index < bodies.length; index++) {
-			const body = bodies[index] as WaterBody;
-			if (!body.contains(x, z)) continue;
+			const body = bodies[index] as SampledBody;
+			if (!body.containsAt(place)) continue;
 			if (body.kind === 'lake') return body;
 			first ??= body;
 		}
 		return first;
+	};
+	// The surface's height at a point, with the junction's mix of the river's and the lake's waves,
+	// written into `out[0]`. The current there is the owning body's.
+	const heightAt = (place: ArrayLike<number>, out: Float64Array): void => {
+		if (!junction) {
+			waveHeightAt(place, current, waveSettings, out);
+			return;
+		}
+		junction.mixInto(place, mix);
+		const share = mix[0] as number;
+		const flatness = mix[1] as number;
+		if (share >= 1 && flatness <= 0) {
+			waveHeightAt(place, current, waveSettings, out);
+			return;
+		}
+		waveHeightAt(place, junction.currentAt(place, carried) ? carried : current, waveSettings, out);
+		let height = out[0] as number;
+		if (share < 1) {
+			waveHeightAt(place, still, waveSettings, out);
+			height += ((out[0] as number) - height) * (1 - share);
+		}
+		out[0] = level + (height - level) * (1 - flatness);
+	};
+	// The height and the current at a point, which the view from under the water asks for in every
+	// frame. The lists carry the fractions, so no call boxes one.
+	const sampleInto = (place: ArrayLike<number>, out: Float64Array): void => {
+		const body = overAt(place) ?? bodies[0];
+		body?.currentInto(place, current);
+		out[1] = current[0];
+		out[2] = current[1];
+		heightAt(place, out);
 	};
 	return {
 		level,
@@ -608,27 +684,25 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 			}
 		},
 		surfaceHeight(x, z, t) {
-			const ripple = options.ripple ?? RIPPLE;
-			(over(x, z) ?? bodies[0])?.currentAt(x, z, current);
-			if (!junction) return waveHeight(x, z, t, level, current, ripple, waveAmplitude);
-			const share = junction.shareAt(x, z);
-			const flatness = junction.flatnessAt(x, z);
-			if (share >= 1 && flatness <= 0)
-				return waveHeight(x, z, t, level, current, ripple, waveAmplitude);
-			const moving = junction.currentAt(x, z, carried) ? carried : current;
-			let height = waveHeight(x, z, t, level, moving, ripple, waveAmplitude);
-			if (share < 1)
-				height += (waveHeight(x, z, t, level, still, ripple, waveAmplitude) - height) * (1 - share);
-			return level + (height - level) * (1 - flatness);
+			callPlace[0] = x;
+			callPlace[1] = z;
+			callPlace[2] = t;
+			sampleInto(callPlace, callSample);
+			return callSample[0] as number;
+		},
+		sampleAt(place, out) {
+			sampleInto(place, out);
 		},
 		currentAt(x, z, out) {
-			const body = over(x, z);
+			callPlace[0] = x;
+			callPlace[1] = z;
+			const body = overAt(callPlace);
 			if (!body) {
 				out[0] = 0;
 				out[1] = 0;
 				return;
 			}
-			body.currentAt(x, z, out);
+			body.currentInto(callPlace, out);
 		},
 		setCaustics(light) {
 			// A caller may set the mood every frame, so an unchanged light costs nothing.

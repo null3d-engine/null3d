@@ -334,13 +334,11 @@ describe('the view from under the water', () => {
 		const water = {
 			level: 1,
 			waveAmplitude: 1,
-			surfaceHeight(x: number, z: number) {
-				asked.push(x, z);
-				return 1;
-			},
-			currentAt(_x: number, _z: number, out: [number, number]) {
-				out[0] = 0;
+			sampleAt(place: ArrayLike<number>, out: Float64Array) {
+				asked.push(place[0] as number, place[1] as number);
+				out[0] = 1;
 				out[1] = 0;
+				out[2] = 0;
 			},
 		} as unknown as Water;
 		const camera = {
@@ -371,9 +369,11 @@ describe('the view from under the water', () => {
 				set[name] = Array.isArray(value) ? [...value] : value;
 			},
 		};
-		const view = createUnderwater({ post } as unknown as SketchContext, camera, water);
+		const time = { now: 0, dt: 0, frame: 0, held: false, drawn: true };
+		const view = createUnderwater({ post, time } as unknown as SketchContext, camera, water);
 		return {
 			view,
+			time,
 			asked,
 			effects,
 			set,
@@ -387,18 +387,18 @@ describe('the view from under the water', () => {
 
 	it('adds its effect only near or under the surface, where it asks for the surface’s height', () => {
 		const high = viewAt(8);
-		high.view.update(0, [1, 1, 1], [1, 1, 1]);
+		high.view.update([1, 1, 1], [1, 1, 1]);
 		expect(high.asked).toEqual([3, -2]);
 		expect(high.effects).toHaveLength(0);
 		const under = viewAt(0.5);
-		under.view.update(0, [1, 1, 1], [1, 1, 1]);
+		under.view.update([1, 1, 1], [1, 1, 1]);
 		expect(under.effects).toHaveLength(1);
 	});
 
 	it('adds its effect within the near gap and keeps it until the far one', () => {
 		// The surface stands at 1 m; the effect comes within 0.6 m of it and goes past 1 m.
 		const view = viewAt(1.5);
-		const frame = () => view.view.update(0, [1, 1, 1], [1, 1, 1]);
+		const frame = () => view.view.update([1, 1, 1], [1, 1, 1]);
 		frame();
 		expect(view.effects).toHaveLength(1);
 		// 0.8 m up, between the two gaps: the effect stays, as the camera has not gone past 1 m.
@@ -417,7 +417,7 @@ describe('the view from under the water', () => {
 	it('turns the camera’s axes with it in every frame, and its lens when it zooms', () => {
 		// A quarter turn about +y takes the camera's right to -z and its back to +x.
 		const { view, set, effects, camera } = viewAt(0.5, Math.PI / 2);
-		for (let frame = 0; frame < 3; frame++) view.update(frame, [1, 1, 1], [1, 1, 1]);
+		for (let frame = 0; frame < 3; frame++) view.update([1, 1, 1], [1, 1, 1]);
 		const close = (got: unknown, want: number[]) => {
 			for (let k = 0; k < want.length; k++)
 				expect((got as number[])[k] as number).toBeCloseTo(want[k] as number, 6);
@@ -430,13 +430,13 @@ describe('the view from under the water', () => {
 		expect(effects[0]?.uniforms.lens as number).toBeCloseTo(lensOf(50), 9);
 		expect(set.lens).toBeUndefined();
 		camera.fov = 30;
-		view.update(3, [1, 1, 1], [1, 1, 1]);
+		view.update([1, 1, 1], [1, 1, 1]);
 		expect(set.lens as number).toBeCloseTo(lensOf(30), 9);
 		// The lens shift goes with the effect as twice its fractions, and again only when it changes.
 		expect(effects[0]?.uniforms.shift).toEqual([0, 0]);
 		expect(set.shift).toBeUndefined();
 		camera.lensShift = [0.25, -0.1];
-		view.update(4, [1, 1, 1], [1, 1, 1]);
+		view.update([1, 1, 1], [1, 1, 1]);
 		expect(set.shift).toEqual([0.5, -0.2]);
 		// The axes it turns are made once, not in each frame.
 		expect(read('underwater.ts')).not.toMatch(/transformQuat\([a-z]+, \[/);

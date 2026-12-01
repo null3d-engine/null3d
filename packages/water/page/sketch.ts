@@ -49,7 +49,7 @@ function shapes() {
 }
 
 export default defineSketch(async (ctx: SketchContext) => {
-	const { scene, geometry, materials, time } = ctx;
+	const { scene, geometry, materials } = ctx;
 	scene.setBackground({ sky: { sunPosition: [0.3, 0.2, -0.9], cloudCoverage: 0.3 } });
 	const camera = scene.createPerspectiveCamera({
 		fov: 50,
@@ -132,7 +132,7 @@ export default defineSketch(async (ctx: SketchContext) => {
 			// A slow circle over the river's mouth, so every frame submits a draw.
 			controls.update(dt);
 			water.update();
-			underwater.update(time.now, air, caustics);
+			underwater.update(air, caustics);
 		},
 		onLateUpdate() {
 			fall.update();

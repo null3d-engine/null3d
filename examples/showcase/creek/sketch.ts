@@ -685,7 +685,7 @@ export default defineSketch(async (ctx) => {
 				camera.lookAt(tx, ty, tz);
 			}
 			// After the camera moves, so the view under the water turns the frame the camera dips.
-			underwater?.update(t, stage.airColor, caustics);
+			underwater?.update(stage.airColor, caustics);
 			const lens = controls.lens();
 			if (lens) post.set(lens);
 			water?.update();
