@@ -91,6 +91,10 @@ export const BOX_TRIANGLES = 12;
 /** What the stats page publishes once the overlay and the sketch both show a window's figures. */
 export type StatsResult = {
 	tier: string;
+	/** Why the engine draws on the path it took: `forced` for `?direct=on` or `?direct=off`. */
+	drawPath?: string;
+	/** True when the scene draws each group directly, with the counts that the CPU found. */
+	directDraws?: boolean;
 	mode: {
 		latency: string;
 		sketchThread: string;
