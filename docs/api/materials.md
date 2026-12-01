@@ -284,7 +284,7 @@ Two layers can lie over the standard material's surface, as glTF's `KHR_material
 
 Clear coat and sheen.
 
-The [car paint add-on](../guides/car-paint.md) builds a paint material over a clear coat.
+The [car paint add-on](../guides/car-paint.md) builds a paint material with a clear coat over its paint.
 
 - A **clear coat** is a thin, clear, shiny film, such as the lacquer of car paint, varnish on wood, or water on a stone. It has highlights and a reflection of its own, at its own roughness. Where it reflects light, it dims what lies under it. So a rough red paint under a smooth coat shows a sharp reflection over a soft color.
 - A **sheen** is the soft glow that cloth, velvet and fuzz take at grazing angles, where the light catches the tips of their fibers. Its color tints the glow. Light that the sheen reflects does not reach the surface under it.
