@@ -255,6 +255,13 @@ describe("CI's workflow", () => {
 		const steps = jobNamed('docs-checks').steps ?? [];
 		expect(steps.some(({ run }) => run?.includes('bun run docs:check'))).toBe(true);
 		expect(steps.some(({ uses }) => uses === ARCHIVE)).toBe(false);
+		// The tests that read documentation pages, and the pages whose sketches a picture test
+		// draws, which keeps the full run.
+		const runs = steps.map(({ run }) => run ?? '').join('\n');
+		for (const test of ['physics-guide', 'bun-version', 'release-workflow'])
+			expect(runs, test).toContain(`tests/lib/${test}.test.ts`);
+		const changes = (jobNamed('changes').steps ?? []).map(({ run }) => run ?? '').join('\n');
+		expect(changes).toContain('^(skills/|docs/cookbook/)');
 	});
 
 	it('runs every shard of each numbered matrix once', () => {

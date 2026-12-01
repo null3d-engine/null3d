@@ -71,8 +71,9 @@ jobs:
   changes:
     # Which files a pull request changes. A pull request whose files are all documentation runs the
     # docs checks and the commit check, and no build, test, browser, picture or device job (D-413).
-    # The diff is the merge commit against its first parent, which is main at the event. A push or a
-    # hand-started run always takes the full run.
+    # The skills and the cookbook keep the full run, because their pages hold the sketches that the
+    # picture tests draw. The diff is the merge commit against its first parent, which is main at
+    # the event. A push or a hand-started run always takes the full run.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -99,7 +100,8 @@ jobs:
           echo "changed files:"
           cat "$RUNNER_TEMP/changed"
           if [ -s "$RUNNER_TEMP/changed" ] &&
-            ! grep -vE '^(docs/|skills/|\.dev/|\.claude/skills/|[^/]+\.md$)' "$RUNNER_TEMP/changed"; then
+            ! grep -vE '^(docs/|skills/|\.dev/|\.claude/skills/|[^/]+\.md$)' "$RUNNER_TEMP/changed" &&
+            ! grep -qE '^(skills/|docs/cookbook/)' "$RUNNER_TEMP/changed"; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
             echo "every changed file is documentation"
           fi
@@ -122,6 +124,8 @@ jobs:
       - run: bun run docs:check
       - run: bun run docs:style
       - run: bun run skills:check
+      # The unit tests that read documentation pages, which the docs tools do not cover.
+      - run: bun test tests/lib/physics-guide.test.ts tests/lib/bun-version.test.ts tests/lib/release-workflow.test.ts
       - name: Skill validator
         run: |
           pip install --quiet pyyaml
@@ -2393,8 +2397,8 @@ jobs:
   ci-passed:
     # The one check of this workflow that main's rules require of a pull request, so that the jobs
     # above can split into shards and change their names with no change to the rules. It runs after
-    # every other job, also after a failure or a cancel, and fails unless each job passed. Three
-    # jobs may skip: the commit check on a push to main, whose pull request's run checked its
+    # every other job, also after a failure or a cancel, and fails unless each job passed. Four
+    # kinds of job may skip: the commit check on a push to main, whose pull request's run checked its
     # commits; a pass-keyed job whose every part passed in an earlier run, which the passes job
     # names; the docs checks on a run that is not documentation-only; and, on a pull request that
     # changes only documentation, the build, test and device jobs that the docs-only path leaves
