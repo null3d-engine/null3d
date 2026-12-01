@@ -29,6 +29,13 @@ export const DrawListAddress1 = 10;
 export const DrawListWords0 = 11;
 export const DrawListWords1 = 12;
 /**
+ * The frame that each parity's draw list records, which a capture reports as the frame its pixels
+ * show. The sketch thread records a frame into a parity's list before the thread that draws takes
+ * it, so a list can hold a frame other than the one taken last.
+ */
+export const DrawListFrame0 = 63;
+export const DrawListFrame1 = 64;
+/**
  * Incremented each time the page resumes the sketch or shows a hidden page again, so the sketch's
  * next step counts no time.
  */

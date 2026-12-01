@@ -196,9 +196,10 @@ export class FrameReplay {
 	 * frame's list after the renderer took it, and the pipelines at the front then hold different
 	 * words: the draw section is found again, starting no build. A list that a failed device cleared
 	 * holds no op, so the other frame's slot then holds the list that drew last, which is the frame
-	 * the screen shows, and that frame names the pixels. A list that a device that the browser took
-	 * away recorded names that device's objects, so neither it nor its slot draws. Null when no list
-	 * draws.
+	 * the screen shows. Each list names its own frame, so the returned frame matches the pixels even
+	 * when the sketch recorded a later frame into the slot than the one taken last. A list that a
+	 * device that the browser took away recorded names that device's objects, so neither it nor its
+	 * slot draws. Null when no list draws.
 	 */
 	private captureRange(frame: number): CaptureList | null {
 		const words = this.views.heap(Uint32Array);
@@ -206,20 +207,23 @@ export class FrameReplay {
 		const start = (Atomics.load(this.slots, Slot.DrawListAddress0 + parity) >>> 0) / 4;
 		this.end = start + Atomics.load(this.slots, Slot.DrawListWords0 + parity);
 		const end = this.end;
+		// The sketch records a frame into the list before the thread that draws takes it, so each
+		// list names its own frame, which may be ahead of the frame taken last.
+		const listFrame = Atomics.load(this.slots, Slot.DrawListFrame0 + parity);
 		// A list whose first word is zero is the one a failed device cleared.
-		if (this.drawable(parity) && end > start && words[start] !== 0) {
-			const found = this.restOf(frame);
+		if (listFrame > 0 && this.drawable(parity) && end > start && words[start] !== 0) {
+			const found = this.restOf(listFrame);
 			const rest =
 				end > found && words[found] !== 0 ? found : this.backend.restStart(words, start, end);
-			if (end > rest && words[rest] !== 0) return { frame, from: rest, end };
+			if (end > rest && words[rest] !== 0) return { frame: listFrame, from: rest, end };
 		}
 		const other = parity ^ 1;
 		const otherStart = (Atomics.load(this.slots, Slot.DrawListAddress0 + other) >>> 0) / 4;
 		const otherEnd = otherStart + Atomics.load(this.slots, Slot.DrawListWords0 + other);
-		// The other slot holds the newest list of the other parity, which is the frame taken just
-		// before this one: frames are taken in order and their parities alternate.
-		if (frame > 0 && this.drawable(other) && otherEnd > otherStart && words[otherStart] !== 0)
-			return { frame: frame - 1, from: otherStart, end: otherEnd };
+		const otherFrame = Atomics.load(this.slots, Slot.DrawListFrame0 + other);
+		// The other slot may hold a frame that the sketch recorded ahead of the one taken last.
+		if (otherFrame > 0 && this.drawable(other) && otherEnd > otherStart && words[otherStart] !== 0)
+			return { frame: otherFrame, from: otherStart, end: otherEnd };
 		return null;
 	}
 
