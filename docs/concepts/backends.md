@@ -58,7 +58,7 @@ Every feature works on both paths, or its page describes its WebGL2 fallback. Th
 | [Morph targets](../api/animation.md#morph-targets) | The skinning pass, once per frame, with every weight | The vertex shader of each pass, with the preset's count of each object's largest weights. Its shaders load with the first morphed mesh |
 | The [depth prepass](quality-presets.md#the-depth-prepass) | Off on every preset. Drawn when `depthPrepass` is on, with a shader that computes positions only | On for every preset, as it restores early rejection of hidden pixels on Apple GPUs. Drawn with each material's own vertex shader |
 | [Occlusion culling](culling.md#gpu-occlusion-culling-on-webgpu) | On the GPU, in two phases, when `gpuOcclusion` is on | On the job workers, against marked blockers, when `softwareOcclusion` is on ([Culling](culling.md#software-occlusion-culling-on-webgl2)) |
-| [GPU time](../api/debug.md#gpu-time) in `engine.measure` | Where the device has timestamp queries, with a part for each pass | Where the browser has `EXT_disjoint_timer_query_webgl2`, as most desktop browsers do and most phones do not. It times the whole frame, with no part for each pass |
+| [GPU time](../api/stats.md#gpu-time) in `engine.measure` | Where the device has timestamp queries, with a part for each pass | Where the browser has `EXT_disjoint_timer_query_webgl2`, as most desktop browsers do and most phones do not. It times the whole frame, with no part for each pass |
 
 Shadows, skinned and morphed meshes, debug views and custom materials draw the same on both paths. The one exception: on WebGL2, a custom material draws a morphed mesh in its shape at rest. A debug view's wireframe draws an edge list of each mesh, because neither API fills triangles as lines.
 

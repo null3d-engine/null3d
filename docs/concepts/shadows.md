@@ -121,7 +121,7 @@ At 80%, the town's ground from 40 to 57 m gets 23 cm texels, and its shadow edge
 
 ## Stable cascades
 
-Shadow edges stay still while the camera turns and moves. To see it, draw the `'shadows'` debug view from a still camera while `debug.shadowCamera` places the cascades from a moving one ([Debug drawing and stats](../api/debug.md#watch-the-shadow-cascades-from-elsewhere)).
+Shadow edges stay still while the camera turns and moves. To see it, draw the `'shadows'` debug view from a still camera while `debug.shadowCamera` places the cascades from a moving one ([Debug drawing and views](../api/debug.md#watch-the-shadow-cascades-from-elsewhere)).
 
 <details>
 <summary>Technical details: how cascades stay stable</summary>

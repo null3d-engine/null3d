@@ -357,6 +357,6 @@ Other switches measure what one engine saving costs.
 
 - [The `null3d` command](../cli/null3d.md#test): the test command and its image references.
 - [Debugging](debugging.md): error codes, the inspector and the MCP server.
-- [Debug API](../api/debug.md): the stats overlay and frame measurement.
+- [Stats API](../api/stats.md): the stats overlay and frame measurement.
 - [GPU tiers and backends](../concepts/backends.md): the paths that a test draws.
 - [Performance guide](performance.md): what a slow frame costs and how to measure it.

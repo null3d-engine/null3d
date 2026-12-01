@@ -216,7 +216,7 @@ const engine = await createEngine({ canvas, sketch, softwareOcclusion: true });
 ```
 
 - Compare the page with `?occlusion=on` and with `?occlusion=off` on your slowest WebGL2 device. The switch wins over the option. Keep the culling only where the frame takes less time with it on.
-- `engine.measure` reports the entries that it hid as `occludedEntries`, beside `visibleEntries`. The `?stats` overlay shows each thread's CPU time ([Debug drawing and stats](../api/debug.md#stats-overlay-and-frame-figures)).
+- `engine.measure` reports the entries that it hid as `occludedEntries`, beside `visibleEntries`. The `?stats` overlay shows each thread's CPU time ([Stats overlay and frame measurement](../api/stats.md#stats-overlay-and-frame-figures)).
 - The `softwareOcclusion` quality setting turns it on and off during play, with `quality.set`.
 - The `?occlusion-buffer=384x216` switch gives the buffer about that many pixels, to measure a larger buffer against the default.
 

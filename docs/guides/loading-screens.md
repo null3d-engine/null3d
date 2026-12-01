@@ -424,7 +424,7 @@ Restart the engine instead when the page needs a different engine option, such a
 
 ## Measure the warm-up
 
-`engine.measure()` reports the first frame's warm-up in its `load` figures, which [Measure a start](start-time.md#measure-a-start) lists. The [LoadFigures reference](../api/reference/debug.md#loadfigures) gives each figure.
+`engine.measure()` reports the first frame's warm-up in its `load` figures, which [Measure a start](start-time.md#measure-a-start) lists. The [LoadFigures reference](../api/reference/stats.md#loadfigures) gives each figure.
 
 Where a browser compiles WebGL2 programs without the extension, `load.warmUpMs` is about 0, and `load.firstDrawMs` holds the compile time instead. Their sum is the time that the pipelines hold up the first frame on every browser.
 

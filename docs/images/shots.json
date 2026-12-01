@@ -122,7 +122,7 @@
 		"id": "concepts/architecture/stats-overlay-threads",
 		"pages": [
 			"concepts/architecture#When the job workers start",
-			"api/debug#Stats overlay and frame figures",
+			"api/stats#Stats overlay and frame figures",
 			"guides/performance#Measure",
 			"guides/testing#Check every rendering mode"
 		],
@@ -1154,7 +1154,7 @@
 	},
 	{
 		"id": "api/debug/stats-overlay-memory",
-		"pages": ["api/debug#GPU memory"],
+		"pages": ["api/stats#GPU memory"],
 		"source": "scripted",
 		"steps": "As for the stats overlay shot, then click the Memory tab and wait until the whole-page line no longer reads \"measuring\".",
 		"alt": "The stats overlay's Memory tab with GPU textures, GPU buffers and the whole-page figure.",

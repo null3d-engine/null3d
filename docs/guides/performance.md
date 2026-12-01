@@ -20,11 +20,11 @@ The figures here name the path and preset that each one measured. On a page that
 
 ## Measure
 
-For a quick look while the scene runs, add `?stats` to the page's address, or call `debug.stats(true)` in the sketch ([overlay.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/overlay.ts)). The overlay's header shows the frame rate. Its card shows each thread's CPU time and the GPU's time against the engine's target frame rate, with your code apart from the engine's work. It also shows memory, draw calls, triangles and objects drawn, and what holds the frame rate back ([Debug drawing and stats](../api/debug.md#stats-overlay-and-frame-figures)).
+For a quick look while the scene runs, add `?stats` to the page's address, or call `debug.stats(true)` in the sketch ([overlay.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/overlay.ts)). The overlay's header shows the frame rate. Its card shows each thread's CPU time and the GPU's time against the engine's target frame rate, with your code apart from the engine's work. It also shows memory, draw calls, triangles and objects drawn, and what holds the frame rate back ([Stats overlay and frame measurement](../api/stats.md#stats-overlay-and-frame-figures)).
 
 While the card is open, the engine times one frame in eleven on the GPU, which costs a little GPU time. For figures that you compare between changes, measure.
 
-`engine.measure(seconds)` on the page records every frame for that many seconds and returns these figures ([metrics.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/metrics.ts)). The [FrameSummary reference](../api/reference/debug.md#framesummary) gives each frame's figures, such as the CPU and GPU times, the presented and completed rates, the rebuilds and the pipelines built. The [FrameMetrics reference](../api/reference/debug.md#framemetrics) adds the measurement's own: its length, memory, the start's `load` figures and the slow frames. The start's own figures are in [Measure a start](start-time.md#measure-a-start).
+`engine.measure(seconds)` on the page records every frame for that many seconds and returns these figures ([metrics.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/metrics.ts)). The [FrameSummary reference](../api/reference/stats.md#framesummary) gives each frame's figures, such as the CPU and GPU times, the presented and completed rates, the rebuilds and the pipelines built. The [FrameMetrics reference](../api/reference/stats.md#framemetrics) adds the measurement's own: its length, memory, the start's `load` figures and the slow frames. The start's own figures are in [Measure a start](start-time.md#measure-a-start).
 
 The sketch worker's steps are `update`, `commands`, `transforms`, `batches`, `cull` and `record`, and the render worker's is `replay`. A thread's time less its `update` step is the engine's own work on that thread.
 
@@ -541,7 +541,7 @@ On Android phones it kept their frame rates. [Quality presets](../concepts/quali
 
 On WebGPU, every preset leaves it off. In the S2 benchmark in Chrome on a MacBook Pro, the prepass raised WebGPU's GPU time per frame from 0.28 ms to 0.40 ms. It doubled the draw calls, from 101 to 201. S2's trees hide few others, and their shading is cheap.
 
-The `depthPrepass` option of `createEngine` replaces the preset's choice on either path. Measure your own scene with `?prepass=on` and `?prepass=off`, and compare `gpuMs`. `debug.view('overdraw')` shows where many surfaces cover one pixel, in development builds ([Debug drawing and stats](../api/debug.md)).
+The `depthPrepass` option of `createEngine` replaces the preset's choice on either path. Measure your own scene with `?prepass=on` and `?prepass=off`, and compare `gpuMs`. `debug.view('overdraw')` shows where many surfaces cover one pixel, in development builds ([Debug drawing and views](../api/debug.md)).
 
 ## Browsers differ
 
@@ -556,7 +556,7 @@ The engine starts one job worker for each logical core that the browser reports,
 ## Related pages
 
 - [Quality presets](../concepts/quality-presets.md): the presets, the preset check and the frame-budget governor.
-- [Debug API](../api/debug.md): the stats overlay and frame measurement.
+- [Stats API](../api/stats.md): the stats overlay and frame measurement.
 - [Phones and tablets](phones.md): the budgets and tests on a phone.
 - [A fast start](start-time.md): the pipelines and the first frame.
 - [Culling](../concepts/culling.md): what leaves the frame.
