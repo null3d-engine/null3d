@@ -9,11 +9,12 @@
 //!
 //! The memory never shrinks, so the kept pages that a spent reserve grew into stay part of the heap.
 //! Each stopped frame tries to take the reserve back whole: the heap's own block, and blocks that
-//! stand in for those pages. Each block is at most as large as the largest small request, so a freed
-//! block still carries any small request, and each needs only a free run of its own size. A block
-//! comes from free memory that the heap already holds, such as memory that the page has freed, or
-//! from growth that leaves the kept pages whole. Once the heap holds every block, the frames after it
-//! draw.
+//! stand in for those pages. A block is at most as large as the largest small request, and needs
+//! only a free run of its own size. Once fewer kept pages than the largest small request are left, a
+//! block of that size stands in for them, so the reserve still carries such a request. A block comes
+//! from free memory that the heap already holds, such as memory that the page has freed, or from
+//! growth that leaves the kept pages whole. The largest blocks come first, so a smaller one never
+//! splits the run that a larger one needs. Once the heap holds every block, the frames after it draw.
 //!
 //! A memory can grow to 4 GiB, which a 32-bit size cannot count, so the heap counts the memory's size
 //! and its ends in 64 bits.
@@ -507,12 +508,17 @@ fn held_sizes(maximum: u64, end: u64) -> [usize; HELD_BLOCKS] {
 /// Takes the reserve whole. A new engine calls it first, and each frame that stops for a spent
 /// reserve calls it last. The kept pages stay out of reach while the heap takes its blocks, so each
 /// block comes from memory that the heap already has, or from growth that leaves the kept pages
-/// whole. When a block does not fit, the reserve stays spent, and the error gives the block's size.
+/// whole. The largest blocks come first: the allocator puts each block in the smallest run that
+/// holds it, so a smaller block taken first could split the only run that a larger one fits. When
+/// a block does not fit, the reserve stays spent, and the error gives the block's size.
 pub fn take_reserve() -> Result<(), usize> {
     HEAP.with(|state| {
         let sizes = held_sizes(memory_maximum(), memory_end());
+        let mut slots: [usize; HELD_BLOCKS] = core::array::from_fn(|slot| slot);
+        slots.sort_unstable_by_key(|&slot| core::cmp::Reverse(sizes[slot]));
         RESERVE_SPENT.store(false, Ordering::Relaxed);
-        for (slot, size) in sizes.into_iter().enumerate() {
+        for slot in slots {
+            let size = sizes[slot];
             if !state.hold(slot, size) {
                 RESERVE_SPENT.store(true, Ordering::Relaxed);
                 return Err(size);
@@ -761,6 +767,36 @@ mod tests {
             carried >= CARRIED,
             "the reserve carried {carried} of {CARRIED} bytes"
         );
+    }
+
+    /// Two runs that hold the blocks between them bring the reserve back: the largest block goes
+    /// first, so the heap's own smaller block never splits the run that a larger block needs.
+    #[test]
+    fn two_runs_that_hold_the_blocks_bring_the_reserve_back() {
+        let _turn = fresh(0);
+        assert_eq!(take_reserve(), Ok(()));
+        // A run with room for a 4 MiB block and the heap's own block, then one for a 4 MiB block,
+        // each before a block that stays.
+        let wide = 6 * MIB + PLAIN;
+        let narrow = SMALL_REQUEST;
+        let runs = [
+            request(wide),
+            request(PLAIN),
+            request(narrow),
+            request(PLAIN),
+        ];
+        assert!(runs.iter().all(|run| !run.is_null()));
+        fill(LARGE);
+        spend();
+        assert_eq!(grown_into(), HEAP_RESERVE as usize);
+        free(&runs[..1], wide);
+        free(&runs[2..3], narrow);
+        assert_eq!(
+            take_reserve(),
+            Ok(()),
+            "the heap takes the reserve back from two runs"
+        );
+        assert_eq!(held(), [HELD_BLOCK, SMALL_REQUEST, SMALL_REQUEST]);
     }
 
     /// A free just after the block that the heap still holds brings the reserve back, as a separate

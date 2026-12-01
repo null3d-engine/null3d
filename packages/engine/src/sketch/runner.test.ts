@@ -43,7 +43,13 @@ import { checkAddonVersion, onAddonChecked, VERSION } from '../shared/version';
 import { defineSketch, type SketchContext, type SketchOptions } from './define-sketch';
 import { INPUT_OFF_NOTES } from './input-off';
 import type { QualityStart, QualityUpdate } from './quality';
-import { type ListedFiles, runPipelined, SketchRunner, startListedFiles } from './runner';
+import {
+	FRAMES_TO_RECOVER,
+	type ListedFiles,
+	runPipelined,
+	SketchRunner,
+	startListedFiles,
+} from './runner';
 
 /** The core's frame steps, which the tests follow among the sketch's callbacks. */
 const FRAME_STEPS = new Set([
@@ -595,30 +601,55 @@ describe('SketchRunner', () => {
 		}
 	});
 
-	it('reports a frame that stops again after a frame that recorded, and each stop once', async () => {
+	/**
+	 * Starts a runner whose frame steps fail with E1109 in each frame for which `stopped` says so,
+	 * which it asks once a frame, and returns a function that steps a number of frames.
+	 */
+	async function stopping(stopped: () => boolean) {
+		let failing = 0;
+		const { runner } = await start(() => ({}), undefined, {
+			answers: {
+				cullFrame: () => {
+					failing = stopped() ? 1 : 0;
+					return failing;
+				},
+				recordFrame: () => failing,
+				lastErrorCode: () => 1109,
+				lastErrorDetail: (index) => (index === 0 ? 8 << 20 : 0),
+			},
+		});
+		let frame = 0;
+		return (frames: number) => {
+			for (let k = 0; k < frames; k++) runner.step((frame++ * 1000) / 60);
+		};
+	}
+
+	it('reports a frame that stops again once the frames recovered, and each stop once', async () => {
 		const error = spyOn(console, 'error').mockImplementation(() => {});
 		try {
 			let stopped = false;
-			const failing = () => (stopped ? 1 : 0);
-			const { runner } = await start(() => ({}), undefined, {
-				answers: {
-					cullFrame: failing,
-					recordFrame: failing,
-					lastErrorCode: () => 1109,
-					lastErrorDetail: (index) => (index === 0 ? 8 << 20 : 0),
-				},
-			});
+			const step = await stopping(() => stopped);
 			stopped = true;
-			runner.step(0);
-			runner.step(1000 / 60);
+			step(2);
 			expect(error).toHaveBeenCalledTimes(1);
 			stopped = false;
-			runner.step(2000 / 60);
+			step(FRAMES_TO_RECOVER);
 			stopped = true;
-			runner.step(3000 / 60);
-			runner.step(4000 / 60);
+			step(2);
 			expect(error).toHaveBeenCalledTimes(2);
 			expect(String(error.mock.calls[1]?.[0])).toContain('E1109');
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it('reports a failure that comes and goes from frame to frame once', async () => {
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			let frame = 0;
+			const step = await stopping(() => frame++ % 2 === 1);
+			step(2 * FRAMES_TO_RECOVER);
+			expect(error).toHaveBeenCalledTimes(1);
 		} finally {
 			error.mockRestore();
 		}

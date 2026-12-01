@@ -55,9 +55,10 @@ for (const [name, extra] of [
 		expect(printed).toEqual([]);
 	});
 
-// Hold mode stops at a frame's first error, so a live engine shows the frames after a stop. The
-// engine reports a stop once until a frame records, so a stop heard after the second fill shows that
-// the frame which stopped took the reserve back once the page freed memory, and that frames drew.
+// Hold mode stops at a frame's first error, so a live engine shows the frames after a stop. A check
+// after each free reads that the frame which stopped took the reserve back. The engine reports a
+// stop once until the frames recover, so a stop heard after the second fill shows that a stop after
+// a recovery reaches the page.
 test('a live engine draws again once the page frees memory, and reports each stop', async ({
 	page,
 }) => {
@@ -68,7 +69,16 @@ test('a live engine draws again once the page frees memory, and reports each sto
 	expect(result.error).toBeUndefined();
 	// A stop can reach the page twice while the text of the error's fix loads, so repeats count once.
 	const heard = (result.heard ?? []).filter((item, k, all) => item !== all[k - 1]);
-	expect(heard).toEqual(['fill spent', 'stop', 'free spent', 'fill spent', 'stop', 'free spent']);
+	expect(heard).toEqual([
+		'fill spent',
+		'stop',
+		'free spent',
+		'check whole',
+		'fill spent',
+		'stop',
+		'free spent',
+		'check whole',
+	]);
 });
 
 /** The mesh data to try, in MiB: from a first frame that fits the limit to one that does not. */

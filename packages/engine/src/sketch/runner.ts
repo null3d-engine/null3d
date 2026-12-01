@@ -363,6 +363,12 @@ const EXPOSURE_METERS = { downsample: 0, histogram: 1 } as const;
  * figures, and then one frame in every this many.
  */
 const MEMORY_EVERY = 8;
+/**
+ * The frames that must record in a row before the frame steps' failures may report again. A frame
+ * can stop again after it recovers, and that stop is news; a failure that comes and goes from frame
+ * to frame, such as a list near its limit while the camera moves, is one stop.
+ */
+export const FRAMES_TO_RECOVER = 30;
 /** Frames over which the sketch thread averages its parallel work before it asks for job workers. */
 const JOB_WINDOW = 30;
 /**
@@ -623,11 +629,10 @@ export class SketchRunner {
 	private timingHanded = true;
 	private readonly core: CoreMemory;
 	private readonly reported = new Set<string>();
-	/**
-	 * The frame steps' failures since a frame last recorded. A frame that records lets them report
-	 * again, since a frame can stop again after it recovers.
-	 */
+	/** The frame steps' failures since the frames last recovered, which report once each. */
 	private readonly frameFailures = new Set<string>();
+	/** The frames recorded in a row since a frame step last failed. */
+	private framesRecorded = 0;
 	/** True once the frame in progress has reported an error: its update did not run to its end. */
 	private updateFailed = false;
 	/** True while a frame is open, so an error outside one does not mark the next frame. */
@@ -1666,16 +1671,20 @@ export class SketchRunner {
 		if (this.holding) throw error;
 	}
 
-	/** Reports the failure of a frame step, which a frame that records lets report again. */
+	/** Reports the failure of a frame step, once until the frames recover. */
 	private reportFrameFailure(glue: CoreGlue): void {
 		const error = coreFailure(glue, 'the frame');
+		this.framesRecorded = 0;
 		this.frameFailures.add(error.message);
 		this.report(error);
 	}
 
-	/** Lets the frame steps' failures report again, once a frame records. */
+	/**
+	 * Counts a frame that recorded. Once enough record in a row, the frames have recovered, and the
+	 * frame steps' failures may report again.
+	 */
 	private frameRecorded(): void {
-		if (this.frameFailures.size === 0) return;
+		if (this.frameFailures.size === 0 || ++this.framesRecorded < FRAMES_TO_RECOVER) return;
 		for (const message of this.frameFailures) this.reported.delete(message);
 		this.frameFailures.clear();
 	}
