@@ -1,12 +1,17 @@
 // One batch whose rows sit behind the camera, and a vertex offset that draws them in front of it.
-// The page turns the batch's culling off and on in turn, in every frame of play, and reads the
-// frames: the rows must follow each call in the next drawn frame, on every GPU path.
+// The page turns the batch's culling off and on in turn, in every frame of play, and gives the
+// frame a background color of its own: green while culling is off, blue while it is on. The color
+// and the culling travel in the same frame's list, so a capture names the frame's culling by its
+// own picture, whatever frame it replays.
 import { defineSketch } from '@null3d/engine';
 
 /** How far behind the camera the rows are placed, in meters. */
 const BEHIND = 20;
 /** How far the vertex offset moves every vertex, in the mesh's own space. */
 const OFFSET = -40;
+/** The background of a frame that turns culling off, and of one that turns it on. */
+const UNCULLED_BACKGROUND = '#00ff00';
+const CULLED_BACKGROUND = '#0000ff';
 
 // The Vite plugin compiles tagged WGSL at build time, so the shaders hold these as literals.
 if (BEHIND !== 20 || OFFSET !== -40)
@@ -43,15 +48,17 @@ export default defineSketch(({ scene, geometry, materials, time, page }) => {
 	const off = page.onMessage((name) => {
 		if (name !== 'start' || start !== -1) return;
 		start = time.frame + 1;
-		page.post('started', { frame: start });
+		page.post('started');
 	});
 	return {
 		onUpdate() {
 			if (start === -1 || time.frame < start) return;
-			// The engine applies this frame's queued calls before it draws the frame, so an even
-			// frame, which turns culling off, draws the rows, and an odd one, which turns it on,
-			// leaves them out.
-			batch.setFrustumCulled(time.frame % 2 === 1);
+			// The engine applies this frame's settings and queued calls before it draws the frame,
+			// so the frame's own background and culling agree: a green frame draws every row, and a
+			// blue one leaves them out.
+			const unculled = time.frame % 2 === 0;
+			scene.setBackground(unculled ? UNCULLED_BACKGROUND : CULLED_BACKGROUND);
+			batch.setFrustumCulled(!unculled);
 		},
 		onDestroy() {
 			off();
