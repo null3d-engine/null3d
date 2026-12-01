@@ -11,6 +11,8 @@ A view draws the scene again from another camera, into a rectangle of the canvas
 - A **view** draws into the canvas, so the user sees it in place. `scene.createView` makes one, in [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts).
 - A **pass** draws into a texture, which a material shows in the world, as a minimap on a screen does. [render.addPass](custom-passes.md#render-to-a-texture) makes one.
 
+The view code is in [frame-cameras.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/frame-cameras.ts).
+
 ## A picture in picture
 
 ```ts

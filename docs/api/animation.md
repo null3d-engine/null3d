@@ -18,6 +18,8 @@ flowchart LR
 
 Characters animate on the job workers, in the engine's WebAssembly core. Each frame, the job workers advance every animated object's clips, sample them, blend them, and compose the joints into skinning matrices. Your sketch's thread does none of this work, and a crowd spreads across every job worker. Your sketch has no update call to make.
 
+The animation calls are in [animation.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/animation.ts).
+
 ## Models from glTF files
 
 `assets.loadGltf` reads a model's skins, its clips and its morph targets. Each copy that `scene.instantiate` makes gets an animator on its group, which plays the model's clips. `prefab.clips` lists their names. The [character demo](https://github.com/null3d-engine/null3d/tree/main/examples/character) blends a character's clips by its speed, and swings its sword on an upper-body layer. The loader's animation code is in [gltf-animation.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/gltf-animation.ts).
@@ -47,13 +49,22 @@ A model's morph targets load with their default weights, and its clips animate t
 
 ### Load cost
 
-The engine keeps each clip at one fixed rate of keys. The loader hands every clip to the job workers, which put it at that rate between frames. A track whose keys already sit at the rate is copied, and the job workers resample the others. A model's clips are ready when `loadGltf` resolves. In the single-threaded mode, the sketch's thread does this work a few milliseconds at a time.
+The engine keeps each clip at one fixed rate of keys, so a model's clips are ready when `loadGltf` resolves. Files from `bunx @null3d/cli assets optimize` store every clip at that rate, so they load with copies alone. [The asset pipeline](../guides/assets-pipeline.md#what-it-does-to-clips) says how.
 
-Files from `bunx @null3d/cli assets optimize` store every clip at the engine's rate, so they load with copies alone. [The asset pipeline](../guides/assets-pipeline.md#what-it-does-to-clips) says how. In Chrome on a MacBook Pro, on the engine's test page, the KayKit Knight's 76 clips took 16.5 ms on two job workers from its source file. From the command's output they took 8 ms, and its binary part is about half as large after Brotli: 405 KB against 838 KB.
+<details>
+<summary>Technical details: how a clip reaches its fixed rate</summary>
+
+The loader hands every clip to the job workers, which put it at that rate between frames. A track whose keys already sit at the rate is copied, and the job workers resample the others. In the single-threaded mode, the sketch's thread does this work a few milliseconds at a time.
+
+In Chrome on a MacBook Pro, on the engine's test page, the KayKit Knight's 76 clips took 16.5 ms on two job workers from its source file. From the command's output they took 8 ms, and its binary part is about half as large after Brotli: 405 KB against 838 KB.
+
+</details>
 
 ## Seeing the skeleton
 
-`debug.skeleton(object)` draws the joints of an animated object, such as a copy's group, in the frame's pose. It draws a line from each joint of a skin to its parent joint. A line is blue at the joint and green at its parent. Pass a color to draw every line in that color. Call it in `onUpdate`, as every debug drawing call. Only development builds draw it.
+`debug.skeleton(object)` draws the joints of an animated object, such as a copy's group, in the frame's pose. It draws a line from each joint of a skin to its parent joint. A line is blue at the joint and green at its parent. Pass a color to draw every line in that color.
+
+Call it in `onUpdate`, as every debug drawing call. Only development builds draw it.
 
 ![Lines from blue to green trace the joints of a running fox; one yellow line traces a waving arm.](../images/api/animation/skeleton-lines.webp)
 
@@ -130,7 +141,9 @@ for (const [k, knight] of knights.entries()) {
 }
 ```
 
-`stop(name, { fade })` fades a clip out on every layer. A fade out starts from the clip's current weight, so a quick change of mind does not jump. `stop()` with no name stops every clip. A clip that stops at once, or fades out fully, leaves the pose. With no clip playing, the object holds its rest pose.
+`stop(name, { fade })` fades a clip out on every layer. A fade out starts from the clip's current weight, so a quick change of mind does not jump. `stop()` with no name stops every clip. A clip that stops at once, or fades out fully, leaves the pose.
+
+With no clip playing, the object holds its rest pose.
 
 `setTimeScale(scale)` sets the rate of every clip of the object. Set it to 0 to pause the object's animation.
 
@@ -152,16 +165,15 @@ return {
 };
 ```
 
-`setWeight(name, weight)` sets the weight of a clip that plays, on every layer that plays it. It writes the weight into engine memory, so you can change it every frame at no cost. A clip at weight 0 leaves the pose. It keeps playing, and its time moves on. A fade multiplies the weight: a clip at weight 0.5 that fades in reaches 0.5. In development builds, `setWeight` on a clip that does not play throws E1218.
+`setWeight(name, weight)` sets the weight of a clip that plays, on every layer that plays it. It writes the weight into engine memory, so you can change it every frame at no cost. A clip at weight 0 leaves the pose. It keeps playing, and its time moves on.
+
+A fade multiplies the weight: a clip at weight 0.5 that fades in reaches 0.5. In development builds, `setWeight` on a clip that does not play throws E1218.
 
 Clips that blend by weight keep their own times. A walk and a run of different lengths then step at different moments, and the feet slide. A 1D blend keeps their steps together.
 
 ## Inertial transitions
 
-A cross-fade from one clip to another samples both clips for the whole fade. It mixes their poses,
-so a walk fading into a run passes through half of each gait, where the feet slide. An inertial
-transition never mixes them: it samples only the new clip. The pose that the layer leaves carries
-on at its own speed, and it eases into the new clip.
+A cross-fade from one clip to another samples both clips for the whole fade. It mixes their poses, so a walk fading into a run passes through half of each gait, where the feet slide. An inertial transition never mixes them: it samples only the new clip. The pose that the layer leaves carries on at its own speed, and it eases into the new clip.
 
 ```ts
 const TO_RUN = Object.freeze({ fade: 0.3, transition: 'inertial' });
@@ -176,21 +188,21 @@ return {
 };
 ```
 
-At the switch, the animator records the pose that the layer is leaving. It records the rate at
-which that pose moves. The new clip then plays alone. Each frame of the fade, the old pose carries
-on at that rate. The layer's pose moves toward the new clip's by the ease `x²(3 - 2x)` of the
-fade's share `x`. The pose reaches the new clip exactly when the fade ends.
+At the switch, the animator records the pose that the layer is leaving. It records the rate at which that pose moves. The new clip then plays alone. Each frame of the fade, the old pose carries on at that rate.
 
-An inertial transition needs a fade above 0 and no `weight`. The layer must play a clip to switch from, and the new clip must not already play on that layer.
-A play that joins its layer keeps the weighted blend. So do a layer with a 1D blend and an additive
-clip. `crossFade` always cross-fades too.
+The layer's pose moves toward the new clip's by the ease `x²(3 - 2x)` of the fade's share `x`. The pose reaches the new clip exactly when the fade ends.
 
-A transition costs one extrapolated pose and its velocity per joint of the layer. A scene that
-never uses one pays nothing, and a transition that starts allocates nothing. The switch is in [actions.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/animation/actions.rs).
+An inertial transition needs a fade above 0 and no `weight`. The layer must play a clip to switch from, and the new clip must not already play on that layer. A play that joins its layer keeps the weighted blend. So do a layer with a 1D blend and an additive clip.
+
+`crossFade` always cross-fades too.
+
+A transition costs one extrapolated pose and its velocity per joint of the layer. A scene that never uses one pays nothing, and a transition that starts allocates nothing. The switch is in [actions.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/animation/actions.rs).
 
 ## 1D blends
 
-A 1D blend mixes clips by one value, such as the character's speed. `playBlend(points, options)` gives each clip a point on a line. At a clip's point, that clip plays in full. Between two points, the two clips around the value share it. Past the first or the last point, that point's clip plays in full.
+A 1D blend mixes clips by one value, such as the character's speed. `playBlend(points, options)` gives each clip a point on a line. At a clip's point, that clip plays in full. Between two points, the two clips around the value share it.
+
+Past the first or the last point, that point's clip plays in full.
 
 `setBlend(value, layer)` moves the value. It writes engine memory, so you can call it every frame at no cost.
 
@@ -273,11 +285,15 @@ return {
 - `addJointRotation(joint, rotation, weight)` turns the joint by the rotation in its own frame, on top of its animated rotation. The weight scales the turn.
 - `clearJoint(joint)` removes both kinds of rotation from the joint.
 
-The joints below a turned joint follow it, and so do the meshes that hang on them. A rotation holds in every frame until `clearJoint` removes it, or a new call replaces it. The calls write engine memory, so calling them every frame costs nothing and allocates nothing. An object holds 8 joint rotations at once. A joint with a set rotation and an added one takes two of them. The overrides are in [joints.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/animation/joints.rs).
+The joints below a turned joint follow it, and so do the meshes that hang on them. A rotation holds in every frame until `clearJoint` removes it, or a new call replaces it. The calls write engine memory, so calling them every frame costs nothing and allocates nothing. An object holds 8 joint rotations at once.
+
+A joint with a set rotation and an added one takes two of them. The overrides are in [joints.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/animation/joints.rs).
 
 ### Looking at a point
 
-`lookAt(target, options, weight)` turns a chain of joints so that the last one aims at a point in the world. The engine aims again in each frame from the animated pose, until `lookAt(null)` stops it. So a soldier keeps its rifle on a target while its walk sways its body. Call `lookAt` every frame to follow a moving point. The [look-at demo](https://github.com/null3d-engine/null3d/tree/main/examples/look-at) turns seven knights' heads toward a wisp of light.
+`lookAt(target, options, weight)` turns a chain of joints so that the last one aims at a point in the world. The engine aims again in each frame from the animated pose, until `lookAt(null)` stops it. So a soldier keeps its rifle on a target while its walk sways its body. Call `lookAt` every frame to follow a moving point.
+
+The [look-at demo](https://github.com/null3d-engine/null3d/tree/main/examples/look-at) turns seven knights' heads toward a wisp of light.
 
 ![Seven knights in a ring turn their heads toward a floating wisp of light.](../images/api/animation/look-at-ring.webp)
 
@@ -356,7 +372,9 @@ Handlers run on your sketch's thread at the start of the next frame, before `onF
 
 ## Property animation
 
-A clip can move values other than bones and morph weights. A glTF file with `KHR_animation_pointer` moves a material's color or opacity, and where its maps sit on the texture coordinates. It also moves a light's intensity or color, or a node's visibility. These tracks follow the clip's time, speed, fades and weights. A sketch starts the same kind of animation in code with `scene.animateProperty`. The [animated values demo](https://github.com/null3d-engine/null3d/tree/main/examples/property-animation) moves a lamp, a material and a camera with keyframes. The code is in [property-animation.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/property-animation.ts).
+A clip can move values other than bones and morph weights. A glTF file with `KHR_animation_pointer` moves a material's color or opacity, and where its maps sit on the texture coordinates. It also moves a light's intensity or color, or a node's visibility. These tracks follow the clip's time, speed, fades and weights.
+
+A sketch starts the same kind of animation in code with `scene.animateProperty`. The [animated values demo](https://github.com/null3d-engine/null3d/tree/main/examples/property-animation) moves a lamp, a material and a camera with keyframes. The code is in [property-animation.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/property-animation.ts).
 
 ```ts
 const pulse = scene.animateProperty(lamp, 'light.intensity', {
@@ -458,17 +476,23 @@ On WebGPU, a custom material's [skinning builds](../guides/custom-shaders.md) do
 <details>
 <summary>Technical details: where skinning runs, and how skinned meshes cull</summary>
 
-On both GPU paths, the vertex shader of each pass that draws a skinned mesh skins it. The shadow passes skin it again. Each frame uploads the animated objects' skinning matrices to one float texture, 48 bytes per joint. Every material skins in the vertex shader, custom materials included. Skinned meshes that share a mesh and a material draw in one instanced draw in each pass, so a crowd costs few draw calls. The skinning shader is [skin.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/skin.wgsl), driven by [skinning.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/skinning.rs).
+On both GPU paths, the vertex shader of each pass that draws a skinned mesh skins it. The shadow passes skin it again. Each frame uploads the animated objects' skinning matrices to one float texture, 48 bytes per joint. Every material skins in the vertex shader, custom materials included.
+
+Skinned meshes that share a mesh and a material draw in one instanced draw in each pass, so a crowd costs few draw calls. The skinning shader is [skin.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/skin.wgsl), driven by [skinning.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/skinning.rs).
 
 On the devices that the engine was measured on, skinning in each pass's vertex shader was as fast as skinning once per frame, or faster. Those measurements skinned once per frame with a compute pass on WebGPU and with transform feedback on WebGL2.
 
-On WebGPU, a compute pass, the skinning pass, skins two kinds of mesh once per frame instead. It runs before the shadow passes and the scene passes. The first kind is morphed meshes, which it morphs first. The second is meshes that a debug view draws, or that a [full shader](../guides/custom-shaders.md#full-shaders) of the sketch's draws. Neither has a skinning build of its vertex shader.
+On WebGPU, a compute pass, the skinning pass, skins two kinds of mesh once per frame instead. It runs before the shadow passes and the scene passes. The first kind is morphed meshes, which it morphs first. The second is meshes that a debug view draws, or that a [full shader](../guides/custom-shaders.md#full-shaders) of the sketch's draws.
+
+Neither has a skinning build of its vertex shader.
 
 The passes then draw the skinned vertices as a plain mesh. Each mesh that the pass skins draws on its own, as it has vertices of its own. The pass skips a mesh that no view draws in a frame, neither the camera nor a shadow cascade. It also skips a mesh whose pose and morph weights did not change since its last skin.
 
 The `?skinning=compute` switch makes the pass skin every skinned mesh, to compare the two ways ([Testing](../guides/testing.md#switches-for-tests)).
 
-A skinned mesh culls with a sphere that its pose moves. The engine keeps a sphere for each joint around the vertices it moves. Each frame it moves those spheres with the pose and takes the sphere around them all. So a limb that swings out never leaves the mesh's bounds. The work is one matrix product per joint, however many vertices the mesh has.
+A skinned mesh culls with a sphere that its pose moves. The engine keeps a sphere for each joint around the vertices it moves. Each frame it moves those spheres with the pose and takes the sphere around them all. So a limb that swings out never leaves the mesh's bounds.
+
+The work is one matrix product per joint, however many vertices the mesh has.
 
 </details>
 
@@ -485,7 +509,9 @@ A skinned mesh culls with a sphere that its pose moves. The engine keeps a spher
 
 A crowd of copies of one model draws in one instanced draw per part. Its cost is the work of its animation and its vertices. The [battle comparison](https://github.com/null3d-engine/null3d/tree/main/examples/compare/battle) draws hundreds of animated soldiers and mechs.
 
-`animator.setUpdateInterval(frames)` sets the frames between two updates of one character's pose. The value 1, the default, updates it in every frame. A larger number, up to 64, samples and composes it once every that many frames. It holds the last pose in between. `animator.updateInterval` reads the value back.
+`animator.setUpdateInterval(frames)` sets the frames between two updates of one character's pose. The value 1, the default, updates it in every frame. A larger number, up to 64, samples and composes it once every that many frames. It holds the last pose in between.
+
+`animator.updateInterval` reads the value back.
 
 Give a character the camera sees from far more frames between its updates. Hold the ones near the camera at 1, so they never step. The `farAnimationInterval` quality setting, which the [governor](quality.md#the-frame-budget-governor) may raise, gives the interval for far characters:
 
@@ -517,7 +543,9 @@ The call `setMorphWeight` sets a weight by the target's number or name. The call
 
 The scene holds 65,536 morph weights in all: each object of a mesh with targets takes one per target. Past that, creating the object throws [E1102](../errors/E1102.md). Give crowd meshes fewer targets.
 
-A target can move positions, normals and tangents, and change vertex colors, as a glTF file's `COLOR_0` targets do. A morphed vertex color stays between 0 and 1, as the glTF specification asks. A target that leaves out `COLOR_0` while another target of the mesh has it changes no color. A mesh from a glTF file has the file's targets and default weights. A mesh that you build takes its targets from `morphTargets` in [geometry.fromArrays](geometry.md#morph-targets). The weight table is in the core's [morph.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/morph.rs), and the morph pass is in the render crate's [morph.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/morph.rs).
+A target can move positions, normals and tangents, and change vertex colors, as a glTF file's `COLOR_0` targets do. A morphed vertex color stays between 0 and 1, as the glTF specification asks. A target that leaves out `COLOR_0` while another target of the mesh has it changes no color. A mesh from a glTF file has the file's targets and default weights.
+
+A mesh that you build takes its targets from `morphTargets` in [geometry.fromArrays](geometry.md#morph-targets). The weight table is in the core's [morph.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/morph.rs), and the morph pass is in the render crate's [morph.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/morph.rs).
 
 ```ts
 const head = scene.instantiate(face).find('Head') as Mesh;
@@ -525,9 +553,13 @@ head.setMorphWeight('Smile', 0.6);
 head.setMorphWeight(1, Math.sin(time.now) * 0.5 + 0.5);
 ```
 
-A clip of a glTF file can animate a mesh's weights. While it plays, it blends its weights with the object's own. A clip at full weight sets the weights, and a fade blends the two. The object's own weights hold when no clip animates them. The call `setMorphWeight` sets the object's own weight, so a weight that you set shows in full only where no clip animates it. Layers and joint masks work on weights too: a layer masked to a node's name takes that node's weights.
+A clip of a glTF file can animate a mesh's weights. While it plays, it blends its weights with the object's own. A clip at full weight sets the weights, and a fade blends the two. The object's own weights hold when no clip animates them.
 
-On WebGPU, the skinning pass morphs each morphed mesh once per frame, before its joints skin it, and every weight draws. On WebGL2, the vertex shader of each pass morphs it, and each object draws only its weights farthest from 0. The others draw as 0. WebGL2 morphs in every pass that draws the mesh, the shadow cascades too, so the cap bounds the work of each pass. The [`morphTargets` setting](../concepts/quality-preset-tables.md#settings-of-each-preset) sets how many: 8 on Low, 16 on Medium, 32 on High and 64 on Ultra. `createEngine({ morphTargets })` sets another number, from 1 to 256.
+The call `setMorphWeight` sets the object's own weight, so a weight that you set shows in full only where no clip animates it. Layers and joint masks work on weights too: a layer masked to a node's name takes that node's weights.
+
+On WebGPU, the skinning pass morphs each morphed mesh once per frame, before its joints skin it, and every weight draws. On WebGL2, the vertex shader of each pass morphs it, and each object draws only its weights farthest from 0. The others draw as 0. WebGL2 morphs in every pass that draws the mesh, the shadow cascades too, so the cap bounds the work of each pass. The [`morphTargets` setting](../concepts/quality-preset-tables.md#settings-of-each-preset) sets how many: 8 on Low, 16 on Medium, 32 on High and 64 on Ultra.
+
+`createEngine({ morphTargets })` sets another number, from 1 to 256.
 
 <details>
 <summary>Technical details: the morph shaders' download</summary>

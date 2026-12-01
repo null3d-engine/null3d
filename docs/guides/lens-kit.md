@@ -11,6 +11,9 @@ vignette from one object. It draws the camera's smaller marks in a single full-s
 grain, color fringes, an anamorphic streak and a radial speed blur. A mark that a look leaves at 0
 costs no work, and a look with all four at 0 adds no effect at all.
 
+The add-on's source is in
+[examples/addons/lens-kit](https://github.com/null3d-engine/null3d/tree/main/examples/addons/lens-kit).
+
 ```mermaid
 flowchart LR
     look["createLensKit(ctx, look)"] --> core["post.set<br/>grading, sharpen, vignette"]

@@ -8,6 +8,8 @@ summary: "dt, time.now, fixed steps."
 
 The engine calls the sketch's `onUpdate` callback once per frame. Its argument, `dt`, is the frame's step: the time in seconds since the sketch's previous frame. The `time` object in the sketch's context holds the sketch time, the frame's step and the frame number. Simulation that must step the same at every frame rate runs in fixed steps instead, in `onFixedUpdate`.
 
+The sketch clock is in [define-sketch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/define-sketch.ts).
+
 Sketch time is the sum of every frame's step. Time while the engine is paused or the page is hidden does not count, so the sketch never jumps over a pause.
 
 ## Example: motion at the same speed at any frame rate

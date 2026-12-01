@@ -16,6 +16,8 @@ flowchart LR
 
 A sprite is a flat picture that always faces the camera, such as a particle, a marker, a tree far away or a health bar. null3D draws sprites in batches. Each sprite is a row in the batch's typed arrays, with its own position, size, rotation, color and frame of a texture atlas. Sketch code writes the rows straight into engine memory, with no call per sprite, as it does for [instance batches](../concepts/instances.md).
 
+The sprite calls are in [sprites.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/sprites.ts).
+
 A batch is one draw for the GPU, whatever its size. The engine culls the sprites and sorts blended sprites back to front, as it does for instance rows. This work runs on the job workers or on the GPU. The [sprites and lines demo](https://github.com/null3d-engine/null3d/tree/main/examples/sprites-lines) draws a fountain of 2,000 sparks in one batch.
 
 ![A fountain of glowing sparks over a dark pool, ringed by a neon helix and a dashed loop of lines.](../images/api/sprites/sprites-lines.webp)
@@ -150,6 +152,14 @@ sprites.on('click', (event) => {
 A batch costs about the same per sprite as an instance batch costs per row. The engine packs each sprite into the data that it keeps for an instance row. So sprites share the culling, sorting and drawing of instance batches, in [sprites.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/sprites.rs). One batch of 100,000 sprites draws in one draw on WebGPU and WebGL2, where three.js makes one object and one draw for each sprite.
 
 Every sprite counts toward the device's limit of objects and instance rows, as an instance row does ([Instances and batching](../concepts/instances.md#limits)). Each sprite takes about 215 bytes of engine memory. Sprite batches count toward the limit of 512 instance batches.
+
+## Related pages
+
+- [Instances and batching](../concepts/instances.md): the row arrays and their limits.
+- [Render layers](../concepts/render-layers.md): the layers that a batch takes.
+- [Materials API](materials.md#weighted-blending): the blend that a sprite uses.
+- [Raycasting](raycast.md#sprites-points-and-lines): a ray against a sprite, point or line.
+- [Large worlds](../concepts/large-worlds.md#batch-origins): the batch's origin.
 
 ## API reference
 

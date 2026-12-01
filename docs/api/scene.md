@@ -93,7 +93,9 @@ turret?.rotateY(0.5);
 
 `instance.find(name)` gives the copy's object of a node, by the node's name in the file. `scene.find` searches every object. When several copies share a name, it gives the first copy's object.
 
-`scene.clone(object)` copies an object and every object below it, with their meshes, materials, lights, cameras and settings. The copy goes under the same parent, so it starts in the same place. It uses the same path as `instantiate`: one call and one batch of changes for the whole tree. Instance batches are not objects, so `clone` leaves them out. [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) holds it.
+`scene.clone(object)` copies an object and every object below it, with their meshes, materials, lights, cameras and settings. The copy goes under the same parent, so it starts in the same place. It uses the same path as `instantiate`: one call and one batch of changes for the whole tree. Instance batches are not objects, so `clone` leaves them out.
+
+[scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) holds it.
 
 The settings include each mesh's draw range and each light's picture. A copied picture takes one of the places that [light pictures](lights.md#spot-light-maps) share. The handlers that `on` added and the animations that `scene.animateProperty` started stay with the source. A copy of a directional light names the source's object as its hero shadow, even when `clone` copies that object too.
 
@@ -126,9 +128,18 @@ door?.setVisible(false);
 
 ## The camera and the background
 
-The canvas shows the scene from the active camera, which `setActiveCamera` picks. It can be either kind of camera, and [Cameras](cameras.md) covers both lenses. Until you pick a camera, the canvas shows only the background. `setBackground` takes a color. The default background is black, or the page behind a transparent canvas. Exposure and tone mapping change the background as they change the objects: [Color management](../concepts/color-management.md#the-background).
+The canvas shows the scene from the active camera, which `setActiveCamera` picks. It can be either kind of camera, and [Cameras](cameras.md) covers both lenses. Until you pick a camera, the canvas shows only the background. `setBackground` takes a color.
 
-`setBackground` also takes a [texture](textures.md). The texture fills the camera's view behind every object. It stretches to the shape of the view. A texture that loads with the default `flipY` stands upright. The engine samples it with the texture's own filter and ignores its alpha. The texture draws behind every object, in the pixels that no object covers.
+The default background is black, or the page behind a transparent canvas. Exposure and tone mapping change the background as they change the objects: [Color management](../concepts/color-management.md#the-background).
+
+`setBackground` also takes a [texture](textures.md). The texture fills the camera's view behind every object. It stretches to the shape of the view. A texture that loads with the default `flipY` stands upright.
+
+<details>
+<summary>Technical details: how a background texture draws</summary>
+
+The engine samples it with the texture's own filter and ignores its alpha. The texture draws behind every object, in the pixels that no object covers.
+
+</details>
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -169,7 +180,9 @@ export default defineSketch(async ({ scene, assets }) => {
 | `blur` | Environments | 0 | How much the background blurs, from 0 (sharp) to 1 |
 | `rotation` | Environments and cube maps | `[0, 0, 0]` | The background's turn, as Euler angles in radians in the order X, Y, Z |
 
-An environment's map holds its light blurred for each roughness. So the background reads the level of the blur's roughness. A blurred background costs no more than a sharp one. The background and `setEnvironment` are separate: a scene can show one environment and take its light from another. A cube map shows its six images without blur, and it does not light the scene.
+An environment's map holds its light blurred for each roughness. So the background reads the level of the blur's roughness. A blurred background costs no more than a sharp one. The background and `setEnvironment` are separate: a scene can show one environment and take its light from another.
+
+A cube map shows its six images without blur, and it does not light the scene.
 
 The analytic sky takes these settings:
 
@@ -223,9 +236,13 @@ export default defineSketch(({ scene, time }) => {
 
 ### The physical sky
 
-`{ atmosphere }` draws the sky of the earth's air. The air scatters the sun's light by Rayleigh scattering (its molecules) and Mie scattering (its haze), and ozone absorbs some of it. So the sky is deep blue overhead and paler near the horizon. The sun reddens as it sets, and the earth's shadow rises opposite it. After sunset the sky keeps a twilight that fades over about 12 degrees of the sun's fall.
+`{ atmosphere }` draws the sky of the earth's air. The air scatters the sun's light by Rayleigh scattering (its molecules) and Mie scattering (its haze), and ozone absorbs some of it. So the sky is deep blue overhead and paler near the horizon. The sun reddens as it sets, and the earth's shadow rises opposite it.
 
-The same air lies between the camera and each object. It dims what lies behind it and adds the light that it scatters toward the camera, so far hills turn blue and pale, and warm toward the sun. This is the aerial perspective. It applies to every material that takes fog, before the fog. A material with `fog: false` takes neither.
+After sunset the sky keeps a twilight that fades over about 12 degrees of the sun's fall.
+
+The same air lies between the camera and each object. It dims what lies behind it and adds the light that it scatters toward the camera, so far hills turn blue and pale, and warm toward the sun. This is the aerial perspective. It applies to every material that takes fog, before the fog.
+
+A material with `fog: false` takes neither.
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -402,7 +419,9 @@ Development builds throw E1203, E1108 and E1213 for values that they refuse, and
 
 `setLightProbeGrid` lights the scene with a grid of irradiance probes, so light that changes with a surface's place, bounced from colored walls or sky, reaches it. Each probe holds L1 spherical harmonics of the light that its surroundings bounce back. Standard materials read the grid per pixel, with four filtered reads each. Its light takes the place of the environment's diffuse light, and the environment keeps its reflections.
 
-A grid baked elsewhere passes in through `LightProbeGridData`, which packs its coefficients and its two masks into the texture. Each probe holds four RGB coefficients, 12 numbers: L0, then L1 along y, z and x. It also holds a validity and a sky visibility. The validity is 1 where the probe stands in open space and 0 where geometry encloses it, which stops its light leaking through the wall around it. The sky visibility is the share of the sky that its rays reached.
+A grid baked elsewhere passes in through `LightProbeGridData`, which packs its coefficients and its two masks into the texture. Each probe holds four RGB coefficients, 12 numbers: L0, then L1 along y, z and x. It also holds a validity and a sky visibility. The validity is 1 where the probe stands in open space and 0 where geometry encloses it, which stops its light leaking through the wall around it.
+
+The sky visibility is the share of the sky that its rays reached.
 
 A grid that a tool outside the engine baked can also come from a file: [`assets.loadLightProbeGrid`](assets.md#baked-light) reads the [baked light file](../guides/baked-light-data.md) format and gives the options below, with the texture already made. `assets.lightProbeGridFile` writes that format from a grid that `bakeProbes` made.
 
@@ -455,7 +474,9 @@ Where a ray hits a surface's front, `albedo` gives the surface's color for one c
 | `environmentOptions` | those of `scene.setEnvironment` | The intensity and rotation that `scene.setEnvironment` got, so the bounce matches the scene |
 | `albedo` | none | A function that gives a hit surface's color. Without it, the bake holds sky visibility and validity alone |
 
-`bake.step(n)` bakes up to n probes, 4 by default, and returns true once every probe is baked. `bake.done` counts the probes baked so far. `bake.grid` holds the result. `bake.finish()` bakes the rest at once and returns the grid. Bake a few probes a frame so a loading screen can show progress.
+`bake.step(n)` bakes up to n probes, 4 by default, and returns true once every probe is baked. `bake.done` counts the probes baked so far. `bake.grid` holds the result. `bake.finish()` bakes the rest at once and returns the grid.
+
+Bake a few probes a frame so a loading screen can show progress.
 
 ```ts
 import { bakeProbes, defineSketch } from '@null3d/engine';
@@ -514,11 +535,15 @@ export default defineSketch(async ({ scene, assets, input }) => {
 | `layers` | The default layer | The layers of the objects that the captures draw |
 | `priority` | 0 | Where boxes overlap, the higher priority wins, then the smaller box |
 
-`probe.set(options)` sets every option again. A new position or new layers capture again. `probe.capture()` captures again in a frame soon after the call, as after an object around the probe moved. The surfaces in its box read the new map from that frame. Without a call, a probe that refreshes once keeps its last map.
+`probe.set(options)` sets every option again. A new position or new layers capture again. `probe.capture()` captures again in a frame soon after the call, as after an object around the probe moved. The surfaces in its box read the new map from that frame.
+
+Without a call, a probe that refreshes once keeps its last map.
 
 `probe.destroy()` removes the probe. Its box takes the light of other probes or of the environment from the next frame.
 
-A scene has at most 16 probes, and their captures take 6 of the 32 views that the scene and its [passes](render.md) share. A scene past either limit throws [E1430](../errors/E1430.md). Each view reads at most 8 probes whose boxes it sees: the highest priority first, then the smallest box. An option that probes do not take, or a call on a probe that was destroyed, throws one of the codes in [Errors](#errors). The [probe module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/probes.ts) holds it.
+A scene has at most 16 probes, and their captures take 6 of the 32 views that the scene and its [passes](render.md) share. A scene past either limit throws [E1430](../errors/E1430.md). Each view reads at most 8 probes whose boxes it sees: the highest priority first, then the smallest box. An option that probes do not take, or a call on a probe that was destroyed, throws one of the codes in [Errors](#errors).
+
+The [probe module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/probes.ts) holds it.
 
 ## Fog
 
@@ -582,7 +607,9 @@ scene.setFog({
 
 The lit fog takes the fog's `density` and `heightFalloff`, so it lights the same air that dims the objects. It takes `density` with every curve, the linear one too. While it draws, its own light of the sun replaces `sunGlow`, with the shadows. Past its `distance`, the fog still scatters the sun's light, without shadows, so no edge shows.
 
-The lit fog needs HDR color. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA, as bloom does, once `fogSlices` is above 0. On a device with no HDR target, the fog keeps its sun glow. The quality setting `fogSlices` sets its detail: 32 slices on Medium, 64 on High and 96 on Ultra. On Low it is 0, so phones draw the fog with its sun glow at no cost.
+The lit fog needs HDR color. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA, as bloom does, once `fogSlices` is above 0. On a device with no HDR target, the fog keeps its sun glow. The quality setting `fogSlices` sets its detail: 32 slices on Medium, 64 on High and 96 on Ultra.
+
+On Low it is 0, so phones draw the fog with its sun glow at no cost.
 
 Surfaces that blend or let light through, such as water and glass, take the lit fog of the whole line of sight to the opaque surface behind them. [Lighting and environment](../concepts/lighting.md#volumetric-fog) says how it works and what it costs.
 
@@ -656,7 +683,9 @@ The change reaches the frame after the call, and that frame rebuilds the engine'
 
 ## When changes take effect
 
-Creating an object, `destroy`, `setParent`, `setVisible`, `setLayers` and `setDynamic` change the structure of the scene, and so do the mesh setters that queue a change: `setMaterial`, `setMesh`, `setCastShadows`, `setReceiveShadows`, `setRenderOrder`, `setFrustumCulled`, `setOutlined`, `setOccluder`, `setLevelBias` and `setDrawRange`, and so does `setBounds`. The engine queues these changes and applies them after `onUpdate` returns, before it updates transforms and draws. The frame drawn after the call shows the change. Some of them make the engine rebuild its draw tables, as the [performance guide](../guides/performance.md#objects-during-play) lists. [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) queues them, and the core applies them in [lib.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-wasm/src/lib.rs).
+Creating an object, `destroy`, `setParent`, `setVisible`, `setLayers` and `setDynamic` change the structure of the scene, and so do the mesh setters that queue a change: `setMaterial`, `setMesh`, `setCastShadows`, `setReceiveShadows`, `setRenderOrder`, `setFrustumCulled`, `setOutlined`, `setOccluder`, `setLevelBias` and `setDrawRange`, and so does `setBounds`. The engine queues these changes and applies them after `onUpdate` returns, before it updates transforms and draws. The frame drawn after the call shows the change. Some of them make the engine rebuild its draw tables, as the [performance guide](../guides/performance.md#objects-during-play) lists.
+
+[scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) queues them, and the core applies them in [lib.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-wasm/src/lib.rs).
 
 Values that the engine computes, such as the result of `getWorldPosition`, come from the engine's last transform update. In `onUpdate` they come from the previous frame. `onLateUpdate` sees this frame's values; [Sketch API](sketch.md#when-changes-show) gives its timing rules.
 
@@ -664,7 +693,9 @@ When the engine cannot apply a change, such as a parent loop (E1104), it skips t
 
 ## Warm-up
 
-The GPU draws each kind of object with a pipeline, which takes time to build. The first frame waits until its pipelines are built. After that, an object whose pipeline is still building draws nothing until it is built. A warm-up, `await scene.warmUp()`, resolves once every pipeline that the scene needs is built, hidden objects included. So create a later loading stage hidden, warm up, then show it. [Loading screens and warm-up](../guides/loading-screens.md) shows the pattern.
+The GPU draws each kind of object with a pipeline, which takes time to build. The first frame waits until its pipelines are built. After that, an object whose pipeline is still building draws nothing until it is built. A warm-up, `await scene.warmUp()`, resolves once every pipeline that the scene needs is built, hidden objects included.
+
+So create a later loading stage hidden, warm up, then show it. [Loading screens and warm-up](../guides/loading-screens.md) shows the pattern.
 
 ## Instance batches
 

@@ -8,7 +8,7 @@ summary: "Parameter-by-parameter conversion; color spaces; approximations."
 
 Most three.js materials map to `materials.standard`, which follows the same glTF metallic-roughness model and the same formulas. So the values of a `MeshStandardMaterial` or a `MeshPhysicalMaterial` carry over. Lambert, Phong and Toon materials have no direct equivalent, so they become a standard material with converted values, or a surface function.
 
-This page goes through each three.js material, then the texture settings, then four recipes. [Materials](../api/materials.md) describes every option, and [Color management](../concepts/color-management.md) explains the color spaces.
+This page goes through each three.js material, then the texture settings, then four recipes. [Materials](../api/materials.md) describes every option, and [Color management](../concepts/color-management.md) explains the color spaces. The material factories are in [resources.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts).
 
 ## MeshStandardMaterial
 

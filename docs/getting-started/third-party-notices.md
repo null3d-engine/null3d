@@ -88,3 +88,8 @@ The command-line tool and the Vite plugin put no code in a page. Their packages 
 Each package's `THIRD-PARTY-NOTICES.txt` holds the full text. The engine's copy is also at `node_modules/@null3d/engine/THIRD-PARTY-NOTICES.txt` after an install.
 
 The tools' notices stay out of the build's notices file, because a page ships none of their code.
+
+## Related pages
+
+- [Hosting](hosting.md#publish-the-third-party-notices): publishing the notices file with the build.
+- [Engine API](../api/engine.md): the engine package that ships the notices.

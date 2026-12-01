@@ -18,7 +18,7 @@ flowchart LR
     final --> canvas["Canvas"]
 ```
 
-A custom pass adds work of your own to the frame. This page covers six kinds:
+A custom pass adds work of your own to the frame. The calls are in [render.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/render.ts) and [effects.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/effects.ts). This page covers six kinds:
 
 | Kind | Reads | Writes | Section |
 | --- | --- | --- | --- |

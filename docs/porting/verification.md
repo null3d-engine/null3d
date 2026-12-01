@@ -69,7 +69,7 @@ With `WebGLRenderer`, a read of the canvas in the same task as the render works 
 
 ## Compare the port with image tests
 
-`bunx @null3d/cli test` compares images with references ([The `null3d` command](../cli/null3d.md#test)). Make each view an image test, with the three.js image as its reference:
+`bunx @null3d/cli test` compares images with references ([The `null3d` command](../cli/null3d.md#test), [test.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/test.js), [compare.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/compare.js)). Make each view an image test, with the three.js image as its reference:
 
 1. Let the sketch pose its camera from a view name in its module's address. In the setup, read `new URL(import.meta.url).searchParams.get('view')`, and set the camera from that view ([Testing your sketch](../guides/testing.md)).
 2. List one test for each view in `null3d.json`, with the view's time and the size of the three.js images:

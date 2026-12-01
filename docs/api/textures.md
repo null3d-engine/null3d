@@ -26,6 +26,8 @@ A texture is an image or a block of data on the GPU, which materials sample. The
 - `textures.fromData({ width, height, depth, format, data })` makes a texture from numbers, four per texel.
 - `textures.fromPass(pass)` returns the texture that a scene pass of `render.addPass` draws into ([Textures of render passes](#textures-of-render-passes)).
 
+The texture calls are in [textures.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/textures.ts).
+
 ```ts
 import { defineSketch } from '@null3d/engine';
 
