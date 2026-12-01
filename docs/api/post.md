@@ -47,6 +47,9 @@ export default defineSketch(({ post }) => {
 - `'none'` scales the color by the exposure and clips it at white.
 - A custom tone curve is WGSL that declares `fn toneCurve(color: vec3f) -> vec3f`, compiled by the null3D Vite plugin. [Custom effects](#custom-effects) shows one. `@null3d/three-compat` adds the `reinhard` and `cineon` curves ([its API page](three-compat.md)).
 - The settings apply to the whole scene, the background included, from the next frame on. A setting that a call leaves out keeps its value.
+- The [Creek showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek) sets its own WGSL tone curve in the scene's look.
+
+The tone mapping and exposure settings are in [post.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/post.ts).
 
 ## Lights in real units
 
@@ -133,17 +136,27 @@ export default defineSketch(({ scene, geometry, materials, post }) => {
 | `autoExposure.maxEv` | The brightest scene that the eye adapts to, in stops from the camera's exposure, from -20 to 20 and no lower than `minEv`. A brighter scene shows brighter. | 4 |
 | `autoExposure.compensation` | Stops added to the adapted exposure, from -20 to 20: 1 shows the picture twice as bright. | 0 |
 
-- The engine meters each frame on the GPU, in the same frame. The meter finds the scene's average brightness on a log scale, and the eye moves toward the exposure that shows it as middle gray.
 - The scene draws at the camera's exposure, the `exposure` and `ev100` settings, and the eye adapts from there. A brightness of 0 stops is a scene that the camera's exposure shows as middle gray. With `ev100: 15`, `minEv: -8` lets the eye adapt down to a scene of about EV100 7.
 - Within one stop of its target, the eye slows down, so it settles smoothly. Eyes adapt to the dark more slowly than to the light, so `speedDown` is lower by default.
-- The first frame that meters takes its target at once, so a scene starts adapted. Hold mode draws one frame, so its image is the adapted image, the same in every run.
-- The final pass multiplies the color it reads by the adapted exposure: the scene's color, with the result of any custom effects, and bloom's glow. It does this before FXAA, the vignette and the tone curve. Custom effects and depth of field read the color at the camera's exposure. This is also true when the engine joins an effect into the final pass. Bloom's `threshold` keeps its meaning in the scene's units.
-- The quality setting `exposureMeter` picks the meter. `'histogram'` bins a grid of samples in compute shaders on WebGPU, on Medium and above. `'downsample'` averages 16 x 16 cells of the image, on Low and on WebGL2. Both take the same settings.
+- The quality setting `exposureMeter` picks the meter: `'histogram'` on Medium and above, and `'downsample'` on Low and on WebGL2. Both take the same settings.
 - It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA. On a device with no HDR target it stays off, and development builds warn once.
+
+<details>
+<summary>Technical details: how the eye meters and where it applies</summary>
+
+The engine meters each frame on the GPU, in the same frame. The meter finds the scene's average brightness on a log scale, and the eye moves toward the exposure that shows it as middle gray. `'histogram'` bins a grid of samples in compute shaders. `'downsample'` averages 16 x 16 cells of the image.
+
+The first frame that meters takes its target at once, so a scene starts adapted. Hold mode draws one frame, so its image is the adapted image, the same in every run.
+
+The final pass multiplies the color it reads by the adapted exposure: the scene's color, with the result of any custom effects, and bloom's glow. It does this before FXAA, the vignette and the tone curve. Custom effects and depth of field read the color at the camera's exposure. This is also true when the engine joins an effect into the final pass. Bloom's `threshold` keeps its meaning in the scene's units.
+
+The meter is in [exposure.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/exposure.rs).
+
+</details>
 
 ## Bloom
 
-Bloom spreads light from the bright parts of the scene through a chain of blurred levels. It is off by default.
+Bloom spreads light from the bright parts of the scene through a chain of blurred levels. It is off by default. Its passes are in [bloom.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/bloom.rs).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -174,7 +187,7 @@ export default defineSketch(({ post }) => {
 
 ## Ambient occlusion
 
-Ambient occlusion darkens the ambient light in corners, in creases and under objects. It uses ground-truth ambient occlusion (GTAO), and it is off by default.
+Ambient occlusion darkens the ambient light in corners, in creases and under objects. It uses ground-truth ambient occlusion (GTAO), and it is off by default. Its pass is in [ao.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -205,7 +218,7 @@ export default defineSketch(({ post, quality }) => {
 
 ## Screen-space reflections
 
-Screen-space reflections make shiny opaque surfaces reflect what the screen shows: wet streets, puddles, polished floors and metal. They are off by default.
+Screen-space reflections make shiny opaque surfaces reflect what the screen shows: wet streets, puddles, polished floors and metal. They are off by default. Their pass is in [ssr.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ssr.rs).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -250,7 +263,7 @@ export default defineSketch(({ scene, geometry, materials, post, quality }) => {
 
 ## Depth of field
 
-Depth of field blurs what lies in front of and behind the focus distance, as a camera lens does. It is off by default. The camera's focal length frames the shot, and the aperture and the focus set the blur:
+Depth of field blurs what lies in front of and behind the focus distance, as a camera lens does. It is off by default. The camera's focal length frames the shot, and the aperture and the focus set the blur. Its pass is in [dof.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/dof.rs):
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -293,7 +306,7 @@ export default defineSketch(({ scene, geometry, materials, post }) => {
 
 ## Outlines
 
-Outlines draw a crisp line around the meshes that `setOutlined(true)` marks. They are off by default.
+Outlines draw a crisp line around the meshes that `setOutlined(true)` marks. They are off by default. The outline and its mask pass are in [outline.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/outline.rs).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -334,7 +347,7 @@ export default defineSketch(({ scene, geometry, materials, post }) => {
 
 ## Color grading
 
-A color grading table maps each color of the picture to a graded color. Load one from a `.cube` or a `.3dl` file with [`assets.loadLut`](assets.md#color-grading-tables), or make one from numbers with [`assets.lutFromData`](assets.md#tables-from-numbers). Then give it to `post.set`:
+A color grading table maps each color of the picture to a graded color. Load one from a `.cube` or a `.3dl` file with [`assets.loadLut`](assets.md#color-grading-tables), or make one from numbers with [`assets.lutFromData`](assets.md#tables-from-numbers). Then give it to `post.set`. The table formats are in [lut-files.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/lut-files.ts):
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -391,12 +404,12 @@ post.set({
 - White balance corrects the light of the given temperature to the neutral white of daylight at 6500 kelvin. It keeps the picture's brightness.
 - The table holds 32 texels along each side. The final pass takes the square root of the color before it reads the table. Its texels therefore lie closer together toward black, where a grade's curve is steepest.
 - The table holds the grade alone, and the tone curve stays a calculation in the pass. A custom tone curve therefore still works with the controls.
-
-The [Creek showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek) sets its own WGSL tone curve in the scene's look.
 - The final pass applies the built-in grade first and a `lut` after it, so a look from a file can sit over a grade from the controls.
 - The final pass draws on every GPU path, with HDR color or without it, so both paths grade alike.
 - The bake runs in a job worker, so a value that changes in a frame loop does not stall the frames. Where no worker can run tasks, the picture keeps its colors and development builds warn once.
 - The values are designed for the null3D grading controls. To match a grade that a colorist made in another tool, load its `.cube` file instead.
+
+The grading controls are in [grading.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/grading.ts) and [grade-table.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/grade-table.ts), their table bakes in [grade-task.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/grade-task.ts), and their pass in [grading.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/grading.rs).
 
 <details>
 <summary>Technical details: the grading table</summary>
@@ -426,7 +439,7 @@ post.set({ vignette: { intensity: 0.8, size: 1.2 } });
 
 Grading and the vignette draw on every GPU path, with HDR color or without it. Without HDR color, the vignette still draws: the scene's shaders darken their light before their tone mapping, and a plain background color darkens too.
 
-The final pass dithers last, after the table and the vignette. It adds noise of up to one step of the 8-bit canvas, so smooth gradients show no bands. The noise is the same in every frame.
+The final pass dithers last, after the table and the vignette. It adds noise of up to one step of the 8-bit canvas, so smooth gradients show no bands. The noise is the same in every frame. The vignette, the dither and the final pass are in [final_pass.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/final_pass.rs).
 
 ## Sharpening
 
@@ -440,43 +453,48 @@ post.set({ sharpen: 0.5 });
 | --- | --- | --- |
 | `sharpen` | The strength, from 0 for none to 1 for the most, or `false` to turn it off. | Off |
 
-- The engine sharpens the display color, after the tone mapping and the sRGB encoding. A sharpened bright edge therefore cannot gain the colored rings that sharpened light gains before the curve.
-- It uses RCAS, FSR 1's robust contrast-adaptive sharpening. Each pixel takes a share of the four neighbors that cross it. The share grows where they form an edge and stays small where they are noise, so a flat area keeps its color. It also never pushes a channel past the range of the colors around it.
 - It draws at the whole canvas's render scale. A render scale below 1 sharpens its own upscale, so the value adds nothing there ([quality presets](../concepts/quality-presets.md#dynamic-resolution)).
-- While it is on, the frame draws in two steps at the whole render scale. The first step tone maps the scene into an 8-bit target, and the second sharpens that display color. A sketch whose render scale can drop already keeps that target, so sharpening adds no memory there. One that holds the render scale at 1 keeps a target of the canvas's size while sharpening is on.
 - While it is on, a still view keeps drawing instead of blending its frames and resting, because the sharpening draws in the moving frame's second step. [The post-processing chain](../concepts/post-processing.md#still-camera-accumulation) says what a still view does.
+- While it is on, it keeps a target of the canvas's size, unless the render scale can drop.
 - `post.set({ sharpen: false })` turns it off, and 0 does the same.
+
+<details>
+<summary>Technical details: how sharpening runs and what it keeps</summary>
+
+The engine sharpens the display color, after the tone mapping and the sRGB encoding. A sharpened bright edge therefore cannot gain the colored rings that sharpened light gains before the curve.
+
+It uses RCAS, FSR 1's robust contrast-adaptive sharpening. Each pixel takes a share of the four neighbors that cross it. The share grows where they form an edge and stays small where they are noise, so a flat area keeps its color. It also never pushes a channel past the range of the colors around it.
+
+While it is on, the frame draws in two steps at the whole render scale. The first step tone maps the scene into an 8-bit target, and the second sharpens that display color. A sketch whose render scale can drop already keeps that target, so sharpening adds no memory there.
+
+The sharpening and the dither are in [final_pass.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/final_pass.rs).
+
+</details>
 
 ## Temporal anti-aliasing
 
-A moving camera has no still-camera accumulation to smooth its frames. Temporal anti-aliasing reprojects the frame before with the camera's motion and each surface's own motion, and blends it into a history. The resolve clamps that history to the colors around each pixel and drops it where a surface uncovers.
-
-```ts
-post.set({ taa: { feedback: 0.9 } });
-```
+A moving camera has no still-camera accumulation to smooth its frames. Temporal anti-aliasing reprojects the frame before with the camera's motion and each surface's own motion, and blends it into a history. It is off by default, and no quality preset turns it on. [The post-processing chain](../concepts/post-processing.md#temporal-anti-aliasing) explains how it works and what it costs.
 
 | Setting | Values | Default |
 | --- | --- | --- |
-| `taa` | Settings turn it on, `{}` keeps the values it had, and `false` turns it off. | Off |
+| `taa` | `true` turns it on, `{}` keeps the values it had, and `false` turns it off. | Off |
 | `taa.feedback` | The history's share of each pixel, from 0 to 0.99. A higher value smooths more and leaves a longer trail. | 0.9 |
 | `taa.jitter` | True moves the projection by the frame's sub-pixel offset. | True |
 | `taa.phone` | True takes the cheaper path: one depth sample, four history taps, and no transparency mask or brightness weighting. | False |
 | `taa.reactive` | `'both'`, `'alpha'`, `'opaque'` or `'off'`: the signals that lower the history over a blended surface. | `'both'` |
 | `taa.exposure` | True scales the history by this frame's exposure over the last frame's. | True |
 
-- It is off by default, and no quality preset turns it on.
-- Its offsets come from the frame number, so a replay, a held frame and a capture draw the same picture on every run.
 - It turns the still-camera accumulation off while it runs, and a debug view turns it off.
-- It trades sharpness for calm. Thin geometry that moves can smear, and a fast camera turn leaves a short trail. Lower `feedback` shortens the trail and smooths less.
 - It needs HDR color, as bloom does. In WebGPU's compatibility mode with MSAA, turning it on moves the engine to HDR color with FXAA. On a device with no HDR target it stays off.
 - On WebGL2 it also needs the motion target. That target needs 32-bit float render targets, and two-channel 16-bit float targets in the anti-aliasing mode. On a device without them it stays off.
 - It stays off with no warning, in development builds too.
 - `post.set` does not check the TAA settings, in any build, and ignores a name that `taa` does not take. It clamps a `taa.feedback` number outside 0 to 0.99 into the range. A feedback that is not a number turns TAA off, and an unknown `reactive` acts as `'off'`.
-- [The post-processing chain](../concepts/post-processing.md#temporal-anti-aliasing) says what it costs.
+
+The resolve is in [taa.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/taa.rs).
 
 ## Custom effects
 
-`post.addEffect` adds a full-screen effect of the sketch's own WGSL. It returns the effect, which the other two calls take:
+`post.addEffect` adds a full-screen effect of the sketch's own WGSL. It returns the effect, which the other two calls take. Effects are in [effects.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/effects.ts) and the WGSL module that hosts them is [effect.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/effect.wgsl):
 
 ```ts
 const grade = /* wgsl */ `
@@ -524,7 +542,7 @@ post.set({ toneMapping: reinhard });
 
 ## Still views
 
-A view that holds still blends its frames into a sharper picture, then stops drawing until something changes. It needs no setting: `post.set` turns nothing on for it. [The post-processing chain](../concepts/post-processing.md#still-camera-accumulation) lists every feature that keeps a view drawing every frame. `createEngine({ still: false })` and the page switch `?still-camera=off` turn it off.
+A view that holds still blends its frames into a sharper picture, then stops drawing until something changes. It needs no setting: `post.set` turns nothing on for it. [The post-processing chain](../concepts/post-processing.md#still-camera-accumulation) lists every feature that keeps a view drawing every frame. `createEngine({ still: false })` and the page switch `?still-camera=off` turn it off. The accumulation is in [still.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/still.rs).
 
 ## Errors
 

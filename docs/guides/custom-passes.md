@@ -607,15 +607,15 @@ const water = materials.unlit({ map: textures.fromPass(field) });
 
 | Code | Cause |
 | --- | --- |
-| E1215 | WGSL that the null3D Vite plugin did not compile, or compiled WGSL of another kind, such as a material's. |
-| E1216 | A uniform or a texture that the WGSL does not declare, or a value of the wrong kind. |
-| E1213 | A ninth effect, or a `bloomLevel` missing from an effect whose WGSL calls `effectBloom`. |
-| E1203 | An `order` that is not a number. |
-| E1101 | `setEffectUniform` on an effect that `removeEffect` removed, or a call on a render pass that `render.removePass` removed. |
-| E1220 | Options that `render.addPass` does not take, such as a reflection's plane without a point, a full-screen pass with both a `size` and a `scale`, or a texture name that another pass writes. Development builds alone check the options of scene, reflection and full-screen passes, so test a pass in a development build. |
-| E1502 | A name in `reads` that no pass writes. |
-| E1503 | A `writes` name that the engine's own passes write, such as `sceneColor`. |
-| E1504 | A pass that reads its own texture, or passes that read each other's textures. |
+| [E1215](../errors/E1215.md) | WGSL that the null3D Vite plugin did not compile, or compiled WGSL of another kind, such as a material's. |
+| [E1216](../errors/E1216.md) | A uniform or a texture that the WGSL does not declare, or a value of the wrong kind. |
+| [E1213](../errors/E1213.md) | A ninth effect, or a `bloomLevel` missing from an effect whose WGSL calls `effectBloom`. |
+| [E1203](../errors/E1203.md) | An `order` that is not a number. |
+| [E1101](../errors/E1101.md) | `setEffectUniform` on an effect that `removeEffect` removed, or a call on a render pass that `render.removePass` removed. |
+| [E1220](../errors/E1220.md) | Options that `render.addPass` does not take, such as a reflection's plane without a point, a full-screen pass with both a `size` and a `scale`, or a texture name that another pass writes. Development builds alone check the options of scene, reflection and full-screen passes, so test a pass in a development build. |
+| [E1502](../errors/E1502.md) | A name in `reads` that no pass writes. |
+| [E1503](../errors/E1503.md) | A `writes` name that the engine's own passes write, such as `sceneColor`. |
+| [E1504](../errors/E1504.md) | A pass that reads its own texture, or passes that read each other's textures. |
 
 ## Related pages
 
