@@ -291,7 +291,7 @@
 	},
 	{
 		"id": "concepts/lighting/light-shafts",
-		"pages": ["concepts/lighting#Volumetric fog", "api/scene#Volumetric fog"],
+		"pages": ["concepts/environment#Volumetric fog", "api/environment#Volumetric fog"],
 		"source": "reference",
 		"images": ["webgpu/demo-light-shafts.png"],
 		"alt": "Sun rays through a pine wood in haze, with the trunks' shadows in the fog.",
@@ -304,7 +304,7 @@
 	},
 	{
 		"id": "concepts/lighting/environment",
-		"pages": ["concepts/lighting#Environment maps", "guides/assets-pipeline#Environment maps"],
+		"pages": ["concepts/environment#Environment maps", "guides/assets-pipeline#Environment maps"],
 		"source": "reference",
 		"images": ["webgpu/demo-environment.png"],
 		"alt": "Plastic and metal spheres, from rough to smooth, over a polished floor, lit by the Venice sunset environment map.",
@@ -317,7 +317,7 @@
 	},
 	{
 		"id": "concepts/lighting/reflection-probes",
-		"pages": ["concepts/lighting#Reflection probes", "api/scene#Reflection probes"],
+		"pages": ["concepts/environment#Reflection probes", "api/environment#Reflection probes"],
 		"source": "reference",
 		"images": ["webgpu/demo-reflection-probes.png"],
 		"alt": "A warm room and a cool room over one polished floor, each reflected in place.",
@@ -330,7 +330,7 @@
 	},
 	{
 		"id": "concepts/lighting/atmosphere",
-		"pages": ["concepts/lighting#The physical sky", "api/scene#The physical sky"],
+		"pages": ["concepts/environment#The physical sky", "api/environment#The physical sky"],
 		"source": "reference",
 		"images": ["webgpu/demo-atmosphere.png"],
 		"alt": "A valley at sunset under the physical sky, with rose clouds and ridges fading into the evening air.",
@@ -1937,7 +1937,7 @@
 	},
 	{
 		"id": "api/scene/fog",
-		"pages": ["api/scene#Fog", "api/reference/scene#FogMode"],
+		"pages": ["api/environment#Fog", "api/reference/environment#FogCurve"],
 		"source": "reference",
 		"images": [
 			"webgpu/fog-linear.png",
@@ -1960,7 +1960,7 @@
 	},
 	{
 		"id": "api/scene/aurora-sky-layer",
-		"pages": ["api/scene#Sky layers"],
+		"pages": ["api/environment#Sky layers"],
 		"source": "reference",
 		"images": ["webgpu/demo-aurora.png"],
 		"alt": "Green aurora curtains over dark pines, mirrored in a frozen lake.",
@@ -1974,7 +1974,7 @@
 	},
 	{
 		"id": "api/scene/probe-grid",
-		"pages": ["api/scene#The light probe grid", "guides/baked-light-data#A probe grid"],
+		"pages": ["api/environment#The light probe grid", "guides/baked-light-data#A probe grid"],
 		"source": "reference",
 		"images": ["webgpu/probe-grid-off.png", "webgpu/probe-grid.png"],
 		"alt": "Left: a room lit by its environment alone. Right: the same room with a probe grid; the red and green walls tint the floor and spheres, and the corners darken.",
@@ -1988,7 +1988,7 @@
 	},
 	{
 		"id": "api/scene/time-of-day-presets",
-		"pages": ["api/scene#Time of day"],
+		"pages": ["api/environment#Time of day"],
 		"source": "reference",
 		"images": [
 			"webgpu/time-of-day-afternoon.png",

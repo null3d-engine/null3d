@@ -30,7 +30,7 @@ The kinds table gives the call that each kind of description becomes.
 | Instance draw | `'opaque'` | `scene.addComputeInstances` | [Instanced draws](feature-instances.md) |
 | Full-screen effect | `'resolve'` | `post.addFeatureEffect` | [Add-on effects](feature-effects.md) |
 | Compute pass | The description's frame point | `render.addPass({ kind: 'compute' })` | [Compute passes](render.md#compute-passes) |
-| Sky layer | `'background'` | `scene.setSkyLayer` | [Sky layers](scene.md#sky-layers) |
+| Sky layer | `'background'` | `scene.setSkyLayer` | [Sky layers](environment.md#sky-layers) |
 
 ## Writing a description
 
@@ -312,7 +312,7 @@ Adapters turn a checked description into work in the frame. Five exist:
 - **Instance draws:** [`scene.addComputeInstances(description, options)`](feature-instances.md) draws a capacity of instances from the add-on's own buffer. The count comes from the GPU on WebGPU, and from the sketch on WebGL2. The adapter places the main view alone, at the opaque point, and binds no read or write.
 - **Full-screen effects:** [`post.addFeatureEffect(description, options)`](feature-effects.md) runs the add-on's WGSL over the whole image, at the `'resolve'` point. The pass reads the scene's color, and its depth when the description declares it, and writes the color. The adapter draws it only while the feature is ready, and asks `ready` again when the quality changes.
 - **Compute passes:** [`render.addPass({ kind: 'compute', description, ... })`](render.md#compute-passes) runs the add-on's compute shader over a storage texture, which materials, effects and passes sample in the same frame. The adapter places the main view alone, reads and writes no scene resource, and publishes the description's one output. A WebGL2 page runs the pass's fragment form, or the call throws.
-- **Sky layers:** [`scene.setSkyLayer(description, options)`](scene.md#sky-layers) draws the add-on's WGSL over the background, at the `'background'` point as a `'draw'`, with the `'sky'` slot and the three views. The engine places it itself, because the background draws it before the opaque objects. Its function reads the core sky's values, and the adapter binds no read or write.
+- **Sky layers:** [`scene.setSkyLayer(description, options)`](environment.md#sky-layers) draws the add-on's WGSL over the background, at the `'background'` point as a `'draw'`, with the `'sky'` slot and the three views. The engine places it itself, because the background draws it before the opaque objects. Its function reads the core sky's values, and the adapter binds no read or write.
 
 ## Limits
 
