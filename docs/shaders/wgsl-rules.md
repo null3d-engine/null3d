@@ -6,11 +6,18 @@ summary: "The three shared language features; optional features; flat interpolat
 
 # WGSL rules for portable shaders
 
-> The engine draws WGSL of your own in custom materials (surface functions and full shaders), custom effects, tone curves and sky layers. It draws it too in the draw shaders of vertex draws and the passes of `render.addPass`. Every one follows the rules on this page.
+> The engine draws WGSL of your own in [custom materials](surface-functions.md), [custom effects and tone curves](../api/post.md#custom-effects) and [sky layers](../api/scene.md#sky-layers). It draws it too in the draw shaders of [vertex draws](../api/vertex-draws.md), the [full-screen passes](../api/render.md#full-screen-passes) and [compute passes](../api/render.md#compute-passes) of `render.addPass`, and an add-on's [feature effects](../api/feature-effects.md). Every one follows the rules on this page.
 
 One WGSL shader runs on every null3D path: WebGPU, WebGPU's compatibility mode and WebGL2. For WebGL2, null3D's shader build translates it to GLSL ES 3.00. A shader can therefore use only what every path and every target browser supports.
 
 The build checks the engine's own shaders against most rules on this page. It checks the WGSL that [the Vite plugin compiles](../guides/custom-shaders.md) from your code too. When a shader breaks one of these rules, the build fails and gives the file, line and column, with a fix. [Rules the build cannot check](#rules-the-build-cannot-check) lists the others, so test those on each path.
+
+<details>
+<summary>Technical details: how the build checks and translates WGSL</summary>
+
+The build compiles WGSL with naga 30, and joins a shader's `#import` modules with naga_oil. naga's GLSL writer makes the WebGL2 build. [features.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/features.rs) holds the rules that the build checks, and [glsl.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/glsl.rs) holds the translation.
+
+</details>
 
 ## Language features
 
@@ -67,7 +74,7 @@ Write flat interpolation as `@interpolate(flat, either)`, so that any vertex of 
 
 ## Atomic compare-exchange
 
-The build warns when a shader calls `atomicCompareExchangeWeak`. Safari 27.0 cannot compile such a shader, on atomics in any address space. The shader fails to load on every Apple device with that version. Later Safari 27 releases can fail the same way until they include WebKit's fix, so test such a shader on each Safari version you support.
+The build warns when a shader calls `atomicCompareExchangeWeak`, as [features.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/features.rs) holds the check. Safari 27.0 cannot compile such a shader, on atomics in any address space. The shader fails to load on every Apple device with that version. Later Safari 27 releases can fail the same way until they include WebKit's fix, so test such a shader on each Safari version you support.
 
 The build warning names the WebKit fix. Other browsers run it. The shader still builds, so you choose whether to keep the call. The engine's own shaders never call it.
 

@@ -68,6 +68,30 @@ Every call that makes a texture takes these options:
 
 In development builds, an option that the engine does not know, such as `wrap: 'tile'` or `anisotropy: 32`, throws [E1208](../errors/E1208.md). A production build passes an unknown value on unchecked.
 
+Each texture has its own sampler settings, from its options:
+
+- What texture coordinates outside 0 to 1 read along each axis: the texel at the edge, a repeat of the texture, or a mirrored repeat. By default the edge texel repeats outward.
+- The filter of magnified texels, of minified texels and between mip levels: linear or nearest. It is linear by default.
+- Anisotropic filtering, which keeps a texture sharp on a surface seen at a slant, such as a floor. It reaches at most 16 samples, or the quality preset's cap (`maxAnisotropy`) when that is lower. A nearest filter turns it off. It is off by default.
+
+![A grid of texture samples. The bottom row applies repeat, clamp and mirror wrap to the same picture, then shows nearest and linear filters.](../images/api/reference/textures/texture-wrap.webp)
+
+Wrap modes and the other texture checks.
+
+Materials do not sample cube maps. A cube map can be a background: [Assets](assets.md) loads one with `assets.loadCubemap`.
+
+Color maps, such as the base color of a surface, store sRGB colors. The GPU turns their texels into linear values as it samples them, so lighting works in linear color. Data maps, such as normal, roughness and metalness maps, store linear values, which the GPU reads as they are. Choose with the `colorSpace` option. [Color management](../concepts/color-management.md) explains the engine's color spaces.
+
+The texture calls and their checks are in [textures.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/textures.ts), and the loading calls in [assets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/assets.ts).
+
+## Mip levels
+
+Mip levels are smaller copies of a texture. The GPU reads them where the texture covers few pixels on screen, so distant textures do not shimmer. The engine makes each texture's mip levels on the GPU, after its texels upload. Each level is the average of the level above it, in linear color. Textures in `rgba16float` have no mip levels. A texture from a KTX2 file has the mip levels of its file.
+
+![A checkerboard drawn smaller and smaller: with mip levels the small copies fade to gray, without them they break into stray texels. Below, two receding floors; the right one uses anisotropic filtering and stays sharp further away.](../images/api/textures/mipmaps.webp)
+
+Mip levels and anisotropic filtering.
+
 ## KTX2 files
 
 `assets.loadTexture` also loads KTX2 files of Basis Universal data, in ETC1S, UASTC or UASTC HDR, as `basisu` and `toktx` write them. The GPU keeps such a texture in a compressed format. It takes a quarter or an eighth of the GPU memory of `rgba8unorm`, and uploads that many fewer bytes.
@@ -95,6 +119,8 @@ The engine turns the file's data into the first format on its list that the devi
 - On WebGL2, a device with BC7 gets `bc7-rgba-unorm` for both kinds of data. Some desktop drivers, such as Mesa on Linux, offer ETC2 and ASTC on GPUs without them. They then decode those textures in software on the page's thread, which stalls the page. WebGPU offers a format only where the GPU has it.
 - UASTC HDR data holds colors brighter than white, with no alpha. A device with BC formats gets `bc6h-rgb-ufloat`, at 1 byte per texel. Devices without BC formats, such as the iPad and most phones, get `rgb9e5ufloat`: three 9-bit values with a shared exponent, at 4 bytes per texel. That is half the memory of `rgba16float`, and every device filters it. WebGPU and WebGL2 have no ASTC format for HDR data. The texture is always `linear`.
 
+The transcoder is [ktx2-transcode.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/ktx2-transcode.ts).
+
 </details>
 
 - A texture whose width or height is not a multiple of 4 texels gets `rgba8unorm`, at 4 to 8 times the memory. HDR data then gets `rgb9e5ufloat`. WebGPU keeps compressed textures in whole blocks of 4 x 4 texels. Development builds warn when a file loads this way. `bunx @null3d/cli assets optimize` writes sides that are whole blocks.
@@ -110,7 +136,7 @@ A KTX2 file takes the texture options above, with these differences:
 
 The first KTX2 file starts the transcoder: a worker that runs the official build of Basis Universal. It downloads about 365 KB after Brotli, once. A page that loads no KTX2 file never downloads it. The worker transcodes outside the sketch's frames.
 
-A build copies the transcoder's files beside the engine's other files, and the host serves them all alike. When they do not download, the load throws [E1406](../errors/E1406.md). It throws [E1423](../errors/E1423.md) when they come from another origin without a CORS header. A Content-Security-Policy that blocks them throws [E1418](../errors/E1418.md) or [E1422](../errors/E1422.md).
+A build copies the transcoder's files beside the engine's other files, and the host serves them all alike. When they do not download, the load throws [E1406](../errors/E1406.md). It throws [E1423](../errors/E1423.md) when they come from another origin without a CORS header. A Content-Security-Policy that blocks them throws [E1418](../errors/E1418.md) or [E1422](../errors/E1422.md). The format choice and the transcoder load are in [ktx2.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/ktx2.ts), and the file reader and its limits in [ktx2-file.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/ktx2-file.ts).
 
 ## Images
 
@@ -164,7 +190,7 @@ The screen shows the canvas with the sampling of any image. Give it mip levels o
 
 ## Videos
 
-A video element lives on the page, because no worker thread has a DOM. Register it there with `engine.registerVideo(video, { name })`, and follow it in the sketch with `textures.fromVideo(name)`. The page sends the sketch the image of each frame that the video presents, and the texture uploads the newest one in its turn, within the frame's upload budget.
+A video element lives on the page, because no worker thread has a DOM. Register it there with `engine.registerVideo(video, { name })`, and follow it in the sketch with `textures.fromVideo(name)`. The page sends the sketch the image of each frame that the video presents, and the texture uploads the newest one in its turn.
 
 ```ts
 // page.ts
@@ -178,13 +204,10 @@ const screen = textures.fromVideo('intro');
 
 - The first frame gives the texture its size. Until a frame is on the GPU, materials draw as without the map.
 - The image stands upright on a plane, with v = 0 at its bottom row, as an image that `textures.fromImageBitmap` takes does.
-- A paused video presents no frame, so the page sends none and the texture costs nothing. The sketch's call sends the frame that the video shows then, so a video that is paused at the call still shows.
-- A frame that comes while the one before it still uploads is dropped, so a frame larger than the budget shows fewer frames a second rather than an upload that never finishes. Keep a frame within the upload budget: the page scales it down to `maxSize`, 512 texels by default.
-- `texture.destroy()` stops the page's frames. So does the function that `engine.registerVideo` returns.
 - One texture follows each name, so two screens share one texture.
 - The texture has mip levels, as an image's do, and the GPU makes them again after each frame. Give it `mipmaps: false` where it never shrinks on screen, to save that work each frame.
 
-The video element's own settings, such as its file format and its cross-origin rules, belong to the page: [Video textures](../guides/video-textures.md) covers them.
+The page side, the upload budget and what a paused video sends are in [Video textures](../guides/video-textures.md). It also covers the video element's own settings, such as its file format and its cross-origin rules.
 
 ## Data
 
@@ -258,43 +281,25 @@ It drops its specular intensity map first, then its specular color map, then its
 
 A texture can be at most 4096 texels wide and tall, the most that every GPU path holds. On a WebGL2 device that allows less, the device's own limit applies: at least 2048 texels. `textures.maxSize` gives the limit.
 
-An image file larger than the limit throws [E1412](../errors/E1412.md) from `assets.loadTexture`, before it decodes. In development builds, `textures.fromImageBitmap` throws [E1208](../errors/E1208.md) for a larger image. A KTX2 file larger than the limit throws [E1412](../errors/E1412.md) before it transcodes, and the message names the format and the limit. The engine never loads such a file at a smaller size.
+An image file larger than the limit throws [E1412](../errors/E1412.md) from `assets.loadTexture`, before it decodes. In development builds, `textures.fromImageBitmap` throws [E1208](../errors/E1208.md) for a larger image. A KTX2 file larger than the limit throws [E1412](../errors/E1412.md) before it transcodes, and the message names the format and the limit. The engine never loads such a file at a smaller size. [textures.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures.rs) holds the arrays and their growth, and [budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs) the texture memory budget.
 
 ## From texels to GPU
 
+The engine spreads uploads over frames, so loading many textures does not make one frame slow. Each frame uploads no more texel bytes than the upload budget, the `uploadBytesPerFrame` setting of the [quality preset](../concepts/quality-presets.md#the-settings-of-each-preset). Textures upload in the order that they got their texels.
+
+Until its texels are on the GPU, a texture draws as if the material had no map. A material then shows its base color alone. `texture.uploaded` is true once its texels are on the GPU. A page that reports the scene ready waits for `engine.texturesResident`, which resolves once no texture waits, so its first frame holds every map.
+
+- `textures.pendingUploads` counts the textures that still wait, for a page that shows an upload phase.
+- `createEngine`'s `onProgress` reports the counts without any code in the sketch: `texture-decode` counts the setup's texture loads that decoded or failed, and `texture-upload` counts those that the GPU holds, both in textures.
+
+<details>
+<summary>Technical details: how texels reach the GPU</summary>
+
 An image decodes off the main thread into an `ImageBitmap`, and then moves to the thread that draws without a copy. In the default pipelined mode, that thread is the render worker. Data goes into the engine's memory, which that thread reads.
 
-The engine spreads uploads over frames, so loading many textures does not make one frame slow. Each frame uploads no more texel bytes than the upload budget, the `uploadBytesPerFrame` setting of the [quality preset](../concepts/quality-presets.md#the-settings-of-each-preset). A large texture goes up in bands of rows, one band per frame. Textures upload in the order that they got their texels.
+A large texture goes up in bands of rows, one band per frame. The engine frees its copy of data once the upload is done. Texels from a KTX2 file go into the engine's memory as data does. They go up in bands of rows of blocks, each mip level in turn. A 4096 x 4096 texture takes several frames to upload, because each frame takes only its share of the upload budget.
 
-The engine frees its copy of data once the upload is done. Texels from a KTX2 file go into the engine's memory as data does. They go up in bands of rows of blocks, each mip level in turn.
-
-Until its texels are on the GPU, a texture draws as if the material had no map. A material then shows its base color alone. `texture.uploaded` is true once its texels are on the GPU, and `textures.pendingUploads` counts the textures that still wait. A page that shows progress reads this as its upload phase. A page that reports the scene ready waits for `engine.texturesResident`, which resolves once no texture waits, so its first frame holds every map. `createEngine`'s `onProgress` reports the counts without any code in the sketch: `texture-decode` counts the setup's texture loads that decoded or failed, and `texture-upload` counts those that the GPU holds, both in textures. A 4096 x 4096 texture takes several frames to upload, because each frame takes only its share of the upload budget.
-
-## Mip levels
-
-Mip levels are smaller copies of a texture. The GPU reads them where the texture covers few pixels on screen, so distant textures do not shimmer. The engine makes each texture's mip levels on the GPU, after its texels upload. Each level is the average of the level above it, in linear color. Textures in `rgba16float` have no mip levels. A texture from a KTX2 file has the mip levels of its file.
-
-![A checkerboard drawn smaller and smaller: with mip levels the small copies fade to gray, without them they break into stray texels. Below, two receding floors; the right one uses anisotropic filtering and stays sharp further away.](../images/api/textures/mipmaps.webp)
-
-Mip levels and anisotropic filtering.
-
-## Sampling
-
-Each texture has its own sampler settings, from its options:
-
-- What texture coordinates outside 0 to 1 read along each axis: the texel at the edge, a repeat of the texture, or a mirrored repeat. By default the edge texel repeats outward.
-- The filter of magnified texels, of minified texels and between mip levels: linear or nearest. It is linear by default.
-- Anisotropic filtering, which keeps a texture sharp on a surface seen at a slant, such as a floor. It reaches at most 16 samples, or the quality preset's cap (`maxAnisotropy`) when that is lower. A nearest filter turns it off. It is off by default.
-
-![A grid of texture samples. The bottom row applies repeat, clamp and mirror wrap to the same picture, then shows nearest and linear filters.](../images/api/reference/textures/texture-wrap.webp)
-
-Wrap modes and the other texture checks.
-
-Materials do not sample cube maps. A cube map can be a background: [Assets](assets.md) loads one with `assets.loadCubemap`.
-
-## Color spaces
-
-Color maps, such as the base color of a surface, store sRGB colors. The GPU turns their texels into linear values as it samples them, so lighting works in linear color. Data maps, such as normal, roughness and metalness maps, store linear values, which the GPU reads as they are. Choose with the `colorSpace` option. [Color management](../concepts/color-management.md) explains the engine's color spaces.
+</details>
 
 ## GPU memory
 
@@ -328,6 +333,10 @@ The `keepTextureCopies` option of `createEngine` turns that on or off on any dev
 
 ## Related pages
 
+- [Assets](assets.md): loading texture files, KTX2 files and environment maps.
+- [Materials](materials.md): the texture maps of a material, and their slots.
+- [Video textures](../guides/video-textures.md): the page side of a video, its upload budget and a paused video.
+- [Render graph API](render.md): the textures that a scene pass draws into.
 - [The cookbook](../cookbook/index.md#screens-in-the-world): a recipe that refreshes an `OffscreenCanvas` texture.
 
 ## API reference

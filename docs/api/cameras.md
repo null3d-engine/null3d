@@ -6,7 +6,7 @@ summary: "Perspective and orthographic cameras; a perspective camera's focal len
 
 # Cameras
 
-A camera is the object that the engine draws the scene from. There are two kinds: `scene.createPerspectiveCamera` makes a perspective camera, and `scene.createOrthographicCamera` makes an orthographic one. `scene.setActiveCamera` picks the camera that the canvas shows.
+A camera is the object that the engine draws the scene from. There are two kinds: `scene.createPerspectiveCamera` makes a perspective camera, and `scene.createOrthographicCamera` makes an orthographic one. `scene.setActiveCamera` picks the camera that the canvas shows. The camera classes are in [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -34,7 +34,7 @@ A perspective camera shows near things larger than far things, as the eye does.
 - `near` and `far` are the distances to the nearest and farthest things the camera shows. The defaults are 0.1 and 2000.
 - `setFov(degrees)` and `setNearFar(near, far)` change the lens later. The `fov`, `near` and `far` properties read it.
 
-The aspect ratio follows the canvas in every frame, so a camera needs no call when the canvas changes size.
+The aspect ratio follows the canvas in every frame, so a camera needs no call when the canvas changes size. The lens is in [lens.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/lens.ts).
 
 The field of view goes from 0 to 180 degrees, and the near plane must lie in front of the camera, beyond 0. In development builds, values outside these ranges throw E1108.
 
@@ -69,6 +69,8 @@ scene.setActiveCamera(camera);
 - `setOrthoHeight(height)` zooms: a smaller height shows less of the scene, and shows it larger. A view made from four edges scales about its center and keeps its shape.
 - The `height` property reads the view's height. The `width` property reads the width of a view made from edges, and is `undefined` while the width follows the canvas.
 
+The lens is in [lens.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/lens.ts).
+
 In development builds, a view with no size throws E1108. So does a far plane that is not beyond the near plane, for both kinds of camera. A height with edges throws E1108, and some edges without the rest throw E1203.
 
 ## Lens shift
@@ -90,7 +92,7 @@ export default defineSketch(({ scene }) => {
 
 The shifted picture is the matching crop of a wider picture from the same place. A shift of 0.5 puts the camera's axis on the edge of the picture. Both kinds of camera take a shift. An orthographic view moves across by the same fractions of its size.
 
-Everything that uses the camera's view follows the shift. That covers culling, the shadow cascades, picking, `screenToRay`, `worldToScreen` and HTML labels. It also covers views from `scene.createView`, and the post effects that rebuild positions from depth. A sketch can change the shift in any frame, and the call allocates nothing.
+Everything that uses the camera's view follows the shift. That covers culling, the shadow cascades, picking, `screenToRay`, `worldToScreen` and HTML labels. It also covers views from `scene.createView`, and the post effects that rebuild positions from depth. A sketch can change the shift in any frame, and the call allocates nothing. [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) holds `setLensShift`. In the [camera-lens demo](https://github.com/null3d-engine/null3d/tree/main/examples/camera-lens), the L key moves the board to one side with a lens shift.
 
 To draw one tile of a larger picture, narrow the lens to the tile and shift the view onto it. The canvas must have the tile's shape. Take a tile that is `w` of the full picture's width and `h` of its height. Its middle lies `cx` right of and `cy` above the full picture's middle. All four are fractions of the full picture:
 
@@ -116,45 +118,31 @@ Cameras are dynamic by default, because most cameras move. Pass `dynamic: false`
 
 ## Layers
 
-`setLayers(mask)` sets the layers that the camera draws, as a 32-bit mask. The camera draws the objects and instance batches whose masks share a bit with its own. The `layers` option sets the mask when you create the camera. The default, 1, draws layer 0, where every new object starts.
+`setLayers(mask)` sets the layers that the camera draws, as a 32-bit mask, as [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) holds it. The camera draws the objects and instance batches whose masks share a bit with its own. The `layers` option sets the mask when you create the camera. The default, 1, draws layer 0, where every new object starts.
 
 A new mask needs no rebuild, so a sketch can switch a camera's layers in any frame. [Render layers](../concepts/render-layers.md) has an example that shows and hides a group of markers.
 
 ## Points on the screen
 
-Two calls connect the canvas with the world. Both count CSS pixels from the canvas's top-left corner, as `input.pointer` does.
+Two calls connect the canvas with the world. Both count CSS pixels from the canvas's top-left corner, as `input.pointer` does. They are in [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) and [frame-cameras.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/frame-cameras.ts).
 
-- `screenToRay(x, y, ray)` writes the ray from the camera through a point on the canvas into `ray`. A perspective ray starts at the camera, and an orthographic ray starts on the near plane. The direction has length 1.
+- `screenToRay(x, y, ray)` writes the ray from the camera through a point on the canvas into `ray`. A perspective ray starts at the camera, and an orthographic ray starts on the near plane. The direction has length 1. Create the arrays once: the call writes into them, and allocates nothing.
+
+```ts
+const ray = { origin: [0, 0, 0], direction: [0, 0, -1] };
+const ground = [0, 0, 0];
+// On a click, in onUpdate: where the ray meets the plane y = 0.
+camera.screenToRay(input.pointer.x, input.pointer.y, ray);
+const along = -ray.origin[1] / ray.direction[1];
+if (along > 0) for (let k = 0; k < 3; k++) ground[k] = ray.origin[k] + ray.direction[k] * along;
+```
+
 - `worldToScreen(point, out)` writes where a point in the world lies on the canvas into `out`: `x`, `y` and the depth. The depth is the distance in front of the camera along its view. A depth below 0 puts the point behind the camera, where `x` and `y` have no meaning. The point is in view when `x` and `y` lie on the canvas and the depth lies between `near` and `far`.
 
 ```ts
-import { defineSketch } from '@null3d/engine';
-
-export default defineSketch(({ scene, input, page }) => {
-  const camera = scene.createPerspectiveCamera({ position: [0, 3, 8], target: [0, 0, 0] });
-  scene.setActiveCamera(camera);
-  // Create the arrays once: the calls write into them, and allocate nothing.
-  const ray = { origin: [0, 0, 0], direction: [0, 0, -1] };
-  const ground = [0, 0, 0];
-  const onScreen = [0, 0, 0];
-  return {
-    onUpdate() {
-      if (input.wasPressed('Mouse0')) {
-        camera.screenToRay(input.pointer.x, input.pointer.y, ray);
-        // Where the ray meets the ground, the plane y = 0.
-        const along = -ray.origin[1] / ray.direction[1];
-        if (along > 0) {
-          for (let k = 0; k < 3; k++) ground[k] = ray.origin[k] + ray.direction[k] * along;
-          page.post('ground', { x: ground[0], z: ground[2] });
-        }
-      }
-    },
-    onLateUpdate() {
-      // Where the world's origin shows this frame, for an HTML element on the page.
-      camera.worldToScreen([0, 0, 0], onScreen);
-    },
-  };
-});
+const onScreen = [0, 0, 0];
+// In onLateUpdate: where the world's origin shows this frame, for an HTML element.
+camera.worldToScreen([0, 0, 0], onScreen);
 ```
 
 `scene.raycast` takes the ray's `origin` and `direction`, and finds the objects along it ([Raycasting](raycast.md)).

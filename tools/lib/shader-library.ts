@@ -29,6 +29,7 @@ export const PUBLIC_MODULES = [
 	'depth',
 	'sdf',
 	'reflection',
+	'wrap',
 ] as const;
 
 export interface LibraryItem {
@@ -196,6 +197,23 @@ function firstSentence(text: string): string {
 	return text.match(/^.*?\.(?=\s|$)/)?.[0] ?? text;
 }
 
+/** The first line of the marker that opens a technical details paragraph. */
+const DETAILS = 'Technical details:';
+
+/**
+ * A doc comment as the page shows it. A paragraph that opens with `Technical details:` becomes a
+ * closed block: its first line is the summary, and the paragraphs after it are the body.
+ */
+function renderDoc(text: string): string {
+	const paragraphs = text.split(/\n{2,}/);
+	const at = paragraphs.findIndex((paragraph) => paragraph.startsWith(DETAILS));
+	if (at < 0) return paragraphs.join('\n\n');
+	const summary = paragraphs[at]!;
+	const body = paragraphs.slice(at + 1).join('\n\n');
+	const block = `<details>\n<summary>${summary}</summary>\n\n${body}\n\n</details>`;
+	return [...paragraphs.slice(0, at), block].join('\n\n');
+}
+
 const INTRO = `The shader library is a set of WGSL modules that ship with the engine. A shader imports a module with an \`#import\` line, and the build adds the functions that the shader calls. The build then translates the shader for WebGL2, so each function works on both GPU paths. The engine's own shaders use the same modules.
 
 \`\`\`wgsl
@@ -258,7 +276,7 @@ export function libraryPage(
 				item.declaration,
 				'```',
 				'',
-				item.doc,
+				renderDoc(item.doc),
 				...(fields ? ['', fields] : []),
 			].join('\n');
 		});
@@ -267,7 +285,7 @@ export function libraryPage(
 			'',
 			`Source: ${sourceLink(m.path)}.`,
 			'',
-			m.summary,
+			renderDoc(m.summary),
 			'',
 			...items.flatMap((item) => [item, '']),
 		].join('\n');
