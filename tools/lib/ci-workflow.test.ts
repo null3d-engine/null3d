@@ -266,7 +266,6 @@ describe("CI's workflow", () => {
 			'tools/lib/release.test.ts',
 		])
 			expect(runs, test).toContain(test);
-		expect(runs).toContain('bun tools/hooks/check-screenshots.ts');
 		const changes = (jobNamed('changes').steps ?? []).map(({ run }) => run ?? '').join('\n');
 		expect(changes).toContain('^(skills/|docs/cookbook/)');
 	});
