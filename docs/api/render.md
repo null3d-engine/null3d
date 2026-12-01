@@ -214,14 +214,7 @@ fn effect(input: EffectInput) -> vec4f {
 }
 `;
 
-const addGlow = /* wgsl */ `
-var glow: texture_2d<f32>;
-
-fn effect(input: EffectInput) -> vec4f {
-    let light = textureSampleLevel(glow, glowSampler, effectPassUv(input.uv), 0.0).rgb;
-    return vec4f(input.color.rgb + light * input.color.a, input.color.a);
-}
-`;
+// addGlow, the effect that adds the pass's texture back, is in the details block below.
 
 export default defineSketch(({ textures, render, post }) => {
   // An outlined object, a camera and lights. Width 0 draws the mask alone.
@@ -231,6 +224,20 @@ export default defineSketch(({ textures, render, post }) => {
   return {};
 });
 ```
+
+<details>
+<summary>Technical details: the effect that adds the pass's texture back</summary>
+
+```wgsl
+var glow: texture_2d<f32>;
+
+fn effect(input: EffectInput) -> vec4f {
+    let light = textureSampleLevel(glow, glowSampler, effectPassUv(input.uv), 0.0).rgb;
+    return vec4f(input.color.rgb + light * input.color.a, input.color.a);
+}
+```
+
+</details>
 
 | Option | Meaning | Default |
 | --- | --- | --- |
