@@ -265,7 +265,7 @@ ${rows.join('\n')}
 	return `${generatedFrontMatter(FIRST_USE_PAGE_ID, text.title, text.summary)}
 # ${text.title}
 
-> [Loading screens](loading-screens.md#loading-everything-up-front) explains this table. The engine's shader manifest makes it, so it lists every feature of this version.
+> [Loading screens](loading-screens.md#loading-everything-up-front) explains this table. The [shader manifest](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/shaders.toml) makes it, so it lists every feature of this version.
 
 Most shaders come with the engine's start. The shaders of each feature below download the first time the sketch uses the feature. \`createEngine\`'s \`preload\` option takes these names, and loads their shaders before the first frame.
 
