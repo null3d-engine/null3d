@@ -34,6 +34,7 @@ enable draw_index;
 #import null3d::mesh::{InstanceIn, caster_clip, find_instance, relative_position}
 #import null3d::vertex::{mesh_position}
 #import null3d::mesh::{material_of}
+#import null3d::surface::{diffuse_share}
 #ifdef MAP
 #import null3d::mesh::{map_layer, map_ready}
 #import null3d::vertex::{mesh_second_uv, mesh_uv}
@@ -242,8 +243,5 @@ fn vs_mask(v: VertexIn, i: InstanceIn) -> MaskOut {
 /// makes it Fresnel-aware from the sample's own normal and view direction.
 @fragment
 fn fs_mask(in: MaskOut) -> @location(0) vec4f {
-    let m = material_of(in.material);
-    let metal = clamp(m.surface.x, 0.0, 1.0);
-    let rough = clamp(m.surface.y, 0.0, 1.0);
-    return vec4f((1.0 - metal) * rough);
+    return vec4f(diffuse_share(material_of(in.material).surface));
 }

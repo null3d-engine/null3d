@@ -142,6 +142,7 @@ enable draw_index;
 #import null3d::builtins::{camera, fill_builtins, frame, object}
 #import null3d::color::srgb_to_linear
 #import null3d::globals::{FILL_LIGHT_SLOTS, Material}
+#import null3d::surface::{diffuse_share}
 #ifdef SCENE_DEPTH
 #import null3d::depth::{linear_depth, orthographic_depth_to_view_z}
 #endif
@@ -3118,9 +3119,7 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     // The prepass keeps a color for a masked custom material, whose row names its metalness and
     // roughness, and writes the surface term's diffuse share there. The default row is a matte
     // dielectric, so it writes one; the hole that the mask cuts never reaches here.
-    let share = vec4f(
-        (1.0 - clamp(material_row.surface.x, 0.0, 1.0)) * clamp(material_row.surface.y, 0.0, 1.0),
-    );
+    let share = vec4f(diffuse_share(material_row.surface));
 #ifdef SAMPLE_MASK
     // Every sample of the fragment, which the opaque pass covers alike where the mask keeps it whole.
     return MaskedFragment(share, 0xfu);
@@ -3324,8 +3323,5 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
 /// sample.
 @fragment
 fn fs_mask(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
-    let m = material_of(in.material);
-    let metal = clamp(m.surface.x, 0.0, 1.0);
-    let rough = clamp(m.surface.y, 0.0, 1.0);
-    return vec4f((1.0 - metal) * rough);
+    return vec4f(diffuse_share(material_of(in.material).surface));
 }

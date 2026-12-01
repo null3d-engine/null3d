@@ -2153,9 +2153,9 @@ export class Pipelines {
 		const module = this.module(t.label, shader);
 		// The depth prepass draws into the bounce light's surface term, an `r8unorm` target: the
 		// template's own mask build writes the surface's diffuse share there. A masked custom pair
-		// keeps its coverage build, whose fragment cuts the shape's holes and writes one, so a hole
-		// never writes depth or a mask. A template without a mask build keeps every fragment and
-		// writes one, so the gather treats it as a diffuse surface.
+		// keeps its coverage build, whose fragment cuts the shape's holes and writes the material
+		// row's diffuse share, so a hole never writes depth or a mask. A template without a mask
+		// build keeps every fragment and writes one, so the gather treats it as a diffuse surface.
 		const surfaceMask = colorFormat === 'r8unorm';
 		const maskPipeline = surfaceMask && !cutoutPrepass && shader.pipelines.mask !== undefined;
 		const entryPoints = shader.pipelines[maskPipeline ? 'mask' : t.pipeline];
