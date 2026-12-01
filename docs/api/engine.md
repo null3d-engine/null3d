@@ -215,6 +215,18 @@ These calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main
 - A handler added after that runs at once. A handler that throws reaches the console, and the other handlers and the stop go on. Use it to end the page's own work for the engine, such as a frame loop that sends the sketch messages. It returns a function that removes the handler.
 - `onSketchError(handler)` receives each distinct error that the sketch's frame code threw, or a core call in a frame. The engine keeps drawing frames, so such an error does not stop it. `measure()` counts each frame whose update failed in `updateErrors`, and leaves it out of `updatedFps`. Without a handler, the error reaches the console. The `onSketchError` option adds a handler from the start.
 - `simulateGpuLoss()` acts out a loss of the GPU, so you can test how the page handles one. The engine starts a new GPU device and draws the whole scene again.
+### Failures after the start
+
+| Code | What happens next |
+| --- | --- |
+| [E1302](../errors/E1302.md) | The browser took the GPU away, and no new device started. The engine stops drawing new frames: destroy it and start again. |
+| [E1404](../errors/E1404.md) | An engine thread, or the drawing on the page, failed. The engine stops drawing new frames: destroy it and start again. |
+| [E1424](../errors/E1424.md) | A file of a custom shader's builds that a pipeline needs did not download. The engine stops drawing new frames: destroy it and start again. |
+| [E1405](../errors/E1405.md) | A job worker did not start. The engine draws on without that worker's share of the work. |
+| [E1304](../errors/E1304.md) | The GPU ran out of memory. The engine draws on without the objects that failed. |
+| [E1305](../errors/E1305.md) | The GPU rejected the engine's work. The engine draws on without the objects that failed. |
+| [E1307](../errors/E1307.md) | The GPU's driver refused a pipeline of the scene's objects twice. The engine draws on without the objects that failed. |
+
 ### Measure and capture
 
 - `measure(seconds)` measures the running engine: CPU time per frame by thread, GPU time, frame intervals, uploads, draw calls, memory and load time. [Performance guide](../guides/performance.md) explains the numbers. It measures whatever build the page runs. In a development build, the development checks add to the CPU times, so time a production build ([Measure fairly](../guides/performance.md#measure-fairly)).
@@ -257,18 +269,6 @@ On an engine started with `input: false`, the code that records the page's input
 ### Destroy
 
 - `destroy()` stops the engine and its threads, and the engine cannot start again. The sketch's `onDestroy` runs first, and every later call from the sketch's code fails with [E1420](../errors/E1420.md). Wait for its promise before you start another engine on the same page. The canvas and its memory pass to a new engine in [ownership.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/ownership.ts) and [memory-pool.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/memory-pool.ts).
-
-### Failures after the start
-
-| Code | What happens next |
-| --- | --- |
-| [E1302](../errors/E1302.md) | The browser took the GPU away, and no new device started. The engine stops drawing new frames: destroy it and start again. |
-| [E1404](../errors/E1404.md) | An engine thread, or the drawing on the page, failed. The engine stops drawing new frames: destroy it and start again. |
-| [E1424](../errors/E1424.md) | A file of a custom shader's builds that a pipeline needs did not download. The engine stops drawing new frames: destroy it and start again. |
-| [E1405](../errors/E1405.md) | A job worker did not start. The engine draws on without that worker's share of the work. |
-| [E1304](../errors/E1304.md) | The GPU ran out of memory. The engine draws on without the objects that failed. |
-| [E1305](../errors/E1305.md) | The GPU rejected the engine's work. The engine draws on without the objects that failed. |
-| [E1307](../errors/E1307.md) | The GPU's driver refused a pipeline of the scene's objects twice. The engine draws on without the objects that failed. |
 
 ### Destroy and start again
 
