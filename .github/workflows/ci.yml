@@ -2,9 +2,11 @@ name: CI
 
 # Each piece of work lands on main through a pull request of its own (D-379 in .dev/decisions). A
 # pull request's run is the full run, with every job that .dev/pull-requests.md lists, because that
-# run judges the work before it merges. Each merge into main runs every job again on main's new
-# commit, and those runs keep the caches that every run restores. A run started by hand runs every
-# job too: gh workflow run ci.yml --ref main
+# run judges the work before it merges. A pull request that changes only documentation is the one
+# exception (D-413): the docs checks and the commit check run, and ci-passed accepts the skipped
+# build, test and device jobs. Each merge into main runs every job again on main's new commit, and
+# those runs keep the caches that every run restores. A run started by hand runs every job too:
+# gh workflow run ci.yml --ref main
 # A pull request's run checks out GitHub's merge of the pull request into main. A pull request from
 # a fork runs the fork's code with a read-only token: no job reads a secret, and the one job that
 # writes to the repository runs only on a push to main.
@@ -66,6 +68,70 @@ env:
   PUSH_BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
 
 jobs:
+  changes:
+    # Which files a pull request changes. A pull request whose files are all documentation runs the
+    # docs checks and the commit check, and no build, test, browser, picture or device job (D-413).
+    # The skills and the cookbook keep the full run, because their pages hold the sketches that the
+    # picture tests draw. The diff is the merge commit against its first parent, which is main at
+    # the event. A push or a hand-started run always takes the full run.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.docs.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - name: Whether every changed file is documentation
+        id: docs
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "not a pull request: the full run"
+            exit 0
+          fi
+          if ! git rev-parse -q --verify 'HEAD^1' > /dev/null; then
+            echo "no first parent to compare: the full run"
+            exit 0
+          fi
+          git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed"
+          echo "changed files:"
+          cat "$RUNNER_TEMP/changed"
+          if [ -s "$RUNNER_TEMP/changed" ] &&
+            ! grep -vE '^(docs/|skills/|\.dev/|\.claude/skills/|[^/]+\.md$)' "$RUNNER_TEMP/changed" &&
+            ! grep -qE '^(skills/|docs/cookbook/)' "$RUNNER_TEMP/changed"; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+            echo "every changed file is documentation"
+          fi
+
+  docs-checks:
+    # A pull request that changes only documentation. The docs tools read the sources directly, so
+    # these checks need none of the build job's files, and no other job runs (D-413).
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: ./.github/actions/bun-install
+      - run: bun run docs:check
+      - run: bun run docs:style
+      - run: bun run skills:check
+      # The unit tests that read documentation pages, which the docs tools do not cover.
+      - run: bun test tests/lib/physics-guide.test.ts tests/lib/bun-version.test.ts tests/lib/release-workflow.test.ts tools/lib/network-use.test.ts tools/lib/release.test.ts
+      - name: Skill validator
+        run: |
+          pip install --quiet pyyaml
+          curl -fsSL "$SKILL_VALIDATOR_URL" -o "$RUNNER_TEMP/quick_validate.py"
+          for skill in skills/*/; do python3 "$RUNNER_TEMP/quick_validate.py" "$skill"; done
+
   docs-and-tools:
     # The type check and the unit tests read the shader modules, which the build job makes.
     needs: build
@@ -259,6 +325,8 @@ jobs:
           bun tools/hooks/check-merges.ts "$from..$HEAD_SHA"
 
   rust-lint:
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
     # Formatting and Clippy. Clippy only checks the code and the tests compile it in full, so the
     # two share almost no build output and run as jobs of their own.
     runs-on: ubuntu-latest
@@ -287,6 +355,8 @@ jobs:
           grep -q 'disallowed method `std::time::SystemTime::now`' clippy.log
 
   passes:
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
     # The Rust tests, the shader compiler's shards and the plugin's compiler tests pass again
     # without building when an earlier run passed them with the same inputs. This job works out
     # each of their parts' keys once and looks each one up (tools/lib/ci-passes.ts). A job whose
@@ -509,6 +579,8 @@ jobs:
         run: echo "These inputs passed this part in an earlier run, so it built nothing." | tee -a "$GITHUB_STEP_SUMMARY"
 
   shader-entries:
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
     # The shader build's entries, compiled in shards at once into the per-entry cache, so that the
     # build job compiles none of them itself. Each shard takes a share of the manifest's builds by
     # build cost, and an entry that costs more than an even share, such as the textured standard
@@ -583,6 +655,8 @@ jobs:
           paths: .
 
   browser-caches:
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
     # Fills the caches of Playwright's browser and of the sample content when they miss, once, so
     # that the jobs that read them, which start minutes later after the build job, find them, and do
     # not each download the same files from the package mirror at once. When a cache holds the
@@ -777,6 +851,8 @@ jobs:
           paths: node_modules/.cache/null3d-shaders
 
   size-base:
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
     # The sizes of the size check's base commit, built at that commit with its own toolchain,
     # packages and build script, as the check builds a base in a worktree. Many runs share a base:
     # a run on main builds on main's commit before its push, which that commit's own run kept. Each
@@ -1508,8 +1584,8 @@ jobs:
     # failure too. It starts after the last shard, off the path of every other job. The records
     # last one day: a re-run of the failed jobs after that finds the other shards' records gone,
     # and this check fails, so re-run every job of a run older than a day.
-    needs: [browser, browser-heavy]
-    if: ${{ !cancelled() }}
+    needs: [changes, browser, browser-heavy]
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -2321,11 +2397,16 @@ jobs:
   ci-passed:
     # The one check of this workflow that main's rules require of a pull request, so that the jobs
     # above can split into shards and change their names with no change to the rules. It runs after
-    # every other job, also after a failure or a cancel, and fails unless each job passed. Two jobs
-    # may skip: the commit check on a push to main, whose pull request's run checked its commits, and
-    # a pass-keyed job whose every part passed in an earlier run, which the passes job names.
+    # every other job, also after a failure or a cancel, and fails unless each job passed. Four
+    # kinds of job may skip: the commit check on a push to main, whose pull request's run checked its
+    # commits; a pass-keyed job whose every part passed in an earlier run, which the passes job
+    # names; the docs checks on a run that is not documentation-only; and, on a pull request that
+    # changes only documentation, the build, test and device jobs that the docs-only path leaves
+    # out (D-413). The changes job itself must pass.
     if: always()
     needs:
+      - changes
+      - docs-checks
       - commits
       - passes
       - shader-entries
@@ -2384,13 +2465,19 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           PUSH: ${{ github.event_name == 'push' }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only || 'false' }}
           # The pass-keyed jobs whose every part passed in an earlier run, which start no runner.
           PASSED: ${{ needs.passes.outputs.passed || '[]' }}
         run: |
           echo "push to main: $PUSH"
+          echo "docs-only pull request: $DOCS_ONLY"
           echo "jobs that passed in an earlier run: $PASSED"
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e --argjson push "$PUSH" --argjson passed "$PASSED" 'length > 0 and all(to_entries[];
+          jq -e --argjson push "$PUSH" --argjson docs "$DOCS_ONLY" --argjson passed "$PASSED" 'length > 0 and all(to_entries[];
               .value.result == "success"
-              or (.value.result == "skipped" and ($push and .key == "commits" or (.key | IN($passed[])))))' \
+              or (.value.result == "skipped" and (
+                  ($push and .key == "commits")
+                  or (.key | IN($passed[]))
+                  or .key == "docs-checks"
+                  or ($docs and .key != "changes"))))' \
             <<< "$NEEDS" > /dev/null

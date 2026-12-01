@@ -1,6 +1,6 @@
 # D-379: Each piece of work lands on main through a pull request of its own
 
-Status: decided by the owner, and built: CI runs every job on each pull request to main, the push hook refuses a direct push to main, and the milestone branch's gate and tools are gone. It supersedes [D-157](D-157-direct-pushes-to-main.md), [D-244](D-244-pull-request-runs-wait.md), [D-249](D-249-milestone-push-runs.md), [D-259](D-259-landing-push-gate.md) and [D-268](D-268-three-sessions.md).
+Status: decided by the owner, and built: CI runs every job on each pull request to main, the push hook refuses a direct push to main, and the milestone branch's gate and tools are gone. Amended by [D-413](D-413-docs-only-pull-request-run.md): a pull request that changes only documentation runs the docs checks and the commit check alone. It supersedes [D-157](D-157-direct-pushes-to-main.md), [D-244](D-244-pull-request-runs-wait.md), [D-249](D-249-milestone-push-runs.md), [D-259](D-259-landing-push-gate.md) and [D-268](D-268-three-sessions.md).
 
 Summary: Each piece of work gets its own branch and its own pull request against main, and it lands when CI's full run of that pull request passes and it merges. No milestone branch batches work any more. The 0.2 release work landed as one pull request of 5,701 commits, whose last run skipped every browser job, and its merge failed 28 of main's 238 jobs.
 
