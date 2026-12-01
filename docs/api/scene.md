@@ -74,6 +74,10 @@ Meshes come from `geometry` and materials from `materials` in the sketch context
 
 `scene.instantiate(prefab, options)` creates the objects of a model that [`assets.loadGltf`](assets.md#gltf-models) loaded. It returns a `PrefabInstance`: a group that holds the copy of the file's nodes. The `options` place that group as they place any object. Every copy shares the model's meshes, materials and textures, so a second copy costs only its objects.
 
+The call is in [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) and [prefab.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/prefab.ts).
+
+The [glTF models demo](https://github.com/null3d-engine/null3d/tree/main/examples/gltf-model) loads a model with `assets.loadGltf` and places it with `scene.instantiate`; the [character demo](https://github.com/null3d-engine/null3d/tree/main/examples/character) copies one with animators.
+
 `castShadows` and `receiveShadows` apply to every mesh of the copy, and to every row of the instance batches of nodes with instancing of their own. The `layers` option puts every object of the copy and every row of its instance batches on its mask. The engine reserves the places of all the copy's objects with one call, and queues their changes as one batch. So no frame shows part of a copy.
 
 The instance batches of nodes with instancing of their own, in `copy.batches`, take their place in the world when the copy is made. They do not follow the group. To move them, write their rows again and call `markDirty`, or make a new copy.
@@ -89,11 +93,11 @@ turret?.rotateY(0.5);
 
 `instance.find(name)` gives the copy's object of a node, by the node's name in the file. `scene.find` searches every object. When several copies share a name, it gives the first copy's object.
 
-`scene.clone(object)` copies an object and every object below it, with their meshes, materials, lights, cameras and settings. The copy goes under the same parent, so it starts in the same place. It uses the same path as `instantiate`: one call and one batch of changes for the whole tree. Instance batches are not objects, so `clone` leaves them out.
+`scene.clone(object)` copies an object and every object below it, with their meshes, materials, lights, cameras and settings. The copy goes under the same parent, so it starts in the same place. It uses the same path as `instantiate`: one call and one batch of changes for the whole tree. Instance batches are not objects, so `clone` leaves them out. [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) holds it.
 
 The settings include each mesh's draw range and each light's picture. A copied picture takes one of the places that [light pictures](lights.md#spot-light-maps) share. The handlers that `on` added and the animations that `scene.animateProperty` started stay with the source. A copy of a directional light names the source's object as its hero shadow, even when `clone` copies that object too.
 
-`scene.createInstances(prefab, count, options)` draws many copies of a model with instance batches, one for each mesh of the model. The batches share one set of rows, so each row places a whole copy. Write the returned batch's `positions`, `rotations` and `scales` as for a batch of one mesh.
+`scene.createInstances(prefab, count, options)` draws many copies of a model with instance batches, one for each mesh of the model. The batches share one set of rows, so each row places a whole copy. Write the returned batch's `positions`, `rotations` and `scales` as for a batch of one mesh. [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) holds the batch of a model too.
 
 Each mesh keeps its place in the model. The model's lights are left out. A model with no meshes, or with instancing of its own, throws [E1417](../errors/E1417.md). Give `createInstances` one of its meshes and a material instead, from `prefab.find(name)`.
 
@@ -106,7 +110,7 @@ forest.markDirty();
 
 ## Finding objects by name
 
-`scene.find(name)` returns the first object created with that name that is not destroyed, or `undefined` when no object has it. Names need not be unique. The scene keeps an index of names, so the call costs the same in a scene of any size.
+`scene.find(name)` returns the first object created with that name that is not destroyed, or `undefined` when no object has it. Names need not be unique. The scene keeps an index of names, so the call costs the same in a scene of any size. [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) holds `find` and `listObjects`.
 
 ```ts
 import type { Mesh } from '@null3d/engine';
@@ -188,6 +192,8 @@ The quality preset's [`cloudSteps`](../concepts/quality-preset-tables.md#setting
 
 WebGL2 and compatibility mode stop at Medium, so they draw the flat layer unless the page sets `cloudSteps` above 0, with `quality.set({ cloudSteps: 32 })` or the `cloudSteps` option of `createEngine`. The tier's noise and shaders load at its first use, and a page on the flat presets downloads neither.
 
+The analytic sky is drawn by [sky.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/sky.wgsl), and the volumetric clouds by [sky_volume.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/sky_volume.wgsl).
+
 The sky's environment map takes the clouds too, with two limits. A map marches at most 16 steps. It draws them only when the page starts with `cloudSteps` above 0, because the map picks the tier's shaders at the page's start. To show clouds in reflections on WebGL2, give the `cloudSteps` option of `createEngine`.
 
 Two more settings add a second sky, which `timeOfDay` uses to fade the moon's sky in as night falls:
@@ -259,6 +265,8 @@ The quality setting [`physicalSky`](../concepts/quality-presets.md) is off on Lo
 
 The sky lights nothing by itself. [`assets.skyEnvironment()`](assets.md#environments) makes an environment of it, which follows the sky's settings as they change: [Lighting and environment](../concepts/lighting.md#sky-and-backgrounds) shows how.
 
+### Rules for every background
+
 The first background of each kind downloads its shaders, `'background'`, `'sky'` or `'physical_sky'`, and the view shows the background color until they are built. [Loading screens](../guides/loading-screens.md#loading-everything-up-front) shows how to load them before the first frame.
 
 Each call sets every option and every setting, and one left out takes its default. The settings are values, not shader builds, and the call allocates nothing. So a sketch can move the sun or turn a cube map in every frame. The engine's allocation benchmark checks it.
@@ -321,11 +329,14 @@ A layer declares no uniforms, textures or bindings of its own: the engine binds 
 
 The layer reaches the sky's environment map as well as the background, so every place that a sky is seen shows it. A lake or a window reflects the layer, and the diffuse light that the sky gives the scene carries its color. So the layer lights the ground under it.
 
-The engine builds the layer's WGSL a second time into the shader that fills the map's cube faces. A small pass sums a level of the map onto the nine coefficients of its diffuse light. The engine reads them back once for each fill. The read is asynchronous and runs in no frame, so nothing waits. A fill that cannot start while another runs starts on a later frame.
+A fill spreads over some twenty frames, one stage a frame. A layer that its clock moves sets `refresh`, in seconds, to tell the map how often to capture it again. The map starts one fill each `refresh` seconds, so a shorter time follows a faster layer. A layer with `refresh: 0` stands still and costs one fill for each change.
 
-None of this is the add-on's work, and the light matches the reflections because it comes from them.
+<details>
+<summary>Technical details: how a sky layer reaches the environment map</summary>
 
-A fill spreads over some twenty frames, one stage a frame. A layer that its clock moves sets `refresh`, in seconds, to tell the map how often to capture it again. The map starts one fill each `refresh` seconds, so a shorter time follows a faster layer. At the default of one second, that is about 20 stage draws a second. A layer with `refresh: 0` stands still and costs one fill for each change.
+The engine builds the layer's WGSL a second time into the shader that fills the map's cube faces. A small pass sums a level of the map onto the nine coefficients of its diffuse light. The engine reads them back once for each fill. The read is asynchronous and runs in no frame, so nothing waits. A fill that cannot start while another runs starts on a later frame. None of this is the add-on's work, and the light matches the reflections because it comes from them. At the default of one second, that is about 20 stage draws a second.
+
+</details>
 
 Until the first capture of a new layer lands, the scene keeps the core sky's own light, and a frame or two passes before the map's light follows its texels. The [aurora example add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/aurora) draws one, over a frozen lake that reflects it. The layer's contract is in [sky_layer.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/sky_layer.wgsl), and the [background module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/background.ts) draws it.
 
@@ -350,11 +361,16 @@ The view's camera gives its layer mask, as the active camera's does, and the vie
 
 Each view culls the scene on its own, and draws it at its rectangle's pixels with its own depth. The sun's and the spot lights' shadows, the environment's light and the fog cost nothing more than the camera's view.
 
-On every GPU path and in every thread mode the view draws in the same frame as the camera's view. The final image takes the tone mapping, the effects and bloom once. On the 8-bit path the view writes display color into the camera's image. The resolve pass or the final pass draws it to the canvas.
-
 A view costs one more cull and one more scene draw. The camera's view still draws the whole canvas first, with the canvas's aspect ratio, so a split screen of two half-width views draws the scene three times: once across the canvas underneath and once for each half. A picture in picture draws it twice. The rectangle follows the render scale, as the camera's view does, so a lower scale lowers a view's cost too.
 
 A small rectangle costs little on a phone. Bloom's threshold and the tone curve see the whole image once.
+
+<details>
+<summary>Technical details: how a view draws and what it costs</summary>
+
+On every GPU path and in every thread mode the view draws in the same frame as the camera's view. The final image takes the tone mapping, the effects and bloom once. On the 8-bit path the view writes display color into the camera's image. The resolve pass or the final pass draws it to the canvas.
+
+</details>
 
 A view's objects take no ambient occlusion or screen-space reflections, which shade the camera's view. The camera's volumetric fog and outline are added to the whole image after the views draw, so they also reach a view's rectangle. An object whose material shows a render pass's texture does not draw in a view, as it does not draw in another pass.
 
@@ -416,9 +432,16 @@ scene.setLightProbeGrid({
 | `intensity` | 1 | The factor of the grid's light, 0 or more. A factor of 0 gives none of it |
 | `environmentWeight` | 1 | The share of the environment's diffuse light that the grid takes over, 0 to 1 |
 
-`bakeProbes` bakes a grid in the browser. It casts directions from each probe with `scene.raycastBatch`, testing both faces of every triangle. A ray that reaches the sky counts toward the probe's sky visibility, which the live environment's light multiplies at draw time, weighted by how much the surface faces the sky above the horizon, so a change of the hour needs no new bake.
+`bakeProbes` bakes a grid in the browser. A ray that reaches the sky counts toward the probe's sky visibility, which the live environment's light multiplies at draw time, weighted by how much the surface faces the sky above the horizon, so a change of the hour needs no new bake.
 
-A ray that meets a surface's back adds nothing to the probe. A probe that more than half of its rays leave through back faces stands inside geometry. The bake gives it no validity, and fills it from the probes around it. Where a ray hits a surface's front, `albedo` gives the surface's color for one colored bounce: the surface sends back that share of the environment's light at its normal, as a matte surface does. The bake counts no lamps, so the grid holds one colored bounce, its occlusion of the sky and which probes are enclosed.
+<details>
+<summary>Technical details: how the bake works</summary>
+
+The bake casts directions from each probe with `scene.raycastBatch`, testing both faces of every triangle. A ray that meets a surface's back adds nothing to the probe. A probe that more than half of its rays leave through back faces stands inside geometry. The bake gives it no validity, and fills it from the probes around it.
+
+</details>
+
+Where a ray hits a surface's front, `albedo` gives the surface's color for one colored bounce: the surface sends back that share of the environment's light at its normal, as a matte surface does. The bake counts no lamps, so the grid holds one colored bounce, its occlusion of the sky and which probes are enclosed.
 
 | Option | Default | What it sets |
 | --- | --- | --- |
@@ -435,31 +458,17 @@ A ray that meets a surface's back adds nothing to the probe. A probe that more t
 ```ts
 import { bakeProbes, defineSketch } from '@null3d/engine';
 
-export default defineSketch(async ({ scene, assets, textures }) => {
+export default defineSketch(async ({ scene, assets }) => {
   const environment = await assets.skyEnvironment();
-  const environmentOptions = { intensity: 0.8 };
-  scene.setEnvironment(environment, environmentOptions);
-  // ... build the room here ...
-  const gray = [0.8, 0.8, 0.8] as const; // every surface a light gray
   const bake = bakeProbes(scene, {
     box: { min: [-12, 0, -12], max: [12, 8, 12] },
     spacing: [1, 2, 1],
     environment,
-    environmentOptions,
-    albedo: () => gray,
   });
-  let baking = true;
   return {
     onUpdate() {
-      if (!baking || !bake.step(4)) return;
-      baking = false;
-      const grid = bake.grid;
-      scene.setLightProbeGrid({
-        texture: grid.toTexture(textures),
-        origin: grid.origin,
-        spacing: grid.spacing,
-        counts: grid.counts,
-      });
+      if (!bake.step(4)) return;
+      // Then set the grid as above.
     },
   };
 });
@@ -547,7 +556,7 @@ Height fog sums the fog along each line of sight. A view down into the mist then
 
 At 0 the background takes no fog, and the background's color or the scene's own sheets must blend the edge; [Where the land ends](../concepts/lighting.md#where-the-land-ends) says how. A material created with `fog: false` keeps its color at every distance, as [Materials](materials.md#options-fixed-at-creation) says.
 
-The engine mixes the fog into each pixel as it shades the pixel, before the tone mapping, so fog adds almost no work. The fog applies from the next frame. The `null3d::fog` module of the [shader library](../shaders/library.md#null3dfog) holds the same formulas for WGSL shaders, and the [fog module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/fog.ts) holds the engine's own code.
+The engine mixes the fog into each pixel as it shades the pixel, before the tone mapping, so fog adds almost no work. The fog applies from the next frame. The `null3d::fog` module of the [shader library](../shaders/library.md#null3dfog) holds the same formulas for WGSL shaders, and the [fog module](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/fog.ts) holds the engine's own code, with its curves in [fog.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/fog.wgsl).
 
 ### Volumetric fog
 
@@ -614,7 +623,14 @@ export default defineSketch(async ({ scene, assets, post }) => {
 });
 ```
 
-A third argument is an object that the call fills, in place of making one: `timeOfDay(hour, {}, day)` writes the new settings into `day`, so a day cycle that moves the time in every frame makes no settings object and no arrays of its own. The browser still makes an object of each fraction that one step of the sky model hands to another step that it has not inlined, as it does in any code of this size. The engine's allocation benchmark measures both.
+A third argument is an object that the call fills, in place of making one: `timeOfDay(hour, {}, day)` writes the new settings into `day`, so a day cycle that moves the time in every frame makes no settings object and no arrays of its own.
+
+<details>
+<summary>Technical details: what the per-frame calls allocate</summary>
+
+The browser still makes an object of each fraction that one step of the sky model hands to another step that it has not inlined, as it does in any code of this size. The engine's allocation benchmark, [bench/allocation.ts](https://github.com/null3d-engine/null3d/blob/main/bench/allocation.ts), measures both.
+
+</details>
 
 `emptyTimeOfDay()` makes the first such object. The [atmosphere demo](https://github.com/null3d-engine/null3d/tree/main/examples/atmosphere) passes one and moves the hour with the pointer.
 
@@ -626,11 +642,11 @@ Each light is an object, so a scene can hold many, and each call creates another
 
 ## Decals
 
-A decal is a mesh of `geometry.box()` with a `materials.decal` material, which projects its look onto the opaque surfaces in the box ([Decals](materials.md#decals)). `scene.setDecalLayers(mask)` sets the layers whose objects decals mark. An object that is also on a layer outside the mask shows no decals ([Objects that show no decals](materials.md#objects-that-show-no-decals)). The default is every layer.
+A decal is a mesh of `geometry.box()` with a `materials.decal` material, which projects its look onto the opaque surfaces in the box ([Decals](materials.md#decals)). `scene.setDecalLayers(mask)` sets the layers whose objects decals mark, as [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) holds it. An object that is also on a layer outside the mask shows no decals ([Objects that show no decals](materials.md#objects-that-show-no-decals)). The default is every layer.
 
 ## Drawing every mesh with one material
 
-`scene.overrideMaterial = material` draws every mesh and instance batch of the main pass with that material, in place of each object's own. Each object keeps its mesh, its place and its instances. A batch draws all of its rows with the override. Set the property to `null` to draw each object with its own material again.
+`scene.overrideMaterial = material` draws every mesh and instance batch of the main pass with that material, in place of each object's own, as [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) holds it. Each object keeps its mesh, its place and its instances. A batch draws all of its rows with the override. Set the property to `null` to draw each object with its own material again.
 
 Sprites, points, lines and particle systems keep their own materials. The shadow maps also keep each object's material, so a masked object still cuts its shadow. A sprite, point or line material throws E1224.
 
@@ -638,7 +654,7 @@ The change reaches the frame after the call, and that frame rebuilds the engine'
 
 ## When changes take effect
 
-Creating an object, `destroy`, `setParent`, `setVisible`, `setLayers` and `setDynamic` change the structure of the scene, and so do the mesh setters that queue a change: `setMaterial`, `setMesh`, `setCastShadows`, `setReceiveShadows`, `setRenderOrder`, `setFrustumCulled`, `setOutlined`, `setOccluder`, `setLevelBias` and `setDrawRange`, and so does `setBounds`. The engine queues these changes and applies them after `onUpdate` returns, before it updates transforms and draws. The frame drawn after the call shows the change. Some of them make the engine rebuild its draw tables, as the [performance guide](../guides/performance.md#objects-during-play) lists.
+Creating an object, `destroy`, `setParent`, `setVisible`, `setLayers` and `setDynamic` change the structure of the scene, and so do the mesh setters that queue a change: `setMaterial`, `setMesh`, `setCastShadows`, `setReceiveShadows`, `setRenderOrder`, `setFrustumCulled`, `setOutlined`, `setOccluder`, `setLevelBias` and `setDrawRange`, and so does `setBounds`. The engine queues these changes and applies them after `onUpdate` returns, before it updates transforms and draws. The frame drawn after the call shows the change. Some of them make the engine rebuild its draw tables, as the [performance guide](../guides/performance.md#objects-during-play) lists. [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) queues them, and the core applies them in [lib.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-wasm/src/lib.rs).
 
 Values that the engine computes, such as the result of `getWorldPosition`, come from the engine's last transform update. In `onUpdate` they come from the previous frame. `onLateUpdate` sees this frame's values; [Sketch API](sketch.md#when-changes-show) gives its timing rules.
 
@@ -656,12 +672,12 @@ Every row of a batch shares the batch's layers, which the `layers` option and `s
 
 ## Limits
 
-- A scene starts with room for 1,023 objects: groups, meshes, cameras and lights together. When it needs more, it grows on its own. It doubles its room at the start of a frame once it is three quarters full. A create call that finds it full doubles it at once. A destroyed object frees its place when the frame applies the change.
+- A scene starts with room for 1,023 objects: groups, meshes, cameras and lights together. The start is small because a scene that does not need the room saves 6.2 to 6.5 MB of engine memory. When it needs more, it grows on its own. It doubles its room at the start of a frame once it is three quarters full. A create call that finds it full doubles it at once. A destroyed object frees its place when the frame applies the change. [lib.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-wasm/src/lib.rs) holds the capacity and its growth.
 - Each growth copies the scene's tables, about 267 bytes per object, in one short pause. A scene that knows its size can start with room for every object, with the `expectedObjects` option of [`createEngine`](engine.md#options), and never grows during play.
 - A scene holds up to 1,048,575 objects, the most that a handle can name. Past that, a create call throws E1102. A growth that the engine's memory cannot hold throws E1109. Each place counts toward the objects and instance rows that the GPU draws (`engine.capabilities.maxInstances`), and a growth past that limit throws E1501.
 - The rows of an instance batch take none of those places. Batches have [their own limit](../concepts/instances.md#limits).
-- The queue holds up to 65,536 changes between two frames. One more throws E1102. A group, camera or light takes one change, and a mesh two. A layers mask other than the default, morph targets, a render order or a level bias takes one more each. So one frame, or the part of a setup before its first query, creates at most about 32,000 meshes. Spread a larger build over several frames.
-- Each copy of a model with clips or skins takes a place in the animation table, and its joints take places too. The table starts with room for 1,024 animated objects and 65,536 joints. When a copy does not fit, it doubles what it lacks, in one short pause that copies the table. It holds up to 1,048,576 joints in all.
+- The queue holds up to 65,536 changes between two frames, as [runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts) and [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) set it. One more throws E1102. A group, camera or light takes one change, and a mesh two. A layers mask other than the default, morph targets, a render order or a level bias takes one more each. So one frame, or the part of a setup before its first query, creates at most about 32,000 meshes. Spread a larger build over several frames.
+- Each copy of a model with clips or skins takes a place in the animation table, and its joints take places too, which [animation.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/animation.ts) and [skinning.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/skinning.rs) hold. The table starts with room for 1,024 animated objects and 65,536 joints. When a copy does not fit, it doubles what it lacks, in one short pause that copies the table. It holds up to 1,048,576 joints in all.
 - That is the most that the joint texture holds on every WebGL2 device: about 24,000 copies of a character of 43 joints. A copy past that throws E1102, and a growth that the engine's memory cannot hold throws E1109. Either way, `instantiate` or `clone` then creates no part of the copy.
 
 ## Errors
