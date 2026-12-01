@@ -6,7 +6,7 @@ Summary: By the owner's ruling, a page shows its scene as soon as the first fram
 
 ## Question
 
-On a first visit, the engine checks the preset that it chose. The check holds back `createEngine`, the `sketch` and `first-frame` stages, `engine.firstFrame` and so the page's loading screen. Each preset that it measures costs at least 0.75 s, though the GPU finished the first frame long before. [D-11](D-11-frames-in-flight.md#the-preset-checks-thresholds-m1-g3) measured `createEngine` at 991 to 1,045 ms with the check, and 144 to 279 ms with a fixed preset. The first frame was done at 164 to 303 ms either way. Should the scene show at its first frame, with the check behind it?
+On a first visit, the engine checks the preset that it chose. The check holds back `createEngine`, the `sketch` and `first-frame` stages, `engine.firstFrame` and so the page's loading screen. Each preset that it measures costs at least 0.75 s, though the GPU finished the first frame long before. [D-415](D-415-preset-check-thresholds.md) measured `createEngine` at 991 to 1,045 ms with the check, and 144 to 279 ms with a fixed preset. The first frame was done at 164 to 303 ms either way. Should the scene show at its first frame, with the check behind it?
 
 ## Rule
 
@@ -97,7 +97,7 @@ The option shares its name with `engine.mode.presetCheck`, as `preset` does: the
 
 ### The check during play
 
-- Before play, the check holds the sketch's frames. Its setup frames run none of the sketch's code ([D-11](D-11-frames-in-flight.md)). The update and the input do not run, and the clock and the animations do not step. During play, the check measures the frames that the frame loop draws, and publishes no frame of its own. The sketch's update, input, fixed steps and animations run in every frame that it measures.
+- Before play, the check holds the sketch's frames. Its setup frames run none of the sketch's code ([D-415](D-415-preset-check-thresholds.md)). The update and the input do not run, and the clock and the animations do not step. During play, the check measures the frames that the frame loop draws, and publishes no frame of its own. The sketch's update, input, fixed steps and animations run in every frame that it measures.
 - The governor waits until the check ends. D-17 gives the governor as a reason against a check during play. The governor would lower the render scale under the check, which would then keep a preset that misses the target. Held, the governor leaves each preset at the full render scale while the check measures. The check itself lowers the preset when frames miss, so play is guarded meanwhile. The governor then starts with its grace, as it starts at the first frame of play after a check before play.
 - The check measures the load of play, with the sketch's own work in it. D-17 counts that as a fault, since the load differs from start to start. It is also the load that the preset must hold in play.
 - A sketch that asks for a preset with `quality.setPreset` while the check runs ends the check with no result. The sketch chose its preset, and the engine stores no result. Rounds that the check stored at an earlier lowering stay, and the next visit goes on from them ([D-17](D-17-stored-preset-check.md#rounds-of-a-check-that-never-ended)). Without them, the next visit measures again.

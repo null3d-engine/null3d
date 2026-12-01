@@ -1,5 +1,5 @@
 // The reader and the writer of baked light files: one documented format for probe grids and light
-// maps that a tool outside the engine baked (decision record D-243, and hook H6 of D-173, with the
+// maps that a tool outside the engine baked (decision record D-243, and hook H6 of D-418, with the
 // split light map of D-412). A file is JSON with a marker, a version and a kind. A probe grid is
 // version 1, and its large numbers travel as base64 so that a reader sees one value per element
 // rather than a JSON number array. A light map is version 2: its metadata names binary files beside

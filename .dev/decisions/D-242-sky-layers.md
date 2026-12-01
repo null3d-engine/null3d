@@ -17,7 +17,7 @@ template of the page's own, as a custom effect's does.
 
 ## Question
 
-D-173's hook H8 asks that an add-on draw over the sky: the top of the sky, a second layer of
+D-418's hook H8 asks that an add-on draw over the sky: the top of the sky, a second layer of
 clouds, an aurora or a space backdrop. What does an add-on write, how does the engine stitch and
 draw it, and which of the sky's three places does it reach?
 
@@ -29,7 +29,7 @@ draw it, and which of the sky's three places does it reach?
 - The layer obeys the core sky's settings: it reads the cloud coverage, density, elevation and
   scale that the core sky's flat clouds obey, and the share of the sun that it hides dims the disc
   that the core sky draws.
-- Both GPU paths draw it (D-173), and a layer whose shader has not arrived yet draws nothing and
+- Both GPU paths draw it (D-418), and a layer whose shader has not arrived yet draws nothing and
   costs no frame.
 - A layer may be replaced or removed while the page runs, so its pipeline cannot take an engine
   template id that a second shader would then have to replace: it takes a template of the page's

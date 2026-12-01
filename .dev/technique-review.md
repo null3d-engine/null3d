@@ -16,7 +16,7 @@ The owner decides each question. The decisions and their reasons are records:
 - [D-53](decisions/D-53-technique-defaults.md): the 28 technique rulings.
 - [D-54](decisions/D-54-addon-modules.md): add-on modules, the one on-demand loader, and CDN delivery.
 - [D-14](decisions/D-14-js-budget.md): the budget for first-use shader files, Draco's exception and the gzip columns.
-- [D-173](decisions/D-173-addon-hooks.md): one place per feature, public API only for add-ons, the foundation add-ons and the hooks.
+- [D-173](decisions/D-173-addon-hooks.md) and [D-418](decisions/D-418-public-hooks-and-marketplace.md): one place per feature, public API only, the foundation add-ons and the hooks.
 - [D-179](decisions/D-179-technique-rulings.md): the newer techniques, and every item that was set for after 1.0.
 - [Device sessions](devices.md#which-device-runs-a-check): real phones on BrowserStack Automate first.
 

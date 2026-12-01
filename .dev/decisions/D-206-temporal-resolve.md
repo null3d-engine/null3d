@@ -28,7 +28,7 @@ The prototype follows the shape that D-129 described, on the engine's real passe
 - **History.** Two kept targets of 16-bit floats take turns by frame number. A copy writes the resolve's result into the history of this frame's parity.
 - **Rejection.** The history's alpha holds its surface's distance, and a history from another distance is dropped. Its color is clamped in YCoCg to a box around this frame's 3 x 3 neighborhood. A pixel keeps 90% of the history, less where the brightness changed much.
 - **Order.** The resolve runs after the opaque, transparent and subsurface passes and before the fog, the effects, depth of field, bloom and the final pass. The chain after it reads its target in place of the scene color. It reads a multisampled depth as it is on WebGPU, and the copy of one depth sample that WebGL2 keeps. It turns off the still-camera accumulation.
-- **Off costs nothing.** The setting is an internal `post.set({ taa: true })`, off on every preset. While off, no pass is declared, no texture is made and its shaders are not downloaded.
+- **Off costs nothing.** The setting is public, `post.set({ taa: true })`, off on every preset ([D-408](D-408-opt-in-temporal-resolve.md)). While off, no pass is declared, no texture is made and its shaders are not downloaded.
 
 In code: `crates/null3d-render/src/taa.rs`, `crates/null3d-shaders/wgsl/taa.wgsl` and `taa_copy.wgsl`, the render graph's four passes, pipeline templates 80 to 82, the measurement pages (`tests/pages/taa-quality.html`, `taa-fixes.html` and `taa-creek-cost.html`) and the capture proof (`tests/image/taa-capture.spec.ts`).
 
@@ -206,7 +206,7 @@ The presets look better. The resolve trades their shimmer for a softness and a s
 - **Technique review:** the TAA row says no preset turns it on, and the temporal upscaler rows say dropped.
 - **Three.js mapping:** the anti-aliasing rows point to the opt-in `post.set({ taa })` and say that `TRAANode`, `TAAUNode` and `TemporalReprojectNode` have no equivalent. The generated porting guide and the porting skill follow.
 - **D-129** points here. **D-179's** rulings 15, 16 and 24 are settled.
-- **The six fixes stay** behind the internal setting with their tests, so a later attempt starts from them.
+- **The six fixes stay** in the code with their tests, and they serve every feature that records draw lists, so a later attempt starts from them.
 
 ## What a later attempt needs
 

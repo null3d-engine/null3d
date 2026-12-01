@@ -10,13 +10,13 @@ When the page leaves the quality preset to the engine, the preset check measures
 
 ## Rule
 
-The engine must run the preset that the check would choose, with the same settings. The change must not show a switch of preset to the player. Hard rule 14 holds: no decision from GPU names. Among the designs that pass, take the one that saves the most time on the iPad.
+The engine must run the preset that the check would choose, with the same settings. By the owner's ruling, a first visit checks during play by default, and `presetCheck: 'before-play'` keeps the check before play. Hard rule 14 holds: no decision from GPU names. A repeat visit reuses the stored result, so the check costs nothing after the first.
 
 ## Data
 
 ### What the check costs
 
-Before play, the check draws the first frames behind the loading screen, and every figure in this record measures that timing. For each preset it measures, it draws for 250 ms, then measures for 500 ms, so each preset costs at least 0.75 s. It draws up to 2 s more while textures upload. A lower preset adds the wait for its pipelines. In practice one preset took about 0.8 s on a MacBook Pro, in [D-11](D-11-frames-in-flight.md#the-preset-checks-thresholds-m1-g3) and in the table below. On the iPad it took about 1 s.
+Before play, the check draws the first frames behind the loading screen, and every figure in this record measures that timing. For each preset it measures, it draws for 250 ms, then measures for 500 ms, so each preset costs at least 0.75 s. It draws up to 2 s more while textures upload. A lower preset adds the wait for its pipelines. In practice one preset took about 0.8 s on a MacBook Pro, in [D-415](D-415-preset-check-thresholds.md) and in the table below. On the iPad it took about 1 s.
 
 From [D-13](D-13-shader-variants.md)'s warm-up time runs, the time from `createEngine` until the first frame was on screen:
 

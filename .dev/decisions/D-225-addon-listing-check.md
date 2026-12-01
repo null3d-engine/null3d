@@ -10,7 +10,7 @@ An add-on from another developer goes into a listing. What does the listing run 
 
 ## Rule
 
-- The listing runs the engine's own gates, not a second set ([D-173](D-173-addon-hooks.md) ruling 10). Those gates are the public-API check, WGSL on both paths, the CDN and strict-policy test, the allocation check, the size budgets, and a cost per preset.
+- The listing runs the engine's own gates, not a second set ([D-418](D-418-public-hooks-and-marketplace.md) ruling 3). Those gates are the public-API check, WGSL on both paths, the CDN and strict-policy test, the allocation check, the size budgets, and a cost per preset.
 - A gate that opens a browser draws as the engine's other browser gates do. A machine without a page or a GPU runs the Node-only gates.
 - Every result says how to fix a failure (design principle 10), in the same PASS/FAIL/SKIP form that `bunx @null3d/cli test` prints.
 - No new field freezes for the add-on. The page is the one the project config already names.

@@ -193,8 +193,7 @@ in a frame. Its cost is the screen area that its streaks cover.
 - A custom material samples at most six textures of its own. A scene that already uses six has no
   room for `wetMirror`.
 - A planar reflection pass once stopped the frame on WebGL2 when its view drew a particle system
-  beside a blended mesh. The engine fault is fixed and recorded
-  ([D-278](../../../.dev/decisions/D-278-reflection-pass-particle-trap.md)), so leaving the
+  beside a blended mesh. The engine fault is fixed, so leaving the
   particles in the mirror is safe. `createSplashes` and `createSteam` still take `layers`, and a
   scene that leaves them out sets the layer on both the particles and the pass, while the camera's
   layers keep drawing them. The weather cost page and its picture test keep the split until their

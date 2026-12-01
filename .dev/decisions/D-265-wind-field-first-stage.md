@@ -2,7 +2,7 @@
 
 Status: decided and built. The wind add-on, `@null3d/wind`, holds the analytic field and the advected
 core with its forces and its fixed step, on M3-V13's pass that keeps its state. Task: M3-V15.
-[D-241](D-241-vegetation-foundation.md) puts the fluid wind in an add-on of its own, and
+[D-420](D-420-wind-on-custom-materials.md) puts the fluid wind in an add-on of its own, and
 [D-173](D-173-addon-hooks.md) makes it the twelfth foundation.
 
 Summary: The fluid wind needs a solver that carries its state between frames. The engine's history

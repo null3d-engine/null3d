@@ -198,7 +198,7 @@ is red until a CI run draws them and `images:review` takes them from it.
 
 `createOcean` draws an open sea. Its waves come from two or three bands of wave spectra. Compute
 passes transform each band into the height of the sea every frame. The fragment forms of the same
-passes draw the chain on WebGL2. It is the compute hook's first user (D-173's H1, M3-E8).
+passes draw the chain on WebGL2. It is the compute hook's first user ([D-418](D-418-public-hooks-and-marketplace.md)'s H1, M3-E8).
 
 ### Question
 

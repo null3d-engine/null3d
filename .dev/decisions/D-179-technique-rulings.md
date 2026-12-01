@@ -52,11 +52,11 @@ The owner ruled on the coordinator's list. "Adjusted" marks a ruling where the c
 16. **A temporal upscaler that keeps MSAA** is dropped, because M3-A11 refused the temporal resolve. three.js's `TAAUNode` needs MSAA off.
 17. **Glints** (Deliot and Belcour, 2023) make M3-B5's car-paint flakes, through hook H4 ([Glints and hook H4](#glints-and-hook-h4)). No web engine checked has them, and the flakes stop shimmering far away.
 18. **Directional light maps and reading `NEEDLE_lightmaps`** come in M3, in the core. Light maps that a glTF file carries are intent.
-19. **The water add-on** gets river and lake water in M3, after splats. Adjusted: the FFT ocean comes in M3 too (M3-F9), about 2 hw. It is H1's first user ([D-173](D-173-addon-hooks.md)).
+19. **The water add-on** gets river and lake water in M3, after splats. Adjusted: the FFT ocean comes in M3 too (M3-F9), about 2 hw. It is H1's first user ([D-418](D-418-public-hooks-and-marketplace.md)).
 20. **Six techniques that no planned demo needed:** GPU grass, OpenPBR, hair, distance-field shadows, moment transparency and screen-space bounce light. The owner rules on them with the engine's aim in mind, an engine for demanding games rather than for demos:
     - **Screen-space bounce light is an M3 core task (M3-F12)**, after M3-A11, at half resolution and on High and above. It is core because it feeds the lighting model; an add-on pass could only tint the final picture.
     - **Moment transparency is an M3 core task (M3-F13)**, off by default and turned on by a scene's setting. It resolves once per pixel, and MSAA stays on for opaque geometry. The surfaces it resolves take the post-process anti-alias the setting names rather than MSAA's samples, because per-sample OIT multiplies its bandwidth by the sample count.
-    - **GPU grass comes in M3, in a foundation add-on of its own, `@null3d/grass`** ([D-241](D-241-vegetation-foundation.md)). Creek's hills are the vegetation-heavy ground that is its trigger. WebGPU makes and culls the blades in a compute pass and draws them through H2. WebGL2 draws grass tiles that the CPU builds into instance batches.
+    - **GPU grass comes in M3, in a foundation add-on of its own, `@null3d/grass`** ([D-419](D-419-gpu-grass.md)). Creek's hills are the vegetation-heavy ground that is its trigger. WebGPU makes and culls the blades in a compute pass and draws them through H2. WebGL2 draws grass tiles that the CPU builds into instance batches.
     - **OpenPBR is on the post-1.0 roadmap**, and waits for the file formats to carry it: glTF and MaterialX shipping OpenPBR is the signal.
     - **Distance-field shadows are on the post-1.0 roadmap**, behind a future hook that lets an add-on or a core path own the shadow term. Until then cascades and contact shadows carry the ground.
     - **Hair is on the post-1.0 roadmap** as a content pack. Its trigger is a groomed character asset, and it also needs an asset path for grooming before the renderer is worth building.
@@ -179,7 +179,7 @@ edge. It ships as a foundation add-on (M3-F7) with this shape:
   before the camera's passes, so a chain after the mask needs that marker, or the graph reports a
   cycle (E1504). `guides/custom-passes` records the rule for users.
 - **Why an add-on.** The add-on extends the outline only through the core feature's own settings and
-  the public passes and effects ([D-173](D-173-addon-hooks.md) ruling 11), so another developer
+  the public passes and effects ([D-173](D-173-addon-hooks.md)), so another developer
   could build it. The engine's start code is unchanged.
 
 ## Glints and hook H4
@@ -196,7 +196,7 @@ reasons:
   specular after the surface function returns. So a surface function can bend the normal and change
   the roughness, and nothing more.
 
-[Hook H4](D-173-addon-hooks.md) is the place this belongs. The clear-coat check (F6) closed it for
+[Hook H4](D-418-public-hooks-and-marketplace.md) is the place this belongs. The clear-coat check (F6) closed it for
 the hashed-normal model, but that model does not meet ruling 17, so H4 is needed. H4 is built as a
 material's own specular lobe ([D-252](D-252-material-lobes.md)), and car paint's glints declare it.
 

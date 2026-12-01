@@ -1,8 +1,8 @@
 # D-151: Octahedral impostors and merged far geometry
 
-Status: proposed, for the owner's ruling once the figures are in. Built: the `@null3d/impostors` add-on is on main (`36e7451bc`), ahead of the ruling, with its demo, its image tests and its docs page. Not measured yet: the figures that the ruling needs. Task: M2-EX34. It answers [D-142](D-142-more-techniques-before-1-0.md), which moved the technique into M2.
+Status: decided. The owner ruled that the record stands, on the auditor's reading that its split of responsibility is the right one; [D-274](D-274-impostors.md) records the ruling and the built three-view blend. Built: the `@null3d/impostors` add-on with its demo, its image tests and its docs page. Task: M2-EX34. It answers [D-142](D-142-more-techniques-before-1-0.md), which moved the technique into M2.
 
-Summary: A far object draws as an octahedral impostor card, which shows one stored view, or merges with its grid cell's copies into one mesh. Both ship as the opt-in `@null3d/impostors` add-on over sprite batches and `geometry.fromArrays`: no new engine shader, and no cost without the install. The figures are not measured yet, and the owner rules once they are in.
+Summary: A far object draws as an octahedral impostor card, which shows one stored view, or merges with its grid cell's copies into one mesh. Both ship as the opt-in `@null3d/impostors` add-on over sprite batches and `geometry.fromArrays`: no new engine shader, and no cost without the install. The owner ruled the record stands, and [D-274](D-274-impostors.md) records the built three-view blend and the figures.
 
 ## Question
 
@@ -36,7 +36,7 @@ Build both as the opt-in `@null3d/impostors` add-on, which uses only the engine'
 3. **The atlas is a `Texture`.** The bake is the sketch's job or a tool's. The engine's scene passes already draw a mesh from a camera into a texture. So a sketch can bake the views and composite them, or a tool can write the atlas offline.
 4. **No engine change.** The feature adds no Rust, no WGSL and no engine template. So it cannot slow a frame that does not use it, and it needs no GPU check.
 
-The figures to measure before the owner rules:
+The figures, and the three-view blend that followed them, are in [D-274](D-274-impostors.md). The measurements that the design asked for:
 - the download size of the package;
 - the allocations per frame of the engine and the package, with 20,000 cards updating and drawing;
 - the cost per preset of a forest of cards against the same forest drawn as level-of-detail meshes, on WebGPU and WebGL2;
@@ -65,5 +65,5 @@ Each rule below has a unit test in the package. The image test `impostors` draws
   - The middle band is the same pine at its coarsest level, merged into one mesh per grid cell with `farCellGroups` and `mergeFarGeometry`.
   - The far band is one sprite batch of `createImpostors` cards. The atlas is drawn in code from the pine's own tiers. Each cell is one octahedral direction, shaded for the sun's side, so a card's picture follows the view of it.
   - The key `L` swaps the far band between the cards and detail meshes, so the look at the switch distance compares in one frame.
-- **Later steps:** blending the nearest three views, a bake helper that uses the engine's scene passes, and an `assets impostor` command for the command line tool.
+- **Later steps:** the three-view blend and the bake helper are built ([D-274](D-274-impostors.md)); an `assets impostor` command for the command line tool is not.
 - **Related records:** [D-142](D-142-more-techniques-before-1-0.md) moved the technique into M2. [D-54](D-54-addon-modules.md) sets the add-on form. The level of detail that a merge builds on is [D-132](D-132-showcase-look-and-features.md)'s M2-I4.

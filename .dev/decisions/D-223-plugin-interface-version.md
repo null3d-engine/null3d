@@ -1,6 +1,6 @@
 # D-223: The plugin interface version for add-ons from other developers
 
-Status: decided and built. Task: M3-D6. This record gives the run-time check that [D-173](D-173-addon-hooks.md) section 5 and ruling 9 ask for. It sits beside the exact engine-version pin of [D-207](D-207-addon-version-checks.md).
+Status: decided and built. Task: M3-D6. This record gives the run-time check that [D-418](D-418-public-hooks-and-marketplace.md) section 5 and ruling 2 ask for. It sits beside the exact engine-version pin of [D-207](D-207-addon-version-checks.md).
 
 Summary: The engine carries one whole-number plugin interface version, `PLUGIN_INTERFACE_VERSION`, which changes only when a stable add-on hook changes. An add-on from another developer calls `checkPluginInterface(name, { min, max })` as its module loads. The engine throws E1433 when its interface lies outside that range, and the message names the add-on, the range and the interface version. The engine's own add-ons keep the exact pin of `checkAddonVersion`.
 
@@ -10,7 +10,7 @@ An add-on from another developer does not release with the engine, so it cannot 
 
 ## Rule
 
-- The engine's own add-ons ship in step with the engine and pin it exactly ([D-54](D-54-addon-modules.md), [D-173](D-173-addon-hooks.md) ruling 13, [D-207](D-207-addon-version-checks.md)). An outside add-on needs a range, because it outlives many engine releases.
+- The engine's own add-ons ship in step with the engine and pin it exactly ([D-54](D-54-addon-modules.md), [D-173](D-173-addon-hooks.md) ruling 6, [D-207](D-207-addon-version-checks.md)). An outside add-on needs a range, because it outlives many engine releases.
 - A page that loads an add-on built for another interface fails at once, before it draws. Its message names the add-on and both versions (design principle 10).
 - Add-ons reach the engine only through `@null3d/engine`, so the check must be public, with TSDoc, in the API reference.
 - The check runs in the engine, so the message, the code and the fix text have one source (the rule of [D-207](D-207-addon-version-checks.md)).

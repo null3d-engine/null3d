@@ -1,8 +1,7 @@
 # Example add-ons
 
-The content add-ons are example add-ons, not npm packages ([D-173](../../.dev/decisions/D-173-addon-hooks.md),
-ruling 5). Each one shows how a feature is built above the engine's public API, and each is small
-enough to copy into a project.
+The content add-ons are example add-ons, not npm packages. Each one shows how a feature is built
+above the engine's public API, and each is small enough to copy into a project.
 
 ## The shape
 

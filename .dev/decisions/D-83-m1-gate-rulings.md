@@ -54,7 +54,7 @@ The coordinator chose the gate commit fdf14a28. It is the first main commit that
 
 - Run every item again on the gate commit. A full run of the gate takes about 5 hours of device time and 70 minutes of a quiet Mac. The fixes in #335 and #347 change only the governor's time keeping and the refresh meter's frame tick. So the items that passed have no reason to change.
 - Keep the 4.5 s target and take more bytes off the start. The 57 ms miss needs about 9 KB less. The start grows with each feature, and about 2 KB more would miss again.
-- Leave the shadows that trail the cars in S4 at Low out of the gate, with their fix in M2. This was ruling 3, and ruling 6 takes the fix into the gate instead.
+- Leave the shadows that trail the cars in S4 at Low out of the gate, with their fix in M2. Ruling 6 takes the fix into the gate instead.
 - Hold the gate until the iPad's rise in GPU time is found and fixed (ruling 7). The rewrite of the receiver plane wins back only about 0.1 ms, so ruling 13 accepts the rest as the cost of #257 and #359.
 
 ## Consequences
