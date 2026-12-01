@@ -6,7 +6,7 @@ summary: "page.post and page.onMessage in the sketch; engine.postToSketch and en
 
 # Messages between sketch and page
 
-By default the sketch runs in a worker, and the page runs on the browser's main thread. They share no variables, so they talk through messages. The page keeps the HTML, and the sketch keeps the scene.
+By default the sketch runs in a worker, and the page runs on the browser's main thread. They share no variables, so they talk through messages. The page keeps the HTML, and the sketch keeps the scene. The page's side of the bridge is in [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts).
 
 | Side | Sends with | Receives with |
 | --- | --- | --- |

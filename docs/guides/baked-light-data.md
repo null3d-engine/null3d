@@ -6,8 +6,6 @@ summary: "One file format for probe grids and light maps baked outside the engin
 
 # Baked light data
 
-> The format is stable: version 1 holds the members that this page lists.
-
 ```mermaid
 flowchart LR
     bake["A bake in Blender, Unity<br/>or a ray tracer"] --> file["A baked light file:<br/>JSON and base64 texels"]
@@ -18,9 +16,11 @@ flowchart LR
 
 A baked light file holds light that a tool worked out before the page runs. The engine reads two kinds: a probe grid for `scene.setLightProbeGrid`, and a light map for a material's `lightMap`. A tool outside the engine writes the same file that the engine's own `bakeProbes` writes. This page is the format's reference, so a bake tool in any language can write a file that the engine reads.
 
+The loader is in [light-probes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts) and [assets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/assets.ts).
+
 ## The file
 
-A file is JSON. Three members come first:
+The format is stable: version 1 holds the members that this page lists. A file is JSON. Three members come first:
 
 | Member | Value |
 | --- | --- |
@@ -197,3 +197,9 @@ A model made for [Needle's viewer](https://engine.needle.tools/) carries its lig
 - A skybox or reflection map that the extension registers is left out, and so is a pointer to a file that is not a texture of the model.
 
 The loader makes a material for each node that places a light map of its own, so each bake lands where the file put it.
+
+## Related pages
+
+- [Scene API: the light probe grid](../api/scene.md#the-light-probe-grid): the calls that place the grid and its settings.
+- [Assets API: baked light](../api/assets.md#baked-light): `loadLightProbeGrid`, `loadLightMap` and the file members.
+- [E1434](../errors/E1434.md): the error for a file that the loader refuses.

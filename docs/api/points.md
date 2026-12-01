@@ -18,6 +18,8 @@ A point cloud is many small squares that face the camera, all of one size, such 
 
 Each point is a row in the batch's typed arrays, with its own position and color. Sketch code writes the rows straight into engine memory, with no call per point, as it does for [instance batches](../concepts/instances.md).
 
+The point calls are in [sprites.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/sprites.ts).
+
 A batch is one draw for the GPU, whatever its size. Points are [sprites](sprites.md) of one size, with no rotation and no atlas. So the engine culls them, and sorts blended points back to front, as it does for sprites.
 
 ```ts

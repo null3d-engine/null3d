@@ -15,7 +15,7 @@ flowchart LR
     object --> list["The frame's draw list<br/>one draw, no buffers"]
 ```
 
-A draw from a vertex count has a material and two numbers instead of a mesh. The numbers say how many vertices make one shape, and how many copies of the shape to draw. The shader makes every vertex itself, from the vertex index and the instance index. So the draw needs no vertex buffer, no index buffer and no per-instance data. A frame uploads nothing for it, whatever the number of copies.
+A draw from a vertex count has a material and two numbers instead of a mesh. The numbers say how many vertices make one shape, and how many copies of the shape to draw. The shader makes every vertex itself, from the vertex index and the instance index. So the draw needs no vertex buffer, no index buffer and no per-instance data. A frame uploads nothing for it, whatever the number of copies. The call is in [vertex-draws.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/vertex-draws.ts).
 
 Use it for rain, streaks, sparks, card effects and shapes that a formula makes. Every copy has the same vertex count and no data of its own: the shader makes each one from its index. You cannot hit-test the shapes, and the whole draw sorts as one object in the transparent pass.
 

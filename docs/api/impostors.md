@@ -317,6 +317,14 @@ for (const group of farCellGroups(centers, 64)) {
 
 The merged arrays carry `levels: 'pieces'`, because a cell already draws each copy's coarsest level. So the engine plans no levels of its own for a cell's mesh. A cell of 32,768 triangles or more still sorts its triangles into pieces by space at its first draw, so the view leaves out the parts of the cell that lie outside it. Give the cell `{ ...merged, levels: true }` to plan levels for it anyway, or `levels: false` for neither.
 
+## Related pages
+
+- [Levels of detail](../concepts/lod.md): the pieces and levels that a card stands in for.
+- [Geometry](geometry.md): `mergeFarGeometry` and `geometry.fromArrays`.
+- [Instances and batching](../concepts/instances.md): the batch that draws the cards.
+- [The `null3d` command](../cli/null3d.md#assets): the `assets impostor` bake.
+- [The impostors demo](https://github.com/null3d-engine/null3d/tree/main/examples/impostors): a forest of cards.
+
 ## API reference
 
 [The API reference](reference/impostors.md) lists every export of this page with its type and description. The package's doc comments make it.

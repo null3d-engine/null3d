@@ -8,6 +8,8 @@ summary: "vec3, quat, mat4 and color on plain arrays; math.clamp, lerp, damp and
 
 The math helpers work on plain arrays, in the style of the gl-matrix library. A helper that makes a vector, a rotation, a matrix or a color writes it into the array you pass first, `out`. It also returns that array. The helpers allocate nothing, so create your arrays once in the setup and reuse them in every frame.
 
+The helpers are in [create-math.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/math/create-math.ts).
+
 ```ts
 import { vec3 } from '@null3d/engine';
 
@@ -123,6 +125,13 @@ const turn = exact.quat.setAxisAngle(quat.create(), [0, 1, 0], 0.5);
 The entry leaves out the helpers that need a sine, a cosine, an arc cosine or an exponential, which `Math` computes differently on different engines. They are `quat.setAxisAngle`, `fromEuler`, `rotateX`, `rotateY`, `rotateZ` and `slerp`, `vec3.angle` and `math.damp`. The call `createMath({ sin, cos, acos, exp })` builds those eight on the functions that you pass, with the main entry's arithmetic. It throws [E1213](../errors/E1213.md) when one of the four is not a function.
 
 It also leaves out the random helpers, which start from `Math.random`, and `color`. [Using null3D with a deterministic simulation](../guides/deterministic-simulation.md) lists each sub-path's helpers, and says what else stays out of a simulation. The [deterministic simulation demo](https://github.com/null3d-engine/null3d/tree/main/examples/replay) imports from this entry and steps its orb hunt by ticks.
+
+## Related pages
+
+- [A deterministic simulation](../guides/deterministic-simulation.md): the maths entry that repeats a run.
+- [Instances and batching](../concepts/instances.md#per-row-colors): per-row colors from the maths helpers.
+- [Testing your sketch](../guides/testing.md): a seeded run in a test.
+- [Time API](time.md): the clock and the frame's time.
 
 ## API reference
 

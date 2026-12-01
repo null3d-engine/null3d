@@ -6,9 +6,9 @@ summary: "Camera, time, object and instance values available to custom shaders, 
 
 # Built-in shader inputs
 
-> The built-in values hold no light values. Pass a light's direction or color to a material as a uniform.
-
 A custom material's WGSL reads four built-in values besides its inputs: `frame`, `camera`, `object` and `material`. The engine fills them before it calls your functions, in the vertex offset and in the surface function alike. Read them anywhere in your WGSL, as global values. A [full shader](../guides/custom-shaders.md#full-shaders) imports `frame`, `camera` and `object` from `null3d::builtins`, and fills them with `fill_builtins`.
+
+The values are declared in [builtins.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/builtins.wgsl).
 
 ```wgsl
 fn surface(input: SurfaceInput) -> Surface {
@@ -132,6 +132,10 @@ The plugin finds which fields the WGSL reads when it builds the material. It cou
 The engine draws everything relative to the camera, so positions stay precise far from the origin of the world. The surface input's `relativePosition` is the position of a point relative to the camera. It is exact near the camera wherever the camera is. Use it for distances, fades and effects that depend on the view.
 
 The surface input's `worldPosition`, and the values `camera.position` and `object.position`, are absolute positions in the world. They hold 32-bit floats, as all shader values do, so far from the origin they hold fewer digits. At 10 km from the origin, the step between two values is about 1 mm. Use them for patterns in world space, such as noise or grid lines, and keep those patterns coarse in large worlds.
+
+## Limits
+
+The built-in values hold no light values. Pass a light's direction or color to a material as a uniform.
 
 ## Related pages
 

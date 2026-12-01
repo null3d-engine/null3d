@@ -6,8 +6,6 @@ summary: "create, upgrade, shot, replay, timed scripts, test, bench, mcp, check-
 
 # The `null3d` command
 
-> `test` runs image tests, and no behavior tests.
-
 The `@null3d/cli` package holds the `null3d` command. You need no command to build or run a sketch: Vite and the null3D Vite plugin do that. The command does jobs that a bundler does not do, such as drawing a frame of your scene with no person watching.
 
 Run it with `bunx` in your project's folder:
@@ -50,7 +48,9 @@ bunx @null3d/cli create my-game --template game
 | --- | --- | --- |
 | `--template <name>` | The template to copy: [`empty`](https://github.com/null3d-engine/null3d/tree/main/packages/cli/templates/empty), a turning cube; [`product`](https://github.com/null3d-engine/null3d/tree/main/packages/cli/templates/product), a product viewer; or [`game`](https://github.com/null3d-engine/null3d/tree/main/packages/cli/templates/game), a small game | `empty` |
 
-The folder must not exist, or it must be empty. A folder that holds `.claude/settings.json` or `.codex/hooks.json` gets its own message, because those files can hold your own hooks. The command writes its own version into the project's package pins, and it installs nothing. Run `bun install` in the new folder, then `bunx vite`. [Project structure](../getting-started/project-structure.md) lists the files and explains the agent hook.
+The folder must not exist, or it must be empty. A folder that holds `.claude/settings.json` or `.codex/hooks.json` gets its own message, because those files can hold your own hooks. The command writes its own version into the project's package pins, and it installs nothing. Run `bun install` in the new folder, then `bunx vite`.
+
+[Project structure](../getting-started/project-structure.md) lists the files and explains the agent hook.
 
 ## upgrade
 
@@ -99,7 +99,9 @@ flowchart LR
     hold --> json["shot.json"]
 ```
 
-`shot` draws one frame of your page and saves it as a PNG file ([shot.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shot.js)). It starts your project's own Vite dev server in the current folder, with your Vite config, on a free port. Then it opens your page in a headless browser with the `?hold` switch. The engine steps the sketch to the time you give, draws that frame and reads it back ([Testing your sketch](../guides/testing.md)). Your page needs no test code.
+`shot` draws one frame of your page and saves it as a PNG file ([shot.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shot.js)). It starts your project's own Vite dev server in the current folder, with your Vite config, on a free port. Then it opens your page in a headless browser with the `?hold` switch. The engine steps the sketch to the time you give, draws that frame and reads it back ([Testing your sketch](../guides/testing.md)).
+
+Your page needs no test code.
 
 ```sh
 bunx @null3d/cli shot --out shot.png --time 1.5 --size 1280x720 --gpu webgl2
@@ -264,7 +266,7 @@ flowchart LR
 2. Your lint script: the `lint` entry of `scripts` in your `package.json`, when it has one.
 3. The image tests that `null3d.json` lists. It holds each test on each of its GPU tiers in a headless browser. Then it compares each image with its reference image.
 
-The type check and the lint script run while the browser draws. The command prints one line for each result, and exits with 1 when a check fails.
+The type check and the lint script run while the browser draws. The command prints one line for each result, and exits with 1 when a check fails. It runs image tests and no behavior tests.
 
 ```sh
 bunx @null3d/cli test
@@ -304,7 +306,16 @@ Each page has 60 seconds to draw its held frame, with no option to change it.
 | `size` | The image's width and height in pixels, such as `640x360` | `320x180` |
 | `tiers` | The GPU tiers to draw on: `webgpu`, `compat` and `webgl2` | All three |
 
-A sketch test draws your sketch module on a page that `test` serves itself. The canvas has the test's size, and the engine has its default options. A page test opens your page in a window of the test's size, as `shot` does. Use a page test when your page passes options to `createEngine` that change the image. When `null3d.json` has a mistake, `test` names each wrong setting and runs no image tests.
+Use a page test when your page passes options to `createEngine` that change the image.
+
+<details>
+<summary>Technical details: how a test draws its page</summary>
+
+A sketch test draws your sketch module on a page that `test` serves itself. The canvas has the test's size, and the engine has its default options. A page test opens your page in a window of the test's size, as `shot` does.
+
+</details>
+
+When `null3d.json` has a mistake, `test` names each wrong setting and runs no image tests.
 
 A test that gives `script` draws each of the script's shot steps. Each step is its own result, named `<name>-<shot>`: the example above keeps `drive-start.png`, `drive-forward.png` and `drive-parked.png`, with a reference for each. A dump step prints its line, and a step that fails fails the test. Every state is a hold from time 0, so the script's states are the same on every machine.
 
@@ -316,7 +327,9 @@ Each run saves its images in `test-results/null3d/<environment>/<tier>/`: `<name
 
 An image passes when at most 0.1% of its pixels differ from the reference. A pixel differs when its color moves more than 10% of the color range. Pixels on the anti-aliased edges of shapes never count.
 
-A new test has no reference, so its first run fails and saves the image. Open the image. When it is right, run `bunx @null3d/cli test --update-references` to keep it as the reference. Do the same after a change that alters an image on purpose, and check the new references in your git diff before you commit them. With `--update-references`, an image that matches its reference leaves the reference as it is.
+A new test has no reference, so its first run fails and saves the image. Open the image. When it is right, run `bunx @null3d/cli test --update-references` to keep it as the reference. Do the same after a change that alters an image on purpose, and check the new references in your git diff before you commit them.
+
+With `--update-references`, an image that matches its reference leaves the reference as it is.
 
 ### What test prints
 
@@ -353,7 +366,9 @@ flowchart LR
 
 `bench` measures the engine on your page ([bench.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/bench.js)). It builds your project for production with your Vite config, into a temporary folder, and serves the build. A production build has none of the engine's development checks, so the engine runs as your users get it.
 
-Then `bench` opens your page in a headless browser with the `?bench` switch, once for each run. Each run waits for the engine's first frame and for the end of its [preset check](../concepts/quality-presets.md#the-preset-check). It then lets the page play for the warm-up, and measures it with `engine.measure` ([Performance guide](../guides/performance.md#measure)). So a run measures the preset that plays, not the start. Your page needs no benchmark code.
+Then `bench` opens your page in a headless browser with the `?bench` switch, once for each run. Each run waits for the engine's first frame and for the end of its [preset check](../concepts/quality-presets.md#the-preset-check). It then lets the page play for the warm-up, and measures it with `engine.measure` ([Performance guide](../guides/performance.md#measure)). So a run measures the preset that plays, not the start.
+
+Your page needs no benchmark code.
 
 ```sh
 bunx @null3d/cli bench --gpu webgpu,webgl2
@@ -439,7 +454,9 @@ claude mcp add null3d -- bunx @null3d/cli mcp
 claude mcp add null3d-session -- bunx @null3d/cli mcp --connect http://127.0.0.1:9222
 ```
 
-For the second form, start Chrome with `--remote-debugging-port=9222` and open the page from your Vite dev server. Every development build publishes the inspection bridge, so the page needs no switch. `?inspect` only opens the in-page panel. The command drives the first tab whose path is the `--page` path. When no tab has that path, it drives the first tab that publishes the bridge.
+For the second form, start Chrome with `--remote-debugging-port=9222` and open the page from your Vite dev server. Every development build publishes the inspection bridge, so the page needs no switch. `?inspect` only opens the in-page panel. The command drives the first tab whose path is the `--page` path.
+
+When no tab has that path, it drives the first tab that publishes the bridge.
 
 | Option | Effect | Without it |
 | --- | --- | --- |
@@ -452,7 +469,9 @@ For the second form, start Chrome with `--remote-debugging-port=9222` and open t
 
 ### Objects in a call
 
-A call names an object by its name, or by its slot as `#<slot>`, such as `#12`. A whole number names a slot too. `#camera` names the active camera. When several objects share a name, the call takes one of them, so name another by its slot. `list_objects` gives each object's slot.
+A call names an object by its name, or by its slot as `#<slot>`, such as `#12`. A whole number names a slot too. `#camera` names the active camera. When several objects share a name, the call takes one of them, so name another by its slot.
+
+`list_objects` gives each object's slot.
 
 `list_objects` takes two optional arguments. `filter` keeps the objects whose name or kind holds the text, and `limit` gives the most objects to return. A listing returns at most 50,000 objects. It also gives the count of objects that matched, and whether it left some out.
 
@@ -515,7 +534,9 @@ On the software GPU, the page's animation frames outrun the engine's drawn frame
 
 The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js) and [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js).
 
-`assets optimize` makes glTF models smaller and faster to load and draw. It merges equal meshes, materials and textures into one copy. It stores each mesh's vertices as 8-bit and 16-bit integers, in the order that the GPU reads them fastest. It stores each animation clip at the rate of keys that the engine keeps, so the engine copies the keys at load. It encodes each texture as a KTX2 file with every mip level.
+`assets optimize` makes glTF models smaller and faster to load and draw. It merges equal meshes, materials and textures into one copy. It stores each mesh's vertices as 8-bit and 16-bit integers, in the order that the GPU reads them fastest. It stores each animation clip at the rate of keys that the engine keeps, so the engine copies the keys at load.
+
+It encodes each texture as a KTX2 file with every mip level.
 
 Each model becomes one `.glb` file in the output folder, with its textures in a `textures` folder beside it. It prints a budget report for each model, which ends with the shader features and permutation bits the model needs.
 
@@ -543,7 +564,9 @@ bunx @null3d/cli assets optimize models/ public/models/ --lod --max-texture-size
 
 `--clusters` gives no tree to a mesh that more than four copies in the file draw. The tool cannot see the copies that page code places in an instance batch, so such a mesh still gets a tree. An instance batch always draws whole levels, so its copies draw the levels that `--clusters` writes beside the tree. [Cluster levels](../guides/assets-pipeline.md#cluster-levels) has the detail.
 
-A mesh's glTF extras change two steps for that mesh alone. `"occluder": false` gives it no blocker. `"occluder": true` makes it block with its own triangles when no blocker fits. `"quantizePositions": false` keeps its positions as 32-bit floats. Use it for a mesh that spreads small parts over a large space, such as a city's buildings merged by material. Integer steps would move their corners by centimeters.
+A mesh's glTF extras change two steps for that mesh alone. `"occluder": false` gives it no blocker. `"occluder": true` makes it block with its own triangles when no blocker fits. `"quantizePositions": false` keeps its positions as 32-bit floats.
+
+Use it for a mesh that spreads small parts over a large space, such as a city's buildings merged by material. Integer steps would move their corners by centimeters.
 
 It exits with 1 when a model fails, after it writes the others. [The asset pipeline](../guides/assets-pipeline.md) says what each step does, and how the Vite plugin runs the same steps when a module imports a model with `?optimized`.
 
@@ -561,7 +584,9 @@ bunx @null3d/cli assets env hdri/venice_sunset_2k.hdr public/env/venice.ktx2 --s
 
 It exits with 1 when the input cannot be read. [The asset pipeline](../guides/assets-pipeline.md#environment-maps) says what the file holds.
 
-`assets convert` turns a model of another format into a binary glTF file. It takes OBJ, FBX, STL and PLY files, and a `.gltf` file with its buffers and images. A Draco-compressed file gets meshopt compression instead. OBJ and FBX materials become glTF's metal-rough materials, with their textures in the file. FBX skins, blend shapes and clips come along. Units become meters, and Y points up.
+`assets convert` turns a model of another format into a binary glTF file. It takes OBJ, FBX, STL and PLY files, and a `.gltf` file with its buffers and images. A Draco-compressed file gets meshopt compression instead. OBJ and FBX materials become glTF's metal-rough materials, with their textures in the file.
+
+FBX skins, blend shapes and clips come along. Units become meters, and Y points up.
 
 ```sh
 bunx @null3d/cli assets convert models/hero.fbx models/hero.glb
@@ -612,9 +637,13 @@ bunx @null3d/cli assets impostor models/pine.glb --out public/trees --views 25 -
 | `--views <count>` | The fewest views in the grid: the command takes the squarest grid that holds them | 25, a five by five grid |
 | `--texels <count>` | The texels on each side of a cell | 64 |
 
-It writes three files, named after the model. `pine-impostor.json` describes the bake: its grid, the card's size, its room and its depth. The image `pine-impostor-color.png` holds the color atlas in sRGB. The image `pine-impostor-surface.png` holds the normals, the depth and the coverage. Each image is upright: its top left cell is the grid's first cell. In the sketch, the add-on's `loadImpostorAtlas` loads the three files ([Impostors](../api/impostors.md#load-a-baked-atlas)).
+It writes three files, named after the model. `pine-impostor.json` describes the bake: its grid, the card's size, its room and its depth. The image `pine-impostor-color.png` holds the color atlas in sRGB. The image `pine-impostor-surface.png` holds the normals, the depth and the coverage.
 
-The bake reads each material's base color factor and texture, its alpha mode and cutoff, and whether it draws both sides. A base color texture must be a PNG or JPEG image. So bake the source model, not a model that `assets optimize` wrote with KTX2 textures. The command draws triangle lists alone, and leaves out points and lines. An atlas holds at most 4,096 texels on a side. It exits with 1 when the model cannot be read or baked.
+Each image is upright: its top left cell is the grid's first cell. In the sketch, the add-on's `loadImpostorAtlas` loads the three files ([Impostors](../api/impostors.md#load-a-baked-atlas)).
+
+The bake reads each material's base color factor and texture, its alpha mode and cutoff, and whether it draws both sides. A base color texture must be a PNG or JPEG image. So bake the source model, not a model that `assets optimize` wrote with KTX2 textures. The command draws triangle lists alone, and leaves out points and lines.
+
+An atlas holds at most 4,096 texels on a side. It exits with 1 when the model cannot be read or baked.
 
 ## shaders record
 
@@ -668,7 +697,9 @@ A page that fails gets a second try. A second failure stops the run with the pag
 0x00000020
 ```
 
-With `--manual`, the command opens one page in a window on your screen. Play through its menus, settings and levels, then press Enter in the terminal. Run it on both GPU paths at the low and high presets, as the automatic run records them. A reload starts a new recording, so record each page in a run of its own. A project's browser tests can write the list too, with `saveRecordedWords` from `@null3d/cli/shaders`, as [Record from your browser tests](../guides/assets-pipeline.md#record-from-your-browser-tests) shows.
+With `--manual`, the command opens one page in a window on your screen. Play through its menus, settings and levels, then press Enter in the terminal. Run it on both GPU paths at the low and high presets, as the automatic run records them. A reload starts a new recording, so record each page in a run of its own.
+
+A project's browser tests can write the list too, with `saveRecordedWords` from `@null3d/cli/shaders`, as [Record from your browser tests](../guides/assets-pipeline.md#record-from-your-browser-tests) shows.
 
 A production build ignores the recording switch, so a page that `--base` names must come from a development build: the dev server, or `vite build --mode development`. The plugin's `urlSwitches` option also lets a production build read it.
 
@@ -753,3 +784,11 @@ Chrome for Testing is Google's build of Chrome for automated runs ([browser.js](
 ```sh
 NULL3D_CHROME=installed bunx @null3d/cli shot
 ```
+
+## Related pages
+
+- [The asset pipeline](../guides/assets-pipeline.md): what each `assets` command does.
+- [Building an add-on](../guides/add-ons.md): the package rules that `check-addon` checks.
+- [Debugging](../guides/debugging.md): the errors and the MCP server.
+- [Testing your sketch](../guides/testing.md): the hold mode that `test` draws.
+- [Hosting and cross-origin isolation](../getting-started/hosting.md): the headers that a test page needs.

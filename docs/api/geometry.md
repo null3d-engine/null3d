@@ -6,8 +6,6 @@ summary: "Generators of common shapes; extra shapes in @null3d/geometry; meshes 
 
 # Geometry
 
-> No call skins a mesh that you build, so its joints and weights do not move its vertices.
-
 ```mermaid
 flowchart LR
     gen["Generators: box, sphere, plane,<br/>cylinder, cone, torus,<br/>capsule, circle, ring"] --> mesh["MeshGeometry"]
@@ -19,7 +17,7 @@ flowchart LR
     mesh --> objects["scene.createMesh()<br/>scene.createInstances()"]
 ```
 
-A mesh is the shape that objects draw. `ctx.geometry` makes meshes, and any number of objects and instance batches can share one mesh. The generators make common shapes from named options. `geometry.fromArrays` makes a mesh from your own vertex data.
+A mesh is the shape that objects draw. `ctx.geometry` makes meshes, and any number of objects and instance batches can share one mesh. The generators make common shapes from named options. `geometry.fromArrays` makes a mesh from your own vertex data. The mesh calls are in [resources.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts).
 
 ## Generators
 
@@ -368,6 +366,18 @@ A mesh can have any number of vertices. A mesh of more than 65,535 vertices spli
 The engine uses 16-bit indices, and WebGL2 always reads the largest one, 65,535, as the end of a primitive, so one draw reaches 65,535 vertices. Each part holds a copy of the vertices that it shares with the part before it.
 
 </details>
+
+## Limits
+
+No call skins a mesh that you build, so its joints and weights do not move its vertices.
+
+## Related pages
+
+- [Levels of detail](../concepts/lod.md): the levels that a mesh plans.
+- [Animation](animation.md#morph-targets): morph targets and skinned meshes.
+- [Impostors](impostors.md#make-a-card-read-as-its-mesh): a card that reads as its mesh.
+- [Terrain](terrain.md#how-it-works): the ground that a terrain builds.
+- [Surface functions](../shaders/surface-functions.md#vertex-offsets): a vertex offset in WGSL.
 
 ## API reference
 

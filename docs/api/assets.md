@@ -528,6 +528,14 @@ Every loader also checks each file's limits before it allocates, as [Assets and 
 
 The browser reads a file from another origin, such as a CDN, only when its server allows the page's origin with an `Access-Control-Allow-Origin` header. The engine downloads with `fetch`, so the file needs that header on every page, threaded or not. [Hosting](../getting-started/hosting.md) covers the headers.
 
+## Related pages
+
+- [Assets and prefabs](../concepts/assets.md): formats, prefabs, budgets and memory.
+- [The asset pipeline](../guides/assets-pipeline.md): the tool that writes the optimized files.
+- [Scene API: models and copies](scene.md#models-and-copies): `instantiate` and prefabs.
+- [Textures API](textures.md): GPU textures, KTX2 and canvases.
+- [Baked light data](../guides/baked-light-data.md): the format that `loadLightProbeGrid` reads.
+
 ## API reference
 
 [The API reference](reference/assets.md) lists every export of this page with its type and description. The engine's doc comments make it.
