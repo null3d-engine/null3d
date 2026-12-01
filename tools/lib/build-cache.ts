@@ -570,7 +570,7 @@ function breakLock(path: string, holder: number, takenMs: number): void {
 	}
 }
 
-/** The variable through which the maintainers' job queue (`heavy.sh`) names the slot that runs a job. */
+/** The variable through which a local job queue names the slot that runs a job. */
 export const HEAVY_SLOT_ENV = 'NULL3D_HEAVY_SLOT';
 
 /**
@@ -581,8 +581,8 @@ export const HEAVY_SLOT_ENV = 'NULL3D_HEAVY_SLOT';
  * breakLock makes two breakers safe. The shader build, the build and the size checks all take this
  * lock, each in a path of its own.
  *
- * With `freesSlot`, a wait gives back the slot of the maintainers' job queue (`heavy.sh`) that runs this
- * process, named by `NULL3D_HEAVY_SLOT`: the process writes `waiting-<pid>` into the slot while it
+ * With `freesSlot`, a wait gives back the slot of the local job queue that runs this process, named
+ * by `NULL3D_HEAVY_SLOT`: the process writes `waiting-<pid>` into the slot while it
  * waits, and the queue opens another slot for each slot so marked. Only a lock that its caller takes
  * while the job does nothing else frees the slot. A waiting job that keeps its slot can hold it for
  * up to 49 minutes with almost no processor time, and looks hung.

@@ -9,7 +9,8 @@
 //
 //   bun tests/shadow-cache-run.ts --moods=Midday,Afternoon --rounds=3
 //
-// A timing run needs a quiet machine: start it through the job queue with `QUIET_OK=1`. It writes
+// A timing run needs a quiet machine: start it through the job queue with `QUIET_OK=1` if your
+// machine has one, or set `NULL3D_QUIET_PASSED=1` for the run itself. It writes
 // its records to target/shadow-cache/ and prints each side's frame and cascade figures with the
 // load read beside them.
 import { mkdirSync, writeFileSync } from 'node:fs';

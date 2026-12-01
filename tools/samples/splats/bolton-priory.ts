@@ -14,7 +14,8 @@
 //    into chunks with the add-on's cutter, writes each chunk as an SPZ file with its writer, and
 //    names the chunks in a stream index.
 //
-// DWEBP names the decoder's executable, which defaults to the one on the path (`brew install webp`).
+// DWEBP names the decoder's executable, which defaults to the one on the path (libwebp's package:
+// `brew install webp` on macOS, or `apt install webp` or `dnf install libwebp-tools` on Linux).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { chunkSplats } from '../../../packages/splats/src/chunks.ts';

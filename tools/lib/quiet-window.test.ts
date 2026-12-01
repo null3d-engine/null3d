@@ -51,6 +51,7 @@ describe('quietRefusal', () => {
 			'The page build did not start: a timing run holds this machine quiet (the light-map cost run)',
 		);
 		expect(refusal).toContain(`once ${env[QUIET_FILE_ENV]} is gone`);
+		expect(refusal).toContain('A run that holds the window itself sets NULL3D_QUIET_PASSED=1.');
 		expect(quietRefusal('The page build', withMarker(''))).toContain('holds this machine quiet,');
 	});
 

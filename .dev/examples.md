@@ -102,10 +102,10 @@ The repository records the list of its examples with its own script, which runs 
 ```sh
 NULL3D_SHADER_PERMUTATIONS= bun run examples:build
 bun run examples:preview
-bun tools/shader-permutations.ts --base https://localhost:5173 --pages demos
+bun tools/shader-permutations.ts --pages demos
 ```
 
-The empty variable builds the full set, so the recording sees every word. The preview serves HTTPS by default, because a secure origin makes WebGPU, and so the High and Ultra presets, available. The script writes `examples/shader-permutations.txt`. Its `--page-root` names the address that the pages sit under: `/` for a preview of the built site, or `/examples/` for the repository's own dev server. The island's pages record with its highest walker count, a state that its controls cannot reach.
+The empty variable builds the full set, so the recording sees every word. The preview serves HTTPS on the port that `NULL3D_PORT` names, or on 5173, because a secure origin makes WebGPU, and so the High and Ultra presets, available. The script writes `examples/shader-permutations.txt`. Its `--page-root` names the address that the pages sit under: `/` for a preview of the built site, or `/examples/` for the repository's own dev server. The island's pages record with its highest walker count, a state that its controls cannot reach.
 
 The shader build of a checkout takes a list too, and then compiles only those words:
 

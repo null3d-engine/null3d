@@ -68,8 +68,10 @@
 //                     instead of the production build; with --compare, each checkout's dev server
 //                     serves its own pages
 //   --browser <name>  chrome (the default), the pinned Chrome for Testing of
-//                     tests/lib/chrome-for-testing.ts; brave; or chromium: Playwright's Chromium without a
-//                     window, drawing with SwiftShader as CI's Linux machines do
+//                     tests/lib/chrome-for-testing.ts; brave, which NULL3D_BRAVE, PATH or the
+//                     usual install folder finds; or
+//                     chromium: Playwright's Chromium without a window, drawing with SwiftShader as
+//                     CI's Linux machines do
 //   --switches <q>    page switches that every page gets, such as shadows=3: S2 with the sun's
 //                     shadows in 3 cascades on null3d, and in one map on three.js
 // Every browser starts with GPU timing on: WebGPU's developer features, and Dawn's timestamp
@@ -77,9 +79,17 @@
 // keeps the computer's 1-minute load average before its page opened and after it closed, and the
 // report gives the range.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+	accessSync,
+	constants,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	writeFileSync,
+} from 'node:fs';
 import { cpus, loadavg, platform } from 'node:os';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, delimiter, join, relative, resolve } from 'node:path';
 import type { Browser } from '@playwright/test';
 import { GPU_TIMING_ARGS, launchChromium, SWIFTSHADER_ARGS } from '../packages/cli/src/browser.js';
 import { RUNS } from '../packages/cli/src/protocol.js';
@@ -163,7 +173,42 @@ import {
 	WARMUP_SECONDS,
 } from './scenes/spec';
 
-const BRAVE = '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser';
+/** The names that Brave's executable takes on each supported system. */
+const BRAVE_NAMES = ['brave-browser', 'brave'] as const;
+/** Where Brave usually stands on each supported system. */
+const BRAVE_PATHS: Partial<Record<NodeJS.Platform, readonly string[]>> = {
+	darwin: ['/Applications/Brave Browser.app/Contents/MacOS/Brave Browser'],
+	linux: ['/usr/bin/brave-browser', '/usr/bin/brave', '/snap/bin/brave'],
+};
+
+/** The first of `names` that stands in a PATH folder, as an absolute path. */
+function onPath(names: readonly string[]): string | undefined {
+	for (const folder of (process.env.PATH ?? '').split(delimiter))
+		for (const name of names) {
+			const candidate = join(folder, name);
+			try {
+				accessSync(candidate, constants.X_OK);
+				return candidate;
+			} catch {
+				// Not in this folder.
+			}
+		}
+	return undefined;
+}
+
+/**
+ * The Brave executable for `--browser brave`: the path that NULL3D_BRAVE names, one on PATH, or a
+ * usual install path for this system.
+ */
+function braveExecutable(): string {
+	const named = process.env.NULL3D_BRAVE;
+	if (named) return named;
+	const found = onPath(BRAVE_NAMES) ?? BRAVE_PATHS[process.platform]?.find(existsSync);
+	if (found) return found;
+	throw new Error(
+		'Brave was not found: set NULL3D_BRAVE to its executable, or install it where PATH finds it.',
+	);
+}
 /**
  * Object counts of a sweep, per scene: from one object, where each engine's fixed cost per frame
  * shows, to far more than the protocol's count. S2's counts are whole trees: 1, 3, 14 and 42.
@@ -357,7 +402,7 @@ function launchBrowser(name: BenchOptions['browser'], uncapped: boolean): Promis
 	if (name === 'chromium')
 		return launchChromium({ headless: true, args: [...SWIFTSHADER_ARGS, ...args] });
 	return launchInWindow({
-		...(name === 'brave' ? { executablePath: BRAVE } : chromeForTesting()),
+		...(name === 'brave' ? { executablePath: braveExecutable() } : chromeForTesting()),
 		args,
 	});
 }

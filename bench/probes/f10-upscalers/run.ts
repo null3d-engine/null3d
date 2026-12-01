@@ -9,9 +9,8 @@
 //   bun bench/probes/f10-upscalers/run.ts --size 1920x1080,1280x720 --mip 0,1
 //   bun bench/probes/f10-upscalers/run.ts --out results-mac.json --samples 11 --repeats 60
 //
-// A timing run must start from a quiet Mac, through the coordination script:
-//   QUIET_OK=1 HEAVY_MAX_LOAD=8 zsh .internal/coordination/heavy.sh \
-//     bun bench/probes/f10-upscalers/run.ts
+// A timing run must start on a quiet machine: set NULL3D_QUIET_PASSED=1 for the run, or start it
+// through a local job queue if one is installed.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launchChromium } from '../../../packages/cli/src/browser.js';
