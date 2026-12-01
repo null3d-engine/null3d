@@ -5,14 +5,14 @@
 // frame, and can undo a switch a frame after the toast names it. So the tests also read
 // the canvas, and check that each part stays off while it is off and comes back when it turns on.
 //
-// The checks fall into three tests, and each one opens the page afresh, so CI can run them in jobs
-// of their own at the same time. The first checks the toasts of the camera, the time of day, the
-// shadows, the bloom and the quality, and where the toast sits. The second turns the sky and then
-// the fog off and on, and the third does the same with the environment light. Each test first sets
-// up the state its checks need: the switches run with the camera held at the hour the scene opens
-// on, and the environment light with the fog on. Each name starts with "the showcase
-// HUD": the job of the other tests that run alone leaves the three out by those words, and the rest
-// of the name picks one test.
+// The checks fall into seven tests, and each one opens the page afresh, so CI can run them in jobs
+// of their own at the same time. Four check the toasts: the camera's pick and where the toast sits,
+// the hour dial, Auto and Studio, and the shadows, the bloom and the quality. Three turn a part of
+// the look off and on: the sky, the fog and the environment light. Each test first sets up the
+// state its checks need: the switches run with the camera held at the hour the scene opens on, and
+// the environment light with the fog on. Each name starts with "the showcase HUD": the job of the
+// other tests that run alone leaves the seven out by those words, and the rest of the name picks
+// one test.
 import { expect, type Page, test } from '@playwright/test';
 import { ALONE } from '../lib/alone.ts';
 import {
@@ -34,14 +34,16 @@ const panel = (page: Page, name: string) => page.locator(`#hud-panel-${name}`);
  * budget cannot sit in a shard: a shard's limit is 25 minutes, which covers its tests taking twice
  * as long as the median, and these tests fail exactly on a slow machine. The waits below are sized
  * for a software renderer on a loaded runner: a first frame there took longer than three minutes,
- * and a switch showed no new frame within one. The whole sequence of picks and switches takes 14 to
- * 24 minutes on CI's software GPU, so the file splits it into four tests that CI can run at once.
- * Each pays for its own page's first frame. The environment light's test also turns the fog on,
- * since every scene opens with clear air, so it carries two switches and is the longest; its
- * measured stages sum to about 25 minutes with the fog's switch at 535 s and the return's wait,
- * and the caps sum to about 28, or 33 with the fog's longer return wait. The budget is 34 minutes,
- * under the 35-minute job's limit, so a page that truly stops drawing still fails by name rather
- * than by the job's clock.
+ * and a switch showed no new frame within one. The toasts take 9 to 24 minutes on CI's software
+ * GPU as one test, longer than any browser shard, so they split into four tests by the group whose
+ * toast each one reads, and the sky, the fog and the environment light each have a test too. Each
+ * pays for its own page's first frame, which is the same cost in every test, so no test carries two
+ * long streams of picks. The environment light's test also turns the fog on, since every scene
+ * opens with clear air, so it carries two switches and is the longest of its three; its measured
+ * stages sum to about 25 minutes with the fog's switch at 535 s and the return's wait, and the caps
+ * sum to about 28, or 33 with the fog's longer return wait. The budget is 34 minutes, under the
+ * 35-minute job's limit, so a page that truly stops drawing still fails by name rather than by the
+ * job's clock.
  */
 test.describe.configure({ timeout: 2_040_000 });
 
@@ -310,6 +312,16 @@ test('the showcase HUD shows its toasts at the top centre', ALONE, async ({ page
 	).toBeLessThan(3);
 	expect(toast?.y ?? 0).toBeLessThan(80);
 
+	expect(errors).toEqual([]);
+});
+
+/**
+ * The hour dial posts the hour that a tap on its ring picks, and the arrow keys step it around the
+ * clock. The readout names the mood nearest the hour, and its time.
+ */
+test('the showcase HUD names the hour on its dial', ALONE, async ({ page }) => {
+	const errors = await openHud(page);
+
 	// Time of day is an hour dial with a readout, and Auto and Studio beside it. A tap on the ring
 	// sets the hour there: midnight sits at the bottom and the hours run clockwise, so 18:24 is a
 	// little below the right-hand side. The readout names the hour.
@@ -330,7 +342,15 @@ test('the showcase HUD shows its toasts at the top centre', ALONE, async ({ page
 	for (let k = 0; k < 6; k++) await dial.press('PageUp');
 	await expect(readout).toHaveText('Midnight');
 	await expect(panel(page, 'hour').locator('.hud__time')).toHaveText(/^00:2\d$/);
-	// Auto and Studio each turn on with a press and off with the next, and name each change.
+
+	expect(errors).toEqual([]);
+});
+
+/** Auto and Studio each turn on with a press and off with the next, and name each change. */
+test('the showcase HUD names Auto and Studio', ALONE, async ({ page }) => {
+	const errors = await openHud(page);
+	const readout = panel(page, 'hour').locator('.hud__name');
+
 	await pick(page, 'Time of day', 'hour', 'Auto', 'Auto: on');
 	await pick(page, 'Time of day', 'hour', 'Auto', 'Auto: off');
 	await pick(page, 'Time of day', 'hour', 'Studio', 'Studio: on');
@@ -339,8 +359,14 @@ test('the showcase HUD shows its toasts at the top centre', ALONE, async ({ page
 	await pick(page, 'Time of day', 'hour', 'Studio', 'Studio: on');
 	// Auto from the studio leaves the studio backdrop for the sky again.
 	await pick(page, 'Time of day', 'hour', 'Auto', 'Auto: on');
-	// Lighting and Post are toggles: each names the effect, with its label's own case, and its
-	// new state.
+
+	expect(errors).toEqual([]);
+});
+
+/** Lighting and Post are toggles: each names the effect, with its label's case, and its state. */
+test('the showcase HUD names the shadows, the bloom and the quality', ALONE, async ({ page }) => {
+	const errors = await openHud(page);
+
 	await pick(page, 'Lighting', 'lighting', 'Shadows', 'Shadows: off');
 	await pick(page, 'Post', 'post', 'Bloom', 'Bloom: on');
 	// Quality is a radio group of the presets.
