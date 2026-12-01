@@ -233,4 +233,4 @@ The sketch thread publishes the memory of textures and meshes in the first frame
 - The stats test page turns the overlay on from the page, through the option and the switch. Its checks need non-zero triangles, objects and memory on both GPU paths, and GPU time where the path has a timer.
 - The examples' `startDemo` shows the overlay by default, at the top right and collapsed, and takes `stats: false` to leave it off.
 - `bun run bench:allocation --stats` checks the allocation with the overlay's card open, and `--stats-collapsed` with it closed, which keeps the budgets of a page without it.
-- `docs/api/debug.md`, `docs/api/engine.md`, the performance and debugging guides, the three.js mapping and the skills describe the figures.
+- `docs/api/stats.md`, `docs/api/engine.md`, the performance and debugging guides, the three.js mapping and the skills describe the figures.

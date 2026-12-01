@@ -54,4 +54,4 @@ The overlay lists the frame's steps in the card's order. The work bars come firs
 - `FeatureStats.scope` and `FrameStats.gpuSteps` are public. The `place` of each is internal and the docs leave it out.
 - `tests/image/water-stats.spec.ts` draws a small lake with the water add-on and reads its overlay row on WebGPU and WebGL2. It checks the Medium cadence and budget, the memory, and the reflection pass's GPU time where the device times passes. It then switches to Low and checks that the cadence follows.
 - The GPU check's prepared pages carry a stamp of the commit and the working tree. Every commit makes them stale, so its four minutes of timing come after a full page build.
-- `docs/api/features.md`, `docs/api/debug.md` and `docs/guides/debugging.md` describe the scope, the steps and the limit of seven passes.
+- `docs/api/features.md`, `docs/api/stats.md` and `docs/guides/debugging.md` describe the scope, the steps and the limit of seven passes.
