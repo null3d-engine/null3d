@@ -73,7 +73,8 @@ Each fixed step steps the world, and each frame copies the rows:
 ```ts
 // sketch.ts, in the setup's return
 // Two objects made once, so the read allocates nothing in a frame.
-const readTranslation = { x: 0, y: 0, z: 0 }, readRotation = { x: 0, y: 0, z: 0, w: 1 };
+const readTranslation = { x: 0, y: 0, z: 0 };
+const readRotation = { x: 0, y: 0, z: 0, w: 1 };
 return {
   onFixedUpdate(step) {
     world.timestep = step; // 1/60 second at the default rate
