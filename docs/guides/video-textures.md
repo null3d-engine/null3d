@@ -104,7 +104,7 @@ The video's own frame rate sets the cost. A 30 frames a second video uploads its
 <details>
 <summary>Technical details: how the page reads each frame</summary>
 
-The page makes each frame with `createImageBitmap`, which every supported browser has, so it does not need `VideoFrame`. Safari and Firefox cannot make a `VideoFrame` from a video element. It waits for the browser's report of each presented frame. When a browser gives no reports, the page checks the video's time on each display frame while the video plays, and stops that check while it is paused.
+The page makes each frame with `createImageBitmap`, which every supported browser has, so it does not need `VideoFrame`. The page waits for the browser's report of each presented frame. Safari and Firefox cannot make a `VideoFrame` from a video element. When a browser gives no reports, the page checks the video's time on each display frame while the video plays, and stops that check while it is paused.
 
 The page's side is in [videos.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/videos.ts), and the messages it sends are in [shared/videos.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/videos.ts).
 
