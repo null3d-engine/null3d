@@ -729,7 +729,7 @@ export const FILES = {
 			expect(names.some((name) => name.startsWith('shaders-skinning-glsl-'))).toBe(true);
 			expect(names.some((name) => name.startsWith('shaders-unlisted'))).toBe(false);
 			expect(messages.join('\n')).toMatch(
-				/copied 4 shader files, 0 MB: every build.*shaders\.list.*assets-pipeline\.md#build-only-the-shader-permutations-you-draw-with/,
+				/copied 4 shader files, 0 MB: every build.*shaders\.list.*shader-builds\.md#build-only-the-shader-permutations-you-draw-with/,
 			);
 		});
 

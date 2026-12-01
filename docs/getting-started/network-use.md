@@ -61,7 +61,7 @@ The Vite plugin needs the engine's compiled shader modules to build a page. It l
 
 So a build contacts GitHub only when `NULL3D_ENGINE_SHADERS` is unset and the cache holds no copy. The build machine makes that request, and a page never makes it. A CI job that keeps that folder between runs downloads nothing.
 
-The release asset holds the full set of shader modules, which is thousands of files and gigabytes. A page downloads only the few that its device needs. A build without a list of permutation words copies every module into its output, and it warns with the size that it copied. A build with a list copies only the builds of the listed words, and downloads and compiles nothing more. [Build only the shader permutations you draw with](../guides/assets-pipeline.md#build-only-the-shader-permutations-you-draw-with) shows how to record the list.
+The release asset holds the full set of shader modules, which is thousands of files and gigabytes. A page downloads only the few that its device needs. A build without a list of permutation words copies every module into its output, and it warns with the size that it copied. A build with a list copies only the builds of the listed words, and downloads and compiles nothing more. [Build only the shader permutations you draw with](../guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with) shows how to record the list.
 
 In development, Vite keeps its own connection to the local dev server, for hot reload. That connection belongs to Vite, and it goes to the dev server, not to another server.
 
@@ -114,5 +114,6 @@ A request to another origin would fail, and the browser console would name the a
 
 - [Hosting and cross-origin isolation](hosting.md): the headers, CORS and CSP.
 - [The CDN build](cdn.md): a page with no bundler.
-- [The asset pipeline](../guides/assets-pipeline.md): the files and the shader list that a build writes.
+- [The asset pipeline](../guides/assets-pipeline.md): the files that the asset tool writes.
+- [Ship only the shaders you draw with](../guides/shader-builds.md): the shader list that a build writes.
 - [Page API: start data](../api/page.md#start-data): what the page reports to the engine.
