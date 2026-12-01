@@ -1,0 +1,73 @@
+name: Bug report
+description: A problem with the engine, an add-on or the command line tool
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search the [docs](https://github.com/null3d-engine/null3d/blob/generated/docs/index.md) and
+        the existing issues first. For a security problem, do not open a public issue: follow
+        [SECURITY.md](https://github.com/null3d-engine/null3d/blob/main/SECURITY.md).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you expected, and what the page did instead. A screenshot or a short screen recording helps.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce it
+      description: A link to a page that shows the problem, or the steps that lead to it.
+    validations:
+      required: true
+  - type: textarea
+    id: engine-report
+    attributes:
+      label: Engine report
+      description: >
+        Paste the output of `console.log(JSON.stringify(engine.report))` from the page's console.
+        If the engine did not start, write that, and paste the console error instead.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: recording
+    attributes:
+      label: Recording
+      description: >
+        Open the page with `?record`, press **Save recording**, and zip the `.n3dr` file.
+        GitHub does not accept `.n3dr` attachments, so drag the zip here. The
+        [recording guide](https://github.com/null3d-engine/null3d/blob/generated/docs/guides/testing.md#record-a-session-that-went-wrong)
+        gives the whole workflow.
+    validations:
+      required: false
+  - type: dropdown
+    id: gpu-path
+    attributes:
+      label: GPU path
+      options:
+        - WebGPU
+        - WebGL2
+        - WebGPU compatibility mode
+        - Not known
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      description: The browser, its version, the operating system and the device.
+    validations:
+      required: true
+  - type: checkboxes
+    id: before-posting
+    attributes:
+      label: Before you post
+      options:
+        - label: I use the newest release of the package.
+          required: true
+        - label: I searched the docs and the existing issues.
+          required: true

@@ -4,6 +4,12 @@ Each piece of work gets its own branch from main and its own pull request agains
 
 This guide covers how a branch lands through its pull request, generated files, and merging main into a branch. It also covers commit messages, what CI runs and why its jobs are split as they are, and several copies of the repository on one machine. [AGENTS.md](../AGENTS.md) holds the commit gates.
 
+## Reporting a bug or a vulnerability
+
+A user reports a bug through the repository's [issue forms](https://github.com/null3d-engine/null3d/issues/new/choose). The bug form asks for the engine report and a recording, and says how to make both.
+
+Do not open a public issue for a security problem. [SECURITY.md](../SECURITY.md) says how to report one privately, through GitHub's Security tab.
+
 ## Before you land a branch
 
 Record the reasons for the change in `.dev/`, in the same branch, as [AGENTS.md](../AGENTS.md#record-the-reasons) says. Each kind of reason has its place:
