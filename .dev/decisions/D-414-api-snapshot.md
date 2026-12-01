@@ -35,7 +35,7 @@ The review of this branch measured what those two constructors cost. They added 
 
 The command-line tool's snapshot holds 9 commands, with 6 subcommands of `assets` and 2 of `shaders`, in 15 option tables. It also holds the 10 tools of its agent server and the 7 settings of a test in `null3d.json`.
 
-Eight checks of all 14 packages took 4.4 to 6.4 seconds on the Mac. Two measured runs held a peak of 2.1 GB of memory.
+Eight checks of all 14 packages took 4.4 to 6.4 seconds on a Mac. Two measured runs held a peak of 2.1 GB of memory.
 
 A check builds three programs of source and three of declarations. The engine and its 11 add-ons share their options, so they share one pair. The Vite plugin and the command-line tool have a pair each.
 
