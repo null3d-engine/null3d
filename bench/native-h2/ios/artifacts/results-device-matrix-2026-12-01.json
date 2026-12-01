@@ -1,0 +1,441 @@
+{
+	"generatedAt": "2026-12-01T15:50:06.549Z",
+	"build": "h2-native-2026-12-01",
+	"commit": "3b832509241ed69b95572592c88c3c783a1760df",
+	"marker": "H2RESULT",
+	"apps": {
+		"ios": {
+			"appUrl": "bs://f05f7d71d35736a2a2139a1d0d0c490d52e9cd0d",
+			"customId": "h2-ios-ce0923c3",
+			"fileName": "H2Bench.ipa",
+			"sha256": "ce0923c317b0dfb4646e195c6283bb218b5102b3493a89e346fc553cc0989eed",
+			"sizeBytes": 84239
+		},
+		"android": {
+			"appUrl": "bs://7b7f2b7559e51086fc37be76006fe9bddc6adac7",
+			"customId": "h2-android-26276e2f",
+			"fileName": "app-debug.apk",
+			"sha256": "26276e2f1885df1086f4f81491b82b9ed9cc96a45bdf959a9935869965e9aeda",
+			"sizeBytes": 7226104
+		}
+	},
+	"sources": [
+		{
+			"platform": "ios",
+			"build": "h2-native-2026-12-01-15-47-57"
+		},
+		{
+			"platform": "android",
+			"build": "h2-android-jsc"
+		}
+	],
+	"notes": [
+		"iOS result is the app compact summary: nested maps such as commandsByOp are dropped to keep the device line under the system log limit.",
+		"The Android app bundles a transpiled replay file (599991 bytes) with the same workload as the 581028-byte bundle; every workload counter matches.",
+		"iOS results were read from the on-screen result view; App Automate does not carry the app own NSLog lines in the iOS device log."
+	],
+	"results": [
+		{
+			"key": "iphone17",
+			"device": "iPhone 17",
+			"platform": "ios",
+			"os": "iOS 26",
+			"app": "bs://f05f7d71d35736a2a2139a1d0d0c490d52e9cd0d",
+			"startedAt": "2026-12-01T15:47:59.042Z",
+			"sessionSeconds": 27,
+			"runtime": "javascriptcore-ios",
+			"commit": "3b832509241ed69b95572592c88c3c783a1760df",
+			"frames": 300,
+			"percentiles": {
+				"p95": 0.604,
+				"p50": 0.467
+			},
+			"unit": "ms",
+			"source": "screen",
+			"session": "https://app-automate.browserstack.com/builds/4cd7902490cf4d1a0bd797c12840a67085b5c7a2/sessions/4666532ba6eca80b6d77c52c2f57721268869b77",
+			"status": "ok",
+			"meta": null,
+			"raw": {
+				"skippedDrawsPerFrame": 0,
+				"frames": 300,
+				"objectsPerFrame": 6,
+				"maxMs": 1.987,
+				"repeats": 3,
+				"trianglesPerFrame": 7261,
+				"drawCallsPerFrame": 614,
+				"runtime": "javascriptcore-ios",
+				"workloadBytes": 225024,
+				"p95Ms": 0.604,
+				"samples": 900,
+				"dispatchesPerFrame": 4,
+				"pipelinesPerFrame": 0,
+				"perRepeat": [
+					{
+						"meanMs": 0.486,
+						"frames": 300,
+						"medianMs": 0.469,
+						"p95Ms": 0.597
+					},
+					{
+						"p95Ms": 0.655,
+						"medianMs": 0.472,
+						"meanMs": 0.502,
+						"frames": 300
+					},
+					{
+						"meanMs": 0.474,
+						"frames": 300,
+						"medianMs": 0.464,
+						"p95Ms": 0.5
+					}
+				],
+				"minMs": 0.42,
+				"version": "1",
+				"meanMs": 0.487,
+				"medianMs": 0.467,
+				"commandCount": 1425,
+				"workloadWords": 8090,
+				"instancesPerFrame": 606,
+				"warmup": 30,
+				"uploadBytesPerFrame": 171940
+			}
+		},
+		{
+			"key": "ipadpro13",
+			"device": "iPad Pro 13 2025",
+			"platform": "ios",
+			"os": "iOS 26",
+			"app": "bs://f05f7d71d35736a2a2139a1d0d0c490d52e9cd0d",
+			"startedAt": "2026-12-01T15:48:26.421Z",
+			"sessionSeconds": 26,
+			"runtime": "javascriptcore-ios",
+			"commit": "3b832509241ed69b95572592c88c3c783a1760df",
+			"frames": 300,
+			"percentiles": {
+				"p50": 0.458,
+				"p95": 0.6
+			},
+			"unit": "ms",
+			"source": "screen",
+			"session": "https://app-automate.browserstack.com/builds/4cd7902490cf4d1a0bd797c12840a67085b5c7a2/sessions/97559fdcb778ede02ad5d62f858e715482c672bd",
+			"status": "ok",
+			"meta": null,
+			"raw": {
+				"warmup": 30,
+				"samples": 900,
+				"instancesPerFrame": 606,
+				"workloadWords": 8090,
+				"dispatchesPerFrame": 4,
+				"maxMs": 1.24,
+				"medianMs": 0.458,
+				"pipelinesPerFrame": 0,
+				"repeats": 3,
+				"runtime": "javascriptcore-ios",
+				"skippedDrawsPerFrame": 0,
+				"objectsPerFrame": 6,
+				"p95Ms": 0.6,
+				"meanMs": 0.482,
+				"uploadBytesPerFrame": 171940,
+				"workloadBytes": 225024,
+				"trianglesPerFrame": 7261,
+				"frames": 300,
+				"perRepeat": [
+					{
+						"p95Ms": 0.735,
+						"medianMs": 0.485,
+						"meanMs": 0.513,
+						"frames": 300
+					},
+					{
+						"meanMs": 0.48,
+						"frames": 300,
+						"medianMs": 0.463,
+						"p95Ms": 0.569
+					},
+					{
+						"p95Ms": 0.483,
+						"medianMs": 0.448,
+						"meanMs": 0.453,
+						"frames": 300
+					}
+				],
+				"version": "1",
+				"minMs": 0.418,
+				"commandCount": 1425,
+				"drawCallsPerFrame": 614
+			}
+		},
+		{
+			"key": "galaxys24",
+			"device": "Samsung Galaxy S24",
+			"platform": "android",
+			"os": "Android 16.0",
+			"app": "bs://7b7f2b7559e51086fc37be76006fe9bddc6adac7",
+			"startedAt": "2026-12-01T15:47:30.371Z",
+			"sessionSeconds": 45,
+			"runtime": "android-jsc-nojit",
+			"commit": "3b832509241ed69b95572592c88c3c783a1760df",
+			"frames": 300,
+			"percentiles": {
+				"p50": 1.176,
+				"p95": 1.596
+			},
+			"unit": "ms",
+			"source": "device-log",
+			"session": "https://app-automate.browserstack.com/builds/b902ba0d058a02dcf57d73cacacb684688ee54e8/sessions/834973505a10d038dc88d2fe24a92885cf70d3f9",
+			"status": "ok",
+			"meta": {
+				"engine": "JavaScriptCore r250231 (org.webkit:android-jsc)",
+				"jit": false,
+				"manufacturer": "samsung",
+				"model": "SM-S921B",
+				"device": "e1s",
+				"androidRelease": "16",
+				"sdk": 36,
+				"abi": "arm64-v8a",
+				"heapMaxBytes": 268435456
+			},
+			"raw": {
+				"runtime": "android-jsc-nojit",
+				"version": "1",
+				"frames": 300,
+				"warmup": 30,
+				"repeats": 3,
+				"samples": 900,
+				"medianMs": 1.176,
+				"p95Ms": 1.596,
+				"meanMs": 1.202,
+				"minMs": 0.963,
+				"maxMs": 4.225,
+				"perRepeat": [
+					{
+						"medianMs": 1.065,
+						"p95Ms": 1.699,
+						"meanMs": 1.176,
+						"minMs": 0.963,
+						"maxMs": 3.492,
+						"frames": 300
+					},
+					{
+						"medianMs": 1.2,
+						"p95Ms": 1.252,
+						"meanMs": 1.21,
+						"minMs": 1.131,
+						"maxMs": 2.809,
+						"frames": 300
+					},
+					{
+						"medianMs": 1.2,
+						"p95Ms": 1.255,
+						"meanMs": 1.219,
+						"minMs": 1.111,
+						"maxMs": 4.225,
+						"frames": 300
+					}
+				],
+				"commandCount": 1425,
+				"commandsByOp": {
+					"WRITE_BUFFER": 13,
+					"WRITE_TEXTURE": 2,
+					"CREATE_BIND_GROUP": 6,
+					"BEGIN_COMPUTE_PASS": 2,
+					"SET_COMPUTE_PIPELINE": 2,
+					"SET_BIND_GROUP": 162,
+					"DISPATCH": 4,
+					"END_COMPUTE_PASS": 2,
+					"BEGIN_RENDER_PASS": 5,
+					"SET_PIPELINE": 5,
+					"SET_VERTEX_BUFFER": 602,
+					"SET_INDEX_BUFFER": 4,
+					"SET_VIEWPORT": 2,
+					"SET_SCISSOR": 2,
+					"DRAW_INDEXED": 590,
+					"END_RENDER_PASS": 5,
+					"DRAW_INDEXED_INDIRECT": 8,
+					"EXECUTE_BUNDLES": 1,
+					"DRAW": 1,
+					"COPY_BUFFER_TO_BUFFER": 2,
+					"COPY_TEXTURE_TO_BUFFER": 1,
+					"CLEAR_BUFFER": 1,
+					"READ_BUFFER": 2,
+					"SUBMIT": 1
+				},
+				"drawCallsPerFrame": 614,
+				"dispatchesPerFrame": 4,
+				"trianglesPerFrame": 7261,
+				"instancesPerFrame": 606,
+				"skippedDrawsPerFrame": 0,
+				"pipelinesPerFrame": 0,
+				"uploadBytesPerFrame": 171940,
+				"objectsPerFrame": 6,
+				"gpuCallsPerFrame": {
+					"createBuffer": 0,
+					"createTexture": 0,
+					"createSampler": 0,
+					"createBindGroup": 6,
+					"createRenderPipeline": 0,
+					"createComputePipeline": 0,
+					"writeBuffer": 12.997,
+					"writeTexture": 2,
+					"beginRenderPass": 5,
+					"beginComputePass": 2,
+					"setPipeline": 9,
+					"setBindGroup": 164,
+					"setVertexBuffer": 604,
+					"setIndexBuffer": 6,
+					"draw": 1,
+					"drawIndexed": 605,
+					"drawIndexedIndirect": 8,
+					"dispatch": 4,
+					"executeBundles": 0,
+					"setViewport": 2,
+					"setScissor": 2,
+					"copyBufferToBuffer": 10.003,
+					"copyTextureToBuffer": 1,
+					"clearBuffer": 1,
+					"endRenderPass": 5,
+					"endComputePass": 2,
+					"submit": 1
+				},
+				"workloadBytes": 225024,
+				"workloadWords": 8090
+			}
+		},
+		{
+			"key": "pixel9",
+			"device": "Google Pixel 9",
+			"platform": "android",
+			"os": "Android 17.0",
+			"app": "bs://7b7f2b7559e51086fc37be76006fe9bddc6adac7",
+			"startedAt": "2026-12-01T15:47:30.372Z",
+			"sessionSeconds": 46,
+			"runtime": "android-jsc-nojit",
+			"commit": "3b832509241ed69b95572592c88c3c783a1760df",
+			"frames": 300,
+			"percentiles": {
+				"p50": 1.394,
+				"p95": 1.792
+			},
+			"unit": "ms",
+			"source": "device-log",
+			"session": "https://app-automate.browserstack.com/builds/b902ba0d058a02dcf57d73cacacb684688ee54e8/sessions/cf65b590f7b573db45829026350b617509f247e2",
+			"status": "ok",
+			"meta": {
+				"engine": "JavaScriptCore r250231 (org.webkit:android-jsc)",
+				"jit": false,
+				"manufacturer": "Google",
+				"model": "Pixel 9",
+				"device": "tokay",
+				"androidRelease": "17",
+				"sdk": 37,
+				"abi": "arm64-v8a",
+				"heapMaxBytes": 268435456
+			},
+			"raw": {
+				"runtime": "android-jsc-nojit",
+				"version": "1",
+				"frames": 300,
+				"warmup": 30,
+				"repeats": 3,
+				"samples": 900,
+				"medianMs": 1.394,
+				"p95Ms": 1.792,
+				"meanMs": 1.416,
+				"minMs": 1.023,
+				"maxMs": 6.842,
+				"perRepeat": [
+					{
+						"medianMs": 1.215,
+						"p95Ms": 1.954,
+						"meanMs": 1.386,
+						"minMs": 1.023,
+						"maxMs": 5.685,
+						"frames": 300
+					},
+					{
+						"medianMs": 1.395,
+						"p95Ms": 1.491,
+						"meanMs": 1.431,
+						"minMs": 1.236,
+						"maxMs": 6.842,
+						"frames": 300
+					},
+					{
+						"medianMs": 1.408,
+						"p95Ms": 1.451,
+						"meanMs": 1.432,
+						"minMs": 1.314,
+						"maxMs": 3.948,
+						"frames": 300
+					}
+				],
+				"commandCount": 1425,
+				"commandsByOp": {
+					"WRITE_BUFFER": 13,
+					"WRITE_TEXTURE": 2,
+					"CREATE_BIND_GROUP": 6,
+					"BEGIN_COMPUTE_PASS": 2,
+					"SET_COMPUTE_PIPELINE": 2,
+					"SET_BIND_GROUP": 162,
+					"DISPATCH": 4,
+					"END_COMPUTE_PASS": 2,
+					"BEGIN_RENDER_PASS": 5,
+					"SET_PIPELINE": 5,
+					"SET_VERTEX_BUFFER": 602,
+					"SET_INDEX_BUFFER": 4,
+					"SET_VIEWPORT": 2,
+					"SET_SCISSOR": 2,
+					"DRAW_INDEXED": 590,
+					"END_RENDER_PASS": 5,
+					"DRAW_INDEXED_INDIRECT": 8,
+					"EXECUTE_BUNDLES": 1,
+					"DRAW": 1,
+					"COPY_BUFFER_TO_BUFFER": 2,
+					"COPY_TEXTURE_TO_BUFFER": 1,
+					"CLEAR_BUFFER": 1,
+					"READ_BUFFER": 2,
+					"SUBMIT": 1
+				},
+				"drawCallsPerFrame": 614,
+				"dispatchesPerFrame": 4,
+				"trianglesPerFrame": 7261,
+				"instancesPerFrame": 606,
+				"skippedDrawsPerFrame": 0,
+				"pipelinesPerFrame": 0,
+				"uploadBytesPerFrame": 171940,
+				"objectsPerFrame": 6,
+				"gpuCallsPerFrame": {
+					"createBuffer": 0,
+					"createTexture": 0,
+					"createSampler": 0,
+					"createBindGroup": 6,
+					"createRenderPipeline": 0,
+					"createComputePipeline": 0,
+					"writeBuffer": 12.997,
+					"writeTexture": 2,
+					"beginRenderPass": 5,
+					"beginComputePass": 2,
+					"setPipeline": 9,
+					"setBindGroup": 164,
+					"setVertexBuffer": 604,
+					"setIndexBuffer": 6,
+					"draw": 1,
+					"drawIndexed": 605,
+					"drawIndexedIndirect": 8,
+					"dispatch": 4,
+					"executeBundles": 0,
+					"setViewport": 2,
+					"setScissor": 2,
+					"copyBufferToBuffer": 10.003,
+					"copyTextureToBuffer": 1,
+					"clearBuffer": 1,
+					"endRenderPass": 5,
+					"endComputePass": 2,
+					"submit": 1
+				},
+				"workloadBytes": 225024,
+				"workloadWords": 8090
+			}
+		}
+	]
+}
