@@ -32,7 +32,7 @@ The caveat is the one the README gives. The pipeline objects and shader modules 
 
 `harness.ts:173-341` defines the mock. Every pass method increments one counter. `createBindGroup` returns `{}` and ignores its entries (`:293`). `createRenderPipeline` and `createComputePipeline` return one shared object (`:306-321`). The queue's `writeBuffer` increments a counter and copies nothing (`:329`). The mock does no validation. The replay README says so, and the current top README says it counts calls and does no GPU work.
 
-The per-frame call total from the result is 1,453. About 1,412 are pass calls that take numbers or nothing: setPipeline 9, setBindGroup 164, setVertexBuffer 604, setIndexBuffer 6, setViewport 2, setScissor 2, draw 1, drawIndexed 605, drawIndexedIndirect 8, dispatch 4, endRenderPass 5, endComputePass 2. About 41 take a descriptor or an array: createBindGroup 6, writeBuffer 13, writeTexture 2, beginRenderPass 5, beginComputePass 2, copyBufferToBuffer 10, copyTextureToBuffer 1, clearBuffer 1, submit 1.
+The per-frame call total from the new result is 1,455. About 1,412 are pass calls that take numbers or nothing: setPipeline 9, setBindGroup 164, setVertexBuffer 604, setIndexBuffer 6, setViewport 2, setScissor 2, draw 1, drawIndexed 605, drawIndexedIndirect 8, dispatch 4, endRenderPass 5, endComputePass 2. About 41 take a descriptor or an array: createBindGroup 6, writeBuffer 13, writeTexture 2, beginRenderPass 5, beginComputePass 2, copyBufferToBuffer 10, copyTextureToBuffer 1, clearBuffer 1, submit 1. The last two are createCommandEncoder and finish.
 
 The real binding must cross the JS-to-native boundary for each call and consume each argument. The benchmark adds none of that. It also does not copy the 171,940 upload bytes on the direct route; the staging route copies them only on the frames that choose it. It does not wait for the two readback maps per frame; their promises do not run during the synchronous frame loop.
 
@@ -212,7 +212,7 @@ The sink values are deterministic. The iOS sink is `534,356,778,750` on both iPh
 
 The 1,455 count is the old 1,453 plus `createCommandEncoder` and `finish`. Both modes' `gpuCallsPerFrame` maps sum to 1,455, and the native map's `nativeCalls` is 1,455. The Android `nativeCallTotal` 1,440,834 is 384 setup calls plus 990 frames (three repeats of 30 warm-up and 300 measured) times 1,455. The hook cannot be optimised away: the callback is native, its return feeds the sink, the sink is non-zero, and the per-method map matches the total. The hook fires once per hooked mock method.
 
-The accepted flags are justified for the checks the runner makes: both modes present, 300 frames, JS `native: false` with zero calls and zero sink, native `native: true` with 1,455 calls and a positive sink, 1,425 commands, 614 draws and zero skipped draws, and the `gpuCallsPerFrame` sum of 1,455 when the full map is present. The hardened iOS rows are accepted: iPhone 0.498 to 1.001 and iPad 0.451 to 0.950, both with sink `534,356,778,750`, 1,455 calls, 1,425 commands, 614 draws and zero skipped. The iOS record now pins the hardened app `0cc54324...` (84,926 bytes); the earlier `6a05352f...` sessions are replaced. The Android local APK matches the uploaded `72f34bcb...`. The top-level and iOS rows carry the binding commit `1ca31215...`; the Android rows keep `23d82e92...` because they were not rerun. The accepted flags still do not verify the app hash or the embedded bundle; that check is manual.
+The accepted flags are justified for the checks the runner makes: both modes present, 300 frames, JS `native: false` with zero calls and zero sink, native `native: true` with 1,455 calls and a positive sink, 1,425 commands, 614 draws and zero skipped draws, and the `gpuCallsPerFrame` sum of 1,455 when the full map is present. The hardened iOS rows are accepted, both from the screen: iPhone 0.498 to 1.001 and iPad 0.451 to 0.950, both with sink `534,356,778,750`, 1,455 calls, 1,425 commands, 614 draws and zero skipped. The iOS record now pins the hardened app `0cc54324...` (84,926 bytes); the earlier `6a05352f...` sessions are replaced. The Android local APK matches the uploaded `72f34bcb...`. The top-level and iOS rows carry the binding commit `1ca31215...`; the Android rows keep `23d82e92...` because they were not rerun. The accepted flags still do not verify the app hash or the embedded bundle; that check is manual.
 
 What the delta bounds:
 
@@ -264,7 +264,7 @@ Severity of the binding findings:
 3. Integrated frame. Measure update, recording, replay, binding and submit in one loop on device, with a real GPU. Report p50, p95, CPU and GPU, and separate the first frame with pipeline and shader creation from the steady state.
 4. Android JIT on phones. Use the exact-bundle r294992 build. Add a JIT-by-default APK or a runner intent extra, verify the mode independently, and run each mode at least twice.
 5. Captured workload. Replace the synthesized list with a captured Creek frame, or record the Creek draw count, command mix and source in the repository. Fix the indirect buffer's argument words and report the full triangle and instance counts.
-6. Full iOS result. Save the full JSON, including `gpuCallsPerFrame` and `commandsByOp`, through a file or the XCUITest instrumentation log instead of only the screen summary.
+6. Full iOS result. The binding record's `raw` is the full JSON. Add a file or XCUITest log copy so the result does not depend on parsing the screen.
 
 ## Defects in the harness and the apps
 
@@ -304,7 +304,7 @@ Apps and docs:
 - `android/README.md:165` says the mock device "validates and counts" GPU calls. It counts only, as the replay README and the current top README say.
 - `notes/h2-replay.md` is stale; it still says the on-device measurements are not done. `notes/h2-runner.md` is current.
 - `ios/README.md` points to `artifacts/results-device-matrix-2026-12-01.json`. That file holds the older r250231 Android records, not the primary matrix. Point it to `runner/results.json` or regenerate it.
-- The iOS app saves only the compact summary. Save the full JSON.
+- The iOS app logs only the compact summary. The binding run captured the full JSON from the screen, but a file or test-log copy would be more robust.
 - The iOS artifact session time predates the recorded upload time. The runner notes explain it as the reused iPhone run; state that in the record.
 
 ## Reproduction
