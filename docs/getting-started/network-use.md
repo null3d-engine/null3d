@@ -114,5 +114,6 @@ A request to another origin would fail, and the browser console would name the a
 
 - [Hosting and cross-origin isolation](hosting.md): the headers, CORS and CSP.
 - [The CDN build](cdn.md): a page with no bundler.
-- [The asset pipeline](../guides/assets-pipeline.md): the files and the shader list that a build writes.
+- [The asset pipeline](../guides/assets-pipeline.md): the files that the asset tool writes.
+- [Ship only the shaders you draw with](../guides/shader-builds.md): the shader list that a build writes.
 - [Page API: start data](../api/page.md#start-data): what the page reports to the engine.

@@ -83,4 +83,4 @@ Options rejected:
 - The plugin's `hot.ts` writes the client module that sends the words, and `UnlistedWords` in `shader-list.ts` compares them with the list on the dev server.
 - `packages/cli/src/shader-record.js` holds the recorder, `shaders.js` the command, and `tools/shader-permutations.ts` keeps the demos' pages.
 - `bun run test:packages` records the fresh project's words, builds with them, checks the copies and starts the page on both GPU paths. It also builds with a list that holds only the word without any bit, and checks that the page names a word of the recording.
-- The guides `guides/assets-pipeline`, `guides/deterministic-simulation`, `getting-started/network-use`, `getting-started/install` and `cli/null3d`, both READMEs and the develop skill describe the option and the command.
+- The guides `guides/shader-builds`, `guides/deterministic-simulation`, `getting-started/network-use`, `getting-started/install` and `cli/null3d`, both READMEs and the develop skill describe the option and the command.
