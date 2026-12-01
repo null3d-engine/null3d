@@ -1,34 +1,27 @@
 // Turns a batch's culling off and on in turn, in every frame of play, and records what each drawn
 // frame shows. The batch's rows sit behind the camera, and a vertex offset draws them in front of
-// it, so a frame shows the rows exactly while culling leaves them in: an even frame, which turns
-// culling off before it draws, draws them, and an odd frame leaves them out.
+// it, so a frame shows the rows exactly while culling leaves them in. Each frame also gives the
+// background a color of its own, green while culling is off and blue while it is on, and that color
+// travels in the same frame's list as the culling: a capture names its frame's culling by its own
+// picture, so the frame number a capture reports cannot misclassify it.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 
-/** The share of the frame's pixels that show the batch's red surface. */
-function redShare(pixels: Uint8Array): number {
+/** The shares of a frame's pixels that are the marker's green, its blue, and the batch's red. */
+function figures(pixels: Uint8Array) {
+	let green = 0;
+	let blue = 0;
 	let red = 0;
 	for (let i = 0; i < pixels.length; i += 4) {
-		if ((pixels[i] ?? 0) > 128 && (pixels[i + 1] ?? 0) < 100 && (pixels[i + 2] ?? 0) < 100) red++;
+		const r = pixels[i] ?? 0;
+		const g = pixels[i + 1] ?? 0;
+		const b = pixels[i + 2] ?? 0;
+		if (g > 128 && g > r + 64 && g > b + 64) green++;
+		else if (b > 128 && b > r + 64 && b > g + 64) blue++;
+		if (r > 128 && g < 100 && b < 100) red++;
 	}
-	return red / (pixels.length / 4);
-}
-
-/** The brightest red channel, the share of lit pixels and the middle pixel, for a diagnosis. */
-function figures(pixels: Uint8Array) {
-	let maxRed = 0;
-	let lit = 0;
-	for (let i = 0; i < pixels.length; i += 4) {
-		maxRed = Math.max(maxRed, pixels[i] ?? 0);
-		if ((pixels[i] ?? 0) + (pixels[i + 1] ?? 0) + (pixels[i + 2] ?? 0) > 24) lit++;
-	}
-	const middle = pixels.length / 2;
-	return {
-		red: redShare(pixels),
-		maxRed,
-		lit: lit / (pixels.length / 4),
-		middle: [...pixels.slice(middle, middle + 4)],
-	};
+	const total = pixels.length / 4;
+	return { green: green / total, blue: blue / total, red: red / total };
 }
 
 run('batch-uncull', async () => {
@@ -44,37 +37,28 @@ run('batch-uncull', async () => {
 	await engine.firstFrame;
 	// Before the sketch changes culling, the rows lie behind the camera and draw nothing.
 	const before = figures((await engine.captureFrame()).pixels);
-	const started = new Promise<number>((resolve) => {
-		const off = engine.onSketchMessage((name, data) => {
+	const started = new Promise<void>((resolve) => {
+		const off = engine.onSketchMessage((name) => {
 			if (name !== 'started') return;
 			off();
-			resolve((data as { frame: number }).frame);
+			resolve();
 		});
 	});
 	engine.postToSketch('start');
-	const start = await started;
-	// Each drawn frame after the start reads the culling call that the frame before it made.
-	const frames = new Map<number, ReturnType<typeof figures>>();
-	const deadline = performance.now() + 8000;
-	while (performance.now() < deadline) {
-		const capture = await engine.captureFrame();
-		if (capture.frame > start) frames.set(capture.frame, figures(capture.pixels));
-		const after = [...frames.keys()];
-		const odd = after.filter((frame) => frame % 2 === 1).length;
-		const even = after.filter((frame) => frame % 2 === 0).length;
-		if (odd >= 3 && even >= 3) break;
+	await started;
+	// Each capture is a drawn frame, marked by its own background. A capture that replays a frame
+	// before the sketch began holds no marker and is left out.
+	const frames: ReturnType<typeof figures>[] = [];
+	const marked = (share: number) => share > 0.5;
+	const enough = () =>
+		frames.filter((frame) => marked(frame.green)).length >= 3 &&
+		frames.filter((frame) => marked(frame.blue)).length >= 3;
+	const deadline = performance.now() + 15_000;
+	while (performance.now() < deadline && !enough()) {
+		const frame = figures((await engine.captureFrame()).pixels);
+		if (marked(frame.green) || marked(frame.blue)) frames.push(frame);
 	}
 	const capabilities = engine.capabilities;
 	await engine.destroy();
-	return {
-		capabilities,
-		before: before.red,
-		beforeLit: before.lit,
-		frames: [...frames].map(([frame, figures]) => ({
-			frame,
-			red: figures.red,
-			lit: figures.lit,
-		})),
-		failures,
-	};
+	return { capabilities, before, frames, failures };
 });
