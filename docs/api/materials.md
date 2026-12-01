@@ -851,7 +851,7 @@ A surface function can read the depth of the opaque scene behind it. This gives 
 
 ```ts
 const sheet = materials.shader({
-    wgsl: water,
+    wgsl: water, // the surface function from the Surface functions page
     sceneInputs: ['sceneDepth'],
     alphaMode: 'blend',
     depthWrite: false,
