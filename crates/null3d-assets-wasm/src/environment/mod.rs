@@ -101,6 +101,15 @@ pub fn build(source: &Source, settings: &Settings) -> Result<Vec<u8>, String> {
     Ok(encode(base, settings))
 }
 
+/// The width and height of the image in a Radiance or OpenEXR file, read as the environment
+/// command reads the file. The fuzz harness feeds the two readers through it.
+///
+/// # Errors
+/// When the file is neither, or its reader refuses it.
+pub fn source_size(bytes: &[u8]) -> Result<(usize, usize), String> {
+    read(bytes).map(|image| (image.width, image.height))
+}
+
 /// The image in a Radiance or OpenEXR file.
 fn read(bytes: &[u8]) -> Result<Equirect, String> {
     if hdr::is_radiance(bytes) {

@@ -62,7 +62,8 @@
 			"!examples/showcase/island/layout.json",
 			"!examples/showcase/island/layout-base.json",
 			"!packages/engine/vendor",
-			"!packages/cli/vendor"
+			"!packages/cli/vendor",
+			"!tests/fixtures/fuzz"
 		]
 	},
 	"vcs": {

@@ -383,7 +383,7 @@ interface ExrHeader {
 
 /**
  * Reads the R, G and B channels of a single-part scanline OpenEXR file, as three.js's
- * `EXRLoader` does. It reads every compression but DWAA and DWAB, as the asset tool does.
+ * `EXRLoader` does. It reads every compression but DWAA and DWAB.
  */
 async function readOpenExr(file: Uint8Array, maxSide: number): Promise<PanoramaFile> {
 	const view = new DataView(file.buffer, file.byteOffset, file.byteLength);

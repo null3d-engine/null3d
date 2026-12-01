@@ -16,7 +16,7 @@ import { main } from '../cli.js';
 import { convertModel, parseConvertArgs } from './convert.js';
 import { phongRoughness, readUfbx, sampleLinear, UFBX_WASM } from './fbx.js';
 import { srgbToLinear } from './images.js';
-import { plyDocument, readPlyHeader } from './ply.js';
+import { plyDocument, readPlyData, readPlyHeader } from './ply.js';
 import { readStl, weldSolid } from './stl.js';
 
 setDefaultTimeout(scaledBudget(30_000));
@@ -348,6 +348,35 @@ describe('assets convert of PLY files', () => {
 				'bad',
 			),
 		).toThrow('past its 1 vertices');
+	});
+
+	it('refuses the broken headers and counts that the fuzz harness found, with a reason', () => {
+		const head = (lines: string) =>
+			`ply\nformat binary_little_endian 1.0\nelement vertex 1\nproperty float x\n${lines}end_header\n`;
+		const file = (text: string, body = new Uint8Array(4)) => {
+			const bytes = new TextEncoder().encode(text);
+			const out = new Uint8Array(bytes.length + body.length);
+			out.set(bytes);
+			out.set(body, bytes.length);
+			return out;
+		};
+		// A second element of one name took the first one's values, which then had no column.
+		expect(() =>
+			readPlyData(file(head('element vertex 1\nproperty float y\n'), new Uint8Array(8))),
+		).toThrow('names the element vertex twice');
+		// An element of a vast count and no properties read nothing for each item, without end.
+		expect(() => readPlyData(file(head('element face 99999999999\n')))).toThrow(
+			'has 99999999999 items and no properties',
+		);
+		// A list's count past an array's length.
+		const ascii =
+			'ply\nformat ascii 1.0\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n99999999999 0 1 2\n';
+		expect(() => readPlyData(file(ascii, new Uint8Array(0)))).toThrow(
+			'the PLY file ends before its last element',
+		);
+		expect(() => readPlyData(file(ascii.replace('99999999999', '1.5'), new Uint8Array(0)))).toThrow(
+			'has the count 1.5',
+		);
 	});
 });
 

@@ -5,6 +5,7 @@
 import { convertIndexedToRgb } from 'fast-png';
 import jpeg from 'jpeg-js';
 import { decodePngFile } from '../png.js';
+import { imageAllowance } from './image-allowance.js';
 
 /**
  * RGBA8 pixels, rows tightly packed, top row first.
@@ -78,6 +79,98 @@ export function linearToSrgb(linear) {
  */
 export const srgbToLinear = (srgb) => /** @type {number} */ (SRGB_TO_LINEAR[srgb]);
 
+/** The JPEG markers of a frame header (SOF0 to SOF15, less DHT, JPG and DAC), which give the size. */
+const JPEG_FRAMES = new Set([
+	0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf,
+]);
+
+/**
+ * The most pixels that a JPEG file of a byte may hold. A JPEG's blocks code each group of pixels in
+ * at least a few bits: 4:4:4 color takes at least 28 pixels a byte, and 4:2:0 more. The reader's
+ * limit leaves many times that room, so a small file cannot ask for a vast image's arrays.
+ */
+const JPEG_MOST_PIXELS_PER_BYTE = 256;
+
+/**
+ * Throws for a JPEG file whose frame header is missing, or whose frames claim more pixels than its
+ * bytes can hold. The decoder makes its arrays from a frame header alone, so a small file that
+ * names a vast image, or one whose header hides the size from this check, would otherwise allocate
+ * hundreds of megabytes.
+ *
+ * A file may hold more than one frame header, and the decoder allocates for each as it meets it,
+ * before it refuses the file. So every header is checked. The walk follows the decoder: a frame
+ * header's own length field is not trusted, because the decoder reads its fields directly, and the
+ * scan data between one marker and the next is walked byte by byte.
+ *
+ * @param {Uint8Array} bytes
+ */
+function checkJpegPixels(bytes) {
+	const damaged =
+		'the JPEG file is damaged or too large (its frame header could not be read); save or download it again';
+	if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) throw new Error(damaged);
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	let frames = 0;
+	let scanning = false;
+	for (let at = 2; at + 2 <= bytes.length; ) {
+		if (scanning) {
+			// The entropy-coded data runs to the next marker. A 0xFF followed by 0x00 is a literal
+			// byte, one followed by 0xFF is fill, and one followed by a restart marker is scan data.
+			if (bytes[at] !== 0xff) {
+				at++;
+				continue;
+			}
+			const next = /** @type {number} */ (bytes[at + 1]);
+			if (next === 0xff) {
+				at++;
+				continue;
+			}
+			if (next === 0x00 || (next >= 0xd0 && next <= 0xd7)) {
+				at += 2;
+				continue;
+			}
+			scanning = false;
+		}
+		if (bytes[at] !== 0xff) break;
+		const kind = /** @type {number} */ (bytes[at + 1]);
+		if (kind === 0xff) {
+			at++;
+			continue;
+		}
+		// Markers without a segment: the temporary marker, a literal byte, the start and end of the
+		// image, and the restart markers.
+		if (
+			kind === 0x01 ||
+			kind === 0x00 ||
+			kind === 0xd8 ||
+			kind === 0xd9 ||
+			(kind >= 0xd0 && kind <= 0xd7)
+		) {
+			if (kind === 0xd9) break;
+			at += 2;
+			continue;
+		}
+		if (at + 4 > bytes.length) throw new Error(damaged);
+		const length = view.getUint16(at + 2);
+		if (length < 2) break;
+		if (JPEG_FRAMES.has(kind)) {
+			// The decoder reads the frame's fields directly and ignores the length field.
+			if (at + 10 > bytes.length) throw new Error(damaged);
+			frames++;
+			const width = view.getUint16(at + 7);
+			const height = view.getUint16(at + 5);
+			if (width * height > JPEG_MOST_PIXELS_PER_BYTE * bytes.length)
+				throw new Error(
+					`the JPEG file gives ${width} x ${height} pixels, more than its ${bytes.length} bytes can hold; save or download it again`,
+				);
+			at += 10 + 3 * /** @type {number} */ (bytes[at + 9]);
+			continue;
+		}
+		at += 2 + length;
+		if (kind === 0xda) scanning = true;
+	}
+	if (frames === 0) throw new Error(damaged);
+}
+
 /**
  * The image in a PNG or JPEG file, as 8-bit RGBA pixels. A PNG of 16 bits per channel keeps the
  * high byte of each value. Throws for any other kind of file.
@@ -88,11 +181,23 @@ export const srgbToLinear = (srgb) => /** @type {number} */ (SRGB_TO_LINEAR[srgb
  */
 export function decodeImage(bytes, mimeType) {
 	if (mimeType === 'image/jpeg') {
-		const { width, height, data } = jpeg.decode(bytes, {
-			useTArray: true,
-			formatAsRGBA: true,
-			maxMemoryUsageInMB: 1024,
-		});
+		checkJpegPixels(bytes);
+		let decoded;
+		try {
+			decoded = jpeg.decode(bytes, {
+				useTArray: true,
+				formatAsRGBA: true,
+				// The decoder checks each frame header against these before it allocates, so a frame
+				// hidden behind a segment whose length it reads otherwise still meets the bound.
+				maxMemoryUsageInMB: imageAllowance(bytes.length) / (1024 * 1024),
+				maxResolutionInMP: (JPEG_MOST_PIXELS_PER_BYTE * bytes.length) / 1e6,
+			});
+		} catch (error) {
+			throw new Error(
+				`the JPEG file is damaged or too large (${error instanceof Error ? error.message : String(error)}); save or download it again`,
+			);
+		}
+		const { width, height, data } = decoded;
 		return { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
 	}
 	if (mimeType === 'image/png') return pngPixels(decodePngFile(bytes));

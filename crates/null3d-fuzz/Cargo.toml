@@ -1,0 +1,18 @@
+[package]
+name = "null3d-fuzz"
+description = "The fuzz harness of the Rust readers of user-supplied bytes, which its tests run."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# The readers that the tests feed.
+[dev-dependencies]
+null3d-assets-wasm = { path = "../null3d-assets-wasm" }
+null3d-core = { path = "../null3d-core" }
+null3d-gpu = { path = "../null3d-gpu" }
+null3d-render = { path = "../null3d-render" }
+
+[lints]
+workspace = true

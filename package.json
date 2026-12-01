@@ -37,6 +37,7 @@
 		"typecheck": "bun tools/typecheck.ts --shaders",
 		"test": "bun tools/shaders.ts && bun tests/unit.ts",
 		"test:heavy": "bun tools/shaders.ts && bun tests/heavy-checks.ts",
+		"fuzz": "bun --conditions=null3d-source tests/fuzz.ts",
 		"prepare": "bun tools/hooks/install-hooks.ts && bun tools/generate.ts",
 		"build:test-pages": "bun tools/build-test-pages.ts",
 		"test:browser": "bun run --cwd tests test",

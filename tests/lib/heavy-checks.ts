@@ -66,9 +66,6 @@ export const HEAVY_CHECKS: readonly HeavyCheck[] = [
 	{ file: 'packages/engine/src/debug/release-runner.test.ts', ceilingMiB: 4096 },
 	{ file: 'packages/engine/src/debug/release-draw-release.test.ts', ceilingMiB: 12288 },
 	{ file: 'packages/engine/src/debug/release-draw-development.test.ts', ceilingMiB: 12288 },
-	// Changed texture files through the WebAssembly transcoder: its heap grows on the hostile ones
-	// and does not shrink, so the checks hold every growth they have made.
-	{ file: 'packages/engine/src/scene/malformed-files.test.ts', ceilingMiB: 2560 },
 	// A compressed block of index lists past one array's limit, decoded and read list by list: the
 	// block and each list's copy, 540 MiB of arrays. 625 MiB measured on a Mac, and the ceiling
 	// leaves room for a busier machine.

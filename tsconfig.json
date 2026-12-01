@@ -30,6 +30,9 @@
 		"vite.config.ts"
 	],
 	"exclude": [
+		// The fuzz harness reads the engine's modules, so it checks in a project of its own.
+		"tests/fuzz.ts",
+		"tests/lib/fuzz/**",
 		"packages/engine/**",
 		"packages/controls/**",
 		"packages/geometry/**",

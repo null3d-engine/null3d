@@ -117,7 +117,14 @@ const TIME_SPLIT_JOBS = ['browser', 'browser-heavy'];
 const SHARD_CHECK = 'browser-shards';
 
 /** The jobs that start the heavy work, which a documentation-only pull request skips (D-413). */
-const DOCS_SKIP_ROOTS = ['rust-lint', 'passes', 'shader-entries', 'browser-caches', 'size-base'];
+const DOCS_SKIP_ROOTS = [
+	'rust-lint',
+	'passes',
+	'shader-entries',
+	'browser-caches',
+	'size-base',
+	'fuzz',
+];
 
 /** The archive action, which hands the build job's files and the load builds on (D-222). */
 const ARCHIVE = './.github/actions/archive';

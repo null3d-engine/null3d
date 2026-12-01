@@ -40,7 +40,7 @@ The sides of the file feed a second allocation, and the format does size that on
 | `bun test packages/engine/src/scene/malformed-files.test.ts`, peak | 1,694 MiB | 264 MiB |
 | The same check's transcodes of the five legitimate fixture files | 22 of 22 file and format pairs write the reference build's bytes | 22 of 22 |
 
-How the data was produced: `bun` scripts sent files to the transcoder's task through `serveTasks`, as the worker does. The 149-byte shape was built by a script of that measurement, from the header and the descriptor of `quarters-uastc.ktx2`. That file's own 1,407-byte shape, whose first level claims 256 MiB, is held by `ktx2.test.ts` and by `malformed-files.test.ts`. The check's figures are its own runs: without the index check on the revision the branch started from, and with it on the branch.
+How the data was produced: `bun` scripts sent files to the transcoder's task through `serveTasks`, as the worker does. The 149-byte shape was built by a script of that measurement, from the header and the descriptor of `quarters-uastc.ktx2`. That file's own 1,407-byte shape, whose first level claims 256 MiB, is held by `ktx2.test.ts`. The check's figures are its own runs: without the index check on the revision the branch started from, and with it on the branch.
 
 ### Can an ordinary page reach it?
 
@@ -86,7 +86,7 @@ Rejected:
 
 ## Consequences
 
-- `scene/ktx2-file.ts` holds `readKtx2Header`, `ktx2Target`, `ktx2TooLarge`, `transcodedBytes`, the target formats and the level index checks. `scene/ktx2.ts` keeps the task, the cache and the loads. `malformed-files.test.ts` and `ktx2.test.ts` read that module.
+- `scene/ktx2-file.ts` holds `readKtx2Header`, `ktx2Target`, `ktx2TooLarge`, `transcodedBytes`, the target formats and the level index checks. `scene/ktx2.ts` keeps the task, the cache and the loads. `ktx2.test.ts` and the fuzz harness's KTX2 target (`tests/lib/fuzz/targets.ts`) read that module.
 - `ktx2.test.ts` holds the reachability: a file whose level claims 256 MiB gives E1412 from `assets.loadTexture` and starts no worker, so a change that sends an unchecked file to the transcoder fails it.
 - The two KTX2 readers keep their own copies of the file identifier and of the header reading on purpose, and `ktx2-file.ts` says so where a tidy-up would start. The environment map reader serves the tool's cube maps, with their own limits and their own dialect, and one module that both import would leave the KTX2 feature's files and load with every page's start.
 - `TranscodeRequest` carries `maxSize`, the device's texture size, which the loader has already read the file against.

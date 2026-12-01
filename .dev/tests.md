@@ -1,6 +1,6 @@
 # Test memory
 
-The unit tests run in a few processes, one for each group of them, so what each test holds adds to its group's peak. This guide covers that cost, the rules that keep a test small, and the ceiling the unit script sets. [AGENTS.md](../AGENTS.md) lists the commands, and [Image tests](image-tests.md) covers the browser tests.
+The unit tests run in a few processes, one for each group of them, so what each test holds adds to its group's peak. This guide covers that cost, the rules that keep a test small, and the ceiling the unit script sets. It also covers the fuzz harness, which feeds broken files to every reader of a user's files. [AGENTS.md](../AGENTS.md) lists the commands, and [Image tests](image-tests.md) covers the browser tests.
 
 ## How the unit run works
 
@@ -11,7 +11,7 @@ The unit tests run in a few processes, one for each group of them, so what each 
 - Each group is a `bun test` of its own. One invocation holds everything it finds in one process, so a group's peak is what its files hold together. Two groups run at once, so the run's peak is those two together rather than one group's. The run lasts as long as its groups take, split across the two lanes. The ceiling applies to each group, so a full pair may reach twice it.
 - The generated shader set is the largest thing a test can hold: several gigabytes of JavaScript source on disk. Git does not keep it; the build writes it. A project takes it from the release asset or builds it; `NULL3D_ENGINE_SHADERS` names a folder to use instead, such as a checkout's `packages/engine/src/generated`. CI's package test sets it, and the fresh-project test passes that folder to each of its steps when the caller has not named one. Without the folder it would build the whole set with the single-threaded wasm compiler, which takes longer than any job on a runner.
 - A single file that imports the whole set makes the process large on its own. The same file that reads the set's text costs a fraction of that.
-- A generated set is not the only thing a test holds for good. The WebAssembly texture transcoder's heap grows when a check feeds it hostile files, and it does not shrink, so a check that does that holds every growth it has made. The malformed-file checks reach 1.7 GB of memory that way, from a handful of changed files, each of them a few kilobytes on disk.
+- A generated set is not the only thing a test holds for good. The WebAssembly texture transcoder's heap grows when a check feeds it hostile files, and it does not shrink, so a check that does that holds every growth it has made. Changed files of a few kilobytes each took a test that fed them to it to 1.7 GB of memory. So the fuzz harness feeds the transcoder in a process of its own, as [Fuzzing](#fuzzing) says.
 - The script leaves out the checks that hold gigabytes, and caps the run. `bun run test:heavy` runs those checks, each in a process of its own under a ceiling of its own (`tests/heavy-checks.ts`). Both read one list of them, `tests/lib/heavy-checks.ts`: a file the unit run left out and no runner named would run nowhere, and the two halves of the list must not drift apart. CI runs them in its `heavy-checks` job.
 - The files of a group run in the order that the filesystem hands them over. That order is stable on one machine, and it differs between machines. A test that installs a stand-in for a global, such as `Worker`, cannot rely on being the first to touch it. So the order can hide a fault on one machine and show it on another. A worker starter that keeps the constructor of its first start is such a fault. A test's stand-in installed later goes unused, and its probe talks to a real worker. The fault is in the starter, not in the test. A page that replaces its `Worker` breaks the same way, because the cache holds a constructor that the caller has put aside.
 
@@ -102,3 +102,90 @@ file's memory.
 - `/usr/bin/time -l bun test <file>` prints the peak memory of that one file in bytes.
 - Measure a group as well as its files: one invocation holds everything it finds, so its peak shows a cause that no single file shows. `bun test packages` peaked at 12.3 GB, which was two of its files at 7.8 GB and 5.6 GB that each build the engine, and no one file looked like the cause of the run.
 - A file whose peak is far above its work is usually importing a generated set, merging parts, or holding a decoded asset. All three have a cheaper shape.
+
+## Fuzzing
+
+`bun run fuzz` feeds changed copies of seed files to every reader that takes the bytes of a file that a user supplies. It fails when a reader crashes, traps, hangs or allocates past what its input allows, instead of refusing the file with an error of its own. Each reader is a target: the TypeScript ones in `tests/lib/fuzz/targets.ts`, and the Rust ones as the tests of the `null3d-fuzz` crate (`crates/null3d-fuzz/tests/targets.rs`).
+
+- A case changes a copy of one of its target's seeds one to four times. A change flips bits, sets bytes or writes values at the edges of the integer types. It can also add a little to a word, cut the file, or repeat, remove, fill or splice bytes. Text targets also change their numbers and lines. The glTF target also changes the values of a GLB file's JSON, and bytes of its binary chunk alone.
+- A case's changes come from a generator seeded by the run's seed, the target's name and the case's number. A run therefore makes the same inputs on any machine and in any order, and one case runs again alone. The report gives counts only, never times.
+- A case passes when the reader reads its input or refuses it with its own error. That is an error class of the reader's own, such as `GltfError`, or a plain `Error` for the readers that throw those, or an `Err` in Rust. A `TypeError`, a `RangeError`, a Rust panic, a trap in a WebAssembly module, a hang and an allocation past the allowance are faults.
+- The allowance is the engine's own for a model file (`modelAllowance` in `packages/engine/src/scene/file-limits.ts`). One array may take 64 MiB and 32 bytes for each byte of the input, up to 1 GiB. A case's arrays together may take 8 times that. The image targets, `tga` and `height-maps`, take the larger of that and the format's own expansion. That expansion is 4,096 bytes for each byte of the file, up to the same 1 GiB. Deflate reaches 1,032 to 1, and the deepest PNG turns each 2-byte sample into 4 bytes. A run-length TGA reaches 512, and a JPEG's blocks code at least 28 pixels a byte. So a real image of several megabytes decodes without tripping the harness. The reader's own bound still holds the header to what the file can hold.
+- On the TypeScript side, a guard wraps the constructors of `ArrayBuffer` and of every typed array (`tests/lib/fuzz/guard.ts`). An array past the allowance is never made. The fault names the reader's line that asked for it. Arrays that the runtime makes another way do not count against the allowance. Examples are a typed array's `slice`, `Buffer.alloc` and a plain array. The process's resident memory is checked in the case each time the counted arrays pass 64 MiB. It is checked again after the case, past 3 GiB. That stops a case that grows without end. The Rust side counts what the case's thread allocates. Once a case trips its allowance, every later allocation in it is refused. The line names the case or the seed file, so a reader that keeps allocating cannot take the machine's memory.
+- Each TypeScript target runs in a process of its own. It writes each case's number before it runs the case. A case that writes nothing for 20 seconds is a hang. The command stops the process, names the case, and goes on from the next case. A Rust case has 60 seconds, since tests build the engine's crates without optimization. A hung seed check is stopped and named by its file too.
+- Before its cases, each target reads every one of its seeds. A seed must read, unless its name starts with `refused-`: then it must be refused. The `refused-` seeds are inputs that break a reader without its bound, so every pass checks each bound again.
+
+| Pass | Cases for each target | Where it runs |
+| --- | --- | --- |
+| Bounded, `bun run fuzz` | 10,000, and fewer for the costly readers | Each pull request. CI's `fuzz` job runs the TypeScript targets with `--only typescript`. The `rust-tests` parts run the Rust targets among the workspace's tests, with the same seed and count |
+| Long, `bun run fuzz --long` | 1,000,000 | The Fuzz workflow (`.github/workflows/fuzz.yml`), once a day, with the run's number as its seed, so each run tries new cases. The Rust targets build with the `fuzz` profile, which optimizes and keeps a test build's overflow checks and unwinding |
+
+On this computer, at a load average of 5, the bounded pass took 2.3 s for the TypeScript targets. The Rust targets took 14 s, with their test build cached. The blocker request takes most of that. One of its cases samples the module's default grid, which takes a test build about a quarter of a second, so it runs 40 cases.
+
+### A fault, again
+
+- A fault's report names its target, its case, its seed file and its changes. It keeps the input of the first case of each cause in `target/fuzz-inputs/<target>/`. The long Fuzz workflow uploads that folder when either side fails. On a pull request the Rust targets run in the `rust-tests` parts, which upload nothing; their seed reproduces the case.
+- The `again` line of a fault names the run's seed as well as the target and the case, because the daily pass takes its seed from the run's number: the same case number under another seed makes another input. Add `--long` when the report came from the long pass. A Rust case that the allocator refused ends the process, so its run keeps the case's input first.
+- The fix of a fault keeps its input as a `refused-` seed of the target. It also adds a unit test beside the reader, which fails without the fix.
+
+### A new target
+
+- A TypeScript reader gets an entry in `tests/lib/fuzz/targets.ts`: its name, the call, the test of its own refusal, and its changes. A Rust reader gets a test in `crates/null3d-fuzz/tests/targets.rs`.
+- Its seeds go in `tests/fixtures/fuzz/<name>/`: small files that read, a few kilobytes each. A writer of the engine or the tools makes some of them, through `tests/lib/fuzz/seeds.ts` or the Rust target's own list. After a format changes, `bun run fuzz --write-seeds` writes those again, and the seed check says when one no longer reads.
+- The Rust tests read the seed folder, so CI's key of the Rust tests names it.
+
+### The readers it covers
+
+| Target | Reader | What it reads |
+| --- | --- | --- |
+| `gltf` | `readContainer`, `parseGltf` | glTF files in both forms, with meshopt and Draco data, through the shipped decoders |
+| `gltf-stages` | `readStage`, `readStageBand` | The stage files of a staged model: levels and cluster bands |
+| `ktx2` | `readKtx2Header`, the transcoder's task | KTX2 textures. A file whose header reads goes to the Basis transcoder, which must write the bytes that the header promises, and still work after a failure |
+| `environment-map` | `readEnvironmentFile` | The KTX2 cube maps of `assets env` |
+| `panorama` | `readPanorama` | Radiance and OpenEXR panoramas, in every compression the engine reads |
+| `image-headers` | `imageSize` | The sizes in PNG, JPEG, WebP and AVIF headers, which the decoders read first |
+| `lut` | `parseLut` | Color grading tables, `.cube` and `.3dl` |
+| `baked-light` | `readBakedLight`, `readLightMapPayloads` | Probe grids and light maps, and a light map's payloads at the sizes its metadata gives |
+| `cache-entries` | `readEntry` | Entries of the cache of derived data, which the browser's storage hands back |
+| `recordings` | `decodeRecording` | Recordings of a sketch's input |
+| `impostor-atlas` | `checkImpostorFile` | The JSON of `assets impostor` |
+| `spz` | `decodeSpz` | SPZ splat clouds, gzip and zstd forms |
+| `splat-stream-index` | `parseStreamIndex` | Splat stream indices |
+| `ply`, `stl` | `readPlyData`, `readStl` | PLY and STL files for `assets convert`, text and binary |
+| `tga` | `decodeTga` | TGA images for the asset commands |
+| `height-maps` | `readHeights` | Height maps in 8-bit and 16-bit PNG and in JPEG, through `decodePngFile` and `decodeImage` |
+| `fbx-obj` | `readUfbx` | FBX and OBJ files, through the ufbx reader in WebAssembly |
+| `bvh` | `MeshBvh::from_bytes` | The mesh trees that a model file stores. A tree that reads must answer rays as its triangles do |
+| `patch-tree` | `PatchTree::new` | The trees of cluster patches that a model file stores |
+| `clip-request`, `clip-staging` | `clip_bytes`, `staged_tracks`, `resample`, `bake` | A clip's staging words, as the asset tool bakes them and as the engine resamples them on a skeleton |
+| `mesh-bvh-request`, `blocker-request` | `mesh_bvh_bytes`, `blocker_bytes` | A model's mesh in the asset tool's requests to its Rust module |
+| `environment-source` | `environment::source_size` | The Radiance and OpenEXR files of `assets env`, through the tool's own readers, with every OpenEXR compression the tool decodes, DWA included |
+| `drawlist` | `drawlist::decode` | Draw lists. No file holds one, but the words cross threads, so the decoder is covered |
+
+### The readers it leaves out
+
+- The draw-list replay in `packages/engine/src/gpu/`. It makes the browser's GPU calls, which need a device, and the core writes its words in the same memory. No file reaches it. The harness covers the decoder.
+- WGSL that the shader compiler reads. It is the developer's own source, which naga parses at build time, and naga's project fuzzes naga.
+- glTF-Transform's reading in `assets optimize` and in the Vite plugin. It runs at build time on the developer's own files, and a fault stops the build with the library's error. The engine's parser, which the harness covers, reads what the tool writes.
+- The browser's own decoders: images through `createImageBitmap`, sound through `decodeAudioData`, and video.
+- The gapless header of an MP3 file, which the sound add-on reads before the browser decodes it (`mp3Gapless` in `packages/sound/src/bounds.ts`). Every read is clamped, its scan takes at most 4 KB, and the loader catches its errors.
+- The notes that the engine keeps for itself in `localStorage`: the preset check, the pipeline list and the start marker. Each reads its JSON inside a `try` and counts any fault as empty storage.
+- The files of the developer's own project that the tools read. They are command arguments, the test config, scripts, shader word lists, the compiler's stamp and build artifacts.
+
+The glTF target reaches the Draco and meshopt decoders, but the engine catches every error from them, a trap in the WebAssembly module included, and refuses the file with its own E-code. The harness therefore counts such a trap as the engine's refusal, and it cannot report the trap itself. That handling is intended: a broken file fails with the engine's coded error. A fault inside either decoder still shows when the engine's error is not a refusal.
+
+### Faults and their bounds
+
+Each row is a fault that the harness finds in a reader without its bound.
+
+| Reader | The fault without the bound | The bound | Test |
+| --- | --- | --- | --- |
+| `decodeSpz` | The decompressor throws its own `TypeError` on a damaged gzip or zstd stream. A stream inflates without end before the reader sees its header | E2104 names a stream that does not decompress. A stream inflates only to the bytes that its header needs, and a zstd stream only to its array's size | `spz.test.ts` |
+| `readPlyData` | Two elements of one name share a map, so one has no column. A list's count past an array's length throws. An element of 100 billion items and no properties loops without end | Names are checked, an element with items has properties, and each count is checked against the data left | `convert.test.ts` |
+| `decodeTga` | A 54-byte file's header makes 315 MB of arrays. A color map past the file is read past its end | Each side at most 16,384, the fewest bytes for the pixels before their arrays, and the color map within the file | `maps.test.ts` |
+| `decodePngFile` | fast-png makes its array from the header: 34 GB for 2,147,483,647 pixels a row. Its inflater, fflate, grows its buffer to 537 MB on a cut stream. A cut file throws a `RangeError` | One header chunk, first. Each side at most 16,384. The image data inflates through zlib first, never past the rows' bytes, and must fill them. The decoder's errors name the file | `maps.test.ts` |
+| `decodeImage` | jpeg-js throws `TypeError`s on damaged JPEG files. Its decoder makes its arrays from the frame header, so a 1.6 KB file that claims 16,384 x 16,384 pixels makes 537 MB of arrays, and a frame header can hide behind a segment whose length the decoder reads otherwise | Its errors name the file, it decodes at most 16,384 pixels a side, and every frame header before the scan data may claim at most 256 pixels for each byte of the file. The decoder checks that bound at each header before it allocates, and the reader also refuses a file whose frame header cannot be read | `maps.test.ts` |
+| `read_exr` | exr 1.74.2's B44 decoder subtracts past zero, which panics in a test build. The B44 decoder sizes a block from the header, and asks 64 GB for a 3 KB file | exr 1.74.3 wraps as OpenEXR's own code does. The header is checked first: sides and blocks at most 16,384, the block table within the file, and at most 4,096 bytes of texels for each byte of the file | `exr.rs` |
+| `bake` | A request of the asset tool that names 4 billion joints makes the check of the tracks allocate a byte for each | A count past the engine's joint limit is refused first | `tests/animation.rs` |
+
+The B44 panic needs overflow checks, which a test build has and the tool's release build lacks. Without them the subtraction wraps, as OpenEXR's C code does. exr 1.74.3 wraps on purpose, so both builds read such a block alike.

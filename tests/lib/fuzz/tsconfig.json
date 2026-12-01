@@ -1,0 +1,11 @@
+{
+	// The fuzz harness reads the engine's and the add-ons' modules, which need the browser's types,
+	// so it is a project of its own, and the root project leaves it out.
+	"extends": "../../../tsconfig.web.base.json",
+	"compilerOptions": {
+		"types": ["@webgpu/types", "bun"],
+		"allowJs": true,
+		"resolveJsonModule": true
+	},
+	"include": ["./*.ts", "../../fuzz.ts"]
+}

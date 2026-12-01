@@ -11,9 +11,9 @@ mod three;
 use common::{Workers, axis_angle, character};
 use null3d_core::animation::{
     AnimationError, Animations, BakedKeys, Blend, Channel, Clip, DEFAULT_RATE, EVENT_WORDS,
-    Interpolation, MATRIX_FLOATS, MAX_BLEND, MAX_CLIP_KEYS, MAX_LAYERS, NO_PARENT, NO_SOURCE,
-    POSE_FIELDS, Play, Skeleton, SourceTrack, TrackProblem, bake, event_kind, flag, joints,
-    resample,
+    Interpolation, MATRIX_FLOATS, MAX_BLEND, MAX_CLIP_KEYS, MAX_JOINTS, MAX_LAYERS, NO_PARENT,
+    NO_SOURCE, POSE_FIELDS, Play, Skeleton, SourceTrack, TrackProblem, bake, event_kind, flag,
+    joints, resample,
 };
 use null3d_core::error::{CoreError, Resource};
 use null3d_core::jobs::JobSystem;
@@ -235,6 +235,22 @@ fn baked_track(keys: &BakedKeys) -> Vec<f32> {
     match keys {
         BakedKeys::Rotations(keys) => keys.iter().map(|&k| f32::from(k) / 32767.0).collect(),
         BakedKeys::Floats(values) => values.clone(),
+    }
+}
+
+/// The asset tool's request names the joints that a clip's skeleton holds. A count past the
+/// engine's limit made the bake's check allocate a byte per joint, 4 GB for the count that the fuzz
+/// harness found, before it read a track; the check refuses it first.
+#[test]
+fn a_bake_for_more_joints_than_a_skeleton_holds_is_refused() {
+    let skeleton = skeleton();
+    let tracks = tracks(&three::CLIPS[0]);
+    assert!(bake(&tracks, skeleton.joints(), DEFAULT_RATE).is_ok());
+    for joints in [MAX_JOINTS + 1, 0xed00_0002] {
+        assert_eq!(
+            bake(&tracks, joints, DEFAULT_RATE).map(drop),
+            Err(AnimationError::Joints { joints })
+        );
     }
 }
 

@@ -51,27 +51,51 @@ export async function decodeSpz(file: Uint8Array | ArrayBuffer): Promise<SplatDa
 	const bytes = file instanceof Uint8Array ? file : new Uint8Array(file);
 	const raw = await contain(bytes);
 	const header = readHeader(raw);
-	if (header.count > MAX_POINTS)
-		throw splatsError(
-			2102,
-			`the SPZ file holds ${header.count} splats, and this reader takes up to ${MAX_POINTS}. Split the cloud across several files.`,
-		);
 	return header.version >= ZSTD_VERSION ? decodeZstd(raw, header) : decodeLegacy(raw, header);
 }
 
-/** The plain bytes of a legacy gzip file, or the bytes of a zstd container as they are. */
+/**
+ * The plain bytes of a file whose whole content is a gzip or zstd stream, or the bytes of a zstd
+ * container as they are. A stream inflates only as far as the header at its start says the file
+ * needs, so a small file that inflates without end stops there.
+ */
 async function contain(bytes: Uint8Array): Promise<Uint8Array> {
-	if (bytes[0] === 0x1f && bytes[1] === 0x8b) return inflate('gzip', bytes);
+	if (bytes[0] === 0x1f && bytes[1] === 0x8b)
+		return (await inflate('gzip', bytes, plainBytes)).bytes;
 	if (bytes.length >= 4 && view(bytes).getUint32(0, true) === MAGIC) return bytes;
 	if (bytes[0] === 0x28 && bytes[1] === 0xb5 && bytes[2] === 0x2f && bytes[3] === 0xfd)
-		return inflate('zstd', bytes);
+		return (await inflate('zstd', bytes, plainBytes)).bytes;
 	throw splatsError(
 		2103,
 		'the file is not an SPZ file: it starts with neither the SPZ header, a gzip stream, nor a zstd stream.',
 	);
 }
 
-/** The file's header, read from the plain bytes that start it. */
+/** The bytes of a splat's arrays in a file of `header`'s version and degree. */
+function splatBytes(header: Header): number {
+	const floats = header.version === 1 ? 2 : 3;
+	const rotations = header.version >= 3 ? 4 : 3;
+	return floats * 3 + 1 + 3 + 3 + rotations + (DIM_FOR_DEGREE[header.shDegree] as number) * 3;
+}
+
+/** The zstd frame's own bytes for each stream, besides the stream's data, which a container may hold. */
+const ZSTD_FRAME_BYTES = 1024;
+
+/**
+ * The most plain bytes that a file of the header at the start of `head` needs: its arrays after a
+ * legacy header, or a container's table and streams, which zstd keeps within a hundredth of their
+ * size plus a frame's bytes. Throws for a header that is not one of an SPZ file, or that names
+ * more splats than the reader takes.
+ */
+function plainBytes(head: Uint8Array): number {
+	const header = readHeader(head);
+	const arrays = header.count * splatBytes(header);
+	return header.version >= ZSTD_VERSION
+		? header.at + 6 * 16 + Math.ceil(arrays * 1.01) + 6 * ZSTD_FRAME_BYTES
+		: header.at + arrays;
+}
+
+/** The file's header, read from the plain bytes that start it. Refuses a cloud past the reader's size. */
 function readHeader(raw: Uint8Array): Header {
 	if (raw.length < 16) throw splatsError(2103, 'the SPZ file is too short to hold its header.');
 	const data = view(raw);
@@ -84,6 +108,11 @@ function readHeader(raw: Uint8Array): Header {
 			`the SPZ file is version ${version}, and this reader reads versions 1 to ${ZSTD_VERSION}.`,
 		);
 	const count = data.getUint32(8, true);
+	if (count > MAX_POINTS)
+		throw splatsError(
+			2102,
+			`the SPZ file holds ${count} splats, and this reader takes up to ${MAX_POINTS}. Split the cloud across several files.`,
+		);
 	const shDegree = raw[12] as number;
 	if (DIM_FOR_DEGREE[shDegree] === undefined)
 		throw splatsError(
@@ -105,8 +134,7 @@ function decodeLegacy(raw: Uint8Array, header: Header): SplatData {
 	const { count, version } = header;
 	const floats = version === 1 ? 2 : 3;
 	const rotations = version >= 3 ? 4 : 3;
-	const shBytes = (DIM_FOR_DEGREE[header.shDegree] as number) * 3;
-	const expected = header.at + count * (floats * 3 + 1 + 3 + 3 + rotations + shBytes);
+	const expected = header.at + count * splatBytes(header);
 	if (raw.length < expected)
 		throw splatsError(
 			2104,
@@ -169,13 +197,21 @@ async function decodeZstd(raw: Uint8Array, header: Header): Promise<SplatData> {
 		const table = tables[i] as Stream;
 		const slice = raw.subarray(at, at + table.compressed);
 		at += table.compressed;
-		const part = table.compressed === 0 ? new Uint8Array(0) : await inflate('zstd', slice);
-		if (part.length !== (want[i] as number))
+		const part =
+			table.compressed === 0
+				? { bytes: new Uint8Array(0), more: false }
+				: await inflate('zstd', slice, () => want[i] as number);
+		if (part.more)
 			throw splatsError(
 				2104,
-				`the SPZ file's ${names[i]} stream holds ${part.length} bytes, and its ${count} splats need ${want[i]}.`,
+				`the SPZ file's ${names[i]} stream holds more than the ${want[i]} bytes that its ${count} splats need.`,
 			);
-		parts.push(part);
+		if (part.bytes.length !== (want[i] as number))
+			throw splatsError(
+				2104,
+				`the SPZ file's ${names[i]} stream holds ${part.bytes.length} bytes, and its ${count} splats need ${want[i]}.`,
+			);
+		parts.push(part.bytes);
 	}
 	const [positions, alphas, colors, scales, quaternions] = parts as Uint8Array[];
 	return assemble(
@@ -288,8 +324,19 @@ function smallestThreeQuaternion(
 	out[to + largest] = Math.sqrt(Math.max(0, 1 - sum));
 }
 
-/** Decompresses a stream with the browser's own decompressor. */
-async function inflate(format: 'gzip' | 'zstd', bytes: Uint8Array): Promise<Uint8Array> {
+/** The plain bytes that a header needs before a stream's limit is known. */
+const HEAD_BYTES = 16;
+
+/**
+ * Decompresses a stream with the browser's own decompressor, up to the limit that `limit` gives
+ * from the stream's first plain bytes. A stream that holds more stops there, and `more` says so.
+ * A stream that the decompressor cannot read is refused with E2104.
+ */
+async function inflate(
+	format: 'gzip' | 'zstd',
+	bytes: Uint8Array,
+	limit: (head: Uint8Array) => number,
+): Promise<{ bytes: Uint8Array; more: boolean }> {
 	if (typeof DecompressionStream === 'undefined')
 		throw splatsError(
 			2105,
@@ -306,7 +353,46 @@ async function inflate(format: 'gzip' | 'zstd', bytes: Uint8Array): Promise<Uint
 			`this browser cannot decompress ${format}, which this SPZ file needs. Use a browser that supports ${format} in DecompressionStream.`,
 		);
 	}
-	return new Uint8Array(await new Response(stream).arrayBuffer());
+	const reader = stream.getReader();
+	const parts: Uint8Array[] = [];
+	let total = 0;
+	let most = Number.POSITIVE_INFINITY;
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			parts.push(value);
+			total += value.length;
+			if (most === Number.POSITIVE_INFINITY && total >= HEAD_BYTES)
+				most = limit(joined(parts, HEAD_BYTES));
+			if (total > most) {
+				await reader.cancel();
+				return { bytes: joined(parts, most), more: true };
+			}
+		}
+	} catch (error) {
+		if (error instanceof Error && error.message.startsWith('splats E')) throw error;
+		throw splatsError(
+			2104,
+			`the SPZ file's ${format} stream does not decompress (${error instanceof Error ? error.message : String(error)}), so the file is damaged or cut short. Write or download it again.`,
+		);
+	}
+	return { bytes: joined(parts, total), more: false };
+}
+
+/** The first `length` bytes of `parts`, laid end to end. */
+function joined(parts: readonly Uint8Array[], length: number): Uint8Array {
+	if (parts.length === 1 && (parts[0] as Uint8Array).length >= length)
+		return (parts[0] as Uint8Array).subarray(0, length);
+	const out = new Uint8Array(length);
+	let at = 0;
+	for (const part of parts) {
+		if (at >= length) break;
+		const take = part.subarray(0, length - at);
+		out.set(take, at);
+		at += take.length;
+	}
+	return out;
 }
 
 /** A view of the same bytes, for the header's whole numbers. */
