@@ -1,15 +1,15 @@
 ---
 id: guides/baked-light-data
 title: Baked light data
-summary: "One file format for probe grids and light maps baked outside the engine: a probe grid is version 1, a light map is version 2 with binary payloads beside a small metadata file, and the page lists the members, the loading calls, the engine's own bake and the faults that the loader names."
+summary: "Baked light outside the engine: a probe grid is one JSON file, and a light map is a small metadata file with binary radiance and direction payloads beside it. The page lists the members, the loading calls, the engine's own bake and the faults that the loader names."
 ---
 
 # Baked light data
 
 ```mermaid
 flowchart LR
-    bake["A bake in Blender, Unity<br/>or a ray tracer"] --> gridFile["A probe grid file:<br/>version 1, JSON and base64"]
-    bake --> mapFile["A light map:<br/>version 2 metadata<br/>and binary payloads"]
+    bake["A bake in Blender, Unity<br/>or a ray tracer"] --> gridFile["A probe grid file:<br/>JSON and base64"]
+    bake --> mapFile["A light map:<br/>metadata and binary<br/>payloads"]
     engine["bakeProbes in the sketch"] --> gridFile
     gridFile --> grid["assets.loadLightProbeGrid:<br/>scene.setLightProbeGrid"]
     mapFile --> map["assets.loadLightMap:<br/>a material's lightMap"]
@@ -21,7 +21,7 @@ The loader is in [light-probes.ts](https://github.com/null3d-engine/null3d/blob/
 
 ## The file
 
-A probe grid file is version 1. A light map file is version 2, with its texels in binary files beside a small metadata file.
+A probe grid file is one JSON file with its coefficients in base64. A light map file is a small metadata file, with its radiance and direction texels in binary files beside it.
 
 A file is JSON. The reader and writer are in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts). Three members come first:
 
@@ -75,11 +75,11 @@ The coefficients hold the light that the surfaces around the probe bounce back. 
 
 The sky visibility is the share of the sky that the probe's rays reached. The engine weights it by how much a surface faces the sky above the horizon. It multiplies that by the environment's live light, so the hour needs no new bake.
 
-A file without the two masks reads as one that baked the sky into its coefficients. Every probe is valid, and no probe adds the live sky. A bake tool that writes version 1 without them keeps the look that its coefficients alone give.
+A file without the two masks reads as one that baked the sky into its coefficients. Every probe is valid, and no probe adds the live sky. A bake tool that writes a probe grid without them keeps the look that its coefficients alone give.
 
 ## A light map
 
-A light map file is version 2. Its metadata is small. It names two binary files beside it: the radiance, and for a directional map, the light's direction at each texel. The loader downloads the parts together, and each part counts in `assets.onProgress`.
+A light map file is a small metadata file. It names two binary files beside it: the radiance, and for a directional map, the light's direction at each texel. The loader downloads the parts together, and each part counts in `assets.onProgress`.
 
 ```json
 {
@@ -164,18 +164,6 @@ The radiance texture is an `rgba8unorm` texture in sRGB, or an `rgba16float` tex
 </details>
 
 With `lightMapDirection`, the engine weights the light map at each pixel. The weight follows how far the shaded normal turns toward the stored direction from the mesh's own normal. A normal map's relief then brightens where it faces the light of the bake and darkens where it turns away. A surface without a normal map keeps the light that the bake gave it.
-
-## Migrate a version 1 light map
-
-Version 1 light maps are retired. A version 1 file held its radiance and direction as base64 strings in the JSON. The reader refuses such a file with [E1434](../errors/E1434.md), and the message names the split format.
-
-Regenerate the bake in version 2:
-
-1. Write the radiance texels to a binary file, with rows bottom-up.
-2. Write the direction texels, if any, to a second binary file, with three signed bytes for each texel.
-3. Write a small JSON metadata file with `version` 2, the sizes, the encoding and the two file names.
-
-The engine reads a split light map without parsing its texels as text. A start then does not wait for a multi-megabyte JSON parse or a base64 decode. Probe grids stay at version 1, and a version 1 probe-grid file still reads.
 
 ## Save a grid that the engine baked
 
