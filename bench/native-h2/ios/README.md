@@ -9,13 +9,12 @@ BrowserStack runner can read it without a person tapping the screen.
 
 ## Status
 
-Working. The JS-only mode measured 0.46 to 0.47 ms median and 0.60 ms p95 per
-replayed frame on iPhone 17 and iPad Pro 13 2025, iOS 26, with no JIT. The
-native-hook mode runs in the simulator at 0.41 to 0.49 ms median and reports
-1,455 calls per frame; the device matrix for this build is the runner's next
-run.
+Working. The measured build is the hardened app `0cc54324` with the
+590,843-byte bundle `8719a14c`. On iPhone 17 and iPad Pro 13 2025, iOS 26, with
+no JIT, the replay alone took 0.498 and 0.451 ms; with 1,455 native calls per
+frame it took 1.001 and 0.950 ms, about 346 and 343 nanoseconds per call.
 
-## Result: JS-only device run
+## Earlier JS-only device run
 
 Both devices ran the same .ipa on iOS 26 with in-process JavaScriptCore and no
 JIT, at commit `3b832509241ed69b95572592c88c3c783a1760df`, with the
@@ -43,17 +42,33 @@ Max: Node with JIT 0.016 ms median, 0.105 ms p95; Node with `--jitless`
 desktop jitless median. This measures the replay alone, against a mock GPU.
 See the replay README for the workload and its limits.
 
-The device-matrix record is `artifacts/results-device-matrix-2026-12-01.json`.
-The combined iOS and Android matrix is `../runner/results.json`. Session links
-and the earlier record are in `bench/native-h2/notes/h2-ios.md`.
+The binding result record is `artifacts/results-binding-2026-12-02.json`
+(copy of `../runner/results-binding.json`). The earlier JS-only matrix is
+`artifacts/results-device-matrix-2026-12-01.json`. Session links are in
+`bench/native-h2/notes/h2-ios.md`.
 
 ## Native-call pass
 
-The current build is `artifacts/H2Bench-native-call-2026-12-02.ipa`, sha256
-`6a05352f945ff0f502f04e29eafd73f4fb248bb04920675ecda3ff1d086237b2`. It
+The measured build is
+`artifacts/H2Bench-summary-hardening-2026-12-02.ipa`, sha256
+`0cc5432473c5c335d797d630c364e17542c35102b93ff64f0b1df0be7198e76d`, 84,926
+bytes, BrowserStack app `bs://9af8b75b473b8f37923c8ac137f64581c216a58d`. It
 bundles the 590,843-byte replay benchmark (sha256
 `8719a14c922efdf9332900ba208b8dc490e5b449804633c9d5a3074a34da330b`), which
-exposes the native hook. The app defines `__h2NativeCall` as a JavaScriptCore
+exposes the native hook. The device run passed on both iOS devices.
+
+Device result, 30 warm-up and 300 measured frames, 3 repeats, 1,455 calls per
+frame:
+
+| Device | JS-only median | With calls median | Delta | Per call |
+| --- | --- | --- | --- | --- |
+| iPhone 17, iOS 26 | 0.498 ms | 1.001 ms | 0.503 ms | 346 ns |
+| iPad Pro 13 2025, iOS 26 | 0.451 ms | 0.950 ms | 0.499 ms | 343 ns |
+
+Both sessions returned ok with `nativeCallSink` present. Session links are in
+`bench/native-h2/notes/h2-ios.md`.
+
+The app defines `__h2NativeCall` as a JavaScriptCore
 block with the signature `@convention(block) (Int32, Int32, Int32, Int32) ->
 Int32`. It increments a counter and returns the sum of its arguments plus that
 counter. It does no GPU work and touches no GPU state.
@@ -74,10 +89,10 @@ Simulator figures with the simulator JIT, same 30/300/3 method:
 
 The simulator adds about 0.43 ms for 1,455 binding calls, about 0.3
 microseconds per call. Repeated simulator launches gave native-hook medians
-from 0.41 to 0.49 ms. The interpreter on a phone is expected to pay more per
-call; the device run will give that figure. The workload counters stay at
-1,425 commands and 614 draws per frame, with zero skipped draws, in both
-modes.
+from 0.41 to 0.49 ms. The interpreted run on a phone paid about 0.35
+microseconds per call, as the device table above shows. The workload counters
+stay at 1,425 commands and 614 draws per frame, with zero skipped draws, in
+both modes.
 
 This models a numeric binding call. Descriptor methods pass integer fields
 rather than argument objects, so their real marshalling cost is higher. Treat
@@ -136,11 +151,17 @@ The app logs one line with both modes:
 H2RESULT: {"js":{"runtime":"javascriptcore-ios","medianMs":...,"nativeCallsPerFrame":0,...},"nativeHook":{"runtime":"javascriptcore-ios","medianMs":...,"nativeCallsPerFrame":1455,...}}
 ```
 
-The summary keeps the runtime, frames, warmup, repeats, samples, median, p95,
-mean, min, max, native flag, native call count and sink, and the workload
-counters for each mode. The full result is larger, so the screen shows the
-same compact object first and the full JSON below it. The compact object is
-under 1 KB and fits one screen read.
+The summary uses a fixed short field list and nothing else: `mode`, `runtime`,
+`medianMs`, `p95Ms`, `frames`, `commandCount`, `drawCallsPerFrame`,
+`skippedDrawsPerFrame`, `nativeCallsPerFrame`, `nativeCallSink`. No field is
+dropped for width, and `nativeCallSink` is always present. The full result is
+larger, so the screen shows the same compact object first and the full JSON
+below it. The compact object is about 500 bytes and fits one screen read.
+
+On every launch the app checks the widest possible summary, with a 19-digit
+sink, a 64-character runtime and six-digit counters, against a 900-byte cap.
+The worst case is 645 bytes, logged as `H2SUMMARYCHECK: 645 bytes, cap 900`.
+A wider summary stops the run instead of sending a line the log could cut.
 
 App Automate's iOS device log does not carry the app's own NSLog lines, so the
 runner reads the result from the on-screen view. The NSLog line still serves

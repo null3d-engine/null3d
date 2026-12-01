@@ -2,8 +2,9 @@
 
 This is the H2 replay measurement: the engine's own `WebGPUBackend.replay` over a fixed draw list,
 against a mock GPU device that records and counts calls and does no GPU work. It measures the
-interpreted JavaScript replay alone. The scene update, the Rust core, the native WebGPU binding and
-GPU time are outside it.
+interpreted JavaScript replay, and through a lowered hook the per-call cost of crossing into native
+code. It does not measure the real binding's descriptor conversion, the scene update, the Rust core
+or GPU time.
 
 ## Files
 
@@ -68,6 +69,36 @@ globalThis.__h2NativeCall = function (op, a, b, c) {
   then the same frame with the hook active, and returns `{ "js": RunResult, "nativeHook": RunResult }`.
   It throws when no hook is installed, so a JavaScript-only result is never labelled as native.
 
+## Device results: native-call cost
+
+Four phones ran the same bundle in JavaScriptCore with the JIT off: 30 warm-up frames, 300 measured
+frames, 3 repeats, 1,425 commands and 614 draws per frame with no skipped draws. Each launch
+measured the replay alone and the replay with the hook active.
+
+| Device | Replay alone | p95 replay | With 1,455 calls | p95 with calls | Added | Per call |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| iPhone 17 | 0.498 ms | 0.948 ms | 1.001 ms | 1.129 ms | 0.503 ms | 346 ns |
+| iPad Pro 13 2025 | 0.451 ms | 0.523 ms | 0.950 ms | 1.001 ms | 0.499 ms | 343 ns |
+| Samsung Galaxy S24 | 1.147 ms | 1.601 ms | 2.217 ms | 2.366 ms | 1.070 ms | 735 ns |
+| Google Pixel 9 | 1.177 ms | 1.416 ms | 2.362 ms | 2.445 ms | 1.185 ms | 814 ns |
+
+The hook takes four numbers and does no GPU work: it counts the call and returns their sum. A real
+binding converts the descriptors, buffers and textures that the hook skips, then issues the native
+call, so the added cost is a lower bound on the binding cost, not a measurement of it.
+
+The replay plus the calls is about 1.0 ms on the iPhone and the iPad, and 2.2 to 2.4 ms on the two
+Android phones. The scene update is still outside all four figures.
+
+The replay alone is about 11 to 12 percent of a 4 ms iPhone budget and 14 to 15 percent of an 8 ms
+Android budget. With the calls it is 24 to 25 percent of the iPhone budget and 28 to 30 percent of
+the Android budget.
+
+The Android phones pay 2.5 to 2.8 times the emulator per call: 735 and 814 ns against the
+emulator's 289 ns. The emulator figures are in the `android/` folder's README.
+
+The per-device records and the accepted sessions are in the `runner/` folder's
+`results-binding.json`.
+
 ## Draw-list provenance
 
 The lists are **synthesized, not captured from a running scene**. The repository holds no
@@ -117,7 +148,7 @@ roughly twice to nearly four times that draw count. It is **conservative on draw
 Creek frame should cost no more per draw, and its lower count should cost less. The rest of the mix
 is a judgement call, not a capture.
 
-## Results
+## Node baseline
 
 Host: Apple M5 Max, Darwin `25.6.0`, Node 22.19.0, commit `3b83250`. One process per runtime,
 started 3 times; the lowest median is recorded. Each process runs 30 warm-up frames, 300 measured
@@ -148,8 +179,9 @@ an iPhone figure.
 
 - **A mock GPU is not a GPU.** Every call is counted, not executed. These figures are the
   JavaScript replay cost and nothing else: no GPU time, no driver time, no presentation.
-- **Replay only.** The scene update, the Rust core, the native WebGPU binding and frame pacing are
-  outside the measurement. A real frame adds all of them.
+- **Replay and a lowered call only.** The real WebGPU binding's descriptor conversion and object
+  marshaling, the scene update, the Rust core and frame pacing are outside the measurement. The
+  native-call figures are a lower bound on the binding cost, not a measurement of it.
 - **The workload is synthesized.** It is built to a realistic command mix, not captured from a named
   scene. A heavier scene adds commands almost linearly.
 - **Shaders are stubbed.** The bundle replaces the generated shader module with a small stub
@@ -166,8 +198,9 @@ an iPhone figure.
   optimistic for this reason; the `--jitless` number is the safer one.
 - **Indirect copies are forced on.** The iPhone path copies each indirect draw's arguments, which a
   Node run does not choose by itself. This matches Apple's WebKit and adds 8 small copies per frame.
-- **The native hook is not a submission.** It measures the host binding's own cost for each call,
-  added to the replay. It does not encode commands, submit them or wait on the GPU.
+- **The native hook is not a submission.** It receives four numbers and no descriptors, adds the
+  host binding's own cost for each call to the replay, and does not encode commands, submit them or
+  wait on the GPU.
 - **Unminified code.** The bundle keeps the engine's source shape. A production build minifies the
   engine, which can change interpreter and JIT behaviour in either direction.
 - **One host, one session.** The numbers move with the machine, background load and Node version.

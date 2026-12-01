@@ -2,39 +2,43 @@
 
 This folder measures the JavaScript cost of the H2 route. H2 keeps the engine's TypeScript scene API and draw-list replay, makes the Rust core native, and connects the replay to Metal or Vulkan through a native WebGPU binding. The open question is whether the interpreted JavaScript replay is fast enough on iPhone, where a third-party app gets no JIT.
 
-The benchmark isolates the replay. It runs the engine's real `WebGPUBackend.replay` over a synthesized frame with a mock GPU that counts calls and does no GPU work. It does not measure the scene update, the native WebGPU binding, the native core, upload copying or GPU time. A result here is a replay cost, not a frame time.
+The benchmark isolates the replay and the JavaScript-to-native call boundary. It runs the engine's real `WebGPUBackend.replay` over a synthesized frame with a mock GPU that counts calls and does no GPU work. A lowered native-call hook times the JavaScript-to-native crossing for every call, with four numeric arguments and no GPU work. It does not measure the scene update, the descriptor conversion of a real WebGPU binding, the native core, upload copying or GPU time. A result here is a replay and call-boundary cost, not a frame time.
 
 ## Result
 
-All runs are JavaScriptCore with the JIT off, 30 warm-up frames and 300 measured frames per repeat, 3 repeats. Every run reports 1,425 commands and 614 draws per frame, with zero skipped draws.
+All four device results were accepted by the runner. All runs are JavaScriptCore with the JIT off, 30 warm-up frames and 300 measured frames per repeat, 3 repeats. Every run reports 1,425 commands and 614 draws per frame, with zero skipped draws. Each launch measured the replay alone and the same replay with the native-call hook.
 
-| Device | System | Median | p95 |
-| --- | --- | ---: | ---: |
-| iPhone 17 | iOS 26 | 0.472 ms | 0.561 ms |
-| iPad Pro 13 2025 | iOS 26 | 0.458 ms | 0.600 ms |
-| Samsung Galaxy S24 | Android 16 | 1.009 ms | 1.075 ms |
-| Google Pixel 9 | Android 17 | 1.157 ms | 1.771 ms |
+| Device | System | Replay alone | p95 replay | With 1,455 calls | p95 with calls | Added | Per call |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| iPhone 17 | iOS 26 | 0.498 ms | 0.948 ms | 1.001 ms | 1.129 ms | 0.503 ms | 346 ns |
+| iPad Pro 13 2025 | iOS 26 | 0.451 ms | 0.523 ms | 0.950 ms | 1.001 ms | 0.499 ms | 343 ns |
+| Samsung Galaxy S24 | Android 16 | 1.147 ms | 1.601 ms | 2.217 ms | 2.366 ms | 1.070 ms | 735 ns |
+| Google Pixel 9 | Android 17 | 1.177 ms | 1.416 ms | 2.362 ms | 2.445 ms | 1.185 ms | 814 ns |
 
-The Android phone matrix uses the exact-bundle build: JavaScriptCore r294992 with the canonical 581,028-byte bundle embedded unchanged. An earlier build with JavaScriptCore r250231 and an ES2017 downlevel of the same bundle is a conservative cross-check: Galaxy S24 1.176 ms median and 1.596 ms p95; Pixel 9 1.394 ms median and 1.792 ms p95. Both builds report the same workload counters.
+The medians and the p95 come from the same sessions as the replay-alone figures. The emulator and the conservative cross-check are recorded in `android/README.md`.
 
-For reference, Node 22.19.0 on an Apple M5 Max gives 0.016 ms with V8's JIT and 0.337 ms with `--jitless`. The Node JIT figure is a pure-JavaScript mock that V8 can inline and partly eliminate, so it is not comparable to a browser or to an embedded V8 with a native binding.
+The hook takes four numbers and does no GPU work: it counts the call and returns their sum. A real binding converts descriptors, buffers and textures and then issues the native call, so the added figures are lower bounds on the binding cost, not measurements of it.
 
-## What the result shows and does not show
+The replay plus the calls is about 1.0 ms on the iPhone and the iPad, and 2.2 to 2.4 ms on the two Android phones. The scene update is still outside all four figures.
 
-The replay alone is 11.8 percent of a 4 ms iPhone budget and 12.6 to 14.5 percent of an 8 ms Android budget. The replay is not the likely bottleneck.
+The Android phones pay 2.5 to 2.8 times the emulator per call. The emulator measured 289 ns per call; the Galaxy S24 pays 735 ns and the Pixel 9 pays 814 ns.
+
+The replay alone is about 11 to 12 percent of a 4 ms iPhone budget and 14 to 15 percent of an 8 ms Android budget. With the calls it is 24 to 25 percent of the iPhone budget and 28 to 30 percent of the Android budget.
 
 The result does not show that H2 meets either budget. The missing pieces are:
 
-- the native WebGPU binding: about 1,450 calls per frame, each crossing JavaScript to native code;
+- the real native WebGPU binding, which converts the descriptors that the four-number hook skips;
 - the scene update, transform, batching, culling and draw-list recording;
 - first-use shader and pipeline creation, texture streaming and mip generation;
 - direct upload copying, readback completion, GPU and driver time, presentation and frame pacing.
+
+For reference, Node 22.19.0 on an Apple M5 Max gives about 0.02 ms with V8's JIT and 0.34 ms with `--jitless`. The Node JIT figure is a pure-JavaScript mock that V8 can inline and partly eliminate, so it is not comparable to a browser or to an embedded V8 with a native binding.
 
 The workload is synthesized, not captured. It is conservative on draw count: 614 draws against Creek's recorded 164 to 320. Its command mix is a judgement call. Its triangle and instance counts exclude the eight indirect draws, whose counts are GPU-written.
 
 ## Layout
 
-- `replay/`: the benchmark source, the workload generator and the Node results.
+- `replay/`: the benchmark source, the workload generator, the Node results and the device call-cost results.
 - `ios/`: the Swift app with in-process JavaScriptCore.
 - `android/`: the Kotlin app with in-process JavaScriptCore.
 - `runner/`: the BrowserStack App Automate upload and run scripts, and the device records.
@@ -69,8 +73,8 @@ Credentials come from `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY`, or 
 
 ## Limits
 
-1. The measurement is the JavaScript draw-list replay against a mock GPU. It is not a frame time.
-2. The native WebGPU binding, the scene update, the Rust core, GPU and driver time, presentation and frame pacing are outside it.
+1. The measurement is the JavaScript draw-list replay and a four-number native-call hook against a mock GPU. It is not a frame time.
+2. The real native WebGPU binding, with its descriptor conversion and object marshaling, the scene update, the Rust core, GPU and driver time, presentation and frame pacing are outside it. The hook gives a lower bound on the binding cost.
 3. The workload is synthesized. It is conservative on draw count, but its command mix is a judgement call.
 4. The shader text is stubbed at permutation zero. Pipeline creation and first-use shader loading are outside the steady frame.
 5. The mock counts calls, does not validate them, does not copy direct upload data and does not complete the readback maps.
@@ -82,7 +86,7 @@ Credentials come from `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY`, or 
 
 ## Next measurements
 
-1. A JavaScriptCore host that exposes the same WebGPU method surface as native functions and consumes the same arguments. This isolates the JavaScript-to-native binding cost.
+1. The real WebGPU binding, which converts descriptors and objects, in place of the four-number hook. This turns the lower bound into a measured binding cost.
 2. The real scene update, transform, batch, cull and record phases on the same runtime.
 3. An integrated frame with update, record, replay, binding and submit, on a real GPU.
 4. The Android JIT case on a phone, with an independent mode check.

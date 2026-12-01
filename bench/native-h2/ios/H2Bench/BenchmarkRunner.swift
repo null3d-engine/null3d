@@ -59,6 +59,8 @@ final class BenchmarkRunner {
     }
 
     private func runSynchronously(options: BenchmarkOptions) -> Result<BenchmarkResult, BenchmarkError> {
+        Self.verifySummaryFits()
+
         guard let url = Bundle.main.url(forResource: "replay-bench", withExtension: "js") else {
             return .failure(.missingScript)
         }
@@ -106,51 +108,77 @@ final class BenchmarkRunner {
             return .failure(.emptyResult)
         }
 
-        let summary = Self.compactModes(from: json)
+        guard let summary = Self.compactModes(from: json) else {
+            return .failure(.emptyResult)
+        }
         NSLog("%@ %@", Self.resultPrefix, summary)
         return .success(BenchmarkResult(fullJSON: json, summaryJSON: summary))
     }
 
-    /// Keeps the figures that every result must carry, for both modes, in one
-    /// object that fits one log entry and one screen read.
-    private static func compactModes(from json: String) -> String {
+    /// The cap for one log entry and one screen read. The summary uses only a
+    /// fixed short field list, so wide values cannot push it past this.
+    private static let summaryCap = 900
+
+    /// Keeps only the fields that every result must carry, for both modes.
+    /// `nativeCallSink` is part of the fixed list; nothing is dropped for size.
+    private static func compactModes(from json: String) -> String? {
         guard let data = json.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return String(json.prefix(900))
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let js = object["js"] as? [String: Any],
+              let nativeHook = object["nativeHook"] as? [String: Any] else {
+            return nil
         }
 
-        let keys = [
-            "runtime", "frames", "warmup", "repeats", "samples",
-            "medianMs", "p95Ms", "meanMs", "minMs", "maxMs",
-            "native", "nativeCallsPerFrame", "nativeCallSink",
-            "commandCount", "drawCallsPerFrame", "dispatchesPerFrame",
-            "trianglesPerFrame", "instancesPerFrame", "skippedDrawsPerFrame"
+        let required = [
+            "runtime", "medianMs", "p95Ms", "frames",
+            "commandCount", "drawCallsPerFrame", "skippedDrawsPerFrame",
+            "nativeCallsPerFrame", "nativeCallSink"
         ]
-        var summary: [String: Any] = [:]
-        for mode in ["js", "nativeHook"] {
-            guard let result = object[mode] as? [String: Any] else { continue }
-            var compact: [String: Any] = [:]
-            for key in keys {
-                if let value = result[key] { compact[key] = value }
+        func summary(_ mode: String, _ result: [String: Any]) -> [String: Any]? {
+            var compact: [String: Any] = ["mode": mode]
+            for key in required {
+                guard let value = result[key] else { return nil }
+                compact[key] = value
             }
-            summary[mode] = compact
+            return compact
         }
 
-        var encoded = (try? JSONSerialization.data(withJSONObject: summary))
-            .flatMap { String(data: $0, encoding: .utf8) }
-        if let value = encoded, value.utf8.count > 900 {
-            // The sink proves the hook ran; the call count is the load figure.
-            if var js = summary["js"] as? [String: Any],
-               var native = summary["nativeHook"] as? [String: Any] {
-                js.removeValue(forKey: "nativeCallSink")
-                native.removeValue(forKey: "nativeCallSink")
-                summary["js"] = js
-                summary["nativeHook"] = native
-            }
-            encoded = (try? JSONSerialization.data(withJSONObject: summary))
-                .flatMap { String(data: $0, encoding: .utf8) }
+        guard let jsSummary = summary("js", js),
+              let nativeSummary = summary("nativeHook", nativeHook) else {
+            return nil
         }
-        return encoded ?? String(json.prefix(900))
+        let combined: [String: Any] = [
+            "js": jsSummary,
+            "nativeHook": nativeSummary
+        ]
+        return (try? JSONSerialization.data(withJSONObject: combined))
+            .flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    /// Checks the widest possible summary, with a 19-digit sink and long
+    /// numbers, against the cap. A failure stops the run instead of sending a
+    /// line that the log could cut.
+    private static func verifySummaryFits() {
+        let widestDouble = 1.2345678901234567
+        let widestSink = Int64.max
+        func wide(_ mode: String) -> [String: Any] {
+            [
+                "mode": mode,
+                "runtime": String(repeating: "x", count: 64),
+                "medianMs": widestDouble,
+                "p95Ms": widestDouble,
+                "frames": 999_999,
+                "commandCount": 999_999,
+                "drawCallsPerFrame": 999_999,
+                "skippedDrawsPerFrame": 999_999,
+                "nativeCallsPerFrame": 999_999,
+                "nativeCallSink": widestSink
+            ]
+        }
+        let widest: [String: Any] = ["js": wide("js"), "nativeHook": wide("nativeHook")]
+        let count = (try? JSONSerialization.data(withJSONObject: widest))?.count ?? .max
+        NSLog("H2SUMMARYCHECK: %d bytes, cap %d", count, summaryCap)
+        precondition(count <= summaryCap, "benchmark summary exceeds its cap")
     }
 
     // MARK: - Script configuration

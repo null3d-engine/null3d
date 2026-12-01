@@ -238,6 +238,16 @@ function modeProblems(mode, raw) {
 	for (const problem of checked.problems) problems.push(`${mode}: ${problem}`);
 	if (raw.frames !== ACCEPTED_FRAMES)
 		problems.push(`${mode}: frames ${raw.frames} (expected ${ACCEPTED_FRAMES})`);
+	const calls = raw.gpuCallsPerFrame;
+	if (calls && typeof calls === 'object') {
+		const methodSum = Object.entries(calls)
+			.filter(([key]) => key !== 'nativeCalls' && key !== 'nativeSink')
+			.reduce((total, [, value]) => total + (Number.isFinite(value) ? value : 0), 0);
+		if (methodSum !== ACCEPTED_NATIVE_CALLS_PER_FRAME)
+			problems.push(
+				`${mode}: gpuCallsPerFrame sums to ${methodSum} (expected ${ACCEPTED_NATIVE_CALLS_PER_FRAME})`,
+			);
+	}
 	if (mode === 'js') {
 		if (raw.native !== false) problems.push(`js: native ${raw.native} (expected false)`);
 		if (raw.nativeCallsPerFrame !== 0)
@@ -260,6 +270,7 @@ function modeProblems(mode, raw) {
 function modeRecord(raw) {
 	const normalized = normalizeResult(raw);
 	return {
+		mode: raw.native === true ? 'nativeHook' : 'js',
 		runtime: normalized.runtime,
 		frames: normalized.frames,
 		percentiles: normalized.percentiles,
@@ -295,8 +306,8 @@ function comparisonOf(record) {
 			nativeCallsPerFrame: calls,
 			nativeCallSink: native.nativeCallSink,
 		},
-		deltaMedianMs: delta,
-		nanosPerNativeCall: calls > 0 ? (delta * 1_000_000) / calls : null,
+		deltaMedianMs: Math.round(delta * 1000) / 1000,
+		nanosPerNativeCall: calls > 0 ? Math.round(((delta * 1_000_000) / calls) * 10) / 10 : null,
 	};
 }
 
