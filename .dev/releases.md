@@ -104,6 +104,22 @@ The source imports its own modules without an extension or with `.ts`. After Typ
 
 The controls build without the source condition. TypeScript then reads the engine's built declarations, as in a project that installs both, and the engine's source stays out of the controls' `lib/`.
 
+### The API snapshot
+
+The snapshot of each published package's public API, `packages/<name>/api-snapshot.txt`, sits beside its manifest. It holds every name that the package's entry points export, with its type, as a project that installs the package sees it. The engine's snapshot also states the plugin interface version.
+
+`bun run api:check` fails when the API differs from a snapshot, and prints the difference. CI's `docs-and-tools` job runs it on each pull request, and `bun run limits` reports it ([D-414](decisions/D-414-api-snapshot.md)).
+
+When a change to the API is meant:
+
+1. Run `bun run api:update`. It writes each snapshot whose API changed.
+2. Read the diff of the snapshots. Each changed line is a change that users see. A name that goes or changes its type can break their code.
+3. Commit the snapshots with the change. Update the API's docs page and the skills too, as [hard rule 18](../AGENTS.md#hard-rules) says.
+
+When the check fails and no change to the API was meant, undo the change. A type under "Types that the API names and no entry point exports" counts too, because a public declaration shows it to users.
+
+The snapshot leaves out what a project cannot reach. Internal entry points, such as the engine's `./internal`, are out of scope, and so are members marked `@internal` and private members. Doc comments, the order of members and the file that declares a type are not API either. The release version reads as `<release version>`, so a release changes no snapshot.
+
 ### Pack with Bun, publish with npm
 
 The publish job packs each package with `bun pm pack`, then publishes each tarball with `npm publish`:

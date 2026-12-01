@@ -1,0 +1,362 @@
+// The public API of @null3d/cli.
+// Each name that the package's entry points export, with its type, as its built type
+// declarations give it. Members marked @internal and private members are not API.
+// `bun run api:update` writes this file, and `bun run api:check` fails when the API
+// differs from it. The release version reads as <release version>.
+//
+// Entry points:
+//   @null3d/cli/agent-rules
+//   @null3d/cli/assets
+//   @null3d/cli/shaders
+// Commands: null3d
+
+// Entry point @null3d/cli/agent-rules
+
+export type Finding = {
+	id: string;
+	message: string;
+};
+
+export const MESSAGE_PHRASES: readonly string[];
+export const RULES: readonly Rule[];
+
+export type Rule = {
+	action: "flag" | "refuse";
+	id: string;
+	kind: "command" | "source";
+	summary: string;
+};
+
+export type ShellSegment = {
+	heredocs: string[];
+	piped: boolean;
+	substitutions: string[];
+	words: string[];
+};
+
+export function engineDeclarations(root: string): string;
+export function refusedCommand(command: string, depth?: number): Finding | null;
+
+export function refusedSource(file: string, source: string, { declarations }?: {
+	declarations?: string;
+}): Finding | null;
+
+export function ruleFor(id: string): Rule | undefined;
+export function shellSegments(command: string): ShellSegment[];
+
+// Entry point @null3d/cli/assets
+
+export const ASSET_PERMUTATIONS: readonly [
+	"VERTEX_COLOR",
+	"ALPHA_MASK",
+	"VERTEX_TANGENT",
+	"SKIN",
+	"MORPH",
+	"TRANSMISSION",
+	"LOD_FADE",
+	"COAT_SHEEN"
+];
+
+export const ASSET_SHADER_FILES: readonly [
+	"cutout",
+	"coverage",
+	"lod_fade",
+	"morph",
+	"skinning",
+	"transmission",
+	"coat_sheen"
+];
+
+export const ASSET_TEMPLATES: readonly ["lit", "standard_maps", "unlit", "unlit_map"];
+
+export namespace DEFAULT_OPTIONS {
+	export let lod: false;
+	export let stages: false;
+	export let clusters: false;
+	export let simplify: 1;
+	export { SIMPLIFY_MAX_ERROR as simplifyError };
+	export { DEFAULT_TEXTURE_SIDE as maxTextureSize };
+	export let textureQuality: "size";
+	export let roughnessBake: true;
+	export let meshopt: true;
+	export let blockers: true;
+	export { BVH_MIN_TRIANGLES as bvh };
+	export { TEXTURE_FOLDER as textureFolder };
+}
+
+export const GENERATOR: string;
+export const NULL3D_SHADERS: "NULL3D_shaders";
+export const VERSION: string;
+export function defaultJobs(): number;
+export function encodeOnce(encode: (job: TextureJob) => Promise<EncodedTexture>): (job: TextureJob) => Promise<EncodedTexture>;
+
+export function encoderPool(size: number): {
+	close(): Promise<void>;
+	encode(job: TextureJob): Promise<EncodedTexture>;
+};
+
+export function namedFiles(path: string): string[];
+export function optimizeModel(path: string, options: OptimizeOptions, encode: (job: TextureJob) => Promise<EncodedTexture>): Promise<OptimizedModel>;
+export function reportLines(report: ModelReport): string[];
+
+export function shaderList(doc: Document, { lodOf }: {
+	lodOf: (node: Node) => unknown;
+}): ShaderList;
+
+// Entry point @null3d/cli/shaders
+
+export interface RecordingPage {
+	evaluate(fn: () => unknown): Promise<unknown>;
+	waitForFunction(fn: () => unknown, arg: undefined, options: {
+		polling: number;
+		timeout: number;
+	}): Promise<unknown>;
+}
+
+export const WRITER: string;
+export function listText(words: Iterable<number>, writer?: string): string;
+export function parseWordList(text: string, file: string): number[];
+export function readWordList(file: string): number[];
+
+export function recordedWords(page: RecordingPage, options?: {
+	timeoutMs?: number;
+}): Promise<number[]>;
+
+export function saveRecordedWords(page: RecordingPage, file: string, options?: {
+	replace?: boolean;
+	timeoutMs?: number;
+}): Promise<{
+	added: number;
+	words: number[];
+}>;
+
+export function withRecordingSwitch(address: string): string;
+
+export function writeWordList(file: string, words: Iterable<number>, options?: {
+	replace?: boolean;
+	writer?: string;
+}): {
+	added: number;
+	words: number[];
+};
+
+// Types that the API names and no entry point exports
+
+// BVH_MIN_TRIANGLES, from packages/cli/src/assets/spatial.js
+const BVH_MIN_TRIANGLES: 20000;
+
+// BakeSkip, from packages/cli/src/assets/textures.js
+type BakeSkip = {
+	material: string;
+	reason: string;
+};
+
+// ClusterSummary, from packages/cli/src/assets/clusters.js
+type ClusterSummary = {
+	base: number;
+	bytes: number;
+	leaves: number;
+	meshes: number;
+	patches: number;
+	triangles: number;
+};
+
+// Codec, from packages/cli/src/assets/encoder.js
+type Codec = "etc1s" | "uastc";
+
+// DEFAULT_TEXTURE_SIDE, from packages/cli/src/assets/images.js
+const DEFAULT_TEXTURE_SIDE: 2048;
+
+// DedupReport, from packages/cli/src/assets/dedup.js
+type DedupReport = {
+	accessors: number;
+	materials: number;
+	meshes: number;
+	textures: number;
+};
+
+// DrawBucket, from packages/cli/src/assets/shaders.js
+type DrawBucket = {
+	format: string;
+	key: string;
+	objects: number;
+	permutations: string[];
+	template: string;
+};
+
+// EncodedTexture, from packages/cli/src/assets/encoder.js
+type EncodedTexture = {
+	alpha: boolean;
+	height: number;
+	ktx2: Uint8Array;
+	ms: number;
+	sourceHeight: number;
+	sourceWidth: number;
+	width: number;
+};
+
+// ModelReport, from packages/cli/src/assets/report.js
+type ModelReport = {
+	bounds: {
+		max: number[];
+		min: number[];
+	};
+	buckets: DrawBucket[];
+	budgetWarnings: PresetWarning[];
+	clusters: ClusterSummary;
+	inputBytes: number;
+	lodMeshes: number;
+	lodTriangles: number[];
+	merged: DedupReport;
+	meshes: number;
+	modelBytes: number;
+	ms: number;
+	name: string;
+	objects: number;
+	outputBytes: number;
+	partialBlocks: string[];
+	parts: number;
+	shaders: {
+		features: string[];
+		permutations: string[];
+	};
+	spatial: SpatialReport;
+	stages: {
+		bytes: number;
+		kind: "band" | "level";
+		name: string;
+	}[];
+	textureBytes: TextureBytes[];
+	textureGroups: TextureGroup[];
+	textureMemory: {
+		bc7: number;
+		etc2: number;
+		rgba8: number;
+	};
+	textureMs: number;
+	textures: TextureRecord[];
+	triangles: number;
+	unbaked: BakeSkip[];
+	vertices: number;
+};
+
+// OptimizeOptions, from packages/cli/src/assets/pipeline.js
+type OptimizeOptions = {
+	blockers: boolean;
+	bvh: number;
+	clusters: boolean;
+	lod: boolean;
+	maxTextureSize: number;
+	meshopt: boolean;
+	roughnessBake: boolean;
+	simplify: number;
+	simplifyError: number;
+	stages: boolean;
+	textureFolder: string;
+	textureQuality: TextureQuality;
+};
+
+// OptimizedModel, from packages/cli/src/assets/pipeline.js
+type OptimizedModel = {
+	files: Map<string, Uint8Array>;
+	glb: Uint8Array;
+	report: ModelReport;
+	stages: Map<string, Uint8Array>;
+};
+
+// PRESET_NAMES, from packages/cli/src/assets/report.js
+const PRESET_NAMES: readonly ["low", "medium", "high", "ultra"];
+
+// PresetWarning, from packages/cli/src/assets/report.js
+type PresetWarning = {
+	bytes: number;
+	figure: "bc7" | "etc2";
+	limitMiB: number;
+	preset: QualityPresetName;
+};
+
+// QualityPresetName, from packages/cli/src/assets/report.js
+type QualityPresetName = (typeof PRESET_NAMES)[number];
+
+// RoughnessBake, from packages/cli/src/assets/roughness.js
+type RoughnessBake = {
+	bytes: Uint8Array;
+	factor: number;
+	mimeType: string;
+	scale: number;
+};
+
+// SIMPLIFY_MAX_ERROR, from packages/cli/src/assets/levels.js
+const SIMPLIFY_MAX_ERROR: 0.01;
+
+// ShaderList, from packages/cli/src/assets/shaders.js
+type ShaderList = {
+	buckets: DrawBucket[];
+	features: string[];
+	permutations: string[];
+};
+
+// SpatialReport, from packages/cli/src/assets/spatial.js
+type SpatialReport = {
+	blockerTriangles: number;
+	blockers: number;
+	noBlocker: {
+		mesh: string;
+		reason: string;
+	}[];
+	ownBlockers: number;
+	treeBytes: number;
+	trees: number;
+};
+
+// TEXTURE_FOLDER, from packages/cli/src/assets/textures.js
+const TEXTURE_FOLDER: "textures";
+
+// TextureBytes, from packages/cli/src/assets/report.js
+type TextureBytes = {
+	bc7: number;
+	codec: "etc1s" | "uastc";
+	etc2: number;
+	height: number;
+	name: string;
+	rgba8: number;
+	width: number;
+};
+
+// TextureGroup, from packages/cli/src/assets/report.js
+type TextureGroup = {
+	count: number;
+	key: string;
+};
+
+// TextureJob, from packages/cli/src/assets/encoder.js
+type TextureJob = {
+	bake?: RoughnessBake | undefined;
+	bytes: Uint8Array;
+	codec: Codec;
+	kind: TextureKind;
+	maxSide: number;
+	mimeType: string;
+};
+
+// TextureKind, from packages/cli/src/assets/encoder.js
+type TextureKind = "color" | "data" | "normal";
+
+// TextureQuality, from packages/cli/src/assets/textures.js
+type TextureQuality = "high" | "size";
+
+// TextureRecord, from packages/cli/src/assets/textures.js
+type TextureRecord = {
+	alpha: boolean;
+	baked: boolean;
+	bytes: number;
+	codec: Codec;
+	height: number;
+	kind: "kept" | TextureKind;
+	ms: number;
+	name: string;
+	sourceHeight: number;
+	sourceWidth: number;
+	uri: string;
+	width: number;
+};

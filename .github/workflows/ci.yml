@@ -206,6 +206,11 @@ jobs:
 
       - run: bun run check
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      # Each published package's API matches the snapshot that git keeps beside it, so a change to
+      # the API shows in the pull request's diff (D-414). The engine's declarations name the shader
+      # features, so it reads the build job's shader modules.
+      - run: bun run api:check
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       # TypeScript keeps an incremental record of each project under target/typecheck, by the hash
       # of each file's text, so the newest run's record serves any later commit: the check then
       # reads again only the files that changed and the files they reach. On the Mac a check with

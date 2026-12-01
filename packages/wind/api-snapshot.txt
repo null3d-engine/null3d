@@ -1,0 +1,67 @@
+// The public API of @null3d/wind.
+// Each name that the package's entry points export, with its type, as its built type
+// declarations give it. Members marked @internal and private members are not API.
+// `bun run api:update` writes this file, and `bun run api:check` fails when the API
+// differs from it. The release version reads as <release version>.
+//
+// Entry points:
+//   @null3d/wind
+
+// Entry point @null3d/wind
+
+export interface FieldState {
+	ground: number;
+	gustRadius: number;
+	gustSpeed: number;
+	gustStrength: number;
+	gustWave: number;
+	heading: number;
+	pushRadius: number;
+	seed: number;
+	speed: number;
+	swirl: number;
+	swirlDrift: number;
+	swirlScale: number;
+}
+
+export declare const NAMESPACE: AddonNamespace;
+
+export interface Wind {
+	readonly budget: {
+		readonly allowedMs: number;
+		readonly ms: number;
+		readonly scale: number;
+	};
+	destroy(): void;
+	readonly field: WindField;
+	gust(at: readonly [number, number], strength?: number): void;
+	push(at: readonly [number, number], strength?: number): void;
+	read(points: Float32Array, out: Float32Array): void;
+	sample(x: number, y: number, z: number, out: [number, number, number]): [number, number, number];
+	setBase(speed: number, heading: number): void;
+	readonly settings: Readonly<Record<string, FeatureValue>>;
+	update(): void;
+}
+
+export interface WindField {
+	readonly air: WindReading;
+	readonly origin: [number, number];
+	readonly size: number;
+	readonly texture: Texture;
+}
+
+export interface WindOptions {
+	air?: Partial<FieldState>;
+	box?: number;
+	camera: Camera;
+	grid?: number;
+}
+
+export interface WindReading {
+	readonly base: [number, number, number, number];
+	readonly gust: [number, number, number, number];
+	readonly sent: [number, number, number, number];
+	readonly swirl: [number, number, number, number];
+}
+
+export declare function createWind(ctx: SketchContext, options: WindOptions): Wind;

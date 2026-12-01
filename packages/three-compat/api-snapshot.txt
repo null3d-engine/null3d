@@ -1,0 +1,27 @@
+// The public API of @null3d/three-compat.
+// Each name that the package's entry points export, with its type, as its built type
+// declarations give it. Members marked @internal and private members are not API.
+// `bun run api:update` writes this file, and `bun run api:check` fails when the API
+// differs from it. The release version reads as <release version>.
+//
+// Entry points:
+//   @null3d/three-compat
+
+// Entry point @null3d/three-compat
+
+export interface OutlinePass {
+	set(options: OutlinePassOptions): void;
+}
+
+export interface OutlinePassOptions {
+	color?: ColorInput;
+	glow?: number;
+	hiddenColor?: ColorInput;
+	pulsePeriod?: number;
+	strength?: number;
+	thickness?: number;
+}
+
+export declare const cineon: ToneCurve;
+export declare function createOutlinePass(ctx: SketchContext, options?: OutlinePassOptions): OutlinePass;
+export declare const reinhard: ToneCurve;

@@ -30,6 +30,8 @@
 		"shaders": "bun tools/shaders.ts",
 		"check": "biome check . && bun tests/check-references.ts && bun tools/check-memory-views.ts && bun tools/check-address-reads.ts && bun tools/check-addon-imports.ts && bun tools/check-addon-layout.ts",
 		"limits": "bun tools/limits.ts",
+		"api:check": "bun tools/shaders.ts && bun tools/api-surface.ts",
+		"api:update": "bun tools/shaders.ts && bun tools/api-surface.ts --update",
 		"check:fix": "biome check --write .",
 		"chrome:install": "bun tools/install-chrome.ts",
 		"typecheck": "bun tools/typecheck.ts --shaders",

@@ -1,0 +1,223 @@
+// The public API of @null3d/vite-plugin.
+// Each name that the package's entry points export, with its type, as its built type
+// declarations give it. Members marked @internal and private members are not API.
+// `bun run api:update` writes this file, and `bun run api:check` fails when the API
+// differs from it. The release version reads as <release version>.
+//
+// Entry points:
+//   @null3d/vite-plugin
+//   @null3d/vite-plugin/client
+
+// Entry point @null3d/vite-plugin
+
+export interface AssetOptions {
+	blockers?: boolean;
+	bvh?: number;
+	clusters?: boolean;
+	lod?: boolean;
+	maxTextureSize?: number;
+	meshopt?: boolean;
+	roughnessBake?: boolean;
+	simplify?: number;
+	simplifyError?: number;
+	stages?: boolean;
+	textureQuality?: 'high' | 'size';
+}
+
+export declare const CORE_FILES: string[];
+
+export interface CompiledEffect<Uniforms extends Readonly<Record<string, UniformType>> = Readonly<Record<string, UniformType>>, Textures extends string = string> {
+	readonly bloom: boolean;
+	readonly builds?: (target: 'glsl' | 'wgsl', set: number) => Promise<Readonly<Record<string, ShaderVariant>>>;
+	readonly depth: boolean;
+	readonly joins: boolean;
+	readonly kind: 'effect';
+	readonly pieces: EffectPieces;
+	readonly textures: readonly CompiledTexture<Textures>[];
+	readonly uniforms: readonly {
+		readonly [Name in keyof Uniforms & string]: CompiledUniform<Name, Uniforms[Name]>;
+	}[keyof Uniforms & string][];
+	readonly variants: Readonly<Record<string, ShaderVariant>>;
+}
+
+export interface CompiledMaterial<Uniforms extends Readonly<Record<string, UniformType>> = Readonly<Record<string, UniformType>>, Textures extends string = string> {
+	readonly alpha: boolean;
+	readonly attributes: number;
+	readonly baseColor: boolean;
+	readonly builds?: (target: 'glsl' | 'wgsl', set: number) => Promise<Readonly<Record<string, ShaderVariant>>>;
+	readonly functions: readonly string[];
+	readonly hot?: string;
+	readonly kind: 'material';
+	readonly locations: readonly number[];
+	readonly meshless?: boolean;
+	readonly objectIds: boolean;
+	readonly permutations?: number;
+	readonly sceneDepth: boolean;
+	readonly textures: readonly CompiledTexture<Textures>[];
+	readonly uniforms: readonly {
+		readonly [Name in keyof Uniforms & string]: CompiledUniform<Name, Uniforms[Name]>;
+	}[keyof Uniforms & string][];
+	readonly variants: Readonly<Record<string, ShaderVariant>>;
+}
+
+export interface CompiledShader {
+	readonly hot?: string;
+	readonly kind: 'shader';
+	readonly webgl2: ShaderVariant | null;
+	readonly webgpu: ShaderVariant;
+}
+
+export interface CompiledSkyLayer {
+	readonly kind: 'skyLayer';
+	readonly map: Readonly<Record<string, ShaderVariant>>;
+	readonly variants: Readonly<Record<string, ShaderVariant>>;
+}
+
+export interface CompiledTexture<Name extends string = string> {
+	readonly array?: boolean;
+	readonly name: Name;
+	readonly offset: number;
+}
+
+export interface CompiledToneCurve {
+	readonly builds?: (target: 'glsl' | 'wgsl', set: number) => Promise<Readonly<Record<string, ShaderVariant>>>;
+	readonly kind: 'toneCurve';
+	readonly pieces: EffectPieces;
+	readonly variants: Readonly<Record<string, ShaderVariant>>;
+}
+
+export interface CompiledUniform<Name extends string = string, Type extends UniformType = UniformType> {
+	readonly name: Name;
+	readonly offset: number;
+	readonly type: Type;
+}
+
+export type CompiledWgsl = CompiledEffect | CompiledMaterial | CompiledShader | CompiledSkyLayer | CompiledToneCurve;
+export declare const DEV_CERT_DIR = "target/dev-cert";
+export declare const EARLY_CORE_MODULE = "@null3d/engine/early-core";
+
+export interface EffectPieces {
+	readonly fold: Readonly<Record<string, ShaderPiece>>;
+	readonly group: Readonly<Record<string, ShaderPiece>>;
+}
+
+export declare const FILES_LIST = "null3d-files.json";
+
+export interface GlslPiece extends WgslPiece {
+	readonly textures: readonly GlslTexture[];
+	readonly uniformBlocks: readonly GlslUniformBlock[];
+}
+
+export interface GlslProgram {
+	readonly fragment: GlslStage;
+	readonly vertex: GlslStage;
+}
+
+export interface GlslStage {
+	readonly source: string;
+	readonly textures: readonly GlslTexture[];
+	readonly uniformBlocks: readonly GlslUniformBlock[];
+}
+
+export interface GlslTexture extends ShaderBinding {
+	readonly name: string;
+	readonly sampler: ShaderBinding | null;
+}
+
+export interface GlslUniformBlock extends ShaderBinding {
+	readonly name: string;
+}
+
+export type GpuPath = 'webgl2' | 'webgpu';
+export declare const ISOLATION_HEADERS: Readonly<Record<string, string>>;
+export declare const NOTICES_FILE = "null3d-third-party-notices.txt";
+
+export interface Null3dPluginOptions {
+	assets?: AssetOptions;
+	certDir?: string;
+	http2?: boolean;
+	https?: boolean;
+	shaders?: ShaderOptions;
+	urlSwitches?: boolean;
+	wgslDeclarations?: boolean;
+}
+
+export interface OfflineFiles {
+	features: Record<string, string[]>;
+	start: string[];
+	version: string;
+}
+
+export declare const QUERY_EXTENSION_PARAM = "null3d-query";
+
+export interface ShaderBinding {
+	readonly binding: number;
+	readonly group: number;
+}
+
+export interface ShaderOptions {
+	gpuPaths?: readonly GpuPath[];
+	list?: string;
+}
+
+export interface ShaderPiece {
+	readonly glsl: GlslPiece | null;
+	readonly permutation: number;
+	readonly wgsl: WgslPiece | null;
+}
+
+export interface ShaderVariant<Pipeline extends string = string> {
+	readonly glsl: Readonly<Record<Pipeline, GlslProgram>> | null;
+	readonly permutation: number;
+	readonly wgsl: WgslShader<Pipeline> | null;
+}
+
+export type UniformType = 'f32' | 'i32' | 'u32' | 'vec2f' | 'vec3f' | 'vec4f';
+
+export interface WgslPiece {
+	readonly items: readonly string[];
+	readonly run: string;
+}
+
+export interface WgslPipeline {
+	readonly fragment: string;
+	readonly vertex: string;
+}
+
+export interface WgslShader<Pipeline extends string = string> {
+	readonly pipelines: Readonly<Record<Pipeline, WgslPipeline>>;
+	readonly source: string;
+}
+
+function null3d(options?: Null3dPluginOptions): Plugin[];
+export default null3d;
+
+export declare function earlyCoreTag(early: Rollup.OutputChunk, entry: Rollup.OutputChunk, bundle: Rollup.OutputBundle, htmlFile: string, base: string): HtmlTagDescriptor | undefined;
+export declare function emptyWorkerPreloads(bundle: Rollup.OutputBundle, seeds: readonly string[]): void;
+export declare const immutableAssetsMiddleware: Connect.NextHandleFunction;
+export declare function inlineLimit(own: InlineLimit | undefined, isPackageFile?: (file: string) => boolean): InlineLimit;
+export declare const isolationMiddleware: Connect.NextHandleFunction;
+export declare function missingCoreFiles(root: string): null | string[];
+export declare function queryExtensionMiddleware(): Connect.NextHandleFunction;
+export declare const sameOriginMiddleware: Connect.NextHandleFunction;
+export declare function thirdPartyNotices(root: string): null | string;
+
+// Entry point @null3d/vite-plugin/client
+
+declare module '*.wgsl' {
+	const shader: CompiledWgsl;
+	export default shader;
+}
+declare module '*.glb?optimized' {
+	const url: string;
+	export default url;
+}
+declare module '*.gltf?optimized' {
+	const url: string;
+	export default url;
+}
+
+// Types that the API names and no entry point exports
+
+// InlineLimit, from packages/vite-plugin/src/index.ts
+type InlineLimit = ((file: string, content: Buffer) => boolean | undefined) | number;

@@ -1,0 +1,259 @@
+// The public API of @null3d/water.
+// Each name that the package's entry points export, with its type, as its built type
+// declarations give it. Members marked @internal and private members are not API.
+// `bun run api:update` writes this file, and `bun run api:check` fails when the API
+// differs from it. The release version reads as <release version>.
+//
+// Entry points:
+//   @null3d/water
+
+// Entry point @null3d/water
+
+export type BedDepth = (x: number, z: number) => number;
+export type FlowAt = (x: number, z: number) => WaterPoint;
+
+export interface FoamMap {
+	origin: readonly [x: number, z: number];
+	size: readonly [x: number, z: number];
+	texture: Texture;
+}
+
+export interface FoamMapOptions {
+	readonly height?: number;
+	readonly origin: readonly [x: number, z: number];
+	readonly reach?: number;
+	readonly size: readonly [x: number, z: number];
+	readonly trail?: number;
+	readonly width?: number;
+}
+
+export interface FoamObstacle {
+	readonly r: number;
+	readonly reach?: number;
+	readonly x: number;
+	readonly z: number;
+}
+
+export type LakeDepth = ((x: number, z: number, fromShore: number) => number) | number;
+
+export interface LakeShape {
+	bed?: BedDepth;
+	depth?: LakeDepth;
+	kind: 'lake';
+	mesh?: MeshDetail;
+	shore: readonly WaterPoint[];
+	shoreWidth?: number;
+}
+
+export interface MeshDetail {
+	across?: number;
+	cell?: number;
+	reach?: number;
+	step?: number;
+}
+
+export declare const OCEAN_BANDS: readonly OceanBand[];
+
+export interface Ocean {
+	readonly bands: readonly OceanBand[];
+	destroy(): void;
+	heightAt(x: number, z: number): number;
+	readonly level: number;
+	readonly reflectionEvery: number;
+	update(): void;
+}
+
+export interface OceanBand {
+	readonly direction: number;
+	readonly height: number;
+	readonly seed: number;
+	readonly tile: number;
+	readonly wind: number;
+}
+
+export type OceanMaterialOptions = Omit<ShaderOptions<typeof oceanShader>, 'sceneInputs' | 'textures' | 'uniforms' | 'wgsl'>;
+
+export interface OceanOptions {
+	readonly bands?: readonly OceanBand[];
+	readonly camera: Camera;
+	readonly foam?: number;
+	readonly layers?: number;
+	readonly level?: number;
+	readonly material?: OceanMaterialOptions;
+	readonly reach?: number;
+	readonly reflectionEvery?: Partial<Record<QualityPreset, number>>;
+	readonly reflectionFollowsBudget?: boolean;
+	readonly reflectionScale?: 0.25 | 0.5 | 1;
+	readonly segments?: number;
+	readonly softness?: number;
+}
+
+export type RiverDepth = ((x: number, z: number, along: number) => number) | number | readonly number[];
+
+export interface RiverShape {
+	bed?: BedDepth;
+	current?: FlowAt;
+	depth?: RiverDepth;
+	halfWidth: number | readonly number[];
+	kind: 'river';
+	mesh?: MeshDetail;
+	middle: readonly WaterPoint[];
+	speed?: number;
+}
+
+export interface Underwater {
+	destroy(): void;
+	update(t: number, air: readonly [red: number, green: number, blue: number], caustics: readonly [red: number, green: number, blue: number]): void;
+}
+
+export interface UnderwaterOptions {
+	readonly color?: readonly [red: number, green: number, blue: number];
+	readonly density?: number;
+	readonly ready?: number;
+	readonly release?: number;
+}
+
+export interface Water {
+	readonly bodies: readonly WaterBody[];
+	currentAt(x: number, z: number, out: [x: number, z: number]): void;
+	destroy(): void;
+	readonly level: number;
+	readonly reflectionEvery: number;
+	setCaustics(light: readonly [x: number, y: number, z: number]): void;
+	setRain(amount: number): void;
+	surfaceHeight(x: number, z: number, t: number): number;
+	update(): void;
+	readonly waveAmplitude: number;
+}
+
+export interface WaterBody {
+	contains(x: number, z: number): boolean;
+	currentAt(x: number, z: number, out: [x: number, z: number]): void;
+	depthAt(x: number, z: number): number;
+	readonly kind: 'lake' | 'river';
+	readonly maxX: number;
+	readonly maxZ: number;
+	readonly minX: number;
+	readonly minZ: number;
+}
+
+export type WaterMaterialOptions = Omit<ShaderOptions<typeof waterShader>, 'sceneInputs' | 'textures' | 'uniforms' | 'wgsl'>;
+
+export interface WaterOptions {
+	readonly bed?: 'scene' | 'shape';
+	readonly camera?: Camera;
+	readonly colorAlongView?: number;
+	readonly foam?: FoamMap;
+	readonly layers?: number;
+	readonly level?: number;
+	readonly material?: WaterMaterialOptions;
+	readonly mesh?: MeshDetail;
+	readonly rain?: number;
+	readonly reflectionEvery?: Partial<Record<QualityPreset, number>>;
+	readonly reflectionFollowsBudget?: boolean;
+	readonly reflectionScale?: 0.25 | 0.5 | 1;
+	readonly ripple?: number;
+	readonly shapes: WaterShape | readonly WaterShape[];
+	readonly softness?: number;
+	readonly waveAmplitude?: number;
+	readonly wind?: WaterWind;
+	readonly windRipple?: number;
+}
+
+export type WaterPoint = readonly [x: number, z: number];
+export type WaterShape = LakeShape | RiverShape;
+
+export interface WaterWind {
+	readonly air: {
+		readonly base: readonly number[];
+		readonly gust: readonly number[];
+		readonly sent: readonly number[];
+		readonly swirl: readonly number[];
+	};
+	readonly size: number;
+	readonly texture: Texture;
+}
+
+export interface Waterfall {
+	destroy(): void;
+	readonly fallTime: number;
+	setLight(color: readonly [red: number, green: number, blue: number]): void;
+	setSpray(amount: number): void;
+	update(): void;
+}
+
+export type WaterfallMaterialOptions = Omit<ShaderOptions<typeof fallShader>, 'sceneInputs' | 'textures' | 'uniforms' | 'wgsl'>;
+
+export interface WaterfallMesh {
+	across?: number;
+	down?: number;
+}
+
+export interface WaterfallOptions {
+	readonly apron?: number;
+	readonly direction: WaterPoint;
+	readonly drop: number;
+	readonly fadeBelow?: number;
+	readonly halfWidth: number;
+	readonly layers?: number;
+	readonly level?: number;
+	readonly lip: WaterPoint;
+	readonly material?: WaterfallMaterialOptions;
+	readonly mesh?: WaterfallMesh;
+	readonly mist?: number;
+	readonly speed?: number;
+	readonly spray?: number;
+	readonly spread?: number;
+	readonly wind?: ParticleWindField;
+}
+
+export declare function createOcean(ctx: SketchContext, options: OceanOptions): Ocean;
+export declare function createUnderwater({ post }: SketchContext, camera: PerspectiveCamera, water: Water, options?: UnderwaterOptions): Underwater;
+export declare function createWater(ctx: SketchContext, options: WaterOptions): Water;
+export declare function createWaterfall(ctx: SketchContext, options: WaterfallOptions): Promise<Waterfall>;
+export declare function foamMap({ textures }: SketchContext, obstacles: readonly FoamObstacle[], options: FoamMapOptions): FoamMap;
+export declare function waterBody(shape: WaterShape): WaterBody;
+export declare function waveHeight(x: number, z: number, t: number, level: number, current: readonly [x: number, z: number], ripple: number, waveAmplitude?: number): number;
+
+// Types that the API names and no entry point exports
+
+// shader, from packages/water/src/fall.wgsl.d.ts
+declare const shader: CompiledMaterial<{
+	readonly across: 'vec3f';
+	readonly apron: 'f32';
+	readonly clear: 'f32';
+	readonly drop: 'f32';
+	readonly fadeBelow: 'f32';
+	readonly glass: 'vec3f';
+	readonly glow: 'vec3f';
+	readonly halfWidth: 'f32';
+	readonly sinkDepth: 'f32';
+	readonly softness: 'f32';
+}, never>;
+
+// shader, from packages/water/src/ocean.wgsl.d.ts
+declare const shader: CompiledMaterial<{
+	readonly count: 'f32';
+	readonly foam: 'f32';
+	readonly softness: 'f32';
+	readonly tiles: 'vec3f';
+}, 'bands' | 'mirror'>;
+
+// shader, from packages/water/src/water.wgsl.d.ts
+declare const shader: CompiledMaterial<{
+	readonly bedFromShape: 'f32';
+	readonly caustics: 'vec3f';
+	readonly foamOrigin: 'vec2f';
+	readonly foamSize: 'vec2f';
+	readonly junctionOrigin: 'vec2f';
+	readonly junctionSize: 'vec2f';
+	readonly rain: 'f32';
+	readonly ripple: 'f32';
+	readonly softness: 'f32';
+	readonly viewPath: 'f32';
+	readonly waveAmplitude: 'f32';
+	readonly windBox: 'f32';
+	readonly windLayer: 'f32';
+	readonly windRipple: 'f32';
+	readonly windStrength: 'f32';
+}, 'airSettings' | 'foamMap' | 'junctionMap' | 'mirror' | 'wind'>;

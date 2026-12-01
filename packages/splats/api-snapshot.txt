@@ -1,0 +1,98 @@
+// The public API of @null3d/splats.
+// Each name that the package's entry points export, with its type, as its built type
+// declarations give it. Members marked @internal and private members are not API.
+// `bun run api:update` writes this file, and `bun run api:check` fails when the API
+// differs from it. The release version reads as <release version>.
+//
+// Entry points:
+//   @null3d/splats
+
+// Entry point @null3d/splats
+
+export interface ChunkOptions {
+	readonly onChunk?: (chunk: SplatChunk) => void;
+	readonly splatsPerChunk?: number;
+	readonly yieldTo?: Yielder;
+}
+
+export declare const SPLAT_EXTENSION = "KHR_gaussian_splatting";
+
+export interface SplatChunk {
+	readonly center: readonly [number, number, number];
+	readonly colors: Float32Array;
+	readonly count: number;
+	readonly coverage: Float32Array;
+	readonly positions: Float32Array;
+	readonly radius: number;
+	readonly rotations: Float32Array;
+	readonly scales: Float32Array;
+}
+
+export interface SplatChunks {
+	readonly chunks: readonly SplatChunk[];
+	readonly total: number;
+}
+
+export interface SplatData {
+	readonly colors: Float32Array;
+	readonly count: number;
+	readonly positions: Float32Array;
+	readonly rotations: Float32Array;
+	readonly scales: Float32Array;
+}
+
+export interface SplatStream {
+	readonly bytes: number;
+	readonly chunks: readonly StreamChunk[];
+	readonly count: number;
+}
+
+export interface Splats {
+	readonly bytes: number;
+	readonly chunks: number;
+	destroy(): void;
+	readonly draw: SplatsDraw;
+	readonly drawn: number;
+	readonly failed: number;
+	readonly feature: FeatureHandle;
+	readonly loaded: number;
+	readonly loadedBytes: number;
+	readonly ready: Promise<void>;
+	setBudget(count: number): void;
+	settle(): Promise<void>;
+	readonly total: number;
+	update(eye: Vec3Like): void;
+}
+
+export interface SplatsDraw {
+	readonly batch: InstanceBatch;
+	destroy(): void;
+	readonly material: Material;
+	setCount(count: number): void;
+}
+
+export interface SplatsOptions {
+	readonly capacity?: number;
+	readonly data?: SplatData;
+	readonly extent?: number;
+	readonly origin?: Vec3Like;
+	readonly softness?: number;
+	readonly url?: URL | string;
+}
+
+export interface StreamChunk {
+	readonly bytes: number;
+	readonly center: readonly [number, number, number];
+	readonly count: number;
+	readonly radius: number;
+	readonly url: string;
+}
+
+export type Yielder = () => Promise<void>;
+export declare function checkSplats(data: SplatData, what: string): SplatData;
+export declare function chunkSplats(data: SplatData, options?: ChunkOptions): Promise<SplatChunks>;
+export declare function colorOfSh(dc: readonly [number, number, number], encoded?: boolean, out?: Float32Array<ArrayBuffer>): Float32Array;
+export declare function createSplats(ctx: SketchContext, options: SplatsOptions): Promise<Splats>;
+export declare function decodeSpz(file: ArrayBuffer | Uint8Array): Promise<SplatData>;
+export declare function encodeSpz(data: SplatData): Promise<Uint8Array>;
+export declare function parseStreamIndex(text: string, base: URL | string | undefined, what?: string): SplatStream;

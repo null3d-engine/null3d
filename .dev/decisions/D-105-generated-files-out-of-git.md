@@ -72,6 +72,7 @@ Option C, with these generated pages:
 | --- | --- |
 | `packages/engine/src/generated/core.ts` and `gpu.ts`, the constants that TypeScript shares with Rust | The Rust tests write them. Each TypeScript command would first need a Rust build of the engine's core and renderer, 10 to 60 seconds after each Rust change. Their Rust source conflicts in the same branches anyway |
 | The render graph's text dump and the light grid's snapshot in `crates/null3d-render/tests/` | They are the tests' expected output, and reviewers read their diffs |
+| The API snapshot of each published package, `packages/<name>/api-snapshot.txt` | It is the API check's expected output, and reviewers read its diff to see each change to the API ([D-414](D-414-api-snapshot.md)) |
 | The three.js fixtures in `crates/*/tests/fixtures/` | `cargo test` must run in a fresh clone, with no JavaScript step first. They change only when the pinned three.js changes: 6 of the 391 commits above |
 | The vendored Basis transcoder and encoder, and the meshopt decoder, in `packages/*/vendor/` | The Basis builds need Emscripten, which CI lacks. `bun tools/build-basis-transcoder.ts` and `bun tools/build-basis-encoder.ts` make them from pinned sources. The meshopt file comes from a pinned package. Both ship in the packages as they are |
 | The asset tool's FBX and OBJ reader, `packages/cli/vendor/ufbx/ufbx.wasm` | Its build needs Emscripten too, which CI lacks. `bun tools/build-ufbx.ts` makes the same bytes from pinned sources, and a unit test pins its SHA-256 ([D-111](D-111-asset-conversions.md)) |

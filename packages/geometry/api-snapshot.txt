@@ -1,0 +1,248 @@
+// The public API of @null3d/geometry.
+// Each name that the package's entry points export, with its type, as its built type
+// declarations give it. Members marked @internal and private members are not API.
+// `bun run api:update` writes this file, and `bun run api:check` fails when the API
+// differs from it. The release version reads as <release version>.
+//
+// Entry points:
+//   @null3d/geometry
+
+// Entry point @null3d/geometry
+
+export declare class ArcCurve extends EllipseCurve {
+	constructor(aX?: number, aY?: number, aRadius?: number, aStartAngle?: number, aEndAngle?: number, aClockwise?: boolean);
+}
+
+export declare class CatmullRomCurve3 extends Curve<[number, number, number]> {
+	constructor(points?: Vec3Like[], closed?: boolean, curveType?: CatmullRomCurveType, tension?: number);
+	closed: boolean;
+	curveType: CatmullRomCurveType;
+	getPoint(t: number, out?: [number, number, number]): [number, number, number];
+	points: Vec3Like[];
+	tension: number;
+}
+
+export type CatmullRomCurveType = 'catmullrom' | 'centripetal' | 'chordal';
+
+export declare class CubicBezierCurve extends Curve<[number, number]> {
+	constructor(v0?: Vec2Like, v1?: Vec2Like, v2?: Vec2Like, v3?: Vec2Like);
+	getPoint(t: number, out?: [number, number]): [number, number];
+	v0: Vec2Like;
+	v1: Vec2Like;
+	v2: Vec2Like;
+	v3: Vec2Like;
+}
+
+export declare class CubicBezierCurve3 extends Curve<[number, number, number]> {
+	constructor(v0?: Vec3Like, v1?: Vec3Like, v2?: Vec3Like, v3?: Vec3Like);
+	getPoint(t: number, out?: [number, number, number]): [number, number, number];
+	v0: Vec3Like;
+	v1: Vec3Like;
+	v2: Vec3Like;
+	v3: Vec3Like;
+}
+
+export declare abstract class Curve<Point extends Vec2Like> {
+	arcLengthDivisions: number;
+	cacheArcLengths: null | number[];
+	computeFrenetFrames(segments: number, closed?: boolean): FrenetFrames;
+	getLength(): number;
+	getLengths(divisions?: number): number[];
+	abstract getPoint(t: number, out?: Point): Point;
+	getPointAt(u: number, out?: Point): Point;
+	getPoints(divisions?: number): Point[];
+	getSpacedPoints(divisions?: number): Point[];
+	getTangent(t: number, out?: Point): Point;
+	getTangentAt(u: number, out?: Point): Point;
+	getUtoTmapping(u: number, distance?: null | number): number;
+	needsUpdate: boolean;
+	updateArcLengths(): void;
+}
+
+export declare class CurvePath<Point extends Vec2Like> extends Curve<Point> {
+	add(curve: Curve<Point>): void;
+	autoClose: boolean;
+	cacheLengths: null | number[];
+	closePath(): this;
+	curves: Curve<Point>[];
+	getCurveLengths(): number[];
+	getLength(): number;
+	getPoint(t: number, out?: Point): Point;
+	getPoints(divisions?: number): Point[];
+	getSpacedPoints(divisions?: number): Point[];
+	updateArcLengths(): void;
+}
+
+export declare class EllipseCurve extends Curve<[number, number]> {
+	constructor(aX?: number, aY?: number, xRadius?: number, yRadius?: number, aStartAngle?: number, aEndAngle?: number, aClockwise?: boolean, aRotation?: number);
+	aClockwise: boolean;
+	aEndAngle: number;
+	aRotation: number;
+	aStartAngle: number;
+	aX: number;
+	aY: number;
+	getPoint(t: number, out?: [number, number]): [number, number];
+	xRadius: number;
+	yRadius: number;
+}
+
+export interface ExtrudeOptions {
+	UVGenerator?: UVGenerator;
+	bevelEnabled?: boolean;
+	bevelOffset?: number;
+	bevelSegments?: number;
+	bevelSize?: number;
+	bevelThickness?: number;
+	curveSegments?: number;
+	depth?: number;
+	extrudePath?: Curve<[number, number, number]>;
+	shapes?: Shape | readonly Shape[];
+	steps?: number;
+}
+
+export interface FrenetFrames {
+	binormals: [number, number, number][];
+	normals: [number, number, number][];
+	tangents: [number, number, number][];
+}
+
+export interface GeneratedArrays {
+	indices?: Uint16Array | Uint32Array;
+	normals: Float32Array;
+	positions: Float32Array;
+	uvs: Float32Array;
+}
+
+export interface LatheOptions {
+	phiLength?: number;
+	phiStart?: number;
+	points?: readonly Vec2Like[];
+	segments?: number;
+}
+
+export declare class LineCurve extends Curve<[number, number]> {
+	constructor(v1?: Vec2Like, v2?: Vec2Like);
+	getPoint(t: number, out?: [number, number]): [number, number];
+	getPointAt(u: number, out?: [number, number]): [number, number];
+	getTangent(_t: number, out?: [number, number]): [number, number];
+	getTangentAt(u: number, out?: [number, number]): [number, number];
+	v1: Vec2Like;
+	v2: Vec2Like;
+}
+
+export declare class LineCurve3 extends Curve<[number, number, number]> {
+	constructor(v1?: Vec3Like, v2?: Vec3Like);
+	getPoint(t: number, out?: [number, number, number]): [number, number, number];
+	getPointAt(u: number, out?: [number, number, number]): [number, number, number];
+	getTangent(_t: number, out?: [number, number, number]): [number, number, number];
+	getTangentAt(u: number, out?: [number, number, number]): [number, number, number];
+	v1: Vec3Like;
+	v2: Vec3Like;
+}
+
+export declare class Path extends CurvePath<[number, number]> {
+	constructor(points?: readonly Vec2Like[]);
+	absarc(aX: number, aY: number, aRadius: number, aStartAngle: number, aEndAngle: number, aClockwise?: boolean): this;
+	absellipse(aX: number, aY: number, xRadius: number, yRadius: number, aStartAngle: number, aEndAngle: number, aClockwise?: boolean, aRotation?: number): this;
+	arc(aX: number, aY: number, aRadius: number, aStartAngle: number, aEndAngle: number, aClockwise?: boolean): this;
+	bezierCurveTo(aCP1x: number, aCP1y: number, aCP2x: number, aCP2y: number, aX: number, aY: number): this;
+	currentPoint: [number, number];
+	ellipse(aX: number, aY: number, xRadius: number, yRadius: number, aStartAngle: number, aEndAngle: number, aClockwise?: boolean, aRotation?: number): this;
+	lineTo(x: number, y: number): this;
+	moveTo(x: number, y: number): this;
+	quadraticCurveTo(aCPx: number, aCPy: number, aX: number, aY: number): this;
+	setFromPoints(points: readonly Vec2Like[]): this;
+	splineThru(pts: readonly Vec2Like[]): this;
+}
+
+export interface PolyhedronOptions {
+	detail?: number;
+	indices?: readonly number[];
+	radius?: number;
+	vertices?: readonly number[];
+}
+
+export interface PolyhedronShapeOptions {
+	detail?: number;
+	radius?: number;
+}
+
+export declare class QuadraticBezierCurve extends Curve<[number, number]> {
+	constructor(v0?: Vec2Like, v1?: Vec2Like, v2?: Vec2Like);
+	getPoint(t: number, out?: [number, number]): [number, number];
+	v0: Vec2Like;
+	v1: Vec2Like;
+	v2: Vec2Like;
+}
+
+export declare class QuadraticBezierCurve3 extends Curve<[number, number, number]> {
+	constructor(v0?: Vec3Like, v1?: Vec3Like, v2?: Vec3Like);
+	getPoint(t: number, out?: [number, number, number]): [number, number, number];
+	v0: Vec3Like;
+	v1: Vec3Like;
+	v2: Vec3Like;
+}
+
+export declare class Shape extends Path {
+	extractPoints(divisions?: number): {
+		holes: [number, number][][];
+		shape: [number, number][];
+	};
+	getPointsHoles(divisions?: number): [number, number][][];
+	holes: Path[];
+}
+
+export interface ShapeOptions {
+	curveSegments?: number;
+	shapes?: Shape | readonly Shape[];
+}
+
+export declare namespace ShapeUtils {
+	export function area(contour: readonly Vec2Like[]): number;
+	export function isClockWise(pts: readonly Vec2Like[]): boolean;
+	export function triangulateShape(contour: Vec2Like[], holes: Vec2Like[][]): [number, number, number][];
+}
+
+export declare class SplineCurve extends Curve<[number, number]> {
+	constructor(points?: Vec2Like[]);
+	getPoint(t: number, out?: [number, number]): [number, number];
+	points: Vec2Like[];
+}
+
+export interface TorusKnotOptions {
+	p?: number;
+	q?: number;
+	radialSegments?: number;
+	radius?: number;
+	tube?: number;
+	tubularSegments?: number;
+}
+
+export interface TubeOptions {
+	closed?: boolean;
+	path?: Curve<[number, number, number]>;
+	radialSegments?: number;
+	radius?: number;
+	tubularSegments?: number;
+}
+
+export interface UVGenerator {
+	generateSideWallUV(vertices: readonly number[], indexA: number, indexB: number, indexC: number, indexD: number): readonly Vec2Like[];
+	generateTopUV(vertices: readonly number[], indexA: number, indexB: number, indexC: number): readonly Vec2Like[];
+}
+
+export type Vec2Like = {
+	[index: number]: number;
+};
+
+export declare const WorldUVGenerator: UVGenerator;
+export declare function dodecahedron(options?: PolyhedronShapeOptions): GeneratedArrays;
+export declare function extrude(options?: ExtrudeOptions): GeneratedArrays;
+export declare function icosahedron(options?: PolyhedronShapeOptions): GeneratedArrays;
+export declare function lathe(options?: LatheOptions): GeneratedArrays;
+export declare function octahedron(options?: PolyhedronShapeOptions): GeneratedArrays;
+export declare function polyhedron(options?: PolyhedronOptions): GeneratedArrays;
+export declare function shape(options?: ShapeOptions): GeneratedArrays;
+export declare function tetrahedron(options?: PolyhedronShapeOptions): GeneratedArrays;
+export declare function torusKnot(options?: TorusKnotOptions): GeneratedArrays;
+export declare function tube(options?: TubeOptions): GeneratedArrays;
