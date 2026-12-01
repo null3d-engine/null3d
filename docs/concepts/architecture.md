@@ -40,11 +40,15 @@ All threads share one block of WebAssembly memory, so they pass scene data by re
 | Job workers | Parallel loops over scene data in Rust: the animation of clips, transforms and bounds, instance batches, and the sort of see-through objects. On WebGL2 they also cull, hide what occluders hide when software occlusion culling is on, and list the lights of each cluster. Between frames, they compute the normals and tangents of new meshes, build the trees that raycasts use, cast batches of rays, and run decoders such as the KTX2 transcoder. | None at the start. They start as the work grows, up to the logical cores minus 2, and at least 1 |
 | Helper workers | Short-lived workers that start on first use. A glTF worker reads model files and decodes their images and meshopt data. A panorama worker reads HDR and EXR files. A task worker runs decoders where no job worker can take them. A probe worker runs once at startup. It tests whether a worker can draw with WebGL2 and WebGPU, and on an Apple GPU in WebKit it measures the two draw paths. They run no frame work. | One of each kind, on first use or at startup |
 
+The workers start from [sketch-worker.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/workers/sketch-worker.ts), [render-worker.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/workers/render-worker.ts) and [job-worker.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/workers/job-worker.ts). The parallel loops are in [jobs.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/jobs.rs).
+
 ### When the job workers start
 
 A job worker is a whole browser thread, and each costs about 3.5 MiB of memory even when it waits. So the engine starts none at first. Until one is ready, the sketch thread runs its share of each loop. At 0.2 ms or more of parallel loops per frame, it asks for 2 job workers.
 
 After each later window it doubles, up to the logical cores minus 2 and at least 1. Workers that started stay until the engine stops, and a small scene never starts one. The stats overlay counts the workers that run, and `engine.mode.jobWorkers` gives the most that the engine may start.
+
+The growth rule is in [runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts), and the `?jobs` switch is in [switches.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/switches.ts). The two cores that the cap keeps back run the sketch worker and the render worker.
 
 The `?jobs=<count>` switch sets the most job workers in a development build, up to the logical cores. Runs on different machines can then compare one count. [Testing your sketch](../guides/testing.md#switches-for-tests) lists the other switches.
 
@@ -98,12 +102,21 @@ The render worker, drawing frame N inside its own `requestAnimationFrame` callba
 
 1. Takes the next complete frame. The sketch worker runs at most one frame ahead, so no frame is skipped. If none is ready, it draws nothing, and the browser keeps showing the last frame. It also draws nothing while two frames are unfinished on the GPU. The sketch worker then waits too, so at most two frames wait on a GPU that falls behind.
 2. Applies a canvas resize that arrives with the frame. The frame was built for that size, so the canvas and the frame's render targets always agree. A new pixel ratio, as when the window moves to another screen, resizes the canvas too.
-3. Uploads the changed byte ranges to GPU buffers, and on WebGL2 to data textures. On WebGPU, uploads from 64 KiB up to 4 MiB have two routes: the direct write call, and staging buffers that the browser keeps mapped. The render worker times both on the device and takes the faster one.
+3. Uploads the changed byte ranges to GPU buffers, and on WebGL2 to data textures. On WebGPU, an upload takes one of two routes.
 
    Chrome favors the staging buffers, and Safari the direct call. On WebGL2, uploads read straight from shared memory, or from a copy in a browser that refuses to read it.
 
    Textures upload in bands of rows, within the quality preset's budget of bytes per frame, and the GPU then makes their mip levels.
 4. Replays the draw lists into WebGPU or WebGL2 calls and submits them. The browser shows the frame when the callback returns.
+
+The render worker's frame loop is in [loop.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/render/loop.ts).
+
+<details>
+<summary>Technical details: how uploads reach the GPU</summary>
+
+On WebGPU, uploads from 64 KiB up to 4 MiB have two routes: the direct write call, and staging buffers that the browser keeps mapped. The render worker times both on the device and takes the faster one.
+
+</details>
 
 The thread that draws builds GPU pipelines in the background. The shaders of some features, such as skinning and bloom, download the first time a sketch uses them, before their pipelines build.
 
@@ -113,36 +126,9 @@ The engine times each step of the sketch worker's frame, the replay on the drawi
 
 ## The passes of a frame
 
-A frame's draw list holds a series of passes, and the [render graph](render-graph.md) puts them in order. A pass is one job for the GPU, such as drawing the scene from the camera. The engine declares its own passes, and a sketch adds [scene passes](../api/render.md) that draw the scene from other cameras into textures. A frame runs its main passes in this order.
+A frame's draw list holds a series of passes, and the [render graph](render-graph.md) puts them in order. The main passes run in the same broad order on every path.
 
-1. Light clustering, on WebGPU: a compute pass fits the depth slices to the range the light depth pass measured in the frame before. It then lists the point and spot lights of each cluster of the camera's view ([Lighting and environment](lighting.md#clustered-forward-shading)).
-2. Culling, on WebGPU: a compute pass for each view tests the objects and instance rows against the view, on the GPU. In a scene over several grid cells, it skips the still objects of the cells out of view ([Culling](culling.md#how-each-path-culls)). On an Apple GPU in WebKit (Safari, or any browser on iPhone and iPad), a start-up test can pick direct draws instead. The CPU then gives each draw its count, so the job workers cull on the CPU, as on WebGL2 ([GPU tiers and backends](backends.md#capability-flags)).
-3. Skinning, on WebGPU: the vertex shaders of the shadow and scene passes skin most skinned meshes. A compute pass, the skinning pass, morphs and skins the rest once per frame ([Animation](../api/animation.md#skinned-meshes)).
-4. Shadows: while a directional light casts shadows, each cascade that draws in the frame draws its casters' depth into its layer of the shadow map. Each tile of the shadow atlas of spot and point lights draws too, but only in a frame in which it must draw again ([Shadows](shadows.md)).
-5. Scene passes: each scene pass that something shows draws the scene from its camera into its texture. It culls, draws its opaque and blended objects and its background color, as the camera's view does below ([Render graph API](../api/render.md)).
-6. The depth prepass, when `depthPrepass` is on, as it is on WebGL2 by default: the depth of the opaque objects, before they are shaded ([Quality presets](quality-presets.md#the-depth-prepass)). Ambient occlusion turns the prepass on too.
-7. Ambient occlusion, while it is on: three passes at half size read the prepass's depth, and the opaque pass reads their result ([The post-processing chain](post-processing.md)).
-8. The opaque pass draws the objects in view into the scene color and depth, then the background into the pixels that no object covers. With GPU occlusion culling, it first culls against the depth of last frame's large objects ([Culling](culling.md#gpu-occlusion-culling-on-webgpu)).
-9. In development builds, a frame with [debug drawing](../api/debug.md) draws the lines after the opaque pass, in the same render pass.
-10. While some object blends, the transparent pass draws the blended objects back to front, in the same render pass.
-11. Outlines, while some object is outlined: a pass draws the outlined objects into a mask.
-12. Custom effects, on the HDR path: the sketch's own WGSL effects, joined into as few passes as their reads allow ([Custom passes](../guides/custom-passes.md)).
-13. Bloom, on the HDR path: passes down and up a chain of mip levels. When a custom effect reads a level of the chain, bloom runs before the effects, from the scene color.
-14. The final pass draws the scene color into the canvas. On the HDR path it blends in bloom, tone maps, draws the outlines, grades, encodes sRGB and dithers. While the render scale can drop below the canvas, it does that work in two steps ([The post-processing chain](post-processing.md)). On the 8-bit path the scene's shaders tone map, and with MSAA the frame can skip the final pass ([Color management](color-management.md#the-8-bit-path)).
-
-<details>
-<summary>Technical details: skinning, occlusion culling and the final pass</summary>
-
-- Skinning: the vertex shaders skin custom materials' meshes too. The skinning pass handles morphed meshes, which it morphs by their weights first. It also handles meshes that a debug view or a full shader of the sketch's draws.
-
-  It skins each mesh that some view draws once, into a buffer of skinned vertices. The shadow and scene passes draw that buffer. A mesh whose pose did not change keeps its vertices. The pass runs only while the scene has such meshes.
-- Opaque pass: it draws 4 samples per pixel in the MSAA mode. With GPU occlusion culling on WebGPU, an occluders' pass draws the depth of the large objects. Those are the objects that showed in the camera's last frame. A compute pass builds a depth pyramid from it and culls every object in view against it. The depth prepass and the opaque pass then draw the objects that show.
-- Final pass on the HDR path: it also applies the vignette and the exposure. It smooths edges in the FXAA mode. While the render scale can drop below the whole canvas, the work splits in two. The first step draws FXAA, the tone curve and the sRGB encode at the render size. The second step scales the image up and draws the rest ([Below the whole canvas's render scale](post-processing.md#below-the-whole-canvass-render-scale)).
-- Final pass on the 8-bit path: with MSAA and a lowest render scale of 1, the scene's render pass averages its samples. It writes them straight into the canvas. The final pass then runs only when an effect needs it, such as color grading, sharpening, outlines or transmission. The scene's shaders apply the vignette before their tone mapping ([GPU tiers and backends](backends.md#color-and-anti-aliasing-on-each-tier)).
-
-</details>
-
-The passes of the other effects, such as decals, the transparency layers, volumetric fog and depth of field, run between them ([The post-processing chain](post-processing.md)).
+On WebGPU, the compute work for light clustering, culling and skinning comes first. Then the shadows, the scene's passes and its opaque and blended objects, the effects, and the final pass into the canvas. [The render graph](render-graph.md#the-engines-passes) lists each pass and what it does.
 
 On WebGL2 the job workers cull, and test the occluders when software occlusion culling is on. They also list the lights of each cluster before the frame records. The vertex shaders of the shadow and scene passes skin and morph the meshes. So the frame has no compute passes there.
 
@@ -160,7 +146,7 @@ Positions are 32-bit floats, and far from the origin such a value moves in coars
 | Low latency | The sketch worker, right after the update | None | Sketches where input must show one frame sooner, when the frame budget has room for the drawing too |
 | Single-threaded | One thread, in sequence | None | Pages without cross-origin isolation |
 
-Pipelined is the default when the page can use threads, and single-threaded otherwise. On a page that can use threads, `createEngine({ latency: 'low' })` asks for low latency.
+Pipelined is the default when the page can use threads, and single-threaded otherwise. On a page that can use threads, `createEngine({ latency: 'low' })` asks for low latency. [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts) picks the mode.
 
 Low latency costs frame rate where the GPU is busy. In the S1 benchmark, 100,000 boxes that move in every frame, it showed about a third fewer frames than pipelined mode. It ran on an iPad Pro with WebGPU ([Performance guide](../guides/performance.md#where-frame-time-goes)). The GPU's work then overlaps less with the sketch's. With WebGL2 on the same iPad, both modes showed the same frame rate.
 
@@ -168,7 +154,7 @@ In pipelined mode, the render worker takes a new frame only at a display refresh
 
 ## Where the sketch runs
 
-The engine puts the sketch, the drawing and the parallel work on threads by the page's mode:
+The engine puts the sketch, the drawing and the parallel work on threads by the page's mode. [engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts) picks the mode and loads the single-threaded build. [ownership.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/ownership.ts) places the sketch when `sketchThread` is `'main'`.
 
 | Mode | Your sketch and the engine core | Drawing | Parallel loops |
 | --- | --- | --- | --- |
@@ -201,7 +187,7 @@ Worker threads need shared memory, and browsers allow shared memory only on cros
 
 ## The engine's lifetime
 
-`createEngine` starts the threads, loads the core and runs the sketch's setup. `destroy` stops them all. A single-page app that leaves the view with the canvas, and comes back later, needs neither.
+`createEngine` starts the threads, loads the core and runs the sketch's setup ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). `destroy` stops them all. A single-page app that leaves the view with the canvas, and comes back later, needs neither.
 
 The page keeps the shared memory of an engine that stopped cleanly for about 30 seconds, for the next engine with the same memory maximum. That engine then asks the browser for no new memory. This matters in Safari, which can refuse a new memory for some seconds after a page drops one. Call `destroy({ release: true })` when the page will not start the engine again soon, so the browser can free the memory at once.
 

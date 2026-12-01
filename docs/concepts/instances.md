@@ -63,6 +63,8 @@ export default defineSketch(({ scene, geometry, materials }) => {
 
 `scene.createInstances(prefab, count, options)` draws many copies of a whole model that `assets.loadGltf` loaded. It takes no material, and makes one batch for each mesh of the model. The batches share one set of rows, so each row places a whole copy. [Models and copies](../api/scene.md#models-and-copies) shows it.
 
+The call and its options are in [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts).
+
 ## The row arrays
 
 | Array | Floats per row | What each row holds | A new row holds |
@@ -74,43 +76,28 @@ export default defineSketch(({ scene, geometry, materials }) => {
 | `values` | 4 | Four numbers of your own, with `values: true` only | 0, 0, 0, 0 |
 | `ranges` | 2 | A start and an end distance, with `ranges: true` only | 0 and infinity |
 
-Row `i` starts at index `i * 3` in an array of 3 floats per row, and at `i * 4` in an array of 4. Rows have no parent, so each position is in world space, relative to the batch's `origin`. Far from the world's origin, give the batch an origin near its rows, so their 32-bit positions stay small and precise.
+Row `i` starts at index `i * 3` in an array of 3 floats per row, and at `i * 4` in an array of 4. Rows have no parent, so each position is in world space, relative to the batch's `origin` ([scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts)). Far from the world's origin, give the batch an origin near its rows, so their 32-bit positions stay small and precise.
 
-Write the `ranges` array at setup. On WebGPU, the GPU's culling reads it when the engine rebuilds its draw tables, which `setDrawRange` and a new object or batch cause. So a later write may not show until then. Row `i` starts at index `i * 2`.
+Write the `ranges` array at setup. On WebGPU, the GPU's culling reads it from the draw layout in [layout.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/gpu_driven/layout.rs) when the engine rebuilds its draw tables, which `setDrawRange` and a new object or batch cause. So a later write may not show until then. Row `i` starts at index `i * 2`.
 
-The arrays are `Float32Array` views of engine memory. The engine's memory can grow when the scene grows: new meshes, batches, materials and lights, and textures made or updated from data. In the single-threaded build, growth empties every older view, and a write to an empty view does nothing. So read the arrays from the batch each time you use them, such as at the start of `onUpdate`. Do not keep them from the setup. A read allocates nothing while the memory keeps its size.
+The arrays are `Float32Array` views of engine memory, made in [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) and updated in [instances.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/instances.rs). The engine's memory can grow when the scene grows: new meshes, batches, materials and lights, and textures made or updated from data. In the single-threaded build, growth empties every older view, and a write to an empty view does nothing. So read the arrays from the batch each time you use them, such as at the start of `onUpdate`. Do not keep them from the setup. A read allocates nothing while the memory keeps its size.
 
 To turn rows, write unit quaternions, whose length is 1. The engine uses a quaternion within about one per cent of unit length exactly as written, so a rounded rotation such as `[0, 0.38, 0, 0.92]` does not move. The engine does not correct an error inside that band: it can stretch or shear the row by up to about four per cent. The engine scales a quaternion further from unit length to unit length, so a mistyped one turns its row without stretching it. The [math helpers](../api/math.md) make unit quaternions without allocating:
 
 ```ts
-import { defineSketch, quat } from '@null3d/engine';
+const q = quat.create(); // a scratch quaternion, made once
+const up = [0, 1, 0]; // the turn axis, made once
 
-export default defineSketch(({ scene, geometry, materials, time }) => {
-  // The camera and the lights as in the first example.
-  const birds = scene.createInstances(geometry.box({ width: 0.4, height: 0.1, depth: 0.2 }), 5_000, {
-    material: materials.standard({ color: '#d0d0d0' }),
-    dynamic: true,
-  });
-  const phase = new Float32Array(birds.count); // your own data, one value per row
-  for (let i = 0; i < birds.count; i++) phase[i] = Math.random() * Math.PI * 2;
-  const up = [0, 1, 0];
-  const q = quat.create(); // a scratch quaternion, made once
-
-  return {
-    onUpdate() {
-      const positions = birds.positions; // read the views in each frame
-      const rotations = birds.rotations;
-      for (let i = 0; i < birds.count; i++) {
-        const a = time.now * 0.5 + phase[i];
-        positions[i * 3] = Math.cos(a) * 20;
-        positions[i * 3 + 1] = 5 + Math.sin(a * 3);
-        positions[i * 3 + 2] = Math.sin(a) * 20;
-        quat.setAxisAngle(q, up, -a); // turn each bird about the vertical axis
-        rotations.set(q, i * 4);
-      }
-    },
-  };
-});
+return {
+  onUpdate() {
+    const rotations = birds.rotations; // birds is the dynamic batch
+    for (let i = 0; i < birds.count; i++) {
+      const a = time.now * 0.5 + i;
+      quat.setAxisAngle(q, up, -a); // turn each bird about the vertical axis
+      rotations.set(q, i * 4);
+    }
+  },
+};
 ```
 
 Rows that you write in `onUpdate` show in that frame.
@@ -136,7 +123,7 @@ trees.rotations.set(q, 42 * 4);
 trees.markDirty(42, 1); // recompute and upload row 42 only
 ```
 
-A mark past the batch's capacity throws [E1108](../errors/E1108.md). Development builds also find rows that changed without a mark and raise [E1110](../errors/E1110.md), which names the row. Sprite and point batches get the same check, and release builds leave it out. A dynamic batch needs no marks, because it recomputes every row in use in every frame. [Static and dynamic objects](static-dynamic.md) compares what each kind uploads. The [terrain demo](https://github.com/null3d-engine/null3d/tree/main/examples/terrain) writes its boulders into a static batch and marks them once. The [custom shader inputs demo](https://github.com/null3d-engine/null3d/tree/main/examples/shader-inputs) does the same for its crystal spiral.
+A mark past the batch's capacity throws [E1108](../errors/E1108.md). Development builds also find rows that changed without a mark and raise [E1110](../errors/E1110.md), which names the row. Sprite and point batches get the same check, and release builds leave it out. The mark and the check are in [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) and [unmarked-writes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/unmarked-writes.ts). A dynamic batch needs no marks, because it recomputes every row in use in every frame. [Static and dynamic objects](static-dynamic.md) compares what each kind uploads. The [terrain demo](https://github.com/null3d-engine/null3d/tree/main/examples/terrain) writes its boulders into a static batch and marks them once. The [custom shader inputs demo](https://github.com/null3d-engine/null3d/tree/main/examples/shader-inputs) does the same for its crystal spiral.
 
 <details>
 <summary>Technical details: how the unmarked-write check works</summary>
@@ -175,7 +162,7 @@ function remove(row: number): void {
 }
 ```
 
-Keep each row's own data, such as a velocity, in your own typed arrays in the same row order, and move it the same way. An active count past the capacity throws [E1108](../errors/E1108.md). The [instancing demo](https://github.com/null3d-engine/null3d/tree/main/examples/instances) sets its active count from the quality preset and fills the rows from the middle out.
+Keep each row's own data, such as a velocity, in your own typed arrays in the same row order, and move it the same way. An active count past the capacity throws [E1108](../errors/E1108.md). [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) holds the active count. The [instancing demo](https://github.com/null3d-engine/null3d/tree/main/examples/instances) sets its active count from the quality preset and fills the rows from the middle out.
 
 `destroy()` removes a batch at once and frees its rows. After it, stop using the batch and every array that you read from it. Its calls throw [E1101](../errors/E1101.md), and so do its array getters, such as `positions`, in every build. An array that you read before the destroy can point at memory that the engine gives to another batch.
 
@@ -183,7 +170,7 @@ Keep each row's own data, such as a velocity, in your own typed arrays in the sa
 
 Each row has its own bounding sphere. Its center is the mesh's own center (`mesh.center`), moved by the row's transform, and its radius is the mesh's radius times the row's largest scale. A vertex shader that moves rows far from their origins, as traffic along a lane does, needs `setBoundingRadius(r)`. Without it, the engine culls rows that are still on the screen. The call rebuilds the engine's draw tables, so make it at setup.
 
-In development builds, a value that is not finite throws [E1203](../errors/E1203.md), and a radius of 0 or below throws [E1108](../errors/E1108.md). [Culling](culling.md#how-each-path-culls) explains how each GPU path culls.
+In development builds, a value that is not finite throws [E1203](../errors/E1203.md), and a radius of 0 or below throws [E1108](../errors/E1108.md). [Culling](culling.md#how-each-path-culls) explains how each GPU path culls. The row bounds are in [instances.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/instances.rs), the batch calls in [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts), and the grouping of nearby rows in [clusters.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/clusters.rs).
 
 `batch.setFrustumCulled(false)` turns culling off for a batch, so every row draws in every view. It suits a batch whose own count decides what draws, such as an add-on's. A change recomputes every row's bounds and takes effect in the frame that makes it; it rebuilds no draw table.
 
@@ -201,7 +188,7 @@ In development builds, a value that is not finite throws [E1203](../errors/E1203
 
 ## Automatic batching
 
-The engine groups what it draws by mesh and material. Objects from `scene.createMesh` and batch rows that share a mesh and a material draw together. They share instanced or indirect draws. So 500 crates from `createMesh` with one mesh and one material draw as cheaply as a batch of 500 rows. Some groups split:
+The engine groups what it draws by mesh and material. Objects from `scene.createMesh` and batch rows that share a mesh and a material draw together. They share instanced or indirect draws. So 500 crates from `createMesh` with one mesh and one material draw as cheaply as a batch of 500 rows. The grouping is in [layout.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/gpu_driven/layout.rs). Some groups split:
 
 - On WebGPU, an object with bounds of its own from `setBounds` draws apart from the others.
 - On WebGPU, an object with a level bias of its own from `setLevelBias` draws apart in the same way.
@@ -220,19 +207,11 @@ The difference is the sketch's own work on the CPU:
 | Hierarchy | Parents and children | None: each row is in world space |
 | Identity | A name and a handle each | A row number |
 
+## Calls that rebuild the draw tables
+
 Some calls change the scene's structure. The next frame then rebuilds the engine's draw tables, which costs more than a normal frame. Creating or destroying a batch or an object rebuilds them, and so do a batch's `setDrawRange` and `setBoundingRadius`. A batch's `setCastShadows`, `setReceiveShadows` and `setOccluder` rebuild them when the value changes. Row writes, `setActiveCount` and `setLayers` never rebuild. [Objects during play](../guides/performance.md#objects-during-play) lists what each call costs, and which calls rebuild.
 
 So create batches in the setup, and pool rows during play instead of creating batches.
-
-## Limits
-
-- Every row of a batch casts and receives shadows alike: give `castShadows` and `receiveShadows` to `createInstances`, or call `batch.setCastShadows(true)` and `batch.setReceiveShadows(true)`. Both are false by default. [Shadows](shadows.md) explains them. Sprite, point and line batches take no shadows.
-- An engine holds up to 512 instance batches, sprite, point and line batches included. One more throws [E1102](../errors/E1102.md). A batch of a model takes one batch for each of its meshes.
-- Every row counts toward the device's limit of objects and instance rows, whether it draws or not. `engine.capabilities.maxInstances` gives the limit. Each batch of a model counts its rows, so 1,000 copies of a model of five meshes count 5,000 rows. The places in the scene's object tables count toward the limit too, used or not. They start at 1,024, or at one more than `expectedObjects` when `createEngine` sets it ([Engine options](../api/engine.md#options)). They double as the scene grows. So the batches of a scene hold at most the limit less those places. A `createInstances` call that would pass it throws [E1501](../errors/E1501.md).
-- Each row takes about 210 bytes of engine memory, or about 300 with colors or values. When the engine cannot get more memory, `createInstances` throws [E1109](../errors/E1109.md). Rows with colors or values also take 32 bytes each of GPU memory.
-- On WebGL2 the limit follows the largest texture the device allows. A device whose textures reach only 2,048 pixels, the least that WebGL2 allows, draws 1,048,576. That leaves 1,047,552 rows for batches beside a scene of up to 1,023 objects. [GPU tiers and backends](backends.md#the-portable-budget) gives the numbers.
-- Development builds warn once in the console when a scene passes the number that every device of its GPU path draws. On WebGPU that is 2,097,152, the most that devices with WebGPU's default limits draw. On WebGL2 it is 1,048,576. The engine picks the GPU path for each device, so test a scene past 1,048,576 on both paths.
-- A row costs the mesh's vertices in every pass that draws it. Many rows of a detailed mesh therefore cost more than their pixels suggest. A hull of 72 vertices drawn 30,000 times is 2,160,000 vertex shader runs for one pass. A depth prepass draws the rows again, because the reflections and ambient occlusion turn one on. Share each vertex between the faces that meet at it where the shading allows a smooth surface. The same mesh with 24 vertices does a third of that work.
 
 ## Per-row colors
 
@@ -261,7 +240,7 @@ export default defineSketch(({ scene, geometry, materials }) => {
 });
 ```
 
-A static batch draws a new color after `markDirty`, as it draws a new position. A material that lets light through draws its rows in its own color.
+A static batch draws a new color after `markDirty`, as it draws a new position. A material that lets light through draws its rows in its own color. The color array is in [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts).
 
 ## Per-row values
 
@@ -285,7 +264,6 @@ fn surface(input: SurfaceInput) -> Surface {
 `;
 
 export default defineSketch(({ scene, geometry, materials }) => {
-  scene.setActiveCamera(scene.createPerspectiveCamera({ position: [0, 3, 8], target: [0, 0, 0] }));
   scene.createDirectionalLight({ direction: [-1, -2, -1], intensity: 3, castShadows: true });
   const blades = scene.createInstances(geometry.plane({ width: 0.05, height: 0.6, heightSegments: 4 }), 10_000, {
     material: materials.shader({ wgsl: grass, color: '#ffffff', doubleSided: true }),
@@ -302,7 +280,7 @@ export default defineSketch(({ scene, geometry, materials }) => {
 
 A batch that casts shadows casts them with its material's vertex offset, so the shadows of the grass sway with the grass. The shadows of such a material draw again in every frame, as the shadows of moving objects do.
 
-Rows with colors or values draw with shader builds of their own, which a page downloads with its first such batch. The rows show from the frame after the builds arrive. A masked batch tests its alpha as the same material does without rows: against its cutoff, by alpha to coverage, or by the alpha hash.
+Rows with colors or values draw with shader builds of their own, which a page downloads with its first such batch. The rows show from the frame after the builds arrive. A masked batch tests its alpha as the same material does without rows: against its cutoff, by alpha to coverage, or by the alpha hash. The `values` array is in [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts), and `input.instance` in [shaders.toml](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/shaders.toml).
 
 ### A row's place and its batch's id
 
@@ -320,6 +298,20 @@ An add-on can give the engine rows that arrive in pieces, such as the chunks of 
 6. `writer.destroy()` frees the chunks.
 
 The batch must own its rows' transforms. A part of a model, or a sprite or line batch, takes no chunked rows.
+
+An add-on writes the chunks through [chunk-rows.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/chunk-rows.ts), and the core keeps them in [chunk_rows.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/chunk_rows.rs). The [splats add-on](https://github.com/null3d-engine/null3d/blob/main/packages/splats/src/system.ts) packs its chunks this way; the [splats demo](https://github.com/null3d-engine/null3d/tree/main/examples/splats) draws it.
+
+## Limits
+
+- Every row of a batch casts and receives shadows alike: give `castShadows` and `receiveShadows` to `createInstances`, or call `batch.setCastShadows(true)` and `batch.setReceiveShadows(true)`. Both are false by default. [Shadows](shadows.md) explains them. Sprite, point and line batches take no shadows.
+- An engine holds up to 512 instance batches, sprite, point and line batches included. One more throws [E1102](../errors/E1102.md). A batch of a model takes one batch for each of its meshes.
+- Every row counts toward the device's limit of objects and instance rows, whether it draws or not. `engine.capabilities.maxInstances` gives the limit. Each batch of a model counts its rows, so 1,000 copies of a model of five meshes count 5,000 rows. The places in the scene's object tables count toward the limit too, used or not. They start at 1,024, or at one more than `expectedObjects` when `createEngine` sets it ([Engine options](../api/engine.md#options)). They double as the scene grows. So the batches of a scene hold at most the limit less those places. A `createInstances` call that would pass it throws [E1501](../errors/E1501.md).
+- Each row takes about 210 bytes of engine memory, or about 300 with colors or values. When the engine cannot get more memory, `createInstances` throws [E1109](../errors/E1109.md). Rows with colors or values also take 32 bytes each of GPU memory.
+- On WebGL2 the limit follows the largest texture the device allows. A device whose textures reach only 2,048 pixels, the least that WebGL2 allows, draws 1,048,576. That leaves 1,047,552 rows for batches beside a scene of up to 1,023 objects. [GPU tiers and backends](backends.md#the-portable-budget) gives the numbers.
+- Development builds warn once in the console when a scene passes the number that every device of its GPU path draws. On WebGPU that is 2,097,152, the most that devices with WebGPU's default limits draw. On WebGL2 it is 1,048,576. The engine picks the GPU path for each device, so test a scene past 1,048,576 on both paths.
+- A row costs the mesh's vertices in every pass that draws it. Many rows of a detailed mesh therefore cost more than their pixels suggest. A hull of 72 vertices drawn 30,000 times is 2,160,000 vertex shader runs for one pass. A depth prepass draws the rows again, because the reflections and ambient occlusion turn one on. Share each vertex between the faces that meet at it where the shading allows a smooth surface. The same mesh with 24 vertices does a third of that work.
+
+The 512-batch cap is in [runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts) and [limits.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/limits.ts); the row memory is in [instances.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/instances.rs).
 
 ## Related pages
 
