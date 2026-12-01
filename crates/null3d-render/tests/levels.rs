@@ -928,6 +928,46 @@ fn a_draw_range_hides_a_level_less_object_outside_it() {
 }
 
 #[test]
+fn the_direct_path_hides_a_level_less_object_outside_its_draw_range() {
+    use null3d_render::gpu_driven::RendererConfig;
+    let mut world = World::with_config(RendererConfig {
+        direct_draws: true,
+        ..RendererConfig::default()
+    });
+    let ball = world.objects[2];
+    let base = indices_of(&world, BALL);
+    let balls = |drawn: &[(u32, u32)]| drawn.iter().filter(|d| **d == (base, 1)).count();
+    let draws = |world: &World<_>| -> Vec<(u32, u32)> {
+        world
+            .commands()
+            .iter()
+            .filter(|(op, _)| *op == Op::DrawIndexed)
+            .map(|(_, o)| (o[0], o[1]))
+            .collect()
+    };
+    world.record(true);
+    let standing = balls(&draws(&world));
+    assert!(standing > 0, "{:?}", draws(&world));
+    // The ball's nearest point lies 19.5 m away. A band that ends at 10 m hides it, and the mesh
+    // has no levels, so only the range test can hide it.
+    world
+        .scene
+        .apply_commands(&[Command::set_draw_range(ball, 0.0, 10.0)], world.frame)
+        .unwrap();
+    world.frame += 1;
+    world.record(true);
+    assert_eq!(balls(&draws(&world)), standing - 1, "{:?}", draws(&world));
+    // A band that ends at 30 m keeps it.
+    world
+        .scene
+        .apply_commands(&[Command::set_draw_range(ball, 0.0, 30.0)], world.frame)
+        .unwrap();
+    world.frame += 1;
+    world.record(true);
+    assert_eq!(balls(&draws(&world)), standing, "{:?}", draws(&world));
+}
+
+#[test]
 fn the_direct_path_draws_a_level_whose_material_settings_match_the_base() {
     use null3d_render::gpu_driven::RendererConfig;
     let mut world = World::with_config(RendererConfig {
