@@ -109,11 +109,17 @@ Most of a frame's other requests are plain pushes, which cannot report a refusal
 - **The kept pages.** The last `HEAP_RESERVE`, 8 MiB, under the memory's declared maximum. A request of over 4 MiB may not grow into them, so it reports a refusal. They cost nothing until used.
 - **The held block.** 2 MiB that the heap holds, for a browser that refuses growth before the maximum, and for a build whose memory declares no maximum.
 
-A request of 4 MiB or less that the heap cannot otherwise give takes the reserve, and the next frame stops with E1109, naming 8 MB. A layout's rebuild can push more than that for a large scene, so it checks room for `REBUILD_BYTES_PER_SOURCE` for each source first, with `keep_room`, which counts the pages left under the maximum before it asks the heap.
+A request of 4 MiB or less that the heap cannot otherwise give takes the reserve. Frames then stop with E1109, naming 8 MB. A layout's rebuild can push more than that for a large scene, so it checks room for `REBUILD_BYTES_PER_SOURCE` for each source first, with `keep_room`, which counts the pages left under the maximum before it asks the heap.
+
+In a stopped frame, the cull step and the record step both report E1109. The record step, the frame's last, then tries to take the reserve back (`take_reserve`). The memory never shrinks, so the kept pages that the spent reserve grew into stay in the heap. The held block grows by those pages to stand in for them.
+
+The heap takes that block from memory it already holds, as the kept pages stay out of reach meanwhile. The kept pages still ungrown and the larger block then hold the same room as a new engine's reserve. Until the page frees enough memory for the block, the reserve stays spent and every frame stops. A new engine takes the reserve the same way, so a reused memory that grew into its kept pages starts with the whole reserve too.
 
 The island scene's peak at High through its whole route is 140 MiB on the indirect path, 204 MiB on the direct path and 161 MiB on WebGL2. Held frames peak at 166, 296 and 177 MiB, as a held frame copies the whole scene at once. All three draw it clean at 256 MiB, the lowest maximum a page can ask for. So the start-up probe's pick does not decide whether this scene fits.
 
 `tests/image/memory-limit.spec.ts` fills the heap with `fillHeapForTest` and makes plain requests, with the maximum known and with it hidden (`?memory-maximum=hidden`). It also raises a scene's mesh data step by step past what the lowest maximum holds, on both draw paths. With the reserve taken out, the same runs trap, and the core prints the refused size through its allocation hook, without allocating.
+
+The Rust test `a_spent_reserve_comes_back_once_the_page_frees_memory` in `crates/null3d-wasm/src/heap.rs` runs the heap on the host, over a buffer that grows as a module's memory does. It spends the reserve, and finds that the heap cannot take it back until memory is freed. After a free, the reserve carries small requests through its whole room again. It checks this with some kept pages left, and with the memory at its maximum.
 
 ## Levels of detail in the WebGL2 frame order
 

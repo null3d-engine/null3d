@@ -96,7 +96,9 @@ use null3d_render::view::{
 use wasm_bindgen::prelude::*;
 
 pub mod constants;
-#[cfg(target_arch = "wasm32")]
+// The host's tests run the heap over a memory of their own, without the engine that calls the rest.
+#[cfg(any(target_arch = "wasm32", test))]
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 mod heap;
 
 use constants::{
@@ -603,12 +605,26 @@ pub fn fill_heap_for_test() {
     }
 }
 
-/// True once a small request has taken the heap's reserve, so that a frame should stop with E1109.
+/// True while a small request has spent the heap's reserve, so that a frame should stop with E1109.
 fn heap_reserve_spent() -> bool {
     #[cfg(target_arch = "wasm32")]
     return heap::reserve_spent();
     #[cfg(not(target_arch = "wasm32"))]
     false
+}
+
+/// The failure of a frame that a spent reserve stops: E1109, naming the reserve's size.
+fn reserve_spent_failure() -> u32 {
+    record_failure(RecordError::OutOfMemory {
+        bytes: null3d_core::alloc::HEAP_RESERVE as u32,
+    })
+}
+
+/// Takes the heap's reserve back after a frame that it stopped, where the heap has room for it again:
+/// once the page has freed enough memory, the next frame draws.
+fn take_back_reserve() {
+    #[cfg(target_arch = "wasm32")]
+    heap::take_reserve();
 }
 
 /// Notes the shared memory's declared maximum in MiB, ahead of `initEngine`. A build whose memory
@@ -643,7 +659,7 @@ pub fn init_engine(
     shadow_depth_bits: u32,
 ) -> u32 {
     #[cfg(target_arch = "wasm32")]
-    heap::hold_reserve();
+    heap::take_reserve();
     // A panic stops the core with a bare trap, so its message and place go to the console first.
     std::panic::set_hook(Box::new(|info| {
         console_error(&format!("null3D core: {info}"))
@@ -1244,9 +1260,7 @@ pub fn update_batches(frame: u32) -> u32 {
 #[wasm_bindgen(js_name = cullFrame)]
 pub fn cull_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32) -> u32 {
     if heap_reserve_spent() {
-        return record_failure(RecordError::OutOfMemory {
-            bytes: null3d_core::alloc::HEAP_RESERVE as u32,
-        });
+        return reserve_spent_failure();
     }
     let Some(jobs) = JOBS.get() else {
         return fail(codes::NOT_READY, [0, 0]);
@@ -1270,10 +1284,11 @@ pub fn cull_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32) -
 /// 1 to 1000.
 #[wasm_bindgen(js_name = recordFrame)]
 pub fn record_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32) -> u32 {
+    // The frame's last step takes the reserve back, so both steps of a stopped frame report E1109.
     if heap_reserve_spent() {
-        return record_failure(RecordError::OutOfMemory {
-            bytes: null3d_core::alloc::HEAP_RESERVE as u32,
-        });
+        let failed = reserve_spent_failure();
+        take_back_reserve();
+        return failed;
     }
     let Some(jobs) = JOBS.get() else {
         return fail(codes::NOT_READY, [0, 0]);

@@ -4,8 +4,13 @@
 //! A plain `push` cannot report a refused request, so a refusal would trap. The heap therefore keeps
 //! room that only small requests may take: the last pages under the memory's declared maximum, which
 //! cost nothing until they are used, and a small block that it holds, for a browser that refuses to
-//! grow the memory before its maximum. A small request that needs that room still succeeds. The next
-//! frame then reads `reserve_spent` and stops with E1109. A larger request reports its refusal.
+//! grow the memory before its maximum. A small request that needs that room still succeeds. Frames
+//! then read `reserve_spent` and stop with E1109. A larger request reports its refusal.
+//!
+//! The memory never shrinks, so the kept pages that a spent reserve grew into stay part of the heap.
+//! Each stopped frame tries to take the reserve back whole: the held block grows by the kept pages
+//! that the memory has grown into, and comes from free memory that the heap already holds, such as
+//! memory that the page has freed. Once it can, the frames after it draw.
 //!
 //! The page keeps the shared memory of an engine that stopped and gives it to the next engine, so a
 //! threaded core can start in a memory that has already grown. The page clears the memory's static
@@ -24,7 +29,6 @@
 //! do not move the recorded end, so one thread's page never makes the others grow one. Where every
 //! thread sees the memory's size at once, no thread ever falls behind and nothing grows.
 
-use core::arch::wasm32;
 use core::cell::UnsafeCell;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
@@ -40,10 +44,16 @@ const PAGE: usize = 64 * 1024;
 const SMALL_REQUEST: usize = 4 << 20;
 /// The block that the heap holds for a browser that refuses growth before the maximum.
 const HELD_BLOCK: usize = 2 << 20;
-/// True once a small request has taken the reserve, which also lets the memory grow into its last pages.
+/// The alignment of the block that the heap holds.
+const HELD_ALIGN: usize = 16;
+/// True while a small request has spent the reserve, which also lets the memory grow into its last
+/// pages.
 static RESERVE_SPENT: AtomicBool = AtomicBool::new(false);
 /// The address of the block that the heap holds, or 0.
 static HELD: AtomicUsize = AtomicUsize::new(0);
+/// The size of the block that the heap holds: the held block's own, plus the kept pages that the
+/// memory had grown into when the heap took it.
+static HELD_SIZE: AtomicUsize = AtomicUsize::new(0);
 /// The end of the memory that the heap has handed out: no allocation reaches past it. Zero before
 /// the heap's first request.
 static TAKEN_END: AtomicUsize = AtomicUsize::new(0);
@@ -57,6 +67,71 @@ static SPARE_PAGES: AtomicUsize = AtomicUsize::new(0);
 /// the stack that a new thread uses while it allocates its own. The build checks the count.
 #[cfg(target_feature = "atomics")]
 const BINDGEN_PAGES: usize = 1;
+
+/// The memory that the heap grows: the module's own memory, where an address is a byte's place in it.
+#[cfg(target_arch = "wasm32")]
+mod memory {
+    use core::arch::wasm32;
+
+    /// The memory's size in pages, as this thread sees it.
+    pub fn pages() -> usize {
+        wasm32::memory_size(0)
+    }
+
+    /// Grows the memory by `pages` pages, and returns its size in pages before, or `usize::MAX` when
+    /// the browser refuses.
+    pub fn grow(pages: usize) -> usize {
+        wasm32::memory_grow(0, pages)
+    }
+
+    /// The pointer to the byte at `place` in the memory.
+    pub fn at(place: usize) -> *mut u8 {
+        place as *mut u8
+    }
+}
+
+/// A memory for the host's tests: a buffer that grows page by page up to its end, as a module's
+/// memory grows up to its declared maximum. A place counts from the buffer's start.
+#[cfg(not(target_arch = "wasm32"))]
+mod memory {
+    use std::alloc::{Layout, alloc_zeroed};
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::PAGE;
+
+    /// The pages that the buffer holds, which the memory cannot grow past.
+    pub const PAGES: usize = 512;
+    /// The pages that the memory has grown to.
+    static SIZE: AtomicUsize = AtomicUsize::new(0);
+    /// The buffer's address, from the host's own allocator.
+    static BUFFER: OnceLock<usize> = OnceLock::new();
+
+    pub fn pages() -> usize {
+        SIZE.load(Ordering::Relaxed)
+    }
+
+    /// Grows the memory as a module's memory grows. Only the heap grows it, under its lock.
+    pub fn grow(pages: usize) -> usize {
+        let size = SIZE.load(Ordering::Relaxed);
+        if size + pages > PAGES {
+            return usize::MAX;
+        }
+        SIZE.store(size + pages, Ordering::Relaxed);
+        size
+    }
+
+    pub fn at(place: usize) -> *mut u8 {
+        let start = *BUFFER.get_or_init(|| {
+            let layout = Layout::from_size_align(PAGES * PAGE, PAGE).expect("a valid layout");
+            // SAFETY: the layout's size is not zero.
+            let buffer = unsafe { alloc_zeroed(layout) };
+            assert!(!buffer.is_null(), "the host refused the test's memory");
+            buffer as usize
+        });
+        (start + place) as *mut u8
+    }
+}
 
 #[cfg(target_feature = "atomics")]
 unsafe extern "C" {
@@ -75,7 +150,7 @@ fn heap_start() -> usize {
 /// than `size` bytes. None in a new memory, which has no pages above it yet.
 fn reclaim(size: usize) -> Option<(*mut u8, usize, u32)> {
     let start = heap_start();
-    let end = wasm32::memory_size(0) * PAGE;
+    let end = memory::pages() * PAGE;
     if end <= start {
         return None;
     }
@@ -83,9 +158,9 @@ fn reclaim(size: usize) -> Option<(*mut u8, usize, u32)> {
     // Pages that the heap had are cleared, as dlmalloc takes new pages to hold zeros.
     // SAFETY: no allocation lies above the static part before the heap's first request, and the
     // page cleared the static part only once no thread of the last engine ran.
-    unsafe { ptr::write_bytes(start as *mut u8, 0, held) };
+    unsafe { ptr::write_bytes(memory::at(start), 0, held) };
     let short = size.saturating_sub(held).div_ceil(PAGE);
-    let grown = if short > 0 && wasm32::memory_grow(0, short) != usize::MAX {
+    let grown = if short > 0 && memory::grow(short) != usize::MAX {
         short * PAGE
     } else {
         0
@@ -96,7 +171,7 @@ fn reclaim(size: usize) -> Option<(*mut u8, usize, u32)> {
 /// Gives the allocator `len` bytes at `start` and records how far the heap's memory reaches.
 fn hand_out(start: usize, len: usize) -> (*mut u8, usize, u32) {
     TAKEN_END.fetch_max(start + len, Ordering::Release);
-    (start as *mut u8, len, 0)
+    (memory::at(start), len, 0)
 }
 
 /// The end of the memory as far as the heap knows it: this thread's view of its size, or the end
@@ -104,12 +179,12 @@ fn hand_out(start: usize, len: usize) -> (*mut u8, usize, u32) {
 fn memory_end() -> usize {
     let spare_end =
         SPARE_START.load(Ordering::Relaxed) + SPARE_PAGES.load(Ordering::Relaxed) * PAGE;
-    (wasm32::memory_size(0) * PAGE).max(spare_end)
+    (memory::pages() * PAGE).max(spare_end)
 }
 
 /// True when this thread's view of the memory's size ends before the memory that the heap handed out.
 fn behind() -> bool {
-    wasm32::memory_size(0) * PAGE < TAKEN_END.load(Ordering::Acquire)
+    memory::pages() * PAGE < TAKEN_END.load(Ordering::Acquire)
 }
 
 /// Brings this thread's view of the memory's size up to date when it is behind, by growing the
@@ -118,7 +193,7 @@ fn refresh_locked() {
     if !behind() {
         return;
     }
-    let before = wasm32::memory_grow(0, 1);
+    let before = memory::grow(1);
     if before == usize::MAX {
         return;
     }
@@ -163,7 +238,7 @@ fn grow(size: usize) -> (*mut u8, usize, u32) {
         if takes_kept_pages(extra) {
             return (ptr::null_mut(), 0, 0);
         }
-        let before = wasm32::memory_grow(0, extra);
+        let before = memory::grow(extra);
         if before == usize::MAX {
             return (ptr::null_mut(), 0, 0);
         }
@@ -173,7 +248,7 @@ fn grow(size: usize) -> (*mut u8, usize, u32) {
         } else {
             // Something outside the heap grew the memory after the spare pages, which are left
             // where they are: the rest comes from growing again, straight after this growth.
-            if spare > 0 && wasm32::memory_grow(0, spare) != before + extra {
+            if spare > 0 && memory::grow(spare) != before + extra {
                 return (ptr::null_mut(), 0, 0);
             }
             hand_out(before * PAGE, pages * PAGE)
@@ -285,27 +360,60 @@ fn with_reserve(
     if held == 0 {
         return got;
     }
+    let size = HELD_SIZE.load(Ordering::Relaxed);
     // SAFETY: the block came from this heap at this size and alignment, and only `HELD` names it.
-    unsafe { heap.free(held as *mut u8, HELD_BLOCK, 16) };
+    unsafe { heap.free(held as *mut u8, size, HELD_ALIGN) };
     request(heap)
 }
 
-/// Takes the block that the heap holds for a browser that refuses growth. A new engine's first call.
-pub fn hold_reserve() {
-    RESERVE_SPENT.store(false, Ordering::Relaxed);
-    if HELD.load(Ordering::Relaxed) == 0 {
-        // SAFETY: the size and alignment are valid, and `with_reserve` frees it with the same ones.
-        let block = HEAP.with(|heap| unsafe { heap.malloc(HELD_BLOCK, 16) });
-        HELD.store(block as usize, Ordering::Relaxed);
-    }
+/// The bytes of the block that keeps the reserve whole in a memory that reaches `end`, under a
+/// declared `maximum`: the held block's own, plus the kept pages that the memory has grown into. A
+/// memory with no maximum keeps no pages.
+fn held_block_size(maximum: u64, end: u64) -> usize {
+    let grown_into = if maximum == 0 {
+        0
+    } else {
+        HEAP_RESERVE.saturating_sub(maximum.saturating_sub(end))
+    };
+    HELD_BLOCK + grown_into as usize
 }
 
-/// True once a small request has taken the reserve, so the engine should stop with E1109.
+/// Takes the reserve whole, and returns whether it could. A new engine calls it first, and each frame
+/// that stops for a spent reserve calls it last. The kept pages stay out of reach while the heap takes
+/// its block, so the block comes from memory that the heap already has, or from growth that leaves the
+/// kept pages whole. Without room for it, the reserve stays spent, and frames go on stopping with E1109.
+pub fn take_reserve() -> bool {
+    HEAP.with(|heap| {
+        let size = held_block_size(memory_maximum(), memory_end() as u64);
+        let held = HELD.load(Ordering::Relaxed);
+        let held_size = HELD_SIZE.load(Ordering::Relaxed);
+        RESERVE_SPENT.store(false, Ordering::Relaxed);
+        if held != 0 && held_size >= size {
+            return true;
+        }
+        // SAFETY: the size and alignment are valid, and `with_reserve` frees it with the same ones.
+        let block = unsafe { heap.malloc(size, HELD_ALIGN) };
+        if block.is_null() {
+            RESERVE_SPENT.store(true, Ordering::Relaxed);
+            return false;
+        }
+        if held != 0 {
+            // SAFETY: the block came from this heap at this size and alignment, and only `HELD`
+            // names it.
+            unsafe { heap.free(held as *mut u8, held_size, HELD_ALIGN) };
+        }
+        HELD.store(block as usize, Ordering::Relaxed);
+        HELD_SIZE.store(size, Ordering::Relaxed);
+        true
+    })
+}
+
+/// True while a small request has spent the reserve, so the engine should stop with E1109.
 pub fn reserve_spent() -> bool {
     RESERVE_SPENT.load(Ordering::Relaxed)
 }
 
-#[global_allocator]
+#[cfg_attr(target_arch = "wasm32", global_allocator)]
 static HEAP: Heap = Heap {
     locked: AtomicI32::new(0),
     dlmalloc: UnsafeCell::new(Dlmalloc::new_with_allocator(Pages {
@@ -345,5 +453,126 @@ unsafe impl GlobalAlloc for Heap {
                 heap.realloc(ptr, layout.size(), layout.align(), new_size)
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The test memory's declared maximum in MiB: the whole buffer.
+    const MAXIMUM_MIB: u32 = ((memory::PAGES * PAGE) >> 20) as u32;
+    /// A request one byte too large for the reserve, so the heap reports its refusal.
+    const LARGE: usize = SMALL_REQUEST + 1;
+    /// A plain request, as a frame's push makes.
+    const PLAIN: usize = 64 << 10;
+    /// The room that the reserve gives small requests: the kept pages and the held block.
+    const ROOM: usize = HEAP_RESERVE as usize + HELD_BLOCK;
+
+    fn layout(size: usize) -> Layout {
+        Layout::from_size_align(size, 8).expect("a valid layout")
+    }
+
+    /// Makes requests of `size` until the heap refuses one, and returns the blocks it gave.
+    fn fill(size: usize) -> Vec<*mut u8> {
+        let mut blocks = Vec::new();
+        loop {
+            // SAFETY: the layout's size is not zero.
+            let block = unsafe { HEAP.alloc(layout(size)) };
+            if block.is_null() {
+                return blocks;
+            }
+            blocks.push(block);
+        }
+    }
+
+    /// Frees blocks of `size` that the heap gave, as a page frees memory.
+    fn free(blocks: Vec<*mut u8>, size: usize) {
+        for block in blocks {
+            // SAFETY: the block came from this heap with this layout.
+            unsafe { HEAP.dealloc(block, layout(size)) };
+        }
+    }
+
+    /// Makes plain requests until one spends the reserve.
+    fn request_until_spent() {
+        while !reserve_spent() {
+            // SAFETY: the layout's size is not zero.
+            assert!(!unsafe { HEAP.alloc(layout(PLAIN)) }.is_null());
+        }
+    }
+
+    /// Makes plain requests until the heap refuses one, where the engine would trap. Returns the
+    /// bytes that the reserve carried: those of the requests that the heap gave once it was spent.
+    fn spend() -> usize {
+        let mut carried = 0;
+        // SAFETY: the layout's size is not zero.
+        while !unsafe { HEAP.alloc(layout(PLAIN)) }.is_null() {
+            if reserve_spent() {
+                carried += PLAIN;
+            }
+        }
+        carried
+    }
+
+    /// The bytes that a whole reserve carries at least: its room, less one plain request, since
+    /// each request takes a few bytes more than it asks for.
+    const CARRIED: usize = ROOM - PLAIN;
+
+    #[test]
+    fn a_spent_reserve_comes_back_once_the_page_frees_memory() {
+        null3d_core::alloc::set_memory_maximum(MAXIMUM_MIB);
+        assert!(take_reserve(), "a new engine takes the reserve");
+        assert_eq!(HELD_SIZE.load(Ordering::Relaxed), HELD_BLOCK);
+
+        // A small request spends the reserve by growing into the kept pages. The block stays held.
+        let filled = fill(LARGE);
+        assert!(!reserve_spent(), "a large request reports its refusal");
+        request_until_spent();
+        let held = HELD.load(Ordering::Relaxed);
+        assert_ne!(held, 0);
+        // Until the page frees memory, the heap has no room to take the reserve back, so frames go
+        // on stopping, and it keeps the block it holds.
+        assert!(!take_reserve());
+        assert!(reserve_spent());
+        let kept = (
+            HELD.load(Ordering::Relaxed),
+            HELD_SIZE.load(Ordering::Relaxed),
+        );
+        assert_eq!(kept, (held, HELD_BLOCK));
+
+        // Once the page frees memory, a larger block stands in for the kept pages that the memory
+        // grew into, and the reserve carries small requests through its whole room again.
+        free(filled, LARGE);
+        assert!(
+            take_reserve(),
+            "the heap takes the reserve back from the freed memory"
+        );
+        assert!(!reserve_spent());
+        let size = HELD_SIZE.load(Ordering::Relaxed);
+        assert!(HELD_BLOCK < size && size < ROOM, "a block of {size} bytes");
+        let filled = fill(LARGE);
+        assert!(!reserve_spent(), "a large request reports its refusal");
+        let carried = spend();
+        assert!(
+            carried >= CARRIED,
+            "the reserve carried {carried} of {CARRIED} bytes"
+        );
+
+        // That spend grew the memory to its maximum, so the block then stands in for every kept page.
+        assert!(!take_reserve());
+        free(filled, LARGE);
+        assert!(
+            take_reserve(),
+            "the heap takes the reserve back from the freed memory"
+        );
+        assert_eq!(HELD_SIZE.load(Ordering::Relaxed), ROOM);
+        fill(LARGE);
+        assert!(!reserve_spent(), "a large request reports its refusal");
+        let carried = spend();
+        assert!(
+            carried >= CARRIED,
+            "the reserve carried {carried} of {CARRIED} bytes"
+        );
     }
 }
