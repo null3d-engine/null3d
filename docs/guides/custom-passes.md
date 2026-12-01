@@ -510,34 +510,7 @@ A pass that names no input image is placed before the camera's passes. A chain o
 
 The built-in outline draws a crisp line ([Outlines](../api/post.md#outlines)). A full-screen pass and an effect add a soft glow around it. The `@null3d/three-compat` add-on builds this shape with `createOutlinePass`, which takes settings for the glow, a pulse and the blur ([its API page](../api/three-compat.md)). The recipe below shows what it does.
 
-```ts
-const glowFromMask = /* wgsl */ `
-fn effect(input: EffectInput) -> vec4f {
-    let texel = 1.0 / effectInputSize();
-    var sum = 0.0;
-    for (var y = -3; y <= 3; y++) {
-        for (var x = -3; x <= 3; x++) {
-            sum += effectColor(input.uv + vec2f(f32(x), f32(y)) * 3.0 * texel).r;
-        }
-    }
-    return vec4f(vec3f(2.0, 1.1, 0.3) * sum / 49.0, 1.0);
-}
-`;
-
-const addGlow = /* wgsl */ `
-var glow: texture_2d<f32>;
-
-fn effect(input: EffectInput) -> vec4f {
-    let light = textureSampleLevel(glow, glowSampler, effectPassUv(input.uv), 0.0).rgb;
-    return vec4f(input.color.rgb + light * input.color.a, input.color.a);
-}
-`;
-
-post.set({ outline: { width: 0 } });
-mesh.setOutlined(true);
-const glow = render.addPass({ kind: 'fullscreen', wgsl: glowFromMask, writes: 'glow', scale: 0.5, input: 'outlineMask' });
-post.addEffect({ wgsl: addGlow, textures: { glow: textures.fromPass(glow) } });
-```
+The pass's shader, the effect that adds its texture back, and the two calls are under [Full-screen passes](../api/render.md#full-screen-passes).
 
 - `width: 0` draws the outline mask without the crisp line. The mask's red channel holds each outlined object's coverage, and its green channel the parts that nothing hides, for a glow that differs behind walls. Read those two channels alone: the engine writes the blue channel for surfaces that keep their display color.
 - The pass blurs at half size, which shades a quarter of the pixels and blurs further for the same reads.
@@ -548,45 +521,6 @@ post.addEffect({ wgsl: addGlow, textures: { glow: textures.fromPass(glow) } });
 A compute pass runs a compute shader over a texture of its own, on WebGPU. Use one when the work suits a GPU's parallel threads better than a pixel: a wave simulation that combines each pixel with its neighbors, a table that the shader fills in a loop, or a field that several materials read. [Render graph API](../api/render.md#compute-passes) lists its options and the bindings that its shader declares. The [Ocean demo](https://github.com/null3d-engine/null3d/tree/main/examples/ocean) runs compute passes through the water add-on.
 
 ```ts
-const ripples = /* wgsl */ `
-struct ComputeBlock {
-    size: vec4f,
-    clock: vec4f,
-    inverseProjection: mat4x4f,
-    u0: vec4f,
-    u1: vec4f,
-    u2: vec4f,
-    u3: vec4f,
-    u4: vec4f,
-    u5: vec4f,
-    u6: vec4f,
-    u7: vec4f,
-    drawn: vec4f,
-    bloom: vec4f,
-}
-
-@group(0) @binding(0) var<uniform> block: ComputeBlock;
-@group(0) @binding(1) var field: texture_storage_2d_array<rgba16float, write>;
-
-@compute @workgroup_size(8, 8)
-fn main(@builtin(global_invocation_id) id: vec3u) {
-    let size = vec2u(block.drawn.xy);
-    if (id.x >= size.x || id.y >= size.y) { return; }
-    let p = vec2f(id.xy) / vec2f(size) - 0.5;
-    let ring = smoothstep(0.02, 0.0, abs(length(p) - 0.3));
-    textureStore(field, vec2i(id.xy), 0, vec4f(ring, ring * 0.6, 0.0, 1.0));
-}
-`;
-
-const ripplesEverywhere = /* wgsl */ `
-fn effect(input: EffectInput) -> vec4f {
-    // The pass texture holds its first row at the bottom, and input.uv counts from the top left.
-    let p = vec2f(input.uv.x, 1.0 - input.uv.y) - 0.5;
-    let ring = smoothstep(0.02, 0.0, abs(length(p) - 0.3));
-    return vec4f(ring, ring * 0.6, 0.0, 1.0);
-}
-`;
-
 const field = render.addPass({
   kind: 'compute',
   description: defineFeature({ name: 'ripples', frame: 'background', kind: 'compute', outputs: { ripples: { default: 'black' } } }),
@@ -595,6 +529,8 @@ const field = render.addPass({
 });
 const water = materials.unlit({ map: textures.fromPass(field) });
 ```
+
+`ripples` is the compute shader and `ripplesEverywhere` its WebGL2 fallback. [Render graph API](../api/render.md#compute-passes) shows them, and the [Ocean demo](https://github.com/null3d-engine/null3d/tree/main/examples/ocean) has a whole sketch.
 
 - Materials, effects and passes sample the pass's texture in the same frame. The graph orders the pass before them.
 - A compute shader declares the bindings itself. Group 0 holds the pass's block at binding 0 and its storage texture at binding 1. Group 1 holds the textures of the `textures` option, in that order.
