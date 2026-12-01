@@ -88,7 +88,8 @@ fn scissors(commands: &[(Op, Vec<u32>)]) -> Vec<Option<[u32; 4]>> {
     areas
 }
 
-/// The draw commands of each render pass that sets the viewport `area`.
+/// The draw commands and bundle runs of each render pass that sets the viewport `area`. WebGPU runs
+/// a view's draws as a bundle, and WebGL2 records them in the list.
 fn draws_in_pass(commands: &[(Op, Vec<u32>)], area: [u32; 4]) -> usize {
     let mut viewport = None;
     let mut draws = 0;
@@ -98,7 +99,13 @@ fn draws_in_pass(commands: &[(Op, Vec<u32>)], area: [u32; 4]) -> usize {
             Op::SetViewport => {
                 viewport = Some([operands[0], operands[1], operands[2], operands[3]])
             }
-            Op::Draw | Op::DrawIndexed | Op::MultiDrawIndexed if viewport == Some(area) => {
+            Op::Draw
+            | Op::DrawIndexed
+            | Op::DrawIndexedIndirect
+            | Op::MultiDrawIndexed
+            | Op::ExecuteBundles
+                if viewport == Some(area) =>
+            {
                 draws += 1
             }
             _ => {}
@@ -331,5 +338,55 @@ fn removing_a_view_draws_the_camera_alone() {
     assert!(
         !areas.contains(&Some([320, 0, 320, 360])),
         "the rectangle draws nothing: {areas:?}"
+    );
+}
+
+/// Draws a view into the right half of the canvas, switches it off, and then changes the canvas's
+/// size. The view stays off: nothing draws into its rectangle, and the builder does not cull it.
+fn switched_off_view_stays_off_through_a_resize<B: FrameBuilder>(mut world: World<B>, path: &str) {
+    let mut mock = MockBackend::default();
+    let view = add_view(&mut world, [0.0, 0.0, 8.0], RIGHT);
+    world.renderer.check_graph().unwrap();
+    let first = world.step(&mut mock, true);
+    assert!(
+        world.renderer.settings().view_draws(view),
+        "{path}: the view draws"
+    );
+    assert!(
+        draws_in_pass(&first, [320, 0, 320, 360]) > 0,
+        "{path}: the view draws into its rectangle while it is on"
+    );
+    world.renderer.settings_mut().set_view_enabled(view, false);
+    let off = world.step(&mut mock, false);
+    assert!(
+        !world.renderer.settings().view_draws(view),
+        "{path}: the switch stops the view"
+    );
+    assert_eq!(
+        draws_in_pass(&off, [320, 0, 320, 360]),
+        0,
+        "{path}: the view that is off draws nothing into its rectangle"
+    );
+    world.canvas = (320, 180);
+    for frame in 0..2 {
+        let commands = world.step(&mut mock, false);
+        assert_eq!(
+            draws_in_pass(&commands, [160, 0, 160, 180]),
+            0,
+            "{path}: frame {frame} after the resize draws into the rectangle of the view that is off"
+        );
+        assert!(
+            !world.renderer.settings().view_draws(view),
+            "{path}: frame {frame} after the resize culls the view that is off"
+        );
+    }
+}
+
+#[test]
+fn a_view_switched_off_stays_off_when_the_canvas_changes_size() {
+    switched_off_view_stays_off_through_a_resize(World::new(), "WebGPU");
+    switched_off_view_stays_off_through_a_resize(
+        World::build(CpuCulledRenderer::new(CpuCulledConfig::default())),
+        "WebGL2",
     );
 }

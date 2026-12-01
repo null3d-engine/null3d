@@ -275,6 +275,9 @@ The WebGL2 path builds its layout in its cull step, before the frame graph gives
 - A view's target, a render pass's texture, keeps its slot while its shape and size stay the same, wherever a new plan lists it. So a pass that rests keeps its image when kept targets before it come and go. A preset change does that when it adds or drops the shadow map or the color copy.
 - Every other texture keeps the slot of its own index where that slot holds what it needs, and otherwise any free slot that holds it. So a texture that a view's target pushed aside is not made again at each later make. A rebuild after a recompile, a resize or a change of render scale then loses no contents. Only a texture whose shape or size changed is made anew.
 - A view whose target was made anew at its old size draws into it once, though it rests. A full-screen pass's target between HDR and 8-bit color is such a target. A pass with history copies the states that it holds instead of running a step.
+- A view that has been switched on in a frame carries a mark (`ViewTarget::was_on` in `view.rs`), whether or not its turn came. Its passes joined the plan then, so while it is switched off the graph keeps them, and the switch compiles nothing. The mark belongs to the view, not to its place in the list. A view added in a removed view's place starts without it, and stays out of the plan while it is off.
+- A view switched off draws in no frame, even when a resize makes its texture anew at a new size. The builders do not cull it then, and a view that draws into a rectangle of the canvas does not show for a frame.
+- When a running pass reads a view's target, the render graph refuses the view's removal. The view then goes back to its own place (`FrameBuilder::remove_view_or_keep` in `frame.rs`). The page's pass names its place. A view put back in an earlier empty place would send the pass's switch and textures to a place that draws nothing.
 
 ## The drawing buffer's size
 

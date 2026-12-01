@@ -121,7 +121,7 @@ Causes already fixed, so do not chase them again: near and far trees casting dif
 - **A speed surge into the town climb,** 13 to 43 m/s in about 4 s at 37 to 47 s, and a dip to 5 m/s at 96 s. Even out the shot lengths.
 - **Bare knob and court wall.** The knob under the tower is a smooth brown cone, and the court wall's corner meets it in a sharp V. Add scrub and rock, which may move the plan, and bury the corner.
 - **Reflections, as the owner reported them: flickering, and delayed by a few frames.** Two causes are fixed. Fine ripples broke thin masts into dashes (e0a69a9f). The governor raised the count of frames between reflection draws to 8 at High and 16 at the page's own preset within seconds, so the water showed a reflection that many frames old (1d016784, which keeps the Island's count at 1). At a count of 1, a reflection changes in the same frame as what it mirrors on all three paths. Masts still zigzag continuously from the waves, which is how a thin line reflects in ripples. Check that the owner agrees. Other scenes keep the governor's raised count, and so the lag: reading the stale image with the camera that drew it would remove it for all of them.
-- **Open sea flashing near black on WebGL2 at Low,** at 1.77 s of the owner's video, and on a recording at 58, 60, 71, 73 and 109 s, for up to about 10 frames. A resting reflection's new texture stayed empty after a render scale change (fixed by b9802d49, and made rarer by 1d016784). A whole WebGL2 route and three 85 s runs after that show none. Keep watching, since the cause of those exact moments was not isolated.
+- **Open sea flashing near black on WebGL2 at Low,** at 1.77 s of the owner's video, and on a recording at 58, 60, 71, 73 and 109 s, for up to about 10 frames. A resting reflection's texture, made anew at a render scale change, stayed empty. The water's and the ocean's reflections rest by their cadence, which draws at once into a texture of a new size (#509, tested in `view.rs`). The held `island-water` and `weather` image tests draw every pass, so keep watching: the exact moments' cause was not isolated.
 - **`tests/image/island-water.spec.ts` fails on d4525fa2,** 1.65% and 1.57% against its limit of 1.5%. Find the commit that moved it, and re-aim the test rather than raising the limit. Recheck on the latest code first.
 - **Hard navy slab on the harbour water.** The mole's shadow is a sharp parallelogram offset from the mole. Boats and rocks no longer cast, so the mole could stop too.
 - **Murk over the reef when zoomed in:** near purple-black water, brown-teal clouds and a dark contour along the shelf edge. Soft dark blotches near the reef remain from above.
@@ -136,8 +136,6 @@ The veil on high views stands: with fog off, the far sea's red falls by only 9 t
 ## M4-S8: engine
 
 - **`bench:allocation` fails on the milestone and this branch:** `generateMipmaps` in the WebGPU backend takes 160 to 171 bytes a frame on S1's render worker, against a budget of 4. Hard rule 1.
-- **`hasReflection` allocates a closure per frame on 8-bit pages,** through `passes.some(...)`. Hard rule 1.
-- **A view switched off for good keeps its targets.** A cadence's rest and a page's switch share one flag, so a view that has drawn keeps its passes and targets in the plan until it is removed, and it draws once at each size change. A canvas view would show for a frame. `view_drew` also goes by the view's place in the list, so it can carry over after a removal. Give the cadence a flag of its own.
 - `fillHeapForTest` ships in the production core, for the tests that need it. The upload bound now serves only a forecast, and could be simplified.
 - **WebGL2's reflection arrives a frame late on its first draw (E17).** Its path builds its layout in the cull step, before the frame graph gives the pass its target, so the material keeps its old texture group for a frame. An extra held frame works around it. The fix needs a change of frame order.
 - **The bounce light's cost, for its owner:** S1 on WebGPU 3.18 to 4.36 ms of GPU time, +37.4%. S4 High on WebGPU +8 to +11%, and S4's WebGL2 GPU time +84%, about 4 ms, on that path's Medium row. With it off, S1 reads +4.4% and S4 +1.8%. D-284 gives its figures. WebGL2's noise at a character's feet differs from WebGPU's by 0.12% of pixels, so `skinning-sketch.ts` turns it off to hold the skin alone.
@@ -202,7 +200,7 @@ The commits on this branch are unsigned where 1Password refused, and they carry 
 | Small requests can trap on a full heap | 772ef63b | Reading, and a forced test |
 | Fine ripples flicker in reflections | e0a69a9f | Reading, and a test |
 | Far trees shrink from above and vanish at hand-over | a2acc62b | Reading, and a test |
-| A resting reflection stays empty after a scale change | b9802d49 | A test. Its cause came in with 4218ed56 here |
+| A resting reflection stays empty after a scale change | #509: a paced view draws at once into a texture of a new size | A unit test in `view.rs`. The water paces its reflection with `render.setPassEvery` |
 | A raised reflection count lags on a moving camera | 1d016784 | A live test on three paths. The option is new, and the Island alone takes it |
 
 ### What stays failing on the milestone and here
