@@ -8,7 +8,7 @@ import type { PageMemory } from './page-meters';
 /**
  * One thread's CPU time per frame, in `StatsFigures.threads`.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface StatsThread {
 	/**
@@ -25,7 +25,7 @@ export interface StatsThread {
 /**
  * The page's own thread over the last few seconds, in `StatsFigures.mainThread`.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface StatsMainThread {
 	/** The seconds that the figures cover. */
@@ -45,7 +45,7 @@ export interface StatsMainThread {
  * Memory figures in bytes, in `StatsFigures.memory`. Each is null where the page cannot know it,
  * and the overlay then shows `n/a`.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface StatsMemory {
 	/** The size of the engine's WebAssembly memory, which every engine thread shares. */
@@ -66,7 +66,7 @@ export interface StatsMemory {
 /**
  * One area of the memory register, in `StatsFigures.memoryAreas`.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface StatsMemoryArea {
 	/** The area's name, such as `scene` or `upload arenas`. */
@@ -82,7 +82,7 @@ export interface StatsMemoryArea {
 /**
  * One step of the frame's GPU work, in `StatsFigures.gpuSteps`.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface StatsGpuStep {
 	/** The step's name, such as `shadows`, `bloom 2` or a sketch pass's own name. */
@@ -95,7 +95,7 @@ export interface StatsGpuStep {
  * The figures that the stats overlay shows, in the form that `statsText` lays out. Means per frame
  * are over the last window of frames, about half a second.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface StatsFigures {
 	/** The first line, such as the GPU path, the quality preset and the render scale. */
@@ -178,7 +178,7 @@ function pageLine(page: PageMemory | null): string {
  * The stats overlay's text for a set of figures: one figure group per line, in a fixed order. A
  * figure that the page cannot know shows as `n/a`.
  *
- * @category api/debug
+ * @category api/stats
  */
 export function statsText(figures: StatsFigures): string {
 	const lines = [figures.heading];

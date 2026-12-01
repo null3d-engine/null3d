@@ -30,7 +30,7 @@ import {
 /**
  * One thread's CPU time per frame, in `FrameSummary.threads`.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface ThreadStats {
 	/** CPU time per frame on this thread. */
@@ -42,7 +42,7 @@ export interface ThreadStats {
 /**
  * GPU time per frame of one part of the frame, in `FrameSummary.gpuPassMs`.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface GpuPassStats {
 	/**
@@ -58,7 +58,7 @@ export interface GpuPassStats {
 /**
  * What a measurement reports beyond its own figures, when the page asks for it.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface MeasureOptions {
 	/**
@@ -72,7 +72,7 @@ export interface MeasureOptions {
  * A frame whose interval broke a threshold, with the frame's own GPU parts rather than an average
  * over frames. A page that hunts one long frame reads these.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface SlowFrame {
 	/** The frame's index among the frames that the renderer drew. */
@@ -98,7 +98,7 @@ export interface SlowFrame {
 /**
  * One engine thread's CPU time in a slow frame, and the phases that it spent the time in.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface SlowFrameThread {
 	/** The thread's name, as `FrameSummary.threads` names it. */
@@ -113,7 +113,7 @@ export interface SlowFrameThread {
  * Per-frame figures of a measurement: CPU time by thread, GPU time, frame intervals, uploads and
  * draw calls.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface FrameSummary {
 	/** Frames that the sketch computed and the renderer drew within the measurement. */
@@ -227,7 +227,7 @@ export interface FrameSummary {
 /**
  * Memory figures of a measurement.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface MemoryStats {
 	/** Size of the engine's WebAssembly memory at the end of the measurement. */
@@ -251,7 +251,7 @@ export interface MemoryStats {
 /**
  * What `engine.measure` returns: the per-frame figures, memory, load time and download size.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface FrameMetrics extends FrameSummary {
 	/** Length of the measurement. */
@@ -291,7 +291,7 @@ export interface FrameMetrics extends FrameSummary {
  * The start's times in `engine.measure`'s figures: how long the engine took to download and compile
  * its core, to start, and to draw its first frame, in milliseconds.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface LoadFigures {
 	/** Time createEngine took. */
@@ -337,7 +337,7 @@ export interface LoadFigures {
  * milliseconds from the start of page navigation, or null for a step that it has not reached or
  * does not take.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface DrawingStart {
 	/**
@@ -376,7 +376,7 @@ export function drawingStartFigures(reader: MetricsReader): DrawingStart {
 /**
  * The frame rates of one second of a measurement, in `FrameMetrics.perSecond`.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface SecondRates {
 	/** Frames that the renderer presented in the second. */
@@ -389,7 +389,7 @@ export interface SecondRates {
  * The page's own thread during a measurement: tasks that kept it busy for 50 ms or more, and the
  * delay before the page handled input.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface MainThreadStats {
 	/** Tasks of 50 ms or more on the page's thread. */

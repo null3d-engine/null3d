@@ -43,7 +43,7 @@ const HOST_STYLE: Partial<CSSStyleDeclaration> = {
 /**
  * Options of a `StatsPanel`.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface StatsPanelOptions {
 	/** True starts the panel with only its header, a button with the frame rate. The default is false. */
@@ -66,14 +66,14 @@ export interface StatsPanelOptions {
  * `'pipelined'` and `'low'` are null3D's latency modes, `'single'` is null3D's single-thread build,
  * and `'one-thread'` is a renderer that prepares and draws each frame on one thread.
  *
- * @category api/debug
+ * @category api/stats
  */
 export type StatsFrameMode = 'pipelined' | 'low' | 'single' | 'one-thread';
 
 /**
  * How a panel judges and lays out one set of figures, in `StatsPanel.update`.
  *
- * @category api/debug
+ * @category api/stats
  */
 export interface StatsPanelFrame {
 	/**
@@ -103,7 +103,7 @@ export interface StatsPanelFrame {
  * it with its figures, so both show the same figures in the same place and look. The header's
  * button opens and closes the card. Collapsed, the panel formats nothing but the frame rate.
  *
- * @category api/debug
+ * @category api/stats
  */
 export class StatsPanel {
 	private readonly host: HTMLDivElement;
