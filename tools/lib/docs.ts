@@ -188,6 +188,7 @@ export const PAGES: readonly PageEntry[] = [
 	{ id: 'guides/testing', group: 'Testing and debugging' },
 	{ id: 'guides/debugging', group: 'Testing and debugging' },
 	{ id: 'guides/assets-pipeline', group: 'Building and shipping' },
+	{ id: 'guides/shader-builds', group: 'Building and shipping' },
 	{ id: 'guides/deploying', group: 'Building and shipping' },
 	{ id: 'guides/add-ons', group: 'Add-ons' },
 	{ id: 'guides/car-paint', group: 'Add-ons' },

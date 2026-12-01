@@ -477,7 +477,7 @@ function exportNamesOf(text: string, file: string): string[] {
 
 /** The docs on a project's list of permutation words, which the build's report names. */
 const SHADER_LIST_DOCS =
-	'https://github.com/null3d-engine/null3d/blob/generated/docs/guides/assets-pipeline.md#build-only-the-shader-permutations-you-draw-with';
+	'https://github.com/null3d-engine/null3d/blob/generated/docs/guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with';
 
 /** One generated shader file that the build copies into its output. */
 interface ShaderCopy {
