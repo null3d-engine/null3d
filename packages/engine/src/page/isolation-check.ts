@@ -26,5 +26,5 @@ export function pageIsolation(): PageIsolation {
  */
 export function lostIsolationWarning({ isolated, controlled }: PageIsolation): string | undefined {
 	if (isolated || !controlled) return undefined;
-	return "null3D: a service worker controls this page, and the page is not cross-origin isolated, so the engine runs single-threaded. When the service worker answers the page from its cache, its response must keep the page's Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy headers. Docs: getting-started/hosting#offline-play.";
+	return "null3D: a service worker controls this page, and the page is not cross-origin isolated, so the engine runs single-threaded. When the service worker answers the page from its cache, its response must keep the page's Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy headers. Docs: guides/offline-play#keep-the-page-isolated.";
 }
