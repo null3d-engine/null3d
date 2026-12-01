@@ -409,7 +409,7 @@ post.set({
 - The bake runs in a job worker, so a value that changes in a frame loop does not stall the frames. Where no worker can run tasks, the picture keeps its colors and development builds warn once.
 - The values are designed for the null3D grading controls. To match a grade that a colorist made in another tool, load its `.cube` file instead.
 
-The grading controls are in [grading.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/grading.ts) and [grade-table.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/grade-table.ts), their table bakes in [grade-task.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/grade-task.ts), and their pass in [grading.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/grading.rs).
+The grading controls are in [grading.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/grading.ts) and [grade-table.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/grade-table.ts), the bake task is in [grade-task.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/grade-task.ts), and the pass is in [grading.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/grading.rs).
 
 <details>
 <summary>Technical details: the grading table</summary>

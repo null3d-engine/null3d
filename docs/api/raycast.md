@@ -42,7 +42,7 @@ export default defineSketch(({ scene, geometry, materials, time }) => {
   return {
     onUpdate() {
       vec3.set(from, Math.cos(time.now) * 5, 20, Math.sin(time.now) * 5);
-      // Straight down onto the blocks: the drone floats one meter above what it passes over.
+      // Straight down onto the ground: the drone floats one meter above what it passes over.
       const ground = scene.raycast(from, down, options, hit) ? (hit.point[1] as number) : 0;
       drone.setPosition(from[0], ground + 1, from[2]);
     },
