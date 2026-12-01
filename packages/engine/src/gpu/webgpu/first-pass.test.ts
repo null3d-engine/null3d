@@ -178,6 +178,7 @@ function sceneRenderer() {
 	const { slots } = controlViews(control);
 	slots[Slot.DrawListAddress0] = 1024;
 	slots[Slot.DrawListWords0] = list.length;
+	slots[Slot.DrawListFrame0] = 2;
 	const shader = {
 		permutation: 0,
 		wgsl: {
