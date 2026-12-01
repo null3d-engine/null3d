@@ -6,7 +6,7 @@ summary: "The three shared language features; optional features; flat interpolat
 
 # WGSL rules for portable shaders
 
-> The engine draws WGSL of your own in [custom materials](surface-functions.md), [custom effects and tone curves](../api/post.md#custom-effects) and [sky layers](../api/scene.md#sky-layers). It draws it too in the draw shaders of [vertex draws](../api/vertex-draws.md), the [full-screen passes](../api/render.md#full-screen-passes) and [compute passes](../api/render.md#compute-passes) of `render.addPass`, and an add-on's [feature effects](../api/feature-effects.md). Every one follows the rules on this page.
+The engine draws WGSL of your own in [custom materials](surface-functions.md), [custom effects and tone curves](../api/post.md#custom-effects) and [sky layers](../api/scene.md#sky-layers). It draws it too in the draw shaders of [vertex draws](../api/vertex-draws.md), the [full-screen passes](../api/render.md#full-screen-passes) and [compute passes](../api/render.md#compute-passes) of `render.addPass`, and an add-on's [feature effects](../api/feature-effects.md). Every one follows the rules on this page.
 
 One WGSL shader runs on every null3D path: WebGPU, WebGPU's compatibility mode and WebGL2. For WebGL2, null3D's shader build translates it to GLSL ES 3.00. A shader can therefore use only what every path and every target browser supports. The translation is in [glsl.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/glsl.rs).
 

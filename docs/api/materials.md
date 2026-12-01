@@ -194,7 +194,9 @@ Then each frame copies the camera's opaque colors once and makes the blurred cop
 
 ## Light through thin surfaces
 
-A surface with `diffuseTransmission` lets the light that reaches its back through to its front, as glTF's `KHR_materials_diffuse_transmission` describes. [translucency.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/translucency.wgsl) lights the back. A leaf, a petal, a lampshade or an ear then glows where the sun or a lamp shines behind it. The light from behind spreads out evenly, as the diffuse light does, so the surface does not show what lies behind it. For glass and water, which do, use `transmission`.
+A surface with `diffuseTransmission` lets the light that reaches its back through to its front, as glTF's `KHR_materials_diffuse_transmission` describes. [translucency.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/translucency.wgsl) lights the back. A leaf, a petal, a lampshade or an ear then glows where the sun or a lamp shines behind it. The light from behind spreads out evenly, as the diffuse light does, so the surface does not show what lies behind it.
+
+For glass and water, which do, use `transmission`.
 
 ![Backlit leaves and petals under a low sun, with a paper lantern.](../images/api/materials/translucency.webp)
 
@@ -247,7 +249,9 @@ Each pixel of such a surface adds one product per light, and one more reading of
 
 ## Light under the surface
 
-Light that enters skin, wax or marble leaves it a little way from where it entered, redder the further it went. [subsurface.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/subsurface.rs) blurs it, with [subsurface.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/subsurface.wgsl) as its blur shader. A material with `subsurfaceRadius` draws that: the subsurface blur spreads the surface's diffuse light over the radius. The edges of its shadows, the light at the side of a nose and the detail of its maps then go soft. Its highlights stay sharp, since only the diffuse light spreads.
+Light that enters skin, wax or marble leaves it a little way from where it entered, redder the further it went. [subsurface.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/subsurface.rs) blurs it, with [subsurface.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/subsurface.wgsl) as its blur shader. A material with `subsurfaceRadius` draws that: the subsurface blur spreads the surface's diffuse light over the radius. The edges of its shadows, the light at the side of a nose and the detail of its maps then go soft.
+
+Its highlights stay sharp, since only the diffuse light spreads.
 
 ![Wax candles, a jade knot and a soap egg that glow softly by candlelight.](../images/api/materials/subsurface.webp)
 
@@ -853,7 +857,9 @@ red.set({ roughness: 0.2 });
 
 A surface function can declare a lobe, a second normal for the sky's light, occlusion counted once, vertex offsets, shadows and reflections. [Surface functions](../shaders/surface-functions.md) gives each WGSL rule, its inputs and its field.
 
-The WGSL can declare uniforms as the fields of `struct Uniforms`. The `uniforms` option gives their first values, and `set` changes them with the standard values. TypeScript reads the names and types from the WGSL. Each name takes a value of its kind, and a misspelled name fails the type check ([Typed uniforms](../guides/custom-shaders.md#typed-uniforms)). [Uniforms](../shaders/surface-functions.md#uniforms) gives the packing rules and the 32-number limit.
+The WGSL can declare uniforms as the fields of `struct Uniforms`. The `uniforms` option gives their first values, and `set` changes them with the standard values. TypeScript reads the names and types from the WGSL. Each name takes a value of its kind, and a misspelled name fails the type check ([Typed uniforms](../guides/custom-shaders.md#typed-uniforms)).
+
+[Uniforms](../shaders/surface-functions.md#uniforms) gives the packing rules and the 32-number limit.
 
 The WGSL can sample up to 6 textures of its own. It declares each one as `var name: texture_2d<f32>;`, and samples it with the sampler `nameSampler`, which the engine declares. The `textures` option gives the textures by name, and they are fixed when the material is created. [Textures](../shaders/surface-functions.md#textures) gives the texture array, the sampler and the six-texture limit.
 
@@ -867,7 +873,9 @@ A texture samples as white until its image is on the GPU.
 
 ### The scene behind a surface
 
-A surface function can read the depth of the opaque scene behind it. This gives water its shallow color near a shore and its deep color farther out, and foam where a rock nearly touches the surface. Call `sceneDistance(uv)` for the distance in front of the camera of the surface behind the point at the screen's place `uv`, or `sceneDepth(uv)` for its depth value. Declare the input in the `sceneInputs` option, then give the material its uniforms, with the WGSL from [Surface functions](../shaders/surface-functions.md#the-scenes-depth). [lit.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl) holds the depth copy's binding.
+A surface function can read the depth of the opaque scene behind it. This gives water its shallow color near a shore and its deep color farther out, and foam where a rock nearly touches the surface. Call `sceneDistance(uv)` for the distance in front of the camera of the surface behind the point at the screen's place `uv`, or `sceneDepth(uv)` for its depth value. Declare the input in the `sceneInputs` option, then give the material its uniforms, with the WGSL from [Surface functions](../shaders/surface-functions.md#the-scenes-depth).
+
+[lit.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl) holds the depth copy's binding.
 
 ```ts
 const sheet = materials.shader({
@@ -929,7 +937,9 @@ A custom material can reflect a [reflection pass](render.md#reflection-passes). 
 
 ## Changing a material
 
-`set(options)` changes a material's values at any time, and every object that uses the material changes with it. It changes only the options that you pass. The others keep their values, so `set({ roughness: 0.5 })` keeps the color. A standard material's `set` takes every value in the table above but the four that it marks as fixed when the material is created. An unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`.
+`set(options)` changes a material's values at any time, and every object that uses the material changes with it. It changes only the options that you pass. The others keep their values, so `set({ roughness: 0.5 })` keeps the color. A standard material's `set` takes every value in the table above but the four that it marks as fixed when the material is created.
+
+An unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`.
 
 `set` is for setup, and for several values at once. Change the values that a frame changes with `setUniform(name, value)`, which allocates nothing: `material.setUniform('roughness', 0.5 + 0.1 * Math.sin(t))`. On a standard material it takes these numbers: `opacity`, `alphaCutoff`, `metalness`, `roughness`, `emissiveIntensity`, `aoMapIntensity`, `lightMapIntensity`, `specularIntensity`, `envIntensity`, `transmission`, `thickness`, `dispersion`, `diffuseTransmission`, `subsurfaceRadius`, `clearcoat`, `clearcoatRoughness`, `sheenRoughness`, `iridescence`, `iridescenceIor`, `anisotropy`, `anisotropyRotation` and, on a decal, `edgeFade`. It also takes these colors: `color`, `emissive`, `specularColor`, `attenuationColor` and `sheenColor`.
 

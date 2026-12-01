@@ -6,8 +6,6 @@ summary: "One file format for probe grids and light maps baked outside the engin
 
 # Baked light data
 
-> A probe grid file is version 1. A light map file is version 2, with its texels in binary files beside a small metadata file.
-
 ```mermaid
 flowchart LR
     bake["A bake in Blender, Unity<br/>or a ray tracer"] --> gridFile["A probe grid file:<br/>version 1, JSON and base64"]
@@ -22,6 +20,8 @@ A baked light file holds light that a tool worked out before the page runs. The 
 The loader is in [light-probes.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts) and [assets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/assets.ts).
 
 ## The file
+
+A probe grid file is version 1. A light map file is version 2, with its texels in binary files beside a small metadata file.
 
 A file is JSON. The reader and writer are in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts). Three members come first:
 
