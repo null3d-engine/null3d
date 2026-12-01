@@ -1,5 +1,103 @@
 # Changelog
 
+## 0.1.5 - 2026-12-01
+
+### Features
+
+#### @null3d/cli
+
+- Read split baked light maps and warn on large JSON ([#673](https://github.com/null3d-engine/null3d/pull/673), [0b3791a4d](https://github.com/null3d-engine/null3d/commit/0b3791a4d965a01bf5d61ef94f62031ebd1e813d))
+
+#### Repository and tooling
+
+- Link the source files behind generated docs ([#660](https://github.com/null3d-engine/null3d/pull/660), [55541ce41](https://github.com/null3d-engine/null3d/commit/55541ce412a4090a924fde43aa659de882441d54))
+
+### Bug fixes
+
+#### @null3d/engine
+
+- Report the frame that a capture drew ([#684](https://github.com/null3d-engine/null3d/pull/684), [9f35b5659](https://github.com/null3d-engine/null3d/commit/9f35b565972f0929c7719c004fb93142a66eeadf))
+- Refuse wrong baked light versions with the plain message ([#675](https://github.com/null3d-engine/null3d/pull/675), [70fa3fad7](https://github.com/null3d-engine/null3d/commit/70fa3fad7b77ba676ca7a9fd2156232b93704ba9))
+- Draw an unculled batch's rows at once on WebGPU ([#658](https://github.com/null3d-engine/null3d/pull/658), [ed1b34838](https://github.com/null3d-engine/null3d/commit/ed1b34838ff23392e997bb4a3009a0c8c8f27955))
+- Refuse feature writes that an adapter does not bind ([#657](https://github.com/null3d-engine/null3d/pull/657), [a517b1779](https://github.com/null3d-engine/null3d/commit/a517b17796f721cbb3d1fbcc719b6c35232d197a))
+- Count the copies that clone and instantiate make ([#655](https://github.com/null3d-engine/null3d/pull/655), [d439a547a](https://github.com/null3d-engine/null3d/commit/d439a547a86e007d513cad037ed1824e45f4e055))
+- Let setDrawRange take an infinite far edge ([#653](https://github.com/null3d-engine/null3d/pull/653), [98b5c9e94](https://github.com/null3d-engine/null3d/commit/98b5c9e948cb9598e594b6c0f96beb42c79f8e1f))
+- Keep the temporal anti-aliasing settings between post.set calls ([#651](https://github.com/null3d-engine/null3d/pull/651), [5023f2564](https://github.com/null3d-engine/null3d/commit/5023f25649a9b4c35cbbea486a9c85ec02008fda))
+- Apply the lowest tier's shadow and bloom cuts ([#649](https://github.com/null3d-engine/null3d/pull/649), [f64c491ed](https://github.com/null3d-engine/null3d/commit/f64c491ed32615ef69699e9acec5eae6861d1b6c))
+- Copy a mesh's draw range and a light's picture in scene.clone ([#645](https://github.com/null3d-engine/null3d/pull/645), [7229b232d](https://github.com/null3d-engine/null3d/commit/7229b232d74a17a21e9c488f616207dc56370d3b))
+- Refuse scene reads that a feature adapter does not bind ([#640](https://github.com/null3d-engine/null3d/pull/640), [105f2c95d](https://github.com/null3d-engine/null3d/commit/105f2c95d1b9bf2049c5e978070eb0e2019bf146))
+
+#### @null3d/cli
+
+- Fail shaders verify when a page cannot load, start or be driven ([#641](https://github.com/null3d-engine/null3d/pull/641), [2f8dcfe4f](https://github.com/null3d-engine/null3d/commit/2f8dcfe4f17cdbd81b4543a2c4af98ed6f25d207))
+
+#### @null3d/wind
+
+- Drop the branch-spring setting that nothing reads ([#647](https://github.com/null3d-engine/null3d/pull/647), [1c6955760](https://github.com/null3d-engine/null3d/commit/1c695576042b4d2090215f32a2c1879022298fef))
+
+### Documentation
+
+#### @null3d/engine
+
+- Correct the shader pages and API scene facts ([#662](https://github.com/null3d-engine/null3d/pull/662), [6bcb2345b](https://github.com/null3d-engine/null3d/commit/6bcb2345b1c7d7542862c8f2bea869feae347084))
+- Correct the generated error and add-on facts ([#661](https://github.com/null3d-engine/null3d/pull/661), [3231a3c9b](https://github.com/null3d-engine/null3d/commit/3231a3c9b2bdf8bc879aa95042cf0d9cc7b03800))
+
+#### Docs and skills
+
+- Split offline play and Electron out of hosting ([#682](https://github.com/null3d-engine/null3d/pull/682), [c56cced3d](https://github.com/null3d-engine/null3d/commit/c56cced3daeb9ed4b06f45fdcf300227f0218716))
+- Split the stats overlay and frame measurement from debug ([#683](https://github.com/null3d-engine/null3d/pull/683), [13d7358e4](https://github.com/null3d-engine/null3d/commit/13d7358e4fc3e35dd381022966ee32d98070572d))
+- Split the material layers into their own page ([#679](https://github.com/null3d-engine/null3d/pull/679), [b5df1afa1](https://github.com/null3d-engine/null3d/commit/b5df1afa1e6c988a983d151c5e2b9ee163eb5807))
+- Move the shader build steps to their own page ([#678](https://github.com/null3d-engine/null3d/pull/678), [296fd0590](https://github.com/null3d-engine/null3d/commit/296fd0590da8a5879a5ff7c41aeef72ffb043871))
+- Link sources, add blocks and order the remaining pages ([#676](https://github.com/null3d-engine/null3d/pull/676), [bd71e9bb0](https://github.com/null3d-engine/null3d/commit/bd71e9bb003e7e9c422676020eb7efa713732b1d))
+- Link the runtime and render API pages and tighten their flow ([#672](https://github.com/null3d-engine/null3d/pull/672), [fbcbfacef](https://github.com/null3d-engine/null3d/commit/fbcbfacef68ae4453b1bfb0187ea4d031f7242cc))
+- Link the rendering and UI guides to their code ([#671](https://github.com/null3d-engine/null3d/pull/671), [7e29ecd56](https://github.com/null3d-engine/null3d/commit/7e29ecd56c2de5ae7c9bf1b1dd4870b22e1af2b7))
+- Link sources, fold detail and fix the flow in the run and ship guides ([#664](https://github.com/null3d-engine/null3d/pull/664), [90ccb5fd1](https://github.com/null3d-engine/null3d/commit/90ccb5fd1df54c3e815f6144e3e737976a5dbeef))
+- Link the add-on pages to their source and tighten their flow ([#665](https://github.com/null3d-engine/null3d/pull/665), [599d2614b](https://github.com/null3d-engine/null3d/commit/599d2614b2bd906aca9f1dff8115a37b755b4b41))
+- Correct the render and UI guide facts ([#654](https://github.com/null3d-engine/null3d/pull/654), [332e4133d](https://github.com/null3d-engine/null3d/commit/332e4133dc4713ef0e9785b30d09fb06c3e1eeb9))
+- Correct the facts of the run and ship guides ([#652](https://github.com/null3d-engine/null3d/pull/652), [30104c814](https://github.com/null3d-engine/null3d/commit/30104c814f2278b929cc7b1e8c220c4172561fba))
+- Correct the facts of the add-on API pages ([#650](https://github.com/null3d-engine/null3d/pull/650), [1000f167f](https://github.com/null3d-engine/null3d/commit/1000f167fc0d0f29c71a74c02bd5772d1216cf70))
+- Correct the facts of the runtime and render API pages ([#642](https://github.com/null3d-engine/null3d/pull/642), [15bc33712](https://github.com/null3d-engine/null3d/commit/15bc337120a3ec1e5c7359b1102c7014da35dcf0))
+
+#### Other parts
+
+- **concepts:** Split the environment topics out of lighting and scene ([#680](https://github.com/null3d-engine/null3d/pull/680), [c4365574f](https://github.com/null3d-engine/null3d/commit/c4365574f68aaab9bef40ed0e30e9840bf12fa24))
+- **concepts:** Link sources, fold detail and fix the flow of the engine concepts ([#667](https://github.com/null3d-engine/null3d/pull/667), [7f1c27965](https://github.com/null3d-engine/null3d/commit/7f1c27965ddfeffbfb5a2b75d1daf8bc30af7876))
+- **concepts:** Link the frame concepts to source and tighten their flow ([#666](https://github.com/null3d-engine/null3d/pull/666), [b3ee83159](https://github.com/null3d-engine/null3d/commit/b3ee83159c42618dd197286d2b66716887857738))
+- **start-porting-cli:** Link sources, demos and recipes ([#663](https://github.com/null3d-engine/null3d/pull/663), [976738c8e](https://github.com/null3d-engine/null3d/commit/976738c8eb9fcbdccf3e3a0aebf8ab6c5ec1113e))
+- **concepts:** Correct the concept pages that follow the frame ([#656](https://github.com/null3d-engine/null3d/pull/656), [e05710ab2](https://github.com/null3d-engine/null3d/commit/e05710ab2c06d0a4ce5b709d02dc1741daa240a4))
+- **start, porting, cli:** Correct the startup, porting and command facts ([#648](https://github.com/null3d-engine/null3d/pull/648), [f2b3d68cb](https://github.com/null3d-engine/null3d/commit/f2b3d68cb794e6718c46cff46f08ee7ed644b82f))
+- **concepts:** Correct the engine concept pages' facts ([#646](https://github.com/null3d-engine/null3d/pull/646), [76e1892ae](https://github.com/null3d-engine/null3d/commit/76e1892aeca23782d763c902d06e43080662d938))
+
+#### Repository and tooling
+
+- Group the docs navigation by devices, agents and add-ons ([#659](https://github.com/null3d-engine/null3d/pull/659), [88bd01fb4](https://github.com/null3d-engine/null3d/commit/88bd01fb4f4fe1742f62ea2f653f5ff39fdf56bd))
+
+#### Across the project
+
+- Link and tighten the shader and scene API pages ([#670](https://github.com/null3d-engine/null3d/pull/670), [31a30ee2d](https://github.com/null3d-engine/null3d/commit/31a30ee2d5425f110904ab07df70611a9d3c6cbe))
+- Keep notes for writers out of picture captions ([#644](https://github.com/null3d-engine/null3d/pull/644), [6750b0fe9](https://github.com/null3d-engine/null3d/commit/6750b0fe96edeb3c76e279a5ee05253963b8982c))
+- Add a guide for writing the docs pages, and open the home page with performance ([#638](https://github.com/null3d-engine/null3d/pull/638), [2a3d41652](https://github.com/null3d-engine/null3d/commit/2a3d41652540f3c7caab63cfc919fa74a031733f))
+- Test scenes with a push suite on state and a nightly visual lane ([#643](https://github.com/null3d-engine/null3d/pull/643), [8a0a6c233](https://github.com/null3d-engine/null3d/commit/8a0a6c233839c64ee0cb8010aa4e48b9b0a0ae3f))
+
+### Tests
+
+#### @null3d/engine
+
+- Mark each batch culling frame in its own picture ([#674](https://github.com/null3d-engine/null3d/pull/674), [90d17d5d2](https://github.com/null3d-engine/null3d/commit/90d17d5d22c4adac2629412f060615cfb286db6f))
+
+### Build and tooling
+
+#### Repository and tooling
+
+- Start the website's sync only once npm serves every package ([#639](https://github.com/null3d-engine/null3d/pull/639), [f78b141d4](https://github.com/null3d-engine/null3d/commit/f78b141d4391c0fde08afe5b60228ff4b013c394))
+
+#### Across the project
+
+- Count the docs tools in the docs-only path ([#681](https://github.com/null3d-engine/null3d/pull/681), [049cd9a42](https://github.com/null3d-engine/null3d/commit/049cd9a42534bdd49256f920113a17a459be26f3))
+- Run only the docs checks on a documentation-only pull request ([#677](https://github.com/null3d-engine/null3d/pull/677), [66f2b16a2](https://github.com/null3d-engine/null3d/commit/66f2b16a2e7963106ed7c1f09f3789b979ba12c2))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.1.4...0.1.5
+
 ## 0.1.4 - 2026-11-30
 
 ### Features
