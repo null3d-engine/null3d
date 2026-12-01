@@ -258,8 +258,15 @@ describe("CI's workflow", () => {
 		// The tests that read documentation pages, and the pages whose sketches a picture test
 		// draws, which keeps the full run.
 		const runs = steps.map(({ run }) => run ?? '').join('\n');
-		for (const test of ['physics-guide', 'bun-version', 'release-workflow'])
-			expect(runs, test).toContain(`tests/lib/${test}.test.ts`);
+		for (const test of [
+			'tests/lib/physics-guide.test.ts',
+			'tests/lib/bun-version.test.ts',
+			'tests/lib/release-workflow.test.ts',
+			'tools/lib/network-use.test.ts',
+			'tools/lib/release.test.ts',
+		])
+			expect(runs, test).toContain(test);
+		expect(runs).toContain('bun tools/hooks/check-screenshots.ts');
 		const changes = (jobNamed('changes').steps ?? []).map(({ run }) => run ?? '').join('\n');
 		expect(changes).toContain('^(skills/|docs/cookbook/)');
 	});

@@ -124,8 +124,10 @@ jobs:
       - run: bun run docs:check
       - run: bun run docs:style
       - run: bun run skills:check
-      # The unit tests that read documentation pages, which the docs tools do not cover.
-      - run: bun test tests/lib/physics-guide.test.ts tests/lib/bun-version.test.ts tests/lib/release-workflow.test.ts
+      # The unit tests that read documentation pages, and the check of the picture captions, which
+      # the docs tools do not cover.
+      - run: bun test tests/lib/physics-guide.test.ts tests/lib/bun-version.test.ts tests/lib/release-workflow.test.ts tools/lib/network-use.test.ts tools/lib/release.test.ts
+      - run: bun tools/hooks/check-screenshots.ts
       - name: Skill validator
         run: |
           pip install --quiet pyyaml

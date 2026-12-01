@@ -26,7 +26,7 @@ The full run of a documentation-only pull request, #676, started 228 checks, the
 
 - A `changes` job diffs the merge commit against its first parent, which is main at the event. It sets `docs_only` only when the list is not empty and every path matches the documentation rule.
 - The jobs that start the heavy work carry the docs-only condition: `rust-lint`, `passes`, `shader-entries`, `browser-caches`, `size-base` and the shard check. Every job that needs the build follows a skipped build, so no other job needs a condition of its own.
-- A `docs-checks` job runs the docs checks without the build job's archive. It keeps the full history, because the docs check reads the moves file on `origin/main`. It also runs the unit tests that read documentation pages: the physics guide, the Bun version in the install page, and the release workflow guide.
+- A `docs-checks` job runs the docs checks without the build job's archive. It keeps the full history, because the docs check reads the moves file on `origin/main`. It also runs the unit tests that read documentation pages: the physics guide, the Bun version in the install page, the release workflow guide, the network use page and the release guide. It runs the screenshot check, which reads the picture captions.
 - `ci-passed` reads `docs_only` and accepts the skipped jobs on such a run alone.
 
 ## Options rejected
