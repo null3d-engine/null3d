@@ -1,8 +1,9 @@
 // The progress of a setup's texture loads: how many have started, how many have decoded or failed,
 // and how many of those the GPU holds. A host draws a finer bar than the setup's own stage with
 // these counts, such as "Decoding textures 37 of 69". The counts cover the loads of files, which
-// `assets.loadTexture`, a glTF model's images and a cube map's faces start. A texture that a sketch
-// makes from data or an image it holds is not a load: it needs no bar of its own.
+// `assets.loadTexture`, an environment, a color grading table, a baked light map or grid, a glTF
+// model's images and a cube map's faces start. A texture that a sketch makes from data or an image
+// it holds is not a load: it needs no bar of its own.
 
 /**
  * What a progress figure counts: the textures that a setup's loads have decoded, or those whose

@@ -14,7 +14,9 @@ flowchart LR
     sketch -- "page.post: values that change" --> page
 ```
 
-The page owns the DOM, and the sketch owns the scene. HTML UI, such as menus, scores and settings panels, lives on the page, over or beside the canvas. The page and the sketch talk with messages when something changes. Labels that follow scene objects need no messages: the engine moves their elements through memory that its threads share.
+The page owns the DOM, and the sketch owns the scene. HTML UI, such as menus, scores and settings panels, lives on the page, over or beside the canvas. The page and the sketch talk with messages when something changes.
+
+Labels that follow scene objects need no messages: the engine moves their elements through memory that its threads share. The sketch side is in [ui.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/ui.ts). The page side is in [labels.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/labels.ts), and its loop in [label-loop.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/label-loop.ts).
 
 ## HTML UI on the page
 

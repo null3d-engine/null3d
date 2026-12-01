@@ -45,10 +45,10 @@ The calls are in [assets.ts](https://github.com/null3d-engine/null3d/blob/main/p
 | `builtinEnvironment('room')` | The built-in room, a white room with boxes and glowing panels for soft, neutral light, as an `Environment` |
 | `skyEnvironment()` | The light of the scene's sky, as an `Environment` that follows the sky background |
 | `loadCubemap(urls)` | A `Cubemap` of six images, a sky box for `scene.setBackground`. [Cube maps](#cube-maps) says what it reads |
-| `loadLightProbeGrid(url)` | A probe grid baked outside the engine, as the options that `scene.setLightProbeGrid` takes. [Baked light](#baked-light) says what it reads |
-| `loadLightMap(url)` | A light map baked outside the engine, as a texture for a material's `lightMap` and the light's direction at each texel |
+| `loadLightProbeGrid(url)` | A version 1 probe grid baked outside the engine, as the options that `scene.setLightProbeGrid` takes. [Baked light](#baked-light) says what it reads |
+| `loadLightMap(url)` | A version 2 light map baked outside the engine, as a texture for a material's `lightMap` and the light's direction at each texel |
 | `lightProbeGridFile(grid)` | The bytes of the baked light file of a grid that `bakeProbes` made |
-| `loadJson(url)` | The file parsed as JSON |
+| `loadJson(url)` | The file parsed as JSON. [Large JSON files](#large-json-files) gives the limit |
 | `loadBinary(url)` | The file's bytes, as an `ArrayBuffer` |
 | `preload(urls)` | Nothing: it downloads the files ahead of their loads |
 | `onProgress(handler)` | A function that removes the handler |
@@ -338,17 +338,25 @@ export default defineSketch(async ({ scene, assets }) => {
 
 ## Baked light
 
-`loadLightProbeGrid` reads a probe grid that a tool outside the engine baked. It gives the texture and the three placement values that [`scene.setLightProbeGrid`](scene.md#the-light-probe-grid) takes. `loadLightMap` reads a light map. It gives a texture for a material's `lightMap`, and the light's direction at each texel. `lightProbeGridFile` writes the file of a grid that `bakeProbes` made. The engine's own bake and a bake elsewhere therefore give one format. The reader is in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts).
+`loadLightProbeGrid` reads a version 1 probe grid that a tool outside the engine baked. It gives the texture and the three placement values that [`scene.setLightProbeGrid`](scene.md#the-light-probe-grid) takes. `loadLightMap` reads a version 2 light map. Its metadata is a small file that names a binary radiance file and, for a direction, a binary direction file beside it. It gives a texture for a material's `lightMap`, and the light's direction at each texel. `lightProbeGridFile` writes the file of a grid that `bakeProbes` made. The engine's own bake and a bake elsewhere therefore give one format. The reader is in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts).
 
-Both readers take the same JSON format, which [Baked light data](../guides/baked-light-data.md) describes with a complete file of each kind. Its base64 payloads hold the texels, so a bake tool in any language can write it.
+The parts of a light map download together through `assets`, so each one counts in `onProgress`. Version 1 light maps, which held their texels as base64 in the JSON, are retired. A reader refuses one with [E1434](../errors/E1434.md), and the message names the split format. [Baked light data](../guides/baked-light-data.md) gives a complete file of each kind, the members and a migration note.
 
 ```ts
 import { defineSketch } from '@null3d/engine';
 
-export default defineSketch(async ({ scene, assets, materials }) => {
+export default defineSketch(async ({ scene, assets, materials, page }) => {
+  // The metadata, the radiance file and the direction file each report their bytes.
+  assets.onProgress((loaded, total, url) =>
+    page.post('loading', {
+      text: 'Loading the baked light',
+      detail: `${loaded} of ${total} bytes`,
+      value: total > 0 ? loaded / Math.max(total, loaded) : undefined,
+    }),
+  );
   scene.setLightProbeGrid(await assets.loadLightProbeGrid('/light/probe-grid.json'));
   const map = await assets.loadLightMap('/light/light-map.json');
-  materials.standard({ lightMap: map.texture });
+  materials.standard({ lightMap: map.texture, lightMapDirection: map.directionTexture });
   return {};
 });
 ```
@@ -369,6 +377,8 @@ The files that the setup loads start sooner when `defineSketch`'s `downloads` op
 
 A download that fails counts as finished too, so a loading bar reaches its end. It counts the bytes its response announced, or one byte when it announced none. Each call names the address whose bytes moved. The files of the download list count too, also the bytes that arrived before the setup added the handler.
 
+`onProgress` counts every download that a loading call makes. That covers images, KTX2 files, environments, color grading tables, cube maps, glTF files and the files a model names. It also covers a baked light metadata file and each of its parts, JSON files, binary files, the `preload` list and the download list. A host that shows a byte bar therefore counts the whole load, not one kind of file.
+
 `onProgress` counts downloads, not decodes. The engine also reports a setup's texture decodes and uploads through `createEngine`'s `onProgress`, as `texture-decode` and `texture-upload` with counts in textures. A page that shows "Decoding textures 37 of 69" needs no counter of its own. The same counts arrive during a scene swap through `engine.swapScene`'s `onProgress`.
 
 ```ts
@@ -379,6 +389,21 @@ await assets.preload(['/tex/a.png', '/tex/b.png', '/tex/c.png']);
 ```
 
 [Loading screens and warm-up](../guides/loading-screens.md) shows a whole loading screen. The [glTF model demo](https://github.com/null3d-engine/null3d/tree/main/examples/gltf-model) drives its loading bar this way, through the demos' shared helper.
+
+## Large JSON files
+
+A JSON file of several megabytes stalls a start. The thread that runs the sketch parses the whole text in one call. On a page that runs the sketch on its main thread, the page waits too. A base64 payload inside the JSON adds a second pass over the same bytes. `loadJson` warns in development builds when a response passes 1 MiB, and names the file.
+
+Put large values in binary files beside a small metadata file, and load each part with `loadBinary`. The [baked light format](../guides/baked-light-data.md) does this: its metadata is a few hundred bytes, and its radiance and direction are binary files. The parts download together, each one counts in `onProgress`, and no step parses them as text.
+
+`loadJson` is for small data, such as a level's layout or a list of names. A sketch that must parse a large text for a format of its own posts a phase of its own. It posts one before and one after the parse, so its loading bar names the step instead of stopping:
+
+```ts
+page.post('loading', { text: 'Reading the level' });
+const level = await assets.loadJson('/level/large.json');
+page.post('loading', { text: 'Building the level', value: 0 });
+```
+
 
 ## Caching
 
@@ -493,7 +518,7 @@ Each call rejects with an engine error that says how to fix the problem:
 | [E1416](../errors/E1416.md) | `loadGltf` got a file that is not a glTF 2.0 model it can read: broken JSON, an offset or a count past the data, a missing buffer or image, or a loop of nodes. Or its Draco data does not decode to what its accessors say. Or the file passes a limit on what one file may decode to, as [Assets and prefabs](../concepts/assets.md#limits-on-each-file) lists |
 | [E1109](../errors/E1109.md) | `loadGltf` made a mesh too large for engine memory |
 | [E1417](../errors/E1417.md) | `loadGltf` got a file that requires an extension the engine does not read |
-| [E1434](../errors/E1434.md) | `loadLightProbeGrid` or `loadLightMap` got a file that is not a baked light file that the engine reads: a wrong version, a count that does not match its payload, or text that stopped early |
+| [E1434](../errors/E1434.md) | `loadLightProbeGrid` or `loadLightMap` got a file that is not a baked light file that the engine reads: a wrong version, a count that does not match its payload, a retired version 1 light map, or text that stopped early |
 | [E1406](../errors/E1406.md) | The files of the KTX2 transcoder, the glTF loader or its decoders, the table makers, the environment map reader or the baked light reader did not download, when the first such file, table or grid loads |
 | [E1213](../errors/E1213.md) | `builtinEnvironment` got a name that no built-in environment has |
 | [E1413](../errors/E1413.md) | A file from another origin, whose server did not allow the page to read it |

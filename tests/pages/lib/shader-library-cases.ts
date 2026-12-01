@@ -672,6 +672,21 @@ const PROJECTIONS: readonly (readonly V4[])[] = (() => {
 /** Whether a projection, given by columns, is orthographic: its last element is 1. */
 const orthographicColumns = (columns: readonly V4[]) => (columns[3]?.[3] ?? 0) > 0.5;
 
+// References for null3d::wrap, whose box is twice the half extent, and at least a tiny fraction.
+
+/** Rounds to the nearest whole number, with a tie away from zero, as WGSL's `round` does. */
+const roundAway = (x: number) => (x < 0 ? -Math.round(-x) : Math.round(x));
+/** A position wrapped into the box around the camera that the half extent gives. */
+function wrapRelative(p: V3, half: V3): V3 {
+	const box = map3(half, (h) => Math.max(2 * h, 1e-6));
+	return [0, 1, 2].map((k) => p[k]! - box[k]! * roundAway(p[k]! / box[k]!)) as V3;
+}
+/** A position wrapped into the box around `center` that the half extent gives. */
+function wrapAround(p: V3, center: V3, half: V3): V3 {
+	const relative = wrapRelative(sub(p, center), half);
+	return [0, 1, 2].map((k) => center[k]! + relative[k]!) as V3;
+}
+
 /** Every library function in the test shader's order. */
 export const FUNCTIONS: readonly LibraryFunction[] = [
 	// null3d::math
@@ -2099,6 +2114,30 @@ export const FUNCTIONS: readonly LibraryFunction[] = [
 				)(random),
 			),
 		expected: (i) => floats(foggedBackground(i)),
+	},
+	// null3d::wrap: positions wrapped into a box that follows the camera.
+	{
+		name: 'wrap::wrap_relative',
+		cases: (random) => [
+			new Inputs().setF(0, [5.3, -2.7, 0.9]).setF(1, [2, 2, 2]),
+			...samples((r) => new Inputs().setF(0, values(r, 3, -20, 20)).setF(1, values(r, 3, 0.5, 5)))(
+				random,
+			),
+		],
+		expected: (i) => floats(wrapRelative(xyz(i.f(0)), xyz(i.f(1)))),
+	},
+	{
+		name: 'wrap::wrap_around',
+		cases: (random) => [
+			new Inputs().setF(0, [5.3, -2.7, 0.9]).setF(1, [1, 1, 1]).setF(2, [2, 2, 2]),
+			...samples((r) =>
+				new Inputs()
+					.setF(0, values(r, 3, -20, 20))
+					.setF(1, values(r, 3, -10, 10))
+					.setF(2, values(r, 3, 0.5, 5)),
+			)(random),
+		],
+		expected: (i) => floats(wrapAround(xyz(i.f(0)), xyz(i.f(1)), xyz(i.f(2)))),
 	},
 ];
 

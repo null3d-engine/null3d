@@ -563,6 +563,7 @@ A view that holds still blends its frames into a sharper picture, then stops dra
 - [The post-processing chain](../concepts/post-processing.md): how bloom, ambient occlusion, depth of field, outlines, custom effects and still views work, and what they cost.
 - [Cameras](cameras.md#focal-length): `camera.setFocalLength`, the lens that depth of field takes.
 - [Custom passes](../guides/custom-passes.md): how to write custom effects and tone curves.
+- [The lens kit add-on](../guides/lens-kit.md): a camera look built from the grading, sharpen and vignette settings, with one effect for its smaller marks.
 - [three.js to null3D mapping](../porting/threejs-mapping.md): `renderer.toneMapping`, `toneMappingExposure`, `UnrealBloomPass`, `GTAOPass`, `BokehPass`, `OutlinePass`, `LUTPass`, `VignetteShader`, `SharpenNode` and `ShaderPass`.
 - [The cookbook](../cookbook/index.md#glow-and-a-custom-effect): a recipe for bloom with a custom effect.
 - [Quality presets](../concepts/quality-presets.md): `aoScale`, `dofSamples` and `exposureMeter` on each preset.

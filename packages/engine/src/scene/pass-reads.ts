@@ -16,6 +16,7 @@ import {
 	FORMAT_RGBA16_FLOAT,
 } from '../generated/gpu';
 import { PassRead0 } from '../shared/slot';
+import { halfToFloat } from './half-float';
 import type { CoreMemory, ViewHolder } from './memory';
 
 /** How many reads may wait for the GPU at once. */
@@ -312,14 +313,4 @@ function decodeRow(
 			out[at4 + 3] = alpha;
 		}
 	}
-}
-
-/** The float that a 16-bit float's bits give. */
-function halfToFloat(half: number): number {
-	const sign = (half & 0x8000) === 0 ? 1 : -1;
-	const exponent = (half >> 10) & 0x1f;
-	const mantissa = half & 0x3ff;
-	if (exponent === 0) return sign * mantissa * 2 ** -24;
-	if (exponent === 31) return mantissa === 0 ? sign * Infinity : Number.NaN;
-	return sign * (1 + mantissa / 1024) * 2 ** (exponent - 15);
 }

@@ -207,7 +207,7 @@ A call that names no live object, an unknown call or arguments of the wrong shap
 | `engine.mode.build` is `single` | The page is not cross-origin isolated | Send the two headers that [Hosting and cross-origin isolation](../getting-started/hosting.md) lists |
 | Rows written to an instance batch do not move | The batch is static, and the rows are not marked | Call `markDirty`, or create the batch with `dynamic: true` ([Instances and batching](../concepts/instances.md)) |
 | Writes to instance rows stop working in the single-threaded build | The sketch kept the batch's arrays from the setup, and the engine's memory grew | Read `batch.positions` and the other arrays each time you use them |
-| `createEngine` fails with E1419 | Another engine still draws on the canvas | Call `destroy()` on the old engine. React's StrictMode starts, destroys and starts an effect's engine: the second start waits for the destroy |
+| `createEngine` fails with [E1419](../errors/E1419.md) | Another engine still draws on the canvas | Call `destroy()` on the old engine. React's StrictMode starts, destroys and starts an effect's engine: the second start waits for the destroy |
 | A new texture shows only its material's color for a few frames | Texels go to the GPU over several frames | Keep the first view's textures small, or wait for `engine.texturesResident` as well as `engine.firstFrame` before you remove the loading screen ([Loading screens and warm-up](loading-screens.md)) |
 
 ## Related pages

@@ -404,6 +404,7 @@ export type {
 	TextureFormat,
 	TextureMemory,
 	TextureOptions,
+	TextureSourceFormat,
 	Textures,
 	TextureWrap,
 } from './scene/textures';

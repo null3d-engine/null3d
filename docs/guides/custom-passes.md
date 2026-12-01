@@ -53,7 +53,9 @@ post.setEffectUniform(effect, 'amount', 0.8);
 post.removeEffect(effect);
 ```
 
-The null3D Vite plugin compiles the WGSL, as it compiles custom materials ([Custom shaders](custom-shaders.md)). Write it in a template literal right after a `/* wgsl */` comment, or import it from a `.wgsl` file. The plugin stops the build at the line and column of a problem. WGSL as plain text throws E1215.
+The null3D Vite plugin compiles the WGSL, as it compiles custom materials ([Custom shaders](custom-shaders.md)). Write it in a template literal right after a `/* wgsl */` comment, or import it from a `.wgsl` file. The plugin stops the build at the line and column of a problem. WGSL as plain text throws [E1215](../errors/E1215.md).
+
+The effect calls are in [effects.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/effects.ts), and their plan is in [effects.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/effects.rs).
 
 ### What an effect reads
 
@@ -94,7 +96,7 @@ Declare uniforms as `struct Uniforms`, and read them as `uniforms.name`. A custo
 - The types are `f32`, `i32`, `u32`, `vec2f`, `vec3f` and `vec4f`, in at most 32 numbers. Each `vec3f` and `vec4f` starts a group of four.
 - A `vec3f` also takes a color string or a hex number, which the engine converts from sRGB to linear.
 - The `uniforms` option gives the first values, and a uniform without one starts at 0.
-- TypeScript types the `uniforms` option and `setEffectUniform` from the struct, so a wrong name fails the type check. At run time a wrong name or value throws E1216.
+- TypeScript types the `uniforms` option and `setEffectUniform` from the struct, so a wrong name fails the type check. At run time a wrong name or value throws [E1216](../errors/E1216.md).
 - `setEffectUniform` allocates nothing, so a sketch can call it every frame. Keep a vector's values in one array that the sketch changes in place, rather than a new array each frame.
 
 ### Textures
@@ -128,7 +130,7 @@ post.addEffect({ wgsl: fog, order: 1 });
 post.addEffect({ wgsl: grain, order: 2 }); // runs after the fog
 ```
 
-At most 8 effects run at once. A ninth throws E1213.
+At most 8 effects run at once. A ninth throws [E1213](../errors/E1213.md).
 
 ### Example: fog by distance
 
@@ -172,8 +174,30 @@ post.addEffect({ wgsl: split, uniforms: { shift: 3 } });
 
 This effect tints the view from under flat water at a height `level`. The water takes the light only along the part of each line of sight under its surface. So the banks and the sky above stay clear.
 
+Each frame, the sketch passes the camera's position as `eye`, and its turned axes as `right`, `up` and `back`. Read the position with `camera.getPosition` and the turn with `camera.getRotation`, then turn the axes with `vec3.transformQuat`. `lens` is `Math.tan((camera.fov * Math.PI) / 360)`, and `near` is `camera.near`:
+
 ```ts
-const underwater = /* wgsl */ `
+const underwater = post.addEffect({ wgsl: underwaterWgsl, uniforms: { near: camera.near } });
+post.setEffectUniform(underwater, 'eye', eye);
+post.setEffectUniform(underwater, 'right', right);
+post.setEffectUniform(underwater, 'up', up);
+post.setEffectUniform(underwater, 'back', back);
+post.setEffectUniform(underwater, 'lens', Math.tan((camera.fov * Math.PI) / 360));
+```
+
+Three points make the effect look right:
+
+- Decide for each pixel, from where its line of sight leaves the near plane, not from the camera's height. A camera half under the water then splits the picture at the waterline. A test of the camera's height leaves a strip along the waterline without the effect.
+- Add the effect while the camera is still a little above the water, such as 0.6 m. Remove it only once the camera is higher, such as 1 m. A new effect starts to draw a few frames after `addEffect`, so the first pixel under the water already has it. The gap between the two heights keeps the effect from coming and going at one height.
+- Water that waves needs the same waves in the effect, so the waterline in the effect follows the drawn surface. Each WGSL literal compiles on its own, so the effect holds a copy of the surface's wave function ([Custom shaders](custom-shaders.md#wgsl-in-sketch-code)).
+
+For caustics on the bed, find each pixel's point in the world as `eye + line.xyz * reach`, and brighten the points under the surface with a moving pattern. A wobble of `input.uv`, read through `effectColor`, bends the view as a current does. The water's surface needs its own look from below too: [Water seen from below](../shaders/surface-functions.md#water-seen-from-below).
+
+<details>
+<summary>Technical details: the underwater effect</summary>
+
+```ts
+const underwaterWgsl = /* wgsl */ `
 struct Uniforms {
     tint: vec3f,
     density: f32,
@@ -207,13 +231,7 @@ fn effect(input: EffectInput) -> vec4f {
 `;
 ```
 
-Each frame, the sketch passes the camera's position as `eye`, and its turned axes as `right`, `up` and `back`. `lens` is `Math.tan((camera.fov * Math.PI) / 360)`, and `near` is `camera.near`. Three points make the effect look right:
-
-- Decide for each pixel, from where its line of sight leaves the near plane, not from the camera's height. A camera half under the water then splits the picture at the waterline. A test of the camera's height leaves a strip along the waterline without the effect.
-- Add the effect while the camera is still a little above the water, such as 0.6 m. Remove it only once the camera is higher, such as 1 m. A new effect starts to draw a few frames after `addEffect`, so the first pixel under the water already has it. The gap between the two heights keeps the effect from coming and going at one height.
-- Water that waves needs the same waves in the effect, so the waterline in the effect follows the drawn surface. Each WGSL literal compiles on its own, so the effect holds a copy of the surface's wave function ([Custom shaders](custom-shaders.md#wgsl-in-sketch-code)).
-
-For caustics on the bed, find each pixel's point in the world as `eye + line.xyz * reach`, and brighten the points under the surface with a moving pattern. A wobble of `input.uv`, read through `effectColor`, bends the view as a current does. The water's surface needs its own look from below too: [Water seen from below](../shaders/surface-functions.md#water-seen-from-below).
+</details>
 
 ### Cost
 
@@ -233,6 +251,8 @@ For caustics on the bed, find each pixel's point in the world as `eye + line.xyz
 - The effects share two targets, whatever their number. They follow the render scale, so a new scale makes no new target.
 - A depth read costs one texture read per call. The scene's render pass then keeps its depth in memory.
 
+The join rule is in [frame_graph.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/frame_graph.rs), and the shader joiner is in [effect-joiner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/gpu/effect-joiner.ts).
+
 </details>
 
 ### Devices without HDR color
@@ -243,25 +263,14 @@ A debug view, such as `debug.view('normals')`, turns effects off while it draws.
 
 ## Custom tone curves
 
-A custom tone curve replaces the built-in curves (`'agx-punchy'`, the default, and `'agx'`, `'aces'`, `'neutral'` and `'none'`). Its WGSL declares one function, and `post.set` takes it as `toneMapping`:
-
-```ts
-// Reinhard's tone curve.
-const reinhard = /* wgsl */ `
-fn toneCurve(color: vec3f) -> vec3f {
-    return color / (vec3f(1.0) + color);
-}
-`;
-
-post.set({ toneMapping: reinhard });
-// Back to a built-in curve:
-post.set({ toneMapping: 'aces' });
-```
+A custom tone curve replaces the built-in curves (`'agx-punchy'`, the default, and `'agx'`, `'aces'`, `'neutral'` and `'none'`). Its WGSL declares one function, and `post.set` takes it as `toneMapping`. [Custom effects and tone curves](../api/post.md#custom-effects) shows the WGSL and the call.
 
 - The final pass calls the curve for each pixel, with its linear color after the exposure, bloom and the vignette. It clamps what the curve returns to 0 to 1. Then it encodes sRGB, paints outlines, applies the color grading table and dithers.
 - A curve takes no uniforms. The exposure from `post.set` already scales its input.
 - A curve needs HDR color, as effects do. On a device with no HDR target, the built-in curve stays.
 - The final pass builds again with the curve, so the first frame with a new curve waits for its pipeline.
+
+The curve runs in the final pass, in [final_pass.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/final_pass.rs), and the option is in [post.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/post.ts).
 
 The [Creek showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/creek) sets its own WGSL tone curve in the scene's look.
 
@@ -278,14 +287,7 @@ flowchart LR
     main --> canvas["Canvas"]
 ```
 
-```ts
-const mapCamera = scene.createOrthographicCamera({ height: 40, near: 1, far: 100, position: [0, 50, 0] });
-mapCamera.setRotationEuler(-Math.PI / 2, 0, 0);
-
-const map = render.addPass({ kind: 'scene', camera: mapCamera, writes: 'minimap', size: [256, 256] });
-const screen = materials.unlit({ map: textures.fromPass(map) });
-scene.createMesh({ mesh: geometry.plane({ width: 2, height: 2 }), material: screen, position: [0, 1, -4] });
-```
+The [Render graph API](../api/render.md#a-minimap) builds a minimap from a scene pass, a camera of its own and an unlit material. The pass calls are in [render.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/render.ts), and the graph that orders them is in [graph.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/graph.rs).
 
 The pass is a declaration. No sketch code runs while it draws, and the render graph orders it before the passes that show its texture. [Render graph API](../api/render.md) lists every option. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) shows a camera's view on a monitor this way, with a camera that turns every frame.
 
@@ -307,14 +309,14 @@ const guard = render.addPass({
 });
 ```
 
-A pass reads only the textures of passes added before it, so passes cannot read each other in a loop. A pass that names its own texture in `reads` throws E1504.
+A pass reads only the textures of passes added before it, so passes cannot read each other in a loop. A pass that names its own texture in `reads` throws [E1504](../errors/E1504.md).
 
 ### Drawing less often
 
 A pass that need not change every frame draws every few frames. `setPassEvery` gives it a cadence, and its texture keeps the last image while the pass waits:
 
 ```ts
-render.setPassEvery(map, 4);
+render.setPassEvery(hall, 4);
 ```
 
 `setPassEvery` compiles nothing, so a sketch may change the cadence as often as once a frame, for example when the quality preset or the frame budget moves. In a frame that the pass skips, a material that samples its texture shows the last image that it drew.
@@ -332,20 +334,12 @@ In [hold mode](testing.md#hold-mode) every pass draws in every frame, whatever i
 
 ### What a scene pass draws
 
-A scene pass draws with the scene's materials, the sun and its shadows where the camera's shadow cascades reach. It draws:
-
-- the ambient and hemisphere lights, the environment's light and the fog;
-- the point, spot and area lights that its camera sees;
-- the scene's background behind them, the sky included.
-
-With a `clearColor` the texture clears to that color and shows no background, which suits a minimap. A pass draws no ambient occlusion.
-
-A point or spot light casts its shadow in a pass when the camera's view gives it a shadow. The engine gives shadows only to the lights that the camera sees. So a light that only the pass sees lights the pass without a shadow.
+A scene pass draws the scene's objects with their materials, the lights and the background. [What a scene pass draws](../api/render.md#what-a-scene-pass-draws) lists every light, the shadow rule and what a pass leaves out.
 
 <details>
-<summary>Technical details: lights and shadows in a scene pass</summary>
+<summary>Technical details: the pass's own light list</summary>
 
-Reflection passes draw these lights the same way. A pass that sees a point or spot light keeps its own list of lights, as the camera's view does. The list takes under 1 MB of memory. A pass that sees none keeps no list.
+A pass that sees a point or spot light keeps its own list of lights, as the camera's view does. The list takes under 1 MB of memory. A pass that sees none keeps no list.
 
 </details>
 
@@ -360,10 +354,12 @@ const pass = render.addPass({ kind: 'reflection', writes: 'water', plane: { poin
 const water = materials.shader({ wgsl: waterWgsl, textures: { mirror: textures.fromPass(pass) } });
 ```
 
+The mirrored draw is in [mirror.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/mirror.rs).
+
 - The pass follows the active camera. The quality preset sets its size: quarter on Low, half on Medium and High, and full on Ultra ([Quality preset tables](../concepts/quality-preset-tables.md#settings-of-each-preset)).
 - The surface function puts the pass's color in the surface's `reflection`. The engine's lighting then weighs it with the material's Fresnel, so water reflects little straight down and much at a low angle.
 - `scale: 1` gives a sharp mirror. `every: 2` draws the reflection in every other frame, for a camera that moves slowly.
-- A reflection draws the scene's background, the sun's light and shadows, and the point, spot and area lights that it sees. It draws no ambient occlusion.
+- A reflection draws the scene as a scene pass does, mirrored. [What a reflection draws](../api/render.md#what-a-reflection-draws) lists the lights and what it leaves out.
 
 ### A water recipe
 
@@ -376,6 +372,16 @@ A reflection pass read by a water material.
 This surface function makes a stream. It has ripples that move, a tint that deepens with the depth, foam at the banks, and the reflection of the banks and the sky.
 
 It needs the height of the bed under each point of the water. A terrain made in code gives it with the same function that shapes the terrain. A loaded terrain gives it with a height map texture, which the function samples instead.
+
+- `level` is the water's height, the same as the plane's point. `clarity` sets how fast the tint deepens. A larger value makes shallow water darker.
+- `ripple` sets how far the waves tilt the normal. The tilt bends the reflection and the sun's highlights.
+- The foam hides the reflection where it lies, through the reflection's share in `a`.
+- The water is opaque, so the bed does not show through it. The shallow tint stands in for the bed's color.
+- Without a height map of the bed, a blended sheet can read the scene's depth with `sceneInputs: ['sceneDepth']` and fade its alpha near the bank for a soft shore. [Materials](../api/materials.md#the-scene-behind-a-surface) shows the WGSL.
+- Waves that move the surface's vertices need `setBounds`, as [Culling](../concepts/culling.md) explains. The reflection's plane stays flat, which suits small waves.
+
+<details>
+<summary>Technical details: a water surface by hand</summary>
 
 ```ts
 const waterWgsl = /* wgsl */ `
@@ -456,12 +462,7 @@ const surface = scene.createMesh({ mesh: geometry.plane({ width: 8, height: 40 }
 surface.setRotationEuler(-Math.PI / 2, 0, 0);
 ```
 
-- `level` is the water's height, the same as the plane's point. `clarity` sets how fast the tint deepens. A larger value makes shallow water darker.
-- `ripple` sets how far the waves tilt the normal. The tilt bends the reflection and the sun's highlights.
-- The foam hides the reflection where it lies, through the reflection's share in `a`.
-- The water is opaque, so the bed does not show through it. The shallow tint stands in for the bed's color.
-- Without a height map of the bed, a blended sheet can read the scene's depth with `sceneInputs: ['sceneDepth']` and fade its alpha near the bank for a soft shore. [Materials](../api/materials.md#the-scene-behind-a-surface) shows the WGSL.
-- Waves that move the surface's vertices need `setBounds`, as [Culling](../concepts/culling.md) explains. The reflection's plane stays flat, which suits small waves.
+</details>
 
 ## Full-screen passes
 
@@ -479,6 +480,8 @@ fn effect(input: EffectInput) -> vec4f {
 }
 `;
 
+const mapCamera = scene.createOrthographicCamera({ height: 40, near: 1, far: 100, position: [0, 50, 0] });
+mapCamera.setRotationEuler(-Math.PI / 2, 0, 0);
 const map = render.addPass({ kind: 'scene', camera: mapCamera, writes: 'minimap', size: [256, 256] });
 const comic = render.addPass({
   kind: 'fullscreen',
@@ -504,13 +507,13 @@ The engine runs the scene pass, then the full-screen pass, then the camera's pas
 
 A pass that reads only textures runs before the passes that read its texture, within the frame. A pass that reads the scene color, the outline mask or the depth runs after the camera's passes: the scene must be drawn first. An effect that reads its texture still sees the image of the same frame. A material that shows its texture shows the image of the frame before, as a security monitor that shows the screen would.
 
-A pass that names no input image is placed before the camera's passes. A chain of passes that starts from the scene color or the outline mask names that image as the input of each pass in the chain, or the graph reports a cycle (E1504). The pass that names the image reads its own texture through the `textures` option as usual. A pass may name the scene color without reading it.
+A pass that names no input image is placed before the camera's passes. A chain of passes that starts from the scene color or the outline mask names that image as the input of each pass in the chain, or the graph reports a cycle ([E1504](../errors/E1504.md)). The pass that names the image reads its own texture through the `textures` option as usual. A pass may name the scene color without reading it.
 
 ### A soft outline glow
 
-The built-in outline draws a crisp line ([Outlines](../api/post.md#outlines)). A full-screen pass and an effect add a soft glow around it. The `@null3d/three-compat` add-on builds this shape with `createOutlinePass`, which takes settings for the glow, a pulse and the blur ([its API page](../api/three-compat.md)). The recipe below shows what it does.
+The built-in outline draws a crisp line ([Outlines](../api/post.md#outlines)). A full-screen pass and an effect add a soft glow around it. The `@null3d/three-compat` add-on builds this shape with `createOutlinePass`, which takes settings for the glow, a pulse and the blur ([its API page](../api/three-compat.md)).
 
-The pass's shader, the effect that adds its texture back, and the two calls are under [Full-screen passes](../api/render.md#full-screen-passes).
+[Full-screen passes](../api/render.md#full-screen-passes) shows the pass and the effect that blur the outline mask and add the glow. The pass is in [fullscreen.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/fullscreen.rs).
 
 - `width: 0` draws the outline mask without the crisp line. The mask's red channel holds each outlined object's coverage, and its green channel the parts that nothing hides, for a glow that differs behind walls. Read those two channels alone: the engine writes the blue channel for surfaces that keep their display color.
 - The pass blurs at half size, which shades a quarter of the pixels and blurs further for the same reads.
@@ -518,7 +521,9 @@ The pass's shader, the effect that adds its texture back, and the two calls are 
 
 ## Compute passes
 
-A compute pass runs a compute shader over a texture of its own, on WebGPU. Use one when the work suits a GPU's parallel threads better than a pixel: a wave simulation that combines each pixel with its neighbors, a table that the shader fills in a loop, or a field that several materials read. [Render graph API](../api/render.md#compute-passes) lists its options and the bindings that its shader declares. The [Ocean demo](https://github.com/null3d-engine/null3d/tree/main/examples/ocean) runs compute passes through the water add-on.
+A compute pass runs a compute shader over a texture of its own, on WebGPU. Use one when the work suits a GPU's parallel threads better than a pixel. A wave simulation combines each pixel with its neighbors. A table can fill in a loop, or a field that several materials read.
+
+[Render graph API](../api/render.md#compute-passes) lists its options, the bindings that its shader declares and a full example with its WebGL2 fallback. The pass is in [compute.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/compute.rs).
 
 ```ts
 const field = render.addPass({
@@ -529,8 +534,6 @@ const field = render.addPass({
 });
 const water = materials.unlit({ map: textures.fromPass(field) });
 ```
-
-`ripples` is the compute shader and `ripplesEverywhere` its WebGL2 fallback. The [Ocean demo](https://github.com/null3d-engine/null3d/tree/main/examples/ocean) has both in a whole sketch.
 
 - Materials, effects and passes sample the pass's texture in the same frame. The graph orders the pass before them.
 - A compute shader declares the bindings itself. Group 0 holds the pass's block at binding 0 and its storage texture at binding 1. Group 1 holds the textures of the `textures` option, in that order.
@@ -558,7 +561,7 @@ const water = materials.unlit({ map: textures.fromPass(field) });
 - [Post-processing API](../api/post.md): `post.addEffect`, `post.setEffectUniform`, `post.removeEffect` and `post.set`.
 - [Render graph API](../api/render.md): `render.addPass`, `render.setPassUniform`, `render.setPassEnabled`, `render.removePass` and `render.dumpGraph`.
 - [The security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera): a scene pass whose texture a monitor shows.
-- [The post effects demo](https://github.com/null3d-engine/null3d/tree/main/examples/post-effects): its effect code lives in `examples/addons/lens-kit/`, which the demo imports.
+- [The post effects demo](https://github.com/null3d-engine/null3d/tree/main/examples/post-effects): its effect code lives in the [lens-kit add-on](https://github.com/null3d-engine/null3d/tree/main/examples/addons/lens-kit), which the demo imports.
 - [The custom shader inputs demo](https://github.com/null3d-engine/null3d/tree/main/examples/shader-inputs): a custom material's shader, uniforms and textures.
 - [The post-processing chain](../concepts/post-processing.md): where effects run, and the built-in effects.
 - [Custom shaders](custom-shaders.md): the WGSL build, uniforms and the shader library.

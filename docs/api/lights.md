@@ -41,6 +41,8 @@ export default defineSketch(({ scene, time }) => {
 
 Every light takes `color` and `intensity`, except the hemisphere light, which takes `skyColor`, `groundColor` and `intensity`. Every light also takes the options of every object: `name`, `position`, `rotation`, `scale`, `parent`, `dynamic` and `layers`. [Objects and transforms](objects.md) describes them.
 
+The light classes are in [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts), the frame's light table in [lights.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/lights.rs), and the shading in [lighting.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/lighting.wgsl).
+
 ## Where a light points
 
 Directional, spot and rectangle lights send their light along their -Z axis, the way a camera looks. A tube light runs along its -Z axis.
@@ -54,57 +56,6 @@ Directional, spot and rectangle lights send their light along their -Z axis, the
 A directional light's position does not matter: only its direction does. The sky of a hemisphere light lies along its +Y axis, which points straight up until you turn the light. Its position does not matter either.
 
 A light's scale changes neither its range, its cone nor its size.
-
-## Spot light maps
-
-A spot light can project a picture over its cone, as a stage light throws a gobo pattern, a window throws its frame, or a projector shows an image. The `map` option and `setMap` take an engine texture, or sRGB pixels, four bytes each, top row first, as a rectangle light's `image` does.
-
-![A rose window projected on a wall by a spot light, over spheres on plinths.](../images/api/lights/spot-cookies.webp)
-
-A spot light with a map. Its shadows cut the projected window.
-
-```ts
-import { defineSketch } from '@null3d/engine';
-
-export default defineSketch(({ scene, materials, geometry }) => {
-  const ground = materials.standard({ color: '#c8ccd2', roughness: 0.8 });
-  scene.createMesh({ mesh: geometry.plane({ width: 20, height: 20 }), material: ground, rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] });
-  // A lamp that throws a dark cross over the ground: white, with a dark band down and across.
-  const data = new Uint8Array(16 * 16 * 4);
-  for (let i = 0; i < 16 * 16; i++) {
-    const [x, y] = [i % 16, i >> 4];
-    const dark = Math.abs(x - 7.5) < 1 || Math.abs(y - 7.5) < 1;
-    data.set(dark ? [10, 10, 10, 255] : [255, 255, 255, 255], i * 4);
-  }
-  scene.createSpotLight({ position: [0, 6, 0], direction: [0, -1, 0], range: 15, angle: 0.6, intensity: 200, map: { width: 16, height: 16, data } });
-});
-```
-
-- The picture fills the square that bounds the cone: a circle in the middle of the picture lands on the cone's edge, where the light ends.
-- The picture's top row lies along the world's up. Aim the light first: turning the light turns the picture with it, and rolling the light about its own axis leaves the picture as it is.
-- The color and intensity tint the picture: a dark part of it gives less light, and a red part gives red light. `setMap(null)` goes back to one color.
-- The map is sRGB pixels, four bytes each with the top row first, or a texture. The engine copies a texture into the light's picture once, when its texels reach the GPU. A later change to the texture does not reach the light, so give a still texture.
-- A video's texture and a render pass's texture change every frame. A 3D or cube texture holds more than one image, and a destroyed texture has no texels. The engine also drops the largest mip levels of a texture when its memory budget is full. Each of these throws [E1112](../errors/E1112.md). Free texture memory by destroying another texture, or pass pixels instead.
-- The engine keeps one shared table for the lights' pictures. Up to 32 lights show pictures at once, and rectangle and spot lights share those places. A new picture takes up to a few tens of milliseconds, so set it at setup or now and then.
-- A copy that [`scene.clone`](scene.md#models-and-copies) makes shows the light's picture from a place of its own. A copy past the 32 places keeps its color, and the engine reports [E1501](../errors/E1501.md) at the next frame. A copy of a map from a texture copies the texture again. If that texture was destroyed, the copy keeps its color, and the engine reports [E1112](../errors/E1112.md) at the next frame.
-- The engine keeps each picture's detail up to 512 texels a side, and reduces a larger texture to that. It keeps room for four pictures once a scene has one.
-- Spot light maps light every GPU path in the same way: WebGPU, WebGPU's compatibility mode and WebGL2. They add no texture to the lit shaders, because the pictures share a table that every lit surface already reads.
-
-<details>
-<summary>Technical details: picture size and memory</summary>
-
-A small gobo therefore costs less memory than a detailed photograph of the same light. A surface far from the light shows the picture blurred and a surface near the light shows it sharp. A picture of 128 x 128 texels a side takes about 0.2 MB with its mip levels. One of 512 x 512 takes about 2.8 MB. A scene with one detailed picture therefore takes about 11 MB.
-
-</details>
-
-A picture from an image file is one call:
-
-```ts
-const gobo = await assets.loadTexture('/gobo.png');
-light.setMap(gobo);
-```
-
-Code that draws a picture, such as a canvas or a generated pattern, gives its sRGB pixels instead: `light.setMap({ width, height, data })`, four bytes each with the top row first.
 
 ## Color, intensity and units
 
@@ -153,12 +104,12 @@ To turn a light off, hide it with `setVisible(false)`, set its intensity to 0, o
 
 ## Area lights
 
-A rectangle light glows over its whole area, like a shop window, a screen or a studio's soft box. A tube light glows along a tube, like a neon sign or a fluorescent lamp. A point light gives a shiny surface a small dot of light. An area light gives it the light's whole shape, stretched along the surface as on a wet street, and lights a rough surface softly. The engine shades them with linearly transformed cosines.
+A rectangle light glows over its whole area, like a shop window, a screen or a studio's soft box. A tube light glows along a tube, like a neon sign or a fluorescent lamp. A point light gives a shiny surface a small dot of light. An area light gives it the light's whole shape, stretched along the surface as on a wet street, and lights a rough surface softly. The engine shades them with linearly transformed cosines. [light_grid.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/light_grid.rs) caps and fades them, [area_lights.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/area_lights.wgsl) holds the shading, and [area_shading.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/area_shading.rs) turns that shading on once their tables and builds arrive.
 
 <details>
 <summary>Technical details: how area lights are shaded</summary>
 
-The method is that of Heitz, Dupuy, Hill and Neubelt.
+The method is that of Heitz, Dupuy, Hill and Neubelt. The engine's tables are in [area-light-tables.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/area-light-tables.ts).
 
 </details>
 
@@ -202,7 +153,7 @@ The tables are a file of 19 KB. A scene without area lights downloads neither th
 
 ## Hemisphere lights
 
-A hemisphere light gives a cheap fill light from the sky and the ground. A surface that faces up gets the sky color, and a surface that faces down gets the ground color. A surface between them gets a blend. The blend follows the angle between the surface's normal and the light's +Y axis. The light is diffuse only: it gives no highlights.
+A hemisphere light gives a cheap fill light from the sky and the ground. A surface that faces up gets the sky color, and a surface that faces down gets the ground color. A surface between them gets a blend. The blend follows the angle between the surface's normal and the light's +Y axis. The light is diffuse only: it gives no highlights. [frame_data.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/frame_data.rs) sums the lights, and [lit.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl) gives the light to the surface.
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -316,6 +267,57 @@ The object must cast shadows.
 - [A hero shadow](../concepts/shadows.md#a-hero-shadow) explains it.
 
 [Shadows](../concepts/shadows.md) explains cascades, contact shadows, hero shadows, the shadow atlas of spot and point lights and the biases.
+
+## Spot light maps
+
+A spot light can project a picture over its cone, as a stage light throws a gobo pattern, a window throws its frame, or a projector shows an image. The `map` option and `setMap` take an engine texture, or sRGB pixels, four bytes each, top row first, as a rectangle light's `image` does. [scene.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) holds the map's checks, and [light_tables.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/light_tables.rs) its shared table.
+
+![A rose window projected on a wall by a spot light, over spheres on plinths.](../images/api/lights/spot-cookies.webp)
+
+A spot light with a map. Its shadows cut the projected window.
+
+```ts
+import { defineSketch } from '@null3d/engine';
+
+export default defineSketch(({ scene, materials, geometry }) => {
+  const ground = materials.standard({ color: '#c8ccd2', roughness: 0.8 });
+  scene.createMesh({ mesh: geometry.plane({ width: 20, height: 20 }), material: ground, rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] });
+  // A lamp that throws a dark cross over the ground: white, with a dark band down and across.
+  const data = new Uint8Array(16 * 16 * 4);
+  for (let i = 0; i < 16 * 16; i++) {
+    const [x, y] = [i % 16, i >> 4];
+    const dark = Math.abs(x - 7.5) < 1 || Math.abs(y - 7.5) < 1;
+    data.set(dark ? [10, 10, 10, 255] : [255, 255, 255, 255], i * 4);
+  }
+  scene.createSpotLight({ position: [0, 6, 0], direction: [0, -1, 0], range: 15, angle: 0.6, intensity: 200, map: { width: 16, height: 16, data } });
+});
+```
+
+- The picture fills the square that bounds the cone: a circle in the middle of the picture lands on the cone's edge, where the light ends.
+- The picture's top row lies along the world's up. Aim the light first: turning the light turns the picture with it, and rolling the light about its own axis leaves the picture as it is.
+- The color and intensity tint the picture: a dark part of it gives less light, and a red part gives red light. `setMap(null)` goes back to one color.
+- The map is sRGB pixels, four bytes each with the top row first, or a texture. The engine copies a texture into the light's picture once, when its texels reach the GPU. A later change to the texture does not reach the light, so give a still texture.
+- A video's texture and a render pass's texture change every frame. A 3D or cube texture holds more than one image, and a destroyed texture has no texels. The engine also drops the largest mip levels of a texture when its memory budget is full. Each of these throws [E1112](../errors/E1112.md). Free texture memory by destroying another texture, or pass pixels instead.
+- The engine keeps one shared table for the lights' pictures. Up to 32 lights show pictures at once, and rectangle and spot lights share those places. A new picture takes up to a few tens of milliseconds, so set it at setup or now and then.
+- A copy that [`scene.clone`](scene.md#models-and-copies) makes shows the light's picture from a place of its own. A copy past the 32 places keeps its color, and the engine reports [E1501](../errors/E1501.md) at the next frame. A copy of a map from a texture copies the texture again. If that texture was destroyed, the copy keeps its color, and the engine reports [E1112](../errors/E1112.md) at the next frame.
+- The engine keeps each picture's detail up to 512 texels a side, and reduces a larger texture to that. It keeps room for four pictures once a scene has one.
+- Spot light maps light every GPU path in the same way: WebGPU, WebGPU's compatibility mode and WebGL2. They add no texture to the lit shaders, because the pictures share a table that every lit surface already reads.
+
+<details>
+<summary>Technical details: picture size and memory</summary>
+
+A small gobo therefore costs less memory than a detailed photograph of the same light. A surface far from the light shows the picture blurred and a surface near the light shows it sharp. A picture of 128 x 128 texels a side takes about 0.2 MB with its mip levels. One of 512 x 512 takes about 2.8 MB. A scene with one detailed picture therefore takes about 11 MB.
+
+</details>
+
+A picture from an image file is one call:
+
+```ts
+const gobo = await assets.loadTexture('/gobo.png');
+light.setMap(gobo);
+```
+
+Code that draws a picture, such as a canvas or a generated pattern, gives its sRGB pixels instead: `light.setMap({ width, height, data })`, four bytes each with the top row first.
 
 ## Errors
 

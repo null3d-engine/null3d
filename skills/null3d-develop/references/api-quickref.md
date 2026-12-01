@@ -475,6 +475,7 @@ const lamp = await assets.loadTexture('/tex/lamp-hdr.ktx2');
 // KTX2 rows stay as the file holds them (first row at v = 0): encode with basisu -y_flip for planes; no flipY
 textures.fromData({ width, height, depth: 1, format: 'rgba8unorm', colorSpace: 'linear', data }); // 4 numbers per texel
 textures.fromData({ width, height, format: 'rgba16float', data: new Float32Array(width * height * 4) });
+textures.fromData({ width, height, sourceFormat: 'rgb8', flipY: true, data: rgb }); // 3 bytes per texel, first row at the top; no host copy
 // fromImageBitmap uploads the bitmap as it is: decode with imageOrientation: 'flipY' to stand upright
 textures.fromImageBitmap(await createImageBitmap(offscreenCanvas, { imageOrientation: 'flipY' }));
 // An OffscreenCanvas drawn in the sketch: refresh only the rectangle that changed, at most 30 times a second
@@ -509,7 +510,7 @@ On WebGL2 the maps of one standard material share six textures on the GPU. Maps 
 ## 11. Assets (`api/assets`)
 
 ```ts
-assets.onProgress((loaded, total, url) => page.post('loading', Math.min(1, loaded / Math.max(total, loaded))));  // returns a remover
+assets.onProgress((loaded, total, url) => page.post('loading', Math.min(1, loaded / Math.max(total, loaded))));  // every download counts, a model's own files and a split light map's parts too; returns a remover
 await assets.preload(['/tex/bricks.png', '/level.json']);      // a later stage's files; the setup's go in defineSketch's downloads
 const data = await assets.loadJson('/level.json');             // also loadBinary, loadTexture
 const tiles = assets.cache('my-game/terrain', 3);             // a namespace of the cache of derived data, kept across visits
@@ -538,8 +539,8 @@ const room = await assets.builtinEnvironment('room');          // a white room w
 const skyLight = await assets.skyEnvironment();                 // the light of setBackground({ sky }); follows the sun, drawing again each half degree it turns, then once more when it stops
 const sky = await assets.loadCubemap([px, nx, py, ny, pz, nz]);  // square faces toward +X, -X, +Y, -Y, +Z, -Z, for scene.setBackground
 const lut = await assets.loadLut('/grade.cube');                // .cube or .3dl; lut.size, lut.title, lut.destroy()
-const baked = await assets.loadLightProbeGrid('/light/grid.json');  // a grid baked elsewhere, ready for scene.setLightProbeGrid
-const map = await assets.loadLightMap('/light/wall.json');      // { texture, direction, directionTexture }; texture goes to materials.standard({ lightMap }), and a directional map's directionTexture to its lightMapDirection
+const baked = await assets.loadLightProbeGrid('/light/grid.json');  // a version 1 probe grid baked elsewhere, ready for scene.setLightProbeGrid
+const map = await assets.loadLightMap('/light/wall.json');      // a version 2 split light map: { texture, direction, directionTexture }; texture goes to materials.standard({ lightMap }), and a directional map's directionTexture to its lightMapDirection
 const file = await assets.lightProbeGridFile(grid);              // the same file format, from a grid that bakeProbes made
 const made = await assets.lutFromData({ size: 17, data });      // 3 or 4 floats (0-1) per texel, red fastest as in .cube; domainMin, domainMax, title
 ship.destroy();   // frees its meshes, materials, textures, skeleton and clips; destroy its copies first, else E1111

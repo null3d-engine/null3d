@@ -177,11 +177,13 @@ fn brdf_ggx_physical(
 /// The scale and bias of the split-sum approximation of specular light from all directions, for a
 /// view at `n_dot_v` and a perceptual `roughness`. It reads the engine's 16 x 16 table of these
 /// terms, with the roughness across and the cosine down, filtered between the nearest four
-/// entries. The table sits in the materials' custom values, group 0 at binding 2, and on WebGL2 in
-/// the material table's texture, group 0 at binding 1. A shader that calls this function binds the
-/// texture of its path there too.
-/// The function reads the table with `textureLoad`, so the table needs no sampler and no
-/// filterable format.
+/// entries. A shader that calls this function binds the texture of its path where the table lies.
+///
+/// Technical details: where each GPU path keeps the table
+///
+/// The table sits in the materials' custom values, group 0 at binding 2, and on WebGL2 in the
+/// material table's texture, group 0 at binding 1. The function reads the table with
+/// `textureLoad`, so the table needs no sampler and no filterable format.
 fn dfg_lut(n_dot_v: f32, roughness: f32) -> vec2f {
     let size = f32(DFG_SIZE);
     let at = clamp(vec2f(roughness, n_dot_v) * size - 0.5, vec2f(0.0), vec2f(size - 1.0));
