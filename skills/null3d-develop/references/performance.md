@@ -384,7 +384,7 @@ Each layer keeps something different, and most are in place already:
 | The stored preset check | The preset that the check chose, for a week, or the rounds of a check that the viewer left | The engine, in the page's `localStorage` (`concepts/quality-presets`) |
 | The cache of derived data | Data that the engine and add-ons make from files, such as each KTX2 file's transcoded texels, and the arrays that your sketch makes | The engine, with no setup. `assets.cache(name, version)` gives your sketch a namespace of its own (`api/assets`, "The cache of derived data") |
 | Compiled shaders | Shaders that the browser compiled before | The browser alone: no page can store or read them |
-| Offline files | The build and your own files | Your service worker (`getting-started/hosting`) |
+| Offline files | The build and your own files | Your service worker (`guides/offline-play`) |
 | A view of a single-page app | The running engine | `engine.detach()` and `engine.attach()` (`references/content-pages.md`) |
 | A scene change in one page | The running engine: its workers, WebAssembly core, GPU device, texture decoder and shared pipelines | `engine.swapScene` (`api/engine`, "Change the scene without a cold start") |
 | Back and forward | The whole page | The browser (`references/content-pages.md`) |
