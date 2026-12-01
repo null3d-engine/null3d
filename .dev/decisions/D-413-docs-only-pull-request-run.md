@@ -10,8 +10,9 @@ Which checks does a pull request owe when it changes only documentation, prose, 
 
 ## Rule
 
-- Documentation is a path under `docs/`, `skills/`, `.dev/` or `.claude/skills/`, or a Markdown file at the repository root.
-- A pull request whose every changed file is documentation runs `docs:check`, `docs:style`, `skills:check`, the skill validator, the unit tests that read documentation, and the commit check.
+- Documentation is a path under `docs/`, `skills/`, `.dev/` or `.claude/skills/`, a Markdown file at the repository root, or a docs tool: `tools/gen-docs.ts`, `tools/lib/docs.ts`, `tools/lib/api-docs.ts`, `tools/lib/docs-style.ts`, `tools/lib/first-use-docs.ts`, `tools/lib/decisions.ts`, `tools/lib/skills.ts`, `tools/decisions.ts`, `tools/skills.ts`, and `tools/hooks/check-docs-style.ts`.
+- `packages/engine/src/quality/preset-docs.ts` keeps the full run: the engine's `presets.test.ts` and the bench page import it, so a change there is engine and bench work, not documentation.
+- A pull request whose every changed file is documentation runs `docs:check`, `docs:style`, `skills:check`, the skill validator, the unit tests that read documentation, the docs tools' own unit tests, and the commit check.
 - It runs no build, Rust, shader, unit, browser, picture, device, benchmark, allocation or size job. The docs tools read the sources directly, so these checks need none of the build job's files.
 - Documentation under `skills/` or `docs/cookbook/` keeps the full run, because those pages hold the sketches that the picture tests draw. The docs checks alone do not draw them.
 - Any other change runs the full run, as [D-379](D-379-one-pull-request-per-piece-of-work.md) says. A push to main and a hand-started run always take the full run.
@@ -26,7 +27,7 @@ The full run of a documentation-only pull request, #676, started 228 checks, the
 
 - A `changes` job diffs the merge commit against its first parent, which is main at the event. It sets `docs_only` only when the list is not empty and every path matches the documentation rule.
 - The jobs that start the heavy work carry the docs-only condition: `rust-lint`, `passes`, `shader-entries`, `browser-caches`, `size-base` and the shard check. Every job that needs the build follows a skipped build, so no other job needs a condition of its own.
-- A `docs-checks` job runs the docs checks without the build job's archive. It keeps the full history, because the docs check reads the moves file on `origin/main`. It also runs the unit tests that read documentation pages: the physics guide, the Bun version in the install page, the release workflow guide, the network use page and the release guide.
+- A `docs-checks` job runs the docs checks without the build job's archive. It keeps the full history, because the docs check reads the moves file on `origin/main`. It also runs the unit tests that read documentation pages: the physics guide, the Bun version in the install page, the release workflow guide, the network use page and the release guide. It runs the docs tools' own unit tests: the docs generator, the style check, the decision records, the skills copy, the links, the API reference generator, the first-use tables, the screenshots and the dated comments.
 - `ci-passed` reads `docs_only` and accepts the skipped jobs on such a run alone.
 
 ## Options rejected
