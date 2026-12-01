@@ -139,10 +139,6 @@ The Rust tests in `crates/null3d-wasm/src/heap.rs` run the heap on the host, ove
 
 A size on the host has 64 bits, so the 4 GiB case cannot wrap there. The build-time assertion covers the 32-bit build.
 
-## Levels of detail in the WebGL2 frame order
-
-The WebGL2 path builds its layout in its cull step, before the frame graph gives a reflection pass its target. A material that reads the pass keeps its old texture group for that frame, so the reflection reaches it one frame after the view first draws. `reads_last_frame` makes a held frame draw that frame too. WebGPU builds its layout after the graph, so it does not need this.
-
 ## Allocation in Rust
 
 - Rust tests that count allocations use `null3d_core::testing::CountingAllocator`, from the core crate's `testing` feature. It counts only the threads a test marks, so the test runner's own threads cannot reach the count.
