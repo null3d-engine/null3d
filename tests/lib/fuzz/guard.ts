@@ -12,7 +12,10 @@
 // do not count against the allowance. The resident memory is checked during each case as well as
 // after it, so a case that grows without end still stops at the ceiling.
 
+import { imageAllowance } from '../../../packages/cli/src/assets/image-allowance.js';
 import { modelAllowance } from '../../../packages/engine/src/scene/file-limits.ts';
+
+export { imageAllowance };
 
 /** The memory that the process may hold during or after a case, which only an unbounded allocation passes. */
 export const RESIDENT_CEILING = 3 * 1024 * 1024 * 1024;
@@ -25,21 +28,6 @@ export class AllocationFault extends Error {}
 
 /** How many times the allowance a case's arrays may take in all, since a reader frees as it goes. */
 const TOTAL_FACTOR = 8;
-
-/**
- * The most bytes of pixels that a byte of a compressed image may hold, by the readers' own bounds:
- * deflate's 1,032 to 1, and the 4 bytes of an RGBA texel for each 2-byte sample of the deepest PNG.
- * A run-length TGA reaches 512, and a JPEG's blocks code at least 28 pixels a byte.
- */
-const IMAGE_EXPANSION = 4096;
-
-/** The largest allowance that an image's expansion reaches: the engine's cap on what a file decodes to. */
-const IMAGE_ALLOWANCE_MOST = 1024 * 1024 * 1024;
-
-/** The bytes that a compressed image of `bytes` bytes may decode to, as its reader's own bound allows. */
-export function imageAllowance(bytes: number): number {
-	return Math.min(IMAGE_ALLOWANCE_MOST, Math.max(modelAllowance(bytes), IMAGE_EXPANSION * bytes));
-}
 
 /** Why a case tripped: an array past the allowance, or memory past the ceiling. */
 export interface Trip {

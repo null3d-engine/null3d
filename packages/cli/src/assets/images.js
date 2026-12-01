@@ -5,6 +5,7 @@
 import { convertIndexedToRgb } from 'fast-png';
 import jpeg from 'jpeg-js';
 import { decodePngFile } from '../png.js';
+import { imageAllowance } from './image-allowance.js';
 
 /**
  * RGBA8 pixels, rows tightly packed, top row first.
@@ -89,24 +90,6 @@ const JPEG_FRAMES = new Set([
  * limit leaves many times that room, so a small file cannot ask for a vast image's arrays.
  */
 const JPEG_MOST_PIXELS_PER_BYTE = 256;
-
-/** The most bytes that one image file may decode to, whatever the format's expansion works out to. */
-const IMAGE_ALLOWANCE_MOST = 1024 * 1024 * 1024;
-
-/**
- * The bytes that an image file of `bytes` bytes may decode to: the engine's model allowance, or the
- * compressed format's own expansion, up to the model cap. The fuzz harness's guard uses the same
- * figures (`imageAllowance` in `tests/lib/fuzz/guard.ts`), so the decoder refuses a file before the
- * guard counts an allocation past them.
- *
- * @param {number} bytes
- */
-function imageAllowance(bytes) {
-	return Math.min(
-		IMAGE_ALLOWANCE_MOST,
-		Math.max(64 * 1024 * 1024 + 32 * bytes, JPEG_MOST_PIXELS_PER_BYTE * 16 * bytes),
-	);
-}
 
 /**
  * Throws for a JPEG file whose frame header is missing, or whose frames claim more pixels than its
