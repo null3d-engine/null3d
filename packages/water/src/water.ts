@@ -645,12 +645,18 @@ export function createWater(ctx: SketchContext, options: WaterOptions): Water {
 		out[0] = level + (height - level) * (1 - flatness);
 	};
 	// The height and the current at a point, which the view from under the water asks for in every
-	// frame. The lists carry the fractions, so no call boxes one.
+	// frame. The lists carry the fractions, so no call boxes one. Outside every body the current is
+	// zero, as `currentAt` gives it, while the height keeps the first body's fallback that it had.
 	const sampleInto = (place: ArrayLike<number>, out: Float64Array): void => {
-		const body = overAt(place) ?? bodies[0];
-		body?.currentInto(place, current);
-		out[1] = current[0];
-		out[2] = current[1];
+		const owner = overAt(place);
+		(owner ?? bodies[0])?.currentInto(place, current);
+		if (owner) {
+			out[1] = current[0];
+			out[2] = current[1];
+		} else {
+			out[1] = 0;
+			out[2] = 0;
+		}
 		heightAt(place, out);
 	};
 	return {

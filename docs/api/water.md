@@ -101,6 +101,7 @@ values, which the add-on makes once, when it builds the meshes.
 | `depth` | A number, one for each point, or a function of the point and the distance along the river | 1 | The depth under the middle line, in meters below the surface |
 | `speed` | A number from 0, in meters a second | 0.35 | How fast the current runs downstream. 0 stills the water. A `current` function replaces it |
 | `current` | A function of `x` and `z` that returns a velocity `[x, z]` in meters a second | None | The current at any point, where it does not follow the middle line. The surface carries its waves with it |
+| `currentInto` | A function of a point list and an `out` pair, which writes the velocity | None | The same current for a frame's path: it passes no fraction as an argument and builds no tuple |
 | `bed` | A function of `x` and `z` that returns a depth in meters | None | The depth of the bed at any point, where it does not follow the width and the depth. The surface reads it when the call is given `bed: 'shape'` |
 | `mesh` | `{ step, across, reach }` | The call's `mesh` | This body's mesh detail, in place of the call's |
 

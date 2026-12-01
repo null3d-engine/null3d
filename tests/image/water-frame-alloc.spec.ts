@@ -2,6 +2,11 @@
 // a loop of its own, on the page's own thread, while the engine is paused so no sketch frame runs
 // beside it. Chrome's heap profiler samples long runs of the loop once Chrome has optimized it
 // (tests/lib/allocations.ts), and finds no allocation in the add-on's own code.
+//
+// The page calls the current `update(air, caustics)`. To run this test against the code before the
+// fix, copy these three files to that checkout and change the sketch's two calls to
+// `underwater.update(time.now, air, caustics)`, the old signature. The old code then fails the test
+// with five places, about 109 bytes an iteration.
 import { expect, test } from '@playwright/test';
 import { allocatingPlaces } from '../lib/allocations.ts';
 import { ALONE } from '../lib/alone.ts';

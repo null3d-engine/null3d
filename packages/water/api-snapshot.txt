@@ -14,6 +14,7 @@
 
 export type BedDepth = (x: number, z: number) => number;
 export type FlowAt = (x: number, z: number) => WaterPoint;
+export type FlowInto = (place: ArrayLike<number>, out: [x: number, z: number]) => void;
 
 export interface FoamMap {
 	origin: readonly [x: number, z: number];
@@ -96,6 +97,7 @@ export type RiverDepth = ((x: number, z: number, along: number) => number) | num
 export interface RiverShape {
 	bed?: BedDepth;
 	current?: FlowAt;
+	currentInto?: FlowInto;
 	depth?: RiverDepth;
 	halfWidth: number | readonly number[];
 	kind: 'river';

@@ -35,6 +35,12 @@ function shapes() {
 			halfWidth: middle.map(([x]) => halfWidth(x)),
 			depth: 1.3,
 			speed: 0.5,
+			// A shape's own current in its list form, as the Creek gives one: the frame path reads it
+			// without passing a fraction.
+			currentInto(place: ArrayLike<number>, out: [number, number]) {
+				out[0] = (place[0] as number) * 0.05;
+				out[1] = (place[1] as number) * 0.03;
+			},
 		},
 		{ kind: 'lake' as const, shore, depth: 1.3, shoreWidth: 3 },
 	];

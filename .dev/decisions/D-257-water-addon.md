@@ -571,14 +571,20 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   bytes a frame at Low through Ultra, inside that band. With the browser's inliners off, the same
   gate read 166, 161, 153 and 172 bytes and moved the places to the functions that return
   fractions, so the allocation is the boxes and not the sampling.
-- **The list path.** The frame's view passes the place, the time and the wave settings in lists, and
-  takes the height and the current in a list: `water.sampleAt(place, out)`, with the body and
-  junction queries behind it in list forms, and an `update(air, caustics)` that reads the sketch's
-  time from its context. `waveHeight`, `surfaceHeight` and `currentAt` stay for callers that pass
-  numbers, and write through the list forms. At the fix's head the gate read zero bytes a frame at
-  every preset on Chrome 156. `tests/image/water-frame-alloc.spec.ts` runs the frame path in a loop
-  with the engine paused and finds no allocation in the add-on's own code; on the code before the
-  fix it found 109 bytes an iteration in five places.
+- **The list path.** The frame's view passes the place, the time and the wave settings in lists. It
+  takes the height and the current in one list through `water.sampleAt(place, out)`. The body and
+  junction queries behind it have list forms. `update(air, caustics)` reads the sketch's time from
+  its context.
+- **A shape's current.** A river's own current has the list form `currentInto`. The Creek gives one,
+  so a custom current stays on the list path.
+- **Outside every body.** The sample gives zero current. That matches `currentAt`. The height keeps
+  the first body's fallback.
+- **The numeric calls.** `waveHeight`, `surfaceHeight` and `currentAt` stay for callers that pass
+  numbers. They write through the list forms.
+- **The zero reading.** At the fix's head the gate read zero bytes a frame at every preset. It ran
+  on Chrome 156.
+- **The frame-loop test.** It runs the path with the engine paused and finds no allocation in the
+  add-on's own code. On the code before the fix it found 109 bytes an iteration in five places.
 - The demo's tour is one loop of shots through the route of `examples/lib/cinematic.ts`, as a
   function of the time. It drifts down the river along the bank and dives under the lake for about
   24 s. It then rises, turns to face back over the scene, and circles the valley back to its first

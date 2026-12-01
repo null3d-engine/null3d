@@ -78,10 +78,11 @@ export default defineSketch((ctx) => {
 ```
 
 The mesh, the material and the reflection come from the shapes. Call `update` once in each frame,
-so it draws the reflection in its turn. For a boat or a leaf that floats on the water, read
-`surfaceHeight` and `currentAt` at its point. A frame that reads both takes `sampleAt(place, out)`,
-which writes the height and the current into one list without allocating. A shape resolves on its
-own with `waterBody(shape)`.
+so it draws the reflection in its turn. A shape resolves on its own with `waterBody(shape)`.
+
+For a boat or a leaf that floats on the water, read `surfaceHeight` and `currentAt` at its point. A
+frame that reads both takes `sampleAt(place, out)`, which writes the height and the current into
+one list without allocating.
 
 An open sea takes one call:
 
@@ -131,6 +132,9 @@ may also take it as a function of the distance along the river. A lake may take 
 the distance from its shore. A shape whose bed or current a middle line and a width do not describe
 may give `bed(x, z)` and, for a river, `current(x, z)` as functions of any point. The surface then
 reads that bed when the call is told `bed: 'shape'`, and carries its waves with that current.
+
+A frame's path takes a river's current in the list form `currentInto(place, out)`. That form passes
+no fraction as an argument and builds no tuple.
 
 A current moves the whole wave set: each wave's direction turns into the current's frame, so the
 crests keep every angle between them and all of them travel downstream. Still water keeps the

@@ -50,6 +50,15 @@ export type BedDepth = (x: number, z: number) => number;
 export type FlowAt = (x: number, z: number) => WaterPoint;
 
 /**
+ * The current at a point, written into `out`, with the point in a list that holds x at `PLACE_X`
+ * and z at `PLACE_Z`. A frame reads a shape's current through this form, so it passes no fraction
+ * as an argument and builds no tuple.
+ *
+ * @category api/water
+ */
+export type FlowInto = (place: ArrayLike<number>, out: [x: number, z: number]) => void;
+
+/**
  * A river: the water that follows a line, with a width and a depth along it.
  *
  * @category api/water
@@ -79,9 +88,15 @@ export interface RiverShape {
 	speed?: number;
 	/**
 	 * The current at any point, as a velocity in meters a second, where it does not follow the
-	 * middle line. The surface carries its waves, its foam and its caustics with it.
+	 * middle line. The surface carries its waves, its foam and its caustics with it. A frame that
+	 * reads the current every frame gives `currentInto` instead, which passes no fraction.
 	 */
 	current?: FlowAt;
+	/**
+	 * The current at any point, written into `out` from a point in a list. It takes the place of
+	 * `current` for a frame's path: the call passes no fraction as an argument and builds no tuple.
+	 */
+	currentInto?: FlowInto;
 	/**
 	 * The depth of the bed at any point, in meters, where it does not follow the shape's width and
 	 * depth. The surface reads it as its bed when `createWater` is told `bed: 'shape'`.
@@ -351,6 +366,7 @@ function riverBody(shape: RiverShape): SampledBody {
 	const found: Nearest = { segment: undefined, distance: 0, share: 0 };
 	const bed = shape.bed;
 	const flow = shape.current;
+	const flowInto = shape.currentInto;
 	const containsAt = (place: ArrayLike<number>): boolean => {
 		nearestSegment(segments, place, found);
 		const segment = found.segment;
@@ -359,8 +375,17 @@ function riverBody(shape: RiverShape): SampledBody {
 		return found.distance < half * 1.32;
 	};
 	const currentInto = (place: ArrayLike<number>, out: [x: number, z: number]): void => {
+		if (flowInto) {
+			// The shape's list form writes the two parts itself, so the call passes no fraction.
+			flowInto(place, out);
+			if (!Number.isFinite(out[0] as number))
+				throw error('the water current x must be a finite number');
+			if (!Number.isFinite(out[1] as number))
+				throw error('the water current z must be a finite number');
+			return;
+		}
 		if (flow) {
-			// The shape's own current function takes a point, so its answer is read by index.
+			// The shape's numeric current function takes a point, so its answer is read by index.
 			const current = flow(place[PLACE_X] as number, place[PLACE_Z] as number);
 			out[0] = numberSetting(current[0], 'current x');
 			out[1] = numberSetting(current[1], 'current z');
