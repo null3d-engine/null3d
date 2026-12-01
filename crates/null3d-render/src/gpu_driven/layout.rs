@@ -2014,12 +2014,10 @@ impl Layout {
         self.occluders = occluders_in(&self.instance_buckets);
         self.source_layers.clear();
         self.source_ranges.clear();
-        self.has_ranges = scene.draw_ranges().chunks(2).any(|range| {
-            range.first().is_some_and(|&start| start > 0.0)
-                || range.get(1).is_some_and(|&end| end.is_finite())
-        }) || batches
-            .iter()
-            .any(|(_, batch)| !batch_ranges(batches, batch).is_none());
+        self.has_ranges = scene.any_draw_range()
+            || batches
+                .iter()
+                .any(|(_, batch)| !batch_ranges(batches, batch).is_none());
         if self.owns_sources() {
             self.source_layers
                 .extend_from_slice(&scene.layers()[..scene_rows as usize]);
