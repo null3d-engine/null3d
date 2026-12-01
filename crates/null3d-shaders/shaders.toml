@@ -1296,6 +1296,7 @@ variants.reflection_glsl = { defs = ["REFLECTION", "WEBGL2"], targets = ["glsl"]
 variants.sdf = { defs = ["SDF"], targets = ["wgsl", "glsl"] }
 variants.temporal = { defs = ["TEMPORAL"], targets = ["wgsl", "glsl"] }
 variants.vertex = { defs = ["VERTEX"], targets = ["wgsl", "glsl"] }
+variants.wrap = { defs = ["WRAP"], targets = ["wgsl", "glsl"] }
 
 # A test shader for the build itself.
 [shaders.test_mesh]
