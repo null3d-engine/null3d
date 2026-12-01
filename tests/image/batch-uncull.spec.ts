@@ -1,18 +1,24 @@
 // A batch whose rows sit behind the camera, drawn in front of it by a vertex offset, with its
-// culling turned off and on in turn in every frame of play: each frame must follow the call that
-// the frame itself made, before the engine drew it, on every GPU path.
+// culling turned off and on in turn in every frame of play. Each frame marks itself in the
+// picture, green while culling is off and blue while it is on, so a frame must draw the batch
+// exactly when its own marker says that the frame turned culling off, on every GPU path.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
+
+/** The shares of a frame's pixels that are the marker's green, its blue, and the batch's red. */
+interface Shares {
+	green: number;
+	blue: number;
+	red: number;
+}
 
 interface Result {
 	error?: string;
 	capabilities: { tier: string };
-	/** The share of the first frame's pixels that shows the batch, which culling keeps out of view. */
-	before: number;
-	/** The share of the first frame's pixels that is not black. */
-	beforeLit: number;
-	/** Each drawn frame after the sketch began, with the share of pixels that shows the batch. */
-	frames: { frame: number; red: number; lit: number }[];
+	/** The first frame's shares, which shows the batch culled and holds no marker. */
+	before: Shares;
+	/** Each drawn frame after the sketch began, in the order the captures took them. */
+	frames: Shares[];
 	failures: string[];
 }
 
@@ -32,17 +38,26 @@ for (const gpu of PATHS)
 		expect(result.failures).toEqual([]);
 		expect(result.capabilities.tier).toBe(gpu.tier);
 		// Behind the camera, the rows lie outside every frustum, so the frame before the sketch
-		// turns culling off draws none of them.
-		expect(result.beforeLit).toBe(0);
-		expect(result.before).toBe(0);
-		// The sketch turns culling off in each even frame, before the engine draws it, and on in
-		// each odd one, so a frame shows the rows exactly when it is even. A change that waits for
-		// a later table rebuild leaves every one of these frames without the rows.
-		const even = result.frames.filter(({ frame }) => frame % 2 === 0);
-		const odd = result.frames.filter(({ frame }) => frame % 2 === 1);
-		expect(even.length).toBeGreaterThanOrEqual(3);
-		expect(odd.length).toBeGreaterThanOrEqual(3);
-		for (const { frame, red } of even)
-			expect(red, `frame ${frame} draws the unculled batch`).toBeGreaterThan(0.005);
-		for (const { frame, red } of odd) expect(red, `frame ${frame} culls the batch again`).toBe(0);
+		// changes culling draws none of them, against a black background and no marker.
+		expect(result.before.red).toBe(0);
+		expect(result.before.green).toBe(0);
+		// The sketch turns culling off in each green frame, before the engine draws it, and on in
+		// each blue one. The marker and the culling come from the same frame, so a change that
+		// waits for a later table rebuild leaves every green frame without the rows. A frame's
+		// background, not the number that a capture reports, names its culling: the capture can
+		// replay a later frame than that number while a pipeline builds.
+		const green = result.frames.filter(({ green }) => green > 0.5);
+		const blue = result.frames.filter(({ blue }) => blue > 0.5);
+		expect(green.length).toBeGreaterThanOrEqual(3);
+		expect(blue.length).toBeGreaterThanOrEqual(3);
+		for (const frame of green)
+			expect(
+				frame.red,
+				`green ${frame.green.toFixed(3)} red ${frame.red.toFixed(3)}: the frame draws the unculled batch`,
+			).toBeGreaterThan(0.005);
+		for (const frame of blue)
+			expect(
+				frame.red,
+				`blue ${frame.blue.toFixed(3)} red ${frame.red.toFixed(3)}: the frame culls the batch again`,
+			).toBe(0);
 	});
