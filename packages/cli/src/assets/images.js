@@ -91,59 +91,83 @@ const JPEG_FRAMES = new Set([
 const JPEG_MOST_PIXELS_PER_BYTE = 256;
 
 /**
- * The width and height that a JPEG file's frame header gives, or undefined for a header that is cut
- * short or holds no frame. Each segment after the file's start holds a marker, its kind and its
- * length, which counts the two length bytes.
+ * Throws for a JPEG file whose frame header is missing, or whose frames claim more pixels than its
+ * bytes can hold. The decoder makes its arrays from a frame header alone, so a small file that
+ * names a vast image, or one whose header hides the size from this check, would otherwise allocate
+ * hundreds of megabytes.
+ *
+ * A file may hold more than one frame header, and the decoder allocates for each as it meets it,
+ * before it refuses the file. So every header is checked. The walk follows the decoder: a frame
+ * header's own length field is not trusted, because the decoder reads its fields directly, and the
+ * scan data between one marker and the next is walked byte by byte.
  *
  * @param {Uint8Array} bytes
- * @returns {[number, number] | undefined}
  */
-function jpegFrameSize(bytes) {
-	if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return undefined;
+function checkJpegPixels(bytes) {
+	const damaged =
+		'the JPEG file is damaged or too large (its frame header could not be read); save or download it again';
+	if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) throw new Error(damaged);
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	for (let at = 2; at + 4 <= bytes.length; ) {
-		if (bytes[at] !== 0xff) return undefined;
+	let frames = 0;
+	let scanning = false;
+	for (let at = 2; at + 2 <= bytes.length; ) {
+		if (scanning) {
+			// The entropy-coded data runs to the next marker. A 0xFF followed by 0x00 is a literal
+			// byte, one followed by 0xFF is fill, and one followed by a restart marker is scan data.
+			if (bytes[at] !== 0xff) {
+				at++;
+				continue;
+			}
+			const next = /** @type {number} */ (bytes[at + 1]);
+			if (next === 0xff) {
+				at++;
+				continue;
+			}
+			if (next === 0x00 || (next >= 0xd0 && next <= 0xd7)) {
+				at += 2;
+				continue;
+			}
+			scanning = false;
+		}
+		if (bytes[at] !== 0xff) break;
 		const kind = /** @type {number} */ (bytes[at + 1]);
 		if (kind === 0xff) {
 			at++;
 			continue;
 		}
-		// Markers without a segment: the temporary marker and the restart markers.
-		if (kind === 0x01 || (kind >= 0xd0 && kind <= 0xd7)) {
+		// Markers without a segment: the temporary marker, a literal byte, the start and end of the
+		// image, and the restart markers.
+		if (
+			kind === 0x01 ||
+			kind === 0x00 ||
+			kind === 0xd8 ||
+			kind === 0xd9 ||
+			(kind >= 0xd0 && kind <= 0xd7)
+		) {
+			if (kind === 0xd9) break;
 			at += 2;
 			continue;
 		}
+		if (at + 4 > bytes.length) throw new Error(damaged);
 		const length = view.getUint16(at + 2);
-		if (length < 2) return undefined;
+		if (length < 2) break;
 		if (JPEG_FRAMES.has(kind)) {
-			if (at + 9 > bytes.length) return undefined;
-			return [view.getUint16(at + 7), view.getUint16(at + 5)];
+			// The decoder reads the frame's fields directly and ignores the length field.
+			if (at + 10 > bytes.length) throw new Error(damaged);
+			frames++;
+			const width = view.getUint16(at + 7);
+			const height = view.getUint16(at + 5);
+			if (width * height > JPEG_MOST_PIXELS_PER_BYTE * bytes.length)
+				throw new Error(
+					`the JPEG file gives ${width} x ${height} pixels, more than its ${bytes.length} bytes can hold; save or download it again`,
+				);
+			at += 10 + 3 * /** @type {number} */ (bytes[at + 9]);
+			continue;
 		}
 		at += 2 + length;
+		if (kind === 0xda) scanning = true;
 	}
-	return undefined;
-}
-
-/**
- * Throws for a JPEG file whose frame header is missing or claims more pixels than its bytes can
- * hold. The decoder makes its arrays from the header alone, so a small file that names a vast
- * image, or one whose header hides the size from this check, would otherwise allocate hundreds of
- * megabytes.
- *
- * @param {Uint8Array} bytes
- */
-function checkJpegPixels(bytes) {
-	const size = jpegFrameSize(bytes);
-	if (!size)
-		throw new Error(
-			'the JPEG file is damaged or too large (its frame header could not be read); save or download it again',
-		);
-	const [width, height] = size;
-	const pixels = width * height;
-	if (pixels > JPEG_MOST_PIXELS_PER_BYTE * bytes.length)
-		throw new Error(
-			`the JPEG file gives ${width} x ${height} pixels, more than its ${bytes.length} bytes can hold; save or download it again`,
-		);
+	if (frames === 0) throw new Error(damaged);
 }
 
 /**

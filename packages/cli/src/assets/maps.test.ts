@@ -170,6 +170,11 @@ describe('image files', () => {
 		expect(() =>
 			readHeights(readFileSync(join(FUZZ_SEEDS, 'refused-jpeg-claim.jpg')), 'h.jpg'),
 		).toThrow('more than its 1627 bytes can hold');
+		// A 54-byte file of a 1 x 1 frame and then a 16,384 x 4,096 frame: the decoder reads the last
+		// header, so every header before the scan data is checked, not only the first.
+		expect(() =>
+			readHeights(readFileSync(join(FUZZ_SEEDS, 'refused-jpeg-multi-frame.jpg')), 'h.jpg'),
+		).toThrow('16384 x 4096 pixels, more than its 54 bytes can hold');
 		// A header chunk after another chunk, which the decoder still read, with 2147483647 rows; and
 		// a cut stream of a 4 x 4 image, on which the decoder's inflater grew its buffer to 537 MB.
 		const seed = (name: string) => readFileSync(join(FUZZ_SEEDS, name));
