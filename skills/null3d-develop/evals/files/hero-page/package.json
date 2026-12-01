@@ -1,0 +1,48 @@
+{
+	"name": "null3d-website",
+	"private": true,
+	"type": "module",
+	"description": "The null3D website: the homepage, the docs and the demos.",
+	"license": "MIT OR Apache-2.0",
+	"packageManager": "bun@1.4.3",
+	"engines": {
+		"bun": ">=1.4.3"
+	},
+	"scripts": {
+		"dev": "bunx --bun vite",
+		"build": "bunx --bun vite build",
+		"preview": "bunx --bun vite preview",
+		"check": "bun scripts/check.ts",
+		"shots": "bun scripts/shots.ts",
+		"shots:phone": "bun scripts/shots.ts out/shots-phone phone",
+		"layout": "bun scripts/layout.ts 1280 800 && bun scripts/layout.ts 390 844",
+		"sync": "bun scripts/sync-engine.ts",
+		"posters": "bun scripts/posters.ts",
+		"devices": "bun scripts/devices.ts"
+	},
+	"devDependencies": {
+		"@null3d/cli": "0.1.1",
+		"@null3d/vite-plugin": "0.1.1",
+		"@types/bun": "1.3.3",
+		"@types/pngjs": "6.0.5",
+		"jpeg-js": "0.4.4",
+		"markdown-it": "15.0.3",
+		"mermaid": "12.3.0",
+		"playwright-core": "1.63.0",
+		"pngjs": "7.0.0",
+		"shiki": "4.6.0",
+		"typescript": "7.0.2",
+		"vite": "8.3.8"
+	},
+	"dependencies": {
+		"@null3d/engine": "0.1.1",
+		"@null3d/grass": "0.1.1",
+		"@null3d/impostors": "0.1.1",
+		"@null3d/particles": "0.1.1",
+		"@null3d/sound": "0.1.1",
+		"@null3d/splats": "0.1.1",
+		"@null3d/terrain": "0.1.1",
+		"@null3d/water": "0.1.1",
+		"@null3d/wind": "0.1.1"
+	}
+}

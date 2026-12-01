@@ -1,0 +1,1016 @@
+<!doctype html>
+<html lang="en" data-concept="cube-city">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>null3D: a fast 3D engine for the web, made for coding agents</title>
+<meta name="description" content="null3D is a high-performance 3D engine for web pages, faster than three.js. Its Rust core runs on worker threads, and one TypeScript scene draws with WebGPU or WebGL2 on computers, tablets and phones.">
+<meta name="theme-color" content="#07060d">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://null3d.dev/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<!-- The whole documentation as one plain text file, for AI agents (https://llmstxt.org/). -->
+<link rel="alternate" type="text/plain" href="/llms.txt" title="null3D documentation for AI agents">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="en_US">
+<meta property="og:site_name" content="null3D">
+<meta property="og:title" content="null3D: a fast 3D engine for the web, made for coding agents">
+<meta property="og:description" content="null3D is a high-performance 3D engine for web pages, faster than three.js. Its Rust core runs on worker threads, and one TypeScript scene draws with WebGPU or WebGL2 on computers, tablets and phones.">
+<meta property="og:url" content="https://null3d.dev/">
+<meta property="og:image" content="https://null3d.dev/og-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The null3D cube logo beside the words: a fast 3D engine for the web, made for coding agents.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@null3d_eng">
+<meta name="twitter:creator" content="@null3d_eng">
+<meta name="twitter:title" content="null3D: a fast 3D engine for the web, made for coding agents">
+<meta name="twitter:description" content="null3D is a high-performance 3D engine for web pages, faster than three.js. Its Rust core runs on worker threads, and one TypeScript scene draws with WebGPU or WebGL2 on computers, tablets and phones.">
+<meta name="twitter:image" content="https://null3d.dev/og-card.png">
+<meta name="twitter:image:alt" content="The null3D cube logo beside the words: a fast 3D engine for the web, made for coding agents.">
+<script type="application/ld+json">
+{
+	"@context": "https://schema.org",
+	"@graph": [
+		{
+			"@type": "Organization",
+			"@id": "https://null3d.dev/#organization",
+			"name": "null3D",
+			"url": "https://null3d.dev/",
+			"logo": "https://null3d.dev/icon-512.png",
+			"sameAs": [
+				"https://github.com/null3d-engine/null3d",
+				"https://x.com/null3d_eng"
+			]
+		},
+		{
+			"@type": "WebSite",
+			"@id": "https://null3d.dev/#website",
+			"name": "null3D",
+			"url": "https://null3d.dev/",
+			"description": "null3D is a high-performance 3D engine for web pages, faster than three.js. Its Rust core runs on worker threads, and one TypeScript scene draws with WebGPU or WebGL2 on computers, tablets and phones.",
+			"inLanguage": "en",
+			"publisher": {
+				"@id": "https://null3d.dev/#organization"
+			}
+		},
+		{
+			"@type": "SoftwareApplication",
+			"@id": "https://null3d.dev/#engine",
+			"name": "null3D",
+			"applicationCategory": "DeveloperApplication",
+			"applicationSubCategory": "3D graphics engine",
+			"operatingSystem": "Any web browser with WebGPU or WebGL2",
+			"description": "null3D is a high-performance 3D engine for web pages, faster than three.js. Its Rust core runs on worker threads, and one TypeScript scene draws with WebGPU or WebGL2 on computers, tablets and phones.",
+			"url": "https://null3d.dev/",
+			"downloadUrl": "https://www.npmjs.com/package/@null3d/engine",
+			"license": "https://github.com/null3d-engine/null3d#community-and-license",
+			"offers": {
+				"@type": "Offer",
+				"price": "0",
+				"priceCurrency": "USD"
+			},
+			"publisher": {
+				"@id": "https://null3d.dev/#organization"
+			}
+		},
+		{
+			"@type": "SoftwareSourceCode",
+			"@id": "https://null3d.dev/#source",
+			"name": "null3D",
+			"codeRepository": "https://github.com/null3d-engine/null3d",
+			"programmingLanguage": [
+				"Rust",
+				"TypeScript",
+				"WGSL"
+			],
+			"runtimePlatform": "Web browser",
+			"license": "https://github.com/null3d-engine/null3d#community-and-license",
+			"targetProduct": {
+				"@id": "https://null3d.dev/#engine"
+			}
+		}
+	]
+}
+</script>
+<script>
+// Runs before first paint, before any module. ES5 and self-contained.
+// 1. The colour mode, so the page paints in it from the first frame.
+// 2. The crash guard: a start of the scene that neither finished nor left cleanly means the tab
+//    probably died. The page then keeps its poster for a day instead of crashing again.
+// 3. A browser with neither WebGPU nor WebGL2, or a visitor who asks to save data, keeps the poster.
+// 4. The poster: the picture of the scene for this colour mode and screen shape.
+(function () {
+	var root = document.documentElement, KEY = 'null3d-site:scene-start', BLOCK_MS = 864e5, reason = '';
+	root.classList.add('js', root.getAttribute('data-view') === 'docs' ? 'route-docs' : 'route-home');
+	try {
+		var m = localStorage.getItem('null3d-site:mode');
+		root.setAttribute('data-mode', m === 'day' || m === 'night' ? m : (matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day'));
+	} catch (e) { root.setAttribute('data-mode', 'night'); }
+	try {
+		var at = +localStorage.getItem(KEY);
+		if (at && Date.now() - at < BLOCK_MS) reason = 'crashed';
+		else if (at) localStorage.removeItem(KEY);
+	} catch (e) {}
+	if (!reason && !navigator.gpu && !window.WebGL2RenderingContext) reason = 'no-webgl2';
+	var c = navigator.connection;
+	if (!reason && c && (c.saveData || /^(slow-2g|2g)$/.test(c.effectiveType))) reason = 'save-data';
+	if (reason) { window.__sceneOff = reason; root.classList.add('scene-off'); }
+	window.__poster = function (img) {
+		var phone = innerWidth < 720;
+		var night = root.getAttribute('data-mode') === 'night';
+		img.src = '/posters/hero-' + (phone ? 'phone' : 'wide') + '-' + (night ? 'night' : 'day') + '.webp';
+	};
+})();
+</script>
+<link rel="preload" href="/fonts/unbounded-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/src/styles/site.css">
+<noscript><style>
+.walk { height: auto; }
+.stage, .rail, .mock-panel { display: none; }
+.beat { position: relative; top: auto; min-height: 0; padding-block: 56px; border-bottom: 1px solid var(--ink-2); }
+.beat-hero { padding-top: calc(var(--nav-h) + 72px); }
+.static-only { display: block; }
+.chips.live, .hint, [data-action], .scroll-cue { display: none; }
+</style></noscript>
+<style>
+@media (scripting: enabled) {
+	html:not(.routed):not([data-view]) [data-route-view]:not([data-route-view='home']) { display: none; }
+}
+</style>
+<style>
+/* Concept A only. Every colour comes from the shared tokens, so it works by day and by night. */
+.btn[aria-pressed='true'] {
+	border-color: var(--face-top);
+	background: color-mix(in srgb, var(--face-top) 18%, transparent);
+	box-shadow: inset 0 0 0 1px var(--face-top);
+}
+.toggles {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+.toggles .btn {
+	padding: 8px 14px;
+	font-size: 0.88rem;
+}
+.toggles-label {
+	font-family: var(--font-mono);
+	font-size: 0.72rem;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	color: var(--fg-faint);
+	margin-right: 2px;
+}
+.type-box {
+	display: grid;
+	gap: 6px;
+}
+.type-box label {
+	font-size: 0.9rem;
+	color: var(--fg);
+}
+.type-box input {
+	font: inherit;
+	font-size: 1rem;
+	color: var(--fg);
+	background: rgb(var(--panel) / 0.86);
+	border: 1px solid var(--ink-3);
+	border-radius: 10px;
+	padding: 11px 14px;
+	min-height: 44px;
+	width: 100%;
+	max-width: 26rem;
+}
+.type-box input:focus-visible {
+	outline: 2px solid var(--face-top);
+	outline-offset: 2px;
+}
+
+/* Links in the cards: words in the text open their docs page, and a row of docs and demo links
+   ends each card. */
+.panel p:not(.more) a:not(.btn) {
+	color: var(--fg);
+	text-decoration: underline;
+	text-decoration-color: color-mix(in srgb, var(--face-top) 70%, transparent);
+	text-decoration-thickness: 1.5px;
+	text-underline-offset: 3px;
+}
+.panel p:not(.more) a:not(.btn):hover {
+	text-decoration-color: var(--face-top);
+}
+.more {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 18px;
+	margin-top: 2px;
+}
+.more-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 32px;
+	color: var(--fg);
+	font-weight: 600;
+	font-size: 0.92rem;
+	text-decoration: none;
+}
+.more-link span {
+	font-family: var(--font-mono);
+	font-size: 0.66rem;
+	font-weight: 500;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+	padding: 2px 7px;
+	border-radius: 999px;
+	border: 1px solid var(--ink-3);
+	color: var(--fg-dim);
+}
+.more-link:hover {
+	color: var(--face-top);
+}
+.more-link:hover span {
+	border-color: var(--face-top);
+}
+
+/* The opening's text stays clear of the cube beside it. */
+.beat-hero .lede {
+	max-width: 30rem;
+}
+
+/* The last card is a little wider, so the code fits without scrolling. */
+@media (min-width: 721px) {
+	.beat[data-beat='start'] .panel,
+	.beat[data-beat='agents'] .panel {
+		max-width: 36rem;
+	}
+	.beat[data-beat='start'] .snippet {
+		font-size: 0.74rem;
+	}
+	.beat[data-beat='agents'] .term {
+		font-size: 0.7rem;
+	}
+}
+
+/* Each card has a long text for wide screens and one short line for phones. */
+.panel .short {
+	display: none;
+}
+
+/* The speed stop: a wide card along the bottom, under the split street, with the measured figures. */
+.speed-head {
+	display: grid;
+	gap: 12px;
+	align-content: start;
+}
+/* The grid's gap is the only space between the parts: no browser margins on the paragraphs. */
+.speed-head > * {
+	margin: 0;
+}
+.bench {
+	display: grid;
+	gap: 16px;
+}
+.bench-set {
+	display: grid;
+	gap: 6px;
+}
+.bench-set p {
+	margin: 0;
+	font-size: 0.86rem;
+	color: var(--fg-dim);
+}
+.bench-row {
+	display: grid;
+	grid-template-columns: 4.4rem minmax(0, 1fr) 4.8rem;
+	align-items: center;
+	gap: 10px;
+	font-size: 0.86rem;
+	color: var(--fg-dim);
+}
+.bench-row i {
+	display: block;
+	height: 10px;
+	width: var(--w);
+	border-radius: 999px;
+	background: var(--ink-3);
+}
+.bench-row.is-null i {
+	background: var(--face-top);
+	box-shadow: 0 0 14px color-mix(in srgb, var(--face-top) 50%, transparent);
+}
+.bench-row b {
+	font-family: var(--font-display);
+	font-weight: 600;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+.bench-row.is-null span,
+.bench-row.is-null b {
+	color: var(--fg);
+}
+@media (min-width: 721px) {
+	.beat[data-beat='speed'] {
+		align-items: flex-end;
+		justify-content: center;
+		padding-bottom: 40px;
+	}
+	.beat[data-beat='speed'] .panel {
+		max-width: min(62rem, 100%);
+		grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+		column-gap: 32px;
+		align-items: center;
+		padding: 18px 22px;
+	}
+	.beat[data-beat='speed'] h2 {
+		font-size: clamp(1.4rem, 2.4vw, 1.9rem);
+	}
+	.beat[data-beat='speed'] .bench {
+		gap: 10px;
+	}
+}
+
+/* The presets stop: a wide card along the bottom, under the quality bands. */
+@media (min-width: 721px) {
+	.beat[data-beat='presets'] {
+		align-items: flex-end;
+		justify-content: center;
+		padding-bottom: 40px;
+	}
+	.beat[data-beat='presets'] .panel {
+		max-width: min(62rem, 100%);
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		column-gap: 32px;
+		align-items: center;
+		padding: 18px 22px;
+	}
+	.beat[data-beat='presets'] h2 {
+		font-size: clamp(1.4rem, 2.4vw, 1.9rem);
+	}
+}
+.facts {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: grid;
+	gap: 10px;
+}
+.facts li {
+	display: grid;
+	gap: 2px;
+	padding-left: 12px;
+	border-left: 2px solid var(--face-top);
+}
+.facts b {
+	font-family: var(--font-display);
+	font-weight: 600;
+	font-size: 1rem;
+	color: var(--fg);
+}
+.facts span {
+	font-size: 0.86rem;
+	color: var(--fg-dim);
+}
+
+/* The agent stop: a terminal card that types the agent's code. It stays dark in both modes. */
+.term {
+	display: grid;
+	gap: 6px;
+	padding: 12px 14px;
+	border-radius: 12px;
+	background: var(--code-bg);
+	color: var(--code-fg);
+	font-family: var(--font-mono);
+	font-size: 0.76rem;
+}
+.term p {
+	margin: 0;
+	color: var(--code-fg);
+}
+/* The terminal keeps its own sizes: the card's text sizes would otherwise apply inside it. */
+.beat .panel .term > p.term-head {
+	font-size: 0.86em;
+	line-height: 1.5;
+}
+.beat .panel .term > p.term-ask {
+	font-size: 1.12em;
+	line-height: 1.5;
+}
+.beat .panel .term .term-code,
+.beat .panel .term .term-code code {
+	font-size: 1em;
+}
+.term-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--code-c) !important;
+	font-size: 0.7rem;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+.term-head span {
+	padding: 1px 7px;
+	border-radius: 999px;
+	border: 1px solid rgb(255 255 255 / 0.25);
+	text-transform: none;
+	letter-spacing: 0;
+}
+.term-ask::before {
+	content: '> ';
+	color: var(--code-s);
+}
+.term-code {
+	margin: 0;
+	min-height: 25.5em;
+	white-space: pre;
+	overflow-x: auto;
+	line-height: 1.5;
+	color: var(--code-fg);
+}
+.term-code .k {
+	color: var(--code-k);
+}
+.term-code .s {
+	color: var(--code-s);
+}
+.term-code .c {
+	color: var(--code-c);
+}
+.term-code::after {
+	content: '';
+	display: inline-block;
+	width: 0.55em;
+	height: 1.05em;
+	margin-left: 1px;
+	vertical-align: text-bottom;
+	background: var(--code-k);
+	animation: term-blink 1s steps(1) infinite;
+}
+@keyframes term-blink {
+	50% {
+		opacity: 0;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.term-code::after {
+		animation: none;
+	}
+}
+
+/* Labels in the scene: the add-ons park's tags, which switch an add-on off and on. */
+.scene-tags {
+	position: absolute;
+	inset: 0;
+	z-index: 3;
+	pointer-events: none;
+	opacity: var(--tags, 0);
+	transition: opacity 0.3s ease;
+}
+.scene-tag {
+	position: absolute;
+	left: 0;
+	top: 0;
+	translate: -50% -100%;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 5px 10px;
+	border-radius: 999px;
+	border: 1px solid var(--ink-3);
+	background: rgb(var(--panel) / 0.9);
+	color: var(--fg);
+	font: inherit;
+	font-size: 0.78rem;
+	font-weight: 600;
+	white-space: nowrap;
+	cursor: pointer;
+	pointer-events: auto;
+}
+.scene-tag[aria-pressed='false'] {
+	color: var(--fg-faint);
+	text-decoration: line-through;
+}
+.scene-tag:disabled {
+	cursor: default;
+}
+.scene-tags[hidden-tags] .scene-tag {
+	pointer-events: none;
+}
+/* The park's labels: the engine moves each anchor, a point, over its exhibit, and the tag hangs
+   above that point. The size is what the add-on downloaded. */
+.park-tags {
+	overflow: hidden;
+}
+.park-anchor {
+	width: 0;
+	height: 0;
+}
+.scene-tag-size {
+	color: var(--fg-faint);
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+}
+.scene-tag[aria-pressed='false'] .scene-tag-size {
+	text-decoration: none;
+}
+/* The presets stop's bands: stills of the room at each quality preset beside the device's live
+   view. The script places each band and its still; a still lines up with the live canvas. */
+.room-bands {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	pointer-events: none;
+	opacity: var(--room-bands, 0);
+}
+.room-band {
+	position: absolute;
+	overflow: hidden;
+}
+/* The line between two bands, over the band's still. */
+.room-band::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	box-shadow: inset 1px 0 0 rgb(255 255 255 / 0.7);
+}
+.room-bands.is-rows .room-band::after {
+	box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7);
+}
+.room-band:first-child::after {
+	content: none;
+}
+.room-still {
+	position: absolute;
+	max-width: none;
+	user-select: none;
+}
+.room-band.is-live .room-still {
+	display: none;
+}
+.room-band-tag {
+	position: absolute;
+	top: calc(var(--nav-h) + 14px);
+	left: 50%;
+	translate: -50% 0;
+	padding: 5px 11px;
+	border-radius: 999px;
+	border: 1px solid var(--ink-3);
+	background: rgb(var(--panel) / 0.9);
+	color: var(--fg);
+	font-family: var(--font-mono);
+	font-size: 0.74rem;
+	white-space: nowrap;
+	visibility: hidden;
+}
+.room-band.is-ready .room-band-tag {
+	visibility: visible;
+}
+.room-band-tag b {
+	color: var(--amber);
+	font-weight: 600;
+}
+.room-band.is-live .room-band-tag {
+	border-color: var(--amber);
+}
+.room-bands.is-rows .room-band-tag {
+	top: 8px;
+	left: 12px;
+	translate: none;
+	font-size: 0.62rem;
+	padding: 3px 9px;
+}
+.room-bands.is-rows .room-band:first-child .room-band-tag {
+	top: calc(var(--nav-h) + 8px);
+}
+@media (max-width: 720px) {
+	.scene-tag {
+		font-size: 0.68rem;
+		padding: 4px 8px;
+	}
+	/* On a phone the terminal shows the request and the last three lines being typed, so the card
+	   stays low and the lanterns show above it. */
+	.term {
+		gap: 4px;
+		font-size: 0.6rem;
+		padding: 8px 10px;
+	}
+	.term-code {
+		min-height: 0;
+		max-height: 4.5em;
+		overflow: hidden;
+		white-space: pre-wrap;
+	}
+}
+
+/* At the hero the top bar is mostly glass, so the picture shows through it. Past the hero, and on
+   the docs and demos pages, it eases back to the shared, denser bar. */
+html.route-home .site-nav {
+	transition: background-color 0.45s ease, box-shadow 0.45s ease, backdrop-filter 0.45s ease, -webkit-backdrop-filter 0.45s ease, color 0.6s ease;
+}
+html.route-home.nav-glass .site-nav {
+	background-color: rgb(var(--scrim) / 0.24);
+	-webkit-backdrop-filter: blur(6px) saturate(1.15);
+	backdrop-filter: blur(6px) saturate(1.15);
+	box-shadow: 0 1px 0 rgb(var(--chip) / 0);
+}
+@media (prefers-reduced-motion: reduce) {
+	html.route-home .site-nav {
+		transition: none;
+	}
+}
+
+/* The skyway stop's strip of threads, at the foot of the scene beside the text. */
+.thread-strip {
+	position: absolute;
+	right: max(16px, 4vw);
+	bottom: max(64px, 8vh);
+	z-index: 2;
+	width: min(560px, 46vw);
+	padding: 10px 14px 12px;
+	border-radius: 14px;
+	border: 1px solid var(--ink-3);
+	background: rgb(var(--panel) / 0.86);
+	color: var(--fg);
+	font-family: var(--font-mono);
+	pointer-events: none;
+	opacity: var(--threads, 0);
+}
+.thread-note {
+	margin: 0 0 6px;
+	font-size: 0.66rem;
+	color: var(--fg-faint);
+}
+.thread-grid {
+	display: grid;
+	grid-template-columns: auto 1fr auto;
+	grid-template-rows: repeat(var(--rows, 1), 15px);
+	column-gap: 12px;
+	align-items: center;
+}
+.thread-label {
+	grid-column: 1;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 0.68rem;
+	white-space: nowrap;
+	color: var(--fg-dim);
+}
+.thread-label::before {
+	content: '';
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--dot);
+}
+.thread-grid canvas {
+	grid-column: 2;
+	grid-row: 1 / span var(--rows, 1);
+	width: 100%;
+	height: 100%;
+}
+.thread-page-value {
+	grid-column: 2 / span 2;
+	font-size: 0.66rem;
+	color: var(--fg-dim);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.thread-value {
+	grid-column: 3;
+	font-size: 0.66rem;
+	text-align: right;
+	min-width: 4.5em;
+	color: var(--fg-dim);
+	font-variant-numeric: tabular-nums;
+}
+@media (max-width: 720px) {
+	.thread-strip {
+		top: calc(var(--nav-h) + 10px);
+		bottom: auto;
+		left: 12px;
+		right: 12px;
+		width: auto;
+		padding: 8px 10px 10px;
+	}
+	.thread-grid {
+		grid-template-rows: repeat(var(--rows, 1), 11px);
+	}
+	.thread-label,
+	.thread-value,
+	.thread-page-value {
+		font-size: 0.58rem;
+	}
+}
+
+/* The split street's labels and line. Its side scrim gives way to a bottom one, so both halves of
+   the street get the same light. */
+.stage::after {
+	opacity: calc(1 - var(--scrimswap, 0));
+}
+.stage::before {
+	content: '';
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	pointer-events: none;
+	opacity: var(--scrimswap, 0);
+	background: linear-gradient(to top, rgb(var(--scrim) / 0.82) 0%, rgb(var(--scrim) / 0.5) 26%, rgb(var(--scrim) / 0) 50%);
+}
+.split-overlay {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	pointer-events: none;
+	opacity: var(--split, 0);
+}
+.split-line {
+	position: absolute;
+	left: 50%;
+	top: 0;
+	bottom: 0;
+	width: 2px;
+	translate: -1px 0;
+	background: rgb(255 255 255 / 0.9);
+	box-shadow: 0 0 0 1px rgb(7 6 13 / 0.25), 0 0 16px rgb(154 140 255 / 0.9);
+}
+.split-tag {
+	position: absolute;
+	top: calc(var(--nav-h) + 18px);
+	padding: 6px 12px;
+	border-radius: 999px;
+	border: 1px solid var(--ink-3);
+	background: rgb(var(--panel) / 0.9);
+	color: var(--fg);
+	font-family: var(--font-mono);
+	font-size: 0.8rem;
+	letter-spacing: 0.04em;
+	white-space: nowrap;
+}
+.split-tag b {
+	color: var(--amber);
+	font-weight: 600;
+}
+.split-three {
+	right: calc(50% + 14px);
+}
+.split-null {
+	left: calc(50% + 14px);
+}
+
+@media (max-width: 720px) {
+	/* Phones: each card is the eyebrow, the heading, one line and at most one button, so the
+	   scene keeps the top two thirds of the screen. */
+	.panel .wide-only {
+		display: none !important;
+	}
+	.panel .short {
+		display: block;
+	}
+	.beat:not(.beat-hero) .panel {
+		gap: 8px;
+	}
+	.beat:not(.beat-hero) .panel p {
+		font-size: 0.95rem;
+		line-height: 1.45;
+	}
+	.more {
+		gap: 4px 14px;
+	}
+	.more-link {
+		font-size: 0.86rem;
+		min-height: 36px;
+	}
+	.beat[data-beat='start'] .snippet {
+		font-size: 0.7rem;
+		padding: 9px 11px;
+	}
+	.beat-hero .lede {
+		font-size: 1rem;
+	}
+	/* The hero text sits low, so the cube shows whole between the bar and the text. */
+	.beat-hero {
+		padding-bottom: 0;
+	}
+	.beat-hero .panel {
+		padding-top: 36px;
+		padding-bottom: 72px; /* the soft band runs on to the bottom of the screen */
+	}
+	.beat-hero h1 {
+		font-size: clamp(2.1rem, 9vw, 2.6rem);
+	}
+	.beat-hero .actions {
+		justify-content: center;
+	}
+	.beat-hero .scroll-cue {
+		display: none;
+	}
+	.beat-hero .eyebrow {
+		letter-spacing: 0.06em;
+	}
+	.split-tag {
+		top: calc(var(--nav-h) + 12px);
+		font-size: 0.72rem;
+		padding: 5px 9px;
+	}
+	.split-three {
+		right: calc(50% + 8px);
+	}
+	.split-null {
+		left: calc(50% + 8px);
+	}
+}
+</style>
+</head>
+
+<body>
+<header class="site-nav">
+	<a class="brand" href="/" data-nav="home" aria-label="null3D home">
+		<svg viewBox="0 0 120 120" aria-hidden="true"><polygon points="60,10 105,36 60,62 15,36" fill="#9a8cff"/><polygon points="15,36 60,62 60,112 15,86" fill="#5b45e0"/><polygon points="105,36 105,86 60,112 60,62" fill="#3a2ba8"/><g stroke="#fff" stroke-opacity=".45" stroke-width="2.5" stroke-linecap="round"><line x1="37.5" y1="23" x2="82.5" y2="49"/><line x1="82.5" y1="23" x2="37.5" y2="49"/><line x1="37.5" y1="49" x2="37.5" y2="99"/><line x1="15" y1="61" x2="60" y2="87"/><line x1="82.5" y1="49" x2="82.5" y2="99"/><line x1="105" y1="61" x2="60" y2="87"/></g></svg>
+		<span>null3D</span>
+	</a>
+	<ul class="nav-main">
+		<li><a href="/docs/" data-nav="docs">Docs</a></li>
+		<li><a href="/#demos" data-nav="demos">Demos</a></li>
+	</ul>
+	<div class="nav-end">
+		<ul class="nav-icons">
+			<li><a href="https://github.com/null3d-engine/null3d" rel="noopener" aria-label="null3D on GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg></a></li>
+			<li><a href="https://x.com/null3d_eng" rel="noopener" aria-label="null3D on X"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.2 2.3h3.3l-7.2 8.2 8.5 11.2h-6.6l-5.2-6.8-6 6.8H1.7l7.7-8.8L1.3 2.3h6.8l4.7 6.2zm-1.2 17.5h1.8L7.1 4.1H5.1z"/></svg></a></li>
+		</ul>
+	</div>
+</header>
+
+<div data-route-view="home">
+<main class="walk" id="main" style="--walk-h: 1240svh">
+	<div class="stage">
+		<img class="poster" alt="" width="1600" height="1000" fetchpriority="high" decoding="async">
+		<script>window.__poster(document.currentScript.previousElementSibling);</script>
+	</div>
+
+	<section class="beat beat-hero" data-beat="hero" id="hero">
+		<div class="panel">
+			<h1>From a cube to a city, in your browser.</h1>
+			<p class="lede wide-only">null3D is a 3D graphics engine for the web, built for games and heavy 3D apps. Its Rust core runs on <a href="/docs/concepts/architecture/">worker threads</a>, it draws with <a href="/docs/concepts/backends/">WebGPU or WebGL2</a>, and it performs well on all of your devices.</p>
+			<p class="lede short">null3D is a 3D graphics engine for games and heavy 3D apps. It runs on <a href="/docs/concepts/architecture/">worker threads</a> and performs well on all of your devices.</p>
+			<div class="actions"><a class="btn btn-primary" href="/docs/getting-started/install/">Get started</a></div>
+		</div>
+	</section>
+
+	<section class="beat" data-beat="city" id="city">
+		<div class="panel">
+			<h2>A whole world in a handful of draw calls.</h2>
+			<p class="wide-only">Thousands of copies of one mesh are a single <a href="/docs/concepts/instances/">instance batch</a>. On WebGPU the GPU <a href="/docs/concepts/culling/">culls</a> them and counts its own draws, so the CPU cost of a frame stays almost flat from a thousand objects to a hundred thousand.</p>
+			<p class="short">Thousands of objects in <a href="/docs/concepts/instances/">a few draw calls</a>, <a href="/docs/concepts/culling/">culled on the GPU</a>.</p>
+		</div>
+	</section>
+
+	<section class="beat" data-beat="skyway" id="skyway">
+		<div class="panel">
+			<h2>Everything moves. Your page never waits.</h2>
+			<p class="wide-only">null3D runs your <a href="/docs/concepts/architecture/">sketch</a> on a worker thread, and a <a href="/docs/concepts/architecture/">render worker</a> draws one frame behind. <a href="/docs/concepts/architecture/">Job workers</a> take the loops that grow with the scene. All of them read the same <a href="/docs/concepts/handles/">shared memory</a>, with nothing to copy, so the page's <a href="/docs/concepts/architecture/">main thread</a> stays free for scrolling, typing and your own interface.</p>
+			<p class="short">Your code, its loops and the drawing run on <a href="/docs/concepts/architecture/">worker threads</a>, so the page stays smooth.</p>
+		</div>
+	</section>
+
+	<section class="beat" data-beat="speed" id="speed">
+		<div class="panel">
+			<div class="speed-head">
+				<h2>Faster than three.js, up to 5.5 times the frame rate.</h2>
+				<p class="wide-only">Measured in the same scenes, on the same devices. The <a href="https://github.com/null3d-engine/null3d#performance" target="_blank" rel="noopener">benchmarks</a> and the <a href="https://github.com/null3d-engine/null3d/blob/main/.dev/decisions/D-06-success-targets.md#s3-s4-and-s1-at-phone-scale-on-each-device" target="_blank" rel="noopener">iPad runs</a> give each test.</p>
+				<p class="short">120 frames a second against three.js's 22, in the same <a href="https://github.com/null3d-engine/null3d#performance" target="_blank" rel="noopener">benchmark</a>.</p>
+				<p class="more"><a class="more-link" href="/#demos"><span>Demos</span>The comparisons</a></p>
+			</div>
+			<div class="bench wide-only">
+				<div class="bench-set">
+					<p>500 animated knights with shadows. Mac, Chrome.</p>
+					<div class="bench-row is-null"><span>null3D</span><i style="--w: 100%"></i><b>120 fps</b></div>
+					<div class="bench-row"><span>three.js</span><i style="--w: 18.3%"></i><b>22 fps</b></div>
+				</div>
+				<div class="bench-set">
+					<p>5,000 objects and 200 moving cars, with shadows, street lights and fog. iPad, Safari.</p>
+					<div class="bench-row is-null"><span>null3D</span><i style="--w: 100%"></i><b>59.9 fps</b></div>
+					<div class="bench-row"><span>three.js</span><i style="--w: 25.9%"></i><b>15.5 fps</b></div>
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<section class="beat" data-beat="street" id="street">
+		<div class="panel">
+			<h2>Rain, neon and other effects.</h2>
+			<p class="wide-only"><a href="/docs/concepts/materials/">Physically based materials</a>, <a href="/docs/concepts/lighting/">clustered lighting</a> for hundreds of lights, area lights, screen-space reflections, decals, light through fog, and particles. Write a material's look once in <a href="/docs/shaders/surface-functions/">WGSL</a>, and it runs on WebGPU and WebGL2 alike.</p>
+			<p class="short">Hundreds of <a href="/docs/concepts/lighting/">lights</a>, reflections and rain, on <a href="/docs/concepts/backends/">WebGPU and WebGL2</a>.</p>
+		</div>
+	</section>
+
+	<section class="beat" data-beat="addons" id="addons">
+		<div class="panel">
+			<h2>Add only what your scene needs.</h2>
+			<p class="wide-only"><a href="/docs/api/particles/">Particles</a>, <a href="/docs/api/terrain/">terrain</a>, <a href="/docs/api/water/">water</a>, <a href="/docs/api/wind/">wind</a> and <a href="/docs/api/grass/">grass</a>, <a href="/docs/api/splats/">Gaussian splats</a>, <a href="/docs/api/sound/">sound in the scene</a>, <a href="/docs/guides/physics/">physics</a>, crisp 3D text, <a href="/docs/api/impostors/">stand-ins for distant objects</a>, <a href="/docs/api/controls/">camera controls</a>, <a href="/docs/api/geometry/">extra shapes</a>, weather, <a href="/docs/guides/screens/">screens</a>, rooms behind windows, <a href="/docs/guides/car-paint/">car paint</a>, traffic lanes and a <a href="/docs/guides/lens-kit/">lens kit</a> come as <a href="/docs/guides/add-ons/">add-ons</a>. Each one loads only when your scene imports it, so a scene pays only for what it uses.</p>
+			<p class="short"><a href="/docs/api/particles/">Particles</a>, <a href="/docs/api/water/">water</a>, <a href="/docs/api/grass/">grass</a>, <a href="/docs/api/splats/">splats</a> and more, loaded only when you use them.</p>
+		</div>
+	</section>
+
+	<section class="beat" data-beat="presets" id="presets">
+		<div class="panel">
+			<div class="speed-head">
+				<h2>One scene, from the lowest tier to Ultra.</h2>
+				<p class="wide-only">Each device starts on a <a href="/docs/concepts/quality-presets/">quality preset</a>: Low, Medium, High or Ultra. A preset sets the render scale, the shadows, the light in the fog, the reflections and the glow, and a lowest tier below Low keeps weak devices smooth. null3D draws with <a href="/docs/concepts/backends/">WebGPU</a> where the browser has it and with WebGL2 where it does not.</p>
+				<p class="short">From the lowest tier to Ultra: a <a href="/docs/concepts/quality-presets/">quality preset</a> for each device, on WebGPU or WebGL2.</p>
+			</div>
+			<ul class="facts wide-only">
+				<li><b>Low, Medium, High, Ultra</b><span>Four presets and a lowest tier. Ultra runs on WebGPU only.</span></li>
+				<li><b>WebGPU and WebGL2</b><span>One scene, two GPU paths, picked for each browser</span></li>
+				<li><b>About 850 KB</b><span>The engine's start download, compressed: 627 KB of WebAssembly with its glue and at most 217 KB of JavaScript</span></li>
+			</ul>
+		</div>
+	</section>
+
+	<section class="beat" data-beat="agents" id="agents">
+		<div class="panel">
+			<h2>Built for you and your coding agent.</h2>
+			<div class="term" aria-label="An example request to a coding agent">
+				<p class="term-head"><span>Example</span>Your coding agent</p>
+				<p class="term-ask">Release 2,000 Chinese lanterns over the river.</p>
+				<pre class="term-code"><code data-agent-code></code></pre>
+			</div>
+			<p class="wide-only">Two <a href="/docs/guides/agents/">agent skills</a> teach coding agents the engine, and an <a href="/docs/guides/debugging/">MCP server</a> lets an agent look inside the running scene. Every <a href="/docs/errors/index/">error message</a> says how to fix the problem.</p>
+			<p class="short"><a href="/docs/guides/agents/">Agent skills</a>, an <a href="/docs/guides/debugging/">MCP server</a>, and <a href="/docs/errors/index/">errors</a> that say how to fix them.</p>
+		</div>
+	</section>
+
+	<section class="beat" data-beat="start" id="start">
+		<div class="panel">
+			<h2>Get started</h2>
+			<p>Install the engine and its <a href="/docs/getting-started/install/">Vite plugin</a>, then write a <a href="/docs/concepts/architecture/">sketch</a>: a module that builds your scene and updates it every frame. null3D is open source, under MIT or Apache-2.0.</p>
+			<pre class="snippet"><code>bun add @null3d/engine
+bun add -d vite @null3d/vite-plugin</code></pre>
+			<pre class="snippet wide-only"><code><span class="c">// sketch.ts</span>
+<span class="k">export default</span> defineSketch(({ scene, geometry, materials }) =&gt; {
+  <span class="k">const</span> camera = scene.createPerspectiveCamera({
+    fov: <span class="s">60</span>, position: [<span class="s">0</span>, <span class="s">1.5</span>, <span class="s">4</span>], target: [<span class="s">0</span>, <span class="s">0</span>, <span class="s">0</span>],
+  });
+  scene.setActiveCamera(camera);
+  scene.createDirectionalLight({ direction: [<span class="s">-1</span>, <span class="s">-2</span>, <span class="s">-1</span>] });
+  <span class="k">const</span> cube = scene.createMesh({
+    mesh: geometry.box({ width: <span class="s">1</span>, height: <span class="s">1</span>, depth: <span class="s">1</span> }),
+    material: materials.standard({ color: <span class="s">'#4a8cff'</span> }),
+    dynamic: <span class="k">true</span>,
+  });
+  <span class="k">let</span> angle = <span class="s">0</span>;
+  <span class="k">return</span> {
+    onUpdate(dt) { cube.setRotationEuler(<span class="s">0</span>, (angle += dt), <span class="s">0</span>); },
+  };
+});</code></pre>
+			<div class="actions"><a class="btn btn-primary" href="/docs/getting-started/first-scene/">Read the docs</a><a class="btn" href="/#demos">View demos</a></div>
+		</div>
+	</section>
+</main>
+
+</div>
+
+<div data-route-view="docs" id="docs"><div class="page">
+	<div class="docs-layout">
+		<nav class="docs-side" aria-label="Documentation"><!--docs:side--></nav>
+		<article class="docs-article"><!--docs:article--></article>
+		<nav class="docs-toc" aria-label="On this page"><!--docs:toc--></nav>
+	</div>
+</div>
+</div>
+<div data-route-view="demos" id="demos"><div class="page">
+	<div class="page-head">
+		<p class="eyebrow">Demos</p>
+		<h1 tabindex="-1" data-route-focus>Demos</h1>
+	</div>
+<!-- demos:start: scripts/sync-engine.ts writes the gallery -->
+<section class="gallery-group" aria-label="Showcase"><div class="gallery-head"><h2>Showcase</h2><span>Whole scenes, with a camera you can take over</span></div><ul class="gallery gallery-big"><li><a class="demo-card" href="/#demos/creek"><span class="thumb"><img src="/assets/demos/creek.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Creek</b><span>A garden on a cliff above a sea of cloud</span></a></li><li><a class="demo-card" href="/#demos/island"><span class="thumb"><img src="/assets/demos/island.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Island</b><span>A Mediterranean town on a hilly island in the open sea</span></a></li><li><a class="demo-card" href="/#demos/skyway"><span class="thumb"><img src="/assets/demos/skyway.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Skyway</b><span>A rainy megacity from a hover car</span></a></li></ul></section>
+<section class="gallery-group" aria-label="Compare with three.js"><div class="gallery-head"><h2>Compare with three.js</h2><span>The same scene in both engines, recorded on a Mac, an iPad and a phone</span></div><ul class="gallery"><li><a class="demo-card" href="/#demos/compare-battle"><span class="thumb"><img src="/assets/demos/compare-battle.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Battle</b><span>Counted in soldiers and mechs</span></a></li><li><a class="demo-card" href="/#demos/compare-factory"><span class="thumb"><img src="/assets/demos/compare-factory.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Factory</b><span>Counted in moving parts</span></a></li><li><a class="demo-card" href="/#demos/compare-night-town"><span class="thumb"><img src="/assets/demos/compare-night-town.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Night effects</b><span>Counted in lights</span></a></li></ul></section>
+<section class="gallery-group" aria-label="Building scenes"><div class="gallery-head"><h2>Building scenes</h2></div><ul class="gallery"><li><a class="demo-card" href="/#demos/generators"><span class="thumb"><img src="/assets/demos/generators.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Geometry generators</b><span>Shape gallery</span></a></li><li><a class="demo-card" href="/#demos/mesh-arrays"><span class="thumb"><img src="/assets/demos/mesh-arrays.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Meshes from arrays</b><span>Crystal island</span></a></li><li><a class="demo-card" href="/#demos/extra-shapes"><span class="thumb"><img src="/assets/demos/extra-shapes.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Extra shapes</b><span>Mirror floor at dusk</span></a></li><li><a class="demo-card" href="/#demos/vertex-updates"><span class="thumb"><img src="/assets/demos/vertex-updates.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Vertex updates</b><span>Pool at golden hour</span></a></li><li><a class="demo-card" href="/#demos/objects"><span class="thumb"><img src="/assets/demos/objects.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Objects and parents</b><span>Turntable stage</span></a></li><li><a class="demo-card" href="/#demos/layers"><span class="thumb"><img src="/assets/demos/layers.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Render layers</b><span>Cottage street</span></a></li><li><a class="demo-card" href="/#demos/vegetation-wind"><span class="thumb"><img src="/assets/demos/vegetation-wind.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Plants in wind</b><span>A grove in a breeze</span></a></li></ul></section>
+<section class="gallery-group" aria-label="Light, materials and effects"><div class="gallery-head"><h2>Light, materials and effects</h2></div><ul class="gallery"><li><a class="demo-card" href="/#demos/showroom"><span class="thumb"><img src="/assets/demos/showroom.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Showroom to street</b><span>Car configurator</span></a></li><li><a class="demo-card" href="/#demos/environment"><span class="thumb"><img src="/assets/demos/environment.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Environment light</b><span>Sphere gallery</span></a></li><li><a class="demo-card" href="/#demos/aurora"><span class="thumb"><img src="/assets/demos/aurora.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Aurora</b><span>A frozen lake at night</span></a></li><li><a class="demo-card" href="/#demos/canvas-screen"><span class="thumb"><img src="/assets/demos/canvas-screen.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Screens drawn on a canvas</b><span>Reactor control room</span></a></li><li><a class="demo-card" href="/#demos/coat-and-sheen"><span class="thumb"><img src="/assets/demos/coat-and-sheen.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Clear coat and sheen</b><span>Rainy showroom</span></a></li><li><a class="demo-card" href="/#demos/iridescence-and-anisotropy"><span class="thumb"><img src="/assets/demos/iridescence-and-anisotropy.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Iridescence and anisotropy</b><span>Jeweller's bench at night</span></a></li><li><a class="demo-card" href="/#demos/property-animation"><span class="thumb"><img src="/assets/demos/property-animation.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Animated values</b><span>Neon plinths</span></a></li><li><a class="demo-card" href="/#demos/translucency"><span class="thumb"><img src="/assets/demos/translucency.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Light through leaves</b><span>Garden at golden hour</span></a></li><li><a class="demo-card" href="/#demos/subsurface"><span class="thumb"><img src="/assets/demos/subsurface.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Light under the surface</b><span>Wax, jade and soap by candlelight</span></a></li><li><a class="demo-card" href="/#demos/reflection-probes"><span class="thumb"><img src="/assets/demos/reflection-probes.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Reflection probes</b><span>Two-room gallery</span></a></li><li><a class="demo-card" href="/#demos/shader-inputs"><span class="thumb"><img src="/assets/demos/shader-inputs.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Custom shader inputs</b><span>Crystal spiral</span></a></li><li><a class="demo-card" href="/#demos/water"><span class="thumb"><img src="/assets/demos/water.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Water</b><span>River into a lake</span></a></li><li><a class="demo-card" href="/#demos/ocean"><span class="thumb"><img src="/assets/demos/ocean.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Ocean</b><span>Open sea</span></a></li><li><a class="demo-card" href="/#demos/weighted-transparency"><span class="thumb"><img src="/assets/demos/weighted-transparency.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Weighted transparency</b><span>Glass pavilion</span></a></li><li><a class="demo-card" href="/#demos/relief"><span class="thumb"><img src="/assets/demos/relief.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Relief maps</b><span>Hillside at sundown</span></a></li><li><a class="demo-card" href="/#demos/multiple-views"><span class="thumb"><img src="/assets/demos/multiple-views.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Multiple views</b><span>Courtyard on two cameras</span></a></li><li><a class="demo-card" href="/#demos/time-of-day"><span class="thumb"><img src="/assets/demos/time-of-day.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Time of day</b><span>Lighthouse point</span></a></li><li><a class="demo-card" href="/#demos/decals"><span class="thumb"><img src="/assets/demos/decals.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Projected decals</b><span>Evening street</span></a></li><li><a class="demo-card" href="/#demos/atmosphere"><span class="thumb"><img src="/assets/demos/atmosphere.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Atmosphere</b><span>Valley of ridges</span></a></li><li><a class="demo-card" href="/#demos/contact-shadows"><span class="thumb"><img src="/assets/demos/contact-shadows.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Contact shadows</b><span>Stone garden</span></a></li><li><a class="demo-card" href="/#demos/hero-shadow"><span class="thumb"><img src="/assets/demos/hero-shadow.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Hero shadow</b><span>Launch yard at sunset</span></a></li><li><a class="demo-card" href="/#demos/camera-lens"><span class="thumb"><img src="/assets/demos/camera-lens.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Depth of field and focal length</b><span>Chess endgame</span></a></li><li><a class="demo-card" href="/#demos/wet-street"><span class="thumb"><img src="/assets/demos/wet-street.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Screen-space reflections</b><span>Wet street at night</span></a></li><li><a class="demo-card" href="/#demos/bounce-light"><span class="thumb"><img src="/assets/demos/bounce-light.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Screen-space bounce light</b><span>Red and green room</span></a></li><li><a class="demo-card" href="/#demos/auto-exposure"><span class="thumb"><img src="/assets/demos/auto-exposure.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Automatic exposure</b><span>Courtyard and hall</span></a></li><li><a class="demo-card" href="/#demos/depth-only"><span class="thumb"><img src="/assets/demos/depth-only.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Depth-only holdout</b><span>Glass over an embedded page</span></a></li><li><a class="demo-card" href="/#demos/tone-mapped"><span class="thumb"><img src="/assets/demos/tone-mapped.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Tone mapping opt-out</b><span>Display color chart</span></a></li><li><a class="demo-card" href="/#demos/light-shafts"><span class="thumb"><img src="/assets/demos/light-shafts.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Light shafts and lit fog</b><span>Pine wood at sunset</span></a></li><li><a class="demo-card" href="/#demos/gltf-model"><span class="thumb"><img src="/assets/demos/gltf-model.jpg" alt="" loading="lazy" width="320" height="180"></span><b>glTF models</b><span>Studio turntable</span></a></li><li><a class="demo-card" href="/#demos/post-effects"><span class="thumb"><img src="/assets/demos/post-effects.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Post effects</b><span>Neon alley</span></a></li><li><a class="demo-card" href="/#demos/sprites-lines"><span class="thumb"><img src="/assets/demos/sprites-lines.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Sprites and lines</b><span>Spark fountain</span></a></li><li><a class="demo-card" href="/#demos/rain"><span class="thumb"><img src="/assets/demos/rain.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Rain from a vertex count</b><span>A night street in the rain</span></a></li><li><a class="demo-card" href="/#demos/particles"><span class="thumb"><img src="/assets/demos/particles.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Particles</b><span>Campfire glade</span></a></li><li><a class="demo-card" href="/#demos/security-camera"><span class="thumb"><img src="/assets/demos/security-camera.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Render to texture</b><span>Security camera</span></a></li><li><a class="demo-card" href="/#demos/area-lights"><span class="thumb"><img src="/assets/demos/area-lights.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Area lights</b><span>Neon street after rain</span></a></li><li><a class="demo-card" href="/#demos/spot-cookies"><span class="thumb"><img src="/assets/demos/spot-cookies.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Spot-light cookies</b><span>Stained glass in a dark hall</span></a></li></ul></section>
+<section class="gallery-group" aria-label="Motion and interaction"><div class="gallery-head"><h2>Motion and interaction</h2></div><ul class="gallery"><li><a class="demo-card" href="/#demos/character"><span class="thumb"><img src="/assets/demos/character.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Animated characters</b><span>Knight in a courtyard</span></a></li><li><a class="demo-card" href="/#demos/look-at"><span class="thumb"><img src="/assets/demos/look-at.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Joint overrides</b><span>Knights watch a wisp</span></a></li><li><a class="demo-card" href="/#demos/input"><span class="thumb"><img src="/assets/demos/input.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Input and actions</b><span>Walking robot</span><span class=tags><span class="tag">Best with a keyboard</span></span></a></li><li><a class="demo-card" href="/#demos/walk-and-fly"><span class="thumb"><img src="/assets/demos/walk-and-fly.jpg" alt="" loading="lazy" width="320" height="180"></span><b>First-person and fly controls</b><span>Temple ruins</span><span class=tags><span class="tag">Best with a keyboard</span></span></a></li><li><a class="demo-card" href="/#demos/morph-flowers"><span class="thumb"><img src="/assets/demos/morph-flowers.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Morph targets</b><span>Tulip bed</span></a></li><li><a class="demo-card" href="/#demos/css3d-labels"><span class="thumb"><img src="/assets/demos/css3d-labels.jpg" alt="" loading="lazy" width="320" height="180"></span><b>3D labels</b><span>Ring of monoliths</span></a></li><li><a class="demo-card" href="/#demos/picking"><span class="thumb"><img src="/assets/demos/picking.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Picking and labels</b><span>Gallery plinth</span></a></li><li><a class="demo-card" href="/#demos/gizmos"><span class="thumb"><img src="/assets/demos/gizmos.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Drag, rotate and scale gizmos</b><span>Gallery plinth</span></a></li><li><a class="demo-card" href="/#demos/sound"><span class="thumb"><img src="/assets/demos/sound.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Positional sound</b><span>Thunderstorm on the moor</span></a></li><li><a class="demo-card" href="/#demos/math"><span class="thumb"><img src="/assets/demos/math.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Vector and quaternion math</b><span>Drone swarm</span></a></li><li><a class="demo-card" href="/#demos/replay"><span class="thumb"><img src="/assets/demos/replay.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Deterministic simulation</b><span>Orb hunt at dusk</span></a></li></ul></section>
+<section class="gallery-group" aria-label="Scale"><div class="gallery-head"><h2>Scale</h2></div><ul class="gallery"><li><a class="demo-card" href="/#demos/terrain"><span class="thumb"><img src="/assets/demos/terrain.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Terrain</b><span>Golden valley</span></a></li><li><a class="demo-card" href="/#demos/splats"><span class="thumb"><img src="/assets/demos/splats.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Gaussian splats</b><span>Bolton Priory</span></a></li><li><a class="demo-card" href="/#demos/galaxy"><span class="thumb"><img src="/assets/demos/galaxy.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Points</b><span>Spiral galaxy</span></a></li><li><a class="demo-card" href="/#demos/instances"><span class="thumb"><img src="/assets/demos/instances.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Instancing</b><span>100,000 columns</span></a></li><li><a class="demo-card" href="/#demos/forest"><span class="thumb"><img src="/assets/demos/forest.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Levels of detail</b><span>Mixed forest</span></a></li><li><a class="demo-card" href="/#demos/impostors"><span class="thumb"><img src="/assets/demos/impostors.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Impostors</b><span>Forest three ways</span></a></li><li><a class="demo-card" href="/#demos/far-from-origin"><span class="thumb"><img src="/assets/demos/far-from-origin.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Far from the origin</b><span>Keys and brass wheel</span></a></li><li><a class="demo-card" href="/#demos/large-world"><span class="thumb"><img src="/assets/demos/large-world.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Large worlds</b><span>Road at golden hour</span></a></li></ul></section>
+<section class="gallery-group" aria-label="Testing and tools"><div class="gallery-head"><h2>Testing and tools</h2></div><ul class="gallery"><li><a class="demo-card" href="/#demos/hold-mode"><span class="thumb"><img src="/assets/demos/hold-mode.jpg" alt="" loading="lazy" width="320" height="180"></span><b>Repeatable frames</b><span>Bouncing balls</span></a></li></ul></section>
+<!-- demos:end -->
+</div>
+</div>
+<footer class="site-foot">
+	<a class="brand" href="/" aria-label="null3D home"><svg viewBox="0 0 120 120" aria-hidden="true"><polygon points="60,10 105,36 60,62 15,36" fill="#9a8cff"/><polygon points="15,36 60,62 60,112 15,86" fill="#5b45e0"/><polygon points="105,36 105,86 60,112 60,62" fill="#3a2ba8"/></svg><span>null3D</span></a>
+	<nav aria-label="Footer">
+		<a href="/docs/">Docs</a>
+		<a href="/#demos">Demos</a>
+		<a href="https://github.com/null3d-engine/null3d" rel="noopener">GitHub</a>
+	</nav>
+	<span>MIT OR Apache-2.0. Pre-alpha: no release yet.</span>
+	<span>Mockup scenes drawn with three.js r180. The real site runs on null3D.</span>
+</footer>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
