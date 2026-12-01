@@ -1332,7 +1332,7 @@ pub(crate) struct FrameGraph {
     /// the [`PlanStamp`] that values found in the plan hold for.
     moves: u32,
     /// The views, as a mask of places, whose target the frame made anew at the size it had,
-    /// after the view drew: a new format or usage leaves the texture empty. Each draws into it in
+    /// after the view was on in a frame: a new format or usage leaves the texture empty. Each draws into it in
     /// this frame, even while it is switched off or waits for its turn. A full-screen pass whose
     /// pipeline for the new format is still building draws again in each frame until it is built.
     refill: u32,
@@ -3216,7 +3216,7 @@ impl FrameGraph {
     }
 
     /// True when the view at `place` draws in this frame only to refill its target, which the
-    /// frame made anew after the view drew (see [`FrameGraph::refill`]).
+    /// frame made anew after the view was on in a frame (see [`FrameGraph::refill`]).
     fn refills(&self, place: usize) -> bool {
         place < MAX_VIEWS && self.refill & (1 << place) != 0
     }
