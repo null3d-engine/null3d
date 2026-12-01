@@ -48,7 +48,7 @@ The engine downloads only the addresses that you give it ([downloads.ts](https:/
 
 A demo that loads a model makes these same calls. The file's address is the demo's choice.
 
-A service worker can keep these files for a later visit. [Hosting](hosting.md#offline-play) shows how.
+A service worker can keep these files for a later visit. [Offline play](../guides/offline-play.md) shows how.
 
 ## The build's one download
 
