@@ -306,12 +306,12 @@ Each page has 60 seconds to draw its held frame, with no option to change it.
 | `size` | The image's width and height in pixels, such as `640x360` | `320x180` |
 | `tiers` | The GPU tiers to draw on: `webgpu`, `compat` and `webgl2` | All three |
 
-Use a page test when your page passes options to `createEngine` that change the image.
+Use a page test when your page passes options to `createEngine` that change the image. A sketch test runs the engine with its default options.
 
 <details>
 <summary>Technical details: how a test draws its page</summary>
 
-A sketch test draws your sketch module on a page that `test` serves itself. The canvas has the test's size, and the engine has its default options. A page test opens your page in a window of the test's size, as `shot` does.
+A sketch test draws your sketch module on a page that `test` serves itself. The canvas has the test's size. A page test opens your page in a window of the test's size, as `shot` does.
 
 </details>
 
@@ -687,7 +687,9 @@ bunx @null3d/cli shaders record --manual --gpu webgl2 --preset low
 
 The command loads up to four pages at once in a headless browser, each with the engine's recording switch, `?permutations=record`. A held page publishes its words once its held frame has drawn. The recorder stops a live page once it has driven it through its states, and then the page publishes its words.
 
-A page that fails gets a second try. A second failure stops the run with the page's errors, so no list leaves out a page's words. The run's words join those that the list holds already. So each level or mode can be recorded in a run of its own into one list. The list holds each word once, in order:
+A page that fails gets a second try. A second failure stops the run with the page's errors, so no list leaves out a page's words. The run's words join those that the list holds already.
+
+So each level or mode can be recorded in a run of its own into one list. The list holds each word once, in order:
 
 ```text
 # The permutation words that this project draws with, one hexadecimal word on each line.
@@ -759,7 +761,9 @@ Run the check before the build ships, with the same list. [When the list lacks a
 
 ## Where the commands draw
 
-`shot`, `test`, `bench`, `check-addon`, `shaders record` and `shaders verify` draw with Chrome for Testing on your computer's GPU. So does `mcp`, unless `--connect` drives your own Chrome. When the `CI` variable is set, they draw with Playwright's Chromium on SwiftShader, a GPU in software. Most CI machines have no GPU. Set `CI=1` to draw the software GPU's images on your own computer:
+`shot`, `test`, `bench`, `check-addon`, `shaders record` and `shaders verify` draw with Chrome for Testing on your computer's GPU. So does `mcp`, unless `--connect` drives your own Chrome. When the `CI` variable is set, they draw with Playwright's Chromium on SwiftShader, a GPU in software.
+
+Most CI machines have no GPU. Set `CI=1` to draw the software GPU's images on your own computer:
 
 ```sh
 CI=1 bunx @null3d/cli shot --out ci-shot.png
