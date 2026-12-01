@@ -1701,7 +1701,7 @@
       "status": "changed",
       "target": "A light probe grid for bounce light (scene.setLightProbeGrid), with ambient occlusion (post.set({ ao }))",
       "notes": "null3D has no bounce light from the screen and no voxel cone tracing. The probe grid gives colored bounce light everywhere, from objects off the screen too, at a fixed cost per pixel. Light from moving objects reaches it only when the sketch bakes it again.",
-      "docs": "api/scene",
+      "docs": "api/environment",
       "detect": "\\b(SSGI|VXGI)Node\\b|\\bssgi\\s*\\("
     },
     {

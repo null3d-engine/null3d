@@ -512,10 +512,10 @@ The browser still makes an object of each fraction that one step of the sky mode
 | Code | Cause |
 | --- | --- |
 | [E1101](../errors/E1101.md) | A call on a background, environment, probe or grid that was destroyed. |
-| [E1108](../errors/E1108.md) | A number out of its range, such as a negative blend or intensity. Development builds throw it. |
+| [E1108](../errors/E1108.md) | A number out of its range, such as a negative blend or intensity, or a box whose `min` is not below its `max`. Development builds throw it. |
 | [E1203](../errors/E1203.md) | A number that is not finite. Development builds throw it. |
 | [E1204](../errors/E1204.md) | A color that `setBackground` or `setFog` cannot read. |
-| [E1213](../errors/E1213.md) | A value that a call does not take, such as a background option on the wrong kind of background, or a probe option that probes do not take. Development builds throw it. |
+| [E1213](../errors/E1213.md) | A value that a call does not take, such as a background option on the wrong kind of background, a value that is not an environment, or a probe option that probes do not take. Development builds throw it. |
 | [E1215](../errors/E1215.md) | WGSL that `setSkyLayer` cannot draw with, such as a module that the null3D Vite plugin did not compile. |
 | [E1222](../errors/E1222.md) | A light-probe texture that is not a 3D texture. |
 | [E1223](../errors/E1223.md) | A sky layer description that the call cannot take. |

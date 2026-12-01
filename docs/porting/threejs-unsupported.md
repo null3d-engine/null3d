@@ -21,7 +21,7 @@ Do not draw a three.js canvas over the null3D canvas to keep one effect. Two GPU
 | `BasicShadowMap` and `VSMShadowMap` | Shadows use percentage-closer filtering | The `shadowFilter` quality setting sets the filter size ([Shadows](../concepts/shadows.md)) |
 | `light.shadow.camera` | The shadow cascades fit the camera's view | Tune `mapSize`, `cascades` and the bias |
 | `side: BackSide` | Materials draw front faces, or both sides with `doubleSided: true` | Flip the geometry's winding |
-| `material.envMap` on one material | One environment lights the whole scene | `scene.setEnvironment`, with `envIntensity` on each material ([Lighting](../concepts/lighting.md)) |
+| `material.envMap` on one material | One environment lights the whole scene | `scene.setEnvironment`, with `envIntensity` on each material ([Sky, fog and environment light](../concepts/environment.md)) |
 | A `CubeTexture` as a material's map | Materials do not sample cube maps | A cube map can be a background with `assets.loadCubemap`. For reflections, load an environment with `assets.loadEnvironment` |
 | `AfterimagePass` | Effects cannot read the previous frame | No port |
 | `TAARenderPass` with a moving camera | A still view blends jittered frames. A moving view takes the opt-in temporal anti-aliasing. | `post.set({ taa: {} })`, with MSAA or FXAA |
