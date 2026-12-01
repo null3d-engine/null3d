@@ -1,0 +1,51 @@
+name: Feature request
+description: Ask for a feature or a change
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Say what you want to build, and the problem that the engine makes hard today. A small page
+        or a code sample shows the gap better than a description alone.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you tried to do, and what stopped you.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+      description: The API, the option or the behaviour that would solve the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you tried instead
+      description: Workarounds that you used, and why they were not enough.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - The engine
+        - An add-on
+        - The command line tool
+        - The build tooling
+        - The docs
+        - Not known
+    validations:
+      required: true
+  - type: checkboxes
+    id: before-posting
+    attributes:
+      label: Before you post
+      options:
+        - label: I searched the docs and the existing issues.
+          required: true

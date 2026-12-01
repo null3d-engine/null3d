@@ -1,0 +1,67 @@
+name: Dependencies
+
+# Checks both package managers' dependencies for published advisories. It runs when a commit
+# changes a dependency and once a week, so a new advisory reaches the repository even when no
+# commit touches one. A pull request that leaves dependencies alone does not wait for it.
+#
+# The npm side runs bun audit over bun.lock. The Cargo side runs cargo audit over Cargo.lock and
+# the RustSec advisory database. It runs only when a dependency changes or on its weekly schedule,
+# so a new advisory does not hold an unrelated pull request.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "package.json"
+      - "bun.lock"
+      - "**/package.json"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "**/Cargo.toml"
+  pull_request:
+    paths:
+      - "package.json"
+      - "bun.lock"
+      - "**/package.json"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "**/Cargo.toml"
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: "1.4.3"
+
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 2
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Audit the npm packages
+        run: bun audit
+
+  cargo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 2
+        with:
+          persist-credentials: false
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: Audit the Rust crates
+        run: cargo audit
