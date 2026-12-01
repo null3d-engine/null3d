@@ -163,7 +163,9 @@ The command keeps a blocker only when:
 
 </details>
 
-The command takes the ground into account. The ground hides a model that stands upright from below. So a mesh that is open at its bottom still gets a blocker. Most buildings are open at the bottom. Such a blocker stops a little above the mesh's lowest point. A model that is turned or tipped gets no help from the ground.
+The command takes the ground into account. The ground hides a model that stands upright from below. So a mesh that is open at its bottom still gets a blocker. Most buildings are open at the bottom.
+
+Such a blocker stops a little above the mesh's lowest point. A model that is turned or tipped gets no help from the ground.
 
 | Mesh | Blocker |
 | --- | --- |
@@ -225,7 +227,9 @@ In 40 sets of photographed materials at 1024 x 1024, each ETC1S color map took a
 
 ### The roughness bake
 
-A normal map adds small bumps to a surface ([roughness.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/roughness.js)). Far away, many bumps fall in one pixel. The GPU then reads a lower mip level of the normal map, which averages the bumps into one flat normal. The surface looks smooth and sharp, and its highlights flicker as the camera moves. A real surface of tiny bumps looks rougher from far away.
+A normal map adds small bumps to a surface ([roughness.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/roughness.js)). Far away, many bumps fall in one pixel. The GPU then reads a lower mip level of the normal map, which averages the bumps into one flat normal. The surface looks smooth and sharp, and its highlights flicker as the camera moves.
+
+A real surface of tiny bumps looks rougher from far away.
 
 So when a material has both a normal map and a metal-rough map, the command makes the metal-rough map's mip levels itself. A baked map is always UASTC, so it downloads larger: BoomBox's 2048 x 2048 metal-rough map takes 1.65 MB, against 269 KB in ETC1S.
 
@@ -264,7 +268,9 @@ The command prints each model's time.
 
 ## Levels of detail
 
-`--lod` adds levels of detail to each mesh of 64 triangles or more ([levels.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/levels.js)). Each level has about half the triangles of the level above, down to about 32 triangles, in up to 15 levels. So a far copy that covers a few pixels draws a few dozen triangles. The levels stop early when a level would keep more than three quarters of the level above. They also stop when a level's error reaches the mesh's size.
+`--lod` adds levels of detail to each mesh of 64 triangles or more ([levels.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/levels.js)). Each level has about half the triangles of the level above, down to about 32 triangles, in up to 15 levels. So a far copy that covers a few pixels draws a few dozen triangles. The levels stop early when a level would keep more than three quarters of the level above.
+
+They also stop when a level's error reaches the mesh's size.
 
 <details>
 <summary>Technical details: how the command plans levels</summary>
@@ -281,7 +287,9 @@ A large mesh also gets pieces: `--lod` sorts each of its levels of 32,768 triang
 
 </details>
 
-A simplified level shares the mesh's vertices, so only its indices add to the file. The engine loads such a level over the base mesh's own vertices too. The level then costs the GPU its indices alone. A card level stores its own positions, because its kept cards grew. Its position stream adds to the file, and the engine keeps a copy of it.
+A simplified level shares the mesh's vertices, so only its indices add to the file. The engine loads such a level over the base mesh's own vertices too. The level then costs the GPU its indices alone. A card level stores its own positions, because its kept cards grew.
+
+Its position stream adds to the file, and the engine keeps a copy of it.
 
 Each node with levels stores the errors in its extras, as `NULL3D_lod_error`. A level is good enough where its error covers less than one pixel. The engine can then pick the level from the real screen height and the render scale. A file whose levels the command wrote keeps them, with or without `--lod`.
 
@@ -349,7 +357,9 @@ The command splits each mesh part into patches and builds the tree above them wi
 
 </details>
 
-The tree holds about twice the mesh's triangles. Every patch's indices name the mesh's own vertices, so the tree adds no vertex. On WebGL2, a mesh of more than 65,535 vertices draws its tree from a copy of its vertices, as [cluster levels](../concepts/lod.md#cluster-levels) describes. The tree goes into the file with `NULL3D_clusters`. Other glTF loaders ignore it and draw the whole mesh.
+The tree holds about twice the mesh's triangles. Every patch's indices name the mesh's own vertices, so the tree adds no vertex. On WebGL2, a mesh of more than 65,535 vertices draws its tree from a copy of its vertices, as [cluster levels](../concepts/lod.md#cluster-levels) describes. The tree goes into the file with `NULL3D_clusters`.
+
+Other glTF loaders ignore it and draw the whole mesh.
 
 The build also gives the mesh the whole levels that `--lod` makes, even without `--lod`. Each level has about half the triangles of the level above, and the levels share the mesh's vertices. A viewer that draws no patches draws these levels.
 

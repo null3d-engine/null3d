@@ -150,7 +150,9 @@ Each cascade's texels are larger than those of the cascade before it, so its sha
 
 So over a band at the far end of each cascade but the last, a surface blends the shadows of both cascades. At the band's start the surface takes its own cascade's shadow, and at the cascade's end the next cascade's. Between them the blend changes linearly with the distance from the camera.
 
-The `shadowCascadeBlend` quality setting gives the band as a share of each cascade's length: 0.1 on every preset. With `distance: 200` and three cascades, the first cascade blends into the second from about 21.6 m to 24 m. 0 hands over at once. Only the band's pixels read a second cascade, so a wider band costs a little more. It changes during play: `quality.set({ shadowCascadeBlend: 0.2 })` widens the band, for a view that sees much ground across a hand-over.
+The `shadowCascadeBlend` quality setting gives the band as a share of each cascade's length: 0.1 on every preset. With `distance: 200` and three cascades, the first cascade blends into the second from about 21.6 m to 24 m. 0 hands over at once. Only the band's pixels read a second cascade, so a wider band costs a little more.
+
+It changes during play: `quality.set({ shadowCascadeBlend: 0.2 })` widens the band, for a view that sees much ground across a hand-over.
 
 Each cascade's box starts at the band of the cascade before it, so it holds the band's surfaces as well as its own slice. The last cascade has no band: its shadows fade out over the last tenth of `distance` instead.
 
@@ -166,7 +168,9 @@ Far cascades that hold only still casters keep their turns. A town whose cars dr
 
 A camera high above a scene can see nothing near enough for the nearest cascade. S4's camera flies 42 m up, and Low's nearest cascade ends 38 m from the camera. So every shadow on screen comes from the far cascade. That is why far cascades follow moving casters on Low too.
 
-The `followMovingCasters` quality setting turns this off. Each far cascade then keeps its turns, even while moving casters touch it, and the frames draw fewer shadow passes. A moving shadow in a far cascade then trails its caster until the cascade's next turn: up to 3 frames at Low's interval of 4. The quality governor then leaves `farCascadeInterval` as you set it, so the trail never grows. The setting changes during play: `quality.set({ followMovingCasters: false })` saves the far cascades' passes for a scene whose moving objects stay far away and small.
+The `followMovingCasters` quality setting turns this off. Each far cascade then keeps its turns, even while moving casters touch it, and the frames draw fewer shadow passes. A moving shadow in a far cascade then trails its caster until the cascade's next turn: up to 3 frames at Low's interval of 4. The quality governor then leaves `farCascadeInterval` as you set it, so the trail never grows.
+
+The setting changes during play: `quality.set({ followMovingCasters: false })` saves the far cascades' passes for a scene whose moving objects stay far away and small.
 
 A static object that a setter moves does not make its cascade draw. Its far shadow follows it within a few frames.
 
@@ -180,7 +184,9 @@ When frames run long, the [frame-budget governor](quality-presets.md#the-frame-b
 
 ## Filtering
 
-The filter softens each shadow's edge over a square of shadow map texels. The `shadowFilter` quality setting gives the texels on each side: 3 on Low, and 5 on Medium, High and Ultra. [`shadows.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/shadows.wgsl) filters the receiver's reads. Each read takes four texels. So a 3 x 3 square takes 4 reads, and a 5 x 5 square takes 9. A larger square gives softer edges and costs more on every pixel that receives shadows.
+The filter softens each shadow's edge over a square of shadow map texels. The `shadowFilter` quality setting gives the texels on each side: 3 on Low, and 5 on Medium, High and Ultra. [`shadows.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/shadows.wgsl) filters the receiver's reads. Each read takes four texels.
+
+So a 3 x 3 square takes 4 reads, and a 5 x 5 square takes 9. A larger square gives softer edges and costs more on every pixel that receives shadows.
 
 `quality.set({ shadowFilter: 3 })` changes it during play. The tiles of spot and point lights use the same filter, over texels of the tile.
 
@@ -265,11 +271,15 @@ flowchart LR
 
 A spot or point light casts shadows when you create it with `castShadows: true` or call `setCastShadows(true)`. Casters and receivers need `castShadows` and `receiveShadows`, as for the directional light.
 
-Spot and point lights share one shadow atlas: a depth texture of equal tiles. The [`shadow_tiles.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/shadow_tiles.rs) module allocates the tiles and redraws them. A spot light takes one tile, a view from the light that holds its cone. A cone wider than 85 degrees from its direction casts shadows over its middle part alone. A point light takes six tiles, one for each face of a cube around it.
+Spot and point lights share one shadow atlas: a depth texture of equal tiles. The [`shadow_tiles.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/shadow_tiles.rs) module allocates the tiles and redraws them. A spot light takes one tile, a view from the light that holds its cone. A cone wider than 85 degrees from its direction casts shadows over its middle part alone.
+
+A point light takes six tiles, one for each face of a cube around it.
 
 A surface reads the tile of the face that its direction from the light points through. Each tile's view keeps 3 texels inside each edge, as far as the 5 x 5 filter reads. So the filter never reads past what the tile drew, and no seam shows where two faces meet.
 
-Point light shadows cost six times as much as a spot light's, so the quality preset's `pointLightShadows` setting turns them on for High and Ultra alone. The `pointLightShadows` option of `createEngine` turns them on or off on any preset. Where they are off, point lights still light surfaces. WebGL2 and compatibility mode stop at Medium, so point lights cast no shadows there. Set `pointLightShadows: true` in `createEngine` to turn them on.
+Point light shadows cost six times as much as a spot light's, so the quality preset's `pointLightShadows` setting turns them on for High and Ultra alone. The `pointLightShadows` option of `createEngine` turns them on or off on any preset. Where they are off, point lights still light surfaces. WebGL2 and compatibility mode stop at Medium, so point lights cast no shadows there.
+
+Set `pointLightShadows: true` in `createEngine` to turn them on.
 
 ```ts
 scene.createSpotLight({
@@ -291,7 +301,9 @@ The quality preset's `shadowTiles` setting caps the tiles, and `shadowTileSize` 
 
 A hero's tile size above `shadowTileSize` sets the size of every layer. It keeps them when a light stops casting, so a light whose shadows turn off and on again does not make the atlas again. It goes when no light casts shadows and no light names a hero.
 
-Each frame, the spot and point lights in the camera's view compete for the tiles. A light's size on screen is its range over its distance from the camera, and the largest lights get tiles first. A point light takes a block of six tiles that starts at a multiple of six. So High's 16 tiles hold two point lights and Ultra's 24 hold four. Ultra holds three while the sun names a hero. A light keeps its tile from frame to frame while it still gets one. The other lights cast no shadows in that frame, and they still light surfaces.
+Each frame, the spot and point lights in the camera's view compete for the tiles. A light's size on screen is its range over its distance from the camera, and the largest lights get tiles first. A point light takes a block of six tiles that starts at a multiple of six. So High's 16 tiles hold two point lights and Ultra's 24 hold four.
+
+Ultra holds three while the sun names a hero. A light keeps its tile from frame to frame while it still gets one. The other lights cast no shadows in that frame, and they still light surfaces.
 
 ### When a tile draws
 
@@ -307,7 +319,9 @@ A caster marks only the tiles whose views it touches. A caster near a point ligh
 
 A tile whose view does not reach into the camera's view waits. No surface on screen reads it, so it draws when the camera turns toward it.
 
-A tile that holds no depth for its light yet draws at once. Other tiles that must draw again share a cap of 12 per frame. More must draw when many casters move near several point lights. Then the lights whose tiles waited longest draw first, then the largest on screen. The others keep their last depth for a frame or two, and their shadows lag for that time. So a burst of movement does not make one long frame.
+A tile that holds no depth for its light yet draws at once. Other tiles that must draw again share a cap of 12 per frame. More must draw when many casters move near several point lights. Then the lights whose tiles waited longest draw first, then the largest on screen.
+
+The others keep their last depth for a frame or two, and their shadows lag for that time. So a burst of movement does not make one long frame.
 
 A scene whose casters and lights stand still draws no tile, where three.js draws each shadowed spot and point light's map in every frame. Make static casters static, and keep moving objects out of the ranges of shadowed spot and point lights when you can.
 
@@ -315,7 +329,9 @@ A scene whose casters and lights stand still draws no tile, where three.js draws
 
 The cascades cannot hold the smallest shadows. Their texels are a few centimeters wide, the filter blurs over 3 or 5 of them, and the biases move each surface toward the light. So a stone in a stream bed, a foot, a wheel or a crate's edge can lose the dark line where it meets the ground. Contact shadows add those short shadows from the camera's depth.
 
-From each surface, a short ray goes toward the light, `contactDistance` meters long. It steps across the depth that the camera's view holds. Where a step lies behind a nearer surface, the ray is blocked, and the surface takes a contact shadow. A step that lies far behind a surface does not count, so a thin pole does not cast a long shadow. The shadow fades over the second half of the ray, so it ends softly. The [`ao.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs) module draws them in the ambient occlusion step, and [`ao.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/ao.wgsl) traces the rays.
+From each surface, a short ray goes toward the light, `contactDistance` meters long. It steps across the depth that the camera's view holds. Where a step lies behind a nearer surface, the ray is blocked, and the surface takes a contact shadow. A step that lies far behind a surface does not count, so a thin pole does not cast a long shadow.
+
+The shadow fades over the second half of the ray, so it ends softly. The [`ao.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/ao.rs) module draws them in the ambient occlusion step, and [`ao.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/ao.wgsl) traces the rays.
 
 ```ts
 const sun = scene.createDirectionalLight({

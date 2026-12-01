@@ -21,7 +21,9 @@ flowchart LR
     env --> shading
 ```
 
-Every light is a scene object with a row in the engine's light table. The [`lights.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/lights.rs) module holds the table. The object holds what every object holds: where the light is, which way it faces, its parent, whether it is visible, and its layers. The light table holds the rest: the light's kind, its colors and its intensity. It also holds a point or spot light's range, decay and cone, and an area light's range and size.
+Every light is a scene object with a row in the engine's light table. The [`lights.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/lights.rs) module holds the table. The object holds what every object holds: where the light is, which way it faces, its parent, whether it is visible, and its layers. The light table holds the rest: the light's kind, its colors and its intensity.
+
+It also holds a point or spot light's range, decay and cone, and an area light's range and size.
 
 Setters change the engine's memory at once. They write their numbers into a block of the engine's memory, and they call the core with whole numbers only. So a setter allocates nothing, a color included.
 
@@ -60,7 +62,9 @@ Three defaults keep shiny surfaces clean. They are always on, and they have no s
 - Highlights flicker less on curved shapes. A highlight narrower than a pixel comes and goes as the camera moves. So where a mesh's normal turns fast between pixels, the highlight widens by the spread of the normals within the pixel. This is Filament's specular anti-aliasing. The widening has a limit, so edges stay glossy, and flat surfaces get none.
 - Reflections never come from inside an object. A normal map can tilt a surface so far that its reflection points below the mesh's own surface. There the environment's reflection fades out, as in Unity and Godot.
 
-A rectangle or tube light's light follows from its size and brightness. The engine integrates it over the light's area with linearly transformed cosines, the method of Heitz, Dupuy, Hill and Neubelt. A larger light of the same intensity therefore gives more light, and a shiny surface shows its shape. The [`area_lights.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/area_lights.wgsl) shader draws it. [Area lights](../api/lights.md#area-lights) gives the details.
+A rectangle or tube light's light follows from its size and brightness. The engine integrates it over the light's area with linearly transformed cosines, the method of Heitz, Dupuy, Hill and Neubelt. A larger light of the same intensity therefore gives more light, and a shiny surface shows its shape. The [`area_lights.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/area_lights.wgsl) shader draws it.
+
+[Area lights](../api/lights.md#area-lights) gives the details.
 
 Point and spot lights fade with distance by their `decay`. A decay of 2, the default, fades light with the square of the distance, as real light fades. Each also ends at its `range`, because the engine finds the lights near each surface by their ranges. So every point and spot light needs a range above 0.
 
@@ -95,7 +99,9 @@ flowchart LR
 
 The [`scene.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/scene.ts) module scales each light by the exposure and gives the units their scales.
 
-Most scenes give small intensities, such as 3 for a bright sun, with an exposure of 1. A scene can also give its lights real values. A real sun gives about 100,000 lux, an 800-lumen bulb lights a room, and a camera's exposure brings that light to the screen. In null3D, `intensityUnit` gives a light its real unit, and `post.set({ ev100 })` sets the camera's exposure value at ISO 100, as in Filament and Bevy. The exposure is 1 / (1.2 × 2^ev100): about 1 / 39,000 at 15, a sunny day.
+Most scenes give small intensities, such as 3 for a bright sun, with an exposure of 1. A scene can also give its lights real values. A real sun gives about 100,000 lux, an 800-lumen bulb lights a room, and a camera's exposure brings that light to the screen. In null3D, `intensityUnit` gives a light its real unit, and `post.set({ ev100 })` sets the camera's exposure value at ISO 100, as in Filament and Bevy.
+
+The exposure is 1 / (1.2 × 2^ev100): about 1 / 39,000 at 15, a sunny day.
 
 The engine multiplies the exposure into each light at its source, as Filament does, not into the finished picture. On the CPU it scales each light, the background color and the fog color. In the shaders it scales emissive light, light maps, unlit colors and background textures.
 
@@ -117,7 +123,9 @@ Colors that you set in the scene's units take the exposure too: a background col
 
 ## Clustered forward shading
 
-A scene can hold hundreds of point, spot and area lights, but a surface only needs the few whose ranges reach it. The engine therefore cuts the camera's view into clusters. The [`light_grid.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/light_grid.rs) module builds the grid, and [`light_clusters.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/light_clusters.wgsl) lists each cluster's lights. The screen splits into 16 tiles across and 9 up, and the depth splits into 24 slices. Slices grow with distance. Near the camera, where each meter covers more of the screen, slices are thin.
+A scene can hold hundreds of point, spot and area lights, but a surface only needs the few whose ranges reach it. The engine therefore cuts the camera's view into clusters. The [`light_grid.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/light_grid.rs) module builds the grid, and [`light_clusters.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/light_clusters.wgsl) lists each cluster's lights. The screen splits into 16 tiles across and 9 up, and the depth splits into 24 slices.
+
+Slices grow with distance. Near the camera, where each meter covers more of the screen, slices are thin.
 
 WebGL2 keeps that slicing at every preset.
 
@@ -136,7 +144,9 @@ flowchart LR
     textures --> pixel
 ```
 
-On WebGPU a compute pass lists each cluster's lights, and on WebGL2 the job workers list them. Both paths use the same tests in the same order. At Low the two paths list the same lights. A fitted slice at Medium and above lists fewer lights, because it covers a shorter depth. A light that a pixel does not reach adds nothing, so the pictures match.
+On WebGPU a compute pass lists each cluster's lights, and on WebGL2 the job workers list them. Both paths use the same tests in the same order. At Low the two paths list the same lights. A fitted slice at Medium and above lists fewer lights, because it covers a shorter depth.
+
+A light that a pixel does not reach adds nothing, so the pictures match.
 
 <details>
 <summary>Technical details: how the slices fit the view on each path</summary>
@@ -201,7 +211,9 @@ Exposure is one value for the whole scene. An exposure high enough for a bright 
 
 ## Fog
 
-Fog fades objects toward one color with their distance from the camera, as air does over a landscape. A sketch sets it with `scene.setFog`, and [Scene](../api/scene.md#fog) lists the options. The [`fog.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/fog.ts) module holds the settings, and [`fog.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/fog.wgsl) mixes the fog into each pixel. The distance is the straight line from the camera to each point. A point therefore keeps its fog as the camera turns, and fog at the screen's edges does not shift.
+Fog fades objects toward one color with their distance from the camera, as air does over a landscape. A sketch sets it with `scene.setFog`, and [Scene](../api/scene.md#fog) lists the options. The [`fog.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/fog.ts) module holds the settings, and [`fog.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/fog.wgsl) mixes the fog into each pixel. The distance is the straight line from the camera to each point.
+
+A point therefore keeps its fog as the camera turns, and fog at the screen's edges does not shift.
 
 A curve sets how the fog thickens. The default, exponential fog, follows light through an even haze: each unit of distance hides the same share of what is left. Exponential squared fog thickens with the square of the distance. Linear fog is clear up to `near` and hides objects from `far`, with a smooth change between them.
 
@@ -215,7 +227,9 @@ The sky and the background can take the same fog as a surface at the camera's fa
 
 ### Volumetric fog
 
-With the fog's `volumetric` option, the lights light the fog itself, through their shadows. A low sun shines through the gaps between trees in rays, and the trees' shadows cut dark lanes through the haze. A street lamp or a car's headlight casts a glowing cone, with the shadows of what stands in it. The [`fog_volume.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/fog_volume.rs) module holds the grid, and [`fog_volume.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/fog_volume.wgsl) marches it. [Scene](../api/scene.md#volumetric-fog) lists the options.
+With the fog's `volumetric` option, the lights light the fog itself, through their shadows. A low sun shines through the gaps between trees in rays, and the trees' shadows cut dark lanes through the haze. A street lamp or a car's headlight casts a glowing cone, with the shadows of what stands in it. The [`fog_volume.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/fog_volume.rs) module holds the grid, and [`fog_volume.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/fog_volume.wgsl) marches it.
+
+[Scene](../api/scene.md#volumetric-fog) lists the options.
 
 ![Sun rays through a pine wood in haze, with the trunks' shadows in the fog.](../images/concepts/lighting/light-shafts.webp)
 
@@ -413,7 +427,9 @@ Each probe's map takes 0.7 MB of GPU memory at 256 x 256, the size from Medium u
 
 ## Light probe grid
 
-An environment map lights every surface the same way. A light probe grid varies the light by place. Its probes hold the light that arrives at each point, so light bounced from a red wall or blocked by a corner reaches the surfaces near it. `scene.setLightProbeGrid` sets one. The [`light-probes.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts) module makes the grid and bakes it, [`probe_grid.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/probe_grid.rs) holds its texture, and [`probe_shading.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/probe_shading.rs) picks which meshes read it. [Scene](../api/scene.md#the-light-probe-grid) gives its options, and the calls that make a grid.
+An environment map lights every surface the same way. A light probe grid varies the light by place. Its probes hold the light that arrives at each point, so light bounced from a red wall or blocked by a corner reaches the surfaces near it. `scene.setLightProbeGrid` sets one.
+
+The [`light-probes.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/light-probes.ts) module makes the grid and bakes it, [`probe_grid.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/probe_grid.rs) holds its texture, and [`probe_shading.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/probe_shading.rs) picks which meshes read it. [Scene](../api/scene.md#the-light-probe-grid) gives its options, and the calls that make a grid.
 
 Each probe holds L1 spherical harmonics of the light that arrives there, and two masks. Standard materials read the grid per pixel. The grid's light takes the place of the environment's diffuse light, and the environment keeps its reflections. `environmentWeight` sets the share of the diffuse light that the grid takes over.
 
@@ -510,7 +526,9 @@ export default defineSketch(async ({ scene, assets, time }) => {
 });
 ```
 
-`assets.skyEnvironment()` resolves once the code and the shaders that make the map are ready. The call is in [`assets.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/assets.ts), and [`builtin-environments.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/builtin-environments.ts) holds the sky map's size, levels and stage count. [`sky_maps.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/sky_maps.rs) makes the map's stages. The next frame makes the whole map before it draws. From then on the map shows the sky of the last `setBackground({ sky })` call, or the sky's defaults before the first.
+`assets.skyEnvironment()` resolves once the code and the shaders that make the map are ready. The call is in [`assets.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/assets.ts), and [`builtin-environments.ts`](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/builtin-environments.ts) holds the sky map's size, levels and stage count. [`sky_maps.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/sky_maps.rs) makes the map's stages. The next frame makes the whole map before it draws.
+
+From then on the map shows the sky of the last `setBackground({ sky })` call, or the sky's defaults before the first.
 
 - The map shows the same sun, air and clouds as the background. It leaves out the sun's disc: the directional light gives the sun's own light, and a disc in the map would light every surface twice.
 - The map follows the sky within about 20 frames.

@@ -346,6 +346,14 @@ The engine's impostor cost check times a field of 152 cards at 1,600 by 900 pixe
 
 </details>
 
+## Related pages
+
+- [Levels of detail](../concepts/lod.md): the pieces and levels that a card stands in for.
+- [Geometry](geometry.md): `mergeFarGeometry` and `geometry.fromArrays`.
+- [Instances and batching](../concepts/instances.md): the batch that draws the cards.
+- [The `null3d` command](../cli/null3d.md#assets): the `assets impostor` bake.
+- [The impostors demo](https://github.com/null3d-engine/null3d/tree/main/examples/impostors): a forest of cards.
+
 ## API reference
 
 [The API reference](reference/impostors.md) lists every export of this page with its type and description. The package's doc comments make it.

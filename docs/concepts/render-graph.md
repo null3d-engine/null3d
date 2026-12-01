@@ -151,13 +151,17 @@ const screen = materials.shader({ wgsl: monitor, roughness: 0.15, textures: show
 
 ## Targets and memory
 
-A target is a texture that passes draw into. The [`graph.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/graph.rs) module plans them. A temporary target lives for one frame, and the pass that creates it sets its size. That size is the render size, half or a quarter of it, the canvas size, or a fixed size in pixels. The render size is the canvas size at the render scale, which [dynamic resolution](quality-presets.md#dynamic-resolution) moves.
+A target is a texture that passes draw into. The [`graph.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/graph.rs) module plans them. A temporary target lives for one frame, and the pass that creates it sets its size. That size is the render size, half or a quarter of it, the canvas size, or a fixed size in pixels.
+
+The render size is the canvas size at the render scale, which [dynamic resolution](quality-presets.md#dynamic-resolution) moves.
 
 The engine makes each target of a relative size at the canvas's size, and passes draw into its top-left corner at a lower scale. So a new scale needs no new texture. The engine's scene color and depth are temporary targets.
 
 A kept target holds its contents from one frame to the next, in a texture of its own. The kept targets of [custom passes](../api/render.md) with a `scale`, reflections included, are the exception: each texture takes the render size's share, and a new scale makes it again, so materials read it whole.
 
-Temporary targets share memory when their lifetimes do not overlap. Such targets must also need the same format, size, sample count and usage. For example, a blur can pass an image through three half-size targets in a row. The first one is done before the third one starts, so the two share one texture. The blur then needs two half-size textures instead of three.
+Temporary targets share memory when their lifetimes do not overlap. Such targets must also need the same format, size, sample count and usage. For example, a blur can pass an image through three half-size targets in a row. The first one is done before the third one starts, so the two share one texture.
+
+The blur then needs two half-size textures instead of three.
 
 The graph gives each texture only the usage it needs.
 
@@ -194,7 +198,9 @@ The frame makes the copy while a material that reads it draws, or while a partic
 
 ## Motion vectors
 
-Motion vectors record how far each pixel's surface moved on the screen since the last frame. Temporal anti-aliasing uses them when a sketch turns it on with `post.set({ taa })`. The engine draws no motion blur, and no custom effect reads the motion vectors. The motion debug view, `debug.view('motion')`, reads them. The [`motion.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/motion.rs) module records the pass, and [`motion.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/motion.wgsl) draws it.
+Motion vectors record how far each pixel's surface moved on the screen since the last frame. Temporal anti-aliasing uses them when a sketch turns it on with `post.set({ taa })`. The engine draws no motion blur, and no custom effect reads the motion vectors. The motion debug view, `debug.view('motion')`, reads them.
+
+The [`motion.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/motion.rs) module records the pass, and [`motion.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/motion.wgsl) draws it.
 
 The motion pass runs after the transparent pass. It draws only the opaque objects that moved into a target of two 16-bit floats per pixel, with the scene's depth as its depth test.
 
@@ -234,7 +240,9 @@ Once a sketch's pass has drawn, switching it off only skips its recording: the p
 
 ## Passes that nothing uses
 
-Some passes are optional: a sketch's scene passes and the passes that serve them. An optional pass runs only while a running pass uses what it writes. The graph culls the others when it compiles, and the passes that only fed them, and their kept textures take no memory. A culled pass counts as switched off. A scene pass whose texture no material shows costs nothing. [`graph/compile.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/graph/compile.rs) holds the cull.
+Some passes are optional: a sketch's scene passes and the passes that serve them. An optional pass runs only while a running pass uses what it writes. The graph culls the others when it compiles, and the passes that only fed them, and their kept textures take no memory. A culled pass counts as switched off.
+
+A scene pass whose texture no material shows costs nothing. [`graph/compile.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/graph/compile.rs) holds the cull.
 
 After a batch of changes, the graph compiles once, before the next frame draws. While nothing changes, it keeps its plan. Compiling reuses the graph's memory, so switching passes allocates no memory in the frame loop.
 

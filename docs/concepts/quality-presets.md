@@ -113,7 +113,9 @@ A page that would rather hide a change of preset behind its loading screen asks 
 const engine = await createEngine({ canvas, sketch, presetCheck: 'before-play' });
 ```
 
-The engine then draws the first frame and measures the scene that the setup built, before the sketch's `onUpdate` runs. `createEngine` resolves after the check. The sketch's `quality.onChange` handlers hear of the new preset at the start of the first frame of play. The `?preset-check=before-play` or `?preset-check=during-play` switch sets the timing from the page's address, and wins over the option. The check is in [check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts) and [preset-check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/preset-check.ts).
+The engine then draws the first frame and measures the scene that the setup built, before the sketch's `onUpdate` runs. `createEngine` resolves after the check. The sketch's `quality.onChange` handlers hear of the new preset at the start of the first frame of play. The `?preset-check=before-play` or `?preset-check=during-play` switch sets the timing from the page's address, and wins over the option.
+
+The check is in [check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts) and [preset-check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/preset-check.ts).
 
 The [rules of the preset check](quality-preset-tables.md#rules-of-the-preset-check) give its target frame rate, the share of the target that passes, and its times.
 
@@ -160,7 +162,9 @@ A stored result applies only while the start matches the one that the check meas
 
 Browsers and drivers update every few weeks, and Safari clears a site's script storage after seven days without a visit, so a week matches both.
 
-Otherwise the engine measures again and stores the new result. It stores no result that it measured against a target below 60 frames per second, or below the lower target that the page set. A display that saves power with a lower refresh rate gives such a target. The settings fixed at the start keep the values of the preset that the check started from, as they do after the check's own steps. When the browser refuses the storage, each start measures. The `?check=fresh` switch makes the engine measure again too.
+Otherwise the engine measures again and stores the new result. It stores no result that it measured against a target below 60 frames per second, or below the lower target that the page set. A display that saves power with a lower refresh rate gives such a target. The settings fixed at the start keep the values of the preset that the check started from, as they do after the check's own steps.
+
+When the browser refuses the storage, each start measures. The `?check=fresh` switch makes the engine measure again too.
 
 The engine also stores the check's rounds each time the check lowers the preset. The check can take many seconds on a slow tablet, and a viewer who leaves the page during it loses no round. The next start begins at the preset that the check had lowered to, and its own check goes on from there. The field `engine.mode.presetCheck` then reports the earlier start's rounds with its own, from the earlier start's first preset.
 
@@ -311,7 +315,9 @@ With GPU occlusion culling, each camera skips the opaque objects that others hid
 
 High and Ultra turn it on for desktops. Phones and tablets keep it off on every preset, because several mobile GPU drivers fail at GPU culling ([Culling](culling.md#when-it-is-on)). A check during play turns its passes off while they hide too little or make the GPU's frame longer, so a scene where they do not pay loses almost nothing.
 
-The `gpuOcclusion` option of `createEngine` replaces the preset's choice, and `?occlusion=on` or `?occlusion=off` wins over the option, to compare the scene's GPU time. It is fixed while the engine runs. It runs only on WebGPU, so `quality.settings.gpuOcclusion` is false on WebGL2. It does not run on the direct-draw path, even where the setting reads true ([When it is on](culling.md#when-it-is-on)). It runs beside the depth prepass, which ambient occlusion and screen-space bounce light turn on.
+The `gpuOcclusion` option of `createEngine` replaces the preset's choice, and `?occlusion=on` or `?occlusion=off` wins over the option, to compare the scene's GPU time. It is fixed while the engine runs. It runs only on WebGPU, so `quality.settings.gpuOcclusion` is false on WebGL2. It does not run on the direct-draw path, even where the setting reads true ([When it is on](culling.md#when-it-is-on)).
+
+It runs beside the depth prepass, which ambient occlusion and screen-space bounce light turn on.
 
 ## Dynamic resolution
 
@@ -397,7 +403,9 @@ flowchart LR
     room["5 s with time to spare"] --> back["One step back up,<br/>in the reverse order"]
 ```
 
-Dynamic resolution is the first part of the frame-budget governor ([governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts)). A sketch can register budgets for its own systems with `quality.setBudget`. Then a step of their scale comes before each step of the render scale, and their remaining steps come once the render scale is at `minRenderScale`. [Quality API](../api/quality.md#budgets-for-the-sketchs-own-systems) gives the rule. The scale can stop at `minRenderScale` while frames still take too long. The governor then lowers the detail, the live shadow settings and the effects' settings, one step at a time:
+Dynamic resolution is the first part of the frame-budget governor ([governor.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/governor.ts)). A sketch can register budgets for its own systems with `quality.setBudget`. Then a step of their scale comes before each step of the render scale, and their remaining steps come once the render scale is at `minRenderScale`. [Quality API](../api/quality.md#budgets-for-the-sketchs-own-systems) gives the rule.
+
+The scale can stop at `minRenderScale` while frames still take too long. The governor then lowers the detail, the live shadow settings and the effects' settings, one step at a time:
 
 1. The `lodThreshold` of the [levels of detail](lod.md) doubles, twice at most. The shadow maps' threshold doubles with it. Coarser levels then draw nearer the camera, and small objects hide nearer it. A level's error stays under the threshold, so two pixels look much as one does, while far objects lose most of their vertices. This step happens only while a mesh has levels. `quality.set({ governorLevels: false })` skips it and keeps every model's level where its distance puts it.
 2. The far shadow cascades draw half as often, for example every 4th frame instead of every 2nd, and at most every 8th frame. This step needs a directional light with two cascades or more, and the `followMovingCasters` setting on ([Update rates](shadows.md#update-rates)).
@@ -437,7 +445,9 @@ On a Galaxy Tab S8, the four cuts took a scene from 4.5 to 5.3 frames a second t
 
 </details>
 
-The tier changes live settings that a sketch can read. These are `minRenderScale`, `castShadows`, `bloom` and `reflectionScale`, and `depthPrepass` where the GPU path draws it. The four presets keep their values, so no other look changes. `quality.governor.lowest` reports whether the tier applies. A `minRenderScale` that the sketch sets itself wins over the tier's floor and cap. The scale stays at or above it in the tier and after it, and the tier keeps its other cuts.
+The tier changes live settings that a sketch can read. These are `minRenderScale`, `castShadows`, `bloom` and `reflectionScale`, and `depthPrepass` where the GPU path draws it. The four presets keep their values, so no other look changes. `quality.governor.lowest` reports whether the tier applies.
+
+A `minRenderScale` that the sketch sets itself wins over the tier's floor and cap. The scale stays at or above it in the tier and after it, and the tier keeps its other cuts.
 
 <details>
 <summary>Technical details: how the tier enters and leaves</summary>

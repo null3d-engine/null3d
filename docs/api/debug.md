@@ -491,7 +491,9 @@ function showFigures(fps: number, cpuMs: number, info: { calls: number; triangle
 
 Each figure that varies from frame to frame comes as `Percentiles`: the median, the 95th and 99th percentiles, the mean and the number of frames.
 
-Each thread writes a few numbers per frame into a buffer that the page reads, so a measurement costs the frame almost nothing. GPU timing runs only while the page measures or the stats overlay samples, and only on one frame in eleven. The engine tracks every frame that the GPU finishes, all the time, because it holds new frames back while two are unfinished. The [FrameSummary reference](reference/debug.md#framesummary) lists the frame's figures, and the [FrameMetrics reference](reference/debug.md#framemetrics) lists the measurement's own. [Performance guide](../guides/performance.md#measure-fairly) explains how to measure fairly.
+Each thread writes a few numbers per frame into a buffer that the page reads, so a measurement costs the frame almost nothing. GPU timing runs only while the page measures or the stats overlay samples, and only on one frame in eleven. The engine tracks every frame that the GPU finishes, all the time, because it holds new frames back while two are unfinished. The [FrameSummary reference](reference/debug.md#framesummary) lists the frame's figures, and the [FrameMetrics reference](reference/debug.md#framemetrics) lists the measurement's own.
+
+[Performance guide](../guides/performance.md#measure-fairly) explains how to measure fairly.
 
 ### Example: measure a running scene
 
