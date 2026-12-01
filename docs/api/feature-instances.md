@@ -199,6 +199,7 @@ On WebGL2, each row's matrix is split into a position, a rotation and a scale th
 
 ## Related pages
 
+- [Building an add-on](../guides/add-ons.md): the package rules and the check.
 - [Feature descriptions](features.md): the description that places the draw.
 - [Add-on draws](feature-draws.md): a draw over its own vertices, rather than a capacity of instances.
 - [Compute passes](render.md#compute-passes): the pass that writes the count and the rows.

@@ -39,70 +39,62 @@ The `-compat` package holds Rapier's WebAssembly inside its JavaScript, so it ne
 
 This sketch drops 300 crates onto a floor with Rapier. Each crate is a Rapier body and a row of one instance batch.
 
+The scene builds one body for each row of a dynamic batch:
+
 ```ts
-// sketch.ts
+// sketch.ts, in the setup
 import RAPIER from '@dimforge/rapier3d-compat';
-import { defineSketch } from '@null3d/engine';
-
 const COUNT = 300;
-
-export default defineSketch(async ({ scene, geometry, materials }) => {
-  await RAPIER.init(); // loads Rapier's WebAssembly in the sketch worker
-  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
-
-  const camera = scene.createPerspectiveCamera({ fov: 50, position: [0, 6, 14], target: [0, 1, 0] });
-  scene.setActiveCamera(camera);
-  scene.createDirectionalLight({ direction: [-1, -2, -1], intensity: 3 });
-  scene.createAmbientLight({ intensity: 0.4 });
-
-  // The floor: a fixed collider and a static mesh.
-  world.createCollider(RAPIER.ColliderDesc.cuboid(6, 0.5, 6).setTranslation(0, -0.5, 0));
-  scene.createMesh({
-    mesh: geometry.box({ width: 12, height: 1, depth: 12 }),
-    material: materials.standard({ color: '#3a4450' }),
-    position: [0, -0.5, 0],
-  });
-
-  // The crates: one rigid body for each row of a dynamic instance batch.
-  const crates = scene.createInstances(geometry.box({ width: 0.5, height: 0.5, depth: 0.5 }), COUNT, {
-    material: materials.standard({ color: '#e8a33d' }),
-    dynamic: true,
-  });
-  const bodies: RAPIER.RigidBody[] = [];
-  for (let i = 0; i < COUNT; i++) {
-    const start = RAPIER.RigidBodyDesc.dynamic()
-      .setTranslation(Math.random() * 4 - 2, 1 + i * 0.1, Math.random() * 4 - 2);
-    const body = world.createRigidBody(start);
-    world.createCollider(RAPIER.ColliderDesc.cuboid(0.25, 0.25, 0.25), body);
-    bodies.push(body);
-  }
-
-  // Two objects made once, so the read allocates nothing in a frame.
-  const readTranslation = { x: 0, y: 0, z: 0 };
-  const readRotation = { x: 0, y: 0, z: 0, w: 1 };
-
-  return {
-    onFixedUpdate(step) {
-      world.timestep = step; // 1/60 second at the default rate
-      world.step();
-    },
-    onUpdate() {
-      const positions = crates.positions; // read the views in each frame
-      const rotations = crates.rotations;
-      for (let i = 0; i < COUNT; i++) {
-        bodies[i].translation(readTranslation);
-        bodies[i].rotation(readRotation);
-        positions[i * 3] = readTranslation.x;
-        positions[i * 3 + 1] = readTranslation.y;
-        positions[i * 3 + 2] = readTranslation.z;
-        rotations[i * 4] = readRotation.x;
-        rotations[i * 4 + 1] = readRotation.y;
-        rotations[i * 4 + 2] = readRotation.z;
-        rotations[i * 4 + 3] = readRotation.w;
-      }
-    },
-  };
+await RAPIER.init(); // loads Rapier's WebAssembly in the sketch worker
+const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+// The floor: a fixed collider and a static mesh.
+world.createCollider(RAPIER.ColliderDesc.cuboid(6, 0.5, 6).setTranslation(0, -0.5, 0));
+scene.createMesh({
+  mesh: geometry.box({ width: 12, height: 1, depth: 12 }),
+  material: materials.standard({ color: '#3a4450' }),
+  position: [0, -0.5, 0],
 });
+// The crates: one rigid body for each row of a dynamic instance batch.
+const crates = scene.createInstances(geometry.box({ width: 0.5, height: 0.5, depth: 0.5 }), COUNT, {
+  material: materials.standard({ color: '#e8a33d' }),
+  dynamic: true,
+});
+const bodies: RAPIER.RigidBody[] = [];
+for (let i = 0; i < COUNT; i++) {
+  const start = RAPIER.RigidBodyDesc.dynamic().setTranslation(Math.random() * 4 - 2, 1 + i * 0.1, Math.random() * 4 - 2);
+  const body = world.createRigidBody(start);
+  world.createCollider(RAPIER.ColliderDesc.cuboid(0.25, 0.25, 0.25), body);
+  bodies.push(body);
+}
+```
+
+Each fixed step steps the world, and each frame copies the rows:
+
+```ts
+// sketch.ts, in the setup's return
+// Two objects made once, so the read allocates nothing in a frame.
+const readTranslation = { x: 0, y: 0, z: 0 };
+const readRotation = { x: 0, y: 0, z: 0, w: 1 };
+return {
+  onFixedUpdate(step) {
+    world.timestep = step; // 1/60 second at the default rate
+    world.step();
+  },
+  onUpdate() {
+    const positions = crates.positions, rotations = crates.rotations; // views of engine memory
+    for (let i = 0; i < COUNT; i++) {
+      bodies[i].translation(readTranslation);
+      bodies[i].rotation(readRotation);
+      positions[i * 3] = readTranslation.x;
+      positions[i * 3 + 1] = readTranslation.y;
+      positions[i * 3 + 2] = readTranslation.z;
+      rotations[i * 4] = readRotation.x;
+      rotations[i * 4 + 1] = readRotation.y;
+      rotations[i * 4 + 2] = readRotation.z;
+      rotations[i * 4 + 3] = readRotation.w;
+    }
+  },
+};
 ```
 
 - `RAPIER.init()` loads Rapier's WebAssembly. The setup waits for it, and the engine draws no frame until the setup's promise resolves.
@@ -112,7 +104,7 @@ export default defineSketch(async ({ scene, geometry, materials }) => {
 
 ## Step the world at a fixed rate
 
-A physics world stays stable when every step has the same length. A frame's step changes with the screen and with slow frames, so the examples step the world in `onFixedUpdate`. The engine calls it 60 times per second of sketch time, before `onUpdate`. The examples copy the transforms in `onUpdate`, once per frame, after the frame's steps.
+A physics world stays stable when every step has the same length. A frame's step changes with the screen and with slow frames, so the examples step the world in `onFixedUpdate`. The engine calls it 60 times per second of sketch time, before `onUpdate` ([clock.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/clock.ts)). The examples copy the transforms in `onUpdate`, once per frame, after the frame's steps.
 
 - At 30 frames per second, each frame runs two steps. At 120 frames per second, every second frame runs one, so the bodies move in every second frame. For smooth motion on a fast screen, raise the rate with `defineSketch(setup, { fixedRate: 120 })`.
 - After a slow frame, a frame runs at most 8 steps and drops the rest. So a world that steps too slowly cannot slow down every frame after it.
@@ -131,38 +123,19 @@ import { defineSketch } from '@null3d/engine';
 
 export default defineSketch(({ scene, geometry, materials }) => {
   const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
-
-  const camera = scene.createPerspectiveCamera({ fov: 50, position: [0, 4, 10], target: [0, 1, 0] });
-  scene.setActiveCamera(camera);
-  scene.createDirectionalLight({ direction: [-1, -2, -1], intensity: 3 });
-  scene.createAmbientLight({ intensity: 0.4 });
-
-  const ground = new CANNON.Body({ mass: 0, shape: new CANNON.Plane() });
-  ground.quaternion.setFromEuler(-Math.PI / 2, 0, 0); // the plane faces up
-  world.addBody(ground);
-  scene.createMesh({
-    mesh: geometry.box({ width: 12, height: 0.1, depth: 12 }),
-    material: materials.standard({ color: '#3a4450' }),
-    position: [0, -0.05, 0],
-  });
-
+  // This excerpt leaves out the ground's cannon-es plane body and its mesh.
   const ball = new CANNON.Body({ mass: 1, shape: new CANNON.Sphere(0.5) });
   ball.position.set(0, 6, 0);
   ball.velocity.set(1.5, 0, 0);
   world.addBody(ball);
-  const ballMesh = scene.createMesh({
-    mesh: geometry.sphere({ radius: 0.5 }),
-    material: materials.standard({ color: '#e8554e' }),
-    dynamic: true,
-  });
-
+  const ballMesh = scene.createMesh({ mesh: geometry.sphere({ radius: 0.5 }),
+    material: materials.standard({ color: '#e8554e' }), dynamic: true });
   return {
     onFixedUpdate(step) {
       world.step(step);
     },
     onUpdate() {
-      const p = ball.position;
-      const q = ball.quaternion;
+      const p = ball.position, q = ball.quaternion;
       ballMesh.setPosition(p.x, p.y, p.z);
       ballMesh.setRotation(q.x, q.y, q.z, q.w);
     },

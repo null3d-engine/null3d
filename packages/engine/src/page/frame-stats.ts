@@ -259,44 +259,7 @@ export interface FrameMetrics extends FrameSummary {
 	/** The engine's WebAssembly memory and the JavaScript heap. */
 	memory: MemoryStats;
 	/** How long the engine took to start and to draw its first frame, in milliseconds. */
-	load: {
-		/** Time createEngine took. */
-		engineStartMs: number;
-		/** Time from the start of createEngine until the probe of the GPU paths finished. */
-		probeMs: number;
-		/** Time from the start of createEngine until the core was downloaded and compiled. */
-		coreMs: number;
-		/** Time from the start of page navigation to the submit of the first drawn frame. */
-		firstFrameMs: number | null;
-		/** Time from the start of page navigation until the GPU finished the first frame. */
-		firstFrameDoneMs: number | null;
-		/**
-		 * Time the first frame's GPU pipelines took to build, from the first build's start until
-		 * none was building, or null before the first frame. Browsers that cannot build WebGL2
-		 * programs in the background report about 0, and the first frame's draw waits instead.
-		 */
-		warmUpMs: number | null;
-		/**
-		 * Time the thread that draws spent on the first frame's draw, or null before the first frame.
-		 * Where a browser cannot build WebGL2 programs in the background, it holds their compiles.
-		 */
-		firstDrawMs: number | null;
-		/** GPU pipelines that the first frame built, or null before the first frame. */
-		firstFramePipelines: number | null;
-		/**
-		 * When the thread that draws reached each step of its start, in milliseconds from the start
-		 * of page navigation. Right after the probe, the page tells that thread which GPU path and
-		 * device to start, so it asks for its device and its shader files while the core downloads.
-		 * A step that the thread has not reached, or does not take, is null.
-		 */
-		drawingStart: DrawingStart;
-		/**
-		 * The quality preset in force when the first frame was drawn: the one the engine starts with.
-		 * It can differ from the preset the page ends on, because the engine's own preset check may
-		 * step down afterwards, and the frame's pipelines are the ones its own preset builds.
-		 */
-		firstFramePreset: string;
-	};
+	load: LoadFigures;
 	/**
 	 * Times the browser took the GPU away since the engine started, and the engine carried on with a
 	 * new device. `simulateGpuLoss` counts too.
@@ -322,6 +285,51 @@ export interface FrameMetrics extends FrameSummary {
 	 * or absent when the page asked for none.
 	 */
 	slow?: SlowFrame[];
+}
+
+/**
+ * The start's times in `engine.measure`'s figures: how long the engine took to download and compile
+ * its core, to start, and to draw its first frame, in milliseconds.
+ *
+ * @category api/debug
+ */
+export interface LoadFigures {
+	/** Time createEngine took. */
+	engineStartMs: number;
+	/** Time from the start of createEngine until the probe of the GPU paths finished. */
+	probeMs: number;
+	/** Time from the start of createEngine until the core was downloaded and compiled. */
+	coreMs: number;
+	/** Time from the start of page navigation to the submit of the first drawn frame. */
+	firstFrameMs: number | null;
+	/** Time from the start of page navigation until the GPU finished the first frame. */
+	firstFrameDoneMs: number | null;
+	/**
+	 * Time the first frame's GPU pipelines took to build, from the first build's start until
+	 * none was building, or null before the first frame. Browsers that cannot build WebGL2
+	 * programs in the background report about 0, and the first frame's draw waits instead.
+	 */
+	warmUpMs: number | null;
+	/**
+	 * Time the thread that draws spent on the first frame's draw, or null before the first frame.
+	 * Where a browser cannot build WebGL2 programs in the background, it holds their compiles.
+	 */
+	firstDrawMs: number | null;
+	/** GPU pipelines that the first frame built, or null before the first frame. */
+	firstFramePipelines: number | null;
+	/**
+	 * When the thread that draws reached each step of its start, in milliseconds from the start
+	 * of page navigation. Right after the probe, the page tells that thread which GPU path and
+	 * device to start, so it asks for its device and its shader files while the core downloads.
+	 * A step that the thread has not reached, or does not take, is null.
+	 */
+	drawingStart: DrawingStart;
+	/**
+	 * The quality preset in force when the first frame was drawn: the one the engine starts with.
+	 * It can differ from the preset the page ends on, because the engine's own preset check may
+	 * step down afterwards, and the frame's pipelines are the ones its own preset builds.
+	 */
+	firstFramePreset: string;
 }
 
 /**

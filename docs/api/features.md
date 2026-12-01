@@ -356,6 +356,7 @@ Each adapter then checks the fields that it reads. It throws E1223 for a descrip
 
 ## Related pages
 
+- [Building an add-on](../guides/add-ons.md): the package rules and the check.
 - [The render graph](../concepts/render-graph.md): how the engine orders passes from their reads and writes.
 - [Render graph API](render.md): the sketch's own scene, reflection and full-screen passes.
 - [Quality API](quality.md): the preset and settings that a feature's `quality` callback receives, and the budgets' scale.

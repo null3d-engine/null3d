@@ -116,6 +116,7 @@ The plugin leaves a file under a package's `dist` folder as it is, so a publishe
 
 ## Related pages
 
+- [Building an add-on](../guides/add-ons.md): the package rules and the check.
 - [Sketch API: defineSketch and the context](sketch.md): the callbacks, and where to queue a task.
 - [Architecture: threads and the frame](../concepts/architecture.md): the job workers and the pipelined frame.
 - [Hosting and cross-origin isolation](../getting-started/hosting.md): the headers that a page needs for shared memory and for the engine's threads.
