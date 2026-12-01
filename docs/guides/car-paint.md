@@ -21,7 +21,9 @@ flowchart LR
     coat --> light
 ```
 
-The paint is an example add-on in the repository, in the `examples/addons/car-paint` folder. It is not an npm package. Copy the folder into your project and import its entry point. The null3D Vite plugin compiles the folder's WGSL file, as it does for your own shaders ([Add the Vite plugin](../getting-started/install.md#add-the-vite-plugin)). A page with no build step cannot use it.
+The paint is an example add-on in the repository, in the [examples/addons/car-paint](https://github.com/null3d-engine/null3d/tree/main/examples/addons/car-paint) folder. It is not an npm package.
+
+Copy the folder into your project and import its entry point, [index.ts](https://github.com/null3d-engine/null3d/blob/main/examples/addons/car-paint/index.ts). The null3D Vite plugin compiles the folder's WGSL file, as it does for your own shaders ([Add the Vite plugin](../getting-started/install.md#add-the-vite-plugin)). A page with no build step cannot use it.
 
 ## Use it
 
@@ -97,9 +99,13 @@ The **weave** is a 2 x 2 twill of rounded tows. A tow's normal slopes across it 
 along it. The highlight therefore runs along the tow, and the two directions of the twill shine
 their own way. The gaps between the tows draw darker and rougher.
 
+The shader is in [paint.wgsl](https://github.com/null3d-engine/null3d/blob/main/examples/addons/car-paint/paint.wgsl).
+
 ## Cost
 
 The flakes add a small cost for each light. The seams and the weave add a small cost for each pixel. A material without flakes, seams or a weave draws the same surface as a plain metallic paint.
+
+The paint draws on both GPU paths. It uses `fwidth`, which both paths have.
 
 The paint draws with the layered builds, which load with the first paint. List `'coat_sheen'` in `createEngine`'s `preload` option to load them up front.
 
