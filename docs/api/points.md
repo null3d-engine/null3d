@@ -20,10 +20,16 @@ Each point is a row in the batch's typed arrays, with its own position and color
 
 A batch is one draw for the GPU, whatever its size. Points are [sprites](sprites.md) of one size, with no rotation and no atlas. So the engine culls them, and sorts blended points back to front, as it does for sprites.
 
+![A spiral galaxy of soft glowing points.](../images/api/points/galaxy.webp)
+
+The galaxy demo: 120,000 soft stars in one batch.
+
+The [points demo](https://github.com/null3d-engine/null3d/tree/main/examples/galaxy) draws a galaxy of 120,000 stars in one batch, and writes their positions in every frame.
+
 ```ts
 import { defineSketch } from '@null3d/engine';
 
-export default defineSketch(async ({ scene, time }) => {
+export default defineSketch(async ({ scene }) => {
   const camera = scene.createPerspectiveCamera({ position: [0, 6, 14], target: [0, 0, 0] });
   scene.setActiveCamera(camera);
 
@@ -41,26 +47,13 @@ export default defineSketch(async ({ scene, time }) => {
     colors.set([1, 0.6 + radius / 20, 0.3 + radius / 10], i * 3);
   }
   await scene.createPoints({ positions, colors, size: 0.05 });
-
-  return {
-    onUpdate() {
-      const turn = time.now * 0.1;
-      camera.setPosition(Math.cos(turn) * 14, 6, Math.sin(turn) * 14);
-      camera.lookAt(0, 0, 0);
-    },
-  };
+  return {};
 });
 ```
 
 ## Create a batch
 
-`scene.createPoints(options)` returns a promise of the batch. The first call downloads the sprite code, which points share with sprites. A page without points or sprites never downloads it. If the sprite code does not download, the promise rejects with [E1406](../errors/E1406.md). Await the call in the setup function, as the example does.
-
-![A spiral galaxy of soft glowing points.](../images/api/points/galaxy.webp)
-
-The galaxy demo: 120,000 soft stars.
-
-The [points demo](https://github.com/null3d-engine/null3d/tree/main/examples/galaxy) draws a galaxy of 120,000 stars in one batch, and writes their positions in every frame.
+`scene.createPoints(options)` returns a promise of the batch. The first call downloads the sprite code, which points share with sprites. A page without points or sprites never downloads it. If the sprite code does not download, the promise rejects with [E1406](../errors/E1406.md). Await the call in the setup function, as the example does. The batch is in [sprites.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/sprites.ts), and its rows and culling in [sprites.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/sprites.rs).
 
 `scene.createPoints` takes these options:
 
@@ -131,7 +124,7 @@ The `pointThreshold` option changes the test: a ray then hits a point within tha
 
 ## Speed
 
-A batch costs about the same per point as an instance batch costs per row. The engine packs each point into the data that it keeps for an instance row. So points share the culling, sorting and drawing of instance batches. One batch of 100,000 points draws in one draw on WebGPU and WebGL2.
+A batch costs about the same per point as an instance batch costs per row. The engine packs each point into the data that it keeps for an instance row. So points share the culling, sorting and drawing of instance batches, in [sprites.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/sprites.rs). One batch of 100,000 points draws in one draw on WebGPU and WebGL2.
 
 Every point counts toward the device's limit of objects and instance rows, as an instance row does ([Instances and batching](../concepts/instances.md#limits)). Each point takes about 215 bytes of engine memory, so a cloud of a million points takes about 215 MB. Point batches count toward the limit of 512 instance batches.
 

@@ -15,7 +15,7 @@ flowchart LR
     object --> list["The frame's draw list<br/>one draw, no buffers"]
 ```
 
-A draw from a vertex count has a material and two numbers instead of a mesh. The numbers say how many vertices make one shape, and how many copies of the shape to draw. The shader makes every vertex itself, from the vertex index and the instance index. So the draw needs no vertex buffer, no index buffer and no per-instance data. A frame uploads nothing for it, whatever the number of copies.
+A draw from a vertex count has a material and two numbers instead of a mesh. The numbers say how many vertices make one shape, and how many copies of the shape to draw. The shader makes every vertex itself, from the vertex index and the instance index. So the draw needs no vertex buffer, no index buffer and no per-instance data. A frame uploads nothing for it, whatever the number of copies. A vertex draw draws the same on WebGPU and WebGL2, because the plugin compiles its WGSL for both paths.
 
 Use it for rain, streaks, sparks, card effects and shapes that a formula makes. Every copy has the same vertex count and no data of its own: the shader makes each one from its index. You cannot hit-test the shapes, and the whole draw sorts as one object in the transparent pass.
 
@@ -28,7 +28,24 @@ Fifty thousand rain streaks from one vertex draw.
 ```ts
 import { defineSketch } from '@null3d/engine';
 
-const rain = /* wgsl */ `
+// `rain`, the draw shader, is in the details block below.
+export default defineSketch(({ scene }) => {
+  scene.setActiveCamera(scene.createPerspectiveCamera({ position: [0, 2, 8], target: [0, 2, 0] }));
+  scene.createVertexDraw({
+    shader: rain,
+    vertices: 6,
+    instances: 50_000,
+    bounds: { center: [0, 8, 0], radius: 48 },
+    blending: 'additive',
+    depthWrite: false,
+  });
+});
+```
+
+<details>
+<summary>Technical details: the rain shader</summary>
+
+```wgsl
 #import null3d::builtins::{camera, fill_builtins, frame}
 #import null3d::mesh::finish
 #import null3d::noise::{random}
@@ -67,27 +84,15 @@ fn fs(in: Varyings) -> @location(0) vec4f {
   let light = vec3f(0.42, 0.55, 0.72) * (1.0 - abs(in.edge.x));
   return finish(light, in.clip.xy);
 }
-`;
-
-export default defineSketch(({ scene }) => {
-  const camera = scene.createPerspectiveCamera({ position: [0, 2, 8], target: [0, 2, 0] });
-  scene.setActiveCamera(camera);
-  scene.createVertexDraw({
-    shader: rain,
-    vertices: 6,
-    instances: 50_000,
-    bounds: { center: [0, 8, 0], radius: 48 },
-    blending: 'additive',
-    depthWrite: false,
-  });
-});
 ```
 
-A vertex draw draws on WebGPU and on WebGL2: the plugin compiles its WGSL for both paths.
+The [rain demo's sketch](https://github.com/null3d-engine/null3d/blob/main/examples/rain/sketch.ts) has the whole sketch.
+
+</details>
 
 ## The shader
 
-The draw's WGSL is a full shader of a custom material, as [Custom shaders](../guides/custom-shaders.md#full-shaders) describes. It differs in one way: its `@vertex` entry point takes the vertex and instance indices and no mesh attribute. So `materials.shader` and `scene.createVertexDraw` read it as a draw shader.
+The draw's WGSL is a full shader of a custom material, as [Custom shaders](../guides/custom-shaders.md#full-shaders) describes. It differs in one way: its `@vertex` entry point takes the vertex and instance indices and no mesh attribute. So `materials.shader` and `scene.createVertexDraw` read it as a draw shader. The draw is in [vertex-draws.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/vertex-draws.ts).
 
 ```wgsl
 @vertex
@@ -127,7 +132,7 @@ draw.setBounds([0, 12, 0], 48);
 
 ## Wrapping around the camera
 
-`null3d::wrap` gives two functions that keep a position inside a box:
+`null3d::wrap` gives two functions that keep a position inside a box. They are in [wrap.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/wrap.wgsl):
 
 | Function | Result |
 | --- | --- |
