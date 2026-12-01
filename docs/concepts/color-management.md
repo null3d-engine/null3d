@@ -105,14 +105,14 @@ A material with `toneMapped: false` keeps its color as the display shows it. Use
 
 toneMapped: false on the top row.
 
-The 8-bit path honors it in each material's own shader. The HDR path honors it in its final pass, for surfaces that do not blend. A blended surface still takes the tone curve on the HDR path. If it needs the exact color, use the 8-bit path with `createEngine({ hdr: false })` ([The post-processing chain](post-processing.md) explains what else that path changes).
+The 8-bit path honors it in each material's own shader. The HDR path honors it in its final pass, for surfaces that do not blend. A blended surface still takes the tone curve on the HDR path. If it needs the exact color, use the 8-bit path with `createEngine({ hdr: false })` ([The post-processing chain](post-processing.md) explains what else that path changes). On the HDR path, keep the flag to the objects that need it.
 
 <details>
 <summary>Technical details: how each path keeps the display color</summary>
 
 On the 8-bit path the shader encodes the color without the curve. The HDR path's final pass reads a mask of the marked surfaces and skips the curve there. A blended pixel mixes two surfaces, so the mask cannot say which one owns it.
 
-The [`tone_mask.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/tone_mask.rs) module draws the mask. The mask is a pass that draws each marked object again, with its own pipelines. Keep the flag to the objects that need it.
+The [`tone_mask.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/tone_mask.rs) module draws the mask. The mask is a pass that draws each marked object again, with its own pipelines.
 
 </details>
 
