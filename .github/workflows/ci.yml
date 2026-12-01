@@ -71,6 +71,7 @@ jobs:
   changes:
     # Which files a pull request changes. A pull request whose files are all documentation runs the
     # docs checks and the commit check, and no build, test, browser, picture or device job (D-413).
+    # Documentation here includes the docs tools and the preset tables, which the docs checks read.
     # The skills and the cookbook keep the full run, because their pages hold the sketches that the
     # picture tests draw. The diff is the merge commit against its first parent, which is main at
     # the event. A push or a hand-started run always takes the full run.
@@ -100,7 +101,7 @@ jobs:
           echo "changed files:"
           cat "$RUNNER_TEMP/changed"
           if [ -s "$RUNNER_TEMP/changed" ] &&
-            ! grep -vE '^(docs/|skills/|\.dev/|\.claude/skills/|[^/]+\.md$)' "$RUNNER_TEMP/changed" &&
+            ! grep -vE '^(docs/|skills/|\.dev/|\.claude/skills/|[^/]+\.md$|tools/gen-docs\.ts$|tools/lib/(docs|api-docs|docs-style|first-use-docs|decisions|skills)\.ts$|tools/decisions\.ts$|tools/skills\.ts$|tools/hooks/check-docs-style\.ts$|packages/engine/src/quality/preset-docs\.ts$)' "$RUNNER_TEMP/changed" &&
             ! grep -qE '^(skills/|docs/cookbook/)' "$RUNNER_TEMP/changed"; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
             echo "every changed file is documentation"
@@ -124,8 +125,10 @@ jobs:
       - run: bun run docs:check
       - run: bun run docs:style
       - run: bun run skills:check
-      # The unit tests that read documentation pages, which the docs tools do not cover.
+      # The unit tests that read documentation pages, and the docs tools' own tests, which the
+      # docs checks do not cover.
       - run: bun test tests/lib/physics-guide.test.ts tests/lib/bun-version.test.ts tests/lib/release-workflow.test.ts tools/lib/network-use.test.ts tools/lib/release.test.ts
+      - run: bun test tools/lib/docs.test.ts tools/lib/docs-style.test.ts tools/lib/decisions.test.ts tools/lib/skills.test.ts tools/lib/links.test.ts
       - name: Skill validator
         run: |
           pip install --quiet pyyaml

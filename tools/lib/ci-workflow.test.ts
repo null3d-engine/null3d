@@ -268,6 +268,14 @@ describe("CI's workflow", () => {
 			expect(runs, test).toContain(test);
 		const changes = (jobNamed('changes').steps ?? []).map(({ run }) => run ?? '').join('\n');
 		expect(changes).toContain('^(skills/|docs/cookbook/)');
+		// The docs tools and the preset tables count as documentation.
+		expect(changes).toContain(
+			'tools/lib/(docs|api-docs|docs-style|first-use-docs|decisions|skills)',
+		);
+		expect(changes).toContain('packages/engine/src/quality/preset-docs');
+		// Their own unit tests run on the docs-only path.
+		expect(runs).toContain('tools/lib/docs.test.ts');
+		expect(runs).toContain('tools/lib/docs-style.test.ts');
 	});
 
 	it('runs every shard of each numbered matrix once', () => {
