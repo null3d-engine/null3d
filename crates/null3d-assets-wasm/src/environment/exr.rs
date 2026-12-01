@@ -162,6 +162,27 @@ mod tests {
         assert!(message.contains("texels on each side"), "{message}");
     }
 
+    /// The fuzz harness's DWA seeds hold DWAA and DWAB data, as the asset tool's reader takes,
+    /// and each decodes to the image that its writer made.
+    #[test]
+    fn the_dwa_seeds_decode_as_dwa() {
+        let folder = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/fuzz/environment-source"
+        );
+        for (name, expected) in [
+            ("exr-dwaa-half.exr", Compression::DWAA(Some(45.0))),
+            ("exr-dwab-half.exr", Compression::DWAB(Some(45.0))),
+        ] {
+            let bytes = std::fs::read(format!("{folder}/{name}")).expect("a seed file");
+            let meta = MetaData::read_from_buffered(Cursor::new(bytes.as_slice()), false)
+                .expect("a header");
+            assert_eq!(meta.headers[0].compression, expected, "{name}");
+            let image = read_exr(&bytes).expect("an image");
+            assert_eq!((image.width, image.height), (21, 37), "{name}");
+        }
+    }
+
     /// Writes the fuzz harness's DWA seeds, which the asset tool's reader takes and the engine's
     /// panorama reader refuses. Run it with
     /// `cargo test -p null3d-assets-wasm -- --ignored write_dwa_seeds`.
