@@ -2,7 +2,7 @@
 
 - Device: MacBook Pro (M3 Max), 14 cores, 36 GB
 - OS: macOS 26.2
-- Browser: Chrome 158.0.8127.38
+- Browser: Chrome 158.0.8127.89
 - GPU: Apple M3 Max (ANGLE on Metal; WebGPU adapter: apple)
 - GPU paths: WebGPU, compatibility mode, WebGL2
 - Where: a Mac, the server
