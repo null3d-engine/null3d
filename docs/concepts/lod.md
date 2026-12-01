@@ -227,6 +227,8 @@ A mesh whose levels are set by hand plans no levels. It still plans facing piece
 
 </details>
 
+During play, the engine also checks what each mesh's pieces leave out in the camera's view. A mesh whose pieces leave out too little draws whole, and tries its pieces again now and then. Each switch rebuilds the draw tables.
+
 <details>
 <summary>Technical details: the check that keeps pieces only where they pay</summary>
 

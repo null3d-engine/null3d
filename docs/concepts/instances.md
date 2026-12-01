@@ -86,13 +86,14 @@ To turn rows, write unit quaternions, whose length is 1. The engine uses a quate
 
 ```ts
 const q = quat.create(); // a scratch quaternion, made once
+const up = [0, 1, 0]; // the turn axis, made once
 
 return {
   onUpdate() {
     const rotations = birds.rotations; // birds is the dynamic batch
     for (let i = 0; i < birds.count; i++) {
       const a = time.now * 0.5 + i;
-      quat.setAxisAngle(q, [0, 1, 0], -a); // turn each bird about the vertical axis
+      quat.setAxisAngle(q, up, -a); // turn each bird about the vertical axis
       rotations.set(q, i * 4);
     }
   },

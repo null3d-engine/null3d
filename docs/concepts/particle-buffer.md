@@ -94,8 +94,14 @@ return {
     for (let n = 0; n < count; n++) {
       const angle = Math.random() * Math.PI * 2;
       const speed = 1 + Math.random() * 1.5;
-      const birth = time.now - dt + ((n + 0.5) * dt) / count;
-      record.set([0, 0.1, 0, birth, Math.cos(angle) * speed, 3 + Math.random(), Math.sin(angle) * speed, 1.5]);
+      record[0] = 0;
+      record[1] = 0.1;
+      record[2] = 0;
+      record[3] = time.now - dt + ((n + 0.5) * dt) / count;
+      record[4] = Math.cos(angle) * speed;
+      record[5] = 3 + Math.random();
+      record[6] = Math.sin(angle) * speed;
+      record[7] = 1.5;
       buffer.write(born % capacity, record, born & 0xffff);
       born++;
     }
