@@ -68,7 +68,8 @@
 //                     instead of the production build; with --compare, each checkout's dev server
 //                     serves its own pages
 //   --browser <name>  chrome (the default), the pinned Chrome for Testing of
-//                     tests/lib/chrome-for-testing.ts; brave, which NULL3D_BRAVE or PATH finds; or
+//                     tests/lib/chrome-for-testing.ts; brave, which NULL3D_BRAVE, PATH or the
+//                     usual install folder finds; or
 //                     chromium: Playwright's Chromium without a window, drawing with SwiftShader as
 //                     CI's Linux machines do
 //   --switches <q>    page switches that every page gets, such as shadows=3: S2 with the sun's

@@ -13,6 +13,8 @@
 // serves HTTPS on the port that NULL3D_PORT names, or on 5173:
 //   bun tools/shader-permutations.ts --out examples/shader-permutations.txt
 //     [--pages demos] [--workers 4] [--extra a,b] [--click <selector>] [--scroll] [--live-ms <ms>]
+// Against `bun run dev`, give `--page-root /examples/` and `--base` its HTTPS address, which is
+// `https://localhost:5174` by default or one above `NULL3D_PORT`.
 // `--pages demos` runs every demo of `examples/demos.ts` in hold mode at each quality preset on
 // both GPU paths, and then live, where it advances the scene and presses every button of a
 // showcase scene's controls HUD, so the words those states turn on reach the list. Pages of a
