@@ -127,7 +127,7 @@ The quality setting `momentTransparency` blends the same surfaces in a layer of 
 
 ### Transmission
 
-Surfaces that let light through, which `transmission` makes, draw in the transparent pass too, sorted with the blended ones. Before the camera's transparent pass, the engine copies its opaque objects' colors into a texture with blurred levels, which those surfaces sample behind them ([Transmission](../api/materials.md#transmission)). The [`transmission.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/transmission.rs) module draws them.
+Surfaces that let light through, which `transmission` makes, draw in the transparent pass too, sorted with the blended ones. Before the camera's transparent pass, the engine copies its opaque objects' colors into a texture with blurred levels, which those surfaces sample behind them ([Transmission](../api/material-layers.md#transmission)). The [`transmission.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/transmission.rs) module draws them.
 
 ### What blending costs
 

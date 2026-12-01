@@ -86,7 +86,7 @@ A pass leaves out what only the camera's view draws:
 
 - [ambient occlusion](post.md#ambient-occlusion);
 - [decals](materials.md#how-decals-draw);
-- the copy that [transmission](materials.md#how-it-draws) reads, so glass shows the environment's light;
+- the copy that [transmission](material-layers.md#how-it-draws) reads, so glass shows the environment's light;
 - the [weighted blending](materials.md#weighted-blending) layer, so its surfaces draw farthest first, as `'normal'` ones;
 - the copy of [the scene behind a surface](materials.md#the-scene-behind-a-surface), so a depth read gives 0;
 - an add-on's [instance draws](feature-instances.md#limits);

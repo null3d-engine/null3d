@@ -142,17 +142,17 @@ A mesh with vertex colors turns them on, and a mesh without normals shades flat.
 | --- | --- | --- |
 | `KHR_materials_unlit` | `materials.unlit` instead of `materials.standard` | |
 | `KHR_materials_emissive_strength` | `emissiveIntensity` | |
-| `KHR_materials_specular` | `specularIntensity`, `specularColor` and their maps | [Specular reflection](materials.md#specular-reflection-and-index-of-refraction) |
-| `KHR_materials_ior` | `ior`. An `ior` of 0 becomes 1000, a surface that reflects nearly all light | [Specular reflection](materials.md#specular-reflection-and-index-of-refraction) |
-| `KHR_materials_transmission` | `transmission`, and its map | [Transmission](materials.md#transmission) |
-| `KHR_materials_volume` | `thickness`, `attenuationColor` and `attenuationDistance` | [Transmission](materials.md#transmission) |
-| `KHR_materials_dispersion` | `dispersion`, which separates the light that passes through into colors | [Transmission](materials.md#transmission) |
-| `KHR_materials_diffuse_transmission` | `diffuseTransmission`, `diffuseTransmissionColor` and their maps | [Light through thin surfaces](materials.md#light-through-thin-surfaces) |
-| `KHR_materials_clearcoat` | `clearcoat`, `clearcoatRoughness`, `clearcoatNormalScale` and their maps | [Clear coat and sheen](materials.md#clear-coat-and-sheen) |
-| `KHR_materials_sheen` | `sheenColor`, `sheenRoughness` and their maps | [Clear coat and sheen](materials.md#clear-coat-and-sheen) |
-| `KHR_materials_iridescence` | `iridescence`, `iridescenceIor`, `iridescenceThicknessRange` and their maps | [Iridescence and anisotropy](materials.md#iridescence-and-anisotropy) |
-| `KHR_materials_anisotropy` | `anisotropy`, `anisotropyRotation` and its map | [Iridescence and anisotropy](materials.md#iridescence-and-anisotropy) |
-| `KHR_materials_volume_scatter` (a draft) | `subsurfaceRadius` and `subsurfaceColor`, each channel spreading `attenuationDistance` times its `multiscatterColor` | [Light under the surface](materials.md#light-under-the-surface) |
+| `KHR_materials_specular` | `specularIntensity`, `specularColor` and their maps | [Specular reflection](material-layers.md#specular-reflection-and-index-of-refraction) |
+| `KHR_materials_ior` | `ior`. An `ior` of 0 becomes 1000, a surface that reflects nearly all light | [Specular reflection](material-layers.md#specular-reflection-and-index-of-refraction) |
+| `KHR_materials_transmission` | `transmission`, and its map | [Transmission](material-layers.md#transmission) |
+| `KHR_materials_volume` | `thickness`, `attenuationColor` and `attenuationDistance` | [Transmission](material-layers.md#transmission) |
+| `KHR_materials_dispersion` | `dispersion`, which separates the light that passes through into colors | [Transmission](material-layers.md#transmission) |
+| `KHR_materials_diffuse_transmission` | `diffuseTransmission`, `diffuseTransmissionColor` and their maps | [Light through thin surfaces](material-layers.md#light-through-thin-surfaces) |
+| `KHR_materials_clearcoat` | `clearcoat`, `clearcoatRoughness`, `clearcoatNormalScale` and their maps | [Clear coat and sheen](material-layers.md#clear-coat-and-sheen) |
+| `KHR_materials_sheen` | `sheenColor`, `sheenRoughness` and their maps | [Clear coat and sheen](material-layers.md#clear-coat-and-sheen) |
+| `KHR_materials_iridescence` | `iridescence`, `iridescenceIor`, `iridescenceThicknessRange` and their maps | [Iridescence and anisotropy](material-layers.md#iridescence-and-anisotropy) |
+| `KHR_materials_anisotropy` | `anisotropy`, `anisotropyRotation` and its map | [Iridescence and anisotropy](material-layers.md#iridescence-and-anisotropy) |
+| `KHR_materials_volume_scatter` (a draft) | `subsurfaceRadius` and `subsurfaceColor`, each channel spreading `attenuationDistance` times its `multiscatterColor` | [Light under the surface](material-layers.md#light-under-the-surface) |
 
 A material with many extensions can drop some textures, and development builds name each one that the loader drops. A coat or sheen roughness texture apart from the texture of its pair is never drawn, and neither is `scatterAnisotropy`.
 

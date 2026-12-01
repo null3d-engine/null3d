@@ -48,25 +48,6 @@ The layer, transmission, decal and alpha shaders build from the standard materia
 
 </details>
 
-## Shadow catchers
-
-`materials.shadowCatcher({ color, opacity })` draws a surface that shows only the shadows that fall on it, as [resources.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts) makes it. It shows its `color` where the main directional light's shadow falls, and nothing at all where the light reaches it. The shadows of point and spot lights do not show on it. The mesh must receive shadows with `setReceiveShadows(true)`.
-
-The default color is black and the default opacity is 1. The material blends, so it draws in the transparent pass after the opaque objects, and the scene's fog leaves it alone. It takes no texture maps. Its shadows are the main directional light's, so a scene needs a directional light that casts shadows.
-
-```ts
-const FLAT = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] as const;
-const ground = scene.createMesh({
-  mesh: geometry.plane({ width: 20, height: 20 }),
-  material: materials.shadowCatcher({ opacity: 0.6 }),
-  position: [0, 0.01, 0],
-  rotation: FLAT,
-});
-ground.setReceiveShadows(true);
-```
-
-Put the catcher a little above the surface it lies on, so its shadows show over that surface. [Shadows](../concepts/shadows.md) explains the light's shadow settings.
-
 ## Standard values
 
 ![Fifteen spheres of one color: roughness rises left to right, metalness top to bottom.](../images/api/materials/standard-grid.webp)
@@ -96,413 +77,34 @@ Roughness and metalness.
 | `specularColor` | A [color](#color), or linear components of 0 or more | White | Tints the non-metallic part's specular reflection head on |
 | `envIntensity` | 0 or more | 1 | The factor of the scene environment's light on the surface. It multiplies the intensity that `scene.setEnvironment` gives |
 | `probeReflections` | `true` or `false` | `true` | Whether the surface takes the reflections and diffuse light of the scene's [reflection probes](../concepts/lighting.md#reflection-probes) where it lies in their boxes. `false` leaves it the environment's light alone. It is fixed when the material is created |
-| `transmission` | 0 to 1 | 0 | How much of the light behind the surface passes through it, for glass and clear water. See [Transmission](#transmission) |
+| `transmission` | 0 to 1 | 0 | How much of the light behind the surface passes through it, for glass and clear water. See [Transmission](material-layers.md#transmission) |
 | `thickness` | 0 or more | 0 | The thickness of the volume under a surface that lets light through, in the mesh's own units |
 | `attenuationColor` | A [color](#color) | White | The color that white light takes inside the volume over `attenuationDistance` |
 | `attenuationDistance` | Above 0 | `Infinity` | The distance in world units over which light inside the volume takes `attenuationColor` |
-| `diffuseTransmission` | 0 to 1 | 0 | How much of the surface's diffuse light passes through to its other side, for leaves, petals and ears. See [Light through thin surfaces](#light-through-thin-surfaces) |
+| `diffuseTransmission` | 0 to 1 | 0 | How much of the surface's diffuse light passes through to its other side, for leaves, petals and ears. See [Light through thin surfaces](material-layers.md#light-through-thin-surfaces) |
 | `diffuseTransmissionColor` | A [color](#color) | White | Tints the light that passes through to the other side |
-| `subsurfaceRadius` | 0 or more, in meters | 0 | How far light spreads under the surface, for skin, wax, jade and marble. See [Light under the surface](#light-under-the-surface) |
+| `subsurfaceRadius` | 0 or more, in meters | 0 | How far light spreads under the surface, for skin, wax, jade and marble. See [Light under the surface](material-layers.md#light-under-the-surface) |
 | `subsurfaceColor` | A [color](#color) | White | Each color channel's share of `subsurfaceRadius` |
-| `clearcoat` | 0 to 1 | 0 | How much of a thin, shiny coat covers the surface, as on car paint or varnish. See [Clear coat and sheen](#clear-coat-and-sheen) |
+| `clearcoat` | 0 to 1 | 0 | How much of a thin, shiny coat covers the surface, as on car paint or varnish. See [Clear coat and sheen](material-layers.md#clear-coat-and-sheen) |
 | `clearcoatRoughness` | 0 to 1 | 0 | How rough the coat is |
 | `clearcoatNormalScale` | Two finite numbers | `[1, 1]` | How strongly the coat normal map bends the coat's normals along u and v |
 | `sheenColor` | A [color](#color) | Black | The color of the soft glow of cloth and velvet at grazing angles. Black gives none |
 | `sheenRoughness` | 0 to 1 | 1 | How wide the sheen spreads |
-| `iridescence` | 0 to 1 | 0 | How much a thin film above the surface tints its reflection, as on a soap bubble or a beetle's shell. See [Iridescence and anisotropy](#iridescence-and-anisotropy) |
+| `iridescence` | 0 to 1 | 0 | How much a thin film above the surface tints its reflection, as on a soap bubble or a beetle's shell. See [Iridescence and anisotropy](material-layers.md#iridescence-and-anisotropy) |
 | `iridescenceIor` | 1 or more | 1.3 | The thin film's index of refraction |
 | `iridescenceThicknessRange` | Two thicknesses in nanometers | `[100, 400]` | The film's thinnest and thickest parts, which its map mixes between |
-| `anisotropy` | 0 to 1 | 0 | How far the specular reflection stretches along one direction, as on brushed metal. See [Iridescence and anisotropy](#iridescence-and-anisotropy) |
+| `anisotropy` | 0 to 1 | 0 | How far the specular reflection stretches along one direction, as on brushed metal. See [Iridescence and anisotropy](material-layers.md#iridescence-and-anisotropy) |
 | `anisotropyRotation` | Radians | 0 | The direction along which the reflection stretches |
 | `uvTransform` | An offset, a repeat and a rotation | None | Where every map sits on the texture coordinates |
 | `mapUvTransforms` | A transform for a map, by the map's option name | None | Where one map sits, where it differs from the others |
 
-The next sections explain the specular, transmission, diffuse transmission and layer values. The two diffuse transmission values follow glTF's `KHR_materials_diffuse_transmission`. A metal takes its color from what it reflects. Without an environment, a smooth metal shows little more than its highlights, so give the scene one with [`scene.setEnvironment`](scene.md#the-environment).
+The next page, [Material layers](material-layers.md), explains the specular, transmission, diffuse transmission and layer values. The two diffuse transmission values follow glTF's `KHR_materials_diffuse_transmission`. A metal takes its color from what it reflects. Without an environment, a smooth metal shows little more than its highlights, so give the scene one with [`scene.setEnvironment`](scene.md#the-environment).
 
-## Specular reflection and index of refraction
+## Color
 
-A surface reflects some light like a mirror, blurred by its roughness. This is its specular reflection. A metal's reflection takes its base color. A non-metal's reflection is white, and weak when you look at the surface head on: 4% of the light with the defaults.
+`color`, `emissive` and `specularColor` take an sRGB color. That is a hex string such as `'#4a8cff'` or `'#48f'`, a number such as `0x4a8cff`, or three linear components from 0 to 1. The engine converts the color to linear once, when the call receives it. Any other value, such as the name `'red'`, throws [E1204](../errors/E1204.md).
 
-It grows to all the light at grazing angles.
-
-Three values change the non-metallic part, as glTF's `KHR_materials_ior` and `KHR_materials_specular` extensions do. The standard material's own lighting and shaders draw them, with the formulas in this table.
-
-| Value | Head on | At grazing angles |
-| --- | --- | --- |
-| `ior` | Reflects `((ior - 1) / (ior + 1))^2` of the light: 4% at 1.5, as for glass and plastic, 11% at 2, and none at 1 | No change |
-| `specularColor` | Multiplies the reflection, up to all the light. Components above 1 raise it past what `ior` gives | No change: the reflection stays white |
-| `specularIntensity` | Multiplies the reflection | Multiplies it too, so 0 leaves only diffuse light |
-
-Light that the surface reflects does not reach its diffuse color, so a stronger reflection darkens the diffuse part. Metals ignore the three values, and a material with a `metalness` between 0 and 1 blends both parts. The defaults draw exactly as a material without them.
-
-```ts
-// sketch.ts
-// Paint that reflects more than plastic does, and cloth that reflects little.
-const paint = materials.standard({ color: '#8a1020', roughness: 0.25, ior: 1.8 });
-const cloth = materials.standard({ color: '#4a5a70', roughness: 0.8, specularIntensity: 0.3 });
-```
-
-## Transmission
-
-A surface with `transmission` lets the light behind it through. Use it for glass, ice, gems and clear water. [transmission.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/transmission.rs) copies the scene and blurs it, and [refraction.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/refraction.wgsl) bends the light. The `blend` alpha mode only mixes the surface's color over what lies behind it. Light that passes through a surface bends, blurs and takes the color of the volume under it:
-
-| Value | What it does |
-| --- | --- |
-| `transmission` | How much light passes through. That share of the surface's diffuse light becomes the light from behind it, times the base color. The surface's reflections stay, so glass still shows its highlights and the environment |
-| `transmissionMap` | The same share, per texel, in red. Its red multiplies `transmission`. It samples the specular intensity slot's texture array at a layer of its own, so a specular intensity map may draw beside it |
-| `ior` | How far the light bends where it enters the volume. Glass is 1.5, water 1.33 |
-| `dispersion` | How strongly the light that passes through separates into colors, 0 or more: 20 divided by the Abbe number, as glTF's `KHR_materials_dispersion` gives it. A diamond's 0.36 is weak and rutile's 2.04 is strong. Each color bends by its own index of refraction, so the edges of a prism or a gem show a rainbow. 0 bends every color alike |
-| `thickness` | How deep the volume is. The light leaves it this far along the bent direction, so a thicker volume shows what lies behind it farther away. 0 is a thin wall, such as a window pane, which bends nothing |
-| `thicknessMap` | The thickness, per texel, in green. Its green multiplies `thickness`. It samples the specular color slot's texture array at a layer of its own, so a material with a thickness map takes no specular color map |
-| `roughness` | How much the light from behind blurs: none at 0, and very blurred at 1. An `ior` of 1 blurs nothing |
-| `attenuationColor`, `attenuationDistance` | The color of the volume. White light takes `attenuationColor` after `attenuationDistance` inside it, and a deeper color farther in. The default absorbs nothing |
-
-```ts
-// sketch.ts: a smooth glass ball, a frosted one, and a ball of blue tinted glass.
-const glass = materials.standard({ transmission: 1, roughness: 0, thickness: 1.4 });
-const frosted = materials.standard({ transmission: 1, roughness: 0.4, thickness: 1.4 });
-const tinted = materials.standard({
-  transmission: 1, roughness: 0.05, thickness: 1.4,
-  attenuationColor: '#3d9be0', attenuationDistance: 0.8,
-});
-```
-
-Give `transmission` when you create the material, even as 0, to change it later with `set`. The option picks the shader that samples what lies behind the surface. A material created without it lets no light through. `dispersion` needs no such choice: `set` changes it at any time, and it shows on a material that `transmission` lets light through.
-
-### How it draws
-
-After the camera's view draws its opaque objects, the engine copies their colors into a texture with a chain of smaller, blurred copies. Surfaces that let light through then draw with the blended objects, farthest first. Each one samples the copy where its bent light ray leaves the volume, at a blur that its roughness picks.
-
-- Only opaque objects show through. Another surface that lets light through, or a blended one, does not show through glass in front of it.
-- The copy keeps the opaque objects' depth too. A bent ray can land on an opaque object in front of the surface, such as a flower on the bank of a stream. The surface then shows what lies straight behind it instead.
-- The volume is a model, not a ray through the real shape. A ball with `thickness` set to its diameter looks right through its middle.
-- With `dispersion`, light follows three rays, one per color, each bent by a slightly different index of refraction. Red takes the lowest index. Each color keeps the light that its own ray reaches, so a gem's edges separate white light into colors.
-- `thickness` is in the mesh's own units, and the object's scale multiplies it.
-- Such a surface takes the `opaque`, `mask` or `blend` alpha mode. A mask decides which pixels draw, and the light from behind fills the pixels that remain. `hash` throws [E1217](../errors/E1217.md).
-- Views other than the camera's, such as [scene passes](render.md#scene-passes) and [reflection passes](render.md#reflection-passes), have no copy. There the surface shows the environment's light along the bent ray.
-- A material with `transmissionMap` or `thicknessMap` may also give the specular maps, except for the pairs in [Texture maps](#texture-maps).
-- A layered material keeps the two maps beside a clear coat, a sheen, iridescence or anisotropy, except for the pairs in [Texture maps](#texture-maps).
-
-Nothing runs until the first surface that lets light through draws. To load its shaders before the first frame, list `'transmission'` in `createEngine`'s `preload` option.
-
-<details>
-<summary>Technical details: what transmission costs</summary>
-
-Then each frame copies the camera's opaque colors once and makes the blurred copies. The copy's target has the render size and a full chain of smaller levels, which adds about a third to its first level. It takes 8 bytes per pixel on the HDR path and 4 on the 8-bit path. The camera's opaque and see-through objects then draw in two render passes instead of one. A material with `dispersion` samples the copy three times, once for each color; a material without it samples the copy once.
-
-</details>
-
-## Light through thin surfaces
-
-A surface with `diffuseTransmission` lets the light that reaches its back through to its front, as glTF's `KHR_materials_diffuse_transmission` describes. [translucency.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/translucency.wgsl) lights the back. A leaf, a petal, a lampshade or an ear then glows where the sun or a lamp shines behind it. The light from behind spreads out evenly, as the diffuse light does, so the surface does not show what lies behind it.
-
-For glass and water, which do, use `transmission`.
-
-![Backlit leaves and petals under a low sun, with a paper lantern.](../images/api/materials/translucency.webp)
-
-Diffuse transmission.
-
-| Value | What it does |
-| --- | --- |
-| `diffuseTransmission` | The share of the surface's diffuse light that passes through to the other side. The front keeps the rest, and the specular reflection stays. 0 lets nothing through, and 1 lets all the diffuse light through, as a sheet of paper does |
-| `diffuseTransmissionColor` | Tints the light that passes through. The base color does not tint it, so give a leaf its green here |
-| `thickness`, `attenuationColor`, `attenuationDistance` | A volume under the surface, which takes the volume's color over its thickness, as for transmission |
-
-```ts
-// sketch.ts: leaves that glow yellow green against a low sun, and a red lampshade.
-const leaves = materials.standard({
-  color: '#3f7a2a', roughness: 0.6, doubleSided: true, alphaMode: 'mask', map: leafTexture,
-  diffuseTransmission: 0.35, diffuseTransmissionColor: '#c8e070',
-});
-const shade = materials.standard({
-  color: '#f4e6d0', doubleSided: true,
-  diffuseTransmission: 0.5, diffuseTransmissionColor: '#ff9a5c',
-});
-```
-
-Give a leaf material values from these ranges. Petals and paper are thinner than leaves and let more through, so the [translucency demo](https://github.com/null3d-engine/null3d/tree/main/examples/translucency) keeps its petals at 0.7 and its paper lantern at 0.85; the measured range is for leaves.
-
-<details>
-<summary>Technical details: the measured values of a leaf</summary>
-
-A measured leaf reflects about 7 to 11 percent of visible light and transmits about 4 to 6 percent of it, and almost all of that comes out diffuse. The share of its diffuse light that passes through therefore sits near a third: 0.25 to 0.45. Its gloss is a dielectric's, with a reflectance at normal incidence of about 0.03 to 0.04 and a perceptual roughness of 0.35 to 0.6.
-
-</details>
-
-Give `diffuseTransmission` when you create the material, even as 0, to change it later with `set`. The option picks the shaders that light the back. A material created without it lets no light through to its other side.
-
-- Shadows fall on the light from behind. A leaf in the shade of another leaf shows no sun through it.
-- The sun, the lamps, the ambient and hemisphere lights and the scene's environment all shine through from the surface's far side.
-- Thin surfaces such as leaves and paper usually draw both faces, so give them `doubleSided`. A closed mesh, such as an ear or a candle, lets the light through the face that the light reaches. Give it a `thickness` with `attenuationColor` and `attenuationDistance` to tint the light by how deep it goes.
-- A surface with both `transmission` and `diffuseTransmission` lets light through by transmission alone.
-- `diffuseTransmissionMap` and `diffuseTransmissionColorMap` vary the two values across the surface. They take the places of the specular maps, which such a material does not take. See [Texture maps](#texture-maps).
-- A material with a clear coat, a sheen, iridescence or anisotropy, or with the `weighted` blending, takes no `diffuseTransmission`. Development builds throw [E1217](../errors/E1217.md) for it. A glTF file's layers win over its diffuse transmission.
-
-Nothing runs while no material has `diffuseTransmission`. To load its shaders before the first frame, list `'translucency'` in `createEngine`'s `preload` option.
-
-<details>
-<summary>Technical details: what light through thin surfaces costs</summary>
-
-Each pixel of such a surface adds one product per light, and one more reading of the ambient light and the environment, from behind. The sun's shadow lookup runs on both faces of such a surface, where other surfaces skip it on the side away from the sun.
-
-</details>
-
-## Light under the surface
-
-Light that enters skin, wax or marble leaves it a little way from where it entered, redder the further it went. [subsurface.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/subsurface.rs) blurs it, with [subsurface.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/subsurface.wgsl) as its blur shader. A material with `subsurfaceRadius` draws that: the subsurface blur spreads the surface's diffuse light over the radius. The edges of its shadows, the light at the side of a nose and the detail of its maps then go soft.
-
-Its highlights stay sharp, since only the diffuse light spreads.
-
-![Wax candles, a jade knot and a soap egg that glow softly by candlelight.](../images/api/materials/subsurface.webp)
-
-Light under the surface. It shows on High and Ultra.
-
-| Value | Meaning |
-| --- | --- |
-| `subsurfaceRadius` | How far light spreads under the surface, in world units taken as meters. Skin takes about 0.01, wax about 0.02, and marble a few millimeters |
-| `subsurfaceColor` | How far each channel spreads, as a share of the radius: its linear red, green and blue. Skin's red spreads furthest, about `[1, 0.4, 0.25]`. White spreads every channel as far |
-
-```ts
-const skin = materials.standard({
-  color: '#e0b49c', roughness: 0.45,
-  subsurfaceRadius: 0.012, subsurfaceColor: [1, 0.4, 0.25],
-});
-const wax = materials.standard({
-  color: '#f3e3c8', roughness: 0.4,
-  subsurfaceRadius: 0.025, subsurfaceColor: [1, 0.55, 0.32],
-  diffuseTransmission: 0.35, diffuseTransmissionColor: '#ffb070',
-});
-```
-
-Give `subsurfaceRadius` when you create the material, even as 0, to change it later with `set`. A material created without it draws no blur. With `diffuseTransmission` too, light from behind glows through the surface's thin parts, as through an ear or a candle's rim. The blur spreads that light as well.
-
-- The blur draws on the High and Ultra quality presets, where the quality setting `subsurfaceSamples` gives it 17 or 25 taps. Low and Medium give it 0. So do WebGL2 and WebGPU's compatibility mode, which run Medium at most. There the material draws as without a radius. `quality.set({ subsurfaceSamples: 11 })` turns it on wherever the engine draws HDR color.
-- It draws on the HDR path only. Compatibility mode with MSAA starts on the 8-bit path. A `subsurfaceSamples` setting above 0 that the page or the sketch gives moves it to HDR color with FXAA, as bloom does. A preset's taps alone do not move it. `engine.capabilities.hdr` says which path the engine started on.
-- Materials that blend or let light through by `transmission`, custom materials and instance batches take no blur. Development builds throw [E1217](../errors/E1217.md) for `subsurfaceRadius` on `materials.shader`.
-- A blur narrower than a pixel draws nothing, so distant objects cost nothing more.
-- The glTF loader reads the draft `KHR_materials_volume_scatter`: each channel spreads `attenuationDistance` times its `multiscatterColor`. See [Assets](assets.md).
-
-Nothing runs while no material has `subsurfaceRadius` or the quality setting gives it no taps. To load its shaders before the first frame, list `'subsurface'` in `createEngine`'s `preload` option.
-
-<details>
-<summary>Technical details: what light under the surface costs</summary>
-
-While it draws, the objects with a radius draw a second time, in a skin pass that shades their diffuse light into a target of their own. Two full-screen steps then blur it across and down. Each reads its taps only at skin pixels whose blur covers a pixel or more, and every other pixel reads one texel. The targets take 36 bytes per pixel of the render size.
-
-</details>
-
-## Clear coat and sheen
-
-Two layers can lie over the standard material's surface, as glTF's `KHR_materials_clearcoat` and `KHR_materials_sheen` extensions describe them, with [coat_sheen.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/coat_sheen.wgsl) as their lobes:
-
-![A red car on a plinth in the rain, over wet cobbles whose puddles shine with a clear coat, beside a velvet cushion with a sheen.](../images/api/materials/coat-and-sheen.webp)
-
-Clear coat and sheen.
-
-The [car paint add-on](../guides/car-paint.md) builds a paint material with a clear coat over its paint.
-
-- A **clear coat** is a thin, clear, shiny film, such as the lacquer of car paint, varnish on wood, or water on a stone. It has highlights and a reflection of its own, at its own roughness. Where it reflects light, it dims what lies under it. So a rough red paint under a smooth coat shows a sharp reflection over a soft color.
-- A **sheen** is the soft glow that cloth, velvet and fuzz take at grazing angles, where the light catches the tips of their fibers. Its color tints the glow. Light that the sheen reflects does not reach the surface under it.
-
-| Value | What it does |
-| --- | --- |
-| `clearcoat` | How much of the coat covers the surface, from none at 0 to all at 1 |
-| `clearcoatRoughness` | How rough the coat is. 0 is a mirror finish |
-| `clearcoatNormalScale` | How strongly `clearcoatNormalMap` bends the coat's normals. Without a coat normal map, the coat lies smooth over the mesh, whatever the `normalMap` does to the surface under it |
-| `sheenColor` | The color of the sheen. Black, the default, gives no sheen |
-| `sheenRoughness` | How wide the sheen spreads, from a narrow rim at 0 to a soft glow across the surface at 1 |
-
-```ts
-// sketch.ts: car paint, a wet stone and red velvet, in an environment's light.
-scene.setEnvironment(await assets.builtinEnvironment('room'));
-const paint = materials.standard({
-  color: '#a3131b', metalness: 0.5, roughness: 0.5,
-  clearcoat: 1, clearcoatRoughness: 0.03,
-});
-const wetStone = materials.standard({
-  color: '#4a4844', roughness: 0.9, clearcoat: 0.8, clearcoatRoughness: 0.05,
-});
-const velvet = materials.standard({
-  color: '#4a0613', roughness: 0.9, sheenColor: '#ff7a8f', sheenRoughness: 0.4,
-});
-```
-
-Give any of these values, or a layer map, when you create the material, to change the layers later with `set`. The option picks the shader that lights the layers. A material created without them has no layers, and pays nothing for them. A coat of 0 and a black sheen draw exactly as no layers.
-
-### Maps of the layers
-
-| Option | Channels | What it does |
-| --- | --- | --- |
-| `clearcoatMap` | R, linear | Multiplies `clearcoat` |
-| `clearcoatRoughnessMap` | G, linear | Multiplies `clearcoatRoughness` |
-| `clearcoatNormalMap` | RGB, linear | Bends the coat's normals in tangent space, scaled by `clearcoatNormalScale` |
-| `sheenColorMap` | RGB, sRGB | Multiplies `sheenColor` |
-| `sheenRoughnessMap` | A | Multiplies `sheenRoughness` |
-
-The layers' maps take the places of the light map and the specular maps. So a material with a clear coat, a sheen, iridescence or anisotropy takes no `lightMap`, `specularIntensityMap` or `specularColorMap`, and no `diffuseTransmission`. Development builds throw [E1217](../errors/E1217.md) for them, and production builds draw the material without them. Its `specularIntensity` and `specularColor` values still apply.
-
-Give `clearcoatMap` and `clearcoatRoughnessMap` as one texture, with the coat in red and its roughness in green, and `sheenColorMap` and `sheenRoughnessMap` as one texture, with the roughness in alpha. glTF packs them this way, and two textures for a pair throw E1217. An sRGB texture keeps its alpha linear, so one sRGB texture holds the sheen's color and roughness.
-
-A material with `transmission` keeps its `transmissionMap` and `thicknessMap` beside the layers, except for the pairs in [Texture maps](#texture-maps).
-
-### How the layers draw
-
-- The coat reflects 4% of the light head on and all of it at grazing angles. It reflects the scene's environment at its own roughness, and the occlusion map and ambient occlusion darken that reflection.
-- The sheen is lit by each light, and by the ambient light and the environment. The surface under a strong sheen shows slightly brighter at grazing angles than the glTF extension's reference.
-- Emitted light lies under the coat too, so a coat dims a glowing surface where it reflects.
-
-<details>
-<summary>Technical details: the layers' models</summary>
-
-The coat is a second GGX highlight. The sheen is the Charlie highlight of cloth (Estevez and Kulla). A curve fit of the sheen's reflectance, which needs no lookup table, gives how much light the sheen keeps from the surface under it; at grazing angles the fit gives a little less than the exact value.
-
-</details>
-
-The layers' shaders load the first time you create a material with layers. To load them before the first frame, list `'coat_sheen'` in `createEngine`'s `preload` option.
-
-<details>
-<summary>Technical details: what the layers cost</summary>
-
-A layered material costs each of its pixels, per light, one more highlight for the coat and one for the sheen, and one more environment read for the coat. A layer that a material does not use costs almost nothing. Materials without layers draw with no extra texture and their shaders do not change.
-
-</details>
-
-## Iridescence and anisotropy
-
-Two more effects sit in the same shaders as the clear coat and the sheen, and a material takes them with the same options. [iridescence.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/iridescence.wgsl) holds the thin film.
-
-![A beetle with a shifting film on a brushed metal plinth, among soap bubbles.](../images/api/materials/iridescence-and-anisotropy.webp)
-
-Iridescence and anisotropy.
-
-- **Iridescence** is the color that a thin film adds to a reflection, as on a soap bubble, an oil slick, a beetle's shell or a pearl. The film reflects each wavelength by its own phase, so the color depends on the film's thickness and on the angle you see it from. The engine uses Belcour and Barla's thin-film formulas.
-- **Anisotropy** stretches the surface's highlight along one direction, as the grain of brushed metal spreads it across the grooves instead of around them. The engine uses an anisotropic GGX lobe, after Filament.
-
-| Value | What it does |
-| --- | --- |
-| `iridescence` | How much of the film's color shows, from none at 0 to all at 1 |
-| `iridescenceIor` | The film's index of refraction. A value near 2 shows the colors most strongly, and 1 leaves the reflection as it was |
-| `iridescenceThicknessRange` | The film's least and greatest thickness, in nanometers. Thinner films show blue and violet, and thicker ones show red and green |
-| `anisotropy` | How far the highlight stretches, from a round lobe at 0 to a line at 1 |
-| `anisotropyRotation` | The direction along which it stretches, in radians from the surface's tangent |
-
-```ts
-// sketch.ts: a beetle's shell and a brushed disc, in an environment's light.
-scene.setEnvironment(await assets.builtinEnvironment('room'));
-const shell = materials.standard({
-  color: '#0d3a24', metalness: 1, roughness: 0.22,
-  iridescence: 1, iridescenceIor: 1.9, iridescenceThicknessRange: [180, 620],
-});
-const brushed = materials.standard({
-  color: '#c9ced8', metalness: 1, roughness: 0.28,
-  anisotropy: 0.85, anisotropyMap: grainMap,
-});
-```
-
-Give any of these values, or a map, when you create the material, to change the values later with `set`. The option picks the shaders that light the layers above the surface, which load on first use.
-
-### Maps of iridescence and anisotropy
-
-| Option | Channels | What it does |
-| --- | --- | --- |
-| `iridescenceMap` | R, linear | Multiplies `iridescence` |
-| `iridescenceThicknessMap` | G, linear | Mixes `iridescenceThicknessRange` between its two values |
-| `anisotropyMap` | RG direction, B strength, linear | Red and green give the direction in the tangent plane, and blue multiplies `anisotropy` |
-
-A material with these maps takes no `lightMap` and no specular maps, since the maps take their places. A material takes the maps of a clear coat and a sheen, or the maps of iridescence and the anisotropy: the coat's and the sheen's maps fill every place. Development builds throw [E1217](../errors/E1217.md) for a material that asks for both families.
-
-Production builds keep the coat's and the sheen's maps and draw the others' values alone. The glTF loader keeps the coat's and the sheen's maps and notes the others. A material with `transmission` keeps its `transmissionMap` and `thicknessMap` beside these maps, except for the pairs in [Texture maps](#texture-maps).
-
-A material with `anisotropy` draws with or without a map. The direction that it stretches along comes from the surface's tangent frame. The frame is the mesh's tangents where it has them, else the texture coordinates, else the normal map's coordinates where the material also has a normal map. A material without a map and with no texture coordinates takes any frame square to the surface.
-
-### How the film and the stretch draw
-
-- The film's Fresnel term takes the place of the surface's own where `iridescence` applies. So the highlight and the reflection both take the film's colors, and a metal shows them over its base color.
-- The film does not change the shape of the highlight, the diffuse light or the light that passes through the surface.
-- The stretched lobe changes how each light's highlight spreads.
-- The reflection of the environment bends away from the normal across the stretched direction. So brushed metal shows a long reflection rather than a dot.
-- Rectangles and tubes of light shade the surface without the stretch.
-
-These effects add nothing to a material without them. To load their shaders before the first frame, list `'coat_sheen'` in `createEngine`'s `preload` option.
-
-<details>
-<summary>Technical details: what iridescence and anisotropy cost</summary>
-
-They run in the shaders of the layers above the surface, which load the first time you create a material with a clear coat, a sheen, iridescence or anisotropy. A film costs one short series of cosines per pixel, and a stretched lobe costs a few more terms per light.
-
-</details>
-
-## Decals
-
-A decal material projects a standard material onto every opaque surface inside a box. [resources.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts) makes it, and [materials.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/materials.rs) holds its builds. Use decals for scorch marks, mud, puddles, road paint, moss, cracks and posters. Give the material to a mesh of `geometry.box()`: the object's position, rotation and scale place the box.
-
-![A zebra crossing, road paint, puddles and posters on a street at dusk.](../images/api/materials/decals.webp)
-
-Decals.
-
-```ts
-// sketch.ts: a scorch mark on the ground, and cracks on a wall. The maps come from textures.
-const box = geometry.box();
-const scorch = materials.decal({ map: scorchColors, normalMap: scorchBumps, roughness: 0.95 });
-// Turned so that the box's z axis points up, out of the ground: the decal looks down onto it.
-const down: Quat = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
-scene.createMesh({ mesh: box, material: scorch, position: [2, 0, 1], rotation: down, scale: [3, 3, 1] });
-// A wall that faces +z takes a box that is not turned.
-const cracks = materials.decal({ map: crackColors, normalMap: crackBumps });
-scene.createMesh({ mesh: box, material: cracks, position: [0, 1.5, -2], scale: [2, 2, 0.5] });
-```
-
-The box's z axis is the decal's direction: it points out of the surfaces that the decal marks. The maps lie across the box's x and y sides, with u along x and v along y. The box's z size sets how far into and out of a surface the decal reaches, so a deep box marks a bumpy or curved surface all over.
-
-A decal takes the standard material's values and maps. The table below lists every value a decal draws. A decal ignores the material layers: clear coat, sheen, iridescence and anisotropy.
-
-It ignores the light map, the reflection probes, the light through the surface, the subsurface and the relief maps. They light it as they light any surface, at the place where the decal lies:
-
-| Values | What they do |
-| --- | --- |
-| `map`, `color`, `opacity` | The decal's color. The map's alpha times the opacity sets how much of the decal covers the surface |
-| `metalnessRoughnessMap`, `metalness`, `roughness` | How the decal reflects light. A puddle is smooth, and scorch is rough |
-| `normalMap`, `normalScale` | Bumps of the decal, such as the edges of a crack or the grain of moss |
-| `specularIntensity`, `specularColor`, `specularIntensityMap`, `specularColorMap`, `ior` | The strength, color and dielectric reflectance of the decal's specular reflection, and the maps |
-| `envIntensity` | The factor of the scene environment's light on the decal |
-| `uvTransform`, `mapUvTransforms` | Where the decal's maps sit on the texture coordinates |
-| `aoMap`, `aoMapIntensity`, `emissive`, `emissiveMap`, `emissiveIntensity` | Occlusion and light of the decal's own, such as glowing paint |
-| `angleFade` | The angles from the decal's direction at which it starts to fade and past which it shows nothing, in radians. Two angles from 0 to π, the first no larger than the second. The default, 60 and 80 degrees, keeps a decal on the ground from smearing up a wall |
-| `edgeFade` | The share of the box's depth, from 0 to 1, over which the decal fades toward each end along z. The default is 0.2 |
-
-A batch of boxes with one decal material draws in one draw. With `colors: true`, each row's color tints its decal, and the row's alpha fades it, as for bullet holes that fade with time.
-
-### Objects that show no decals
-
-`scene.setDecalLayers(mask)` sets the layers whose objects decals mark. By default, decals mark every layer. An object that is also on a layer outside the mask shows no decals, so a character on a layer of its own walks through mud and puddles clean.
-
-```ts
-const PEOPLE = 1 << 1;
-scene.setDecalLayers(~PEOPLE);  // decals mark every layer but the people's
-const walker = scene.createMesh({ mesh: body, material: coat, layers: 1 | PEOPLE });
-```
-
-Such objects draw a second time after the decals, over their own pixels. That costs one more draw of them in each frame that shows decals, so keep the layers that decals skip to the objects that need it. The mask is the same for every decal.
-
-### How decals draw
-
-After the camera's view draws its opaque objects, the decals draw in a pass of their own. For each pixel of its box, a decal reads the scene's depth there and finds the surface that the pixel shows. It lights its own material at that surface, with the scene's lights, shadows, ambient occlusion, environment and fog. Then it covers the surface as far as its alpha says.
-
-- Decals mark opaque surfaces only. Blended surfaces and surfaces that let light through draw after the decals.
-- A decal covers the surface below it with its own color. It cannot only darken or smooth the surface and keep the surface's own map. So give a puddle a dark color and a low roughness of its own.
-- Under a decal, the surface's normal comes from the scene's depth. A curved mesh of few triangles shows its flat faces there.
-- Decals of one render order draw in the order you made them. `setRenderOrder` puts one decal over another.
-- Only the camera's view shows decals. [Scene passes](render.md#scene-passes) and [reflection passes](render.md#reflection-passes) show none.
-- A decal casts no shadow. Raycasts and pointer events hit its box, as they hit any mesh. Put decals on a layer of their own, and leave that layer out of the raycast's `layers`.
-
-Nothing runs until the first decal material. To load its shaders before the first frame, list `'decals'` in `createEngine`'s `preload` option.
-
-<details>
-<summary>Technical details: what decals cost</summary>
-
-Then each frame culls the decals on the engine's workers and draws them in one render pass, with one draw for each run of decals that share their maps. Each pixel that a decal covers reads five depths and lights the surface once more.
-
-</details>
+The linear components of `specularColor` may also exceed 1, as glTF allows.
 
 ## Texture maps
 
@@ -541,8 +143,8 @@ const brick = materials.standard({
 | `diffuseTransmissionColorMap` | Standard with `diffuseTransmission` | RGB, sRGB | Multiplies `diffuseTransmissionColor` |
 | `transmissionMap` | Standard with `transmission` | R, linear | Its red multiplies `transmission`, sampling the specular intensity slot's texture array at a layer of its own |
 | `thicknessMap` | Standard with `transmission` | G, linear | Its green multiplies `thickness`, sampling the specular color slot's texture array at a layer of its own |
-| `clearcoatMap`, `clearcoatRoughnessMap`, `clearcoatNormalMap`, `sheenColorMap`, `sheenRoughnessMap` | Standard | See [Maps of the layers](#maps-of-the-layers) | The maps of the clear coat and the sheen, in place of the light map and the specular maps |
-| `iridescenceMap`, `iridescenceThicknessMap`, `anisotropyMap` | Standard | See [Maps of iridescence and anisotropy](#maps-of-iridescence-and-anisotropy) | The maps of the thin film and the stretched lobe, in the same places |
+| `clearcoatMap`, `clearcoatRoughnessMap`, `clearcoatNormalMap`, `sheenColorMap`, `sheenRoughnessMap` | Standard | See [Maps of the layers](material-layers.md#maps-of-the-layers) | The maps of the clear coat and the sheen, in place of the light map and the specular maps |
+| `iridescenceMap`, `iridescenceThicknessMap`, `anisotropyMap` | Standard | See [Maps of iridescence and anisotropy](material-layers.md#maps-of-iridescence-and-anisotropy) | The maps of the thin film and the stretched lobe, in the same places |
 
 A material with `diffuseTransmission` takes the two diffuse transmission maps in the places of the specular maps, and takes no specular maps. A material without it, or with a clear coat, a sheen, iridescence or anisotropy, takes no diffuse transmission maps. Development builds throw [E1217](../errors/E1217.md) for either.
 
@@ -572,65 +174,36 @@ Until a map's image reaches the GPU, the material draws as without that map.
 
 On WebGL2, the maps of one material share at most six textures on the GPU. Maps with the same size, format and sampling count once, so a material rarely reaches the limit. [Texture arrays](textures.md#texture-arrays) says which maps a material drops past it.
 
-## Relief
-
-Three maps give a surface relief. Each reads heights from its red channel, in the `linear` color space. [shaders.toml](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/shaders.toml) holds their builds, and [lit.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl) the parallax march.
-
-![Hills, boulders, a brick wall and a wireframe frame drawn with displacement, parallax and bump maps.](../images/api/materials/relief.webp)
-
-Relief maps.
-
-```ts
-// sketch.ts
-const [color, normal, height] = await Promise.all([
-  assets.loadTexture('/rock-color.png'),
-  assets.loadTexture('/rock-normal.png', { colorSpace: 'linear' }),
-  assets.loadTexture('/rock-height.png', { colorSpace: 'linear' }),
-]);
-const rock = materials.standard({
-  map: color,
-  normalMap: normal,
-  displacementMap: height,
-  displacementScale: 0.4,
-  displacementBias: -0.2,
-});
-scene.createMesh({ mesh: geometry.sphere({ radius: 1, widthSegments: 128, heightSegments: 64 }), material: rock });
-```
-
-| Option | What it does | Cost |
-| --- | --- | --- |
-| `bumpMap` | Bends the normals by the change of its heights from one pixel to the next, times `bumpScale`. The shape stays flat | Three texture reads per pixel |
-| `displacementMap` | Moves each vertex along its normal by its height times `displacementScale`, plus `displacementBias`, in the mesh's units. The shape changes | One texture read per vertex in each pass that draws it, and three per pixel where it bends the normals |
-| `parallax: true` | With a displacement map, shifts where each pixel reads the maps, so relief finer than the vertices hides and shows the surface behind it as the view turns | 8 to 32 texture reads per pixel, more at grazing views |
-
-A bump map gives fine relief to a flat surface, such as the grain of stone. Its bend depends on the surface's size on the screen. A normal map wins over a bump map, so a material draws one or the other.
-
-A displacement map changes the shape itself, so its silhouette and its shadows move too. The vertex shader reads the map at its full size. So the mesh needs about as many vertices as the detail it should show. `geometry.plane` and `geometry.sphere` take segment counts for this.
-
-The map moves vertices after skinning and morph targets.
-
-- Without a normal map or a bump map, the displacement map's slope also bends the normals, so the light follows the moved surface.
-- With a normal map, the normal map bends the normals. A normal map made from the same heights already holds their slope.
-- Shadows and the depth prepass follow the moved vertices. Culling grows each object's bounds by the farthest that the material has moved a vertex, so no `setBounds` call is needed.
-- Raycasts, outlines and debug views see the mesh before it moves.
-
-`parallax` adds the detail that the vertices cannot hold, such as the joints between bricks or cobbles. Silhouettes and shadows keep the vertices' shape. It needs a `displacementMap`, and takes only opaque and masked surfaces. The `blend` alpha mode, `transmission` and `diffuseTransmission` with it throw [E1217](../errors/E1217.md).
-
-The quality preset's `parallax` setting turns it off on Low, where such materials draw with their displacement alone.
-
-A page without relief pays nothing for it. The first material with a bump map loads the shader builds of bump maps, and the first with a displacement map those of displacement and parallax. To load them before the first frame instead, list `'bump'` and `'displacement'` in `createEngine`'s `preload` option.
-
 ## Texture coordinate transform
 
 `uvTransform` places every map of a material on the texture coordinates: `offset`, `repeat` and `rotation` in radians. The engine turns the coordinates by `rotation` about their origin, scales them by `repeat`, and then adds `offset`: u' = repeat.u × (u cos r + v sin r) + offset.u, and v' = repeat.v × (v cos r − u sin r) + offset.v. A transform that leaves a value out takes its default. `set` changes the transform at any time.
 
 `mapUvTransforms` places one map by its option name, such as `emissiveMap`, where it differs from the others. A map without one keeps the transform that `uvTransform` gives it. Two maps that share a slot, as a sheen map and an anisotropy map do, share one transform too. A glTF file keeps a transform for each of its textures, so the loader places each map with its own.
 
-## Color
+## Changing a material
 
-`color`, `emissive` and `specularColor` take an sRGB color. That is a hex string such as `'#4a8cff'` or `'#48f'`, a number such as `0x4a8cff`, or three linear components from 0 to 1. The engine converts the color to linear once, when the call receives it. Any other value, such as the name `'red'`, throws [E1204](../errors/E1204.md).
+`set(options)` changes a material's values at any time, and every object that uses the material changes with it. It changes only the options that you pass. The others keep their values, so `set({ roughness: 0.5 })` keeps the color. A standard material's `set` takes every value in the Standard values table but the four that it marks as fixed when the material is created.
 
-The linear components of `specularColor` may also exceed 1, as glTF allows.
+An unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`.
+
+`set` is for setup, and for several values at once. Change the values that a frame changes with `setUniform(name, value)`, which allocates nothing: `material.setUniform('roughness', 0.5 + 0.1 * Math.sin(t))`. On a standard material it takes these numbers: `opacity`, `alphaCutoff`, `metalness`, `roughness`, `emissiveIntensity`, `aoMapIntensity`, `lightMapIntensity`, `specularIntensity`, `envIntensity`, `transmission`, `thickness`, `dispersion`, `diffuseTransmission`, `subsurfaceRadius`, `clearcoat`, `clearcoatRoughness`, `sheenRoughness`, `iridescence`, `iridescenceIor`, `anisotropy`, `anisotropyRotation` and, on a decal, `edgeFade`. It also takes these colors: `color`, `emissive`, `specularColor`, `attenuationColor` and `sheenColor`.
+
+Give a color in an array that you change in place. Every other value goes through `set`, and `setUniform` throws [E1216](../errors/E1216.md) for it. A custom material's `setUniform` also changes one of its WGSL uniforms, by the name in its `struct Uniforms`. The engine's allocation benchmark checks `setUniform` in every frame and `set` at setup.
+
+<details>
+<summary>Technical details: why set can allocate</summary>
+
+`set` reads each number from a field of the options object that you pass. The browser boxes such a read when it cannot keep the field's number unboxed. This happens when the object's fields hold other kinds of value too, and when one call site sees objects of more than a few shapes. `setUniform` takes the value itself, so nothing is read from an object.
+
+</details>
+
+`set` checks every value before it changes any, so a call that throws changes nothing. It converts a color without allocating, and it reads each number by its name. Keep one options object for each material that changes. To change one object alone, give it another material with `mesh.setMaterial(material)`.
+
+## Destroying a material
+
+`material.destroy()` frees a material that the sketch no longer needs. From the next frame, objects and instance batches that still use it draw nothing, until `setMaterial` gives them another material. Once no object or batch uses it, its place in the engine's table of materials goes to the next material that you create. When the last material of a custom material's WGSL goes, the engine also frees that WGSL's pipelines.
+
+`destroy` leaves the material's textures, which other materials may share. Destroy them apart with `texture.destroy()`. Calls on a destroyed material, and calls that pass it, such as `createMesh`, throw [E1101](../errors/E1101.md). Destroying a material changes which objects draw, so the next frame rebuilds the engine's draw tables, as creating one does.
 
 ## Options fixed at creation
 
@@ -649,10 +222,10 @@ These options are fixed when you create the material. Most of them choose the ma
 | `colorWrite` | Both | true | False writes no color, so the surface shows nothing itself and hides what lies behind it. See [Invisible surfaces that hide](#invisible-surfaces-that-hide) |
 | `depthBias` | Both | No bias | Moves the surface's depth before the depth test. See [Depth bias](#depth-bias) |
 | `forceSinglePass` | Both | false | With the `blend` alpha mode and `doubleSided`, draws both faces in one draw. See [Double-sided blended surfaces](#double-sided-blended-surfaces) |
-| `transmission` | Standard | None | Given at all, even as 0, lets light through the surface, and `set` can then change its value. See [Transmission](#transmission) |
-| `diffuseTransmission` | Standard | None | Given at all, even as 0, lets light through to the surface's other side, and `set` can then change its value. See [Light through thin surfaces](#light-through-thin-surfaces) |
-| `subsurfaceRadius` | Standard | None | Given at all, even as 0, spreads the surface's light under it, and `set` can then change its value. See [Light under the surface](#light-under-the-surface) |
-| The layer values and maps | Standard | None | Any of them gives the material its layers above the surface, even a coat of 0, and `set` can then change their values. See [Clear coat and sheen](#clear-coat-and-sheen) and [Iridescence and anisotropy](#iridescence-and-anisotropy) |
+| `transmission` | Standard | None | Given at all, even as 0, lets light through the surface, and `set` can then change its value. See [Transmission](material-layers.md#transmission) |
+| `diffuseTransmission` | Standard | None | Given at all, even as 0, lets light through to the surface's other side, and `set` can then change its value. See [Light through thin surfaces](material-layers.md#light-through-thin-surfaces) |
+| `subsurfaceRadius` | Standard | None | Given at all, even as 0, spreads the surface's light under it, and `set` can then change its value. See [Light under the surface](material-layers.md#light-under-the-surface) |
+| The layer values and maps | Standard | None | Any of them gives the material its layers above the surface, even a coat of 0, and `set` can then change their values. See [Clear coat and sheen](material-layers.md#clear-coat-and-sheen) and [Iridescence and anisotropy](material-layers.md#iridescence-and-anisotropy) |
 | `fog` | Both | true | Takes the scene's fog. With `false`, the material keeps its color at every distance. [Scene](scene.md#fog) sets the fog |
 | `toneMapped` | Both | true | With `false`, the tone curve leaves the color alone, so it shows as the display shows it. The exposure still scales it, so it shows brighter than the same color tone mapped. On the HDR path a blended surface keeps the curve. [Color management](../concepts/color-management.md#materials-that-keep-their-display-color) explains each path |
 | `contactShadows` | Standard | true | Takes the main directional light's contact shadows. With `false`, the surface takes none and keeps the shadow map's shadows. Use it on grass, leaf cards and other thin surfaces that crowd together or sway, where contact shadows make them dark and grainy and flicker as they move. [Shadows](../concepts/shadows.md#grass-and-other-thin-surfaces) explains why |
@@ -835,6 +408,145 @@ Negative values pull the surface toward the camera, and positive values push it 
 const poster = materials.standard({ color: '#e8554e', depthBias: { constant: -4, slopeScale: -4 } });
 ```
 
+## Relief
+
+Three maps give a surface relief. Each reads heights from its red channel, in the `linear` color space. [shaders.toml](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/shaders.toml) holds their builds, and [lit.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl) the parallax march.
+
+![Hills, boulders, a brick wall and a wireframe frame drawn with displacement, parallax and bump maps.](../images/api/materials/relief.webp)
+
+Relief maps.
+
+```ts
+// sketch.ts
+const [color, normal, height] = await Promise.all([
+  assets.loadTexture('/rock-color.png'),
+  assets.loadTexture('/rock-normal.png', { colorSpace: 'linear' }),
+  assets.loadTexture('/rock-height.png', { colorSpace: 'linear' }),
+]);
+const rock = materials.standard({
+  map: color,
+  normalMap: normal,
+  displacementMap: height,
+  displacementScale: 0.4,
+  displacementBias: -0.2,
+});
+scene.createMesh({ mesh: geometry.sphere({ radius: 1, widthSegments: 128, heightSegments: 64 }), material: rock });
+```
+
+| Option | What it does | Cost |
+| --- | --- | --- |
+| `bumpMap` | Bends the normals by the change of its heights from one pixel to the next, times `bumpScale`. The shape stays flat | Three texture reads per pixel |
+| `displacementMap` | Moves each vertex along its normal by its height times `displacementScale`, plus `displacementBias`, in the mesh's units. The shape changes | One texture read per vertex in each pass that draws it, and three per pixel where it bends the normals |
+| `parallax: true` | With a displacement map, shifts where each pixel reads the maps, so relief finer than the vertices hides and shows the surface behind it as the view turns | 8 to 32 texture reads per pixel, more at grazing views |
+
+A bump map gives fine relief to a flat surface, such as the grain of stone. Its bend depends on the surface's size on the screen. A normal map wins over a bump map, so a material draws one or the other.
+
+A displacement map changes the shape itself, so its silhouette and its shadows move too. The vertex shader reads the map at its full size. So the mesh needs about as many vertices as the detail it should show. `geometry.plane` and `geometry.sphere` take segment counts for this.
+
+The map moves vertices after skinning and morph targets.
+
+- Without a normal map or a bump map, the displacement map's slope also bends the normals, so the light follows the moved surface.
+- With a normal map, the normal map bends the normals. A normal map made from the same heights already holds their slope.
+- Shadows and the depth prepass follow the moved vertices. Culling grows each object's bounds by the farthest that the material has moved a vertex, so no `setBounds` call is needed.
+- Raycasts, outlines and debug views see the mesh before it moves.
+
+`parallax` adds the detail that the vertices cannot hold, such as the joints between bricks or cobbles. Silhouettes and shadows keep the vertices' shape. It needs a `displacementMap`, and takes only opaque and masked surfaces. The `blend` alpha mode, `transmission` and `diffuseTransmission` with it throw [E1217](../errors/E1217.md).
+
+The quality preset's `parallax` setting turns it off on Low, where such materials draw with their displacement alone.
+
+A page without relief pays nothing for it. The first material with a bump map loads the shader builds of bump maps, and the first with a displacement map those of displacement and parallax. To load them before the first frame instead, list `'bump'` and `'displacement'` in `createEngine`'s `preload` option.
+
+## Decals
+
+A decal material projects a standard material onto every opaque surface inside a box. [resources.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts) makes it, and [materials.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/materials.rs) holds its builds. Use decals for scorch marks, mud, puddles, road paint, moss, cracks and posters. Give the material to a mesh of `geometry.box()`: the object's position, rotation and scale place the box.
+
+![A zebra crossing, road paint, puddles and posters on a street at dusk.](../images/api/materials/decals.webp)
+
+Decals.
+
+```ts
+// sketch.ts: a scorch mark on the ground, and cracks on a wall. The maps come from textures.
+const box = geometry.box();
+const scorch = materials.decal({ map: scorchColors, normalMap: scorchBumps, roughness: 0.95 });
+// Turned so that the box's z axis points up, out of the ground: the decal looks down onto it.
+const down: Quat = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+scene.createMesh({ mesh: box, material: scorch, position: [2, 0, 1], rotation: down, scale: [3, 3, 1] });
+// A wall that faces +z takes a box that is not turned.
+const cracks = materials.decal({ map: crackColors, normalMap: crackBumps });
+scene.createMesh({ mesh: box, material: cracks, position: [0, 1.5, -2], scale: [2, 2, 0.5] });
+```
+
+The box's z axis is the decal's direction: it points out of the surfaces that the decal marks. The maps lie across the box's x and y sides, with u along x and v along y. The box's z size sets how far into and out of a surface the decal reaches, so a deep box marks a bumpy or curved surface all over.
+
+A decal takes the standard material's values and maps. The table below lists every value a decal draws. A decal ignores the material layers: clear coat, sheen, iridescence and anisotropy.
+
+It ignores the light map, the reflection probes, the light through the surface, the subsurface and the relief maps. They light it as they light any surface, at the place where the decal lies:
+
+| Values | What they do |
+| --- | --- |
+| `map`, `color`, `opacity` | The decal's color. The map's alpha times the opacity sets how much of the decal covers the surface |
+| `metalnessRoughnessMap`, `metalness`, `roughness` | How the decal reflects light. A puddle is smooth, and scorch is rough |
+| `normalMap`, `normalScale` | Bumps of the decal, such as the edges of a crack or the grain of moss |
+| `specularIntensity`, `specularColor`, `specularIntensityMap`, `specularColorMap`, `ior` | The strength, color and dielectric reflectance of the decal's specular reflection, and the maps |
+| `envIntensity` | The factor of the scene environment's light on the decal |
+| `uvTransform`, `mapUvTransforms` | Where the decal's maps sit on the texture coordinates |
+| `aoMap`, `aoMapIntensity`, `emissive`, `emissiveMap`, `emissiveIntensity` | Occlusion and light of the decal's own, such as glowing paint |
+| `angleFade` | The angles from the decal's direction at which it starts to fade and past which it shows nothing, in radians. Two angles from 0 to π, the first no larger than the second. The default, 60 and 80 degrees, keeps a decal on the ground from smearing up a wall |
+| `edgeFade` | The share of the box's depth, from 0 to 1, over which the decal fades toward each end along z. The default is 0.2 |
+
+A batch of boxes with one decal material draws in one draw. With `colors: true`, each row's color tints its decal, and the row's alpha fades it, as for bullet holes that fade with time.
+
+### Objects that show no decals
+
+`scene.setDecalLayers(mask)` sets the layers whose objects decals mark. By default, decals mark every layer. An object that is also on a layer outside the mask shows no decals, so a character on a layer of its own walks through mud and puddles clean.
+
+```ts
+const PEOPLE = 1 << 1;
+scene.setDecalLayers(~PEOPLE);  // decals mark every layer but the people's
+const walker = scene.createMesh({ mesh: body, material: coat, layers: 1 | PEOPLE });
+```
+
+Such objects draw a second time after the decals, over their own pixels. That costs one more draw of them in each frame that shows decals, so keep the layers that decals skip to the objects that need it. The mask is the same for every decal.
+
+### How decals draw
+
+After the camera's view draws its opaque objects, the decals draw in a pass of their own. For each pixel of its box, a decal reads the scene's depth there and finds the surface that the pixel shows. It lights its own material at that surface, with the scene's lights, shadows, ambient occlusion, environment and fog. Then it covers the surface as far as its alpha says.
+
+- Decals mark opaque surfaces only. Blended surfaces and surfaces that let light through draw after the decals.
+- A decal covers the surface below it with its own color. It cannot only darken or smooth the surface and keep the surface's own map. So give a puddle a dark color and a low roughness of its own.
+- Under a decal, the surface's normal comes from the scene's depth. A curved mesh of few triangles shows its flat faces there.
+- Decals of one render order draw in the order you made them. `setRenderOrder` puts one decal over another.
+- Only the camera's view shows decals. [Scene passes](render.md#scene-passes) and [reflection passes](render.md#reflection-passes) show none.
+- A decal casts no shadow. Raycasts and pointer events hit its box, as they hit any mesh. Put decals on a layer of their own, and leave that layer out of the raycast's `layers`.
+
+Nothing runs until the first decal material. To load its shaders before the first frame, list `'decals'` in `createEngine`'s `preload` option.
+
+<details>
+<summary>Technical details: what decals cost</summary>
+
+Then each frame culls the decals on the engine's workers and draws them in one render pass, with one draw for each run of decals that share their maps. Each pixel that a decal covers reads five depths and lights the surface once more.
+
+</details>
+
+## Shadow catchers
+
+`materials.shadowCatcher({ color, opacity })` draws a surface that shows only the shadows that fall on it, as [resources.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts) makes it. It shows its `color` where the main directional light's shadow falls, and nothing at all where the light reaches it. The shadows of point and spot lights do not show on it. The mesh must receive shadows with `setReceiveShadows(true)`.
+
+The default color is black and the default opacity is 1. The material blends, so it draws in the transparent pass after the opaque objects, and the scene's fog leaves it alone. It takes no texture maps. Its shadows are the main directional light's, so a scene needs a directional light that casts shadows.
+
+```ts
+const FLAT = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2] as const;
+const ground = scene.createMesh({
+  mesh: geometry.plane({ width: 20, height: 20 }),
+  material: materials.shadowCatcher({ opacity: 0.6 }),
+  position: [0, 0.01, 0],
+  rotation: FLAT,
+});
+ground.setReceiveShadows(true);
+```
+
+Put the catcher a little above the surface it lies on, so its shadows show over that surface. [Shadows](../concepts/shadows.md) explains the light's shadow settings.
+
 ## Custom materials
 
 `materials.shader(options)` takes every option of `materials.standard` but the texture maps, and a `wgsl` option: WGSL that the null3D Vite plugin compiled. The WGSL declares a surface function, which starts from the look that the standard options make. The options are in [resources.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts), and [material.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/material.rs) joins the WGSL to the template:
@@ -935,31 +647,6 @@ A custom material can reflect a [reflection pass](render.md#reflection-passes). 
 
 [Surface functions](../shaders/surface-functions.md#reflections) shows the WGSL, and [Custom passes](../guides/custom-passes.md#a-water-recipe) a water recipe. Standard materials take no reflection: give a polished floor a custom material with the floor's values.
 
-## Changing a material
-
-`set(options)` changes a material's values at any time, and every object that uses the material changes with it. It changes only the options that you pass. The others keep their values, so `set({ roughness: 0.5 })` keeps the color. A standard material's `set` takes every value in the table above but the four that it marks as fixed when the material is created.
-
-An unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`.
-
-`set` is for setup, and for several values at once. Change the values that a frame changes with `setUniform(name, value)`, which allocates nothing: `material.setUniform('roughness', 0.5 + 0.1 * Math.sin(t))`. On a standard material it takes these numbers: `opacity`, `alphaCutoff`, `metalness`, `roughness`, `emissiveIntensity`, `aoMapIntensity`, `lightMapIntensity`, `specularIntensity`, `envIntensity`, `transmission`, `thickness`, `dispersion`, `diffuseTransmission`, `subsurfaceRadius`, `clearcoat`, `clearcoatRoughness`, `sheenRoughness`, `iridescence`, `iridescenceIor`, `anisotropy`, `anisotropyRotation` and, on a decal, `edgeFade`. It also takes these colors: `color`, `emissive`, `specularColor`, `attenuationColor` and `sheenColor`.
-
-Give a color in an array that you change in place. Every other value goes through `set`, and `setUniform` throws [E1216](../errors/E1216.md) for it. A custom material's `setUniform` also changes one of its WGSL uniforms, by the name in its `struct Uniforms`. The engine's allocation benchmark checks `setUniform` in every frame and `set` at setup.
-
-<details>
-<summary>Technical details: why set can allocate</summary>
-
-`set` reads each number from a field of the options object that you pass. The browser boxes such a read when it cannot keep the field's number unboxed. This happens when the object's fields hold other kinds of value too, and when one call site sees objects of more than a few shapes. `setUniform` takes the value itself, so nothing is read from an object.
-
-</details>
-
-`set` checks every value before it changes any, so a call that throws changes nothing. It converts a color without allocating, and it reads each number by its name. Keep one options object for each material that changes. To change one object alone, give it another material with `mesh.setMaterial(material)`.
-
-## Destroying a material
-
-`material.destroy()` frees a material that the sketch no longer needs. From the next frame, objects and instance batches that still use it draw nothing, until `setMaterial` gives them another material. Once no object or batch uses it, its place in the engine's table of materials goes to the next material that you create. When the last material of a custom material's WGSL goes, the engine also frees that WGSL's pipelines.
-
-`destroy` leaves the material's textures, which other materials may share. Destroy them apart with `texture.destroy()`. Calls on a destroyed material, and calls that pass it, such as `createMesh`, throw [E1101](../errors/E1101.md). Destroying a material changes which objects draw, so the next frame rebuilds the engine's draw tables, as creating one does.
-
 ## Ranges
 
 When a factory or `set` gets a value that the tables above do not allow, development builds throw an error:
@@ -977,19 +664,15 @@ One engine holds up to 1,024 materials at once. One more throws [E1501](../error
 - [Scene](scene.md): creating meshes with a material.
 - [Objects and transforms](objects.md): `setMaterial` on a mesh.
 - [Lights](lights.md): what lights a standard material.
+- [Material layers](material-layers.md): specular reflection, transmission, subsurface, clear coat, sheen, iridescence and anisotropy.
 - [Surface functions](../shaders/surface-functions.md): the WGSL of a custom material.
 - [Math helpers](math.md#colors): sRGB and linear colors.
-- [Clear coat and sheen](https://github.com/null3d-engine/null3d/tree/main/examples/coat-and-sheen): candy paint, carbon fiber and velvet in a rainy showroom.
-- [Iridescence and anisotropy](https://github.com/null3d-engine/null3d/tree/main/examples/iridescence-and-anisotropy): a beetle's shell, soap bubbles and an oil slick.
-- [Diffuse transmission](https://github.com/null3d-engine/null3d/tree/main/examples/translucency): broad leaves and coral petals let the low sun through.
-- [Subsurface light](https://github.com/null3d-engine/null3d/tree/main/examples/subsurface): wax, jade and soap glow under the surface.
 - [Decals](https://github.com/null3d-engine/null3d/tree/main/examples/decals): road paint, posters and stains projected onto a street.
 - [Bump, displacement and parallax](https://github.com/null3d-engine/null3d/tree/main/examples/relief): hills and a brick wall whose depth comes from maps made in code.
 - [Weighted blending](https://github.com/null3d-engine/null3d/tree/main/examples/weighted-transparency): eight crossing glass panes and 600 smoke puffs blend in any order.
 - [Custom materials](https://github.com/null3d-engine/null3d/tree/main/examples/shader-inputs): 900 crystals from one material that reads each row.
 - [Scene depth behind a surface](https://github.com/null3d-engine/null3d/tree/main/examples/water): the water add-on reads the bed's depth through the surface.
 - [Invisible surfaces that hide](https://github.com/null3d-engine/null3d/tree/main/examples/depth-only): a plane with `colorWrite: false` holds back a hall while the page shows through.
-- [Dispersion in glass](https://github.com/null3d-engine/null3d/tree/main/examples/extra-shapes): a torus knot and polyhedra in glass that separates the light into colors.
 
 ## API reference
 

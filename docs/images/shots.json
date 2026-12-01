@@ -1742,7 +1742,7 @@
 	{
 		"id": "api/materials/coat-and-sheen",
 		"pages": [
-			"api/materials#Clear coat and sheen",
+			"api/material-layers#Clear coat and sheen",
 			"porting/threejs-materials#MeshPhysicalMaterial",
 			"shaders/surface-functions#Clear coat and sheen"
 		],
@@ -1756,11 +1756,11 @@
 			"examples/coat-and-sheen/surfaces.ts",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-coat-and-sheen.png"
 		],
-		"verdict": "shots-api__materials.md; shots-porting__threejs-materials.md; shots-shaders__surface-functions.md"
+		"verdict": "shots-api__material-layers.md; shots-porting__threejs-materials.md; shots-shaders__surface-functions.md"
 	},
 	{
 		"id": "api/materials/iridescence-and-anisotropy",
-		"pages": ["api/materials#Iridescence and anisotropy"],
+		"pages": ["api/material-layers#Iridescence and anisotropy"],
 		"source": "reference",
 		"images": ["webgpu/demo-iridescence-and-anisotropy.png"],
 		"alt": "A beetle with a shifting film on a brushed metal plinth, among soap bubbles.",
@@ -1769,11 +1769,11 @@
 			"examples/iridescence-and-anisotropy/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-iridescence-and-anisotropy.png"
 		],
-		"verdict": "shots-api__materials.md"
+		"verdict": "shots-api__material-layers.md"
 	},
 	{
 		"id": "api/materials/translucency",
-		"pages": ["api/materials#Light through thin surfaces"],
+		"pages": ["api/material-layers#Light through thin surfaces"],
 		"source": "reference",
 		"images": ["webgpu/demo-translucency.png"],
 		"alt": "Backlit leaves and petals under a low sun, with a paper lantern.",
@@ -1782,11 +1782,11 @@
 			"examples/translucency/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-translucency.png"
 		],
-		"verdict": "shots-api__materials.md"
+		"verdict": "shots-api__material-layers.md"
 	},
 	{
 		"id": "api/materials/subsurface",
-		"pages": ["api/materials#Light under the surface"],
+		"pages": ["api/material-layers#Light under the surface"],
 		"source": "reference",
 		"images": ["webgpu/demo-subsurface.png"],
 		"alt": "Wax candles, a jade knot and a soap egg that glow softly by candlelight.",
@@ -1795,7 +1795,7 @@
 			"examples/subsurface/",
 			"tests/image/references/chrome-real-gpu/webgpu/demo-subsurface.png"
 		],
-		"verdict": "shots-api__materials.md",
+		"verdict": "shots-api__material-layers.md",
 		"note": "Replaces the rejected subsurface-on-off pair. For an on/off view use webgpu/subsurface.png alone."
 	},
 	{

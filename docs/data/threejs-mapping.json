@@ -824,7 +824,7 @@
       "status": "changed",
       "target": "materials.standard, with ior, specularIntensity, specularColor and their maps, transmission, dispersion, clearcoat, sheen, iridescence and anisotropy",
       "notes": "`materials.standard` takes `ior`, `specularIntensity`, `specularColor` and their maps, `transmission`, `dispersion`, `clearcoat`, `sheen`, `iridescence` and `anisotropy`. Each uses three.js's names and formulas, with the detail on its own entry.",
-      "docs": "api/materials",
+      "docs": "api/material-layers",
       "detect": "\\bMeshPhysicalMaterial\\b"
     },
     {
@@ -835,7 +835,7 @@
       "target": "materials.standard({ ior, specularIntensity, specularColor, specularIntensityMap, specularColorMap })",
       "notes": "Same names, ranges and formulas, so the values carry over, and glTF's `KHR_materials_ior` and `KHR_materials_specular` load into them. `specularColor` takes linear components above 1, as three.js's Color does. `reflectivity` has no option: set `ior = (1 + 0.4 * reflectivity) / (1 - 0.4 * reflectivity)`, as three.js converts it.",
       "details": "A glTF `ior` of 0 becomes 1000, as `GLTFLoader` reads it.",
-      "docs": "api/materials",
+      "docs": "api/material-layers",
       "detect": "\\bspecular(Intensity|Color)(Map)?\\b|\\.ior\\b|\\bior\\s*:"
     },
     {
@@ -846,7 +846,7 @@
       "target": "materials.standard({ transmission, thickness, ior, dispersion, roughness, attenuationColor, attenuationDistance })",
       "notes": "Same names, ranges and formulas, and glTF's transmission, volume and dispersion extensions load into them. Give `transmission` when you create the material, even as 0, to change it later. A masked material keeps its transmission, and the hash alpha mode has no counterpart and throws. A thickness map never shares a specular color map's array, because one is linear and the other sRGB. A development build refuses that pair. A layered material keeps the two maps beside its layers, unless a layer map fills the array that one of them samples. A development build refuses that too.",
       "details": "The surface samples a mipmapped copy of the opaque objects' colors where its bent ray leaves the volume, as three.js does. The copy holds opaque objects only. three.js also draws the back faces of double-sided glass into it. Where the bent ray lands on an opaque object in front of the surface, null3D shows what lies straight behind. three.js shows that object's color. `transmissionMap` and `thicknessMap` keep row slots of their own and sample the specular slots' arrays. The red and green channels there scale the transmission and the thickness. So a material with them may also give the specular maps where the two textures share an array. `dispersion` spreads the index of refraction over three rays, one per color, with red taking the lowest. A prism then separates the light behind it into colors. Its cost falls on the materials that set it. A custom material sets `s.transmission` in its surface function.",
-      "docs": "api/materials",
+      "docs": "api/material-layers",
       "detect": "\\b(transmission|thickness|attenuationColor|attenuationDistance|dispersion)\\s*[:=]"
     },
     {
@@ -857,7 +857,7 @@
       "target": "materials.standard({ diffuseTransmission, diffuseTransmissionColor, diffuseTransmissionMap, doubleSided: true }), with subsurfaceRadius and subsurfaceColor for skin",
       "notes": "Light from behind a thin surface shows on its front through glTF's diffuse transmission, which `KHR_materials_diffuse_transmission` also loads. Map `thicknessColor`, `thicknessScale` and `thicknessMap` to the diffuse transmission options. `thicknessDistortion` and `thicknessPower` have no option, and the front keeps `1 - diffuseTransmission` of its light. `thicknessScale` stays between 0 and 1, and the thickness map's value sits in alpha. The subsurface blur spreads the diffuse light on the High and Ultra presets.",
       "details": "`thicknessAmbient` maps to the ambient and environment light, which shine through by themselves. three.js's term glows most when the camera looks toward the light. `thicknessDistortion` and `thicknessPower` shape the glow. null3D's light from behind spreads evenly, as glTF describes. So those two have no option, and the glow looks softer head on. For skin, wax and marble, add `subsurfaceRadius` and `subsurfaceColor`. A custom material sets `s.diffuseTransmission` in its surface function.",
-      "docs": "api/materials",
+      "docs": "api/material-layers",
       "detect": "\\b(MeshSSSNodeMaterial|SubsurfaceScatteringShader|thicknessColor|thicknessDistortion|thicknessPower)\\b"
     },
     {
@@ -868,7 +868,7 @@
       "target": "materials.standard({ clearcoat, clearcoatRoughness, clearcoatNormalScale, clearcoatMap, clearcoatRoughnessMap, clearcoatNormalMap })",
       "notes": "Same names, ranges and formulas, and glTF's `KHR_materials_clearcoat` loads into them. Give a clear coat option when you create the material, even as 0, to change it later. `clearcoatMap` and `clearcoatRoughnessMap` must be one texture, with the coat in red and its roughness in green. Pack two textures into one for that pair. A material with a clear coat or a sheen takes no `lightMap`, `specularIntensityMap` or `specularColorMap`.",
       "details": "A custom material sets `s.clearcoat` in its surface function. The car paint example add-on (guides/car-paint) builds metal flakes and panel seams over this clear coat. three.js has no flake lobe: its metal flakes are a normal map.",
-      "docs": "api/materials",
+      "docs": "api/material-layers",
       "detect": "\\bclearcoat(Roughness|NormalScale|Map|RoughnessMap|NormalMap)?\\b"
     },
     {
@@ -879,7 +879,7 @@
       "target": "materials.standard({ iridescence, iridescenceIor, iridescenceThicknessRange, iridescenceMap, iridescenceThicknessMap })",
       "notes": "The same thin-film formulas apply, and glTF's `KHR_materials_iridescence` loads into them. three.js names the index of refraction `iridescenceIOR` and takes its thickness as one range. Give `iridescenceIor` and `iridescenceThicknessRange`, in nanometers. Give an iridescence option when you create the material to change it later. A material with iridescence takes no `lightMap`, `specularIntensityMap` or `specularColorMap`, and no clear coat's or sheen's maps.",
       "details": "A custom material sets `s.iridescence`, `s.iridescenceIor` and `s.iridescenceThickness` in its surface function.",
-      "docs": "api/materials",
+      "docs": "api/material-layers",
       "detect": "\\biridescence(IOR|Ior|ThicknessRange|Map|ThicknessMap)?\\b"
     },
     {
@@ -890,7 +890,7 @@
       "target": "materials.standard({ anisotropy, anisotropyRotation, anisotropyMap })",
       "notes": "The same anisotropic GGX lobe applies, with three.js's formulas, and glTF's `KHR_materials_anisotropy` loads into it. Leave the map out and the stretch still draws: its direction comes from the mesh's tangents, else the texture coordinates. A surface with neither takes a steady direction of its own. It takes no `lightMap`, `specularIntensityMap` or `specularColorMap`, and no clear coat's or sheen's maps.",
       "details": "Rectangles and tubes of light shade it as three.js does, without the stretch.",
-      "docs": "api/materials",
+      "docs": "api/material-layers",
       "detect": "\\banisotropy(Strength|Rotation|Map)\\b|[{,]\\s*anisotropy\\s*:"
     },
     {
@@ -901,7 +901,7 @@
       "target": "materials.standard({ sheenColor, sheenRoughness, sheenColorMap, sheenRoughnessMap })",
       "notes": "The same Charlie sheen applies, with three.js's formulas, and glTF's `KHR_materials_sheen` loads into it. There is no `sheen` option: give `sheenColor` times three.js's `sheen`, which defaults to 0. Give a sheen option when you create the material to change it later. A material with a clear coat or a sheen takes no `lightMap`, `specularIntensityMap` or `specularColorMap`. `sheenColorMap` and `sheenRoughnessMap` must be one texture, with the roughness in alpha, as glTF packs them.",
       "details": "A three.js material without sheen shows none, so its port leaves the sheen options out.",
-      "docs": "api/materials",
+      "docs": "api/material-layers",
       "detect": "\\bsheen(Color|Roughness|ColorMap|RoughnessMap)?\\b"
     },
     {

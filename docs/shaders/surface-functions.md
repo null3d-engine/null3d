@@ -101,7 +101,7 @@ A `Surface` holds the values that the engine lights. Colors are linear, as the e
 | `clearcoatNormal` | `vec3f` | The coat's unit normal in world space. It starts as the input's normal, before any normal map bends the surface under it |
 | `sheenColor` | `vec3f` | The linear color of the sheen of cloth and velvet. Black gives none |
 | `sheenRoughness` | `f32` | The sheen's perceptual roughness, from 0 to 1 |
-| `iridescence` | `f32` | How much a thin film above the point tints its reflection, from 0 to 1 ([Iridescence and anisotropy](../api/materials.md#iridescence-and-anisotropy)) |
+| `iridescence` | `f32` | How much a thin film above the point tints its reflection, from 0 to 1 ([Iridescence and anisotropy](../api/material-layers.md#iridescence-and-anisotropy)) |
 | `iridescenceIor` | `f32` | The film's index of refraction, 1 or more |
 | `iridescenceThickness` | `f32` | The film's thickness in nanometers |
 
@@ -414,7 +414,7 @@ fn surface(input: SurfaceInput) -> Surface {
 
 ## Transmission
 
-A surface that lets light through shows what lies behind it, bent by its normal and its volume, as [Transmission](../api/materials.md#transmission) on the Materials page describes. A surface function sets how much light passes with the surface's `transmission`, and how deep the volume is with its `thickness`. Water whose ripples bend the stones on its bed only needs a normal:
+A surface that lets light through shows what lies behind it, bent by its normal and its volume, as [Transmission](../api/material-layers.md#transmission) on the Materials page describes. A surface function sets how much light passes with the surface's `transmission`, and how deep the volume is with its `thickness`. Water whose ripples bend the stones on its bed only needs a normal:
 
 ```wgsl
 fn surface(input: SurfaceInput) -> Surface {
@@ -466,7 +466,7 @@ fn surface(input: SurfaceInput) -> Surface {
 
 ## Light through thin surfaces
 
-A leaf, a petal or a blade of grass lets the light behind it through to its front, as [Light through thin surfaces](../api/materials.md#light-through-thin-surfaces) on the Materials page describes. A surface function sets how much passes with the surface's `diffuseTransmission`, and its tint with `diffuseTransmissionColor`. Grass whose tips let more of the sun through than its roots:
+A leaf, a petal or a blade of grass lets the light behind it through to its front, as [Light through thin surfaces](../api/material-layers.md#light-through-thin-surfaces) on the Materials page describes. A surface function sets how much passes with the surface's `diffuseTransmission`, and its tint with `diffuseTransmissionColor`. Grass whose tips let more of the sun through than its roots:
 
 ```wgsl
 fn surface(input: SurfaceInput) -> Surface {
@@ -488,7 +488,7 @@ const grass = materials.shader({
 
 ## Clear coat and sheen
 
-A surface can have a clear coat and a sheen above it, as [Clear coat and sheen](../api/materials.md#clear-coat-and-sheen) on the Materials page describes. A surface function sets them per point. A stone that is wet in its hollows needs a coat there, over a darker, smoother surface:
+A surface can have a clear coat and a sheen above it, as [Clear coat and sheen](../api/material-layers.md#clear-coat-and-sheen) on the Materials page describes. A surface function sets them per point. A stone that is wet in its hollows needs a coat there, over a darker, smoother surface:
 
 ```wgsl
 fn surface(input: SurfaceInput) -> Surface {
