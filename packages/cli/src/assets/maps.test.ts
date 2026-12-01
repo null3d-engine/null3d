@@ -11,6 +11,9 @@ import { isGray, normalsFromHeights, packChannels } from './maps.js';
 import { parseBumpArgs } from './normal-from-bump.js';
 import { parsePackArgs } from './pack-orm.js';
 
+/** The fuzz harness's height map seeds, which hold the damaged files that it found. */
+const FUZZ_SEEDS = join(import.meta.dir, '../../../../tests/fixtures/fuzz/height-maps');
+
 // UASTC encodes take a second or more on a busy machine.
 setDefaultTimeout(scaledBudget(60_000));
 
@@ -134,6 +137,44 @@ describe('image files', () => {
 		expect(pixelAt(rows, 2, 0)).toEqual([255, 0, 0, 128]);
 		expect(() => decodeTga(rle.subarray(0, 24))).toThrow('ends before its last pixel');
 		expect(imageType(rle, 'map.TGA')).toBe('image/x-tga');
+	});
+
+	it('refuses the broken TGA, PNG and JPEG files that the fuzz harness found, before it decodes them', () => {
+		// A run-length TGA file whose header names a large image and holds a few bytes: the reader made
+		// arrays of the whole image first, 315 MB from 54 bytes.
+		const runs = new Uint8Array([
+			0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 0, 32, 32, 0, 0x81, 1, 2, 3, 4,
+		]);
+		expect(() => decodeTga(runs)).toThrow('ends before its last pixel');
+		const wide = runs.slice();
+		wide.set([0xff, 0xff, 0xff, 0xff], 12);
+		expect(() => decodeTga(wide)).toThrow('65535 x 65535 pixels, larger than the 16384 a side');
+		// A PNG file whose header names 2147483647 pixels a row: the decoder asked for 34 GB.
+		const png = encode({ width: 4, height: 4, data: new Uint8Array(64), channels: 4, depth: 8 });
+		const vast = png.slice();
+		new DataView(vast.buffer).setUint32(16, 2 ** 31 - 1);
+		expect(() => readHeights(vast, 'h.png')).toThrow('larger than the 16384 a side');
+		const tall = png.slice();
+		new DataView(tall.buffer).setUint32(20, 16384);
+		expect(() => readHeights(tall, 'h.png')).toThrow('do not hold them');
+		// A cut PNG file, and two damaged JPEG files: the decoders threw their own errors.
+		expect(() => readHeights(png.subarray(0, png.length - 20), 'h.png')).toThrow(
+			'do not hold them',
+		);
+		for (const name of ['refused-jpeg-huffman.jpg', 'refused-jpeg-frame.jpg'])
+			expect(() => readHeights(readFileSync(join(FUZZ_SEEDS, name)), name)).toThrow(
+				'the JPEG file is damaged',
+			);
+		// A header chunk after another chunk, which the decoder still read, with 2147483647 rows; and
+		// a cut stream of a 4 x 4 image, on which the decoder's inflater grew its buffer to 537 MB.
+		const seed = (name: string) => readFileSync(join(FUZZ_SEEDS, name));
+		expect(() => readHeights(seed('refused-png-late-header.png'), 'h.png')).toThrow(
+			'a header chunk after its first chunk',
+		);
+		expect(() => readHeights(seed('refused-png-inflate.png'), 'h.png')).toThrow('do not hold them');
+		// A TGA color map that runs past the file, which the reader read past its end.
+		const tga = readFileSync(join(FUZZ_SEEDS, '../tga/refused-color-map-past-file.tga'));
+		expect(() => decodeTga(tga)).toThrow('ends before its color map');
 	});
 
 	it('reads a 16-bit height map at its full depth', () => {

@@ -1,0 +1,66 @@
+name: Fuzz
+
+# The fuzz harness's long pass, once a day: every reader of user-supplied files takes 1,000,000
+# changed copies of its seed files, the Rust readers built optimized with a test build's checks
+# (`bun run fuzz --long`, .dev/tests.md). Each pull request runs the bounded pass, in CI's fuzz job
+# and its rust-tests parts. A run's seed is its run number, so each run tries cases that no run
+# tried before, and a fault reproduces from its seed, target and case, which the report prints:
+#   bun run fuzz --long --seed <seed> --target <name> --case <case>
+# A run started by hand can name its seed.
+
+on:
+  schedule:
+    - cron: "30 4 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: The seed of the run, which a failed run's report names
+        type: number
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  # tests/lib/bun-version.test.ts holds every pin to package.json's.
+  BUN_VERSION: "1.4.3"
+  HUSKY: "0"
+  SEED: ${{ inputs.seed || github.run_number }}
+
+jobs:
+  fuzz:
+    # The TypeScript readers and the Rust readers do not depend on each other, so each takes a job.
+    name: fuzz (${{ matrix.side }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [typescript, rust]
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 2
+        # The image tests' references are most of a checkout, and the harness reads none of them.
+        with:
+          sparse-checkout: |
+            /*
+            !/tests/image/references/
+          sparse-checkout-cone-mode: false
+      - name: Install the pinned Rust toolchain
+        if: matrix.side == 'rust'
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        if: matrix.side == 'rust'
+        with:
+          key: fuzz-${{ hashFiles('Cargo.toml') }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: ./.github/actions/bun-install
+      - run: bun run fuzz --long --only ${{ matrix.side }} --seed "$SEED"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-inputs-${{ matrix.side }}
+          path: target/fuzz-inputs/
+          retention-days: 30

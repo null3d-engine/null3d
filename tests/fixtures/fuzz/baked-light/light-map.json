@@ -1,0 +1,13 @@
+{
+	"format": "null3d.baked-light",
+	"version": 2,
+	"kind": "light-map",
+	"width": 2,
+	"height": 2,
+	"encoding": "rgb8",
+	"scale": 1,
+	"directionWidth": 1,
+	"directionHeight": 1,
+	"radianceFile": "radiance.bin",
+	"directionFile": "direction.bin"
+}

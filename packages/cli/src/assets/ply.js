@@ -75,9 +75,22 @@ export function readPlyHeader(bytes) {
 	}
 	if (!['ascii', 'binary_little_endian', 'binary_big_endian'].includes(format))
 		throw new Error(`the PLY file has the format "${format}", which the tool does not read`);
-	for (const element of elements)
+	const names = new Set();
+	for (const element of elements) {
 		if (!Number.isSafeInteger(element.count) || element.count < 0)
 			throw new Error(`the PLY element ${element.name} has no count`);
+		// Each element's values go under its name, and each property's under its own name.
+		if (names.has(element.name))
+			throw new Error(`the PLY header names the element ${element.name} twice`);
+		names.add(element.name);
+		const properties = new Set(element.properties.map((property) => property.name));
+		if (properties.size !== element.properties.length)
+			throw new Error(`the PLY element ${element.name} names one of its properties twice`);
+		if (element.count > 0 && element.properties.length === 0)
+			throw new Error(
+				`the PLY element ${element.name} has ${element.count} items and no properties`,
+			);
+	}
 	return { format, elements, start: end };
 }
 
@@ -123,12 +136,15 @@ export function readPlyData(bytes) {
 			return Number(words[at++]);
 		};
 		for (const element of elements) {
+			// Each item takes a word for each of its properties at least.
+			if (element.count * element.properties.length > words.length - at)
+				throw new Error('the PLY file ends before its last element');
 			const columns = /** @type {Map<string, (number | number[])[]>} */ (out.get(element.name));
 			for (let i = 0; i < element.count; i++)
 				for (const property of element.properties) {
 					const column = /** @type {(number | number[])[]} */ (columns.get(property.name));
 					if (property.countType) {
-						const n = next();
+						const n = listLength(next(), words.length - at, element);
 						column.push(Array.from({ length: n }, next));
 					} else column.push(next());
 				}
@@ -149,6 +165,13 @@ export function readPlyData(bytes) {
 		return value;
 	};
 	for (const element of elements) {
+		// Each item takes each value's bytes and each list's count at least.
+		const least = element.properties.reduce(
+			(sum, property) => sum + TYPES[property.countType ?? property.type][0],
+			0,
+		);
+		if (element.count * least > bytes.length - at)
+			throw new Error('the PLY file ends before its last element');
 		const columns = /** @type {Map<string, (number | number[])[]>} */ (out.get(element.name));
 		const list = element.properties.map(
 			(property) => /** @type {(number | number[])[]} */ (columns.get(property.name)),
@@ -157,12 +180,28 @@ export function readPlyData(bytes) {
 			element.properties.forEach((property, p) => {
 				const column = /** @type {(number | number[])[]} */ (list[p]);
 				if (property.countType) {
-					const n = read(property.countType);
+					const size = TYPES[property.type][0];
+					const n = listLength(read(property.countType), (bytes.length - at) / size, element);
 					column.push(Array.from({ length: n }, () => read(property.type)));
 				} else column.push(read(property.type));
 			});
 	}
 	return out;
+}
+
+/**
+ * A list's length as its count gives it, or a refusal of a count that is not a whole number from
+ * 0, or that names more values than the file has left.
+ *
+ * @param {number} count
+ * @param {number} left The values that the rest of the file can hold.
+ * @param {Element} element
+ */
+function listLength(count, left, element) {
+	if (!Number.isSafeInteger(count) || count < 0)
+		throw new Error(`a list of the PLY element ${element.name} has the count ${count}`);
+	if (count > left) throw new Error('the PLY file ends before its last element');
+	return count;
 }
 
 /** The names that PLY files give each vertex value, in the order that glTF stores them. */

@@ -1,7 +1,7 @@
 // Image files that the asset commands read besides the encoder's: the type of a file by its first
 // bytes, Truevision TGA files, which glTF does not take and models from other tools often name,
 // and height maps at their full depth.
-import { decodePngFile } from '../png.js';
+import { decodePngFile, MAX_IMAGE_SIDE } from '../png.js';
 import { decodeImage } from './images.js';
 
 /** @import { Pixels } from './images.js' */
@@ -62,6 +62,10 @@ export function decodeTga(bytes) {
 	if (base !== 1 && base !== 2 && base !== 3)
 		throw new Error(`the TGA file has the image type ${type}, which the tool does not read`);
 	if (width === 0 || height === 0) throw new Error('the TGA file has no pixels');
+	if (width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE)
+		throw new Error(
+			`the TGA file gives ${width} x ${height} pixels, larger than the ${MAX_IMAGE_SIDE} a side that the tools decode`,
+		);
 	let at = 18 + idLength;
 	/** Reads one pixel of `size` bits at `from` into RGBA. */
 	const color = (/** @type {number} */ from, /** @type {number} */ size, out = [0, 0, 0, 255]) => {
@@ -83,12 +87,18 @@ export function decodeTga(bytes) {
 	let palette = [];
 	if (mapType === 1) {
 		const entry = Math.ceil(mapBits / 8);
+		if (at + mapLength * entry > bytes.length)
+			throw new Error('the TGA file ends before its color map');
 		palette = Array.from({ length: mapLength }, (_, i) => color(at + i * entry, mapBits));
 		at += mapLength * entry;
 	}
 	const size = Math.ceil(bits / 8);
 	if (![1, 2, 3, 4].includes(size)) throw new Error(`the TGA file has ${bits} bits per pixel`);
 	const count = width * height;
+	// The fewest bytes that hold the pixels, checked before their arrays exist: a run-length
+	// packet repeats one pixel at most 128 times.
+	if (at + (type & 8 ? Math.ceil(count / 128) * (1 + size) : count * size) > bytes.length)
+		throw new Error('the TGA file ends before its last pixel');
 	const pixels = new Uint8Array(count * 4);
 	/** Writes the pixel at `from` as the image's `i`-th pixel, in file order. */
 	const put = (/** @type {number} */ i, /** @type {number} */ from) => {

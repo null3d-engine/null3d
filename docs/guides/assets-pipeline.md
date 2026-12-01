@@ -484,6 +484,8 @@ FBX and MTL materials become glTF's metal-rough materials:
 
 Textures go into the file as PNG and JPEG images. TGA images become PNG. The command looks for each texture file where the model names it, then by its name in the model's folder. A missing file gets a note, and the material keeps its other maps.
 
+The asset commands read PNG, JPEG and TGA images of at most 16,384 pixels a side, the largest canvas that browsers draw. A larger image, or one that is damaged or cut short, stops the command with a message that names the file.
+
 STL files hold facets with no other data. The command joins corners at the same place and leaves the facets' normals out, so glTF readers shade the faces flat, as the facets say. PLY and STL colors in bytes are sRGB, and the output stores them as linear values, as glTF requires.
 
 The glTF loader leaves points out, and development builds warn. To draw a PLY point cloud, read its positions and colors in code and pass them to `scene.createPoints` ([Points](../api/points.md)).

@@ -1,0 +1,522 @@
+// The fuzz harness's TypeScript targets: every reader in the packages that takes the bytes or the
+// text of a file that a user supplies. Each target reads one input and returns when the reader
+// took it, or throws. A throw that the reader makes on purpose, which names what is wrong with the
+// file, is a refusal. Any other throw, such as a TypeError or a RangeError from a read past the
+// end, is a fault, as are a hang, a trap in a WebAssembly module and an allocation past the
+// file's allowance, which the child process checks (child.ts).
+//
+// The Rust targets are tests of the null3d-fuzz crate (crates/null3d-fuzz/tests/targets.rs).
+// `.dev/tests.md` lists which readers the two cover, and why the others are left out.
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { readUfbx } from '../../../packages/cli/src/assets/fbx.js';
+import { decodeTga, readHeights } from '../../../packages/cli/src/assets/image-files.js';
+import { readPlyData } from '../../../packages/cli/src/assets/ply.js';
+import { readStl, weldSolid } from '../../../packages/cli/src/assets/stl.js';
+import {
+	readBakedLight,
+	readLightMapPayloads,
+} from '../../../packages/engine/src/scene/baked-light.ts';
+import { readEntry } from '../../../packages/engine/src/scene/derived-cache.ts';
+import { readEnvironmentFile } from '../../../packages/engine/src/scene/environment-file.ts';
+import { imageSize, imageTooLarge } from '../../../packages/engine/src/scene/file-limits.ts';
+import { readStage, readStageBand } from '../../../packages/engine/src/scene/gltf.ts';
+import { type DracoDecoder, dracoDecoder } from '../../../packages/engine/src/scene/gltf-draco.ts';
+import {
+	GltfError,
+	type MeshoptDecode,
+	parseGltf,
+	readContainer,
+} from '../../../packages/engine/src/scene/gltf-parse.ts';
+import {
+	Ktx2Refusal,
+	readKtx2Header,
+	transcodedBytes,
+} from '../../../packages/engine/src/scene/ktx2-file.ts';
+import { LutFileError, parseLut } from '../../../packages/engine/src/scene/lut-files.ts';
+import { readPanorama } from '../../../packages/engine/src/scene/panorama-files.ts';
+import { decodeRecording, RecordingError } from '../../../packages/engine/src/shared/recording.ts';
+import {
+	serveTasks,
+	type TaskAnswer,
+	type TaskRequest,
+	type TaskSource,
+} from '../../../packages/engine/src/workers/tasks.ts';
+import { checkImpostorFile } from '../../../packages/impostors/src/atlas-file.ts';
+import { decodeSpz } from '../../../packages/splats/src/spz.ts';
+import { parseStreamIndex } from '../../../packages/splats/src/stream.ts';
+import { shippedDecoder } from '../../../tests/lib/meshopt-checks.ts';
+import { BYTE_MUTATORS, type Mutator, type Random, TEXT_MUTATORS } from './mutate.ts';
+
+/** The repository. */
+const ROOT = join(import.meta.dirname, '../../..');
+
+/** The folder of each target's seed files, by the target's name. */
+export const FIXTURES = join(ROOT, 'tests/fixtures/fuzz');
+
+/** One reader that the harness feeds. */
+export interface Target {
+	/** The target's name, which names its seed folder. */
+	readonly name: string;
+	/** What the target reads, for the list of covered readers. */
+	readonly reads: string;
+	/** The changes that its cases make. */
+	readonly mutators: readonly Mutator[];
+	/** The share of the run's case count that this target runs: costly readers run fewer. */
+	readonly weight?: number;
+	/** Makes what the reads need once per process, such as a WebAssembly decoder. */
+	setup?(): Promise<unknown>;
+	/** Reads one input. Throws a refusal or a fault. */
+	read(bytes: Uint8Array, context: unknown): unknown;
+	/** True for an error that is the reader's own refusal of a broken file. */
+	refuses(error: unknown): boolean;
+}
+
+/**
+ * A fault that a target's own check finds after the reader returned, such as a transcoder that
+ * wrote other bytes than the header promised. It is never a refusal.
+ */
+class HarnessFault extends Error {}
+
+/** True for an `Error` that is not one of the language's own errors, as a reader throws on purpose. */
+function plainError(error: unknown): boolean {
+	return error instanceof Error && error.constructor === Error;
+}
+
+/** True for an error of the splats package, whose message names its code. */
+function splatsRefusal(error: unknown): boolean {
+	return plainError(error) && /^splats E21\d\d: /.test((error as Error).message);
+}
+
+/** An address for the readers that resolve relative files, which the fuzz files never name. */
+const BASE = 'https://example.com/fuzz/file.glb';
+
+/** The text of `bytes`. */
+const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+
+/** The largest light map payload that the harness makes for a case. */
+const PAYLOAD_MOST = 4 * 1024 * 1024;
+
+/** A copy of `bytes` in an `ArrayBuffer` of its own, as a download gives it. */
+const ownBuffer = (bytes: Uint8Array) => bytes.slice().buffer;
+
+// --- glTF ----------------------------------------------------------------------------------------
+
+/** A GLB file's JSON and binary chunk, or undefined for bytes that are not a whole GLB file. */
+function splitGlb(file: Uint8Array): { json: unknown; bin: Uint8Array } | undefined {
+	if (file.length < 28) return undefined;
+	const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+	if (view.getUint32(0, true) !== 0x46546c67) return undefined;
+	const jsonLength = view.getUint32(12, true);
+	if (20 + jsonLength + 8 > file.length) return undefined;
+	try {
+		const json = JSON.parse(text(file.subarray(20, 20 + jsonLength)));
+		const binAt = 20 + jsonLength + 8;
+		return { json, bin: file.subarray(binAt, binAt + view.getUint32(20 + jsonLength, true)) };
+	} catch {
+		return undefined;
+	}
+}
+
+/** A GLB file of `json` and `bin`. */
+function joinGlb(json: unknown, bin: Uint8Array): Uint8Array {
+	const encoded = new TextEncoder().encode(JSON.stringify(json));
+	const jsonLength = Math.ceil(encoded.length / 4) * 4;
+	const total = 28 + jsonLength + bin.length;
+	const out = new Uint8Array(total);
+	const view = new DataView(out.buffer);
+	view.setUint32(0, 0x46546c67, true);
+	view.setUint32(4, 2, true);
+	view.setUint32(8, total, true);
+	view.setUint32(12, jsonLength, true);
+	view.setUint32(16, 0x4e4f534a, true);
+	out.fill(0x20, 20, 20 + jsonLength);
+	out.set(encoded, 20);
+	view.setUint32(20 + jsonLength, bin.length, true);
+	view.setUint32(24 + jsonLength, 0x004e4942, true);
+	out.set(bin, 28 + jsonLength);
+	return out;
+}
+
+/** The path of every value in `value` below its top. */
+function valuePaths(value: unknown, path: (string | number)[] = []): (string | number)[][] {
+	const here = path.length > 0 ? [path] : [];
+	if (Array.isArray(value))
+		return [...here, ...value.flatMap((item, k) => valuePaths(item, [...path, k]))];
+	if (value && typeof value === 'object')
+		return [
+			...here,
+			...Object.entries(value).flatMap(([key, item]) => valuePaths(item, [...path, key])),
+		];
+	return here;
+}
+
+/**
+ * Values of the wrong range or kind for glTF's JSON: indices and counts past every array, below
+ * zero, not whole and past 32 bits, values of other types, and no value at all.
+ */
+const WRONG_VALUES: readonly unknown[] = [
+	undefined,
+	-1,
+	0,
+	1.5,
+	255,
+	65_535,
+	2 ** 31,
+	2 ** 32 + 3,
+	Number.MAX_SAFE_INTEGER,
+	1e300,
+	null,
+	'1',
+	'constructor',
+	'__proto__',
+	true,
+	[],
+	[-1],
+	{},
+];
+
+/** Sets one value of a GLB file's JSON to a value of the wrong kind or range, or leaves it out. */
+const gltfJson: Mutator = (bytes: Uint8Array, random: Random) => {
+	const glb = splitGlb(bytes);
+	if (!glb) return { bytes: bytes.slice(), what: 'no GLB JSON to change' };
+	const paths = valuePaths(glb.json);
+	if (paths.length === 0) return { bytes: bytes.slice(), what: 'no GLB JSON value to change' };
+	const path = paths[random(paths.length)] as (string | number)[];
+	const value = WRONG_VALUES[random(WRONG_VALUES.length)];
+	let at = glb.json as Record<string | number, unknown>;
+	for (const key of path.slice(0, -1)) at = at[key] as Record<string | number, unknown>;
+	const last = path[path.length - 1] as string | number;
+	if (value === undefined && !Array.isArray(at)) delete at[last];
+	else at[last] = value;
+	return {
+		bytes: joinGlb(glb.json, glb.bin),
+		what: `set ${path.join('.')} to ${JSON.stringify(value)}`,
+	};
+};
+
+/**
+ * Changes only the binary chunk of a GLB file, with a byte change that keeps its length, so the
+ * JSON still parses and the parser reaches the data that its accessors and decoders read.
+ */
+const gltfBinary: Mutator = (bytes: Uint8Array, random: Random, seeds) => {
+	const glb = splitGlb(bytes);
+	if (!glb || glb.bin.length === 0)
+		return { bytes: bytes.slice(), what: 'no GLB binary chunk to change' };
+	const keepsLength = BYTE_MUTATORS.filter((mutator) =>
+		['flipBit', 'setByte', 'edgeWord', 'nudgeWord', 'overwrite', 'fill'].includes(mutator.name),
+	);
+	const change = (keepsLength[random(keepsLength.length)] as Mutator)(glb.bin, random, seeds);
+	const out = bytes.slice();
+	out.set(change.bytes.subarray(0, glb.bin.length), glb.bin.byteOffset - bytes.byteOffset);
+	return { bytes: out, what: `in the binary chunk, ${change.what}` };
+};
+
+/** The decoders of compressed glTF data, made again when a failure spends the Draco one. */
+interface GltfDecoders {
+	meshopt: MeshoptDecode;
+	draco: () => Promise<DracoDecoder>;
+}
+
+/** The Draco decoder's module, which each new decoder instantiates. */
+const DRACO_WASM = join(ROOT, 'packages/engine/vendor/draco/draco_decoder_gltf.wasm');
+
+// --- KTX2 ----------------------------------------------------------------------------------------
+
+/** The transcoder's task, as the loader runs it in a job worker. */
+interface Transcoder {
+	transcode(file: Uint8Array): Promise<TaskAnswer | undefined>;
+	/** The bytes that a good file transcodes to, and the file. */
+	good: { file: Uint8Array; bytes: number };
+}
+
+/** The basis transcoder's task, served as a job worker serves it. */
+async function transcoder(): Promise<Transcoder> {
+	const vendor = join(ROOT, 'packages/engine/vendor/basis');
+	const module = await WebAssembly.compile(readFileSync(join(vendor, 'basis_transcoder.wasm')));
+	const answers: TaskAnswer[] = [];
+	const source: TaskSource = { onmessage: null, postMessage: (answer) => answers.push(answer) };
+	const tasks = serveTasks(source);
+	let id = 0;
+	const transcode = async (file: Uint8Array): Promise<TaskAnswer | undefined> => {
+		const header = readKtx2Header(file);
+		const format = header.codec === 'uastc-hdr' ? 'cTFRGB_9E5' : 'cTFRGBA32';
+		const sent = ++id;
+		const request: TaskRequest = [
+			sent,
+			'ktx2',
+			{
+				file: file.slice().buffer,
+				format,
+				levels: header.levels,
+				layers: header.layers,
+				maxSize: 4096,
+			},
+			undefined,
+			sent === 1 ? [['basis', module]] : undefined,
+		];
+		source.onmessage?.(new MessageEvent('message', { data: request }));
+		await tasks.whenIdle(() => answers.some((answer) => answer[0] === sent));
+		const at = answers.findIndex((answer) => answer[0] === sent);
+		return at < 0 ? undefined : answers.splice(at, 1)[0];
+	};
+	const file = new Uint8Array(readFileSync(join(FIXTURES, 'ktx2/quarters-uastc.ktx2')));
+	const header = readKtx2Header(file);
+	const bytes = transcodedBytes('rgba8unorm', header.width, header.height, header.levels, 1);
+	return { transcode, good: { file, bytes } };
+}
+
+/** The bytes of a task's answer, or undefined for an answer with none. */
+const answerBytes = (answer: TaskAnswer | undefined) =>
+	(answer?.[1] as ArrayBuffer | undefined)?.byteLength;
+
+// --- The targets ---------------------------------------------------------------------------------
+
+/** The changes for binary files. */
+const BINARY = BYTE_MUTATORS;
+/** The changes for text files: their numbers and lines, and their bytes. */
+const TEXT = [...TEXT_MUTATORS, ...TEXT_MUTATORS, ...BYTE_MUTATORS];
+
+/** Every TypeScript target. */
+export const TARGETS: readonly Target[] = [
+	{
+		name: 'gltf',
+		reads:
+			"glTF files in both forms, with meshopt and Draco data, through the glTF worker's parser (`readContainer`, `parseGltf`)",
+		mutators: [
+			...BINARY,
+			...TEXT_MUTATORS,
+			...Array(6).fill(gltfJson),
+			...Array(6).fill(gltfBinary),
+		],
+		async setup(): Promise<GltfDecoders> {
+			const compiled = await WebAssembly.compile(readFileSync(DRACO_WASM));
+			let draco: DracoDecoder | undefined;
+			return {
+				meshopt: await shippedDecoder(),
+				// A decoder that failed must not decode again, as the glTF worker makes a new one.
+				draco: async () => {
+					if (!draco || draco.spent) draco = await dracoDecoder(compiled);
+					return draco;
+				},
+			};
+		},
+		async read(bytes, context) {
+			const decoders = context as GltfDecoders;
+			const container = readContainer(bytes, BASE);
+			parseGltf(container, new Map(), BASE, {
+				meshopt: decoders.meshopt,
+				draco: (await decoders.draco()).decode,
+			});
+		},
+		refuses: (error) => error instanceof GltfError,
+	},
+	{
+		name: 'gltf-stages',
+		reads:
+			'the stage files of a staged model, levels and cluster bands (`readStage`, `readStageBand`)',
+		mutators: BINARY,
+		read(bytes) {
+			const buffer = ownBuffer(bytes);
+			// The loader knows the count of the node's primitives; the file's own makes it agree.
+			const count = bytes.length >= 16 ? new DataView(buffer).getUint32(12, true) : 0;
+			const read = readStage(buffer, count) ?? readStageBand(buffer);
+			if (!read) throw new Error('the stage file is refused');
+		},
+		refuses: plainError,
+	},
+	{
+		name: 'ktx2',
+		reads:
+			"KTX2 textures: the header (`readKtx2Header`), then the Basis transcoder's task on each file whose header reads, which must write the bytes the header promises and keep working after a failure",
+		mutators: BINARY,
+		weight: 0.5,
+		setup: transcoder,
+		async read(bytes, context) {
+			const { transcode, good } = context as Transcoder;
+			const header = readKtx2Header(bytes);
+			const answer = await transcode(bytes);
+			if (answer?.length === 4) {
+				if (answer[2] !== 'run')
+					throw new HarnessFault(
+						`the transcoder failed with ${String(answer[2])}: ${String(answer[3])}`,
+					);
+				if (answerBytes(await transcode(good.file)) !== good.bytes)
+					throw new HarnessFault('the transcoder fails on a good file after a failure');
+				throw new Ktx2Refusal(String(answer[3]));
+			}
+			const format = header.codec === 'uastc-hdr' ? 'rgb9e5ufloat' : 'rgba8unorm';
+			const promised = transcodedBytes(
+				format,
+				header.width,
+				header.height,
+				header.levels,
+				header.layers,
+			);
+			const wrote = answerBytes(answer);
+			if (wrote !== promised)
+				throw new HarnessFault(
+					`the transcoder wrote ${wrote} bytes, and the header promises ${promised}`,
+				);
+		},
+		refuses: (error) => error instanceof Ktx2Refusal,
+	},
+	{
+		name: 'environment-map',
+		reads: 'environment maps, the KTX2 cube maps of `assets env` (`readEnvironmentFile`)',
+		mutators: BINARY,
+		read: (bytes) => readEnvironmentFile(ownBuffer(bytes)),
+		refuses: plainError,
+	},
+	{
+		name: 'panorama',
+		reads:
+			'Radiance (.hdr) and OpenEXR (.exr) panoramas with every compression the engine reads (`readPanorama`)',
+		mutators: [...BINARY, ...TEXT_MUTATORS],
+		weight: 0.5,
+		read: (bytes) => readPanorama(ownBuffer(bytes), 64),
+		refuses: plainError,
+	},
+	{
+		name: 'image-headers',
+		reads:
+			'the size in PNG, JPEG, WebP and AVIF headers, which decoders read before they decode (`imageSize`)',
+		mutators: BINARY,
+		read(bytes) {
+			const size = imageSize(bytes);
+			if (size && !(Number.isInteger(size[0]) && Number.isInteger(size[1])))
+				throw new HarnessFault(`the header reader gave the size ${size.join(' x ')}`);
+			if (imageTooLarge(size, 4096)) throw new Error('the image is too large');
+		},
+		refuses: plainError,
+	},
+	{
+		name: 'lut',
+		reads: 'color grading tables in `.cube` and `.3dl` files (`parseLut`)',
+		mutators: TEXT,
+		read: (bytes) => parseLut(text(bytes)),
+		refuses: (error) => error instanceof LutFileError,
+	},
+	{
+		name: 'baked-light',
+		reads:
+			"baked light files, probe grids and light maps (`readBakedLight`), and a light map's payloads at the sizes its metadata gives (`readLightMapPayloads`)",
+		mutators: TEXT,
+		read(bytes) {
+			const file = readBakedLight(text(bytes));
+			if (file.kind !== 'light-map') return;
+			// Payloads of the sizes that the metadata names, which a download gives whole, so the
+			// direction resamples between the sizes that the changed metadata names. Sizes past a
+			// few megabytes are refused here: the harness would make the payloads itself.
+			const radiance = file.width * file.height * (file.encoding === 'rgb8' ? 3 : 8);
+			const direction = file.directionWidth * file.directionHeight * 3;
+			if (!(radiance <= PAYLOAD_MOST && direction <= PAYLOAD_MOST))
+				throw new Error("the payloads are past the harness's size");
+			readLightMapPayloads(
+				file,
+				new ArrayBuffer(radiance),
+				file.directionFile === undefined ? undefined : new ArrayBuffer(direction),
+			);
+		},
+		refuses: plainError,
+	},
+	{
+		name: 'cache-entries',
+		reads:
+			"the entries of the cache of derived data, which the browser's storage hands back (`readEntry`)",
+		mutators: BINARY,
+		read(bytes) {
+			if (!readEntry(bytes, 'fuzz/entry')) throw new Error('the entry is refused');
+		},
+		refuses: plainError,
+	},
+	{
+		name: 'recordings',
+		reads: "recordings of a sketch's input, which replays load (`decodeRecording`)",
+		mutators: BINARY,
+		read: (bytes) => decodeRecording(bytes),
+		refuses: (error) => error instanceof RecordingError,
+	},
+	{
+		name: 'impostor-atlas',
+		reads: 'impostor atlas files, the JSON of `assets impostor` (`checkImpostorFile`)',
+		mutators: TEXT,
+		read(bytes) {
+			let value: unknown;
+			try {
+				value = JSON.parse(text(bytes));
+			} catch {
+				throw new Error('the file is not JSON');
+			}
+			checkImpostorFile(value, 'atlas.json');
+		},
+		refuses: plainError,
+	},
+	{
+		name: 'spz',
+		reads: 'SPZ splat clouds, gzip and zstd forms (`decodeSpz`)',
+		mutators: BINARY,
+		read: (bytes) => decodeSpz(bytes),
+		refuses: splatsRefusal,
+	},
+	{
+		name: 'splat-stream-index',
+		reads: 'splat stream indices (`parseStreamIndex`)',
+		mutators: TEXT,
+		read: (bytes) => parseStreamIndex(text(bytes), BASE),
+		refuses: splatsRefusal,
+	},
+	{
+		name: 'ply',
+		reads: 'PLY files in text and binary form, for `assets convert` (`readPlyData`)',
+		mutators: [...BINARY, ...TEXT_MUTATORS],
+		read: (bytes) => readPlyData(bytes),
+		refuses: plainError,
+	},
+	{
+		name: 'stl',
+		reads: 'STL files in text and binary form, for `assets convert` (`readStl`)',
+		mutators: [...BINARY, ...TEXT_MUTATORS],
+		read(bytes) {
+			for (const solid of readStl(bytes, 'model.stl')) weldSolid(solid);
+		},
+		refuses: plainError,
+	},
+	{
+		name: 'tga',
+		reads: 'Truevision TGA images, for the asset commands (`decodeTga`)',
+		mutators: BINARY,
+		read: (bytes) => decodeTga(bytes),
+		refuses: plainError,
+	},
+	{
+		name: 'height-maps',
+		reads: 'height maps in 8-bit and 16-bit PNG and in JPEG, for `assets terrain` (`readHeights`)',
+		mutators: BINARY,
+		weight: 0.5,
+		read(bytes) {
+			const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
+			readHeights(bytes, jpeg ? 'heights.jpg' : 'heights.png');
+		},
+		refuses: plainError,
+	},
+	{
+		name: 'fbx-obj',
+		reads:
+			'FBX and OBJ files, through the ufbx reader in WebAssembly, for `assets convert` (`readUfbx`)',
+		mutators: [...BINARY, ...TEXT_MUTATORS],
+		weight: 0.5,
+		async read(bytes) {
+			const head = text(bytes.subarray(0, 32));
+			const obj = !head.startsWith('Kaydara FBX Binary') && !head.startsWith('; FBX');
+			await readUfbx(bytes, { obj });
+		},
+		refuses: plainError,
+	},
+];
+
+/** The target called `name`. */
+export function targetNamed(name: string): Target | undefined {
+	return TARGETS.find((target) => target.name === name);
+}

@@ -13,7 +13,8 @@
 
 use super::clip::{ClipParts, Groups, ROTATION_KEY, SMALL_TURN_DOT, VECTOR_KEY};
 use super::{
-    AnimationError, Clip, Skeleton, TrackProblem, collected, field, filled, out_of_memory,
+    AnimationError, Clip, MAX_JOINTS, Skeleton, TrackProblem, collected, field, filled,
+    out_of_memory,
 };
 
 /// The rate at which clips keep their keys, in keys per second, unless the caller asks for
@@ -195,8 +196,13 @@ pub fn as_floats(words: &[u32]) -> &[f32] {
     unsafe { std::slice::from_raw_parts(words.as_ptr().cast(), words.len()) }
 }
 
-/// Checks every track of a clip for a skeleton of `joints` joints.
+/// Checks every track of a clip for a skeleton of `joints` joints. A skeleton holds up to
+/// [`MAX_JOINTS`], so a larger count, which only a broken request gives, is refused before the
+/// check's table of joints is made.
 fn check_tracks(joints: u32, tracks: &[SourceTrack<'_>]) -> Result<(), AnimationError> {
+    if joints > MAX_JOINTS {
+        return Err(AnimationError::Joints { joints });
+    }
     let mut seen = filled(joints as usize, 0u8)?;
     for (index, track) in tracks.iter().enumerate() {
         check_track(joints, index, track, &mut seen)?;

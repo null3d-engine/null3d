@@ -35,6 +35,17 @@ lto = false
 codegen-units = 16
 panic = "unwind"
 
+# The fuzz harness's long pass (`bun run fuzz --long`) builds its tests optimized, with a test
+# build's checks: a panic unwinds to the harness, which reports the case, and arithmetic that
+# overflows panics as it does in the bounded pass.
+[profile.fuzz]
+inherits = "release"
+lto = false
+codegen-units = 16
+panic = "unwind"
+overflow-checks = true
+debug-assertions = true
+
 # Development builds optimize the dependencies but not the engine's own crates. The shader tools'
 # tests and `bun run shaders` then parse and validate WGSL several times faster, while the engine's
 # crates keep their fast rebuilds and full debug information.

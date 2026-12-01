@@ -4,7 +4,7 @@
 // file gives the same pixels on every machine, and then the same encoded texture.
 import { convertIndexedToRgb } from 'fast-png';
 import jpeg from 'jpeg-js';
-import { decodePngFile } from '../png.js';
+import { decodePngFile, MAX_IMAGE_SIDE } from '../png.js';
 
 /**
  * RGBA8 pixels, rows tightly packed, top row first.
@@ -88,11 +88,20 @@ export const srgbToLinear = (srgb) => /** @type {number} */ (SRGB_TO_LINEAR[srgb
  */
 export function decodeImage(bytes, mimeType) {
 	if (mimeType === 'image/jpeg') {
-		const { width, height, data } = jpeg.decode(bytes, {
-			useTArray: true,
-			formatAsRGBA: true,
-			maxMemoryUsageInMB: 1024,
-		});
+		let decoded;
+		try {
+			decoded = jpeg.decode(bytes, {
+				useTArray: true,
+				formatAsRGBA: true,
+				maxMemoryUsageInMB: 1024,
+				maxResolutionInMP: (MAX_IMAGE_SIDE * MAX_IMAGE_SIDE) / 1e6,
+			});
+		} catch (error) {
+			throw new Error(
+				`the JPEG file is damaged or too large (${error instanceof Error ? error.message : String(error)}); save or download it again`,
+			);
+		}
+		const { width, height, data } = decoded;
 		return { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
 	}
 	if (mimeType === 'image/png') return pngPixels(decodePngFile(bytes));

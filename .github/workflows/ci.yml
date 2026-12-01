@@ -250,8 +250,8 @@ jobs:
   heavy-checks:
     # The checks that hold gigabytes, each in a process of its own: the generated shader set beside
     # the modules, the engine's WebGL2 programs in three parts and its WebGPU pipelines, the two
-    # tree-shaking checks and the three release checks, which bundle the engine, the malformed
-    # texture files, the large meshopt block of glTF, and the add-on check's page build. A unit
+    # tree-shaking checks and the three release checks, which bundle the engine, the large meshopt
+    # block of glTF, and the add-on check's page build. A unit
     # group's tests share one process, so the unit script ignores these files and this job runs them
     # beside it, each under its own memory ceiling ([Test memory](.dev/tests.md)).
     needs: build
@@ -282,6 +282,36 @@ jobs:
           name: page-wasm
       - uses: ./.github/actions/samples
       - run: bun run test:heavy
+
+  fuzz:
+    # The fuzz harness's bounded pass over the TypeScript readers of user-supplied files: each reader
+    # takes changed copies of its seed files, with a fixed seed and count, and fails on a crash, a
+    # hang or an allocation past what its input allows (`bun run fuzz`, .dev/tests.md). The Rust
+    # readers are the null3d-fuzz crate's tests, which the rust-tests parts run with the same seed
+    # and count, so this job leaves them out. The scheduled fuzz workflow runs the long pass.
+    needs: changes
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HUSKY: "0"
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 2
+        with: *without-references
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: ./.github/actions/bun-install
+      - run: bun run fuzz --only typescript
+      # The input of each fault's first case, which `bun run fuzz --target <name> --case <n>`
+      # replays.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-inputs
+          path: target/fuzz-inputs/
+          retention-days: 14
 
   commits:
     # The commits of a pull request, which the commit hooks check locally: every commit after the
@@ -398,7 +428,8 @@ jobs:
       # depend on, the Cargo files, the toolchain and nextest's settings. Their other parts run
       # every workspace test, which reads every crate and, outside them, the generated engine
       # modules that two crates check, a test fixture, a test page's table, the engine's error
-      # codes, two add-ons' shaders, the test environments and the compiler's runner script. Nine
+      # codes, two add-ons' shaders, the test environments, the fuzz harness's seed files and the
+      # compiler's runner script. Nine
       # landings in ten change none of those files. A file outside the crates that the crates' code
       # names belongs in that list.
       #
@@ -430,7 +461,7 @@ jobs:
         id: hashes
         run: |
           echo "rust-shaders=${{ hashFiles('crates/null3d-shaders/**', 'crates/null3d-shaders-wasm/**', 'crates/null3d-gpu/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.config/nextest.toml') }}" >> "$GITHUB_OUTPUT"
-          echo "rust-workspace=${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.config/nextest.toml', 'packages/engine/src/generated/gpu.ts', 'packages/engine/src/generated/core.ts', 'packages/engine/src/errors/codes.ts', 'tests/fixtures/light-clusters.bin', 'tests/pages/lib/dfg-table.ts', 'packages/splats/src/pack-growth.fixture', 'tests/pages/assets/environments/**', 'examples/addons/aurora/aurora.wgsl', 'examples/addons/car-paint/paint.wgsl', 'tools/shader-compiler.ts') }}" >> "$GITHUB_OUTPUT"
+          echo "rust-workspace=${{ hashFiles('crates/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.config/nextest.toml', 'packages/engine/src/generated/gpu.ts', 'packages/engine/src/generated/core.ts', 'packages/engine/src/errors/codes.ts', 'tests/fixtures/light-clusters.bin', 'tests/pages/lib/dfg-table.ts', 'packages/splats/src/pack-growth.fixture', 'tests/pages/assets/environments/**', 'tests/fixtures/fuzz/**', 'examples/addons/aurora/aurora.wgsl', 'examples/addons/car-paint/paint.wgsl', 'tools/shader-compiler.ts') }}" >> "$GITHUB_OUTPUT"
           echo "shader-compiler=${{ hashFiles('crates/null3d-shaders/**', 'crates/null3d-shaders-wasm/**', 'crates/null3d-gpu/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'tools/build-wasm.ts', 'tools/shader-compiler.ts', 'packages/vite-plugin/src/compiler-calls.js', 'packages/vite-plugin/src/shader-compiler.ts', 'packages/vite-plugin/src/shader-types.ts', 'package.json') }}" >> "$GITHUB_OUTPUT"
           echo "plugin=${{ hashFiles('crates/null3d-shaders/**', 'crates/null3d-shaders-wasm/**', 'crates/null3d-gpu/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'tools/build-wasm.ts', 'tools/shaders.ts', 'tools/lib/shader-modules.ts', 'tools/lib/fixture.ts', 'tools/lib/wgsl-modules.ts', 'tools/lib/walk.ts', 'tools/lib/build-cache.ts', 'tests/lib/run-budget.ts', 'packages/vite-plugin/**', 'package.json', 'bun.lock') }}" >> "$GITHUB_OUTPUT"
           echo "plugin-tests=${{ hashFiles('tests/fixtures/typed-uniforms/**', 'tests/pages/sketches/shaders/**', 'examples/showroom/**', 'examples/splat-garden/**') }}" >> "$GITHUB_OUTPUT"
@@ -2427,6 +2458,7 @@ jobs:
       - shader-entries
       - docs-and-tools
       - heavy-checks
+      - fuzz
       - browser-caches
       - rust-lint
       - rust-tests

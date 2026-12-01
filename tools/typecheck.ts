@@ -22,6 +22,7 @@ const ROOT = join(import.meta.dirname, '..');
 /** Every project that the check covers, by its folder or its config file. */
 export const PROJECTS = [
 	'tsconfig.json',
+	'tests/lib/fuzz',
 	'packages/engine',
 	'packages/engine/tsconfig.test.json',
 	'packages/controls',

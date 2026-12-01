@@ -264,7 +264,7 @@ The [API reference](reference/splats.md#splats) lists every export of the packag
 | E2101 | A cloud whose arrays do not hold the number of splats that it names |
 | E2102 | An SPZ file with more splats than the reader takes |
 | E2103 | A file that is not an SPZ file, a header that is cut short, or a version the reader does not know |
-| E2104 | An SPZ file whose arrays are shorter than its header says |
+| E2104 | An SPZ file whose arrays do not match its header, or whose compressed stream is damaged or cut short |
 | E2105 | A browser that cannot decompress the file's stream |
 | E2106 | A glTF kernel that the add-on does not draw |
 | E2107 | A glTF color space that the add-on does not read |

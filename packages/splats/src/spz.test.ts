@@ -157,4 +157,41 @@ describe('decodeSpz', () => {
 		new DataView(file.buffer).setUint32(16, file.length + 64, true);
 		await expect(decodeSpz(file)).rejects.toThrow('table of contents outside the file');
 	});
+
+	it("refuses a damaged gzip stream with its own error, not the decompressor's", async () => {
+		const file = await gzip(legacyFile());
+		for (const broken of [
+			file.subarray(0, file.length - 12),
+			file.map((byte, k) => (k === 12 ? byte ^ 0x5a : byte)),
+		])
+			await expect(decodeSpz(broken)).rejects.toThrow(/^splats E2104: .*damaged or cut short/);
+	});
+
+	it('inflates a gzip stream only as far as its header needs', async () => {
+		// The stream holds a megabyte after the cloud, and its end is broken. The reader stops
+		// before it, so it never inflates the megabyte and never reaches the broken end.
+		const plain = new Uint8Array(legacyFile().length + 1024 * 1024);
+		plain.set(legacyFile());
+		const file = await gzip(plain);
+		file[file.length - 1] = (file[file.length - 1] as number) ^ 0xff;
+		const cloud = await decodeSpz(file);
+		expect(cloud.count).toBe(2);
+		expect([...cloud.positions.subarray(0, 6)]).toEqual([1, 2, -1, 0.5, 0, 3]);
+	});
+
+	it('refuses a version 4 stream that inflates past what its splats need', async () => {
+		const file = await zstdFile();
+		const view = new DataView(file.buffer);
+		// The positions stream becomes a megabyte of zeros, which zstd packs into a few bytes.
+		const bomb = Bun.zstdCompressSync(new Uint8Array(1024 * 1024));
+		const rest = file.subarray(32 + 5 * 16 + Number(view.getBigUint64(32, true)));
+		const out = new Uint8Array(32 + 5 * 16 + bomb.length + rest.length);
+		out.set(file.subarray(0, 32 + 5 * 16));
+		new DataView(out.buffer).setBigUint64(32, BigInt(bomb.length), true);
+		out.set(bomb, 32 + 5 * 16);
+		out.set(rest, 32 + 5 * 16 + bomb.length);
+		await expect(decodeSpz(out)).rejects.toThrow(
+			'positions stream holds more than the 18 bytes that its 2 splats need',
+		);
+	});
 });
