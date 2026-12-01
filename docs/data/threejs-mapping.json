@@ -129,7 +129,7 @@
       "target": "scene.setBackground('#rrggbb' | texture | environment | cube map | { sky }, options)",
       "notes": "A texture background fills the view behind every object and stretches to its shape. An environment or cube map surrounds the scene, as a PMREM texture or CubeTexture does. For an exact page color, set `toneMapping: 'none'` or use `createEngine({ transparent: true })` over CSS.",
       "details": "Exposure and tone mapping change the background, as in three.js's `WebGPURenderer`. `WebGLRenderer` draws a background color, and an sRGB background texture, without them. `setClearColor(color, 0)` on an alpha canvas becomes `transparent: true` with no background.",
-      "docs": "api/scene",
+      "docs": "api/environment",
       "detect": "\\.setClearColor\\s*\\(|\\.background\\s*="
     },
     {
@@ -213,7 +213,7 @@
       "target": "scene.setEnvironment(await assets.loadEnvironment('/env/sunset.ktx2'))",
       "notes": "`loadEnvironment` takes an HDR file, or a map from `bunx @null3d/cli assets env` that needs no filtering. `pmremGenerator.fromScene(new RoomEnvironment(), 0.04)` becomes `await assets.builtinEnvironment('room')`, with the same blur and no file. `scene.environmentIntensity` becomes the `intensity` option. `pmremGenerator.fromScene(sceneWithSky)` becomes `await assets.skyEnvironment()`, called once. Its map follows `scene.setBackground({ sky })`, so drop calls that rebuild the map after each change.",
       "details": "The map leaves out the sun's disc, whose light the directional light gives. The standard material takes the environment's light with three.js's split-sum table, energy compensation and specular occlusion. three.js's PMREM blurs a little less than GGX. So each roughness reads the level that matches three.js's light best.",
-      "docs": "concepts/lighting",
+      "docs": "concepts/environment",
       "detect": "\\.environment\\s*=|\\bRoomEnvironment\\b"
     },
     {
@@ -224,7 +224,7 @@
       "target": "scene.setFog({ curve: 'linear', color, near, far })",
       "notes": "The linear curve keeps three.js's smooth step and its defaults of 1 and 1000. null3D measures the straight-line distance from the camera, where three.js measures depth along the view. So fog at the screen's corners is a little thicker, and it no longer shifts as the camera turns. For new scenes, the default exponential curve looks more like real haze.",
       "details": "null3D mixes the fog in linear color before the tone mapping, as `WebGPURenderer` does. It does the same as `WebGLRenderer` when that draws into a half-float target. Only `WebGLRenderer`'s default 8-bit canvas mixes the fog after the sRGB encoding. There the same fog looks a little darker at middle distances. Materials opt out with `fog: false`. The fog can also thin with height (`heightFalloff`) and glow toward the sun (`sunGlow`).",
-      "docs": "api/scene",
+      "docs": "api/environment",
       "detect": "\\bFog\\b"
     },
     {
@@ -235,7 +235,7 @@
       "target": "scene.setFog({ curve: 'exp2', color, density })",
       "notes": "Pass three.js's density; its default there is 0.00025, and null3D's is 0.01. null3D measures the straight-line distance from the camera, where three.js measures depth along the view. So fog at the screen's corners is a little thicker, and it no longer shifts as the camera turns.",
       "details": "null3D mixes the fog in linear color before the tone mapping, as `WebGPURenderer` does. It does the same as `WebGLRenderer` when that draws into a half-float target. Only `WebGLRenderer`'s default 8-bit canvas mixes the fog after the sRGB encoding. There the same fog looks a little darker at middle distances. Materials opt out with `fog: false`.",
-      "docs": "api/scene",
+      "docs": "api/environment",
       "detect": "\\bFogExp2\\b"
     },
     {
@@ -246,7 +246,7 @@
       "target": "scene.setFog({ color, density, heightFalloff, volumetric: { intensity, anisotropy, distance } })",
       "notes": "three.js has no lit fog in core. Its webgpu_volume_lighting example marches rays through a box, lit by point and spot lights with shadows. null3D lights the scene's own fog instead, in a grid that follows the camera's view, with the sun's cascades and the lights' shadows. Drop the box.",
       "details": "The fog's `density` and `heightFalloff` say where the air holds haze, and its scattering intensity becomes `intensity`. The god ray effects of add-on libraries blur a mask of the sky toward the sun on the screen. null3D's rays also come from lamps and from shadows off the screen. The rays draw where the quality setting `fogSlices` is above 0: Medium and up. On Low the fog keeps its `sunGlow`.",
-      "docs": "api/scene",
+      "docs": "api/environment",
       "detect": "\\bVolumeNodeMaterial\\b|\\bGodRays(Effect|Pass)?\\b"
     },
     {
@@ -463,7 +463,7 @@
       "status": "direct",
       "target": "scene.setEnvironment(env, { rotation }) and scene.setBackground(env, { rotation })",
       "notes": "Rotation is an Euler array in radians, in the order X, Y, Z, as in three.js. Each material shares the scene's rotation, so material.envMapRotation has none of its own. scene.setBackground turns environments and cube maps, not textures or the sky.",
-      "docs": "api/scene",
+      "docs": "api/environment",
       "detect": "\\b(environment|background|envMap)Rotation\\b"
     },
     {
@@ -474,7 +474,7 @@
       "target": "scene.setBackground(env, { blur, intensity })",
       "notes": "Each `setBackground` call sets that background's options, where three.js keeps them on the scene. The blur reads the environment's level for that roughness, so it costs nothing extra. Only environments blur: ask `assets.loadEnvironment` for one.",
       "details": "three.js turns a blurred `CubeTexture` into a PMREM texture. `intensity` applies to textures, environments, cube maps and the sky.",
-      "docs": "api/scene",
+      "docs": "api/environment",
       "detect": "background(Blurriness|Intensity)\\b"
     },
     {
@@ -538,7 +538,7 @@
       "target": "scene.createReflectionProbe({ box: { min, max }, position, refresh: 'always' }); a reflection pass for a flat mirror: render.addPass({ kind: 'reflection', writes, plane })",
       "notes": "A `CubeCamera` with a `WebGLCubeRenderTarget`, filtered by `PMREMGenerator`, becomes a reflection probe. The probe captures the scene from its position on the GPU and filters it for each roughness. `cubeCamera.update()` in every frame becomes `refresh: 'always'`, and one update after a change becomes `probe.capture()`. Give the probe a box around the space that the object moves in. Captures draw from 5 cm out to the camera's far plane. Leave the reflecting object out of its own probe's captures with layers.",
       "details": "The probe lights every surface inside its box, not one material. Its box projects the reflections, so walls reflect at their own distance. `boxProjection: false` reads it as three.js reads a cube map, as light from far away. The near and far of the `CubeCamera` fall away.",
-      "docs": "api/scene",
+      "docs": "api/environment",
       "detect": "\\bCubeCamera\\b"
     },
     {
@@ -633,7 +633,7 @@
       "target": "scene.setLightProbeGrid: a grid of irradiance probes lights the scene where a surface stands",
       "notes": "One `LightProbe` that lights the whole scene is an environment: `scene.setEnvironment` takes its diffuse spherical harmonics with the environment map. `bunx @null3d/cli assets env` computes that map offline. For light that changes from place to place, bake a grid with `bakeProbes` and set it with `scene.setLightProbeGrid`.",
       "details": "The grid holds L1 spherical harmonics per probe, where three.js's `LightProbeGrid` holds L2. The scene page's light probe grid section shows both calls.",
-      "docs": "api/scene",
+      "docs": "api/environment",
       "detect": "\\bLightProbe(Generator)?\\b"
     },
     {
@@ -644,7 +644,7 @@
       "target": "scene.setLightProbeGrid with a grid that bakeProbes bakes in the sketch",
       "notes": "three.js's grid stores L2 spherical harmonics per probe, and null3D's stores L1. That takes four texture reads per pixel in place of seven: three of coefficients and one of its masks. The light keeps its direction, but small bright patches spread a little wider. Bake the grid again with `bakeProbes` when the scene changes.",
       "details": "three.js adds the grid's light to the environment's diffuse light. null3D's grid takes the environment's place, and the live environment's light times each probe's sky visibility.",
-      "docs": "api/scene",
+      "docs": "api/environment",
       "detect": "\\bLightProbeGrid\\b"
     },
     {
@@ -1090,7 +1090,7 @@
       "status": "changed",
       "target": "scene.setEnvironment(env); materials.standard({ envIntensity })",
       "notes": "One environment lights the scene; a material takes no environment of its own. envMapIntensity becomes `envIntensity`, which multiplies the scene's intensity. three.js uses scene.environmentIntensity in place of envMapIntensity under scene.environment.",
-      "docs": "concepts/lighting",
+      "docs": "concepts/environment",
       "detect": "\\benvMap(Intensity)?\\s*[:=]"
     },
     {
@@ -1863,7 +1863,7 @@
       "target": "scene.setBackground({ sky: { sunPosition, turbidity, rayleigh, mieCoefficient, mieDirectionalG, cloudCoverage, ... } })",
       "notes": "three.js's `Sky` works as the scene's background, with its uniforms' names, defaults and formulas, clouds and sun disc included. Drop the mesh and its scale: the sky draws behind every object. `SkyMesh` moves its clouds by the renderer's clock; pass the sketch's time as `time` instead. The default `sunPosition` is the sun of three.js's sky example, 2 degrees over the horizon toward -Z. Lower the environment's intensity or the exposure. For its light, `scene.setEnvironment(await assets.skyEnvironment())` follows the sky in place of `pmremGenerator.fromScene`. For a physical sky with ozone, twilight and haze on distant objects, move to `{ atmosphere }`.",
       "details": "The sky lights nothing, as in three.js. `timeOfDay(hours)` gives a sky, a sun, fog and an exposure that match each other. It looks different from three.js's sky. It is not a `Sky` uniform default. The sky is about 5 at the horizon by day, and three.js's sky examples use an exposure of 0.5. So a port lit by the sky's environment at full intensity looks brighter.",
-      "docs": "api/scene",
+      "docs": "api/environment",
       "detect": "new\\s+Sky(Mesh)?\\s*\\("
     },
     {
@@ -1874,7 +1874,7 @@
       "target": "scene.setBackground({ atmosphere: { sunPosition, sunIntensity, rayleigh, haze, ozone, aerialPerspective, metersPerUnit, moonPosition, moonIntensity, stars, cloudCoverage, ... } })",
       "notes": "The engine's own physical sky comes from Hillaire's lookup tables, with no files to load. One background call draws the sky and hazes every object by its distance, so drop the sky mesh and its textures. Set `metersPerUnit` to the scene's scale, and `aerialPerspective` above 1 to make a small scene look larger.",
       "details": "The sun's light is in the units of a directional light. Aim the scene's light at the sun yourself, or take it from `timeOfDay(hours, { model: 'physical' })`. The sky lights nothing by itself: `scene.setEnvironment(await assets.skyEnvironment())` follows it. The Low preset draws the analytic sky in its place. No separate aerial perspective effect is needed.",
-      "docs": "api/scene",
+      "docs": "api/environment",
       "detect": "new\\s+(SkyMaterial|AerialPerspectiveEffect|StarsMaterial)\\s*\\("
     },
     {
