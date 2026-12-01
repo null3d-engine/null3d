@@ -16,7 +16,7 @@ flowchart LR
 
 A raycast finds where a ray meets the scene's objects. An overlap query finds the objects inside a sphere or a box. Every query tests the triangles of objects and instance rows. Raycasts also hit [sprites, points and lines](#sprites-points-and-lines) where they draw. The engine keeps a tree over the scene's objects and a tree over each mesh's triangles. So a query tests only the few triangles near it.
 
-Queries run in the sketch, on the scene. They write their results into objects and arrays that you create once, so a query in every frame allocates nothing. The engine's allocation benchmark checks it in every frame. The [picking demo](https://github.com/null3d-engine/null3d/tree/main/examples/picking) casts rays from the pointer, and its `object.on` events report the hit point.
+Queries run in the sketch, on the scene. They write their results into objects and arrays that you create once, so a query in every frame allocates nothing. The engine's allocation benchmark checks it in every frame. The [picking demo](https://github.com/null3d-engine/null3d/tree/main/examples/picking) finds the shape under the pointer through `object.on`, which casts the ray itself. The demos' shared [interact.ts](https://github.com/null3d-engine/null3d/blob/main/examples/lib/interact.ts) casts a ray with `scene.raycast` for the pointer.
 
 ```ts
 import { defineSketch, type RaycastHit, vec3 } from '@null3d/engine';
@@ -25,16 +25,7 @@ import { defineSketch, type RaycastHit, vec3 } from '@null3d/engine';
 const DRONE = 1 << 1;
 
 export default defineSketch(({ scene, geometry, materials, time }) => {
-  const camera = scene.createPerspectiveCamera({ position: [0, 9, 14], target: [0, 0, 0] });
-  scene.setActiveCamera(camera);
-  scene.createDirectionalLight({ direction: [-1, -2, -1], intensity: 3 });
-  const stone = materials.standard({ color: '#8a8f99' });
-  const block = geometry.box({ width: 2, height: 1, depth: 2 });
-  for (let i = 0; i < 12; i++) {
-    const angle = (i / 12) * Math.PI * 2;
-    const height = 1 + (i % 4) * 0.5;
-    scene.createMesh({ mesh: block, material: stone, position: [Math.cos(angle) * 5, height / 2, Math.sin(angle) * 5], scale: [1, height, 1] });
-  }
+  // A camera, a ground and a drone on the drone layer.
   const drone = scene.createMesh({
     mesh: geometry.sphere({ radius: 0.3 }),
     material: materials.standard({ color: '#e8554e' }),
@@ -63,6 +54,8 @@ The drone sits on layer 1, and the ray tests layer 0, the default. So the ray ne
 
 ## Raycasts
 
+The raycast and overlap calls are in [queries.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/queries.ts).
+
 | Call | Returns |
 | --- | --- |
 | `scene.raycast(origin, direction, options, hit)` | True on a hit, with the closest hit written into `hit` |
@@ -71,25 +64,9 @@ The drone sits on layer 1, and the ray tests layer 0, the default. So the ray ne
 
 A ray starts at `origin` and runs along `direction`, which needs no unit length. Both are arrays of three numbers. The ray hits nothing behind its origin.
 
-`options` is `undefined` or an object with these optional fields:
+`options` is `undefined` or an object with optional `layers`, `maxDistance`, `pointThreshold` and `lineThreshold`. The default tests layer 0 alone, with no distance limit and no thresholds. [RaycastOptions](reference/raycast.md#raycastoptions) lists them.
 
-- `layers`: the layers to test, a 32-bit mask as `setLayers` takes. A query tests an object when their masks share a layer. The default is layer 0 alone, as for a camera.
-- `maxDistance`: the farthest hit in meters. The default is no limit.
-- `pointThreshold`: a distance in meters. When you set it, a ray hits a point that it passes within this distance of, whatever the point's size.
-- `lineThreshold`: a distance in meters. When you set it, a ray hits a line that it passes within this distance of, whatever the line's width.
-
-A hit has these fields:
-
-| Field | Value |
-| --- | --- |
-| `object` | The object that the ray hit, or the batch of a row: an instance, sprite, point or line batch. `null` after a miss |
-| `instance` | The row of a batch: an instance row, a sprite, a point or a segment of a line. -1 for an object |
-| `point` | Where the ray hit, in world space |
-| `normal` | The unit normal of the hit triangle in world space, on the side that faces the ray's origin |
-| `distance` | The distance from the origin to the point, in meters |
-| `triangle` | The index of the hit triangle in its mesh. -1 for a sprite, a point or a line |
-| `uv` | Where on the surface the ray hit, in the mesh's first texture coordinates. Give an array of two numbers, as you give `point`, and every raycast fills it. Read `hasUv` first |
-| `hasUv` | True when the hit triangle's mesh has a first texture coordinate set, so `uv` gives where on the surface the ray hit. False for a hit on a sprite, a point or a line, and for a mesh with no such coordinates |
+A hit has `object`, `instance`, `point`, `normal`, `distance` and `triangle`, and the optional `uv` and `hasUv`. The normal is the unit normal of the hit triangle, on the side that faces the ray's origin. [RaycastHit](reference/raycast.md#raycasthit) lists every field.
 
 `uv` holds where the ray crossed the surface. It blends the three corners' texture coordinates,
 weighted by how much of each corner the point lies under. A decal uses it to place itself, and an
@@ -114,7 +91,7 @@ if (input.wasPressed('Mouse0')) {
 
 ## Batches of rays
 
-The call `scene.raycastBatch(rays, options, out)` casts many rays at once, on the job workers. Its `rays` array holds six numbers per ray: its origin, then its direction. Its `out` object holds typed arrays with one entry per ray, or three numbers per ray for points and normals.
+The call `scene.raycastBatch(rays, options, out)` casts many rays at once, on the job workers. Its `rays` array holds six numbers per ray: its origin, then its direction. Its `out` object holds typed arrays with one entry per ray, or three numbers per ray for points and normals. The batch walk through the trees is in [query.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/bvh/query.rs).
 
 Only `distances` is required, and the call fills each other array that you give. It returns how many rays hit something.
 
@@ -135,7 +112,7 @@ Each ray's result is the closest hit that `raycast` gives for it. Use a batch fo
 
 ## Pixel-exact picking
 
-`scene.pick(x, y)` finds the object that the camera draws there. It answers through a promise. The engine draws the pick in a frame. The result comes back from the GPU later. Give `x` and `y` as CSS pixels from the canvas's top-left corner. `camera.screenToRay` takes them the same way.
+`scene.pick(x, y)` finds the object that the camera draws there. It answers through a promise. The engine draws the pick in a frame. The result comes back from the GPU later. Give `x` and `y` as CSS pixels from the canvas's top-left corner. `camera.screenToRay` takes them the same way. The pick's queue and readback are in [picks.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/picks.ts), and the showcases' camera helper calls it in [cinematic.ts](https://github.com/null3d-engine/null3d/blob/main/examples/lib/cinematic.ts).
 
 ```ts
 // In a click handler: the answer arrives one or more frames later.
@@ -289,6 +266,8 @@ A direction can have any length above 0, from 10^-300 to 10^300. The engine make
 
 <details>
 <summary>Technical details: the query trees</summary>
+
+The trees are in the core's [bvh folder](https://github.com/null3d-engine/null3d/tree/main/crates/null3d-core/src/bvh).
 
 The engine keeps two levels of trees, in its WebAssembly core. One tree per mesh, over its triangles. Two trees sit over the scene's objects and instance rows. The tree over static objects is built once, and again only after objects are created or destroyed. When a static object moves, the engine adjusts the boxes of its tree instead.
 
