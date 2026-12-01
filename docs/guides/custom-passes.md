@@ -174,7 +174,6 @@ post.addEffect({ wgsl: split, uniforms: { shift: 3 } });
 
 This effect tints the view from under flat water at a height `level`. The water takes the light only along the part of each line of sight under its surface. So the banks and the sky above stay clear.
 
-
 Each frame, the sketch passes the camera's position as `eye`, and its turned axes as `right`, `up` and `back`. Read the position with `camera.getPosition` and the turn with `camera.getRotation`, then turn the axes with `vec3.transformQuat`. `lens` is `Math.tan((camera.fov * Math.PI) / 360)`, and `near` is `camera.near`:
 
 ```ts
@@ -461,7 +460,6 @@ const stream = materials.shader({
 const surface = scene.createMesh({ mesh: geometry.plane({ width: 8, height: 40 }), material: stream });
 surface.setRotationEuler(-Math.PI / 2, 0, 0);
 ```
-
 
 </details>
 
