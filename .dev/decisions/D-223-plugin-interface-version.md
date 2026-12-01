@@ -24,7 +24,7 @@ An add-on from another developer does not release with the engine, so it cannot 
 
 ## Decision
 
-**The version.** One exported constant, `PLUGIN_INTERFACE_VERSION`, in `shared/version.ts` beside `VERSION`. It is a whole number and starts at 1. It changes only when a stable hook changes. An experimental hook may still change in a 1.x release ([D-173](D-173-addon-hooks.md) ruling 3), so it does not move the version. The interface freezes with the API at 1.0.
+**The version.** One exported constant, `PLUGIN_INTERFACE_VERSION`, in `shared/version.ts` beside `VERSION`. It is a whole number and starts at 1. It changes only when a stable hook changes. An experimental hook may still change in a 1.x release ([D-418](D-418-public-hooks-and-marketplace.md) ruling 1), so it does not move the version. The interface freezes with the API at 1.0.
 
 **The declaration.** One function:
 

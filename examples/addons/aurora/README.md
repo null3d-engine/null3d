@@ -1,7 +1,7 @@
 # Aurora
 
 An example add-on that draws an aurora over the scene's sky. It is the first user of the sky-layer
-hook (H8, D-418): its WGSL declares `fn skyLayer(input: SkyLayerInput) -> SkyLayer`, which
+sky-layer hook, H8: its WGSL declares `fn skyLayer(input: SkyLayerInput) -> SkyLayer`, which
 `scene.setSkyLayer` blends over the background, under every object, on WebGPU, WebGL2 and in
 compatibility mode.
 

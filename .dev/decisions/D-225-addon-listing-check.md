@@ -1,6 +1,6 @@
 # D-225: The add-on listing check
 
-Status: decided and built, with the allocation gate of M3-D9a. By the owner's ruling, a size over budget warns. The heavy check's ceiling is 1,152 MiB, since the page build reads the shader files that the shared shader build wrote. Task: M3-D9, M3-D9a, M3-S1. This record gives the command that [D-173](D-173-addon-hooks.md) ruling 10 asks for.
+Status: decided and built, with the allocation gate of M3-D9a. By the owner's ruling, a size over budget warns. The heavy check's ceiling is 1,152 MiB, since the page build reads the shader files that the shared shader build wrote. Task: M3-D9, M3-D9a, M3-S1. This record gives the command that [D-418](D-418-public-hooks-and-marketplace.md) ruling 3 asks for.
 
 Summary: `bunx @null3d/cli check-addon [folder]` runs the engine's gates on one add-on package and prints one line per gate. Its gates check the package, the imports, the interface range, the WGSL build for both GPU paths, the sizes, and the page's start, cost and allocation. The page comes from the project's `null3d.json` or `--page`, and a size over budget warns, while every other gate fails the run when it fails.
 

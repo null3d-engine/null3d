@@ -276,7 +276,7 @@ After step 5, a new post step changes no hub function. Two branches then conflic
 - The `frame_graph.rs`, role arm and wiring conflicts (79 hunks) fall to the one-line lists.
 - The template list conflicts (28 hunks) fall to adjacent rows, and the generated constants become regenerate-only.
 
-Over the measured merges, that would remove 55% to 60% of the renderer's conflict hunks. That is the 184 hunks of the first three classes, less some conflicts of adjacent list lines. The 16 generated ones still conflict, but need no hand merge. The remaining 105 hunks belong to the permutation bits, the shader manifest, the materials' feature bits and the public setters. D-156 and D-173's hooks cover those.
+Over the measured merges, that would remove 55% to 60% of the renderer's conflict hunks. That is the 184 hunks of the first three classes, less some conflicts of adjacent list lines. The 16 generated ones still conflict, but need no hand merge. The remaining 105 hunks belong to the permutation bits, the shader manifest, the materials' feature bits and the public setters. D-156 and [D-418](D-418-public-hooks-and-marketplace.md)'s hooks cover those.
 
 ## Not covered
 

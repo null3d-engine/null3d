@@ -93,11 +93,17 @@ describe('userDocDecisionLinks', () => {
 		try {
 			mkdirSync(join(root, 'docs'));
 			mkdirSync(join(root, 'packages', 'engine'), { recursive: true });
+			mkdirSync(join(root, 'examples', 'addons', 'x'), { recursive: true });
 			writeFileSync(join(root, 'README.md'), 'See [the ruling](../.dev/decisions/D-379-x.md).\n');
 			writeFileSync(join(root, 'docs', 'guide.md'), 'A page of its own.\n');
 			writeFileSync(join(root, 'packages', 'engine', 'README.md'), '```\n.dev/decisions\n```\n');
+			writeFileSync(
+				join(root, 'examples', 'addons', 'x', 'README.md'),
+				'See [the ruling](../.dev/decisions/D-379-x.md).\n',
+			);
 			expect(userDocDecisionLinks(root)).toEqual([
 				'README.md:1: a user-facing page never points at a decision record; state what a user needs here',
+				'examples/addons/x/README.md:1: a user-facing page never points at a decision record; state what a user needs here',
 			]);
 		} finally {
 			rmSync(root, { recursive: true, force: true });

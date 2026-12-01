@@ -1,6 +1,6 @@
 # D-417: The preset values
 
-Status: set by M1-G6, from a Mac's runs and the reruns on the S24+ and the iPad. The S24+ holds its gate at Low. The iPad misses its gate at Medium once it is warm, for reasons that no shadow value changes. So the owner judges the iPad's gate at Low, where it passes. M1-G6 keeps the governor's thresholds of M1-G5: in every measured second of the reruns, the render scale held still, with no step up or down. Task: M1-G6.
+Status: set by M1-G6, from a Mac's runs and the reruns on the S24+ and the iPad. The S24+ holds its gate at Low. The iPad misses its gate at Medium once it is warm, for reasons that no shadow value changes. So the owner judges the iPad's gate at Low, where it passes. M1-G6 keeps the governor's thresholds of M1-G5: in every measured second of the reruns, the render scale held still, with no step up or down. Open: whether the chooser should start the S24+ at Medium, and a follow-up measures the render scale on tile-based GPUs. Task: M1-G6.
 
 Summary: Low draws 2 shadow cascades of 1,024 texels, and Medium 3 of 2,048 with the 5 x 5 filter. The S24+ holds its gate at Low and at Medium. A cool iPad passes at Medium, but a warm iPad holds 60 fps at Low only, so its gate runs at Low.
 

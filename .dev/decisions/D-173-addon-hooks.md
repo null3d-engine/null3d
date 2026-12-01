@@ -41,7 +41,7 @@ The engine package exports an `./internal` entry point. Neither add-on imports i
 
 ## The check of the proposal
 
-A check of the proposal against `origin/main` found these facts. The rulings rest on them.
+The facts below hold at `origin/main` 114a1246d, the commit that the proposal was checked against. The rulings rest on them.
 
 | # | Finding | Effect |
 | --- | --- | --- |

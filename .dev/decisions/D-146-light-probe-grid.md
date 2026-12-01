@@ -86,7 +86,7 @@ The runs are `target/runs/20261103-003818-probe-cost` on WebGL2 and `target/runs
 
 The owner ruled on the grid's place in M3 ([D-179](D-179-technique-rulings.md), rulings 12 and 13), and M3-F1 builds both items:
 
-- **M3's global illumination is a leak-free probe volume on this grid.** Each probe holds a validity mask for the leaks that the normal offset cannot stop, and a sky-occlusion term for how much sky it sees. The live sky color multiplies that term, so time of day needs no new bake. A grid baked elsewhere loads from a stable, documented format (hook H6 of [D-173](D-173-addon-hooks.md)), which [D-243](D-243-baked-light-format.md) defines.
+- **M3's global illumination is a leak-free probe volume on this grid.** Each probe holds a validity mask for the leaks that the normal offset cannot stop, and a sky-occlusion term for how much sky it sees. The live sky color multiplies that term, so time of day needs no new bake. A grid baked elsewhere loads from a stable, documented format (hook H6 of [D-418](D-418-public-hooks-and-marketplace.md)), which [D-243](D-243-baked-light-format.md) defines.
 - **Probe detail stays L1**, as decision 1 says.
 
 ## Consequences
