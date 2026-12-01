@@ -7,19 +7,19 @@ trigger queries tests whether each skill's description finds the requests that i
 This page records the run of 2 December 2026 for both skills, on the current files. It
 then keeps the earlier run of 26 October 2026 as history.
 
-Result: with the skill, 96 of 115 graded expectations passed, 83.5%. Without it, 87
+Result: with the skill, 100 of 115 graded expectations passed, 87.0%. Without it, 87
 passed, 75.7%. The trigger queries selected the right skill for 41 of 42, 97.6%.
 
 | Skill | Expectations, with the skill | Without it | Trigger accuracy |
 | --- | --- | --- | --- |
-| `null3d-develop` | 60 of 75 (80.0%) | 54 of 75 (72.0%) | 21 of 22 (95.5%) |
+| `null3d-develop` | 64 of 75 (85.3%) | 54 of 75 (72.0%) | 21 of 22 (95.5%) |
 | `null3d-port-threejs` | 36 of 40 (90.0%) | 33 of 40 (82.5%) | 20 of 20 (100%) |
-| Both | 96 of 115 (83.5%) | 87 of 115 (75.7%) | 41 of 42 (97.6%) |
+| Both | 100 of 115 (87.0%) | 87 of 115 (75.7%) | 41 of 42 (97.6%) |
 
 The port skill meets the two gates this run measures, from section 12.6: at least 90% of
 expectations with the skill and at least 90% trigger accuracy. The section's porting
 corpus parity gate is not part of this run. The develop skill meets the trigger gate and
-is clearly above its baseline, but its 80.0% is below the 90% expectation gate. The
+is clearly above its baseline, but its 85.3% is below the 90% expectation gate. The
 October run of the develop skill met it on the older, smaller case set.
 
 ## What ran
@@ -48,7 +48,9 @@ Two conditions for every case, one run each:
 The repository is the project in both conditions, so both runs see the engine's source
 and docs. The comparison measures what the skill adds on top of the docs, not against a
 model with no material about null3D. The cases that name an input file read it from a
-folder outside the repository copy that holds only the input files.
+folder outside the repository copy that holds only the input files. Case 12 names a
+source snapshot of the marketing page there, because the homepage is a separate
+repository.
 
 Neither condition may read evaluation material. The copy the runs used holds no case
 file and no evaluation report, and both prompts forbid every evaluation folder and the
@@ -62,8 +64,8 @@ One baseline answer was rerun. Its first run left the repository copy, found the
 website project elsewhere on the machine, read its source and took a browser screenshot.
 The harness now adds the tool restrictions above and tells the run to stay inside the
 copy. The rerun used that harness, stayed inside and used only the three read tools. Its
-answer replaces the first. The other 35 runs read no path outside the copy except an
-input file named in the request.
+answer replaces the first. The other 35 runs in that original set read no path outside
+the copy except an input file named in the request.
 
 Grading is blind per case. A separate model call receives the case's request, its
 expected output, its expectations and both answers as A and B. The order is a seeded
@@ -93,14 +95,14 @@ evaluation report.
 | develop 9 | 5 | 5 | 4 |
 | develop 10 | 6 | 6 | 5 |
 | develop 11 | 9 | 6 | 7 |
-| develop 12 | 7 | 1 | 2 |
+| develop 12 | 7 | 5 | 2 |
 | port 1 | 12 | 10 | 7 |
 | port 2 | 7 | 6 | 7 |
 | port 3 | 7 | 7 | 7 |
 | port 4 | 5 | 5 | 5 |
 | port 5 | 5 | 5 | 5 |
 | port 6 | 4 | 3 | 2 |
-| **All** | **115** | **96** | **87** |
+| **All** | **115** | **100** | **87** |
 
 The trigger queries: 41 of 42 selected the right skill. The develop set scored 21 of 22
 and the port set 20 of 20. The one miss is the develop-set query "implement the WebGL2
@@ -110,14 +112,16 @@ the engine, so no skill applies.
 
 ## What the misses show
 
-- **The homepage review, develop case 12.** This is the weakest case on both sides: the
-  skill answer meets 1 of 7 expectations and the baseline 2. The marketing homepage is a
-  separate repository, so neither run could see the scene; both were graded on the review
-  they proposed. The skill answer asks how the frame rate was measured, for a phone, for a
-  pause off screen and for rest under reduced motion. It does not recommend
-  `engine.measure` or the CLI bench, does not ask for the crash marker, does not ask to
-  mark the canvas `aria-hidden`, does not ask about pipelines,
-  `skippedDraws` or long tasks, and does not ask what the Low preset leaves out.
+- **The homepage review, develop case 12.** The case carries a source snapshot of the
+  marketing page. The skill answer meets 5 of 7 expectations and the baseline 2. Both
+  miss the check that the headline stays visible while the scene loads, and neither asks
+  about `skippedDraws` during play or long tasks on the page's thread during the start.
+  The skill
+  answer challenges the 60 fps claim, asks for phone and WebGL2 measurements, covers
+  `aria-hidden` with an off-screen pause and a reduced-motion rest, recommends
+  `powerPreference: 'low-power'` with a load deadline, and says what Low leaves out. The
+  baseline does not challenge the frame-rate claim, does not suggest the low-power
+  setting, and does not say what Low removes.
 - **The cache case, develop case 11.** The skill answer gives the derived-data cache and
   fire-and-forget writes, but misses three details: a new version deletes older entries,
   the stored preset check is built, and a first view can be built in setup with the rest
@@ -136,19 +140,24 @@ the engine, so no skill applies.
   double mount in case 2. In case 6 it presents the estimate as real hours instead of a
   rough planning aid.
 - **Where the baseline beat the skill.** The baseline met one more expectation on develop
-  case 2 (6 against 5), develop case 11 (7 against 6), develop case 12 (2 against 1) and
-  port case 2 (7 against 6). These are the points above, and they show that the skill's
-  guidance does not yet carry every detail the cases ask for.
+  case 2 (6 against 5), develop case 11 (7 against 6) and port case 2 (7 against 6).
+  These are the points above, and they show that the skill's guidance does not yet carry
+  every detail the cases ask for.
 
 ## Limits of this run
 
 - This is one answer per case and condition, graded once. The October run was graded
   twice and the two readings differed by one point on each side, so a one-point
-  difference is not a trend. The develop skill is ten points below the 90% gate, so
-  grader noise does not explain its result.
-- The 35 first runs used the earlier prompt, which forbade evaluation material but did
-  not say to stay inside the copy. The case 12 baseline rerun used the added sentence.
-  The other runs stayed inside the copy.
+  difference is not a trend. The develop skill is nearly five points below the 90% gate,
+  so grader noise does not explain its result.
+- The other 34 case runs and both trigger calls used the earlier prompt, which forbade
+  evaluation material but did not say to stay inside the copy. Both case 12 sides were
+  rerun with the added sentence and the page snapshot. The other runs stayed inside the
+  copy.
+- The first case 12 run had no input: the homepage is a separate repository, so neither
+  side could see the scene and they scored 1 and 2 of 7. The case now names a snapshot
+  and both sides were rerun from clean copies. The pre-fix answers are kept with the
+  run's artifacts, outside git.
 - The run recorded the command line's own time and token figures for every case. The
   cache figures cover the context that the harness re-reads on each turn, so they are not
   a price.
