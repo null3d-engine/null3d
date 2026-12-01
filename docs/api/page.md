@@ -120,7 +120,7 @@ export default defineSketch<StartData>(({ data, scene }) => {
 
 The data must be plain JSON data: objects, arrays, strings, finite numbers, booleans and `null`. Its JSON text may take up to 64 KiB. Any other value, such as a `Date`, a `Map` or a typed array, fails the start with [E1213](../errors/E1213.md), which names where the value sits. A property whose value is `undefined` is left out, as JSON leaves it out. Load larger data in the sketch as a file, with [`ctx.assets`](assets.md).
 
-The limit keeps the start message small: the sketch parses the JSON text once into its own copy, and a recording keeps the text, so a replay's setup reads the recorded data. [sketch-data.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/sketch-data.ts) holds the check.
+The limit keeps the start message small. The sketch parses the JSON text once into its own copy, and a recording keeps the text. A replay's setup then reads the recorded data. [sketch-data.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/sketch-data.ts) holds the check.
 
 The sketch gets its own copy of the data on every thread, also when it runs on the page's thread. A change to the copy reaches neither the page nor a recording. A [recording](../guides/testing.md#record-a-session-that-went-wrong) keeps the data, and its replay gives the sketch the recorded data, not the data of the page that plays it.
 

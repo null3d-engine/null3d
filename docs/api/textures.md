@@ -49,6 +49,7 @@ export default defineSketch(async ({ assets, textures }) => {
 The `textures` calls return the texture at once, and `assets.loadTexture` resolves once the file has downloaded and decoded. In both cases the texels upload in the frames that follow, and a material draws with its color alone until they are there.
 
 ## Options
+
 Every call that makes a texture takes these options:
 
 | Option | Values | Default |

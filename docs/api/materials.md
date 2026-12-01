@@ -44,7 +44,7 @@ Every material on this page draws on WebGPU, WebGPU's compatibility mode and Web
 <details>
 <summary>Technical details: how the GPU paths differ</summary>
 
-The layer, transmission, decal and alpha shaders build from the standard material's templates for each path. On the 8-bit path, the copy of the opaque scene that transmission reads is an sRGB texture: the copy writes the decoded color, so the blurred levels average linear color. A weighted surface draws farthest first where a device cannot draw into 16-bit float targets. [shaders.toml](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/shaders.toml) lists each path's builds.
+The layer, transmission, decal and alpha shaders build from the standard material's templates for each path. On the 8-bit path, the copy of the opaque scene that transmission reads is an sRGB texture. The copy writes the decoded color, so the blurred levels average linear color. A weighted surface draws farthest first where a device cannot draw into 16-bit float targets. [shaders.toml](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/shaders.toml) lists each path's builds.
 
 </details>
 

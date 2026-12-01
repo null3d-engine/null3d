@@ -366,7 +366,7 @@ A view costs one more cull and one more scene draw. The camera's view still draw
 A small rectangle costs little on a phone. Bloom's threshold and the tone curve see the whole image once.
 
 <details>
-<summary>Technical details: how a view draws and what it costs</summary>
+<summary>Technical details: how a view draws</summary>
 
 On every GPU path and in every thread mode the view draws in the same frame as the camera's view. The final image takes the tone mapping, the effects and bloom once. On the 8-bit path the view writes display color into the camera's image. The resolve pass or the final pass draws it to the canvas.
 
@@ -437,9 +437,11 @@ scene.setLightProbeGrid({
 <details>
 <summary>Technical details: how the bake works</summary>
 
-The bake casts directions from each probe with `scene.raycastBatch`, testing both faces of every triangle. A ray that meets a surface's back adds nothing to the probe. A probe that more than half of its rays leave through back faces stands inside geometry. The bake gives it no validity, and fills it from the probes around it.
+The bake casts directions from each probe with `scene.raycastBatch`, testing both faces of every triangle. A ray that meets a surface's back adds nothing to the probe.
 
 </details>
+
+A probe that more than half of its rays leave through back faces stands inside geometry. The bake gives it no validity, and fills it from the probes around it.
 
 Where a ray hits a surface's front, `albedo` gives the surface's color for one colored bounce: the surface sends back that share of the environment's light at its normal, as a matte surface does. The bake counts no lamps, so the grid holds one colored bounce, its occlusion of the sky and which probes are enclosed.
 
