@@ -515,7 +515,7 @@ Each row is four `vec4f`: the three rows of an instance's world matrix, with its
 <details>
 <summary>Technical details: how a switch changes the plan</summary>
 
-A pass that has never drawn is out of the plan while it is off, so switching it on compiles the render graph. Once a pass has drawn, its passes stay in the plan while it is off, so the switch compiles nothing.
+Until a pass has been on for a frame, it is out of the plan while off, and switching it on compiles the render graph. After that, its passes stay in the plan while it is off, so the switch compiles nothing. This holds for a pass with a cadence too, though its turn may not have come while it was on.
 
 </details>
 

@@ -4126,27 +4126,21 @@ pub fn remove_scene_view(place: u32) -> u32 {
     remove_pass_view(place)
 }
 
-/// Removes the view of place `place`, or keeps it when the render graph fails without it.
+/// Removes the view of place `place`, or keeps it in its place when the render graph fails without
+/// it.
 fn remove_pass_view(place: u32) -> u32 {
     with_engine(|e| {
         let view = ViewId::from_place(place as usize);
-        let settings = e.renderer.settings_mut();
-        let (Some(kept), Some(names)) = (
-            settings.views().get(view.index()).copied(),
-            settings.view_names().get(view.index()).cloned(),
-        ) else {
-            return 0;
-        };
-        settings.remove_view(view);
-        if let Err(error) = e.renderer.check_graph() {
-            let code = graph_failure(e, error);
-            let settings = e.renderer.settings_mut();
-            settings.add_named_view(kept, names);
-            let _ = e.renderer.check_graph();
-            return code;
+        match e.renderer.remove_view_or_keep(view) {
+            Ok(removed) => {
+                e.structure_changed |= removed;
+                0
+            }
+            Err((error, message)) => {
+                e.graph_message = message;
+                fail(error.code(), error.details())
+            }
         }
-        e.structure_changed = true;
-        0
     })
 }
 

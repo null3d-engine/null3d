@@ -917,11 +917,10 @@ pub(crate) struct FrameGraph {
     /// Every pass of each view, with the view's place: its culling pass, depth prepass, opaque
     /// pass and transparent pass.
     view_passes: Vec<(u16, PassId)>,
-    /// True for each view that is switched on, by view.
+    /// True for each view that is switched on, by view. A view switched off that has been on in a
+    /// frame keeps its passes in the plan (see [`crate::view::ViewTarget::was_on`]), so a switch
+    /// changes no plan, makes no target and binds nothing again.
     view_on: Vec<bool>,
-    /// True for each view that has drawn. Its passes stay in the plan while it rests, so a view that
-    /// draws once in some frames changes no plan, makes no target and binds nothing again.
-    view_drew: Vec<bool>,
     /// True for each pass whose view rests this frame. The plan holds it, and the frame skips it.
     resting: Vec<bool>,
     /// The target of each view other than the camera's, by view: `None` for the camera's.
@@ -1333,10 +1332,9 @@ pub(crate) struct FrameGraph {
     /// the [`PlanStamp`] that values found in the plan hold for.
     moves: u32,
     /// The views, as a mask of places, whose target the frame made anew at the size it had,
-    /// after the view drew: a new format or usage leaves the texture empty. Each draws into it in
-    /// this frame, as a view draws into a texture of a new size, though it rests or waits for its
-    /// turn. A full-screen pass whose pipeline for the new format is still building draws again in
-    /// each frame until it is built.
+    /// after the view was on in a frame: a new format or usage leaves the texture empty. Each draws into it in
+    /// this frame, even while it is switched off or waits for its turn. A full-screen pass whose
+    /// pipeline for the new format is still building draws again in each frame until it is built.
     refill: u32,
     /// The views of `refill` that draw with built pipelines in this frame, which the next frame
     /// leaves out.
@@ -1405,7 +1403,6 @@ impl FrameGraph {
             fullscreen_outline: false,
             fullscreen_reads_color: false,
             view_on: Vec::new(),
-            view_drew: Vec::new(),
             resting: Vec::new(),
             view_colors: Vec::new(),
             view_images: Vec::new(),
@@ -3173,10 +3170,6 @@ impl FrameGraph {
     /// Keeps each view's passes in the plan once the view has drawn, and marks them resting while it
     /// does not draw. Its transparent pass stays only while some object blends too.
     fn enable_views(&mut self) {
-        self.view_drew.resize(self.view_on.len(), false);
-        for (drew, &on) in self.view_drew.iter_mut().zip(&self.view_on) {
-            *drew |= on;
-        }
         for place in 0..self.view_passes.len() {
             let (index, pass) = self.view_passes[place];
             let (planned, on) = self.view_state(index);
@@ -3195,10 +3188,15 @@ impl FrameGraph {
     fn view_state(&self, index: u16) -> (bool, bool) {
         let index = usize::from(index);
         let on = self.view_on.get(index).copied().unwrap_or(true);
-        (
-            on || self.view_drew.get(index).copied().unwrap_or(false),
-            on,
-        )
+        (on || self.view_was_on(index), on)
+    }
+
+    /// True when the view at `place` has been switched on in a frame (see
+    /// [`crate::view::ViewTarget::was_on`]).
+    fn view_was_on(&self, place: usize) -> bool {
+        self.declared_views
+            .get(place)
+            .is_some_and(|view| view.target().was_on)
     }
 
     /// Marks a pass as resting, or as drawing, from this frame on.
@@ -3218,7 +3216,7 @@ impl FrameGraph {
     }
 
     /// True when the view at `place` draws in this frame only to refill its target, which the
-    /// frame made anew after the view drew (see [`FrameGraph::refill`]).
+    /// frame made anew after the view was on in a frame (see [`FrameGraph::refill`]).
     fn refills(&self, place: usize) -> bool {
         place < MAX_VIEWS && self.refill & (1 << place) != 0
     }
@@ -6376,7 +6374,7 @@ impl FrameGraph {
             if old == new && self.slots[index] == NO_SLOT && !self.slot_taken[held as usize] {
                 self.slots[index] = held;
                 self.slot_taken[held as usize] = true;
-            } else if old.1 == new.1 && self.view_drew.get(place).copied().unwrap_or(false) {
+            } else if old.1 == new.1 && self.view_was_on(place) {
                 self.refill |= 1 << place;
             }
         }
@@ -12170,6 +12168,8 @@ mod tests {
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
+        // The view was on in a frame, which the renderer marks as it paces the views.
+        views[1].target_mut().was_on = true;
         let compiles = frames.graph().compiles();
         for enabled in [false, true, false, true, false, true] {
             views[1].target_mut().enabled = enabled;
@@ -12849,7 +12849,9 @@ mod tests {
         let view = history_compute(true, 1, 1);
         frames.sync(&[View::default(), view]);
         probe_frame(&mut frames, (64, 48));
+        // The pass was on in a frame, which the renderer marks as it paces the views.
         let mut off = view;
+        off.target_mut().was_on = true;
         off.target_mut().enabled = false;
         frames.sync(&[View::default(), off]);
         let (_p2, u2, _r2) = probe_frame(&mut frames, (128, 96));
@@ -12980,7 +12982,9 @@ mod tests {
         );
         probe_frame(frames, (64, 48));
         probe_frame(frames, (64, 48));
+        // The pass was on in its frames, which the renderer marks as it paces the views.
         let mut stopped = view;
+        stopped.target_mut().was_on = true;
         stopped.target_mut().enabled = false;
         frames.sync(&[View::default(), stopped]);
         probe_frame(frames, (64, 48));

@@ -640,7 +640,7 @@ const map = materials.unlit({ map: textures.fromPass(pass) });
 // Show `map` on a screen in the world. The pass leaves the screen out of the map by itself.
 ```
 
-To save GPU time, draw the map every few frames: `render.setPassEvery(pass, 4)`. Do not pace it with the switch. A pass that has never drawn is out of the plan while it is off, so switching it on compiles the render graph. Once it has drawn, the switch only skips its recording. `setPassEvery` compiles nothing at any time. For a view of the scene shown on the canvas itself, use `scene.createView({ camera, rect })` instead. It draws after the camera's view, into a rectangle of the canvas, for a split screen or a picture in picture. Each view culls the scene again and costs one more scene draw at its rectangle's pixels. Docs: `guides/multiple-views`, `guides/custom-passes`, `api/render`.
+To save GPU time, draw the map every few frames: `render.setPassEvery(pass, 4)`. Do not pace it with the switch. Until a pass has been on for a frame, it is out of the plan while off, and switching it on compiles the render graph. After that, the switch only skips its recording. `setPassEvery` compiles nothing at any time. For a view of the scene shown on the canvas itself, use `scene.createView({ camera, rect })` instead. It draws after the camera's view, into a rectangle of the canvas, for a split screen or a picture in picture. Each view culls the scene again and costs one more scene draw at its rectangle's pixels. Docs: `guides/multiple-views`, `guides/custom-passes`, `api/render`.
 
 ## 13. Screenshots
 

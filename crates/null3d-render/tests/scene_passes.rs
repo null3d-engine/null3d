@@ -602,3 +602,116 @@ fn a_cadenced_view_culls_the_objects_of_its_turn() {
         "a cadenced view's turns draw its objects: {draws:?}"
     );
 }
+
+/// Draws a scene pass, removes it, and adds a pass switched off that takes its place: with a frame
+/// between the removal and the new pass when `frame_between`, and in the same update otherwise.
+/// The new pass has never drawn, so its passes stay out of the plan.
+fn pass_in_a_removed_place_stays_out_of_the_plan<B: FrameBuilder>(
+    mut world: World<B>,
+    graph: fn(&B) -> &null3d_render::graph::RenderGraph,
+    frame_between: bool,
+    path: &str,
+) {
+    let mut mock = MockBackend::default();
+    let map = add_map(&mut world, [0.0, 10.0, 6.0], &[]);
+    world.show(map);
+    world.renderer.check_graph().unwrap();
+    world.step(&mut mock, true);
+    world.step(&mut mock, false);
+    world.renderer.settings_mut().remove_view(map);
+    world.renderer.check_graph().unwrap();
+    if frame_between {
+        world.step(&mut mock, true);
+    }
+    let later = add_pass(&mut world, [0.0, 10.0, 6.0], "Later", "later", &[]);
+    assert_eq!(
+        later, map,
+        "{path}: the new pass takes the removed pass's place"
+    );
+    world.renderer.settings_mut().set_view_enabled(later, false);
+    world.show(later);
+    world.renderer.check_graph().unwrap();
+    for frame in 0..2 {
+        world.step(&mut mock, frame == 0);
+        let planned: Vec<String> = steps(&world, graph)
+            .into_iter()
+            .flatten()
+            .filter(|name| name.starts_with("Later"))
+            .collect();
+        assert!(
+            planned.is_empty(),
+            "{path}, a frame between: {frame_between}: frame {frame} plans the passes of a pass \
+             that is off and has never drawn: {planned:?}"
+        );
+    }
+}
+
+/// The mark that keeps a drawn pass's passes in the plan while it is off belongs to the pass, not
+/// to its place in the list of views.
+#[test]
+fn a_pass_that_takes_a_removed_pass_s_place_has_never_drawn() {
+    for frame_between in [true, false] {
+        pass_in_a_removed_place_stays_out_of_the_plan(
+            World::new(),
+            GpuDrivenRenderer::render_graph,
+            frame_between,
+            "WebGPU",
+        );
+        pass_in_a_removed_place_stays_out_of_the_plan(
+            World::build(CpuCulledRenderer::new(CpuCulledConfig::default())),
+            CpuCulledRenderer::render_graph,
+            frame_between,
+            "WebGL2",
+        );
+    }
+}
+
+/// Adds three scene passes, the third reading the second's texture, and removes the first. The
+/// removal of the second then fails, since a running pass reads its texture, and the second pass
+/// stays in its own place, though an empty place comes before it.
+fn refused_removal_keeps_the_pass_in_its_place<B: FrameBuilder>(mut world: World<B>, path: &str) {
+    let mut mock = MockBackend::default();
+    let first = add_pass(&mut world, [0.0, 10.0, 6.0], "First", "first", &[]);
+    let read = add_pass(&mut world, [0.0, 10.0, 6.0], "Read", "read", &[]);
+    let reader = add_pass(&mut world, [0.0, 10.0, 6.0], "Reader", "reader", &["read"]);
+    world.show(reader);
+    world.renderer.check_graph().unwrap();
+    world.step(&mut mock, true);
+    assert_eq!(world.renderer.remove_view_or_keep(first), Ok(true));
+    let refused = world.renderer.remove_view_or_keep(read);
+    let (_, message) = refused.expect_err("a running pass reads the texture");
+    assert!(
+        message.contains("read"),
+        "{path}: the message names the texture: {message}"
+    );
+    let settings = world.renderer.settings();
+    assert!(
+        settings.views()[first.index()].is_removed(),
+        "{path}: the removed pass's place stays empty"
+    );
+    assert_eq!(
+        settings.view_names()[read.index()].pass,
+        "Read",
+        "{path}: the pass that stays keeps its place"
+    );
+    assert_ne!(
+        settings.view_names()[first.index()].pass,
+        "Read",
+        "{path}: the pass that stays does not move to the empty place"
+    );
+    world.renderer.check_graph().unwrap();
+    world.step(&mut mock, false);
+    assert!(
+        world.renderer.settings().view_draws(reader),
+        "{path}: the reader draws"
+    );
+}
+
+#[test]
+fn a_refused_removal_keeps_the_pass_in_its_own_place() {
+    refused_removal_keeps_the_pass_in_its_place(World::new(), "WebGPU");
+    refused_removal_keeps_the_pass_in_its_place(
+        World::build(CpuCulledRenderer::new(CpuCulledConfig::default())),
+        "WebGL2",
+    );
+}

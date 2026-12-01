@@ -149,10 +149,11 @@ pub struct ViewTarget {
     pub wait: u32,
     /// True when the view's turn comes in this frame.
     pub due: bool,
-    /// True once the view has drawn.
-    pub drawn: bool,
-    /// True in the frame after its texture was made anew, once the view has drawn.
-    pub emptied: bool,
+    /// True once the view has been switched on in a frame, which put its passes in the render
+    /// plan, whether or not its turn came. The view keeps the mark when it is switched off, so the
+    /// graph keeps its passes in the plan and a switch compiles nothing. A view added in the place
+    /// of a removed one starts without it.
+    pub was_on: bool,
     /// The size of its texture when it last moved its turns on: a texture of a new size holds no
     /// image, so the view draws into it at once.
     pub made: (u32, u32),
@@ -179,8 +180,7 @@ impl Default for ViewTarget {
             every: 1,
             wait: 0,
             due: true,
-            drawn: false,
-            emptied: false,
+            was_on: false,
             made: (0, 0),
             shown: false,
             reads: 0,
@@ -219,10 +219,12 @@ impl CanvasRect {
 }
 
 impl ViewTarget {
-    /// True when the view draws in this frame: it is switched on and its turn has come, or it has
-    /// drawn before and its texture has just been made anew, which holds nothing to show.
+    /// True when the view's turns draw it in this frame: it is switched on and its turn has come.
+    /// A view switched off has no turns, so a texture of a new size stays empty until it is
+    /// switched on. A texture made anew at its old size is the render graph's to refill (see
+    /// `FrameGraph::refill`).
     pub fn draws(&self) -> bool {
-        (self.enabled && self.due) || self.emptied
+        self.enabled && self.due
     }
 
     /// Moves the view's turns on to the next frame, in which its texture has the size `made`: a
@@ -231,14 +233,13 @@ impl ViewTarget {
     pub(crate) fn pace(&mut self, made: (u32, u32)) {
         let remade = made != self.made;
         self.made = made;
-        self.drawn |= self.draws();
-        self.emptied = remade && self.drawn;
         self.due = remade || self.wait == 0;
         self.wait = if self.due {
             self.every.max(1) - 1
         } else {
             self.wait - 1
         };
+        self.was_on |= self.enabled;
     }
 
     /// The size of the render graph's target: its own size, or the render size halved, which a
@@ -722,22 +723,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_resting_view_draws_into_a_texture_of_a_new_size_once_it_has_drawn() {
+    fn a_view_switched_off_draws_in_no_frame_when_its_texture_is_made_anew() {
         let mut target = ViewTarget::default();
         target.pace((64, 32));
         assert!(target.draws());
+        assert!(target.was_on, "a frame switched on marks it");
         target.enabled = false;
         target.pace((64, 32));
         assert!(!target.draws(), "it rests while its texture stays");
         target.pace((32, 16));
         assert!(
-            target.draws(),
-            "the new texture holds nothing, so it draws once"
+            !target.draws(),
+            "a texture of a new size does not switch it on"
         );
-        target.pace((32, 16));
-        assert!(!target.draws(), "then it rests again");
+        assert!(target.was_on, "it keeps the mark while it is off");
 
-        // A view that has never drawn stays off, whatever size its texture takes.
+        // A view that has never been on stays off and unmarked, whatever size its texture takes.
         let mut unused = ViewTarget {
             enabled: false,
             ..ViewTarget::default()
@@ -745,6 +746,24 @@ mod tests {
         unused.pace((64, 32));
         unused.pace((32, 16));
         assert!(!unused.draws());
+        assert!(!unused.was_on);
+    }
+
+    #[test]
+    fn a_frame_switched_on_marks_a_view_whose_turn_has_not_come() {
+        let mut target = ViewTarget {
+            enabled: false,
+            every: 4,
+            ..ViewTarget::default()
+        };
+        target.pace((64, 32));
+        target.enabled = true;
+        target.pace((64, 32));
+        assert!(!target.draws(), "its turn has not come");
+        assert!(target.was_on, "the frame switched on marks it all the same");
+        target.enabled = false;
+        target.pace((64, 32));
+        assert!(target.was_on, "it keeps the mark while it is off");
     }
 
     #[test]

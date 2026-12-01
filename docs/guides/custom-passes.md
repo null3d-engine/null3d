@@ -321,12 +321,12 @@ render.setPassEvery(hall, 4);
 
 `setPassEvery` compiles nothing, so a sketch may change the cadence as often as once a frame, for example when the quality preset or the frame budget moves. In a frame that the pass skips, a material that samples its texture shows the last image that it drew.
 
-`render.setPassEnabled(pass, false)` turns a pass off, and its texture keeps its last image. Use the switch when a feature starts or stops, and the cadence to draw less often. Switching on a pass that has never drawn compiles the render graph. [Switching and removing passes](../api/render.md#switching-and-removing-passes) gives the full rule.
+`render.setPassEnabled(pass, false)` turns a pass off, and its texture keeps its last image. Use the switch when a feature starts or stops, and the cadence to draw less often. Switching a pass on for the first time compiles the render graph. [Switching and removing passes](../api/render.md#switching-and-removing-passes) gives the full rule.
 
 <details>
 <summary>Technical details: cadence, the switch and the compiled plan</summary>
 
-The engine compiles the render graph into a plan of GPU passes. A skipped frame neither culls nor clears the pass's target. A pass that has never drawn is out of the plan while it is off, so switching it on compiles the graph. Once a pass has drawn, its GPU passes stay in the plan while it is off: the switch only skips their recording and compiles nothing. [Render graph](../concepts/render-graph.md) explains the plan.
+The engine compiles the render graph into a plan of GPU passes. A skipped frame neither culls nor clears the pass's target. Until a pass has been on for a frame, it is out of the plan while off, and switching it on compiles the graph. After that, its GPU passes stay in the plan while it is off: the switch only skips their recording and compiles nothing. [Render graph](../concepts/render-graph.md) explains the plan.
 
 </details>
 
