@@ -156,7 +156,7 @@ export const SETTING_DOCS: {
 	},
 	subsurfaceSamples: {
 		label: 'Subsurface blur of skin',
-		page: 'api/materials.md#light-under-the-surface',
+		page: 'api/material-layers.md#light-under-the-surface',
 		print: (value) => (Number(value) > 0 ? `${value} taps each way` : 'off'),
 	},
 	ssrScale: {

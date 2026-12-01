@@ -223,6 +223,7 @@ export const PAGES: readonly PageEntry[] = [
 	{ id: 'api/environment', group: 'Scene and objects' },
 	{ id: 'api/geometry', group: 'Scene and objects' },
 	{ id: 'api/materials', group: 'Scene and objects' },
+	{ id: 'api/material-layers', group: 'Scene and objects' },
 	{ id: 'api/textures', group: 'Scene and objects' },
 	{ id: 'api/assets', group: 'Scene and objects' },
 	{ id: 'api/animation', group: 'Scene and objects' },
