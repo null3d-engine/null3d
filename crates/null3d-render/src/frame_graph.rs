@@ -917,9 +917,9 @@ pub(crate) struct FrameGraph {
     /// Every pass of each view, with the view's place: its culling pass, depth prepass, opaque
     /// pass and transparent pass.
     view_passes: Vec<(u16, PassId)>,
-    /// True for each view that is switched on, by view. A view switched off that has drawn keeps
-    /// its passes in the plan (see [`crate::view::ViewTarget::drawn`]), so a switch changes no
-    /// plan, makes no target and binds nothing again.
+    /// True for each view that is switched on, by view. A view switched off that has been on in a
+    /// frame keeps its passes in the plan (see [`crate::view::ViewTarget::was_on`]), so a switch
+    /// changes no plan, makes no target and binds nothing again.
     view_on: Vec<bool>,
     /// True for each pass whose view rests this frame. The plan holds it, and the frame skips it.
     resting: Vec<bool>,
@@ -1333,9 +1333,8 @@ pub(crate) struct FrameGraph {
     moves: u32,
     /// The views, as a mask of places, whose target the frame made anew at the size it had,
     /// after the view drew: a new format or usage leaves the texture empty. Each draws into it in
-    /// this frame, as a view draws into a texture of a new size, though it rests or waits for its
-    /// turn. A full-screen pass whose pipeline for the new format is still building draws again in
-    /// each frame until it is built.
+    /// this frame, even while it is switched off or waits for its turn. A full-screen pass whose
+    /// pipeline for the new format is still building draws again in each frame until it is built.
     refill: u32,
     /// The views of `refill` that draw with built pipelines in this frame, which the next frame
     /// leaves out.
@@ -3189,14 +3188,15 @@ impl FrameGraph {
     fn view_state(&self, index: u16) -> (bool, bool) {
         let index = usize::from(index);
         let on = self.view_on.get(index).copied().unwrap_or(true);
-        (on || self.view_drawn(index), on)
+        (on || self.view_was_on(index), on)
     }
 
-    /// True when the view at `place` has drawn (see [`crate::view::ViewTarget::drawn`]).
-    fn view_drawn(&self, place: usize) -> bool {
+    /// True when the view at `place` has been switched on in a frame (see
+    /// [`crate::view::ViewTarget::was_on`]).
+    fn view_was_on(&self, place: usize) -> bool {
         self.declared_views
             .get(place)
-            .is_some_and(|view| view.target().drawn)
+            .is_some_and(|view| view.target().was_on)
     }
 
     /// Marks a pass as resting, or as drawing, from this frame on.
@@ -6374,7 +6374,7 @@ impl FrameGraph {
             if old == new && self.slots[index] == NO_SLOT && !self.slot_taken[held as usize] {
                 self.slots[index] = held;
                 self.slot_taken[held as usize] = true;
-            } else if old.1 == new.1 && self.view_drawn(place) {
+            } else if old.1 == new.1 && self.view_was_on(place) {
                 self.refill |= 1 << place;
             }
         }
@@ -12168,8 +12168,8 @@ mod tests {
         frames
             .prepare(&mut list, canvas, RenderScale::FULL)
             .unwrap();
-        // The view has had its turn, which the renderer marks as it paces the views.
-        views[1].target_mut().drawn = true;
+        // The view was on in a frame, which the renderer marks as it paces the views.
+        views[1].target_mut().was_on = true;
         let compiles = frames.graph().compiles();
         for enabled in [false, true, false, true, false, true] {
             views[1].target_mut().enabled = enabled;
@@ -12849,9 +12849,9 @@ mod tests {
         let view = history_compute(true, 1, 1);
         frames.sync(&[View::default(), view]);
         probe_frame(&mut frames, (64, 48));
-        // The pass has had its turn, which the renderer marks as it paces the views.
+        // The pass was on in a frame, which the renderer marks as it paces the views.
         let mut off = view;
-        off.target_mut().drawn = true;
+        off.target_mut().was_on = true;
         off.target_mut().enabled = false;
         frames.sync(&[View::default(), off]);
         let (_p2, u2, _r2) = probe_frame(&mut frames, (128, 96));
@@ -12982,9 +12982,9 @@ mod tests {
         );
         probe_frame(frames, (64, 48));
         probe_frame(frames, (64, 48));
-        // The pass has had its turns, which the renderer marks as it paces the views.
+        // The pass was on in its frames, which the renderer marks as it paces the views.
         let mut stopped = view;
-        stopped.target_mut().drawn = true;
+        stopped.target_mut().was_on = true;
         stopped.target_mut().enabled = false;
         frames.sync(&[View::default(), stopped]);
         probe_frame(frames, (64, 48));

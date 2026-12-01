@@ -451,6 +451,108 @@ fn a_resting_cadenced_pass_compiles_no_plan() {
     resting_cadenced_pass_compiles_no_plan(webgl2, |r| r.render_graph(), "WebGL2");
 }
 
+/// Adds a full-screen pass that starts switched off, with a cadence of four, that a screen shows,
+/// and draws its first frames. Returns the pass's view.
+fn switched_off_cadenced_pass<B: FrameBuilder>(
+    world: &mut World<B>,
+    mock: &mut MockBackend,
+    frames: u32,
+) -> ViewId {
+    let view = add_fullscreen_switched(
+        world,
+        "Cadence",
+        PassSource::SceneColor,
+        EffectMaps::NONE,
+        false,
+    );
+    let shown = world.show(view);
+    add_screen(world, shown);
+    world.renderer.settings_mut().set_view_every(view, 4);
+    world.renderer.check_graph().unwrap();
+    for frame in 0..frames {
+        world.step(mock, frame == 0);
+    }
+    view
+}
+
+/// A cadenced pass that is switched on only in frames that are not its turn draws nothing, but its
+/// passes joined the plan the first time it was on. Switching it off and on again compiles
+/// nothing after that.
+fn pass_on_between_its_turns_compiles_once<B: FrameBuilder>(
+    mut world: World<B>,
+    graph: impl Fn(&B) -> &RenderGraph,
+    path: &str,
+) {
+    let mut mock = MockBackend::default();
+    let view = switched_off_cadenced_pass(&mut world, &mut mock, 3);
+    let start = graph(&world.renderer).compiles();
+    let mut draws = Vec::new();
+    let mut compiles = Vec::new();
+    for frame in 3..15u32 {
+        world
+            .renderer
+            .settings_mut()
+            .set_view_enabled(view, frame % 2 == 1);
+        let commands = world.step(&mut mock, false);
+        draws.push(fullscreen_draws(&commands, view));
+        compiles.push(graph(&world.renderer).compiles() - start);
+    }
+    assert!(
+        draws.iter().all(|&count| count == 0),
+        "{path}: the pass is never on in its turn: {draws:?}"
+    );
+    assert_eq!(
+        compiles,
+        vec![1; 12],
+        "{path}: only the first switch on compiles the plan"
+    );
+}
+
+#[test]
+fn a_cadenced_pass_switched_on_between_its_turns_compiles_once() {
+    let (webgpu, webgl2) = worlds(Antialias::None);
+    pass_on_between_its_turns_compiles_once(webgpu, |r| r.render_graph(), "WebGPU");
+    pass_on_between_its_turns_compiles_once(webgl2, |r| r.render_graph(), "WebGL2");
+}
+
+/// A cadenced pass that starts switched off, is switched on for the one frame that is its turn,
+/// draws once and is switched off in the next frame: its passes stay in the plan, so the switch
+/// off compiles nothing.
+fn pass_on_for_one_turn_keeps_its_plan<B: FrameBuilder>(
+    mut world: World<B>,
+    graph: impl Fn(&B) -> &RenderGraph,
+    path: &str,
+) {
+    let mut mock = MockBackend::default();
+    let view = switched_off_cadenced_pass(&mut world, &mut mock, 4);
+    let start = graph(&world.renderer).compiles();
+    world.renderer.settings_mut().set_view_enabled(view, true);
+    let on = world.step(&mut mock, false);
+    assert_eq!(
+        fullscreen_draws(&on, view),
+        1,
+        "{path}: it draws in its turn"
+    );
+    let after_on = graph(&world.renderer).compiles() - start;
+    world.renderer.settings_mut().set_view_enabled(view, false);
+    for _ in 0..3 {
+        let commands = world.step(&mut mock, false);
+        assert_eq!(fullscreen_draws(&commands, view), 0, "{path}: it rests");
+        assert_eq!(
+            graph(&world.renderer).compiles() - start,
+            after_on,
+            "{path}: a pass that drew stays in the plan while it is off"
+        );
+    }
+}
+
+#[test]
+fn a_cadenced_pass_on_for_one_turn_keeps_its_plan() {
+    let (webgpu, webgl2) = worlds(Antialias::None);
+    pass_on_for_one_turn_keeps_its_plan(webgpu, |r| r.render_graph(), "WebGPU");
+    pass_on_for_one_turn_keeps_its_plan(webgl2, |r| r.render_graph(), "WebGL2");
+}
+
 /// The format of the target that a fallback pass declaring `declared` draws into, on the WebGL2
 /// path with an 8-bit canvas, where the scene color cannot hold a compute pass's own values.
 fn fallback_target_format(declared: u32) -> u32 {

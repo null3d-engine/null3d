@@ -665,3 +665,53 @@ fn a_pass_that_takes_a_removed_pass_s_place_has_never_drawn() {
         );
     }
 }
+
+/// Adds three scene passes, the third reading the second's texture, and removes the first. The
+/// removal of the second then fails, since a running pass reads its texture, and the second pass
+/// stays in its own place, though an empty place comes before it.
+fn refused_removal_keeps_the_pass_in_its_place<B: FrameBuilder>(mut world: World<B>, path: &str) {
+    let mut mock = MockBackend::default();
+    let first = add_pass(&mut world, [0.0, 10.0, 6.0], "First", "first", &[]);
+    let read = add_pass(&mut world, [0.0, 10.0, 6.0], "Read", "read", &[]);
+    let reader = add_pass(&mut world, [0.0, 10.0, 6.0], "Reader", "reader", &["read"]);
+    world.show(reader);
+    world.renderer.check_graph().unwrap();
+    world.step(&mut mock, true);
+    assert_eq!(world.renderer.remove_view_or_keep(first), Ok(true));
+    let refused = world.renderer.remove_view_or_keep(read);
+    let (_, message) = refused.expect_err("a running pass reads the texture");
+    assert!(
+        message.contains("read"),
+        "{path}: the message names the texture: {message}"
+    );
+    let settings = world.renderer.settings();
+    assert!(
+        settings.views()[first.index()].is_removed(),
+        "{path}: the removed pass's place stays empty"
+    );
+    assert_eq!(
+        settings.view_names()[read.index()].pass,
+        "Read",
+        "{path}: the pass that stays keeps its place"
+    );
+    assert_ne!(
+        settings.view_names()[first.index()].pass,
+        "Read",
+        "{path}: the pass that stays does not move to the empty place"
+    );
+    world.renderer.check_graph().unwrap();
+    world.step(&mut mock, false);
+    assert!(
+        world.renderer.settings().view_draws(reader),
+        "{path}: the reader draws"
+    );
+}
+
+#[test]
+fn a_refused_removal_keeps_the_pass_in_its_own_place() {
+    refused_removal_keeps_the_pass_in_its_place(World::new(), "WebGPU");
+    refused_removal_keeps_the_pass_in_its_place(
+        World::build(CpuCulledRenderer::new(CpuCulledConfig::default())),
+        "WebGL2",
+    );
+}

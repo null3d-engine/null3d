@@ -551,6 +551,28 @@ pub trait FrameBuilder {
     fn reads_last_frame(&self) -> bool;
     /// A render graph error's message, with the passes and resources by name.
     fn graph_message(&self, error: GraphError) -> String;
+    /// Removes `view`, a view other than the camera's, and checks the render graph without it.
+    /// When the graph fails without it, as when a running pass reads its target, the view goes
+    /// back to its own place with its names and its state, and the graph is checked again. The
+    /// error comes back with its message, which names the passes of the graph that failed.
+    /// Returns false when the list of views has no such place.
+    fn remove_view_or_keep(&mut self, view: ViewId) -> Result<bool, (GraphError, String)> {
+        let settings = self.settings_mut();
+        let (Some(kept), Some(names)) = (
+            settings.views().get(view.index()).copied(),
+            settings.view_names().get(view.index()).cloned(),
+        ) else {
+            return Ok(false);
+        };
+        settings.remove_view(view);
+        let Err(error) = self.check_graph() else {
+            return Ok(true);
+        };
+        let message = self.graph_message(error);
+        self.settings_mut().restore_view(view, kept, names);
+        let _ = self.check_graph();
+        Err((error, message))
+    }
 }
 
 /// The engine memory address of bytes, as the replay loop reads it: an offset into WebAssembly
@@ -3378,6 +3400,18 @@ impl SceneSettings {
         }
         self.views[view.index()] = View::removed();
         self.view_names[view.index()] = ViewNames::default();
+        self.link_view_reads();
+    }
+
+    /// Puts `view` back in its own place `id` with `names`, after a removal that the render graph
+    /// refused, so the page's pass still names its place. A place that another view took since
+    /// stays as it is.
+    fn restore_view(&mut self, id: ViewId, view: View, names: ViewNames) {
+        if id == ViewId::CAMERA || !self.views.get(id.index()).is_some_and(View::is_removed) {
+            return;
+        }
+        self.views[id.index()] = view;
+        self.view_names[id.index()] = names;
         self.link_view_reads();
     }
 
