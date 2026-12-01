@@ -164,13 +164,7 @@ export function readBakedLight(text: string, wanted?: 'probe-grid' | 'light-map'
 function requireVersion(file: Record<string, unknown>, version: number, kind: string): void {
 	if (file.version === version) return;
 	if (file.version === undefined) throw new Error('it has no version');
-	const retired =
-		version === LIGHT_MAP_VERSION && file.version === PROBE_GRID_VERSION
-			? ` Version ${PROBE_GRID_VERSION} light maps are retired: regenerate the bake with a ${quote('radianceFile')} and, for a direction, a ${quote('directionFile')}.`
-			: '';
-	throw new Error(
-		`its version is ${quote(file.version)}, and ${kind} takes version ${version}.${retired}`,
-	);
+	throw new Error(`its version is ${quote(file.version)}, and ${kind} takes version ${version}.`);
 }
 
 /**

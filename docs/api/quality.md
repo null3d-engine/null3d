@@ -26,7 +26,7 @@ export default defineSketch(({ quality, page }) => {
 
 ## Choosing the preset on the page
 
-The page names the preset with the `preset` option of `createEngine`, or leaves the choice to the engine with `auto`, the default. The engine reports the preset that it runs in `engine.mode.preset`, and what the preset check measured in `engine.mode.presetCheck`. The check measures the first frames of play, so wait for `engine.presetChecked` before you read its choice:
+The page names the preset with the `preset` option of `createEngine`, or leaves the choice to the engine with `auto`, the default. The engine reports the preset that it runs in `engine.mode.preset`, and what the preset check measured in `engine.mode.presetCheck`. The check measures the first frames of play, so wait for `engine.presetChecked` before you read its choice. The chooser is in [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts), and the check in [check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts):
 
 ```ts
 const engine = await createEngine({ canvas, sketch, preset: 'auto' });
@@ -54,7 +54,7 @@ console.log(engine.mode.presetCheck); // { from: 'high', targetFps: 60, rounds: 
 
 ## Settings
 
-`quality.settings` holds the settings that a sketch can read. Each starts at the page's option for it, or else at the preset's value on the device's GPU path, within the device's caps. WebGL2 has its own values of `contactShadowSteps`, `bounceRays` and `depthPrepass`. Phones and tablets cap [texture memory](../concepts/quality-presets.md#texture-memory) and keep [GPU occlusion culling](../concepts/quality-presets.md#gpu-occlusion-culling) off, and a start in the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier) takes the tier's cuts.
+`quality.settings` holds the settings that a sketch can read. Each starts at the page's option for it, or else at the preset's value on the device's GPU path, within the device's caps. WebGL2 has its own values of `contactShadowSteps`, `bounceRays` and `depthPrepass`. Phones and tablets cap [texture memory](../concepts/quality-presets.md#texture-memory) and keep [GPU occlusion culling](../concepts/quality-presets.md#gpu-occlusion-culling) off, and a start in the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-tier) takes the tier's cuts. The presets' values are in [presets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts).
 
 The API reference lists every setting with what it takes and when it changes: [`QualitySettings`](reference/quality.md#qualitysettings). The engine's own doc comments make that list, so it holds every setting of this version. [Quality preset tables](../concepts/quality-preset-tables.md#settings-of-each-preset) gives each preset's value of each setting.
 
@@ -62,9 +62,9 @@ Most settings change during play. The preset tables' "Changes" column names the 
 
 ## Changing settings during play
 
-`quality.set(settings)` changes the settings it gets and keeps the others. It takes the settings that change during play, applies them from the next frame on, and returns a promise that resolves at once. Another setting, or a value outside the setting's range, throws [E1213](../errors/E1213.md) and changes nothing.
+`quality.set(settings)` changes the settings it gets and keeps the others. It takes the settings that change during play, applies them from the next frame on, and returns a promise that resolves at once. The call is in [quality.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/quality.ts).
 
-E1213 is also thrown for a `minRenderScale` above `maxRenderScale`, so give both in one call to move the range past itself. It is also thrown for a `createEngine` option with a value that its setting does not take, and for a preset name that `createEngine` does not know. [Quality presets](../concepts/quality-presets.md#moment-transparency) describes the moment transparency layer and the surfaces that it draws.
+Another setting, or a value outside the setting's range, throws [E1213](../errors/E1213.md) and changes nothing. E1213 is also thrown for a `minRenderScale` above `maxRenderScale`, so give both in one call to move the range past itself. It is also thrown for a `createEngine` option with a value that its setting does not take, and for a preset name that `createEngine` does not know.
 
 <details>
 <summary>Technical details: the render scale's range in the lowest tier</summary>
@@ -79,7 +79,7 @@ In the [lowest quality tier](../concepts/quality-presets.md#the-lowest-quality-t
 
 The preset check is different: when it lowers the preset after the setup, the settings that the setup changed with `set` keep their values.
 
-The GPU path caps the preset: `setPreset('ultra')` on WebGL2 runs Medium. `quality.highest` names that cap, so a menu shows the presets above it as unavailable.
+The GPU path caps the preset: `setPreset('ultra')` on WebGL2 runs Medium. `quality.highest` names that cap, so a menu shows the presets above it as unavailable. The [Skyway showcase](https://github.com/null3d-engine/null3d/tree/main/examples/showcase/skyway) switches presets from a menu.
 
 ```ts
 export default defineSketch(({ quality, page }) => {
@@ -102,7 +102,7 @@ quality.set({ minRenderScale: 0.75, maxRenderScale: 0.75 });
 console.log(quality.renderScale); // 0.75
 ```
 
-[Quality presets](../concepts/quality-presets.md#dynamic-resolution) says when the engine moves the scale.
+[Quality presets](../concepts/quality-presets.md#dynamic-resolution) says when the engine moves the scale. The budget steps are in [budget.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/budget.ts).
 
 ## The frame-budget governor
 
@@ -144,7 +144,7 @@ A step of the render scale does not call the handlers: read `quality.renderScale
 
 ## Budgets for the sketch's own systems
 
-`quality.setBudget(options)` registers a budget for a system of the sketch's own, such as its AI, its particles or its crowd. The governor lowers the budget's scale with its own steps, and the sketch decides what a lower scale means for the system:
+`quality.setBudget(options)` registers a budget for a system of the sketch's own, such as its AI, its particles or its crowd. The governor lowers the budget's scale with its own steps, and the sketch decides what a lower scale means for the system. The call is in [quality.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/quality.ts), with its rules in [budget.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/budget.ts):
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -211,7 +211,7 @@ Some textures never drop levels: those that the sketch made from images or data,
 - After each step of [the frame-budget governor](#the-frame-budget-governor), apart from a step of the render scale.
 - After the [texture memory](#texture-memory) budget drops mip levels or asks for them again.
 
-A step of the [budgets](#budgets-for-the-sketchs-own-systems) calls their `onScale` functions, not these handlers. Keep handlers cheap: they run when quality changes, not every frame.
+A step of the [budgets](#budgets-for-the-sketchs-own-systems) calls their `onScale` functions, not these handlers. Keep handlers cheap: they run when quality changes, not every frame. The [forest demo](https://github.com/null3d-engine/null3d/blob/main/examples/forest/sketch.ts) follows the events.
 
 ## Related pages
 

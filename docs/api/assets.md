@@ -31,6 +31,8 @@ export default defineSketch(
 
 ## The calls
 
+The calls are in [assets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/assets.ts).
+
 | Call | Gives |
 | --- | --- |
 | `loadGltf(url)` | A `Prefab`: a glTF model, whose objects `scene.instantiate` copies |
@@ -61,9 +63,16 @@ Each load starts once the call before it has answered. A load makes its textures
 
 </details>
 
+<details>
+<summary>Technical details: when the assets code loads, and which calls answer at once</summary>
+
+The `assets` API itself loads with its first call too, so a page that loads no file downloads none of it. Every promise answers once that code has arrived. Three calls answer at once. Both `registerGltfExtension` and `onProgress` give a function that removes the handler, and `onProgress` registers its handler when the code arrives. The `cache` call gives its namespace, whose reads and writes wait for the code.
+
+</details>
+
 ## glTF models
 
-`loadGltf` loads a glTF 2.0 model. It reads a `.glb` file, or a `.gltf` file with the buffers and images it names. It returns a `Prefab`, a template of the file's objects. The prefab makes each mesh, material and texture of the file once, and every copy of the model shares them. Then [`scene.instantiate`](scene.md#models-and-copies) creates a copy of its objects, or `scene.createInstances` draws many copies with instance batches. The [glTF model demo](https://github.com/null3d-engine/null3d/tree/main/examples/gltf-model) loads one and lights it with the built-in room. The loader is in [gltf.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/gltf.ts), and the prefab in [prefab.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/prefab.ts).
+`loadGltf` loads a glTF 2.0 model. It reads a `.glb` file, or a `.gltf` file with the buffers and images it names. It returns a `Prefab`, a template of the file's objects. The prefab makes each mesh, material and texture of the file once, and every copy of the model shares them. Then [`scene.instantiate`](scene.md#models-and-copies) creates a copy of its objects, or `scene.createInstances` draws many copies with instance batches. The [glTF model demo](https://github.com/null3d-engine/null3d/tree/main/examples/gltf-model) loads one and lights it with the built-in room. The loader is in [gltf.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/gltf.ts), its parser in [gltf-parse.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/gltf-parse.ts), and the prefab in [prefab.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/prefab.ts).
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -89,12 +98,16 @@ The budget caps two groups apart: each image that a material uses, at 4 bytes a 
 
 A worker parses the file outside the sketch's frames, and decodes the images that the file holds there. The files that a `.gltf` file names download through `assets`, so `preload` and `onProgress` cover them too.
 
+| Option | Values | Default |
+| --- | --- | --- |
+| `maxLevels` | The most levels of detail to load, counting the file's own. A band of a cluster tree counts as a level. | Every level |
+| `decodedMemoryMiB` | The most memory that one file may decode to, a whole number from 64 to 16384 MiB | 1024 |
+| `rewriteUrl` | A function that checks or changes each address the file names, and returns null to refuse the file. [Models that users upload](#models-that-users-upload) shows it. | None |
+
 <details>
 <summary>Technical details: what the first load downloads</summary>
 
 The first `loadGltf` call downloads the loader and its worker, about 15 KB after Brotli, so a page without glTF files downloads neither. The worker starts as soon as the loader has arrived, while the model file still downloads. The engine copies the vertex data into its own memory, and keeps no other copy of it.
-
-The `assets` API itself loads with its first call too, so a page that loads no file downloads none of it. Every promise answers once that code has arrived. Three calls answer at once. Both `registerGltfExtension` and `onProgress` give a function that removes the handler, and `onProgress` registers its handler when the code arrives. The `cache` call gives its namespace, whose reads and writes wait for the code.
 
 </details>
 
@@ -121,15 +134,7 @@ The prefab turns each part of the file into the engine's own:
 
 A mesh with vertex colors turns them on, and a mesh without normals shades flat. A mesh without tangents turns the normal map's green channel over. Blended materials write no depth. The engine finds the lights near each surface by their ranges. So a point or spot light without a range ends where its light falls below 0.001 lux.
 
-| Member | Gives |
-| --- | --- |
-| `prefab.find(name)` | The first node with the name: its `position`, `rotation`, `scale`, `mesh`, `material`, `maps` and `occluder`. `maps` holds the textures of the node's material by the standard material's options: `map`, `metalnessRoughnessMap`, `normalMap`, `aoMap` and `emissiveMap`. A material of your own, such as a custom shader that bends leaves in the wind, can sample them. `occluder` is true when the asset tool gave the mesh a blocker. Pass it to `createMesh` to keep that choice |
-| `prefab.bounds` | `min`, `max`, `center` and `radius` of the whole model, around the origin of its copies |
-| `prefab.materials` | The file's materials, in the file's order. `set` changes them in every copy |
-| `prefab.textures` | The textures that the materials sample, in the order that the materials first sample them. Each material gives its base color, then its metalness and roughness, its normals, its occlusion and its emission, and a texture that comes earlier is not repeated. `find(name).maps` gives one node's textures by name |
-| `prefab.clips` | The names of the model's clips, which a copy's animator plays |
-| `prefab.url` | The address the model came from |
-| `prefab.destroy()` | Frees the model: [Freeing a model](#freeing-a-model) |
+`prefab.find(name)` reaches one node and its textures, and `prefab.bounds` frames the model. A custom shader of your own, such as one that bends leaves in the wind, can sample the node's textures through `maps`, by the standard material's option names such as `map`, `normalMap` and `emissiveMap`. [Prefab](reference/assets.md#prefab) lists every member.
 
 ### Material extensions
 
@@ -178,7 +183,7 @@ A load that fails frees everything that it made before the failure.
 
 ## Extensions that add-ons read
 
-An add-on can read a glTF extension that the engine leaves out. It registers a handler before it loads a model. The loader then hands each primitive that carries one of the handler's extensions to the handler. The handler returns the meshes and materials that draw the primitive, and they join the model. The handler and its registry are in [assets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/assets.ts).
+An add-on can read a glTF extension that the engine leaves out. It registers a handler before it loads a model. The loader then hands each primitive that carries one of the handler's extensions to the handler. The handler returns the meshes and materials that draw the primitive, and they join the model. The handler and its registry are in [assets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/assets.ts), and the extension reader in [gltf-extensions.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/gltf-extensions.ts).
 
 ```ts
 // A handler draws a marker at each primitive that carries the example extension.
@@ -195,33 +200,15 @@ remove(); // the handler reads no more files
 
 `assets.registerGltfExtension(handler)` returns a function that unregisters the handler. It throws [E1213](../errors/E1213.md) for an extension that another handler reads, for a handler that names no extension, and for a handler without a `load` function.
 
-An add-on registers its own handler as its module loads, with the engine's `registerGltfExtension`,
-which serves every sketch of the thread. A page that imports the add-on then loads the add-on's
-files with no other call, and a file that requires the extension names the package to import instead
-of failing with E1417. `@null3d/splats` reads `KHR_gaussian_splatting` this way.
-
-A handler that a
-sketch registers with `assets.registerGltfExtension` for the same extension reads its files in the
-add-on's place. A later add-on handler for the same extension replaces the earlier one, so a development reload of the add-on works. When two add-ons read one extension, the one that loaded last reads it.
-
-The loader calls `load` once for each primitive that carries one of the handler's extensions. It gets `data`, which describes the primitive, and `context`, which holds the engine's makers:
-
-| Member | Gives |
-| --- | --- |
-| `data.extension` | The extension's name |
-| `data.json` | The extension's JSON, as the file gives it |
-| `data.node` | The node's `name`, `position`, `rotation` and `scale` |
-| `data.primitive.attributes` | Every attribute as a `Float32Array`, by its glTF name. The loader reads names that the engine does not know, such as `KHR_gaussian_splatting:ROTATION` |
-| `data.primitive.count` | The number of elements in each attribute |
-| `data.primitive.indices` | The primitive's indices, or undefined |
-| `data.primitive.mode` | glTF's mode: 0 for points, 4 for triangles |
-| `data.primitive.material` | The material that the file gives the primitive, or undefined |
-| `context.geometry` | The engine's `geometry`, for the meshes that the handler returns |
-| `context.materials` | The engine's `materials`, for the materials that the handler returns |
+The loader calls `load` once for each primitive that carries one of the handler's extensions. It gets `data`, which describes the primitive, its node and the extension's JSON, and `context`, which holds the engine's `geometry` and `materials`. The primitive's attributes arrive as a `Float32Array` by their glTF name, unknown names included. [GltfExtensionData](reference/assets.md#gltfextensiondata), [GltfExtensionPrimitive](reference/assets.md#gltfextensionprimitive) and [GltfExtensionContext](reference/assets.md#gltfextensioncontext) list every member.
 
 `load` returns one part, a list of parts, or nothing, which draws nothing. A part is `{ mesh, material }`. The loader places the parts at the primitive's node, so copies of the model draw them, and `prefab.destroy()` frees them. A primitive that a handler claims draws only what the handler returns.
 
 The other primitives of the same mesh draw as usual. `load` may return a promise. In hold mode, `load` must not wait for another `assets` call, since that call waits for the load that runs the handler.
+
+An add-on registers its own handler as its module loads, with the engine's `registerGltfExtension`, which serves every sketch of the thread. A page that imports the add-on then loads the add-on's files with no other call. `@null3d/splats` reads `KHR_gaussian_splatting` this way.
+
+A handler that a sketch registers with `assets.registerGltfExtension` for the same extension reads its files in the add-on's place. A later add-on handler for the same extension replaces the earlier one, so a development reload of the add-on works. When two add-ons read one extension, the one that loaded last reads it.
 
 A file that requires an extension which an add-on reads loads with that add-on's handler. Without it, the load fails with [E1417](../errors/E1417.md), and the message names the package to import. For example, the message for `KHR_gaussian_splatting` names `@null3d/splats`.
 
@@ -229,7 +216,7 @@ A file that only uses such an extension, and does not require it, draws without 
 
 ## Color grading tables
 
-`loadLut` reads two forms of file, `.cube` and `.3dl`, with tables of 2 to 256 texels a side. The table becomes a 3D texture of 4 bytes per texel: 144 KB for a table of 33, and 1.1 MB for one of 65.
+`loadLut` reads two forms of file, `.cube` and `.3dl`, with tables of 2 to 256 texels a side. The table becomes a 3D texture of 4 bytes per texel: 144 KB for a table of 33, and 1.1 MB for one of 65. The readers are in [lut-files.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/lut-files.ts), and the table itself in [lut.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/lut.ts).
 
 - A `.cube` file gives `LUT_3D_SIZE`, and the table's values from 0 to 1, red changing fastest. Its `TITLE` becomes the table's `title`. Its domain comes from `DOMAIN_MIN` and `DOMAIN_MAX`, or from DaVinci Resolve's `LUT_3D_INPUT_RANGE`, and becomes `domainMin` and `domainMax`. A table in 1D (`LUT_1D_SIZE`) fails with E1412.
 - A `.3dl` file gives whole numbers, blue changing fastest, after an optional line of its input grid, such as `0 64 128 ... 1023`. The grid's points may differ from even steps by one, as rounding leaves them. The values' bit depth comes from a Lustre `Mesh` line, or else from the largest value.
@@ -281,6 +268,8 @@ export default defineSketch(async ({ assets, post }) => {
 - The KTX2 file that `bunx @null3d/cli assets env` writes, the fast path. It holds a cube map in `rgb9e5ufloat` or `rgba16float`, with one mip level for each step of roughness. It also holds the nine coefficients of its diffuse light.
 - An HDR file of an equirectangular panorama: a Radiance file (`.hdr`) or an OpenEXR file (`.exr`). The engine filters it on the GPU at load, with the asset tool's steps.
 
+The environments are in [environment.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/environment.ts), the file reader in [environment-file.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/environment-file.ts), and the panorama reader in [panorama.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/panorama.ts) and [panorama-files.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/panorama-files.ts).
+
 Prefer the tool's KTX2 file for maps that ship with a game; use an HDR file for maps that change, such as user uploads. The [environment light demo](https://github.com/null3d-engine/null3d/tree/main/examples/environment) shows an HDR file's light, an EXR file's light and the built-in room.
 
 `builtinEnvironment('room')` makes a white room with six boxes, six glowing panels and one point light. It gives soft, neutral light. `skyEnvironment()` makes the light of the sky that [`scene.setBackground({ sky })`](scene.md#environments-cube-maps-and-the-sky) draws. The GPU draws each of them and filters it, so no file downloads. Give any of them to [`scene.setEnvironment`](scene.md#the-environment).
@@ -300,18 +289,20 @@ export default defineSketch(async ({ scene, assets }) => {
 ```
 
 - An `Environment` has its cube map's `size`, the width of the largest faces, its `levels`, its `format` and its GPU `bytes`.
-- The first room, sky or HDR call starts the download of the code and shaders that make the room, about 12 KB after Brotli, and each call resolves once they are ready.
+- The first room, sky or HDR call starts the download of the code and shaders that make the room, and each call resolves once they are ready.
 - A KTX2 file's cube map uploads in the frames after the load, and the scene draws without it until it is on the GPU. Load it while the scene loads.
-- The first HDR file loads the reader and its worker, about 6.5 KB after Brotli. A worker reads the file outside the sketch's frames, and the GPU then filters the whole map in the next frame, before that frame draws. So no frame draws the scene without its light. Load HDR files while the scene loads.
+- The first HDR file loads its reader. The GPU filters the whole map in the next frame, before that frame draws. So no frame draws the scene without its light. Load HDR files while the scene loads.
 - `builtinEnvironment` resolves once the code and the shaders that make the room are ready. The GPU then makes the whole map in the next frame, before that frame draws. Ask for the room while the scene loads. During play, the call makes one long frame.
 - `skyEnvironment` loads the same code and shaders as the room, and resolves once they are ready. The next frame makes the whole map. Until the scene's first sky background, the map shows the sky's defaults.
-- The sky's map follows the sky: after a change that shows, it refreshes in stages, one a frame. A small change waits, and one last refresh captures the sky once it stops changing. The scene draws with the old map until the last stage, and the map leaves out the sun's disc, whose light the scene's directional light gives.
+- The sky's map follows the sky: a small change waits, and one last refresh captures the sky once it stops changing. The scene draws with the old map until the last stage, and the map leaves out the sun's disc, whose light the scene's directional light gives.
 - `environment.destroy()` frees the cube map's GPU memory. The scene then draws without it.
 - Other KTX2 files, such as `loadTexture`'s, fail with E1412. So do supercompressed files.
 - An HDR or EXR file always makes a map whose faces are 256 texels, and an image wider than 2,048 texels is averaged down first. For a sharper map, make a KTX2 file with `bunx @null3d/cli assets env --size` ([The asset pipeline](../guides/assets-pipeline.md#environment-maps)). The HDR reader reads single-part scanline files with every compression but DWAA and DWAB. Tiled, deep and multi-part files fail with E1412, as do Radiance files stored from the bottom row up.
 
 <details>
 <summary>Technical details: sizes, limits and GPU times</summary>
+
+The first room, sky or HDR call downloads the code and shaders that make the room, about 12 KB after Brotli. The first HDR file's reader and its worker take about 6.5 KB after Brotli, and a worker reads the file outside the sketch's frames. The sky refreshes in stages, one a frame.
 
 The first environment file loads the file reader, under 1 KB after Brotli. An unclipped sun, or other light beyond 65,408, keeps its share of the rough levels and the diffuse light. Only the sharpest level stops at 65,408, as in the tool's files.
 
@@ -347,7 +338,7 @@ export default defineSketch(async ({ scene, assets }) => {
 
 ## Baked light
 
-`loadLightProbeGrid` reads a probe grid that a tool outside the engine baked. It gives the texture and the three placement values that [`scene.setLightProbeGrid`](scene.md#the-light-probe-grid) takes. `loadLightMap` reads a light map: a small metadata file that names a binary radiance file and, for a direction, a binary direction file beside it. It gives a texture for a material's `lightMap`, and the light's direction at each texel. `lightProbeGridFile` writes the file of a grid that `bakeProbes` made. The engine's own bake and a bake elsewhere therefore give one format.
+`loadLightProbeGrid` reads a probe grid that a tool outside the engine baked. It gives the texture and the three placement values that [`scene.setLightProbeGrid`](scene.md#the-light-probe-grid) takes. `loadLightMap` reads a light map: a small metadata file that names a binary radiance file and, for a direction, a binary direction file beside it. It gives a texture for a material's `lightMap`, and the light's direction at each texel. `lightProbeGridFile` writes the file of a grid that `bakeProbes` made. The engine's own bake and a bake elsewhere therefore give one format. The reader is in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts).
 
 The parts of a light map download together through `assets`, so each one counts in `onProgress`. [Baked light data](../guides/baked-light-data.md) gives a complete file of each kind and the members.
 
@@ -378,7 +369,7 @@ A relative address resolves against the page's address, in every thread mode, as
 
 ## Loading screens
 
-The files that the setup loads start sooner when `defineSketch`'s `downloads` option names them. A live start then begins to download them as soon as the sketch's module has loaded, before the setup runs ([The download list](sketch.md#the-download-list)). A development build warns when one of the setup's loads waited for another ([Loads one after another](sketch.md#loads-one-after-another)).
+The files that the setup loads start sooner when `defineSketch`'s `downloads` option names them. A live start then begins to download them as soon as the sketch's module has loaded, before the setup runs ([The download list](sketch.md#the-download-list)). A development build warns when one of the setup's loads waited for another ([Loads one after another](sketch.md#loads-one-after-another)). The downloads are in [downloads.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/downloads.ts).
 
 `preload` downloads files ahead of the loads that use them, all at once, and resolves when every file has arrived. Use it for files that a later stage loads during play. The next load of each address takes its file from memory, so it downloads nothing. The files wait in memory until then.
 
@@ -416,7 +407,7 @@ page.post('loading', { text: 'Building the level', value: 0 });
 
 ## Caching
 
-Loads of one address at the same time share one download. Files that `preload` or the download list downloaded wait in memory until a load takes them. The HTTP cache keeps everything else, as it does for a page's own requests.
+Loads of one address at the same time share one download. Files that `preload` or the download list downloaded wait in memory until a load takes them. The HTTP cache keeps everything else, as it does for a page's own requests. The download code is in [downloads.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/downloads.ts).
 
 A download that the network rejects, or that a server answers with a 5xx, is tried once more after a short wait. A tunnel or a proxy can refuse the first request of a session while the same file serves a moment later. A refused answer such as a 404, and a body that arrived but will not read, are reported at once.
 
@@ -460,7 +451,7 @@ The browser can still delete the origin's storage. Under storage pressure, it de
 
 ### Choosing a store
 
-The engine keeps the cache in the origin private file system. Pass a store to `defineSketch`'s `cache` option to keep it elsewhere, or `false` to keep none:
+The engine keeps the cache in the origin private file system. Pass a store to `defineSketch`'s `cache` option to keep it elsewhere, or `false` to keep none. The store interface is in [cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/cache.ts):
 
 ```ts
 // sketch.ts
@@ -523,15 +514,14 @@ Each call rejects with an engine error that says how to fix the problem:
 | --- | --- |
 | [E1411](../errors/E1411.md) | The file did not download: the server answered with an error, such as 404, or the network failed |
 | [E1412](../errors/E1412.md) | The file downloaded, but the browser could not decode the image, the file was not a KTX2 file that the engine loads, the file was not valid JSON, it held no color grading table that the engine reads, or it was not an environment map of `bunx @null3d/cli assets env`. A KTX2 file also fails before it transcodes when it passes a limit, such as a side larger than `textures.maxSize` |
-| [E1208](../errors/E1208.md) | `loadGltf` got an option with a value it does not take, such as a `decodedMemoryMiB` outside 64 to 16,384 |
+| [E1208](../errors/E1208.md) | An option with a value that the call does not take, such as a `decodedMemoryMiB` outside 64 to 16,384. A texture option that the engine does not know, or one that a KTX2 file cannot take. Also numbers that `lutFromData` cannot make a table from |
 | [E1416](../errors/E1416.md) | `loadGltf` got a file that is not a glTF 2.0 model it can read: broken JSON, an offset or a count past the data, a missing buffer or image, or a loop of nodes. Or its Draco data does not decode to what its accessors say. Or the file passes a limit on what one file may decode to, as [Assets and prefabs](../concepts/assets.md#limits-on-each-file) lists |
 | [E1109](../errors/E1109.md) | `loadGltf` made a mesh too large for engine memory |
 | [E1417](../errors/E1417.md) | `loadGltf` got a file that requires an extension the engine does not read |
-| [E1434](../errors/E1434.md) | `loadLightProbeGrid` or `loadLightMap` got a file that is not a baked light file that the engine reads: a wrong version, a count that does not match its payload, or text that stopped early |
+| [E1434](../errors/E1434.md) | `loadLightProbeGrid` or `loadLightMap` got a file that is not a baked light file that the engine reads: a version that is wrong for its kind, a count that does not match its payload, or text that stopped early |
 | [E1406](../errors/E1406.md) | The files of the KTX2 transcoder, the glTF loader or its decoders, the table makers, the environment map reader or the baked light reader did not download, when the first such file, table or grid loads |
 | [E1213](../errors/E1213.md) | `builtinEnvironment` got a name that no built-in environment has |
 | [E1413](../errors/E1413.md) | A file from another origin, whose server did not allow the page to read it |
-| [E1208](../errors/E1208.md) | A texture option that the engine does not know, or one that a KTX2 file cannot take. Also numbers that `lutFromData` cannot make a table from |
 
 `preload` rejects with the error of the first file that fails. The files that arrived stay in memory, and a later load of the failed file tries again. A file of the download list that fails has no caller to reject. The load that takes it rejects with its error, such as E1411, which names `defineSketch()`'s downloads.
 

@@ -27,33 +27,16 @@ Only the sparks are sprites; the helix and the loop are lines.
 ```ts
 import { defineSketch } from '@null3d/engine';
 
-export default defineSketch(async ({ scene, textures, time }) => {
+export default defineSketch(async ({ scene, assets, time }) => {
   scene.setActiveCamera(scene.createPerspectiveCamera({ position: [0, 3, 10], target: [0, 1, 0] }));
-
-  // An atlas of two frames side by side: a warm disc and a cool disc, 8 x 8 texels each.
-  const texels = new Uint8Array(16 * 8 * 4);
-  for (let y = 0; y < 8; y++) {
-    for (let x = 0; x < 16; x++) {
-      const [dx, dy] = [(x % 8) - 3.5, y - 3.5];
-      const inside = dx * dx + dy * dy < 12;
-      const color = x < 8 ? [255, 160, 60] : [80, 200, 255];
-      texels.set([...color, inside ? 255 : 0], (y * 16 + x) * 4);
-    }
-  }
-  const atlas = textures.fromData({ width: 16, height: 8, data: texels, colorSpace: 'srgb' });
-
   const puffs = await scene.createSprites({
     count: 500,
-    map: atlas,
+    map: await assets.loadTexture('/tex/puffs.png'), // an atlas of two frames side by side
     atlas: { columns: 2, rows: 1 },
     dynamic: true,
   });
-  const phase = new Float32Array(puffs.count); // your own data, one value per sprite
   const frames = puffs.frames;
-  for (let i = 0; i < puffs.count; i++) {
-    phase[i] = Math.random() * 10;
-    frames[i] = i % 2;
-  }
+  for (let i = 0; i < puffs.count; i++) frames[i] = i % 2;
 
   return {
     onUpdate() {
@@ -61,11 +44,11 @@ export default defineSketch(async ({ scene, textures, time }) => {
       const sizes = puffs.sizes;
       const colors = puffs.colors;
       for (let i = 0; i < puffs.count; i++) {
-        const start = phase[i] ?? 0;
+        const start = i * 0.7;
         const t = (time.now * 0.3 + start) % 3; // each puff rises for 3 seconds
-        positions[i * 3] = Math.sin(start * 7) * 2;
+        positions[i * 3] = Math.sin(start) * 2;
         positions[i * 3 + 1] = t * 1.5;
-        positions[i * 3 + 2] = Math.cos(start * 7) * 2;
+        positions[i * 3 + 2] = Math.cos(start) * 2;
         sizes[i * 2] = sizes[i * 2 + 1] = 0.3 + t * 0.4;
         colors[i * 4 + 3] = 1 - t / 3; // fade out as it rises
       }
@@ -74,9 +57,11 @@ export default defineSketch(async ({ scene, textures, time }) => {
 });
 ```
 
+The [demo's sketch](https://github.com/null3d-engine/null3d/blob/main/examples/sprites-lines/sketch.ts) has the full version, with its atlas.
+
 ## Create a batch
 
-`scene.createSprites(options)` returns a promise of the batch. The first call downloads the sprite code, so a page without sprites never downloads it. Await the call in the setup function, as the example does. If the sprite code does not download, the promise rejects with [E1406](../errors/E1406.md).
+`scene.createSprites(options)` returns a promise of the batch. The first call downloads the sprite code, so a page without sprites never downloads it. Await the call in the setup function, as the example does. If the sprite code does not download, the promise rejects with [E1406](../errors/E1406.md). The batch is in [sprites.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/sprites.ts), and its rows and culling in [sprites.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/sprites.rs).
 
 `scene.createSprites` takes these options:
 
@@ -164,7 +149,7 @@ sprites.on('click', (event) => {
 
 ## Speed
 
-A batch costs about the same per sprite as an instance batch costs per row. The engine packs each sprite into the data that it keeps for an instance row. So sprites share the culling, sorting and drawing of instance batches. One batch of 100,000 sprites draws in one draw on WebGPU and WebGL2, where three.js makes one object and one draw for each sprite.
+A batch costs about the same per sprite as an instance batch costs per row. The engine packs each sprite into the data that it keeps for an instance row. So sprites share the culling, sorting and drawing of instance batches, in [sprites.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-core/src/sprites.rs). One batch of 100,000 sprites draws in one draw on WebGPU and WebGL2, where three.js makes one object and one draw for each sprite.
 
 Every sprite counts toward the device's limit of objects and instance rows, as an instance row does ([Instances and batching](../concepts/instances.md#limits)). Each sprite takes about 215 bytes of engine memory. Sprite batches count toward the limit of 512 instance batches.
 

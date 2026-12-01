@@ -1,7 +1,7 @@
 ---
 id: api/debug
 title: Debug drawing and stats
-summary: "debug.line, box, sphere, arrow, axes, grid, frustum, light and skeleton; the stats overlay, debug.frameStats and @null3d/engine/stats; engine.measure and its figures; debug.view, the ?view switch and add-on views; debug.shadowCamera; the in-page inspector and engine.inspect."
+summary: "debug.line, box, sphere, arrow, axes, grid, frustum, light and skeleton; the stats overlay, debug.frameStats and @null3d/engine/stats; engine.measure and its figures; debug.view, debug.cullingSpheres, the ?view switch and add-on views; debug.shadowCamera; the in-page inspector and engine.inspect."
 ---
 
 # Debug drawing and stats
@@ -23,7 +23,7 @@ flowchart LR
     relative --> pass["One draw of every line,<br/>after the opaque objects"]
 ```
 
-`ctx.debug` draws lines into the scene for one frame. Call it in `onUpdate` in every frame that needs the drawing. Each call adds the lines of its shape.
+`ctx.debug` draws lines into the scene for one frame. Call it in `onUpdate` in every frame that needs the drawing. Each call adds the lines of its shape. The drawing calls are in [draw.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/draw.ts), and the lines draw in [debug_lines.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/debug_lines.rs).
 
 <details>
 <summary>Technical details: how the lines draw</summary>
@@ -97,7 +97,7 @@ flowchart LR
     core --> frame["The next frame draws the view,<br/>clears to black, no tone mapping"]
 ```
 
-`debug.view(name)` draws every mesh with one debug shading in place of its material, from the next frame on. `debug.view('lit')` draws the materials again.
+`debug.view(name)` draws every mesh with one debug shading in place of its material, from the next frame on. `debug.view('lit')` draws the materials again. The views are in [debug_view.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/debug_view.rs), and their shaders in [debug_view.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/debug_view.wgsl).
 
 ```ts
 export default defineSketch(({ debug, input }) => {
@@ -140,13 +140,15 @@ export default defineSketch(({ debug, input }) => {
 - The first frame of a view builds its GPU pipelines, so objects can be missing from a few frames after a change.
 - The wireframe view keeps an edge list for each mesh once it has shown, which takes twice the GPU memory of the mesh's triangle indices.
 - The levels view reads the level of each draw from the culling that picks it. Each level is a bucket of its own, so the view needs no shader for each material. Its first frame builds the pipelines that carry the level code, so the levels can be missing for a few frames after a change.
-- `debug.cullingSpheres(true)` draws the bounding sphere that culling tests for each of the first 128 objects whose mesh has levels, until `debug.cullingSpheres(false)`. Use it beside the levels view to see why the size rule hid a copy.
-- It reads the mesh's own sphere around the object's origin, so it does not draw the sphere that `setBounds` gave an object. Instance batch rows draw no sphere. `debug.cullingSpheresDrawn()` gives the spheres that the last frame drew, which is zero while the switch is off, so a page can tell that the switch drew them rather than nothing.
 - Debug views work in development builds only. In a release build, `debug.view` does nothing, and the build holds none of the views' shaders or drawing code. A few small parts stay, because the engine shares them: the scene's traversal of objects whose meshes have levels, and the culling's level code. Together they add about 2.4 KB after Brotli to a single-threaded build, and less to a pipelined one. In a development build, a name that the engine does not know, and that no add-on feature registers, fails with [E1213](../errors/E1213.md).
 
 ![Copies of one mesh at growing distances, each in its level's color: blue, green, yellow and orange.](../images/api/debug/levels-view.webp)
 
 The levels view.
+
+### Culling spheres
+
+`debug.cullingSpheres(true)` draws the bounding sphere that culling tests for each of the first 128 objects whose mesh has levels, until `debug.cullingSpheres(false)`. Use it beside the levels view to see why the size rule hid a copy. It reads the mesh's own sphere around the object's origin, so it does not draw the sphere that `setBounds` gave an object. Instance batch rows draw no sphere. `debug.cullingSpheresDrawn()` gives the spheres that the last frame drew, which is zero while the switch is off, so a page can tell that the switch drew them rather than nothing.
 
 ### The view from the address
 
@@ -210,7 +212,7 @@ flowchart LR
     page["The page's own meters:<br/>heap, page memory"] --> card
 ```
 
-The stats overlay sits over the top-right corner of the canvas, or over its bottom-right corner when the `corner` option asks. Its header is a button with a ring gauge and the frame rate, such as `58 fps`.
+The stats overlay sits over the top-right corner of the canvas, or over its bottom-right corner when the `corner` option asks. Its header is a button with a ring gauge and the frame rate, such as `58 fps`. The overlay is drawn by [stats-panel.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/stats-panel.ts) and [overlay.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/overlay.ts), from the figures of [stats.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/stats.ts).
 
 A click on it, or Enter or Space while it has the focus, opens a card of figures and closes the card again. At the top right the card opens under the header, and at the bottom right above it. The card holds four tabs, which show one group of figures at a time. Four ways show the overlay:
 
@@ -240,15 +242,13 @@ The page draws the overlay and updates it four times a second. A held engine for
 
 The header stays in the corner when the card opens, and the card opens under it or above it, aligned to the right. At the bottom right, the header sits at the bottom of the part of the canvas that is on screen. So a canvas taller than the screen, or a full-screen canvas under a phone browser's toolbar, still shows it. There it keeps clear of a phone's home bar, on a page whose viewport reaches under it (`viewport-fit=cover`).
 
-The card's height stops at the room on screen beside the header, and the figures under its tabs scroll past that. The header of the card and its tabs always show. The room is the screen's, so a card over a small canvas can run past the canvas onto the page. Only the header button, the card's two symbols, its tab buttons and figures that scroll take the pointer.
-
-Drags anywhere else on the overlay reach the canvas.
+The card's height stops at the room on screen beside the header, and the figures under its tabs scroll past that. The header of the card and its tabs always show. The room is the screen's, so a card over a small canvas can run past the canvas onto the page.
 
 ### The card
 
-The card is 360 pixels wide and takes its height from the tab that shows, so a short tab leaves no empty card. Switching tabs can therefore make the card taller or shorter. Four tabs show one section at a time: `Frame`, `Memory`, `Steps` and `Systems`.
+Four tabs show one section at a time: `Frame`, `Memory`, `Steps` and `Systems`.
 
-A click on a tab shows it, the arrow keys move between tabs, and Home and End go to the first and last. The card's own header keeps these figures in view on every tab: the mode's symbol, the display's symbol, the display's refresh rate and the target with its interval, such as `120 Hz ≥60 fps · 16.7 ms` (or `60 fps · 16.7 ms` where the target is the display's full rate).
+The card's own header keeps these figures in view on every tab: the mode's symbol, the display's symbol, the display's refresh rate and the target with its interval, such as `120 Hz ≥60 fps · 16.7 ms` (or `60 fps · 16.7 ms` where the target is the display's full rate).
 
 | Tab | What it shows |
 | --- | --- |
@@ -264,8 +264,6 @@ The overlay updates every tab on each refresh, so a tab shows current figures th
 The overlay judges each frame against the engine's own [target frame rate](../concepts/quality-presets.md#the-target-frame-rate): the one that the preset check and the quality governor defend. It is the display's refresh rate, at most 60 frames a second, unless the page's `targetFps` option asks for more. The `?fps=` switch caps it too. The engine still draws at the display's full rate when the GPU allows it.
 
 So on a 120 Hz display the card reads `120 Hz ≥60 fps · 16.7 ms`: the engine draws up to 120 frames per second and defends 60. With `targetFps: 'display'`, the same card reads `120 fps · 8.3 ms`.
-
-The display symbol is a button whose tooltip explains the figures, as the mode's symbol does.
 
 ### The work bars
 
@@ -283,8 +281,6 @@ The engine starts job workers only as the work grows, so a small scene shows no 
 
 ### The thread modes
 
-The first symbol is a button whose tooltip explains the mode. The tooltip shows while the pointer is on the symbol or the symbol has the keyboard's focus, and a tap shows or hides it.
-
 | Mode | Symbol | Bars |
 | --- | --- | --- |
 | Pipelined (the default) | Three staggered bars | The sketch worker prepares one frame while the render worker draws the one before. Each thread has its own bar, and each must fit the target on its own |
@@ -293,9 +289,24 @@ The first symbol is a button whose tooltip explains the mode. The tooltip shows 
 
 ### The colors
 
-A work bar's parts are blue for your code, purple for the engine's work, and green for the GPU. The memory bar keeps those meanings: purple for the engine's memory, green for the GPU's textures and buffers, and blue for the page's JavaScript heap. The chrome is amber: the active tab's underline, the header's border and the whole-page note's dot mark it.
+A work bar's parts are blue for your code, purple for the engine's work, and green for the GPU. The memory bar keeps those meanings: purple for the engine's memory, green for the GPU's textures and buffers, and blue for the page's JavaScript heap.
 
-A work bar's time is green below 80% of the target's interval, amber up to the interval, and red past it. The ring gauge in the header fills with the frame rate as a share of the target. It is green from 90% of the target, the share that a preset must hold in the preset check. It is amber from 75%, and red below.
+A work bar's time is green below 80% of the target's interval, amber up to the interval, and red past it. The ring gauge in the header fills with the frame rate as a share of the target. It is green from 90% of the target, the share that a preset must hold in the preset check. It is amber from 75%, and red below. The timing is in [frame-target.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/frame-target.ts).
+
+<details>
+<summary>Technical details: the overlay's layout and keyboard use</summary>
+
+The card is 360 pixels wide and takes its height from the tab that shows, so a short tab leaves no empty card. Switching tabs can therefore make the card taller or shorter.
+
+A click on a tab shows it, the arrow keys move between tabs, and Home and End go to the first and last.
+
+The display symbol is a button whose tooltip explains the figures, as the mode's symbol does. The mode's symbol is a button too: its tooltip shows while the pointer is on the symbol or the symbol has the keyboard's focus, and a tap shows or hides it.
+
+The chrome is amber: the active tab's underline, the header's border and the whole-page note's dot mark it. Only the header button, the card's two symbols, its tab buttons and figures that scroll take the pointer.
+
+Drags anywhere else on the overlay reach the canvas.
+
+</details>
 
 ### Held back by
 
@@ -315,7 +326,7 @@ Where the GPU path has no timer queries, the GPU bar reads `not measured` and st
 
 ### Frame figures in the sketch
 
-`debug.frameStats()` gives the sketch the engine's figures that the overlay shows. Each figure per frame is a mean over the frames of the last window, about half a second of presented frames. The figures change when a window ends. Only the page can measure its JavaScript heap and its memory, so those figures show only on the overlay.
+`debug.frameStats()` gives the sketch the engine's figures that the overlay shows. Each figure per frame is a mean over the frames of the last window, about half a second of presented frames. The figures change when a window ends. Only the page can measure its JavaScript heap and its memory, so those figures show only on the overlay. The counts of triangles and objects arrive late on WebGPU, as [Triangles and objects](#triangles-and-objects) explains. [FrameStats](reference/debug.md#framestats) lists every figure.
 
 ```ts
 export default defineSketch(({ debug, page, time }) => {
@@ -334,25 +345,7 @@ export default defineSketch(({ debug, page, time }) => {
 });
 ```
 
-| Figure | What it is |
-| --- | --- |
-| `frames`, `seconds` | The presented frames of the window and its length. Both are 0 before the first window ends |
-| `presentedFps` | Frames per second that the engine presented |
-| `completedFps` | Frames per second that the GPU finished. Below `presentedFps`, the GPU limits the frame rate |
-| `updateErrors` | Frames of the window whose scene update did not run to its end, because the sketch's code or a core call in a frame threw. Those frames still present. The overlay shows a warning line while it is above 0 |
-| `cpuMs` | CPU time per frame of the busiest thread, in milliseconds |
-| `threads` | Each engine thread's name, its CPU time per frame, and the time of each phase, as `engine.measure` names them |
-| `gpuMs` | GPU time per frame in milliseconds, from one frame in eleven, or null without timer queries. It is the latest pass end less the earliest pass begin, because a tile GPU overlaps the passes |
-| `gpuStepMs` | The step between the GPU's timestamps in milliseconds, when the browser rounds them, or null when they look exact. It is the greatest common divisor of the offsets that the timer reads back |
-| `gpuSteps` | The GPU time per frame of each pass that the GPU timed one by one, in the frame's order, each with the step's name and its time. The passes after the seven that the engine times one by one share one figure, named `later passes`, which no scope names. Empty on WebGL2, which times the whole frame alone |
-| `drawCalls`, `uploadBytes` | Draw calls and bytes uploaded to the GPU, per frame |
-| `triangles`, `objects` | Triangles and objects drawn per frame, over every pass |
-| `wasmBytes` | The size of the engine's WebAssembly memory |
-| `textureBytes`, `meshBytes` | The GPU memory of the scene's textures and of its meshes, as `quality.textureMemory.bytes` and `geometry.memoryBytes` give them |
-| `gpuTextureBytes`, `gpuBufferBytes` | The GPU memory of every texture and of every buffer that the engine holds, render targets and shadow maps included ([GPU memory](#gpu-memory)) |
-| `textureBudgetBytes`, `droppedLevels` | The texture memory budget, and the largest mip levels that the budget dropped |
-| `memoryAreas` | The memory register's figures, three per area in the card's order: each area's reserved, used and peak bytes. All zero where no page asked for a report |
-| `tier`, `preset`, `renderScale` | The GPU path, the quality preset, and the share of the canvas's size that the scene draws at |
+The figures are timed in [stats.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/stats.ts).
 
 ### Triangles and objects
 
@@ -376,7 +369,7 @@ The engine counts every draw of every pass on the thread that draws. That covers
 
 The memory bar's parts add up to the total beside `Memory`. The whole page's figure is not that total, so it has its own line. Beside the browser's figure, the overlay gives the figure with the shared memory counted once.
 
-`measurePageMemory()` from `@null3d/engine/stats` takes one measurement the same way, for a page that wants the browser's own breakdown. Until the first one ends, the line reads `measuring`. The page asks for one measurement at a time. If the browser never answers, the line hides.
+`measurePageMemory()` from `@null3d/engine/stats` takes one measurement the same way, for a page that wants the browser's own breakdown. Until the first one ends, the line reads `measuring`. The page asks for one measurement at a time. If the browser never answers, the line hides. The page's meters are in [page-meters.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/page-meters.ts).
 
 <details>
 <summary>Technical details: how the page measures its memory</summary>
@@ -430,23 +423,13 @@ A texture counts every mip level of every layer, as the GPU stores it. A compres
 
 `new StatsPanel(canvas, options)` puts the panel over the canvas's top-right corner, as the engine puts its overlay. Its header button opens and closes the card. The option `collapsed: true` starts it closed. The option `corner: 'bottom-right'` puts it over the canvas's bottom-right corner.
 
-The callback `onToggle` tells the page when it opens or closes, so the page measures its costly figures only while the card is open.
-
-- `showRate(frames, fps, refreshHz, maxTargetFps?)` shows the frame rate in the header.
-- `update(figures, frame)` shows a set of figures in the card. `frame` gives the display's refresh rate, whether the GPU's work is timed, and how the threads share each frame. A renderer that prepares and draws each frame on one thread passes `mode: 'one-thread'`. It names that thread in `bothSteps`.
-- `follow()` keeps the panel on the canvas's corner and the card within the screen. Call it as the figures come.
-- `setCollapsed(collapsed)` opens or closes the card from code, `setCorner(corner)` moves the panel to the other corner, and `remove()` takes the panel off the page.
+The callback `onToggle` tells the page when it opens or closes, so the page measures its costly figures only while the card is open. [StatsPanel](reference/debug.md#statspanel) lists every call.
 
 The panel judges the figures against the engine's own target: the display's refresh rate, at most 60 frames a second. A page that sets null3D's `targetFps` to a higher rate passes the same highest target as `maxTargetFps`, in `showRate` and in `frame`. A figure that the page does not know is `null`, and the card leaves it out.
 
 ```ts
-import {
-  PageMemorySampler,
-  pageHeapBytes,
-  StatsPanel,
-} from '@null3d/engine/stats';
+import { PageMemorySampler, StatsPanel } from '@null3d/engine/stats';
 
-const canvas = document.querySelector('canvas') as HTMLCanvasElement;
 const pageMemory = new PageMemorySampler();
 const panel = new StatsPanel(canvas, {
   collapsed: true,
@@ -454,34 +437,14 @@ const panel = new StatsPanel(canvas, {
 });
 
 // Call it four times a second with the figures that your own frame loop collected.
-function showFigures(fps: number, cpuMs: number, info: { calls: number; triangles: number }) {
-  panel.follow();
-  panel.update(
-    {
-      heading: 'three.js WebGLRenderer',
-      frames: 30,
-      presentedFps: fps,
-      completedFps: null,
-      cpuMs,
-      threads: [{ name: 'main', busyMs: cpuMs }],
-      gpuMs: null,
-      drawCalls: info.calls,
-      uploadBytes: null,
-      triangles: info.triangles,
-      objects: null,
-      memory: {
-        wasmBytes: null,
-        gpuTextureBytes: null,
-        gpuBufferBytes: null,
-        jsHeapBytes: pageHeapBytes(),
-        page: pageMemory.page,
-      },
-      mainThread: null,
-    },
-    { refreshHz: 60, gpuTimer: false, mode: 'one-thread', bothSteps: 'main' },
-  );
-}
+panel.follow();
+panel.update(
+  { heading: 'three.js WebGLRenderer', presentedFps, cpuMs, drawCalls, triangles },
+  { refreshHz: 60, gpuTimer: false, mode: 'one-thread', bothSteps: 'main' },
+);
 ```
+
+The [battle comparison's stats helper](https://github.com/null3d-engine/null3d/blob/main/examples/lib/stats-three.ts) builds these figures for three.js.
 
 `statsText(figures)` lays out the same figures as lines of text, for a page that prints them in an element of its own or in a log.
 
@@ -513,6 +476,8 @@ for (const part of stats.gpuPassMs ?? []) {
 }
 ```
 
+The measured figures are in [frame-stats.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/frame-stats.ts), and the [comparisons' helper](https://github.com/null3d-engine/null3d/blob/main/examples/lib/compare.ts) calls `engine.measure` for the two engines.
+
 ### GPU time
 
 `gpuMs` and `gpuPassMs` need GPU timer queries. Some WebGPU devices offer timestamp queries. On WebGL2, most desktop browsers offer `EXT_disjoint_timer_query_webgl2` and most phones do not; there `gpuMs` covers the frame as a whole, and `gpuPassMs` is empty. Without timer queries both are null.
@@ -540,7 +505,7 @@ These figures time the GPU's work only. Work that the browser does outside the p
 
 `?inspect` opens a panel at the left edge of the page, over the canvas, that lists the scene's objects, outlines the one you select and edits its fields. On the page, `engine.inspect(call, args)` runs the same calls from your own code, and `window.__null3dInspector` holds them for [the MCP server](../guides/debugging.md#the-mcp-server), which lets a coding agent read and change the scene. These exist in a development build only. A held page or a replay publishes no bridge and opens no panel.
 
-[The in-page inspector](../guides/debugging.md#the-in-page-inspector) lists the calls.
+[The in-page inspector](../guides/debugging.md#the-in-page-inspector) lists the calls. The panel is in [inspector.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/debug/inspector.ts).
 
 ## Related pages
 

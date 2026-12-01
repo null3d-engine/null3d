@@ -51,6 +51,8 @@ export default defineSketch(({ scene, geometry, materials, time }) => {
 - It is at most 0.25 seconds. A slower frame slows the sketch down instead of jumping it forward.
 - It is never below 0.
 
+The clock is in [clock.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/clock.ts).
+
 In hold mode, the first frame gets 0 and each later frame gets 1/60 second. The last step ends exactly at the held time, so it is shorter when the held time is not a whole number of steps. See [Testing your sketch](../guides/testing.md).
 
 ## The time object
@@ -69,7 +71,7 @@ The engine updates the fields at the start of each frame, before it calls `onFix
 
 ## Fixed steps
 
-`onFixedUpdate(step)` runs at a fixed rate of sketch time, 60 steps per second by default. Before `onUpdate`, a frame runs it once for each step that fell due since the previous frame. At 30 frames per second, each frame runs two steps. At 120 frames per second, every other frame runs one. `step` is the length of one step in seconds, 1/60 at the default rate.
+`onFixedUpdate(step)` runs at a fixed rate of sketch time, 60 steps per second by default. Before `onUpdate`, a frame runs it once for each step that fell due since the previous frame ([runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts) sets the callback order). At 30 frames per second, each frame runs two steps. At 120 frames per second, every other frame runs one. `step` is the length of one step in seconds, 1/60 at the default rate. The step counting is in [clock.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/clock.ts).
 
 ```ts
 import { defineSketch } from '@null3d/engine';

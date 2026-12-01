@@ -68,6 +68,8 @@ Pass the whole sketch context, `ctx`, as the first argument. The controls read i
 | Two fingers | Dolly as they spread or close, and pan as they move | Dolly as they spread or close, and rotate as they move |
 | Shift, Control or Meta held at the start of a drag | Swap rotate and pan | Swap rotate and pan |
 
+Orbit and map controls are in [orbit-controls.ts](https://github.com/null3d-engine/null3d/blob/main/packages/controls/src/orbit-controls.ts).
+
 - Rotate turns the camera around the target, about the +Y axis. A drag as long as the canvas is high turns it once around.
 - Dolly moves the camera toward the target or away from it. Each 100 pixels of wheel scroll change the distance by about 5%. A pinch on a trackpad dollies ten times as far as its scroll.
 - An orthographic camera zooms instead: it keeps its distance, and the view's height changes by the same factor.
@@ -145,7 +147,7 @@ The keys are off until the sketch calls `controls.listenToKeyEvents()`, as in th
 
 ## Fly controls
 
-`createFlyControls(ctx, camera, options)` makes fly controls. They move the camera along its own axes and turn it about them, so the camera can loop and roll.
+`createFlyControls(ctx, camera, options)` makes fly controls. They move the camera along its own axes and turn it about them, so the camera can loop and roll. Fly controls are in [fly-controls.ts](https://github.com/null3d-engine/null3d/blob/main/packages/controls/src/fly-controls.ts).
 
 ```ts
 import { createFlyControls } from '@null3d/controls';
@@ -183,7 +185,7 @@ return {
 
 ## First-person controls
 
-`createFirstPersonControls(ctx, camera, options)` makes first-person controls. Without a pointer lock, keys walk and a drag looks around. While the canvas holds the [pointer lock](#pointer-lock), the mouse turns the view.
+`createFirstPersonControls(ctx, camera, options)` makes first-person controls. Without a pointer lock, keys walk and a drag looks around. While the canvas holds the [pointer lock](#pointer-lock), the mouse turns the view. First-person controls are in [first-person-controls.ts](https://github.com/null3d-engine/null3d/blob/main/packages/controls/src/first-person-controls.ts).
 
 ![A ruined temple at golden hour, seen from eye height between columns.](../images/api/controls/walk-and-fly.webp)
 
@@ -261,7 +263,7 @@ canvas.addEventListener('click', () => {
 
 An engine started with `input: false` reads no movement, and `engine.requestPointerLock()` fails there with [E1426](../errors/E1426.md). The page's own input code then locks the canvas and reads the movement, as [Input off](input.md#input-off) says.
 
-While the pointer is locked, `ctx.input.pointer.locked` is true, and `pointer.dx` and `pointer.dy` give the mouse's movement ([Input](input.md#the-pointer)). First-person controls then turn the view by the movement:
+While the pointer is locked, `ctx.input.pointer.locked` is true, and `pointer.dx` and `pointer.dy` give the mouse's movement ([Input](input.md#the-pointer)). First-person controls then turn the view by the movement ([first-person-controls.ts](https://github.com/null3d-engine/null3d/blob/main/packages/controls/src/first-person-controls.ts)):
 
 - Each pixel turns the view by 0.002 radians times `pointerSpeed`.
 - The view stays between `minPolarAngle` and `maxPolarAngle` from +Y. The limits apply after a frame's moves add up.
@@ -275,7 +277,7 @@ The [first-person and fly controls demo](https://github.com/null3d-engine/null3d
 
 ## Gizmos
 
-`createTransformControls(ctx, camera, options)` draws handles on one object, and a drag of a handle moves, turns or scales that object. The [gizmos demo](https://github.com/null3d-engine/null3d/tree/main/examples/gizmos) selects one of three pieces and drags its handles.
+`createTransformControls(ctx, camera, options)` draws handles on one object, and a drag of a handle moves, turns or scales that object. The [gizmos demo](https://github.com/null3d-engine/null3d/tree/main/examples/gizmos) selects one of three pieces and drags its handles. The controls are in [transform-controls.ts](https://github.com/null3d-engine/null3d/blob/main/packages/controls/src/transform-controls.ts), with the handle drag in [gizmo-drag.ts](https://github.com/null3d-engine/null3d/blob/main/packages/controls/src/gizmo-drag.ts).
 
 ![Move handles, an arrow per axis and plane tiles, on a selected sphere on a plinth.](../images/api/controls/gizmo-handles.webp)
 
@@ -330,7 +332,7 @@ By default the handles use layers 30 and 29. When a camera draws every layer, se
 
 ## Drag controls
 
-`createDragControls(ctx, camera, objects, options)` drags any object of a list over a plane that faces the camera. The right button turns the object instead, about the camera's axes.
+`createDragControls(ctx, camera, objects, options)` drags any object of a list over a plane that faces the camera. The right button turns the object instead, about the camera's axes. Drag controls are in [drag-controls.ts](https://github.com/null3d-engine/null3d/blob/main/packages/controls/src/drag-controls.ts).
 
 ```ts
 import { createDragControls } from '@null3d/controls';
