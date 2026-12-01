@@ -159,7 +159,7 @@ On a phone, a start is mostly downloads, the round trips between them, and the G
 
 A first view with few pipelines saves more on a phone: 55 pipelines took 10.9 seconds to build on a Galaxy Tab A9 Plus.
 
-Phones often lose their network. A game that must play offline caches the engine's files and its own in a service worker, as [Hosting](../getting-started/hosting.md#offline-play) shows. The engine keeps each transcoded KTX2 texture in its [cache of derived data](../api/assets.md#the-cache-of-derived-data), so a repeat visit skips the transcoder. On phones that saves less time than on a tablet, because other start work takes most of a phone's start.
+Phones often lose their network. A game that must play offline caches the engine's files and its own in a service worker, as [Offline play](offline-play.md) shows. The engine keeps each transcoded KTX2 texture in its [cache of derived data](../api/assets.md#the-cache-of-derived-data), so a repeat visit skips the transcoder. On phones that saves less time than on a tablet, because other start work takes most of a phone's start.
 
 ## When the GPU's driver refuses a shader
 

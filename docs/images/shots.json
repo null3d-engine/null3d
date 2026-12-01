@@ -85,7 +85,7 @@
 	},
 	{
 		"id": "getting-started/hosting/service-worker-offline",
-		"pages": ["getting-started/hosting#Keep the page isolated"],
+		"pages": ["guides/offline-play#Keep the page isolated"],
 		"source": "manual",
 		"steps": "bun run test:packages --keep, then vite preview in the kept fresh-project folder. Load once and wait for the first frame. Dock DevTools to the side. Application > Service Workers: tick Offline, reload, open the console drawer, evaluate crossOriginIsolated. One frame shows the game, the ticked box and true.",
 		"alt": "Developer tools with Offline ticked for the service worker, the game still drawing, and the console printing true for crossOriginIsolated.",

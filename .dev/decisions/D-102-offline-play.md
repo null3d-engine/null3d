@@ -70,4 +70,4 @@ Rejected:
 - `@null3d/vite-plugin` exports `FILES_LIST` and the `OfflineFiles` type. `packages/vite-plugin/src/offline.ts` holds the table of the loaders' modules. A new module that loads on first use joins the start until the table names it. A unit test checks that every module in the table exists.
 - `packages/engine/src/page/isolation-check.ts` gives the development warning.
 - `bun run test:packages` builds the fresh project with the guide's worker. The worker caches the sprite feature, which the page preloads. It stops the server, reloads, and checks a threaded, isolated start with no failed request. It also checks that the cache holds the page, the start's files and the sprites' files, and nothing else.
-- Docs: `getting-started/hosting` ("Offline play"), `getting-started/install`, and the develop skill's release checks and troubleshooting table.
+- Docs: `guides/offline-play`, `getting-started/install`, and the develop skill's release checks and troubleshooting table.

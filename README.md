@@ -197,7 +197,7 @@ null3D picks its GPU path at startup from feature tests. It never picks the path
 
 The engine's test pages run on real devices, not only on emulators. The phones are iPhones from the iPhone 13 to the iPhone 18 Pro, and Pixels from the Pixel 6 to the Pixel 11. They are also Galaxy S24 and S25 phones, and budget phones such as the Galaxy M32 and the Redmi Note 13. The tablets are iPads and Galaxy Tabs, and the computers are Macs and Windows PCs. The browsers are Chrome, Safari, Firefox, Edge, Brave and Samsung Internet.
 
-Older browsers down to Safari 18, Chrome and Edge 91, and Firefox 89 also get WebGL2. Before those, `createEngine` fails with a clear error ([E1306](https://github.com/null3d-engine/null3d/blob/generated/docs/errors/E1306.md) for Safari, [E1303](https://github.com/null3d-engine/null3d/blob/generated/docs/errors/E1303.md) for the others). Desktop apps can ship the game in [Electron](https://github.com/null3d-engine/null3d/blob/generated/docs/getting-started/hosting.md#desktop-apps-with-electron).
+Older browsers down to Safari 18, Chrome and Edge 91, and Firefox 89 also get WebGL2. Before those, `createEngine` fails with a clear error ([E1306](https://github.com/null3d-engine/null3d/blob/generated/docs/errors/E1306.md) for Safari, [E1303](https://github.com/null3d-engine/null3d/blob/generated/docs/errors/E1303.md) for the others). Desktop apps can ship the game in [Electron](https://github.com/null3d-engine/null3d/blob/generated/docs/guides/electron.md).
 
 ## How it works
 

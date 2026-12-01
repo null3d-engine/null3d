@@ -321,7 +321,7 @@ These figures run from the setup's end to the first frame:
 A service worker that caches the build for offline play downloads files of its own. When it starts at the page's load, its downloads share the connection with the start. A worker that caches every file of a large build makes every first visit slower, and every repeat visit too until its cache is complete. On the engine's demo page, a worker that cached every file sent about 1,570 requests and 820 MB over the start's connections.
 
 - Register the service worker once `engine.firstFrame` has resolved.
-- Cache only what the game needs: its pages, the start's files and the features that it uses, as [Offline play](../getting-started/hosting.md#offline-play) shows ([offline.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/offline.ts)).
+- Cache only what the game needs: its pages, the start's files and the features that it uses, as [Offline play](offline-play.md) shows ([offline.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/offline.ts)).
 - Keep the list small. The call `cache.addAll` keeps nothing until every file of its list has arrived. A visitor who leaves early then starts the list again on the next visit.
 
 ## Test a production build
@@ -365,7 +365,8 @@ The engine's repository times its own start with `bun run bench:startup`. It loa
 
 ## Related pages
 
-- [Hosting and cross-origin isolation](../getting-started/hosting.md): compression, cache headers, the compiled core and offline play.
+- [Hosting and cross-origin isolation](../getting-started/hosting.md): compression, cache headers and the compiled core.
+- [Offline play](offline-play.md): the service worker that caches the game's files.
 - [Loading screens and warm-up](loading-screens.md): progress, warm-up and the preset check.
 - [Quality presets](../concepts/quality-presets.md#the-preset-check): the preset check's rules.
 - [Phones and tablets](phones.md): networks and repeat visits.
