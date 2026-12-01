@@ -148,6 +148,7 @@ Create every material in the setup and `await scene.warmUp()` before play starts
 ## Related pages
 
 - [Materials](../api/materials.md): every option of each material.
+- [Material layers](../api/material-layers.md): specular reflection, transmission, subsurface, clear coat, sheen, iridescence and anisotropy.
 - [Surface functions](../shaders/surface-functions.md): the WGSL of a custom material.
 - [Lights](../api/lights.md): what lights a standard material.
 - [Color management](color-management.md): how colors turn into linear values.
