@@ -143,6 +143,10 @@ Integer positions keep their own units. The object's transform turns them into m
 
 Meshes whose attributes have the same types share GPU buffers, and they draw with few changes of GPU state. Keep the meshes of a scene in few such formats.
 
+## Large data
+
+The loaders keep large values out of JSON. A JSON file of several megabytes takes one long parse on the thread that runs the sketch. A base64 payload adds a decode over the same bytes. Put the values in binary files beside a small metadata file, and load each part with `assets.loadBinary`. The [baked light format](../guides/baked-light-data.md) does this for a light map. Its metadata takes a few hundred bytes, then a radiance file and a direction file follow. `assets.loadJson` warns in development builds when a response passes 1 MiB.
+
 ## Limits on each file
 
 A model or texture file can come from a user, or be broken. So the loaders check every count in a file before they allocate memory for it. A file that passes a limit fails at once with its error code. It never holds a worker for minutes, and it never fills the tab's memory.

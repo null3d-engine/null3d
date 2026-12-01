@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readBakedLight, writeBakedProbeGrid } from './baked-light';
+import { readBakedLight, readLightMapPayloads, writeBakedProbeGrid } from './baked-light';
 import { Environment } from './environment';
 import { bakeProbes, LightProbeGridData } from './light-probes';
 import type { RaycastBatchHits } from './queries';
@@ -12,6 +12,12 @@ const LIGHT = join(import.meta.dir, '../../../../tests/pages/assets/light');
 
 /** A baked light file that a tool outside the engine wrote, as its text. */
 const fixture = (name: string) => readFileSync(join(LIGHT, `${name}.json`), 'utf8');
+
+/** The bytes of a payload that a light map's metadata names. */
+function payload(name: string): ArrayBuffer {
+	const bytes = readFileSync(join(LIGHT, name));
+	return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
 
 /** The message of the refusal that `text` causes, or a failure when it reads. */
 function refusal(text: string): string {
@@ -56,22 +62,57 @@ test('reads a probe grid that a tool outside the engine baked', () => {
 	expect(grid.coefficients[95]).toBe(11.875);
 });
 
-test('reads a light map that a tool outside the engine baked', () => {
+test('reads the metadata of a split light map that a tool outside the engine baked', () => {
 	const file = readBakedLight(fixture('light-map'));
 	expect(file.kind).toBe('light-map');
 	if (file.kind !== 'light-map') return;
 	expect([file.width, file.height]).toEqual([2, 2]);
 	expect(file.encoding).toBe('rgb8');
-	expect(Array.from(file.radiance)).toEqual([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]);
-	// The direction is three signed bytes per texel: each axis times 127.
-	expect(Array.from(file.direction ?? [])).toEqual([0, 127, 0, 127, 0, 0, 0, 0, 127, -127, 0, 0]);
+	expect(file.scale).toBe(1);
+	// The direction's side comes from the metadata, and need not match the radiance's.
+	expect([file.directionWidth, file.directionHeight]).toEqual([1, 1]);
+	expect(file.radianceFile).toBe('radiance.bin');
+	expect(file.directionFile).toBe('direction.bin');
+});
+
+test('reads a split light map’s payloads, and samples the direction up to the radiance’s size', () => {
+	const file = readBakedLight(fixture('light-map'));
+	if (file.kind !== 'light-map') throw new Error('the file is not a light map');
+	const map = readLightMapPayloads(file, payload('radiance.bin'), payload('direction.bin'));
+	expect(Array.from(map.radiance)).toEqual([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]);
+	// The 1 x 1 direction is sampled at each of the radiance's four texels.
+	expect(Array.from(map.direction ?? [])).toEqual([0, 127, 0, 0, 127, 0, 0, 127, 0, 0, 127, 0]);
 });
 
 test('a light map without a direction reads', () => {
-	const text = fixture('light-map').replace(/,\n\t"direction": "[^"]*"/, '');
+	const text = fixture('light-map').replace(/,\n\t"directionFile": "[^"]*"/, '');
 	const file = readBakedLight(text);
 	if (file.kind !== 'light-map') throw new Error('the file is not a light map');
-	expect(file.direction).toBeUndefined();
+	expect(file.directionFile).toBeUndefined();
+	const map = readLightMapPayloads(file, payload('radiance.bin'));
+	expect(map.direction).toBeUndefined();
+});
+
+test('a direction of another size blends its axes at the radiance’s texels', () => {
+	const text = JSON.stringify({
+		format: 'null3d.baked-light',
+		version: 2,
+		kind: 'light-map',
+		width: 1,
+		height: 1,
+		encoding: 'rgb8',
+		scale: 1,
+		directionWidth: 2,
+		directionHeight: 2,
+		radianceFile: 'radiance.bin',
+		directionFile: 'direction.bin',
+	});
+	const file = readBakedLight(text);
+	if (file.kind !== 'light-map') throw new Error('the file is not a light map');
+	// A 2 x 2 direction whose texels run from -127 to 127 along x becomes one texel at its center.
+	const direction = new Int8Array([-127, 0, 0, 127, 0, 0, -127, 0, 0, 127, 0, 0]);
+	const map = readLightMapPayloads(file, new ArrayBuffer(3), direction.buffer);
+	expect(Array.from(map.direction ?? [])).toEqual([0, 0, 0]);
 });
 
 test('the engine writes the fixture’s own text', () => {
@@ -118,9 +159,15 @@ test('a grid that the engine bakes writes the format and reads back the same', (
 
 test('a version that the engine does not read is named', () => {
 	expect(refusal(changed('probe-grid', 'version', '2'))).toBe(
-		'its version is 2, and this engine reads version 1',
+		'its version is 2, and a probe grid takes version 1.',
 	);
 	expect(refusal(fixture('probe-grid').replace('"version": 1,', ''))).toBe('it has no version');
+	expect(refusal(changed('light-map', 'version', '3'))).toBe(
+		'its version is 3, and a light map takes version 2.',
+	);
+	expect(refusal(changed('light-map', 'version', '1'))).toBe(
+		'its version is 1, and a light map takes version 2. Version 1 light maps are retired: regenerate the bake with a "radianceFile" and, for a direction, a "directionFile".',
+	);
 });
 
 test('a file of another kind or another format is named', () => {
@@ -151,18 +198,19 @@ test('a wrong element count is named with both counts', () => {
 	expect(refusal(changed('probe-grid', 'coefficients', `"${floats([1, 2, 3])}"`))).toBe(
 		'its coefficients hold 3 floats, and 2 x 2 x 2 probes of 12 need 96',
 	);
-	// A light map whose radiance holds too few bytes.
-	expect(refusal(changed('light-map', 'radiance', '"AAAA"'))).toBe(
-		'its radiance holds 3 bytes, and 2 x 2 texels of 3 bytes need 12',
-	);
-	// A light map whose direction holds too few bytes.
-	expect(refusal(changed('light-map', 'direction', '"AAAA"'))).toBe(
-		'its direction holds 3 bytes, and 2 x 2 texels of 3 bytes need 12',
-	);
 	// A coefficient payload that is not a whole number of floats.
 	const bytes = btoa(String.fromCharCode(1, 2, 3, 4, 5));
 	expect(refusal(changed('probe-grid', 'coefficients', `"${bytes}"`))).toBe(
 		'its coefficients hold 5 bytes, not a whole number of 4-byte floats',
+	);
+	// A light map's payload files must hold exactly the bytes that its metadata names.
+	const file = readBakedLight(fixture('light-map'));
+	if (file.kind !== 'light-map') throw new Error('the file is not a light map');
+	expect(() => readLightMapPayloads(file, new ArrayBuffer(3))).toThrow(
+		'its "radiance.bin" holds 3 bytes, and 2 x 2 texels of 3 bytes need 12',
+	);
+	expect(() => readLightMapPayloads(file, payload('radiance.bin'), new ArrayBuffer(6))).toThrow(
+		'its "direction.bin" holds 6 bytes, and 1 x 1 texels of 3 bytes need 3',
 	);
 });
 
@@ -200,6 +248,15 @@ test('a placement or a size that a grid cannot take is named', () => {
 	expect(refusal(changed('light-map', 'encoding', '"rgb16"'))).toBe(
 		'its encoding is "rgb16"; it takes "rgb8" or "rgba16float"',
 	);
+	expect(refusal(changed('light-map', 'scale', '-1'))).toBe(
+		'its scale is -1, and it takes a finite number of 0 or more',
+	);
+	expect(refusal(changed('light-map', 'directionWidth', '0'))).toBe(
+		'its directionWidth is 0, and it takes a whole number of 1 or more',
+	);
+	expect(refusal(changed('light-map', 'radianceFile', '""'))).toBe(
+		'its radianceFile is "", and it takes a file name',
+	);
 });
 
 test('an rgba16float light map holds half floats', () => {
@@ -214,15 +271,12 @@ test('an rgba16float light map holds half floats', () => {
 		[red, green, blue, white].forEach((value, channel) => {
 			view.setUint16(texel * 8 + channel * 2, value, true);
 		});
-	const text = changed('light-map', 'encoding', '"rgba16float"').replace(
-		/"radiance": "[^"]*"/,
-		`"radiance": "${btoa(String.fromCharCode(...halves))}"`,
-	);
-	const file = readBakedLight(text);
-	if (file.kind !== 'light-map') throw new Error('the text is not a light map');
-	expect(file.radiance.length).toBe(32);
-	expect(new DataView(file.radiance.buffer).getUint16(0, true)).toBe(red);
-	expect(new DataView(file.radiance.buffer).getUint16(2, true)).toBe(green);
+	const file = readBakedLight(changed('light-map', 'encoding', '"rgba16float"'));
+	if (file.kind !== 'light-map') throw new Error('the file is not a light map');
+	const map = readLightMapPayloads(file, halves.buffer, payload('direction.bin'));
+	expect(map.radiance.length).toBe(32);
+	expect(new DataView(map.radiance.buffer).getUint16(0, true)).toBe(red);
+	expect(new DataView(map.radiance.buffer).getUint16(2, true)).toBe(green);
 });
 
 test('a grid file refuses a mask that does not cover every probe, or a value outside 0 to 1', () => {
