@@ -28,6 +28,7 @@ const ENGINE = `
 export { Engine, type EngineOptions, createEngine, Loader } from './engine';
 export type { Mode } from './mode';
 export type { Post } from './post';
+export type { Pass } from './pass';
 export type * from './kinds';
 export { shape, size } from './engine2';
 export * as vec from './vec';
@@ -160,27 +161,48 @@ export function run(args) {
 }
 `;
 
+// A command with subcommands names them in a table, each with its own options.
 const SOUND = `
-import { readOptions } from './args.js';
-import { parseCheckArgs } from './sound-check.js';
+const COMMANDS = {
+	check: { summary: 'Checks', load: () => import('./sound/check.js') },
+	play: { summary: 'Plays', load: () => import('./sound/play.js') },
+};
+
+/** @param {readonly string[]} args */
+export function run(args) {
+	return COMMANDS.play.load().then((m) => m.run(args));
+}
+`;
+
+const SOUND_CHECK = `
+import { readOptions } from '../args.js';
+
+const CHECK = /** @type {const} */ ({ strict: { type: 'boolean' } });
+
+/** @param {readonly string[]} args */
+export function run(args) {
+	const values = readOptions(args, CHECK);
+	return values;
+}
+`;
+
+const SOUND_PLAY = `
+import { readOptions } from '../args.js';
 
 const OPTIONS = /** @type {const} */ ({ volume: { type: 'string' } });
 
 /** @param {readonly string[]} args */
 export function run(args) {
-	return args[0] === 'check' ? parseCheckArgs(args) : readOptions(args, OPTIONS);
+	return readOptions(args, OPTIONS);
 }
 `;
 
-const SOUND_CHECK = `
-import { readOptions } from './args.js';
-
-const CHECK = /** @type {const} */ ({ strict: { type: 'boolean' } });
-
-/** @param {readonly string[]} args */
-export function parseCheckArgs(args) {
-	const values = readOptions(args, CHECK);
-	return values;
+// A class that the engine exports as a type only, whose value an add-on's declaration names with
+// typeof: users can call its constructor through that value.
+const PASS = `
+export class Pass {
+	constructor(depth: number) {}
+	draw(): void {}
 }
 `;
 
@@ -229,10 +251,14 @@ export function createEngine(options: EngineOptions) {
 `;
 
 const ADDON = `
-import { Engine, type Mode } from '@null3d/engine';
+import { Engine, type Mode, type Pass } from '@null3d/engine';
 
 export function fit(engine: Engine, mode: Mode): Engine {
 	return engine;
+}
+
+export interface AddonSettings {
+	readonly pass?: typeof Pass;
 }
 `;
 
@@ -277,7 +303,9 @@ const root = fixture({
 	'packages/tool/src/kit.js': KIT,
 	'packages/tool/src/kit/pack.js': KIT_PACK,
 	'packages/tool/src/sound.js': SOUND,
-	'packages/tool/src/sound-check.js': SOUND_CHECK,
+	'packages/tool/src/sound/check.js': SOUND_CHECK,
+	'packages/tool/src/sound/play.js': SOUND_PLAY,
+	'packages/engine/src/pass.ts': PASS,
 	'packages/tool/src/config.js':
 		"export const CONFIG_FILE = 'tool.json';\n\nexport const SETTINGS = ['size', 'name'];\n",
 	'packages/addon/package.json': JSON.stringify({
@@ -398,6 +426,15 @@ export type { Kind };`);
 		expect(engine).toContain('export interface KindOptions {');
 	});
 
+	it('shows the constructor of a type-only class whose value a declaration names with typeof', () => {
+		expect(engine).toContain(`declare class Pass {
+	constructor(depth: number);
+	draw(): void;
+}
+export type { Pass };`);
+		expect(addon).toContain('readonly pass?: typeof Pass;');
+	});
+
 	it('keeps a private constructor, which stops users from constructing the class', () => {
 		expect(engine).toContain(`export declare class Loader {
 	private constructor();
@@ -425,9 +462,9 @@ interface Hidden {
 	--help, -h: boolean = false
 	--out, -o: string
 	--page: string, repeatable`);
-		expect(tool).toContain(`tool sound (parseCheckArgs)
-	--strict: boolean`);
-		expect(tool).toContain(`tool sound (run)
+		expect(tool).toContain(`tool sound check
+	--strict: boolean
+tool sound play
 	--volume: string`);
 		expect(tool).toContain(`list_things
 	filter: string
@@ -466,6 +503,41 @@ describe('a name that an entry point exports, and whose declaration is marked @i
 	it('stops the check with the cause and the fix', () => {
 		expect(() => readSurfaces(internal)).toThrow(
 			'@null3d/engine exports secret, which its shipped declarations do not declare: a declaration marked @internal leaves them, while its export stays. Remove the export, or the @internal tag.',
+		);
+	});
+});
+
+describe('a command that reads two option tables', () => {
+	const two = fixture({
+		'packages/tool/package.json': JSON.stringify({
+			name: '@null3d/tool',
+			version: '1.2.3',
+			bin: { tool: './bin/tool.js' },
+		}),
+		'packages/tool/tsconfig.json': JSON.stringify({
+			compilerOptions: { ...OPTIONS, allowJs: true, checkJs: true },
+		}),
+		'packages/tool/bin/tool.js': "import { main } from '../src/cli.js';\n\nawait main([]);\n",
+		'packages/tool/src/args.js': ARGS,
+		'packages/tool/src/cli.js':
+			"const COMMANDS = { sound: { load: () => import('./sound.js') } };\n\nexport const main = (/** @type {string[]} */ args) => COMMANDS.sound.load().then((m) => m.run(args));\n",
+		// Its subcommand is a word that the code tests, which no table names.
+		'packages/tool/src/sound.js': `import { readOptions } from './args.js';
+
+const PLAY = /** @type {const} */ ({ volume: { type: 'string' } });
+const CHECK = /** @type {const} */ ({ strict: { type: 'boolean' } });
+
+/** @param {readonly string[]} args */
+export function run(args) {
+	return args[0] === 'check' ? readOptions(args, CHECK) : readOptions(args, PLAY);
+}
+`,
+	});
+	afterAll(() => rmSync(two, { recursive: true, force: true }));
+
+	it('stops the check, since the words of its subcommands would go unrecorded', () => {
+		expect(() => readSurfaces(two)).toThrow(
+			'tool sound reads 2 option tables. Name its subcommands in a COMMANDS table, as the assets command does, so that the snapshot records the words that users type.',
 		);
 	});
 });

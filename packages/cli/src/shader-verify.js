@@ -541,3 +541,18 @@ export async function runVerify(options, { open = openBrowser, log = console.log
 	for (const line of lines) log(line);
 	return code;
 }
+
+/**
+ * Runs the verify subcommand with its arguments, and returns the exit code.
+ *
+ * @param {readonly string[]} args The arguments after `verify`.
+ * @returns {Promise<number>}
+ */
+export async function run(args) {
+	const options = parseVerifyArgs(args);
+	if (options.help) {
+		console.log(HELP);
+		return 0;
+	}
+	return runVerify(options);
+}

@@ -6,12 +6,14 @@
 //   `import('./name.js')`. A command module that holds such a table has subcommands.
 // - An option table is the second argument of a call to `readOptions` or `readArguments`, in a
 //   command's module or in a module that it imports. `readArguments` with `true` as its third
-//   argument takes arguments beside the options.
+//   argument takes arguments beside the options. A command reads one option table: subcommands
+//   that the code told apart by testing a word would leave those words out of the snapshot.
 // - An agent tool is a call with the tool's name and a configuration that holds an `inputSchema`.
 // - The config file is the one that a module's `CONFIG_FILE` names, with the `SETTINGS` list of
 //   that module.
-// A command that holds neither subcommands nor an option table stops the check, so a change to
-// these forms shows at once rather than leaving a command out.
+// A command that holds neither subcommands nor an option table stops the check, and so does one
+// that reads more than one table, so a change to these forms shows at once rather than leaving a
+// command or a word out.
 import { relative, sep } from 'node:path';
 import ts from 'typescript';
 
@@ -171,21 +173,6 @@ function commandsOf(
 	return commands;
 }
 
-/** The name of the function that holds `node`, or `module` when no named function does. */
-function holderOf(node: ts.Node): string {
-	for (let at = node.parent; at; at = at.parent) {
-		if ((ts.isFunctionDeclaration(at) || ts.isMethodDeclaration(at)) && at.name)
-			return at.name.getText();
-		if (
-			(ts.isArrowFunction(at) || ts.isFunctionExpression(at)) &&
-			ts.isVariableDeclaration(at.parent) &&
-			ts.isIdentifier(at.parent.name)
-		)
-			return at.parent.name.text;
-	}
-	return 'module';
-}
-
 /** A type's text, in full. */
 const typeText = (reader: Reader, type: ts.Type) =>
 	reader.checker.typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation);
@@ -220,11 +207,12 @@ function optionLine(reader: Reader, option: ts.Symbol, at: ts.Node): string {
 }
 
 /**
- * The option tables of `command`: each call to a parser in its module, and in the modules of the
- * package that it imports which are no command's own. The parser's own module reads a table that
- * its caller gives, so its calls are not tables.
+ * The option table of `command`: the call to a parser in its module, or in a module of the package
+ * that it imports which is no command's own. The parser's own module reads a table that its caller
+ * gives, so its calls are not tables. A command that reads no table, or more than one, stops the
+ * check.
  */
-function optionTables(reader: Reader, command: Command, commands: ReadonlySet<string>): string[] {
+function optionTable(reader: Reader, command: Command, commands: ReadonlySet<string>): string {
 	const calls: ts.CallExpression[] = [];
 	const seen = new Set<string>();
 	const queue = [command.module];
@@ -244,24 +232,33 @@ function optionTables(reader: Reader, command: Command, commands: ReadonlySet<st
 		for (const module of staticImports(reader, file))
 			if (!commands.has(module.fileName)) queue.push(module);
 	}
-	if (calls.length === 0)
+	const words = command.words.trim();
+	// A table that two calls read, such as one module's OPTIONS, is one table.
+	const tables = new Set(
+		calls.map((call) => {
+			const table = call.arguments[1] as ts.Expression;
+			return (ts.isIdentifier(table) && reader.checker.getSymbolAtLocation(table)) || table;
+		}),
+	);
+	const [call] = calls;
+	if (!call)
 		throw new Error(
-			`${command.words.trim()} has neither subcommands nor an option table that the snapshot can read`,
+			`${words} has neither subcommands nor an option table that the snapshot can read`,
 		);
-	const tables = calls.map((call) => {
-		const [, table, positionals] = call.arguments as unknown as ts.Expression[];
-		const takes =
-			positionals !== undefined &&
-			typeText(reader, reader.checker.getTypeAtLocation(positionals)) === 'true';
-		const label = calls.length > 1 ? ` (${holderOf(call)})` : '';
-		const options = reader.checker
-			.getTypeAtLocation(table as ts.Expression)
-			.getProperties()
-			.sort((a, b) => compareText(a.name, b.name))
-			.map((option) => optionLine(reader, option, call));
-		return [`${command.words.trim()}${takes ? ' <arguments>' : ''}${label}`, ...options].join('\n');
-	});
-	return [...new Set(tables)];
+	if (tables.size > 1)
+		throw new Error(
+			`${words} reads ${tables.size} option tables. Name its subcommands in a COMMANDS table, as the assets command does, so that the snapshot records the words that users type.`,
+		);
+	const [, table, positionals] = call.arguments as unknown as ts.Expression[];
+	const takes =
+		positionals !== undefined &&
+		typeText(reader, reader.checker.getTypeAtLocation(positionals)) === 'true';
+	const options = reader.checker
+		.getTypeAtLocation(table as ts.Expression)
+		.getProperties()
+		.sort((a, b) => compareText(a.name, b.name))
+		.map((option) => optionLine(reader, option, call));
+	return [`${words}${takes ? ' <arguments>' : ''}`, ...options].join('\n');
 }
 
 /** The tools of the package's agent server, each with the input that it takes. */
@@ -331,9 +328,7 @@ export function renderCommands(
 	if (!start) throw new Error(`${shown(reader, bin)} is not in the compiler's program`);
 	const modules = new Set<string>();
 	const commands = commandsOf(reader, rootTable(reader, start), name, modules);
-	const tables = commands
-		.flatMap((command) => optionTables(reader, command, modules))
-		.sort(compareText);
+	const tables = commands.map((command) => optionTable(reader, command, modules)).sort(compareText);
 	const parts = [
 		`// The ${name} command: each command, with the options that it takes\n\n${tables.join('\n')}`,
 	];

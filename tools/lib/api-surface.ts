@@ -582,16 +582,6 @@ function isPrivateMember(member: ts.ClassElement): boolean {
 	return modifiers?.some((m) => m.kind === ts.SyntaxKind.PrivateKeyword) ?? false;
 }
 
-/** A type that the API names and no entry point exports. */
-interface Named {
-	readonly symbol: ts.Symbol;
-	/**
-	 * True when a declaration names its value with `typeof`, so users can reach a class's
-	 * constructor through it.
-	 */
-	value: boolean;
-}
-
 /** What rendering one package needs to share between its declarations. */
 interface RenderContext {
 	readonly root: string;
@@ -600,7 +590,14 @@ interface RenderContext {
 	/** Every symbol that any public entry point exports, by its key. */
 	readonly exported: ReadonlySet<string>;
 	/** The types that the API names and no entry point exports, by key, in the order found. */
-	readonly named: Map<string, Named>;
+	readonly named: Map<string, ts.Symbol>;
+	/**
+	 * The classes whose constructor users can reach, by key: those whose value a declaration of
+	 * any package names with `typeof`, as the last rendering found them.
+	 */
+	readonly constructible: ReadonlySet<string>;
+	/** The classes whose value this rendering finds a declaration naming with `typeof`. */
+	readonly typeofClasses: Set<string>;
 }
 
 /** The declaration files that the packages ship, which the API's named types are looked up in. */
@@ -610,7 +607,10 @@ function isPackageDeclaration(root: string, file: string): boolean {
 	);
 }
 
-/** Notes a type that a declaration names, when no entry point exports it. */
+/**
+ * Notes a type that a declaration names, when no entry point exports it, and a class whose value
+ * the declaration names with `typeof`, whether an entry point exports it or not.
+ */
 function noteNamed(context: RenderContext, symbol: ts.Symbol | undefined, value: boolean): void {
 	if (!symbol) return;
 	const named = target(symbol, context.read.checker);
@@ -618,10 +618,8 @@ function noteNamed(context: RenderContext, symbol: ts.Symbol | undefined, value:
 	const file = named.declarations?.[0]?.getSourceFile().fileName;
 	if (!file || !isPackageDeclaration(context.root, file)) return;
 	const key = symbolKey(context.root, named);
-	if (context.exported.has(key)) return;
-	const known = context.named.get(key);
-	if (known) known.value ||= value;
-	else context.named.set(key, { symbol: named, value });
+	if (value && named.flags & ts.SymbolFlags.Class) context.typeofClasses.add(key);
+	if (!context.exported.has(key) && !context.named.has(key)) context.named.set(key, named);
 }
 
 /** The symbol of a type that a node names, if the node names one. */
@@ -904,14 +902,14 @@ function joinBlocks(blocks: readonly string[]): string {
 function renderNamed(context: RenderContext): string[] {
 	// Rendering a named type can name another, so the list grows while it is read.
 	const named: { name: string; where: string; text: string }[] = [];
-	for (const { symbol, value } of context.named.values()) {
+	for (const [key, symbol] of context.named) {
 		const file = symbol.declarations?.[0]?.getSourceFile().fileName ?? '';
 		const text = renderDeclarations(context, symbol.name, symbol, {
 			exported: false,
-			value,
+			value: false,
 			ambient: true,
 			at: context.read.pkg.name,
-			constructible: value,
+			constructible: context.constructible.has(key),
 		});
 		named.push({
 			name: symbol.name,
@@ -924,14 +922,25 @@ function renderNamed(context: RenderContext): string[] {
 	return named.map((n) => (shared(n.name) ? `// ${n.name}, from ${n.where}\n${n.text}` : n.text));
 }
 
-/** The snapshot of one package's API. */
-function renderPackage(root: string, read: ReadPackage, exported: ReadonlySet<string>): string {
+/**
+ * The snapshot of one package's API. A class shows its constructor when users get its value, or
+ * when `constructible` holds it.
+ */
+function renderPackage(
+	root: string,
+	read: ReadPackage,
+	exported: ReadonlySet<string>,
+	constructible: ReadonlySet<string>,
+	typeofClasses: Set<string>,
+): string {
 	const context: RenderContext = {
 		root,
 		read,
 		printer: ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed }),
 		exported,
 		named: new Map(),
+		constructible,
+		typeofClasses,
 	};
 	const { pkg } = read;
 	const sections: string[] = [];
@@ -962,7 +971,7 @@ function renderPackage(root: string, read: ReadPackage, exported: ReadonlySet<st
 					value,
 					ambient: true,
 					at: entry.specifier,
-					constructible: value,
+					constructible: value || constructible.has(symbolKey(root, symbol)),
 				}),
 			);
 		}
@@ -981,9 +990,10 @@ function renderPackage(root: string, read: ReadPackage, exported: ReadonlySet<st
 	const header = [
 		`// The public API of ${pkg.name}.`,
 		"// Each name that the package's entry points export, with its type, as a project that",
-		'// installs the package sees it. `export type` marks a value that users get as a type only,',
-		'// and such a class shows no constructor, since no user code can call it. Members marked',
-		'// @internal, and private members other than a constructor, are not API.',
+		'// installs the package sees it. `export type` marks a value that users get as a type only.',
+		'// Such a class shows no constructor, since no user code can call it, unless a declaration',
+		'// names its value with `typeof`. Members marked @internal, and private members other than a',
+		'// constructor, are not API.',
 		`// \`${UPDATE_COMMAND}\` writes this file, and \`${CHECK_COMMAND}\` fails when the API`,
 		`// differs from it. The release version reads as ${VERSION_MARK}.`,
 		'//',
@@ -1014,7 +1024,20 @@ export function readSurfaces(at: string, folders = publicPackages(at)): Map<stri
 	for (const { exports } of read)
 		for (const list of exports.values())
 			for (const { symbol } of list) exported.add(symbolKey(root, symbol));
-	return new Map(read.map((r) => [r.pkg.folder, renderPackage(root, r, exported)]));
+	// A declaration in one package can name with `typeof` a class that another package exports as a
+	// type only, so the packages render again with those constructors until no new one turns up.
+	let constructible = new Set<string>();
+	for (;;) {
+		const typeofClasses = new Set<string>();
+		const surfaces = new Map(
+			read.map((r) => [
+				r.pkg.folder,
+				renderPackage(root, r, exported, constructible, typeofClasses),
+			]),
+		);
+		if ([...typeofClasses].every((key) => constructible.has(key))) return surfaces;
+		constructible = new Set([...constructible, ...typeofClasses]);
+	}
 }
 
 /** The path of the snapshot of the package in `packages/<folder>`. */
