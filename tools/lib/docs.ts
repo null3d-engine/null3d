@@ -341,7 +341,7 @@ export function presetTablesPage(text: PageText): string {
 	return `${generatedFrontMatter(PRESET_TABLES_ID, text.title, text.summary)}
 # ${text.title}
 
-> [Quality presets](quality-presets.md) explains how the engine chooses and checks a preset. Each setting below links to the page that explains it. The engine's own constants make these tables: [chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts) picks the starting preset, [presets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts) holds every setting, and [check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts) holds the check's rules.
+> [Quality presets](quality-presets.md) explains how the engine chooses and checks a preset. Each setting below links to the page that explains it. The engine's own constants make these tables.
 
 ## Starting preset of each device
 

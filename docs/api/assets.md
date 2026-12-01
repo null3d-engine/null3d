@@ -6,7 +6,7 @@ summary: "loadGltf, registerGltfExtension, loadTexture, loadImageBitmap, loadLut
 
 # Assets
 
-The `assets` object of the sketch context downloads files and decodes them. The calls that load and make data return promises. Their downloads and decodes run outside the sketch's frames, so a frame never waits for them. The browser decodes images off the main thread. The loading calls are in [assets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/assets.ts).
+The `assets` object of the sketch context downloads files and decodes them. The calls that load and make data return promises. Their downloads and decodes run outside the sketch's frames, so a frame never waits for them. The browser decodes images off the main thread.
 
 ```ts
 import { defineSketch } from '@null3d/engine';
@@ -527,14 +527,6 @@ Every loader also checks each file's limits before it allocates, as [Assets and 
 ## Files from other origins
 
 The browser reads a file from another origin, such as a CDN, only when its server allows the page's origin with an `Access-Control-Allow-Origin` header. The engine downloads with `fetch`, so the file needs that header on every page, threaded or not. [Hosting](../getting-started/hosting.md) covers the headers.
-
-## Related pages
-
-- [Assets and prefabs](../concepts/assets.md): formats, prefabs, budgets and memory.
-- [The asset pipeline](../guides/assets-pipeline.md): the tool that writes the optimized files.
-- [Scene API: models and copies](scene.md#models-and-copies): `instantiate` and prefabs.
-- [Textures API](textures.md): GPU textures, KTX2 and canvases.
-- [Baked light data](../guides/baked-light-data.md): the format that `loadLightProbeGrid` reads.
 
 ## API reference
 

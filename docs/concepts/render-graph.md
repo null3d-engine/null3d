@@ -26,17 +26,13 @@ flowchart LR
     transparent -.-> resolve -.-> canvas
 ```
 
-null3D draws each frame as a series of passes. A pass is one job for the GPU, such as culling the objects that a camera cannot see, or drawing the scene from the camera. Each pass declares what it reads and what it writes. The render graph reads these declarations before a frame draws.
-
-It puts the passes in order and plans the textures they draw into.
+null3D draws each frame as a series of passes. A pass is one job for the GPU, such as culling the objects that a camera cannot see, or drawing the scene from the camera. Each pass declares what it reads and what it writes. The render graph reads these declarations before a frame draws. It puts the passes in order and plans the textures they draw into.
 
 The engine declares its own passes. A sketch adds scene passes of its own with `render.addPass`, and `render.dumpGraph()` prints the graph ([Render graph API](../api/render.md)).
 
 In the diagram, boxes are passes and cylinders are data. An arrow into a pass shows what it reads, and an arrow out of a pass shows what it writes.
 
-The opaque and transparent passes share one render pass on the GPU. The final pass takes the scene color to the canvas. On the 8-bit path with MSAA, the resolve pass can take its place, along the dotted arrows. It shares the opaque and transparent passes' render pass.
-
-[The final pass and the resolve pass](#the-final-pass-and-the-resolve-pass) says when.
+The opaque and transparent passes share one render pass on the GPU. The final pass takes the scene color to the canvas. On the 8-bit path with MSAA, the resolve pass can take its place, along the dotted arrows. It shares the opaque and transparent passes' render pass. [The final pass and the resolve pass](#the-final-pass-and-the-resolve-pass) says when.
 
 ## The engine's passes
 
@@ -67,19 +63,13 @@ The opaque and transparent passes share one render pass on the GPU. The final pa
 | Resolve | Resolve, on the 8-bit path with MSAA, while the render scale cannot drop below 1 and no effect needs the final pass | The scene color | The canvas |
 | Final pass | Fullscreen. Runs when any of these holds: the scene draws HDR color; the anti-aliasing is FXAA or none; the render scale can drop below 1; an effect needs it | The scene color | The canvas |
 
-The table lists the core passes. Each effect adds passes of its own while it is on. These are ambient occlusion, screen-space reflections, the bounce light, decals and the transparency layers. So are subsurface scattering, volumetric fog, custom effects, temporal anti-aliasing, depth of field, bloom, automatic exposure, outlines and the still accumulation.
+The table lists the core passes. Each effect adds passes of its own while it is on. These are ambient occlusion, screen-space reflections, the bounce light, decals and the transparency layers. So are subsurface scattering, volumetric fog, custom effects, temporal anti-aliasing, depth of field, bloom, automatic exposure, outlines and the still accumulation. The pick pass runs when a page asks what is under a pixel. [The post-processing chain](post-processing.md) describes most of them, and `render.dumpGraph()` lists every pass of a frame.
 
-The pick pass runs when a page asks what is under a pixel. [The post-processing chain](post-processing.md) describes most of them, and `render.dumpGraph()` lists every pass of a frame.
-
-On WebGL2 the job workers cull the objects and list the lights of each cluster before the frame draws. So the graph has no compute passes there. A shadow pass draws its casters' depth from the light. The opaque pass reads that depth, so every shadow pass runs before it.
-
-[Shadows](shadows.md) says when each cascade and each tile draws.
+On WebGL2 the job workers cull the objects and list the lights of each cluster before the frame draws. So the graph has no compute passes there. A shadow pass draws its casters' depth from the light. The opaque pass reads that depth, so every shadow pass runs before it. [Shadows](shadows.md) says when each cascade and each tile draws.
 
 With the depth prepass on, each view draws the depth of its opaque objects first, in the render pass that then shades them. The opaque pass then shades only the nearest surface at each pixel. [Quality presets](quality-presets.md#the-depth-prepass) says when the prepass saves time.
 
-With GPU occlusion culling on, each camera view's culling pass keeps the large objects that showed in its last frame. The occluders' pass draws their depth into a target of its own, and the depth pyramid pass reads it. The late culling pass tests every object in view against the pyramid, and writes the visible instances again. The occluders' pass must read them before that write.
-
-The depth prepass, where it runs, and the opaque pass then draw what the late culling pass kept. [Culling](culling.md#gpu-occlusion-culling-on-webgpu) describes the method.
+With GPU occlusion culling on, each camera view's culling pass keeps the large objects that showed in its last frame. The occluders' pass draws their depth into a target of its own, and the depth pyramid pass reads it. The late culling pass tests every object in view against the pyramid, and writes the visible instances again. The occluders' pass must read them before that write. The depth prepass, where it runs, and the opaque pass then draw what the late culling pass kept. [Culling](culling.md#gpu-occlusion-culling-on-webgpu) describes the method.
 
 ## Views and a sketch's passes
 
@@ -89,25 +79,19 @@ The camera's view draws the scene color and depth, and the scene color reaches t
 
 A view that a sketch adds with `scene.createView` draws after the camera's passes. It draws into a rectangle of the camera's scene color through the viewport and the scissor. It has a depth target of its own, so its image covers the camera's there.
 
-WebGPU draws an image's top row first, and materials sample the bottom row at v = 0. So on WebGPU a copy pass turns each pass's image over into its texture. WebGL2 draws the rows in that order already. A reflection view on the HDR WebGPU path is the exception.
-
-It draws into its target directly, and `reflection_uv` turns the rows of the lookups that read it.
+WebGPU draws an image's top row first, and materials sample the bottom row at v = 0. So on WebGPU a copy pass turns each pass's image over into its texture. WebGL2 draws the rows in that order already. A reflection view on the HDR WebGPU path is the exception. It draws into its target directly, and `reflection_uv` turns the rows of the lookups that read it.
 
 A full-screen pass that a sketch adds is a view without a camera. It draws one triangle over its texture, and its shader writes the rows bottom first on both paths, so it needs no copy.
 
 A pass that reads only other passes' textures runs before the passes that read its own. A pass that reads the scene color, the outline mask or the scene depth runs after the camera's passes. So the camera's passes do not read its texture in the same frame: a material that shows it shows the frame before. A custom effect that reads it runs after it.
 
-A compute pass that a sketch adds is a view without a camera too. Its shader writes its texture as a storage texture. A material, an effect or another pass samples that texture in the same frame, because the graph orders the pass before them. A custom material's vertex offset that reads it also draws it in the material's shadow, motion and pick passes.
-
-So the graph orders the pass before those too.
+A compute pass that a sketch adds is a view without a camera too. Its shader writes its texture as a storage texture. A material, an effect or another pass samples that texture in the same frame, because the graph orders the pass before them. A custom material's vertex offset that reads it also draws it in the material's shadow, motion and pick passes. So the graph orders the pass before those too.
 
 ## The final pass and the resolve pass
 
 Where the scene draws HDR color, the final pass reads it and draws the canvas. It applies the exposure and the tone mapping, and encodes the color for the display. In the FXAA anti-aliasing mode it also smooths the edges.
 
-Some devices cannot draw float targets in the anti-aliasing mode. There the scene shaders tone map their own output into an 8-bit target. With MSAA the resolve pass then runs instead of the final pass, while no effect needs the final pass ([Color management](color-management.md#the-8-bit-path) lists them). It draws nothing: the scene's render pass resolves its multisampled color straight into the canvas.
-
-The frame then needs no extra pass, copy or texture.
+Some devices cannot draw float targets in the anti-aliasing mode. There the scene shaders tone map their own output into an 8-bit target. With MSAA the resolve pass then runs instead of the final pass, while no effect needs the final pass ([Color management](color-management.md#the-8-bit-path) lists them). It draws nothing: the scene's render pass resolves its multisampled color straight into the canvas. The frame then needs no extra pass, copy or texture.
 
 With FXAA or none, the final pass reads the 8-bit target and keeps its colors. [Color management](color-management.md) covers both paths.
 
@@ -147,9 +131,7 @@ The motion pass runs after the transparent pass. It draws only the opaque object
 
 The target clears to 0 and holds each surface's own motion beyond what the camera's move explains. So a still surface needs no draw. A reader adds the camera's part from the depth and the last frame's camera. The motion view shows the sum.
 
-To find the motion, the engine keeps the last frame's world matrices, joints, morph weights and skinned vertices on the GPU. At the end of each frame it copies the changed parts there. All of these passes are optional. While no pass reads the motion vectors, none of them runs, the engine keeps no last frame's data, and the motion shaders never download.
-
-Some WebGL2 devices cannot draw the target. There no motion pass runs, and a reader gets the camera's part alone.
+To find the motion, the engine keeps the last frame's world matrices, joints, morph weights and skinned vertices on the GPU. At the end of each frame it copies the changed parts there. All of these passes are optional. While no pass reads the motion vectors, none of them runs, the engine keeps no last frame's data, and the motion shaders never download. Some WebGL2 devices cannot draw the target. There no motion pass runs, and a reader gets the camera's part alone.
 
 ## Why passes are declarations
 
@@ -197,9 +179,7 @@ The engine makes each target of a relative size at the canvas's size, and passes
 
 A kept target holds its contents from one frame to the next, in a texture of its own. The kept targets of [custom passes](../api/render.md) with a `scale`, reflections included, are the exception: each texture takes the render size's share, and a new scale makes it again, so materials read it whole.
 
-Temporary targets share memory when their lifetimes do not overlap. Such targets must also need the same format, size, sample count and usage. For example, a blur can pass an image through three half-size targets in a row. The first one is done before the third one starts, so the two share one texture.
-
-The blur then needs two half-size textures instead of three.
+Temporary targets share memory when their lifetimes do not overlap. Such targets must also need the same format, size, sample count and usage. For example, a blur can pass an image through three half-size targets in a row. The first one is done before the third one starts, so the two share one texture. The blur then needs two half-size textures instead of three.
 
 The graph also works out how each texture is used: as a render target, as a texture that shaders sample, or as compute storage. Each texture gets only the usage it needs.
 
@@ -213,15 +193,11 @@ Phone GPUs draw in tiles, and copying tiles between the chip and memory takes mu
 
 ## Switching passes on and off
 
-The graph can switch a pass on or off with no new declarations. A pass that is off counts as absent. The engine switches its final pass and its resolve pass this way, from the format of the scene color and the anti-aliasing mode. `render.setPassEnabled` switches a sketch's pass, whose texture then keeps its last image.
-
-Once a sketch's pass has drawn, switching it off only skips its recording: the plan stays, so a pass that draws every few frames compiles nothing and makes no target.
+The graph can switch a pass on or off with no new declarations. A pass that is off counts as absent. The engine switches its final pass and its resolve pass this way, from the format of the scene color and the anti-aliasing mode. `render.setPassEnabled` switches a sketch's pass, whose texture then keeps its last image. Once a sketch's pass has drawn, switching it off only skips its recording: the plan stays, so a pass that draws every few frames compiles nothing and makes no target.
 
 ## Passes that nothing uses
 
-Some passes are optional: a sketch's scene passes and the passes that serve them. An optional pass runs only while a running pass uses what it writes. The graph culls the others when it compiles, and the passes that only fed them, and their kept textures take no memory. A culled pass counts as switched off.
-
-A scene pass whose texture no material shows costs nothing.
+Some passes are optional: a sketch's scene passes and the passes that serve them. An optional pass runs only while a running pass uses what it writes. The graph culls the others when it compiles, and the passes that only fed them, and their kept textures take no memory. A culled pass counts as switched off. A scene pass whose texture no material shows costs nothing.
 
 After a batch of changes, the graph compiles once, before the next frame draws. While nothing changes, it keeps its plan. Compiling reuses the graph's memory, so switching passes allocates no memory in the frame loop.
 
@@ -283,4 +259,3 @@ digraph "render graph" {
 - [Render graph API](../api/render.md): adding passes and printing the graph.
 - [The security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera): a scene pass that draws a second camera's view for a monitor.
 - [Multiple views](https://github.com/null3d-engine/null3d/tree/main/examples/multiple-views): one scene drawn from two cameras in the same frame, split across the canvas or in an inset.
-

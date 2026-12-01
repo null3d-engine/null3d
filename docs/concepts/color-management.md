@@ -38,7 +38,7 @@ const same = materials.standard({ color: [0.07, 0.26, 1] }); // the same color, 
 scene.createDirectionalLight({ color: '#fff4e0', intensity: 3 });
 ```
 
-Three numbers are linear. The color helpers give linear numbers too: `color.fromSrgb` converts sRGB components, and `color.fromHsl` reads a hue, a saturation and a lightness as linear RGB ([Math helpers](../api/math.md#colors)). A light's intensity multiplies its linear color. A color in any other form throws [E1204](../errors/E1204.md). The conversions are in [color.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/color.ts).
+Three numbers are linear. The color helpers give linear numbers too: `color.fromSrgb` converts sRGB components, and `color.fromHsl` reads a hue, a saturation and a lightness as linear RGB ([Math helpers](../api/math.md#colors)). A light's intensity multiplies its linear color. A color in any other form throws [E1204](../errors/E1204.md).
 
 ## Texture color spaces
 
@@ -53,7 +53,7 @@ The `colorSpace` option of the texture calls chooses: `'srgb'`, the default for 
 
 ## HDR color and the final pass
 
-A strong light can make a surface many times brighter than white. The scene keeps those values in a float target, the scene color. The final pass that maps it to the canvas is in [output.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/output.rs):
+A strong light can make a surface many times brighter than white. The scene keeps those values in a float target, the scene color:
 
 - `rgba16float` on WebGPU. Where the device can draw into `rg11b10ufloat` and the canvas is opaque, the scene color takes that format instead, which needs half the memory.
 - `RGBA16F` on WebGL2, where the device can draw float targets in the anti-aliasing mode.

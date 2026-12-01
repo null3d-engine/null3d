@@ -6,7 +6,7 @@ summary: "What a particle buffer holds: its 32-byte records, its values and its 
 
 # The particle buffer
 
-This is a low-level API. The [particles add-on](../api/particles.md) fills this buffer for you, and the null3D agent skills always use the add-on. Write records yourself only for an emitter that the add-on does not fit.
+> This is a low-level API. The [particles add-on](../api/particles.md) fills this buffer for you, and the null3D agent skills always use the add-on. Write records yourself only for an emitter that the add-on does not fit.
 
 ```mermaid
 flowchart LR
