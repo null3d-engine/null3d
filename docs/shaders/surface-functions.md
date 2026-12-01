@@ -37,7 +37,7 @@ Top row: each pair must match. Bottom row: surface functions that change the loo
 
 `materials.shader(options)` makes a custom material. Its `wgsl` option holds the WGSL. Its `uniforms` and `textures` options give the values of the WGSL's [uniforms](#uniforms) and [textures](#textures). Its other options are those of `materials.standard`, but the texture maps, which a custom material samples as textures of its own. [Materials](../api/materials.md) lists them.
 
-The [shader inputs demo](https://github.com/null3d-engine/null3d/tree/main/examples/shader-inputs) shows a custom material that reads each row and object values. [material.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/material.rs) composes the function with the engine's template.
+The [shader inputs demo](https://github.com/null3d-engine/null3d/tree/main/examples/shader-inputs) shows a custom material that reads `input.instance` and object values. [material.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/material.rs) composes the function with the engine's template.
 
 - Write the WGSL in a template literal right after a `/* wgsl */` comment, or in a `.wgsl` file that your sketch imports. The plugin compiles it while Vite serves or builds the project. [Custom shaders](../guides/custom-shaders.md) says how.
 - The WGSL declares `fn surface(input: SurfaceInput) -> Surface`, `fn vertexOffset(input: VertexInput) -> vec3f` ([vertex offsets](#vertex-offsets)), `fn lobe(input: LobeInput) -> vec3f` ([a material's own lobe](#a-materials-own-lobe)), `fn coverage(input: SurfaceInput) -> f32` ([shadows](#shadows)), or some of them, and no `@vertex` or `@fragment` entry point. A surface that shows its own color with no light declares `fn unlit(input: SurfaceInput) -> vec4f` in place of `surface` ([unlit surfaces](#unlit-surfaces)). For a look that the engine's lighting cannot give, write a [full shader](../guides/custom-shaders.md#full-shaders) instead.
@@ -160,7 +160,7 @@ banded.set({ count: 6, roughness: 0.3 });
 - Each material made from the WGSL has its own values, so one WGSL serves many looks.
 - In TypeScript, the `uniforms` option and `set()` take only the struct's names, each with a value of its kind. A wrong name fails the type check, as [Typed uniforms](../guides/custom-shaders.md#typed-uniforms) explains.
 
-`set()` throws [E1216](../errors/E1216.md) for a name that is not a uniform, and for a value of the wrong kind. The build stops at a field of another type, or at the first field past the 32 numbers. The Vite plugin types the values in [wgsl-uniforms.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/wgsl-uniforms.ts), and the engine packs them in [uniforms.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/uniforms.rs).
+`set()` throws [E1216](../errors/E1216.md) for a name that is not a uniform, and for a value of the wrong kind. The build stops at a field of another type, or at the first field past the 32 numbers. The types are in [wgsl-uniforms.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/wgsl-uniforms.ts), and the build packs them in [uniforms.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/uniforms.rs).
 
 A value that changes every frame goes through `material.setUniform('count', 6)`, which allocates nothing; [Changing a material](../api/materials.md#changing-a-material) gives the reason.
 
@@ -555,7 +555,7 @@ fn vertexOffset(input: VertexInput) -> vec3f {
 }
 ```
 
-The [shader inputs demo](https://github.com/null3d-engine/null3d/tree/main/examples/shader-inputs) gives each row its own values.
+The [shader inputs demo](https://github.com/null3d-engine/null3d/tree/main/examples/shader-inputs) reads `input.instance` to give each instance a look of its own.
 
 - One WGSL can hold a vertex offset and a surface function. They share the uniforms, and functions of your own that both call.
 - The engine keeps the mesh's normals, so a moved surface lights as the unmoved one did. Give the material `flatShading: true` to light each face by its moved position, or bend `s.normal` in a surface function.
