@@ -37,11 +37,20 @@ export default defineSketch(({ scene, geometry, materials, page }) => {
 | `materials.shadowCatcher(options)` | Only the shadows that fall on it |
 | `materials.decal(options)` | A standard material that a box projects onto the surfaces inside it ([Decals](#decals)) |
 
-Without lights, a standard material draws black, apart from its emissive color. [Lights](lights.md) explains how light colors and intensities shade it.
+Without lights, a standard material draws black, apart from its emissive color. [Lights](lights.md) explains how light colors and intensities shade it. The factories are in [resources.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts), the material row in [materials.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/materials.rs), and the standard material's template in [lit.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl).
+
+Every material on this page draws on WebGPU, WebGPU's compatibility mode and WebGL2.
+
+<details>
+<summary>Technical details: how the GPU paths differ</summary>
+
+The layer, transmission, decal and alpha shaders build from the standard material's templates for each path. On the 8-bit path, the copy of the opaque scene that transmission reads is an sRGB texture: the copy writes the decoded color, so the blurred levels average linear color. A weighted surface draws farthest first where a device cannot draw into 16-bit float targets. [shaders.toml](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/shaders.toml) lists each path's builds.
+
+</details>
 
 ## Shadow catchers
 
-`materials.shadowCatcher({ color, opacity })` draws a surface that shows only the shadows that fall on it. It shows its `color` where the main directional light's shadow falls, and nothing at all where the light reaches it. The shadows of point and spot lights do not show on it. The mesh must receive shadows with `setReceiveShadows(true)`.
+`materials.shadowCatcher({ color, opacity })` draws a surface that shows only the shadows that fall on it, as [resources.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts) makes it. It shows its `color` where the main directional light's shadow falls, and nothing at all where the light reaches it. The shadows of point and spot lights do not show on it. The mesh must receive shadows with `setReceiveShadows(true)`.
 
 The default color is black and the default opacity is 1. The material blends, so it draws in the transparent pass after the opaque objects, and the scene's fog leaves it alone. It takes no texture maps. Its shadows are the main directional light's, so a scene needs a directional light that casts shadows.
 
@@ -133,7 +142,7 @@ const cloth = materials.standard({ color: '#4a5a70', roughness: 0.8, specularInt
 
 ## Transmission
 
-A surface with `transmission` lets the light behind it through. Use it for glass, ice, gems and clear water. The `blend` alpha mode only mixes the surface's color over what lies behind it. Light that passes through a surface bends, blurs and takes the color of the volume under it:
+A surface with `transmission` lets the light behind it through. Use it for glass, ice, gems and clear water. [transmission.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/transmission.rs) copies the scene and blurs it, and [refraction.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/refraction.wgsl) bends the light. The `blend` alpha mode only mixes the surface's color over what lies behind it. Light that passes through a surface bends, blurs and takes the color of the volume under it:
 
 | Value | What it does |
 | --- | --- |
@@ -183,7 +192,7 @@ Then each frame copies the camera's opaque colors once and makes the blurred cop
 
 ## Light through thin surfaces
 
-A surface with `diffuseTransmission` lets the light that reaches its back through to its front, as glTF's `KHR_materials_diffuse_transmission` describes. A leaf, a petal, a lampshade or an ear then glows where the sun or a lamp shines behind it. The light from behind spreads out evenly, as the diffuse light does, so the surface does not show what lies behind it. For glass and water, which do, use `transmission`.
+A surface with `diffuseTransmission` lets the light that reaches its back through to its front, as glTF's `KHR_materials_diffuse_transmission` describes. [translucency.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/translucency.wgsl) lights the back. A leaf, a petal, a lampshade or an ear then glows where the sun or a lamp shines behind it. The light from behind spreads out evenly, as the diffuse light does, so the surface does not show what lies behind it. For glass and water, which do, use `transmission`.
 
 ![Backlit leaves and petals under a low sun, with a paper lantern.](../images/api/materials/translucency.webp)
 
@@ -236,7 +245,7 @@ Each pixel of such a surface adds one product per light, and one more reading of
 
 ## Light under the surface
 
-Light that enters skin, wax or marble leaves it a little way from where it entered, redder the further it went. A material with `subsurfaceRadius` draws that: the subsurface blur spreads the surface's diffuse light over the radius. The edges of its shadows, the light at the side of a nose and the detail of its maps then go soft. Its highlights stay sharp, since only the diffuse light spreads.
+Light that enters skin, wax or marble leaves it a little way from where it entered, redder the further it went. [subsurface.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/subsurface.rs) blurs it, with [subsurface.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/subsurface.wgsl) as its blur shader. A material with `subsurfaceRadius` draws that: the subsurface blur spreads the surface's diffuse light over the radius. The edges of its shadows, the light at the side of a nose and the detail of its maps then go soft. Its highlights stay sharp, since only the diffuse light spreads.
 
 ![Wax candles, a jade knot and a soap egg that glow softly by candlelight.](../images/api/materials/subsurface.webp)
 
@@ -278,7 +287,7 @@ While it draws, the objects with a radius draw a second time, in a skin pass tha
 
 ## Clear coat and sheen
 
-Two layers can lie over the standard material's surface, as glTF's `KHR_materials_clearcoat` and `KHR_materials_sheen` extensions describe them:
+Two layers can lie over the standard material's surface, as glTF's `KHR_materials_clearcoat` and `KHR_materials_sheen` extensions describe them, with [coat_sheen.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/coat_sheen.wgsl) as their lobes:
 
 ![A red car on a plinth in the rain, over wet cobbles whose puddles shine with a clear coat, beside a velvet cushion with a sheen.](../images/api/materials/coat-and-sheen.webp)
 
@@ -330,9 +339,16 @@ A material with `transmission` keeps its `transmissionMap` and `thicknessMap` be
 
 ### How the layers draw
 
-- The coat is a second GGX highlight, which reflects 4% of the light head on and all of it at grazing angles. It reflects the scene's environment at its own roughness, and the occlusion map and ambient occlusion darken that reflection.
-- The sheen is the Charlie highlight of cloth (Estevez and Kulla), lit by each light, and by the ambient light and the environment. A curve fit of the sheen's reflectance, which needs no lookup table, gives how much light the sheen keeps from the surface under it. At grazing angles the fit gives a little less than the exact value. So the surface under a strong sheen shows slightly brighter there than the extension's reference.
+- The coat reflects 4% of the light head on and all of it at grazing angles. It reflects the scene's environment at its own roughness, and the occlusion map and ambient occlusion darken that reflection.
+- The sheen is lit by each light, and by the ambient light and the environment. The surface under a strong sheen shows slightly brighter at grazing angles than the glTF extension's reference.
 - Emitted light lies under the coat too, so a coat dims a glowing surface where it reflects.
+
+<details>
+<summary>Technical details: the layers' models</summary>
+
+The coat is a second GGX highlight. The sheen is the Charlie highlight of cloth (Estevez and Kulla). A curve fit of the sheen's reflectance, which needs no lookup table, gives how much light the sheen keeps from the surface under it; at grazing angles the fit gives a little less than the exact value.
+
+</details>
 
 The layers' shaders load the first time you create a material with layers. To load them before the first frame, list `'coat_sheen'` in `createEngine`'s `preload` option.
 
@@ -345,7 +361,7 @@ A layered material costs each of its pixels, per light, one more highlight for t
 
 ## Iridescence and anisotropy
 
-Two more effects sit in the same shaders as the clear coat and the sheen, and a material takes them with the same options:
+Two more effects sit in the same shaders as the clear coat and the sheen, and a material takes them with the same options. [iridescence.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/iridescence.wgsl) holds the thin film.
 
 ![A beetle with a shifting film on a brushed metal plinth, among soap bubbles.](../images/api/materials/iridescence-and-anisotropy.webp)
 
@@ -410,7 +426,7 @@ They run in the shaders of the layers above the surface, which load the first ti
 
 ## Decals
 
-A decal material projects a standard material onto every opaque surface inside a box. Use decals for scorch marks, mud, puddles, road paint, moss, cracks and posters. Give the material to a mesh of `geometry.box()`: the object's position, rotation and scale place the box.
+A decal material projects a standard material onto every opaque surface inside a box. [resources.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts) makes it, and [materials.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/materials.rs) holds its builds. Use decals for scorch marks, mud, puddles, road paint, moss, cracks and posters. Give the material to a mesh of `geometry.box()`: the object's position, rotation and scale place the box.
 
 ![A zebra crossing, road paint, puddles and posters on a street at dusk.](../images/api/materials/decals.webp)
 
@@ -546,7 +562,7 @@ On WebGL2, the maps of one material share at most six textures on the GPU. Maps 
 
 ## Relief
 
-Three maps give a surface relief. Each reads heights from its red channel, in the `linear` color space.
+Three maps give a surface relief. Each reads heights from its red channel, in the `linear` color space. [shaders.toml](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/shaders.toml) holds their builds, and [lit.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl) the parallax march.
 
 ![Hills, boulders, a brick wall and a wireframe frame drawn with displacement, parallax and bump maps.](../images/api/materials/relief.webp)
 
@@ -598,29 +614,6 @@ A page without relief pays nothing for it. The first material with a bump map lo
 
 `color`, `emissive` and `specularColor` take an sRGB color. That is a hex string such as `'#4a8cff'` or `'#48f'`, a number such as `0x4a8cff`, or three linear components from 0 to 1. The engine converts the color to linear once, when the call receives it. Any other value, such as the name `'red'`, throws [E1204](../errors/E1204.md). The linear components of `specularColor` may also exceed 1, as glTF allows.
 
-## Changing a material
-
-`set(options)` changes a material's values at any time, and every object that uses the material changes with it. It changes only the options that you pass. The others keep their values, so `set({ roughness: 0.5 })` keeps the color. A standard material's `set` takes every value in the table above but the four that it marks as fixed when the material is created. An unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`.
-
-`set` is for setup, and for several values at once. Change the values that a frame changes with `setUniform(name, value)`, which allocates nothing: `material.setUniform('roughness', 0.5 + 0.1 * Math.sin(t))`. On a standard material it takes these numbers: `opacity`, `alphaCutoff`, `metalness`, `roughness`, `emissiveIntensity`, `aoMapIntensity`, `lightMapIntensity`, `specularIntensity`, `envIntensity`, `transmission`, `thickness`, `dispersion`, `diffuseTransmission`, `subsurfaceRadius`, `clearcoat`, `clearcoatRoughness`, `sheenRoughness`, `iridescence`, `iridescenceIor`, `anisotropy`, `anisotropyRotation` and, on a decal, `edgeFade`. It also takes these colors: `color`, `emissive`, `specularColor`, `attenuationColor` and `sheenColor`.
-
-Give a color in an array that you change in place. Every other value goes through `set`, and `setUniform` throws [E1216](../errors/E1216.md) for it. A custom material's `setUniform` also changes one of its WGSL uniforms, by the name in its `struct Uniforms`. The engine's allocation benchmark checks `setUniform` in every frame and `set` at setup.
-
-<details>
-<summary>Technical details: why set can allocate</summary>
-
-`set` reads each number from a field of the options object that you pass. The browser boxes such a read when it cannot keep the field's number unboxed. This happens when the object's fields hold other kinds of value too, and when one call site sees objects of more than a few shapes. `setUniform` takes the value itself, so nothing is read from an object.
-
-</details>
-
-`set` checks every value before it changes any, so a call that throws changes nothing. It converts a color without allocating, and it reads each number by its name. Keep one options object for each material that changes. To change one object alone, give it another material with `mesh.setMaterial(material)`.
-
-## Destroying a material
-
-`material.destroy()` frees a material that the sketch no longer needs. From the next frame, objects and instance batches that still use it draw nothing, until `setMaterial` gives them another material. Once no object or batch uses it, its place in the engine's table of materials goes to the next material that you create. When the last material of a custom material's WGSL goes, the engine also frees that WGSL's pipelines.
-
-`destroy` leaves the material's textures, which other materials may share. Destroy them apart with `texture.destroy()`. Calls on a destroyed material, and calls that pass it, such as `createMesh`, throw [E1101](../errors/E1101.md). Destroying a material changes which objects draw, so the next frame rebuilds the engine's draw tables, as creating one does.
-
 ## Options fixed at creation
 
 These options are fixed when you create the material. Most of them choose the material's shader or its pipeline, and a change would compile a new pipeline, which can make a frame late. Make one material for each combination instead.
@@ -659,7 +652,7 @@ Flat shading and bump maps have no effect, because lines have no faces. Lines ar
 
 ## Alpha modes
 
-A surface's alpha is its `opacity`, times the alpha of its base color map. With `vertexColors`, the alpha of the mesh's vertex colors multiplies it too. `alphaMode` says how the material uses the alpha:
+A surface's alpha is its `opacity`, times the alpha of its base color map. With `vertexColors`, the alpha of the mesh's vertex colors multiplies it too. `alphaMode` says how the material uses the alpha. [cutout.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/cutout.wgsl) holds the mask, hash and coverage cut, and [shaders.toml](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/shaders.toml) its builds:
 
 | Mode | What it draws |
 | --- | --- |
@@ -752,7 +745,7 @@ const glow = materials.unlit({ color: '#ffb040', alphaMode: 'blend', blending: '
 
 Blended objects draw farthest first, and the sort orders whole objects, or the rows of a batch. Surfaces that cross, a large surface around a small one, and puffs of smoke inside each other have no right order. The sort then puts some of them in the wrong order, and they pop as the camera moves. Additive and multiply blending give the same result in any order, so only normal blending needs the sort.
 
-`blending: 'weighted'` blends such surfaces without a sort. The engine uses weighted blended order-independent transparency (McGuire and Bavoil, 2013). Each weighted surface adds its color and its coverage into two targets, in any order, and near surfaces weigh more than far ones. A full-screen step then blends the average color over the scene, as far as the surfaces cover it.
+`blending: 'weighted'` blends such surfaces without a sort. The engine uses weighted blended order-independent transparency (McGuire and Bavoil, 2013), in [weighted.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/weighted.rs) and [weighted.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/weighted.wgsl). Each weighted surface adds its color and its coverage into two targets, in any order, and near surfaces weigh more than far ones. A full-screen step then blends the average color over the scene, as far as the surfaces cover it.
 
 ```ts
 // sketch.ts: smoke puffs that cross each other, and panes of glass that cross, without popping.
@@ -778,9 +771,16 @@ Each frame then draws the camera's weighted surfaces into two targets of the ren
 
 ### Moment transparency
 
-The quality setting `momentTransparency` blends the blended surfaces in a second layer that needs no sort. It is nearer an exact back-to-front blend than the weighted blending in the engine's test of five overlapping glass panes: more than twice nearer when the panes sit within a few meters, and about two and a half times nearer when they spread from 1 to 30 meters.
+The quality setting `momentTransparency` blends the blended surfaces in a second layer that needs no sort. It is nearer an exact back-to-front blend than the weighted blending.
 
-The engine stores four depth moments of each pixel, then draws the surfaces a second time and weights each fragment's color by the light that the moments say survives in front of it. A last step blends the result over the scene. The fit is exact for one surface and for two, and closest to the exact blend of every method the engine has for overlapping glass, foliage and particles.
+<details>
+<summary>Technical details: how moment transparency blends, and how close it comes</summary>
+
+In the engine's test of five overlapping glass panes, [moment-transparency.spec.ts](https://github.com/null3d-engine/null3d/blob/main/tests/image/moment-transparency.spec.ts), it is more than twice nearer when the panes sit within a few meters, and about two and a half times nearer when they spread from 1 to 30 meters.
+
+The engine stores four depth moments of each pixel, then draws the surfaces a second time and weights each fragment's color by the light that the moments say survives in front of it. A last step blends the result over the scene. The fit is exact for one surface and for two, and closest to the exact blend of every method the engine has for overlapping glass, foliage and particles. [moment.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/moment.rs) and [moment.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lib/moment.wgsl) hold it.
+
+</details>
 
 ```ts
 // The page turns the layer on when the engine starts, and every blended material draws in it.
@@ -813,7 +813,7 @@ const poster = materials.standard({ color: '#e8554e', depthBias: { constant: -4,
 
 ## Custom materials
 
-`materials.shader(options)` takes every option of `materials.standard` but the texture maps, and a `wgsl` option: WGSL that the null3D Vite plugin compiled. The WGSL declares a surface function, which starts from the look that the standard options make:
+`materials.shader(options)` takes every option of `materials.standard` but the texture maps, and a `wgsl` option: WGSL that the null3D Vite plugin compiled. The WGSL declares a surface function, which starts from the look that the standard options make. The options are in [resources.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/resources.ts), and [material.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/src/material.rs) joins the WGSL to the template:
 
 ![Crystals in one batch colored by their row, and stones with bands, both drawn by custom materials.](../images/api/materials/shader-inputs.webp)
 
@@ -831,45 +831,11 @@ const red = materials.shader({ wgsl: rings, color: '#e04040', roughness: 0.5 });
 red.set({ roughness: 0.2 });
 ```
 
-A material can add its own specular lobe with `fn lobe(input: LobeInput) -> vec3f`. The engine adds the color it returns to that light's specular, for the main directional light and for each point and spot light. Area lights draw with the base lobe only. [Surface functions](../shaders/surface-functions.md#a-materials-own-lobe) describes the lobe input.
+A surface function can declare a lobe, a second normal for the sky's light, occlusion counted once, vertex offsets, shadows and reflections. [Surface functions](../shaders/surface-functions.md) gives each WGSL rule, its inputs and its field.
 
-A surface function can light the sky's light by a normal of its own, `s.ambientNormal`. A crown then takes its sky light from the gaps above it, and each leaf keeps the sun's light. The field `s.occlusionByMinimum` joins the surface's occlusion with ambient occlusion by the smaller of the two, so an occlusion baked from the same shapes counts once. Only a material whose WGSL names a field builds its code. [Surface functions](../shaders/surface-functions.md#a-normal-for-the-skys-light) describes both fields.
+The WGSL can declare uniforms as the fields of `struct Uniforms`. The `uniforms` option gives their first values, and `set` changes them with the standard values. TypeScript reads the names and types from the WGSL. Each name takes a value of its kind, and a misspelled name fails the type check ([Typed uniforms](../guides/custom-shaders.md#typed-uniforms)). [Uniforms](../shaders/surface-functions.md#uniforms) gives the packing rules and the 32-number limit.
 
-The WGSL can declare uniforms as the fields of `struct Uniforms`. The `uniforms` option gives their first values, and `set` changes them with the standard values:
-
-```ts
-const tinted = /* wgsl */ `
-struct Uniforms { tint: vec3f, strength: f32 }
-
-fn surface(input: SurfaceInput) -> Surface {
-    var s = defaultSurface(input);
-    s.baseColor = mix(s.baseColor, material.tint, material.strength);
-    return s;
-}
-`;
-const paint = materials.shader({ wgsl: tinted, uniforms: { tint: '#ff6a00', strength: 0.5 } });
-paint.set({ strength: 0.8, roughness: 0.3 });
-```
-
-TypeScript reads the uniforms' names and types from the WGSL. The `uniforms` option and `set` take only the names that `struct Uniforms` declares. Each name takes a value of its kind, and a misspelled name fails the type check. [Typed uniforms](../guides/custom-shaders.md#typed-uniforms) covers tagged literals and `.wgsl` files.
-
-The WGSL can sample up to 6 textures of its own. It declares each one as `var name: texture_2d<f32>;`, and samples it with the sampler `nameSampler`, which the engine declares. The `textures` option gives the textures by name, and they are fixed when the material is created:
-
-```ts
-const masked = /* wgsl */ `
-var mask: texture_2d<f32>;
-
-fn surface(input: SurfaceInput) -> Surface {
-    var s = defaultSurface(input);
-    s.alpha *= textureSample(mask, maskSampler, input.uv).g;
-    return s;
-}
-`;
-const leaf = await assets.loadTexture('/textures/leaf-mask.png', { colorSpace: 'linear' });
-const leaves = materials.shader({ wgsl: masked, alphaMode: 'mask', textures: { mask: leaf } });
-```
-
-The WGSL can also declare a texture array, `var name: texture_2d_array<f32>;`, and pick its layer in the shader, so one array serves a set of facade or window images. The `textures` option then gives a texture of several layers, such as one that `textures.fromData({ width, height, depth: 6, data })` makes. [Textures](../shaders/surface-functions.md#textures) on the Surface functions page gives the rules.
+The WGSL can sample up to 6 textures of its own. It declares each one as `var name: texture_2d<f32>;`, and samples it with the sampler `nameSampler`, which the engine declares. The `textures` option gives the textures by name, and they are fixed when the material is created. [Textures](../shaders/surface-functions.md#textures) gives the texture array, the sampler and the six-texture limit.
 
 A texture samples as white until its image is on the GPU.
 
@@ -881,35 +847,9 @@ A texture samples as white until its image is on the GPU.
 
 ### The scene behind a surface
 
-A surface function can read the depth of the opaque scene behind it. This gives water its shallow color near a shore and its deep color farther out, and foam where a rock nearly touches the surface. Call `sceneDistance(uv)` for the distance in front of the camera of the surface behind the point at the screen's place `uv`, or `sceneDepth(uv)` for its depth value. Declare the input in the `sceneInputs` option:
+A surface function can read the depth of the opaque scene behind it. This gives water its shallow color near a shore and its deep color farther out, and foam where a rock nearly touches the surface. Call `sceneDistance(uv)` for the distance in front of the camera of the surface behind the point at the screen's place `uv`, or `sceneDepth(uv)` for its depth value. Declare the input in the `sceneInputs` option, then give the material its uniforms, with the WGSL from [Surface functions](../shaders/surface-functions.md#the-scenes-depth). [lit.wgsl](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/lit.wgsl) holds the depth copy's binding.
 
 ```ts
-const water = /* wgsl */ `
-#import null3d::depth::{is_orthographic}
-
-struct Uniforms { shallow: vec3f, deep: vec3f, foam: vec3f }
-
-/// The distance in front of the camera of a depth value, as sceneDistance converts the copy's.
-fn distance_of(depth: f32) -> f32 {
-    let near = camera.near;
-    let far = camera.far;
-    if is_orthographic(camera.projection) {
-        return far - depth * (far - near);
-    }
-    return near * far / (near + depth * (far - near));
-}
-
-fn surface(input: SurfaceInput) -> Surface {
-    var s = defaultSurface(input);
-    let uv = input.fragCoord.xy / frame.resolution;
-    // The water's depth along the view ray: the gap to the surface behind the sheet.
-    let gap = max(sceneDistance(uv) - distance_of(input.fragCoord.z), 0.0);
-    s.baseColor = mix(material.shallow, material.deep, smoothstep(0.05, 1.5, gap));
-    s.baseColor = mix(s.baseColor, material.foam, 1.0 - smoothstep(0.0, 0.12, gap));
-    s.alpha = smoothstep(0.0, 0.12, gap);
-    return s;
-}
-`;
 const sheet = materials.shader({
     wgsl: water,
     sceneInputs: ['sceneDepth'],
@@ -918,6 +858,8 @@ const sheet = materials.shader({
     uniforms: { shallow: '#8fe0d2', deep: '#0b4a63', foam: '#f2fbff' },
 });
 ```
+
+The [water demo](https://github.com/null3d-engine/null3d/tree/main/examples/water) shows the whole surface.
 
 - `sceneDepth(uv)` gives the scene's depth with 1 at the camera's near plane and 0 at its far plane, and 0 where nothing drew.
 - `sceneDistance(uv)` gives the distance in front of the camera of that surface, in world units.
@@ -955,21 +897,34 @@ const grass = materials.shader({ wgsl: sway, doubleSided: true });
 
 A batch made with `colors: true` tints each row by its color in every material, as vertex colors do: `defaultSurface` takes it in `input.vertexColor`. [Instances and batching](../concepts/instances.md#per-row-values) shows a whole sketch.
 
-A material with a vertex offset moves its shadows too: its casters draw with the offset, so the shadows of swaying grass sway with it. Such casters draw again in every frame that a shadow map draws, as moving objects do. A material whose offsets follow only the view that draws the object, such as a card that turns toward the camera, declares `castsStill: true`. Its casters then hold the shadow that the light's layer drew until the light turns, and the far shadow cascades stay cached.
-
-An offset that fades out with distance, such as wind, declares `swayDistance`: the distance from the camera out to which the offset moves. The material's WGSL fades its offset to nothing by that distance, and the engine counts a caster of the material as moving only while its bounding sphere reaches within it. A plant past the distance stands still, so a far shadow cascade that only its sway reached keeps the layer it holds. Leave it out for an offset that moves at every distance.
-
-A masked custom material cuts its shadow at its cutoff where its WGSL sets or reads the surface's alpha, or declares `fn coverage(input: SurfaceInput) -> f32`. The function returns the opacity of the point, and the engine calls it in the material's shadow caster builds, so a card casts the shape of the object it shows rather than its whole quad. A material that declares neither a coverage function nor a surface alpha casts its mesh's whole shape, whatever its mask.
-
-WGSL that declares a vertex offset, a coverage function or the surface's alpha gets the caster builds; a material with none casts through the engine's own depth template. A flat caster draws both faces, or it casts nothing: the shadow pass culls the front faces of single-sided geometry, so a single-sided quad is culled whole. Give a material whose caster is flat geometry `doubleSided: true`.
-
-The caster tests the coverage under the material's `alphaCutoff`, so it takes the `mask` alpha mode, or the `blend` mode with an `alphaCutoff`. A development build refuses a coverage function on a material with neither, because its caster would drop no texel and cast the whole shape.
-
-A surface function can move where the sun's shadow lookup reads by setting `s.shadowOffset`, a position in world space relative to the surface. A stand-in card sets it to the surface that its stored depth shows, so its own cast does not fall on it. [Surface functions](../shaders/surface-functions.md#shadows) shows the WGSL.
+A material with a vertex offset moves its shadows too, and its WGSL can declare `castsStill`, `swayDistance` or `fn coverage` for them. [Vertex offsets](../shaders/surface-functions.md#vertex-offsets) and [Shadows](../shaders/surface-functions.md#shadows) on the Surface functions page give those rules, and `s.shadowOffset`.
 
 ### Mirrors, polished floors and water
 
 A custom material can reflect a [reflection pass](render.md#reflection-passes). Its surface function reads the pass's texture where the surface shows on the screen, and sets the surface's `reflection`. The engine lights that color as the light from the mirror direction. The material's Fresnel, metalness and specular values weigh it as they weigh the environment's reflection. [Surface functions](../shaders/surface-functions.md#reflections) shows the WGSL, and [Custom passes](../guides/custom-passes.md#a-water-recipe) a water recipe. Standard materials take no reflection: give a polished floor a custom material with the floor's values.
+
+## Changing a material
+
+`set(options)` changes a material's values at any time, and every object that uses the material changes with it. It changes only the options that you pass. The others keep their values, so `set({ roughness: 0.5 })` keeps the color. A standard material's `set` takes every value in the table above but the four that it marks as fixed when the material is created. An unlit material's `set` takes `color`, `opacity`, `alphaCutoff`, `uvTransform` and `mapUvTransforms`.
+
+`set` is for setup, and for several values at once. Change the values that a frame changes with `setUniform(name, value)`, which allocates nothing: `material.setUniform('roughness', 0.5 + 0.1 * Math.sin(t))`. On a standard material it takes these numbers: `opacity`, `alphaCutoff`, `metalness`, `roughness`, `emissiveIntensity`, `aoMapIntensity`, `lightMapIntensity`, `specularIntensity`, `envIntensity`, `transmission`, `thickness`, `dispersion`, `diffuseTransmission`, `subsurfaceRadius`, `clearcoat`, `clearcoatRoughness`, `sheenRoughness`, `iridescence`, `iridescenceIor`, `anisotropy`, `anisotropyRotation` and, on a decal, `edgeFade`. It also takes these colors: `color`, `emissive`, `specularColor`, `attenuationColor` and `sheenColor`.
+
+Give a color in an array that you change in place. Every other value goes through `set`, and `setUniform` throws [E1216](../errors/E1216.md) for it. A custom material's `setUniform` also changes one of its WGSL uniforms, by the name in its `struct Uniforms`. The engine's allocation benchmark checks `setUniform` in every frame and `set` at setup.
+
+<details>
+<summary>Technical details: why set can allocate</summary>
+
+`set` reads each number from a field of the options object that you pass. The browser boxes such a read when it cannot keep the field's number unboxed. This happens when the object's fields hold other kinds of value too, and when one call site sees objects of more than a few shapes. `setUniform` takes the value itself, so nothing is read from an object.
+
+</details>
+
+`set` checks every value before it changes any, so a call that throws changes nothing. It converts a color without allocating, and it reads each number by its name. Keep one options object for each material that changes. To change one object alone, give it another material with `mesh.setMaterial(material)`.
+
+## Destroying a material
+
+`material.destroy()` frees a material that the sketch no longer needs. From the next frame, objects and instance batches that still use it draw nothing, until `setMaterial` gives them another material. Once no object or batch uses it, its place in the engine's table of materials goes to the next material that you create. When the last material of a custom material's WGSL goes, the engine also frees that WGSL's pipelines.
+
+`destroy` leaves the material's textures, which other materials may share. Destroy them apart with `texture.destroy()`. Calls on a destroyed material, and calls that pass it, such as `createMesh`, throw [E1101](../errors/E1101.md). Destroying a material changes which objects draw, so the next frame rebuilds the engine's draw tables, as creating one does.
 
 ## Ranges
 
