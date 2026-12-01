@@ -2,7 +2,7 @@
 
 Status: decided by the owner. Tasks: M4-S1 to M4-S9.
 
-Summary: M4 starts by auditing every showcase scene with one set of methods, and fixing what they find. The Island scene then continues to its full brief: real models, the FFT ocean, scripted people and cars, and fine detail at any zoom. This record holds that brief, every open fault, what was tried and rejected, and what a session owes to land the `m3-start-2` branch. It stands alone: nothing else records these rulings.
+Summary: M4 starts by auditing every showcase scene with one set of methods, and fixing what they find. The Island scene then continues to its full brief: real models, the FFT ocean, scripted people and cars, and fine detail at any zoom. This record holds that brief, every open fault, what was tried and rejected, and what a pull request owes before it lands. It stands alone: nothing else records these rulings.
 
 ## Question
 
@@ -179,11 +179,11 @@ The veil on high views stands: with fog off, the far sea's red falls by only 9 t
 
 Terrain level stays 5. Ground under roads stays at 0.34 m. Deep-cut walls are not needed: each of the 9 stations without one has at most 1.3 m of ground above the road. Rocks and climbing flowers wait for models.
 
-## Landing `m3-start-2`
+## Landing the work
 
-The commits on this branch are unsigned where 1Password refused, and they carry their trailers. Never touch the milestone branch from this work without a session that lands it.
+Each piece of work lands on main through its own pull request ([D-379](D-379-one-pull-request-per-piece-of-work.md)). The commits carry their trailers, and CI's commit check reads them.
 
-### Faults on the milestone that this branch fixes
+### Faults on main that this work fixes
 
 | Fault | Commit | Confirmed by |
 |---|---|---|
@@ -202,7 +202,7 @@ The commits on this branch are unsigned where 1Password refused, and they carry 
 | A resting reflection stays empty after a scale change | #509: a paced view draws at once into a texture of a new size | A unit test in `view.rs`. The water paces its reflection with `render.setPassEvery` |
 | A raised reflection count lags on a moving camera | 1d016784 | A live test on three paths. The option is new, and the Island alone takes it |
 
-### What stays failing on the milestone and here
+### What stays failing on main and here
 
 - `bench:allocation`, from `generateMipmaps`.
 - S1's GPU time against main, from the bounce light. `bench:run --compare` exits failing without a `Bench-Expected:` line.
@@ -210,7 +210,7 @@ The commits on this branch are unsigned where 1Password refused, and they carry 
 
 ### Checks owed before it lands
 
-Run them on one final commit on a quiet Mac, in this order:
+Run them on the pull request's final commit on a quiet Mac, in this order:
 
 1. `bun run check`, `bun run limits`, `bun run typecheck`, `bun run test`, `bun tests/unit.ts`.
 2. `cargo test --workspace`.
@@ -221,10 +221,10 @@ Run them on one final commit on a quiet Mac, in this order:
 7. `bun bench/run.ts --compare <milestone tip>,. --scenes s1,s4,s6`, for this branch's own cost.
 8. `bun run bench:allocation`. Expect only the milestone's `generateMipmaps` failure.
 9. The Island's whole route at High on WebGPU and at Medium on WebGL2, twice each.
-10. `tools/hooks/check-trailers.ts`, `check-merges.ts` and `check-copies.ts` over the final range.
+10. `tools/hooks/check-trailers.ts` and `check-merges.ts` over the final range.
 11. Firefox and Safari: load and look. Phones: the cloud stand-in if none is attached.
 
 ## Consequences
 
-- `tools/hooks/task-ids.txt` lists M4-S1 to M4-S9, so commits can name them.
+- The milestone plan lists M4-S1 to M4-S9.
 - A task's fix removes its row from this record, so that what stays is what is open.

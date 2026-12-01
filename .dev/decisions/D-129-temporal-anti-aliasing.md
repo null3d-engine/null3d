@@ -1,8 +1,8 @@
 # D-129: Temporal anti-aliasing
 
-Status: decided by the owner: TAA does not ship, and the anti-aliasing presets stay. Per-object motion vectors are built ([D-140](D-140-motion-vectors.md), task M2-EX25). [D-179](D-179-technique-rulings.md) left TAA to M3-A11, whose second look ([D-206](D-206-temporal-resolve.md)) refused it, so TAA is dropped. The prototype stays behind the internal setting, off on every preset. Task: M2-EX18.
+Status: decided by the owner: no quality preset turns TAA on, and the anti-aliasing presets stay. Per-object motion vectors are built ([D-140](D-140-motion-vectors.md), task M2-EX25). [D-179](D-179-technique-rulings.md) left TAA to M3-A11, whose second look ([D-206](D-206-temporal-resolve.md)) found it loses against this record's quality bar at every preset. A sketch may turn the temporal resolve on as an opt-in, off by default ([D-408](D-408-opt-in-temporal-resolve.md)). Task: M2-EX18.
 
-Summary: The engine ships no temporal anti-aliasing (TAA): FXAA stays on Low and MSAA 4x from Medium up. A prototype cut the far grass's shimmer by 92%, but drew at 0.55 to 0.75 of a reference's sharpness and smeared swaying grass. It cost 1 to 2 ms in a light scene on a Mac with WebGPU, and 7.5 ms in the Creek with WebGL2.
+Summary: No quality preset ships temporal anti-aliasing (TAA): FXAA stays on Low and MSAA 4x from Medium up. A sketch may turn the temporal resolve on as an opt-in ([D-408](D-408-opt-in-temporal-resolve.md)). A prototype cut the far grass's shimmer by 92%, but drew at 0.55 to 0.75 of a reference's sharpness and smeared swaying grass. It cost 1 to 2 ms in a light scene on a Mac with WebGPU, and 7.5 ms in the Creek with WebGL2.
 
 ## Question
 
@@ -192,15 +192,15 @@ A TAA worth shipping would need, at the least:
 
 The owner ruled:
 
-- TAA does not ship, neither as a default nor as an option on any preset. In the Creek it swaps shimmer for blur and smear that are easier to see than the shimmer it removes. The animated crops show it most in the near grass. It adds flicker to still scenes with thin lines, which MSAA draws without any. Its cost on WebGL2 is too high for the path that phones without WebGPU draw.
+- No quality preset ships TAA. In the Creek it swaps shimmer for blur and smear that are easier to see than the shimmer it removes. The animated crops show it most in the near grass. It adds flicker to still scenes with thin lines, which MSAA draws without any. Its cost on WebGL2 is too high for the path that phones without WebGPU draw. A sketch may turn the temporal resolve on as an opt-in, off by default ([D-408](D-408-opt-in-temporal-resolve.md)).
 - The anti-aliasing presets stay as they are: FXAA on Low, and MSAA 4x from Medium up.
 - MSAA + FXAA is no preset either. It trades shimmer for softness and moves no closer to the reference. A later task can offer it as an anti-aliasing mode for foliage-heavy scenes if the owner wants that choice.
 - Per-object motion vectors come before 1.0, as task M2-EX25 ([D-140](D-140-motion-vectors.md)). Every moving, bending and skinned surface writes them, the grass's wind among them. They are the first of the four items under "Trade-offs".
-- TAA is dropped, not deferred ([D-179](D-179-technique-rulings.md), rulings 15, 16 and 24). M3-A11, the second look at a temporal resolve, measured this record's quality bar on both GPU paths at each preset ([D-206](D-206-temporal-resolve.md)). The resolve did not beat the presets, so it does not ship. Two techniques need a temporal resolve, so they do not ship either: many lights at a fixed cost, and a temporal upscaler that keeps MSAA.
+- TAA is not part of any preset ([D-179](D-179-technique-rulings.md), rulings 15, 16 and 24). M3-A11, the second look at a temporal resolve, measured this record's quality bar on both GPU paths at each preset ([D-206](D-206-temporal-resolve.md)). The resolve did not beat the presets, so no preset uses it. Two techniques need a temporal resolve, so they do not ship either: many lights at a fixed cost, and a temporal upscaler that keeps MSAA. A sketch may still turn the resolve on as an opt-in ([D-408](D-408-opt-in-temporal-resolve.md)).
 
 ## Consequences
 
-- The engine, its presets and its docs carry no TAA. The prototype of the temporal resolve stays behind the internal `post.set({ taa })` setting, off on every preset, with its measurement and capture pages ([D-206](D-206-temporal-resolve.md)).
-- The three.js mapping says that TAA is not planned.
+- The engine's presets and its docs carry no TAA. The temporal resolve is public through `post.set({ taa })`, off by default ([D-408](D-408-opt-in-temporal-resolve.md)), with its measurement and capture pages ([D-206](D-206-temporal-resolve.md)).
+- The three.js mapping points a page that wants TAA to the opt-in `post.set({ taa })`.
 - Screen-space reflections have no temporal pass, so they blur by roughness ([D-134](D-134-screen-space-reflections.md)).
 - The Creek's grass draws with MSAA and alpha to coverage, and its far bank shimmers. A look task can thin or soften the far grass if the owner finds the shimmer too strong.

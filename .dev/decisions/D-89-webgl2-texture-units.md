@@ -63,7 +63,7 @@ GLSL ES 3.00 indexes an array of samplers only with a constant. A unit known onl
 - The library module `null3d::tables` holds the material table's binding on WebGL2 and reads the split-sum table on both paths. `null3d::lighting` imports it. A module that `null3d::lighting` imports cannot import `null3d::mesh`, which imports the tone mapping, which imports `null3d::lighting`.
 - The draw list has the texture format `RGBA32_UINT`.
 - The WebGL2 builder keeps room for at least 8 materials, so the material texture has the 16 rows of the split-sum table.
-- The unit test of texture units fails when any GLSL stage reads more than 12 textures.
+- The unit test of texture units fails when a stage reads more textures than its spare units allow. Every stage leaves 3 of the 16 free, one fewer where it samples the opaque color's copy or the probes' maps. The standard material's fragment stage reads 12 on WebGL2, so it keeps 4 free.
 - A test in the shader crate fails when a WebGPU build of the standard material with maps holds a switch. The section below gives the reason.
 - A future map slot takes a shared unit. Any other new per-pixel input takes a layer of a texture array, a part of an atlas, or a place in a shared data texture. The [technique review](../technique-review.md#webgl2-texture-units) gives the rules.
 - The texture and material pages describe the six units and what a material drops past them.

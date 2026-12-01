@@ -28,7 +28,7 @@ air, and that field carries the air from one frame to the next?
 
 ## Data
 
-| Need | The engine at `m3-start`, 26 October 2026 | Source |
+| Need | The engine then | Source |
 | --- | --- | --- |
 | A pass that reads its last step | A pass that reads its own texture, or two that read each other's, throws E1504 | `docs/api/render.md`, Errors |
 | Many solver steps in one frame | A pass runs its dispatch once. 40 Jacobi steps would need 40 passes, and a page's 32nd pass throws E1220 | `docs/api/render.md` |

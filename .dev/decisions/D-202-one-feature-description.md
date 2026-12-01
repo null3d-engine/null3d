@@ -419,7 +419,7 @@ registered. The feature's own values are therefore current only if the host came
 
 The description's own code did not change. The method and its first-use loader sit in the start's
 runner chunk. The size report gives `js/page-sketch-runner.js` at 215,009 bytes and 61,356 after
-Brotli. An earlier landing checkout's build holds 214,410 and 61,276 for the same chunk. The
+Brotli. An earlier checkout's build holds 214,410 and 61,276 for the same chunk. The
 adapter therefore adds 599 bytes before compression and 80 after Brotli against that build. The two
 tips differ by other commits, so that figure shows the order of the cost rather than an exact one.
 The adapter is a chunk of its own: `js/page-feature-effects.js` at 3,526 bytes, 1,136 after Brotli,
