@@ -849,6 +849,10 @@ pub struct LevelChoice<'a> {
     pub links: &'a [LevelLink],
     /// Each set's rows, by the set's number.
     pub rows: &'a (dyn Fn(u32) -> LevelRows<'a> + Sync),
+    /// True for a set whose rows draw in a distance range, by the set's number. It answers the
+    /// lookup test without building the set's rows, which culling otherwise does once for each
+    /// bucket that picks no level.
+    pub has_ranges: &'a (dyn Fn(u32) -> bool + Sync),
     /// True while the view writes each entry's level code beside it, which its debug view reads.
     pub codes: bool,
     /// The level of each bucket, by bucket: 0 for a bucket of a mesh without levels.
@@ -878,13 +882,20 @@ impl LevelChoice<'_> {
     /// levels, they draw in a distance range, or both. A levels debug view reads every row, to pair
     /// each entry with its level code.
     pub fn run_looks_up(&self, bucket: u32, set: u32) -> bool {
-        self.codes || bucket == BY_ROW || self.looks_up(bucket, &(self.rows)(set))
+        self.codes || bucket == BY_ROW || self.looks_up(bucket, set)
     }
 
-    /// True when culling must read each row of `rows` for bucket `bucket`: it picks a level, it
-    /// draws in a distance range, or both.
-    fn looks_up(&self, bucket: u32, rows: &LevelRows<'_>) -> bool {
-        bucket != NO_BUCKET && (self.picks(bucket) || !rows.ranges.is_none())
+    /// True when culling must read each row of the set `set` for bucket `bucket`: it picks a
+    /// level, it draws in a distance range, or both.
+    fn looks_up(&self, bucket: u32, set: u32) -> bool {
+        self.looks_up_ranged(bucket, (self.has_ranges)(set))
+    }
+
+    /// True when a row of `bucket` must be read, with its set's range answer already taken, so a
+    /// loop over one run's rows does not ask the set again for every row.
+    #[inline(always)]
+    fn looks_up_ranged(&self, bucket: u32, ranged: bool) -> bool {
+        bucket != NO_BUCKET && (self.picks(bucket) || ranged)
     }
 
     /// The buckets that `row` of `rows`, whose base bucket is `home`, draws in.
@@ -1132,7 +1143,7 @@ pub fn cull_into_buckets<'a>(
             return true;
         }
         match levels {
-            Some(choice) => choice.looks_up(run.bucket, &(choice.rows)(run.set)),
+            Some(choice) => choice.looks_up(run.bucket, run.set),
             None => false,
         }
     };
@@ -1204,6 +1215,7 @@ pub fn cull_into_buckets<'a>(
             // SAFETY: as above.
             let histogram = unsafe { histograms.slice(positions[index] as usize, bucket_count) };
             histogram.fill(0);
+            let ranged = levels.is_some_and(|choice| (choice.has_ranges)(run.set));
             let level_rows = levels.map(|choice| (choice, (choice.rows)(run.set)));
             for &row in &dst[..visible] {
                 let bucket = if run.bucket == BY_ROW {
@@ -1212,7 +1224,7 @@ pub fn cull_into_buckets<'a>(
                     run.bucket
                 };
                 match &level_rows {
-                    Some((choice, rows)) if choice.looks_up(bucket, rows) => {
+                    Some((choice, rows)) if choice.looks_up_ranged(bucket, ranged) => {
                         count_picked(
                             histogram,
                             bucket,
@@ -1321,6 +1333,7 @@ pub fn cull_into_buckets<'a>(
             // SAFETY: the run's histogram holds its own write positions, and the prefix sum gave
             // each run and bucket its own range of the list, so no two runs write one place.
             let next = unsafe { histograms.slice(positions[index] as usize, bucket_count) };
+            let ranged = levels.is_some_and(|choice| (choice.has_ranges)(run.set));
             let level_rows = levels.map(|choice| (choice, (choice.rows)(run.set)));
             let mut put = |bucket: u32, word: u32| {
                 let at = &mut next[bucket as usize];
@@ -1335,7 +1348,7 @@ pub fn cull_into_buckets<'a>(
                     run.bucket
                 };
                 let picked = match &level_rows {
-                    Some((choice, rows)) if choice.looks_up(home, rows) => {
+                    Some((choice, rows)) if choice.looks_up_ranged(home, ranged) => {
                         choice.pick(rows, offsets, row, home)
                     }
                     _ if home != NO_BUCKET => Picked::One(home),
