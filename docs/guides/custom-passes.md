@@ -177,6 +177,7 @@ This effect tints the view from under flat water at a height `level`. The water 
 Each frame, the sketch passes the camera's position as `eye`, and its turned axes as `right`, `up` and `back`. Read the position with `camera.getPosition` and the turn with `camera.getRotation`, then turn the axes with `vec3.transformQuat`. `lens` is `Math.tan((camera.fov * Math.PI) / 360)`, and `near` is `camera.near`:
 
 ```ts
+const underwater = post.addEffect({ wgsl: underwaterWgsl, uniforms: { near: camera.near } });
 post.setEffectUniform(underwater, 'eye', eye);
 post.setEffectUniform(underwater, 'right', right);
 post.setEffectUniform(underwater, 'up', up);
@@ -196,7 +197,7 @@ For caustics on the bed, find each pixel's point in the world as `eye + line.xyz
 <summary>Technical details: the underwater effect</summary>
 
 ```ts
-const underwater = /* wgsl */ `
+const underwaterWgsl = /* wgsl */ `
 struct Uniforms {
     tint: vec3f,
     density: f32,
@@ -479,6 +480,8 @@ fn effect(input: EffectInput) -> vec4f {
 }
 `;
 
+const mapCamera = scene.createOrthographicCamera({ height: 40, near: 1, far: 100, position: [0, 50, 0] });
+mapCamera.setRotationEuler(-Math.PI / 2, 0, 0);
 const map = render.addPass({ kind: 'scene', camera: mapCamera, writes: 'minimap', size: [256, 256] });
 const comic = render.addPass({
   kind: 'fullscreen',
