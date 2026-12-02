@@ -10,7 +10,8 @@ export interface WarmUpResult {
 	/**
 	 * True when the engine reused a stored preset check. Its rounds therefore did not draw, so play
 	 * builds the pipelines those rounds would have. The page forces a fresh check; a result that
-	 * still names a reused one comes from a page that did not.
+	 * still names a reused one comes from a page that did not. The page reports it beside `mode` so
+	 * the checker need not know the mode's shape.
 	 */
 	reusedCheck?: boolean;
 	/** Pipelines that the first frame built. */
