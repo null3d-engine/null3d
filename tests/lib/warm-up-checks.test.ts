@@ -12,6 +12,20 @@ function result(
 	tier = 'webgpu',
 	playPreset = preset,
 ): WarmUpResult {
+	const direct = directDraws && tier === 'webgpu';
+	const high = playPreset === 'high' || playPreset === 'ultra';
+	// The added object builds its opaque pipeline, the prepass depth pipeline where the screen
+	// reads depth, and the occluder pipeline on the GPU-driven path at High and above. A device that
+	// draws directly culls on the CPU, so it builds no occluder pipeline.
+	const addedPipelines = direct
+		? high
+			? 2
+			: 1
+		: tier === 'webgl2'
+			? 2
+			: tier === 'webgpu' && high
+				? 3
+				: 1;
 	return {
 		tier,
 		firstFramePreset: preset,
@@ -20,12 +34,7 @@ function result(
 		firstFramePipelines,
 		warmUpMs: 1,
 		playPipelines: 0,
-		addedPipelines:
-			tier === 'webgpu' && (playPreset === 'high' || playPreset === 'ultra')
-				? 3
-				: tier === 'webgl2'
-					? 2
-					: 1,
+		addedPipelines,
 		depthPrepass: tier === 'webgl2',
 		afterPipelines: 0,
 		magenta: 100,
@@ -101,22 +110,49 @@ describe('warmUpProblems', () => {
 		]);
 	});
 
-	it('accepts one pipeline fewer when the device draws directly', () => {
-		expect(warmUpProblems(result(true, 28), 'webgpu')).toEqual([]);
+	it('accepts the smaller set of a device that draws directly', () => {
+		// The direct path builds no culling pipeline and no GPU occlusion culling: 21 at High and
+		// Ultra, 11 at Low and Medium. Its added object builds no occluder pipeline either.
+		expect(warmUpProblems(result(true, 21), 'webgpu')).toEqual([]);
+		expect(warmUpProblems(result(true, 21, 'ultra'), 'webgpu')).toEqual([]);
+		expect(warmUpProblems(result(true, 11, 'medium'), 'webgpu')).toEqual([]);
+		expect(warmUpProblems(result(true, 11, 'low'), 'webgpu')).toEqual([]);
 	});
 
 	it('holds a direct-draw device to the pipelines that its path builds', () => {
 		expect(warmUpProblems(result(true, 16), 'webgpu')).toEqual([
-			"the first frame built 16 pipelines at 'high', not 28 or 29",
+			"the first frame built 16 pipelines at 'high', not 21 or 22",
+		]);
+		// The indirect path's count is wrong for the direct path, and the reverse.
+		expect(warmUpProblems(result(true, 29), 'webgpu')).toEqual([
+			"the first frame built 29 pipelines at 'high', not 21 or 22",
+		]);
+		expect(warmUpProblems(result(false, 21), 'webgpu')).toEqual([
+			"the first frame built 21 pipelines at 'high', not 29 or 30",
 		]);
 		expect(warmUpProblems(result(false, 13), 'webgpu')).toEqual([
 			"the first frame built 13 pipelines at 'high', not 29 or 30",
 		]);
 	});
 
+	it('subtracts the culling pipeline on a compatibility-mode direct path', () => {
+		expect(warmUpProblems(result(true, 11, 'high', 'webgpu-compat'), 'webgpu')).toEqual([]);
+		expect(warmUpProblems(result(true, 13, 'high', 'webgpu-compat'), 'webgpu')).toEqual([
+			"the first frame built 13 pipelines at 'high', not 11 or 12",
+		]);
+	});
+
+	it('does not give a direct-draw device the occluder pipeline', () => {
+		// The direct path culls on the CPU, so the added object builds its opaque and prepass
+		// pipelines, two at High, where the indirect path builds three.
+		expect(warmUpProblems({ ...result(true, 21), addedPipelines: 3 }, 'webgpu')).toEqual([
+			"the added object built 3 pipelines at 'high', not 2",
+		]);
+	});
+
 	it("accepts the final pass's 8-bit variant, which a dropped render scale builds", () => {
 		expect(warmUpProblems(result(false, 30), 'webgpu')).toEqual([]);
-		expect(warmUpProblems(result(true, 29), 'webgpu')).toEqual([]);
+		expect(warmUpProblems(result(true, 22), 'webgpu')).toEqual([]);
 	});
 
 	it('names the preset it needs when a page reports none', () => {

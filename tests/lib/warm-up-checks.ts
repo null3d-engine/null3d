@@ -53,7 +53,21 @@ export interface WarmUpResult {
  * does not sharpen, which this scene does. A frame whose render scale drops before it ends builds
  * the upscale too, which the check's one-more allowance covers (D-402). GPU occlusion culling, which
  * WebGPU draws from High up, adds seven more there, and one to each object that warms up later.
+ *
+ * A WebGPU device that draws directly culls on the CPU: it builds no culling pipeline, and the
+ * engine turns GPU occlusion culling off for it, which the High and Ultra presets otherwise add
+ * seven pipelines for. Its first frame therefore builds 11 pipelines at Low and Medium and 21 at
+ * High and Ultra. The indirect count at High is 29 on a desktop GPU, whose device kind allows GPU
+ * occlusion culling; a phone or tablet keeps that off at High, so it builds 22, and a direct device
+ * builds 21 either way. Safari 26 on an Apple GPU takes the direct path: its first frame builds 21
+ * at High and 11 at Medium.
  */
+const DIRECT_FIRST_FRAME_PIPELINES: Readonly<Record<string, number>> = {
+	low: 11,
+	medium: 11,
+	high: 21,
+	ultra: 21,
+};
 const FIRST_FRAME_PIPELINES: Readonly<Record<string, Readonly<Record<string, number>>>> = {
 	webgl2: { low: 21, medium: 27, high: 27, ultra: 27 },
 	webgpu: { low: 12, medium: 12, high: 29, ultra: 29 },
@@ -74,9 +88,9 @@ const screenReadsDepth = (tier: string, preset: string): boolean =>
 
 /**
  * What is wrong with a warm-up page's result on a GPU path; empty when nothing is. The first frame
- * builds the pipelines that its path's groups name, above, less the culling pipeline that a device
- * drawing directly does not build. Play builds none, and the object that the sketch adds builds its
- * own pipelines during its warm-up.
+ * builds the pipelines that its path's table names: the direct path has one of its own, which leaves
+ * out the culling pipeline and GPU occlusion culling. Play builds none, and the object that the
+ * sketch adds builds its own pipelines during its warm-up.
  *
  * Each count follows the preset in force when its work drew. The first frame draws before the
  * engine's own preset check can step down, so its count follows the first frame's preset. The added
@@ -88,7 +102,12 @@ export function warmUpProblems(result: WarmUpResult, gpu: 'webgpu' | 'webgl2'): 
 	const problems = result.failures.map((code) => `the engine failed with ${code}`);
 	// A page that names no tier of its own is the one that the run asked for.
 	const tier = result.tier in FIRST_FRAME_PIPELINES ? result.tier : gpu;
-	const counts = FIRST_FRAME_PIPELINES[tier] ?? {};
+	// A WebGPU device that draws directly culls on the CPU, so it builds the direct path's set.
+	const direct = result.directDraws === true && tier === 'webgpu';
+	const counts: Readonly<Record<string, number>> = direct
+		? DIRECT_FIRST_FRAME_PIPELINES
+		: (FIRST_FRAME_PIPELINES[tier] ?? {});
+	const tableName = direct ? 'the direct path' : tier;
 	const known = (preset: string | null): string | null =>
 		preset !== null && preset in counts ? preset : null;
 	const firstFramePreset = known(result.firstFramePreset);
@@ -96,13 +115,16 @@ export function warmUpProblems(result: WarmUpResult, gpu: 'webgpu' | 'webgl2'): 
 	const unknown = (work: string, reported: string | null) => {
 		const named = reported === null ? 'no preset' : `the preset '${reported}'`;
 		problems.push(
-			`${work} reported ${named}, which this check has no pipeline count for on ${tier}; it needs one of ${Object.keys(counts).join(', ')}`,
+			`${work} reported ${named}, which this check has no pipeline count for on ${tableName}; it needs one of ${Object.keys(counts).join(', ')}`,
 		);
 	};
 	if (firstFramePreset === null) unknown('the first frame', result.firstFramePreset);
 	else {
-		// A device that culls on the CPU and draws each bucket directly builds no culling pipeline.
-		const expected = (counts[firstFramePreset] as number) - (result.directDraws ? 1 : 0);
+		// A WebGL2 or compatibility-mode device that culls on the CPU builds no culling pipeline.
+		// The direct WebGPU table already leaves that pipeline out.
+		const expected =
+			(counts[firstFramePreset] as number) -
+			(result.directDraws === true && tier !== 'webgpu' ? 1 : 0);
 		// A slow device can drop the render scale before the first frame ends, which builds the final
 		// pass's 8-bit variant beside its full-precision one: the count may hold one more.
 		if (result.firstFramePipelines !== expected && result.firstFramePipelines !== expected + 1)
@@ -119,8 +141,9 @@ export function warmUpProblems(result: WarmUpResult, gpu: 'webgpu' | 'webgl2'): 
 		const setting = result.depthPrepass ?? tier === 'webgl2';
 		const drawsPrepass = setting || screenReadsDepth(tier, playPreset);
 		// GPU occlusion culling, which WebGPU draws from High up, builds the quad a depth pipeline
-		// for the occluders' pass too, with or without the prepass.
-		const occludes = tier === 'webgpu' && highUp(playPreset);
+		// for the occluders' pass too, with or without the prepass. A device that draws directly
+		// culls on the CPU, so it builds no such pipeline.
+		const occludes = tier === 'webgpu' && highUp(playPreset) && !direct;
 		const perObject = 1 + (drawsPrepass ? 1 : 0) + (occludes ? 1 : 0);
 		// A preset that steps down during play can change the render scale, which builds the final
 		// pass's 8-bit variant beside its full-precision one: only that case may hold one more.
