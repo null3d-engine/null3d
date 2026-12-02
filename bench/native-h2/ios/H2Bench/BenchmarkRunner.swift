@@ -272,16 +272,6 @@ final class BenchmarkRunner {
     }
 
     private func injectHostObjects(into context: JSContext, state: NativeBindingState) {
-        let log: @convention(block) (String) -> Void = { message in
-            NSLog("H2JSLOG: %@", message)
-        }
-        context.setObject(log, forKeyedSubscript: "__h2Log" as NSString)
-
-        let now: @convention(block) () -> Double = {
-            Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000.0
-        }
-        context.setObject(now, forKeyedSubscript: "__h2Now" as NSString)
-
         // The benchmark calls this once for every mock GPU method in the
         // native pass and adds the return value to its sink. It does no GPU
         // work; it only pays the JavaScript-to-native hop.
@@ -293,11 +283,7 @@ final class BenchmarkRunner {
         context.setObject(nativeCall, forKeyedSubscript: "__h2NativeCall" as NSString)
 
         NativeBindingHooks.install(in: context, state: state)
-
-        context.evaluateScript(Self.hostPrelude)
-        if let exception = context.exception {
-            NSLog("H2HOSTEXCEPTION: %@", exception.toString() ?? "unknown")
-        }
+        HostEnvironment.inject(into: context)
     }
 
     // MARK: - V2 result reporting
@@ -369,8 +355,10 @@ final class BenchmarkRunner {
             "objectFields": state.object.fields,
             "objectBytes": state.object.bytes,
             "packedCalls": state.packed.calls,
+            "packedFields": state.packed.fields,
             "packedWords": state.packed.words,
             "packedBytes": state.packed.bytes,
+            "packedFailures": state.packed.failures,
             "objectChecksum": Int(clamping: state.object.checksum),
             "packedChecksum": Int(clamping: state.packed.checksum)
         ]
@@ -398,39 +386,4 @@ final class BenchmarkRunner {
         }
     }
 
-    /// JavaScriptCore has no browser globals. The benchmark uses a monotonic
-    /// clock and a console, so both are provided here. `performance.now` reads
-    /// the host clock in milliseconds with sub-microsecond resolution.
-    private static let hostPrelude = """
-    (function () {
-        var join = function (args) {
-            var parts = [];
-            for (var i = 0; i < args.length; i++) {
-                parts.push(String(args[i]));
-            }
-            return parts.join(" ");
-        };
-        globalThis.console = {
-            log: function () { __h2Log(join(arguments)); },
-            info: function () { __h2Log(join(arguments)); },
-            warn: function () { __h2Log("WARN " + join(arguments)); },
-            error: function () { __h2Log("ERROR " + join(arguments)); }
-        };
-        globalThis.print = console.log;
-
-        if (typeof globalThis.performance === "undefined") {
-            globalThis.performance = {};
-        }
-        globalThis.performance.now = function () { return __h2Now(); };
-        globalThis.performance.timeOrigin = 0;
-
-        if (typeof globalThis.global === "undefined") {
-            globalThis.global = globalThis;
-        }
-        if (typeof globalThis.setTimeout === "undefined") {
-            globalThis.setTimeout = function (fn) { fn(); return 0; };
-            globalThis.clearTimeout = function () {};
-        }
-    })();
-    """
 }

@@ -1,18 +1,21 @@
 # H2 replay benchmark: iOS app with JavaScriptCore
 
-A small UIKit app that loads the H2 replay benchmark into a JavaScriptCore context and runs it on
-a background thread. One launch measures four steady modes and the descriptor corpus: the replay
-alone, the v1 numeric hook, the v2 object hook and the v2 packed hook. The app logs one line per
-result set and writes the full JSON to its Documents folder. An XCUITest target and the shared
-`bench/native-h2/runner/` BrowserStack runner can read the result without a person tapping the
-screen.
+A small UIKit app that loads either of two H2 benchmark bundles into a JavaScriptCore context and
+runs it on a background thread. The binding path measures four steady modes and the descriptor
+corpus: the replay alone, the v1 numeric hook, the v2 object hook and the v2 packed hook. The scene
+path measures the engine's TypeScript per-frame pipeline on a JavaScript core stub. The app logs one
+line per result set and writes the full JSON to its Documents folder. An XCUITest target and the
+shared `bench/native-h2/runner/` BrowserStack runner can read the result without a person tapping
+the screen.
 
 ## Status
 
-Working in the simulator with bundle `e46237ea` (649,708 bytes). The simulator uses the host JIT,
-so its figures are a functional check, not the iPhone case. The signed development IPA is built and
-in `artifacts/`. **No device run has been done.** The simulator result, the per-mode figures, the
-corpus figures, the IPA hash and the deviations are in `../notes/h2-ios-v2.md`.
+Working in the simulator with binding bundle `798e3d93` (652,067 bytes) and scene bundle
+`311ff605` (1,390,760 bytes). The binding path remains the default. The packed mode now decodes
+every field rather than scanning words. The simulator uses the host JIT, so its figures are a
+functional check, not the iPhone case. The signed development IPA is built and in `artifacts/`.
+**No device run has been done.** The binding and scene records are in `../notes/h2-ios-v2.md` and
+`artifacts/`.
 
 ## Modes and hooks
 
@@ -37,8 +40,10 @@ autoreleased `JSValue` wrapper and matches the Android host.
   `JSValueToStringCopy` and the typed-array API. Scalars cost four logical bytes, an `f64` costs
   eight, a string costs its length word plus two bytes per UTF-16 unit, an optional field costs a
   presence word, and a data sample costs its length word plus its 32-bit words.
-- Packed mode reads word 0 for the op, word 1 for the payload word count, and only that many
-  further words. It returns the bytes of the header and payload it read.
+- Packed mode reads word 1 for the payload word count, verifies word 0 equals the op, loads the
+  field table from `Null3DReplayBench.nativeFields`, and decodes every field from the payload. It
+  fails the call if the op word differs, a field is unknown or mistyped, or the walk does not
+  consume exactly the declared payload. It returns the bytes of the header and payload it read.
 - Property-name atoms are cached once per context. No `JSValue`, object or view is kept after a
   call returns.
 - The v1 `__h2NativeCall` block and its figures are unchanged.
@@ -54,34 +59,70 @@ measured frames, 3 repeats. Figures in milliseconds per frame.
 
 | Mode | Median | p95 | Mean | Calls/frame | Bytes/frame | Fields/frame |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `js` | 0.022 | 0.066 | 0.032 | 0 | - | - |
-| `nativeHook` | 0.438 | 0.465 | 0.440 | 1,455 | - | - |
-| `nativeObjects` | 0.461 | 0.530 | 0.476 | 1,455 | 40,898 | 9,647 |
-| `nativePacked` | 0.294 | 0.332 | 0.392 | 1,455 | 54,876 | 9,647 |
+| `js` | 0.021 | 0.067 | 0.033 | 0 | - | - |
+| `nativeHook` | 0.445 | 0.479 | 0.447 | 1,455 | - | - |
+| `nativeObjects` | 0.463 | 0.519 | 0.474 | 1,455 | 40,898 | 9,647 |
+| `nativePacked` | 0.456 | 0.496 | 0.497 | 1,455 | 54,876 | 9,647 |
 
 Every mode reports 1,425 commands, 614 draws, 0 skipped draws and a per-method call sum of 1,455.
 The v2 sinks are non-zero: 12,269,400 for `nativeObjects` and 16,462,800 for `nativePacked` over the
 300 measured frames of the last repeat. The full JSON is
 `artifacts/simulator-modes-v2-2026-12-02.json`.
 
-The v1 hook enters a Swift block; both v2 hooks enter a C callback. A comparison across that
-boundary mixes the callback mechanism with the argument shape. Within the C-callback family the
-object reader costs 0.167 ms per frame more than the packed reader, about 17 ns per field. The packed
-figure being below the v1 hook does not show that a packed binding is cheaper than a numeric call.
+What each mode measures:
+
+- `nativeObjects` reads each descriptor through the JavaScriptCore object API. It includes property
+  lookup, array indexing, number and boolean conversion, string conversion and data samples. It has
+  no pack.
+- `nativePacked` includes the bundle's JavaScript pack into the reused view plus the native decode
+  of every field from contiguous words. It has no per-property object access.
+- The two modes are not a decomposition of one another. Their difference mixes packing against
+  object access, so it does not isolate field-read cost and no per-field cost is derived from it.
 
 The harness reports the object-mode field count as 0 because it does not track an external object
-host. The host's own counter reads 9,902,442 fields over the run. Removing the corpus (21 passes of
-15,834 fields) and three setup replays leaves 9,550,530 over 990 frames, which is 9,647 per frame.
+host. The host's own counter reads 9,902,547 fields over the run, and the packed decoder reads the
+same total. Removing the corpus (21 passes of 15,839 fields) and three setup replays leaves
+9,550,530 over 990 frames, which is 9,647 per frame.
+
+## Scene mode
+
+The app has a mode switch with `Binding v2` and `Scene`. Binding v2 is selected by default and runs
+exactly as before. `Scene` evaluates `bench/native-h2/scene/scene-bench.js` and calls
+`globalThis.Null3DSceneBench.run(options)` with N = 1000, M = 4096, 180 measured frames, 45 warm-up
+frames and 3 repeats. For automation, `xcrun simctl launch <udid> <bundle> --scene` starts in scene
+mode; `--binding` starts in binding mode.
+
+**Every scene figure is the TypeScript pipeline plus a JavaScript core stub. It is not a
+Rust-core figure.** The result carries this label, and the screen shows it under the mode switch.
+
+iPhone 17 simulator, iOS 27.0, host JIT, N = 1000, M = 4096, 45 warm-up frames, 180 measured
+frames, 3 repeats. Figures in milliseconds per frame.
+
+| Mode | Busy median | Busy p95 | Update median | Update p95 | Transforms | Batches | Replay |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ts` | 0.142 | 0.161 | 0.137 | 0.154 | 0.001 | 0.001 | - |
+| `ts-faithful` | 0.121 | 0.134 | 0.107 | 0.119 | 0.009 | 0.003 | - |
+| `ts-faithful-replay` | 0.121 | 0.131 | 0.107 | 0.117 | 0.008 | 0.003 | 0.003 |
+
+Every mode reports `motionChanged` and `frameToFrameChanged` true, the scene views match the stub
+addresses, the dirty bits clear, and the checksums agree across repeats. The `ts` checksum is
+3,438,678,040; the faithful modes share 1,881,422,701. Each frame makes 20 calls into the stub. The
+detail suite gives a per-object slope of 38.9 ns and a command-record cost of 8.57 ns. These are
+simulator JIT figures.
+
+The scene bundle is 1,390,760 bytes, SHA-256
+`311ff605ddd888acb6e83a0a1da0778dc287ac7237f321350e542520bfaa7f11`. The full result is
+`artifacts/scene-modes-2026-12-02.json`.
 
 ## Corpus
 
-The corpus is 256 fresh descriptor calls per pass, with 20 warm passes after one cold pass. Figures
+The corpus is 257 fresh descriptor calls per pass, with 20 warm passes after one cold pass. Figures
 per pass.
 
 | Mode | Calls | Fields | Bytes | Cold (ms) | Warm median (ms) | Warm p95 (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `nativeObjects` | 256 | 15,834 | 94,218 | 1.344 | 0.726 | 0.809 |
-| `nativePacked` | 256 | 15,834 | 136,184 | 0.412 | 0.250 | 0.305 |
+| `nativeObjects` | 257 | 15,839 | 96,226 | 1.138 | 0.665 | 0.726 |
+| `nativePacked` | 257 | 15,839 | 140,196 | 0.642 | 0.438 | 0.563 |
 
 The corpus builds fresh descriptors and arrays on every call, so it includes allocation and
 polymorphic shape cost. The packed bytes are larger because one UTF-16 code unit takes one 32-bit
@@ -126,8 +167,9 @@ The script must be a classic script that `evaluateScript` can run. It must not u
 `import`, `import.meta` or dynamic `import()`. The app does not provide `require`, `module` or
 `process`.
 
-The Xcode project references the canonical bundle at `bench/native-h2/replay/replay-bench.js`
-directly, so there is no second copy to drift.
+The Xcode project references the canonical bundles at
+`bench/native-h2/replay/replay-bench.js` and `bench/native-h2/scene/scene-bench.js` directly, so
+there are no second copies to drift.
 
 ## Result reporting
 
@@ -139,19 +181,25 @@ H2V2RESULT: {"nativeObjects":...,"nativePacked":...}
 H2CORPUS: {"callsPerPass":256,"passes":20,"object":...,"packed":...}
 H2HOST: {"objectCalls":...,"objectFields":...,"objectBytes":...,"packedCalls":...}
 H2FILE: /path/to/Documents/h2-result-v2.json
+H2SCENE: {"version":"1","runtime":"javascriptcore-ios","label":"...","modes":{...}}
+H2SCENEFILE: /path/to/Documents/h2-scene-result.json
 ```
+
+The `H2SCENE:` line carries the full scene JSON. The system log can truncate a line that long; the
+file holds the complete result.
 
 The `H2RESULT:` line keeps the hardened v1 summary: `mode`, `runtime`, `medianMs`, `p95Ms`,
 `frames`, `commandCount`, `drawCallsPerFrame`, `skippedDrawsPerFrame`, `nativeCallsPerFrame` and
 `nativeCallSink`, with no field dropped for width. The v2 line adds `nativeBytesPerFrame`,
 `nativeFieldCount` and `nativeHost` to the same fixed list. The corpus line carries its own calls,
-fields, bytes and times. The host line carries the native reader's counters: the object fields and
-bytes, and the packed words and bytes.
+fields, bytes and times. The host line carries the native readers' counters: object fields and
+bytes, packed fields, words and bytes, and the packed failure count.
 
 On every launch the app checks the widest possible line against its cap: 900 bytes for the v1 line,
 900 for the v2 line and 900 for the corpus line. The checks log `H2SUMMARYCHECK`,
 `H2V2SUMMARYCHECK` and `H2CORPUSCHECK`. A failure stops the run instead of sending a line the log
-could cut. The full result is written to `Documents/h2-result-v2.json`.
+could cut. The full binding result is written to `Documents/h2-result-v2.json`, and the full scene result to
+`Documents/h2-scene-result.json`.
 
 App Automate's iOS device log does not carry the app's own NSLog lines, so the runner reads the
 result from the on-screen view. The on-screen object is the v1 summary followed by the full JSON.
@@ -209,7 +257,8 @@ The device must be unlocked and in Developer Mode.
 
 ## Files
 
-- `H2Bench/` — the app: lifecycle, runner, v2 binding hooks, screen.
+- `H2Bench/` — the app: lifecycle, binding and scene runners, v2 binding hooks, packed decoder,
+  host globals, screen.
 - `H2BenchUITests/` — the XCUITest that reads the result.
 - `scripts/build-ipa.sh` — archive and export.
 - `scripts/run-browserstack.sh` — XCUITest path on BrowserStack.
@@ -227,4 +276,6 @@ The device must be unlocked and in Developer Mode.
   `minBindingSize` and `hasDynamicOffset` are not in that set, as the bundle note records.
 - The simulator uses the JIT. The device case is interpreted and is not measured here.
 - The corpus calls the hooks directly. It does not drive the engine replay or the mock device.
-- The device IPA is built and signed but not run. No phone figures exist for the v2 modes.
+- The scene figures are the TypeScript pipeline plus a JavaScript core stub, never a Rust-core
+  figure. The stub's loops are absent in `ts` and are a JavaScript surrogate in the faithful modes.
+- The device IPA is built and signed but not run. No phone figures exist for the v2 or scene modes.

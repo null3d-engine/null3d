@@ -39,9 +39,14 @@ abort "missing replay benchmark: #{replay_path}" unless File.exist?(replay_path)
 # second copy. The app looks it up by file name at run time.
 script_ref = project.main_group.new_file("../replay/replay-bench.js")
 
+scene_path = File.expand_path("../scene/scene-bench.js", root)
+abort "missing scene benchmark: #{scene_path}" unless File.exist?(scene_path)
+scene_ref = project.main_group.new_file("../scene/scene-bench.js")
+
 target = project.new_target(:application, "H2Bench", :ios, "16.0")
 target.add_file_references(source_refs)
 target.resources_build_phase.add_file_reference(script_ref)
+target.resources_build_phase.add_file_reference(scene_ref)
 target.add_system_framework("JavaScriptCore")
 
 test_group = project.main_group.new_group("H2BenchUITests", "H2BenchUITests")

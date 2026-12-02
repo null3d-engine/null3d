@@ -9,6 +9,7 @@ final class BindingCounters {
     var words = 0
     var bytes = 0
     var checksum: UInt64 = 0
+    var failures = 0
 }
 
 /// State that the two v2 callbacks share: per-hook counters and cached property-name atoms.
@@ -16,6 +17,7 @@ final class BindingCounters {
 final class NativeBindingState {
     let object = BindingCounters()
     let packed = BindingCounters()
+    var packedSchema: PackedSchema?
     private var names: [String: JSStringRef] = [:]
 
     /// Returns a cached property-name atom, creating it on first use.
@@ -832,38 +834,37 @@ private let objectCallCallback: JSObjectCallAsFunctionCallback = { context, _, _
     return JSValueMakeNumber(context, Double(reader.bytes))
 }
 
-private let packedCallCallback: JSObjectCallAsFunctionCallback = { context, _, _, argumentCount, arguments, _ in
+private let packedCallCallback: JSObjectCallAsFunctionCallback = { context, _, _, argumentCount, arguments, exception in
     guard let context else { return nil }
     guard let arguments, argumentCount >= 2, let state = bindingState(context) else {
         return JSValueMakeNumber(context, 0)
     }
-    guard let viewValue = arguments[1], let object = JSValueToObject(context, viewValue, nil) else {
-        return JSValueMakeNumber(context, 0)
+    let op = Int(JSValueToNumber(context, arguments[0], nil))
+    guard let view = arguments[1] else {
+        state.packed.failures += 1
+        raisePackedError(context, exception, "the packed call has no view")
+        return nil
     }
-    let type = JSValueGetTypedArrayType(context, viewValue, nil)
-    guard type != kJSTypedArrayTypeNone, type != kJSTypedArrayTypeArrayBuffer else {
-        return JSValueMakeNumber(context, 0)
+    do {
+        let bytes = try PackedHost.decode(op: op, view: view, context: context, state: state)
+        return JSValueMakeNumber(context, Double(bytes))
+    } catch {
+        state.packed.failures += 1
+        NSLog("H2PACKEDERROR: %@", String(describing: error))
+        raisePackedError(context, exception, "packed decode failed: \(error)")
+        return nil
     }
-    let byteLength = JSObjectGetTypedArrayByteLength(context, object, nil)
-    guard byteLength >= 8, let raw = JSObjectGetTypedArrayBytesPtr(context, object, nil) else {
-        return JSValueMakeNumber(context, 0)
-    }
-    let wordCount = byteLength / 4
-    let words = raw.assumingMemoryBound(to: UInt32.self)
-    let payload = Int(words[1])
-    let total = min(2 + payload, wordCount)
-    var checksum: UInt32 = 0
-    var index = 0
-    while index < total {
-        checksum = checksum &+ words[index]
-        index += 1
-    }
-    let bytes = total * 4
-    state.packed.calls += 1
-    state.packed.words += total
-    state.packed.bytes += bytes
-    state.packed.checksum &+= UInt64(checksum)
-    return JSValueMakeNumber(context, Double(bytes))
+}
+
+private func raisePackedError(
+    _ context: JSContextRef,
+    _ exception: UnsafeMutablePointer<JSValueRef?>?,
+    _ message: String
+) {
+    guard let exception else { return }
+    guard let text = JSStringCreateWithUTF8CString(message) else { return }
+    exception.pointee = JSValueMakeString(context, text)
+    JSStringRelease(text)
 }
 
 enum NativeBindingHooks {
