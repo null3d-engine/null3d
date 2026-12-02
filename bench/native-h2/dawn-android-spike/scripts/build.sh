@@ -5,6 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 bash "${ROOT}/scripts/fetch-deps.sh"
+bash "${ROOT}/scripts/prepare-assets.sh"
 
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 if [[ ! -f "${ROOT}/local.properties" ]]; then

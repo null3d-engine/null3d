@@ -29,7 +29,7 @@ The triangle presented and was read back on the emulator. The Galaxy S24+ (SM-S9
 
 Two runs on the same emulator produced the same readback checksum. The screenshot and the
 readback image are in
-[`dawn-android-spike/evidence/`](../dawn-android-spike/evidence/): `triangle.png` is the screen,
+[`dawn-android-spike/evidence/emulator/`](../dawn-android-spike/evidence/emulator/): `triangle.png` is the screen,
 `readback.png` is the surface texture copied back by the app, and `logcat.txt` carries the full
 setup and readback record. The triangle appears in both, with the same shape and colours at the
 same tilt.
@@ -219,3 +219,199 @@ Estimate: 3 to 5 working days. The decoder and handle table are portable logic. 
 the asset and file IO, the Android event and lifecycle path, and the two-device measurement.
 The options note's wider Android estimate of 3 to 4 weeks after iOS still applies to the full
 port, not to this milestone.
+
+## Milestone 2: the benchmark's steady frame on Dawn Vulkan
+
+Status: passes on the emulator with SwiftShader Vulkan. The Galaxy S24+ run is pending because
+the phone was not attached to adb during this work; the section below records how to run it and
+is filled when the phone appears. The APK is about 37.3 MB; a debug APK hash changes between
+builds, so the input hashes above are the stable record.
+
+### What was added
+
+- `H2HandleTable.h/.cpp` is a C++ port of the iOS table. It maps the trace's numeric ids to live
+  Dawn resources, releases them on replacement and at shutdown, and counts native and stand-in
+  handles.
+- `H2PackedDecoder.h/.cpp` is a C++ port of the iOS ABI v5 decoder. The field reader, the op
+  decoders, the resource and pipeline paths, the command record path and the readback path are
+  the iOS logic. The port replaces `NSData` and `NSString` file access with `fopen`, replaces
+  `NSError` with a string, and replaces `NSJSONSerialization` with a small JSON reader for the
+  shader file.
+- `scripts/prepare-assets.sh` generates the trace and the real engine shaders with the iOS
+  spike's `tools/capture-trace.cjs` and `tools/extract-shaders.cjs`, and copies them into the
+  app's assets. The trace is pinned by SHA-256; a changed capture fails the build.
+- The app copies the trace and shader assets to its files directory, then, after 20 triangle
+  frames, loads the trace, replays the setup prefix, measures 30 decoded frames, records 10
+  frames, and calls `globalThis.__h2AfterDecode()` from JavaScript.
+- `__h2ReadBuffer` is a JavaScriptCore C callback. It maps the recorded frame's readback buffer,
+  counts non-zero bytes, computes the FNV-1a checksum, returns an object to JavaScript and logs
+  the same values.
+- `RunDecode` logs the trace, setup, resources, decode, record, upload, readback and summary
+  records under `H2DECODE_`. The run script waits for both the triangle and the frame summary,
+  and fails on a missing proof or a crash.
+
+### The recorded frame
+
+Trace: `h2-steady-frame.trace`, 1,132,636 bytes, SHA-256
+`1349657ec866cb3a96c8ec981478439e65ef750ed1d01bade129726dea890f4f`. It is ABI v5 from the iOS
+spike. The setup prefix is 7,403 calls: the 117-call setup list and five warm-up frames (7,286
+calls). The measured frame is 1,455 calls.
+
+| Item | Per frame |
+| --- | ---: |
+| Calls | 1,455 |
+| Fields | 9,623 |
+| Packed payload bytes | 54,636 |
+| Record bytes, including handle and aux words | 247,972 |
+| Upload data bytes | 171,940 |
+| Upload writes | 15 |
+| Draws | 614 (1 `draw`, 605 `drawIndexed`, 8 `drawIndexedIndirect`) |
+| Render passes | 5 |
+| Compute passes | 2 |
+| Dispatches | 4 |
+| Render `setPipeline` / `setBindGroup` | 7 / 162 |
+| Compute `setPipeline` / `setBindGroup` | 2 / 2 |
+| `setVertexBuffer` / `setIndexBuffer` | 604 / 6 |
+| Validation errors | 0 |
+
+The op mix is the trace's: `4=6 12=1 20=1 21=13 22=2 30=5 31=2 32=10 33=1 36=1 37=1 40=7
+41=162 42=604 43=6 44=2 45=2 46=1 47=605 48=8 50=5 60=2 61=2 62=4 63=2`. Op 30 is
+`beginRenderPass` (5), op 31 is `beginComputePass` (2), op 62 is `dispatchWorkgroups` (4), and
+op 63 is `endComputePass` (2).
+
+The v5 trace header carries zero in its field-total word. The decoder counts 9,623 fields from
+the frame. The earlier 9,647 figure belongs to the v2 trace, before the object run's pass fields
+replaced the packed pass fields (the iOS note's last slice records the same 9,623).
+
+The setup prefix decodes 54,581 fields and 307,528 payload bytes, and carries 72 upload writes
+of 466,484 bytes. No upload is skipped. It creates 59 bind group layouts, nine pipeline layouts,
+one compute pipeline, seven real render pipelines and 33 bind groups; the render pipelines have
+no stand-ins and no failures. The handle table holds 200 handles at the end of setup: 160
+native and 40 stand-ins. Three real shader modules are loaded from the engine's WGSL; the
+handle table's single shader module is the trace's stub module.
+
+### Readback
+
+The recorded frame copies its lit resolve target to a 3,686,400-byte buffer (1,280 x 720,
+`rgba8unorm`, 256-byte rows). The native readback and the JavaScriptCore readback report the
+same values:
+
+| Item | Value |
+| --- | ---: |
+| Bytes | 3,686,400 |
+| Non-zero bytes | 921,600 |
+| Checksum | `45748149181973379` |
+| Native map and count | 3.59-3.83 ms |
+| JavaScript callback | 3.48-3.72 ms |
+
+The checksum is the same as the iOS simulator's lit resolve readback in the iOS note's costs
+table. Android SwiftShader and the iOS Metal simulator therefore produced the same pixels for
+this target, which is a strong check that the decoded descriptors, shaders and draws agree
+across the two backends. The iOS spike's own latest evidence still reads the final target and
+reports `ok=0` with the zero checksum `11929556525502169987`; the Android copy's readback target
+order is the only difference.
+
+The readback uses the lit resolve, not the final texture. The final draw still writes zero
+because the synthetic lit target's alpha is zero and the final shader uses scene alpha as
+coverage. The decoder's readback target order is changed on Android to prefer the lit resolve,
+which carries the recorded geometry. This matches the iOS note's lit resolve figure and is a
+deliberate spike choice, not a claim that the final screen is correct.
+
+### Costs on the emulator
+
+Three runs on `emulator-5554`, Android 16 (API 36), arm64-v8a, SwiftShader Vulkan 1.2.0. Each
+run's figure is a median over 10 recorded frames; the table gives the range of the runs.
+
+| Figure | Value |
+| --- | ---: |
+| Setup decode, 7,403 calls | 2.0-2.4 ms |
+| Setup create, native resources | 105-121 ms |
+| Setup total | 107-124 ms |
+| Decode, 30 frames, median | 0.081-0.086 ms (56-59 ns/call) |
+| Decode, p95 | 0.23-0.26 ms |
+| Record CPU, median (decode, record and submit) | 1.54-1.66 ms |
+| Record only (record CPU minus decode) | 1.46-1.58 ms |
+| Queue submit | 0.28-0.29 ms |
+| Queue wait | 22.1-23.6 ms |
+| Readback, map and count | 3.59-3.83 ms |
+
+The queue wait is the software Vulkan GPU's time for the frame. It is not a phone figure and it
+does not compare with the iOS simulator's Metal time. The Android budget is 8 ms per frame, so
+the CPU record path is inside it and the GPU wait on SwiftShader is far outside it; only the
+phone run can judge the GPU side.
+
+### What is still synthetic
+
+- The lit passes render to a synthetic four-sample colour target because the packed pass
+  descriptors do not match the real pipeline attachment state. The lit resolve is a real
+  texture and its content comes from the recorded draws, the real pipelines, bind groups,
+  vertex and index buffers, and the trace's uploads.
+- The final target and its bind group are real, but the final draw writes zero because the lit
+  target's alpha is zero. The readback therefore uses the lit resolve, not the final screen.
+- The eight indirect draws read the trace's 36-filled argument block. Their GPU draw counts are
+  defined by that block, not by the replay's original indirect buffer.
+- The settings buffer holds the trace's upload bytes; its fields other than the render size are
+  the recorded zeros.
+- The trace's layout ids come from the replay mock, which returns one shared object for every
+  bind group layout and pipeline layout. The record path generates two stage layouts for prefix
+  bind groups that do not match a real layout; all six frame bind groups match a real layout.
+- The emulator's Vulkan driver is SwiftShader on the host CPU. The JavaScriptCore build uses its
+  default JIT on Android, unlike the iOS device path.
+
+### Errors and workarounds
+
+1. **The decoder aborted in its destructor.** Scudo reported `invalid chunk state when
+   deallocating` immediately after the summary, in `~H2PackedDecoder`. The synthetic buffers
+   were stored under three aliases: the synthetic-buffer map, the per-id override map and the
+   fallback list. The destructor released every alias, so each buffer was released more than
+   once. The fix makes the synthetic-buffer map the only owner: the destructor no longer
+   releases the override map or the fallback list, and the fallback path does not record an
+   alias. iOS did not detect this because its allocator does not check the chunk state; Dawn's
+   refcount still dropped too far. The run script now fails on `Fatal signal` or `Scudo ERROR`
+   as well as on a missing proof.
+2. **The emulator screen slept before the run.** `am start` launched the activity behind the
+   launcher, so the screenshot showed the launcher even though the frame readback passed. The
+   run script now sends `KEYCODE_WAKEUP` and dismisses the keyguard before the launch.
+3. **The final texture readback was zero.** The decoder's order preferred the final target; the
+   final draw writes zero because the synthetic lit target's alpha is zero. The Android copy
+   prefers the lit resolve target, which reads the recorded geometry. The checksum matches the
+   iOS lit resolve figure.
+4. **The trace header has no field total.** ABI v5 stores zero in the field word; the decoder
+   counts 9,623 fields itself. The 9,647 figure is the v2 count.
+5. **The shader file is JSON.** Android has no `NSJSONSerialization`, so the port has a small
+   reader for the object and string shapes the shader file uses. A malformed file fails setup
+   with a message.
+6. **The assets are generated.** The trace and shaders are not in git. `scripts/build.sh` runs
+   `scripts/prepare-assets.sh`, which captures the trace and extracts the WGSL. A clean checkout
+   needs the replay bundle (tracked) and the generated engine WGSL (`bun run shaders`).
+7. **The run needs time.** SwiftShader compiles the seven render pipelines in about 0.1 s, but
+   the first frame's GPU wait is large. The run script waits up to 180 s for the frame summary
+   instead of the earlier 30 s.
+
+### Phone run
+
+The Galaxy S24+ (SM-S926B, serial `R3CX50GPLMR`) was not attached during this work. When it is
+attached, run:
+
+```sh
+cd bench/native-h2/dawn-android-spike
+SERIAL=R3CX50GPLMR bash scripts/run-device.sh
+```
+
+The script installs the same APK, waits for both proofs, saves the screenshot, the app log and
+the readback, and prints the `PASS` line. Leave the phone unlocked and the screen on; the script
+sends `KEYCODE_WAKEUP` and dismisses the keyguard but cannot enter a PIN. The phone figures,
+adapter name and readback checksum belong in the table above and in the note's result summary
+when the run is done.
+
+### Next
+
+1. Run the same APK on the S24+ and record the adapter, record, submit, queue wait and readback
+   figures separately from the emulator's.
+2. Replace the lit-resolve readback with a correct final target once the lit target's alpha or
+   the final shader's coverage path is fixed, so the readback is the frame the engine would
+   present.
+3. Carry the real pass attachment state from the object run in the packed trace, so no synthetic
+   colour target is needed.
+4. Then connect this decoder to the real binding path: JavaScriptCore objects that carry the
+   trace's handle ids, validation, and the asynchronous map and pipeline callbacks.

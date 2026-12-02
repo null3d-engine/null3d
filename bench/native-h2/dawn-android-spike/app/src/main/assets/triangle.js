@@ -11,3 +11,8 @@
 		return result;
 	};
 })();
+
+// Reads the recorded steady frame's target through the native map bridge.
+globalThis.__h2AfterDecode = function () {
+	return __h2ReadBuffer();
+};

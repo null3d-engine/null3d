@@ -12,6 +12,7 @@ import android.widget.FrameLayout;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -25,7 +26,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private static native void nativeStart(Surface surface, int width, int height,
-                                           String script, String evidenceDirectory);
+                                           String script, String tracePath, String shadersPath,
+                                           String evidenceDirectory);
 
     private static native void nativeStop();
 
@@ -68,10 +70,13 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
         }
         try {
             String script = readAsset("triangle.js");
-            nativeStart(holder.getSurface(), width, height, script, evidence.getAbsolutePath());
+            String tracePath = copyAsset("h2-steady-frame.trace");
+            String shadersPath = copyAsset("h2-shaders.json");
+            nativeStart(holder.getSurface(), width, height, script, tracePath, shadersPath,
+                    evidence.getAbsolutePath());
             started = true;
         } catch (IOException error) {
-            Log.e(TAG, "H2DAWN_ERROR: could not read triangle.js: " + error.getMessage());
+            Log.e(TAG, "H2DAWN_ERROR: could not read the app assets: " + error.getMessage());
         }
     }
 
@@ -103,5 +108,18 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             }
             return output.toString(StandardCharsets.UTF_8.name());
         }
+    }
+
+    private String copyAsset(String name) throws IOException {
+        File target = new File(getFilesDir(), name);
+        try (InputStream input = getAssets().open(name);
+             FileOutputStream output = new FileOutputStream(target)) {
+            byte[] buffer = new byte[65536];
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                output.write(buffer, 0, read);
+            }
+        }
+        return target.getAbsolutePath();
     }
 }

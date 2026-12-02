@@ -5,3 +5,6 @@ app/.cxx/
 app/build/
 app/src/main/jniLibs/
 app/src/main/cpp/include/
+app/src/main/assets/h2-steady-frame.trace
+app/src/main/assets/h2-steady-frame.trace.json
+app/src/main/assets/h2-shaders.json

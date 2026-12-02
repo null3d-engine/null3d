@@ -6,14 +6,21 @@
 #include <webgpu/webgpu.h>
 #include <JavaScriptCore/JavaScript.h>
 
+#include "H2HandleTable.h"
+#include "H2PackedDecoder.h"
+
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <mutex>
+#include <numeric>
 #include <string>
 #include <thread>
+#include <vector>
 #include <unistd.h>
 
 namespace {
@@ -95,6 +102,11 @@ struct RendererState {
   bool readbackDone = false;
   bool readbackOk = false;
 
+  H2HandleTable handles;
+  WGPUBuffer decodeReadbackBuffer = nullptr;
+  uint64_t decodeReadbackBytes = 0;
+  bool decodeDone = false;
+
   JSGlobalContextRef js = nullptr;
 
   std::atomic<bool> adapterDone{false};
@@ -122,6 +134,13 @@ WGPUStringView View(const char *text) {
   return WGPUStringView{text, strlen(text)};
 }
 
+uint64_t NowNanoseconds() {
+  timespec now{};
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return static_cast<uint64_t>(now.tv_sec) * 1000000000ull +
+         static_cast<uint64_t>(now.tv_nsec);
+}
+
 void LogLine(RendererState *state, const char *format, ...) {
   char buffer[4096];
   va_list arguments;
@@ -139,6 +158,10 @@ void LogLine(RendererState *state, const char *format, ...) {
     fprintf(state->evidenceFile, "%s\n", buffer);
     fflush(state->evidenceFile);
   }
+}
+
+void DecodeLogLine(const char *line) {
+  LogLine(gState, "%s", line);
 }
 
 void UncapturedErrorCallback(WGPUDevice const *device,
@@ -448,6 +471,108 @@ JSValueRef DrawCallback(JSContextRef context,
     return JSValueMakeUndefined(context);
   }
   return JSValueMakeNumber(context, DrawFrame(angle, frameIndex));
+}
+
+
+JSValueRef PropertyValue(JSContextRef context, JSObjectRef object, const char *name) {
+  JSStringRef key = JSStringCreateWithUTF8CString(name);
+  JSValueRef value = JSObjectGetProperty(context, object, key, nullptr);
+  JSStringRelease(key);
+  return value;
+}
+
+std::string ValueText(JSContextRef context, JSValueRef value) {
+  if (value == nullptr) {
+    return std::string();
+  }
+  JSStringRef text = JSValueToStringCopy(context, value, nullptr);
+  if (text == nullptr) {
+    return std::string();
+  }
+  const size_t maxSize = JSStringGetMaximumUTF8CStringSize(text);
+  std::string result(maxSize, '\0');
+  const size_t written = JSStringGetUTF8CString(text, result.data(), maxSize);
+  JSStringRelease(text);
+  if (written > 0) {
+    result.resize(written - 1);
+  } else {
+    result.clear();
+  }
+  return result;
+}
+
+JSValueRef ReadBufferCallback(JSContextRef context,
+                              JSObjectRef function,
+                              JSObjectRef thisObject,
+                              size_t argumentCount,
+                              const JSValueRef arguments[],
+                              JSValueRef *exception) {
+  RendererState *state = gState;
+  if (state == nullptr || state->decodeReadbackBuffer == nullptr ||
+      state->decodeReadbackBytes == 0) {
+    LogLine(state, "H2DECODE_JS_READBACK: no recorded frame buffer");
+    return JSValueMakeBoolean(context, false);
+  }
+
+  const uint64_t start = NowNanoseconds();
+  WGPUBufferMapCallbackInfo callback = {};
+  callback.mode = WGPUCallbackMode_AllowSpontaneous;
+  callback.callback = MapCallback;
+  callback.userdata1 = state;
+  state->mapDone.store(false);
+  wgpuBufferMapAsync(state->decodeReadbackBuffer, WGPUMapMode_Read, 0,
+                     static_cast<size_t>(state->decodeReadbackBytes), callback);
+  if (!PumpUntil(state, state->mapDone, 10000)) {
+    LogLine(state, "H2DECODE_JS_READBACK: failed reason=timeout");
+    return JSValueMakeBoolean(context, false);
+  }
+  if (state->mapStatus.load() != WGPUMapAsyncStatus_Success) {
+    LogLine(state, "H2DECODE_JS_READBACK: failed status=%u",
+            static_cast<unsigned>(state->mapStatus.load()));
+    return JSValueMakeBoolean(context, false);
+  }
+  const uint8_t *data = static_cast<const uint8_t *>(
+      wgpuBufferGetConstMappedRange(state->decodeReadbackBuffer, 0,
+                                    static_cast<size_t>(state->decodeReadbackBytes)));
+  if (data == nullptr) {
+    LogLine(state, "H2DECODE_JS_READBACK: failed reason=no-mapped-range");
+    wgpuBufferUnmap(state->decodeReadbackBuffer);
+    return JSValueMakeBoolean(context, false);
+  }
+  uint64_t nonZero = 0;
+  uint64_t checksum = 1469598103934665603ull;
+  for (uint64_t index = 0; index < state->decodeReadbackBytes; index++) {
+    checksum ^= data[index];
+    checksum *= 1099511628211ull;
+    if (data[index] != 0) {
+      nonZero++;
+    }
+  }
+  wgpuBufferUnmap(state->decodeReadbackBuffer);
+  const bool ok = nonZero > 0;
+  const double milliseconds = static_cast<double>(NowNanoseconds() - start) / 1.0e6;
+  LogLine(state, "H2DECODE_JS_READBACK: bytes=%llu nonZero=%llu checksum=%llu ok=%d ms=%.3f",
+          static_cast<unsigned long long>(state->decodeReadbackBytes),
+          static_cast<unsigned long long>(nonZero),
+          static_cast<unsigned long long>(checksum), ok ? 1 : 0, milliseconds);
+
+  JSObjectRef result = JSObjectMake(context, nullptr, nullptr);
+  auto setProperty = [&](const char *name, JSValueRef value) {
+    JSStringRef key = JSStringCreateWithUTF8CString(name);
+    JSObjectSetProperty(context, result, key, value, kJSPropertyAttributeNone, nullptr);
+    JSStringRelease(key);
+  };
+  setProperty("ok", JSValueMakeBoolean(context, ok));
+  setProperty("bytes", JSValueMakeNumber(context, static_cast<double>(state->decodeReadbackBytes)));
+  setProperty("nonZero", JSValueMakeNumber(context, static_cast<double>(nonZero)));
+  char checksumText[32];
+  snprintf(checksumText, sizeof(checksumText), "%llu",
+           static_cast<unsigned long long>(checksum));
+  JSStringRef checksumString = JSStringCreateWithUTF8CString(checksumText);
+  setProperty("checksum", JSValueMakeString(context, checksumString));
+  JSStringRelease(checksumString);
+  setProperty("milliseconds", JSValueMakeNumber(context, milliseconds));
+  return result;
 }
 
 JSValueRef HostLog(JSContextRef context,
@@ -851,7 +976,238 @@ std::string ExceptionText(JSContextRef context, JSValueRef exception) {
   return result;
 }
 
-void RunRenderer(RendererState *state, std::string script) {
+
+double MedianOf(std::vector<double> values) {
+  if (values.empty()) return 0;
+  std::sort(values.begin(), values.end());
+  const size_t middle = values.size() / 2;
+  return values.size() % 2 == 1 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
+}
+
+double PercentileOf(std::vector<double> values, double percent) {
+  if (values.empty()) return 0;
+  std::sort(values.begin(), values.end());
+  const double rank = std::ceil(percent / 100.0 * static_cast<double>(values.size())) - 1;
+  const size_t index = static_cast<size_t>(
+      std::min<double>(static_cast<double>(values.size() - 1), std::max(0.0, rank)));
+  return values[index];
+}
+
+void RunDecode(RendererState *state, const std::string &tracePath,
+               const std::string &shadersPath) {
+  if (state->device == nullptr) {
+    LogLine(state, "H2DECODE_ERROR: no device");
+    return;
+  }
+  const int validationBefore = state->validationErrors.load();
+  LogLine(state, "H2DECODE_START: trace=%s shaders=%s", tracePath.c_str(),
+          shadersPath.c_str());
+
+  {
+    H2PackedDecoder decoder(state->instance, state->device, state->queue, &state->handles,
+                            DecodeLogLine);
+    std::string error;
+    if (!decoder.LoadTrace(tracePath, &error)) {
+      LogLine(state, "H2DECODE_ERROR: trace: %s", error.c_str());
+      state->handles.ReleaseAll();
+      return;
+    }
+    if (!decoder.LoadShaders(shadersPath, &error)) {
+      LogLine(state, "H2DECODE_ERROR: shaders: %s", error.c_str());
+      state->handles.ReleaseAll();
+      return;
+    }
+    LogLine(state,
+            "H2DECODE_TRACE: setupCalls=%u frameCalls=%u expectedFields=%u expectedBytes=%u "
+            "expectedDataBytes=%u",
+            decoder.SetupCalls(), decoder.FrameCalls(), decoder.ExpectedFrameFields(),
+            decoder.ExpectedFrameBytes(), decoder.ExpectedFrameDataBytes());
+
+    const bool setupOk = decoder.RunSetup(&error);
+    const H2DecodeStats &setup = decoder.SetupStats();
+    LogLine(state,
+            "H2DECODE_SETUP: ok=%d calls=%llu fields=%llu bytes=%llu dataBytes=%llu "
+            "uploadCalls=%llu uploadedBytes=%llu skippedOversize=%llu "
+            "skippedMultisample=%llu decodeMs=%.3f createMs=%.3f totalMs=%.3f",
+            setupOk ? 1 : 0, static_cast<unsigned long long>(setup.calls),
+            static_cast<unsigned long long>(setup.fields),
+            static_cast<unsigned long long>(setup.bytes),
+            static_cast<unsigned long long>(setup.dataBytes),
+            static_cast<unsigned long long>(setup.uploadCalls),
+            static_cast<unsigned long long>(setup.uploadedBytes),
+            static_cast<unsigned long long>(setup.skippedOversizeUploads),
+            static_cast<unsigned long long>(setup.skippedMultisampleCopies),
+            decoder.SetupDecodeMilliseconds(), decoder.SetupCreateMilliseconds(),
+            decoder.SetupTotalMilliseconds());
+    LogLine(state,
+            "H2DECODE_SETUP_ERRORS: word0=%llu payload=%llu unknown=%llu overflow=%llu "
+            "handle=%llu createFailures=%llu bindGroupFailures=%llu samplerCompareSkips=%llu",
+            static_cast<unsigned long long>(setup.word0Errors),
+            static_cast<unsigned long long>(setup.payloadErrors),
+            static_cast<unsigned long long>(setup.unknownOps),
+            static_cast<unsigned long long>(setup.overflowErrors),
+            static_cast<unsigned long long>(setup.handleErrors),
+            static_cast<unsigned long long>(setup.createFailures),
+            static_cast<unsigned long long>(setup.bindGroupFailures),
+            static_cast<unsigned long long>(setup.samplerCompareSkips));
+    LogLine(state,
+            "H2DECODE_RESOURCES: handles=%zu native=%zu standIn=%zu buffers=%zu textures=%zu "
+            "samplers=%zu layouts=%zu pipelineLayouts=%zu shaderModules=%zu "
+            "renderPipelines=%zu computePipelines=%zu bindGroups=%zu",
+            state->handles.Count(), state->handles.NativeCount(),
+            state->handles.StandInCount(),
+            state->handles.CountOfKind(H2HandleKind::Buffer),
+            state->handles.CountOfKind(H2HandleKind::Texture),
+            state->handles.CountOfKind(H2HandleKind::Sampler),
+            state->handles.CountOfKind(H2HandleKind::BindGroupLayout),
+            state->handles.CountOfKind(H2HandleKind::PipelineLayout),
+            state->handles.CountOfKind(H2HandleKind::ShaderModule),
+            state->handles.CountOfKind(H2HandleKind::RenderPipeline),
+            state->handles.CountOfKind(H2HandleKind::ComputePipeline),
+            state->handles.CountOfKind(H2HandleKind::BindGroup));
+    LogLine(state,
+            "H2DECODE_CREATE: layouts=%llu pipelineLayouts=%llu computePipelines=%llu "
+            "renderPipelines=%llu renderStandIns=%llu renderFailures=%llu shaderModules=%llu "
+            "bindGroups=%llu bindGroupFailures=%llu generatedLayouts=%llu",
+            static_cast<unsigned long long>(setup.nativeBindGroupLayouts),
+            static_cast<unsigned long long>(setup.nativePipelineLayouts),
+            static_cast<unsigned long long>(setup.nativeComputePipelines),
+            static_cast<unsigned long long>(setup.nativeRenderPipelines),
+            static_cast<unsigned long long>(setup.renderPipelineStandIns),
+            static_cast<unsigned long long>(setup.renderPipelineFailures),
+            static_cast<unsigned long long>(setup.shaderModulesLoaded),
+            static_cast<unsigned long long>(setup.nativeBindGroups),
+            static_cast<unsigned long long>(setup.bindGroupFailures),
+            static_cast<unsigned long long>(setup.generatedLayouts));
+
+    std::vector<double> cold;
+    std::vector<double> warm;
+    H2DecodeStats stats;
+    decoder.RunFrames(10, 30, 1, &cold, &warm, &stats);
+    const uint64_t warmFrames = warm.size();
+    const uint64_t callsPerFrame = warmFrames == 0 ? 0 : stats.calls / warmFrames;
+    const uint64_t fieldsPerFrame = warmFrames == 0 ? 0 : stats.fields / warmFrames;
+    const uint64_t bytesPerFrame = warmFrames == 0 ? 0 : stats.bytes / warmFrames;
+    const uint64_t recordBytesPerFrame = warmFrames == 0 ? 0 : stats.recordBytes / warmFrames;
+    const uint64_t dataBytesPerFrame = warmFrames == 0 ? 0 : stats.dataBytes / warmFrames;
+    const double warmMedian = MedianOf(warm);
+    const double warmP95 = PercentileOf(warm, 95);
+    const double warmMean =
+        warm.empty() ? 0 : std::accumulate(warm.begin(), warm.end(), 0.0) / warm.size();
+    LogLine(state,
+            "H2DECODE_WARM: frames=%zu coldMs=%.3f medianMs=%.3f p95Ms=%.3f meanMs=%.3f "
+            "callsPerFrame=%llu fieldsPerFrame=%llu bytesPerFrame=%llu recordBytesPerFrame=%llu "
+            "dataBytesPerFrame=%llu",
+            warm.size(), cold.empty() ? 0 : cold[0], warmMedian, warmP95, warmMean,
+            static_cast<unsigned long long>(callsPerFrame),
+            static_cast<unsigned long long>(fieldsPerFrame),
+            static_cast<unsigned long long>(bytesPerFrame),
+            static_cast<unsigned long long>(recordBytesPerFrame),
+            static_cast<unsigned long long>(dataBytesPerFrame));
+
+    std::string opMix;
+    for (int op = 0; op < 64; op++) {
+      const uint64_t count = warmFrames == 0 ? 0 : stats.opCounts[op] / warmFrames;
+      if (count == 0) continue;
+      if (!opMix.empty()) opMix += ' ';
+      opMix += std::to_string(op);
+      opMix += '=';
+      opMix += std::to_string(count);
+    }
+    LogLine(state, "H2DECODE_OPS: %s", opMix.c_str());
+
+    H2RecordStats record;
+    decoder.RunRecordedFrames(2, 10, &record);
+    const double recordFrames = static_cast<double>(record.frames);
+    const double drawsPerFrame = recordFrames == 0 ? 0 : record.draws / recordFrames;
+    const double dispatchesPerFrame = recordFrames == 0 ? 0 : record.dispatches / recordFrames;
+    const double recordOnlyMs = std::max(0.0, record.cpuMedianMs - warmMedian);
+    LogLine(state,
+            "H2DECODE_RECORD: frames=%.0f drawsPerFrame=%.0f dispatchesPerFrame=%.0f "
+            "cpuMedianMs=%.3f cpuP95Ms=%.3f cpuMeanMs=%.3f recordOnlyMs=%.3f submitMs=%.3f "
+            "gpuWaitMs=%.3f readbackMs=%.3f recordErrors=%llu",
+            recordFrames, drawsPerFrame, dispatchesPerFrame, record.cpuMedianMs,
+            record.cpuP95Ms, record.cpuMeanMs, recordOnlyMs, record.submitMedianMs,
+            record.gpuWaitMedianMs, record.readbackMilliseconds,
+            static_cast<unsigned long long>(record.recordErrors));
+    LogLine(state,
+            "H2DECODE_UPLOADS: calls=%llu bytes=%llu skipped=%llu skippedOversize=%llu "
+            "skippedMultisample=%llu",
+            static_cast<unsigned long long>(record.uploadCalls),
+            static_cast<unsigned long long>(record.uploadedBytes),
+            static_cast<unsigned long long>(record.skippedUploads),
+            static_cast<unsigned long long>(record.skippedOversizeUploads),
+            static_cast<unsigned long long>(record.skippedMultisampleCopies));
+    LogLine(state,
+            "H2DECODE_READBACK_NATIVE: bytes=%llu nonZero=%llu checksum=%llu ok=%d ms=%.3f",
+            static_cast<unsigned long long>(record.readbackBytes),
+            static_cast<unsigned long long>(record.readbackNonZero),
+            static_cast<unsigned long long>(record.readbackChecksum),
+            record.readbackOk ? 1 : 0, record.readbackMilliseconds);
+
+    state->decodeReadbackBuffer = decoder.ReadbackBuffer();
+    state->decodeReadbackBytes = decoder.ReadbackBytes();
+    const uint64_t jsStart = NowNanoseconds();
+    JSValueRef exception = nullptr;
+    JSStringRef source = JSStringCreateWithUTF8CString("globalThis.__h2AfterDecode()");
+    JSValueRef result = JSEvaluateScript(state->js, source, nullptr, nullptr, 0, &exception);
+    JSStringRelease(source);
+    const double jsMilliseconds = static_cast<double>(NowNanoseconds() - jsStart) / 1.0e6;
+    bool jsOk = false;
+    double jsBytes = 0;
+    double jsNonZero = 0;
+    std::string jsChecksum;
+    if (exception != nullptr) {
+      LogLine(state, "H2DECODE_JS_ERROR: %s", ExceptionText(state->js, exception).c_str());
+    } else if (result != nullptr && JSValueIsObject(state->js, result)) {
+      JSObjectRef object = JSValueToObject(state->js, result, nullptr);
+      jsOk = JSValueToBoolean(state->js, PropertyValue(state->js, object, "ok"));
+      jsBytes = JSValueToNumber(state->js, PropertyValue(state->js, object, "bytes"), nullptr);
+      jsNonZero = JSValueToNumber(state->js, PropertyValue(state->js, object, "nonZero"), nullptr);
+      jsChecksum = ValueText(state->js, PropertyValue(state->js, object, "checksum"));
+    }
+    const bool jsMatch = jsBytes == static_cast<double>(record.readbackBytes) &&
+                         jsNonZero == static_cast<double>(record.readbackNonZero) &&
+                         jsChecksum == std::to_string(record.readbackChecksum);
+    LogLine(state,
+            "H2DECODE_JS: ok=%d bytes=%.0f nonZero=%.0f checksum=%s ms=%.3f match=%d",
+            jsOk ? 1 : 0, jsBytes, jsNonZero, jsChecksum.c_str(), jsMilliseconds,
+            jsMatch ? 1 : 0);
+    state->decodeReadbackBuffer = nullptr;
+    state->decodeReadbackBytes = 0;
+
+    const bool setupErrorsOk = setup.word0Errors == 0 && setup.payloadErrors == 0 &&
+                               setup.unknownOps == 0 && setup.overflowErrors == 0 &&
+                               setup.handleErrors == 0 && setup.createFailures == 0 &&
+                               setup.bindGroupFailures == 0;
+    const bool recordOk = record.recordErrors == 0 && record.readbackOk;
+    const bool countsOk = callsPerFrame == decoder.FrameCalls() && drawsPerFrame == 614 &&
+                          dispatchesPerFrame == 4;
+    const bool uploadsOk = record.uploadCalls == 15 * record.frames &&
+                           record.uploadedBytes == 171940 * record.frames &&
+                           record.skippedUploads == 0;
+    const bool bytesOk = bytesPerFrame == decoder.ExpectedFrameBytes() &&
+                         dataBytesPerFrame == decoder.ExpectedFrameDataBytes();
+    const int validationAfter = state->validationErrors.load();
+    const bool validationOk = validationAfter == validationBefore;
+    const bool ok = setupOk && setupErrorsOk && recordOk && countsOk && uploadsOk &&
+                    bytesOk && jsOk && jsMatch && validationOk;
+    LogLine(state,
+            "H2DECODE_SUMMARY: ok=%d callsPerFrame=%llu fieldsPerFrame=%llu drawsPerFrame=%.0f "
+            "dispatchesPerFrame=%.0f setupOk=%d setupErrorsOk=%d recordOk=%d countsOk=%d "
+            "uploadsOk=%d bytesOk=%d jsOk=%d jsMatch=%d validationErrors=%d",
+            ok ? 1 : 0, static_cast<unsigned long long>(callsPerFrame),
+            static_cast<unsigned long long>(fieldsPerFrame), drawsPerFrame, dispatchesPerFrame,
+            setupOk ? 1 : 0, setupErrorsOk ? 1 : 0, recordOk ? 1 : 0, countsOk ? 1 : 0,
+            uploadsOk ? 1 : 0, bytesOk ? 1 : 0, jsOk ? 1 : 0, jsMatch ? 1 : 0,
+            validationAfter - validationBefore);
+  }
+
+  state->handles.ReleaseAll();
+}
+
+void RunRenderer(RendererState *state, std::string script, std::string tracePath,
+                 std::string shadersPath) {
   if (!SetupEngine(state)) {
     LogLine(state, "H2DAWN_ERROR: setup failed");
     state->running.store(false);
@@ -869,6 +1225,7 @@ void RunRenderer(RendererState *state, std::string script) {
 
   JSObjectRef global = JSContextGetGlobalObject(state->js);
   DefineFunction(state->js, global, "__h2Draw", DrawCallback);
+  DefineFunction(state->js, global, "__h2ReadBuffer", ReadBufferCallback);
   DefineFunction(state->js, global, "print", HostLog);
   JSObjectRef console = JSObjectMake(state->js, nullptr, nullptr);
   DefineFunction(state->js, console, "log", HostLog);
@@ -905,6 +1262,10 @@ void RunRenderer(RendererState *state, std::string script) {
       }
     }
     state->jsCalls++;
+    if (!state->decodeDone && state->jsCalls >= 20) {
+      state->decodeDone = true;
+      RunDecode(state, tracePath, shadersPath);
+    }
     usleep(16000);
   }
   JSStringRelease(frameSource);
@@ -938,7 +1299,9 @@ void StopRenderer() {
 extern "C" JNIEXPORT void JNICALL
 Java_dev_null3d_h2dawnspike_MainActivity_nativeStart(JNIEnv *environment, jclass,
                                                      jobject surface, jint width, jint height,
-                                                     jstring script, jstring evidenceDirectory) {
+                                                     jstring script, jstring tracePath,
+                                                     jstring shadersPath,
+                                                     jstring evidenceDirectory) {
   StopRenderer();
 
   ANativeWindow *window = ANativeWindow_fromSurface(environment, surface);
@@ -947,23 +1310,29 @@ Java_dev_null3d_h2dawnspike_MainActivity_nativeStart(JNIEnv *environment, jclass
     return;
   }
 
-  const char *scriptChars = environment->GetStringUTFChars(script, nullptr);
-  const char *directoryChars = environment->GetStringUTFChars(evidenceDirectory, nullptr);
-  if (scriptChars == nullptr || directoryChars == nullptr) {
-    if (scriptChars != nullptr) {
-      environment->ReleaseStringUTFChars(script, scriptChars);
+  auto readString = [environment](jstring value, std::string *out) -> bool {
+    if (value == nullptr) {
+      return false;
     }
-    if (directoryChars != nullptr) {
-      environment->ReleaseStringUTFChars(evidenceDirectory, directoryChars);
+    const char *chars = environment->GetStringUTFChars(value, nullptr);
+    if (chars == nullptr) {
+      return false;
     }
+    *out = chars;
+    environment->ReleaseStringUTFChars(value, chars);
+    return true;
+  };
+
+  std::string scriptText;
+  std::string trace;
+  std::string shaders;
+  std::string directory;
+  if (!readString(script, &scriptText) || !readString(tracePath, &trace) ||
+      !readString(shadersPath, &shaders) || !readString(evidenceDirectory, &directory)) {
     ANativeWindow_release(window);
     __android_log_print(ANDROID_LOG_ERROR, kTag, "H2DAWN_ERROR: could not read the arguments");
     return;
   }
-  const std::string scriptText(scriptChars);
-  const std::string directory(directoryChars);
-  environment->ReleaseStringUTFChars(script, scriptChars);
-  environment->ReleaseStringUTFChars(evidenceDirectory, directoryChars);
 
   auto *state = new RendererState();
   state->window = window;
@@ -975,7 +1344,7 @@ Java_dev_null3d_h2dawnspike_MainActivity_nativeStart(JNIEnv *environment, jclass
   state->evidenceFile = fopen(path.c_str(), "w");
   gState = state;
   state->running.store(true);
-  state->thread = std::thread(RunRenderer, state, scriptText);
+  state->thread = std::thread(RunRenderer, state, scriptText, trace, shaders);
 }
 
 extern "C" JNIEXPORT void JNICALL

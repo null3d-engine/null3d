@@ -30,12 +30,14 @@ mkdir -p "$EVIDENCE"
 echo "device: $TARGET"
 "${ADB[@]}" install -r "$APK" >/dev/null
 "${ADB[@]}" logcat -c
+"${ADB[@]}" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+"${ADB[@]}" shell wm dismiss-keyguard >/dev/null 2>&1 || true
 "${ADB[@]}" shell am start -W -n "${PACKAGE}/.MainActivity" >/dev/null
 
-for _ in $(seq 1 60); do
+for _ in $(seq 1 360); do
   sleep 0.5
   LOG="$("${ADB[@]}" logcat -d -s H2DAWN:I 2>/dev/null || true)"
-  if grep -q "H2DAWN_READBACK:" <<<"$LOG"; then
+  if grep -q "H2DAWN_READBACK:" <<<"$LOG" && grep -q "H2DECODE_SUMMARY:" <<<"$LOG"; then
     break
   fi
   if grep -q "H2DAWN_ERROR: setup failed" <<<"$LOG"; then
@@ -53,15 +55,23 @@ REMOTE="/sdcard/Android/data/${PACKAGE}/files"
 "${ADB[@]}" shell input keyevent 4 >/dev/null 2>&1 || true
 sleep 1
 "${ADB[@]}" pull "${REMOTE}/h2-dawn-android.txt" "$EVIDENCE/app-log.txt" >/dev/null 2>&1 || true
-"${ADB[@]}" logcat -d -s H2DAWN:I > "$EVIDENCE/logcat.txt" || true
+"${ADB[@]}" logcat -d -s H2DAWN:I libc:F DEBUG:F AndroidRuntime:E scudo:E > "$EVIDENCE/logcat.txt" || true
+"${ADB[@]}" shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
 
 echo
-grep -E "H2DAWN_(ADAPTER|SURFACE|SETUP|READBACK|SUMMARY|ERROR|FRAME_ERROR)" \
+grep -E "H2DAWN_(ADAPTER|SURFACE|SETUP|READBACK|SUMMARY|ERROR|FRAME_ERROR)|H2DECODE_(TRACE|SETUP|RESOURCES|CREATE|WARM|OPS|RECORD|UPLOADS|READBACK|JS|SUMMARY|ERROR)" \
   "$EVIDENCE/logcat.txt" || true
 
-if [[ -f "$EVIDENCE/readback.ppm" ]] && grep -q "H2DAWN_READBACK:.* ok=1" "$EVIDENCE/logcat.txt"; then
-  echo "PASS: the readback shows the orange and cyan triangle corners"
-else
-  echo "FAIL: no readback proof (see $EVIDENCE)" >&2
-  exit 1
+triangle=0
+grep -q "H2DAWN_READBACK:.* ok=1" "$EVIDENCE/logcat.txt" && triangle=1
+decode=0
+grep -q "H2DECODE_SUMMARY: ok=1" "$EVIDENCE/logcat.txt" && decode=1
+crash=0
+grep -qE "Fatal signal|Scudo ERROR" "$EVIDENCE/logcat.txt" && crash=1
+
+if [[ "$triangle" == 1 && "$decode" == 1 && "$crash" == 0 ]]; then
+  echo "PASS: the triangle and the recorded steady frame both read back"
+  exit 0
 fi
+echo "FAIL: triangle=$triangle decode=$decode crash=$crash (see $EVIDENCE)" >&2
+exit 1

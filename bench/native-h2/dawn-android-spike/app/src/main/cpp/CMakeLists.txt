@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22.1)
 
 project(h2dawn CXX)
 
-add_library(h2dawn SHARED h2dawn.cpp)
+add_library(h2dawn SHARED h2dawn.cpp H2PackedDecoder.cpp H2HandleTable.cpp)
 
 set(DAWN_LIB "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libwebgpu_dawn.so")
 set(JSC_LIB "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libjsc.so")
