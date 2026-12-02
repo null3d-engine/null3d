@@ -307,7 +307,9 @@ Every scene mode reports `motionChanged`, `frameToFrameChanged`, `viewsMatch` an
 true and is deterministic across its repeats. The records are
 `results/s24plus-{no-jit,jit}-h2-result.json` and
 `results/s24plus-scene{-jit}-h2-scene-result.json`; the summary is
-`results/s24plus-v2-SUMMARY.md`.
+`results/s24plus-v2-SUMMARY.md`. A second fresh session per mode was run with
+`s24plus-run2-` names; its variance table is in the same summary. The first records were not
+modified.
 
 ### Primary Android matrix, r294992 exact-bundle build, no JIT
 

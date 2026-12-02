@@ -228,6 +228,16 @@ faithful modes. The no-JIT run took about 160 s and the JIT run about 33 s.
 The phone command-record cost is 1,730.16 ns per record no-JIT and 325.28 ns with the JIT. The
 per-object slope is about 4,343 ns no-JIT and about 782 ns with the JIT in the `ts` mode.
 
+A second fresh session per mode ran on the same APK. Its records are
+`bench/native-h2/android/results/s24plus-run2-no-jit-h2-result.json`,
+`s24plus-run2-jit-h2-result.json`, `s24plus-run2-scene-h2-scene-result.json` and
+`s24plus-run2-scene-jit-h2-scene-result.json`, and it passes the same checks. The no-JIT binding
+medians moved by at most 0.6 ms (4 percent); the JIT binding v2 medians by 0.5 to 0.65 ms (10 to
+12 percent); the no-JIT scene `ts` median by 0.7 ms (7 percent) with the faithful modes under
+0.05 ms; and the JIT scene by under 0.04 ms. The ordering and the conclusion that the no-JIT scene
+is above the 8 ms Android budget are unchanged. The full variance table is in
+`bench/native-h2/android/results/s24plus-v2-SUMMARY.md`; the first records were not modified.
+
 The run command used is:
 
 ```sh

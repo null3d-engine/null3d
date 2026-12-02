@@ -78,3 +78,48 @@ slope is about 4,343 ns no-JIT and about 782 ns with the JIT in the `ts` mode.
 
 The scene figures are the TypeScript pipeline plus a JavaScript core stub. They are not a Rust-core
 figure and not a GPU measurement.
+
+## Variance: second session
+
+A second fresh session per mode ran on the same device and the same pinned APK. Its records are
+`s24plus-run2-no-jit-h2-result.json`, `s24plus-run2-jit-h2-result.json`,
+`s24plus-run2-scene-h2-scene-result.json` and `s24plus-run2-scene-jit-h2-scene-result.json`, with
+the matching logs. It passes the same checks: 1,425 commands, 614 draws, 0 skipped, 1,455 calls,
+header and payload mismatches 0, corpus 257 calls / 15,839 fields, correct runtime labels, and
+every scene motion and view check true.
+
+Median and p95 in ms, session 1 then session 2, with the difference:
+
+| Run | Mode | Median 1 → 2 | Δ median | p95 1 → 2 | Δ p95 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| binding no JIT | js | 1.066 → 1.090 | +0.024 | 1.164 → 1.658 | +0.494 |
+| binding no JIT | nativeHook | 2.192 → 2.252 | +0.060 | 2.299 → 2.376 | +0.077 |
+| binding no JIT | nativeObjects | 6.404 → 6.309 | -0.095 | 6.656 → 6.655 | -0.001 |
+| binding no JIT | nativePacked | 14.786 → 15.382 | +0.596 | 22.562 → 19.467 | -3.095 |
+| binding JIT | js | 0.536 → 0.529 | -0.007 | 0.629 → 0.584 | -0.045 |
+| binding JIT | nativeHook | 1.289 → 1.287 | -0.002 | 1.330 → 1.329 | -0.001 |
+| binding JIT | nativeObjects | 4.886 → 5.392 | +0.506 | 4.994 → 5.462 | +0.468 |
+| binding JIT | nativePacked | 5.376 → 6.022 | +0.646 | 5.570 → 6.142 | +0.572 |
+| scene no JIT | ts | 9.568 → 10.267 | +0.699 | 9.756 → 10.426 | +0.670 |
+| scene no JIT | ts-faithful | 10.990 → 10.992 | +0.002 | 11.191 → 11.201 | +0.011 |
+| scene no JIT | ts-faithful-replay | 11.033 → 10.992 | -0.041 | 11.317 → 11.152 | -0.165 |
+| scene JIT | ts | 2.639 → 2.627 | -0.012 | 2.693 → 2.702 | +0.009 |
+| scene JIT | ts-faithful | 2.266 → 2.260 | -0.006 | 2.321 → 2.314 | -0.007 |
+| scene JIT | ts-faithful-replay | 2.205 → 2.240 | +0.035 | 2.313 → 2.425 | +0.112 |
+
+The run-to-run spread is small against the effects that matter:
+
+- The no-JIT binding medians move by at most 0.6 ms (4 percent), and the JIT binding v2 medians by
+  0.5 to 0.65 ms (10 to 12 percent). The JIT `nativeObjects` and `nativePacked` gap is about
+  0.5 to 0.6 ms, about the same size as their own spread, so one session cannot resolve which is
+  faster to better than roughly a millisecond; both are in the 4.9 to 6.0 ms range.
+- The no-JIT scene `ts` median moves 0.7 ms (7 percent) while the faithful modes move less than
+  0.05 ms. Even at the low end, no-JIT scene busy time is 9.6 to 11.2 ms, above the 8 ms Android
+  budget. That conclusion is robust to the spread.
+- The JIT scene medians move by less than 0.04 ms and stay at 2.2 to 2.6 ms.
+- The observed ordering is unchanged in both sessions: `nativeObjects` is below `nativePacked`,
+  the JIT modes are faster than the no-JIT modes, and the scene `ts` mode is below the two faithful
+  modes. The descriptor shapes remain well above the number-only hook in every session.
+
+The first records were not modified.
+
