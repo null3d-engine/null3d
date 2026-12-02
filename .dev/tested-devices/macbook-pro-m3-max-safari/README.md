@@ -9,10 +9,6 @@
 
 ## Known issues
 
-The stats page reports 0 objects and 0 triangles on WebGPU while its scene draws, so `stats-webgpu`
-fails ([run](20261201-182846-smoke.md)). The same failure appears on the cloud iPad Pro 13, and
-Chrome and Firefox pass, so it is Safari's WebGPU stats path.
-
 The warm-up page's first frame built 21 pipelines at the High preset, where the check expects 28 or
 29 ([run](20261201-182846-smoke.md)). It reproduces with the page alone ([isolated
 run](20261201-225814-smoke.md)), so it is not a pipeline-cache effect. Safari draws directly, on the
