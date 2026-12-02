@@ -70,7 +70,7 @@ adds the cost of 47 native crossings. The replay hook gives a per-call figure pe
 the iPhone 17, 1,342 ns on the iPad 2018, 774 ns on the S24+ without the JIT and 517 ns with it,
 850 ns on the Pixel 9 without the JIT and 562 ns with it. The Pixel 9 JIT value is the `nativeHook`
 median 1.391 ms minus the `js` median 0.573 ms in `runner/results-binding-jit.json`, divided by
-1,455 calls. Forty-seven crossings therefore add 0.016, 0.063, 0.036, 0.024, 0.040 and 0.026 ms.
+1,455 calls; `notes/h2-runner.md` records it as 562 ns. Forty-seven crossings therefore add 0.016, 0.063, 0.036, 0.024, 0.040 and 0.026 ms.
 This allowance is an upper bound, because the measured scene figure already holds a light
 JavaScript call in its place. The H2 table adds it to the measured scene component.
 
@@ -314,7 +314,7 @@ another: upload data copy, allocation, frame pacing and queue wait are outside i
 | Native record and submit, iPad 2018 | `notes/h2-fps-native-gpu.md` (fps-native 6357437a4) |
 | Native record and submit, S24+ | `notes/h2-dawn-android-spike.md` |
 | Rust core | `crates/null3d-render/tests/bench_creek.rs`, this branch, output in section 4 |
-| Per-crossing cost | `runner/results-final-bundles-*.json`, `runner/results-binding-jit.json`, `results-binding.json`; zero-copy note |
+| Per-crossing cost | `runner/results-final-bundles-*.json`, `runner/results-binding-jit.json`, `results-binding.json`, `notes/h2-runner.md`; zero-copy note |
 
 The Pixel 9 scene and JIT binding cells have no measured source. They are marked `est.` and their
 basis is in sections 2 and 3.3.
