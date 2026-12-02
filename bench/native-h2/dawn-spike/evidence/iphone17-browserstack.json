@@ -1,48 +1,48 @@
 {
-  "generatedAt": "2026-12-02T15:48:22.254Z",
-  "build": "dawn-spike-iphone17",
-  "session": "https://app-automate.browserstack.com/builds/74b20c0ef3ba9960a1e853917b59a5aaef5bb24a/sessions/f919281c8d636e7f989d12d16a6607e4218603f2",
-  "app": {
-    "appUrl": "bs://c07dac88054ad429cae96403ebd6b785844aec75",
-    "customId": null,
-    "fileName": null,
-    "sha256": null,
-    "sizeBytes": null
-  },
-  "results": [
-    {
-      "key": "iphone17",
-      "device": "iPhone 17",
-      "platform": "ios",
-      "os": "iOS 26",
-      "app": "bs://c07dac88054ad429cae96403ebd6b785844aec75",
-      "startedAt": "2026-12-02T15:42:50.060Z",
-      "sessionSeconds": 332,
-      "runtime": null,
-      "commit": "534662b305961b22596c8469530a45a35163ceaf",
-      "frames": null,
-      "percentiles": {},
-      "unit": "ms",
-      "source": "none",
-      "session": "https://app-automate.browserstack.com/builds/74b20c0ef3ba9960a1e853917b59a5aaef5bb24a/sessions/f919281c8d636e7f989d12d16a6607e4218603f2",
-      "status": "failed",
-      "error": "the js and nativeHook result is missing",
-      "artifacts": {
-        "sourceText": "",
-        "screenshot": "artifacts/dawn-spike-iphone17/iphone17-screenshot.png"
-      },
-      "raw": null,
-      "bundle": {
-        "path": "bench/native-h2/replay/replay-bench.js",
-        "bytes": 652067,
-        "sha256": "798e3d938b575908daf674717ea9f6ae5be04ea9eaac89356aa6e7507d3e78d2"
-      },
-      "modes": {
-        "js": null,
-        "nativeHook": null
-      },
-      "corpus": null,
-      "meta": null
-    }
-  ]
+	"generatedAt": "2026-12-02T15:48:22.254Z",
+	"build": "dawn-spike-iphone17",
+	"session": "https://app-automate.browserstack.com/builds/74b20c0ef3ba9960a1e853917b59a5aaef5bb24a/sessions/f919281c8d636e7f989d12d16a6607e4218603f2",
+	"app": {
+		"appUrl": "bs://c07dac88054ad429cae96403ebd6b785844aec75",
+		"customId": null,
+		"fileName": null,
+		"sha256": null,
+		"sizeBytes": null
+	},
+	"results": [
+		{
+			"key": "iphone17",
+			"device": "iPhone 17",
+			"platform": "ios",
+			"os": "iOS 26",
+			"app": "bs://c07dac88054ad429cae96403ebd6b785844aec75",
+			"startedAt": "2026-12-02T15:42:50.060Z",
+			"sessionSeconds": 332,
+			"runtime": null,
+			"commit": "534662b305961b22596c8469530a45a35163ceaf",
+			"frames": null,
+			"percentiles": {},
+			"unit": "ms",
+			"source": "none",
+			"session": "https://app-automate.browserstack.com/builds/74b20c0ef3ba9960a1e853917b59a5aaef5bb24a/sessions/f919281c8d636e7f989d12d16a6607e4218603f2",
+			"status": "failed",
+			"error": "the js and nativeHook result is missing",
+			"artifacts": {
+				"sourceText": "",
+				"screenshot": "artifacts/dawn-spike-iphone17/iphone17-screenshot.png"
+			},
+			"raw": null,
+			"bundle": {
+				"path": "bench/native-h2/replay/replay-bench.js",
+				"bytes": 652067,
+				"sha256": "798e3d938b575908daf674717ea9f6ae5be04ea9eaac89356aa6e7507d3e78d2"
+			},
+			"modes": {
+				"js": null,
+				"nativeHook": null
+			},
+			"corpus": null,
+			"meta": null
+		}
+	]
 }
