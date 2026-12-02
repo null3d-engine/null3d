@@ -1,9 +1,9 @@
 # Galaxy S24+ (SM-S926B) in Chrome
 
 - Device: Galaxy S24+ (SM-S926B), Exynos 2400, 12 GB, 360 x 780 at 3x
-- OS: Android 16
-- Browser: Chrome 156.0.8078.75
-- GPU: Samsung Xclipse 940 (ANGLE on Vulkan 1.3.279)
+- OS: Android 17
+- Browser: Chrome 158.0.8127.44
+- GPU: Samsung Xclipse 940 (ANGLE on Vulkan 1.3.304)
 - GPU paths: WebGL2; no WebGPU adapter
 - Where: The owner's phone, over USB
 
