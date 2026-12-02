@@ -1030,6 +1030,7 @@ void H2PackedDecoder::BeginRenderPassRecord(const std::vector<H2ColorAttachmentD
   pendingPass_.hasDepth = hasDepth;
   pendingPass_.depth = depth;
   pendingPass_.label = label;
+  currentRenderGroupIds_.clear();
   uint32_t width = 1280;
   uint32_t height = 720;
   for (const H2ColorAttachmentData &color : colors) {
@@ -1296,6 +1297,12 @@ void H2PackedDecoder::EnsureRenderPass() {
       attachment.storeOp = WGPUStoreOp_Store;
       attachment.clearValue = WGPUColor{0.1, 0.2, 0.3, 1.0};
     }
+    if (summary.label == "final") {
+      Log("H2DECODE_FINAL_TARGET: color=%u format=%d sample=%u load=%d store=%d", index,
+          static_cast<int>(traceColor != nullptr ? traceColor->format : summary.targetFormat),
+          traceColor != nullptr ? traceColor->sampleCount : summary.sampleCount,
+          static_cast<int>(attachment.loadOp), static_cast<int>(attachment.storeOp));
+    }
     attachments.push_back(attachment);
     currentPassColorFormats_.push_back(
         summary.label == "final" && traceColor != nullptr ? traceColor->format
@@ -1368,27 +1375,23 @@ void H2PackedDecoder::EnsureRenderPass() {
 void H2PackedDecoder::RecordReadbackPass() {
   if (currentEncoder_ == nullptr) return;
   WGPUTexture readbackTexture =
-      litResolveTexture_ != nullptr
-          ? litResolveTexture_
-          : (finalReadbackValid_ ? finalReadbackTexture_
+      finalReadbackValid_ ? finalReadbackTexture_
+          : (litResolveTexture_ != nullptr ? litResolveTexture_
              : sceneReadbackTexture_ != nullptr ? sceneReadbackTexture_
                                                 : lastReadbackTexture_);
   WGPUTextureFormat readbackFormat =
-      litResolveTexture_ != nullptr
-          ? litResolveFormat_
-          : (finalReadbackValid_ ? finalReadbackFormat_
+      finalReadbackValid_ ? finalReadbackFormat_
+          : (litResolveTexture_ != nullptr ? litResolveFormat_
              : sceneReadbackTexture_ != nullptr ? sceneReadbackFormat_
                                                 : lastReadbackFormat_);
   uint32_t readbackWidth =
-      litResolveTexture_ != nullptr
-          ? litResolveWidth_
-          : (finalReadbackValid_ ? finalReadbackWidth_
+      finalReadbackValid_ ? finalReadbackWidth_
+          : (litResolveTexture_ != nullptr ? litResolveWidth_
              : sceneReadbackTexture_ != nullptr ? sceneReadbackWidth_
                                                 : lastReadbackWidth_);
   uint32_t readbackHeight =
-      litResolveTexture_ != nullptr
-          ? litResolveHeight_
-          : (finalReadbackValid_ ? finalReadbackHeight_
+      finalReadbackValid_ ? finalReadbackHeight_
+          : (litResolveTexture_ != nullptr ? litResolveHeight_
              : sceneReadbackTexture_ != nullptr ? sceneReadbackHeight_
                                                 : lastReadbackHeight_);
   if (readbackTexture == nullptr || readbackFormat == WGPUTextureFormat_Undefined ||
@@ -2817,9 +2820,13 @@ bool H2PackedDecoder::CreateFinalBindGroup() {
     wgpuRenderPassEncoderSetPipeline(currentRenderPass_, currentRenderPipeline_);
     wgpuRenderPassEncoderSetBindGroup(currentRenderPass_, 0, group, 0, nullptr);
   }
-  Log("H2DECODE_FINAL_REAL: group=%u settings=%u scene=%ux%u lut=%u", currentPipelineId_,
+  Log("H2DECODE_FINAL_REAL: group=%u settings=%u scene=%ux%u format=%d sample=%u usage=0x%x viewFormat=%d lut=%u", currentPipelineId_,
       settings->size, litResolveTexture_ != nullptr ? litResolveWidth_ : scene->width,
-      litResolveTexture_ != nullptr ? litResolveHeight_ : scene->height, lut->format);
+      litResolveTexture_ != nullptr ? litResolveHeight_ : scene->height,
+      static_cast<int>(litResolveTexture_ != nullptr ? litResolveFormat_ : scene->format),
+      litResolveTexture_ != nullptr ? 1u : scene->sampleCount,
+      litResolveTexture_ != nullptr ? 0x15u : scene->usage,
+      static_cast<int>(litResolveTexture_ != nullptr ? litResolveFormat_ : scene->format), lut->format);
   return true;
 }
 
