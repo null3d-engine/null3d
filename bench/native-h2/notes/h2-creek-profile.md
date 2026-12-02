@@ -194,6 +194,11 @@ The existing H2 replay workload does not match this mix. It has 614 draws and 60
 (`bench/native-h2/replay/README.md:146`), while Creek has about 184 to 187 draws and 5,990
 instances. It is conservative on draw count but far too light on instancing.
 
+Update, 2026-12-03: a captured steady frame replaced the derived draw model with counted calls.
+The real frame makes 420 direct or 1,009 indirect draws, submits 16,536 instance rows across 34
+render passes and draws 5.3M triangles; see `h2-creek-capture.md`. The synthetic frame is
+optimistic on draws against the indirect path, not conservative.
+
 ## 4. Assets
 
 Creek loads 11 glTF binary files, 18.6 MB in total. Each file carries its KTX2 textures inside its
