@@ -81,7 +81,7 @@ All of this is conditional on a steady draw list. A changing draw list must re-r
 
 ## Budget picture
 
-- **iPhone 17, 4 ms high-refresh budget.** Object binding 1.462 ms plus the 1,000-object scene stress 2.374 ms is 3.84 ms, which fits with almost no headroom. At Creek's object count the scene is lower, but that figure is not measured on the device; the fixed row work and engine overhead may still be significant. The real Dawn record on the iPad class is 1.92 ms, so an iPhone-class real frame with the replay and scene is roughly 3.5 to 4 ms. The budget is tight and needs a Creek-sized device scene and an iPhone real-binding run. The packed shape does not fit at p95. At 60 fps both are comfortable.
+- **iPhone 17, 4 ms high-refresh budget.** Object binding 1.462 ms plus the 1,000-object scene stress 2.374 ms is 3.84 ms, which fits with almost no headroom. At Creek's object count the scene is lower, but that figure is not measured on the device; the fixed row work and engine overhead may still be significant. The real Dawn record on the iPad class is 1.92 ms, so an iPhone-class real frame with the replay and scene is roughly 3.5 to 4 ms. The budget is tight and needs a Creek-sized device scene and an iPhone real-binding run. An iPhone 17 attempt on BrowserStack did not launch the app on their device, so the real-binding figure still comes from the iPad. The packed shape does not fit at p95. At 60 fps both are comfortable.
 - **iPad 2018, 4 ms.** The object binding alone is 5.05 ms, over the budget before the scene; at 60 fps there is room.
 - **Galaxy S24+, 8 ms.** With the JIT the object binding is 4.886 ms; with the optimized Dawn path the record is 0.65 to 1.78 ms, so the whole frame is 1.3 to 2.5 ms with a Creek-sized scene. Without the JIT the object binding is 6.4 ms and the scene estimate pushes it over.
 - **Pixel 9, 8 ms.** The no-JIT object binding is 6.881 ms and over the budget; the JIT case was not measured.
@@ -103,6 +103,7 @@ The engine changes are small and stay at the memory boundary: pass a plain `{ bu
 
 - The scene uses a JavaScript core stub. The Rust core's transform, batch, cull and record work is absent or a surrogate, and the figures are never native-core figures.
 - The binding spikes run a packed trace, not the engine's live recorder; the real binding's object and descriptor conversion is approximated by the trace and the handle table.
+- The iPhone 17 real-binding attempt on BrowserStack did not launch the app on their device, so the iPhone real-Dawn row is missing; the iPad device row and the simulator carry the real-binding figures.
 - GPU and driver time, presentation, frame pacing and first-frame pipeline or shader cost are outside the figures. The recorded frame's GPU wait is synthetic work.
 - The final display image is unresolved: the final group is never created, so the final shader does not sample the lit result. The lit resolve itself is real.
 - The zero-copy bridge is proven on the simulators, the emulator and the iPad 2018 interpreted; no Android phone row exists yet. Its wrap costs 0.5 to 4.2 µs at 16 MiB on the JIT hosts and 10.3 µs on the iPad, and a wrap can trigger a collection. iOS has no `SharedArrayBuffer`, so the core must be single-threaded there; growth must swap the buffer inside the native call, and the engine's moved-count refresh costs 0.19 to 5.9 µs.

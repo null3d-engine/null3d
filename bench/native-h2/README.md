@@ -97,7 +97,7 @@ On the S24+ without the JIT, the object binding plus the 1,000-object scene stre
 
 The native decode is 0.028 ms per frame; recording costs 0.6 to 0.7 ms and the submit 0.24 to 0.28 ms on the iOS simulator, which has a JIT. On the iPad 2018, interpreted, the warm decode is 0.068 ms, the record 1.920 ms and the submit 0.551 ms; that is the real binding cost on a no-JIT iOS device, about 2.4 times the simulator's decode and 1.5 times its record. On the S24+, real Vulkan records the frame in 5.7 ms stable; an opt-in pass cache cuts that to 2.70 to 3.23 ms by removing the pass-begin cost, and render bundles cut the bind-group phase from 1.55 ms to 0.037 ms. The bundle record is 0.65 to 1.78 ms. With the compiled replay and a Creek-sized scene the frame is about 1.3 to 2.5 ms; without the compiler it is 2.7 to 4.2 ms. Both are inside the 8 ms Android budget. The bundle path assumes a steady draw list; a changing list must be re-recorded. Without thermal control the phone moved between 3.1 and 14 ms, so its clock state must be held for future figures. The Android software GPU records in 1.5 ms. The record is 248 KB per frame.
 
-The final display image is unresolved: the final group is never created, so the final shader does not sample the lit result. The binding proof does not depend on it.
+The final display image is unresolved: the final group is never created, so the final shader does not sample the lit result. The binding proof does not depend on it. An iPhone 17 real-binding attempt on BrowserStack did not launch the app on their device; the iPad device row and the simulator carry the real-binding figures.
 
 ## Zero-copy core memory
 
