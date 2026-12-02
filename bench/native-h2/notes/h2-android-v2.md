@@ -1,39 +1,45 @@
-# H2 binding v2 on Android
+# H2 binding v2 and scene benchmark on Android
 
-Status: the host implements the v2 contract and passes every check on the emulator. The Galaxy
-S24+ phone runs are not done: the device is offline and adb does not list it. The phone section
-states what remains.
+Status: the host implements the v2 contract and the scene path, and both pass on the emulator with
+the corrected bundles. The Galaxy S24+ phone runs are not done: the device is offline and adb does
+not list it. The phone section states what remains.
 
-## App, bundle and records
+## App, bundles and records
 
 - APK: `bench/native-h2/android/app/build/outputs/apk/debug/app-debug.apk`
-- APK SHA-256: `72f28b3dab6d46ea81cd863e11d999dcb388d1ed1c7314a1a868bd2eba0916d6`
-- APK size: 27,060,712 bytes, arm64-v8a debug build
+- APK SHA-256: `f91b5cdd51a7509b3746766e8e5263332acb2122273eacc6c2845760d3cb3550`
+- APK size: 27,060,779 bytes, arm64-v8a debug build
 - Package `dev.null3d.h2bench`, activity `dev.null3d.h2bench.MainActivity`
 - Engine: JavaScriptCore r294992 from `jsc-android` 294992.0.0
-- Bundle: `bench/native-h2/replay/replay-bench.js`, 649,708 bytes, SHA-256
-  `e46237ea1fc7a35feb0fe24735075472168090824556e7974e27db8be384830f`
-- The APK embeds that bundle unchanged; the `assets/replay-bench.js` hash inside the APK is the
-  same `e46237ea…`. `assets/driver.js` is `72a8c1442f5b8c921e26a70a2c776bee7a7d404250f357f65d9ef3bd6e010ead`.
+- Replay bundle: `bench/native-h2/replay/replay-bench.js`, 650,651 bytes, SHA-256
+  `000bfc025c4bcdafb5326e095b9e38d0563ae65f52dc42442d1f45ff1164e2cf`
+- Scene bundle: `bench/native-h2/scene/scene-bench.js`, 1,390,760 bytes, SHA-256
+  `311ff605ddd888acb6e83a0a1da0778dc287ac7237f321350e542520bfaa7f11`, built from commit
+  `df03584ed`
+- Both bundles are embedded unchanged. The APK's `assets/replay-bench.js` and
+  `assets/scene-bench.js` hashes equal the two above. `assets/driver.js` is
+  `72a8c1442f5b8c921e26a70a2c776bee7a7d404250f357f65d9ef3bd6e010ead`.
 
-Validation runs, emulator Android 16 (API 36), arm64-v8a, one fresh process each:
+Emulator validation runs, Android 16 (API 36), arm64-v8a, one fresh process each:
 
 | Run | Raw log | Raw result |
 | --- | --- | --- |
-| No JIT | `bench/native-h2/android/results/emulator-v2-no-jit.log` | `bench/native-h2/android/results/emulator-v2-no-jit.json` |
-| JIT | `bench/native-h2/android/results/emulator-v2-jit.log` | `bench/native-h2/android/results/emulator-v2-jit.json` |
+| Binding, no JIT | `bench/native-h2/android/results/emulator-v2-f91b5cd-no-jit.log` | `bench/native-h2/android/results/emulator-v2-f91b5cd-no-jit-h2-result.json` |
+| Binding, JIT | `bench/native-h2/android/results/emulator-v2-f91b5cd-jit.log` | `bench/native-h2/android/results/emulator-v2-f91b5cd-jit-h2-result.json` |
+| Scene, no JIT | `bench/native-h2/android/results/emulator-scene-f91b5cd-no-jit.log` | `bench/native-h2/android/results/emulator-scene-f91b5cd-no-jit-h2-scene-result.json` |
+| Scene, JIT | `bench/native-h2/android/results/emulator-scene-f91b5cd-jit.log` | `bench/native-h2/android/results/emulator-scene-f91b5cd-jit-h2-scene-result.json` |
 
-The summary that names the pinned APK, both runs and every check is
-`bench/native-h2/android/results/emulator-v2-SUMMARY.md`. The phone placeholder is
+The summaries are `bench/native-h2/android/results/emulator-v2-SUMMARY.md` and
+`bench/native-h2/android/results/emulator-scene-SUMMARY.md`. The phone placeholder is
 `bench/native-h2/android/results/s24plus-v2-PENDING.txt`.
 
-The phone records will be added at the same paths with `s24plus-v2-…` names when the device is
-attached.
+The earlier `emulator-v2-*` records were produced by superseded APKs and bundles. The four records
+above are the accepted emulator records; they all name APK `f91b5cdd…`.
 
-## Hooks
+## Binding hooks
 
 The app installs three callbacks on the JavaScriptCore global object before it evaluates the
-bundle:
+replay bundle:
 
 - `__h2NativeCall(op, a, b, c)` is the v1 hook, unchanged. It converts up to four numbers, counts
   the call and returns their sum. The v2 modes never call it, so `nativeCallTotal` for the
@@ -42,7 +48,8 @@ bundle:
   their original positions. It reads every field that `Null3DReplayBench.nativeFields` lists for
   the op, in that order, and returns the logical bytes it read.
 - `__h2NativeCallPacked(op, view)` receives the reused `Uint32Array`. It reads word 1 for the
-  payload length, reads only those payload words, and returns the whole view's bytes,
+  payload length, checks that word 0 equals the `op` argument and fails the call with a JavaScript
+  error when it does not, reads the payload words, and returns the whole view's bytes,
   `(payload + 2) × 4`.
 
 The object ledger follows the bundle's codec. A property read costs one field. An integer, boolean
@@ -52,7 +59,9 @@ A data sample costs its length word plus one word per four sampled bytes. String
 UTF-8, and typed arrays and array buffers are read through their backing bytes. The host keeps no
 `JSValue` after a call.
 
-## Emulator validation results
+The scene path does not install or call these hooks.
+
+## Emulator binding results
 
 One launch runs `js`, `nativeHook`, `nativeObjects`, `nativePacked` and the corpus. Every mode
 reports 1,425 commands, 614 draws and 0 skipped draws, and every per-method map sums to 1,455.
@@ -61,14 +70,14 @@ Median and p95 in milliseconds per frame, 300 frames, 30 warm-up, 3 repeats.
 
 | Run | Mode | Median | p95 | Calls/frame | Sink | Bytes/frame | Fields/frame |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| no JIT | `js` | 0.596 | 2.014 | 0 | 0 | - | - |
-| no JIT | `nativeHook` | 1.102 | 1.276 | 1,455 | 698,644,500 | - | - |
-| no JIT | `nativeObjects` | 2.994 | 3.270 | 1,455 | 12,269,400 | 40,898 | 0 |
-| no JIT | `nativePacked` | 6.755 | 9.312 | 1,455 | 16,462,800 | 54,876 | 9,647 |
-| JIT | `js` | 0.293 | 1.134 | 0 | 0 | - | - |
-| JIT | `nativeHook` | 0.539 | 0.652 | 1,455 | 698,644,500 | - | - |
-| JIT | `nativeObjects` | 2.022 | 2.224 | 1,455 | 12,269,400 | 40,898 | 0 |
-| JIT | `nativePacked` | 2.354 | 2.539 | 1,455 | 16,462,800 | 54,876 | 9,647 |
+| no JIT | `js` | 0.590 | 1.686 | 0 | 0 | - | - |
+| no JIT | `nativeHook` | 1.003 | 1.121 | 1,455 | 698,644,500 | - | - |
+| no JIT | `nativeObjects` | 2.825 | 3.098 | 1,455 | 12,269,400 | 40,898 | 0 |
+| no JIT | `nativePacked` | 6.543 | 9.024 | 1,455 | 16,462,800 | 54,876 | 9,647 |
+| JIT | `js` | 0.319 | 1.034 | 0 | 0 | - | - |
+| JIT | `nativeHook` | 0.520 | 0.590 | 1,455 | 698,644,500 | - | - |
+| JIT | `nativeObjects` | 1.951 | 2.129 | 1,455 | 12,269,400 | 40,898 | 0 |
+| JIT | `nativePacked` | 2.195 | 2.356 | 1,455 | 16,462,800 | 54,876 | 9,647 |
 
 The sinks are the sums over the 300 measured frames of the last repeat. The byte figures equal the
 bundle's reference: 40,898 bytes per frame in object mode and 54,876 in packed mode. The packed
@@ -76,13 +85,12 @@ field count is the bundle's 9,647 per frame. The object field count is 0 because
 external object path does not accumulate fields; the equal byte total proves the host read the
 same 9,647 fields, because the byte ledger is a function of the same walk.
 
-The host checks that every packed call consumes exactly the payload that word 1 declares. Both
-runs report `packedFieldMismatches` 0, so the packed field walk in this host and the bundle's
-packer agree for every steady-frame and corpus op. The JIT run's `js` maximum is 22.99 ms, a
-scheduling spike; the medians are stable.
+The host checks the packed header and the payload consumption. Both runs report
+`packedHeaderMismatches` 0 and `packedFieldMismatches` 0, so every packed call named the right op
+in word 0 and the host consumed exactly the payload that word 1 declares.
 
-On the no-JIT emulator the object shape sits about 1.9 ms above the number-only hook (2.994 ms
-against 1.102 ms), and the packed shape about 5.7 ms above it (6.755 ms). The emulator is not the
+On the no-JIT emulator the object shape sits about 1.8 ms above the number-only hook (2.825 ms
+against 1.003 ms), and the packed shape about 5.5 ms above it (6.543 ms). The emulator is not the
 phone. The earlier local check put the phone near twice the emulator on the v1 hook, so only the
 phone rows can decide whether either descriptor shape fits the frame budget. No extrapolated phone
 figure is given.
@@ -91,32 +99,88 @@ Corpus, 256 calls per pass, 20 warm passes:
 
 | Run | Mode | Cold ms | Warm median ms | Warm p95 ms | Fields/pass | Bytes/pass |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| no JIT | object | 2.918 | 2.444 | 2.579 | 15,834 | 94,218 |
-| no JIT | packed | 9.683 | 9.644 | 10.551 | 15,834 | 136,184 |
-| JIT | object | 2.959 | 1.558 | 1.687 | 15,834 | 94,218 |
-| JIT | packed | 1.889 | 1.525 | 1.702 | 15,834 | 136,184 |
+| no JIT | object | 3.042 | 2.421 | 3.249 | 15,834 | 94,218 |
+| no JIT | packed | 9.251 | 9.139 | 9.626 | 15,834 | 136,184 |
+| JIT | object | 3.691 | 1.493 | 1.588 | 15,834 | 94,218 |
+| JIT | packed | 1.651 | 1.433 | 1.537 | 15,834 | 136,184 |
 
 The corpus counts are the bundle's own, computed from the same fresh descriptors. The host runs
 every corpus call, but the corpus does not feed the host's return into a sink.
+
+## Scene benchmark path
+
+A launch with `--ez scene true` evaluates `assets/scene-bench.js` instead of the replay bundle and
+calls `globalThis.Null3DSceneBench.run(options)`. The default options are `n` 1000, `m` 4096,
+`frames` 180, `warmup` 45 and `repeats` 3; the `options` intent extra can override any of them. The
+bundle's `detail` default stays on, so the N sweep and the command-record measurement also run.
+The result is a synchronous JSON string, logged as one `H2SCENE:` line and saved as
+`h2-scene-result.json` beside the binding result.
+
+The Gradle build copies `bench/native-h2/scene/scene-bench.js` from a generated asset directory
+into the APK on every build. The scene source is not edited.
+
+Every scene result carries the label `TypeScript pipeline plus a JavaScript core stub; this is not
+a Rust-core figure.` It is never a native-core figure. The log line carries the same JSON and
+therefore the same label.
+
+The Android JavaScriptCore build does not expose `Atomics` by default. The scene harness uses
+`Atomics.store` on its control slots, so a scene launch without the shared-array-buffer option
+fails with `ReferenceError: Can't find variable: Atomics`. The host sets
+`JSC_useSharedArrayBuffer=true` before it creates a context for the scene path only. The binding
+path leaves the option at its default, so its environment is unchanged.
+
+The first scene bundle `a9e1718f…` was superseded by the adversarial review because it treated the
+frame delta as absolute time, so the objects did not move, and its checksum sampled one component
+per vector. Its run is not recorded. The corrected bundle `311ff605…` accumulates absolute sketch
+time and hashes every component, and it adds `motionChanged`, `frameToFrameChanged`, `viewsMatch`
+and `dirtyClear` to the result.
+
+Emulator scene results, ms per frame over 540 measured samples (180 frames, 3 repeats), N=1000,
+M=4096:
+
+| Run | Mode | Busy median | Busy p95 | Wall median | Crossings/frame |
+| --- | --- | ---: | ---: | ---: | ---: |
+| no JIT | `ts` | 4.367 | 4.711 | 4.369 | 20.04 |
+| no JIT | `ts-faithful` | 5.295 | 5.574 | 5.298 | 20.04 |
+| no JIT | `ts-faithful-replay` | 5.359 | 5.656 | 5.362 | 20.04 |
+| JIT | `ts` | 1.166 | 2.519 | 1.168 | 20.01 |
+| JIT | `ts-faithful` | 1.157 | 1.402 | 1.158 | 20.01 |
+| JIT | `ts-faithful-replay` | 1.117 | 1.217 | 1.118 | 20.01 |
+
+Every mode reports `motionChanged`, `frameToFrameChanged`, `viewsMatch` and `dirtyClear` true, and
+every repeat reports `motionChanged` true. Every mode is deterministic across its three repeats,
+applies one command record per frame and 4,096 instance rows, and reports four scene-array moves.
+The no-JIT run settled after about 76 s and the JIT run after about 18 s.
+
+The command-record cost is 603.52 ns per record no-JIT (577.18 update, 26.33 commands) and 142.42 ns
+with the JIT (134.32 update, 8.10 commands). The per-object slope is about 1,821 ns no-JIT and
+about 331 ns with the JIT in the `ts` mode.
+
+The `ts` mode is the TypeScript setters, command ring, property stepping, publishing and memory
+protocol plus the cost of calling the stub; its core compute is absent. The faithful modes add a
+JavaScript implementation of the core loops, which is a surrogate, not the Rust core. The
+integrated mode also walks a captured draw list with a counter-only backend.
 
 ## Phone runs
 
 Not done. The S24+ (serial withheld) was on adb at 14:19 and then dropped. It did not return:
 `adb devices` listed only the emulator, and its remote-debugging link was offline. The placeholder
-record is `bench/native-h2/android/results/s24plus-v2-PENDING.txt`; it holds no measurement. The
-prepared command is:
+record is `bench/native-h2/android/results/s24plus-v2-PENDING.txt`; it holds no measurement.
+
+Three runs are required with the pinned APK, each a fresh process:
 
 ```sh
 cd bench/native-h2/android
 SERIAL=<device-serial> scripts/run-device.sh
 ```
 
-That runs the APK once with no JIT and once with `--ez jit true`, each a fresh process. The full
-JSON for each run is pulled from
-`/sdcard/Android/data/dev.null3d.h2bench/files/h2-result.json` and saved under `results/`. The
-acceptance checks are the table in `bench/native-h2/notes/h2-binding-schema.md` section 8: 1,455
-calls in each v2 mode, a non-zero sink equal to the bytes read, 1,425 commands, 614 draws, 0
-skipped, a per-method sum of 1,455, and the corpus figures above.
+The script runs binding v2 without the JIT, binding v2 with the JIT, and the scene benchmark, and
+pulls `h2-result.json` or `h2-scene-result.json` for each run. The acceptance checks for binding
+are schema section 8: 1,455 calls in each v2 mode, a non-zero sink equal to the bytes read, 1,425
+commands, 614 draws, 0 skipped, a per-method sum of 1,455, no packed header or payload mismatch,
+and the corpus figures above. The scene run is accepted when every mode reports `motionChanged`,
+`frameToFrameChanged`, `viewsMatch` and `dirtyClear` true, one record per frame and the same
+crossing count, and the label is the TypeScript-plus-stub label.
 
 ## Deviations and failures
 
@@ -134,9 +198,14 @@ skipped, a per-method sum of 1,455, and the corpus figures above.
   computes. The host still executes every corpus call.
 - **A clear value can be absent.** A loading color attachment has no `clearValue`. The host reads
   the four parts from the missing object as zero, as the codec does.
-- **The v2 figures include JavaScript work.** The bundle wraps the mock objects in a proxy for the
-  v2 modes, and packed mode pays the JavaScript packing cost. The figures bound the descriptor
-  conversion and transfer, not a real WebGPU binding, driver or GPU.
+- **The scene path needs the shared-array-buffer option.** Without `JSC_useSharedArrayBuffer=true`,
+  the scene bundle fails at `Atomics`. The host sets it for scene contexts only.
+- **The scene bundle's first version is discarded.** Its clock and checksum were wrong; no result
+  from `a9e1718f…` is recorded.
+- **The v2 and scene figures include JavaScript work.** The bundle wraps the mock objects in a
+  proxy for the v2 modes, and packed mode pays the JavaScript packing cost. The scene figures
+  include the TypeScript pipeline and a JavaScript core stub. Neither is a real WebGPU binding,
+  driver, GPU or native core.
 - **Mode order is fixed.** The bundle runs `js`, `nativeHook`, `nativeObjects`, `nativePacked`,
   then the corpus in one process. Later modes see warm caches; the result has per-repeat medians
   but no paired ordering delta.

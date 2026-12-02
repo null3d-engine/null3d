@@ -163,6 +163,9 @@ The app runs the benchmark as soon as it starts and writes:
 - the same JSON to `Android/data/dev.null3d.h2bench/files/h2-result.json`; the line is about
   8.3 KB, so logcat may split it, and the file is the reliable copy.
 
+With `--ez scene true` the app instead evaluates the scene bundle and writes one `H2SCENE:` line
+on logcat tag `H2RESULT` and `Android/data/dev.null3d.h2bench/files/h2-scene-result.json`.
+
 ```sh
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 
@@ -173,15 +176,21 @@ adb pull /sdcard/Android/data/dev.null3d.h2bench/files/h2-result.json
 
 # optimistic: JIT
 adb shell am start -W -n dev.null3d.h2bench/.MainActivity --ez jit true
+
+# scene benchmark: TypeScript plus a JavaScript core stub
+adb shell am start -W -n dev.null3d.h2bench/.MainActivity --ez scene true
+adb pull /sdcard/Android/data/dev.null3d.h2bench/files/h2-scene-result.json
 ```
 
 Package: `dev.null3d.h2bench`. Launch activity: `dev.null3d.h2bench.MainActivity`.
 
-`scripts/run-device.sh [APK]` runs both modes on `$SERIAL` (default `emulator-5554`) and saves
-the logcat under `results/`. Each mode is a fresh process.
+`scripts/run-device.sh [APK]` runs binding v2 without the JIT, binding v2 with the JIT, and the
+scene benchmark on `$SERIAL` (default `emulator-5554`). It saves the logcat and the pulled result
+files under `results/`. Each mode is a fresh process.
 
 Benchmark options are a JSON object in the `options` intent extra, for example
-`--es options '{"frames":300,"warmup":30,"repeats":3}'`.
+`--es options '{"frames":300,"warmup":30,"repeats":3}'`. The scene path defaults to N=1000,
+M=4096, 180 frames, 45 warm-up frames and 3 repeats; the same extra overrides them.
 
 ## Run on BrowserStack
 
@@ -202,27 +211,68 @@ session.
 
 ### Binding v2, descriptor modes
 
-The v2 APK is `72f28b3dab6d46ea81cd863e11d999dcb388d1ed1c7314a1a868bd2eba0916d6` (27,060,712
-bytes) and embeds the canonical bundle `e46237ea…` (649,708 bytes). One launch runs all four modes
-and the corpus. The emulator (Android 16, API 36, arm64-v8a) validation runs are
-`results/emulator-v2-no-jit.json` and `results/emulator-v2-jit.json`:
+The current APK is `f91b5cdd51a7509b3746766e8e5263332acb2122273eacc6c2845760d3cb3550` (27,060,779
+bytes). It embeds the corrected replay bundle `000bfc02…` (650,651 bytes) and the corrected scene
+bundle `311ff605…` (1,390,760 bytes). One launch runs all four binding modes and the corpus. The
+emulator (Android 16, API 36, arm64-v8a) validation runs are
+`results/emulator-v2-f91b5cd-no-jit-h2-result.json` and
+`results/emulator-v2-f91b5cd-jit-h2-result.json`:
 
 | Run | Mode | Median | p95 | Calls/frame | Sink | Bytes/frame | Fields/frame |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| No JIT | `js` | 0.596 ms | 2.014 ms | 0 | 0 | - | - |
-| No JIT | `nativeHook` | 1.102 ms | 1.276 ms | 1,455 | 698,644,500 | - | - |
-| No JIT | `nativeObjects` | 2.994 ms | 3.270 ms | 1,455 | 12,269,400 | 40,898 | 0 |
-| No JIT | `nativePacked` | 6.755 ms | 9.312 ms | 1,455 | 16,462,800 | 54,876 | 9,647 |
-| JIT | `js` | 0.293 ms | 1.134 ms | 0 | 0 | - | - |
-| JIT | `nativeHook` | 0.539 ms | 0.652 ms | 1,455 | 698,644,500 | - | - |
-| JIT | `nativeObjects` | 2.022 ms | 2.224 ms | 1,455 | 12,269,400 | 40,898 | 0 |
-| JIT | `nativePacked` | 2.354 ms | 2.539 ms | 1,455 | 16,462,800 | 54,876 | 9,647 |
+| No JIT | `js` | 0.590 ms | 1.686 ms | 0 | 0 | - | - |
+| No JIT | `nativeHook` | 1.003 ms | 1.121 ms | 1,455 | 698,644,500 | - | - |
+| No JIT | `nativeObjects` | 2.825 ms | 3.098 ms | 1,455 | 12,269,400 | 40,898 | 0 |
+| No JIT | `nativePacked` | 6.543 ms | 9.024 ms | 1,455 | 16,462,800 | 54,876 | 9,647 |
+| JIT | `js` | 0.319 ms | 1.034 ms | 0 | 0 | - | - |
+| JIT | `nativeHook` | 0.520 ms | 0.590 ms | 1,455 | 698,644,500 | - | - |
+| JIT | `nativeObjects` | 1.951 ms | 2.129 ms | 1,455 | 12,269,400 | 40,898 | 0 |
+| JIT | `nativePacked` | 2.195 ms | 2.356 ms | 1,455 | 16,462,800 | 54,876 | 9,647 |
 
 Every mode reports 1,425 commands, 614 draws and 0 skipped draws. Both runs report
-`packedFieldMismatches` 0, so every packed call consumed exactly its declared payload. The corpus
-counts are 256 calls and 15,834 fields per pass, 94,218 object bytes and 136,184 packed bytes. The
-S24+ phone runs are pending because the device was not attached; the note
+`packedHeaderMismatches` 0 and `packedFieldMismatches` 0, so every packed call named the right op
+in word 0 and consumed exactly its declared payload. The corpus counts are 256 calls and 15,834
+fields per pass, 94,218 object bytes and 136,184 packed bytes. The summary is
+`results/emulator-v2-SUMMARY.md`.
+
+On the no-JIT emulator the object shape is about 1.8 ms and the packed shape about 5.5 ms above
+the number-only hook. The emulator is not the phone: the earlier local check put the phone near
+twice the emulator on the v1 hook, so the phone rows decide the budget. The S24+ phone runs are
+pending because the device was not attached; the note
 `bench/native-h2/notes/h2-android-v2.md` records the state.
+
+### Scene benchmark
+
+A launch with `--ez scene true` evaluates `assets/scene-bench.js` and calls
+`Null3DSceneBench.run(options)`. The defaults are N=1000, M=4096, 180 measured frames, 45 warm-up
+frames and 3 repeats; the `options` intent extra can override them. The result is a synchronous
+JSON string, logged as one `H2SCENE:` line and saved as `h2-scene-result.json`. Every result
+carries the label `TypeScript pipeline plus a JavaScript core stub; this is not a Rust-core
+figure.` The Gradle build copies the scene bundle into the APK at build time and does not edit the
+scene source.
+
+The Android JavaScriptCore build needs `JSC_useSharedArrayBuffer=true` for `Atomics`; the app sets
+it only for scene contexts, so the binding environment is unchanged. The first scene bundle was
+superseded because its frame clock and checksum were wrong; its run is not recorded. The corrected
+bundle `311ff605…` adds `motionChanged`, `frameToFrameChanged`, `viewsMatch` and `dirtyClear` to
+the result. The emulator validation runs are
+`results/emulator-scene-f91b5cd-no-jit-h2-scene-result.json` and
+`results/emulator-scene-f91b5cd-jit-h2-scene-result.json`:
+
+| Run | Mode | Busy median | Busy p95 | Wall median | Crossings/frame |
+| --- | --- | ---: | ---: | ---: | ---: |
+| No JIT | `ts` | 4.367 ms | 4.711 ms | 4.369 ms | 20.04 |
+| No JIT | `ts-faithful` | 5.295 ms | 5.574 ms | 5.298 ms | 20.04 |
+| No JIT | `ts-faithful-replay` | 5.359 ms | 5.656 ms | 5.362 ms | 20.04 |
+| JIT | `ts` | 1.166 ms | 2.519 ms | 1.168 ms | 20.01 |
+| JIT | `ts-faithful` | 1.157 ms | 1.402 ms | 1.158 ms | 20.01 |
+| JIT | `ts-faithful-replay` | 1.117 ms | 1.217 ms | 1.118 ms | 20.01 |
+
+Every mode reports `motionChanged`, `frameToFrameChanged`, `viewsMatch` and `dirtyClear` true, so
+the scene moves every frame and the checksum sees it. Every mode is deterministic, applies one
+command record and 4,096 instance rows per frame, and reports four scene-array moves. The summary
+is `results/emulator-scene-SUMMARY.md`. These are TypeScript-plus-stub figures on the emulator,
+not phone figures and not a Rust-core figure.
 
 ### Primary Android matrix, r294992 exact-bundle build, no JIT
 

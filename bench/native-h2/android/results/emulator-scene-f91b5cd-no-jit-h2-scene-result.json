@@ -1,0 +1,1792 @@
+{
+	"version": "1",
+	"measuredAt": "2026-12-02T06:52:22.794Z",
+	"runtime": "android-jsc-nojit",
+	"label": "TypeScript pipeline plus a JavaScript core stub; this is not a Rust-core figure.",
+	"modes": {
+		"ts": {
+			"mode": "ts",
+			"label": "TypeScript pipeline plus a JavaScript core stub; this is not a Rust-core figure.",
+			"repeats": 3,
+			"frames": 180,
+			"warmup": 45,
+			"n": 1000,
+			"m": 4096,
+			"phases": {
+				"update": {
+					"count": 540,
+					"median": 4.3310205936431885,
+					"p95": 4.666448760032654,
+					"p99": 4.961669492721558,
+					"max": 5.616833209991455,
+					"min": 4.05145788192749,
+					"mean": 4.358284002763254
+				},
+				"commands": {
+					"count": 540,
+					"median": 0.004665999906137586,
+					"p95": 0.009800300048664204,
+					"p99": 0.025509630516171458,
+					"max": 0.0521249994635582,
+					"min": 0.003082999959588051,
+					"mean": 0.0056032425922307155
+				},
+				"transforms": {
+					"count": 540,
+					"median": 0.007854000199586153,
+					"p95": 0.013254149863496418,
+					"p99": 0.018286620285362033,
+					"max": 0.03320800140500069,
+					"min": 0.005750000011175871,
+					"mean": 0.00853471666643465
+				},
+				"batches": {
+					"count": 540,
+					"median": 0.003583999932743609,
+					"p95": 0.005920199886895712,
+					"p99": 0.010767359957099007,
+					"max": 0.027374999597668648,
+					"min": 0.0027910000644624233,
+					"mean": 0.004012583331981053
+				},
+				"cull": {
+					"count": 540,
+					"median": 0.004124999977648258,
+					"p95": 0.009579449566081132,
+					"p99": 0.023243619445711423,
+					"max": 0.03437500074505806,
+					"min": 0.0032500000670552254,
+					"mean": 0.005016203701530618
+				},
+				"record": {
+					"count": 540,
+					"median": 0.014687499962747097,
+					"p95": 0.026601750962436183,
+					"p99": 0.04685999073088174,
+					"max": 0.07879099994897842,
+					"min": 0.012374999932944775,
+					"mean": 0.016481262978373303
+				}
+			},
+			"busy": {
+				"count": 540,
+				"median": 4.366604328155518,
+				"p95": 4.71100194454193,
+				"p99": 5.056467156410218,
+				"max": 5.670041084289551,
+				"min": 4.083792209625244,
+				"mean": 4.398298581441243
+			},
+			"wall": {
+				"count": 540,
+				"median": 4.369334000046365,
+				"p95": 4.714120799972442,
+				"p99": 5.065074499999173,
+				"max": 5.67449999996461,
+				"min": 4.086125000030734,
+				"mean": 4.401379720372993
+			},
+			"unmeasuredPhases": ["upload"],
+			"checksums": [3438678040, 3438678040, 3438678040],
+			"deterministic": true,
+			"crossingsPerFrame": 20.04,
+			"recordsPerFrame": 1,
+			"sceneMoves": 4,
+			"motionChanged": true,
+			"frameToFrameChanged": true,
+			"viewsMatch": true,
+			"dirtyClear": true,
+			"elapsed": 3.7333333333333347,
+			"ledger": {
+				"counts": {
+					"stateful": 25,
+					"constantAnswer": 26,
+					"noop": 40,
+					"implemented": 51,
+					"totalKnown": 91
+				},
+				"stateful": [
+					"initEngine",
+					"sceneCapacity",
+					"arraysMovedAddress",
+					"sceneArrays",
+					"reserveObject",
+					"reserveObjects",
+					"worldMatrix",
+					"worldMatrixAddress",
+					"callValues",
+					"commandRing",
+					"beginFrame",
+					"updateTransforms",
+					"updateLateTransforms",
+					"updateBatches",
+					"recordFrame",
+					"drawListAddress",
+					"drawListWords",
+					"createBatch",
+					"batchArrays",
+					"markBatchDirty",
+					"createShapeMesh",
+					"meshRadius",
+					"meshVertexCount",
+					"meshFormat",
+					"createMaterial"
+				],
+				"constantAnswer": [
+					"engineVersion",
+					"isThreadedBuild",
+					"initSync",
+					"cullFrame",
+					"drawTablesRebuilt",
+					"cellsRefused",
+					"visibleEntries",
+					"occludedEntries",
+					"patchRanges",
+					"frameRests",
+					"planEpoch",
+					"meshCenter",
+					"meshMemoryBytes",
+					"setPerspectiveCamera",
+					"setOrthographicCamera",
+					"setMemoryMaximum",
+					"setPixelRatio",
+					"setShadowTiles",
+					"setMorphTargets",
+					"setMaterialValue",
+					"setMaterialValues",
+					"setMaterialMap",
+					"setMaterialFlag",
+					"setMaterialDisplacement",
+					"lastErrorCode",
+					"lastErrorDetail"
+				],
+				"noop": [
+					"prepareJobs",
+					"syncTextures",
+					"gpuFrameTime",
+					"takeJobBusyUs",
+					"takeHandedUs",
+					"timeHandedLoops",
+					"resetGpu",
+					"setStillEnabled",
+					"setTextureOption",
+					"setLightDefault",
+					"setCanvasOutput",
+					"setRenderScaling",
+					"setBatchActiveCount",
+					"setBatchUnculled",
+					"setBatchBounds",
+					"setBatchDrawRange",
+					"setBatchLayers",
+					"setBatchShadows",
+					"updateAnimations",
+					"destroyBatch",
+					"addSceneView",
+					"setOcclusionBuffer",
+					"setOcclusionReadSlot",
+					"holdOcclusionCheck",
+					"allowMotion",
+					"readsLastFrame",
+					"holdsFrameBefore",
+					"shadowCasters",
+					"hasLevels",
+					"probesWaiting",
+					"lightImagesWaiting",
+					"textureStat",
+					"takeTextureReload",
+					"pickCoversScene",
+					"pickFrame",
+					"memoryEpoch",
+					"memoryAreas",
+					"updateMemoryRegister",
+					"reserveDebugLines",
+					"drawDebugLines"
+				],
+				"surrogates": [
+					"beginFrame",
+					"updateTransforms",
+					"updateLateTransforms",
+					"updateBatches",
+					"recordFrame",
+					"worldMatrix",
+					"markBatchDirty"
+				],
+				"unlistedCalled": [],
+				"calledDuringMeasurement": {
+					"textureStat": 360,
+					"markBatchDirty": 180,
+					"prepareJobs": 180,
+					"beginFrame": 180,
+					"updateTransforms": 180,
+					"updateBatches": 180,
+					"cellsRefused": 180,
+					"syncTextures": 180,
+					"cullFrame": 180,
+					"recordFrame": 180,
+					"worldMatrix": 180,
+					"drawTablesRebuilt": 180,
+					"visibleEntries": 180,
+					"occludedEntries": 180,
+					"patchRanges": 180,
+					"drawListAddress": 180,
+					"drawListWords": 180,
+					"frameRests": 180,
+					"planEpoch": 180,
+					"shadowCasters": 4,
+					"hasLevels": 4
+				}
+			},
+			"perRepeat": [
+				{
+					"phases": {
+						"update": {
+							"count": 180,
+							"median": 4.37091588973999,
+							"p95": 4.6816764831542965,
+							"p99": 4.927185735702515,
+							"max": 5.1805830001831055,
+							"min": 4.101916790008545,
+							"mean": 4.3990805069605505
+						},
+						"commands": {
+							"count": 180,
+							"median": 0.004583500092849135,
+							"p95": 0.009404150350019326,
+							"p99": 0.025418070293963098,
+							"max": 0.0521249994635582,
+							"min": 0.0032079999800771475,
+							"mean": 0.005669005567000972
+						},
+						"transforms": {
+							"count": 180,
+							"median": 0.007854000199586153,
+							"p95": 0.013010400254279372,
+							"p99": 0.017386929616332078,
+							"max": 0.02462499961256981,
+							"min": 0.005750000011175871,
+							"mean": 0.008472894429643121
+						},
+						"batches": {
+							"count": 180,
+							"median": 0.003665999975055456,
+							"p95": 0.006291050161235034,
+							"p99": 0.010125710172578746,
+							"max": 0.022874999791383743,
+							"min": 0.0028750000055879354,
+							"mean": 0.004041177780729615
+						},
+						"cull": {
+							"count": 180,
+							"median": 0.0041669998317956924,
+							"p95": 0.008466349681839343,
+							"p99": 0.021826819274574548,
+							"max": 0.027499999850988388,
+							"min": 0.0034580000210553408,
+							"mean": 0.0049361388703497745
+						},
+						"record": {
+							"count": 180,
+							"median": 0.014978999737650156,
+							"p95": 0.024593099858611803,
+							"p99": 0.036550000943243545,
+							"max": 0.049166999757289886,
+							"min": 0.012582999654114246,
+							"mean": 0.016330116713005636
+						}
+					},
+					"busy": {
+						"count": 180,
+						"median": 4.411437511444092,
+						"p95": 4.7362792015075685,
+						"p99": 4.983355774879456,
+						"max": 5.230332851409912,
+						"min": 4.139833927154541,
+						"mean": 4.438899734285143
+					},
+					"wall": {
+						"count": 180,
+						"median": 4.414666500000749,
+						"p95": 4.7405877998913635,
+						"p99": 4.988645750003634,
+						"max": 5.23375000001397,
+						"min": 4.142290999996476,
+						"mean": 4.441963222225119
+					},
+					"checksum": 3438678040,
+					"motionChanged": true
+				},
+				{
+					"phases": {
+						"update": {
+							"count": 180,
+							"median": 4.34502100944519,
+							"p95": 4.7919879198074335,
+							"p99": 5.024394941329956,
+							"max": 5.616833209991455,
+							"min": 4.064708232879639,
+							"mean": 4.383719897270202
+						},
+						"commands": {
+							"count": 180,
+							"median": 0.0049374999944120646,
+							"p95": 0.010689899977296583,
+							"p99": 0.025520110670477155,
+							"max": 0.032207999378442764,
+							"min": 0.003082999959588051,
+							"mean": 0.0059353888901467955
+						},
+						"transforms": {
+							"count": 180,
+							"median": 0.008249999955296516,
+							"p95": 0.013590200059115884,
+							"p99": 0.019459320455789582,
+							"max": 0.03320800140500069,
+							"min": 0.005750000011175871,
+							"mean": 0.008978938901176054
+						},
+						"batches": {
+							"count": 180,
+							"median": 0.003687500022351742,
+							"p95": 0.006004150048829614,
+							"p99": 0.013063859939575232,
+							"max": 0.027374999597668648,
+							"min": 0.0027910000644624233,
+							"mean": 0.004223855551228755
+						},
+						"cull": {
+							"count": 180,
+							"median": 0.004187499871477485,
+							"p95": 0.00804375014267856,
+							"p99": 0.02558811040595177,
+							"max": 0.03437500074505806,
+							"min": 0.0032500000670552254,
+							"mean": 0.005167155560209519
+						},
+						"record": {
+							"count": 180,
+							"median": 0.014999999664723873,
+							"p95": 0.025463100802153346,
+							"p99": 0.046342431232333246,
+							"max": 0.07879099994897842,
+							"min": 0.012500000186264515,
+							"mean": 0.0168294000128905
+						}
+					},
+					"busy": {
+						"count": 180,
+						"median": 4.380749464035034,
+						"p95": 4.849262475967407,
+						"p99": 5.096997370719911,
+						"max": 5.670041084289551,
+						"min": 4.097332954406738,
+						"mean": 4.425226121478611
+					},
+					"wall": {
+						"count": 180,
+						"median": 4.383374999975786,
+						"p95": 4.853326749941334,
+						"p99": 5.100819320080337,
+						"max": 5.67449999996461,
+						"min": 4.099917000043206,
+						"mean": 4.428441177780042
+					},
+					"checksum": 3438678040,
+					"motionChanged": true
+				},
+				{
+					"phases": {
+						"update": {
+							"count": 180,
+							"median": 4.287750005722046,
+							"p95": 4.460102200508118,
+							"p99": 4.671831231117249,
+							"max": 4.703750133514404,
+							"min": 4.05145788192749,
+							"mean": 4.292051604059007
+						},
+						"commands": {
+							"count": 180,
+							"median": 0.004520499845966697,
+							"p95": 0.008887500269338485,
+							"p99": 0.017707570064812977,
+							"max": 0.026000000536441803,
+							"min": 0.003082999959588051,
+							"mean": 0.005205333319544378
+						},
+						"transforms": {
+							"count": 180,
+							"median": 0.00750000006519258,
+							"p95": 0.012531250156462182,
+							"p99": 0.015386820044368522,
+							"max": 0.02133299969136715,
+							"min": 0.00595800019800663,
+							"mean": 0.008152316668484774
+						},
+						"batches": {
+							"count": 180,
+							"median": 0.0034580000210553408,
+							"p95": 0.005504199978895484,
+							"p99": 0.007128679938614378,
+							"max": 0.020207999274134636,
+							"min": 0.0028329999186098576,
+							"mean": 0.0037727166639847888
+						},
+						"cull": {
+							"count": 180,
+							"median": 0.003999999724328518,
+							"p95": 0.011832999996840954,
+							"p99": 0.01764631973579527,
+							"max": 0.026959000155329704,
+							"min": 0.0034169999416917562,
+							"mean": 0.004945316674032559
+						},
+						"record": {
+							"count": 180,
+							"median": 0.01425000000745058,
+							"p95": 0.02717710090801118,
+							"p99": 0.04838393058627845,
+							"max": 0.054249998182058334,
+							"min": 0.012374999932944775,
+							"mean": 0.016284272209223773
+						}
+					},
+					"busy": {
+						"count": 180,
+						"median": 4.320645570755005,
+						"p95": 4.4998376846313475,
+						"p99": 4.7068223285675055,
+						"max": 4.742125034332275,
+						"min": 4.083792209625244,
+						"mean": 4.330769888559977
+					},
+					"wall": {
+						"count": 180,
+						"median": 4.32325050001964,
+						"p95": 4.50349580005859,
+						"p99": 4.709815139998682,
+						"max": 4.745208000065759,
+						"min": 4.086125000030734,
+						"mean": 4.333734761113818
+					},
+					"checksum": 3438678040,
+					"motionChanged": true
+				}
+			]
+		},
+		"ts-faithful": {
+			"mode": "ts-faithful",
+			"label": "TypeScript pipeline plus a JavaScript core stub; this is not a Rust-core figure.",
+			"repeats": 3,
+			"frames": 180,
+			"warmup": 45,
+			"n": 1000,
+			"m": 4096,
+			"phases": {
+				"update": {
+					"count": 540,
+					"median": 4.303208351135254,
+					"p95": 4.5306915760040285,
+					"p99": 4.698912048339844,
+					"max": 5.100542068481445,
+					"min": 3.9325408935546875,
+					"mean": 4.299662034158353
+				},
+				"commands": {
+					"count": 540,
+					"median": 0.00514549994841218,
+					"p95": 0.010674399742856614,
+					"p99": 0.023666380122303998,
+					"max": 0.08412499725818634,
+					"min": 0.003665999975055456,
+					"mean": 0.006047912952662618
+				},
+				"transforms": {
+					"count": 540,
+					"median": 0.9488750100135803,
+					"p95": 1.026541042327881,
+					"p99": 1.118870006799698,
+					"max": 1.2138340473175049,
+					"min": 0.847707986831665,
+					"mean": 0.9531469864977731
+				},
+				"batches": {
+					"count": 540,
+					"median": 0.00912499986588955,
+					"p95": 0.016088100429624316,
+					"p99": 0.02523550014942885,
+					"max": 0.052333999425172806,
+					"min": 0.007207999937236309,
+					"mean": 0.010324333350312102
+				},
+				"cull": {
+					"count": 540,
+					"median": 0.0047079999931156635,
+					"p95": 0.007710100011900065,
+					"p99": 0.030224250126630124,
+					"max": 0.1098330020904541,
+					"min": 0.003750000149011612,
+					"mean": 0.005723687031961701
+				},
+				"record": {
+					"count": 540,
+					"median": 0.015292000025510788,
+					"p95": 0.029861849360167916,
+					"p99": 0.05215423990041027,
+					"max": 0.13112500309944153,
+					"min": 0.013082999736070633,
+					"mean": 0.017575464818488668
+				}
+			},
+			"busy": {
+				"count": 540,
+				"median": 5.29452109336853,
+				"p95": 5.57431468963623,
+				"p99": 5.7869810152053835,
+				"max": 6.151792049407959,
+				"min": 4.871250152587891,
+				"mean": 5.292901998979074
+			},
+			"wall": {
+				"count": 540,
+				"median": 5.297958000039216,
+				"p95": 5.5796580000431275,
+				"p99": 5.792335759984562,
+				"max": 6.159332999959588,
+				"min": 4.874083000002429,
+				"mean": 5.29647992592762
+			},
+			"unmeasuredPhases": ["upload"],
+			"checksums": [1881422701, 1881422701, 1881422701],
+			"deterministic": true,
+			"crossingsPerFrame": 20.04,
+			"recordsPerFrame": 1,
+			"sceneMoves": 4,
+			"motionChanged": true,
+			"frameToFrameChanged": true,
+			"viewsMatch": true,
+			"dirtyClear": true,
+			"elapsed": 3.7333333333333347,
+			"ledger": {
+				"counts": {
+					"stateful": 25,
+					"constantAnswer": 26,
+					"noop": 40,
+					"implemented": 51,
+					"totalKnown": 91
+				},
+				"stateful": [
+					"initEngine",
+					"sceneCapacity",
+					"arraysMovedAddress",
+					"sceneArrays",
+					"reserveObject",
+					"reserveObjects",
+					"worldMatrix",
+					"worldMatrixAddress",
+					"callValues",
+					"commandRing",
+					"beginFrame",
+					"updateTransforms",
+					"updateLateTransforms",
+					"updateBatches",
+					"recordFrame",
+					"drawListAddress",
+					"drawListWords",
+					"createBatch",
+					"batchArrays",
+					"markBatchDirty",
+					"createShapeMesh",
+					"meshRadius",
+					"meshVertexCount",
+					"meshFormat",
+					"createMaterial"
+				],
+				"constantAnswer": [
+					"engineVersion",
+					"isThreadedBuild",
+					"initSync",
+					"cullFrame",
+					"drawTablesRebuilt",
+					"cellsRefused",
+					"visibleEntries",
+					"occludedEntries",
+					"patchRanges",
+					"frameRests",
+					"planEpoch",
+					"meshCenter",
+					"meshMemoryBytes",
+					"setPerspectiveCamera",
+					"setOrthographicCamera",
+					"setMemoryMaximum",
+					"setPixelRatio",
+					"setShadowTiles",
+					"setMorphTargets",
+					"setMaterialValue",
+					"setMaterialValues",
+					"setMaterialMap",
+					"setMaterialFlag",
+					"setMaterialDisplacement",
+					"lastErrorCode",
+					"lastErrorDetail"
+				],
+				"noop": [
+					"prepareJobs",
+					"syncTextures",
+					"gpuFrameTime",
+					"takeJobBusyUs",
+					"takeHandedUs",
+					"timeHandedLoops",
+					"resetGpu",
+					"setStillEnabled",
+					"setTextureOption",
+					"setLightDefault",
+					"setCanvasOutput",
+					"setRenderScaling",
+					"setBatchActiveCount",
+					"setBatchUnculled",
+					"setBatchBounds",
+					"setBatchDrawRange",
+					"setBatchLayers",
+					"setBatchShadows",
+					"updateAnimations",
+					"destroyBatch",
+					"addSceneView",
+					"setOcclusionBuffer",
+					"setOcclusionReadSlot",
+					"holdOcclusionCheck",
+					"allowMotion",
+					"readsLastFrame",
+					"holdsFrameBefore",
+					"shadowCasters",
+					"hasLevels",
+					"probesWaiting",
+					"lightImagesWaiting",
+					"textureStat",
+					"takeTextureReload",
+					"pickCoversScene",
+					"pickFrame",
+					"memoryEpoch",
+					"memoryAreas",
+					"updateMemoryRegister",
+					"reserveDebugLines",
+					"drawDebugLines"
+				],
+				"surrogates": [
+					"beginFrame",
+					"updateTransforms",
+					"updateLateTransforms",
+					"updateBatches",
+					"recordFrame",
+					"worldMatrix",
+					"markBatchDirty"
+				],
+				"unlistedCalled": [],
+				"calledDuringMeasurement": {
+					"textureStat": 360,
+					"markBatchDirty": 180,
+					"prepareJobs": 180,
+					"beginFrame": 180,
+					"updateTransforms": 180,
+					"updateBatches": 180,
+					"cellsRefused": 180,
+					"syncTextures": 180,
+					"cullFrame": 180,
+					"recordFrame": 180,
+					"worldMatrix": 180,
+					"drawTablesRebuilt": 180,
+					"visibleEntries": 180,
+					"occludedEntries": 180,
+					"patchRanges": 180,
+					"drawListAddress": 180,
+					"drawListWords": 180,
+					"frameRests": 180,
+					"planEpoch": 180,
+					"shadowCasters": 4,
+					"hasLevels": 4
+				}
+			},
+			"perRepeat": [
+				{
+					"phases": {
+						"update": {
+							"count": 180,
+							"median": 4.4206249713897705,
+							"p95": 4.6392519712448115,
+							"p99": 4.812291727066042,
+							"max": 5.100542068481445,
+							"min": 4.1776251792907715,
+							"mean": 4.42398890654246
+						},
+						"commands": {
+							"count": 180,
+							"median": 0.005166999995708466,
+							"p95": 0.011173250060528515,
+							"p99": 0.017337680608034145,
+							"max": 0.02462499961256981,
+							"min": 0.003665999975055456,
+							"mean": 0.005983799996061458
+						},
+						"transforms": {
+							"count": 180,
+							"median": 0.96458300948143,
+							"p95": 1.0427725613117216,
+							"p99": 1.0978081452846526,
+							"max": 1.1161249876022339,
+							"min": 0.847707986831665,
+							"mean": 0.9651104271411896
+						},
+						"batches": {
+							"count": 180,
+							"median": 0.00891599990427494,
+							"p95": 0.016825299337506282,
+							"p99": 0.024655569419264823,
+							"max": 0.052333999425172806,
+							"min": 0.007292000111192465,
+							"mean": 0.010382844461128115
+						},
+						"cull": {
+							"count": 180,
+							"median": 0.004687499953433871,
+							"p95": 0.010429149633273464,
+							"p99": 0.028574249763041768,
+							"max": 0.041457999497652054,
+							"min": 0.003874999936670065,
+							"mean": 0.005831288877460691
+						},
+						"record": {
+							"count": 180,
+							"median": 0.01514599984511733,
+							"p95": 0.0312434491701424,
+							"p99": 0.045016288384795315,
+							"max": 0.13112500309944153,
+							"min": 0.013082999736070633,
+							"mean": 0.017827305528852675
+						}
+					},
+					"busy": {
+						"count": 180,
+						"median": 5.4201250076293945,
+						"p95": 5.6946914911270134,
+						"p99": 5.874166994094851,
+						"max": 6.151792049407959,
+						"min": 5.165166854858398,
+						"mean": 5.4295692417356705
+					},
+					"wall": {
+						"count": 180,
+						"median": 5.4235835000290535,
+						"p95": 5.70152850006707,
+						"p99": 5.881120750035627,
+						"max": 6.159332999959588,
+						"min": 5.168124999967404,
+						"mean": 5.4333502333391355
+					},
+					"checksum": 1881422701,
+					"motionChanged": true
+				},
+				{
+					"phases": {
+						"update": {
+							"count": 180,
+							"median": 4.304353952407837,
+							"p95": 4.450670933723449,
+							"p99": 4.5228222513198855,
+							"max": 4.575416088104248,
+							"min": 4.066583156585693,
+							"mean": 4.30059884124332
+						},
+						"commands": {
+							"count": 180,
+							"median": 0.005083500174805522,
+							"p95": 0.008208000101149082,
+							"p99": 0.018776320852339302,
+							"max": 0.03175000101327896,
+							"min": 0.003750000149011612,
+							"mean": 0.005602327775624063
+						},
+						"transforms": {
+							"count": 180,
+							"median": 0.9410000145435333,
+							"p95": 1.0186524510383606,
+							"p99": 1.1375969517230988,
+							"max": 1.2138340473175049,
+							"min": 0.8659579753875732,
+							"mean": 0.9466684725549486
+						},
+						"batches": {
+							"count": 180,
+							"median": 0.00912499986588955,
+							"p95": 0.01533064981922506,
+							"p99": 0.02330618012696506,
+							"max": 0.025333000347018242,
+							"min": 0.007499999832361937,
+							"mean": 0.010148922271198697
+						},
+						"cull": {
+							"count": 180,
+							"median": 0.0047294998075813055,
+							"p95": 0.006550299981608984,
+							"p99": 0.03321685962379006,
+							"max": 0.1098330020904541,
+							"min": 0.004000000189989805,
+							"mean": 0.0059907000123833615
+						},
+						"record": {
+							"count": 180,
+							"median": 0.015354500152170658,
+							"p95": 0.03194099999964237,
+							"p99": 0.04932063955813652,
+							"max": 0.06891699880361557,
+							"min": 0.013375000096857548,
+							"mean": 0.017521094468732675
+						}
+					},
+					"busy": {
+						"count": 180,
+						"median": 5.285104036331177,
+						"p95": 5.482457780838013,
+						"p99": 5.58244176387787,
+						"max": 5.759541034698486,
+						"min": 5.011291980743408,
+						"mean": 5.2869795799255375
+					},
+					"wall": {
+						"count": 180,
+						"median": 5.288228999997955,
+						"p95": 5.4855395999155006,
+						"p99": 5.5858439299569005,
+						"max": 5.762791000073776,
+						"min": 5.013999999966472,
+						"mean": 5.290477772218098
+					},
+					"checksum": 1881422701,
+					"motionChanged": true
+				},
+				{
+					"phases": {
+						"update": {
+							"count": 180,
+							"median": 4.153333425521851,
+							"p95": 4.4273477554321286,
+							"p99": 4.512064814567566,
+							"max": 4.90387487411499,
+							"min": 3.9325408935546875,
+							"mean": 4.17439835468928
+						},
+						"commands": {
+							"count": 180,
+							"median": 0.00520800007507205,
+							"p95": 0.010596149740740638,
+							"p99": 0.033142568990588255,
+							"max": 0.08412499725818634,
+							"min": 0.003750000149011612,
+							"mean": 0.006557611086302333
+						},
+						"transforms": {
+							"count": 180,
+							"median": 0.9405834972858429,
+							"p95": 1.022384762763977,
+							"p99": 1.116773718595505,
+							"max": 1.1494170427322388,
+							"min": 0.8567090034484863,
+							"mean": 0.947662059797181
+						},
+						"batches": {
+							"count": 180,
+							"median": 0.009271000046283007,
+							"p95": 0.0152065997943282,
+							"p99": 0.027529429197311456,
+							"max": 0.04387500137090683,
+							"min": 0.007207999937236309,
+							"mean": 0.010441233318609496
+						},
+						"cull": {
+							"count": 180,
+							"median": 0.004625000059604645,
+							"p95": 0.007008300209417936,
+							"p99": 0.027684929203242118,
+							"max": 0.0330829992890358,
+							"min": 0.003750000149011612,
+							"mean": 0.005349072206041051
+						},
+						"record": {
+							"count": 180,
+							"median": 0.01535449968650937,
+							"p95": 0.02642289921641344,
+							"p99": 0.04975125152617701,
+							"max": 0.06966599822044373,
+							"min": 0.013124999590218067,
+							"mean": 0.017377994457880654
+						}
+					},
+					"busy": {
+						"count": 180,
+						"median": 5.130312919616699,
+						"p95": 5.487008547782898,
+						"p99": 5.58160279750824,
+						"max": 5.964624881744385,
+						"min": 4.871250152587891,
+						"mean": 5.162157175276015
+					},
+					"wall": {
+						"count": 180,
+						"median": 5.133479000010993,
+						"p95": 5.492437500040978,
+						"p99": 5.586086929978337,
+						"max": 5.969833999988623,
+						"min": 4.874083000002429,
+						"mean": 5.165611772225627
+					},
+					"checksum": 1881422701,
+					"motionChanged": true
+				}
+			]
+		},
+		"ts-faithful-replay": {
+			"mode": "ts-faithful-replay",
+			"label": "TypeScript pipeline plus a JavaScript core stub; this is not a Rust-core figure.",
+			"repeats": 3,
+			"frames": 180,
+			"warmup": 45,
+			"n": 1000,
+			"m": 4096,
+			"phases": {
+				"update": {
+					"count": 540,
+					"median": 4.361792087554932,
+					"p95": 4.605167055130004,
+					"p99": 4.762782530784607,
+					"max": 5.123709201812744,
+					"min": 4.058207988739014,
+					"mean": 4.380865852921097
+				},
+				"commands": {
+					"count": 540,
+					"median": 0.00539549975655973,
+					"p95": 0.010847599850967513,
+					"p99": 0.021478250250220314,
+					"max": 0.030167000368237495,
+					"min": 0.003874999936670065,
+					"mean": 0.006187198154145369
+				},
+				"transforms": {
+					"count": 540,
+					"median": 0.9502710103988647,
+					"p95": 1.0721267938613892,
+					"p99": 1.1423227286338806,
+					"max": 1.1657079458236694,
+					"min": 0.8569999933242798,
+					"mean": 0.9580087862632892
+				},
+				"batches": {
+					"count": 540,
+					"median": 0.00937500037252903,
+					"p95": 0.01838544998317956,
+					"p99": 0.032188129611313364,
+					"max": 0.12675000727176666,
+					"min": 0.007292000111192465,
+					"mean": 0.011173520403638205
+				},
+				"cull": {
+					"count": 540,
+					"median": 0.0048329997807741165,
+					"p95": 0.009383300365880124,
+					"p99": 0.022567230202257635,
+					"max": 0.03858400136232376,
+					"min": 0.0038330000825226307,
+					"mean": 0.005697203717297978
+				},
+				"record": {
+					"count": 540,
+					"median": 0.018124999478459358,
+					"p95": 0.03559555057436227,
+					"p99": 0.05201963126659398,
+					"max": 0.07412499934434891,
+					"min": 0.015250000171363354,
+					"mean": 0.02047431114371176
+				}
+			},
+			"busy": {
+				"count": 540,
+				"median": 5.358790874481201,
+				"p95": 5.656031370162964,
+				"p99": 5.842146906852722,
+				"max": 6.195834159851074,
+				"min": 5.008542060852051,
+				"mean": 5.382780189867373
+			},
+			"wall": {
+				"count": 540,
+				"median": 5.362354499986395,
+				"p95": 5.661229449952953,
+				"p99": 5.847192510056775,
+				"max": 6.200167000060901,
+				"min": 5.011458000051789,
+				"mean": 5.386416437039022
+			},
+			"replay": {
+				"count": 540,
+				"median": 0.016562500037252903,
+				"p95": 0.01920899993274361,
+				"p99": 0.03472764003789054,
+				"max": 0.32108400005381554,
+				"min": 0.015125000034458935,
+				"mean": 0.017684735184431904
+			},
+			"unmeasuredPhases": ["upload"],
+			"checksums": [1881422701, 1881422701, 1881422701],
+			"deterministic": true,
+			"crossingsPerFrame": 20.04,
+			"recordsPerFrame": 1,
+			"sceneMoves": 4,
+			"motionChanged": true,
+			"frameToFrameChanged": true,
+			"viewsMatch": true,
+			"dirtyClear": true,
+			"elapsed": 3.7333333333333347,
+			"ledger": {
+				"counts": {
+					"stateful": 25,
+					"constantAnswer": 26,
+					"noop": 40,
+					"implemented": 51,
+					"totalKnown": 91
+				},
+				"stateful": [
+					"initEngine",
+					"sceneCapacity",
+					"arraysMovedAddress",
+					"sceneArrays",
+					"reserveObject",
+					"reserveObjects",
+					"worldMatrix",
+					"worldMatrixAddress",
+					"callValues",
+					"commandRing",
+					"beginFrame",
+					"updateTransforms",
+					"updateLateTransforms",
+					"updateBatches",
+					"recordFrame",
+					"drawListAddress",
+					"drawListWords",
+					"createBatch",
+					"batchArrays",
+					"markBatchDirty",
+					"createShapeMesh",
+					"meshRadius",
+					"meshVertexCount",
+					"meshFormat",
+					"createMaterial"
+				],
+				"constantAnswer": [
+					"engineVersion",
+					"isThreadedBuild",
+					"initSync",
+					"cullFrame",
+					"drawTablesRebuilt",
+					"cellsRefused",
+					"visibleEntries",
+					"occludedEntries",
+					"patchRanges",
+					"frameRests",
+					"planEpoch",
+					"meshCenter",
+					"meshMemoryBytes",
+					"setPerspectiveCamera",
+					"setOrthographicCamera",
+					"setMemoryMaximum",
+					"setPixelRatio",
+					"setShadowTiles",
+					"setMorphTargets",
+					"setMaterialValue",
+					"setMaterialValues",
+					"setMaterialMap",
+					"setMaterialFlag",
+					"setMaterialDisplacement",
+					"lastErrorCode",
+					"lastErrorDetail"
+				],
+				"noop": [
+					"prepareJobs",
+					"syncTextures",
+					"gpuFrameTime",
+					"takeJobBusyUs",
+					"takeHandedUs",
+					"timeHandedLoops",
+					"resetGpu",
+					"setStillEnabled",
+					"setTextureOption",
+					"setLightDefault",
+					"setCanvasOutput",
+					"setRenderScaling",
+					"setBatchActiveCount",
+					"setBatchUnculled",
+					"setBatchBounds",
+					"setBatchDrawRange",
+					"setBatchLayers",
+					"setBatchShadows",
+					"updateAnimations",
+					"destroyBatch",
+					"addSceneView",
+					"setOcclusionBuffer",
+					"setOcclusionReadSlot",
+					"holdOcclusionCheck",
+					"allowMotion",
+					"readsLastFrame",
+					"holdsFrameBefore",
+					"shadowCasters",
+					"hasLevels",
+					"probesWaiting",
+					"lightImagesWaiting",
+					"textureStat",
+					"takeTextureReload",
+					"pickCoversScene",
+					"pickFrame",
+					"memoryEpoch",
+					"memoryAreas",
+					"updateMemoryRegister",
+					"reserveDebugLines",
+					"drawDebugLines"
+				],
+				"surrogates": [
+					"beginFrame",
+					"updateTransforms",
+					"updateLateTransforms",
+					"updateBatches",
+					"recordFrame",
+					"worldMatrix",
+					"markBatchDirty"
+				],
+				"unlistedCalled": [],
+				"calledDuringMeasurement": {
+					"textureStat": 360,
+					"markBatchDirty": 180,
+					"prepareJobs": 180,
+					"beginFrame": 180,
+					"updateTransforms": 180,
+					"updateBatches": 180,
+					"cellsRefused": 180,
+					"syncTextures": 180,
+					"cullFrame": 180,
+					"recordFrame": 180,
+					"worldMatrix": 180,
+					"drawTablesRebuilt": 180,
+					"visibleEntries": 180,
+					"occludedEntries": 180,
+					"patchRanges": 180,
+					"drawListAddress": 180,
+					"drawListWords": 180,
+					"frameRests": 180,
+					"planEpoch": 180,
+					"shadowCasters": 4,
+					"hasLevels": 4
+				}
+			},
+			"perRepeat": [
+				{
+					"phases": {
+						"update": {
+							"count": 180,
+							"median": 4.365229368209839,
+							"p95": 4.5668678998947145,
+							"p99": 4.6883755826950075,
+							"max": 4.796291828155518,
+							"min": 4.129167079925537,
+							"mean": 4.379419755935669
+						},
+						"commands": {
+							"count": 180,
+							"median": 0.005582999903708696,
+							"p95": 0.011670199874788522,
+							"p99": 0.0210282500833273,
+							"max": 0.023958999663591385,
+							"min": 0.003874999936670065,
+							"mean": 0.006558533336242868
+						},
+						"transforms": {
+							"count": 180,
+							"median": 0.9489999711513519,
+							"p95": 1.066546458005905,
+							"p99": 1.1473782110214235,
+							"max": 1.157291054725647,
+							"min": 0.8569999933242798,
+							"mean": 0.957966896560457
+						},
+						"batches": {
+							"count": 180,
+							"median": 0.009520999621599913,
+							"p95": 0.017701450828462827,
+							"p99": 0.028487360384315277,
+							"max": 0.039292000234127045,
+							"min": 0.007333000190556049,
+							"mean": 0.011030994459158845
+						},
+						"cull": {
+							"count": 180,
+							"median": 0.0048340000212192535,
+							"p95": 0.008701450331136572,
+							"p99": 0.024569960217922987,
+							"max": 0.03687499836087227,
+							"min": 0.0038330000825226307,
+							"mean": 0.005829149991687801
+						},
+						"record": {
+							"count": 180,
+							"median": 0.0183334993198514,
+							"p95": 0.03634344842284917,
+							"p99": 0.05207386136055001,
+							"max": 0.07366599887609482,
+							"min": 0.015250000171363354,
+							"mean": 0.020762272189474767
+						}
+					},
+					"busy": {
+						"count": 180,
+						"median": 5.358790874481201,
+						"p95": 5.652517509460449,
+						"p99": 5.808888802528382,
+						"max": 5.868542194366455,
+						"min": 5.102791786193848,
+						"mean": 5.381943339771695
+					},
+					"wall": {
+						"count": 180,
+						"median": 5.362729499989655,
+						"p95": 5.661008350073826,
+						"p99": 5.813809290064965,
+						"max": 5.874500000034459,
+						"min": 5.105957999941893,
+						"mean": 5.385765733340263
+					},
+					"checksum": 1881422701,
+					"motionChanged": true,
+					"replay": {
+						"count": 180,
+						"median": 0.016291999956592917,
+						"p95": 0.019129149994114414,
+						"p99": 0.0370998899999541,
+						"max": 0.32108400005381554,
+						"min": 0.015125000034458935,
+						"mean": 0.018622511112415748
+					}
+				},
+				{
+					"phases": {
+						"update": {
+							"count": 180,
+							"median": 4.355708599090576,
+							"p95": 4.524303722381592,
+							"p99": 4.612279667854309,
+							"max": 5.07937479019165,
+							"min": 4.099791049957275,
+							"mean": 4.358586388164096
+						},
+						"commands": {
+							"count": 180,
+							"median": 0.005332999862730503,
+							"p95": 0.008264599973335857,
+							"p99": 0.014279179573059166,
+							"max": 0.023917000740766525,
+							"min": 0.0039160000160336494,
+							"mean": 0.005804172220329444
+						},
+						"transforms": {
+							"count": 180,
+							"median": 0.9478749930858612,
+							"p95": 1.0278457641601562,
+							"p99": 1.1015308105945592,
+							"max": 1.1657079458236694,
+							"min": 0.8664169907569885,
+							"mean": 0.9517912169297537
+						},
+						"batches": {
+							"count": 180,
+							"median": 0.00925000011920929,
+							"p95": 0.019460400100797387,
+							"p99": 0.029268069453537486,
+							"max": 0.12675000727176666,
+							"min": 0.007582999765872955,
+							"mean": 0.011177772273206049
+						},
+						"cull": {
+							"count": 180,
+							"median": 0.004771000239998102,
+							"p95": 0.011227699927985661,
+							"p99": 0.02003986002877357,
+							"max": 0.03858400136232376,
+							"min": 0.003957999870181084,
+							"mean": 0.00558746669234501
+						},
+						"record": {
+							"count": 180,
+							"median": 0.017707999795675278,
+							"p95": 0.034499700181186185,
+							"p99": 0.04887450054287915,
+							"max": 0.05629200115799904,
+							"min": 0.015541000291705132,
+							"mean": 0.019903238986929257
+						}
+					},
+					"busy": {
+						"count": 180,
+						"median": 5.343312501907349,
+						"p95": 5.535627675056457,
+						"p99": 5.612058100700379,
+						"max": 6.0495829582214355,
+						"min": 5.074583053588867,
+						"mean": 5.353220820426941
+					},
+					"wall": {
+						"count": 180,
+						"median": 5.346833499963395,
+						"p95": 5.53911430001026,
+						"p99": 5.615075570002664,
+						"max": 6.053249999997206,
+						"min": 5.077457999926992,
+						"mean": 5.356624094441456
+					},
+					"checksum": 1881422701,
+					"motionChanged": true,
+					"replay": {
+						"count": 180,
+						"median": 0.016583000018727034,
+						"p95": 0.01839164998964406,
+						"p99": 0.026451790046412564,
+						"max": 0.037957999971695244,
+						"min": 0.01524999993853271,
+						"mean": 0.01692730555595416
+					}
+				},
+				{
+					"phases": {
+						"update": {
+							"count": 180,
+							"median": 4.382625102996826,
+							"p95": 4.672308683395386,
+							"p99": 4.977095265388489,
+							"max": 5.123709201812744,
+							"min": 4.058207988739014,
+							"mean": 4.4045914146635265
+						},
+						"commands": {
+							"count": 180,
+							"median": 0.005249999929219484,
+							"p95": 0.011181550053879614,
+							"p99": 0.020628250557929367,
+							"max": 0.030167000368237495,
+							"min": 0.003874999936670065,
+							"mean": 0.006198888905863795
+						},
+						"transforms": {
+							"count": 180,
+							"median": 0.9541040062904358,
+							"p95": 1.1010461330413819,
+							"p99": 1.135435575246811,
+							"max": 1.1616250276565552,
+							"min": 0.8588340282440186,
+							"mean": 0.9642682452996572
+						},
+						"batches": {
+							"count": 180,
+							"median": 0.009396000299602747,
+							"p95": 0.01779170054942368,
+							"p99": 0.040656930208206196,
+							"max": 0.08025000244379044,
+							"min": 0.007292000111192465,
+							"mean": 0.011311794478549726
+						},
+						"cull": {
+							"count": 180,
+							"median": 0.00489550014026463,
+							"p95": 0.009027049643918863,
+							"p99": 0.02171235939487815,
+							"max": 0.02800000086426735,
+							"min": 0.0039170002564787865,
+							"mean": 0.005674994467861122
+						},
+						"record": {
+							"count": 180,
+							"median": 0.018208499997854233,
+							"p95": 0.034225000254809824,
+							"p99": 0.04884993150830273,
+							"max": 0.07412499934434891,
+							"min": 0.01549999974668026,
+							"mean": 0.020757422254731258
+						}
+					},
+					"busy": {
+						"count": 180,
+						"median": 5.387291431427002,
+						"p95": 5.716244029998778,
+						"p99": 6.103147535324097,
+						"max": 6.195834159851074,
+						"min": 5.008542060852051,
+						"mean": 5.413176409403483
+					},
+					"wall": {
+						"count": 180,
+						"median": 5.3905004999251105,
+						"p95": 5.71984730004915,
+						"p99": 6.1079042900132485,
+						"max": 6.200167000060901,
+						"min": 5.011458000051789,
+						"mean": 5.416859483335348
+					},
+					"checksum": 1881422701,
+					"motionChanged": true,
+					"replay": {
+						"count": 180,
+						"median": 0.016708999988622963,
+						"p95": 0.019627100066281853,
+						"p99": 0.03538075004704302,
+						"max": 0.04533300001639873,
+						"min": 0.015292000025510788,
+						"mean": 0.017504388884925802
+					}
+				}
+			]
+		}
+	},
+	"sweep": {
+		"ts": [
+			{
+				"n": 1,
+				"update": {
+					"count": 540,
+					"median": 2.515333414077759,
+					"p95": 2.641287398338318,
+					"p99": 2.7093793082237245,
+					"max": 2.964916944503784,
+					"min": 2.311415910720825,
+					"mean": 2.5175311825893543
+				},
+				"busy": {
+					"count": 540,
+					"median": 2.5516045093536377,
+					"p95": 2.682677483558655,
+					"p99": 2.764445061683655,
+					"max": 3.0177500247955322,
+					"min": 2.3424160480499268,
+					"mean": 2.5523610565397474
+				},
+				"wall": {
+					"count": 540,
+					"median": 2.5542715000919998,
+					"p95": 2.685547300073085,
+					"p99": 2.768547759987414,
+					"max": 3.0221659999806434,
+					"min": 2.3449999999720603,
+					"mean": 2.554900172223656
+				},
+				"crossingsPerFrame": 20.02
+			},
+			{
+				"n": 100,
+				"update": {
+					"count": 540,
+					"median": 2.7056044340133667,
+					"p95": 2.844124603271484,
+					"p99": 2.9470235991477964,
+					"max": 3.074708938598633,
+					"min": 2.490541934967041,
+					"mean": 2.7084166089693706
+				},
+				"busy": {
+					"count": 540,
+					"median": 2.743875503540039,
+					"p95": 2.893274676799774,
+					"p99": 3.0117357778549194,
+					"max": 3.1360840797424316,
+					"min": 2.5298330783843994,
+					"mean": 2.7470995390856707
+				},
+				"wall": {
+					"count": 540,
+					"median": 2.746249500021804,
+					"p95": 2.8970139499404466,
+					"p99": 3.017077620011987,
+					"max": 3.1430420000106096,
+					"min": 2.5322910000104457,
+					"mean": 2.7501836555535664
+				},
+				"crossingsPerFrame": 20.02
+			},
+			{
+				"n": 1000,
+				"update": {
+					"count": 540,
+					"median": 4.349937915802002,
+					"p95": 4.63597342967987,
+					"p99": 4.857601790428162,
+					"max": 5.02066707611084,
+					"min": 4.072792053222656,
+					"mean": 4.375087209984108
+				},
+				"busy": {
+					"count": 540,
+					"median": 4.387645959854126,
+					"p95": 4.681714749336242,
+					"p99": 4.934347162246705,
+					"max": 5.068749904632568,
+					"min": 4.103000164031982,
+					"mean": 4.414616122069182
+				},
+				"wall": {
+					"count": 540,
+					"median": 4.39100000000326,
+					"p95": 4.6859999999869615,
+					"p99": 4.94039687990793,
+					"max": 5.074167000013404,
+					"min": 4.105417000013404,
+					"mean": 4.417812024072218
+				},
+				"crossingsPerFrame": 20.04
+			},
+			{
+				"n": 10000,
+				"update": {
+					"count": 540,
+					"median": 20.725104331970215,
+					"p95": 23.04469947814941,
+					"p99": 23.817356586456302,
+					"max": 25.55299949645996,
+					"min": 19.55324935913086,
+					"mean": 21.131194669229014
+				},
+				"busy": {
+					"count": 540,
+					"median": 20.78318691253662,
+					"p95": 23.10537014007568,
+					"p99": 23.911633129119874,
+					"max": 25.682083129882812,
+					"min": 19.59608268737793,
+					"mean": 21.187181688238073
+				},
+				"wall": {
+					"count": 540,
+					"median": 20.787333499931265,
+					"p95": 23.111652050062546,
+					"p99": 23.919533250012904,
+					"max": 25.69262499990873,
+					"min": 19.601625000010245,
+					"mean": 21.19197044629707
+				},
+				"crossingsPerFrame": 20.17
+			}
+		],
+		"ts-faithful": [
+			{
+				"n": 1,
+				"update": {
+					"count": 540,
+					"median": 2.482792019844055,
+					"p95": 3.3705628514289856,
+					"p99": 4.988467597961435,
+					"max": 8.82258415222168,
+					"min": 2.2499589920043945,
+					"mean": 2.7010819103982713
+				},
+				"busy": {
+					"count": 540,
+					"median": 2.5327295064926147,
+					"p95": 3.5168733119964593,
+					"p99": 5.4216177177429214,
+					"max": 8.947999954223633,
+					"min": 2.2855000495910645,
+					"mean": 2.776818867965981
+				},
+				"wall": {
+					"count": 540,
+					"median": 2.536625000066124,
+					"p95": 3.5235357500438105,
+					"p99": 5.428885880020681,
+					"max": 8.957708999980241,
+					"min": 2.287750000017695,
+					"mean": 2.78146430184931
+				},
+				"crossingsPerFrame": 20.02
+			},
+			{
+				"n": 100,
+				"update": {
+					"count": 540,
+					"median": 3.364312529563904,
+					"p95": 7.162785315513609,
+					"p99": 11.707249298095713,
+					"max": 21.954374313354492,
+					"min": 2.5960419178009033,
+					"mean": 3.768415939807892
+				},
+				"busy": {
+					"count": 540,
+					"median": 3.5947295427322388,
+					"p95": 7.470893454551672,
+					"p99": 12.719847850799571,
+					"max": 22.18987464904785,
+					"min": 2.75,
+					"mean": 4.025224725846891
+				},
+				"wall": {
+					"count": 540,
+					"median": 3.6032499999855645,
+					"p95": 7.4813104500062515,
+					"p99": 12.735122359958487,
+					"max": 22.201999999932013,
+					"min": 2.7549579999176785,
+					"mean": 4.035195605554488
+				},
+				"crossingsPerFrame": 20.03
+			},
+			{
+				"n": 1000,
+				"update": {
+					"count": 540,
+					"median": 4.374708414077759,
+					"p95": 5.544948077201843,
+					"p99": 6.955301365852359,
+					"max": 8.998416900634766,
+					"min": 4.085999965667725,
+					"mean": 4.589522412088182
+				},
+				"busy": {
+					"count": 540,
+					"median": 5.414292097091675,
+					"p95": 6.902260279655456,
+					"p99": 8.456642761230471,
+					"max": 13.99808406829834,
+					"min": 5.058416843414307,
+					"mean": 5.694016098093104
+				},
+				"wall": {
+					"count": 540,
+					"median": 5.417645499983337,
+					"p95": 6.913336050027282,
+					"p99": 8.467886999987533,
+					"max": 14.00891600002069,
+					"min": 5.061166000086814,
+					"mean": 5.699129307405652
+				},
+				"crossingsPerFrame": 20.05
+			},
+			{
+				"n": 10000,
+				"update": {
+					"count": 540,
+					"median": 20.652082443237305,
+					"p95": 22.833224868774412,
+					"p99": 23.39644474029541,
+					"max": 36.6649169921875,
+					"min": 19.612625122070312,
+					"mean": 21.120045608944363
+				},
+				"busy": {
+					"count": 540,
+					"median": 30.12527084350586,
+					"p95": 32.3269079208374,
+					"p99": 33.01744316101074,
+					"max": 48.04966735839844,
+					"min": 28.860458374023438,
+					"mean": 30.55913025891339
+				},
+				"wall": {
+					"count": 540,
+					"median": 30.13029150001239,
+					"p95": 32.33550239999313,
+					"p99": 33.02403763004113,
+					"max": 48.059166999999434,
+					"min": 28.864167000050656,
+					"mean": 30.56469579629699
+				},
+				"crossingsPerFrame": 20.24
+			}
+		]
+	},
+	"capturedList": {
+		"source": "bench\/native-h2\/tools\/make-workload.ts -> replay\/src\/workload.generated.ts (FRAME_BASE64)",
+		"words": 8090,
+		"commands": 1425,
+		"hash": 482050090,
+		"copied": true
+	},
+	"ledgerNote": "The ledger splits the implemented members into stateful work and fixed answers, names the no-ops, and lists the surrogates that stand in for core compute. The called map names every member that ran during the measured frames.",
+	"checksumNote": "The checksum hashes every component of the object arrays, the batch rows and, in the faithful modes, the composed world matrices. The recorded value also folds in the elapsed time; motionChanged compares the value before and after the measured frames without the time, so a frozen scene cannot pass.",
+	"limitations": [
+		"TypeScript pipeline plus a JavaScript core stub; this is not a Rust-core figure.",
+		"The stub composes transforms, applies commands, copies batch rows and clears dirty bits in JavaScript when the mode says faithful; those figures are a surrogate, not the Rust core, and are not an upper bound on it.",
+		"In the `ts` mode the core compute is absent: the figure is the TypeScript setters, command ring, property stepping, publishing and the memory protocol plus the cost of calling the stub.",
+		"The integrated mode copies a generated draw list and walks it with a counter-only backend, not the WebGPU backend; the browser replay benchmark measures that path.",
+		"No drawing thread runs, so upload, GPU time and frame pacing are not measured. Allocations, garbage collection and bundle start-up time are not measured.",
+		"Only the moved-count half of the growth protocol runs: the scene arrays move, but the fixed ArrayBuffer never grows, so CoreMemory.grown() does not run.",
+		"The bundle carries the engine's WebAssembly loader module as dead code; the measured path never calls it, but the bundle is not WebAssembly-free.",
+		"Atomics on the non-shared control and metrics buffers works in Node V8; it is not verified on JavaScriptCore.",
+		"Node with V8 stands in for the host JavaScript engine; it is not the iPhone JavaScriptCore. Figures are labelled with the runtime that produced them."
+	],
+	"perObjectSlope": {
+		"ts": { "nanosecondsPerObject": 1821.159, "interceptNanoseconds": 2513512.255 },
+		"ts-faithful": { "nanosecondsPerObject": 1817.111, "interceptNanoseconds": 2480974.909 }
+	},
+	"commandCost": {
+		"updateNsPerRecord": 577.18,
+		"commandsNsPerRecord": 26.33,
+		"totalNsPerRecord": 603.52,
+		"recordsPerFrame": 4096,
+		"probe": {
+			"withRecords": {
+				"update": {
+					"count": 540,
+					"median": 6.7575836181640625,
+					"p95": 7.270516896247862,
+					"p99": 8.409594955444335,
+					"max": 12.899707794189453,
+					"min": 6.533041954040527,
+					"mean": 6.839381489047298
+				},
+				"commands": {
+					"count": 540,
+					"median": 0.11191699653863907,
+					"p95": 0.13198395594954487,
+					"p99": 0.1646862502396107,
+					"max": 0.17133399844169617,
+					"min": 0.1019589975476265,
+					"mean": 0.11478133690026071
+				}
+			},
+			"withoutRecords": {
+				"update": {
+					"count": 540,
+					"median": 4.393438100814819,
+					"p95": 4.621835327148437,
+					"p99": 4.7414116954803465,
+					"max": 4.8732500076293945,
+					"min": 4.1475830078125,
+					"mean": 4.4055076519648235
+				},
+				"commands": {
+					"count": 540,
+					"median": 0.004062500083819032,
+					"p95": 0.010002049803733823,
+					"p99": 0.019240260422229778,
+					"max": 0.04079100117087364,
+					"min": 0.002749999985098839,
+					"mean": 0.0049337277809778845
+				}
+			},
+			"perRepeatNsPerRecord": [563.44, 628.62, 619.95],
+			"rangeNsPerRecord": { "min": 563.44, "max": 628.62 }
+		}
+	},
+	"crossingEstimate": {
+		"nanosecondsPerCrossing": 346,
+		"source": "prior iPhone figure in h2-scene-analysis.md, used as a sanity check only",
+		"byMode": {
+			"ts": { "crossingsPerFrame": 20.04, "estimatedMs": 0.007, "shareOfBusy": 0.0016 },
+			"ts-faithful": { "crossingsPerFrame": 20.04, "estimatedMs": 0.007, "shareOfBusy": 0.0013 },
+			"ts-faithful-replay": {
+				"crossingsPerFrame": 20.04,
+				"estimatedMs": 0.007,
+				"shareOfBusy": 0.0013
+			}
+		}
+	}
+}

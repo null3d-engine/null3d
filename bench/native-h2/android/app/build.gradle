@@ -2,10 +2,24 @@ plugins {
     id 'com.android.application'
 }
 
+def sceneBundle = file('../../scene/scene-bench.js')
+def sceneAssetsDir = layout.buildDirectory.dir('generated/sceneAssets')
+
+tasks.register('copySceneBundle', Copy) {
+    from(sceneBundle)
+    into(sceneAssetsDir)
+}
+
 android {
     namespace 'dev.null3d.h2bench'
     compileSdk 36
     ndkVersion '28.2.13676358'
+
+    sourceSets {
+        main {
+            assets.srcDirs += sceneAssetsDir.get().asFile
+        }
+    }
 
     defaultConfig {
         applicationId 'dev.null3d.h2bench'
@@ -47,4 +61,8 @@ android {
             debuggable false
         }
     }
+}
+
+tasks.matching { it.name == 'mergeDebugAssets' || it.name == 'mergeReleaseAssets' }.configureEach {
+    dependsOn 'copySceneBundle'
 }

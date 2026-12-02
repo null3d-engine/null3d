@@ -31,7 +31,7 @@ public final class MainActivity extends Activity {
         System.loadLibrary("h2jsc");
     }
 
-    private static native long nativeCreateContext(boolean useJit);
+    private static native long nativeCreateContext(boolean useJit, boolean scene);
 
     private static native String nativeEvaluate(long handle, String source, String sourceName);
 
@@ -40,6 +40,8 @@ public final class MainActivity extends Activity {
     private static native long nativeNativeCallCount();
 
     private static native long nativePackedMismatchCount();
+
+    private static native long nativePackedHeaderMismatchCount();
 
     private static native void nativeResetNativeCalls();
 
@@ -62,9 +64,10 @@ public final class MainActivity extends Activity {
         output.setText("H2 replay benchmark is starting.\n");
 
         final boolean useJit = getIntent().getBooleanExtra("jit", false);
+        final boolean scene = getIntent().getBooleanExtra("scene", false);
         final String options = getIntent().getStringExtra("options");
 
-        worker.execute(() -> runBenchmark(useJit, options));
+        worker.execute(() -> runBenchmark(useJit, scene, options));
     }
 
     @Override
@@ -73,21 +76,27 @@ public final class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    private void runBenchmark(boolean useJit, String options) {
-        logLine("H2META:" + metadata(useJit));
+    private void runBenchmark(boolean useJit, boolean scene, String options) {
+        logLine("H2META:" + metadata(useJit, scene));
 
         long handle = 0;
         try {
-            final String benchmark = readAsset("replay-bench.js");
-            final String driver = readAsset("driver.js");
-            final String probe = readAsset("jit-probe.js");
             final String runtime = useJit ? "android-jsc-jit" : "android-jsc-nojit";
 
             nativeResetNativeCalls();
-            handle = nativeCreateContext(useJit);
+            handle = nativeCreateContext(useJit, scene);
             if (handle == 0) {
                 throw new IllegalStateException("JavaScriptCore context creation failed");
             }
+
+            if (scene) {
+                runScene(handle, options, runtime);
+                return;
+            }
+
+            final String benchmark = readAsset("replay-bench.js");
+            final String driver = readAsset("driver.js");
+            final String probe = readAsset("jit-probe.js");
 
             nativeEvaluate(handle, benchmark, "replay-bench.js");
             final String resultText =
@@ -105,6 +114,7 @@ public final class MainActivity extends Activity {
             annotateMode(combined.optJSONObject("nativeObjects"), js);
             annotateMode(combined.optJSONObject("nativePacked"), js);
             combined.put("packedFieldMismatches", nativePackedMismatchCount());
+            combined.put("packedHeaderMismatches", nativePackedHeaderMismatchCount());
 
             final String result = combined.toString();
             logLine(LOG_PREFIX + result);
@@ -123,6 +133,45 @@ public final class MainActivity extends Activity {
                 nativeDispose(handle);
             }
         }
+    }
+
+    private void runScene(long handle, String options, String runtime) throws IOException, JSONException {
+        final String bundle = readAsset("scene-bench.js");
+        nativeEvaluate(handle, bundle, "scene-bench.js");
+
+        final JSONObject settings = sceneOptions(options, runtime);
+        final String resultText = nativeEvaluate(handle,
+            "globalThis.Null3DSceneBench.run(" + settings + ")", "scene-run.js");
+        final JSONObject result = new JSONObject(resultText);
+
+        final String text = result.toString();
+        logLine("H2SCENE:" + text);
+        saveFile("h2-scene-result.json", text);
+        show("Scene benchmark complete.\n" + result.optString("label") + "\n" + runtime);
+    }
+
+    /** Fills the scene benchmark defaults and keeps the options extra as an override. */
+    private JSONObject sceneOptions(String options, String runtime) throws JSONException {
+        JSONObject parsed = options == null || options.trim().isEmpty()
+            ? new JSONObject()
+            : new JSONObject(options);
+        if (!parsed.has("frames")) {
+            parsed.put("frames", 180);
+        }
+        if (!parsed.has("warmup")) {
+            parsed.put("warmup", 45);
+        }
+        if (!parsed.has("repeats")) {
+            parsed.put("repeats", 3);
+        }
+        if (!parsed.has("n")) {
+            parsed.put("n", 1000);
+        }
+        if (!parsed.has("m")) {
+            parsed.put("m", 4096);
+        }
+        parsed.put("runtime", runtime);
+        return parsed;
     }
 
     private String injectOptions(String options, String runtime) {
@@ -190,11 +239,14 @@ public final class MainActivity extends Activity {
         throw new IllegalStateException("Benchmark did not settle after " + pumps + " pumps");
     }
 
-    private JSONObject metadata(boolean useJit) {
+    private JSONObject metadata(boolean useJit, boolean scene) {
         try {
             JSONObject meta = new JSONObject();
             meta.put("engine", "JavaScriptCore r294992 (org.webkit:android-jsc-intl)");
             meta.put("jit", useJit);
+            if (scene) {
+                meta.put("scene", true);
+            }
             meta.put("manufacturer", Build.MANUFACTURER);
             meta.put("model", Build.MODEL);
             meta.put("device", Build.DEVICE);

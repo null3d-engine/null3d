@@ -18,6 +18,7 @@ constexpr const char* kTag = "H2JSC";
 
 std::atomic<uint64_t> gNativeCalls{0};
 std::atomic<uint64_t> gPackedMismatches{0};
+std::atomic<uint64_t> gPackedHeaderMismatches{0};
 
 // Property names are interned once and shared by every call, so the object reader does not make
 // a fresh string for each field it looks up.
@@ -1418,7 +1419,7 @@ void readPackedCall(PackedReader& reader, int op) {
 }
 
 JSValueRef hostNativeCallPacked(JSContextRef context, JSObjectRef, JSObjectRef, size_t count,
-                                const JSValueRef arguments[], JSValueRef*) {
+                                const JSValueRef arguments[], JSValueRef* exception) {
     if (count < 2) {
         return JSValueMakeNumber(context, 0);
     }
@@ -1430,6 +1431,23 @@ JSValueRef hostNativeCallPacked(JSContextRef context, JSObjectRef, JSObjectRef, 
     const size_t wordCount = view.byteLength / sizeof(uint32_t);
     const uint32_t* words = reinterpret_cast<const uint32_t*>(view.bytes);
     const uint32_t payload = words[1];
+    const uint32_t declaredOp = words[0];
+    if (declaredOp != static_cast<uint32_t>(op)) {
+        const uint64_t seen = gPackedHeaderMismatches.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (seen <= 8) {
+            __android_log_print(ANDROID_LOG_WARN, kTag,
+                                "packed header op %u does not match op %d", declaredOp, op);
+        }
+        if (exception != nullptr) {
+            const std::string text = "packed header op " + std::to_string(declaredOp) +
+                                     " does not match the op argument " + std::to_string(op);
+            JSStringRef message = JSStringCreateWithUTF8CString(text.c_str());
+            JSValueRef messageValue = JSValueMakeString(context, message);
+            *exception = JSObjectMakeError(context, 1, &messageValue, nullptr);
+            JSStringRelease(message);
+        }
+        return JSValueMakeUndefined(context);
+    }
     const size_t available = wordCount - 2;
     const size_t declared = payload < available ? payload : available;
     PackedReader reader{words, 2 + declared};
@@ -1498,13 +1516,19 @@ void throwJavaException(JNIEnv* environment, const std::string& message) {
 }  // namespace
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_dev_null3d_h2bench_MainActivity_nativeCreateContext(JNIEnv*, jclass, jboolean useJit) {
+Java_dev_null3d_h2bench_MainActivity_nativeCreateContext(JNIEnv*, jclass, jboolean useJit,
+                                                         jboolean scene) {
     // JSC reads these overrides while it initializes the VM. They must be set before the
     // first JavaScriptCore call in this process, and they cannot be changed afterwards.
     setenv("JSC_useJIT", useJit ? "true" : "false", 1);
     if (!useJit) {
         setenv("JSC_useDFGJIT", "false", 1);
         setenv("JSC_useFTLJIT", "false", 1);
+    }
+    if (scene) {
+        // The scene harness uses Atomics on its control slots, which JSC exposes only when the
+        // shared-array-buffer option is on. The binding path leaves the option at its default.
+        setenv("JSC_useSharedArrayBuffer", "true", 1);
     }
 
     JSGlobalContextRef context = JSGlobalContextCreate(nullptr);
@@ -1570,9 +1594,15 @@ extern "C" JNIEXPORT void JNICALL
 Java_dev_null3d_h2bench_MainActivity_nativeResetNativeCalls(JNIEnv*, jclass) {
     gNativeCalls.store(0, std::memory_order_relaxed);
     gPackedMismatches.store(0, std::memory_order_relaxed);
+    gPackedHeaderMismatches.store(0, std::memory_order_relaxed);
 }
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_dev_null3d_h2bench_MainActivity_nativePackedMismatchCount(JNIEnv*, jclass) {
     return static_cast<jlong>(gPackedMismatches.load(std::memory_order_relaxed));
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_dev_null3d_h2bench_MainActivity_nativePackedHeaderMismatchCount(JNIEnv*, jclass) {
+    return static_cast<jlong>(gPackedHeaderMismatches.load(std::memory_order_relaxed));
 }
