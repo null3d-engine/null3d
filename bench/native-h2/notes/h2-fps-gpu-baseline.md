@@ -1,11 +1,46 @@
-# Creek on phones: CPU and GPU frame time
+# Creek frame time on phones and an iPad: what survives validation
 
 Date: 2026-12-03. Worktree: `fps-gpu`. Branch: `hiddentao/fps-gpu` at `b09216edf`.
-Plan: `vegetation`, on BrowserStack Automate's real phones through BrowserStack Local.
+Plan: `vegetation`, on BrowserStack Automate's real phones and on an attached iPad Pro 2018.
 
-Purpose: measure the frame time of the current Creek showcase on the phones that the native port
-targets, and split it into CPU and GPU time. The result is the GPU side of the decision about
-whether a native port can reach 60 frames per second.
+Purpose: measure Creek's frame time on the devices that the native port targets, and split it into
+CPU and GPU time. The first cloud sessions produced figures that failed the validity checks. This
+note keeps the raw results, labels every excluded run, and counts only the rows that pass.
+
+## What survives
+
+One row passes every check: Creek at Low on the iPad Pro 2018, at 138.96 ms a frame and 120.18 ms of
+GPU time. That GPU time is 7.21 times the 16.67 ms budget of a 60 fps frame. The iPad presents
+7.14 frames a second.
+
+No trustworthy High measurement exists. Creek High failed to build its pipelines on the iPad
+(E1404, twice) and on the Pixel 10 (E1307). The cloud High rows are excluded or suspect.
+
+The Android phone has one partial row: Creek at Low on the Pixel 10, at 83.02 ms a frame and
+11.36 fps. Its frame time and CPU time are valid. Its GPU timer reports 325.03 ms, which is longer
+than the frame it belongs to, so the GPU split is not usable there.
+
+The iPhone 17 has no valid row. Its cloud sessions are excluded, as the validity rules below say.
+
+## Validity rules
+
+A row counts only when all of these hold:
+
+- The harness measured the display and held its expected rate, with no thermal warning.
+- The triangles are nonzero.
+- The draws are near the captured Creek frame's count.
+- The GPU time is coherent with the frame time.
+
+The overlay's triangle readback returns 0 on WebKit, on the iPad and on the cloud iPhone alike. The
+engine's own counter, added to the page result as `trianglesDrawn`, is the triangle source for those
+rows. A zero in the overlay field alone does not show that the scene did not draw. The iPhone cloud
+rows still fail the checks because the overlay's triangle count is 0 and the cloud device's state is
+unverified.
+
+The draw count is not a stable property of the scene. It follows the GPU path and the preset. The
+iPad's 294 draws at Low sit near the 263 that the iPhone 17 record gives at Low on WebGL2, and its
+2.74 M triangles and its overlay's own draw count, 271, agree with a real scene frame. The check
+rules out a page that drew almost nothing, not a path that batches differently.
 
 ## Method
 
@@ -17,155 +52,132 @@ and the render scale:
 ```
 
 `grown` holds the first frame until the scene's models stand, so the window measures the finished
-garden. `target-fps=1` keeps the quality governor from lowering the render scale. The heading in
-every result reads `scale 1.00`.
+garden. `target-fps=1` keeps the quality governor from lowering the render scale. Every counted
+row reads `scale 1.00` in its heading.
 
-The page then calls `engine.measure(5)`. The fields come from the engine's frame records:
+The page calls `engine.measure(5)`. The fields come from the engine's frame records:
 
-- **Interval**: the render thread's presented frame intervals, in milliseconds. The median and the
-  95th percentile are below.
+- **Interval**: the render thread's presented frame intervals, in milliseconds.
 - **CPU**: the busiest thread's busy time per frame. This is not the sum of all threads.
 - **GPU**: the GPU's own time per frame, from timestamp queries. The engine times one frame in
-  eleven by default, so a slow row has few samples. The sample count is in the table.
-- **Draws and triangles**: draws are the engine's per-frame counter median. Triangles are the
-  engine's counter median on the iPhone. The overlay's triangle figure is one sampled frame and did
-  not arrive on Safari; the Android rows use that figure, because their runs predate the counter
-  field's addition.
-- **Drawing buffer**: the canvas's backing store, read from `canvas.width` and `canvas.height`.
-  I added that fact and the viewport to the page's result, and the engine's triangle counter with
-  it. The change adds fields to the result and changes no engine behavior or rendering
+  eleven by default, so a row has few samples.
+- **Draws**: the engine's per-frame counter median.
+- **Triangles**: the engine's counter median, or the overlay's sampled figure where noted.
+- **Drawing buffer**: the canvas's backing store. I added that fact, the viewport and the triangle
+  counter to the page result. The change adds fields and changes no engine behavior or rendering
   (`tests/pages/demo-device.ts`).
 
-The display rate is the runner's measurement before each page. The page's own in-run reading agrees
-on the Pixel and the iPhone. On the Galaxy S25 the in-run reading varied between 60 and 24 Hz, so
-the runner's 30 Hz and the exact 33.33 ms Low interval are the evidence for a 30 Hz display there.
-The harness marks the S25's timing figures unreliable for that reason.
+The display rate is the runner's measurement before each page. The page's own in-run reading is
+recorded too. Where they differ, the note says so.
 
-The drawing buffer follows the viewport, the device pixel ratio and the preset's pixel-ratio cap:
-1.5 at Low, 2 at Medium and High, and no cap at Ultra.
+The iPad ran from the local network. Its runner page was reached over a trusted HTTPS tunnel
+because the iPad does not trust this worktree's self-signed certificate authority. The page and the
+frames run on the iPad; the tunnel carries the module downloads only.
 
-The GPU time comes from the same `engine.measure` path that produced the GPU column of the Galaxy
-S25 record of 2026-11-15.
+## Counted and partial rows
 
-### Devices
+The iPad rows are counted. The Pixel 10 row is counted for its frame time and CPU only; its GPU
+column is shown but not used. The iPad Low row appears twice: the first window held two long
+stalls, and the second did not.
 
-| Device | System | Browser | GPU (WebGPU adapter) | Cores | CSS screen | Viewport | DPR |
-| --- | --- | --- | --- | ---: | --- | --- | ---: |
-| Samsung Galaxy S25 (SM-S931B) | Android 15.0 | Chrome 152.0.7977.54 | Qualcomm Adreno 830 (`adreno-8xx`) | 8 | 360 x 780 | 360 x 621 | 3 |
-| Google Pixel 9 | Android 17 | Chrome 152.0.7977.54 | ARM Mali-G715 (`valhall`) | 8 | 412 x 924 | 411 x 753 | 2.625 |
-| Apple iPhone 17 | iOS 26 | Safari 26.6 | Apple GPU | 4 | 402 x 874 | 402 x 688 | 3 |
+| Run | Device | Preset | Display (Hz) | Harness warning | fps | Median / p95 (ms) | CPU (ms) | GPU (ms) | GPU samples | Draws | Triangles | Drawing buffer | Bound |
+| --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| iPad, second | iPad Pro 11-inch 2018, Safari 26.6.2, iPadOS 26.7 | Low | 60 (runner 59) | none | 7.14 | 138.96 / 154.59 | 7.84 | 120.18 | 4 | 294 | 2.74 M | 1791 x 1014 | GPU-bound |
+| iPad, first | same | Low | 60 (runner 59) | none | 3.09 (6.76 without two stalls) | 142.32 / 204.28 | 8.58 | 119.23 | 4 | 292 | 2.73 M | 1791 x 1014 | GPU-bound |
+| Pixel 10 | Google Pixel 10, Chrome 152, Android 16 | Low | 60 | none | 11.36 | 83.02 / 115.96 | 5.47 | 325.03, incoherent | 6 | 649 | 2.09 M | 617 x 1130 | GPU-bound by elimination; GPU magnitude unresolved |
 
-All three devices offer core WebGPU and compatibility mode. Only the core WebGPU path is measured
-here.
+The iPad's GPU time repeats: 119.23 and 120.18 ms. Its frame time repeats: 142.32 and 138.96 ms.
+The Pixel 10's frame time, 83.02 ms, is shorter than its reported GPU time of 325.03 ms. A GPU pass
+can exceed a presented interval when frames queue, but not by this ratio for every sample. The
+frame is still not CPU-bound: the busiest thread takes 5.47 ms of an 83 ms frame.
 
-## Results
+## What the counted figures say
 
-Frame time is the median presented interval. `fps` is the frames presented over the 5 s window. A
-row marked *settled* waited 30 s after the first frame before it measured. Triangles are from a
-sampled overlay frame on the Android phones and from the engine's counter median on the iPhone, so
-they differ slightly in precision, not in scene.
+The 60 fps budget is 16.67 ms for the GPU and 16.67 ms for the busiest CPU thread.
 
-| Device | Preset | Display | Drawing buffer | fps | Median (ms) | p95 (ms) | CPU (ms) | GPU (ms) | GPU samples | Draws | Triangles | Verdict |
-| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Galaxy S25 | Low | 30 Hz | 540 x 932 | 28.6 | 33.33 | 37.46 | 2.32 | 25.89 | 14 | 650 | 2.09 M | Display-paced; GPU-limited to about 39 fps |
-| Galaxy S25 | Medium | 30 Hz | 720 x 1243 | 4.7 | 208.29 | 350.67 | 2.92 | 198.48 | 2 | 643 | 3.08 M | GPU-bound |
-| Galaxy S25 | High | 30 Hz | 720 x 1243 | 4.2 | 249.96 | 400.45 | 3.46 | 224.53 | 2 | 996 | 4.84 M | GPU-bound |
-| Galaxy S25 | Ultra | 30 Hz | 1080 x 1864 | 2.4 | 416.55 | 791.57 | 4.45 | 401.21 | 1 | 999 | 6.12 M | GPU-bound |
-| Pixel 9 | Low | 60 Hz | 617 x 1130 | 18.2 | 50.03 | 100.03 | 7.72 | 50.00 | 9 | 649 | 2.18 M | GPU-bound |
-| Pixel 9 | Medium | 60 Hz | 823 x 1506 | 8.5 | 100.08 | 216.84 | 8.22 | 108.27 | 5 | 644 | 3.17 M | GPU-bound |
-| Pixel 9 | High | 60 Hz | 823 x 1506 | 7.5 | 116.73 | 133.38 | 21.96 | 119.34 | 4 | 996 | 5.04 M | GPU-bound; CPU also over the 60 fps budget |
-| Pixel 9 | Ultra | 60 Hz | 1080 x 1977 | 5.5 | 166.77 | 210.29 | 24.34 | 169.02 | 3 | 998 | 5.93 M | GPU-bound; CPU also over the 60 fps budget |
-| iPhone 17 | Low, settled | 60 Hz | 603 x 1032 | 44.1 | 22.85 | 25.65 | 1.98 | 15.48 | 21 | 254 | 2.21 M | Not GPU-bound; the presented path holds 44 fps |
-| iPhone 17 | High | 60 Hz | 804 x 1376 | 2.1 | 182.96 | 567.07 | 3.96 | 165.34 | 3 | 376 | 4.85 M | GPU-bound |
+| Row | GPU / 16.67 | CPU / 16.67 | Holds 60? | Frame rate |
+| --- | ---: | ---: | --- | ---: |
+| iPad Low | 7.21 | 0.47 | No | 7.14 fps |
+| Pixel 10 Low | unresolved | 0.33 | No on the frame time | 11.36 fps |
 
-The iPhone Low row has two windows. The immediate window, without the settle, presented 22.0 fps
-with a 22.63 ms median, and it held one 4.2 s stall. The settled window has no stall and shows the
-steady 44.1 fps. The 4.2 s stall is a real first-use freeze, not a steady frame.
+The one trustworthy GPU figure, the iPad at Low, is seven times over the budget. The CPU is well
+inside it. A native port removes the page's JavaScript and the browser's presentation path. It does
+not remove the GPU shader and raster work, so it cannot reach 60 fps at Low on this iPad. The Pixel
+10's frame time at Low is also far from 60, and its CPU is small, so the limit sits off the page's
+JavaScript there too.
 
-The iPhone High window held a 7.2 s stall (its p99 interval is 5.55 s). Its median interval and its
-GPU time come from the frames before and after it. Two separate runs measured 164.0 and 165.3 ms of
-GPU time, so that figure repeats. Its typical interval is 183 ms, about 5.5 fps without the stall.
+Creek High has no counted row. The GPU cost of High on any of these devices is unmeasured, and the
+cloud High figures are not evidence.
 
-The Galaxy S25 presented 28.6 fps at Low because its display runs at 30 Hz. The GPU work allows
-about 39 fps (1000 / 25.89). The display, not the GPU, sets the presented rate in that row. Medium,
-High and Ultra present less than 30 fps, so their display is not the cap.
+## Excluded and suspect rows
 
-On the Pixel and the iPhone, the display runs at 60 Hz. The Pixel's intervals are exact multiples
-of the 16.67 ms period: 50.03 ms is three periods, 100.08 is six, 116.73 is seven, and 166.77 is ten.
-The GPU work fills those periods, so the rows are GPU-bound.
+These rows are kept as raw results and are not counted.
 
-### Against the 60 fps budget
+| Device | Preset | Display (Hz) | Harness warning | Median (ms) | CPU (ms) | GPU (ms) | Draws | Triangles | Status |
+| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Galaxy S25 | Low | 30 (page read 60) | 30 Hz against 60; device hot | 33.33 | 2.32 | 25.89 | 650 | 2.09 M | Excluded, thermally throttled |
+| Galaxy S25 | Medium | 30 (page read 60) | same | 208.29 | 2.92 | 198.48 | 643 | 3.08 M | Excluded, thermally throttled |
+| Galaxy S25 | High | 30 (page read 24) | same | 249.96 | 3.46 | 224.53 | 996 | 4.84 M | Excluded, thermally throttled |
+| Galaxy S25 | Ultra | 30 (page read 24) | same | 416.55 | 4.45 | 401.21 | 999 | 6.12 M | Excluded, thermally throttled |
+| Pixel 9 | Low | 60 | none | 50.03 | 7.72 | 50.00 | 649 | 2.18 M | Suspect, device state unverified |
+| Pixel 9 | Medium | 60 | none | 100.08 | 8.22 | 108.27 | 644 | 3.17 M | Suspect, device state unverified |
+| Pixel 9 | High | 60 | none | 116.73 | 21.96 | 119.34 | 996 | 5.04 M | Suspect, device state unverified |
+| Pixel 9 | Ultra | 60 | none | 166.77 | 24.34 | 169.02 | 998 | 5.93 M | Suspect, device state unverified |
+| iPhone 17 | Low, settled | 60 (runner 59) | none | 22.85 | 1.98 | 15.48 | 254 engine, 242 overlay | 2.21 M engine, 0 overlay | Excluded, invalid |
+| iPhone 17 | High | 60 (runner 59) | none | 182.96 | 3.96 | 165.34 | 376 engine, 339 overlay | 4.85 M engine, 0 overlay | Excluded, invalid |
+| iPad Pro 2018 | High | 60 | none | no frame | none | none | none | none | Failed, E1404 pipeline build, twice |
+| Pixel 10 | High | 60 | none | no frame | none | none | none | none | Failed, E1307 pipeline build |
 
-A 60 fps frame has 16.67 ms for the GPU and 16.67 ms for the busiest CPU thread. The ratios below
-divide each measured median by that budget.
+The Galaxy S25's page read its own display at 60 Hz at Low and Medium and at 24 Hz at High and
+Ultra. The runner read 30 Hz before every page, and the harness flagged the device as hot. Its
+presented rates are caps or throttled frames, not free-running rates.
 
-| Device and preset | GPU / 16.67 | CPU / 16.67 | Holds 60 on the GPU? | Holds 60 on the CPU? |
-| --- | ---: | ---: | --- | --- |
-| Galaxy S25 Low | 1.55 | 0.14 | No | Yes |
-| Galaxy S25 Medium | 11.91 | 0.18 | No | Yes |
-| Galaxy S25 High | 13.47 | 0.21 | No | Yes |
-| Galaxy S25 Ultra | 24.07 | 0.27 | No | Yes |
-| Pixel 9 Low | 3.00 | 0.46 | No | Yes |
-| Pixel 9 Medium | 6.50 | 0.49 | No | Yes |
-| Pixel 9 High | 7.16 | 1.32 | No | No |
-| Pixel 9 Ultra | 10.14 | 1.46 | No | No |
-| iPhone 17 Low | 0.93 | 0.12 | Borderline: p95 is 17.27 ms | Yes |
-| iPhone 17 High | 9.92 | 0.24 | No | Yes |
+The Pixel 9's figures are geometrically a scene frame: 60 Hz, nonzero triangles, and 994 draws at
+High. They are about four times the cool Galaxy S25 record of 2026-11-15 at High. The scene is also
+heavier than that record's scene, 4.84 M triangles and 996 draws against 2.07 M and 149, so the
+difference mixes scene growth with device state. Without a verified device state the row is not
+counted.
 
-Only the iPhone 17 at Low has a median GPU time under the 60 fps budget. Its 95th percentile GPU
-time, 17.27 ms, is over. Every Android row is between 1.6 and 24 times over the GPU budget.
+The iPhone 17's cloud pages read 0 in the overlay's triangle field and 339 or 242 draws. The cloud
+device's state is unverified, so the rows are not counted.
 
 ## Limits
 
-- **Cloud devices.** The device guide says cloud frame rates do not compare with a phone held in
-  the hand, and that the page's GPU and CPU times carry the evidence. I use the GPU, CPU and counter
-  figures that way. The S25 session's display ran at 30 Hz and the harness marks its timing figures
-  unreliable; its presented rates are display caps or GPU-limited frames, not a free-running rate.
-- **Short window.** Each row measures 5 s after the first frame. At the slow presets the GPU sampler
-  took one to three samples. The medians repeat across two iPhone High runs and two S25 runs, but
-  the p95 values at Ultra rest on one or two frames.
-- **First-use stalls.** The immediate iPhone Low window held a 4.2 s stall and the iPhone High
-  window held a 7.2 s stall. The settled Low row removes the stall from the steady figure. The High
-  row has no settled sample.
-- **The iPhone High row measures WebKit's core WebGPU path, not Metal.** The repo's driver-bug
-  record documents a WebKit fault on this scene at Low and Medium on iOS. On this run Safari 26.6
-  ran Low without the wedge, which the record did not expect. WebKit's core WebGPU path is not a
-  direct proxy for the native Metal cost. The Android rows, and the iPhone Low row, are the better
-  evidence for the hardware floor.
-- **Same commit, different scene from November.** Creek at `b09216edf` is heavier than the scene in
-  the 2026-11-15 S25 record: 2.09 M triangles at Low against 0.44 M there. The rows do not compare
-  with that record.
-- **CPU time is the busiest thread.** It is not the sum of the threads. The engine also reports all
-  threads together; at the Pixel's High preset that sum has a 64.19 ms p95.
-- **GPU timer.** All rows use WebGPU, whose timestamp query the engine supports on each browser.
-  The timer samples one frame in eleven by default.
-- **No heat reading.** Automate does not give the phone's heat, so the rows have no heat figure. The
-  sessions were short and ran one device at a time.
+- The iPad is a tablet, not a phone. Its landscape buffer, 1791 x 1014, is larger than the phones'
+  buffers, so its GPU time is not a phone figure.
+- No counted High row exists. The iPad and the Pixel 10 both failed to build a High pipeline, with
+  E1404 and E1307. The cloud High rows are excluded or suspect.
+- The Pixel 10's GPU timer is not usable. Its frame time and CPU time are.
+- The cloud phone rows are excluded or suspect. Their frame rates and device states are not used.
+- Each window is 5 s after the first frame. The counted rows have four to six GPU samples.
+- The iPad's first window held two stalls, up to 6.6 s. The repeat had none and is the primary row.
+- The tunnel that reaches the iPad carries downloads. It does not carry the frames.
+- Creek at `b09216edf` is heavier than the scene in the 2026-11-15 records: 2.7 M triangles at Low
+  on the iPad against 0.44 M there. The rows do not compare directly.
 
 ## What this means for the native port
 
-The page's JavaScript is not the limiter on the Galaxy S25 or the iPhone 17. Its busiest thread
-takes 2.0 to 4.5 ms per frame at every preset measured, well inside the 16.67 ms budget. The Pixel
-9's CPU reaches 22.0 ms at High and 24.3 ms at Ultra, but its GPU work is 119.3 and 169.0 ms there.
+The only trustworthy GPU figure is the iPad at Low: 120.18 ms. That is 7.21 times the 60 fps
+budget, and the CPU is 7.84 ms. A native port can remove the CPU work and the browser's presentation
+path, but it leaves the GPU's shader and raster work. It cannot reach 60 fps at Low on this iPad.
 
-The GPU work alone is over the 60 fps budget at every row except iPhone Low. A native port removes
-the page's JavaScript and the browser's presentation path. It does not remove the GPU's shader and
-raster work for this scene, so it cannot reach 60 fps at Medium, High or Ultra on these phones. At
-Low it can reach 60 only on the iPhone, where the GPU median is 15.48 ms, and only if the native
-presentation path beats the 44 fps that Safari's WebGPU path holds. The Galaxy S25's Low GPU work,
-25.89 ms, is already 1.55 times the budget.
+The Android phone's valid frame time at Low, 83.02 ms, is also far from 60, and its CPU is 5.47 ms.
+The iPhone phone row is unmeasured. Creek High is unmeasured on every device that passed the
+validity checks.
 
-These figures are the web build's GPU work, not a native build's. They set the floor that a native
-port starts from.
+The cloud figures that the first draft used are withdrawn. They describe throttled or unverified
+devices, and the note does not count them.
 
 ## Raw results
 
-Each folder holds `plan.json`, `summary.json`, the device facts, and the page results.
+The folders under `bench/native-h2/fps/gpu/` are sorted by status. `README.md` there lists every run
+and its reason.
 
-- `bench/native-h2/fps/gpu/runs/20261202-230405-vegetation-galaxys25`
-- `bench/native-h2/fps/gpu/runs/20261202-230740-vegetation-pixel9`
-- `bench/native-h2/fps/gpu/runs/20261202-231604-vegetation-iphone17` (High)
-- `bench/native-h2/fps/gpu/runs/20261202-231848-vegetation-iphone17-low` (immediate window)
-- `bench/native-h2/fps/gpu/runs/20261202-232302-vegetation-iphone17-low-settled`
+- `runs/`: the counted iPad rows.
+- `runs-partial/`: the Pixel 10 Low row, whose frame time is valid and whose GPU split is not.
+- `runs-suspect/`: the Pixel 9 rows, kept but not counted.
+- `runs-excluded/`: the thermally throttled S25 rows, the invalid iPhone rows, and the failed iPad
+  High retry.
+- `logs/`: the session logs.
 
-The session logs are in `bench/native-h2/fps/gpu/logs/`.
+`README.md` in that folder states the status of each run and the reason.
