@@ -190,10 +190,11 @@ Scaling to Creek's captured frame:
 - **Cull.** 9.8 µs culls 5,990 rows over 3 passes, or 17,970 row-passes. The captured frame has
   16,536 row-passes, so its cull is about 9.0 µs.
 - **Direct record.** One measurement of 3 passes and 14 draws cannot identify a per-pass and a
-  per-draw cost. Two splits fit the 3.3 µs equally well: 0.4 µs a pass and 0.13 µs a draw gives
-  68 µs for Creek's 34 passes and 420 draws; 0.2 µs a pass and 0.193 µs a draw gives 88 µs. The
-  model uses 68 to 99 µs, from the pass-weighted split to the pure-draw end. This is a 30x
-  extrapolation from 14 measured draws and is the main uncertainty in the direct core band.
+  per-draw cost. Three splits fit the 3.3 µs equally well: 0.4 µs a pass and 0.13 µs a draw gives
+  68 µs for Creek's 34 passes and 420 draws; 0.2 µs a pass and 0.193 µs a draw gives 88 µs; 0 a
+  pass and 0.236 µs a draw gives 99 µs. The model uses 68 to 99 µs, from the pass-weighted split
+  to the pure-draw end. This is a 30x extrapolation from 14 measured draws and is the main
+  uncertainty in the direct core band.
 - **Indirect record.** The frame executes 3 bundles in 5.5 µs at the slow anchor. Creek has 34
   passes, so linear scaling gives 5.5 x 34 / 3 = 62 µs. The fast run would give 23 µs; the model
   uses the slow anchor.
@@ -236,7 +237,8 @@ Each band has its own statistic:
 - Binding: scaled median to scaled p95.
 - Native record: a measured range where the device has one; a cross-device estimate on the iPhone
   and Pixel.
-- Rust core: the slow run's cull and record range, scaled by the phone factor.
+- Rust core: the slow run's measured work, split between cull and record, scaled by the phone
+  factor.
 
 The low total adds every low end and the high total adds every high end. The low total is a best
 case and the high total a worst case. The totals are an envelope, not a confidence interval.
