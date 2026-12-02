@@ -531,9 +531,9 @@ twice and the spread is reported.
 | Figure | Emulator, SwiftShader | S24+, Xclipse 940 |
 | --- | ---: | ---: |
 | Default record CPU, committed runs | 1.54-1.66 ms | 5.79-11.03 ms |
-| Optimized record CPU, main frame | 0.91-0.92 ms | 1.25-1.58 ms |
-| Analysis baseline median | 1.63-1.79 ms | 5.88-6.52 ms |
-| Analysis optimized median | 0.99 ms | 2.70-3.23 ms |
+| Optimized record CPU, main frame | 0.91-0.92 ms | 1.19-1.58 ms |
+| Analysis baseline median | 1.63-1.79 ms | 5.88-9.16 ms |
+| Analysis optimized median | 0.99 ms | 2.57-3.23 ms |
 | Pass-begin phase, before | 0.65-1.11 ms | 1.51-1.71 ms |
 | Pass-begin phase, after | 0.02 ms | 0.035-0.042 ms |
 | `setBindGroup` phase, before | 0.34 ms | 1.09-1.15 ms |
@@ -558,8 +558,12 @@ gives about 4.3-6.4 ms, inside 8 ms. The no-JIT scene is 9.6-11.0 ms and misses 
 its own. The scene is a TypeScript plus JavaScript-stub figure, so this is an arithmetic
 indication, not a full binding measurement.
 
-Evidence: `dawn-android-spike/evidence/emulator-optimized/` and
-`dawn-android-spike/evidence/s24plus-optimized/`. The default evidence folders are unchanged.
+Evidence: `dawn-android-spike/evidence/emulator-optimized/`,
+`dawn-android-spike/evidence/s24plus-optimized/` and
+`dawn-android-spike/evidence/s24plus-optimized-run3/`. The third S24+ run at 29.8 C
+recorded 1.28 ms main, 3.21 ms optimized median and 7.71 ms baseline; the earlier
+runs recorded 1.19-1.58 ms main, 2.57-3.23 ms optimized and 5.88-9.16 ms baseline.
+The default evidence folders are unchanged.
 
 Recommendation:
 
