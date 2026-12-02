@@ -76,6 +76,8 @@ Other options:
 - `--expect-runtime <label>` rejects a mode whose runtime label differs.
 - `--expect-v2` requires the four v2 modes and the corpus. Without it, a result that carries no
   v2 data is read as a v1 result, as the earlier two-mode apps reported.
+- `--scene` runs the scene benchmark and reads `H2SCENE` instead of the binding modes. With
+  `--check-result`, it applies the scene checks to a saved result.
 - `--check-result <file>` parses a saved result, log or screen dump and applies the same
   acceptance checks. It starts nothing and exits 0 when the result is accepted, 1 when it is not.
 - `--save-logs` saves each device log, redacted, under `artifacts/`.
@@ -114,6 +116,27 @@ extra did not reach the app and that reports `android-jsc-nojit` instead. The ru
 results file, so the no-JIT matrix stays in `results-binding.json`. The pass has run on the two
 Android devices; the rows and session links are in `notes/h2-runner.md` and
 `results-binding-jit.json`.
+
+### Scene runs
+
+The app also has a scene path. Pass `--scene` to launch it and read the `H2SCENE` result:
+
+```sh
+node bench/native-h2/runner/run.mjs \
+  --scene \
+  --only iphone17 \
+  --expect-runtime javascriptcore-ios \
+  --apps bench/native-h2/runner/apps-final-bundles.json \
+  --out bench/native-h2/runner/results-final-bundles-iphone17-scene.json \
+  --build h2-native-final-bundles-iphone17-scene-2026-12-02
+```
+
+On iOS the runner passes `--scene` as an app launch argument. On Android it adds `--ez scene true`
+to the intent extras. The runner waits for `H2SCENE` on the screen or the log, checks the three
+modes, the N/M/frame settings, the busy and update figures, the motion flags, the agreeing
+checksums and the scene label, and writes the scene record. `--check-result <file> --scene`
+applies the same checks to a saved result. The scene figures are the TypeScript pipeline on a
+JavaScript core stub, not a native-core figure.
 
 ## Device matrix
 

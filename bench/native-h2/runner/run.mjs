@@ -45,6 +45,14 @@ import {
 } from './lib/marker.mjs';
 import { acceptResults, corpusOf, MODE_KEYS, modeRecord, modeResults } from './lib/result.mjs';
 import {
+	acceptScene,
+	SCENE_MODE_KEYS,
+	sceneOf,
+	sceneRecord,
+	scenesFromLog,
+	scenesFromText,
+} from './lib/scene-result.mjs';
+import {
 	buildStamp,
 	formatBytes,
 	readJson,
@@ -77,6 +85,7 @@ Options:
   --intent-arguments <args>  the Appium optionalIntentArguments for Android
   --expect-runtime <label>   reject a mode whose runtime differs from this label
   --expect-v2          require the four v2 modes and the corpus
+  --scene              run or check a scene result (H2SCENE) instead of the binding result
   --check-result <file>  check a saved result or log, and start nothing
   --save-logs          save each device log, redacted, under artifacts/
   --dry-run            check the credentials, the plan and the devices, and start nothing
@@ -330,13 +339,17 @@ async function resolveApps(appSource, options, credentials, redact, log) {
 
 /** Waits for the result on the screen or in the live log, and returns where it found it. */
 async function waitForResult(client, sessionId, device, options) {
-	const { marker, waitMs, pollMs, logPollMs, expectV2, log } = options;
+	const { marker, waitMs, pollMs, logPollMs, expectV2, scene, log } = options;
 	const deadline = Date.now() + waitMs;
 	const logType = device.platform === 'android' ? 'logcat' : 'syslog';
+	const readText = (text) => (scene ? scenesFromText(text) : resultsFromText(text, marker));
+	const readLog = (text) => (scene ? scenesFromLog(text) : resultsFromLog(text, marker));
 	const complete = (result) =>
-		hasV1Modes(result.modes) &&
-		(!expectV2 ||
-			Boolean(result.modes.nativeObjects && result.modes.nativePacked && result.corpus));
+		scene
+			? Boolean(result.scene)
+			: hasV1Modes(result.modes) &&
+				(!expectV2 ||
+					Boolean(result.modes.nativeObjects && result.modes.nativePacked && result.corpus));
 	let liveLog = true;
 	let nextLog = 0;
 	let lastError;
@@ -345,7 +358,7 @@ async function waitForResult(client, sessionId, device, options) {
 		try {
 			const source = await client.source(sessionId);
 			const text = decodeEntities(source);
-			const result = resultsFromText(text, marker);
+			const result = readText(text);
 			if (complete(result)) return { ...result, via: 'screen', text };
 		} catch (error) {
 			if (isGone(error)) return { ended: true, error };
@@ -355,7 +368,7 @@ async function waitForResult(client, sessionId, device, options) {
 			nextLog = Date.now() + logPollMs;
 			try {
 				const lines = logText(await client.getLog(sessionId, logType));
-				const result = resultsFromLog(lines, marker);
+				const result = readLog(lines);
 				if (complete(result)) return { ...result, via: 'live-log', text: lines };
 				const h2Error = errorFromLog(lines);
 				if (h2Error) return { failed: true, h2Error, text: lines };
@@ -464,6 +477,19 @@ function pickModes(deviceLog, live, appiumLog, captured, marker) {
 	return { modes, corpus, via, screen };
 }
 
+/** Reads a scene result from the most authoritative source that has one, with the screen text. */
+function pickScene(deviceLog, live, appiumLog, captured) {
+	const screen = decodeEntities(captured?.sourceText ?? '');
+	const candidates = [
+		['device-log', scenesFromLog(deviceLog).scene],
+		[live?.via ?? 'live-log', live?.scene],
+		['appium-log', scenesFromLog(appiumLog).scene],
+		['screen', scenesFromText(screen).scene],
+	];
+	const found = candidates.find(([, scene]) => scene);
+	return { scene: found?.[1], via: found?.[0] ?? 'none', screen };
+}
+
 /** Runs one device and returns its record. */
 async function runDevice(device, app, context) {
 	const { credentials, redact, build, marker, waitMs, pollMs, logPollMs, fetchFn, log } = context;
@@ -479,6 +505,7 @@ async function runDevice(device, app, context) {
 		sessionId = await client.newSession(
 			appCapabilities(device, app.appUrl, names, credentials, {
 				intentArguments: context.intentArguments,
+				scene: context.scene,
 			}),
 		);
 	} catch (error) {
@@ -503,9 +530,11 @@ async function runDevice(device, app, context) {
 			pollMs,
 			logPollMs,
 			expectV2: context.expectV2,
+			scene: context.scene,
 			log,
 		});
-		if (hasV1Modes(live.modes))
+		const liveComplete = context.scene ? Boolean(live.scene) : hasV1Modes(live.modes);
+		if (liveComplete)
 			log(
 				`${device.key}: the required results appeared on the ${live.via === 'screen' ? 'screen' : 'live log'} in ${Math.round((Date.now() - started) / 1000)} s`,
 			);
@@ -515,8 +544,7 @@ async function runDevice(device, app, context) {
 			log(
 				`${device.key}: the required results did not appear in ${Math.round(waitMs / 1000)} s; ending the session and reading its device log`,
 			);
-		if (!hasV1Modes(live?.modes))
-			captured = await captureScreen(client, sessionId, prefixBase, redact, log);
+		if (!liveComplete) captured = await captureScreen(client, sessionId, prefixBase, redact, log);
 	} catch (error) {
 		log(`${device.key}: the wait failed: ${error.message}`);
 	} finally {
@@ -539,7 +567,10 @@ async function runDevice(device, app, context) {
 		}
 	}
 	let appiumLog = '';
-	if (!hasV1Modes(resultsFromLog(deviceLog, marker).modes) && details) {
+	const deviceComplete = context.scene
+		? Boolean(scenesFromLog(deviceLog).scene)
+		: hasV1Modes(resultsFromLog(deviceLog, marker).modes);
+	if (!deviceComplete && details) {
 		try {
 			appiumLog = await fetchAppiumLog(credentials, details, {
 				fetchFn,
@@ -563,6 +594,93 @@ async function runDevice(device, app, context) {
 	if (artifacts.screenshot)
 		artifacts.screenshot = relative(import.meta.dirname, artifacts.screenshot);
 	if (artifacts.source) artifacts.source = relative(import.meta.dirname, artifacts.source);
+
+	if (context.scene) {
+		const pickedScene = pickScene(deviceLog, live, appiumLog, captured);
+		if (!pickedScene.scene) {
+			const appError =
+				live?.h2Error ??
+				errorFromLog(deviceLog) ??
+				errorFromLog(appiumLog) ??
+				errorFromLog(captured?.sourceText);
+			const reason = appError
+				? `the app reported: ${appError}`
+				: live?.ended
+					? 'the session ended before the app wrote the scene result'
+					: live?.timedOut
+						? `the H2SCENE result did not appear in ${Math.round(waitMs / 1000)} s`
+						: 'the H2SCENE result is missing';
+			if (deviceLog) writeText(`${prefixBase}-device.log`, tail(redact(deviceLog)));
+			if (appiumLog) writeText(`${prefixBase}-appium.log`, tail(redact(appiumLog)));
+			if (details?.hashed_id)
+				await markSession(credentials, details.hashed_id, false, reason, {
+					fetchFn,
+					redact,
+				}).catch((error) => log(`${device.key}: marking the session failed: ${error.message}`));
+			log(`${device.key}: no scene result: ${reason}`);
+			return failedRecord(device, app, startedAt, started, reason, {
+				session: sessionLink,
+				artifacts,
+				commit: context.commit ?? null,
+				bundle: context.bundle ?? null,
+				source: pickedScene.via,
+				resultVersion: 'scene',
+				meta: meta ?? null,
+			});
+		}
+
+		const checked = acceptScene({
+			scene: pickedScene.scene,
+			expectedRuntime: context.expectedRuntime,
+		});
+		const accepted = checked.accepted;
+		const sceneRec = sceneRecord(pickedScene.scene);
+		if (context.saveLogs && deviceLog)
+			writeText(`${prefixBase}-device.log`, tail(redact(deviceLog)));
+		if (details?.hashed_id)
+			await markSession(
+				credentials,
+				details.hashed_id,
+				accepted,
+				accepted
+					? `the scene result accepted from ${pickedScene.via}`
+					: `the scene result rejected: ${checked.problems.join('; ')}`,
+				{ fetchFn, redact },
+			).catch((error) => log(`${device.key}: marking the session failed: ${error.message}`));
+		const figureText = SCENE_MODE_KEYS.filter((mode) => sceneRec.modes[mode])
+			.map(
+				(mode) =>
+					`${mode} busy ${sceneRec.modes[mode].busy?.median} update ${sceneRec.modes[mode].update?.median} ms`,
+			)
+			.join(', ');
+		log(
+			accepted
+				? `${device.key}: scene result from the ${pickedScene.via}: ${figureText}`
+				: `${device.key}: rejected, ${checked.problems.join('; ')}`,
+		);
+		return {
+			...baseRecord(device, app, startedAt, started),
+			resultVersion: 'scene',
+			runtime: sceneRec.runtime ?? runtimeFromMeta(meta) ?? device.runtimeFallback ?? null,
+			commit: context.commit ?? null,
+			label: sceneRec.label,
+			measuredAt: sceneRec.measuredAt,
+			source: pickedScene.via,
+			session: sessionLink,
+			status: accepted ? 'ok' : 'rejected',
+			accepted,
+			modes: sceneRec.modes,
+			sweep: sceneRec.sweep,
+			perObjectSlope: sceneRec.perObjectSlope,
+			commandCost: sceneRec.commandCost,
+			bundle: context.bundle ?? null,
+			...(accepted
+				? {}
+				: { error: `the scene result is not accepted: ${checked.problems.join('; ')}` }),
+			meta: meta ?? null,
+			raw: pickedScene.scene,
+		};
+	}
 
 	if (hasV1Modes(modes)) {
 		const js = modeRecord(modes.js, 'js');
@@ -667,6 +785,16 @@ async function runDevice(device, app, context) {
 function describeRecord(record) {
 	const head = `${record.key.padEnd(10)} ${record.device} (${record.os})`;
 	if (record.status !== 'ok') return `${head}  ${record.status.toUpperCase()}  ${record.error}`;
+	if (record.resultVersion === 'scene') {
+		const modes = record.modes ?? {};
+		const figures = SCENE_MODE_KEYS.filter((mode) => modes[mode])
+			.map(
+				(mode) =>
+					`${mode} busy ${modes[mode].busy?.median} update ${modes[mode].update?.median} ms`,
+			)
+			.join('  ');
+		return `${head}  ok  scene ${figures}  via ${record.source}`;
+	}
 	const figures = (mode) =>
 		mode?.percentiles && typeof mode.percentiles.p50 === 'number'
 			? `p50 ${mode.percentiles.p50} p95 ${mode.percentiles.p95} ${mode.unit ?? 'ms'}`
@@ -677,10 +805,44 @@ function describeRecord(record) {
 }
 
 /**
+ * Reads a saved scene result and applies the scene rules: every mode, the busy and update figures,
+ * and the motion checks. Returns whether the result is accepted, and prints why.
+ */
+function checkSceneResult(path, { expectedRuntime }) {
+	const text = readFileSync(path, 'utf8');
+	let scene;
+	let source;
+	try {
+		const value = JSON.parse(text);
+		const raws = Array.isArray(value) ? value : [value];
+		scene = sceneOf(raws);
+		source = 'a JSON document';
+	} catch {
+		const decoded = decodeEntities(text);
+		scene = scenesFromText(decoded).scene ?? scenesFromLog(decoded).scene;
+		source = 'a text';
+	}
+	const checked = acceptScene({ scene, expectedRuntime });
+	const found = SCENE_MODE_KEYS.filter((mode) => scene?.modes?.[mode]);
+	console.log(`${path}: scene result from ${source}`);
+	console.log(`  modes: ${found.length > 0 ? found.join(', ') : 'none'}`);
+	for (const mode of found) {
+		const one = scene.modes[mode];
+		console.log(
+			`  ${mode}: busy ${one.busy?.median} p95 ${one.busy?.p95} update ${one.phases?.update?.median} p95 ${one.phases?.update?.p95} motion ${one.motionChanged} frameToFrame ${one.frameToFrameChanged}`,
+		);
+	}
+	for (const problem of checked.problems) console.log(`  rejected: ${problem}`);
+	console.log(checked.accepted ? 'accepted' : `rejected, ${checked.problems.length} problem(s)`);
+	return checked.accepted;
+}
+
+/**
  * Reads a saved result document, a log or a screen dump and applies the same acceptance rules
  * that a live session uses. Returns whether the result is accepted, and prints why.
  */
-function checkSavedResult(path, { marker, expectV2, expectedRuntime }) {
+function checkSavedResult(path, { marker, expectV2, expectedRuntime, scene }) {
+	if (scene) return checkSceneResult(path, { expectedRuntime });
 	const text = readFileSync(path, 'utf8');
 	let read;
 	let source;
@@ -729,7 +891,7 @@ async function main() {
 			'--check-result',
 		],
 		rawValues: ['--intent-arguments'],
-		flags: ['--dry-run', '--save-logs', '--help', '--android-jit', '--expect-v2'],
+		flags: ['--dry-run', '--save-logs', '--help', '--android-jit', '--expect-v2', '--scene'],
 	});
 	if (options.help) {
 		console.log(USAGE);
@@ -740,14 +902,18 @@ async function main() {
 			marker: options.marker ?? DEFAULT_MARKER,
 			expectV2: Boolean(options.expectV2),
 			expectedRuntime: options.expectRuntime || undefined,
+			scene: Boolean(options.scene),
 		});
 		return accepted ? 0 : 1;
 	}
+	if (options.scene && options.expectV2)
+		throw new Error('--scene and --expect-v2 select different results; pass one');
 
 	let redact = (text) => String(text);
 	const credentials = readCredentials();
 	redact = makeRedactor(credentials);
 
+	const scene = Boolean(options.scene);
 	const build = options.build ?? `h2-native-${buildStamp()}`;
 	const marker = options.marker ?? DEFAULT_MARKER;
 	const waitMs = positiveNumber(options.wait, DEFAULTS.waitSeconds, '--wait') * 1_000;
@@ -812,7 +978,8 @@ async function main() {
 	}
 	if (intentArguments) log(`android intent arguments: ${intentArguments}`);
 	if (expectedRuntime) log(`expected runtime: ${expectedRuntime}`);
-	if (options.expectV2) log('expected result: the four v2 modes and the corpus');
+	if (scene) log('expected result: the scene result');
+	else if (options.expectV2) log('expected result: the four v2 modes and the corpus');
 	if (dryRun) {
 		log('dry run: no session was started');
 		return 0;
@@ -828,6 +995,7 @@ async function main() {
 		intentArguments,
 		expectedRuntime,
 		expectV2: Boolean(options.expectV2),
+		scene,
 		waitMs,
 		pollMs: DEFAULTS.pollMs,
 		logPollMs: DEFAULTS.logPollMs,

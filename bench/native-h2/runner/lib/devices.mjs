@@ -163,6 +163,12 @@ export function browserDeviceProblems(devices, listed) {
  * App Automate documents, and also in the Authorization header of the hub call.
  */
 export function appCapabilities(device, appUrl, names, credentials, options = {}) {
+	const intentArguments =
+		device.platform === 'android'
+			? [options.intentArguments, options.scene ? '--ez scene true' : undefined]
+					.filter(Boolean)
+					.join(' ') || undefined
+			: undefined;
 	return {
 		platformName: device.platform,
 		'appium:deviceName': device.device,
@@ -172,8 +178,12 @@ export function appCapabilities(device, appUrl, names, credentials, options = {}
 		'appium:autoLaunch': true,
 		'appium:newCommandTimeout': 300,
 		...(device.platform === 'android' &&
-			options.intentArguments !== undefined && {
-				'appium:optionalIntentArguments': options.intentArguments,
+			intentArguments !== undefined && {
+				'appium:optionalIntentArguments': intentArguments,
+			}),
+		...(device.platform === 'ios' &&
+			options.scene && {
+				'appium:processArguments': { args: ['--scene'], env: {} },
 			}),
 		'bstack:options': {
 			userName: credentials.user,
