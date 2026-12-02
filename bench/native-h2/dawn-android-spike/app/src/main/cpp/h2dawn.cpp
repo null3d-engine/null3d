@@ -101,6 +101,8 @@ struct RendererState {
   int jsCalls = 0;
   bool readbackDone = false;
   bool readbackOk = false;
+  bool optimize = false;
+  bool analysis = false;
 
   H2HandleTable handles;
   WGPUBuffer decodeReadbackBuffer = nullptr;
@@ -1000,8 +1002,9 @@ void RunDecode(RendererState *state, const std::string &tracePath,
     return;
   }
   const int validationBefore = state->validationErrors.load();
-  LogLine(state, "H2DECODE_START: trace=%s shaders=%s", tracePath.c_str(),
-          shadersPath.c_str());
+  LogLine(state, "H2DECODE_START: trace=%s shaders=%s optimize=%d analysis=%d",
+          tracePath.c_str(), shadersPath.c_str(), state->optimize ? 1 : 0,
+          state->analysis ? 1 : 0);
 
   {
     H2PackedDecoder decoder(state->instance, state->device, state->queue, &state->handles,
@@ -1116,8 +1119,14 @@ void RunDecode(RendererState *state, const std::string &tracePath,
     }
     LogLine(state, "H2DECODE_OPS: %s", opMix.c_str());
 
+    if (state->optimize) {
+      decoder.SetCachePassSetup(true);
+    }
     H2RecordStats record;
     decoder.RunRecordedFrames(2, 10, &record);
+    if (state->optimize) {
+      decoder.SetCachePassSetup(false);
+    }
     const double recordFrames = static_cast<double>(record.frames);
     const double drawsPerFrame = recordFrames == 0 ? 0 : record.draws / recordFrames;
     const double dispatchesPerFrame = recordFrames == 0 ? 0 : record.dispatches / recordFrames;
@@ -1175,6 +1184,74 @@ void RunDecode(RendererState *state, const std::string &tracePath,
             jsMatch ? 1 : 0);
     state->decodeReadbackBuffer = nullptr;
     state->decodeReadbackBytes = 0;
+
+    if (state->analysis) {
+      auto logPhaseRun = [&](const char *label, const H2RecordStats &run, uint64_t deduped) {
+        const H2PhaseTiming &phases = decoder.PhaseTiming();
+        const double frames = phases.frames == 0 ? 1.0 : static_cast<double>(phases.frames);
+        auto perFrame = [frames](uint64_t ns) {
+          return static_cast<double>(ns) / 1.0e6 / frames;
+        };
+        const double total = perFrame(phases.setPipelineNs + phases.setBindGroupNs +
+                                      phases.setVertexBufferNs + phases.drawNs +
+                                      phases.dispatchNs + phases.uploadNs + phases.passNs +
+                                      phases.copyNs + phases.createBindGroupNs + phases.otherNs);
+        LogLine(state,
+                "H2DECODE_PHASES_%s: frames=%llu totalPerFrameMs=%.3f ensurePass=%.3f "
+                "setPipeline=%.3f setBindGroup=%.3f setVertexBuffer=%.3f draw=%.3f "
+                "dispatch=%.3f upload=%.3f pass=%.3f copy=%.3f createBindGroup=%.3f "
+                "other=%.3f recordCpuMedianMs=%.3f deduped=%llu",
+                label, static_cast<unsigned long long>(phases.frames), total,
+                perFrame(phases.ensureRenderPassNs), perFrame(phases.setPipelineNs),
+                perFrame(phases.setBindGroupNs), perFrame(phases.setVertexBufferNs),
+                perFrame(phases.drawNs), perFrame(phases.dispatchNs),
+                perFrame(phases.uploadNs), perFrame(phases.passNs),
+                perFrame(phases.copyNs), perFrame(phases.createBindGroupNs),
+                perFrame(phases.otherNs), run.cpuMedianMs,
+                static_cast<unsigned long long>(deduped));
+      };
+      auto phaseRun = [&](const char *label) {
+        decoder.SetPhaseTiming(true);
+        H2RecordStats run;
+        decoder.RunRecordedFrames(2, 10, &run);
+        logPhaseRun(label, run, decoder.DedupedBindGroups());
+        decoder.SetPhaseTiming(false);
+      };
+
+      decoder.SetCachePassSetup(false);
+      decoder.SetDedupeBindGroups(false);
+      phaseRun("BASE");
+      decoder.SetCachePassSetup(true);
+      phaseRun("CACHE");
+      decoder.SetCachePassSetup(false);
+      decoder.SetDedupeBindGroups(true);
+      phaseRun("DEDUPE");
+      decoder.SetCachePassSetup(true);
+      phaseRun("BOTH");
+      decoder.SetCachePassSetup(false);
+      decoder.SetDedupeBindGroups(false);
+
+      std::vector<double> baselineTimes;
+      std::vector<double> optimizedTimes;
+      for (int round = 0; round < 3; round++) {
+        H2RecordStats baseline;
+        decoder.RunRecordedFrames(2, 10, &baseline);
+        baselineTimes.push_back(baseline.cpuMedianMs);
+        decoder.SetCachePassSetup(true);
+        H2RecordStats optimized;
+        decoder.RunRecordedFrames(2, 10, &optimized);
+        optimizedTimes.push_back(optimized.cpuMedianMs);
+        decoder.SetCachePassSetup(false);
+      }
+      LogLine(state,
+              "H2DECODE_ANALYSIS: rounds=3 baselineMedianMs=%.3f optimizedMedianMs=%.3f "
+              "baselineMinMs=%.3f baselineMaxMs=%.3f optimizedMinMs=%.3f optimizedMaxMs=%.3f",
+              MedianOf(baselineTimes), MedianOf(optimizedTimes),
+              baselineTimes.empty() ? 0 : *std::min_element(baselineTimes.begin(), baselineTimes.end()),
+              baselineTimes.empty() ? 0 : *std::max_element(baselineTimes.begin(), baselineTimes.end()),
+              optimizedTimes.empty() ? 0 : *std::min_element(optimizedTimes.begin(), optimizedTimes.end()),
+              optimizedTimes.empty() ? 0 : *std::max_element(optimizedTimes.begin(), optimizedTimes.end()));
+    }
 
     const bool setupErrorsOk = setup.word0Errors == 0 && setup.payloadErrors == 0 &&
                                setup.unknownOps == 0 && setup.overflowErrors == 0 &&
@@ -1301,7 +1378,8 @@ Java_dev_null3d_h2dawnspike_MainActivity_nativeStart(JNIEnv *environment, jclass
                                                      jobject surface, jint width, jint height,
                                                      jstring script, jstring tracePath,
                                                      jstring shadersPath,
-                                                     jstring evidenceDirectory) {
+                                                     jstring evidenceDirectory,
+                                                     jboolean optimize, jboolean analysis) {
   StopRenderer();
 
   ANativeWindow *window = ANativeWindow_fromSurface(environment, surface);
@@ -1339,6 +1417,8 @@ Java_dev_null3d_h2dawnspike_MainActivity_nativeStart(JNIEnv *environment, jclass
   state->width = static_cast<uint32_t>(width);
   state->height = static_cast<uint32_t>(height);
   state->evidenceDirectory = directory;
+  state->optimize = optimize != 0;
+  state->analysis = analysis != 0;
 
   const std::string path = directory + "/h2-dawn-android.txt";
   state->evidenceFile = fopen(path.c_str(), "w");

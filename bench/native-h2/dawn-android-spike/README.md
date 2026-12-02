@@ -78,6 +78,26 @@ With an emulator only:
 SERIAL=emulator-5554 bash scripts/run-device.sh
 ```
 
+## Measurement modes
+
+The default run is the committed evidence path. Two intent extras enable the optimization
+measurements; both are off by default:
+
+```sh
+OPTIMIZE=1 SERIAL=R3CX50GPLMR bash scripts/run-device.sh
+ANALYSIS=1 SERIAL=R3CX50GPLMR bash scripts/run-device.sh
+```
+
+`OPTIMIZE=1` caches the render pass attachment views and pass descriptors across frames, so the
+lazy pass begin does not rebuild them. `ANALYSIS=1` adds the per-phase breakdown and three
+interleaved baseline/optimized rounds (`H2DECODE_PHASES_*`, `H2DECODE_ANALYSIS`). The optimized
+frame keeps the same calls, counts, uploads and readback checksum.
+
+On the S24+ the optimized record median is 2.70-3.23 ms against 5.88-6.52 ms for the baseline;
+on the emulator it is about 0.99 ms against 1.63-1.79 ms. A bind-group dedupe variant was also
+tested: it skips only 6 of the 162 render `setBindGroup` calls a frame and does not lower the
+record, so it is not part of the optimized mode. The detailed figures are in the note.
+
 ## What it does
 
 ```
@@ -120,6 +140,8 @@ The checked-in evidence holds one emulator run and one Galaxy S24+ run:
 - `evidence/emulator/` - `emulator-5554`, Android 16, SwiftShader Vulkan 1.2.
 - `evidence/s24plus/` - SM-S926B, Android 17, Samsung Xclipse 940 Vulkan
   (platform Vulkan 1.2.0, real GPU).
+- `evidence/emulator-optimized/` and `evidence/s24plus-optimized/` - the same
+  runs with the opt-in pass cache.
 
 Each folder has the same four files:
 
@@ -144,6 +166,12 @@ The emulator's recorded frame takes 1.54-1.66 ms of CPU and the phone takes
 5.79-11.03 ms (the first phone run is cold); the phone's queue wait is
 3.21-4.32 ms against the emulator's 22.1-23.6 ms. The phone run is real-Vulkan
 device evidence; the emulator run proves the code path.
+
+With the opt-in pass cache the record falls to 0.91-0.92 ms on the emulator and
+1.25-1.58 ms (main frame) or 2.70-3.23 ms (analysis median) on the phone. The
+optimized readback is the same 3,686,400 bytes with 921,600 non-zero and checksum
+`45748149181973379`. The full breakdown and the bind-group dedupe result are in
+the note.
 
 ## Files
 

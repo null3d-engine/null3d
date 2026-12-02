@@ -32,7 +32,10 @@ echo "device: $TARGET"
 "${ADB[@]}" logcat -c
 "${ADB[@]}" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
 "${ADB[@]}" shell wm dismiss-keyguard >/dev/null 2>&1 || true
-"${ADB[@]}" shell am start -W -n "${PACKAGE}/.MainActivity" >/dev/null
+START_ARGS=""
+if [[ "${OPTIMIZE:-0}" == "1" ]]; then START_ARGS+=" --ez optimize true"; fi
+if [[ "${ANALYSIS:-0}" == "1" ]]; then START_ARGS+=" --ez analysis true"; fi
+"${ADB[@]}" shell am start -W -n "${PACKAGE}/.MainActivity" $START_ARGS >/dev/null
 
 for _ in $(seq 1 360); do
   sleep 0.5
@@ -59,7 +62,7 @@ sleep 1
 "${ADB[@]}" shell am force-stop "$PACKAGE" >/dev/null 2>&1 || true
 
 echo
-grep -E "H2DAWN_(ADAPTER|SURFACE|SETUP|READBACK|SUMMARY|ERROR|FRAME_ERROR)|H2DECODE_(TRACE|SETUP|RESOURCES|CREATE|WARM|OPS|RECORD|UPLOADS|READBACK|JS|SUMMARY|ERROR)" \
+grep -E "H2DAWN_(ADAPTER|SURFACE|SETUP|READBACK|SUMMARY|ERROR|FRAME_ERROR)|H2DECODE_(TRACE|SETUP|RESOURCES|CREATE|WARM|OPS|PHASES|ANALYSIS|RECORD|UPLOADS|READBACK|JS|SUMMARY|ERROR)" \
   "$EVIDENCE/logcat.txt" || true
 
 triangle=0

@@ -115,6 +115,31 @@ struct H2DepthAttachmentData {
   uint32_t stencilClear = 0;
 };
 
+struct H2PhaseTiming {
+  uint64_t frames = 0;
+  uint64_t ensureRenderPassNs = 0;
+  uint64_t createBindGroupNs = 0;
+  uint64_t setPipelineNs = 0;
+  uint64_t setBindGroupNs = 0;
+  uint64_t setVertexBufferNs = 0;
+  uint64_t drawNs = 0;
+  uint64_t dispatchNs = 0;
+  uint64_t uploadNs = 0;
+  uint64_t passNs = 0;
+  uint64_t copyNs = 0;
+  uint64_t otherNs = 0;
+};
+
+struct H2CachedPass {
+  std::vector<WGPURenderPassColorAttachment> attachments;
+  bool useDepth = false;
+  WGPURenderPassDepthStencilAttachment depth = {};
+  std::vector<WGPUTextureFormat> colorFormats;
+  std::vector<uint32_t> colorSamples;
+  WGPUTextureFormat depthFormat = WGPUTextureFormat_Undefined;
+  uint32_t depthSample = 0;
+};
+
 struct H2DecodeStats {
   uint64_t calls = 0;
   uint64_t fields = 0;
@@ -255,6 +280,12 @@ class H2PackedDecoder {
                  std::vector<double> *warmFrames,
                  H2DecodeStats *stats);
   void RunRecordedFrames(uint32_t warmupFrames, uint32_t measuredFrames, H2RecordStats *stats);
+  void SetPhaseTiming(bool enabled);
+  void SetCachePassSetup(bool enabled) { cachePassSetup_ = enabled; }
+  void SetDedupeBindGroups(bool enabled) { dedupeBindGroups_ = enabled; }
+  const H2PhaseTiming &PhaseTiming() const { return phaseTiming_; }
+  uint64_t DedupedBindGroups() const { return dedupedBindGroups_; }
+  void ResetDedupedBindGroups() { dedupedBindGroups_ = 0; }
 
   uint32_t SetupCalls() const { return static_cast<uint32_t>(setupCalls_.size()); }
   uint32_t FrameCalls() const { return static_cast<uint32_t>(frameCalls_.size()); }
@@ -278,6 +309,8 @@ class H2PackedDecoder {
   WGPUTextureView CreatePassView(uint32_t id, WGPUTextureFormat format,
                                  WGPUTextureViewDimension dimension);
   WGPUBuffer ResolveBufferHandle(uint32_t id);
+  WGPUTextureView CachedPassView(WGPUTexture texture);
+  std::string PassCacheKey() const;
   WGPUBuffer BufferForUsage(uint32_t id, WGPUBufferUsage required, uint64_t minSize,
                             uint32_t traceUsage = 0, uint64_t traceSize = 0);
   uint32_t FindTextureByFields(uint32_t width, uint32_t height, WGPUTextureFormat format,
@@ -370,6 +403,10 @@ class H2PackedDecoder {
   std::map<uint32_t, uint32_t> groupStageBgl_;
   std::map<uint32_t, uint32_t> currentRenderGroupIds_;
   std::map<uint32_t, std::vector<uint32_t>> currentRenderGroupOffsets_;
+  std::map<uint32_t, uintptr_t> currentRenderGroupNatives_;
+  std::map<uint32_t, uint32_t> currentComputeGroupIds_;
+  std::map<uint32_t, std::vector<uint32_t>> currentComputeGroupOffsets_;
+  std::map<uint32_t, uintptr_t> currentComputeGroupNatives_;
   std::map<uint32_t, WGPUBindGroup> fallbackGroups_;
   std::vector<WGPUTexture> fallbackTextures_;
   std::vector<WGPUTextureView> fallbackViews_;
@@ -417,6 +454,8 @@ class H2PackedDecoder {
   WGPURenderPassEncoder currentRenderPass_ = nullptr;
   WGPUComputePassEncoder currentComputePass_ = nullptr;
   std::vector<WGPUTextureView> passViews_;
+  std::map<WGPUTexture, WGPUTextureView> cachedPassViews_;
+  std::map<std::string, H2CachedPass> cachedPasses_;
   std::vector<WGPUCommandBuffer> pendingCommandBuffers_;
   uint64_t submitNs_ = 0;
   uint64_t recordedDraws_ = 0;
@@ -433,4 +472,9 @@ class H2PackedDecoder {
   double setupCreateMs_ = 0;
   double setupTotalMs_ = 0;
   H2DecodeStats setupStats_;
+  bool phaseTimingEnabled_ = false;
+  bool cachePassSetup_ = false;
+  bool dedupeBindGroups_ = false;
+  H2PhaseTiming phaseTiming_;
+  uint64_t dedupedBindGroups_ = 0;
 };

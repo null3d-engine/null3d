@@ -517,6 +517,59 @@ Recommendation:
 6. Control the phone's thermal and DVFS state for future phone figures. The same APK moved
    between 3.1 and 14.0 ms.
 
+### Pass-cache and bind-group test
+
+An opt-in `optimize` mode caches the render pass attachment views and the whole pass descriptor,
+so the lazy `EnsureRenderPass` no longer rebuilds them each frame. The default mode is unchanged.
+`OPTIMIZE=1` runs the optimized frame; `ANALYSIS=1` runs the phase breakdown and three
+interleaved baseline/optimized rounds.
+
+Two runs per device; the S24+ battery stayed at 29.8-30.3 C with thermal status 0. There is no
+root and `cmd power set-fixed-performance-mode-enabled` had no effect, so the same sequence ran
+twice and the spread is reported.
+
+| Figure | Emulator, SwiftShader | S24+, Xclipse 940 |
+| --- | ---: | ---: |
+| Default record CPU, committed runs | 1.54-1.66 ms | 5.79-11.03 ms |
+| Optimized record CPU, main frame | 0.91-0.92 ms | 1.25-1.58 ms |
+| Analysis baseline median | 1.63-1.79 ms | 5.88-6.52 ms |
+| Analysis optimized median | 0.99 ms | 2.70-3.23 ms |
+| Pass-begin phase, before | 0.65-1.11 ms | 1.51-1.71 ms |
+| Pass-begin phase, after | 0.02 ms | 0.035-0.042 ms |
+| `setBindGroup` phase, before | 0.34 ms | 1.09-1.15 ms |
+| `setBindGroup` phase, after | 0.34 ms | 1.26-1.47 ms |
+| Record reduction | 44-45% | 45-57% |
+
+The pass cache removes the whole pass-begin cost. The optimized medians are stable (phone
+2.54-3.27 ms) while the baseline medians vary with heat (4.52-7.52 ms). The readback counts and
+checksum are unchanged: 3,686,400 bytes, 921,600 non-zero, `45748149181973379`, native and
+JavaScriptCore matching.
+
+The bind-group dedupe was the second test. It skipped only 6 of the 162 render `setBindGroup`
+calls per frame (3.7%): consecutive calls rarely repeat the same group with the same offsets.
+The `setBindGroup` phase did not fall, and its share rose because the total record shrank. The
+calls are mostly unique, so grouping consecutive duplicates is not enough; dynamic offsets or
+pre-recorded command buffers remain if that 1.1-1.5 ms must go. The dedupe is not part of the
+optimized mode.
+
+Against the 8 ms Android budget: the optimized analysis median is 2.70-3.23 ms. Adding the
+S24+ JIT figures from the Android benchmark, replay 0.515 ms and scene busy 2.205-2.639 ms,
+gives about 4.3-6.4 ms, inside 8 ms. The no-JIT scene is 9.6-11.0 ms and misses the budget on
+its own. The scene is a TypeScript plus JavaScript-stub figure, so this is an arithmetic
+indication, not a full binding measurement.
+
+Evidence: `dawn-android-spike/evidence/emulator-optimized/` and
+`dawn-android-spike/evidence/s24plus-optimized/`. The default evidence folders are unchanged.
+
+Recommendation:
+
+1. Adopt the pass-view and pass-descriptor cache in the binding path. It is the largest single
+   saving and makes the phone record stable.
+2. Do not add the bind-group dedupe; it saves 6 calls a frame and no measurable time.
+3. The next lever is `setBindGroup`: 1.1-1.5 ms a frame, now the largest phase. Use dynamic
+   offsets, fewer distinct groups, or pre-recorded command buffers.
+4. Keep the optimized mode opt-in; the default run and its evidence stay as they are.
+
 ### Next
 
 1. Replace the lit-resolve readback with a correct final target once the lit target's alpha or

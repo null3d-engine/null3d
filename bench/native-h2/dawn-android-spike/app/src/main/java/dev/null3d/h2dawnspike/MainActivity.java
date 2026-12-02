@@ -27,7 +27,8 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
 
     private static native void nativeStart(Surface surface, int width, int height,
                                            String script, String tracePath, String shadersPath,
-                                           String evidenceDirectory);
+                                           String evidenceDirectory, boolean optimize,
+                                           boolean analysis);
 
     private static native void nativeStop();
 
@@ -72,8 +73,10 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             String script = readAsset("triangle.js");
             String tracePath = copyAsset("h2-steady-frame.trace");
             String shadersPath = copyAsset("h2-shaders.json");
+            boolean optimize = getIntent().getBooleanExtra("optimize", false);
+            boolean analysis = getIntent().getBooleanExtra("analysis", false);
             nativeStart(holder.getSurface(), width, height, script, tracePath, shadersPath,
-                    evidence.getAbsolutePath());
+                    evidence.getAbsolutePath(), optimize, analysis);
             started = true;
         } catch (IOException error) {
             Log.e(TAG, "H2DAWN_ERROR: could not read the app assets: " + error.getMessage());

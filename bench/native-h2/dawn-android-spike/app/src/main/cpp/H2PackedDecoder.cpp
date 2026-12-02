@@ -618,6 +618,10 @@ H2PackedDecoder::H2PackedDecoder(WGPUInstance instance, WGPUDevice device, WGPUQ
     : instance_(instance), device_(device), queue_(queue), handles_(handles), log_(log) {}
 
 H2PackedDecoder::~H2PackedDecoder() {
+  for (const auto &entry : cachedPassViews_) {
+    if (entry.second != nullptr) wgpuTextureViewRelease(entry.second);
+  }
+  cachedPassViews_.clear();
   for (const auto &entry : syntheticColorTargets_) wgpuTextureRelease(entry.second);
   for (const auto &entry : syntheticDepthTargets_) wgpuTextureRelease(entry.second);
   for (WGPUTexture texture : sceneTargets_) {
@@ -819,6 +823,9 @@ void H2PackedDecoder::RunRecordedFrames(uint32_t warmupFrames, uint32_t measured
     RecordFrame(scratch);
     WaitForQueue();
   }
+  if (phaseTimingEnabled_) {
+    phaseTiming_ = H2PhaseTiming();
+  }
 
   std::vector<double> cpu;
   std::vector<double> submits;
@@ -853,6 +860,11 @@ void H2PackedDecoder::RunRecordedFrames(uint32_t warmupFrames, uint32_t measured
   *out = stats;
 }
 
+void H2PackedDecoder::SetPhaseTiming(bool enabled) {
+  phaseTiming_ = H2PhaseTiming();
+  phaseTimingEnabled_ = enabled;
+}
+
 void H2PackedDecoder::RecordFrame(H2DecodeStats &stats) {
   recording_ = true;
   submitNs_ = 0;
@@ -873,8 +885,45 @@ void H2PackedDecoder::RecordFrame(H2DecodeStats &stats) {
   passViews_.clear();
   pendingCommandBuffers_.clear();
 
+  if (phaseTimingEnabled_) {
+    phaseTiming_.frames++;
+  }
   for (const H2PackedCall &call : frameCalls_) {
+    if (!phaseTimingEnabled_) {
+      DecodeCall(call, false, stats);
+      continue;
+    }
+    const uint64_t start = NowNs();
     DecodeCall(call, false, stats);
+    const uint64_t elapsed = NowNs() - start;
+    switch (call.op) {
+      case 4: phaseTiming_.createBindGroupNs += elapsed; break;
+      case 40:
+      case 60: phaseTiming_.setPipelineNs += elapsed; break;
+      case 41:
+      case 61: phaseTiming_.setBindGroupNs += elapsed; break;
+      case 42: phaseTiming_.setVertexBufferNs += elapsed; break;
+      case 46:
+      case 47:
+      case 48: phaseTiming_.drawNs += elapsed; break;
+      case 62: phaseTiming_.dispatchNs += elapsed; break;
+      case 30:
+      case 31:
+      case 37:
+      case 50:
+      case 63: phaseTiming_.passNs += elapsed; break;
+      case 20:
+      case 32:
+      case 33:
+      case 36: phaseTiming_.copyNs += elapsed; break;
+      default:
+        if (call.dataBytes > 0) {
+          phaseTiming_.uploadNs += elapsed;
+        } else {
+          phaseTiming_.otherNs += elapsed;
+        }
+        break;
+    }
   }
 
   if (currentRenderPass_ != nullptr) {
@@ -887,6 +936,12 @@ void H2PackedDecoder::RecordFrame(H2DecodeStats &stats) {
     wgpuComputePassEncoderRelease(currentComputePass_);
     currentComputePass_ = nullptr;
   }
+  currentRenderGroupIds_.clear();
+  currentRenderGroupOffsets_.clear();
+  currentRenderGroupNatives_.clear();
+  currentComputeGroupIds_.clear();
+  currentComputeGroupOffsets_.clear();
+  currentComputeGroupNatives_.clear();
   if (currentEncoder_ != nullptr) {
     WGPUCommandBuffer commandBuffer = wgpuCommandEncoderFinish(currentEncoder_, nullptr);
     if (commandBuffer != nullptr) {
@@ -1029,6 +1084,8 @@ void H2PackedDecoder::BeginRenderPassRecord(const std::vector<H2ColorAttachmentD
   pendingPass_.depth = depth;
   pendingPass_.label = label;
   currentRenderGroupIds_.clear();
+  currentRenderGroupOffsets_.clear();
+  currentRenderGroupNatives_.clear();
   uint32_t width = 1280;
   uint32_t height = 720;
   for (const H2ColorAttachmentData &color : colors) {
@@ -1084,12 +1141,66 @@ WGPUTexture H2PackedDecoder::SyntheticDepthTarget(WGPUTextureFormat format, uint
   return texture;
 }
 
+WGPUTextureView H2PackedDecoder::CachedPassView(WGPUTexture texture) {
+  if (texture == nullptr) return nullptr;
+  auto found = cachedPassViews_.find(texture);
+  if (found != cachedPassViews_.end()) return found->second;
+  WGPUTextureView view = wgpuTextureCreateView(texture, nullptr);
+  if (view != nullptr) cachedPassViews_[texture] = view;
+  return view;
+}
+
+std::string H2PackedDecoder::PassCacheKey() const {
+  std::string key = std::to_string(currentPipelineId_);
+  key += ':';
+  key += std::to_string(pendingPass_.width);
+  key += ':';
+  key += std::to_string(pendingPass_.height);
+  key += ':';
+  key += std::to_string(pendingPass_.colors.size());
+  for (const H2ColorAttachmentData &color : pendingPass_.colors) {
+    key += ':';
+    key += std::to_string(color.viewId);
+    key += ':';
+    key += std::to_string(color.resolveId);
+  }
+  key += pendingPass_.hasDepth ? ":d:" : ":n:";
+  if (pendingPass_.hasDepth) {
+    key += std::to_string(pendingPass_.depth.viewId);
+  }
+  return key;
+}
+
 void H2PackedDecoder::EnsureRenderPass() {
   if (currentRenderPass_ != nullptr || !pendingRenderPass_) return;
   if (currentEncoder_ == nullptr) {
     recordErrors_++;
     pendingRenderPass_ = false;
     return;
+  }
+  std::string passKey;
+  if (cachePassSetup_) {
+    passKey = PassCacheKey();
+    auto cached = cachedPasses_.find(passKey);
+    if (cached != cachedPasses_.end()) {
+      WGPURenderPassDescriptor descriptor = {};
+      descriptor.label = WGPUStringView{pendingPass_.label.data(), pendingPass_.label.size()};
+      descriptor.colorAttachmentCount = cached->second.attachments.size();
+      descriptor.colorAttachments = cached->second.attachments.data();
+      descriptor.depthStencilAttachment =
+          cached->second.useDepth ? &cached->second.depth : nullptr;
+      currentRenderPass_ = wgpuCommandEncoderBeginRenderPass(currentEncoder_, &descriptor);
+      currentPassColorFormats_ = cached->second.colorFormats;
+      currentPassColorSamples_ = cached->second.colorSamples;
+      currentPassDepthFormat_ = cached->second.depthFormat;
+      currentPassDepthSample_ = cached->second.depthSample;
+      pendingRenderPass_ = false;
+      if (currentRenderPass_ == nullptr) {
+        recordErrors_++;
+        Log("H2DECODE_RECORD_PASS: cached begin render pass failed");
+      }
+      return;
+    }
   }
   auto summaryIt = pipelineSummaries_.find(currentPipelineId_);
   if (summaryIt == pipelineSummaries_.end()) {
@@ -1120,11 +1231,13 @@ void H2PackedDecoder::EnsureRenderPass() {
           handle->native != nullptr && handle->format == traceColor->format &&
           handle->sampleCount == traceColor->sampleCount &&
           (handle->usage & WGPUTextureUsage_RenderAttachment) != 0) {
-        colorView = wgpuTextureCreateView(static_cast<WGPUTexture>(handle->native), nullptr);
+        colorView = cachePassSetup_
+                        ? CachedPassView(static_cast<WGPUTexture>(handle->native))
+                        : wgpuTextureCreateView(static_cast<WGPUTexture>(handle->native), nullptr);
         if (colorView != nullptr) {
           colorTexture = static_cast<WGPUTexture>(handle->native);
           colorHasCopySrc = (handle->usage & WGPUTextureUsage_CopySrc) != 0;
-          passViews_.push_back(colorView);
+          if (!cachePassSetup_) passViews_.push_back(colorView);
           realColor = true;
         }
       }
@@ -1149,10 +1262,11 @@ void H2PackedDecoder::EnsureRenderPass() {
       colorTexture = SyntheticColorTarget(summary.targetFormat, summary.sampleCount,
                                           pendingPass_.width, pendingPass_.height);
       if (colorTexture == nullptr) continue;
-      colorView = wgpuTextureCreateView(colorTexture, nullptr);
+      colorView = cachePassSetup_ ? CachedPassView(colorTexture)
+                                  : wgpuTextureCreateView(colorTexture, nullptr);
       if (colorView == nullptr) continue;
       colorHasCopySrc = true;
-      passViews_.push_back(colorView);
+      if (!cachePassSetup_) passViews_.push_back(colorView);
       if (fallbackLogs < 4) {
         fallbackLogs++;
         Log("H2DECODE_PASS_FALLBACK: pipeline=%u color=%u target=%d sample=%u", currentPipelineId_,
@@ -1171,9 +1285,11 @@ void H2PackedDecoder::EnsureRenderPass() {
         WGPUTexture sceneColor = wgpuDeviceCreateTexture(device_, &colorDescriptor);
         if (sceneColor != nullptr) {
           sceneTargets_.push_back(sceneColor);
-          WGPUTextureView sceneColorView = wgpuTextureCreateView(sceneColor, nullptr);
+          WGPUTextureView sceneColorView =
+              cachePassSetup_ ? CachedPassView(sceneColor)
+                              : wgpuTextureCreateView(sceneColor, nullptr);
           if (sceneColorView != nullptr) {
-            passViews_.push_back(sceneColorView);
+            if (!cachePassSetup_) passViews_.push_back(sceneColorView);
             colorTexture = sceneColor;
             colorView = sceneColorView;
             if (summary.sampleCount > 1) {
@@ -1212,11 +1328,14 @@ void H2PackedDecoder::EnsureRenderPass() {
           resolveHandle->width == traceColor->width &&
           resolveHandle->height == traceColor->height &&
           (resolveHandle->usage & WGPUTextureUsage_RenderAttachment) != 0) {
-        resolveView = wgpuTextureCreateView(static_cast<WGPUTexture>(resolveHandle->native), nullptr);
+        resolveView = cachePassSetup_
+                          ? CachedPassView(static_cast<WGPUTexture>(resolveHandle->native))
+                          : wgpuTextureCreateView(static_cast<WGPUTexture>(resolveHandle->native),
+                                                  nullptr);
         if (resolveView != nullptr) {
           resolveTexture = static_cast<WGPUTexture>(resolveHandle->native);
           resolveHasCopySrc = (resolveHandle->usage & WGPUTextureUsage_CopySrc) != 0;
-          passViews_.push_back(resolveView);
+          if (!cachePassSetup_) passViews_.push_back(resolveView);
         }
       }
       if (resolveView == nullptr) {
@@ -1242,10 +1361,11 @@ void H2PackedDecoder::EnsureRenderPass() {
           litResolveFormat_ = summary.targetFormat;
           litResolveWidth_ = resolveWidth;
           litResolveHeight_ = resolveHeight;
-          resolveView = wgpuTextureCreateView(resolveTexture, nullptr);
+          resolveView = cachePassSetup_ ? CachedPassView(resolveTexture)
+                                        : wgpuTextureCreateView(resolveTexture, nullptr);
           if (resolveView != nullptr) {
             resolveHasCopySrc = true;
-            passViews_.push_back(resolveView);
+            if (!cachePassSetup_) passViews_.push_back(resolveView);
             Log("H2DECODE_LIT_RESOLVE: %ux%u format=%d", resolveWidth, resolveHeight,
                 static_cast<int>(summary.targetFormat));
           }
@@ -1322,9 +1442,11 @@ void H2PackedDecoder::EnsureRenderPass() {
           handle->sampleCount == summary.sampleCount &&
           (handle->usage & WGPUTextureUsage_RenderAttachment) != 0) {
         WGPUTextureView view =
-            wgpuTextureCreateView(static_cast<WGPUTexture>(handle->native), nullptr);
+            cachePassSetup_ ? CachedPassView(static_cast<WGPUTexture>(handle->native))
+                            : wgpuTextureCreateView(static_cast<WGPUTexture>(handle->native),
+                                                    nullptr);
         if (view != nullptr) {
-          passViews_.push_back(view);
+          if (!cachePassSetup_) passViews_.push_back(view);
           depth.view = view;
           depth.depthLoadOp = traceDepth->depthLoadOp;
           depth.depthStoreOp = traceDepth->depthStoreOp;
@@ -1340,9 +1462,10 @@ void H2PackedDecoder::EnsureRenderPass() {
       WGPUTexture texture = SyntheticDepthTarget(summary.depthFormat, summary.sampleCount,
                                                  pendingPass_.width, pendingPass_.height);
       if (texture != nullptr) {
-        WGPUTextureView view = wgpuTextureCreateView(texture, nullptr);
+        WGPUTextureView view = cachePassSetup_ ? CachedPassView(texture)
+                                               : wgpuTextureCreateView(texture, nullptr);
         if (view != nullptr) {
-          passViews_.push_back(view);
+          if (!cachePassSetup_) passViews_.push_back(view);
           depth.view = view;
           depth.depthLoadOp = WGPULoadOp_Clear;
           depth.depthStoreOp = WGPUStoreOp_Store;
@@ -1367,6 +1490,16 @@ void H2PackedDecoder::EnsureRenderPass() {
   if (currentRenderPass_ == nullptr) {
     recordErrors_++;
     Log("H2DECODE_RECORD_PASS: begin render pass failed");
+  } else if (cachePassSetup_) {
+    H2CachedPass cached;
+    cached.attachments = attachments;
+    cached.useDepth = useDepth;
+    cached.depth = depth;
+    cached.colorFormats = currentPassColorFormats_;
+    cached.colorSamples = currentPassColorSamples_;
+    cached.depthFormat = currentPassDepthFormat_;
+    cached.depthSample = currentPassDepthSample_;
+    cachedPasses_[passKey] = std::move(cached);
   }
 }
 
@@ -1430,6 +1563,9 @@ void H2PackedDecoder::RecordReadbackPass() {
 }
 
 void H2PackedDecoder::BeginComputePassRecord(const std::string &label) {
+  currentComputeGroupIds_.clear();
+  currentComputeGroupOffsets_.clear();
+  currentComputeGroupNatives_.clear();
   if (currentEncoder_ == nullptr) {
     recordErrors_++;
     Log("H2DECODE_RECORD_PASS: no command encoder");
@@ -3685,6 +3821,7 @@ bool H2PackedDecoder::DecodeOp(H2FieldReader &reader, H2HandleCursor &cursor,
         currentPipelineId_ = 0;
         currentRenderGroupIds_.clear();
         currentRenderGroupOffsets_.clear();
+        currentRenderGroupNatives_.clear();
         for (WGPUTextureView view : passViews_) {
           wgpuTextureViewRelease(view);
         }
@@ -3699,6 +3836,9 @@ bool H2PackedDecoder::DecodeOp(H2FieldReader &reader, H2HandleCursor &cursor,
         currentComputePass_ = nullptr;
         currentComputePipeline_ = nullptr;
         currentPipelineId_ = 0;
+        currentComputeGroupIds_.clear();
+        currentComputeGroupOffsets_.clear();
+        currentComputeGroupNatives_.clear();
       }
       return true;
     }
@@ -4140,7 +4280,11 @@ bool H2PackedDecoder::DecodeOp(H2FieldReader &reader, H2HandleCursor &cursor,
             pipeline->native != nullptr) {
           currentRenderPipeline_ = static_cast<WGPURenderPipeline>(pipeline->native);
           currentPipelineId_ = pipelineId;
+          const uint64_t ensurePassStart = phaseTimingEnabled_ ? NowNs() : 0;
           EnsureRenderPass();
+          if (phaseTimingEnabled_) {
+            phaseTiming_.ensureRenderPassNs += NowNs() - ensurePassStart;
+          }
           auto groupIt = currentRenderGroupIds_.find(0);
           if (groupIt != currentRenderGroupIds_.end()) {
             uint32_t groupId = groupIt->second;
@@ -4269,13 +4413,43 @@ bool H2PackedDecoder::DecodeOp(H2FieldReader &reader, H2HandleCursor &cursor,
         }
         if (group != nullptr) {
           if (call.op == 41 && currentRenderPass_ != nullptr) {
+            if (dedupeBindGroups_) {
+              auto idIt = currentRenderGroupIds_.find(index);
+              auto nativeIt = currentRenderGroupNatives_.find(index);
+              auto offsetIt = currentRenderGroupOffsets_.find(index);
+              if (idIt != currentRenderGroupIds_.end() && idIt->second == groupId &&
+                  nativeIt != currentRenderGroupNatives_.end() &&
+                  nativeIt->second == reinterpret_cast<uintptr_t>(group) &&
+                  offsetIt != currentRenderGroupOffsets_.end() &&
+                  offsetIt->second == offsets) {
+                dedupedBindGroups_++;
+                return true;
+              }
+            }
             wgpuRenderPassEncoderSetBindGroup(currentRenderPass_, index, group, offsets.size(),
                                               offsets.data());
             currentRenderGroupIds_[index] = groupId;
             currentRenderGroupOffsets_[index] = offsets;
+            currentRenderGroupNatives_[index] = reinterpret_cast<uintptr_t>(group);
           } else if (call.op == 61 && currentComputePass_ != nullptr) {
+            if (dedupeBindGroups_) {
+              auto idIt = currentComputeGroupIds_.find(index);
+              auto nativeIt = currentComputeGroupNatives_.find(index);
+              auto offsetIt = currentComputeGroupOffsets_.find(index);
+              if (idIt != currentComputeGroupIds_.end() && idIt->second == groupId &&
+                  nativeIt != currentComputeGroupNatives_.end() &&
+                  nativeIt->second == reinterpret_cast<uintptr_t>(group) &&
+                  offsetIt != currentComputeGroupOffsets_.end() &&
+                  offsetIt->second == offsets) {
+                dedupedBindGroups_++;
+                return true;
+              }
+            }
             wgpuComputePassEncoderSetBindGroup(currentComputePass_, index, group, offsets.size(),
                                                offsets.data());
+            currentComputeGroupIds_[index] = groupId;
+            currentComputeGroupOffsets_[index] = offsets;
+            currentComputeGroupNatives_[index] = reinterpret_cast<uintptr_t>(group);
           } else {
             recordErrors_++;
           }
