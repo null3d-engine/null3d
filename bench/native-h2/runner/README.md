@@ -71,6 +71,9 @@ Other options:
   it.
 - `--marker <text>` changes the prefix before the result JSON. The default is `H2RESULT`.
 - `--out <file>` changes the results file. The default is `results.json`.
+- `--android-jit` launches the Android app with the `jit` boolean extra.
+- `--intent-arguments <args>` sets the Android `appium:optionalIntentArguments`.
+- `--expect-runtime <label>` rejects a mode whose runtime label differs.
 - `--save-logs` saves each device log, redacted, under `artifacts/`.
 - `--dry-run` verifies the credentials, the plan and the device names, and prints the planned
   sessions.
@@ -78,6 +81,29 @@ Other options:
 Before a run starts, the command checks every chosen device against App Automate's device list. It
 stops before the first session when a device name or a system version does not match. This avoids
 a paid session on a device that the account cannot offer.
+
+### Android JIT pass
+
+The Android app reads a `jit` boolean extra and creates its JavaScriptCore context with the JIT on
+or off. The same APK can run with the JIT on:
+
+```sh
+node bench/native-h2/runner/run.mjs \
+  --only galaxys24,pixel9 \
+  --android-jit \
+  --expect-runtime android-jsc-jit \
+  --apps bench/native-h2/runner/apps-binding.json \
+  --out bench/native-h2/runner/results-binding-jit.json \
+  --build h2-native-binding-jit-2026-12-02
+```
+
+`--android-jit` sets `appium:optionalIntentArguments` to `--ez jit true`. Use
+`--intent-arguments "<args>"` for another extra. Both apply to Android only; the runner refuses a
+selection that includes an iOS device. `--expect-runtime android-jsc-jit` rejects a run whose
+extra did not reach the app and that reports `android-jsc-nojit` instead. The run writes its own
+results file, so the no-JIT matrix stays in `results-binding.json`. The pass has run on the two
+Android devices; the rows and session links are in `notes/h2-runner.md` and
+`results-binding-jit.json`.
 
 ## Device matrix
 

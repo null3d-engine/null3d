@@ -7,9 +7,10 @@ const keyOf = (name) =>
 
 /**
  * Parses arguments into options and positional arguments. `values` names the options that take
- * a value, and `flags` names the options that take none.
+ * a value, `flags` names the options that take none, and `rawValues` names options whose value
+ * may itself start with `--`, such as an Android intent string.
  */
-export function parseOptions(argv, { values = [], flags = [] } = {}) {
+export function parseOptions(argv, { values = [], flags = [], rawValues = [] } = {}) {
 	const options = {};
 	const rest = [];
 	for (let i = 0; i < argv.length; i++) {
@@ -18,9 +19,11 @@ export function parseOptions(argv, { values = [], flags = [] } = {}) {
 			options[keyOf(arg)] = true;
 			continue;
 		}
-		if (values.includes(arg)) {
+		if (values.includes(arg) || rawValues.includes(arg)) {
 			const value = argv[++i];
-			if (value === undefined || value.startsWith('--')) throw new Error(`${arg} needs a value`);
+			if (value === undefined) throw new Error(`${arg} needs a value`);
+			if (!rawValues.includes(arg) && value.startsWith('--'))
+				throw new Error(`${arg} needs a value`);
 			options[keyOf(arg)] = value;
 			continue;
 		}

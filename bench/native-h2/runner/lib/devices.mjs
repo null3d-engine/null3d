@@ -162,7 +162,7 @@ export function browserDeviceProblems(devices, listed) {
  * The App Automate capabilities of one session. The account travels in the options object, as
  * App Automate documents, and also in the Authorization header of the hub call.
  */
-export function appCapabilities(device, appUrl, names, credentials) {
+export function appCapabilities(device, appUrl, names, credentials, options = {}) {
 	return {
 		platformName: device.platform,
 		'appium:deviceName': device.device,
@@ -171,6 +171,10 @@ export function appCapabilities(device, appUrl, names, credentials) {
 		'appium:app': appUrl,
 		'appium:autoLaunch': true,
 		'appium:newCommandTimeout': 300,
+		...(device.platform === 'android' &&
+			options.intentArguments !== undefined && {
+				'appium:optionalIntentArguments': options.intentArguments,
+			}),
 		'bstack:options': {
 			userName: credentials.user,
 			accessKey: credentials.key,

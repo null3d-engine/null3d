@@ -73,6 +73,9 @@ Options:
   --marker <text>      the prefix before the result JSON; default H2RESULT
   --out <file>         the results file; by default ./results.json
   --custom-id <id>     a name for an app that this command uploads
+  --android-jit        launch the Android app with the jit boolean extra
+  --intent-arguments <args>  the Appium optionalIntentArguments for Android
+  --expect-runtime <label>   reject a mode whose runtime differs from this label
   --save-logs          save each device log, redacted, under artifacts/
   --dry-run            check the credentials, the plan and the devices, and start nothing
   --help               print this text
@@ -231,13 +234,15 @@ function logModes(text, marker) {
 const hasBothModes = (modes) => Boolean(modes?.js && modes?.native);
 
 /** What is wrong with one mode's result, as one line for each problem. */
-function modeProblems(mode, raw) {
+function modeProblems(mode, raw, expectedRuntime) {
 	if (!raw) return [`the ${mode} result is missing`];
 	const problems = [];
 	const checked = workloadOf(raw);
 	for (const problem of checked.problems) problems.push(`${mode}: ${problem}`);
 	if (raw.frames !== ACCEPTED_FRAMES)
 		problems.push(`${mode}: frames ${raw.frames} (expected ${ACCEPTED_FRAMES})`);
+	if (expectedRuntime && raw.runtime !== expectedRuntime)
+		problems.push(`${mode}: runtime ${raw.runtime} (expected ${expectedRuntime})`);
 	const calls = raw.gpuCallsPerFrame;
 	if (calls && typeof calls === 'object') {
 		const methodSum = Object.entries(calls)
@@ -565,7 +570,11 @@ async function runDevice(device, app, context) {
 	log(`\n${device.key}: opening a session on ${appDeviceLabel(device)}`);
 	let sessionId;
 	try {
-		sessionId = await client.newSession(appCapabilities(device, app.appUrl, names, credentials));
+		sessionId = await client.newSession(
+			appCapabilities(device, app.appUrl, names, credentials, {
+				intentArguments: context.intentArguments,
+			}),
+		);
 	} catch (error) {
 		log(`${device.key}: the session did not open: ${error.message}`);
 		return failedRecord(
@@ -651,7 +660,10 @@ async function runDevice(device, app, context) {
 	if (hasBothModes(modes)) {
 		const js = modeRecord(modes.js);
 		const native = modeRecord(modes.native);
-		const problems = [...modeProblems('js', modes.js), ...modeProblems('native', modes.native)];
+		const problems = [
+			...modeProblems('js', modes.js, context.expectedRuntime),
+			...modeProblems('native', modes.native, context.expectedRuntime),
+		];
 		const accepted = problems.length === 0;
 		if (context.saveLogs && deviceLog)
 			writeText(`${prefixBase}-device.log`, tail(redact(deviceLog)));
@@ -754,8 +766,10 @@ async function main() {
 			'--marker',
 			'--out',
 			'--custom-id',
+			'--expect-runtime',
 		],
-		flags: ['--dry-run', '--save-logs', '--help'],
+		rawValues: ['--intent-arguments'],
+		flags: ['--dry-run', '--save-logs', '--help', '--android-jit'],
 	});
 	if (options.help) {
 		console.log(USAGE);
@@ -798,6 +812,13 @@ async function main() {
 		throw new Error(
 			`no uploaded app for ${missing.map((device) => `${device.key} (${device.platform})`).join(', ')}; upload one, or pick other devices with --only`,
 		);
+	const intentArguments =
+		options.intentArguments || (options.androidJit ? '--ez jit true' : undefined);
+	const expectedRuntime = options.expectRuntime || undefined;
+	if (intentArguments && selected.some((device) => device.platform !== 'android'))
+		throw new Error(
+			'--android-jit and --intent-arguments apply to Android only; use --only galaxys24,pixel9',
+		);
 
 	const [plan, listed] = await Promise.all([
 		fetchPlan(credentials, { redact }),
@@ -821,6 +842,8 @@ async function main() {
 		const app = apps[device.platform];
 		log(`  ${device.key}: ${appDeviceLabel(device)}  app ${app.appUrl}`);
 	}
+	if (intentArguments) log(`android intent arguments: ${intentArguments}`);
+	if (expectedRuntime) log(`expected runtime: ${expectedRuntime}`);
 	if (dryRun) {
 		log('dry run: no session was started');
 		return 0;
@@ -833,6 +856,8 @@ async function main() {
 		commit,
 		bundle,
 		marker,
+		intentArguments,
+		expectedRuntime,
 		waitMs,
 		pollMs: DEFAULTS.pollMs,
 		logPollMs: DEFAULTS.logPollMs,
@@ -871,6 +896,8 @@ async function main() {
 		commit,
 		bundle,
 		marker,
+		...(intentArguments && { intentArguments }),
+		...(expectedRuntime && { expectedRuntime }),
 		apps: appRecords,
 		comparison: merged.map(comparisonOf).filter(Boolean),
 		results: merged,
