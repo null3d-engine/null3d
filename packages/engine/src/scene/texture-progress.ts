@@ -119,16 +119,11 @@ export class TextureLoadProgress {
 	}
 
 	/**
-	 * True once every load that started has decoded or failed, every decoded texture has an upload
-	 * place, and the GPU holds every one of them. A start with no texture load is settled from the
-	 * first frame.
+	 * True once every load that started has decoded or failed and the GPU holds every texture that
+	 * decoded. A start with no texture load is settled from the first frame.
 	 */
 	get settled(): boolean {
-		return (
-			this.started === this.decoded + this.failed &&
-			this.decoded === this.uploadTotal &&
-			this.pending.size === 0
-		);
+		return this.started === this.decoded + this.failed && this.pending.size === 0;
 	}
 
 	/** Counts one texture load that started. */

@@ -53,9 +53,7 @@ describe('texture load progress', () => {
 		await settle();
 		const decode = reports.filter((report) => report.phase === 'decode').at(-1);
 		expect(decode).toEqual({ phase: 'decode', done: 1, total: 1 });
-		expect(progress.settled).toBe(false);
 		progress.trackUpload(texture);
-		expect(progress.settled).toBe(false);
 		texture.uploaded = true;
 		progress.poll();
 		await settle();

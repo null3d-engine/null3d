@@ -1,8 +1,9 @@
 // The glTF loader's texture step, its materials' textures and its levels, with a fake engine: a
 // load makes its textures in the file's order whatever order its images decode in, a load whose
-// textures fail part way frees what it made, a material gives the textures it samples by slot, a
-// level whose primitive names its base's accessors shares the base's vertices, and a file's error
-// fades unless the tool's coverage comes beside it.
+// textures fail part way frees what it made, a caught failure still settles the progress, a
+// material gives the textures it samples by slot, a level whose primitive names its base's
+// accessors shares the base's vertices, and a file's error fades unless the tool's coverage comes
+// beside it.
 
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -26,6 +27,7 @@ import {
 	type TextureUse,
 } from './gltf-parse';
 import type { Material } from './resources';
+import { TextureLoadProgress } from './texture-progress';
 import type { Texture } from './textures';
 
 const use = (image: number): TextureUse => ({
@@ -163,6 +165,63 @@ test('a texture that fails destroys the textures made before it and closes the u
 	// The textures are made in the file's order, so the failure stops before the third.
 	expect(destroyed).toEqual([1]);
 	expect(closed.sort()).toEqual([2, 3]);
+});
+
+test('a caught download failure still settles the progress', async () => {
+	const progress = new TextureLoadProgress(() => {});
+	progress.begin();
+	const context = {
+		textures: {
+			fromImage: () => ({ live: true, uploaded: true, destroy: () => {} }),
+		},
+		download: async (address: URL) => {
+			if (address.pathname.includes('bad')) throw new Error('E1411: the file did not download');
+			return new Blob([new Uint8Array(16)]);
+		},
+		decode: async (_blob: Blob, address: URL) => ({ name: address.pathname, close: () => {} }),
+		reloadsFrom: () => {},
+		textureProgress: progress,
+	} as unknown as GltfContext;
+	const data = {
+		textures: [use(0), use(1)],
+		images: [{ url: 'https://example.com/good.png' }, { url: 'https://example.com/bad.png' }],
+	} as unknown as GltfData;
+	await expect(
+		makeTextures(context, data, [], new URL('https://example.com/model.gltf'), 'assets.loadGltf'),
+	).rejects.toThrow('E1411');
+	progress.end();
+	progress.poll();
+	// The sketch caught the failure and carried on, so the resident gate must still open.
+	expect(progress.settled).toBe(true);
+});
+
+test('a caught texture failure still settles the progress', async () => {
+	const progress = new TextureLoadProgress(() => {});
+	progress.begin();
+	let made = 0;
+	const context = {
+		textures: {
+			fromImage: () => {
+				if (++made === 2) throw new Error('E1208: the image is too large');
+				return { live: true, uploaded: true, destroy: () => {} };
+			},
+		},
+		download: async () => new Blob([new Uint8Array(16)]),
+		decode: async (_blob: Blob, address: URL) => ({ name: address.pathname, close: () => {} }),
+		reloadsFrom: () => {},
+		textureProgress: progress,
+	} as unknown as GltfContext;
+	const data = {
+		textures: [use(0), use(1)],
+		images: [{ url: 'https://example.com/a.png' }, { url: 'https://example.com/b.png' }],
+	} as unknown as GltfData;
+	await expect(
+		makeTextures(context, data, [], new URL('https://example.com/model.gltf'), 'assets.loadGltf'),
+	).rejects.toThrow('E1208');
+	progress.end();
+	progress.poll();
+	// The sketch caught the failure and carried on, so the resident gate must still open.
+	expect(progress.settled).toBe(true);
 });
 
 /** The accessors that a primitive of four vertices names, as the parser reads them. */
