@@ -759,6 +759,36 @@ for (const [id, required] of requiredBufferSizes) {
   bufferSizeRepairs.push({ id, call: create.index, from: create.size, to: required });
 }
 
+// The final shader needs the render size in its settings uniform. The replay
+// upload leaves that field zero, so the final draw takes neither the whole-frame
+// path nor the resolve path. The final pass colour size supplies the value.
+let finalWidth = 0;
+let finalHeight = 0;
+for (let index = frameStart; index < totalCalls; index++) {
+  const call = allPacked[index];
+  if (call.op !== 30 || call.words[2] === 0) continue;
+  finalWidth = call.words[3];
+  finalHeight = call.words[4];
+}
+const settingsRepairs = [];
+if (finalWidth > 0 && finalHeight > 0) {
+  const renderSize = (finalWidth & 0xffff) | ((finalHeight & 0xffff) << 16);
+  const settingsIds = new Set([87, 94, 95]);
+  for (let index = 0; index < allPacked.length; index++) {
+    const call = allPacked[index];
+    if (call.op !== 21) continue;
+    const id = allHandles[index].handles[0];
+    if (!settingsIds.has(id)) continue;
+    const data = allHandles[index].data;
+    if (data.length < 4) continue;
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const from = view.getUint32(0, true);
+    if (from === renderSize) continue;
+    view.setUint32(0, renderSize, true);
+    settingsRepairs.push({ id, call: index, from, to: renderSize });
+  }
+}
+
 // The final pass reads back the screen, but the traced screen texture has no
 // CopySrc usage. Raise the texture usage so the recorded frame can copy it.
 const textureCreates = new Map();
@@ -785,6 +815,15 @@ if (finalTexture !== undefined && (finalTexture.usage & 1) === 0) {
   const usage = finalTexture.usage | 1;
   allPacked[finalTexture.index].words[finalTexture.usageIndex] = usage;
   textureUsageRepairs.push({ id: finalColorId, from: finalTexture.usage, to: usage });
+}
+// The final group samples the scene colour for its outline mask. The traced
+// scene texture is a render and copy source only, so raise its usage to allow
+// texture binding.
+const sceneTexture = textureCreates.get(111);
+if (sceneTexture !== undefined && (sceneTexture.usage & 4) === 0) {
+  const usage = sceneTexture.usage | 4;
+  allPacked[sceneTexture.index].words[sceneTexture.usageIndex] = usage;
+  textureUsageRepairs.push({ id: 111, from: sceneTexture.usage, to: usage });
 }
 const handleWords = allHandles.reduce((sum, entry) => sum + entry.handles.length + entry.aux.length, 0);
 const headerWords = 9;
@@ -871,7 +910,8 @@ const manifest = {
     handleListsRepeated: true,
     indirectDraws,
     bufferSizeRepairs,
-    textureUsageRepairs
+    textureUsageRepairs,
+    settingsRepairs
   },
   handles: {
     nextId: ids.next,

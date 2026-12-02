@@ -1366,27 +1366,6 @@ void H2PackedDecoder::RecordReadbackPass() {
     readbackBufferSize_ = readbackBuffer_ != nullptr ? size : 0;
   }
   if (readbackBuffer_ == nullptr) return;
-  if (finalReadbackValid_ && finalReadbackTexture_ != nullptr) {
-    WGPUTextureView clearView = wgpuTextureCreateView(finalReadbackTexture_, nullptr);
-    if (clearView != nullptr) {
-      WGPURenderPassColorAttachment attachment = {};
-      attachment.view = clearView;
-      attachment.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
-      attachment.loadOp = WGPULoadOp_Clear;
-      attachment.storeOp = WGPUStoreOp_Store;
-      attachment.clearValue = WGPUColor{0.1, 0.2, 0.3, 1.0};
-      WGPURenderPassDescriptor descriptor = {};
-      descriptor.colorAttachmentCount = 1;
-      descriptor.colorAttachments = &attachment;
-      WGPURenderPassEncoder clearPass =
-          wgpuCommandEncoderBeginRenderPass(currentEncoder_, &descriptor);
-      if (clearPass != nullptr) {
-        wgpuRenderPassEncoderEnd(clearPass);
-        wgpuRenderPassEncoderRelease(clearPass);
-      }
-      wgpuTextureViewRelease(clearView);
-    }
-  }
   WGPUTexelCopyTextureInfo source = {};
   source.texture = readbackTexture;
   source.mipLevel = 0;
@@ -2688,9 +2667,112 @@ bool H2PackedDecoder::CreateFallbackBindGroup(const H2ShaderProgram *program) {
   return true;
 }
 
+bool H2PackedDecoder::CreateFinalBindGroup() {
+  auto dataIt = renderPipelineData_.find(currentPipelineId_);
+  if (dataIt == renderPipelineData_.end() || dataIt->second.label != "final") return false;
+  auto cached = fallbackGroups_.find(currentPipelineId_);
+  if (cached != fallbackGroups_.end()) {
+    if (currentRenderPass_ != nullptr) {
+      wgpuRenderPassEncoderSetPipeline(currentRenderPass_, currentRenderPipeline_);
+      wgpuRenderPassEncoderSetBindGroup(currentRenderPass_, 0, cached->second, 0, nullptr);
+    }
+    return true;
+  }
+  if (sceneReadbackTexture_ == nullptr) return false;
+  const H2Handle *layoutHandle = handles_->Find(16);
+  if (layoutHandle == nullptr || layoutHandle->kind != H2HandleKind::BindGroupLayout ||
+      layoutHandle->native == nullptr) {
+    return false;
+  }
+  const H2Handle *settings = handles_->Find(95);
+  const H2Handle *lut = handles_->Find(106);
+  const H2Handle *sampler = handles_->Find(113);
+  const H2Handle *outline = handles_->Find(111);
+  const H2Handle *exposure = handles_->Find(110);
+  if (settings == nullptr || settings->kind != H2HandleKind::Buffer ||
+      settings->native == nullptr || lut == nullptr || lut->kind != H2HandleKind::Texture ||
+      lut->native == nullptr || sampler == nullptr || sampler->kind != H2HandleKind::Sampler ||
+      sampler->native == nullptr || outline == nullptr ||
+      outline->kind != H2HandleKind::Texture || outline->native == nullptr ||
+      exposure == nullptr || exposure->kind != H2HandleKind::Texture ||
+      exposure->native == nullptr) {
+    return false;
+  }
+  auto makeView = [&](const H2Handle *texture, WGPUTextureViewDimension dimension) {
+    WGPUTextureViewDescriptor descriptor = {};
+    descriptor.format = texture->format;
+    descriptor.dimension = dimension;
+    descriptor.mipLevelCount = WGPU_MIP_LEVEL_COUNT_UNDEFINED;
+    descriptor.arrayLayerCount = WGPU_ARRAY_LAYER_COUNT_UNDEFINED;
+    descriptor.aspect = WGPUTextureAspect_All;
+    WGPUTextureView view =
+        wgpuTextureCreateView(static_cast<WGPUTexture>(texture->native), &descriptor);
+    if (view != nullptr) fallbackViews_.push_back(view);
+    return view;
+  };
+  WGPUTextureView sceneView;
+  {
+    WGPUTextureViewDescriptor descriptor = {};
+    descriptor.format = sceneReadbackFormat_;
+    descriptor.dimension = WGPUTextureViewDimension_2D;
+    descriptor.mipLevelCount = 1;
+    descriptor.arrayLayerCount = 1;
+    descriptor.aspect = WGPUTextureAspect_All;
+    sceneView = wgpuTextureCreateView(sceneReadbackTexture_, &descriptor);
+    if (sceneView != nullptr) fallbackViews_.push_back(sceneView);
+  }
+  WGPUTextureView lutView = makeView(lut, WGPUTextureViewDimension_3D);
+  WGPUTextureView outlineView = makeView(outline, WGPUTextureViewDimension_2D);
+  WGPUTextureView exposureView = makeView(exposure, WGPUTextureViewDimension_2D);
+  WGPUTextureView gradeView = makeView(lut, WGPUTextureViewDimension_3D);
+  if (sceneView == nullptr || lutView == nullptr || outlineView == nullptr ||
+      exposureView == nullptr || gradeView == nullptr) {
+    return false;
+  }
+  WGPUBindGroupEntry entries[7] = {};
+  entries[0].binding = 0;
+  entries[0].buffer = static_cast<WGPUBuffer>(settings->native);
+  entries[0].offset = 0;
+  entries[0].size = settings->size;
+  entries[1].binding = 1;
+  entries[1].textureView = sceneView;
+  entries[2].binding = 9;
+  entries[2].textureView = lutView;
+  entries[3].binding = 10;
+  entries[3].sampler = static_cast<WGPUSampler>(sampler->native);
+  entries[4].binding = 11;
+  entries[4].textureView = outlineView;
+  entries[5].binding = 12;
+  entries[5].textureView = exposureView;
+  entries[6].binding = 13;
+  entries[6].textureView = gradeView;
+  WGPUBindGroupDescriptor descriptor = {};
+  descriptor.layout = static_cast<WGPUBindGroupLayout>(layoutHandle->native);
+  descriptor.entryCount = 7;
+  descriptor.entries = entries;
+  WGPUBindGroup group = wgpuDeviceCreateBindGroup(device_, &descriptor);
+  if (group == nullptr) {
+    Log("H2DECODE_FINAL_REAL: group create failed");
+    return false;
+  }
+  if (!EnsureRenderPipelineForBindGroup(16)) {
+    wgpuBindGroupRelease(group);
+    return false;
+  }
+  fallbackGroups_[currentPipelineId_] = group;
+  if (currentRenderPass_ != nullptr) {
+    wgpuRenderPassEncoderSetPipeline(currentRenderPass_, currentRenderPipeline_);
+    wgpuRenderPassEncoderSetBindGroup(currentRenderPass_, 0, group, 0, nullptr);
+  }
+  Log("H2DECODE_FINAL_REAL: group=%u settings=%u scene=%u lut=%u sampler=%u", currentPipelineId_,
+      settings->size, sceneReadbackWidth_, sceneReadbackHeight_, lut->format);
+  return true;
+}
+
 void H2PackedDecoder::EnsureFallbackBindGroup() {
   if (!recording_ || currentRenderPass_ == nullptr) return;
   if (currentRenderGroupIds_.find(0) != currentRenderGroupIds_.end()) return;
+  if (CreateFinalBindGroup()) return;
   auto programIt = pipelinePrograms_.find(currentPipelineId_);
   if (programIt == pipelinePrograms_.end() || programIt->second == nullptr) return;
   const uint32_t groupId = FindBindGroupForPipeline(currentPipelineId_);

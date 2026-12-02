@@ -299,6 +299,7 @@ class H2PackedDecoder {
   bool CreateFallbackBindGroup(const H2ShaderProgram *program);
   uint32_t GenerateStageBgl(const H2BindGroupTemplate &t, WGPUShaderStage visibility);
   void EnsureFallbackBindGroup();
+  bool CreateFinalBindGroup();
   bool CreateBindGroupFromTemplate(uint32_t groupId, WGPUBindGroupLayout targetLayout,
                                    const std::vector<uint32_t> *bindings);
   void EnsureRenderPass();

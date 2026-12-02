@@ -693,8 +693,11 @@ The trace carries a per-call data block after the aux list. The header is nine
 words and the version is 5. The block holds the real bytes for `writeBuffer`
 and `writeTexture`; every other call carries an empty block. The steady frame
 uploads 171,940 bytes. The trace is 1,133,980 bytes with SHA-256
-`febe6a2b7808a01bd7f38b55fb8091a417c470cb2aa67861ab660bcbc1f0fee7`, up
-673,860 bytes from the 460,120-byte version 4 trace. The record size per frame
+`19946f40356be043d3f8aeff027c9b6302c9b1d4f87cffd147d723e54a5a407f`, up
+673,860 bytes from the 460,120-byte version 4 trace. The settings repair sets
+the final shader's render size in the 4,368-byte settings buffer, and the
+texture usage repairs add `CopySrc` to the final texture and
+`TextureBinding` to the scene texture. The record size per frame
 is 248,196 bytes, up 177,760 from 70,436.
 
 The engine writes 4,368 bytes into three buffers that both capture modes report
@@ -702,8 +705,8 @@ as created at 4,096 bytes. The capture raises those three creation sizes to
 4,368 in the trace (buffer ids 87, 94 and 95) so the traced resource matches
 the write. The setup now writes 72 calls (466,484 bytes) and the frame writes
 15 calls (171,940 bytes per frame); no upload is skipped. The decode cost is
-0.029 ms per frame (19.8 ns per call), unchanged; the field reader skips the
-data block. Setup decode is 3.679 ms because it also applies the prefix writes.
+0.028 ms per frame (19.4 ns per call), unchanged; the field reader skips the
+data block. Setup decode is 3.547 ms because it also applies the prefix writes.
 
 The capture takes the bytes from the object run's command memory. The
 `writeTexture` layout comes from the packed destination fields, not the object
@@ -721,21 +724,33 @@ trace manifest. The copy and the draw use one buffer with the trace's usage.
 
 ### Final pass and screen target
 
-The capture adds `CopySrc` usage to the final texture (id 107, usage 20 to 21).
-The traced final colour view is `rgba8unorm` (18) while the final pipeline
-target is `rgb10a2unorm` (22), so the real final texture's view does not match
-the pipeline. The record therefore uses a synthetic `rgb10a2unorm` final
-target for the pass. It builds the final bind group from the closest real group
-(the 12-entry group 116), the lit scene target for binding 1, and synthetic
-settings, exposure and grade resources. It recreates the final pipeline with
-that group's layout, records the final draw, and then clears the final target
-before the readback copy. The readback is 1,280 x 720 RGB10A2, 3,686,400 bytes,
-all non-zero, checksum `3046962203869119363`.
+The traced final texture is `rgba8unorm`, and the final pipeline target is also
+`rgba8unorm`. In this Dawn, `rgba8unorm` is format 22; the earlier note's
+`rgb10a2unorm` label was a misreading of that number, so there is no format
+mismatch to repair. The capture adds `CopySrc` to the final texture (id 107,
+usage 20 to 21) and `TextureBinding` to the scene texture (id 111, usage 17 to
+21).
 
-The real final texture 107 has `CopySrc`, but its `rgba8unorm` view does not
-match the `rgb10a2unorm` pipeline target, so it is not read. The readback is
-the final pass's target, not the lit scene target. The final draw's own output
-is zero with the available final resources; the clear makes the copy non-empty.
+The engine's final bind group layout is id 16: binding 0 uniform, binding 1
+scene texture, binding 9 LUT 3-D texture, binding 10 sampler, binding 11
+outline texture, binding 12 exposure texture and binding 13 grade 3-D texture.
+The final group now uses real resources: the 4,368-byte settings buffer 95, the
+scene texture 111, the LUT 106, the sampler 113, the outline and scene texture
+111, the exposure texture 110 and the grade LUT 106. The final pipeline is
+recreated with that layout, and the final pass targets the real texture 107.
+
+The final draw still writes no colour. The final shader's `display` path uses
+the scene texel's alpha as coverage; the lit scene target is synthetic because
+the packed lit pass carries no colour target, and that target's alpha is zero.
+The shader therefore returns the zero colour, and the real final texture reads
+all zero: 3,686,400 bytes, 0 non-zero, checksum
+`11929556525502169987`. The extra clear is removed; it did not mask the draw.
+
+The next fix is to carry the lit pass colour and resolve targets from the
+object run into the trace. The packed lit passes report no colour target, while
+the object run has a 1,280 x 720 sample-4 colour target resolved to a 256 x 256
+target. With that in the trace, the final group's scene binding can be the real
+lit resolve and the final draw can write colour.
 
 ### JavaScript readback bridge
 
@@ -752,17 +767,17 @@ One run on the iPhone 17 simulator, two warm-up and 20 recorded frames:
 
 | Figure | Value |
 | --- | ---: |
-| Warm decode, median | 0.029 ms (19.8 ns/call) |
-| Record frame CPU, median | 0.676 ms |
-| Record frame CPU, p95 | 0.758 ms |
-| Record frame CPU, mean | 0.684 ms |
-| Record and submit only | 0.648 ms |
-| Queue submit | 0.259 ms |
-| GPU wait, median | 2.263 ms |
-| Setup decode | 3.679 ms |
-| Setup create | 753.833 ms |
-| Setup total | 757.512 ms |
-| Recorded-frame readback | 3,686,400 bytes, all non-zero |
+| Warm decode, median | 0.028 ms (19.4 ns/call) |
+| Record frame CPU, median | 0.628 ms |
+| Record frame CPU, p95 | 0.686 ms |
+| Record frame CPU, mean | 0.642 ms |
+| Record and submit only | 0.600 ms |
+| Queue submit | 0.244 ms |
+| GPU wait, median | 2.262 ms |
+| Setup decode | 3.547 ms |
+| Setup create | 767.969 ms |
+| Setup total | 771.517 ms |
+| Recorded-frame readback | 3,686,400 bytes, 0 non-zero |
 | Frame upload writes | 15 calls, 171,940 bytes |
 | Frame uploads skipped | 0 |
 | Setup upload writes | 72 calls, 466,484 bytes |
@@ -770,25 +785,24 @@ One run on the iPhone 17 simulator, two warm-up and 20 recorded frames:
 
 The record figure includes the 15 upload writes, the six frame bind group
 creations, the 1,455 calls and the submit. The uploaded data adds about
-0.13 ms to the record frame. The GPU wait and the setup create vary by run.
+0.09 ms to the record frame. The GPU wait and the setup create vary by run.
 
 ### What is still synthetic
 
-- The final pass target is a synthetic `rgb10a2unorm` texture because the
-  traced final texture is `rgba8unorm` and does not match the pipeline target.
-- The final bind group's settings, exposure and grade resources are synthetic;
-  the closest real group supplies the remaining resources.
-- The lit scene target is synthetic because the packed pass carries no colour
-  target for those passes.
+- The lit scene target is synthetic because the packed lit pass carries no
+  colour target; its zero alpha is why the final draw writes no colour.
+- The settings buffer's fields other than the render size are the trace's zero
+  upload bytes.
 - The eight indirect arguments are the trace's own 36-filled block.
-- No upload is skipped now.
+- The final target and the final bind group's other resources are real; no
+  upload is skipped.
 
 ### Next blocker
 
-The final texture's view format and the final pipeline target need to match, or
-the pipeline target needs repair, before the real final texture 107 can be read
-as the screen. The final group also needs its real settings, exposure and grade
-resources. After that the phone run remains.
+The lit pass colour and resolve targets from the object run must be carried in
+the packed trace. Then the final group's scene binding can be the real lit
+resolve, the final shader's display coverage is non-zero, and the real final
+texture 107 can be read with content. After that the phone run remains.
 
 ## Phone build and device run
 

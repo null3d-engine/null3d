@@ -54,7 +54,7 @@ lists repeat, and writes an ABI v5 trace to
 per-call data block after the aux list; it carries the real `writeBuffer` and
 `writeTexture` bytes. The steady frame uploads 171,940 bytes. The trace is
 1,133,980 bytes with SHA-256
-`febe6a2b7808a01bd7f38b55fb8091a417c470cb2aa67861ab660bcbc1f0fee7`. The capture
+`19946f40356be043d3f8aeff027c9b6302c9b1d4f87cffd147d723e54a5a407f`. The capture
 raises three buffer creation sizes from 4,096 to 4,368 bytes (ids 87, 94 and
 95) so the traced resource matches the engine's 4,368-byte write. Version 4
 added a resolve-target id after each render pass colour view id; the field
@@ -115,9 +115,10 @@ cyan triangle corners, Dawn reported no validation errors, the decoder
 consumed the steady frame's fields and data exactly, every handle list was
 consumed, the comparison sampler was created, every frame bind group was
 created, the seven render pipelines were created for real, the recorded frame
-reports 614 draws and four dispatches, the final pass readback bridge reads
-3,686,400 non-zero bytes with checksum `3046962203869119363`, and the trace
-manifest lists eight indirect draws with defined counts.
+reports 614 draws and four dispatches, the final pass readback bridge reads the
+real final texture, and the trace manifest lists eight indirect draws with
+defined counts. The final readback currently fails the non-zero check because
+the final draw writes no colour.
 Override the device with `H2_SIM_DEVICE` or `H2_SIM_UDID`.
 
 ### Device run
@@ -211,22 +212,25 @@ per-call data block:
   The eight indirect draws read the trace's own 200-byte argument block; the
   counts are 36 in every field. The copy and the draw use one buffer with the
   trace's usage.
-- The final pass now has a bind group and a `CopySrc` target. The capture adds
-  `CopySrc` to the final texture (id 107), but its `rgba8unorm` view does not
-  match the `rgb10a2unorm` pipeline target, so the pass uses a synthetic
-  `rgb10a2unorm` target. The final bind group is built from the closest real
-  group, the lit scene target for binding 1 and synthetic settings, exposure
-  and grade resources; the final pipeline is recreated with that layout.
-- The final pass target is copied to a 3,686,400-byte readback buffer after a
-  clear pass. All bytes are non-zero and the checksum is
-  `3046962203869119363`. A JavaScriptCore callback, `__h2ReadBuffer`, maps the
-  buffer with `wgpuBufferMapAsync`, pumps the instance events, reads the mapped
-  range, counts the bytes and unmaps; `__h2AfterDecode` in `triangle.js` calls
-  it. The JavaScript checksum matches the native one.
+- The final texture is `rgba8unorm` and the final pipeline target is the same
+  format; in this Dawn both are format 22. The capture adds `CopySrc` to the
+  final texture (id 107) and `TextureBinding` to the scene texture (id 111),
+  and repairs the final shader's render size in the settings buffer. The final
+  group uses the engine's final layout (id 16) with the real settings buffer
+  95, scene texture 111, LUT 106, sampler 113, outline texture 111, exposure
+  texture 110 and grade LUT 106. The final pipeline is recreated with that
+  layout, and the final pass targets the real texture 107.
+- The final draw still writes no colour: the shader's display path uses the
+  scene texel alpha as coverage, and the synthetic lit target's alpha is zero.
+  The real final texture reads 3,686,400 bytes, 0 non-zero, checksum
+  `11929556525502169987`. The extra clear was removed. A JavaScriptCore
+  callback, `__h2ReadBuffer`, maps the buffer with `wgpuBufferMapAsync`, pumps
+  the instance events, reads the mapped range, counts the bytes and unmaps;
+  `__h2AfterDecode` in `triangle.js` calls it.
 
 The results are in `h2-decode.json` and in the spike note. The warm decode is
-0.029 ms per frame (19.8 ns per call) and the record frame costs 0.676 ms
-median, plus a 2.263 ms GPU wait. The decode cost excludes JavaScript; the
+0.028 ms per frame (19.4 ns per call) and the record frame costs 0.628 ms
+median, plus a 2.262 ms GPU wait. The decode cost excludes JavaScript; the
 record cost includes the frame's uploads, native bind group creation, command
 calls and submit.
 
@@ -265,12 +269,12 @@ built, but no device run has been done.
 
 The decoder replays captured packed calls, resolves every resource by handle
 id, creates the real layouts, bind groups and render pipelines, applies every
-upload byte and records and submits the steady frame. The final pass target is
-synthetic because the traced final texture is `rgba8unorm` and the pipeline
-target is `rgb10a2unorm`; the real texture 107 has `CopySrc` but is not read.
-The final bind group's settings, exposure and grade resources are synthetic;
-the lit scene target is synthetic because the packed pass carries no colour
-target for those passes. The eight indirect arguments are the
+upload byte and records and submits the steady frame. The final texture and
+pipeline formats match, and the final group uses real resources; the final
+draw writes no colour because the synthetic lit target's alpha is zero, so the
+final shader's display path returns zero. The lit target stays synthetic
+because the packed lit pass carries no colour target. The indirect arguments
+are the trace's own 36-filled block. The eight indirect arguments are the
 trace's own 36-filled block; their counts are defined but come from that block.
 The replay mock returns one shared layout object, so the record path generates
 a layout per bind group and pipeline from its resources. The comparison sampler
