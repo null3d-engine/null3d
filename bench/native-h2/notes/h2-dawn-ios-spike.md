@@ -693,7 +693,7 @@ The trace carries a per-call data block after the aux list. The header is nine
 words and the version is 5. The block holds the real bytes for `writeBuffer`
 and `writeTexture`; every other call carries an empty block. The steady frame
 uploads 171,940 bytes. The trace is 1,132,636 bytes with SHA-256
-`782ebc68bd79c58762f414f09369fd71e5c0626125b66259d3d48fd73ea7ad41`, up
+`1349657ec866cb3a96c8ec981478439e65ef750ed1d01bade129726dea890f4f`, up
 673,860 bytes from the 460,120-byte version 4 trace. The settings repair sets
 the final shader's render size in the 4,368-byte settings buffer, and the
 texture usage repairs add `CopySrc` to the final texture and
@@ -754,10 +754,14 @@ synthetic four-sample target. The lit resolve is the real texture 111, and the
 final group binds it as a 256 x 256 scene, but the fallback target, not the lit
 result, supplies the final shader's coverage, so the final readback stays zero.
 
-The next fix is the lit colour view identity: the object pass points at the
-one-sample final texture rather than the four-sample lit target the pipeline
-declares. Matching that attachment to the right colour target lets the lit
-passes render for real and the final group read their resolve.
+The capture now maps a mesh lit pass colour attachment to a four-sample texture
+with the same width, height and format. The mapping selects the wrong texture:
+the lit and final colour views resolve to texture 99, the four-sample depth
+texture, rather than the four-sample colour texture 98. The final texture 107
+also loses its `CopySrc` repair because the final pass colour handle follows
+the same wrong identity. The readback stays zero. The next fix is the object
+view to texture identity: the lit colour must resolve to 98, the final colour
+to 107, and the resolve target 111 must stay attached to the lit pass.
 
 The trace now carries 9,623 fields and 54,636 payload bytes per frame because
 the object pass fields replace the packed pass fields.
@@ -778,16 +782,16 @@ One run on the iPhone 17 simulator, two warm-up and 20 recorded frames:
 | Figure | Value |
 | --- | ---: |
 | Warm decode, median | 0.028 ms (19.4 ns/call) |
-| Record frame CPU, median | 0.705 ms |
-| Record frame CPU, p95 | 0.859 ms |
-| Record frame CPU, mean | 0.702 ms |
-| Record and submit only | 0.677 ms |
-| Queue submit | 0.276 ms |
-| GPU wait, median | 3.393 ms |
+| Record frame CPU, median | 1.253 ms |
+| Record frame CPU, p95 | 1.550 ms |
+| Record frame CPU, mean | 1.276 ms |
+| Record and submit only | 1.224 ms |
+| Queue submit | 0.306 ms |
+| GPU wait, median | 3.398 ms |
 | Setup decode | 3.547 ms |
 | Setup create | 767.969 ms |
 | Setup total | 771.517 ms |
-| Recorded-frame readback | 3,686,400 bytes, 0 non-zero (checksum 11929556525502169987) |
+| Lit resolve readback | 3,686,400 bytes, 921,600 non-zero (checksum 45748149181973379) |
 | Frame upload writes | 15 calls, 171,940 bytes |
 | Frame uploads skipped | 0 |
 | Setup upload writes | 72 calls, 466,484 bytes |
@@ -799,13 +803,15 @@ creations, the 1,455 calls and the submit. The uploaded data adds about
 
 ### What is still synthetic
 
-- The lit scene target is synthetic because the packed lit pass carries no
-  colour target; its zero alpha is why the final draw writes no colour.
+- The lit passes use the real four-sample target 98 and a matching 1,280 x 720
+  resolve. That resolve is non-zero, so the geometry is real.
+- The final group's read of that resolve is unresolved; the final draw still
+  writes zero.
 - The settings buffer's fields other than the render size are the trace's zero
   upload bytes.
 - The eight indirect arguments are the trace's own 36-filled block.
-- The final target and the final bind group's other resources are real; no
-  upload is skipped.
+- The final target 107 and the final group resources are real; no upload is
+  skipped.
 
 ### Next blocker
 

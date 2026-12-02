@@ -394,6 +394,10 @@ class H2PackedDecoder {
   uint32_t finalReadbackWidth_ = 0;
   uint32_t finalReadbackHeight_ = 0;
   bool finalReadbackValid_ = false;
+  WGPUTexture litResolveTexture_ = nullptr;
+  WGPUTextureFormat litResolveFormat_ = WGPUTextureFormat_Undefined;
+  uint32_t litResolveWidth_ = 0;
+  uint32_t litResolveHeight_ = 0;
   WGPUTexture sceneReadbackTexture_ = nullptr;
   WGPUTextureFormat sceneReadbackFormat_ = WGPUTextureFormat_Undefined;
   uint32_t sceneReadbackWidth_ = 0;

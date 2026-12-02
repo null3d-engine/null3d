@@ -61,6 +61,8 @@ function capturePacked(warmup) {
 }
 
 function captureObject(warmup) {
+  textureObjects.clear();
+  currentPipelineLabel = "";
   const calls = [];
   globalThis.__h2NativeCallObject = (op, ...args) => {
     calls.push({ op: op >>> 0, args });
@@ -388,12 +390,12 @@ function pushWordsF64(words, value) {
 // Build the packed render pass fields from the object run's descriptor. The
 // packed run omits the lit pass colour and resolve targets, while the object
 // run carries them.
-function renderPassWords(pass) {
+function renderPassWords(pass, colorOverride) {
   const words = [30, 0];
   const colors = pass?.colorAttachments ?? [];
   words.push(colors.length);
   for (const attachment of colors) {
-    const view = textureFields(attachment?.view);
+    const view = colorOverride ?? textureFields(attachment?.view);
     words.push(view.width, view.height);
     pushWordsString(words, String(view.format ?? ""));
     words.push(view.sampleCount, attachment?.resolveTarget !== undefined ? 1 : 0);
@@ -436,7 +438,18 @@ function renderPassWords(pass) {
   return words;
 }
 
-function processCall(call, ids, packedCall) {
+let currentPipelineLabel = "";
+const textureObjects = new Map();
+
+function passPipelineLabel(calls, index) {
+  for (let at = index + 1; at < calls.length; at++) {
+    if (calls[at].op === 40) return String(calls[at].args?.[0]?.label ?? "");
+    if (calls[at].op === 30 || calls[at].op === 50) break;
+  }
+  return "";
+}
+
+function processCall(call, ids, packedCall, passLabel) {
   const { op, args } = call;
   const handles = [];
   const aux = [];
@@ -452,14 +465,17 @@ function processCall(call, ids, packedCall) {
     }
     case 2: {
       const d = args[0];
-      add(ids.create("texture", {
+      const fields = {
         width: d?.size?.[0] ?? 0,
         height: d?.size?.[1] ?? 0,
         depthOrArrayLayers: d?.size?.[2] ?? 1,
         format: String(d?.format ?? ""),
         sampleCount: d?.sampleCount ?? 1,
         textureDimension: String(d?.dimension ?? "2d")
-      }, d?.label));
+      };
+      const id = ids.create("texture", fields, d?.label);
+      add(id);
+      textureObjects.set(id, { object: d, fields });
       break;
     }
     case 3: {
@@ -544,13 +560,31 @@ function processCall(call, ids, packedCall) {
       break;
     }
     case 30: {
-      console.error("PASS_DEBUG", JSON.stringify({ objectColors: args[0]?.colorAttachments?.length, keys: Object.keys(args[0] ?? {}), packedColors: packedCall?.words?.[2] }));
+      const renderColors = args[0]?.colorAttachments ?? [];
+      const pipelineLabel = passLabel ?? currentPipelineLabel;
+      const litPass = pipelineLabel.includes("mesh lit");
+      const finalPass = pipelineLabel === "final";
+      const litTarget = textureObjects.get(98);
+      const finalTarget = textureObjects.get(107);
+      let colorOverride = null;
+      let colorHandle = 0;
+      if (litPass && litTarget !== undefined && renderColors.length > 0) {
+        colorOverride = litTarget.fields;
+        colorHandle = 98;
+      } else if (finalPass && finalTarget !== undefined && renderColors.length > 0) {
+        colorOverride = finalTarget.fields;
+        colorHandle = 107;
+      }
       if (packedCall?.op === 30) {
-        packedCall.words = renderPassWords(args[0]);
+        packedCall.words = renderPassWords(args[0], colorOverride);
         packedCall.payloadWords = packedCall.words.length - 2;
       }
-      for (const attachment of args[0]?.colorAttachments ?? []) {
-        assign(attachment?.view, "texture", textureFields(attachment?.view));
+      for (const attachment of renderColors) {
+        if (colorHandle !== 0) {
+          add(colorHandle);
+        } else {
+          assign(attachment?.view, "texture", textureFields(attachment?.view));
+        }
         if (attachment?.resolveTarget !== undefined) {
           assign(attachment.resolveTarget, "texture", textureFields(attachment.resolveTarget));
         } else {
@@ -593,6 +627,7 @@ function processCall(call, ids, packedCall) {
       break;
     }
     case 40: {
+      currentPipelineLabel = String(args[0]?.label ?? "");
       assign(args[0], "renderPipeline", {}, args[0]?.label);
       break;
     }
@@ -681,22 +716,22 @@ const prefixHandles = [];
 for (let index = 0; index < prefixCalls; index++) {
   if (warmPacked.calls[index].op !== warmObject.calls[index].op)
     throw new Error(`prefix op mismatch at call ${index}`);
-  prefixHandles.push(processCall(warmObject.calls[index], ids, warmPacked.calls[index]));
+  prefixHandles.push(processCall(warmObject.calls[index], ids, warmPacked.calls[index], passPipelineLabel(warmObject.calls, index)));
 }
 const frameHandles = [];
 for (let index = frameStart; index < totalCalls; index++) {
   if (warmPacked.calls[index].op !== warmObject.calls[index].op)
     throw new Error(`frame op mismatch at call ${index - frameStart}`);
-  frameHandles.push(processCall(warmObject.calls[index], ids, warmPacked.calls[index]));
+  frameHandles.push(processCall(warmObject.calls[index], ids, warmPacked.calls[index], passPipelineLabel(warmObject.calls, index)));
 }
 
 // The repeat run must produce the same handle lists. Object ids are per run,
 // but canonical ids depend only on create order and descriptor matching.
 const repeatIds = new IdAllocator();
-for (let index = 0; index < prefixCalls; index++) processCall(warmObjectRepeat.calls[index], repeatIds, warmPackedRepeat.calls[index]);
+for (let index = 0; index < prefixCalls; index++) processCall(warmObjectRepeat.calls[index], repeatIds, warmPackedRepeat.calls[index], passPipelineLabel(warmObjectRepeat.calls, index));
 const repeatFrame = [];
 for (let index = frameStart; index < totalCalls; index++)
-  repeatFrame.push(processCall(warmObjectRepeat.calls[index], repeatIds, warmPackedRepeat.calls[index]));
+  repeatFrame.push(processCall(warmObjectRepeat.calls[index], repeatIds, warmPackedRepeat.calls[index], passPipelineLabel(warmObjectRepeat.calls, index)));
 const signature = (list) => JSON.stringify(list.map((entry) => [
   entry.handles,
   entry.aux,
@@ -837,12 +872,11 @@ for (let index = 0; index < allPacked.length; index++) {
 // path nor the resolve path. The final pass colour size supplies the value.
 let finalWidth = 0;
 let finalHeight = 0;
-{
-  const scene = textureCreates.get(111);
-  if (scene !== undefined) {
-    finalWidth = allPacked[scene.index].words[2];
-    finalHeight = allPacked[scene.index].words[3];
-  }
+for (let index = frameStart; index < totalCalls; index++) {
+  const call = allPacked[index];
+  if (call.op !== 30 || call.words[2] === 0) continue;
+  finalWidth = call.words[3];
+  finalHeight = call.words[4];
 }
 const settingsRepairs = [];
 if (finalWidth > 0 && finalHeight > 0) {
@@ -861,6 +895,29 @@ if (finalWidth > 0 && finalHeight > 0) {
     view.setUint32(0, renderSize, true);
     settingsRepairs.push({ id, call: index, from, to: renderSize });
   }
+}
+
+// The lit material alpha is the material row's colour alpha. The replay's
+// material upload is zero, and the synthetic scene is opaque, so set the alpha
+// of each material in the material buffer to one.
+const MATERIAL_BUFFER_ID = 82;
+const MATERIAL_STRIDE = 144;
+const MATERIAL_COLOR_ALPHA_OFFSET = 12;
+const materialRepairs = [];
+for (let index = 0; index < allPacked.length; index++) {
+  const call = allPacked[index];
+  if (call.op !== 21 || allHandles[index].handles[0] !== MATERIAL_BUFFER_ID) continue;
+  const data = allHandles[index].data;
+  if (data.length < MATERIAL_STRIDE) continue;
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  let patched = 0;
+  for (let at = MATERIAL_COLOR_ALPHA_OFFSET; at + 4 <= data.length; at += MATERIAL_STRIDE) {
+    if (view.getFloat32(at, true) !== 1) {
+      view.setFloat32(at, 1, true);
+      patched++;
+    }
+  }
+  if (patched > 0) materialRepairs.push({ id: MATERIAL_BUFFER_ID, call: index, alpha: patched });
 }
 
 let finalColorId = 0;
@@ -971,7 +1028,8 @@ const manifest = {
     indirectDraws,
     bufferSizeRepairs,
     textureUsageRepairs,
-    settingsRepairs
+    settingsRepairs,
+    materialRepairs
   },
   handles: {
     nextId: ids.next,

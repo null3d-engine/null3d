@@ -54,7 +54,7 @@ lists repeat, and writes an ABI v5 trace to
 per-call data block after the aux list; it carries the real `writeBuffer` and
 `writeTexture` bytes. The steady frame uploads 171,940 bytes. The trace is
 1,133,980 bytes with SHA-256
-`782ebc68bd79c58762f414f09369fd71e5c0626125b66259d3d48fd73ea7ad41`. The capture
+`1349657ec866cb3a96c8ec981478439e65ef750ed1d01bade129726dea890f4f`. The capture
 raises three buffer creation sizes from 4,096 to 4,368 bytes (ids 87, 94 and
 95) so the traced resource matches the engine's 4,368-byte write. Version 4
 added a resolve-target id after each render pass colour view id; the field
@@ -233,8 +233,8 @@ per-call data block:
   `__h2AfterDecode` in `triangle.js` calls it.
 
 The results are in `h2-decode.json` and in the spike note. The warm decode is
-0.029 ms per frame (19.9 ns per call) and the record frame costs 0.705 ms
-median, plus a 3.393 ms GPU wait. The decode cost excludes JavaScript; the
+0.029 ms per frame (20.2 ns per call) and the record frame costs 1.253 ms
+median, plus a 3.398 ms GPU wait. The record figure includes the lit readback. The decode cost excludes JavaScript; the
 record cost includes the frame's uploads, native bind group creation, command
 calls and submit.
 
