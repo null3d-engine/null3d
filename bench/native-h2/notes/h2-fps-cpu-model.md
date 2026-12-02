@@ -154,15 +154,15 @@ and 1.782 ms in the analysis run, at 1,455 calls and 5 passes. Both figures incl
 record and submit. Scaling gives 0.72 to 1.98 ms direct and 1.08 to 2.96 ms indirect. The measured
 render-pass begin and end phase costs 0.030 to 0.053 ms a pass: 0.151 to 0.187 ms for 5 passes in
 the cached run, and 0.265 ms for 5 passes in the bundle run. The 29 extra passes therefore add
-0.87 to 1.45 ms. The descriptor-cache `ensurePass` phase, 0.035 to 0.042 ms, is not the pass
-begin and is not used. The result is 1.60 to 3.43 ms direct and 1.95 to 4.41 ms indirect. The 28
+0.87 to 1.54 ms. The descriptor-cache `ensurePass` phase, 0.035 to 0.042 ms, is not the pass
+begin and is not used. The result is 1.60 to 3.52 ms direct and 1.95 to 4.50 ms indirect. The 28
 fullscreen passes are lighter than the synthetic scene passes, so the pass band is conservative.
 
 **iPhone 17 and Pixel 9.** Neither has a native Dawn run. The iPhone 17 uses the iPad 2018 band
 scaled by 0.4 to 1.0, on the view that the newer phone is no slower and may be much faster. The
 Pixel 9 uses the S24+ band scaled by 1.0 to 1.5 for its different Mali driver. Both are estimates:
-1.22 to 3.25 ms direct and 1.82 to 4.83 ms indirect on the iPhone, and 1.60 to 5.15 / 1.95 to
-6.62 ms on the Pixel.
+1.22 to 3.25 ms direct and 1.82 to 4.83 ms indirect on the iPhone, and 1.60 to 5.28 / 1.95 to
+6.75 ms on the Pixel.
 
 The record figures include the packed decode. The all-Rust port would produce its draw list
 natively, so this decode is a conservative allowance for the all-Rust row.
@@ -247,10 +247,10 @@ case and the high total a worst case. The totals are an envelope, not a confiden
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | iPhone 17 | 0.045-0.055 est. | 0.480-0.587 | 0.716-0.875 | 1.094-1.275 | 1.632-1.900 | 0.16-0.67 est. | 0.13-0.39 est. | 1.22-3.25 est. | 1.82-4.83 est. |
 | iPad Pro 2018 | 0.126-0.140 | 1.065-1.302 | 1.588-1.941 | 4.440-4.635 | 6.619-6.911 | 0.24-0.89 est. | 0.20-0.52 est. | 3.05-3.25 | 4.54-4.83 |
-| S24+, JIT | 0.119-0.195 est. | 0.537-0.657 | 0.801-0.979 | 4.843-4.860 | 7.220-7.245 | 0.16-0.67 est. | 0.13-0.39 est. | 1.60-3.43 | 1.95-4.41 |
-| S24+, no JIT | 0.154-0.170 est. | 1.068-1.306 | 1.593-1.947 | 5.943-6.115 | 8.860-9.116 | 0.16-0.67 est. | 0.13-0.39 est. | 1.60-3.43 | 1.95-4.41 |
-| Pixel 9, JIT | 0.127-0.212 est. | 0.574-0.702 | 0.856-1.046 | 5.18-6.22 est. | 7.72-9.27 est. | 0.16-0.67 est. | 0.13-0.39 est. | 1.60-5.15 est. | 1.95-6.62 est. |
-| Pixel 9, no JIT | 0.164-0.188 est. | 1.159-1.417 | 1.729-2.112 | 6.373-10.822 | 9.501-16.134 | 0.16-0.67 est. | 0.13-0.39 est. | 1.60-5.15 est. | 1.95-6.62 est. |
+| S24+, JIT | 0.119-0.195 est. | 0.537-0.657 | 0.801-0.979 | 4.843-4.860 | 7.220-7.245 | 0.16-0.67 est. | 0.13-0.39 est. | 1.60-3.52 | 1.95-4.50 |
+| S24+, no JIT | 0.154-0.170 est. | 1.068-1.306 | 1.593-1.947 | 5.943-6.115 | 8.860-9.116 | 0.16-0.67 est. | 0.13-0.39 est. | 1.60-3.52 | 1.95-4.50 |
+| Pixel 9, JIT | 0.127-0.212 est. | 0.574-0.702 | 0.856-1.046 | 5.18-6.22 est. | 7.72-9.27 est. | 0.16-0.67 est. | 0.13-0.39 est. | 1.60-5.28 est. | 1.95-6.75 est. |
+| Pixel 9, no JIT | 0.164-0.188 est. | 1.159-1.417 | 1.729-2.112 | 6.373-10.822 | 9.501-16.134 | 0.16-0.67 est. | 0.13-0.39 est. | 1.60-5.28 est. | 1.95-6.75 est. |
 
 `D` is direct and `I` is indirect. The record column is the native record and submit, with no
 separate submit added.
@@ -261,10 +261,10 @@ separate submit added.
 | --- | ---: | ---: | ---: | ---: |
 | iPhone 17 | 3.00-5.84 | 4.34-8.05 | 1.38-3.92 | 1.95-5.22 |
 | iPad Pro 2018 | 8.92-10.22 | 13.07-14.34 | 3.29-4.14 | 4.74-5.35 |
-| S24+, JIT | 7.26-9.81 | 10.22-13.22 | 1.76-4.10 | 2.08-4.80 |
-| S24+, no JIT | 8.93-11.69 | 12.69-16.03 | 1.76-4.10 | 2.08-4.80 |
-| Pixel 9, JIT | 7.64-12.95 | 10.78-17.54 | 1.76-5.82 | 2.08-7.01 |
-| Pixel 9, no JIT | 9.46-18.25 | 13.47-25.44 | 1.76-5.82 | 2.08-7.01 |
+| S24+, JIT | 7.26-9.90 | 10.22-13.31 | 1.76-4.19 | 2.08-4.89 |
+| S24+, no JIT | 8.93-11.78 | 12.69-16.12 | 1.76-4.19 | 2.08-4.89 |
+| Pixel 9, JIT | 7.64-13.08 | 10.78-17.67 | 1.76-5.95 | 2.08-7.14 |
+| Pixel 9, no JIT | 9.46-18.38 | 13.47-25.57 | 1.76-5.95 | 2.08-7.14 |
 
 ## 6. Reading the totals
 
@@ -274,7 +274,7 @@ separate submit added.
 - **The all-Rust port removes the scene, replay and binding, not the core.** The difference between
   the H2 and all-Rust totals is the scene component plus the replay and binding: 1.6 to 18.4 ms
   across the rows. The core appears in both rows.
-- **The native record is the largest all-Rust term.** Its band is 1.22 to 6.62 ms. It comes from a
+- **The native record is the largest all-Rust term.** Its band is 1.22 to 6.75 ms. It comes from a
   synthetic 5-pass frame, scaled by call count and by a pass-begin band, with cross-device
   estimates on the iPhone and Pixel.
 - **The CPU totals do not answer the frame-rate question.** They exclude GPU time, presentation
