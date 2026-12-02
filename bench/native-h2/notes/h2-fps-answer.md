@@ -45,7 +45,8 @@ device's state is unverified, as it is for every cloud row here.
 At Low the iPad's frame time is 8.34 times the budget and its GPU time 7.21 times; the Pixel 10's
 frame time is 4.98 times; the iPhone is borderline, with a 15.48 ms median under the budget and a
 17.27 ms p95 over it. The Galaxy S25's GPU times stand but its display timing does not, so its
-rates are indicative only.
+rates are indicative only; its Low GPU time, 25.89 ms, is 1.55 times the budget and would be
+testable on a cooled device.
 
 No High timing exists on the iPad or the Pixel 10: the grown High scene failed to build its
 pipelines on both (E1404 and E1307). High draws more triangles and more render passes than Low on
