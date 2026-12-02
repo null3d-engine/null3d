@@ -52,5 +52,5 @@ The shared emulator made the JIT run noisy: `nativeObjects` per-repeat medians w
 and 2.897 ms, and `nativePacked` per-repeat medians 3.434, 3.683 and 3.495 ms. The table reports
 the medians over all measured frames.
 
-The emulator is not the phone. The S24+ runs are pending; see `s24plus-v2-PENDING.txt`. Earlier
-`emulator-*` records came from superseded bundles and are not accepted.
+The emulator is not the phone. The phone runs are in `s24plus-v2-SUMMARY.md` and use the same
+pinned APK. Earlier `emulator-*` records came from superseded bundles and are not accepted.

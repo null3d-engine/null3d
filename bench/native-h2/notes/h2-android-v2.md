@@ -1,8 +1,7 @@
 # H2 binding v2 and scene benchmark on Android
 
-Status: the host implements the v2 contract and the scene path, and both pass on the emulator with
-the final bundles. The Galaxy S24+ phone runs are not done: the device is offline and adb does not
-list it. The phone section states what remains.
+Status: the host implements the v2 contract and the scene path. Both pass on the emulator and on
+the Galaxy S24+ (SM-S926B, Android 17) with the pinned APK below.
 
 ## App, bundles and records
 
@@ -29,12 +28,21 @@ Emulator validation runs, Android 16 (API 36), arm64-v8a, one fresh process each
 | Scene, no JIT | `bench/native-h2/android/results/emulator-scene-973f957-no-jit.log` | `bench/native-h2/android/results/emulator-scene-973f957-no-jit-h2-scene-result.json` |
 | Scene, JIT | `bench/native-h2/android/results/emulator-scene-973f957-jit.log` | `bench/native-h2/android/results/emulator-scene-973f957-jit-h2-scene-result.json` |
 
-The summaries are `bench/native-h2/android/results/emulator-v2-SUMMARY.md` and
-`bench/native-h2/android/results/emulator-scene-SUMMARY.md`. The phone placeholder is
-`bench/native-h2/android/results/s24plus-v2-PENDING.txt`.
+The summaries are `bench/native-h2/android/results/emulator-v2-SUMMARY.md`,
+`bench/native-h2/android/results/emulator-scene-SUMMARY.md` and
+`bench/native-h2/android/results/s24plus-v2-SUMMARY.md`.
 
-The earlier `emulator-*` records were produced by superseded APKs and bundles. The four records
-above are the accepted emulator records; they all name APK `973f9577…`.
+The earlier `emulator-*` records were produced by superseded APKs and bundles. The four emulator
+records above are the accepted emulator records; they all name APK `973f9577…`.
+
+Phone validation runs, Galaxy S24+ SM-S926B, Android 17, arm64-v8a, one fresh process each:
+
+| Run | Raw log | Raw result |
+| --- | --- | --- |
+| Binding, no JIT | `bench/native-h2/android/results/s24plus-no-jit.log` | `bench/native-h2/android/results/s24plus-no-jit-h2-result.json` |
+| Binding, JIT | `bench/native-h2/android/results/s24plus-jit.log` | `bench/native-h2/android/results/s24plus-jit-h2-result.json` |
+| Scene, no JIT | `bench/native-h2/android/results/s24plus-scene.log` | `bench/native-h2/android/results/s24plus-scene-h2-scene-result.json` |
+| Scene, JIT | `bench/native-h2/android/results/s24plus-scene-jit.log` | `bench/native-h2/android/results/s24plus-scene-jit-h2-scene-result.json` |
 
 ## Binding hooks
 
@@ -171,24 +179,61 @@ integrated mode also walks a captured draw list with a counter-only backend.
 
 ## Phone runs
 
-Not done. The S24+ (serial withheld) was on adb at 14:19 and then dropped. It did not return:
-`adb devices` listed only the emulator, and its remote-debugging link was offline. The placeholder
-record is `bench/native-h2/android/results/s24plus-v2-PENDING.txt`; it holds no measurement.
+The S24+ (SM-S926B, Android 17, SDK 37, arm64-v8a) ran the pinned APK four times, each a fresh
+process. The device serial is withheld from this note. Every mode in the JIT run reports the
+runtime label `android-jsc-jit`; every mode in the no-JIT run reports `android-jsc-nojit`.
 
-Three runs are required with the pinned APK, each a fresh process:
+Binding, median and p95 in milliseconds per frame:
+
+| Run | Mode | Median | p95 | Calls/frame | Sink |
+| --- | --- | ---: | ---: | ---: | ---: |
+| no JIT | `js` | 1.066 | 1.164 | 0 | 0 |
+| no JIT | `nativeHook` | 2.192 | 2.299 | 1,455 | 698,644,500 |
+| no JIT | `nativeObjects` | 6.404 | 6.656 | 1,455 | 12,269,400 |
+| no JIT | `nativePacked` | 14.786 | 22.562 | 1,455 | 16,462,800 |
+| JIT | `js` | 0.536 | 0.629 | 0 | 0 |
+| JIT | `nativeHook` | 1.289 | 1.330 | 1,455 | 698,644,500 |
+| JIT | `nativeObjects` | 4.886 | 4.994 | 1,455 | 12,269,400 |
+| JIT | `nativePacked` | 5.376 | 5.570 | 1,455 | 16,462,800 |
+
+Every mode reports 1,425 commands, 614 draws and 0 skipped draws. Both runs report
+`packedHeaderMismatches` 0 and `packedFieldMismatches` 0. The object sink is 40,898 bytes per frame
+with a field count of 0 for the external host, the packed sink is 54,876 bytes per frame with 9,647
+fields, and the corpus is 257 calls and 15,839 fields per pass. The corpus warm medians are
+4.202 ms object and 24.346 ms packed no-JIT, and 3.793 ms object and 2.987 ms packed with the JIT.
+
+The phone pays more than the emulator on the descriptor shapes, as the v1 hook ratio predicted.
+No-JIT, the object shape is 4.212 ms above the number-only hook (6.404 ms against 2.192 ms) and the
+packed shape 12.594 ms above it. With the JIT, the object shape is 3.597 ms above the hook (4.886 ms
+against 1.289 ms) and the packed shape 4.087 ms above it. These are the phone figures that decide
+the budget.
+
+Scene, busy median and p95 in milliseconds per frame, 540 samples per mode:
+
+| Run | Mode | Busy median | Busy p95 | Wall median | Crossings/frame |
+| --- | --- | ---: | ---: | ---: | ---: |
+| no JIT | `ts` | 9.568 | 9.756 | 9.570 | 20.08 |
+| no JIT | `ts-faithful` | 10.990 | 11.191 | 10.993 | 20.10 |
+| no JIT | `ts-faithful-replay` | 11.033 | 11.317 | 11.035 | 20.10 |
+| JIT | `ts` | 2.639 | 2.693 | 2.641 | 20.02 |
+| JIT | `ts-faithful` | 2.266 | 2.321 | 2.268 | 20.02 |
+| JIT | `ts-faithful-replay` | 2.205 | 2.313 | 2.207 | 20.02 |
+
+Every mode reports `motionChanged`, `frameToFrameChanged`, `viewsMatch` and `dirtyClear` true, and
+every repeat reports `motionChanged` true. Every mode is deterministic across its three repeats,
+applies one command record per frame and 4,096 instance rows, and reports four scene-array moves.
+The checksums agree across repeats within each mode: 3438678040 for `ts` and 1881422701 for both
+faithful modes. The no-JIT run took about 160 s and the JIT run about 33 s.
+
+The phone command-record cost is 1,730.16 ns per record no-JIT and 325.28 ns with the JIT. The
+per-object slope is about 4,343 ns no-JIT and about 782 ns with the JIT in the `ts` mode.
+
+The run command used is:
 
 ```sh
 cd bench/native-h2/android
-SERIAL=<device-serial> scripts/run-device.sh
+SERIAL=<device-serial> PREFIX=s24plus scripts/run-device.sh
 ```
-
-The script runs binding v2 without the JIT, binding v2 with the JIT, and the scene benchmark, and
-pulls `h2-result.json` or `h2-scene-result.json` for each run. The acceptance checks for binding
-are schema section 8: 1,455 calls in each v2 mode, a non-zero sink equal to the bytes read, 1,425
-commands, 614 draws, 0 skipped, a per-method sum of 1,455, no packed header or payload mismatch,
-and the corpus figures above. The scene run is accepted when every mode reports `motionChanged`,
-`frameToFrameChanged`, `viewsMatch` and `dirtyClear` true, one record per frame and the same
-crossing count, and the label is the TypeScript-plus-stub label.
 
 ## Deviations and failures
 

@@ -48,5 +48,5 @@ The Android JavaScriptCore build does not expose `Atomics` by default. The app s
 `ReferenceError: Can't find variable: Atomics`.
 
 This is the TypeScript scene pipeline plus a JavaScript core stub on the emulator. It is not the
-native Rust core, not a phone, and not a GPU measurement. The S24+ scene run is pending; see
-`s24plus-v2-PENDING.txt`.
+native Rust core, not a phone, and not a GPU measurement. The phone scene run is in
+`s24plus-v2-SUMMARY.md`.

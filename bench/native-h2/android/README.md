@@ -237,10 +237,9 @@ pass, 96,226 object bytes and 140,196 packed bytes. The summary is
 medians over all measured frames, not a best repeat.
 
 On the no-JIT emulator the object shape is about 1.9 ms and the packed shape about 5.7 ms above
-the number-only hook. The emulator is not the phone: the earlier local check put the phone near
-twice the emulator on the v1 hook, so the phone rows decide the budget. The S24+ phone runs are
-pending because the device was not attached; the note
-`bench/native-h2/notes/h2-android-v2.md` records the state.
+the number-only hook. The emulator is not the phone; the phone rows below decide the budget. The
+phone run used the same pinned APK and record names that start `s24plus-`; the note
+`bench/native-h2/notes/h2-android-v2.md` carries the full record.
 
 ### Scene benchmark
 
@@ -274,6 +273,41 @@ the scene moves every frame and the checksum sees it. Every mode is deterministi
 command record and 4,096 instance rows per frame, and reports four scene-array moves. The summary
 is `results/emulator-scene-SUMMARY.md`. These are TypeScript-plus-stub figures on the emulator,
 not phone figures and not a Rust-core figure.
+
+### Phone results, Galaxy S24+
+
+The S24+ (SM-S926B, Android 17, arm64-v8a) ran the same pinned APK. The JIT run reports
+`android-jsc-jit` in every mode; the no-JIT run reports `android-jsc-nojit`.
+
+Binding, median and p95:
+
+| Run | Mode | Median | p95 | Calls/frame | Sink |
+| --- | --- | ---: | ---: | ---: | ---: |
+| no JIT | js | 1.066 ms | 1.164 ms | 0 | 0 |
+| no JIT | nativeHook | 2.192 ms | 2.299 ms | 1,455 | 698,644,500 |
+| no JIT | nativeObjects | 6.404 ms | 6.656 ms | 1,455 | 12,269,400 |
+| no JIT | nativePacked | 14.786 ms | 22.562 ms | 1,455 | 16,462,800 |
+| JIT | js | 0.536 ms | 0.629 ms | 0 | 0 |
+| JIT | nativeHook | 1.289 ms | 1.330 ms | 1,455 | 698,644,500 |
+| JIT | nativeObjects | 4.886 ms | 4.994 ms | 1,455 | 12,269,400 |
+| JIT | nativePacked | 5.376 ms | 5.570 ms | 1,455 | 16,462,800 |
+
+Every mode: 1,425 commands, 614 draws, 0 skipped, header and payload mismatches 0, corpus 257
+calls and 15,839 fields per pass. The object sink is 40,898 bytes per frame and the packed sink
+54,876 with 9,647 fields.
+
+Scene, busy median and p95:
+
+| Run | ts | ts-faithful | ts-faithful-replay |
+| --- | ---: | ---: | ---: |
+| no JIT | 9.568 / 9.756 ms | 10.990 / 11.191 ms | 11.033 / 11.317 ms |
+| JIT | 2.639 / 2.693 ms | 2.266 / 2.321 ms | 2.205 / 2.313 ms |
+
+Every scene mode reports `motionChanged`, `frameToFrameChanged`, `viewsMatch` and `dirtyClear`
+true and is deterministic across its repeats. The records are
+`results/s24plus-{no-jit,jit}-h2-result.json` and
+`results/s24plus-scene{-jit}-h2-scene-result.json`; the summary is
+`results/s24plus-v2-SUMMARY.md`.
 
 ### Primary Android matrix, r294992 exact-bundle build, no JIT
 

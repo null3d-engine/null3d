@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Installs the debug APK on one device and runs the binding benchmark twice (without and with
-# the JIT) and the scene benchmark once. Each run is a fresh process, so the JavaScriptCore
-# option override is read again for each mode. Raw logcat and the saved result files are copied
-# under results/.
+# the JIT) and the scene benchmark twice (without and with the JIT). Each run is a fresh process,
+# so the JavaScriptCore option override is read again for each mode. Raw logcat and the saved
+# result files are copied under results/.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APK="${1:-${ROOT}/app/build/outputs/apk/debug/app-debug.apk}"
 SERIAL="${SERIAL:-emulator-5554}"
+PREFIX="${PREFIX:-${SERIAL//\//_}}"
 PACKAGE="dev.null3d.h2bench"
 ACTIVITY="${PACKAGE}/.MainActivity"
 RESULTS="${ROOT}/results"
@@ -40,7 +41,7 @@ fi
 run_mode() {
     local mode="$1"
     local extra="$2"
-    local stem="${RESULTS}/${SERIAL//\//_}-${mode}"
+    local stem="${RESULTS}/${PREFIX}-${mode}"
     local log="${stem}.log"
 
     "${ADB}" -s "${SERIAL}" shell am force-stop "${PACKAGE}"
@@ -72,3 +73,4 @@ run_mode() {
 run_mode "no-jit" ""
 run_mode "jit" "--ez jit true"
 run_mode "scene" "--ez scene true"
+run_mode "scene-jit" "--ez scene true --ez jit true"
