@@ -450,6 +450,73 @@ the zero final texture (`11929556525502169987`), so the phone is the first devic
 device readback. The match across Metal, SwiftShader Vulkan and Xclipse Vulkan is the strongest
 cross-platform check in this spike.
 
+### Record cost breakdown, one instrumented pass
+
+A temporary instrumented build timed each recorded call by op group, cached the six frame bind
+groups after the first frame, skipped the frame uploads, and set Dawn's `skip_validation` toggle.
+The frame counts, readback and checksum did not change, so the committed evidence remains the
+uninstrumented run. The phone was not under thermal control: the record median moved between
+3.1 and 14.0 ms across launches. The phase shares below come from one stable run; the variants
+are medians of three interleaved rounds.
+
+Stable run on the S24+, per frame:
+
+| Phase | ms | Share |
+| --- | ---: | ---: |
+| `EnsureRenderPass` inside `setPipeline` (lazy pass begin and attachments) | 2.71 | 47% |
+| `setPipeline` outside that call | 0.01 | <1% |
+| `setBindGroup` | 1.42 | 25% |
+| buffer and texture copies | 0.55 | 10% |
+| uploads | 0.38 | 7% |
+| `createBindGroup` (six per frame) | 0.16 | 3% |
+| pass begin and end outside `EnsureRenderPass` | 0.16 | 3% |
+| draws | 0.17 | 3% |
+| `setVertexBuffer` | 0.13 | 2% |
+| dispatches | 0.02 | <1% |
+| other | 0.01 | <1% |
+| Total | 5.72 | |
+
+The `setPipeline` op carries the lazy render-pass begin, so the pass cost appears under it. The
+five render passes therefore cost about 0.54 ms each on this Vulkan driver. The pipeline bind
+itself is negligible.
+
+Variant medians over three interleaved rounds (same run):
+
+| Variant | Record CPU, median |
+| --- | ---: |
+| Normal frame | 7.40 ms |
+| Six frame bind groups created once and reused | 7.56 ms |
+| Frame uploads skipped | 6.01 ms |
+
+The bind-group cache does not help: the six creates cost 0.16 ms a frame, inside the run noise,
+so per-frame bind group creation on Vulkan is not the gap. The no-upload variant saves 0-1.4 ms
+across runs (1.4 ms here, 0 ms in a cooler run); the queue writes and their staging cost a
+little, but they are secondary.
+
+Dawn validation is on in this build: the first run's `CompositeAlphaMode_Opaque` rejection was a
+Dawn validation error. The archive contains the `skip_validation` toggle, and the app ran with it
+on the device (`skipValidation=1`). The record was 3.40 ms against 3.13-3.30 ms in the normal
+runs, and the phase total was higher, not lower; validation is not the gap. Keep it on.
+
+The 11.03 ms first run is a warm-up outlier. The instrumented first run after install was
+14.0 ms; later runs were 6.11 and 5.79 ms (committed), and 3.1-4.0 ms (instrumented, cooler).
+Setup create stayed at 252-281 ms in every run, so the first-run record spike is not shader
+compilation; it is device, driver or CPU warm-up. The later runs decide.
+
+Recommendation:
+
+1. The largest record cost is beginning five render passes on the phone's Vulkan driver (2.71 ms
+   a frame). A production binding should keep the pass count low, cache attachment views, and
+   instrument `beginRenderPass` separately from `setPipeline`. It is not a bind group problem.
+2. `setBindGroup` is the second cost (1.42 ms for 164 calls). Group sets, use dynamic offsets, or
+   bind fewer distinct groups where the API allows.
+3. Caching the six frame bind groups is not worth changing: their creation is 0.16 ms a frame.
+4. Batch uploads into fewer writes or a staging ring if the budget is tight; they are worth
+   0-1.4 ms, not the main gap.
+5. Keep Dawn validation on; the toggle does not pay for itself.
+6. Control the phone's thermal and DVFS state for future phone figures. The same APK moved
+   between 3.1 and 14.0 ms.
+
 ### Next
 
 1. Replace the lit-resolve readback with a correct final target once the lit target's alpha or
