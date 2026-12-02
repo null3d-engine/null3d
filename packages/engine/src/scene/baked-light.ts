@@ -70,7 +70,7 @@ export interface BakedLightMapFile {
 /** A baked light file that this engine reads. */
 export type BakedLight = BakedProbeGrid | BakedLightMapFile;
 
-/** A light map's payloads, with its direction at the radiance's size. */
+/** A light map's payloads, with its direction at the size of the light map's second mip level. */
 export interface BakedLightMapData {
 	readonly width: number;
 	readonly height: number;
@@ -82,7 +82,10 @@ export interface BakedLightMapData {
 	 * the first texel at u = 0, v = 0.
 	 */
 	readonly radiance: Uint8Array;
-	/** Three signed bytes per texel at the radiance's size, or undefined without a direction. */
+	/**
+	 * Three signed bytes per texel at the direction level's size: half the radiance's sides, or 1
+	 * where a side is 1. It is undefined for a light map without a direction.
+	 */
 	readonly direction: Int8Array | undefined;
 }
 
@@ -101,15 +104,15 @@ export interface LightMapData {
 	readonly texture: Texture;
 	/**
 	 * Three signed bytes per texel, from -127 to 127: each axis of the direction times 127. It runs
-	 * from the same first texel as the radiance, and it is undefined for a light map without a
-	 * direction.
+	 * from the same first texel as the radiance, at the direction level's size: half the radiance's
+	 * sides, or 1 where a side is 1. It is undefined for a light map without a direction.
 	 */
 	readonly direction: Int8Array | undefined;
 	/**
-	 * The direction at each texel, in linear color: its red, green and blue map the direction's
-	 * x, y and z from -1 to 1. It has the radiance's size, format and color space, so the engine
-	 * reads it through the light map's own texture binding; give it to a material beside the
-	 * radiance as `lightMapDirection`. It is undefined for a light map without a direction.
+	 * The direction's texture: the light map's own texture when its direction lies in its second
+	 * mip level, or a texture of its own for a 1 x 1 map, which has no second level. Give it to a
+	 * material beside the radiance as `lightMapDirection`. It is undefined for a light map without
+	 * a direction.
 	 */
 	readonly directionTexture: Texture | undefined;
 }
@@ -310,8 +313,9 @@ function readLightMapFile(file: Record<string, unknown>): BakedLightMapFile {
 
 /**
  * Reads a split light map's payloads. `radiance` and `direction` are the bytes of the files that
- * its metadata names. The direction comes back at the radiance's size, sampled bilinearly where
- * the metadata gives it smaller or larger. Throws an `Error` that names the first fault.
+ * its metadata names. The direction comes back at `directionSize`, the light map's direction level,
+ * sampled bilinearly where the file gives it another size. It keeps the file's own texels where the
+ * size matches. It defaults to the radiance's size. Throws an `Error` that names the first fault.
  *
  * @internal
  */
@@ -319,6 +323,7 @@ export function readLightMapPayloads(
 	file: BakedLightMapFile,
 	radiance: ArrayBuffer,
 	direction?: ArrayBuffer,
+	directionSize?: readonly [number, number],
 ): BakedLightMapData {
 	const { width, height, encoding, scale } = file;
 	const texels = width * height;
@@ -338,10 +343,17 @@ export function readLightMapPayloads(
 				`its ${quote(file.directionFile)} holds ${direction.byteLength} bytes, and ${file.directionWidth} x ${file.directionHeight} texels of ${DIRECTION_BYTES} bytes need ${wanted}`,
 			);
 		const raw = new Int8Array(direction);
+		const [targetWidth, targetHeight] = directionSize ?? [width, height];
 		signed =
-			file.directionWidth === width && file.directionHeight === height
+			file.directionWidth === targetWidth && file.directionHeight === targetHeight
 				? raw
-				: resampleDirection(raw, file.directionWidth, file.directionHeight, width, height);
+				: resampleDirection(
+						raw,
+						file.directionWidth,
+						file.directionHeight,
+						targetWidth,
+						targetHeight,
+					);
 	}
 	return { width, height, encoding, scale, radiance: bytes, direction: signed };
 }

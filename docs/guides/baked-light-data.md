@@ -110,11 +110,11 @@ The radiance file holds exactly `width * height` texels: three bytes each for `r
 
 The direction file holds `directionWidth * directionHeight` texels of three signed bytes each. Each byte is one axis of the unit direction times 127, from -127 to 127, and the direction points from the surface toward the light.
 
-`directionWidth` and `directionHeight` may differ from the radiance's size. The engine samples the direction to the radiance's size, and blends its axes bilinearly between direction texels. A material reads both maps through one texture array, so both textures must have one size, format and color space.
+`directionWidth` and `directionHeight` may differ from the radiance's size. The engine samples the direction to the light map texture's second mip level: half the radiance's sides, or 1 where a side is 1. It blends the axes bilinearly between the file's texels. The texture holds the radiance at level 0 and the direction at level 1. Both levels use the texture's one format and color space, so no second texture is needed.
 
 Use `rgba16float` for light above 1, such as a window or a lamp that the bake kept bright. It takes 8 bytes for each texel, against 3 for `rgb8`. A `direction` adds its own payload, which is 3 bytes for each direction texel at the size that the metadata names. A `scale` other than 1 also makes the engine store the radiance as `rgba16float`, after it multiplies each linear value, so values above 1 keep their range.
 
-The direction is a unit vector in world space. The engine gives the direction a texture of its own, in the radiance's size, format and color space. The two then share one texture array and one texture binding.
+The direction is a unit vector in world space. The engine stores it in the light map's own texture at level 1, in the same format and color space as the radiance. The shader reads the radiance at level 0 and the direction at level 1 through the one binding. A directional map therefore needs no second texture, no second map binding and no second WebGL2 texture unit. A 1 x 1 light map holds its direction in a second texture instead, because a one-texel texture has no second level on either GPU path.
 
 ## Load a file
 
@@ -143,11 +143,11 @@ export default defineSketch(async ({ scene, assets, materials }) => {
 
 `loadLightProbeGrid` gives the texture and the three placement values, so its result goes straight to `scene.setLightProbeGrid`. The grid replaces the environment's diffuse light, as a grid that `bakeProbes` made does. Both calls are [`assets.loadLightProbeGrid` and `assets.loadLightMap`](../api/assets.md#baked-light).
 
-`loadLightMap` gives a texture for a material's `lightMap`. A file with a `directionFile` also gives a `directionTexture`, which a material takes as `lightMapDirection`. The first load of either kind loads the reader, which is about 2 KB after Brotli. A page that reads no baked light file downloads none of it.
+`loadLightMap` gives a texture for a material's `lightMap`. A file with a `directionFile` also gives a `directionTexture`, which is the same texture: its second mip level holds the direction, and a material takes it as `lightMapDirection`. The first load of either kind loads the reader, which is about 2 KB after Brotli. A page that reads no baked light file downloads none of it.
 
-Both textures read the set of texture coordinates that the load's `uvSet` option names: 0, the first set, unless the option gives 1. A bake usually places its light map on the mesh's second set, as the example above does, so pass `{ uvSet: 1 }` for it. A mesh with only one set gives its first set to the map.
+The texture reads the set of texture coordinates that the load's `uvSet` option names: 0, the first set, unless the option gives 1. A bake usually places its light map on the mesh's second set, as the example above does, so pass `{ uvSet: 1 }` for it. A mesh with only one set gives its first set to the map.
 
-A split light map's metadata, radiance and direction download through the asset loader. Each one reports its bytes to `assets.onProgress`, and the two textures report to the setup's decode and upload counts. A host can therefore keep its loading bar moving through the whole load:
+A split light map's metadata, radiance and direction download through the asset loader. Each one reports its bytes to `assets.onProgress`, and the texture reports to the setup's decode and upload counts. A host can therefore keep its loading bar moving through the whole load:
 
 ```ts
 assets.onProgress((loaded, total, url) =>
@@ -162,7 +162,7 @@ assets.onProgress((loaded, total, url) =>
 <details>
 <summary>Technical details: the textures that the loader makes</summary>
 
-The radiance texture is an `rgba8unorm` texture in sRGB, or an `rgba16float` texture in linear light. The `rgb8` file's three color bytes become three channels and an opaque fourth, because the engine has no three-channel texture format. A `scale` other than 1 multiplies each linear value and makes an `rgba16float` texture. The direction texture has the radiance's size, format and color space, so a shader reads it through the light map's own binding. The weight costs one texture read and a few arithmetic operations for each pixel of a directional map. A plain map pays a branch.
+The radiance texture is an `rgba8unorm` texture in sRGB, or an `rgba16float` texture in linear light. The `rgb8` file's three color bytes become three channels and an opaque fourth, because the engine has no three-channel texture format. A `scale` other than 1 multiplies each linear value and makes an `rgba16float` texture. A directional map is one texture of two mip levels: the radiance at level 0, and the direction at level 1. Level 1 holds half the radiance's sides. The engine makes the texture from data rather than from a file, so the texture memory budget keeps both levels. The weight costs one texture read and a few arithmetic operations for each pixel of a directional map. A plain map pays a branch.
 
 </details>
 
@@ -207,9 +207,9 @@ A download that fails, or a reader that does not load, throws one of the loader 
 ## Limits
 
 - A grid takes at most 256 probes along x, 256 along y and 62 along z.
-- A light map's side is at most 4,096 texels, for the radiance and for the direction. One payload is at most 256 MiB, as every texture file is.
+- A light map's radiance side is at most 4,096 texels, and its direction file's sides are at most 4,096 too. One payload is at most 256 MiB, as every texture file is.
 - The grid's texture takes about 32 bytes of GPU memory for each probe. A grid of 24 x 8 x 24 probes takes about 157 KiB.
-- A light map's texture takes 4 bytes for each texel from `rgb8`, and 8 from `rgba16float`. A direction adds a texture of the same size and format. A `scale` other than 1 makes both `rgba16float`.
+- A light map's texture takes 4 bytes for each radiance texel from `rgb8`, and 8 from `rgba16float`. A direction adds a quarter as many texels, in the same format. A `scale` other than 1 makes the texture `rgba16float`.
 
 <details>
 <summary>Technical details: how the grid's texture is laid out</summary>

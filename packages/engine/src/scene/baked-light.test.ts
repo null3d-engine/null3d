@@ -75,13 +75,13 @@ test('reads the metadata of a split light map that a tool outside the engine bak
 	expect(file.directionFile).toBe('direction.bin');
 });
 
-test('reads a split light map’s payloads, and samples the direction up to the radiance’s size', () => {
+test('reads a split light map’s payloads, with the direction at the direction level’s size', () => {
 	const file = readBakedLight(fixture('light-map'));
 	if (file.kind !== 'light-map') throw new Error('the file is not a light map');
-	const map = readLightMapPayloads(file, payload('radiance.bin'), payload('direction.bin'));
+	// A 2 x 2 radiance has a 1 x 1 direction level, which is the size of the file's payload.
+	const map = readLightMapPayloads(file, payload('radiance.bin'), payload('direction.bin'), [1, 1]);
 	expect(Array.from(map.radiance)).toEqual([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]);
-	// The 1 x 1 direction is sampled at each of the radiance's four texels.
-	expect(Array.from(map.direction ?? [])).toEqual([0, 127, 0, 0, 127, 0, 0, 127, 0, 0, 127, 0]);
+	expect(Array.from(map.direction ?? [])).toEqual([0, 127, 0]);
 });
 
 test('a light map without a direction reads', () => {
@@ -93,13 +93,13 @@ test('a light map without a direction reads', () => {
 	expect(map.direction).toBeUndefined();
 });
 
-test('a direction of another size blends its axes at the radiance’s texels', () => {
+test('a direction of another size blends its axes at the direction level’s texels', () => {
 	const text = JSON.stringify({
 		format: 'null3d.baked-light',
 		version: 2,
 		kind: 'light-map',
-		width: 1,
-		height: 1,
+		width: 2,
+		height: 2,
 		encoding: 'rgb8',
 		scale: 1,
 		directionWidth: 2,
@@ -111,8 +111,29 @@ test('a direction of another size blends its axes at the radiance’s texels', (
 	if (file.kind !== 'light-map') throw new Error('the file is not a light map');
 	// A 2 x 2 direction whose texels run from -127 to 127 along x becomes one texel at its center.
 	const direction = new Int8Array([-127, 0, 0, 127, 0, 0, -127, 0, 0, 127, 0, 0]);
-	const map = readLightMapPayloads(file, new ArrayBuffer(3), direction.buffer);
+	const map = readLightMapPayloads(file, new ArrayBuffer(12), direction.buffer, [1, 1]);
 	expect(Array.from(map.direction ?? [])).toEqual([0, 0, 0]);
+});
+
+test('a direction that matches the direction level keeps the file’s own texels', () => {
+	const text = JSON.stringify({
+		format: 'null3d.baked-light',
+		version: 2,
+		kind: 'light-map',
+		width: 4,
+		height: 4,
+		encoding: 'rgb8',
+		scale: 1,
+		directionWidth: 2,
+		directionHeight: 2,
+		radianceFile: 'radiance.bin',
+		directionFile: 'direction.bin',
+	});
+	const file = readBakedLight(text);
+	if (file.kind !== 'light-map') throw new Error('the file is not a light map');
+	const direction = new Int8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+	const map = readLightMapPayloads(file, new ArrayBuffer(48), direction.buffer, [2, 2]);
+	expect(Array.from(map.direction ?? [])).toEqual(Array.from(direction));
 });
 
 test('the engine writes the fixture’s own text', () => {
@@ -273,7 +294,7 @@ test('an rgba16float light map holds half floats', () => {
 		});
 	const file = readBakedLight(changed('light-map', 'encoding', '"rgba16float"'));
 	if (file.kind !== 'light-map') throw new Error('the file is not a light map');
-	const map = readLightMapPayloads(file, halves.buffer, payload('direction.bin'));
+	const map = readLightMapPayloads(file, halves.buffer, payload('direction.bin'), [1, 1]);
 	expect(map.radiance.length).toBe(32);
 	expect(new DataView(map.radiance.buffer).getUint16(0, true)).toBe(red);
 	expect(new DataView(map.radiance.buffer).getUint16(2, true)).toBe(green);

@@ -46,7 +46,7 @@ The calls are in [assets.ts](https://github.com/null3d-engine/null3d/blob/main/p
 | `skyEnvironment()` | The light of the scene's sky, as an `Environment` that follows the sky background |
 | `loadCubemap(urls)` | A `Cubemap` of six images, a sky box for `scene.setBackground`. [Cube maps](#cube-maps) says what it reads |
 | `loadLightProbeGrid(url)` | A version 1 probe grid baked outside the engine, as the options that `scene.setLightProbeGrid` takes. [Baked light](#baked-light) says what it reads |
-| `loadLightMap(url, options)` | A version 2 light map baked outside the engine, as a texture for a material's `lightMap` and the light's direction at each texel. Its `uvSet` names the texture coordinates that both textures read |
+| `loadLightMap(url, options)` | A version 2 light map baked outside the engine, as a texture for a material's `lightMap`, with the light's direction in its second mip level at half the radiance's sides. Its `uvSet` names the texture coordinates that the texture reads |
 | `lightProbeGridFile(grid)` | The bytes of the baked light file of a grid that `bakeProbes` made |
 | `loadJson(url)` | The file parsed as JSON. [Large JSON files](#large-json-files) gives the limit |
 | `loadBinary(url)` | The file's bytes, as an `ArrayBuffer` |
@@ -338,9 +338,9 @@ export default defineSketch(async ({ scene, assets }) => {
 
 ## Baked light
 
-`loadLightProbeGrid` reads a probe grid that a tool outside the engine baked. It gives the texture and the three placement values that [`scene.setLightProbeGrid`](environment.md#the-light-probe-grid) takes. `loadLightMap` reads a light map: a small metadata file that names a binary radiance file and, for a direction, a binary direction file beside it. It gives a texture for a material's `lightMap`, and the light's direction at each texel. `lightProbeGridFile` writes the file of a grid that `bakeProbes` made. The engine's own bake and a bake elsewhere therefore give one format. The reader is in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts).
+`loadLightProbeGrid` reads a probe grid that a tool outside the engine baked. It gives the texture and the three placement values that [`scene.setLightProbeGrid`](environment.md#the-light-probe-grid) takes. `loadLightMap` reads a light map: a small metadata file that names a binary radiance file and, for a direction, a binary direction file beside it. It gives a texture for a material's `lightMap`. A directional map also stores the light's direction in the texture's second mip level, at half the radiance's sides. `directionTexture` is that same texture, which a material takes as `lightMapDirection`. `lightProbeGridFile` writes the file of a grid that `bakeProbes` made. The engine's own bake and a bake elsewhere therefore give one format. The reader is in [baked-light.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/baked-light.ts).
 
-Both textures of a light map read the set of texture coordinates that the `uvSet` option names: 0, the first set, unless the option gives 1. Most bakes place a light map on a mesh's second set, so load those with `{ uvSet: 1 }`. A texture's `uvSet` is fixed when it loads, so the option is the only way to put the map on the second set.
+A light map's texture reads the set of texture coordinates that the `uvSet` option names: 0, the first set, unless the option gives 1. Most bakes place a light map on a mesh's second set, so load those with `{ uvSet: 1 }`. A texture's `uvSet` is fixed when it loads, so the option is the only way to put the map on the second set.
 
 The parts of a light map download together through `assets`, so each one counts in `onProgress`. [Baked light data](../guides/baked-light-data.md) gives a complete file of each kind and the members.
 

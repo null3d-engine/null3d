@@ -268,6 +268,8 @@ Textures of one size, one format and one number of mip levels share a 2D texture
 
 An array holds at most 256 layers, the most that an iPad allows, and at most 128 MiB. When a size has more textures than an array holds, another array holds the rest.
 
+A directional light map is one texture of two mip levels: its radiance at level 0 and its direction at level 1. Level 1 holds half the radiance's sides. The engine reads both through the one layer. The texture store keeps both levels, because the texels come from the loader's data rather than from a file that it can load again.
+
 <details>
 <summary>Technical details: how texture arrays grow and shrink</summary>
 
