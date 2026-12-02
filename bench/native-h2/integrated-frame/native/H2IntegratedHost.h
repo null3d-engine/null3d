@@ -7,6 +7,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// integrated-frame bundle, installs the bridge callbacks the bundle calls, and writes the result.
 @interface H2IntegratedHost : NSObject
 
+/// Called once the run finishes or fails. The host writes the result and summary itself.
+@property (nonatomic, copy, nullable) void (^completion)(BOOL ok, NSError *_Nullable error);
+
 /// Creates the instance, surface, adapter, device, decoder and JavaScript context.
 - (BOOL)startWithLayer:(CAMetalLayer *)layer error:(NSError **)error;
 

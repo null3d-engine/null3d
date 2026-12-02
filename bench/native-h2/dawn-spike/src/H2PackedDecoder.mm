@@ -977,6 +977,7 @@ void H2PackedDecoder::EndLiveSetup() {
 }
 
 void H2PackedDecoder::BeginLiveFrame() {
+  live_ = true;
   BeginRecordState();
 }
 
@@ -986,6 +987,20 @@ void H2PackedDecoder::DecodeLiveFrameCall(const H2PackedCall &call) {
 
 void H2PackedDecoder::EndLiveFrame() {
   FinishRecordState();
+  live_ = false;
+}
+
+void H2PackedDecoder::BeginLiveDecodeFrame() {
+  live_ = true;
+  BeginRecordState();
+  recording_ = false;
+  decodeOnly_ = true;
+}
+
+void H2PackedDecoder::EndLiveDecodeFrame() {
+  recording_ = false;
+  decodeOnly_ = false;
+  live_ = false;
 }
 
 void H2PackedDecoder::WaitForQueue() {
@@ -1323,8 +1338,11 @@ void H2PackedDecoder::EnsureRenderPass() {
           if (resolveView != nullptr) {
             resolveHasCopySrc = true;
             passViews_.push_back(resolveView);
-            Log("H2DECODE_LIT_RESOLVE: %ux%u format=%d", resolveWidth, resolveHeight,
-                static_cast<int>(summary.targetFormat));
+            static int litResolveLogs = 0;
+            if (litResolveLogs++ < 2) {
+              Log("H2DECODE_LIT_RESOLVE: %ux%u format=%d", resolveWidth, resolveHeight,
+                  static_cast<int>(summary.targetFormat));
+            }
           }
         }
       }
@@ -1373,10 +1391,13 @@ void H2PackedDecoder::EnsureRenderPass() {
       attachment.clearValue = WGPUColor{0.1, 0.2, 0.3, 1.0};
     }
     if (summary.label == "final") {
-      Log("H2DECODE_FINAL_TARGET: color=%u format=%d sample=%u load=%d store=%d", index,
-          static_cast<int>(traceColor != nullptr ? traceColor->format : summary.targetFormat),
-          traceColor != nullptr ? traceColor->sampleCount : summary.sampleCount,
-          static_cast<int>(attachment.loadOp), static_cast<int>(attachment.storeOp));
+      static int finalTargetLogs = 0;
+      if (finalTargetLogs++ < 2) {
+        Log("H2DECODE_FINAL_TARGET: color=%u format=%d sample=%u load=%d store=%d", index,
+            static_cast<int>(traceColor != nullptr ? traceColor->format : summary.targetFormat),
+            traceColor != nullptr ? traceColor->sampleCount : summary.sampleCount,
+            static_cast<int>(attachment.loadOp), static_cast<int>(attachment.storeOp));
+      }
     }
     attachments.push_back(attachment);
     currentPassColorFormats_.push_back(
@@ -1499,9 +1520,12 @@ void H2PackedDecoder::RecordReadbackPass() {
   destination.layout.rowsPerImage = readbackHeight;
   WGPUExtent3D extent = {readbackWidth, readbackHeight, 1};
   wgpuCommandEncoderCopyTextureToBuffer(currentEncoder_, &source, &destination, &extent);
-  Log("H2DECODE_RECORD_READBACK_TARGET: %ux%u format=%d bytes=%llu", readbackWidth,
-      readbackHeight, static_cast<int>(readbackFormat),
-      static_cast<unsigned long long>(size));
+  static int readbackLogs = 0;
+  if (readbackLogs++ < 2) {
+    Log("H2DECODE_RECORD_READBACK_TARGET: %ux%u format=%d bytes=%llu", readbackWidth,
+        readbackHeight, static_cast<int>(readbackFormat),
+        static_cast<unsigned long long>(size));
+  }
 }
 
 void H2PackedDecoder::BeginComputePassRecord(const std::string &label) {
@@ -2160,9 +2184,13 @@ bool H2PackedDecoder::CreateRenderPipeline(uint32_t id, uint32_t layoutId,
     return false;
   }
 
+  // The real shader modules come from the engine's generated WGSL, whose group 0 layout can differ
+  // from the engine's declared pipeline layout. The pipeline is created with an automatic layout,
+  // then rebuilt once against the canonical generated stage layout of its bind groups.
+  (void)layoutId;
   const uint64_t before = NowNs();
-  WGPURenderPipeline pipeline = BuildRenderPipeline(data, program, entry->second.first,
-                                                    entry->second.second, nullptr);
+  WGPURenderPipeline pipeline =
+      BuildRenderPipeline(data, program, entry->second.first, entry->second.second, nullptr);
   setupCreateMs_ += static_cast<double>(NowNs() - before) / 1.0e6;
   if (pipeline == nullptr) {
     AddStandIn(id, H2HandleKind::RenderPipeline, data.label, 0);
@@ -2389,6 +2417,29 @@ uint32_t H2PackedDecoder::GenerateStageBgl(const H2BindGroupTemplate &t,
     summary.push_back(item);
   }
   if (entries.empty()) return 0;
+  // Two groups with the same bindings share one generated layout. Without this, a pipeline used
+  // with both groups is rebuilt on every switch between them, which is expensive and keeps the
+  // driver's pipeline objects alive.
+  for (const auto &candidate : layoutSummaries_) {
+    if (candidate.second.entries.size() != summary.size()) continue;
+    bool same = true;
+    for (size_t index = 0; index < summary.size(); index++) {
+      const H2LayoutEntrySummary &a = candidate.second.entries[index];
+      const H2LayoutEntrySummary &b = summary[index];
+      if (a.binding != b.binding || a.kind != b.kind || a.visibility != b.visibility ||
+          a.bufferType != b.bufferType || a.sampleType != b.sampleType ||
+          a.viewDimension != b.viewDimension || a.samplerType != b.samplerType) {
+        same = false;
+        break;
+      }
+    }
+    if (!same) continue;
+    const H2Handle *existing = handles_->Find(candidate.first);
+    if (existing != nullptr && existing->kind == H2HandleKind::BindGroupLayout &&
+        existing->native != nullptr) {
+      return candidate.first;
+    }
+  }
   WGPUBindGroupLayoutDescriptor descriptor = {};
   descriptor.entryCount = entries.size();
   descriptor.entries = entries.data();
@@ -2446,6 +2497,10 @@ bool H2PackedDecoder::EnsureRenderPipelineForBindGroup(uint32_t bglId) {
   layoutDescriptor.bindGroupLayouts = &bindGroupLayout;
   WGPUPipelineLayout layout = wgpuDeviceCreatePipelineLayout(device_, &layoutDescriptor);
   if (layout == nullptr) return false;
+  static int rebuildLogs = 0;
+  if (rebuildLogs++ < 12) {
+    Log("H2DECODE_PIPELINE_REBUILD: id=%u bgl=%u", currentPipelineId_, bglId);
+  }
   WGPURenderPipeline pipeline =
       BuildRenderPipeline(pipelineData, program, entry->second.first, entry->second.second, layout);
   wgpuPipelineLayoutRelease(layout);
@@ -3304,7 +3359,7 @@ bool H2PackedDecoder::DecodeOp(H2FieldReader &reader, H2HandleCursor &cursor,
         (void)viewSampleCount;
       }
 
-      if (setup || true) {
+      if (setup || !decodeOnly_) {
         if (valid) {
           CreateBindGroup(resultId, layoutId, entryIds, viewDimensions, count, entries, setup, stats);
         } else {
@@ -3582,7 +3637,9 @@ bool H2PackedDecoder::DecodeOp(H2FieldReader &reader, H2HandleCursor &cursor,
           wgpuComputePassEncoderRelease(currentComputePass_);
           currentComputePass_ = nullptr;
         }
-        RecordReadbackPass();
+        // The readback copy is the earlier spike's proof device. The live frame measures the
+        // engine's command path, so it records no extra copy.
+        if (!live_) RecordReadbackPass();
         WGPUCommandBuffer commandBuffer = wgpuCommandEncoderFinish(currentEncoder_, nullptr);
         if (commandBuffer != nullptr) {
           pendingCommandBuffers_.push_back(commandBuffer);

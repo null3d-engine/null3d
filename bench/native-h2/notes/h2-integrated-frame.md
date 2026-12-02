@@ -1,30 +1,38 @@
 # H2 integrated frame: scene update, replay, packed bridge and Dawn submit in one loop
 
-Date: 2026-12-03. Scope: the first integrated H2 frame measurement. One loop runs the engine's real
+Date: 2026-12-03. Scope: the first integrated H2 frame measurement on the iPhone 17 simulator and
+on an iPad Pro 11-inch 2018 that runs JavaScriptCore interpreted. One loop runs the engine's real
 scene update, the engine's real draw-list replay, the packed bridge and a real Dawn submit, in that
-order, on the iOS simulator. The spike is in [`../integrated-frame/`](../integrated-frame/README.md).
-No tracked engine code changed. The pinned bundles, the benchmark apps, `apps.json`, `results.json`
-and the final report are untouched.
+order. The spike is in [`../integrated-frame/`](../integrated-frame/README.md). No tracked engine
+code changed. The pinned bundles, the benchmark apps, `apps.json`, `results.json` and the final
+report are untouched.
 
 ## Bottom line
 
-- The four phases run in one process, on one thread, in the required order. The frame is **1.588 ms**
-  median and **1.875 ms** p95 over 300 measured frames after 30 warm-up frames.
-- The native packed decode and command record is **0.855 ms** median and **0.982 ms** p95 per frame.
-  The queue submit is **0.272 ms** median and **0.297 ms** p95.
-- The scene update is **0.157 ms** median and **0.187 ms** p95. The engine replay plus field pack and
-  bridge crossing is **0.296 ms** median and **0.404 ms** p95.
-- Dawn records and submits 614 draws and 4 dispatches per frame with **zero validation errors**. The
-  native draw and dispatch counts equal the engine's. The wrapper, payload length, op and handle
-  checks are all zero.
-- The real GPU submit happened. The draw list's own submit op calls `wgpuQueueSubmit`, and one
-  `wgpuQueueOnSubmittedWorkDone` wait at the end completed in 2.5 ms.
-- This is a simulator figure with a host JIT. It is not an iPhone figure. The remaining gap is in
-  the last section.
+- The loop runs end to end on both targets, with the same code and the same phases.
+- **iPhone 17 simulator**, host JIT, Metal: the frame is **1.186 ms** median and **1.303 ms** p95
+  over 300 measured frames after 30 warm-up frames.
+- **iPad Pro 11-inch 2018**, interpreted JavaScriptCore, Metal: the frame is **18.674 ms** median and
+  **20.685 ms** p95 over 120 measured frames, pooled from three 40-frame sessions. The sessions are
+  explained below.
+- The iPad's phases, median / p95: scene update 6.834 / 7.340 ms; engine replay, field pack and
+  bridge 10.203 / 11.160 ms; native packed decode 0.170 / 0.182 ms; native command record 0.982 /
+  1.440 ms; Dawn queue submit 0.503 / 0.676 ms. The queue drain is 6.824 / 6.850 ms per frame,
+  reported apart from the frame. All figures are milliseconds per frame.
+- Dawn records and submits 614 draws and 4 dispatches per frame on both targets, with **zero
+  validation errors** and zero decode, record, create or bind group failures. The native draw and
+  dispatch counts equal the engine's.
+- The real GPU submit happened on both. The draw list's own submit op calls `wgpuQueueSubmit`, and a
+  `wgpuQueueOnSubmittedWorkDone` wait completes the work.
+- The frame's CPU time scaled to the real Creek call count, using the iPad figures, is **19.98 ms**
+  direct (1,620 calls) or **26.19 ms** indirect (2,415 calls). The method and its limits are in the
+  Creek section.
 
 ## The loop
 
-`bench/native-h2/integrated-frame/src/harness.ts`, function `runResult`, runs the loop:
+`bench/native-h2/integrated-frame/src/harness.ts` runs the loop. The host starts a session with
+`createSession`, then calls `step` one frame at a time from a run-loop timer, so the main thread
+never blocks for a whole interpreted run.
 
 1. `SketchRunner.step(stamp)` runs the engine's real scene update over the real `Scene` API. The
    core is the scene harness's JavaScript stub (`scene/src/stub-core.ts`), in `ts-faithful-replay`
@@ -40,12 +48,17 @@ and the final report are untouched.
    `__h2IntegratedFrameCall` on the host. The native `H2PackedDecoder` decodes the packed fields and
    records the call into a real `WGPUCommandEncoder`.
 5. The list's submit op calls `wgpuQueueSubmit` on the real Dawn queue. `__h2IntegratedEndFrame`
-   closes the frame. At the end of the run, `__h2IntegratedFinish` waits once for the queue.
+   closes the frame. On the device, `__h2IntegratedWaitGpu` drains the queue after the frame.
 
 Around it, the setup list (`SETUP_BASE64`) replays once, and five prime frame lists run while the
 host is still in its setup phase. The prime frames create the buffers that the steady frame reuses,
-as the captured trace's warm-up prefix does. The measured frames then run after 30 more warm-up
-frames.
+as the captured trace's warm-up prefix does. A short decode-only pass then reads the same calls with
+recording off. The measured frames run after the warm-up frames.
+
+The upload route is fixed to `queue.writeBuffer` with `new UploadRoutes(false)`. The staging ring's
+mapped range lives in the mock device's JavaScript memory, so its bytes never reach a native buffer;
+the fixed direct route puts every upload on the packed bridge and keeps the call mix at the trace's
+1,455 calls, with 13 `writeBuffer` calls and 10 `copyBufferToBuffer` calls.
 
 ## The three formats and the bridge
 
@@ -61,100 +74,114 @@ code and the decoder are reused.
 The packed field layout did not change. The bridge adds the same handle list, aux list and data
 block that the earlier capture tool already wrote into the ABI v5 trace. What changed is where the
 ids come from: the capture tool matched resource objects to create ops by descriptor fields after
-two separate runs. The live bridge tags each created GPU object with a monotonic id as it is made,
-and a texture view inherits its texture's id. A later call reads the id from the tagged object. That
+two separate runs. The live bridge tags each created GPU object with an id as it is made, and a
+texture view inherits its texture's id. A later call reads the id from the tagged object. That
 removes the descriptor ambiguity that the earlier decoder slice reported.
+
+Per-frame objects reuse a small id pool: a frame's six bind groups and its command encoder take the
+same ids each frame, so the native table releases the previous frame's objects instead of keeping
+one set per frame.
 
 The handle order per op is the order `H2HandleCursor` reads, which is also the capture tool's order:
 the create result id first, then a layout id and one id per entry for a bind group, one id per color
 view and resolve target for a render pass, one id per resource slot for writes, copies, sets and
 draws. `device.ts` names each rule next to its op.
 
-The host is new: `integrated-frame/native/H2IntegratedHost.mm` installs eight JavaScriptCore
-functions (`__h2IntegratedNow`, `BeginSetup`, `SetupCall`, `Reset`, `BeginFrame`, `FrameCall`,
-`EndFrame`, `Finish`) and reads each typed array's backing store with
+The host is new: `integrated-frame/native/H2IntegratedHost.mm` installs the JavaScriptCore bridge
+functions (`Now`, `BeginSetup`, `SetupCall`, `Reset`, `WaitGpu`, `BeginDecode`, `EndDecode`,
+`BeginFrame`, `FrameCall`, `EndFrame`, `Finish`) and reads each typed array's backing store with
 `JSObjectGetTypedArrayBytesPtr`. The decoder gained the live-feed methods `BeginLiveSetup`,
-`DecodeLiveSetupCall`, `EndLiveSetup`, `BeginLiveFrame`, `DecodeLiveFrameCall`, `EndLiveFrame` and
-`ResetLiveStats` in `dawn-spike/src/H2PackedDecoder.h` and `.mm`. The record prologue and epilogue
-are factored into `BeginRecordState` and `FinishRecordState`, which the trace path and the live path
-share.
+`DecodeLiveSetupCall`, `EndLiveSetup`, `BeginLiveFrame`, `DecodeLiveFrameCall`, `EndLiveFrame`,
+`BeginLiveDecodeFrame`, `EndLiveDecodeFrame` and `ResetLiveStats` in `dawn-spike/src/H2PackedDecoder.h`
+and `.mm`. The record prologue and epilogue are factored into `BeginRecordState` and
+`FinishRecordState`, which the trace path and the live path share.
 
-## Result
+## Result: iPhone 17 simulator
 
 iPhone 17 simulator, iOS 27.0, host JIT, Metal adapter. One session, 300 measured frames after 30
 warm-up frames. Each cell is median / p95 in milliseconds per frame.
 
-| Phase | Median | p95 | Mean | Max |
-| --- | ---: | ---: | ---: | ---: |
-| Scene update (JS, stub core) | 0.157 | 0.187 | 0.160 | 0.328 |
-| Engine replay + pack + bridge (JS) | 0.296 | 0.404 | 0.369 | 15.776 |
-| Native packed decode and record | 0.855 | 0.982 | 0.871 | 1.118 |
-| Native queue submit | 0.272 | 0.297 | 0.273 | 0.326 |
-| **Frame** | **1.588** | **1.875** | **1.673** | **17.171** |
+| Phase | Median | p95 |
+| --- | ---: | ---: |
+| Scene update (JS, stub core) | 0.159 | 0.199 |
+| Engine replay + field pack + bridge (JS) | 0.293 | 0.329 |
+| Native packed decode | 0.033 | 0.036 |
+| Native command record | 0.430 | 0.492 |
+| Native queue submit | 0.269 | 0.296 |
+| **Frame** | **1.186** | **1.303** |
 
-The engine replay wall, which includes the native decode, record and submit inside it, is 1.427 ms
-median and 1.684 ms p95. The frame is the scene update plus that wall. The engine-replay row is the
-wall minus the two native rows, so the rows sum to the frame to within the `endFrame` bookkeeping,
-whose median is below a microsecond.
+The engine replay wall, which includes the native decode, record and submit inside it, is 1.026 ms
+median and 1.118 ms p95. The frame is the scene update plus that wall. The rows sum to the frame to
+within the `endFrame` bookkeeping, whose median is below a microsecond.
 
-Four sessions of the same build gave these medians:
+## Result: iPad Pro 11-inch 2018
 
-| Session | Scene | Replay wall | Decode and record | Submit | Frame |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 1 | 0.157 | 1.439 | 0.869 | 0.274 | 1.596 |
-| 2 | 0.156 | 1.439 | 0.857 | 0.276 | 1.596 |
-| 3 | 0.176 | 1.556 | 0.959 | 0.292 | 1.734 |
-| 4 (the table above) | 0.157 | 1.427 | 0.855 | 0.272 | 1.588 |
+iPad Pro (11-inch) 2018 (iPad8,1), iOS 26.7, JavaScriptCore interpreted, Metal adapter. 120
+measured frames pooled from three sessions of 40 measured frames, each after 10 warm-up frames.
+Each cell is median / p95 in milliseconds per frame.
 
-The scene median moves by 13 percent between sessions, the decode and record median by 12 percent,
-and the submit median by 7 percent. The simulator shares the host machine, so a busy host moves the
-figures. The frame's 17.2 ms maximum is a single hitch, probably host scheduling; the p99 is
-2.19 ms.
+| Phase | Median | p95 |
+| --- | ---: | ---: |
+| Scene update (JS, stub core) | 6.834 | 7.340 |
+| Engine replay + field pack + bridge (JS) | 10.203 | 11.160 |
+| Native packed decode | 0.170 | 0.182 |
+| Native command record | 0.982 | 1.440 |
+| Native queue submit | 0.503 | 0.676 |
+| **Frame** | **18.674** | **20.685** |
+| Queue drain, apart from the frame | 6.824 | 6.850 |
 
-### What the decoder did
+The engine replay wall is 11.847 ms median and 13.519 ms p95, and the native decode and record
+together are 1.154 / 1.609 ms. The three session medians were 20.139, 18.645 and 18.603 ms: the
+first session after install is colder, and the other two agree within 0.3 percent.
 
-The engine's counts and the native counts agree, frame for frame:
+The counts match the simulator: 1,455 calls, 9,647 fields, 54,876 payload bytes and 171,940 upload
+data bytes per frame; 614 draws and 4 dispatches; zero validation errors, record errors and decode
+contract errors. Twelve of the fifteen uploads apply per frame and three are skipped, as below.
 
-| Item | Per frame |
-| --- | ---: |
-| Bridge calls | 1,455 |
-| Packed fields | 9,647 |
-| Packed payload bytes | 54,876 |
-| Handle words | 980 |
-| Upload data bytes | 171,940 |
-| Draws | 614 |
-| Dispatches | 4 |
-| Skipped draws | 0 |
-| Record errors | 0 |
-| Validation errors | 0 |
+### Why three sessions
 
-The op mix is the replay workload's mix, with the eight indirect draws copied into their own buffers
-as Apple's WebKit does: `4=6 12=1 20=1 21=13 22=2 30=5 31=2 32=10 33=1 36=1 37=1 40=7 41=162 42=604
-43=6 44=2 45=2 46=1 47=605 48=8 50=5 60=2 61=2 62=4 63=2`. The word-0, payload, unknown-op,
-overflow and handle checks are all zero, with zero create and bind group failures.
+The iPad driver retains about 21 MB of system memory for every submitted frame. A single 120-frame
+session drains the device and the system kills the app with signal 9 after about 140 chunks. The
+app's own footprint stays near 70 MB and every client resource count is flat (206 handles, 39 bind
+groups, 14 textures, 28 buffers), so the growth is in the driver, not in the bridge's tables. Each
+40-frame session starts a fresh app and device, and `scripts/merge-sessions.mjs` pools the per-frame
+samples. This is a workaround for a driver retention issue, not a measurement choice; a phone run
+needs it understood or fixed.
 
-The setup list and the five prime frames take 7,403 calls. Their decode is 45.7 ms and their resource
-creation is 1,173 ms, mostly the seven real render pipelines and the three real WGSL programs. That
-is one-time work outside the measured frames. The handle table holds 4,491 entries after the run:
-4,451 native and 40 stand-ins. The 40 stand-ins are the five prime frames' pass and encoder
-records, not missing resources.
+## Decode and record reported apart
 
-## Two repairs and one skip
+The native decode is the field and handle read; the record is the command encoding. The live host
+measures them apart:
 
-The live bridge applies two repairs that the earlier trace applied offline, and discloses one write
-it does not apply.
+- A decode-only pass runs before the warm-up. It reads the same 1,455 calls with recording off and
+  without creating the per-frame bind groups (`BeginLiveDecodeFrame`, the `decodeOnly_` flag). Its
+  per-call times give the decode figure.
+- The record figure is the measured decode-and-record less the decode-only median. On the iPad the
+  measured decode-and-record is 1.154 ms, the decode 0.170 ms and the record 0.982 ms. On the
+  simulator they are 0.462, 0.033 and 0.430 ms.
 
+The subtraction uses the decode-only median, not a per-frame pair, because the two passes run on
+different frames of the same call stream.
+
+## Repairs, skips and workarounds
+
+- **Exact stage layouts are deduplicated.** The earlier decoder generated a stage bind group layout
+  for every group. Two equivalent groups then alternated between two layouts, so the pipeline was
+  rebuilt on every switch; that retained driver pipeline objects and drained memory. The generator
+  now reuses a layout with the same bindings, kinds, visibility and types. The iPad run rebuilds
+  three pipelines in total, at the start, instead of thousands.
 - **Texture usage.** The engine can create a texture as a render target and then bind it in a group.
   WebGPU refuses that unless the creation declared `TextureBinding`. The bridge adds that bit to
-  every texture creation. The earlier trace repaired the one texture that hits this.
+  every texture creation.
 - **Indirect draw copies.** The backend's `indirect.copying` switch is on, as the captured trace and
   Apple's WebKit have it. That adds the eight copy calls and the eight copy buffers.
+- **The live path records no readback copy.** The earlier spike recorded a 3.7 MB copy every frame as
+  its proof device. The live path omits it, so the record figure is the engine's own command path.
 - **Three uploads are skipped.** The engine creates three buffers at 4,096 bytes and then writes
-  4,368 bytes into each. The earlier trace raised those three creation sizes to 4,368 offline; the
-  live bridge cannot know the later size at creation time. The decoder therefore skips three of the
-  fifteen uploads per frame: 12 apply and 158,836 of 171,940 bytes land. The command path is
-  unaffected, and no validation error follows. Fixing it needs either the engine's buffer
-  accounting or a pre-scan of the list that raises the create sizes.
+  4,368 bytes into each. The decoder skips those three of the fifteen uploads per frame: 12 apply
+  and 158,836 of 171,940 bytes land. The command path is unaffected, and no validation error
+  follows. Fixing it needs either the engine's buffer accounting or a pre-scan that raises the
+  create sizes.
 
 ## What the frame does not include
 
@@ -162,35 +189,57 @@ it does not apply.
   transform, batch, cull and record work and the native memory boundary are absent.
 - A draw list recorded by the real scene. The stub copies the replay benchmark's synthesized
   recording into engine memory. The replay is real; the list is not from this scene.
+- Creek's real scene update. The scene phase moves 1,000 objects and writes 4,096 batch rows, not
+  Creek's 67 objects and steady camera-only frame.
 - The first-use cost: pipeline and shader creation, texture streaming, mip generation and the first
-  frame. The 1.2 s setup is outside the measured frames.
-- A per-frame GPU wait, presentation, frame pacing and GPU and driver time. The submits queue, and
-  one wait at the end covers them.
+  frame. Setup is outside the measured frames.
+- GPU time, driver time, presentation and frame pacing. On the iPad the queue drain is reported
+  separately, and it is about 6.5 ms per frame.
 - The three skipped uploads, as above.
 - Readback and pixels. The frame draws into offscreen targets and submits; it does not present the
   surface or read a result back.
 - Allocations and garbage collection in the loop.
-- Exact bind group layout identity. The decoder still generates a stage layout for a group when it
-  sets one, as a workaround. That is why the layout and bind group tables grow by six each per
-  frame.
-- A phone. The simulator has a host JIT and a simulator Metal driver.
+- The driver's retention of about 21 MB per submitted frame, which the session split works around.
+- A phone. The simulator has a host JIT, the iPad runs interpreted, and neither driver is an iPhone
+  driver.
+
+## Frame CPU time at the Creek call count
+
+The captured Creek frame makes 1,620 calls and 420 draws on the direct path, or 2,415 calls and
+1,009 draws on the indirect path. The synthetic frame makes 1,455 calls. I **scaled the replay,
+decode and record medians by the call-count ratio** and did not repeat the command stream.
+
+| Figure, iPad | Direct (x 1.113) | Indirect (x 1.660) |
+| --- | ---: | ---: |
+| CPU frame, median (ms) | 19.98 | 26.19 |
+| CPU frame, p95 (ms) | 22.25 | 29.23 |
+| Call-count phases only, median (ms) | 12.64 | 18.85 |
+
+The scaled frame is the scene update plus the queue submit plus the ratio times the sum of the
+engine replay, native decode and native record. The queue drain is excluded. p95 scales the phase
+p95s the same way, so it is a conservative envelope.
+
+The estimate has three limits. Per-call cost is not uniform: Creek's mix is 420 or 1,009 draws,
+34 render passes, 26 to 30 dispatches and 5.3 million triangles, against the synthetic 614 draws,
+five passes, four dispatches and 7,261 triangles. The scene phase is the synthetic moving scene;
+the scene note estimates Creek's steady update at about 0.87 to 1.25 ms without a JIT, so a
+Creek-sized scene would remove most of the 6.834 ms scene row. And these are iPad 2018 interpreted
+figures, not iPhone figures; an iPhone has no JIT and its CPU and driver differ.
 
 ## The gap before a phone run
 
 1. **Run the real core.** Replace the JavaScript stub with the native core and run the scene update
    on it. The core's compute and the zero-copy memory boundary are the main missing cost.
-2. **Record the list from the scene.** The real scene must write its own draw list. This spike
-   measures the replay of the synthesized list, not the record that a real scene makes.
-3. **Build for the device.** The host and the decoder already build for the simulator. The Dawn
-   device archive and the iPad build in the earlier spike show the path; the same host needs an
-   arm64 device build, signing and a run without a JIT. The iPhone has no JIT, so the JS figures
-   here are optimistic.
-4. **Repair the three sizes.** Raise the three 4,096-byte create sizes to 4,368, or fix the engine's
+2. **Record the list from the scene.** The real scene must write its own draw list.
+3. **Build for the iPhone.** The host and the decoder build for the simulator and the iPad. The
+   Dawn device archive and the signing path exist; the same host needs a device build and a run
+   without a JIT.
+4. **Understand the driver retention.** The iPad driver keeps about 21 MB per submitted frame. The
+   session split works around it; a phone run needs the cost understood or removed.
+5. **Repair the three sizes.** Raise the three 4,096-byte create sizes to 4,368, or fix the engine's
    buffer accounting, so the three writes apply.
-5. **Keep the texture usage right.** A production binding must declare `TextureBinding` where the
+6. **Keep the texture usage right.** A production binding must declare `TextureBinding` where the
    engine binds a texture, or keep the bridge's repair.
-6. **Drop the generated stage layout.** Reuse the engine's real layout for a group, or carry its
-   identity exactly, so the tables stop growing.
 7. **Present and pace.** Add the final display, presentation, per-frame GPU timing and frame pacing.
 8. **Measure with thermal control.** Run on an iPhone at a held clock, as the Android note asks.
 
@@ -199,18 +248,37 @@ the frame; it proves the command path and measures it.
 
 ## Reproduce
 
+Simulator:
+
 ```sh
 cd bench/native-h2/integrated-frame
 bash scripts/build.sh
 bash scripts/run-simulator.sh
 ```
 
+iPad, three 40-frame sessions pooled into 120 measured frames:
+
+```sh
+cd bench/native-h2/integrated-frame
+H2_SIGN_IDENTITY="Apple Development: Ramesh Nair (MDCZ7ZF3V5)" \
+  H2_FRAMES=40 H2_WARMUP=10 H2_DECODE_FRAMES=10 \
+  bash scripts/build.sh --device
+H2_FRAMES=40 H2_WARMUP=10 H2_DECODE_FRAMES=10 H2_DEVICE_SESSIONS=3 \
+  bash scripts/run-device.sh
+```
+
 `build.sh` rebuilds `integrated-frame.js` with `bun bench/native-h2/tools/build-integrated-frame.ts`,
-extracts the real WGSL with the earlier spike's `extract-shaders.cjs`, compiles the host and reuses
-the pinned Dawn simulator archive. `run-simulator.sh` boots the first available simulator named
-`iPhone 17`, installs, runs, copies the result and log into `build/evidence/`, and exits non-zero if
-a check fails. The result JSON is `build/evidence/h2-integrated-frame.json`; each run also keeps a
-timestamped copy under `build/runs/`. The bundle and the build directory are ignored by git.
+extracts the real WGSL with the earlier spike's `extract-shaders.cjs`, and compiles the host against
+the pinned Dawn archive. `run-simulator.sh` boots the first available simulator named `iPhone 17`.
+`run-device.sh` installs on the paired iPad, runs each session, copies its result, and pools them
+with `scripts/merge-sessions.mjs`. The result JSON is `build/evidence/h2-integrated-frame.json` for
+the simulator and `build/device-evidence/h2-integrated-frame.json` for the iPad. The bundle and the
+build directories are ignored by git.
+
+The device signing uses the Dawn spike's path: the team wildcard profile at
+`../dawn-spike/build/H2DawnSpike-device.app/embedded.mobileprovision` when
+`H2_PROVISIONING_PROFILE` is unset, team `7YJQA645M2`, and the `Apple Development` identity. The app
+bundles under `com.hiddentao.h2integratedframe`.
 
 The Node structural check needs no Dawn:
 
