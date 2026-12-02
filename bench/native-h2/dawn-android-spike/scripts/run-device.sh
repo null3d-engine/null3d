@@ -14,7 +14,7 @@ fi
 
 if [[ -n "${SERIAL:-}" ]]; then
   TARGET="$SERIAL"
-elif adb devices | grep -q $'\tR3CX50GPLMR\t'; then
+elif adb devices | awk 'NR > 1 && $1 == "R3CX50GPLMR" && $2 == "device" { found = 1 } END { exit !found }'; then
   TARGET="R3CX50GPLMR"
 else
   TARGET="$(adb devices | awk 'NR>1 && $2 == "device" {print $1; exit}')"
@@ -32,16 +32,13 @@ echo "device: $TARGET"
 "${ADB[@]}" logcat -c
 "${ADB[@]}" shell am start -W -n "${PACKAGE}/.MainActivity" >/dev/null
 
-RESULT=""
 for _ in $(seq 1 60); do
   sleep 0.5
   LOG="$("${ADB[@]}" logcat -d -s H2DAWN:I 2>/dev/null || true)"
   if grep -q "H2DAWN_READBACK:" <<<"$LOG"; then
-    RESULT="readback"
     break
   fi
   if grep -q "H2DAWN_ERROR: setup failed" <<<"$LOG"; then
-    RESULT="setup-failed"
     break
   fi
 done
