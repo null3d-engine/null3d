@@ -488,12 +488,16 @@ const MODEL_LIMITS: Partial<Record<(typeof MODEL_NAMES)[number], number>> = {
  * own: its 8-bit path averages edge samples after it encodes them, so bright edges on black differ
  * from three.js only there. Measured on a Mac and under SwiftShader: the instanced cubes 0.40%
  * and 0.40% against nothing on the other tiers, meshopt's the same cubes 0.40% and 0.40%, and the
- * clear coat test's tiles 0.20% and 0.20% against 0.07% elsewhere.
+ * clear coat test's tiles 0.20% and 0.20% against 0.07% elsewhere. The light-map scene's two-level
+ * shader shifts SwiftShader's edge rounding on the lamp's masked glass by about 0.03 percentage
+ * points, from 0.115% to 0.147%, against three.js's own 0.120%. Its difference is fine marks on
+ * the same rim, beads and glass edges, and the pictures look the same.
  */
 const MODEL_COMPAT_LIMITS: Partial<Record<(typeof MODEL_NAMES)[number], number>> = {
 	instancing: 0.5,
 	'meshopt-ext': 0.5,
 	clearcoat: 0.3,
+	ktx2: 0.16,
 };
 
 /**
