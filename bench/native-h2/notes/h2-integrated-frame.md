@@ -15,18 +15,20 @@ report are untouched.
 - **iPad Pro 11-inch 2018**, interpreted JavaScriptCore, Metal: the frame is **18.674 ms** median and
   **20.685 ms** p95 over 120 measured frames, pooled from three 40-frame sessions. The sessions are
   explained below.
-- The iPad's phases, median / p95: scene update 6.834 / 7.340 ms; engine replay, field pack and
-  bridge 10.203 / 11.160 ms; native packed decode 0.170 / 0.182 ms; native command record 0.982 /
-  1.440 ms; Dawn queue submit 0.503 / 0.676 ms. The queue drain is 6.824 / 6.850 ms per frame,
-  reported apart from the frame. All figures are milliseconds per frame.
+- The iPad's phases, median / p95: 1,000-object stress scene update 6.834 / 7.340 ms; engine replay,
+  field pack and bridge 10.203 / 11.160 ms; native packed decode 0.170 / 0.182 ms; native command
+  record 0.982 / 1.440 ms; Dawn queue submit 0.503 / 0.676 ms. The queue drain is 6.824 / 6.850 ms
+  per frame, reported apart from the frame. All figures are milliseconds per frame. The scene row
+  is the scene harness's stress workload, not Creek's scene.
 - Dawn records and submits 614 draws and 4 dispatches per frame on both targets, with **zero
   validation errors** and zero decode, record, create or bind group failures. The native draw and
   dispatch counts equal the engine's.
 - The real GPU submit happened on both. The draw list's own submit op calls `wgpuQueueSubmit`, and a
   `wgpuQueueOnSubmittedWorkDone` wait completes the work.
-- The frame's CPU time scaled to the real Creek call count, using the iPad figures, is **19.98 ms**
-  direct (1,620 calls) or **26.19 ms** indirect (2,415 calls). The method and its limits are in the
-  Creek section.
+- With Creek's measured 0.068 ms scene layer and the iPad's per-call phases scaled to Creek's call
+  count, the CPU frame is **13.22 ms** direct (1,620 calls) or **19.42 ms** indirect (2,415 calls).
+  Keeping the 1,000-object stress scene instead gives 19.98 / 26.19 ms. The method and limits are in
+  the Creek section.
 
 ## The loop
 
@@ -103,7 +105,7 @@ warm-up frames. Each cell is median / p95 in milliseconds per frame.
 
 | Phase | Median | p95 |
 | --- | ---: | ---: |
-| Scene update (JS, stub core) | 0.159 | 0.199 |
+| Scene update, 1,000-object stress (JS, stub core) | 0.159 | 0.199 |
 | Engine replay + field pack + bridge (JS) | 0.293 | 0.329 |
 | Native packed decode | 0.033 | 0.036 |
 | Native command record | 0.430 | 0.492 |
@@ -114,6 +116,14 @@ The engine replay wall, which includes the native decode, record and submit insi
 median and 1.118 ms p95. The frame is the scene update plus that wall. The rows sum to the frame to
 within the `endFrame` bookkeeping, whose median is below a microsecond.
 
+These figures are from run `20261203-073605`, which `build/evidence/h2-integrated-frame.json`
+holds (SHA-256 `e23c3431…`, identical to
+`build/runs/h2-integrated-frame-20261203-073605.json`). The bundle is `integrated-frame.js`
+(SHA-256 `bb4a495c…`). The evidence file is a build product and each run overwrites it, so this
+note names the run it quotes. The scene row is the scene harness's stress workload of 1,000 moved
+objects and 4,096 batch rows, not Creek's scene. Creek's measured scene layer is 0.068 ms on the
+iPad and 0.020 ms on Node without the JIT.
+
 ## Result: iPad Pro 11-inch 2018
 
 iPad Pro (11-inch) 2018 (iPad8,1), iOS 26.7, JavaScriptCore interpreted, Metal adapter. 120
@@ -122,7 +132,7 @@ Each cell is median / p95 in milliseconds per frame.
 
 | Phase | Median | p95 |
 | --- | ---: | ---: |
-| Scene update (JS, stub core) | 6.834 | 7.340 |
+| Scene update, 1,000-object stress (JS, stub core) | 6.834 | 7.340 |
 | Engine replay + field pack + bridge (JS) | 10.203 | 11.160 |
 | Native packed decode | 0.170 | 0.182 |
 | Native command record | 0.982 | 1.440 |
@@ -133,6 +143,11 @@ Each cell is median / p95 in milliseconds per frame.
 The engine replay wall is 11.847 ms median and 13.519 ms p95, and the native decode and record
 together are 1.154 / 1.609 ms. The three session medians were 20.139, 18.645 and 18.603 ms: the
 first session after install is colder, and the other two agree within 0.3 percent.
+
+The pooled result is `build/device-evidence/h2-integrated-frame.json` (SHA-256 `f69c7475…`),
+merged from `session-1.json`, `session-2.json` and `session-3.json` by
+`scripts/merge-sessions.mjs`. The app runs the same `integrated-frame.js` bundle. The scene row is
+the 1,000-object stress; Creek's measured scene layer is 0.068 ms on the iPad, as above.
 
 The counts match the simulator: 1,455 calls, 9,647 fields, 54,876 payload bytes and 171,940 upload
 data bytes per frame; 614 draws and 4 dispatches; zero validation errors, record errors and decode
@@ -189,8 +204,9 @@ different frames of the same call stream.
   transform, batch, cull and record work and the native memory boundary are absent.
 - A draw list recorded by the real scene. The stub copies the replay benchmark's synthesized
   recording into engine memory. The replay is real; the list is not from this scene.
-- Creek's real scene update. The scene phase moves 1,000 objects and writes 4,096 batch rows, not
-  Creek's 67 objects and steady camera-only frame.
+- Creek's real scene update. The scene phase is the scene harness's stress workload: 1,000 moved
+  objects and 4,096 batch rows, not Creek's 67 objects and steady camera-only frame. Creek's
+  measured scene layer is 0.068 ms on the iPad and 0.020 ms on Node without the JIT.
 - The first-use cost: pipeline and shader creation, texture streaming, mip generation and the first
   frame. Setup is outside the measured frames.
 - GPU time, driver time, presentation and frame pacing. On the iPad the queue drain is reported
@@ -206,25 +222,29 @@ different frames of the same call stream.
 ## Frame CPU time at the Creek call count
 
 The captured Creek frame makes 1,620 calls and 420 draws on the direct path, or 2,415 calls and
-1,009 draws on the indirect path. The synthetic frame makes 1,455 calls. I **scaled the replay,
-decode and record medians by the call-count ratio** and did not repeat the command stream.
+1,009 draws on the indirect path. The synthetic frame makes 1,455 calls. The figures **scale the
+replay, decode and record medians by the call-count ratio**; the command stream was not repeated.
+The primary row replaces the 1,000-object stress scene with Creek's measured 0.068 ms scene layer
+on the iPad; the second keeps the stress scene for transparency.
 
 | Figure, iPad | Direct (x 1.113) | Indirect (x 1.660) |
 | --- | ---: | ---: |
-| CPU frame, median (ms) | 19.98 | 26.19 |
-| CPU frame, p95 (ms) | 22.25 | 29.23 |
+| CPU frame with Creek's 0.068 ms scene, median (ms) | 13.22 | 19.42 |
+| CPU frame with Creek's 0.068 ms scene, p95 (ms) | 14.98 | 21.96 |
+| CPU frame with the 1,000-object stress scene, median (ms) | 19.98 | 26.19 |
 | Call-count phases only, median (ms) | 12.64 | 18.85 |
 
-The scaled frame is the scene update plus the queue submit plus the ratio times the sum of the
-engine replay, native decode and native record. The queue drain is excluded. p95 scales the phase
-p95s the same way, so it is a conservative envelope.
+The scaled frame is the scene row plus the queue submit plus the ratio times the sum of the engine
+replay, native decode and native record. The queue drain is excluded. p95 scales the phase p95s the
+same way, so it is a conservative envelope. The 0.068 ms scene is Creek's measured scene layer on
+the iPad; on Node without the JIT it is 0.020 ms.
 
 The estimate has three limits. Per-call cost is not uniform: Creek's mix is 420 or 1,009 draws,
 34 render passes, 26 to 30 dispatches and 5.3 million triangles, against the synthetic 614 draws,
-five passes, four dispatches and 7,261 triangles. The scene phase is the synthetic moving scene;
-the scene note estimates Creek's steady update at about 0.87 to 1.25 ms without a JIT, so a
-Creek-sized scene would remove most of the 6.834 ms scene row. And these are iPad 2018 interpreted
-figures, not iPhone figures; an iPhone has no JIT and its CPU and driver differ.
+five passes, four dispatches and 7,261 triangles. The 6.834 ms scene in the measurement is the
+1,000-object stress, not Creek's scene; substituting Creek's 0.068 ms layer removes almost all of
+that row, as the primary row does. And these are iPad 2018 interpreted figures, not iPhone figures;
+an iPhone has no JIT and its CPU and driver differ.
 
 ## The gap before a phone run
 
@@ -260,7 +280,8 @@ iPad, three 40-frame sessions pooled into 120 measured frames:
 
 ```sh
 cd bench/native-h2/integrated-frame
-H2_SIGN_IDENTITY="Apple Development: Ramesh Nair (MDCZ7ZF3V5)" \
+# The name "Apple Development: Ramesh Nair (MDCZ7ZF3V5)" matches two certificates.
+H2_SIGN_IDENTITY=64DB2ECD9D73A0B16FE79336728A4F1DAE6C8FB5 \
   H2_FRAMES=40 H2_WARMUP=10 H2_DECODE_FRAMES=10 \
   bash scripts/build.sh --device
 H2_FRAMES=40 H2_WARMUP=10 H2_DECODE_FRAMES=10 H2_DEVICE_SESSIONS=3 \
@@ -277,7 +298,9 @@ build directories are ignored by git.
 
 The device signing uses the Dawn spike's path: the team wildcard profile at
 `../dawn-spike/build/H2DawnSpike-device.app/embedded.mobileprovision` when
-`H2_PROVISIONING_PROFILE` is unset, team `7YJQA645M2`, and the `Apple Development` identity. The app
+`H2_PROVISIONING_PROFILE` is unset, team `7YJQA645M2`, and the profile's `Apple Development`
+certificate (SHA-1 `64DB2ECD9D73A0B16FE79336728A4F1DAE6C8FB5`; its name matches two certificates,
+so set the hash). The app
 bundles under `com.hiddentao.h2integratedframe`.
 
 The Node structural check needs no Dawn:

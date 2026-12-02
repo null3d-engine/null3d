@@ -36,7 +36,8 @@ bash scripts/run-simulator.sh
 iPad, three 40-frame sessions pooled into 120 measured frames:
 
 ```sh
-H2_SIGN_IDENTITY="Apple Development: Ramesh Nair (MDCZ7ZF3V5)" \
+# The name "Apple Development: Ramesh Nair (MDCZ7ZF3V5)" matches two certificates.
+H2_SIGN_IDENTITY=64DB2ECD9D73A0B16FE79336728A4F1DAE6C8FB5 \
   H2_FRAMES=40 H2_WARMUP=10 H2_DECODE_FRAMES=10 \
   bash scripts/build.sh --device
 H2_FRAMES=40 H2_WARMUP=10 H2_DECODE_FRAMES=10 H2_DEVICE_SESSIONS=3 \
