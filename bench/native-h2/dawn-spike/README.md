@@ -43,10 +43,13 @@ This runs the benchmark bundle twice: packed mode for the field words and
 object mode for the resource identities. It records the 117-call setup list,
 five warm-up frames and one steady frame of 1,455 calls, pairs every resource
 slot with a canonical numeric handle, checks that the frame and its handle
-lists repeat, and writes an ABI v4 trace to
-`build/trace/h2-steady-frame.trace` with a JSON manifest. Version 4 adds a
-resolve-target id after each render pass colour view id; the field layout is
-unchanged. Delete `build/trace/` to capture it again.
+lists repeat, and writes an ABI v5 trace to
+`build/trace/h2-steady-frame.trace` with a JSON manifest. Version 5 adds a
+per-call data block after the aux list; it carries the real `writeBuffer` and
+`writeTexture` bytes. The steady frame uploads 171,940 bytes. The trace is
+1,133,980 bytes. Version 4 added a resolve-target id after each render pass
+colour view id; the field layout is unchanged. Delete `build/trace/` to capture
+it again.
 
 The build then extracts the real `lit`, `final` and `mipmap` programs from the
 generated WGSL:
@@ -84,10 +87,12 @@ and writes these files to `build/evidence/`:
 
 It prints `PASS` when the readback and the screenshot both show the orange and
 cyan triangle corners, Dawn reported no validation errors, the decoder
-consumed the steady frame exactly, every handle list was consumed, the
-comparison sampler was created, every frame bind group was created, the seven
-render pipelines were created for real, and the recorded frame reports 614
-draws, four dispatches and a non-empty readback.
+consumed the steady frame's fields and data exactly, every handle list was
+consumed, the comparison sampler was created, every frame bind group was
+created, the seven render pipelines were created for real, the recorded frame
+reports 614 draws and four dispatches, the JavaScript readback bridge reads
+3,686,400 non-zero bytes, and the trace manifest lists eight indirect draws
+with defined counts.
 Override the device with `H2_SIM_DEVICE` or
 `H2_SIM_UDID`.
 
@@ -115,7 +120,8 @@ writes a PPM. The app stops after 120 frames.
 ## Steady-frame decoder
 
 After the triangle summary, the app loads `h2-steady-frame.trace` from the
-bundle and replays the benchmark's packed calls with an ABI v3 handle list:
+bundle and replays the benchmark's packed calls with an ABI v5 handle list and
+per-call data block:
 
 - The resource prefix is 7,403 calls: the 117-call setup list and five warm-up
   frames, which create the buffers the steady frame reuses. The decoder creates
@@ -136,10 +142,14 @@ bundle and replays the benchmark's packed calls with an ABI v3 handle list:
   visibility for compute groups) and recreates the pipeline with a pipeline
   layout from the same object. The replay mock returns one shared layout
   object, so the trace's layout cannot identify the real one.
-- The record path uses render targets that match each pipeline's fragment
-  target and depth state, because the packed run does not carry a complete
-  pass attachment set. The draws, pipelines, bind groups, buffers and
-  dispatches are the trace's.
+- The record path uses the trace's real colour and depth textures when their
+  format, sample count and render-attachment usage match the pipeline, and a
+  synthetic target otherwise. It creates a unique scene readback target for the
+  first mesh lit pass that needs the fallback.
+- The record path applies the upload bytes: 12 `writeBuffer`/`writeTexture`
+  calls and 158,836 bytes per frame. Three frame writes (13,104 bytes) are
+  skipped because the traced buffer is 4,096 bytes and the write is 4,368
+  bytes. The setup prefix writes 57 calls and 400,964 bytes.
 - The frame is 1,455 calls. The app decodes one cold frame, then 30 warm-up and
   300 measured frames, three times. It checks that every call's word 0 names
   its op, that the fields consume exactly the declared payload, and that every
@@ -153,17 +163,19 @@ bundle and replays the benchmark's packed calls with an ABI v3 handle list:
   two compute passes, sets the seven pipelines, 162 bind groups, 604 vertex
   buffers, six index buffers, the viewport and scissor, records 614 draws and
   four dispatches, ends the passes, finishes the command buffer and submits it.
-  The 13 `writeBuffer` and 2 `writeTexture` calls are skipped because the packed
-  ABI samples only 64 bytes of each upload. The vertex and index buffers hold no
-  data, and the eight indirect draws read an uninitialized indirect buffer.
-- A separate 4 × 4 clear pass, recorded after the frame's passes, is copied to
-  a 1,024-byte readback buffer. The readback has 64 non-zero bytes. The scene
-  content is synthetic; the readback proves the command path executes.
+  The eight indirect draws read the trace's own 200-byte argument block; the
+  counts are 36 in every field. The copy and the draw use one buffer with the
+  trace's usage.
+- The recorded frame's scene target is copied to a 3,686,400-byte readback
+  buffer. All bytes are non-zero. A JavaScriptCore callback, `__h2ReadBuffer`,
+  maps the buffer with `wgpuBufferMapAsync`, pumps the instance events, reads
+  the mapped range, counts the bytes and unmaps; `__h2AfterDecode` in
+  `triangle.js` calls it. The JavaScript checksum matches the native one.
 
 The results are in `h2-decode.json` and in the spike note. The warm decode is
-0.028 ms per frame and the record frame costs 0.543 ms median, plus a 2.798 ms
+0.028 ms per frame and the record frame costs 0.657 ms median, plus a 3.390 ms
 GPU wait. The decode cost excludes JavaScript; the record cost includes the
-frame's native bind group creation, the command calls and the submit.
+frame's uploads, native bind group creation, command calls and submit.
 
 ## Layout
 
@@ -195,14 +207,15 @@ the steady frame's command calls, and runs only in the simulator. The simulator
 uses the host JIT for JavaScriptCore, so its timings are not phone figures.
 
 The decoder replays captured packed calls, resolves every resource by handle
-id, creates the real layouts, bind groups and render pipelines, and records and
-submits the steady frame. It cannot upload the trace's buffer and texture data:
-the packed ABI samples only 64 bytes of each upload, so the vertex and index
-buffers hold no data and the eight indirect draw counts are undefined. It
-cannot use the trace's render pass attachments: the packed and object runs each
-omit a different part, so the recording uses synthetic targets that match the
-pipeline's attachment state. The readback comes from a separate 4 × 4 clear
-pass. The replay mock returns one shared layout object, so the record path
-generates a layout per bind group and pipeline from its resources. The
-comparison sampler works on the simulator because the app disables Dawn's
-pre-A9 workaround; a pre-A9 device should keep it on.
+id, creates the real layouts, bind groups and render pipelines, applies the
+upload bytes and records and submits the steady frame. Three frame uploads and
+15 prefix uploads are skipped because the traced buffer is smaller than the
+write. The lit scene readback target is synthetic because the packed pass
+carries no colour target for those passes. The final screen target is real but
+has no `COPY_SRC` usage and no bind group in the trace, so the readback is the
+lit scene target, not the final screen. The eight indirect arguments are the
+trace's own 36-filled block; their counts are defined but come from that block.
+The replay mock returns one shared layout object, so the record path generates
+a layout per bind group and pipeline from its resources. The comparison sampler
+works on the simulator because the app disables Dawn's pre-A9 workaround; a
+pre-A9 device should keep it on.

@@ -21,6 +21,8 @@ struct H2PackedCall {
   uint32_t handleCount = 0;
   const uint32_t *aux = nullptr;
   uint32_t auxCount = 0;
+  const uint32_t *data = nullptr;
+  uint32_t dataBytes = 0;
 };
 
 struct H2PipelineAttribute {
@@ -119,7 +121,12 @@ struct H2DecodeStats {
   uint64_t calls = 0;
   uint64_t fields = 0;
   uint64_t bytes = 0;
+  uint64_t dataBytes = 0;
   uint64_t recordBytes = 0;
+  uint64_t uploadCalls = 0;
+  uint64_t uploadedBytes = 0;
+  uint64_t skippedOversizeUploads = 0;
+  uint64_t skippedMultisampleCopies = 0;
   uint64_t word0Errors = 0;
   uint64_t payloadErrors = 0;
   uint64_t unknownOps = 0;
@@ -196,6 +203,10 @@ struct H2RecordStats {
   uint64_t dispatches = 0;
   uint64_t recordErrors = 0;
   uint64_t skippedUploads = 0;
+  uint64_t uploadCalls = 0;
+  uint64_t uploadedBytes = 0;
+  uint64_t skippedOversizeUploads = 0;
+  uint64_t skippedMultisampleCopies = 0;
   double cpuMedianMs = 0;
   double cpuP95Ms = 0;
   double cpuMeanMs = 0;
@@ -250,12 +261,15 @@ class H2PackedDecoder {
   uint32_t FrameCalls() const { return static_cast<uint32_t>(frameCalls_.size()); }
   uint32_t ExpectedFrameFields() const { return expectedFrameFields_; }
   uint32_t ExpectedFrameBytes() const { return expectedFrameBytes_; }
+  uint32_t ExpectedFrameDataBytes() const { return expectedFrameDataBytes_; }
   uint32_t FirstBufferId() const;
 
   double SetupDecodeMilliseconds() const { return setupDecodeMs_; }
   double SetupCreateMilliseconds() const { return setupCreateMs_; }
   double SetupTotalMilliseconds() const { return setupTotalMs_; }
   const H2DecodeStats &SetupStats() const { return setupStats_; }
+  WGPUBuffer ReadbackBuffer() const { return readbackBuffer_; }
+  uint64_t ReadbackBytes() const { return readbackBufferSize_; }
 
  private:
   bool DecodeCall(const H2PackedCall &call, bool setup, H2DecodeStats &stats);
@@ -265,7 +279,10 @@ class H2PackedDecoder {
   WGPUTextureView CreatePassView(uint32_t id, WGPUTextureFormat format,
                                  WGPUTextureViewDimension dimension);
   WGPUBuffer ResolveBufferHandle(uint32_t id);
-  WGPUBuffer BufferForUsage(uint32_t id, WGPUBufferUsage required, uint64_t minSize);
+  WGPUBuffer BufferForUsage(uint32_t id, WGPUBufferUsage required, uint64_t minSize,
+                            uint32_t traceUsage = 0, uint64_t traceSize = 0);
+  uint32_t FindTextureByFields(uint32_t width, uint32_t height, WGPUTextureFormat format,
+                               bool requireSingleSample) const;
   WGPUBuffer SyntheticBuffer(uint64_t size, WGPUBufferUsage usage);
   void BeginRenderPassRecord(const std::vector<H2ColorAttachmentData> &colors, bool hasDepth,
                              const H2DepthAttachmentData &depth, const std::string &label);
@@ -339,6 +356,7 @@ class H2PackedDecoder {
   std::vector<H2PackedCall> frameCalls_;
   std::unordered_map<uint32_t, H2LayoutSummary> layoutSummaries_;
   std::map<std::string, H2ShaderProgram> shaders_;
+  std::vector<uint32_t> textureIds_;
   std::map<uint32_t, H2BindGroupTemplate> bindGroupTemplates_;
   std::map<uint32_t, WGPUBindGroupLayout> bindGroupLayoutPtr_;
   std::map<uint32_t, uint32_t> bindGroupBgl_;
@@ -365,14 +383,24 @@ class H2PackedDecoder {
   std::map<uint64_t, WGPUTexture> syntheticColorTargets_;
   std::map<uint64_t, WGPUTexture> syntheticDepthTargets_;
   std::map<std::pair<uint64_t, uint64_t>, WGPUBuffer> syntheticBuffers_;
-  WGPUTexture readbackTexture_ = nullptr;
+  std::map<uint32_t, WGPUBuffer> bufferOverrides_;
   WGPUBuffer readbackBuffer_ = nullptr;
   uint64_t readbackBufferSize_ = 0;
+  WGPUTexture sceneReadbackTexture_ = nullptr;
+  WGPUTextureFormat sceneReadbackFormat_ = WGPUTextureFormat_Undefined;
+  uint32_t sceneReadbackWidth_ = 0;
+  uint32_t sceneReadbackHeight_ = 0;
+  std::vector<WGPUTexture> sceneTargets_;
+  WGPUTexture lastReadbackTexture_ = nullptr;
+  WGPUTextureFormat lastReadbackFormat_ = WGPUTextureFormat_Undefined;
+  uint32_t lastReadbackWidth_ = 0;
+  uint32_t lastReadbackHeight_ = 0;
   WGPURenderPipeline currentRenderPipeline_ = nullptr;
   WGPUComputePipeline currentComputePipeline_ = nullptr;
   uint32_t currentPipelineId_ = 0;
   uint32_t expectedFrameFields_ = 0;
   uint32_t expectedFrameBytes_ = 0;
+  uint32_t expectedFrameDataBytes_ = 0;
 
   bool recording_ = false;
   WGPUCommandEncoder currentEncoder_ = nullptr;
@@ -385,6 +413,10 @@ class H2PackedDecoder {
   uint64_t recordedDispatches_ = 0;
   uint64_t recordErrors_ = 0;
   uint64_t skippedUploads_ = 0;
+  uint64_t uploadCalls_ = 0;
+  uint64_t uploadedBytes_ = 0;
+  uint64_t skippedOversizeUploads_ = 0;
+  uint64_t skippedMultisampleCopies_ = 0;
   uint32_t frameCopyBufferId_ = 0;
 
   double setupDecodeMs_ = 0;

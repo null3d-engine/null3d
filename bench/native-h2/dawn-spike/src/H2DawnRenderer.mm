@@ -134,6 +134,8 @@ struct RendererState {
   WGPUBuffer vertexBuffer = nullptr;
   WGPUBuffer uniformBuffer = nullptr;
   WGPUBuffer readbackBuffer = nullptr;
+  WGPUBuffer decodeReadbackBuffer = nullptr;
+  uint64_t decodeReadbackBytes = 0;
   WGPUTextureFormat format = WGPUTextureFormat_BGRA8Unorm;
   uint32_t width = 0;
   uint32_t height = 0;
@@ -507,6 +509,72 @@ JSValueRef HandleProbeCallback(JSContextRef context,
   return JSValueMakeNumber(context, ProbeValue(*handle));
 }
 
+JSValueRef ReadBufferCallback(JSContextRef context,
+                               JSObjectRef function,
+                               JSObjectRef thisObject,
+                               size_t argumentCount,
+                               const JSValueRef arguments[],
+                               JSValueRef *exception) {
+  auto *state = gRendererState;
+  if (state == nullptr || state->decodeReadbackBuffer == nullptr ||
+      state->decodeReadbackBytes == 0) {
+    LogLine("H2DECODE_JS_READBACK: no recorded frame buffer");
+    return JSValueMakeBoolean(context, false);
+  }
+  WGPUBufferMapCallbackInfo callback = {};
+  callback.mode = WGPUCallbackMode_AllowSpontaneous;
+  callback.callback = MapCallback;
+  callback.userdata1 = state;
+  state->mapDone.store(false);
+  wgpuBufferMapAsync(state->decodeReadbackBuffer, WGPUMapMode_Read, 0,
+                     static_cast<size_t>(state->decodeReadbackBytes), callback);
+  if (!PumpUntil(state, state->mapDone, 10000)) {
+    LogLine("H2DECODE_JS_READBACK: failed reason=timeout");
+    return JSValueMakeBoolean(context, false);
+  }
+  if (state->mapStatus.load() != WGPUMapAsyncStatus_Success) {
+    LogLine("H2DECODE_JS_READBACK: failed status=%u",
+            static_cast<unsigned>(state->mapStatus.load()));
+    return JSValueMakeBoolean(context, false);
+  }
+  const uint8_t *data = static_cast<const uint8_t *>(
+      wgpuBufferGetConstMappedRange(state->decodeReadbackBuffer, 0,
+                                    static_cast<size_t>(state->decodeReadbackBytes)));
+  if (data == nullptr) {
+    LogLine("H2DECODE_JS_READBACK: failed reason=no-mapped-range");
+    wgpuBufferUnmap(state->decodeReadbackBuffer);
+    return JSValueMakeBoolean(context, false);
+  }
+  uint64_t nonZero = 0;
+  uint64_t checksum = 1469598103934665603ull;
+  for (uint64_t index = 0; index < state->decodeReadbackBytes; index++) {
+    checksum ^= data[index];
+    checksum *= 1099511628211ull;
+    if (data[index] != 0) nonZero++;
+  }
+  wgpuBufferUnmap(state->decodeReadbackBuffer);
+  const bool ok = nonZero > 0;
+  LogLine("H2DECODE_JS_READBACK: bytes=%llu nonZero=%llu checksum=%llu ok=%d",
+          static_cast<unsigned long long>(state->decodeReadbackBytes),
+          static_cast<unsigned long long>(nonZero),
+          static_cast<unsigned long long>(checksum), ok ? 1 : 0);
+  JSObjectRef result = JSObjectMake(context, nullptr, nullptr);
+  auto setProperty = [&](const char *name, JSValueRef value) {
+    JSStringRef key = JSStringCreateWithUTF8CString(name);
+    JSObjectSetProperty(context, result, key, value, kJSPropertyAttributeNone, nullptr);
+    JSStringRelease(key);
+  };
+  setProperty("ok", JSValueMakeBoolean(context, ok));
+  setProperty("bytes", JSValueMakeNumber(context, static_cast<double>(state->decodeReadbackBytes)));
+  setProperty("nonZero", JSValueMakeNumber(context, static_cast<double>(nonZero)));
+  char checksumText[32];
+  snprintf(checksumText, sizeof(checksumText), "%llu", static_cast<unsigned long long>(checksum));
+  JSStringRef checksumString = JSStringCreateWithUTF8CString(checksumText);
+  setProperty("checksum", JSValueMakeString(context, checksumString));
+  JSStringRelease(checksumString);
+  return result;
+}
+
 }  // namespace
 
 @interface H2DawnRenderer ()
@@ -811,6 +879,13 @@ JSValueRef HandleProbeCallback(JSContextRef context,
                       kJSPropertyAttributeNone, nullptr);
   JSStringRelease(probeName);
 
+  JSStringRef readName = JSStringCreateWithUTF8CString("__h2ReadBuffer");
+  JSObjectRef readFunction =
+      JSObjectMakeFunctionWithCallback(_state->js, readName, ReadBufferCallback);
+  JSObjectSetProperty(_state->js, JSContextGetGlobalObject(_state->js), readName, readFunction,
+                      kJSPropertyAttributeNone, nullptr);
+  JSStringRelease(readName);
+
   NSString *scriptPath = [[NSBundle mainBundle] pathForResource:@"triangle" ofType:@"js"];
   NSError *readError = nil;
   NSString *script = scriptPath ? [NSString stringWithContentsOfFile:scriptPath
@@ -900,18 +975,22 @@ JSValueRef HandleProbeCallback(JSContextRef context,
             error.localizedDescription.UTF8String ?: "missing");
     return;
   }
-  LogLine("H2DECODE_TRACE: setupCalls=%u frameCalls=%u expectedFields=%u expectedBytes=%u",
+  LogLine("H2DECODE_TRACE: setupCalls=%u frameCalls=%u expectedFields=%u expectedBytes=%u expectedDataBytes=%u",
           decoder.SetupCalls(), decoder.FrameCalls(), decoder.ExpectedFrameFields(),
-          decoder.ExpectedFrameBytes());
+          decoder.ExpectedFrameBytes(), decoder.ExpectedFrameDataBytes());
 
   const BOOL setupOk = decoder.RunSetup(&error);
   const H2DecodeStats &setup = decoder.SetupStats();
-  LogLine("H2DECODE_SETUP: ok=%d calls=%llu fields=%llu bytes=%llu decodeMs=%.3f createMs=%.3f totalMs=%.3f compareSkips=%llu",
+  LogLine("H2DECODE_SETUP: ok=%d calls=%llu fields=%llu bytes=%llu decodeMs=%.3f createMs=%.3f totalMs=%.3f compareSkips=%llu uploadCalls=%llu uploadedBytes=%llu skippedOversize=%llu skippedMultisample=%llu",
           setupOk ? 1 : 0, static_cast<unsigned long long>(setup.calls),
           static_cast<unsigned long long>(setup.fields),
           static_cast<unsigned long long>(setup.bytes), decoder.SetupDecodeMilliseconds(),
           decoder.SetupCreateMilliseconds(), decoder.SetupTotalMilliseconds(),
-          static_cast<unsigned long long>(setup.samplerCompareSkips));
+          static_cast<unsigned long long>(setup.samplerCompareSkips),
+          static_cast<unsigned long long>(setup.uploadCalls),
+          static_cast<unsigned long long>(setup.uploadedBytes),
+          static_cast<unsigned long long>(setup.skippedOversizeUploads),
+          static_cast<unsigned long long>(setup.skippedMultisampleCopies));
   LogLine("H2DECODE_RESOURCES: handles=%zu native=%zu standIn=%zu buffers=%zu textures=%zu samplers=%zu layouts=%zu pipelineLayouts=%zu shaderModules=%zu renderPipelines=%zu computePipelines=%zu bindGroups=%zu",
           _state->handles.Count(), _state->handles.NativeCount(),
           _state->handles.StandInCount(),
@@ -952,6 +1031,9 @@ JSValueRef HandleProbeCallback(JSContextRef context,
       warm.empty() ? 0 : static_cast<uint64_t>(stats.bytes / warm.size());
   const uint64_t recordBytesPerFrame =
       warm.empty() ? 0 : static_cast<uint64_t>(stats.recordBytes / warm.size());
+  const uint64_t dataBytesPerFrame =
+      warm.empty() ? 0 : static_cast<uint64_t>(stats.dataBytes / warm.size());
+  const BOOL dataOk = dataBytesPerFrame == decoder.ExpectedFrameDataBytes();
   const double coldMs = cold.empty() ? 0 : cold[0];
   const double medianMs = Median(warm);
   const double p95Ms = Percentile(warm, 95);
@@ -968,6 +1050,13 @@ JSValueRef HandleProbeCallback(JSContextRef context,
 
   H2RecordStats recordStats;
   decoder.RunRecordedFrames(2, 20, &recordStats);
+  _state->decodeReadbackBuffer = decoder.ReadbackBuffer();
+  _state->decodeReadbackBytes = decoder.ReadbackBytes();
+  JSStringRef readbackScript = JSStringCreateWithUTF8CString("__h2AfterDecode()");
+  JSEvaluateScript(_state->js, readbackScript, nullptr, nullptr, 0, nullptr);
+  JSStringRelease(readbackScript);
+  _state->decodeReadbackBuffer = nullptr;
+  _state->decodeReadbackBytes = 0;
   const double recordFrames = static_cast<double>(recordStats.frames);
   const double drawsPerFrame = recordFrames > 0 ? recordStats.draws / recordFrames : 0;
   const double dispatchesPerFrame = recordFrames > 0 ? recordStats.dispatches / recordFrames : 0;
@@ -978,25 +1067,30 @@ JSValueRef HandleProbeCallback(JSContextRef context,
   const BOOL checksOk = stats.word0Errors == 0 && stats.payloadErrors == 0 &&
                         stats.unknownOps == 0 && stats.overflowErrors == 0 &&
                         stats.handleErrors == 0 && stats.createFailures == 0 &&
-                        stats.bindGroupFailures == 0 && recordOk &&
+                        stats.bindGroupFailures == 0 && recordOk && dataOk &&
                         fieldsPerFrame == decoder.ExpectedFrameFields() &&
                         bytesPerFrame == decoder.ExpectedFrameBytes();
 
   LogLine("H2DECODE_COLD: ms=%.3f callNs=%.1f", coldMs, coldCallNs);
   LogLine("H2DECODE_WARM: frames=%zu medianMs=%.3f p95Ms=%.3f meanMs=%.3f minMs=%.3f maxMs=%.3f callNs=%.1f",
           warm.size(), medianMs, p95Ms, meanMs, minMs, maxMs, callNs);
-  LogLine("H2DECODE_RECORD: frames=%.0f drawsPerFrame=%.0f dispatchesPerFrame=%.0f cpuMedianMs=%.3f cpuP95Ms=%.3f cpuMeanMs=%.3f recordOnlyMs=%.3f submitMs=%.3f gpuWaitMs=%.3f recordErrors=%llu skippedUploads=%llu readbackOk=%d readbackBytes=%llu readbackNonZero=%llu",
+  LogLine("H2DECODE_RECORD: frames=%.0f drawsPerFrame=%.0f dispatchesPerFrame=%.0f cpuMedianMs=%.3f cpuP95Ms=%.3f cpuMeanMs=%.3f recordOnlyMs=%.3f submitMs=%.3f gpuWaitMs=%.3f recordErrors=%llu skippedUploads=%llu uploadCalls=%llu uploadedBytes=%llu skippedOversize=%llu skippedMultisample=%llu readbackOk=%d readbackBytes=%llu readbackNonZero=%llu",
           recordFrames, drawsPerFrame, dispatchesPerFrame, recordStats.cpuMedianMs,
           recordStats.cpuP95Ms, recordStats.cpuMeanMs, recordOnlyMs, recordStats.submitMedianMs,
           recordStats.gpuWaitMedianMs,
           static_cast<unsigned long long>(recordStats.recordErrors),
           static_cast<unsigned long long>(recordStats.skippedUploads),
+          static_cast<unsigned long long>(recordStats.uploadCalls),
+          static_cast<unsigned long long>(recordStats.uploadedBytes),
+          static_cast<unsigned long long>(recordStats.skippedOversizeUploads),
+          static_cast<unsigned long long>(recordStats.skippedMultisampleCopies),
           recordStats.readbackOk ? 1 : 0,
           static_cast<unsigned long long>(recordStats.readbackBytes),
           static_cast<unsigned long long>(recordStats.readbackNonZero));
-  LogLine("H2DECODE_CHECK: callsPerFrame=%llu bytesPerFrame=%llu recordBytesPerFrame=%llu fieldsPerFrame=%llu word0Errors=%llu payloadErrors=%llu unknownOps=%llu overflowErrors=%llu handleErrors=%llu createFailures=%llu bindGroupFailures=%llu ok=%d",
+  LogLine("H2DECODE_CHECK: callsPerFrame=%llu bytesPerFrame=%llu dataBytesPerFrame=%llu recordBytesPerFrame=%llu fieldsPerFrame=%llu word0Errors=%llu payloadErrors=%llu unknownOps=%llu overflowErrors=%llu handleErrors=%llu createFailures=%llu bindGroupFailures=%llu dataOk=%d ok=%d",
           static_cast<unsigned long long>(callsPerFrame),
           static_cast<unsigned long long>(bytesPerFrame),
+          static_cast<unsigned long long>(dataBytesPerFrame),
           static_cast<unsigned long long>(recordBytesPerFrame),
           static_cast<unsigned long long>(fieldsPerFrame),
           static_cast<unsigned long long>(stats.word0Errors),
@@ -1005,7 +1099,8 @@ JSValueRef HandleProbeCallback(JSContextRef context,
           static_cast<unsigned long long>(stats.overflowErrors),
           static_cast<unsigned long long>(stats.handleErrors),
           static_cast<unsigned long long>(stats.createFailures),
-          static_cast<unsigned long long>(stats.bindGroupFailures), checksOk ? 1 : 0);
+          static_cast<unsigned long long>(stats.bindGroupFailures), dataOk ? 1 : 0,
+          checksOk ? 1 : 0);
 
   std::string opMix;
   NSMutableDictionary *opJSON = [NSMutableDictionary dictionary];
@@ -1103,6 +1198,8 @@ JSValueRef HandleProbeCallback(JSContextRef context,
       @"callsPerFrame" : @(callsPerFrame),
       @"fieldsPerFrame" : @(fieldsPerFrame),
       @"bytesPerFrame" : @(bytesPerFrame),
+      @"dataBytesPerFrame" : @(dataBytesPerFrame),
+      @"dataOk" : @(dataOk),
       @"recordBytesPerFrame" : @(recordBytesPerFrame),
       @"word0Errors" : @(stats.word0Errors),
       @"payloadErrors" : @(stats.payloadErrors),
@@ -1171,6 +1268,10 @@ JSValueRef HandleProbeCallback(JSContextRef context,
       @"gpuWaitMedianMs" : @(recordStats.gpuWaitMedianMs),
       @"recordErrors" : @(recordStats.recordErrors),
       @"skippedUploads" : @(recordStats.skippedUploads),
+      @"uploadCalls" : @(recordStats.uploadCalls),
+      @"uploadedBytes" : @(recordStats.uploadedBytes),
+      @"skippedOversizeUploads" : @(recordStats.skippedOversizeUploads),
+      @"skippedMultisampleCopies" : @(recordStats.skippedMultisampleCopies),
       @"readbackOk" : @(recordStats.readbackOk),
       @"readbackBytes" : @(recordStats.readbackBytes),
       @"readbackNonZero" : @(recordStats.readbackNonZero),

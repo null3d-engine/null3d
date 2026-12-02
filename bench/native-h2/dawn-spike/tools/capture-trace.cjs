@@ -110,6 +110,52 @@ function textureFields(texture) {
   };
 }
 
+function bytesOf(data) {
+  if (data == null) return null;
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  return null;
+}
+
+function writeBufferUpload(args) {
+  const data = bytesOf(args[2]);
+  if (data == null) return new Uint8Array(0);
+  const start = args[3] ?? 0;
+  const size = args[4] ?? Math.max(0, data.byteLength - start);
+  const end = Math.min(data.byteLength, start + size);
+  return data.subarray(start, end);
+}
+
+function packedWriteTextureLayout(words) {
+  let at = 2;
+  at += 6;  // destination width, height, origin x, y, z, mip level
+  at = packedString(words, at).at;  // format
+  if (words[at++] !== 0) at = packedString(words, at).at;  // optional label
+  at += 1;  // data byte length
+  const offset = words[at++];
+  const bytesPerRow = words[at++];
+  const rowsPerImage = words[at++];
+  const width = words[at++];
+  const height = words[at++];
+  const depth = words[at++];
+  return { offset, bytesPerRow, rowsPerImage, width, height, depth };
+}
+
+function writeTextureUpload(args, packedCall) {
+  const data = bytesOf(args[1]);
+  if (data == null) return new Uint8Array(0);
+  const layout = packedCall?.op === 22
+    ? packedWriteTextureLayout(packedCall.words)
+    : { offset: args[2]?.offset ?? 0, bytesPerRow: args[2]?.bytesPerRow ?? 0,
+        rowsPerImage: args[2]?.rowsPerImage ?? 0, height: args[3]?.height ?? 0,
+        depth: args[3]?.depthOrArrayLayers ?? 1 };
+  const depth = Math.max(1, layout.depth ?? 1);
+  const rows = layout.rowsPerImage || layout.height || 0;
+  const length = layout.bytesPerRow > 0 ? layout.bytesPerRow * rows * depth : 0;
+  const start = layout.offset ?? 0;
+  return data.subarray(start, Math.min(data.byteLength, start + length));
+}
+
 function viewDimensionMatches(create, view) {
   if (create.width !== view.width || create.height !== view.height ||
       String(create.format) !== String(view.format) ||
@@ -320,6 +366,7 @@ function processCall(call, ids, packedCall) {
   const { op, args } = call;
   const handles = [];
   const aux = [];
+  let data = new Uint8Array(0);
   const add = (value) => handles.push(value >>> 0);
   const assign = (object, kind, fields, label) => add(ids.assign(object, kind, fields, label));
 
@@ -410,10 +457,12 @@ function processCall(call, ids, packedCall) {
     }
     case 21: {
       assign(args[0], "buffer", bufferFields(args[0]));
+      data = writeBufferUpload(args);
       break;
     }
     case 22: {
       assign(args[0]?.texture, "texture", textureFields(args[0]?.texture));
+      data = writeTextureUpload(args, packedCall);
       break;
     }
     case 23: {
@@ -507,7 +556,7 @@ function processCall(call, ids, packedCall) {
     default:
       throw new Error(`no handle rule for op ${op}`);
   }
-  return { handles, aux };
+  return { handles, aux, data };
 }
 
 function payloadBytes(calls) {
@@ -522,6 +571,7 @@ function recordBytes(calls, handles) {
     total += (calls[index].payloadWords + 2) * 4;
     total += 4 + handles[index].handles.length * 4;
     total += 4 + handles[index].aux.length * 4;
+    total += 4 + Math.ceil(handles[index].data.length / 4) * 4;
   }
   return total;
 }
@@ -573,10 +623,85 @@ for (let index = 0; index < prefixCalls; index++) processCall(warmObjectRepeat.c
 const repeatFrame = [];
 for (let index = frameStart; index < totalCalls; index++)
   repeatFrame.push(processCall(warmObjectRepeat.calls[index], repeatIds, warmPackedRepeat.calls[index]));
-const signature = (list) => JSON.stringify(list.map((entry) => [entry.handles, entry.aux]));
+const signature = (list) => JSON.stringify(list.map((entry) => [
+  entry.handles,
+  entry.aux,
+  entry.data.length,
+  createHash("sha256").update(entry.data).digest("hex")
+]));
 if (signature(frameHandles) !== signature(repeatFrame))
   throw new Error("the frame handle lists do not repeat across runs");
 ids.finish();
+
+// Replays the uploads and buffer copies to verify the indirect draw
+// arguments that the recorded frame will consume.
+function indirectArguments(calls, handles) {
+  const buffers = new Map();
+  const ensure = (id, size) => {
+    let bytes = buffers.get(id);
+    if (bytes === undefined) {
+      bytes = new Uint8Array(Math.max(size, 0));
+      buffers.set(id, bytes);
+    } else if (bytes.length < size) {
+      const grown = new Uint8Array(size);
+      grown.set(bytes);
+      buffers.set(id, grown);
+      bytes = grown;
+    }
+    return bytes;
+  };
+  const draws = [];
+  for (let index = 0; index < calls.length; index++) {
+    const { op, args } = calls[index];
+    const entry = handles[index];
+    if (op === 1) {
+      ensure(entry.handles[0], args[0]?.size ?? 0);
+    } else if (op === 21) {
+      const id = entry.handles[0];
+      const offset = args[1] ?? 0;
+      const data = entry.data;
+      const bytes = ensure(id, offset + data.length);
+      bytes.set(data, offset);
+    } else if (op === 32) {
+      const sourceId = entry.handles[0];
+      const destinationId = entry.handles[1];
+      const sourceOffset = args[1] ?? 0;
+      const destinationOffset = args[3] ?? 0;
+      const size = args[4] ?? 0;
+      const source = ensure(sourceId, sourceOffset + size);
+      const destination = ensure(destinationId, destinationOffset + size);
+      destination.set(source.subarray(sourceOffset, sourceOffset + size), destinationOffset);
+    } else if (op === 48) {
+      const id = entry.handles[0];
+      const offset = args[1] ?? 0;
+      const bytes = ensure(id, offset + 20);
+      const view = new DataView(bytes.buffer, bytes.byteOffset + offset, 20);
+      draws.push({
+        call: index,
+        buffer: id,
+        offset,
+        indexCount: view.getUint32(0, true),
+        instanceCount: view.getUint32(4, true),
+        firstIndex: view.getUint32(8, true),
+        baseVertex: view.getInt32(12, true),
+        firstInstance: view.getUint32(16, true)
+      });
+    }
+  }
+  return draws;
+}
+
+const allIndirectDraws = indirectArguments(
+  [...warmObject.calls.slice(0, prefixCalls), ...warmObject.calls.slice(frameStart)],
+  [...prefixHandles, ...frameHandles]
+);
+const indirectDraws = allIndirectDraws
+  .filter((draw) => draw.call >= prefixCalls)
+  .map((draw) => ({ ...draw, call: draw.call - prefixCalls }));
+if (indirectDraws.length !== 8)
+  throw new Error(`the frame has ${indirectDraws.length} indirect draws, expected 8`);
+if (indirectDraws.some((draw) => draw.indexCount === 0 || draw.instanceCount === 0))
+  throw new Error("an indirect draw resolved to an empty count");
 
 const prefixPacked = warmPacked.calls.slice(0, prefixCalls);
 const framePacked = warmPacked.calls.slice(frameStart);
@@ -595,7 +720,7 @@ if (payloadFrameFields !== 9647)
 const allPacked = [...prefixPacked, ...framePacked];
 const allHandles = [...prefixHandles, ...frameHandles];
 const handleWords = allHandles.reduce((sum, entry) => sum + entry.handles.length + entry.aux.length, 0);
-const headerWords = 8;
+const headerWords = 9;
 const buffer = Buffer.alloc(headerWords * 4 + recordBytes(allPacked, allHandles));
 let at = 0;
 const u32 = (value) => {
@@ -604,13 +729,14 @@ const u32 = (value) => {
 };
 buffer.write("H2PT", 0, 4, "ascii");
 at = 4;
-u32(4);
+u32(5);
 u32(prefixPacked.length);
 u32(framePacked.length);
 u32(allPacked.length);
 u32(payloadFrameFields);
 u32(payloadFrameBytes);
 u32(handleWords);
+u32(allPacked.slice(prefixPacked.length).reduce((sum, call, index) => sum + frameHandles[index].data.length, 0));
 
 for (let index = 0; index < allPacked.length; index++) {
   const call = allPacked[index];
@@ -619,6 +745,17 @@ for (let index = 0; index < allPacked.length; index++) {
   for (const handle of allHandles[index].handles) u32(handle);
   u32(allHandles[index].aux.length);
   for (const kind of allHandles[index].aux) u32(kind);
+  const data = allHandles[index].data;
+  u32(data.length);
+  const dataWords = Math.ceil(data.length / 4);
+  for (let word = 0; word < dataWords; word++) {
+    let value = 0;
+    for (let byte = 0; byte < 4; byte++) {
+      const at = word * 4 + byte;
+      if (at < data.length) value |= data[at] << (byte * 8);
+    }
+    u32(value);
+  }
 }
 
 fs.mkdirSync(path.dirname(outPath), { recursive: true });
@@ -629,7 +766,7 @@ const traceBytes = fs.readFileSync(outPath);
 const manifest = {
   capturedAt: new Date().toISOString(),
   abi: {
-    version: 4,
+    version: 5,
     handlePolicy:
       "create order in the setup and the measured frame; object fields and labels match a resource to the oldest unbound create of its kind; FIFO otherwise",
     warmupFramesSkippedForIds: 5
@@ -658,10 +795,14 @@ const manifest = {
     framePayloadBytes: payloadFrameBytes,
     framePayloadFields: payloadFrameFields,
     handleWords,
+    frameDataBytes: frameHandles.reduce((sum, entry) => sum + entry.data.length, 0),
+    prefixDataBytes: prefixHandles.reduce((sum, entry) => sum + entry.data.length, 0),
+    frameUploadBytes: warmPacked.result.uploadBytesPerFrame,
     setupOps: histogram(prefixPacked),
     frameOps: histogram(framePacked),
     frameRepeated: true,
-    handleListsRepeated: true
+    handleListsRepeated: true,
+    indirectDraws
   },
   handles: {
     nextId: ids.next,
