@@ -739,6 +739,9 @@ describe('baked light files', () => {
 		// texture array, so a shader reads the direction through the light map's binding. Its
 		// sRGB bytes are the ones that decode closest to the axes' values, +1, 0 and -1, and so on.
 		expect(datas[1]).toMatchObject({ width: 2, height: 2, colorSpace: 'srgb' });
+		// The payloads keep the file's row order, the first row at v = 0.
+		expect(datas[0]?.flipY).toBeUndefined();
+		expect(datas[1]?.flipY).toBeUndefined();
 		const direction = datas[1]?.data as Uint8Array;
 		expect(direction.length).toBe(16);
 		// Each of the four texels is the same axis, up: 0.5, 1 and 0.5 in linear light.
