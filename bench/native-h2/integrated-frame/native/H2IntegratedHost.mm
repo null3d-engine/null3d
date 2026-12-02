@@ -2,6 +2,10 @@
 
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <QuartzCore/QuartzCore.h>
+#import <UIKit/UIKit.h>
+
+#include <mach/mach.h>
+#include <os/proc.h>
 
 #include <algorithm>
 #include <atomic>
@@ -92,6 +96,7 @@ struct HostState {
   int validationErrors = 0;
   bool deviceLost = false;
   bool setupOpen = false;
+  bool decodePass = false;
   uint64_t frames = 0;
   uint64_t draws = 0;
   uint64_t dispatches = 0;
@@ -313,6 +318,19 @@ JSValueRef SetupCallCallback(JSContextRef context,
   return CallCommon(context, argumentCount, arguments, true);
 }
 
+JSValueRef WaitGpuCallback(JSContextRef context,
+                           JSObjectRef function,
+                           JSObjectRef thisObject,
+                           size_t argumentCount,
+                           const JSValueRef arguments[],
+                           JSValueRef *exception) {
+  HostState *state = gState;
+  if (state == nullptr) {
+    return JSValueMakeNumber(context, 0);
+  }
+  return JSValueMakeNumber(context, WaitForQueue(state));
+}
+
 JSValueRef ResetCallback(JSContextRef context,
                          JSObjectRef function,
                          JSObjectRef thisObject,
@@ -336,6 +354,36 @@ JSValueRef ResetCallback(JSContextRef context,
   return JSValueMakeNumber(context, 1);
 }
 
+JSValueRef BeginDecodeCallback(JSContextRef context,
+                               JSObjectRef function,
+                               JSObjectRef thisObject,
+                               size_t argumentCount,
+                               const JSValueRef arguments[],
+                               JSValueRef *exception) {
+  HostState *state = gState;
+  if (state == nullptr) {
+    return JSValueMakeNumber(context, 0);
+  }
+  state->decodePass = true;
+  LogLine("H2INTEGRATED_MODE: decode pass on");
+  return JSValueMakeNumber(context, 1);
+}
+
+JSValueRef EndDecodeCallback(JSContextRef context,
+                             JSObjectRef function,
+                             JSObjectRef thisObject,
+                             size_t argumentCount,
+                             const JSValueRef arguments[],
+                             JSValueRef *exception) {
+  HostState *state = gState;
+  if (state == nullptr) {
+    return JSValueMakeNumber(context, 0);
+  }
+  state->decodePass = false;
+  LogLine("H2INTEGRATED_MODE: decode pass off");
+  return JSValueMakeNumber(context, 1);
+}
+
 JSValueRef BeginFrameCallback(JSContextRef context,
                               JSObjectRef function,
                               JSObjectRef thisObject,
@@ -350,7 +398,15 @@ JSValueRef BeginFrameCallback(JSContextRef context,
     state->decoder->EndLiveSetup();
     state->setupOpen = false;
   }
-  state->decoder->BeginLiveFrame();
+  static int beginLogs = 0;
+  if (beginLogs++ < 6) {
+    LogLine("H2INTEGRATED_BEGIN: decode=%d", state->decodePass ? 1 : 0);
+  }
+  if (state->decodePass) {
+    state->decoder->BeginLiveDecodeFrame();
+  } else {
+    state->decoder->BeginLiveFrame();
+  }
   return JSValueMakeNumber(context, 1);
 }
 
@@ -371,6 +427,10 @@ JSValueRef EndFrameCallback(JSContextRef context,
                             JSValueRef *exception) {
   HostState *state = gState;
   if (state == nullptr || state->decoder == nullptr) {
+    return JSValueMakeNumber(context, 0);
+  }
+  if (state->decodePass) {
+    state->decoder->EndLiveDecodeFrame();
     return JSValueMakeNumber(context, 0);
   }
   state->decoder->EndLiveFrame();
@@ -532,6 +592,7 @@ void InstallFunction(JSGlobalContextRef context,
 @implementation H2IntegratedHost {
   HostState *_state;
   JSContext *_context;
+  NSTimer *_timer;
 }
 
 - (instancetype)init {
@@ -544,8 +605,25 @@ void InstallFunction(JSGlobalContextRef context,
 }
 
 - (void)dealloc {
+  [_timer invalidate];
+  _timer = nil;
   gState = nullptr;
   delete _state;
+}
+
+- (void)stopTimer {
+  [_timer invalidate];
+  _timer = nil;
+}
+
+/// The target's name, for the result: the simulator's device name, or the model and system.
+- (NSString *)hostName {
+  NSString *simulator = NSProcessInfo.processInfo.environment[@"SIMULATOR_DEVICE_NAME"];
+  if (simulator.length > 0) {
+    return simulator;
+  }
+  UIDevice *device = UIDevice.currentDevice;
+  return [NSString stringWithFormat:@"%@ %@", device.model, device.systemVersion];
 }
 
 - (BOOL)fail:(NSError **)error code:(NSInteger)code format:(NSString *)format, ... {
@@ -640,6 +718,16 @@ void InstallFunction(JSGlobalContextRef context,
   }
   _state->queue = wgpuDeviceGetQueue(_state->device);
 
+  // A fresh launch starts with no result, so a host polling for the file never reads the previous
+  // session's result.
+  NSFileManager *files = [NSFileManager defaultManager];
+  [files removeItemAtPath:[DocumentsDirectory()
+                              stringByAppendingPathComponent:@"h2-integrated-frame.json"]
+                    error:nil];
+  [files removeItemAtPath:[DocumentsDirectory()
+                              stringByAppendingPathComponent:@"h2-integrated-native.json"]
+                    error:nil];
+
   NSString *shaderPath = [[NSBundle mainBundle] pathForResource:@"h2-shaders" ofType:@"json"];
   _state->decoder =
       new H2PackedDecoder(_state->instance, _state->device, _state->queue, &_state->handles,
@@ -667,6 +755,9 @@ void InstallFunction(JSGlobalContextRef context,
   InstallFunction(_state->js, "__h2IntegratedBeginSetup", BeginSetupCallback);
   InstallFunction(_state->js, "__h2IntegratedSetupCall", SetupCallCallback);
   InstallFunction(_state->js, "__h2IntegratedReset", ResetCallback);
+  InstallFunction(_state->js, "__h2IntegratedWaitGpu", WaitGpuCallback);
+  InstallFunction(_state->js, "__h2IntegratedBeginDecode", BeginDecodeCallback);
+  InstallFunction(_state->js, "__h2IntegratedEndDecode", EndDecodeCallback);
   InstallFunction(_state->js, "__h2IntegratedBeginFrame", BeginFrameCallback);
   InstallFunction(_state->js, "__h2IntegratedFrameCall", FrameCallCallback);
   InstallFunction(_state->js, "__h2IntegratedEndFrame", EndFrameCallback);
@@ -705,17 +796,42 @@ void InstallFunction(JSGlobalContextRef context,
   return YES;
 }
 
+- (NSInteger)infoInteger:(NSString *)key fallback:(NSInteger)fallback {
+  NSNumber *value = [[NSBundle mainBundle] objectForInfoDictionaryKey:key];
+  if (![value isKindOfClass:[NSNumber class]] || value.integerValue <= 0) {
+    return fallback;
+  }
+  return value.integerValue;
+}
+
+/// Starts the run. The setup and the prime frames run here; the measured frames advance one per
+/// run-loop tick, so the watchdog never sees the whole interpreted run as one block.
 - (BOOL)runBenchmark:(NSError **)error {
   if (_state->js == nullptr || _state->decoder == nullptr) {
     return [self fail:error code:10 format:@"the host is not started"];
   }
+  NSNumber *drain = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"H2DrainEvery"];
+  NSInteger drainEvery = drain != nil ? drain.integerValue : 0;
+  NSDictionary *options = @{
+    @"frames" : @([self infoInteger:@"H2Frames" fallback:300]),
+    @"warmup" : @([self infoInteger:@"H2Warmup" fallback:30]),
+    @"prime" : @([self infoInteger:@"H2Prime" fallback:5]),
+    @"decodeFrames" : @([self infoInteger:@"H2DecodeFrames" fallback:30]),
+    @"drainEvery" : @(drainEvery),
+    @"runtime" : @"javascriptcore",
+    @"host" : [self hostName]
+  };
+  NSData *optionData = [NSJSONSerialization dataWithJSONObject:options options:0 error:nil];
+  NSString *optionText = [[NSString alloc] initWithData:optionData encoding:NSUTF8StringEncoding];
+  NSString *source = [NSString
+      stringWithFormat:@"globalThis.Null3DIntegratedFrame.begin(%@)", optionText];
   const uint64_t start = NowNs();
-  JSStringRef script = JSStringCreateWithUTF8CString("globalThis.Null3DIntegratedFrame.run({})");
+  JSStringRef script = JSStringCreateWithUTF8CString(source.UTF8String);
   JSValueRef exception = nullptr;
   JSValueRef result = JSEvaluateScript(_state->js, script, nullptr, nullptr, 0, &exception);
   JSStringRelease(script);
   if (exception != nullptr || result == nullptr) {
-    NSString *text = @"the run entry threw";
+    NSString *text = @"the begin entry threw";
     if (exception != nullptr) {
       JSStringRef description = JSValueToStringCopy(_state->js, exception, nullptr);
       if (description != nullptr) {
@@ -725,11 +841,89 @@ void InstallFunction(JSGlobalContextRef context,
         JSStringRelease(description);
       }
     }
-    return [self fail:error code:11 format:@"the run entry threw: %@", text];
+    return [self fail:error code:11 format:@"the begin entry threw: %@", text];
+  }
+  LogLine("H2INTEGRATED_START: setup and prime in %.3f ms",
+          static_cast<double>(NowNs() - start) / 1.0e6);
+  const double more = JSValueToNumber(_state->js, result, nullptr);
+  if (more == 0) {
+    return [self finishRun:error];
+  }
+  _timer = [NSTimer timerWithTimeInterval:0.001
+                                   target:self
+                                 selector:@selector(runChunk:)
+                                 userInfo:nil
+                                  repeats:YES];
+  [[NSRunLoop mainRunLoop] addTimer:_timer forMode:NSRunLoopCommonModes];
+  return YES;
+}
+
+/// Runs one frame and finishes the run when no frame remains.
+- (void)runChunk:(NSTimer *)timer {
+  if (_state->js == nullptr) {
+    [self stopTimer];
+    return;
+  }
+  JSStringRef script = JSStringCreateWithUTF8CString("globalThis.Null3DIntegratedFrame.chunk(1)");
+  JSValueRef exception = nullptr;
+  JSValueRef result = JSEvaluateScript(_state->js, script, nullptr, nullptr, 0, &exception);
+  JSStringRelease(script);
+  if (exception != nullptr || result == nullptr) {
+    [self stopTimer];
+    NSError *error = nil;
+    [self fail:&error code:14 format:@"a measured frame threw"];
+    [self finishRun:&error];
+    return;
+  }
+  const double more = JSValueToNumber(_state->js, result, nullptr);
+  static int chunkCount = 0;
+  if (chunkCount++ % 20 == 0) {
+    struct mach_task_basic_info info = {};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info),
+              &count);
+    LogLine(
+        "H2INTEGRATED_CHUNK: n=%d more=%.0f footprint=%.1fMB available=%.1fMB handles=%zu "
+        "groups=%zu layouts=%zu textures=%zu buffers=%zu encoders=%zu commandBuffers=%zu "
+        "synthetic=%zu passViews=%zu pendingBuffers=%zu",
+        chunkCount, more, static_cast<double>(info.resident_size) / 1.0e6,
+        static_cast<double>(os_proc_available_memory()) / 1.0e6, _state->handles.Count(),
+        _state->handles.CountOfKind(H2HandleKind::BindGroup),
+        _state->handles.CountOfKind(H2HandleKind::BindGroupLayout),
+        _state->handles.CountOfKind(H2HandleKind::Texture),
+        _state->handles.CountOfKind(H2HandleKind::Buffer),
+        _state->handles.CountOfKind(H2HandleKind::CommandEncoder),
+        _state->handles.CountOfKind(H2HandleKind::CommandBuffer),
+        _state->decoder != nullptr ? _state->decoder->SyntheticTargetCount() : 0,
+        _state->decoder != nullptr ? _state->decoder->PendingPassViewCount() : 0,
+        _state->decoder != nullptr ? _state->decoder->PendingCommandBufferCount() : 0);
+  }
+  if (more == 0) {
+    [self stopTimer];
+    NSError *error = nil;
+    [self finishRun:&error];
+  }
+}
+
+/// Reads the bundle's result, writes it to the documents folder and reports the counters.
+- (BOOL)finishRun:(NSError **)error {
+  const uint64_t start = NowNs();
+  JSStringRef script = JSStringCreateWithUTF8CString("globalThis.Null3DIntegratedFrame.finish()");
+  JSValueRef exception = nullptr;
+  JSValueRef result = JSEvaluateScript(_state->js, script, nullptr, nullptr, 0, &exception);
+  JSStringRelease(script);
+  if (exception != nullptr || result == nullptr) {
+    BOOL ok = [self fail:error code:12 format:@"the finish entry threw"];
+    [self writeSummary];
+    if (self.completion != nil) self.completion(NO, error != nullptr ? *error : nil);
+    return ok;
   }
   JSStringRef text = JSValueToStringCopy(_state->js, result, nullptr);
   if (text == nullptr) {
-    return [self fail:error code:12 format:@"the result was not a string"];
+    BOOL ok = [self fail:error code:13 format:@"the result was not a string"];
+    [self writeSummary];
+    if (self.completion != nil) self.completion(NO, error != nullptr ? *error : nil);
+    return ok;
   }
   const size_t maximum = JSStringGetMaximumUTF8CStringSize(text);
   std::vector<char> bytes(maximum);
@@ -740,11 +934,16 @@ void InstallFunction(JSGlobalContextRef context,
   NSError *writeError = nil;
   if (json == nil || ![json writeToFile:path atomically:YES encoding:NSUTF8StringEncoding
                                   error:&writeError]) {
-    return [self fail:error code:13 format:@"could not write the result: %@",
-                                      writeError.localizedDescription ?: @"unknown"];
+    BOOL ok = [self fail:error code:13 format:@"could not write the result: %@",
+                                            writeError.localizedDescription ?: @"unknown"];
+    [self writeSummary];
+    if (self.completion != nil) self.completion(NO, error != nullptr ? *error : nil);
+    return ok;
   }
   LogLine("H2INTEGRATED_RESULT: bytes=%zu ms=%.3f path=%s", strlen(bytes.data()),
           static_cast<double>(NowNs() - start) / 1.0e6, path.fileSystemRepresentation);
+  [self writeSummary];
+  if (self.completion != nil) self.completion(YES, nil);
   return YES;
 }
 

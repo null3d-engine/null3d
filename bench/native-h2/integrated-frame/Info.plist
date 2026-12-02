@@ -22,6 +22,16 @@
 	<true/>
 	<key>MinimumOSVersion</key>
 	<string>16.0</string>
+	<key>H2Frames</key>
+	<integer>300</integer>
+	<key>H2Warmup</key>
+	<integer>30</integer>
+	<key>H2Prime</key>
+	<integer>5</integer>
+	<key>H2DecodeFrames</key>
+	<integer>30</integer>
+	<key>H2DrainEvery</key>
+	<integer>0</integer>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

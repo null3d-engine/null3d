@@ -1,11 +1,14 @@
-// The bundle's entry: it puts the integrated frame on the global object so that the simulator app,
-// or a Node process for a structural check, can call it after evaluating the classic script.
+// The bundle's entry: it puts the integrated frame on the global object so that the iOS host, or a
+// Node process for a structural check, can call it after evaluating the classic script.
 
-import { FIGURE_LABEL, run, runResult } from './harness';
+import { begin, chunk, FIGURE_LABEL, finish, run, runResult } from './harness';
 
 (globalThis as unknown as Record<string, unknown>).Null3DIntegratedFrame = {
 	run,
 	runResult,
+	begin,
+	chunk,
+	finish,
 	version: '1',
 	label: FIGURE_LABEL,
 };

@@ -278,6 +278,10 @@ class H2PackedDecoder {
   void BeginLiveFrame();
   void DecodeLiveFrameCall(const H2PackedCall &call);
   void EndLiveFrame();
+  /// Live decode-only pass: reads the same calls without recording a command, so the field and
+  /// handle decode can be reported apart from the record.
+  void BeginLiveDecodeFrame();
+  void EndLiveDecodeFrame();
   void ResetLiveStats() { liveFrameStats_ = H2DecodeStats(); }
   const H2DecodeStats &LiveFrameStats() const { return liveFrameStats_; }
   double LiveSubmitNanoseconds() const { return static_cast<double>(submitNs_); }
@@ -296,6 +300,11 @@ class H2PackedDecoder {
   uint32_t ExpectedFrameBytes() const { return expectedFrameBytes_; }
   uint32_t ExpectedFrameDataBytes() const { return expectedFrameDataBytes_; }
   uint32_t FirstBufferId() const;
+  size_t SyntheticTargetCount() const {
+    return syntheticColorTargets_.size() + syntheticDepthTargets_.size();
+  }
+  size_t PendingCommandBufferCount() const { return pendingCommandBuffers_.size(); }
+  size_t PendingPassViewCount() const { return passViews_.size(); }
 
   double SetupDecodeMilliseconds() const { return setupDecodeMs_; }
   double SetupCreateMilliseconds() const { return setupCreateMs_; }
@@ -482,4 +491,8 @@ class H2PackedDecoder {
   /// Live-feed bookkeeping: the interval that the setup decode is charged to, and the frame stats.
   uint64_t liveSetupStartNs_ = 0;
   H2DecodeStats liveFrameStats_;
+  /// True while the live bridge records or decodes a frame.
+  bool live_ = false;
+  /// True during the live decode-only pass, so a per-frame bind group is not created.
+  bool decodeOnly_ = false;
 };

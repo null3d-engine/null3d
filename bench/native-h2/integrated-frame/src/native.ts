@@ -27,6 +27,9 @@ interface IntegratedGlobals {
 		dataBytes: number,
 	) => number;
 	__h2IntegratedReset?: () => number;
+	__h2IntegratedWaitGpu?: () => number;
+	__h2IntegratedBeginDecode?: () => number;
+	__h2IntegratedEndDecode?: () => number;
 	__h2IntegratedBeginFrame?: () => number;
 	__h2IntegratedFrameCall?: (
 		op: number,
@@ -109,6 +112,20 @@ export class NativeBridge {
 	/** Drops the counters that the warm-up collected, before the measured frames. */
 	resetStats(): void {
 		this.g.__h2IntegratedReset?.();
+	}
+
+	/** Waits for the submitted work and returns the wait in milliseconds. */
+	waitGpu(): number {
+		return this.g.__h2IntegratedWaitGpu?.() ?? 0;
+	}
+
+	/** Starts the decode-only pass, which reads the calls without recording a command. */
+	beginDecodePass(): void {
+		this.g.__h2IntegratedBeginDecode?.();
+	}
+
+	endDecodePass(): void {
+		this.g.__h2IntegratedEndDecode?.();
 	}
 
 	beginFrame(): void {

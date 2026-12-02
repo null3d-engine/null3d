@@ -12,6 +12,12 @@ const PACKED_WORDS = 128 * 1024;
 const DATA_BYTES = 1024 * 1024;
 const HANDLE_WORDS = 8192;
 const AUX_WORDS = 512;
+/**
+ * Ids for objects that a frame creates and drops, such as its bind groups and command encoder. The
+ * pool restarts each frame, so the native table replaces the previous frame's object and releases
+ * it instead of keeping one object per frame for the whole run.
+ */
+const FRAME_ID_BASE = 2_000_000;
 
 /** Applies an id to a GPU object so a later call can name it. Zero means a missing resource. */
 class Ids {
@@ -111,6 +117,8 @@ export interface BridgeStats {
 	dataBytes: number;
 	/** Time spent inside the host callbacks, measured by the host, in nanoseconds. */
 	nativeNs: number;
+	/** Bytes of CPU-side buffer memory the mock device has allocated. */
+	bufferBytes: number;
 }
 
 /** The device the engine's replay drives, and the state a host measurement reads. */
@@ -120,6 +128,8 @@ export interface BridgeDevice {
 	/** True until the host's setup phase ends. */
 	setSetup(setup: boolean): void;
 	resetStats(): void;
+	/** Restarts the per-frame id pool, so the host replaces last frame's objects. */
+	resetFrameIds(): void;
 }
 
 /**
@@ -143,6 +153,7 @@ export function createBridgeDevice(bridge: NativeBridge): BridgeDevice {
 		dataBytes: 0,
 	};
 	let setup = true;
+	let frameNext = FRAME_ID_BASE;
 	const stats: BridgeStats = {
 		calls: 0,
 		callsByOp: new Map(),
@@ -151,6 +162,7 @@ export function createBridgeDevice(bridge: NativeBridge): BridgeDevice {
 		handleWords: 0,
 		dataBytes: 0,
 		nativeNs: 0,
+		bufferBytes: 0,
 	};
 
 	/** Writes the handle list, the layout kinds and the upload bytes for one op. */
@@ -343,6 +355,7 @@ export function createBridgeDevice(bridge: NativeBridge): BridgeDevice {
 		const id = ids.allocate();
 		emit(NATIVE_OPS.createBuffer, [descriptor], id);
 		const memory = new ArrayBuffer(descriptor.size);
+		stats.bufferBytes += descriptor.size;
 		let mapped = descriptor.mappedAtCreation === true;
 		const buffer: Record<string, unknown> = {
 			size: descriptor.size,
@@ -421,7 +434,7 @@ export function createBridgeDevice(bridge: NativeBridge): BridgeDevice {
 	};
 
 	const makeBindGroup = (descriptor: { label?: string }): Record<string, unknown> => {
-		const id = ids.allocate();
+		const id = setup ? ids.allocate() : frameNext++;
 		emit(NATIVE_OPS.createBindGroup, [descriptor], id);
 		const group: Record<string, unknown> = { label: descriptor?.label };
 		ids.tag(group, id);
@@ -610,7 +623,7 @@ export function createBridgeDevice(bridge: NativeBridge): BridgeDevice {
 	});
 
 	const makeEncoder = (): Record<string, unknown> => {
-		const id = ids.allocate();
+		const id = setup ? ids.allocate() : frameNext++;
 		emit(NATIVE_OPS.createCommandEncoder, [], id);
 		const created = makeEncoderObject();
 		ids.tag(created, id);
@@ -622,7 +635,7 @@ export function createBridgeDevice(bridge: NativeBridge): BridgeDevice {
 			// A command buffer takes an id the first time a submit names it.
 			for (const buffer of commandBuffers ?? []) {
 				if (ids.of(buffer) === 0 && buffer !== null && typeof buffer === 'object')
-					ids.tag(buffer as object, ids.allocate());
+					ids.tag(buffer as object, frameNext++);
 			}
 			emit(NATIVE_OPS.queueSubmit, [commandBuffers]);
 		},
@@ -680,6 +693,9 @@ export function createBridgeDevice(bridge: NativeBridge): BridgeDevice {
 			stats.handleWords = 0;
 			stats.dataBytes = 0;
 			stats.nativeNs = 0;
+		},
+		resetFrameIds() {
+			frameNext = FRAME_ID_BASE;
 		},
 	};
 }

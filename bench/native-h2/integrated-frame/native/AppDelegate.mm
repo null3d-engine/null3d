@@ -99,14 +99,22 @@
     return;
   }
   _status.text = @"running integrated frame";
-  // Let the window settle before the synchronous run. The run itself sends no display frames.
+  __weak IntegratedViewController *weakSelf = self;
+  _host.completion = ^(BOOL ok, NSError *runError) {
+    IntegratedViewController *strongSelf = weakSelf;
+    if (strongSelf == nil) return;
+    strongSelf->_status.text = ok ? @"integrated frame complete"
+                                  : (runError.localizedDescription ?: @"run failed");
+  };
+  // Let the window settle before the setup. The host then advances one frame per run-loop tick.
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(0.2 * NSEC_PER_SEC)),
                  dispatch_get_main_queue(), ^{
                    NSError *runError = nil;
-                   BOOL ok = [self->_host runBenchmark:&runError];
-                   [self->_host writeSummary];
-                   self->_status.text = ok ? @"integrated frame complete"
-                                           : (runError.localizedDescription ?: @"run failed");
+                   if (![self->_host runBenchmark:&runError]) {
+                     self->_status.text =
+                         runError.localizedDescription ?: @"run failed to start";
+                     [self->_host writeSummary];
+                   }
                  });
 }
 
