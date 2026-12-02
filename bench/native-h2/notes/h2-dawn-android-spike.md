@@ -442,7 +442,7 @@ with the first run after the install at the high end. The submit is lower than t
 the queue wait is in the iPad's range and five to seven times lower than SwiftShader's. The iPad
 runs JavaScriptCore interpreted and the phone runs its default JIT, but the decode and record
 figures come from native code, so that runtime difference does not explain the record gap. The
-gap is in the native command path: the phone's CPU and Vulkan driver against the Mac's CPU and
+gap is in the native command path: the phone's CPU and Vulkan driver against the host CPU and
 the iPad's Metal path.
 
 The lit resolve checksum is identical on all three devices. The iPad's own readback still targets
