@@ -213,6 +213,26 @@ The hook converts only numbers and ignores the real WebGPU descriptors and objec
 binding marshals more data and costs more per call. The figure is the added boundary cost on
 the emulator, not a native WebGPU method and not a phone measurement.
 
+### Local Galaxy S24+ cross-check
+
+This is a local device check, not part of the BrowserStack matrix. The current APK
+`72f34bcb…` ran on a Samsung Galaxy S24+ (SM-S926B, Android 17) over adb, once with the JIT
+off and once with `--ez jit true`. Both modes came from the one-line result; each reports
+1,425 commands, 614 draws per frame and 0 skipped draws.
+
+| Mode | Runtime label | Replay median | Replay p95 | Native-hook median | Native-hook p95 | Added | Per call |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| No JIT | `android-jsc-nojit` | 1.146 ms | 1.613 ms | 2.230 ms | 2.336 ms | +1.084 ms | 745 ns |
+| JIT | `android-jsc-jit` | 0.515 ms | 0.683 ms | 1.342 ms | 1.435 ms | +0.827 ms | 568 ns |
+
+The JIT run confirms that the JIT engages on a phone: the replay is about 2.2 times faster and
+the per-call binding cost falls from about 745 ns to 568 ns. Each run made 1,455 native calls
+in a measured frame, with a sink of 698,644,500 and 1,440,834 calls in total over setup,
+warm-up and measured frames.
+
+Records: `results/s24plus-nojit-2026-12-02.json` and
+`results/s24plus-jit-2026-12-02.json`.
+
 ## Limitations
 
 - The mock device counts GPU calls; it does no GPU work. The result is a lower
