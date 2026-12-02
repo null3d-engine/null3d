@@ -404,7 +404,7 @@ The same frame passed three times. The checked-in evidence is in
 | Item | Value |
 | --- | --- |
 | Device | SM-S926B, Android 17 (API 37) |
-| GPU | Vulkan backend (6), integrated, vendor Samsung `0x144d`, device `0x2600200`, Samsung Xclipse 940, architecture `rdna-3` |
+| GPU | Vulkan backend (6), platform Vulkan 1.2.0, `cpuVulkanInUse=0`, integrated, vendor Samsung `0x144d`, device `0x2600200`, Samsung Xclipse 940, architecture `rdna-3` |
 | Driver | Samsung Proprietary driver: SPAL Driver version 25.3.3, git hash `9d9e5e5dc2` |
 | Runtime | JavaScriptCore r294992, default JIT; the app sets no JSC options |
 | Surface | 1080 x 2340, `RGBA8Unorm`, `Inherit`, `Fifo`, `CopySrc` |

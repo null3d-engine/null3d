@@ -118,7 +118,8 @@ directory. `run-device.sh` copies them to `build/evidence/`.
 The checked-in evidence holds one emulator run and one Galaxy S24+ run:
 
 - `evidence/emulator/` - `emulator-5554`, Android 16, SwiftShader Vulkan 1.2.
-- `evidence/s24plus/` - SM-S926B, Android 17, Samsung Xclipse 940 Vulkan.
+- `evidence/s24plus/` - SM-S926B, Android 17, Samsung Xclipse 940 Vulkan
+  (platform Vulkan 1.2.0, real GPU).
 
 Each folder has the same four files:
 
