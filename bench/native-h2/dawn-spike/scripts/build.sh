@@ -116,7 +116,7 @@ if [[ "$TARGET" == "device" && "${H2_SKIP_SIGN:-0}" != "1" ]]; then
 </plist>
 PLIST
   codesign --force --sign "$IDENTITY" --timestamp=none \
-    --entitlements "$ENTITLEMENTS" --provisioning-profile "$PROFILE" "$APP"
+    --entitlements "$ENTITLEMENTS" "$APP"
   echo "team=$TEAM bundle=$BUNDLE_ID identity=$IDENTITY" >&2
 else
   codesign --force --sign - --timestamp=none "$APP"

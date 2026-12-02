@@ -832,15 +832,21 @@ profile and bundle ID come from `H2_PROVISIONING_PROFILE` and `H2_BUNDLE_ID`;
 the app declares both iPhone and iPad device families. `H2_SKIP_SIGN=1`
 compiles and ad-hoc signs for a link check; the arm64 device binary links.
 
+The iPad Pro 11-inch (UDID `00008027-000639021E07002E`) is paired in
+`devicectl`. The device app is built and signed with the team wildcard
+provisioning profile (team `7YJQA645M2`, embedded in the bundle) and the
+`Apple Development: Ramesh Nair (MDCZ7ZF3V5)` certificate. It waits for the go
+so it does not overlap the benchmark's device tests; nothing is installed or
+launched yet.
+
 `scripts/run-device.sh` installs, launches, waits, terminates and copies the
-evidence. It is not run until the iPad is connected. The device run measures
-the same record path: 1,455 calls, 15 uploads, six bind groups, seven
-pipelines, 614 draws, four dispatches, the queue submit and the
-`wgpuQueueOnSubmittedWorkDone` wait, and the 3,686,400-byte readback through
-the JavaScriptCore callback. On the device, third-party apps run
-JavaScriptCore without the JIT; the simulator uses the host JIT. The device
-figures therefore measure interpreted JavaScript plus the device Metal timing,
-and they are not comparable with the simulator figures.
+evidence. The device run measures the same record path: 1,455 calls, 15
+uploads, six bind groups, seven pipelines, 614 draws, four dispatches, the
+queue submit and the `wgpuQueueOnSubmittedWorkDone` wait, and the
+3,686,400-byte readback through the JavaScriptCore callback. On the device,
+third-party apps run JavaScriptCore without the JIT; the simulator uses the
+host JIT. The device figures therefore measure interpreted JavaScript plus the
+device Metal timing, and they are not comparable with the simulator figures.
 
 ## Time to milestone 2
 

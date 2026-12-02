@@ -42,14 +42,25 @@ for device in data.get("result", {}).get("devices", []):
     state = connection.get("state")
     if state is None:
         state = (device.get("connectionProperties") or {}).get("tunnelState")
-    print(state or "unknown")
+    paired = connection.get("pairingState") == "paired"
+    transport = connection.get("transportType")
+    if state == "connected" or (paired and transport):
+        print("reachable")
+    else:
+        print(state or "unknown")
     raise SystemExit
 print("missing")
 ' "$UDID")
 
-if [ "$STATE" != "connected" ]; then
+if [ "$STATE" != "reachable" ]; then
     echo "iPad $UDID is $STATE."
     echo "Connect it, unlock it, and trust this computer, then run this command again." >&2
+    exit 1
+fi
+
+if xcrun devicectl device info details --device "$UDID" 2>&1 | grep -q "still locked"; then
+    echo "iPad $UDID is reachable but locked." >&2
+    echo "Unlock it and keep it awake, then run this command again." >&2
     exit 1
 fi
 
@@ -62,8 +73,11 @@ if [ ! -f "$IPA" ]; then
     exit 1
 fi
 
-# A fresh install clears the result files, so a stale record cannot be copied.
-xcrun devicectl device uninstall app --device "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
+# A fresh install clears the result files, so a stale record cannot be copied. The optional
+# keep-data path skips the uninstall so the install can start immediately after an unlock.
+if [ "${H2_DEVICE_KEEP_DATA:-0}" != "1" ]; then
+    xcrun devicectl device uninstall app --device "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
+fi
 xcrun devicectl device install app --device "$UDID" "$IPA"
 
 echo "launching $MODE on $UDID"

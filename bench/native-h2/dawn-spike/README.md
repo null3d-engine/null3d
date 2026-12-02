@@ -135,13 +135,15 @@ it, and copies the app log, `h2-decode.json` and the triangle readback to
 `build/device-evidence/`. It repeats the simulator checks and writes
 `result.txt`. It does not run a build; build the device app first.
 
-The device run measures the same record path as the simulator: the 1,455-call
-frame, 15 uploads, six frame bind groups, the queue submit, the
-`wgpuQueueOnSubmittedWorkDone` wait, and the 3,686,400-byte readback through
-the JavaScriptCore callback. On the device, third-party apps run JavaScriptCore
-without the JIT; the simulator uses the host JIT. The device figures therefore
-measure interpreted JavaScript plus the device Metal timing, and they are not
-comparable with the simulator figures. No device run has been done.
+The iPad is paired and the device app is built and signed with the team
+wildcard profile. The install and launch wait for a go so they do not overlap
+the benchmark's device tests. The device run measures the same record path as
+the simulator: the 1,455-call frame, 15 uploads, six frame bind groups, the
+queue submit, the `wgpuQueueOnSubmittedWorkDone` wait, and the 3,686,400-byte
+readback through the JavaScriptCore callback. On the device, third-party apps
+run JavaScriptCore without the JIT; the simulator uses the host JIT. The device
+figures therefore measure interpreted JavaScript plus the device Metal timing,
+and they are not comparable with the simulator figures.
 
 ## What runs
 
