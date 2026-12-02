@@ -266,8 +266,9 @@ export type WorkerReply =
 	/** The recording of the session so far, which the page saves as a file. */
 	| { type: 'recording'; bytes: Uint8Array }
 	/**
-	 * How many of the setup's texture loads have decoded, or have reached the GPU, out of the loads
-	 * that started. The counts move as loads start and finish, coalesced to a few messages a second.
+	 * How many of the setup's texture loads finished decoding or failed, or have reached the GPU,
+	 * out of the loads that started. The counts move as loads start and finish, coalesced to a few
+	 * messages a second.
 	 */
 	| { type: 'asset-progress'; phase: 'decode' | 'upload'; done: number; total: number }
 	/**
