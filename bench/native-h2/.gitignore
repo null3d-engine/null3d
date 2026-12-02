@@ -17,3 +17,4 @@ replay/src/workload.generated.ts
 scene/src/workload.generated.ts
 runner/artifacts/
 tools/probe-bundle.js
+android/results/*-PENDING.txt
