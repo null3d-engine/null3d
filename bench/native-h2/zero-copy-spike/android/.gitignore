@@ -1,0 +1,7 @@
+build/
+.gradle/
+local.properties
+app/src/main/assets/harness.js
+app/src/main/jniLibs/
+app/src/main/cpp/include/
+app/.cxx/

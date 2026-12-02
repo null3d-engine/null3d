@@ -1,0 +1,29 @@
+--------- beginning of main
+12-02 23:30:17.599 19945 19963 I ZCSPIKE : ZC_TEST ok native memory and JavaScript typed array share one pointer
+12-02 23:30:17.600 19945 19963 I ZCSPIKE : ZC_TEST ok a write from JavaScript is visible in native memory
+12-02 23:30:17.603 19945 19963 I ZCSPIKE : ZC_TEST ok a write from native memory is visible in JavaScript
+12-02 23:30:17.711 19945 19963 I ZCSPIKE : ZC_TEST ok a bulk pattern crosses the bridge whole, both ways
+12-02 23:30:17.716 19945 19963 I ZCSPIKE : ZC_TIME wrap-noop 65536 trials=20 median_ns=958 min_ns=458 max_ns=776417
+12-02 23:30:17.775 19945 19963 I ZCSPIKE : ZC_TIME wrap-noop 1048576 trials=20 median_ns=957834 min_ns=6333 max_ns=6736666
+12-02 23:30:17.786 19945 19963 I ZCSPIKE : ZC_TIME wrap-noop 16777216 trials=20 median_ns=441666 min_ns=541 max_ns=727666
+12-02 23:30:17.786 19945 19963 I ZCSPIKE : ZC_TEST ok a wrap of any size stays below the frame cost, though a large wrap may collect
+12-02 23:30:17.819 19945 19963 I ZCSPIKE : ZC_TEST ok the deallocator frees native memory when the collector drops a buffer
+12-02 23:30:17.932 19945 19963 I ZCSPIKE : ZC_TIME engine frame with data-property buffer iterations=20000 total_ms=110.227 ns_per_op=5511.35
+12-02 23:30:18.060 19945 19963 I ZCSPIKE : ZC_TIME engine refresh only iterations=200000 total_ms=126.683 ns_per_op=633.42
+12-02 23:30:18.088 19945 19963 I ZCSPIKE : ZC_TIME memory buffer byteLength iterations=200000 total_ms=28.297 ns_per_op=141.48
+12-02 23:30:18.088 19945 19963 I ZCSPIKE : ZC_TEST ok the engine memory makes its views each frame and refreshes without growth
+12-02 23:30:18.216 19945 19963 I ZCSPIKE : ZC_TIME engine frame with native getter buffer iterations=20000 total_ms=123.647 ns_per_op=6182.34
+12-02 23:30:18.216 19945 19963 I ZCSPIKE : ZC_TEST ok a native buffer getter costs more per frame than a data property
+12-02 23:30:18.223 19945 19963 I ZCSPIKE : ZC_TIME grow by copy 1 MiB to 2 MiB iterations=20 total_ms=5.348 ns_per_op=267422.90
+12-02 23:30:18.235 19945 19963 I ZCSPIKE : ZC_TIME wrap grown buffer trials=20 median_ns=483959 min_ns=2083 max_ns=1041708
+12-02 23:30:18.235 19945 19963 I ZCSPIKE : ZC_TEST ok growth by copy moves the memory and the engine makes its views again
+12-02 23:30:18.237 19945 19963 I ZCSPIKE : ZC_TIME commit 1 MiB more iterations=1000 total_ms=0.385 ns_per_op=384.96
+12-02 23:30:18.244 19945 19963 I ZCSPIKE : ZC_TIME wrap committed growth trials=20 median_ns=16708 min_ns=417 max_ns=752292
+12-02 23:30:18.244 19945 19963 I ZCSPIKE : ZC_TEST ok growth by committing reserved address space keeps the pointer and copies nothing
+12-02 23:30:18.244 19945 19963 I ZCSPIKE : ZC_TEST ok a move of the scene arrays within the memory steps the engine without a re-wrap
+12-02 23:30:18.244 19945 19963 I ZCSPIKE : ZC_TEST ok a shared buffer allocated in JavaScript can be written by native code
+12-02 23:30:18.244 19945 19963 I ZCSPIKE : ZC_TIME wrap typed array trials=20 median_ns=625 min_ns=500 max_ns=3167
+12-02 23:30:18.244 19945 19963 I ZCSPIKE : ZC_TEST ok the typed array no-copy API exposes the same bytes
+12-02 23:30:18.244 19945 19963 I ZCSPIKE : ZC_TEST ok the engine runs on the native memory with no WebAssembly memory object
+12-02 23:30:18.245 19945 19963 I ZCSPIKE : ZC_RESULT /storage/emulated/0/Android/data/dev.null3d.h2zerocopyspike/files/zero-copy-result.json 6397 bytes
+12-02 23:30:18.246 19945 19963 I ZCSPIKE : ZC_ACTIVITY_DONE ok
