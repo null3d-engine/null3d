@@ -142,9 +142,9 @@ const ACCEPTED_BINDING = {
 	nativePacked: { bytesPerFrame: 54876, fieldCount: 9647 },
 };
 const ACCEPTED_CORPUS = {
-	callsPerPass: 256,
-	fields: 15834,
-	bytes: { object: 94218, packed: 136184 },
+	callsPerPass: 257,
+	fields: 15839,
+	bytes: { object: 96226, packed: 140196 },
 };
 
 /** The workload counters of a result, and whether they match the accepted figures. */

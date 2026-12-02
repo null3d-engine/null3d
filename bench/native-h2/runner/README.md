@@ -187,7 +187,7 @@ corpus, and shows the full wrapper on the screen:
 ```text
 H2RESULT:{"js":{...},"nativeHook":{...}}
 H2V2RESULT:{"nativeObjects":{...},"nativePacked":{...}}
-H2CORPUS:{"callsPerPass":256,"passes":20,"object":{...},"packed":{...}}
+H2CORPUS:{"callsPerPass":257,"passes":20,"object":{...},"packed":{...}}
 ```
 
 The compact lines keep a fixed short field list, which fits one log entry and one screen. The full
@@ -223,8 +223,8 @@ records of the devices that it did not run.
   "marker": "H2RESULT",
   "bundle": {
     "path": "bench/native-h2/replay/replay-bench.js",
-    "bytes": 650651,
-    "sha256": "000bfc025c4bcdafb5326e095b9e38d0563ae65f52dc42442d1f45ff1164e2cf"
+    "bytes": 652067,
+    "sha256": "798e3d938b575908daf674717ea9f6ae5be04ea9eaac89356aa6e7507d3e78d2"
   },
   "apps": {
     "ios": { "appUrl": "bs://...", "sha256": "...", "fileName": "H2Bench.ipa" }
@@ -283,14 +283,14 @@ For this benchmark the accepted values are:
   host.
 - v2 packed mode: `nativeHost` external, `nativeCallsPerFrame` 1455, `nativeBytesPerFrame` 54,876,
   a non-zero `nativeCallSink` equal to 54,876 × `frames`, and `nativeFieldCount` 9,647.
-- Corpus, in both the cold and warm pass: 256 calls, 15,834 fields, 94,218 bytes in object mode and
-  136,184 bytes in packed mode. `callsPerPass` is 256.
+- Corpus, in both the cold and warm pass: 257 calls, 15,839 fields, 96,226 bytes in object mode and
+  140,196 bytes in packed mode. `callsPerPass` is 257.
 
 A result that differs from these ran a different script, or skipped a pipeline that the benchmark
 needs. The runner marks such a record `status: "rejected"`, sets `accepted` to false, and marks the
 session failed on the dashboard. The record's `error` states each failed check, for example
-`nativePacked: nativeBytesPerFrame 54875 (expected 54876)`. The current pinned bundle is 650,651
-bytes, SHA-256 `000bfc025c4bcdafb5326e095b9e38d0563ae65f52dc42442d1f45ff1164e2cf`. The earlier
+`nativePacked: nativeBytesPerFrame 54875 (expected 54876)`. The current pinned bundle is 652,067
+bytes, SHA-256 `798e3d938b575908daf674717ea9f6ae5be04ea9eaac89356aa6e7507d3e78d2`. The earlier
 two-mode bundle was 590,843 bytes, SHA-256
 `8719a14c922efdf9332900ba208b8dc490e5b449804633c9d5a3074a34da330b`.
 

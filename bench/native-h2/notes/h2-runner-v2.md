@@ -6,9 +6,10 @@ device session can settle.
 
 Code: `bench/native-h2/runner/run.mjs` and `bench/native-h2/runner/lib/result.mjs`.
 
-Bundle checked: `bench/native-h2/replay/replay-bench.js`, 650,651 bytes, SHA-256
-`000bfc025c4bcdafb5326e095b9e38d0563ae65f52dc42442d1f45ff1164e2cf`. The packed payload size and
-the corpus totals did not change from the earlier v2 bundle.
+Bundle checked: `bench/native-h2/replay/replay-bench.js`, 652,067 bytes, SHA-256
+`798e3d938b575908daf674717ea9f6ae5be04ea9eaac89356aa6e7507d3e78d2`. The steady-frame payload
+size is unchanged from the earlier v2 bundle. The corpus gained one `createShaderModule` call with
+a realistic WGSL string, so its totals are larger.
 
 ## 1. Accepted shapes
 
@@ -43,7 +44,7 @@ The app logs the compact v1 summary, then the two v2 modes, then the corpus:
 ```text
 H2RESULT:{"js":{...},"nativeHook":{...}}
 H2V2RESULT:{"nativeObjects":{...},"nativePacked":{...}}
-H2CORPUS:{"callsPerPass":256,"passes":20,"object":{"cold":{...},"warm":{...}},"packed":{...}}
+H2CORPUS:{"callsPerPass":257,"passes":20,"object":{"cold":{...},"warm":{...}},"packed":{...}}
 ```
 
 The compact lines use a fixed short field list. `H2RESULT` carries `mode`, `runtime`, `medianMs`,
@@ -93,9 +94,9 @@ The two v2 modes are also checked for:
 
 The corpus is checked in both the cold and the warm pass of both modes:
 
-- `callsPerPass` 256, and 256 calls in each pass.
-- 15,834 fields in each pass.
-- 94,218 bytes in object mode and 136,184 bytes in packed mode.
+- `callsPerPass` 257, and 257 calls in each pass.
+- 15,839 fields in each pass.
+- 96,226 bytes in object mode and 140,196 bytes in packed mode.
 
 `--expect-v2` makes a result that lacks the v2 modes and the corpus a rejection. Without it, a
 result that carries no v2 data is read as v1, as the two-mode apps reported. With it, the wait
@@ -116,27 +117,21 @@ node bench/native-h2/runner/run.mjs --check-result bench/native-h2/ios/artifacts
   corpus: present
   accepted
 
-node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-f91b5cd-no-jit-h2-result.json
-node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-f91b5cd-no-jit.log
-  the fresh Android record and its log, the same result and exit 0
+node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-973f957-no-jit-h2-result.json
+node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-973f957-jit-h2-result.json
+  the fresh Android records, the same result and exit 0
 
-node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-no-jit.json
-node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-jit.json
-node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-pinned-no-jit-h2-result.json
-node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-pinned-jit-h2-result.json
-  the same result and exit 0
-
-node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-no-jit.log
-node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-jit.log
+node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-973f957-no-jit.log
+node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-973f957-jit.log
   v2 result from a text
   modes: js, nativeHook, nativeObjects, nativePacked
   corpus: present
   accepted
 ```
 
-The iOS simulator artifact was recorded before the final bundle. Its figures did not change,
-because the final fix changed only the packed word 0 and left the payload size and the corpus
-alone. It still passes.
+The Android records and logs come from the final bundle. The iOS simulator artifact was recorded
+again for it. A record from an earlier bundle is rejected on the corpus counts, which is the
+intended result of the corpus change.
 
 The two logs are the real emulator logs with the split line. They prove that the join works on the
 recorded input, not only on a JSON file.
