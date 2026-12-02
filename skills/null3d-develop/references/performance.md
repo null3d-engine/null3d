@@ -376,8 +376,8 @@ Inside the null3D repository, `bun run bench:startup` times the engine's own sta
 ## 12. Caching across visits
 
 A repeat visit keeps the stored preset check, the transcoded textures and the arrays that the sketch wrote to `assets.cache`.
-A new cache version deletes the older entries, so change the version when the bytes change.
-Build the first view in the setup and stage the rest behind `scene.warmUp()`, or place rows over frames with `setActiveCount` (section 11).
+A new cache version deletes the older entries, so change the version when the bytes change. A repeat visit cannot read bytes from an older version.
+Build the height field in the setup. For the rock scatter, create the batch with `setActiveCount(0)`, place the first view's rows, then add the rest over frames. Do not fill all 40,000 rows in the setup.
 
 Each layer keeps something different, and most are in place already:
 
