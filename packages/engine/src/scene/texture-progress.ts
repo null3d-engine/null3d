@@ -120,7 +120,10 @@ export class TextureLoadProgress {
 
 	/**
 	 * True once every load that started has decoded or failed and the GPU holds every texture that
-	 * decoded. A start with no texture load is settled from the first frame.
+	 * decoded. A start with no texture load is settled from the first frame. An upload place is not
+	 * required: the creation loop records one in the same microtask turn as the last decode, and
+	 * the resident gate reads this only after the setup returns, so it never sees the gap. A batch
+	 * that fails leaves some decoded loads without a texture, and the setup is settled too.
 	 */
 	get settled(): boolean {
 		return this.started === this.decoded + this.failed && this.pending.size === 0;

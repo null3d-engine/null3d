@@ -183,8 +183,12 @@ test('a caught download failure still settles the progress', async () => {
 		textureProgress: progress,
 	} as unknown as GltfContext;
 	const data = {
-		textures: [use(0), use(1)],
-		images: [{ url: 'https://example.com/good.png' }, { url: 'https://example.com/bad.png' }],
+		textures: [use(0), use(1), use(2)],
+		images: [
+			{ url: 'https://example.com/first.png' },
+			{ url: 'https://example.com/bad.png' },
+			{ url: 'https://example.com/last.png' },
+		],
 	} as unknown as GltfData;
 	await expect(
 		makeTextures(context, data, [], new URL('https://example.com/model.gltf'), 'assets.loadGltf'),
@@ -212,8 +216,12 @@ test('a caught texture failure still settles the progress', async () => {
 		textureProgress: progress,
 	} as unknown as GltfContext;
 	const data = {
-		textures: [use(0), use(1)],
-		images: [{ url: 'https://example.com/a.png' }, { url: 'https://example.com/b.png' }],
+		textures: [use(0), use(1), use(2)],
+		images: [
+			{ url: 'https://example.com/a.png' },
+			{ url: 'https://example.com/b.png' },
+			{ url: 'https://example.com/c.png' },
+		],
 	} as unknown as GltfData;
 	await expect(
 		makeTextures(context, data, [], new URL('https://example.com/model.gltf'), 'assets.loadGltf'),
