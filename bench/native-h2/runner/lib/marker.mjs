@@ -141,8 +141,13 @@ export function logText(lines) {
 		.join('\n');
 }
 
-/** The prefix that Android's logcat puts before a message, including its tag. */
-const LOGCAT_PREFIX = /^\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d+\s+\d+\s+\d+\s+[VDIWEF]\s+[^:]*:\s?/;
+/**
+ * The prefix that Android's logcat puts before a message: the threadtime form, with the process
+ * and thread ids before the priority and tag, and the time form, with the priority and tag joined
+ * by a slash and the process id in brackets.
+ */
+const LOGCAT_PREFIX =
+	/^\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d+\s+(?:\d+\s+\d+\s+[VDIWEF]\s+[^:]*:\s?|[VDIWEF]\/[^(]*\(\s*\d+\):\s?)/;
 
 /** The prefix that an iOS system log puts before a message. */
 const SYSLOG_PREFIX = /^[A-Z][a-z]{2}\s+\d+\s+\d{2}:\d{2}:\d{2}\s+\S+\s+<[^>]*>:\s?/;

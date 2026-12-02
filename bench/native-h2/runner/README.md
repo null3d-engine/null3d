@@ -142,7 +142,8 @@ For each device, the runner:
    failed on the dashboard.
 
 On Android, the device log is the main source. It holds the whole session, including the app's
-lines before the runner's first poll.
+lines before the runner's first poll. The runner removes both logcat prefix forms, the threadtime
+form and the time form, before it joins a split line.
 
 On iOS, App Automate's device log does not carry the app's own `NSLog` lines. The runner therefore
 reads the result from the result view on the screen, which the app fills when the run finishes.
