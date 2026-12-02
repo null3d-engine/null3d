@@ -26,7 +26,7 @@ for (const { name, tier, gpu, query } of TIERS)
 		test(`the first frame builds its own pipelines and play builds none on ${name}, ${mode.name}`, async ({
 			page,
 		}) => {
-			await page.goto(`warm-up.html?${query}&${mode.query}&check=fresh`);
+			await page.goto(`warm-up.html?${query}&${mode.query}&check=fresh&builds=fresh`);
 			const result = await pageResult<WarmUpResult & { error?: string }>(page, 30_000);
 			expect(result.error).toBeUndefined();
 			expect(result.tier).toBe(tier);
@@ -40,7 +40,7 @@ for (const { name, tier, gpu, query } of TIERS)
 for (const mode of THREADED_MODES)
 	test(`warm-ups end without Atomics.waitAsync, ${mode.name}`, async ({ page }) => {
 		await withoutWaitAsync(page);
-		await page.goto(`warm-up.html?gpu=webgl2&${mode.query}&check=fresh`);
+		await page.goto(`warm-up.html?gpu=webgl2&${mode.query}&check=fresh&builds=fresh`);
 		const result = await pageResult<WarmUpResult & { error?: string }>(page, 30_000);
 		await restoreWaitAsync(page);
 		expect(result.error).toBeUndefined();
