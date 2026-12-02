@@ -1,11 +1,9 @@
-<p align="center">
+<h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-on-dark.png" />
-    <img src=".github/assets/logo-on-light.png" alt="null3D" width="112" height="112" />
+    <img src=".github/assets/logo-on-light.png" alt="null3D" width="570" height="240" />
   </picture>
-</p>
-
-<h1 align="center">null3D</h1>
+</h1>
 
 <p align="center">
   <strong>A high-performance browser 3D engine for agents. Faster than three.js.</strong>
