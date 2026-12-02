@@ -222,10 +222,10 @@ port, not to this milestone.
 
 ## Milestone 2: the benchmark's steady frame on Dawn Vulkan
 
-Status: passes on the emulator with SwiftShader Vulkan. The Galaxy S24+ run is pending because
-the phone was not attached to adb during this work; the section below records how to run it and
-is filled when the phone appears. The APK is about 37.3 MB; a debug APK hash changes between
-builds, so the input hashes above are the stable record.
+Status: passes on the emulator with SwiftShader Vulkan and on the Galaxy S24+ with its Vulkan
+driver. The iPad comparison is in the phone section; the iPad's own final readback is still
+zero. The APK is about 37.3 MB; a debug APK hash changes between builds, so the input hashes
+above are the stable record.
 
 ### What was added
 
@@ -388,30 +388,74 @@ phone run can judge the GPU side.
    the first frame's GPU wait is large. The run script waits up to 180 s for the frame summary
    instead of the earlier 30 s.
 
-### Phone run
+### Phone run: Galaxy S24+
 
-The Galaxy S24+ (SM-S926B, serial `R3CX50GPLMR`) was not attached during this work. When it is
-attached, run:
+The Galaxy S24+ (SM-S926B, Android 17, API 37, serial `R3CX50GPLMR`) ran the committed APK over
+USB with:
 
 ```sh
 cd bench/native-h2/dawn-android-spike
 SERIAL=R3CX50GPLMR bash scripts/run-device.sh
 ```
 
-The script installs the same APK, waits for both proofs, saves the screenshot, the app log and
-the readback, and prints the `PASS` line. Leave the phone unlocked and the screen on; the script
-sends `KEYCODE_WAKEUP` and dismisses the keyguard but cannot enter a PIN. The phone figures,
-adapter name and readback checksum belong in the table above and in the note's result summary
-when the run is done.
+The same frame passed three times. The checked-in evidence is in
+[`dawn-android-spike/evidence/s24plus/`](../dawn-android-spike/evidence/s24plus/).
+
+| Item | Value |
+| --- | --- |
+| Device | SM-S926B, Android 17 (API 37) |
+| GPU | Vulkan backend (6), integrated, vendor Samsung `0x144d`, device `0x2600200`, Samsung Xclipse 940, architecture `rdna-3` |
+| Driver | Samsung Proprietary driver: SPAL Driver version 25.3.3, git hash `9d9e5e5dc2` |
+| Runtime | JavaScriptCore r294992, default JIT; the app sets no JSC options |
+| Surface | 1080 x 2340, `RGBA8Unorm`, `Inherit`, `Fifo`, `CopySrc` |
+| Frame | 1,455 calls, 9,623 fields, 614 draws, five render passes, two compute passes, four dispatches, six frame bind groups, 15 uploads of 171,940 bytes |
+| Validation errors | 0 |
+| Readback | 3,686,400 bytes, 921,600 non-zero, checksum `45748149181973379`; native and JavaScriptCore match |
+| Setup decode / create / total | 2.23-2.39 / 260-281 / 263-283 ms |
+| Warm decode | 0.084 ms median, 0.106-0.109 p95, 58 ns/call |
+| Record CPU | 5.79-11.03 ms median; p95 6.69-15.06 |
+| Record only | 5.71-10.94 ms |
+| Queue submit | 0.26-0.34 ms |
+| `wgpuQueueOnSubmittedWorkDone` wait | 3.21-4.32 ms |
+| Readback map and count | 3.96-4.03 ms |
+
+The first run after the install has a record CPU of 11.03 ms; the next two runs are 6.11 and
+5.79 ms. Two runs cannot separate a first-run shader-cache cost from scheduling or heat. The
+8 ms Android budget is for the whole frame, so the warm record path is inside it and the first
+run is not. The record path excludes the JavaScript replay and the binding's JavaScript-side
+work.
+
+### Phone against the emulator and the iPad
+
+| Figure | Emulator, SwiftShader Vulkan | S24+, Xclipse 940 Vulkan | iPad Pro 11-inch, Metal |
+| --- | ---: | ---: | ---: |
+| Warm decode, median | 0.081-0.086 ms | 0.084 ms | 0.068 ms |
+| Record CPU, median | 1.54-1.66 ms | 5.79-11.03 ms | 1.920 ms |
+| Queue submit | 0.28-0.29 ms | 0.26-0.34 ms | 0.551 ms |
+| Queue wait | 22.1-23.6 ms | 3.21-4.32 ms | 4.525 ms |
+| Readback non-zero bytes | 921,600 | 921,600 | 0 |
+| Readback checksum | `45748149181973379` | `45748149181973379` | `11929556525502169987` |
+
+The native decode is the same on the emulator and the phone: 0.081-0.086 ms and 0.084 ms for
+1,455 calls. The phone's record CPU is 3.0-5.7 times the iPad's and 3.5-7.2 times the emulator's,
+with the first run after the install at the high end. The submit is lower than the iPad's, and
+the queue wait is in the iPad's range and five to seven times lower than SwiftShader's. The iPad
+runs JavaScriptCore interpreted and the phone runs its default JIT, but the decode and record
+figures come from native code, so that runtime difference does not explain the record gap. The
+gap is in the native command path: the phone's CPU and Vulkan driver against the Mac's CPU and
+the iPad's Metal path.
+
+The lit resolve checksum is identical on all three devices. The iPad's own readback still targets
+the zero final texture (`11929556525502169987`), so the phone is the first device with a non-zero
+device readback. The match across Metal, SwiftShader Vulkan and Xclipse Vulkan is the strongest
+cross-platform check in this spike.
 
 ### Next
 
-1. Run the same APK on the S24+ and record the adapter, record, submit, queue wait and readback
-   figures separately from the emulator's.
-2. Replace the lit-resolve readback with a correct final target once the lit target's alpha or
+1. Replace the lit-resolve readback with a correct final target once the lit target's alpha or
    the final shader's coverage path is fixed, so the readback is the frame the engine would
-   present.
-3. Carry the real pass attachment state from the object run in the packed trace, so no synthetic
+   present. The iPad and the simulator still read the zero final texture.
+2. Carry the real pass attachment state from the object run in the packed trace, so no synthetic
    colour target is needed.
-4. Then connect this decoder to the real binding path: JavaScriptCore objects that carry the
+3. Then connect this decoder to the real binding path: JavaScriptCore objects that carry the
    trace's handle ids, validation, and the asynchronous map and pipeline callbacks.

@@ -115,25 +115,34 @@ directory. `run-device.sh` copies them to `build/evidence/`.
 
 ## Evidence
 
-The checked-in `evidence/emulator/` folder holds the emulator run:
+The checked-in evidence holds one emulator run and one Galaxy S24+ run:
+
+- `evidence/emulator/` - `emulator-5554`, Android 16, SwiftShader Vulkan 1.2.
+- `evidence/s24plus/` - SM-S926B, Android 17, Samsung Xclipse 940 Vulkan.
+
+Each folder has the same four files:
 
 - `triangle.png` - the screen after the triangle presented.
 - `readback.png` - the surface texture copied back and mapped by the app.
 - `app-log.txt` and `logcat.txt` - the setup, adapter, decode, readback and
   summary lines.
 
-The triangle run reports adapter backend Vulkan, format 22 (`RGBA8Unorm`),
-36,449 orange pixels, 25,061 cyan pixels, 405,869 non-clear pixels, no present
-failures and no validation errors.
+The triangle run reports adapter backend Vulkan, format 22 (`RGBA8Unorm`), no
+present failures and no validation errors. The emulator shows 36,449 orange and
+25,061 cyan pixels; the phone shows 35,567 and 24,455 at its 1080 x 2340 size.
 
-The recorded frame reports 1,455 calls and 9,623 fields, 614 draws, five render
-passes, two compute passes and four dispatches, with zero validation errors.
-The readback is 3,686,400 bytes with 921,600 non-zero bytes and checksum
-`45748149181973379`. The native readback and the JavaScriptCore readback report
-the same values. Every emulator run produced the same checksum.
+Both devices report 1,455 calls and 9,623 fields, 614 draws, five render passes,
+two compute passes, four dispatches and six frame bind groups, with zero
+validation errors. Both readbacks are 3,686,400 bytes with 921,600 non-zero
+bytes and checksum `45748149181973379`, and the native and JavaScriptCore
+readbacks match. The checksum also matches the iOS simulator's lit resolve
+record, so SwiftShader Vulkan, Xclipse Vulkan and Metal produced the same
+pixels.
 
-The emulator's Vulkan driver is SwiftShader, not a phone GPU. The phone run is
-the remaining milestone 2 step.
+The emulator's recorded frame takes 1.54-1.66 ms of CPU and the phone takes
+5.79-11.03 ms (the first phone run is cold); the phone's queue wait is
+3.21-4.32 ms against the emulator's 22.1-23.6 ms. The phone run is real-Vulkan
+device evidence; the emulator run proves the code path.
 
 ## Files
 
