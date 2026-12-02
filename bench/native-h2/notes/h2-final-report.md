@@ -113,7 +113,7 @@ The engine changes are small and stay at the memory boundary: pass a plain `{ bu
 - The zero-copy bridge is proven on the simulators, the emulator and the iPad 2018 interpreted; no Android phone row exists yet. Its wrap costs 0.5 to 4.2 µs at 16 MiB on the JIT hosts and 10.3 µs on the iPad, and a wrap can trigger a collection. iOS has no `SharedArrayBuffer`, so the core must be single-threaded there; growth must swap the buffer inside the native call, and the engine's moved-count refresh costs 0.19 to 5.9 µs.
 - Phone figures need thermal control: the same S24+ app moved between 3.1 and 14 ms across launches.
 - Most rows are one session. The S24+ binding and scene rows have a second session; the desktop and simulator rows have repeats.
-- The workload is synthesized and is a low-instance variant. A captured desktop Creek frame has 420 direct or 1,009 indirect draws, 16,536 instance rows across passes and 34 render passes, against 614 draws, 606 rows and five passes in the synthetic frame. The capture is desktop Chrome on Metal, not a phone. Its 420 to 1,009 draws also do not match the 149-draw phone High record, which needs its own check.
+- The workload is synthesized and is a low-instance variant. A captured desktop Creek frame has 420 direct or 1,009 indirect draws, 16,536 instance rows across passes and 34 render passes, against 614 draws, 606 rows and five passes in the synthetic frame. The capture is desktop Chrome on Metal, not a phone. Its 420 to 1,009 draws differ from the 149-draw phone High record because that record comes from a vegetation test, not the grown scene this capture recorded, so the two are not directly comparable.
 
 ## Recommendation
 
@@ -133,7 +133,7 @@ The host layer then needs the platform surface, frame timing, input, audio, asse
 
 1. **Integrated frame.** Run the engine's real scene update, record, replay, binding and submit in one loop on the S24+ and the iPhone class, with a real GPU. This is the first true frame measurement.
 2. **Zero-copy on the phone.** The bridge is proven on the iOS simulator, the Android emulator and the iPad 2018 interpreted, with the growth path and the engine's real views; repeat it on the S24+.
-3. **Creek-shaped workload.** Rebuild the workload from the captured frame: 34 passes, about 1,000 indirect or 420 direct draws, 16,536 instance rows and 5.3 million triangles. Then run the integrated frame on a phone with controlled thermal state. The 149-draw phone High record needs reconciling with this capture.
+3. **Creek-shaped workload.** Rebuild the workload from the captured frame: 34 passes, about 1,000 indirect or 420 direct draws, 16,536 instance rows and 5.3 million triangles. Then run the integrated frame on a phone with controlled thermal state. Check the grown scene on a phone against this capture; the 149-draw record came from a vegetation test.
 4. **Full binding.** Replace the trace with the engine's live recorder and the real descriptor path, including uploads and the async readback bridge.
 
 ## Artifacts

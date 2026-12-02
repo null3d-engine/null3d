@@ -93,7 +93,7 @@ On the S24+ without the JIT, the object binding plus the 1,000-object scene stre
 
 ## Creek capture
 
-`creek-capture/` records one real steady frame of the showcase page in headless Chrome and keeps every WebGPU call. The direct path makes 1,620 calls and 420 draws with 16,536 instance rows; the default indirect path makes 2,415 calls and 1,009 draws. The frame has 34 render passes, 26 to 30 compute dispatches, 62 to 318 uploads and 5.3 million triangles, against five passes, four dispatches and 7,261 triangles in the synthetic frame. The capture is desktop Chrome on Metal, not a phone, and its draw count does not match the 149-draw phone High record, which needs its own check. The note is `notes/h2-creek-capture.md`.
+`creek-capture/` records one real steady frame of the showcase page in headless Chrome and keeps every WebGPU call. The direct path makes 1,620 calls and 420 draws with 16,536 instance rows; the default indirect path makes 2,415 calls and 1,009 draws. The frame has 34 render passes, 26 to 30 compute dispatches, 62 to 318 uploads and 5.3 million triangles, against five passes, four dispatches and 7,261 triangles in the synthetic frame. The capture is desktop Chrome on Metal, not a phone. Its draw count differs from the 149-draw phone High record because that record comes from a vegetation test, not the grown scene this capture recorded, so the two are not directly comparable. The note is `notes/h2-creek-capture.md`.
 
 ## Real binding spike
 
