@@ -1,5 +1,8 @@
 <p align="center">
-  <img src=".github/assets/logo.svg" alt="null3D" width="96" height="96" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-on-dark.png" />
+    <img src=".github/assets/logo-on-light.png" alt="null3D" width="112" height="112" />
+  </picture>
 </p>
 
 <h1 align="center">null3D</h1>
