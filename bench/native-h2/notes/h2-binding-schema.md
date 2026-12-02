@@ -53,7 +53,7 @@ surface.
 | 1 | `createBuffer(descriptor)` | 0: descriptor | `size` u32, `usage` u32, `mappedAtCreation` bool, `label` | `label` |
 | 2 | `createTexture(descriptor)` | 0: descriptor | `size[0]`, `size[1]`, `size[2]`, `format`, `usage`, `sampleCount`, `mipLevelCount`, `dimension`, `textureBindingViewDimension`, `label` | `format`, `dimension`, `textureBindingViewDimension`, `label` |
 | 3 | `createSampler(descriptor)` | 0: descriptor | `addressModeU`, `addressModeV`, `addressModeW`, `magFilter`, `minFilter`, `mipmapFilter`, `lodMinClamp` f64, `lodMaxClamp` f64, `compare`, `maxAnisotropy`, `label` | all three address modes, three filters, `compare`, `label` |
-| 4 | `createBindGroup(descriptor)` | 0: descriptor | `layout` (no fields), `entries.length`, and per entry: `binding`, resource kind, `offset`, `size`; buffer `size`, `usage`, `label`; view `width`, `height`, `format`, `sampleCount`, `dimension`, `label`; sampler `label` | buffer `label`, view `format`, `dimension`, `label`, sampler `label` |
+| 4 | `createBindGroup(descriptor)` | 0: descriptor | `layout` (no fields), `entries.length`, and per entry: `binding`, resource kind, `offset`, `size`; buffer `size`, `usage`, `label`; view `width`, `height`, `format`, `sampleCount`, `dimension`, `label`; sampler `label` | buffer `label`, view `format`, `dimension`, `label`, sampler `label`. Every entry writes all three label slots; the slots that do not match the entry's kind carry presence 0. |
 | 5 | `createBindGroupLayout(descriptor)` | 0: descriptor | `entries.length`, and per entry: `binding`, `visibility`, buffer `type`, texture `sampleType`, `viewDimension`, `multisampled`, sampler `type`, storage texture `format`, `access`, `label` | `type`, `sampleType`, `viewDimension`, `format`, `access`, `label` |
 | 6 | `createPipelineLayout(descriptor)` | 0: descriptor | `bindGroupLayouts.length`, `pushConstantRanges.length`, `label` | `label` |
 | 7 | `createShaderModule(descriptor)` | 0: descriptor | `code.length`, `code` bytes, `label` | `code`, `label` |
@@ -92,7 +92,7 @@ surface.
 | id | Method | Arguments (positions) | Fields the host reads | Strings |
 | ---: | --- | --- | --- | --- |
 | 40 | `setPipeline(pipeline)` | 0: pipeline | `label` | `label` |
-| 41 | `setBindGroup(index, bindGroup, offsets, start, count)` | 0 index, 1 group, 2 offsets, 3 start, 4 count | `index`, bind group `label`; `offsets.length` and its `count` words from `start`; `start`; `count` | `label` |
+| 41 | `setBindGroup(index, bindGroup, offsets, start, count)` | 0 index, 1 group, 2 offsets, 3 start, 4 count | `index`, bind group `label`, `count`, `start`; the `count` words from `start` | `label` |
 | 42 | `setVertexBuffer(slot, buffer, offset, size)` | 0 slot, 1 buffer, 2 offset, 3 size | `slot`; buffer `size`, `usage`, `label`; `offset`; `size` | `label` |
 | 43 | `setIndexBuffer(buffer, format, offset, size)` | 0 buffer, 1 format, 2 offset, 3 size | buffer `size`, `usage`, `label`; `format`; `offset`; `size` | `format`, `label` |
 | 44 | `setViewport(x, y, width, height, minDepth, maxDepth)` | 6 numbers | All six, `minDepth` and `maxDepth` f64 | None |
@@ -132,6 +132,8 @@ The descriptor corpus adds labels, entry points, formats and a shader code strin
 ## 5. Packed layout (`nativePacked`)
 
 One `Uint32Array` view over a shared buffer, reused for every call. The host must read synchronously.
+The harness writes the op id into word 0 on every call. Its built-in reader rejects a view whose
+word 0 names a different op, and the Node proof checks that a doctored word 0 is rejected.
 
 | Word | Meaning |
 | ---: | --- |
@@ -192,13 +194,13 @@ The steady frame:
 
 | Figure | Value | Basis |
 | --- | ---: | --- |
-| Hook calls | 1,455 | Every mock GPU method call, measured |
+| Hook calls | 1,455 | Every hooked mock GPU method call, measured |
 | Bind group entries | 114 | 6 groups x 19 entries |
 | Upload bytes | 171,940 | Backend upload counter |
 | Top-level descriptor calls | 16 | 6 createBindGroup, 5 beginRenderPass, 2 beginComputePass, 2 writeTexture, 1 copyTextureToBuffer |
 | Descriptor objects passed | 32 | The 16 calls plus 5 color attachments, 5 depth attachments, 2 writeTexture layouts, 2 writeTexture sizes, 1 copy source, 1 copy destination, 1 copy size |
 | Strings in the steady frame | 5 passes x (loadOp, storeOp) + 6 index formats + exposed labels | Converted by the host |
-| Packed transfer | about 37 KB | Headers plus payload, by the layout above |
+| Packed transfer | 54,876 bytes | Measured per frame in Node; headers plus payload by the layout above |
 
 The setup list makes 41 descriptor-bearing create calls after the three leading render-pipeline
 builds: 20 buffers, 14 textures, 3 samplers, 3 bind groups and 1 compute pipeline. The three
@@ -210,8 +212,8 @@ The per-method call sum must equal 1,455. The per-op counts are in
 
 ## 7. Descriptor corpus
 
-A separate repeat set, in the same v2 bundle, reported separately and labelled cold and warm. About
-256 calls per pass:
+A separate repeat set, in the same v2 bundle, reported separately and labelled cold and warm. 257
+calls per pass:
 
 - 64 `createTexture` calls with formats `rgba8unorm`, `rgba8unorm-srgb`, `rgba16float`,
   `rg32float`, `depth24plus`, `depth32float`, `r32uint`, `rgba32float`; sizes from 1 to 2048; mip
@@ -222,11 +224,15 @@ A separate repeat set, in the same v2 bundle, reported separately and labelled c
   load/store op, clear values, timestamp writes present and absent, and labels.
 - 32 `createRenderPipeline` calls with vertex and fragment entry points, target formats, vertex
   buffer attributes, depth states and labels of varied lengths.
-- 32 `writeBuffer` calls with varied sizes, offsets and fresh data.
+- 1 `createShaderModule` call with a realistic scene-material WGSL string of about 1 KB and a label.
+- 32 `writeBuffer` calls with varied sizes and offsets, using reused data buffers.
 - 32 numeric calls with varied counts, viewports and dispatch sizes.
 
-The corpus uses fresh descriptors and arrays, not one reused object, so shapes stay polymorphic.
-The frame keeps its reused pass descriptors, so both reuse patterns are measured.
+Descriptors and arrays are fresh every pass; resource objects (buffers, views, samplers) and the
+`writeBuffer` data buffers are reused. Cold is the first timed pass of a mode in the process. The
+packed cold pass follows the object pass, so its descriptor construction is warm and only its pack
+and read path is cold. The frame keeps its reused pass descriptors, so both reuse patterns are
+measured.
 
 ## 8. Checks
 
@@ -235,8 +241,10 @@ The frame keeps its reused pass descriptors, so both reuse patterns are measured
 - `skippedDrawsPerFrame` is 0 and `drawCallsPerFrame` is 614.
 - The sink is non-zero in each v2 mode and equals the bytes read the host returned.
 - `nativePacked` payload sizes match the proxy's computed bytes for every op.
+- The packed view's word 0 equals the op argument on every call, and a doctored word 0 is rejected.
 - The corpus reports its own call count, field count and bytes.
-- Mode order alternates across repeats, and the result reports paired per-repeat deltas.
+- The modes run in a fixed order (`js`, `nativeHook`, `nativeObjects`, `nativePacked`) in one
+  process. This bundle does not alternate the order, so cross-mode figures are not paired deltas.
 
 ## 9. Outside v2
 

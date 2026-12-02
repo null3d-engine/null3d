@@ -384,13 +384,7 @@ export const NATIVE_FIELDS: Readonly<
 	40: { method: 'setPipeline', fields: ['pipeline.label:?string'] },
 	41: {
 		method: 'setBindGroup',
-		fields: [
-			'index:u32',
-			'bindGroup.label:?string',
-			'offsetCount:u32',
-			'start:u32',
-			'offsets[]:u32',
-		],
+		fields: SET_BIND_GROUP_FIELDS,
 	},
 	42: {
 		method: 'setVertexBuffer',
@@ -446,7 +440,7 @@ export const NATIVE_FIELDS: Readonly<
 	},
 	50: { method: 'endRenderPass', fields: [] },
 	60: { method: 'computeSetPipeline', fields: ['pipeline.label:?string'] },
-	61: { method: 'computeSetBindGroup', fields: ['Same as op 41'] },
+	61: { method: 'computeSetBindGroup', fields: SET_BIND_GROUP_FIELDS },
 	62: {
 		method: 'dispatchWorkgroups',
 		fields: ['x:u32', 'y:u32', 'z:u32'],
@@ -810,6 +804,8 @@ export function createPackedReader(): PackedReader {
 	return {
 		stats,
 		read(op: number, view: Uint32Array): number {
+			if ((view[0] as number) !== op >>> 0)
+				throw new Error(`the packed view names op ${view[0]} but the call is op ${op}`);
 			codec.reset(UNPACK, view);
 			encodeOp(codec, op, undefined);
 			const declared = 2 + (view[1] as number);
@@ -834,11 +830,51 @@ export function createPacker(view: Uint32Array): Packer {
 		},
 		pack(op: number, args: ArrayLike<unknown>): number {
 			codec.reset(PACK, view);
+			view[0] = op >>> 0;
 			encodeOp(codec, op, args);
 			view[1] = codec.at - 2;
 			fields = codec.fields;
 			return codec.at - 2;
 		},
+	};
+}
+
+/** The result of the packed-contract self-check. */
+export interface PackedContractCheck {
+	/** Word 0 holds the op and a clean read accepts it. */
+	word0Written: boolean;
+	/** A view whose word 0 names another op is rejected. */
+	doctoredRejected: boolean;
+}
+
+/**
+ * Checks the packed header contract: the packer writes the op in word 0, the reader accepts it,
+ * and the reader rejects a view whose word 0 names a different op.
+ */
+export function verifyPackedContract(): PackedContractCheck {
+	const view = new Uint32Array(new ArrayBuffer(1024));
+	const packer = createPacker(view);
+	packer.pack(NATIVE_OPS.createBuffer, [
+		{ size: 16, usage: 8, mappedAtCreation: false, label: 'contract check' },
+	]);
+	const packedOp = view[0] as number;
+	const reader = createPackedReader();
+	let accepted = true;
+	try {
+		reader.read(NATIVE_OPS.createBuffer, view);
+	} catch {
+		accepted = false;
+	}
+	view[0] = NATIVE_OPS.createTexture;
+	let doctoredRejected = false;
+	try {
+		reader.read(NATIVE_OPS.createBuffer, view);
+	} catch {
+		doctoredRejected = true;
+	}
+	return {
+		word0Written: accepted && packedOp === NATIVE_OPS.createBuffer,
+		doctoredRejected,
 	};
 }
 
@@ -1383,7 +1419,51 @@ interface CorpusResources {
 	buffers: Rec[];
 	views: Rec[];
 	samplers: Rec[];
+	/** One reused data buffer for each write size, so only descriptors and arrays are fresh. */
+	data: Uint8Array[];
 }
+
+const CORPUS_WRITE_SIZES = [16, 64, 256, 1024, 4096];
+
+/** A realistic scene-material shader, used once per pass to carry a large WGSL string. */
+const CORPUS_WGSL = `struct Camera {
+	viewProj: mat4x4<f32>,
+	eye: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> camera: Camera;
+@group(0) @binding(1) var albedo: texture_2d<f32>;
+@group(0) @binding(2) var albedoSampler: sampler;
+
+struct VertexInput {
+	@location(0) position: vec3<f32>,
+	@location(1) normal: vec3<f32>,
+	@location(2) uv: vec2<f32>,
+};
+
+struct VertexOutput {
+	@builtin(position) clip: vec4<f32>,
+	@location(0) worldNormal: vec3<f32>,
+	@location(1) uv: vec2<f32>,
+};
+
+@vertex
+fn vs(input: VertexInput) -> VertexOutput {
+	var output: VertexOutput;
+	output.clip = camera.viewProj * vec4<f32>(input.position, 1.0);
+	output.worldNormal = normalize(input.normal);
+	output.uv = input.uv;
+	return output;
+}
+
+@fragment
+fn fs(input: VertexOutput) -> @location(0) vec4<f32> {
+	let toEye = normalize(camera.eye.xyz - input.position);
+	let sample = textureSample(albedo, albedoSampler, input.uv);
+	let facing = max(dot(input.worldNormal, toEye), 0.1);
+	return vec4<f32>(sample.rgb * facing, sample.a);
+}
+`;
 
 function corpusResources(): CorpusResources {
 	const buffers: Rec[] = [];
@@ -1410,7 +1490,12 @@ function corpusResources(): CorpusResources {
 		{ label: 'linear clamp' },
 		{ label: 's'.repeat(32) },
 	];
-	return { buffers, views, samplers };
+	const data = CORPUS_WRITE_SIZES.map((size, n) => {
+		const bytes = new Uint8Array(size);
+		for (let k = 0; k < size; k++) bytes[k] = (n * 31 + k * 7) & 0xff;
+		return bytes;
+	});
+	return { buffers, views, samplers, data };
 }
 
 function corpusTextureCall(index: number): CorpusCall {
@@ -1573,11 +1658,17 @@ function corpusPipelineCall(index: number): CorpusCall {
 	return { op: NATIVE_OPS.createRenderPipeline, args: [descriptor] };
 }
 
+function corpusShaderCall(index: number): CorpusCall {
+	const label = corpusLabel(
+		CORPUS_LABEL_LENGTHS[index % CORPUS_LABEL_LENGTHS.length] as number,
+		'shader',
+	);
+	return { op: NATIVE_OPS.createShaderModule, args: [{ code: CORPUS_WGSL, label }] };
+}
+
 function corpusWriteCall(index: number, resources: CorpusResources): CorpusCall {
-	const sizes = [16, 64, 256, 1024, 4096];
-	const size = sizes[index % sizes.length] as number;
-	const data = new Uint8Array(size);
-	for (let k = 0; k < size; k++) data[k] = (index * 31 + k * 7) & 0xff;
+	const data = resources.data[index % resources.data.length] as Uint8Array;
+	const size = data.byteLength;
 	const dataOffset = (index % 4) * 4;
 	return {
 		op: NATIVE_OPS.writeBuffer,
@@ -1641,6 +1732,7 @@ export function buildCorpusPlan(): Array<() => CorpusCall> {
 	for (let k = 0; k < 64; k++) plan.push(() => corpusBindGroupCall(k, resources));
 	for (let k = 0; k < 32; k++) plan.push(() => corpusRenderPassCall(k, resources));
 	for (let k = 0; k < 32; k++) plan.push(() => corpusPipelineCall(k));
+	plan.push(() => corpusShaderCall(1));
 	for (let k = 0; k < 32; k++) plan.push(() => corpusWriteCall(k, resources));
 	for (let k = 0; k < 32; k++) plan.push(() => corpusNumericCall(k, resources));
 	return plan;

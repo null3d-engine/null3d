@@ -10,7 +10,7 @@ the real binding's descriptor conversion, the scene update, the Rust core or GPU
 
 | File | What it is |
 | --- | --- |
-| `replay-bench.js` | The self-contained classic-script bundle for iOS, Android and Node, 649,708 bytes, SHA-256 `e46237ea1fc7a35feb0fe24735075472168090824556e7974e27db8be384830f`, not minified. It needs only JavaScript built-ins. |
+| `replay-bench.js` | The self-contained classic-script bundle for iOS, Android and Node, 652,067 bytes, SHA-256 `798e3d938b575908daf674717ea9f6ae5be04ea9eaac89356aa6e7507d3e78d2`, not minified. It needs only JavaScript built-ins. |
 | `src/harness.ts` | The mock device and the benchmark runner. |
 | `src/binding-v2.ts` | The op ids, field order, packed layout, JavaScript hosts and descriptor corpus. |
 | `src/entry.ts` | Publishes the runner on the global object. |
@@ -50,8 +50,8 @@ The clock is `performance.now()`, or `Date.now()` where a runtime has no `perfor
 ## Native-call hook
 
 A host that provides a native WebGPU binding can measure its cost through the same replay. When
-`globalThis.__h2NativeCall` is a function, every mock GPU method calls it once and adds its return
-value to a sink, so the call cannot be optimised away:
+`globalThis.__h2NativeCall` is a function, every hooked mock GPU method calls it once and adds its
+return value to a sink, so the call cannot be optimised away:
 
 ```js
 globalThis.__h2NativeCall = function (op, a, b, c) {
@@ -65,7 +65,7 @@ globalThis.__h2NativeCall = function (op, a, b, c) {
 - The hook is active by default when the global is a function. Pass `native: false` to measure the
   JavaScript-only path even with the hook installed, and `native: true` to require it.
 - The result reports `native`, `nativeCallsPerFrame` and `nativeCallSink`. On the measured frame the
-  hook runs 1,455 times: one for every mock GPU method.
+  hook runs 1,455 times: one for every hooked mock GPU method.
 - The mock still counts and returns its own objects; the hook adds the host's binding work on top.
   The result is the replay plus that hook cost, not a real submission or GPU time.
 - A device session that can launch the app once calls `runModes(options)` or `runModesJSON(options)`.
@@ -87,7 +87,8 @@ contract is `../notes/h2-binding-schema.md`; the bundle exports the op ids and f
 
 - The harness builds the packed payload from the same field walk that reads it back, so a payload
   size and its reader cannot disagree. The built-in reader checks that every call consumed exactly
-  the declared payload.
+  the declared payload and that word 0 holds the op. `verifyPackedContract()` also checks that a
+  doctored word 0 is rejected; `run-node-v2.ts` asserts both checks.
 - In Node, or on a device that installs neither v2 hook, the bundle supplies a JavaScript reader
   that reads every schema field. The result's `nativeHost` says `external` or `javascript`.
 - The v2 modes report the sink as logical bytes read, plus `nativeBytesPerFrame` and
@@ -99,12 +100,15 @@ contract is `../notes/h2-binding-schema.md`; the bundle exports the op ids and f
 
 ### Descriptor corpus
 
-`runCorpus(options)` and the `corpus` key of `runModes` measure 256 fresh-descriptor calls per pass:
+`runCorpus(options)` and the `corpus` key of `runModes` measure 257 calls per pass:
 64 `createTexture`, 64 `createBindGroup`, 32 `beginRenderPass`, 32 `createRenderPipeline`,
+1 `createShaderModule` with a realistic scene-material WGSL string of about 1 KB,
 32 `writeBuffer` and 32 numeric calls. Each call builds new descriptor objects and arrays, so the
-shapes stay polymorphic. The first pass is labelled cold and the following passes warm; each set
-reports its call count, field count, logical bytes, cold time and warm median and p95. The corpus is
-outside the steady frame and its counters do not enter any mode's frame totals.
+shapes stay polymorphic; resource objects and the write data buffers are reused. Cold is the first
+timed pass of a mode in the process; the packed cold pass follows the object pass, so its descriptor
+construction is warm and only its pack and read path is cold. Each set reports its call count, field
+count, logical bytes, cold time and warm median and p95. The corpus is outside the steady frame and
+its counters do not enter any mode's frame totals.
 
 ## Device results: native-call cost
 
@@ -211,41 +215,43 @@ an iPhone figure.
 
 ## Node baseline: descriptor modes
 
-Bundle `e46237ea` at 649,708 bytes. Host: Apple M5 Max, Darwin `25.6.0`, Node 22.19.0. One
+Bundle `798e3d93` at 652,067 bytes. Host: Apple M5 Max, Darwin `25.6.0`, Node 22.19.0. One
 process per runtime and mode, started 3 times; the lowest median is recorded. Each process runs 30
 warm-up frames, 300 measured frames and 3 repeats. Figures are milliseconds per frame.
 
 | Runtime | Mode | Median | p95 | Calls | Fields | Bytes read |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Node 22.19.0, V8 JIT | `js` | 0.018 | 0.104 | 0 | - | - |
-| Node 22.19.0, V8 JIT | `nativeHook` | 0.020 | 0.108 | 1,455 | - | - |
-| Node 22.19.0, V8 JIT | `nativeObjects` | 0.133 | 0.179 | 1,455 | 9,647 | 40,898 |
-| Node 22.19.0, V8 JIT | `nativePacked` | 0.248 | 0.274 | 1,455 | 9,647 | 54,876 |
-| Node 22.19.0, `--jitless` | `js` | 0.341 | 0.355 | 0 | - | - |
-| Node 22.19.0, `--jitless` | `nativeHook` | 0.431 | 0.455 | 1,455 | - | - |
-| Node 22.19.0, `--jitless` | `nativeObjects` | 1.590 | 1.645 | 1,455 | 9,647 | 40,898 |
-| Node 22.19.0, `--jitless` | `nativePacked` | 3.202 | 3.307 | 1,455 | 9,647 | 54,876 |
+| Node 22.19.0, V8 JIT | `js` | 0.017 | 0.102 | 0 | - | - |
+| Node 22.19.0, V8 JIT | `nativeHook` | 0.020 | 0.100 | 1,455 | - | - |
+| Node 22.19.0, V8 JIT | `nativeObjects` | 0.133 | 0.182 | 1,455 | 9,647 | 40,898 |
+| Node 22.19.0, V8 JIT | `nativePacked` | 0.251 | 0.273 | 1,455 | 9,647 | 54,876 |
+| Node 22.19.0, `--jitless` | `js` | 0.343 | 0.358 | 0 | - | - |
+| Node 22.19.0, `--jitless` | `nativeHook` | 0.425 | 0.454 | 1,455 | - | - |
+| Node 22.19.0, `--jitless` | `nativeObjects` | 1.598 | 1.662 | 1,455 | 9,647 | 40,898 |
+| Node 22.19.0, `--jitless` | `nativePacked` | 3.219 | 3.296 | 1,455 | 9,647 | 54,876 |
 
 All four modes report 1,425 commands, 614 draws, 0 skipped draws and a per-method call sum of
-1,455. The v2 sinks are non-zero and equal the bytes their hosts read. The `js` median is 0.018; the
-frozen 0.017 and the old bundle's 0.018 on this host differ by host noise, and a direct old/new
-comparison gave the same figure, so the mock path is unchanged by the v2 modes.
+1,455. The v2 sinks are non-zero and equal the bytes their hosts read. The `js` median is the frozen
+0.017 and a direct old/new comparison on this host gave the same figure, so the mock path is
+unchanged by the v2 modes.
 
-The descriptor corpus, 256 calls and 15,834 fields per pass:
+The descriptor corpus, 257 calls and 15,839 fields per pass:
 
 | Runtime | Mode | Cold | Warm median | Warm p95 | Bytes per pass |
 | --- | --- | ---: | ---: | ---: | ---: |
-| V8 JIT | `nativeObjects` | 2.499 | 0.329 | 0.506 | 94,218 |
-| V8 JIT | `nativePacked` | 1.620 | 0.536 | 0.784 | 136,184 |
-| `--jitless` | `nativeObjects` | 2.755 | 1.547 | 1.633 | 94,218 |
-| `--jitless` | `nativePacked` | 4.709 | 4.636 | 4.793 | 136,184 |
+| V8 JIT | `nativeObjects` | 2.301 | 0.298 | 0.493 | 96,226 |
+| V8 JIT | `nativePacked` | 1.751 | 0.541 | 0.729 | 140,196 |
+| `--jitless` | `nativeObjects` | 2.364 | 1.131 | 1.169 | 96,226 |
+| `--jitless` | `nativePacked` | 4.224 | 4.087 | 4.178 | 140,196 |
 
 The corpus includes building fresh descriptors on every pass. The `nativePacked` bytes are larger
 because one UTF-16 code unit takes one 32-bit word in the packed layout.
 
-These figures include the bundle's JavaScript reader, not a native host. They prove the interface,
-the counters and the packed layout; they do not estimate a native binding's conversion rate. The
-per-device records are in `results-node-v2.json`.
+These figures include the bundle's JavaScript reader, not a native host. The Node packed reader
+shares the packer's field walk, so it is not an independent decoder; the Android host is. The Node
+packed time measures the JavaScript pack and read, not a native read rate. These runs prove the
+interface, the counters and the packed layout; they do not estimate a native binding's conversion
+rate. The per-device records are in `results-node-v2.json`.
 
 ## Limitations
 
@@ -276,11 +282,17 @@ per-device records are in `results-node-v2.json`.
 - **The v2 hosts in Node are JavaScript.** The bundle's reader walks every schema field, and the
   measured frame includes that walk. A native host replaces it; these figures bound the interface
   and the data volume, not the native conversion time.
+- **The Node packed reader is not an independent decoder.** It shares the packer's field walk, so a
+  symmetric encoding mistake would pass both. The Android host is the independent decoder. The Node
+  packed time measures the JavaScript pack and read, not a native read rate.
 - **The v2 instrumentation is a proxy.** The descriptor modes wrap each mock object so the hook
   sees the real arguments. The proxy's own cost is inside their figures and outside the `js` and
   `nativeHook` figures.
-- **The modes run in separate processes in Node.** A device launch runs them in sequence; the
-  per-repeat medians are reported, but the result has no paired same-process delta.
+- **Mode order is fixed and the process is shared.** A device launch runs the four modes in a fixed
+  order (`js`, `nativeHook`, `nativeObjects`, `nativePacked`) in one process; the Node orchestrator
+  uses separate processes in the same fixed order. Later modes benefit from warm interpreter and
+  inline caches. The per-repeat medians are not paired same-process deltas, and differences between
+  modes must not be read as interface costs.
 - **The corpus is a fixed shape set.** It is the schema's section 7 mix, not a captured scene
   descriptor stream. It reports its own calls, fields and bytes and does not enter the frame totals.
 - **Unminified code.** The bundle keeps the engine's source shape. A production build minifies the

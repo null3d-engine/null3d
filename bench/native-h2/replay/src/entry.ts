@@ -10,6 +10,7 @@ import {
 	runJSON,
 	runModes,
 	runModesJSON,
+	verifyPackedContract,
 	version,
 	workload,
 } from './harness';
@@ -21,6 +22,7 @@ import {
 	runModesJSON,
 	runCorpus,
 	runCorpusJSON,
+	verifyPackedContract,
 	version,
 	workload,
 	nativeOps: NATIVE_OPS,

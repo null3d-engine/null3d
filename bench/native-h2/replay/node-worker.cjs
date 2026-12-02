@@ -29,6 +29,8 @@ try {
 	let result;
 	if (mode === 'corpus') {
 		result = api.runCorpus({ corpusPasses });
+	} else if (mode === 'contract') {
+		result = api.verifyPackedContract();
 	} else {
 		if (mode === 'nativeHook')
 			globalThis.__h2NativeCall = (op, a, b, c) =>

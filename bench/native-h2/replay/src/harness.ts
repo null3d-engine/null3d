@@ -15,6 +15,7 @@ import {
 	type ObjectReader,
 	type PackedReader,
 	type Packer,
+	verifyPackedContract,
 } from './binding-v2';
 import { FRAME_BASE64, SETUP_BASE64, WORKLOAD } from './workload.generated';
 
@@ -1276,4 +1277,10 @@ export function runModesJSON(options: RunOptions = {}): string {
 	return JSON.stringify(runModes(options));
 }
 
-export { NATIVE_FIELDS, NATIVE_OPS, VERSION as version, WORKLOAD as workload };
+export {
+	NATIVE_FIELDS,
+	NATIVE_OPS,
+	VERSION as version,
+	verifyPackedContract,
+	WORKLOAD as workload,
+};

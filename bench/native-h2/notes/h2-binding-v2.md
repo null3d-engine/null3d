@@ -4,8 +4,8 @@ This note states the interface a native host implements for the two descriptor-c
 modes, the bundle that carries it, the Node results, and the points where the implementation
 deviates from `h2-binding-schema.md` or needs a host's care.
 
-Bundle: `bench/native-h2/replay/replay-bench.js`, 649,708 bytes, SHA-256
-`e46237ea1fc7a35feb0fe24735075472168090824556e7974e27db8be384830f`. It is a classic IIFE with no
+Bundle: `bench/native-h2/replay/replay-bench.js`, 652,067 bytes, SHA-256
+`798e3d938b575908daf674717ea9f6ae5be04ea9eaac89356aa6e7507d3e78d2`. It is a classic IIFE with no
 dynamic import, no `import.meta` and no Node globals. The v1 `js` and `nativeHook` paths keep their
 previous code and figures.
 
@@ -30,7 +30,9 @@ Rules:
   encoder 30 to 37, render pass 40 to 50 and compute pass 60 to 63.
 - The packed layout is section 5 of `h2-binding-schema.md`: word 0 is the op, word 1 the payload
   word count, then the op's fields in order. One reused view serves every call; the host reads word
-  1 and only that many further words.
+  1 and only that many further words. The harness writes word 0 on every call, and its built-in
+  reader fails when word 0 does not equal the op argument. `verifyPackedContract()` runs that check
+  and a doctored-word-0 check; the Node proof asserts both.
 - The bundle exports the op ids and field tables so a host can build against them:
 
 ```js
@@ -38,6 +40,9 @@ const bench = globalThis.Null3DReplayBench;
 bench.nativeOps.createTexture; // 2
 bench.nativeFields[2].fields; // the ordered field list
 ```
+
+Ops 9, 11 and 61 carry the full field lists of ops 8, 10 and 41, so a host can build from every
+entry without special-casing an alias.
 
 The object mode passes the real argument objects, not wrappers. Examples:
 `createBuffer(descriptor)`, `writeBuffer(buffer, bufferOffset, data, dataOffset, size)`,
@@ -56,37 +61,37 @@ corpus. They still require `globalThis.__h2NativeCall` for the v1 mode. Run a si
 
 ## 2. Node proof
 
-Host: Apple M5 Max, Darwin `25.6.0`, Node 22.19.0. Bundle `e46237ea`. One process per runtime and
+Host: Apple M5 Max, Darwin `25.6.0`, Node 22.19.0. Bundle `798e3d93`. One process per runtime and
 mode, started 3 times; the lowest median is recorded. Each process runs 30 warm-up frames, 300
 measured frames and 3 repeats. Figures are milliseconds per frame.
 
 | Runtime | Mode | Median | p95 | Mean | Hook calls | Fields | Bytes/frame |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| V8 JIT | `js` | 0.018 | 0.104 | 0.031 | 0 | - | - |
-| V8 JIT | `nativeHook` | 0.020 | 0.108 | 0.032 | 1,455 | - | - |
-| V8 JIT | `nativeObjects` | 0.133 | 0.179 | 0.150 | 1,455 | 9,647 | 40,898 |
-| V8 JIT | `nativePacked` | 0.248 | 0.274 | 0.243 | 1,455 | 9,647 | 54,876 |
-| `--jitless` | `js` | 0.341 | 0.355 | 0.343 | 0 | - | - |
-| `--jitless` | `nativeHook` | 0.431 | 0.455 | 0.434 | 1,455 | - | - |
-| `--jitless` | `nativeObjects` | 1.590 | 1.645 | 1.595 | 1,455 | 9,647 | 40,898 |
-| `--jitless` | `nativePacked` | 3.202 | 3.307 | 3.211 | 1,455 | 9,647 | 54,876 |
+| V8 JIT | `js` | 0.017 | 0.102 | 0.030 | 0 | - | - |
+| V8 JIT | `nativeHook` | 0.020 | 0.100 | 0.033 | 1,455 | - | - |
+| V8 JIT | `nativeObjects` | 0.133 | 0.182 | 0.150 | 1,455 | 9,647 | 40,898 |
+| V8 JIT | `nativePacked` | 0.251 | 0.273 | 0.245 | 1,455 | 9,647 | 54,876 |
+| `--jitless` | `js` | 0.343 | 0.358 | 0.344 | 0 | - | - |
+| `--jitless` | `nativeHook` | 0.425 | 0.454 | 0.430 | 1,455 | - | - |
+| `--jitless` | `nativeObjects` | 1.598 | 1.662 | 1.604 | 1,455 | 9,647 | 40,898 |
+| `--jitless` | `nativePacked` | 3.219 | 3.296 | 3.221 | 1,455 | 9,647 | 54,876 |
 
 Every mode reports 1,425 commands, 614 draws, 0 skipped draws and a per-method call sum of 1,455.
 The v2 sinks are non-zero and equal the bytes read: 12,269,400 for `nativeObjects` and 16,462,800
 for `nativePacked` over the 300 measured frames of the last repeat.
 
-The v1 figures did not move. The `js` median is 0.018; the frozen 0.017 and the frozen bundle's
-0.018 on this host differ by host noise, and a direct old/new comparison gave the same figure.
-`nativeHook` fires 1,455 calls. The v2 modes add no branch to the `js` and `nativeHook` method paths:
-they wrap the mock objects in a proxy only when a v2 mode is active.
+The v1 figures did not move. The `js` median is the frozen 0.017 and `nativeHook` fires 1,455
+calls; a direct old/new comparison on this host gave the same figure. The v2 modes add no branch to
+the `js` and `nativeHook` method paths: they wrap the mock objects in a proxy only when a v2 mode is
+active.
 
 The v2 figures include the bundle's JavaScript reader and the proxy. They prove the interface, the
 counters and the data volume. They do not measure a native host's conversion.
 
 ## 3. Descriptor corpus
 
-The corpus is a separate repeat set in the same bundle. Each pass makes 256 calls with fresh
-descriptors and arrays:
+The corpus is a separate repeat set in the same bundle. Each pass makes 257 calls. Descriptors and
+arrays are fresh every pass; resource objects and the write data buffers are reused.
 
 | Group | Calls |
 | --- | ---: |
@@ -94,22 +99,26 @@ descriptors and arrays:
 | `createBindGroup` | 64 |
 | `beginRenderPass` | 32 |
 | `createRenderPipeline` | 32 |
+| `createShaderModule` | 1 |
 | `writeBuffer` | 32 |
 | Numeric (viewport, scissor, draw, drawIndexed, dispatch, indirect) | 32 |
 
-Each pass reads 15,834 fields and transfers 94,218 logical bytes in object mode and 136,184 in
-packed mode. The packed figure is larger because one UTF-16 code unit takes one 32-bit word.
+Each pass reads 15,839 fields and transfers 96,226 logical bytes in object mode and 140,196 in
+packed mode. The packed figure is larger because one UTF-16 code unit takes one 32-bit word. The
+shader module carries a realistic scene-material WGSL string of about 1 KB.
 
 | Runtime | Mode | Cold | Warm median | Warm p95 | Warm samples |
 | --- | --- | ---: | ---: | ---: | ---: |
-| V8 JIT | `nativeObjects` | 2.499 | 0.329 | 0.506 | 20 |
-| V8 JIT | `nativePacked` | 1.620 | 0.536 | 0.784 | 20 |
-| `--jitless` | `nativeObjects` | 2.755 | 1.547 | 1.633 | 20 |
-| `--jitless` | `nativePacked` | 4.709 | 4.636 | 4.793 | 20 |
+| V8 JIT | `nativeObjects` | 2.301 | 0.298 | 0.493 | 20 |
+| V8 JIT | `nativePacked` | 1.751 | 0.541 | 0.729 | 20 |
+| `--jitless` | `nativeObjects` | 2.364 | 1.131 | 1.169 | 20 |
+| `--jitless` | `nativePacked` | 4.224 | 4.087 | 4.178 | 20 |
 
-Cold is the first pass, before any corpus descriptor shape has run. Warm is the median of the next
-20 passes. Each pass includes building the fresh descriptors, so the corpus measures allocation and
-polymorphic shape cost as well as the hook.
+Cold is the first timed pass of a mode in this process. The packed pass runs after the object pass,
+so its descriptor construction is warm and only its pack and read path is cold. Warm is the median
+of the next 20 passes. Each pass includes building fresh descriptors; resource objects and the
+write data buffers are reused. The corpus measures descriptor allocation and polymorphic shape cost
+as well as the hook.
 
 ## 4. Deviations and risks
 
@@ -136,20 +145,28 @@ polymorphic shape cost as well as the hook.
 - **A bind group's buffer `size` can be absent**, meaning the rest of the buffer. The walk encodes
   zero.
 - **`setBindGroup` offset count.** The packed layout encodes the dynamic offset count (the fifth
-  argument), the start, then that many words from the offsets array. Object mode also reads the
-  array length, which the packed layout does not store.
+  argument), the start, then that many words from the offsets array. Object mode reads the same
+  count argument; it does not read the offsets array length.
+- **Bind-group label slots.** Every entry writes the buffer label, view label and sampler label
+  slots. The two slots that do not match the entry's kind carry presence 0. The schema's three
+  names are the three slots, not conditional variants.
 - **`setVertexBuffer` and `setIndexBuffer` can omit `size`.** The walk encodes zero and the host
   reads it as the rest of the buffer.
 - **The v2 instrumentation is a proxy.** The descriptor modes wrap the mock device, encoder, passes
   and queue so the hook sees the real arguments. The proxy cost is inside the v2 figures and
   outside `js` and `nativeHook`.
-- **No cross-mode order alternation.** The Node orchestrator runs each mode in its own process.
-  A device launch runs the four modes in sequence. The result reports per-repeat medians but no
-  paired same-process delta. Schema section 8 asks for alternating order; this bundle does not
-  implement it.
+- **Mode order is fixed and the process is shared.** A device launch runs the four modes in a fixed
+  order (`js`, `nativeHook`, `nativeObjects`, `nativePacked`) in one process. The Node orchestrator
+  runs each mode in its own process but in a fixed order. Later modes benefit from warm interpreter
+  and inline caches. The per-repeat medians are not paired same-process deltas, and differences
+  between modes must not be read as interface costs.
 - **The corpus calls the hooks directly.** It builds the same descriptor shapes and runs the same
   field walk, but it does not drive the engine replay or the mock device. Its counters are its own
   and never enter a frame total.
+- **The Node packed reader is not independent.** It shares the packer's field walk, so a symmetric
+  encoding mistake would pass both. The Android host is an independent decoder; its matching sink
+  and field count are the cross-check. The Node packed times are JavaScript pack-and-read figures,
+  not a native read rate.
 - **The replay still omits the map and unmap calls.** As in v1, `mapAsync`, `getMappedRange`,
   `unmap` and `createView` are not hooked, so 1,455 is the hooked device, queue, encoder and pass
   surface, not every JavaScript-to-native call in a frame.
@@ -160,9 +177,13 @@ polymorphic shape cost as well as the hook.
 
 The Node results are in `bench/native-h2/replay/results-node-v2.json`. The frozen v1 results in
 `results-node.json` were not touched. The checks in `run-node-v2.ts` fail the run when a mode
-reports the wrong command count, draw count, skipped count, hook-call count, per-method call sum, or
-a zero v2 sink. The built-in packed reader also fails when a call's fields do not consume exactly
-the payload `view[1]` declares.
+reports the wrong command count, draw count, skipped count, hook-call count or per-method call sum.
+For object mode the sink must equal 40,898 bytes times the measured frame count and the field count
+must be 9,647; for packed mode the sink must equal 54,876 bytes times the frame count and the field
+count must be 9,647. The built-in packed reader also fails when a call's fields do not consume
+exactly the payload `view[1]` declares, and when word 0 does not equal the op argument.
+`verifyPackedContract()` checks that a clean header is accepted and a doctored word 0 is rejected;
+the orchestrator asserts both for both runtimes and records them under `checks.packedContract`.
 
 ## 6. Host alignment
 
@@ -200,6 +221,8 @@ does not compare the sink to a constant.
 ### Packed conventions
 
 Word 0 is the op. Word 1 is the payload word count, all words after word 1. Then the op's fields.
+The packer writes word 0 from the op argument on every call; the built-in reader rejects a view
+whose word 0 names a different op.
 
 - `u32` and boolean take one word; boolean is 0 or 1.
 - `i32` takes one word in two's complement.
@@ -299,12 +322,12 @@ The corpus has this shape:
 
 ```json
 {
-  "callsPerPass": 256,
+  "callsPerPass": 257,
   "passes": 20,
   "object": {
-    "cold": { "calls": 256, "fields": 15834, "bytes": 94218, "ms": 2.499 },
-    "warm": { "calls": 256, "fields": 15834, "bytes": 94218,
-              "medianMs": 0.329, "p95Ms": 0.506, "samples": 20 }
+    "cold": { "calls": 257, "fields": 15839, "bytes": 96226, "ms": 2.301 },
+    "warm": { "calls": 257, "fields": 15839, "bytes": 96226,
+              "medianMs": 0.298, "p95Ms": 0.493, "samples": 20 }
   },
   "packed": { "cold": { "...": 0 }, "warm": { "...": 0 } }
 }
