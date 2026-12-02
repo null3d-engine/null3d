@@ -49,6 +49,9 @@ enum BenchmarkError: LocalizedError {
 /// GPU method. The difference is the JavaScript-to-native binding cost.
 final class BenchmarkRunner {
     static let resultPrefix = "H2RESULT:"
+    static let v2ResultPrefix = "H2V2RESULT:"
+    static let corpusResultPrefix = "H2CORPUS:"
+    static let hostResultPrefix = "H2HOST:"
 
     func run(options: BenchmarkOptions = BenchmarkOptions(),
              completion: @escaping (Result<BenchmarkResult, BenchmarkError>) -> Void) {
@@ -78,7 +81,8 @@ final class BenchmarkRunner {
         context.exceptionHandler = { _, exception in
             pendingException = exception?.toString() ?? "unknown JavaScript exception"
         }
-        injectHostObjects(into: context)
+        let bindingState = NativeBindingState()
+        injectHostObjects(into: context, state: bindingState)
 
         context.evaluateScript(source, withSourceURL: url)
         if let pendingException {
@@ -112,6 +116,15 @@ final class BenchmarkRunner {
             return .failure(.emptyResult)
         }
         NSLog("%@ %@", Self.resultPrefix, summary)
+        if let v2 = Self.compactV2(from: json) {
+            NSLog("%@ %@", Self.v2ResultPrefix, v2)
+        }
+        if let corpus = Self.compactCorpus(from: json) {
+            NSLog("%@ %@", Self.corpusResultPrefix, corpus)
+        }
+        let host = Self.hostSummary(state: bindingState)
+        NSLog("%@ %@", Self.hostResultPrefix, host)
+        Self.writeResult(json)
         return .success(BenchmarkResult(fullJSON: json, summaryJSON: summary))
     }
 
@@ -179,6 +192,50 @@ final class BenchmarkRunner {
         let count = (try? JSONSerialization.data(withJSONObject: widest))?.count ?? .max
         NSLog("H2SUMMARYCHECK: %d bytes, cap %d", count, summaryCap)
         precondition(count <= summaryCap, "benchmark summary exceeds its cap")
+
+        let widestV2: [String: Any] = [
+            "nativeObjects": wideV2("nativeObjects"),
+            "nativePacked": wideV2("nativePacked")
+        ]
+        let v2Count = (try? JSONSerialization.data(withJSONObject: widestV2))?.count ?? .max
+        NSLog("H2V2SUMMARYCHECK: %d bytes, cap %d", v2Count, v2Cap)
+        precondition(v2Count <= v2Cap, "v2 benchmark summary exceeds its cap")
+
+        let widestCorpus: [String: Any] = [
+            "callsPerPass": 999_999,
+            "passes": 999_999,
+            "object": ["cold": widePass(), "warm": widePass()],
+            "packed": ["cold": widePass(), "warm": widePass()]
+        ]
+        let corpusCount = (try? JSONSerialization.data(withJSONObject: widestCorpus))?.count ?? .max
+        NSLog("H2CORPUSCHECK: %d bytes, cap %d", corpusCount, corpusCap)
+        precondition(corpusCount <= corpusCap, "corpus summary exceeds its cap")
+    }
+
+    private static func wideV2(_ mode: String) -> [String: Any] {
+        let widestDouble = 1.2345678901234567
+        var value: [String: Any] = ["mode": mode, "nativeHost": "external"]
+        for key in v2Keys {
+            switch key {
+            case "runtime":
+                value[key] = String(repeating: "x", count: 64)
+            case "medianMs", "p95Ms":
+                value[key] = widestDouble
+            case "nativeCallSink", "nativeBytesPerFrame":
+                value[key] = Int64.max
+            default:
+                value[key] = 999_999_999
+            }
+        }
+        return value
+    }
+
+    private static func widePass() -> [String: Any] {
+        let widestDouble = 1.2345678901234567
+        var value: [String: Any] = [:]
+        for key in ["calls", "fields", "bytes"] { value[key] = Int64.max }
+        for key in ["ms", "medianMs", "p95Ms"] { value[key] = widestDouble }
+        return value
     }
 
     // MARK: - Script configuration
@@ -214,7 +271,7 @@ final class BenchmarkRunner {
         }
     }
 
-    private func injectHostObjects(into context: JSContext) {
+    private func injectHostObjects(into context: JSContext, state: NativeBindingState) {
         let log: @convention(block) (String) -> Void = { message in
             NSLog("H2JSLOG: %@", message)
         }
@@ -235,9 +292,109 @@ final class BenchmarkRunner {
         }
         context.setObject(nativeCall, forKeyedSubscript: "__h2NativeCall" as NSString)
 
+        NativeBindingHooks.install(in: context, state: state)
+
         context.evaluateScript(Self.hostPrelude)
         if let exception = context.exception {
             NSLog("H2HOSTEXCEPTION: %@", exception.toString() ?? "unknown")
+        }
+    }
+
+    // MARK: - V2 result reporting
+
+    /// The compact v1 line keeps its fixed field list. The v2 modes carry the descriptor-binding
+    /// figures in their own compact lines below it.
+    private static let v2Keys = [
+        "runtime", "medianMs", "p95Ms", "frames",
+        "commandCount", "drawCallsPerFrame", "skippedDrawsPerFrame",
+        "nativeCallsPerFrame", "nativeCallSink", "nativeBytesPerFrame", "nativeFieldCount"
+    ]
+
+    private static let v2Cap = 900
+    private static let corpusCap = 900
+    private static let hostCap = 400
+
+    private static func compactV2(from json: String) -> String? {
+        guard let object = parsedObject(from: json),
+              let objects = object["nativeObjects"] as? [String: Any],
+              let packed = object["nativePacked"] as? [String: Any] else {
+            return nil
+        }
+        func summary(_ mode: String, _ result: [String: Any]) -> [String: Any] {
+            var compact: [String: Any] = ["mode": mode]
+            for key in v2Keys { compact[key] = result[key] ?? 0 }
+            compact["nativeHost"] = result["nativeHost"] ?? "external"
+            return compact
+        }
+        let combined: [String: Any] = [
+            "nativeObjects": summary("nativeObjects", objects),
+            "nativePacked": summary("nativePacked", packed)
+        ]
+        let data = (try? JSONSerialization.data(withJSONObject: combined)) ?? Data()
+        guard data.count <= v2Cap else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func compactCorpus(from json: String) -> String? {
+        guard let object = parsedObject(from: json),
+              let corpus = object["corpus"] as? [String: Any] else {
+            return nil
+        }
+        func pass(_ raw: Any?) -> [String: Any] {
+            let value = raw as? [String: Any] ?? [:]
+            var compact: [String: Any] = [:]
+            for key in ["calls", "fields", "bytes", "ms", "medianMs", "p95Ms"] {
+                compact[key] = value[key] ?? 0
+            }
+            return compact
+        }
+        func mode(_ raw: Any?) -> [String: Any] {
+            let value = raw as? [String: Any] ?? [:]
+            return ["cold": pass(value["cold"]), "warm": pass(value["warm"])]
+        }
+        let compact: [String: Any] = [
+            "callsPerPass": corpus["callsPerPass"] ?? 0,
+            "passes": corpus["passes"] ?? 0,
+            "object": mode(corpus["object"]),
+            "packed": mode(corpus["packed"])
+        ]
+        let data = (try? JSONSerialization.data(withJSONObject: compact)) ?? Data()
+        guard data.count <= corpusCap else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private static func hostSummary(state: NativeBindingState) -> String {
+        let summary: [String: Any] = [
+            "objectCalls": state.object.calls,
+            "objectFields": state.object.fields,
+            "objectBytes": state.object.bytes,
+            "packedCalls": state.packed.calls,
+            "packedWords": state.packed.words,
+            "packedBytes": state.packed.bytes,
+            "objectChecksum": Int(clamping: state.object.checksum),
+            "packedChecksum": Int(clamping: state.packed.checksum)
+        ]
+        let data = (try? JSONSerialization.data(withJSONObject: summary)) ?? Data()
+        let text = String(data: data, encoding: .utf8) ?? "{}"
+        return text.count <= hostCap ? text : "{}"
+    }
+
+    private static func parsedObject(from json: String) -> [String: Any]? {
+        guard let data = json.data(using: .utf8) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    }
+
+    /// Writes the full result beside the app's documents so a local run can copy it out.
+    private static func writeResult(_ json: String) {
+        guard let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return
+        }
+        let url = directory.appendingPathComponent("h2-result-v2.json")
+        do {
+            try json.write(to: url, atomically: true, encoding: .utf8)
+            NSLog("H2FILE: %@", url.path)
+        } catch {
+            NSLog("H2FILEERROR: %@", error.localizedDescription)
         }
     }
 
