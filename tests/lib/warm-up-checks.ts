@@ -95,8 +95,9 @@ const screenReadsDepth = (tier: string, preset: string): boolean =>
 /**
  * What is wrong with a warm-up page's result on a GPU path; empty when nothing is. The first frame
  * builds the pipelines that its path's table names: the direct path has one of its own, which leaves
- * out the culling pipeline and GPU occlusion culling. Play builds none, and the object that the
- * sketch adds builds its own pipelines during its warm-up.
+ * out the culling pipeline and GPU occlusion culling. Play builds none once a fresh check's rounds
+ * have drawn; a reused check's play builds are expected, since its rounds did not draw. The object
+ * that the sketch adds builds its own pipelines during its warm-up.
  *
  * Each count follows the preset in force when its work drew. The first frame draws before the
  * engine's own preset check can step down, so its count follows the first frame's preset. The added

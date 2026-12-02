@@ -721,14 +721,14 @@ export function checksPlan({ shaders = 'all' }: PlanSettings = {}): PlanItem<Che
 				`warm-up-${tier}`,
 				'warm-up',
 				{ kind: 'warm-up', tier },
-				{ switches: [`gpu=${tier}`] },
+				{ switches: [`gpu=${tier}`, 'check=fresh'] },
 			),
 		),
 		pageItem(
 			'warm-up-webgl2-compile-wait',
 			'warm-up',
 			{ kind: 'warm-up', tier: 'webgl2' },
-			{ switches: ['gpu=webgl2', 'compile=wait'] },
+			{ switches: ['gpu=webgl2', 'compile=wait', 'check=fresh'] },
 		),
 		...TIERS.map((tier) =>
 			pageItem(`stats-${tier}`, 'stats', { kind: 'stats', tier }, { switches: [`gpu=${tier}`] }),

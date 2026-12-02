@@ -1,7 +1,9 @@
 // Starts the engine with the ten pipelines of the pipelines sketch, whose setup warms the scene up,
 // in the mode and on the GPU path that the switches ask for. It measures play, then asks the sketch
 // to add an object that needs a new pipeline, which the sketch warms up before it shows the object.
-// It reports what each measurement built, and whether the capture shows the new object.
+// It reports what each measurement built, and whether the capture shows the new object. Load it
+// with `?check=fresh`, so the preset check measures this start instead of taking a stored result:
+// the plans and the image test do.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 
@@ -13,13 +15,9 @@ const MAGENTA = [255, 0, 255];
 run('warm-up', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
-	// A stored preset check starts at its stored preset without drawing the check's rounds, which
-	// this page measures. A fresh sketch identity keeps the store from matching, so the check runs.
-	const sketch = new URL('./sketches/pipelines-sketch.ts', import.meta.url);
-	sketch.searchParams.set('fresh', crypto.randomUUID());
 	const engine = await createEngine({
 		canvas,
-		sketch,
+		sketch: new URL('./sketches/pipelines-sketch.ts', import.meta.url),
 		maxPixelRatio: 1,
 	});
 	const failures: string[] = [];
