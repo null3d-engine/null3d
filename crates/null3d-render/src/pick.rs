@@ -197,6 +197,7 @@ pub fn targets(depth_format: u32, samples: u32, permutation: u32) -> PassTargets
         depth_format,
         samples,
         permutation,
+        mask_format: format::NONE,
     }
 }
 

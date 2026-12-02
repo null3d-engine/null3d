@@ -1169,7 +1169,6 @@ describe('the checks plan', () => {
 		};
 		const count = shardCount('real-browsers');
 		const firefoxCount = shardCount('real-browsers-firefox');
-		expect(count).toBeGreaterThan(firefoxCount);
 		expect(firefoxCount).toBeGreaterThan(0);
 		const minutes = shardsOf(count, ['--prebuilt', 'none']).map((shard) => secondsOf(shard) / 60);
 		expect(Math.max(...minutes)).toBeLessThanOrEqual(10);

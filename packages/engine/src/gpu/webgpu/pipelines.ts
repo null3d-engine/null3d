@@ -402,8 +402,12 @@ const OBJECT_RANGES_BINDING = 17;
  */
 const PROBE_LIST_BINDING = 18;
 
-/** The fragment shader of a prepass that draws with a template's own vertex shader. */
-const EMPTY_FRAGMENT = '@fragment\nfn fs() -> @location(0) vec4f {\n    return vec4f(0.0);\n}\n';
+/**
+ * The fragment shader of a prepass that draws with a template's own vertex shader, or into the
+ * bounce light's surface term. It keeps every fragment and writes the diffuse share of a surface
+ * whose material names none: one, so the gather treats it as a diffuse surface.
+ */
+const EMPTY_FRAGMENT = '@fragment\nfn fs() -> @location(0) vec4f {\n    return vec4f(1.0);\n}\n';
 
 /** The map slots of a standard material, one texture array and sampler each. */
 const MAP_SLOTS = Array.from({ length: SIZE_MAP_SLOTS }, (_, slot) => slot);
@@ -1211,10 +1215,10 @@ export class Pipelines {
 			aoSettings,
 			...[1, 2, 3, 4, 5, 6, 7].map((binding) => unfiltered(binding)),
 		]);
-		// Screen-space bounce light's steps read ambient occlusion's depth copy and horizon step's
-		// target with textureLoad, and the color copy or the traced light as an array of layers:
-		// the copy has one layer per surface that lets light through, and both steps take the
-		// same layout.
+		// Screen-space bounce light's steps read ambient occlusion's depth copy, horizon step's
+		// target and the depth prepass's surface term with textureLoad, and the color copy or the
+		// traced light as an array of layers: the copy has one layer per surface that lets light
+		// through, and both steps take the same layout.
 		this.defineLayout(LAYOUT_BOUNCE, 'bounce', [
 			aoSettings,
 			unfiltered(1),
@@ -1224,6 +1228,7 @@ export class Pipelines {
 				visibility: fragment,
 				texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' },
 			},
+			unfiltered(4),
 		]);
 		// The background's values, which the sky's vertex stage reads too, a cube map and its
 		// filtering sampler.
@@ -2146,7 +2151,14 @@ export class Pipelines {
 				`render template ${template}: ${missingVariant(build)}`,
 			);
 		const module = this.module(t.label, shader);
-		const entryPoints = shader.pipelines[t.pipeline];
+		// The depth prepass draws into the bounce light's surface term, an `r8unorm` target: the
+		// template's own mask build writes the surface's diffuse share there. A masked custom pair
+		// keeps its coverage build, whose fragment cuts the shape's holes and writes the material
+		// row's diffuse share, so a hole never writes depth or a mask. A template without a mask
+		// build keeps every fragment and writes one, so the gather treats it as a diffuse surface.
+		const surfaceMask = colorFormat === 'r8unorm';
+		const maskPipeline = surfaceMask && !cutoutPrepass && shader.pipelines.mask !== undefined;
+		const entryPoints = shader.pipelines[maskPipeline ? 'mask' : t.pipeline];
 		const skins = (permutation & PERMUTATION_SKIN) !== 0;
 		const byIndex = (permutation & PERMUTATION_INSTANCE_INDEX) !== 0;
 		const multisampled =
@@ -2208,8 +2220,14 @@ export class Pipelines {
 			},
 			fragment: colorFormat
 				? {
-						module: ownPrepass && !cutoutPrepass ? this.emptyFragmentModule() : module,
-						entryPoint: ownPrepass && !cutoutPrepass ? 'fs' : entryPoints?.fragment,
+						module:
+							!maskPipeline && (ownPrepass ? !cutoutPrepass : surfaceMask)
+								? this.emptyFragmentModule()
+								: module,
+						entryPoint:
+							!maskPipeline && (ownPrepass ? !cutoutPrepass : surfaceMask)
+								? 'fs'
+								: entryPoints?.fragment,
 						targets: colorTargets(colorFormat, template, permutation, stateFlags),
 					}
 				: t.depthFragment && !ownPrepass

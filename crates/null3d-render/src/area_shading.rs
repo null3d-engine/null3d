@@ -114,6 +114,7 @@ mod tests {
         depth_format: format::DEPTH32_FLOAT,
         samples: 1,
         permutation: 0,
+        mask_format: format::NONE,
     };
 
     fn key(template: u32) -> DrawKey {

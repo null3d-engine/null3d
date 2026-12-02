@@ -8,8 +8,11 @@
 //!    copy and horizon step give it, and samples a disk of screen texels around it. A sample whose
 //!    surface lies in the texel's hemisphere, within the reach, takes the color that the frame
 //!    before showed there, from the copy that transmission and reflections read too, weighted by
-//!    the cosine of its direction and by how bright it is. The texel writes the mean light times pi, and the share of the
-//!    disk that found a surface. The light is in `crates/null3d-shaders/wgsl/bounce.wgsl`.
+//!    the cosine of its direction, by how bright it is, and by the sampled surface's diffuse share.
+//!    The share comes from the depth prepass's one-byte surface term, which the prepass writes
+//!    beside its depth, so a metal or glossy surface's specular color is not bounced as diffuse
+//!    light. The texel writes the mean light times pi, and the share of the disk that found a
+//!    surface. The light is in `crates/null3d-shaders/wgsl/bounce.wgsl`.
 //! 2. The denoise blurs that light over a disk of taps that keeps to each texel's own surface, by
 //!    each tap's distance from its plane and its normal, as ambient occlusion's denoise does.
 //!
@@ -130,9 +133,10 @@ pub(crate) struct BounceIds {
     pub(crate) first_group: u32,
 }
 
-/// The textures that each step reads at bindings 1 to 3: the depth copy, the horizon step's
-/// target, and the color copy for the trace or the traced light for the denoise.
-pub(crate) type StepSources = [[u32; 3]; STEPS];
+/// The textures that each step reads at bindings 1 to 4: the depth copy, the horizon step's
+/// target, the color copy for the trace or the traced light for the denoise, and the depth
+/// prepass's surface term.
+pub(crate) type StepSources = [[u32; 4]; STEPS];
 
 /// The pipeline of a step: one triangle into its target.
 const fn pipeline(step: usize) -> PipelineKey {
@@ -194,7 +198,6 @@ pub(crate) struct BouncePass {
     /// The textures that each step's bind group reads, or zeros before the groups exist.
     bound: StepSources,
 }
-
 impl BouncePass {
     /// The steps, with GPU objects from `ids`.
     pub(crate) fn new(ids: BounceIds) -> Self {
@@ -203,7 +206,7 @@ impl BouncePass {
             pipelines: [None; STEPS],
             created: false,
             uploaded: None,
-            bound: [[0; 3]; STEPS],
+            bound: [[0; 4]; STEPS],
         }
     }
 
@@ -267,8 +270,8 @@ impl BouncePass {
         }
         for (step, &textures) in sources.iter().enumerate() {
             let offset = step as u32 * BLOCK_STRIDE;
-            let mut words = [0; 23];
-            words[..3].copy_from_slice(&[ids.first_group + step as u32, bind_layout::BOUNCE, 4]);
+            let mut words = [0; 28];
+            words[..3].copy_from_slice(&[ids.first_group + step as u32, bind_layout::BOUNCE, 5]);
             words[3..8].copy_from_slice(&[
                 0,
                 resource_kind::BUFFER,
@@ -320,7 +323,7 @@ impl BouncePass {
     pub(crate) fn reset_gpu(&mut self) {
         self.created = false;
         self.uploaded = None;
-        self.bound = [[0; 3]; STEPS];
+        self.bound = [[0; 4]; STEPS];
     }
 }
 
@@ -449,6 +452,63 @@ mod tests {
     }
 
     #[test]
+    fn the_gather_binds_the_copy_at_binding_three_and_the_mask_at_four() {
+        let ids = BounceIds {
+            buffer: 1,
+            first_group: 2,
+        };
+        let mut pass = BouncePass::new(ids);
+        let mut pipelines = PipelineCache::default();
+        pass.request_pipelines(&mut pipelines);
+        let mut list = DrawList::with_capacity(4096);
+        let mut arena = UploadArena::default();
+        // Distinct values, so a swap of two slots shows: depth 11, normals 12, copy 13, mask 14,
+        // and the traced light 15.
+        let sources = [[11, 12, 13, 14], [11, 12, 15, 14]];
+        let frame = BounceFrame {
+            mirrors: Default::default(),
+            bounce: Bounce::default(),
+            projection: (Mat4::default(), Mat4::default()),
+        };
+        arena.begin_frame().unwrap();
+        pass.prepare(
+            &mut list,
+            &mut arena,
+            &frame,
+            (320, 180),
+            RenderScale::FULL,
+            (160, 90),
+            &sources,
+            false,
+        )
+        .unwrap();
+        let groups: Vec<&[u32]> = null3d_gpu::drawlist::decode(list.words())
+            .filter_map(|command| command.ok())
+            .filter(|command| command.op == Op::CreateBindGroup)
+            .map(|command| command.operands)
+            .collect();
+        assert_eq!(groups.len(), STEPS);
+        // A group's operands are its id, layout and count, the uniform entry's five words, then five
+        // words for each texture: binding, resource kind, resource id, and two zeros. The layout puts
+        // the color copy at binding 3 and the surface term at binding 4.
+        let bound = |step: usize, texture: usize| groups[step][8 + 5 * texture + 2];
+        assert_eq!(bound(0, 0), 11, "binding 1 reads the depth copy");
+        assert_eq!(bound(0, 1), 12, "binding 2 reads the normals");
+        assert_eq!(bound(0, 2), 13, "binding 3 reads the color copy");
+        assert_eq!(bound(0, 3), 14, "binding 4 reads the surface term");
+        assert_eq!(
+            bound(1, 2),
+            15,
+            "the denoise reads the traced light at binding 3"
+        );
+        assert_eq!(
+            bound(1, 3),
+            14,
+            "the denoise keeps the surface term at binding 4"
+        );
+    }
+
+    #[test]
     fn a_new_scale_uploads_new_settings_and_makes_no_object() {
         let ids = BounceIds {
             buffer: 1,
@@ -459,7 +519,7 @@ mod tests {
         pass.request_pipelines(&mut pipelines);
         let mut list = DrawList::with_capacity(4096);
         let mut arena = UploadArena::default();
-        let sources = [[7, 7, 7], [8, 9, 7]];
+        let sources = [[7, 7, 7, 7], [8, 9, 7, 8]];
         let frame = BounceFrame {
             mirrors: Default::default(),
             bounce: Bounce::default(),

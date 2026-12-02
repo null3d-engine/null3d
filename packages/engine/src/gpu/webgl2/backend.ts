@@ -392,6 +392,7 @@ function glFormats(gl: WebGL2RenderingContext, canvasAlpha: boolean): (GlFormat 
 	add(G.FORMAT_R32_FLOAT, gl.R32F, gl.RED, gl.FLOAT, color);
 	add(G.FORMAT_RGBA32_UINT, gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, color);
 	add(G.FORMAT_R16_FLOAT, gl.R16F, gl.RED, gl.HALF_FLOAT, color);
+	add(G.FORMAT_R8_UNORM, gl.R8, gl.RED, gl.UNSIGNED_BYTE, color);
 	const depth = gl.DEPTH_ATTACHMENT;
 	add(G.FORMAT_DEPTH24_PLUS, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, depth);
 	add(G.FORMAT_DEPTH32_FLOAT, gl.DEPTH_COMPONENT32F, gl.DEPTH_COMPONENT, gl.FLOAT, depth);
@@ -413,6 +414,7 @@ const FORMAT_NAMES: Readonly<Record<number, string>> = {
 	[G.FORMAT_R32_FLOAT]: 'R32F',
 	[G.FORMAT_RGBA32_UINT]: 'RGBA32UI',
 	[G.FORMAT_R16_FLOAT]: 'R16F',
+	[G.FORMAT_R8_UNORM]: 'R8',
 	[G.FORMAT_DEPTH24_PLUS]: 'depth24',
 	[G.FORMAT_DEPTH32_FLOAT]: 'depth32f',
 	[G.FORMAT_DEPTH16_UNORM]: 'depth16',
@@ -918,11 +920,11 @@ export class WebGL2Backend {
 			const defined = customTemplate(shader);
 			this.templates[template] = defined;
 			for (const key of this.programs.keys()) {
-				const [owner, permutation] = key.split(' ').map(Number);
-				if (owner !== template) continue;
+				const [owner, permutation, role] = key.split(' ');
+				if (Number(owner) !== template) continue;
 				const earlier = this.swapping.get(key);
 				if (earlier) this.deleteProgram(earlier.program);
-				const program = createProgram(gl, defined, permutation as number);
+				const program = createProgram(gl, defined, Number(permutation), role === 'mask');
 				program.background = true;
 				this.swapping.set(key, { program, relinked: false });
 				this.counts.pipelines++;
@@ -1079,6 +1081,9 @@ export class WebGL2Backend {
 	private createPipeline(words: Uint32Array, a: number, background: boolean): void {
 		const template = words[a + 1] as number;
 		const permutation = words[a + 2] as number;
+		// The bounce light's surface term is the one `r8unorm` color target that a mesh template
+		// draws: its program writes the material's diffuse share rather than shading the surface.
+		const mask = (words[a + 3] as number) === G.FORMAT_R8_UNORM;
 		try {
 			if (!this.templateReady(template, permutation)) {
 				// The command's header, before its operands, gives its length in words.
@@ -1089,7 +1094,7 @@ export class WebGL2Backend {
 				this.counts.pipelines++;
 				return;
 			}
-			this.installPipeline(words, a, this.programOf(template, permutation, background));
+			this.installPipeline(words, a, this.programOf(template, permutation, background, mask));
 		} catch (error) {
 			if (!(error instanceof ShaderLoadError)) throw error;
 			this.installPipeline(words, a, this.unavailableProgram(template, permutation, error));
@@ -1549,15 +1554,21 @@ export class WebGL2Backend {
 
 	/**
 	 * The program of a template and permutation, which starts compiling the first time, in the
-	 * background when `background` is set and the context can.
+	 * background when `background` is set and the context can. With `mask`, the program draws the
+	 * depth prepass's surface term into the bounce light's `r8unorm` target.
 	 */
-	private programOf(template: number, permutation: number, background: boolean): Program {
-		const key = `${template} ${permutation}`;
+	private programOf(
+		template: number,
+		permutation: number,
+		background: boolean,
+		mask = false,
+	): Program {
+		const key = `${template} ${permutation}${mask ? ' mask' : ''}`;
 		let program = this.programs.get(key);
 		if (!program) {
 			const glsl = this.need(this.templates, template, 'render pipeline template');
 			try {
-				program = createProgram(this.gl, glsl, permutation);
+				program = createProgram(this.gl, glsl, permutation, mask);
 			} catch (error) {
 				// A pipeline whose word the loaded set lacks skips its draws, as one the driver
 				// refused twice does. A joined shader's effects fall back to a pass each.

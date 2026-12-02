@@ -17,6 +17,24 @@
 		"date": "2026-10-31",
 		"reason": "a Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
 	},
+	"chromium-swiftshader/compat/bounce-gloss-bounce.png": {
+		"test": "bounce-gloss-bounce",
+		"tier": "compat",
+		"date": "2026-12-02",
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
+	},
+	"chromium-swiftshader/compat/bounce-gloss-grid.png": {
+		"test": "bounce-gloss-grid",
+		"tier": "compat",
+		"date": "2026-12-02",
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
+	},
+	"chromium-swiftshader/compat/bounce-gloss-off.png": {
+		"test": "bounce-gloss-off",
+		"tier": "compat",
+		"date": "2026-12-02",
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
+	},
 	"chromium-swiftshader/compat/bounce-off.png": {
 		"test": "bounce-off",
 		"tier": "compat",
@@ -269,6 +287,24 @@
 		"date": "2026-10-31",
 		"reason": "a Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
 	},
+	"chromium-swiftshader/webgl2/bounce-gloss-bounce.png": {
+		"test": "bounce-gloss-bounce",
+		"tier": "webgl2",
+		"date": "2026-12-02",
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
+	},
+	"chromium-swiftshader/webgl2/bounce-gloss-grid.png": {
+		"test": "bounce-gloss-grid",
+		"tier": "webgl2",
+		"date": "2026-12-02",
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
+	},
+	"chromium-swiftshader/webgl2/bounce-gloss-off.png": {
+		"test": "bounce-gloss-off",
+		"tier": "webgl2",
+		"date": "2026-12-02",
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
+	},
 	"chromium-swiftshader/webgl2/bounce-off.png": {
 		"test": "bounce-off",
 		"tier": "webgl2",
@@ -340,12 +376,6 @@
 		"tier": "webgl2",
 		"date": "2026-10-25",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
-	},
-	"chromium-swiftshader/webgl2/gltf-iridescence-dielectric.png": {
-		"test": "gltf-iridescence-dielectric",
-		"tier": "webgl2",
-		"date": "2026-10-25",
-		"reason": "drawn on this machine, and CI's Chromium SwiftShader browser shard 7 passed all its tests against these files in run 40226184684, so the two drawings are equal"
 	},
 	"chromium-swiftshader/webgl2/gltf-iridescence-metallic.png": {
 		"test": "gltf-iridescence-metallic",
@@ -539,6 +569,24 @@
 		"date": "2026-10-31",
 		"reason": "a Mac drew this set before the branch's CI run; the CI session redraws it from CI's own SwiftShader"
 	},
+	"chromium-swiftshader/webgpu/bounce-gloss-bounce.png": {
+		"test": "bounce-gloss-bounce",
+		"tier": "webgpu",
+		"date": "2026-12-02",
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
+	},
+	"chromium-swiftshader/webgpu/bounce-gloss-grid.png": {
+		"test": "bounce-gloss-grid",
+		"tier": "webgpu",
+		"date": "2026-12-02",
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
+	},
+	"chromium-swiftshader/webgpu/bounce-gloss-off.png": {
+		"test": "bounce-gloss-off",
+		"tier": "webgpu",
+		"date": "2026-12-02",
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
+	},
 	"chromium-swiftshader/webgpu/bounce-off.png": {
 		"test": "bounce-off",
 		"tier": "webgpu",
@@ -622,12 +670,6 @@
 		"tier": "webgpu",
 		"date": "2026-10-25",
 		"reason": "drawn on a Mac's SwiftShader with CI=1 from the branch that moved the picture; the branch was not pushed yet, so no CI run could draw it"
-	},
-	"chromium-swiftshader/webgpu/gltf-iridescence-dielectric.png": {
-		"test": "gltf-iridescence-dielectric",
-		"tier": "webgpu",
-		"date": "2026-10-25",
-		"reason": "drawn on this machine, and CI's Chromium SwiftShader browser shard 7 passed all its tests against these files in run 40226184684, so the two drawings are equal"
 	},
 	"chromium-swiftshader/webgpu/gltf-iridescence-metallic.png": {
 		"test": "gltf-iridescence-metallic",

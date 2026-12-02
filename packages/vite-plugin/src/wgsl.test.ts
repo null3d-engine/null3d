@@ -410,7 +410,11 @@ fn effect(input: EffectInput) -> vec4f {
 		);
 		const webgpu = built.variants.webgpu;
 		expect(webgpu?.wgsl?.source).toMatch(/fn surface\(\w+: SurfaceInput\) -> Surface/);
-		expect(webgpu?.wgsl?.pipelines).toEqual({ main: { vertex: 'vs', fragment: 'fs' } });
+		expect(webgpu?.wgsl?.pipelines).toEqual({
+			main: { vertex: 'vs', fragment: 'fs' },
+			// The depth prepass writes the bounce light's surface term with its own fragment.
+			mask: { vertex: 'vs', fragment: 'fs_mask' },
+		});
 		expect(built.variants.webgl2?.glsl?.main?.fragment.source).toContain('#version 300 es');
 	});
 

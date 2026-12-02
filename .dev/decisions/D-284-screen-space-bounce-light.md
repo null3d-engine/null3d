@@ -39,6 +39,16 @@ An add-on pass could only tint the final color. Only the core can feed what surf
   its share, as the light probe grid does ([D-146](D-146-light-probe-grid.md)). The environment
   keeps the light of the directions whose rays left the screen. The two do not count the same
   light twice.
+- The gather takes only the light that a surface sends every way. A surface's screen color also
+  holds its specular light, such as the sky that a metal reflects, which the gather must not bounce
+  as diffuse. The depth prepass therefore writes each lit surface's diffuse share into a one-byte
+  `R8` target at the render size, in the same draw that writes its depth, so the share matches the
+  depth copy the gather reads. The share is `(1 - metalness) * roughness` from the material's row;
+  the gather weights it by the sample's Fresnel. A metal sends none of its screen color as diffuse,
+  and a smooth surface concentrates its light into a specular reflection, so a glossy floor's
+  reflection reaches the scene only as specular light. A pair that no prepass draw covers, a sprite
+  or another template whose build names no material, count as diffuse. A custom material's build
+  carries the mask, so it stores its own row's share.
 - It is off on the 8-bit path. The copy there holds the display's color, which is no radiance to
   bounce.
 - It makes no GPU object while it is off, and its shaders load on first use with ambient
@@ -118,6 +128,16 @@ The figures are in "Figures", from the cost page and the image test.
    illumination ([D-179](D-179-technique-rulings.md) ruling 12). Its bake already holds one bounce,
    and the grid replaces the environment's diffuse light. This rule keeps the two from counting the
    same light twice.
+8. **The gather reads a surface term from the depth prepass.** The prepass writes each opaque
+   surface's diffuse share, `(1 - metalness) * roughness` from the material's row, into an `R8`
+   target at the render size, in the same draw that writes its depth. The gather multiplies each
+   sample by that share and by the sample's Fresnel, so a metal or glossy surface's specular color
+   is not bounced as diffuse light. The mask is not the opaque pass's color, which is a frame behind
+   the depth that the gather tests the sample against. The mask is the current frame's while the
+   gather's color is the frame before's, so a moving metal surface weights last frame's color by this
+   frame's share. A metal-rough map's own values are not read in the prepass, only the material's
+   factors. A masked custom material keeps its coverage build, which discards a hole rather than
+   writing depth and a mask through it.
 
 ## Figures
 
@@ -175,3 +195,27 @@ bake. The bounce-to-bake gap moved from 10.06 levels to 3.06 at the left floor b
 0.01 at the right, on both WebGPU and WebGL2, inside the four-level limit. The figures above stand
 as the run that led to the owner's amendment; this addendum records the later state and does not
 change the ruling.
+
+## Addendum: the surface term's cost and its picture
+
+The surface term's cost came from the effect cost page's bounce scene at 1920 x 1080, timed with the
+light off and on in turns, three rounds of two seconds a side, on the merge-base build without the
+mask against the build with it. Another project's browser suite ran on the machine through the
+morning, so the timings waited for its gaps: the pass split ran after two quiet minutes with the
+load at 3, each round once in each build in one session, and the cost page's runs followed under
+load 6. On WebGPU at High the mask's addition is inside the pair's spread:
+the base's light-on median is 3.48 and 3.55 ms and the new build's is 3.38 and 3.61 ms, with the
+light-off medians 0.03 to 0.05 ms apart. On WebGL2 at Medium the base's light-on median is steady at
+5.14 to 5.22 ms across three runs, and the new build's is 9.95, 9.93 and 5.57 ms, its own rounds
+crossing a slower state. Its typical addition is about 1.4 ms, and it is the same at half the render
+scale: the base's light adds 0.89 ms there and the new build's adds 2.31 ms. A cost that does not
+follow the render scale points at the mask target's resolve rather than the half-size gather, since
+the target is allocated at the canvas size and the WebGL2 resolve covers all of it. The WebGPU
+per-pass split of S4 at High measured the prepass pass at 0.16 to 0.17 ms, and the whole frame
+3.325 to 3.760 ms, inside that check's noise. The GPU check judges both scenes `same`.
+
+The picture the term fixes is measured by the gloss room of `bounce-gloss.spec.ts`: white walls, a
+metal floor and a red glowing panel on the back wall that the floor mirrors, with the bake reading
+no albedo from the panel or the floor. The bake's box stays neutral at 0.06 and 0.02 levels of
+red-minus-green on WebGPU and WebGL2, where the build before the term read 11.57 and 10.12 on the
+box; with the term it reads 0.11 and 0.06. The four-level match and the moved share hold.

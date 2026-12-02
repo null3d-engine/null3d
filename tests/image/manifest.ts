@@ -2445,6 +2445,24 @@ const FEATURE_TESTS: readonly ImageTest[] = [
 			...(variant === 'bounce' && { samePicture: 'bounce-off' }),
 		}),
 	),
+	// The same room with a polished metal floor and a white diffuse box on it. The metal floor's
+	// screen color is almost all specular, so a diffuse gather that read it would bounce the red
+	// and green walls onto the box; the bake, whose metal albedo is black, never does. The
+	// `bounce-gloss` spec measures the box against the bake.
+	...(['off', 'bounce', 'grid'] as const).map(
+		(variant): ImageTest => ({
+			name: `bounce-gloss-${variant}`,
+			sketch:
+				variant === 'off'
+					? 'tests/pages/sketches/bounce-sketch.ts?gloss'
+					: `tests/pages/sketches/bounce-sketch.ts?gloss&${variant}`,
+			hold: 0,
+			size: [480, 270],
+			timeoutSeconds: 60,
+			// Compatibility mode draws no bounce light, so there its picture is the plain room's.
+			...(variant === 'bounce' && { samePicture: 'bounce-gloss-off' }),
+		}),
+	),
 	// The room's light with a hemisphere light added, which the parity test compares with three.js:
 	// the hemisphere light adds to the environment's light, and the environment's intensity does
 	// not scale it.

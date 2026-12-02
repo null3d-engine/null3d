@@ -142,6 +142,7 @@ enable draw_index;
 #import null3d::builtins::{camera, fill_builtins, frame, object}
 #import null3d::color::srgb_to_linear
 #import null3d::globals::{FILL_LIGHT_SLOTS, Material}
+#import null3d::surface_term::{diffuse_share}
 #ifdef SCENE_DEPTH
 #import null3d::depth::{linear_depth, orthographic_depth_to_view_z}
 #endif
@@ -3114,11 +3115,16 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
 #endif
     // A fragment has one return: the Metal backend declares the fragment's result once for each
     // return it finds, and refuses a program whose paths each declare it.
+    //
+    // The prepass keeps a color for a masked custom material, whose row names its metalness and
+    // roughness, and writes the surface term's diffuse share there. The default row is a matte
+    // dielectric, so it writes one; the hole that the mask cuts never reaches here.
+    let share = vec4f(diffuse_share(material_row.surface));
 #ifdef SAMPLE_MASK
     // Every sample of the fragment, which the opaque pass covers alike where the mask keeps it whole.
-    return MaskedFragment(vec4f(0.0, 0.0, 0.0, 1.0), 0xfu);
+    return MaskedFragment(share, 0xfu);
 #else
-    return vec4f(0.0, 0.0, 0.0, 1.0);
+    return share;
 #endif
 #else
 #ifdef CUSTOM_UNLIT
@@ -3307,3 +3313,15 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
 }
 #endif
 #endif
+
+/// Writes the surface's diffuse share, which the bounce light's gather weights each sampled surface
+/// by. A metal sends all of its screen color as specular light, so it sends no diffuse light, and a
+/// smooth surface concentrates its light into a specular reflection, so its screen color is mostly
+/// specular too. The share is therefore one minus the metalness, times the roughness; the gather
+/// makes it Fresnel-aware from the sample's own normal and view direction. The depth prepass draws
+/// this build where the bounce light reads the depth, so the share matches the surface at the
+/// sample.
+@fragment
+fn fs_mask(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+    return vec4f(diffuse_share(material_of(in.material).surface));
+}

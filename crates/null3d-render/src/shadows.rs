@@ -1203,6 +1203,7 @@ impl CascadeDepth {
             depth_format: self.format(),
             samples: 1,
             permutation: 0,
+            mask_format: format::NONE,
         }
     }
 }

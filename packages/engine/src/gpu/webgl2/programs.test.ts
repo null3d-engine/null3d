@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { PART_ENV } from '../../../../../tests/lib/heavy-checks.ts';
 import { scaledBudget } from '../../../../../tests/lib/run-budget.ts';
+import { PERMUTATION_PREPASS } from '../../generated/gpu';
 import {
 	everyShader,
 	type GlslProgram,
@@ -461,5 +462,20 @@ describe("WebGL2 links that Safari's Metal translator broke", () => {
 		const program = createProgram(context.gl, TEMPLATE, 0);
 		expect(linkLogs(context.gl, program)).toBe(`Fragment shader is not compiled.\n${shaderError}`);
 		expect(() => prepareProgram(context.gl, program, DEPTH_SETUPS.reversed)).toThrow(shaderError);
+	});
+
+	it('draws the fallback surface term with the precision GLSL ES requires', () => {
+		// A mesh template whose shader has no mask build draws the prepass's own fragment, which
+		// writes the diffuse share of a material that names none. GLSL ES refuses a fragment shader
+		// that uses a float without a default precision, and the driver's log names only that.
+		const mesh: GlslTemplate = {
+			shader: { webgl2: { permutation: 0, wgsl: null, glsl: { main: SOURCE } } },
+			pipeline: 'main',
+			meshPrepass: true,
+		};
+		const context = fakeContext(['']);
+		const program = createProgram(context.gl, mesh, PERMUTATION_PREPASS, true);
+		expect(program.source.fragment.source).toContain('precision highp float;');
+		expect(program.source.fragment.source).toContain('surface_mask = vec4(1.0);');
 	});
 });

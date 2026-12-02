@@ -469,9 +469,12 @@ pub mod format {
     /// transparency. WebGL2 calls it `R16F`, and draws into it with `EXT_color_buffer_float` or
     /// `EXT_color_buffer_half_float`.
     pub const R16_FLOAT: u32 = 25;
+    /// One 8-bit unsigned normalized number per texel, from 0 to 1: a surface's diffuse share,
+    /// which the depth prepass writes for the bounce light's gather. WebGL2 calls it `R8`.
+    pub const R8_UNORM: u32 = 26;
 
     /// Every format.
-    pub const ALL: [u32; 26] = [
+    pub const ALL: [u32; 27] = [
         NONE,
         CANVAS,
         RGBA8_UNORM,
@@ -498,6 +501,7 @@ pub mod format {
         RGBA32_UINT,
         RG16_FLOAT,
         R16_FLOAT,
+        R8_UNORM,
     ];
 
     /// One past the highest format code, the length of the tables that the replay loop indexes by
@@ -572,6 +576,7 @@ pub mod format {
             CANVAS | RGBA8_UNORM | BGRA8_UNORM | DEPTH32_FLOAT | R32_UINT | RGBA8_UNORM_SRGB
             | RG11B10_UFLOAT | RGB9E5_UFLOAT | R32_FLOAT | RG16_FLOAT => 4,
             DEPTH16_UNORM | R16_FLOAT => 2,
+            R8_UNORM => 1,
             RGBA16_FLOAT | ETC2_RGB8_UNORM | ETC2_RGB8_UNORM_SRGB => 8,
             RGBA32_FLOAT
             | RGBA32_UINT
@@ -3037,6 +3042,7 @@ pub fn typescript_constants() -> String {
                 ("RGBA32_UINT", format::RGBA32_UINT),
                 ("RG16_FLOAT", format::RG16_FLOAT),
                 ("R16_FLOAT", format::R16_FLOAT),
+                ("R8_UNORM", format::R8_UNORM),
             ],
         ),
         (

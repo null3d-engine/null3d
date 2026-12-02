@@ -223,9 +223,14 @@ export interface GlslTemplate {
 	readonly meshPrepass?: boolean;
 }
 
-/** The fragment shader of the depth prepass, which writes no color. */
+/**
+ * The fragment shader of the depth prepass, which writes no light. Where the prepass draws the
+ * bounce light's surface term, it writes the diffuse share of a surface whose material names none:
+ * one, so the gather treats it as a diffuse surface.
+ */
 const PREPASS_FRAGMENT: GlslStage = {
-	source: '#version 300 es\nvoid main() {}\n',
+	source:
+		'#version 300 es\nprecision highp float;\nlayout(location = 0) out vec4 surface_mask;\nvoid main() { surface_mask = vec4(1.0); }\n',
 	uniformBlocks: [],
 	textures: [],
 };
@@ -493,17 +498,24 @@ function link(
 /**
  * Starts compiling and linking a template's program, in the shader variant that the permutation
  * bits pick, without waiting for the result. A mesh template's prepass program pairs the vertex
- * shader of its build with the prepass's fragment shader.
+ * shader of its build with the prepass's fragment shader. With `mask`, the program draws the depth
+ * prepass's surface term, the bounce light's diffuse share: the template's own mask build where it
+ * has one, else the prepass fragment that writes one.
  */
 export function createProgram(
 	gl: WebGL2RenderingContext,
 	template: GlslTemplate,
 	permutation: number,
+	mask = false,
 ): Program {
 	const build = buildPermutation(template, permutation);
-	const shading = variantFor(template.shader, build, 'glsl')?.glsl?.[template.pipeline];
+	const variant = variantFor(template.shader, build, 'glsl');
+	const maskPipeline = mask && variant?.glsl?.mask !== undefined;
+	const shading = variant?.glsl?.[maskPipeline ? 'mask' : template.pipeline];
 	const source =
-		shading && build !== permutation ? { ...shading, fragment: PREPASS_FRAGMENT } : shading;
+		shading && build !== permutation && !maskPipeline
+			? { ...shading, fragment: PREPASS_FRAGMENT }
+			: shading;
 	if (!source)
 		throw new MissingVariantError(
 			listedWord(build),
