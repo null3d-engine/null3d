@@ -112,6 +112,29 @@ const result = JSON.parse(globalThis.Null3DSceneBench.run({ frames: 180, warmup:
   the composed world matrices, with the elapsed time folded in. Equal values across repeats mean
   the workload and the stub are deterministic.
 
+## What this means for a Creek-sized frame
+
+This is an estimate, not a measurement. The Creek profile (`../notes/h2-creek-profile.md`) counts
+67 scene objects and about 5,990 live instance rows, and records that its steady frame moves only
+the camera and writes uniforms: no instance row and no mesh transform changes. The estimate applies
+this benchmark's moving pattern at Creek's counts, so it is a moving-variant stress figure, not
+Creek's real update.
+
+The measured `update` line is `intercept + slope x N`:
+
+- JIT: 116.6 µs fixed + 67.8 ns per moved object.
+- No-JIT: 838.1 µs fixed + 781 ns per moved object.
+
+The fixed intercept already includes the M = 4096 row loop, so a Creek-sized row count scales that
+part by 5,990 / 4,096 = 1.46. The camera, toggle and engine overhead in the intercept do not scale.
+The range below uses 36 moved objects and brackets the row scaling:
+
+- Low, intercept unchanged: about 119 µs JIT, 866 µs no-JIT.
+- High, whole intercept scaled by 1.46: about 173 µs JIT, 1.25 ms no-JIT.
+
+A realistic value lies between. The estimate is TypeScript plus the JavaScript stub, not the native
+core's cost and not a target-device frame time.
+
 ## Limits
 
 - The Rust core's apply, transform, batch, cull and record work is absent or is a JavaScript

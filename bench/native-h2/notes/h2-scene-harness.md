@@ -174,6 +174,34 @@ engine overhead. The property track is charged to `transforms`, not this interce
 per-object setter and math cost. The `ts` and `ts-faithful` slopes agree because the faithful
 composition is charged to `transforms`.
 
+## What this means for a Creek-sized frame
+
+This is an estimate, not a measurement. `h2-creek-profile.md` counts 67 scene objects and about
+5,990 live instance rows, and records that its steady frame moves only the camera and writes
+uniforms: no instance row and no mesh transform changes. The estimate below applies this
+benchmark's moving pattern at Creek's counts, so it is a moving-variant stress figure, not Creek's
+real steady update.
+
+The measured `update` line is `intercept + slope x N`:
+
+- JIT: 116.6 µs fixed + 67.8 ns per moved object.
+- No-JIT: 838.1 µs fixed + 781 ns per moved object.
+
+The fixed intercept already includes the M = 4096 row loop for positions, rotations, scales and
+`markDirty`. A Creek-sized row count scales that part by 5,990 / 4,096 = 1.46. It does not scale
+the camera, the toggle and the engine overhead, which are also in the intercept. Because the result
+stores only the whole intercept, the estimate is a range between two bounds:
+
+- Low, the intercept unchanged and 36 moved objects (three dozen): about 119 µs JIT, 866 µs no-JIT.
+- High, the whole intercept scaled by 1.46 and 36 moved objects: about 173 µs JIT, 1.25 ms no-JIT.
+
+A realistic value lies between the bounds, because only the row part of the intercept scales. For
+24 to 60 moved objects, the slope part changes by only about 2.4 µs with the JIT and 28 µs without
+it, so the object-count uncertainty is smaller than the row-scaling uncertainty.
+
+These estimates are TypeScript plus the JavaScript stub. They are not the native core's cost, and
+they are not a target-device frame time.
+
 ## Crossings
 
 A steady frame makes 20 calls into the stub. The analysis note's steady-frame table lists 16. The
