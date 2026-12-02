@@ -252,6 +252,8 @@ screen.on('click', (event) => {
 });
 ```
 
+For a unit pick, use `scene.raycast` with a layer mask; it tests only the units on that layer. `scene.pick` tests a pixel and takes no layer filter.
+
 For a pixel-exact pick, use `scene.pick`. It tests the pixel that the camera draws, such as a thin wire or a leaf with a cut-out mask. It answers one or more frames later:
 
 ```ts
@@ -285,7 +287,7 @@ const unbind = engine.labels.bind(`hp-${id}`, el);   // centers el over the labe
 engine.onSketchMessage((type, d) => { if (type === 'hp') document.getElementById(`hp-${d.id}`)!.textContent = String(d.value); });
 ```
 
-The sketch places each label with each frame's camera. The page moves the element over it in the frame on screen, so labels never run ahead of the image. Only value changes travel as messages. The engine sets `visibility: hidden` while the object is hidden, off the camera's layers, or outside its near and far planes. The offset is in the object's own space, so it turns and scales with the object. The engine holds 4,096 labels by default (`createEngine({ maxLabels })`); more fail with E1219. Docs: `guides/ui-overlays`, `api/ui`.
+The sketch places each label with each frame's camera. The page moves the element over it in the frame on screen, so labels never run ahead of the image. Only value changes travel as messages: keep the last sent value and compare before you call `page.post`. The engine sets `visibility: hidden` while the object is hidden, off the camera's layers, or outside its near and far planes. The offset is in the object's own space, so it turns and scales with the object. The engine holds 4,096 labels by default (`createEngine({ maxLabels })`); more fail with E1219. Docs: `guides/ui-overlays`, `api/ui`.
 
 For a panel that turns with the scene, or text that always faces the camera, give the label a transform. The element is then a plane of the scene, and the scene's units are its CSS pixels. The page binds it the same way.
 
