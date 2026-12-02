@@ -21,19 +21,19 @@
 		"test": "bounce-gloss-bounce",
 		"tier": "compat",
 		"date": "2026-12-02",
-		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on this Mac to complete the branch's references"
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
 	},
 	"chromium-swiftshader/compat/bounce-gloss-grid.png": {
 		"test": "bounce-gloss-grid",
 		"tier": "compat",
 		"date": "2026-12-02",
-		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on this Mac to complete the branch's references"
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
 	},
 	"chromium-swiftshader/compat/bounce-gloss-off.png": {
 		"test": "bounce-gloss-off",
 		"tier": "compat",
 		"date": "2026-12-02",
-		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on this Mac to complete the branch's references"
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
 	},
 	"chromium-swiftshader/compat/bounce-off.png": {
 		"test": "bounce-off",
@@ -291,19 +291,19 @@
 		"test": "bounce-gloss-bounce",
 		"tier": "webgl2",
 		"date": "2026-12-02",
-		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on this Mac to complete the branch's references"
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
 	},
 	"chromium-swiftshader/webgl2/bounce-gloss-grid.png": {
 		"test": "bounce-gloss-grid",
 		"tier": "webgl2",
 		"date": "2026-12-02",
-		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on this Mac to complete the branch's references"
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
 	},
 	"chromium-swiftshader/webgl2/bounce-gloss-off.png": {
 		"test": "bounce-gloss-off",
 		"tier": "webgl2",
 		"date": "2026-12-02",
-		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on this Mac to complete the branch's references"
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
 	},
 	"chromium-swiftshader/webgl2/bounce-off.png": {
 		"test": "bounce-off",
@@ -579,19 +579,19 @@
 		"test": "bounce-gloss-bounce",
 		"tier": "webgpu",
 		"date": "2026-12-02",
-		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on this Mac to complete the branch's references"
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
 	},
 	"chromium-swiftshader/webgpu/bounce-gloss-grid.png": {
 		"test": "bounce-gloss-grid",
 		"tier": "webgpu",
 		"date": "2026-12-02",
-		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on this Mac to complete the branch's references"
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
 	},
 	"chromium-swiftshader/webgpu/bounce-gloss-off.png": {
 		"test": "bounce-gloss-off",
 		"tier": "webgpu",
 		"date": "2026-12-02",
-		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on this Mac to complete the branch's references"
+		"reason": "the gloss reproduction changed after the references were first planned, so the software-GPU set was drawn on macOS to complete the branch's references"
 	},
 	"chromium-swiftshader/webgpu/bounce-off.png": {
 		"test": "bounce-off",

@@ -142,7 +142,7 @@ enable draw_index;
 #import null3d::builtins::{camera, fill_builtins, frame, object}
 #import null3d::color::srgb_to_linear
 #import null3d::globals::{FILL_LIGHT_SLOTS, Material}
-#import null3d::surface::{diffuse_share}
+#import null3d::surface_term::{diffuse_share}
 #ifdef SCENE_DEPTH
 #import null3d::depth::{linear_depth, orthographic_depth_to_view_z}
 #endif

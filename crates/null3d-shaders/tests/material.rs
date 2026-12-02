@@ -604,9 +604,10 @@ fn a_coverage_function_builds_its_shadow_casters_and_no_motion_or_pick_builds() 
             assert_eq!(wgsl.source.contains("coverage("), tests, "{name}");
             assert_eq!(wgsl.source.contains("discard"), tests, "{name}");
         } else {
-            // A WebGL2 build holds its programs, whose fragment stage carries the test.
+            // A WebGL2 build holds its programs, whose fragment stage carries the test. The mask
+            // program writes only the surface term, so it cuts no shape.
             let programs = variant.glsl.as_ref().expect("a build of one path");
-            for (pipeline, program) in programs {
+            for (pipeline, program) in programs.iter().filter(|(pipeline, _)| *pipeline != "mask") {
                 let fragment = &program.fragment.source;
                 assert_eq!(fragment.contains("coverage("), tests, "{name} {pipeline}");
                 assert_eq!(fragment.contains("discard"), tests, "{name} {pipeline}");
@@ -673,7 +674,11 @@ fn a_masked_material_has_a_depth_prepass_build_that_keeps_whole_fragments() {
         assert!(wgsl.contains("discard"), "{name}: {wgsl}");
         // Metal declares a fragment's result once for each return it finds, so the prepass
         // fragment makes one.
-        let fragment = wgsl.split("fn fs(").nth(1).expect("the prepass fragment");
+        let fragment = wgsl
+            .split("fn fs(")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}").next())
+            .expect("the prepass fragment");
         assert_eq!(fragment.matches("return ").count(), 1, "{name}: {wgsl}");
     }
 }
@@ -1384,7 +1389,8 @@ fn a_material_with_a_lobe_answers_the_sun_and_every_point_and_spot_light_on_both
             shading += 1;
         }
         if let Some(programs) = &variant.glsl {
-            for (program, build) in programs {
+            // The mask program writes only the surface term, so it calls no lobe.
+            for (program, build) in programs.iter().filter(|(program, _)| *program != "mask") {
                 assert_eq!(
                     glsl_lobe_calls(&build.fragment.source),
                     2,
@@ -1945,10 +1951,12 @@ fn shading_sources(built: &MaterialOutput) -> Vec<(String, String)> {
         })
         .flat_map(|(name, variant)| {
             let wgsl = variant.wgsl.iter().map(|wgsl| wgsl.source.to_string());
+            // A GLSL variant holds one program for each pipeline, and the main one shades the
+            // surface. The mask program writes only the surface term, so it is no shading build.
             let glsl = variant
                 .glsl
                 .iter()
-                .flat_map(|programs| programs.values())
+                .flat_map(|programs| programs.get("main"))
                 .map(|program| program.fragment.source.to_string());
             wgsl.chain(glsl).map(|source| (name.clone(), source))
         })
