@@ -1,0 +1,366 @@
+{
+	"receivedAt": "2026-12-02T23:14:33.153Z",
+	"page": "demo-device",
+	"userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6 Safari/605.1.15",
+	"url": "https://bs-local.com:7312/tests/pages/demo-device.html?gpu=webgpu&demo=creek&preset=high&target-fps=1&seconds=5&grown=&still-camera=off",
+	"calibrationMs": 0.5,
+	"ok": true,
+	"tier": "webgpu",
+	"mode": {
+		"build": "threaded",
+		"latency": "pipelined",
+		"sketchThread": "worker",
+		"renderThread": "render-worker",
+		"jobWorkers": 2,
+		"hold": null,
+		"preset": "high",
+		"presetCheck": null,
+		"crashedStarts": 0,
+		"memoryMaximumMiB": 1024,
+		"renderFallback": null,
+		"keepTextureCopies": true
+	},
+	"viewport": { "width": 402, "height": 688, "devicePixelRatio": 3 },
+	"drawingBuffer": { "width": 804, "height": 1376 },
+	"demo": "creek",
+	"heading": "webgpu  high  scale 1.00",
+	"measured": true,
+	"overlay": true,
+	"keepCopies": true,
+	"pageFrames": 4931,
+	"off": [],
+	"seconds": 5.00236,
+	"frames": 24,
+	"windows": [
+		{
+			"frames": 24,
+			"seconds": 5.00236,
+			"fps": 4.797735468858698,
+			"intervalMs": {
+				"count": 26,
+				"median": 180.44000244140625,
+				"p95": 592.2800140380859,
+				"p99": 5703.239990234375,
+				"max": 7375.47998046875,
+				"min": 79.5199966430664,
+				"mean": 477.63230749276966
+			},
+			"gpuPassMs": [
+				{
+					"name": "compute",
+					"ms": {
+						"count": 3,
+						"median": 0.3540000021457672,
+						"p95": 0.4552878051996231,
+						"p99": 0.46429116547107696,
+						"max": 0.46654200553894043,
+						"min": 0.3411250114440918,
+						"mean": 0.3872223397095998
+					}
+				},
+				{
+					"name": "shadow cascade 1",
+					"ms": {
+						"count": 3,
+						"median": 3.350374937057495,
+						"p95": 3.440862798690796,
+						"p99": 3.4489061641693115,
+						"max": 3.4509170055389404,
+						"min": 3.2455830574035645,
+						"mean": 3.3489583333333335
+					}
+				},
+				{
+					"name": "prepass 2",
+					"ms": {
+						"count": 3,
+						"median": 6.526457786560059,
+						"p95": 6.90134563446045,
+						"p99": 6.934668998718262,
+						"max": 6.942999839782715,
+						"min": 6.307750225067139,
+						"mean": 6.592402617136638
+					}
+				},
+				{
+					"name": "prepass",
+					"ms": {
+						"count": 3,
+						"median": 8.578207969665527,
+						"p95": 9.30664529800415,
+						"p99": 9.371395282745361,
+						"max": 9.387582778930664,
+						"min": 7.772500038146973,
+						"mean": 8.57943026224772
+					}
+				},
+				{
+					"name": "ambient occlusion 0",
+					"ms": {
+						"count": 3,
+						"median": 6.6753339767456055,
+						"p95": 7.404258394241333,
+						"p99": 7.469051675796509,
+						"max": 7.485249996185303,
+						"min": 5.733874797821045,
+						"mean": 6.631486256917317
+					}
+				},
+				{
+					"name": "ambient occlusion 1",
+					"ms": {
+						"count": 3,
+						"median": 7.3611249923706055,
+						"p95": 8.07696237564087,
+						"p99": 8.140592365264892,
+						"max": 8.156499862670898,
+						"min": 6.427542209625244,
+						"mean": 7.315055688222249
+					}
+				},
+				{
+					"name": "later passes",
+					"ms": {
+						"count": 3,
+						"median": 158.64474487304688,
+						"p95": 180.6164810180664,
+						"p99": 182.56952423095703,
+						"max": 183.0577850341797,
+						"min": 64.71324920654297,
+						"mean": 135.4719263712565
+					}
+				},
+				{
+					"name": "copies",
+					"ms": {
+						"count": 2,
+						"median": 0.022791500203311443,
+						"p95": 0.023466049786657096,
+						"p99": 0.023526009749621154,
+						"max": 0.023540999740362167,
+						"min": 0.02204200066626072,
+						"mean": 0.022791500203311443
+					}
+				},
+				{
+					"name": "shadow cascade 0",
+					"ms": {
+						"count": 2,
+						"median": 0.44364549219608307,
+						"p95": 0.5181020453572274,
+						"p99": 0.524720405638218,
+						"max": 0.5263749957084656,
+						"min": 0.36091598868370056,
+						"mean": 0.44364549219608307
+					}
+				},
+				{
+					"name": "between passes",
+					"ms": { "count": 2, "median": 0, "p95": 0, "p99": 0, "max": 0, "min": 0, "mean": 0 }
+				}
+			],
+			"memory": {
+				"wasmBytes": 185008128,
+				"jsHeap": null,
+				"jsHeapSamples": [],
+				"jsHeapNote": "this browser does not measure the heap of workers"
+			},
+			"gpuTextures": null,
+			"gpuBuffers": null
+		}
+	],
+	"presentedFps": 2.0936607183238705,
+	"updatedFps": 5.509085406566157,
+	"refreshHz": 60,
+	"intervalMs": {
+		"count": 26,
+		"median": 180.44000244140625,
+		"p95": 592.2800140380859,
+		"p99": 5703.239990234375,
+		"max": 7375.47998046875,
+		"min": 79.5199966430664,
+		"mean": 477.63230749276966
+	},
+	"cpuMs": {
+		"count": 24,
+		"median": 4.190000057220459,
+		"p95": 8.540999674797053,
+		"p99": 9.355799551010131,
+		"max": 9.479999542236328,
+		"min": 1.1799999475479126,
+		"mean": 4.412499984105428
+	},
+	"cpuMsAllThreads": {
+		"count": 24,
+		"median": 5.300000011920929,
+		"p95": 11.04199968576431,
+		"p99": 12.658399465084075,
+		"max": 13.09999942779541,
+		"min": 2.3399999141693115,
+		"mean": 6.0791666358709335
+	},
+	"gpuMs": {
+		"count": 3,
+		"median": 163.9700469970703,
+		"p95": 185.96048736572266,
+		"p99": 187.91519317626953,
+		"max": 188.40386962890625,
+		"min": 69.86404418945312,
+		"mean": 140.74598693847656
+	},
+	"gpuStepMs": null,
+	"gpuPassMs": [
+		{
+			"name": "compute",
+			"ms": {
+				"count": 3,
+				"median": 0.3540000021457672,
+				"p95": 0.4552878051996231,
+				"p99": 0.46429116547107696,
+				"max": 0.46654200553894043,
+				"min": 0.3411250114440918,
+				"mean": 0.3872223397095998
+			}
+		},
+		{
+			"name": "shadow cascade 1",
+			"ms": {
+				"count": 3,
+				"median": 3.350374937057495,
+				"p95": 3.440862798690796,
+				"p99": 3.4489061641693115,
+				"max": 3.4509170055389404,
+				"min": 3.2455830574035645,
+				"mean": 3.3489583333333335
+			}
+		},
+		{
+			"name": "prepass 2",
+			"ms": {
+				"count": 3,
+				"median": 6.526457786560059,
+				"p95": 6.90134563446045,
+				"p99": 6.934668998718262,
+				"max": 6.942999839782715,
+				"min": 6.307750225067139,
+				"mean": 6.592402617136638
+			}
+		},
+		{
+			"name": "prepass",
+			"ms": {
+				"count": 3,
+				"median": 8.578207969665527,
+				"p95": 9.30664529800415,
+				"p99": 9.371395282745361,
+				"max": 9.387582778930664,
+				"min": 7.772500038146973,
+				"mean": 8.57943026224772
+			}
+		},
+		{
+			"name": "ambient occlusion 0",
+			"ms": {
+				"count": 3,
+				"median": 6.6753339767456055,
+				"p95": 7.404258394241333,
+				"p99": 7.469051675796509,
+				"max": 7.485249996185303,
+				"min": 5.733874797821045,
+				"mean": 6.631486256917317
+			}
+		},
+		{
+			"name": "ambient occlusion 1",
+			"ms": {
+				"count": 3,
+				"median": 7.3611249923706055,
+				"p95": 8.07696237564087,
+				"p99": 8.140592365264892,
+				"max": 8.156499862670898,
+				"min": 6.427542209625244,
+				"mean": 7.315055688222249
+			}
+		},
+		{
+			"name": "later passes",
+			"ms": {
+				"count": 3,
+				"median": 158.64474487304688,
+				"p95": 180.6164810180664,
+				"p99": 182.56952423095703,
+				"max": 183.0577850341797,
+				"min": 64.71324920654297,
+				"mean": 135.4719263712565
+			}
+		},
+		{
+			"name": "copies",
+			"ms": {
+				"count": 2,
+				"median": 0.022791500203311443,
+				"p95": 0.023466049786657096,
+				"p99": 0.023526009749621154,
+				"max": 0.023540999740362167,
+				"min": 0.02204200066626072,
+				"mean": 0.022791500203311443
+			}
+		},
+		{
+			"name": "shadow cascade 0",
+			"ms": {
+				"count": 2,
+				"median": 0.44364549219608307,
+				"p95": 0.5181020453572274,
+				"p99": 0.524720405638218,
+				"max": 0.5263749957084656,
+				"min": 0.36091598868370056,
+				"mean": 0.44364549219608307
+			}
+		},
+		{
+			"name": "between passes",
+			"ms": { "count": 2, "median": 0, "p95": 0, "p99": 0, "max": 0, "min": 0, "mean": 0 }
+		}
+	],
+	"drawCalls": {
+		"count": 26,
+		"median": 376,
+		"p95": 381.5,
+		"p99": 382,
+		"max": 382,
+		"min": 361,
+		"mean": 373.7692307692308
+	},
+	"uploadBytes": {
+		"count": 26,
+		"median": 953148,
+		"p95": 9374582,
+		"p99": 20184681,
+		"max": 23786864,
+		"min": 403632,
+		"mean": 3131050
+	},
+	"visibleEntries": null,
+	"overlayReady": false,
+	"triangles": 0,
+	"objects": 0,
+	"draws": 340,
+	"memory": {
+		"engineBytes": 184968806,
+		"gpuTextureBytes": 174797619,
+		"gpuBufferBytes": 71198310,
+		"jsHeapBytes": null,
+		"totalBytes": 430964736,
+		"wasmBytes": 185008128
+	},
+	"firstFrameMs": 43827.939697265625,
+	"firstFrameDoneMs": 50810.73974609375,
+	"engineStartMs": 20141.24,
+	"warmUpMs": 19531.93994140625,
+	"firstFramePipelines": 53,
+	"bytesBeforeFirstFrame": 1760945,
+	"bytesTotal": 1783854,
+	"failures": [],
+	"runnerRefreshHz": 59
+}
