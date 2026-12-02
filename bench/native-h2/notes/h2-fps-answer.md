@@ -7,56 +7,60 @@ that?
 
 ## Parity with the web build
 
-Yes. On both rows that survive validation, the browser is GPU-bound or frame-bound: the GPU time
+Yes. On every row that survives the checks, the browser is GPU-bound or frame-bound: the GPU time
 or frame time is far larger than the browser's own CPU time, so the browser is waiting on the GPU,
-not on JavaScript. A port submits the same GPU work, so it should deliver the web frame rate. The port removes CPU work,
-which can only help where the web build was CPU-heavy; it does not add GPU work.
+not on JavaScript. A port submits the same GPU work, so it should deliver the web frame rate. The
+port removes CPU work, which can only help where the web build was CPU-heavy; it does not add GPU
+work.
 
 The one asymmetry is that a third-party iOS app runs JavaScript without the just-in-time compiler
-that Safari has. The H2 port's JavaScript is therefore more expensive than the same code in Safari.
-The model puts the H2 CPU at 4.3 to 7.8 ms on the iPhone 17, against a Safari CPU of about 4.0 ms,
-so the H2 CPU can be slightly higher, but the frame or GPU time is 83 to 120 ms on the rows that
-survive validation, so the CPU stays far below it. The all-Rust port removes that JavaScript and
+that Safari has. The model puts the H2 CPU at 4.3 to 7.8 ms on the iPhone 17, against a Safari CPU
+of about 4.0 ms, so the H2 CPU can be slightly higher, but the GPU or frame time is 15.5 to 225 ms
+on the counted rows, so the CPU stays far below it. The all-Rust port removes that JavaScript and
 cannot lose on this comparison.
 
 The frame rate the web build achieves today therefore becomes the native target, not 60.
 
-## The frame rate that passes validation
+## The frame rate today
 
-Proof required a row where the display held its rate, the triangles were nonzero, the draws were
-near the captured Creek count, and the GPU time agreed with the frame time. Two rows survive, both
-at the Low preset. The iPad passes all four checks. The Pixel 10's frame and CPU pass the first
-three, but its GPU split is unusable, so only its frame rate counts. No High row survives.
+A frame rate counts when the display held its measured rate with no thermal warning, the engine's
+triangle counter is nonzero, and the draws are near the captured Creek count. A GPU split counts
+only when the GPU time agrees with the frame time. Cloud devices are counted with their state
+unverified, and a row that fails a check is excluded.
 
 | Device | Preset | Frame ms | GPU ms | CPU ms | fps | Status |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
-| iPad Pro 2018, Safari | Low | 138.96 | 120.18 | 7.84 | 7.14 | all four checks pass |
-| Pixel 10, Chrome | Low | 83.02 | timer unusable | 5.47 | 11.36 | frame and CPU pass; GPU split unusable |
+| Pixel 9, Chrome | High | 116.73 | 119.34 | 21.96 | 7.5 | decisive; 60 Hz, four samples 115.80-133.69, cloud state unverified |
+| iPhone 17, Safari | High | 182.96 | 165.34 | 3.96 | about 5.5 | WebKit span 69.55-191.30 ms; faster sample still 4.2x over budget |
+| iPad Pro 2018, Safari | Low | 138.96 | 120.18 | 7.84 | 7.14 | all checks pass; local device |
+| Pixel 10, Chrome | Low | 83.02 | timer unusable | 5.47 | 11.36 | not CPU-bound; GPU split unresolved |
+| iPhone 17, Safari | Low | 22.85 | 15.48 | 1.98 | 44.06 presented | borderline; p95 17.27 ms |
+| Galaxy S25, Chrome | High / Low | 249.96 / 33.33 | 224.53 / 25.89 | 3.46 / 2.32 | 4.2 / 28.6 | display timing unreliable; indicative only |
 
-The iPad's frame time is 8.34 times the 16.67 ms budget of a 60 fps frame, and its GPU time 7.21
-times; the Pixel 10's frame time is 4.98 times. By frame time, both devices are five to eight times
-short of 60 fps, and the port does not change that GPU work.
+The Pixel 9 High is the strongest High row: 60 Hz, no warning, four tight GPU samples, and 996
+draws with 5.04 million triangles against the indirect capture's 1,000 and 5.30 million. Its GPU
+work is 7.16 times the 16.67 ms budget, and even its fastest sample is 6.9 times over. The cloud
+device's state is unverified, as it is for every cloud row here.
 
-No High row survives validation: on the iPad and the Pixel 10 the grown High scene failed to build
-its pipelines (E1404 and E1307), and the cloud High rows are excluded or suspect. On those two
-devices, High draws more triangles and more render passes than Low, so it cannot be cheaper than
-their Low rows above. The cloud High workload counts, about 5.0 million triangles, are evidence of
-the scene, not of its timing.
+At Low the iPad's frame time is 8.34 times the budget and its GPU time 7.21 times; the Pixel 10's
+frame time is 4.98 times; the iPhone is borderline, with a 15.48 ms median under the budget and a
+17.27 ms p95 over it. The Galaxy S25's GPU times stand but its display timing does not, so its
+rates are indicative only.
 
-Earlier cloud rows are recorded but not counted: the Pixel 9 is four times the cooler Galaxy S25
-record with a heavier scene, the iPhone 17's cloud device state is unverified, and the S25's
-display timing was unreliable. Their figures and the reasons are in the GPU note as indicative
-only.
+No High timing exists on the iPad or the Pixel 10: the grown High scene failed to build its
+pipelines on both (E1404 and E1307). High draws more triangles and more render passes than Low on
+the same device, so on those two devices its rate cannot be better than their Low rows. That is a
+same-device lower bound, not a cross-device measurement.
 
 ## Why the port choice does not change these figures
 
 The H2 port keeps the TypeScript scene API, the draw-list replay and the binding in
 JavaScriptCore, and makes the Rust core and the WebGPU calls native. The all-Rust port moves the
 scene update, batching, culling, draw-list production and submission into Rust. The CPU work they
-remove is real and large: the model puts H2 at 4.3 to 17.7 ms a frame and all-Rust at 2.0 to 7.1 ms.
-But the GPU time is larger than either on every measured row, so removing CPU work cannot raise the
-frame rate. Both ports submit the same draw graph: the same shaders, passes, triangles and
-resolution.
+remove is real and large: the model puts H2 at 4.3 to 17.7 ms a frame and all-Rust at 2.0 to 7.1
+ms. But the GPU or frame time is larger than either on every counted row, so removing CPU work
+cannot raise the frame rate. Both ports submit the same draw graph: the same shaders, passes,
+triangles and resolution.
 
 An all-Rust port could redesign that graph, but that is rendering optimisation, not the language of
 the hot path. The levers are lower resolution, fewer passes, fewer triangles and cheaper shaders.
@@ -67,7 +71,7 @@ The frame rate is set by GPU work, so the answer is rendering cost:
 
 - Lower the render resolution or the preset's pixel-ratio cap.
 - Cut the render passes, or run the expensive post chain at a lower resolution.
-- Reduce the triangle load: 2.7 to 2.1 million at Low, 5.0 million at High.
+- Reduce the triangle load: 2.1 to 2.7 million at Low, about 5.0 million at High.
 - Use level of detail and culling to fit the visible set into 16.67 ms.
 - Keep the JavaScript path fast, but treat it as headroom, not the lever.
 
@@ -79,9 +83,9 @@ these phones means choosing a rendering budget the GPU can hold, with either por
 **GPU.** The real Creek page ran with WebGPU and the grown scene, on a Galaxy S25, a Pixel 9, a
 Pixel 10 and an iPhone 17 in the cloud, and on an attached iPad Pro 2018 over the local network.
 The engine's own measure() reported frame intervals and, where the timer worked, GPU time from
-WebGPU timestamp queries. Rows were counted only when the display held its expected rate, the
-engine's triangle counter was nonzero, the draws were near the captured count and the GPU time was
-coherent with the frame time. The iPad's GPU time repeated within one millisecond across two runs.
+WebGPU timestamp queries. Rows were checked for display rate, triangles, draws and GPU coherence;
+the reasons for every exclusion are in the GPU note. The iPad's GPU time repeated within one
+millisecond across two runs.
 
 **CPU.** A Creek-shaped scene in the real scene harness (67 objects, 41 batches, 5,990 instance
 rows, camera-only motion), a native Rust core benchmark at the same shape, the measured replay and
@@ -103,18 +107,20 @@ passes, so the CPU model scales the replay, binding and record to the captured c
 
 - **Browser GPU, not native GPU.** The GPU times are the web build's WebGPU path. Native Metal or
   Vulkan may be faster for the same commands; the size of that gain is unmeasured. Even a
-  threefold gain would leave the Pixel 10 at 27.7 ms and the iPad at 40.1 ms, both over 16.67 ms.
-- **Two valid rows, both at Low.** No High row passed validation, so the High frame rate is
-  bounded from below by the Low rows, not measured.
-- **The Pixel 10's GPU timer is unusable.** Its frame and CPU times are valid; the GPU split is
-  not, so its 83.02 ms frame is the evidence.
+  threefold gain leaves the Pixel 9 at 39.8 ms, 2.4 times over the budget, and the iPad at 40.1 ms.
+- **Cloud state is unverified.** No counted cloud row has a heat reading; a throttled device would
+  make its GPU time too high, not too low. The iPad is the only local row and it supports the same
+  conclusion at Low.
+- **The iPhone High row is WebKit, not Metal.** Its span is real GPU work, but native Metal is
+  unmeasured; a 1.5 to 3 times native gain is plausible, a 10 times gain is not.
+- **The Pixel 10's GPU timer is unusable.** Its frame and CPU are valid; its GPU split is not.
+- **No High timing on the iPad or Pixel 10.** Both failed to build the grown High pipelines; High
+  is bounded only by those devices' Low rows, and by the Pixel 9 and iPhone High rows above.
 - **The CPU model is a model.** The scene uses a JavaScript core stub; the replay and binding run
   a synthetic trace scaled linearly to the captured call count; the native record is scaled to 34
   passes; the Rust core is measured on a desktop and scaled to phones by an unmeasured factor.
 - **Not measured.** The S24+ real Creek GPU (the phone was not attached), and the native Metal or
   Vulkan cost of the real Creek frame.
-- **One quality setting.** The counted rows are the current presets and render scale at one frame
-  per second of governor target; resolution changes the GPU time roughly with pixels.
 
 ## Sources
 

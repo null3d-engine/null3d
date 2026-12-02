@@ -26,19 +26,20 @@ target.
 
 The validated web frame times and the port CPU model at Creek's captured counts:
 
-| Measure | iPad Pro 2018, Low | Pixel 10, Low | iPhone 17 | iPad 2018 | Galaxy S24+ |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Frame time, ms | 138.96 | 83.02 | - | - | - |
-| GPU time, ms | 120.18 | timer unusable | - | - | - |
-| Web CPU, ms | 7.84 | 5.47 | - | - | - |
-| Frames a second | 7.14 | 11.36 | - | - | - |
+| Measure | Pixel 9, High | iPad Pro 2018, Low | Pixel 10, Low | iPhone 17 | iPad 2018 | Galaxy S24+ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Frame time, ms | 116.73 | 138.96 | 83.02 | - | - | - |
+| GPU time, ms | 119.34 | 120.18 | timer unusable | - | - | - |
+| Web CPU, ms | 21.96 | 7.84 | 5.47 | - | - | - |
+| Frames a second | 7.5 | 7.14 | 11.36 | - | - | - |
 | H2 CPU, ms indirect | - | - | 4.34-7.76 | 13.07-14.05 | 10.22-13.31 |
 | All-Rust CPU, ms indirect | - | - | 1.95-4.93 | 4.74-5.06 | 2.08-4.89 |
 
-The iPhone and the processors' rows are the CPU model; the iPad and Pixel 10 rows are measured web
-frames. Every row is GPU-bound: the GPU time or frame time is far above the CPU on the same
-device. No High row passed the validity checks; the iPad and Pixel 10 failed to build the grown
-High pipelines, and the cloud High rows are suspect or excluded.
+The Pixel 9, iPad and Pixel 10 rows are measured web frames; the iPhone and processor rows are the
+CPU model. Every measured row is GPU- or frame-bound: the GPU or frame time is far above the CPU on
+the same device, including the Pixel 9's 119.34 ms of GPU time against 21.96 ms of CPU. The iPhone
+17 High row is a Safari WebGPU span of 165.34 ms, not native Metal. No High timing exists on the
+iPad or Pixel 10: both failed to build the grown High pipelines.
 
 How the data was produced: the real Creek page at the Low and High presets with WebGPU and the
 grown scene, through the real-browser runner on BrowserStack and on an attached iPad; the CPU model

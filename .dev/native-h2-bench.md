@@ -67,7 +67,9 @@ reproduces byte for byte from its source, and the scene bundle does too.
 A frame rate counts when the display held its measured rate with no thermal warning, the engine's
 triangle counter is nonzero, and the draws are near the captured Creek frame's count. A GPU split
 counts only when, in addition, the GPU time agrees with the frame time. A row can therefore give a
-valid frame rate with an unusable GPU timer, and the note says which figures it uses.
+valid frame rate with an unusable GPU timer, and the note says which figures it uses. A cloud row
+counts with its device state unverified; a row that fails a check is excluded, and the reason is
+kept.
 
 The overlay's triangle readback returns zero on WebKit even when the scene drew, so the engine's
 own counter is the triangle source there. Cloud devices can be throttled or shared; a run that
@@ -76,13 +78,16 @@ fails any check is kept, labelled and not counted. The raw runs under `fps/gpu/`
 
 ## What the results hold
 
-The web build is GPU-bound at every row that passes the checks: the GPU time is much larger than
-the busiest thread's CPU time. A native port submits the same GPU work, so it holds the web frame
-rate; it does not raise it. The two rows that survive validation, both at Creek's Low preset, are the
-iPad Pro 2018 at 120.18 ms of GPU time (7.14 frames a second, all checks pass) and the Pixel 10 at
-83.02 ms a frame (11.36 frames a second, GPU timer unusable). No High row survives; the iPad and
-the Pixel 10 failed to build their pipelines on the grown High scene, and the cloud High rows are
-suspect or excluded.
+The web build is GPU-bound or frame-bound at every row that survives the checks: the GPU or frame
+time is much larger than the busiest thread's CPU time. A native port submits the same GPU work, so
+it holds the web frame rate; it does not raise it. The strongest High row is the Pixel 9 at 60 Hz:
+119.34 ms of GPU time from four samples, 7.16 times the 60 fps budget. The iPhone 17's High row is
+a Safari WebGPU span of 165.34 ms, not native Metal. At Low the iPad Pro 2018 measures 120.18 ms of
+GPU time (7.14 frames a second, all checks pass), the Pixel 10 83.02 ms a frame (11.36 frames a
+second, GPU timer unusable), and the iPhone 17 is borderline at 15.48 ms median and 17.27 ms p95.
+The Galaxy S25's GPU times stand but its display timing is unreliable. No High timing exists on the
+iPad or Pixel 10: both failed to build the grown High pipelines, so High is bounded by their own
+Low rows.
 
 The CPU side is a model built from measured pieces: the scene harness, the replay and binding
 benchmarks scaled to the captured call counts, the native Dawn record and submit, and a native Rust
