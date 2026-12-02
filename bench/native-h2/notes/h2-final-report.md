@@ -8,7 +8,7 @@ A Creek-like scene is doable on a native host. The engine's architecture transfe
 
 The strongest single result is the iPhone 17, interpreted, with the object binding: 1.462 ms for the replay plus 1,455 descriptor calls. Its 1,000-object scene stress is 2.374 ms, so the pair is 3.84 ms; at Creek's object count the scene is lower, but the 4 ms budget is tight and needs a Creek-sized device scene. The Android S24+ with its compiler and the optimized bundling path records a frame in 0.65 to 1.78 ms, and the whole frame estimate is 1.3 to 2.5 ms inside the 8 ms budget.
 
-The caveats are real. The scene figures are TypeScript plus a JavaScript core stub, not the Rust core. The real binding runs a recorded trace, not the engine's live recorder. GPU and presentation time are outside the figures. The final screen image from the display pass is unresolved. The zero-copy core memory bridge, the key feasibility question for the native core, is not yet proven.
+The caveats are real. The scene figures are TypeScript plus a JavaScript core stub, not the Rust core. The real binding runs a recorded trace, not the engine's live recorder. GPU and presentation time are outside the figures. The final screen image from the display pass is unresolved. The zero-copy core memory bridge is proven on the iPhone simulator and the Android emulator, not yet on a device; iOS has no `SharedArrayBuffer`, so the core must stay single-threaded there.
 
 ## What was measured
 
@@ -89,13 +89,23 @@ All of this is conditional on a steady draw list. A changing draw list must re-r
 
 The scene's conservative moving stress at 1,000 objects adds 2.2 to 2.6 ms on the S24+ with the JIT, still inside 8 ms. The no-JIT stress is 9.6 to 11.0 ms and misses on its own, but that is not Creek's steady update.
 
-## What is not measured
+## Zero-copy core memory
+
+The key feasibility question for the native core is answered: JavaScriptCore can wrap native memory as an ArrayBuffer with no copy on both platforms. The native pointer, the buffer pointer and the typed-array pointer are the same address, and writes cross both ways. All 12 runs pass on the iPhone 17 simulator and the Android emulator.
+
+The wrap cost is flat with size: 16 MiB wraps in 0.5 to 4.2 µs, far below a copy. A wrap can trigger a collection, so the medians ranged from 0.5 to 440 µs. Refreshing the engine's six scene views for 1,000 rows costs 0.19 µs on the iOS simulator, 1.5 µs on the Android emulator with the JIT, and 5.9 µs without it.
+
+Two constraints shape the engine's memory layer. iOS has no `SharedArrayBuffer`, so the core must be single-threaded there. Growth must swap the buffer inside the native call before it returns; the old buffers are not detached and live until collection. Reserving a large address range and committing more pages on growth keeps the same pointer, copies nothing and refreshes the engine's views correctly on both platforms.
+
+The engine changes are small and stay at the memory boundary: pass a plain `{ buffer }` object with a data property, update it synchronously on growth, always increase the length or bump the moved counter, keep the moved count where the engine reads it, never free the old block at growth, and never pass raw pointers through JavaScript because Android tags them. The scene and sketch layers need no API change.
+
+
 
 - The scene uses a JavaScript core stub. The Rust core's transform, batch, cull and record work is absent or a surrogate, and the figures are never native-core figures.
 - The binding spikes run a packed trace, not the engine's live recorder; the real binding's object and descriptor conversion is approximated by the trace and the handle table.
 - GPU and driver time, presentation, frame pacing and first-frame pipeline or shader cost are outside the figures. The recorded frame's GPU wait is synthetic work.
 - The final display image is unresolved: the final group is never created, so the final shader does not sample the lit result. The lit resolve itself is real.
-- The zero-copy core memory bridge is unproven. On iOS the Rust core cannot run as WebAssembly in a third-party app, so it must be native and expose its arrays to JavaScript without copying. That is the key feasibility question.
+- The zero-copy bridge is proven on the simulators and emulator, not on a device. Its wrap costs 0.5 to 4.2 µs at 16 MiB, and a wrap can trigger a collection. iOS has no `SharedArrayBuffer`, so the core must be single-threaded there; growth must swap the buffer inside the native call, and the engine's moved-count refresh costs 0.19 to 5.9 µs.
 - Phone figures need thermal control: the same S24+ app moved between 3.1 and 14 ms across launches.
 - Most rows are one session. The S24+ binding and scene rows have a second session; the desktop and simulator rows have repeats.
 - The workload is synthesized. It has more draws than the recorded Creek frames (87 to 358, 149 on the phone High run) but about ten times fewer instances (606 against 5,990).
@@ -117,7 +127,7 @@ The host layer then needs the platform surface, frame timing, input, audio, asse
 ## Next milestones
 
 1. **Integrated frame.** Run the engine's real scene update, record, replay, binding and submit in one loop on the S24+ and the iPhone class, with a real GPU. This is the first true frame measurement.
-2. **Zero-copy core memory.** Prove that a native core can expose its arrays to JavaScript without copying on both platforms. This decides the native-core architecture.
+2. **Zero-copy on a device.** The bridge is proven on the iOS simulator and the Android emulator; repeat it on the iPad and the S24+ under the interpreted runtime, and confirm the growth path with the engine's real views.
 3. **Creek capture.** Replace the synthesized workload with a captured Creek frame, and run the integrated frame on a phone with controlled thermal state.
 4. **Full binding.** Replace the trace with the engine's live recorder and the real descriptor path, including uploads and the async readback bridge.
 
