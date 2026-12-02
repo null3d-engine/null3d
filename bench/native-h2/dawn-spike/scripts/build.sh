@@ -27,7 +27,9 @@ elif [[ ! -f "$TRACE" ]]; then
   echo "build the bundle first: bun bench/native-h2/tools/build-replay.ts" >&2
   exit 1
 fi
+node "$ROOT/tools/extract-shaders.cjs" >/dev/null
 cp "$TRACE" "$APP/h2-steady-frame.trace"
+cp "$ROOT/build/trace/h2-shaders.json" "$APP/h2-shaders.json"
 
 cp "$ROOT/Info.plist" "$APP/Info.plist"
 cp "$ROOT/src/triangle.js" "$APP/triangle.js"

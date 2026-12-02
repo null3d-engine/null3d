@@ -887,10 +887,17 @@ JSValueRef HandleProbeCallback(JSContextRef context,
     return;
   }
 
-  H2PackedDecoder decoder(_state->device, _state->queue, &_state->handles, H2DecodeLogLine);
+  H2PackedDecoder decoder(_state->instance, _state->device, _state->queue, &_state->handles,
+                          H2DecodeLogLine);
   NSError *error = nil;
   if (!decoder.LoadTrace(tracePath, &error)) {
     LogLine("H2DECODE_ERROR: %s", error.localizedDescription.UTF8String ?: "trace load failed");
+    return;
+  }
+  NSString *shaderPath = [[NSBundle mainBundle] pathForResource:@"h2-shaders" ofType:@"json"];
+  if (shaderPath == nil || !decoder.LoadShaders(shaderPath, &error)) {
+    LogLine("H2DECODE_ERROR: the real shader file did not load: %s",
+            error.localizedDescription.UTF8String ?: "missing");
     return;
   }
   LogLine("H2DECODE_TRACE: setupCalls=%u frameCalls=%u expectedFields=%u expectedBytes=%u",
@@ -958,16 +965,35 @@ JSValueRef HandleProbeCallback(JSContextRef context,
   auto perFrame = [frameCount](uint64_t value) -> uint64_t {
     return frameCount > 0 ? static_cast<uint64_t>(static_cast<double>(value) / frameCount) : 0;
   };
+
+  H2RecordStats recordStats;
+  decoder.RunRecordedFrames(2, 20, &recordStats);
+  const double recordFrames = static_cast<double>(recordStats.frames);
+  const double drawsPerFrame = recordFrames > 0 ? recordStats.draws / recordFrames : 0;
+  const double dispatchesPerFrame = recordFrames > 0 ? recordStats.dispatches / recordFrames : 0;
+  const double recordOnlyMs = std::max(0.0, recordStats.cpuMedianMs - medianMs);
+  const BOOL recordOk = recordStats.recordErrors == 0 && recordStats.readbackOk &&
+                        drawsPerFrame == 614 && dispatchesPerFrame == 4;
+
   const BOOL checksOk = stats.word0Errors == 0 && stats.payloadErrors == 0 &&
                         stats.unknownOps == 0 && stats.overflowErrors == 0 &&
                         stats.handleErrors == 0 && stats.createFailures == 0 &&
-                        stats.bindGroupFailures == 0 &&
+                        stats.bindGroupFailures == 0 && recordOk &&
                         fieldsPerFrame == decoder.ExpectedFrameFields() &&
                         bytesPerFrame == decoder.ExpectedFrameBytes();
 
   LogLine("H2DECODE_COLD: ms=%.3f callNs=%.1f", coldMs, coldCallNs);
   LogLine("H2DECODE_WARM: frames=%zu medianMs=%.3f p95Ms=%.3f meanMs=%.3f minMs=%.3f maxMs=%.3f callNs=%.1f",
           warm.size(), medianMs, p95Ms, meanMs, minMs, maxMs, callNs);
+  LogLine("H2DECODE_RECORD: frames=%.0f drawsPerFrame=%.0f dispatchesPerFrame=%.0f cpuMedianMs=%.3f cpuP95Ms=%.3f cpuMeanMs=%.3f recordOnlyMs=%.3f submitMs=%.3f gpuWaitMs=%.3f recordErrors=%llu skippedUploads=%llu readbackOk=%d readbackBytes=%llu readbackNonZero=%llu",
+          recordFrames, drawsPerFrame, dispatchesPerFrame, recordStats.cpuMedianMs,
+          recordStats.cpuP95Ms, recordStats.cpuMeanMs, recordOnlyMs, recordStats.submitMedianMs,
+          recordStats.gpuWaitMedianMs,
+          static_cast<unsigned long long>(recordStats.recordErrors),
+          static_cast<unsigned long long>(recordStats.skippedUploads),
+          recordStats.readbackOk ? 1 : 0,
+          static_cast<unsigned long long>(recordStats.readbackBytes),
+          static_cast<unsigned long long>(recordStats.readbackNonZero));
   LogLine("H2DECODE_CHECK: callsPerFrame=%llu bytesPerFrame=%llu recordBytesPerFrame=%llu fieldsPerFrame=%llu word0Errors=%llu payloadErrors=%llu unknownOps=%llu overflowErrors=%llu handleErrors=%llu createFailures=%llu bindGroupFailures=%llu ok=%d",
           static_cast<unsigned long long>(callsPerFrame),
           static_cast<unsigned long long>(bytesPerFrame),
@@ -1026,11 +1052,14 @@ JSValueRef HandleProbeCallback(JSContextRef context,
           static_cast<unsigned long long>(perFrame(stats.bindGroupLayoutEntries)),
           static_cast<unsigned long long>(perFrame(stats.bindGroupLayoutAmbiguous)),
           static_cast<unsigned long long>(perFrame(stats.frameCreates)));
-  LogLine("H2DECODE_CREATE: bgls=%llu pls=%llu computePipelines=%llu renderStandIns=%llu setupBindGroups=%llu generatedLayouts=%llu compareSkips=%llu frameBindGroups=%llu frameGeneratedLayouts=%llu frameBindGroupFailures=%llu totalBgls=%zu",
+  LogLine("H2DECODE_CREATE: bgls=%llu pls=%llu computePipelines=%llu renderPipelines=%llu renderStandIns=%llu renderFailures=%llu shaderModules=%llu setupBindGroups=%llu generatedLayouts=%llu compareSkips=%llu frameBindGroups=%llu frameGeneratedLayouts=%llu frameBindGroupFailures=%llu totalBgls=%zu",
           static_cast<unsigned long long>(setup.nativeBindGroupLayouts),
           static_cast<unsigned long long>(setup.nativePipelineLayouts),
           static_cast<unsigned long long>(setup.nativeComputePipelines),
+          static_cast<unsigned long long>(setup.nativeRenderPipelines),
           static_cast<unsigned long long>(setup.renderPipelineStandIns),
+          static_cast<unsigned long long>(setup.renderPipelineFailures),
+          static_cast<unsigned long long>(setup.shaderModulesLoaded),
           static_cast<unsigned long long>(setup.nativeBindGroups),
           static_cast<unsigned long long>(setup.generatedLayouts),
           static_cast<unsigned long long>(setup.samplerCompareSkips),
@@ -1119,13 +1148,33 @@ JSValueRef HandleProbeCallback(JSContextRef context,
       @"nativeBindGroupLayouts" : @(setup.nativeBindGroupLayouts),
       @"nativePipelineLayouts" : @(setup.nativePipelineLayouts),
       @"nativeComputePipelines" : @(setup.nativeComputePipelines),
+      @"nativeRenderPipelines" : @(setup.nativeRenderPipelines),
       @"renderPipelineStandIns" : @(setup.renderPipelineStandIns),
+      @"renderPipelineFailures" : @(setup.renderPipelineFailures),
+      @"shaderModulesLoaded" : @(setup.shaderModulesLoaded),
       @"setupBindGroups" : @(setup.nativeBindGroups),
       @"generatedLayouts" : @(setup.generatedLayouts),
       @"compareSkips" : @(setup.samplerCompareSkips),
       @"frameBindGroups" : @(perFrame(stats.nativeBindGroups)),
       @"frameGeneratedLayouts" : @(perFrame(stats.generatedLayouts)),
       @"frameBindGroupFailures" : @(perFrame(stats.bindGroupFailures))
+    },
+    @"record" : @{
+      @"frames" : @(recordStats.frames),
+      @"drawsPerFrame" : @(drawsPerFrame),
+      @"dispatchesPerFrame" : @(dispatchesPerFrame),
+      @"cpuMedianMs" : @(recordStats.cpuMedianMs),
+      @"cpuP95Ms" : @(recordStats.cpuP95Ms),
+      @"cpuMeanMs" : @(recordStats.cpuMeanMs),
+      @"recordOnlyMs" : @(recordOnlyMs),
+      @"submitMedianMs" : @(recordStats.submitMedianMs),
+      @"gpuWaitMedianMs" : @(recordStats.gpuWaitMedianMs),
+      @"recordErrors" : @(recordStats.recordErrors),
+      @"skippedUploads" : @(recordStats.skippedUploads),
+      @"readbackOk" : @(recordStats.readbackOk),
+      @"readbackBytes" : @(recordStats.readbackBytes),
+      @"readbackNonZero" : @(recordStats.readbackNonZero),
+      @"readbackChecksum" : @(recordStats.readbackChecksum)
     },
     @"resources" : @{
       @"handles" : @(_state->handles.Count()),

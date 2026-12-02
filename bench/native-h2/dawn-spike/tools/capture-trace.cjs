@@ -215,6 +215,14 @@ class IdAllocator {
     return id;
   }
 
+  findTexture(fields) {
+    for (const candidate of this.pending.texture) {
+      if (!fieldsMatch(fields, candidate.fields)) continue;
+      return candidate.id;
+    }
+    return 0;
+  }
+
   finish() {
     for (const [kind, list] of Object.entries(this.pending)) {
       for (const candidate of list) {
@@ -242,7 +250,73 @@ function bindGroupLayoutKind(entry) {
   return 4;
 }
 
-function processCall(call, ids) {
+function packedString(words, at) {
+  const length = words[at++];
+  let text = "";
+  for (let index = 0; index < length; index++) text += String.fromCharCode(words[at++]);
+  return { text, at };
+}
+
+// The packed run and the object run describe render passes differently: the
+// packed run can draw into a depth-only pass while the object run reports a
+// colour pass. Build the pass handles from the packed fields and match the
+// textures by the fields the packed run carries.
+function packedRenderPassHandles(words, ids) {
+  let at = 2;
+  const count = words[at++];
+  const handles = [];
+  for (let k = 0; k < count; k++) {
+    const width = words[at++];
+    const height = words[at++];
+    const format = packedString(words, at);
+    at = format.at;
+    const sampleCount = words[at++];
+    handles.push(ids.findTexture({ width, height, format: format.text, sampleCount }));
+    const resolvePresent = words[at++] !== 0;
+    if (resolvePresent) {
+      handles.push(ids.findTexture({
+        width, height, format: format.text, sampleCount: 1
+      }));
+    } else {
+      handles.push(0);
+    }
+    at = packedString(words, at).at;  // load op
+    at = packedString(words, at).at;  // store op
+    at += 8;  // four f64 clear values
+  }
+  const hasDepth = words[at++] !== 0;
+  if (hasDepth) {
+    const width = words[at++];
+    const height = words[at++];
+    const format = packedString(words, at);
+    at = format.at;
+    const sampleCount = words[at++];
+    handles.push(ids.findTexture({ width, height, format: format.text, sampleCount }));
+    at = packedString(words, at).at;  // depth load op
+    at = packedString(words, at).at;  // depth store op
+    at += 2;  // depth clear value
+    const stencilLoad = words[at++];
+    if (stencilLoad) at = packedString(words, at).at;
+    const stencilStore = words[at++];
+    if (stencilStore) at = packedString(words, at).at;
+    at += 1;  // stencil clear value
+  } else {
+    handles.push(0);
+  }
+  const hasTimestamp = words[at++] !== 0;
+  if (hasTimestamp) {
+    at += 1;  // query set presence
+    at += 2;  // begin and end write indices
+  }
+  handles.push(0);  // timestamp query set, not created in this trace
+  const labelPresent = words[at++];
+  if (labelPresent) at = packedString(words, at).at;
+  at += 1;  // occlusion query set presence
+  handles.push(0);  // occlusion query set, not created in this trace
+  return { handles };
+}
+
+function processCall(call, ids, packedCall) {
   const { op, args } = call;
   const handles = [];
   const aux = [];
@@ -347,8 +421,18 @@ function processCall(call, ids) {
       break;
     }
     case 30: {
+      if (packedCall?.op === 30) {
+        const built = packedRenderPassHandles(packedCall.words, ids);
+        for (const value of built.handles) add(value);
+        break;
+      }
       for (const attachment of args[0]?.colorAttachments ?? []) {
         assign(attachment?.view, "texture", textureFields(attachment?.view));
+        if (attachment?.resolveTarget !== undefined) {
+          assign(attachment.resolveTarget, "texture", textureFields(attachment.resolveTarget));
+        } else {
+          add(0);
+        }
       }
       if (args[0]?.depthStencilAttachment !== undefined)
         assign(args[0].depthStencilAttachment.view, "texture", textureFields(args[0].depthStencilAttachment.view));
@@ -473,22 +557,22 @@ const prefixHandles = [];
 for (let index = 0; index < prefixCalls; index++) {
   if (warmPacked.calls[index].op !== warmObject.calls[index].op)
     throw new Error(`prefix op mismatch at call ${index}`);
-  prefixHandles.push(processCall(warmObject.calls[index], ids));
+  prefixHandles.push(processCall(warmObject.calls[index], ids, warmPacked.calls[index]));
 }
 const frameHandles = [];
 for (let index = frameStart; index < totalCalls; index++) {
   if (warmPacked.calls[index].op !== warmObject.calls[index].op)
     throw new Error(`frame op mismatch at call ${index - frameStart}`);
-  frameHandles.push(processCall(warmObject.calls[index], ids));
+  frameHandles.push(processCall(warmObject.calls[index], ids, warmPacked.calls[index]));
 }
 
 // The repeat run must produce the same handle lists. Object ids are per run,
 // but canonical ids depend only on create order and descriptor matching.
 const repeatIds = new IdAllocator();
-for (let index = 0; index < prefixCalls; index++) processCall(warmObjectRepeat.calls[index], repeatIds);
+for (let index = 0; index < prefixCalls; index++) processCall(warmObjectRepeat.calls[index], repeatIds, warmPackedRepeat.calls[index]);
 const repeatFrame = [];
 for (let index = frameStart; index < totalCalls; index++)
-  repeatFrame.push(processCall(warmObjectRepeat.calls[index], repeatIds));
+  repeatFrame.push(processCall(warmObjectRepeat.calls[index], repeatIds, warmPackedRepeat.calls[index]));
 const signature = (list) => JSON.stringify(list.map((entry) => [entry.handles, entry.aux]));
 if (signature(frameHandles) !== signature(repeatFrame))
   throw new Error("the frame handle lists do not repeat across runs");
@@ -520,7 +604,7 @@ const u32 = (value) => {
 };
 buffer.write("H2PT", 0, 4, "ascii");
 at = 4;
-u32(3);
+u32(4);
 u32(prefixPacked.length);
 u32(framePacked.length);
 u32(allPacked.length);
@@ -545,7 +629,7 @@ const traceBytes = fs.readFileSync(outPath);
 const manifest = {
   capturedAt: new Date().toISOString(),
   abi: {
-    version: 3,
+    version: 4,
     handlePolicy:
       "create order in the setup and the measured frame; object fields and labels match a resource to the oldest unbound create of its kind; FIFO otherwise",
     warmupFramesSkippedForIds: 5

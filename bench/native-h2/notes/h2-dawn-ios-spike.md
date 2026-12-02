@@ -1,11 +1,10 @@
 # H2 Dawn iOS simulator spike
 
-Status: milestone 1 passed. Milestone 2 slices 1 and 2 measured: the packed
-ABI carries handle ids, every resource reference resolves by id, and the setup
-creates real bind group layouts, pipeline layouts, a compute pipeline and bind
-groups. The triangle path still passes. Date: 2026-12-02.
-The repeatable build is in `../dawn-spike/`. No benchmark app or result was
-changed. This is the first spike step in
+The H2 native spike records and submits a steady frame in the iOS simulator
+with zero validation errors. The packed ABI carries handle ids; every resource
+reference resolves by id; the setup creates the real layouts and the seven
+render pipelines from the engine's generated WGSL. The triangle path still
+passes. This is the first spike step in
 [h2-native-binding-options](h2-native-binding-options.md), section 5.
 
 ## Result
@@ -550,16 +549,151 @@ everywhere, the mock must return distinct layout objects or the packed schema
 must carry a layout id from the create. That and the real render shader set are
 the next blockers.
 
+## Milestone 2, third slice: real shaders, render pipelines and frame submission
+
+### Real shader programs
+
+The replay bundle stubs its shader module with `@compute @workgroup_size(1) fn
+main() {}`. `tools/extract-shaders.cjs` imports the engine's generated WGSL
+(`packages/engine/src/generated/shaders-wgsl.js`) and writes
+`build/trace/h2-shaders.json` with three programs: `lit`, `final` and
+`mipmap`. The build copies the file into the app. The app creates three real
+`WGPUShaderModule` objects at setup and picks the program and entry points by
+the pipeline label:
+
+| Pipeline label | Program | Vertex entry | Fragment entry | Pipelines |
+| --- | --- | --- | --- | ---: |
+| mesh lit | lit | vs | fs | 2 |
+| final | final | vs | fs | 1 |
+| mipmaps | mipmap | vs_main | fs_main | 2 |
+| mip scale | mipmap | vs_scale | fs_scale | 2 |
+
+The build stops with `run first: bun run shaders` when the generated WGSL is
+missing, because git ignores the generated file. The seven render pipelines are
+real: `renderPipelines=7`, `renderStandIns=0`, `renderFailures=0`. The compute
+pipeline stays as the bundle's compute stub.
+
+### ABI v4
+
+The begin render pass handle list carries a resolve-target id after each colour
+view id. The field layout does not change. The trace version is 4. It is
+460,120 bytes with SHA-256
+`36092725ed9ee2eb0e2a6c865ab8cded8898c73a897e9b7561bccfd6c0f44aa0`. The setup
+has 7,403 calls (117 setup and 7,286 warm-up) and the frame has 1,455 calls,
+9,647 fields, 54,876 packed bytes and 6,405 handle words.
+
+### Render pass handles and the two texture gaps
+
+The packed run and the object run describe render passes differently. The
+packed run can record a depth-only pass where the object run records a colour
+pass; the object run can omit the depth attachment. The capture now builds the
+render pass handle list from the packed fields and matches each texture by
+width, height, format and sample count. All 66 texture references per frame
+resolve (`textureNone=0`), including the two slots that were missing in the
+second slice. The manifest still lists two texture creates that no object
+binds, but the decoder finds their creates by descriptor.
+
+### Shared layout identity
+
+The replay mock returns one shared object for every bind group layout and
+pipeline layout, so the trace cannot name the layout of a bind group. The
+frame's bind groups are real (six native, zero generated, zero failures), but a
+pipeline cannot use a bind group whose layout is a different object, even when
+the bindings match. The record path now creates a bind group layout per bind
+group from its resources: `Vertex|Fragment` visibility with read-only storage
+buffers for render groups, and `Compute` visibility for compute groups. It
+recreates the render pipeline with a pipeline layout built from that bind group
+layout, then sets the pipeline and the group on the pass. The bind group and
+the pipeline use the same layout object. This removes the mismatch. The setup
+still creates the engine's 59 layouts and nine pipeline layouts for the decode
+and the resource counts; the record adds eight stage layouts, so the handle
+table holds 69 layouts.
+
+### Synthetic render targets
+
+The packed run's render pass descriptors do not match the real pipelines'
+attachment state. A mesh lit pass can report no colour attachment, and another
+reports a depth attachment with sample count 1 while the pipeline uses 4. No
+single packet carries a complete pass. The record path therefore ignores the
+packed attachments and creates render targets that match the pipeline: the
+fragment target format and sample count, and the depth format and sample count.
+It clears and stores. The draws, pipelines, bind groups, vertex buffers and
+index buffers are the trace's. The scene content is synthetic; the target only
+proves the command path.
+
+### Command recording and submission
+
+The record path replays the frame calls with the trace's handle ids:
+
+| Recorded per frame | Count |
+| --- | ---: |
+| Calls | 1,455 |
+| Create command encoder | 1 |
+| Begin render pass | 5 |
+| Begin compute pass | 2 |
+| Set render pipeline | 7 |
+| Set bind group | 162 |
+| Set vertex buffer | 604 |
+| Set index buffer | 6 |
+| Set viewport | 2 |
+| Set scissor | 2 |
+| Draw | 614 (1 draw, 605 indexed, 8 indirect) |
+| Dispatch workgroups | 4 |
+| End pass | 7 |
+| Finish and submit | 1 each |
+
+Dawn reports no validation errors. The 13 `writeBuffer` and two `writeTexture`
+calls are skipped because the packed ABI samples 64 bytes of each upload and
+does not carry the data. The vertex and index buffers therefore hold no data,
+and the eight indirect draws read an uninitialized indirect buffer, so their
+GPU draw counts are undefined even though the CPU records the calls. The
+frame's own `copyTextureToBuffer` writes a zero buffer, so the readback uses a
+separate 4 x 4 clear pass, recorded after the frame's passes and copied to a
+1,024-byte buffer. The readback has 64 non-zero bytes.
+
+### Costs
+
+Measured on the iPhone 17 simulator with two warm-up and 20 recorded frames:
+
+| Figure | Value |
+| --- | ---: |
+| Warm decode, median | 0.028 ms (20.8 ns/call) |
+| Record frame CPU, median | 0.543 ms |
+| Record frame CPU, p95 | 0.595 ms |
+| Record frame CPU, mean | 0.550 ms |
+| Record and submit only | 0.514 ms |
+| Queue submit | 0.242 ms |
+| GPU wait, median | 2.798 ms |
+| Setup decode | 3.870 ms |
+| Setup create | 759.527 ms |
+| Setup total | 763.396 ms |
+
+The record figure includes the six frame bind group creations, the 1,455 calls
+and the submit. The GPU wait and the setup create vary by run; the table shows
+one run. The setup create figure is one-time: it compiles the three real shader
+programs and creates the seven render pipelines. It rose from 11.7 ms in the
+second slice.
+
+### Next blocker
+
+The packed ABI does not carry the upload data (`writeBuffer`, `writeTexture`)
+and does not carry a consistent render pass descriptor. The next step is to
+carry the upload bytes, or a content hash and a separate buffer store, and the
+full pass attachment state, so the recorded frame renders the trace's real
+geometry and the indirect draw counts match. The shared layout object still
+prevents exact layout identity; the generated stage layouts are a record-time
+workaround. After that the async readback bridge and a phone run remain.
+
 ## Time to milestone 2
 
-The handle ABI, id lookup, native layouts and bind groups are complete. The
-remaining estimate is 2–3 weeks for one engineer: recording and submitting the
-steady frame's real WebGPU commands, building the seven render pipelines from
-the engine's real shader modules (the replay bundle carries a compute stub),
-the async readback bridge, and a phone run. Android remains 3–4 weeks after
-that.
+The handle ABI, id lookup, native layouts and bind groups, the real shader
+programs, the seven render pipelines, and frame recording and submission are
+complete on the simulator. The remaining estimate is 1–2 weeks for one
+engineer: carry the upload payloads and the full pass attachment state in the
+packed ABI, verify the indirect draw counts, build the async readback bridge,
+and run on a phone. Android remains 3–4 weeks after that.
 
-The largest risks are the render shader set and the shared layout identity in
-the replay mock, then command recording and the async bridge. The comparison
-sampler works on the simulator with Dawn's workaround disabled; a pre-A9 phone
-would need the workaround kept on.
+The largest remaining risks are the upload payload and pass descriptor gaps,
+the shared layout identity in the replay mock, and the phone's comparison
+sampler behavior. The last is already known: a pre-A9 device must keep Dawn's
+compare workaround on.
