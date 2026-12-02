@@ -581,8 +581,11 @@ stress 2.205-2.639 ms gives 3.4-5.0 ms. All are inside 8 ms. The Creek scene fig
 extrapolated estimate, not a device measurement.
 
 Evidence: the optimized folders listed above, plus
-`dawn-android-spike/evidence/emulator-bundles/` and
-`dawn-android-spike/evidence/s24plus-bundles/`. The default evidence folders are unchanged.
+`dawn-android-spike/evidence/emulator-bundles/`,
+`dawn-android-spike/evidence/s24plus-bundles/` and
+`dawn-android-spike/evidence/s24plus-bundles-run2/`. The default evidence folders are unchanged.
+The second S24+ bundle run at 29.6 C recorded 0.70 ms main and 1.74 ms in the analysis, with
+the `setBindGroup` phase at 0.030 ms; the first recorded 0.65 ms main and 1.57-1.78 ms.
 
 Recommendation:
 
