@@ -43,7 +43,7 @@ import {
 	parseMarkers,
 	parseMarkersFromLog,
 } from './lib/marker.mjs';
-import { normalizeResult } from './lib/result.mjs';
+import { acceptResults, corpusOf, MODE_KEYS, modeRecord, modeResults } from './lib/result.mjs';
 import {
 	buildStamp,
 	formatBytes,
@@ -76,6 +76,8 @@ Options:
   --android-jit        launch the Android app with the jit boolean extra
   --intent-arguments <args>  the Appium optionalIntentArguments for Android
   --expect-runtime <label>   reject a mode whose runtime differs from this label
+  --expect-v2          require the four v2 modes and the corpus
+  --check-result <file>  check a saved result or log, and start nothing
   --save-logs          save each device log, redacted, under artifacts/
   --dry-run            check the credentials, the plan and the devices, and start nothing
   --help               print this text
@@ -148,18 +150,9 @@ function runtimeFromMeta(meta) {
 	return jit ? `${meta.engine} (${jit})` : meta.engine;
 }
 
-/** The workload figures that the real benchmark must report. */
-const ACCEPTED_WORKLOAD = {
-	commandCount: 1425,
-	drawCallsPerFrame: 614,
-	skippedDrawsPerFrame: 0,
-};
-
-/** The native-call count that the native mode must report for this workload. */
-const ACCEPTED_NATIVE_CALLS_PER_FRAME = 1455;
-
-/** The measured frames that every mode of the benchmark runs. */
-const ACCEPTED_FRAMES = 300;
+/** The result markers that the v2 app writes beside the v1 marker. */
+const V2_MARKER = 'H2V2RESULT';
+const CORPUS_MARKER = 'H2CORPUS';
 
 /** The replay file that the apps must bundle, with its size and SHA-256, or null when absent. */
 function bundleInfo() {
@@ -175,121 +168,29 @@ function bundleInfo() {
 	}
 }
 
-/** The workload counters of a result, and whether they match the accepted figures. */
-function workloadOf(raw) {
-	const workload = Object.fromEntries(
-		Object.keys(ACCEPTED_WORKLOAD).map((key) => [
-			key,
-			Number.isFinite(raw?.[key]) ? raw[key] : null,
-		]),
-	);
-	const problems = Object.entries(ACCEPTED_WORKLOAD)
-		.filter(([key, expected]) => workload[key] !== expected)
-		.map(([key, expected]) => `${key} ${workload[key]} (expected ${expected})`);
-	return { workload, accepted: problems.length === 0, problems };
+/** Every result that a text holds: the v1, v2 and corpus markers, and its bare JSON objects. */
+function resultsFromText(text, marker) {
+	const raws = [
+		...parseMarkers(text, marker),
+		...parseMarkers(text, V2_MARKER),
+		...parseMarkers(text, CORPUS_MARKER),
+		...jsonObjects(text),
+	];
+	return { raws, modes: modeResults(raws), corpus: corpusOf(raws) };
 }
 
-/** The mode that a result object names, from its native flag or its label. */
-function modeOf(raw) {
-	if (!raw || typeof raw !== 'object') return undefined;
-	if (raw.native === true) return 'native';
-	if (raw.native === false) return 'js';
-	const label = String(raw.mode ?? raw.variant ?? '').toLowerCase();
-	if (label === 'native-calls' || label === 'native' || label === 'nativehook') return 'native';
-	if (label === 'js-only' || label === 'js' || label === 'javascript') return 'js';
-	return undefined;
+/** Every result that a log holds, from its lines as they came and as the app split them. */
+function resultsFromLog(text, marker) {
+	const raws = [
+		...parseMarkersFromLog(text, marker),
+		...parseMarkersFromLog(text, V2_MARKER),
+		...parseMarkersFromLog(text, CORPUS_MARKER),
+	];
+	return { raws, modes: modeResults(raws), corpus: corpusOf(raws) };
 }
 
-/** A result object, or the two objects that a wrapper object holds. */
-function expandRaw(raw) {
-	if (raw && typeof raw === 'object' && (raw.js || raw.nativeHook || raw.native_hook)) {
-		return [raw.js, raw.nativeHook ?? raw.native_hook].filter(Boolean);
-	}
-	return [raw];
-}
-
-/** The last result for each mode among these objects. */
-function modeResults(raws) {
-	const modes = { js: undefined, native: undefined };
-	for (const raw of raws) {
-		for (const one of expandRaw(raw)) {
-			const mode = modeOf(one);
-			if (mode) modes[mode] = one;
-		}
-	}
-	return modes;
-}
-
-/** The modes that a screen holds, from its markers and its outermost JSON objects. */
-function screenModes(text, marker) {
-	return modeResults([...parseMarkers(text, marker), ...jsonObjects(text)]);
-}
-
-/** The modes that a log holds. */
-function logModes(text, marker) {
-	return modeResults(parseMarkersFromLog(text, marker));
-}
-
-/** Whether both benchmark modes were found. */
-const hasBothModes = (modes) => Boolean(modes?.js && modes?.native);
-
-/** What is wrong with one mode's result, as one line for each problem. */
-function modeProblems(mode, raw, expectedRuntime) {
-	if (!raw) return [`the ${mode} result is missing`];
-	const problems = [];
-	const checked = workloadOf(raw);
-	for (const problem of checked.problems) problems.push(`${mode}: ${problem}`);
-	if (raw.frames !== ACCEPTED_FRAMES)
-		problems.push(`${mode}: frames ${raw.frames} (expected ${ACCEPTED_FRAMES})`);
-	if (expectedRuntime && raw.runtime !== expectedRuntime)
-		problems.push(`${mode}: runtime ${raw.runtime} (expected ${expectedRuntime})`);
-	const calls = raw.gpuCallsPerFrame;
-	if (calls && typeof calls === 'object') {
-		const methodSum = Object.entries(calls)
-			.filter(([key]) => key !== 'nativeCalls' && key !== 'nativeSink')
-			.reduce((total, [, value]) => total + (Number.isFinite(value) ? value : 0), 0);
-		if (methodSum !== ACCEPTED_NATIVE_CALLS_PER_FRAME)
-			problems.push(
-				`${mode}: gpuCallsPerFrame sums to ${methodSum} (expected ${ACCEPTED_NATIVE_CALLS_PER_FRAME})`,
-			);
-	}
-	if (mode === 'js') {
-		if (raw.native !== false) problems.push(`js: native ${raw.native} (expected false)`);
-		if (raw.nativeCallsPerFrame !== 0)
-			problems.push(`js: nativeCallsPerFrame ${raw.nativeCallsPerFrame} (expected 0)`);
-		if (raw.nativeCallSink !== 0)
-			problems.push(`js: nativeCallSink ${raw.nativeCallSink} (expected 0)`);
-	} else {
-		if (raw.native !== true) problems.push(`native: native ${raw.native} (expected true)`);
-		if (raw.nativeCallsPerFrame !== ACCEPTED_NATIVE_CALLS_PER_FRAME)
-			problems.push(
-				`native: nativeCallsPerFrame ${raw.nativeCallsPerFrame} (expected ${ACCEPTED_NATIVE_CALLS_PER_FRAME})`,
-			);
-		if (!(raw.nativeCallSink > 0))
-			problems.push(`native: nativeCallSink ${raw.nativeCallSink} (expected a positive number)`);
-	}
-	return problems;
-}
-
-/** One mode's record, with its own figures, workload and native counters. */
-function modeRecord(raw) {
-	const normalized = normalizeResult(raw);
-	return {
-		mode: raw.native === true ? 'nativeHook' : 'js',
-		runtime: normalized.runtime,
-		frames: normalized.frames,
-		percentiles: normalized.percentiles,
-		median: normalized.percentiles.p50 ?? null,
-		p95: normalized.percentiles.p95 ?? null,
-		mean: Number.isFinite(raw.meanMs) ? raw.meanMs : null,
-		unit: normalized.unit,
-		native: raw.native === true,
-		nativeCallsPerFrame: Number.isFinite(raw.nativeCallsPerFrame) ? raw.nativeCallsPerFrame : null,
-		nativeCallSink: Number.isFinite(raw.nativeCallSink) ? raw.nativeCallSink : null,
-		workload: workloadOf(raw).workload,
-		raw,
-	};
-}
+/** Whether the two v1 modes, which every app launch reports, were found. */
+const hasV1Modes = (modes) => Boolean(modes?.js && modes?.nativeHook);
 
 /** The two-mode comparison for one device, with the binding cost per native call. */
 function comparisonOf(record) {
@@ -429,9 +330,13 @@ async function resolveApps(appSource, options, credentials, redact, log) {
 
 /** Waits for the result on the screen or in the live log, and returns where it found it. */
 async function waitForResult(client, sessionId, device, options) {
-	const { marker, waitMs, pollMs, logPollMs, log } = options;
+	const { marker, waitMs, pollMs, logPollMs, expectV2, log } = options;
 	const deadline = Date.now() + waitMs;
 	const logType = device.platform === 'android' ? 'logcat' : 'syslog';
+	const complete = (result) =>
+		hasV1Modes(result.modes) &&
+		(!expectV2 ||
+			Boolean(result.modes.nativeObjects && result.modes.nativePacked && result.corpus));
 	let liveLog = true;
 	let nextLog = 0;
 	let lastError;
@@ -440,8 +345,8 @@ async function waitForResult(client, sessionId, device, options) {
 		try {
 			const source = await client.source(sessionId);
 			const text = decodeEntities(source);
-			const modes = screenModes(text, marker);
-			if (hasBothModes(modes)) return { modes, via: 'screen', text };
+			const result = resultsFromText(text, marker);
+			if (complete(result)) return { ...result, via: 'screen', text };
 		} catch (error) {
 			if (isGone(error)) return { ended: true, error };
 			lastError = error;
@@ -450,8 +355,8 @@ async function waitForResult(client, sessionId, device, options) {
 			nextLog = Date.now() + logPollMs;
 			try {
 				const lines = logText(await client.getLog(sessionId, logType));
-				const modes = logModes(lines, marker);
-				if (hasBothModes(modes)) return { modes, via: 'live-log', text: lines };
+				const result = resultsFromLog(lines, marker);
+				if (complete(result)) return { ...result, via: 'live-log', text: lines };
 				const h2Error = errorFromLog(lines);
 				if (h2Error) return { failed: true, h2Error, text: lines };
 			} catch (error) {
@@ -538,24 +443,25 @@ async function resolveDetails(credentials, sessionId, names, device, options) {
 	return undefined;
 }
 
-/** Reads both modes from the most authoritative source that has each, with the screen text. */
+/** Reads every mode, and the corpus, from the most authoritative source that has each. */
 function pickModes(deviceLog, live, appiumLog, captured, marker) {
-	const fromDeviceLog = logModes(deviceLog, marker);
-	const fromLive = live?.modes ?? {};
-	const fromAppium = logModes(appiumLog, marker);
+	const fromDeviceLog = resultsFromLog(deviceLog, marker);
+	const fromLive = live ?? {};
+	const fromAppium = resultsFromLog(appiumLog, marker);
 	const screen = decodeEntities(captured?.sourceText ?? '');
-	const fromScreen = screenModes(screen, marker);
-	const modes = {
-		js: fromDeviceLog.js ?? fromLive.js ?? fromAppium.js ?? fromScreen.js,
-		native: fromDeviceLog.native ?? fromLive.native ?? fromAppium.native ?? fromScreen.native,
-	};
+	const fromScreen = resultsFromText(screen, marker);
+	const sources = [fromDeviceLog, fromLive, fromAppium, fromScreen];
+	const modes = {};
+	for (const mode of MODE_KEYS)
+		modes[mode] = sources.map((source) => source.modes?.[mode]).find(Boolean);
+	const corpus = sources.map((source) => source.corpus).find(Boolean);
 	let via = 'none';
-	if (fromDeviceLog.js && fromDeviceLog.native) via = 'device-log';
-	else if (fromLive.js && fromLive.native) via = live.via ?? 'live-log';
-	else if (fromAppium.js && fromAppium.native) via = 'appium-log';
-	else if (fromScreen.js && fromScreen.native) via = 'screen';
-	else if (hasBothModes(modes)) via = 'mixed';
-	return { modes, via, screen };
+	if (hasV1Modes(fromDeviceLog.modes)) via = 'device-log';
+	else if (hasV1Modes(fromLive.modes)) via = fromLive.via ?? 'live-log';
+	else if (hasV1Modes(fromAppium.modes)) via = 'appium-log';
+	else if (hasV1Modes(fromScreen.modes)) via = 'screen';
+	else if (hasV1Modes(modes)) via = 'mixed';
+	return { modes, corpus, via, screen };
 }
 
 /** Runs one device and returns its record. */
@@ -596,19 +502,20 @@ async function runDevice(device, app, context) {
 			waitMs,
 			pollMs,
 			logPollMs,
+			expectV2: context.expectV2,
 			log,
 		});
-		if (hasBothModes(live.modes))
+		if (hasV1Modes(live.modes))
 			log(
-				`${device.key}: both modes appeared on the ${live.via === 'screen' ? 'screen' : 'live log'} in ${Math.round((Date.now() - started) / 1000)} s`,
+				`${device.key}: the required results appeared on the ${live.via === 'screen' ? 'screen' : 'live log'} in ${Math.round((Date.now() - started) / 1000)} s`,
 			);
 		else if (live.ended) log(`${device.key}: the session ended: ${live.error.message}`);
 		else if (live.failed) log(`${device.key}: the app reported an error: ${live.h2Error}`);
 		else
 			log(
-				`${device.key}: the two modes did not both appear in ${Math.round(waitMs / 1000)} s; ending the session and reading its device log`,
+				`${device.key}: the required results did not appear in ${Math.round(waitMs / 1000)} s; ending the session and reading its device log`,
 			);
-		if (!hasBothModes(live?.modes))
+		if (!hasV1Modes(live?.modes))
 			captured = await captureScreen(client, sessionId, prefixBase, redact, log);
 	} catch (error) {
 		log(`${device.key}: the wait failed: ${error.message}`);
@@ -632,7 +539,7 @@ async function runDevice(device, app, context) {
 		}
 	}
 	let appiumLog = '';
-	if (!hasBothModes(logModes(deviceLog, marker)) && details) {
+	if (!hasV1Modes(resultsFromLog(deviceLog, marker).modes) && details) {
 		try {
 			appiumLog = await fetchAppiumLog(credentials, details, {
 				fetchFn,
@@ -657,14 +564,21 @@ async function runDevice(device, app, context) {
 		artifacts.screenshot = relative(import.meta.dirname, artifacts.screenshot);
 	if (artifacts.source) artifacts.source = relative(import.meta.dirname, artifacts.source);
 
-	if (hasBothModes(modes)) {
-		const js = modeRecord(modes.js);
-		const native = modeRecord(modes.native);
-		const problems = [
-			...modeProblems('js', modes.js, context.expectedRuntime),
-			...modeProblems('native', modes.native, context.expectedRuntime),
-		];
-		const accepted = problems.length === 0;
+	if (hasV1Modes(modes)) {
+		const js = modeRecord(modes.js, 'js');
+		const native = modeRecord(modes.nativeHook, 'nativeHook');
+		const checked = acceptResults({
+			modes,
+			corpus: picked.corpus,
+			expectV2: context.expectV2,
+			expectedRuntime: context.expectedRuntime,
+		});
+		const accepted = checked.accepted;
+		const problems = checked.problems;
+		const modeRecords = {};
+		for (const mode of MODE_KEYS) {
+			if (modes[mode]) modeRecords[mode] = modeRecord(modes[mode], mode);
+		}
 		if (context.saveLogs && deviceLog)
 			writeText(`${prefixBase}-device.log`, tail(redact(deviceLog)));
 		if (details?.hashed_id)
@@ -673,17 +587,18 @@ async function runDevice(device, app, context) {
 				details.hashed_id,
 				accepted,
 				accepted
-					? `both modes accepted from ${picked.via}`
-					: `two-mode result rejected: ${problems.join('; ')}`,
+					? `the ${checked.version} result accepted from ${picked.via}`
+					: `the ${checked.version} result rejected: ${problems.join('; ')}`,
 				{ fetchFn, redact },
 			).catch((error) => log(`${device.key}: marking the session failed: ${error.message}`));
 		log(
 			accepted
-				? `${device.key}: both modes from the ${picked.via}: js p50 ${js.percentiles.p50} p95 ${js.percentiles.p95} ms, native p50 ${native.percentiles.p50} p95 ${native.percentiles.p95} ms, ${native.nativeCallsPerFrame} native calls per frame`
+				? `${device.key}: ${checked.version} result from the ${picked.via}: js p50 ${js.percentiles.p50} p95 ${js.percentiles.p95} ms, native p50 ${native.percentiles.p50} p95 ${native.percentiles.p95} ms, ${native.nativeCallsPerFrame} native calls per frame`
 				: `${device.key}: rejected, ${problems.join('; ')}`,
 		);
 		return {
 			...baseRecord(device, app, startedAt, started),
+			resultVersion: checked.version,
 			runtime: native.runtime ?? runtimeFromMeta(meta) ?? device.runtimeFallback ?? null,
 			commit: context.commit ?? null,
 			frames: native.frames,
@@ -693,18 +608,21 @@ async function runDevice(device, app, context) {
 			session: sessionLink,
 			status: accepted ? 'ok' : 'rejected',
 			accepted,
-			modes: { js, nativeHook: native },
+			modes: modeRecords,
 			workload: native.workload,
+			corpus: picked.corpus ?? null,
 			bundle: context.bundle ?? null,
-			...(accepted ? {} : { error: `the two-mode result is not accepted: ${problems.join('; ')}` }),
+			...(accepted
+				? {}
+				: { error: `the ${checked.version} result is not accepted: ${problems.join('; ')}` }),
 			meta: meta ?? null,
-			raw: modes.native,
+			raw: modes.nativeHook,
 		};
 	}
 
 	const missing = [];
 	if (!modes.js) missing.push('js');
-	if (!modes.native) missing.push('native');
+	if (!modes.nativeHook) missing.push('nativeHook');
 	const appError =
 		live?.h2Error ??
 		errorFromLog(deviceLog) ??
@@ -733,9 +651,14 @@ async function runDevice(device, app, context) {
 		bundle: context.bundle ?? null,
 		source: picked.via,
 		modes: {
-			js: modes.js ? modeRecord(modes.js) : null,
-			nativeHook: modes.native ? modeRecord(modes.native) : null,
+			js: modes.js ? modeRecord(modes.js, 'js') : null,
+			nativeHook: modes.nativeHook ? modeRecord(modes.nativeHook, 'nativeHook') : null,
+			...(modes.nativeObjects && {
+				nativeObjects: modeRecord(modes.nativeObjects, 'nativeObjects'),
+			}),
+			...(modes.nativePacked && { nativePacked: modeRecord(modes.nativePacked, 'nativePacked') }),
 		},
+		corpus: picked.corpus ?? null,
 		meta: meta ?? null,
 	});
 }
@@ -753,6 +676,42 @@ function describeRecord(record) {
 	return `${head}  ok  js ${figures(js)}  native ${figures(native)}  ${native?.nativeCallsPerFrame ?? '?'} native calls/frame  via ${record.source}`;
 }
 
+/**
+ * Reads a saved result document, a log or a screen dump and applies the same acceptance rules
+ * that a live session uses. Returns whether the result is accepted, and prints why.
+ */
+function checkSavedResult(path, { marker, expectV2, expectedRuntime }) {
+	const text = readFileSync(path, 'utf8');
+	let read;
+	let source;
+	try {
+		const value = JSON.parse(text);
+		const raws = Array.isArray(value) ? value : [value];
+		read = { raws, modes: modeResults(raws), corpus: corpusOf(raws) };
+		source = 'a JSON document';
+	} catch {
+		const decoded = decodeEntities(text);
+		const fromText = resultsFromText(decoded, marker);
+		const fromLog = resultsFromLog(decoded, marker);
+		const raws = [...fromText.raws, ...fromLog.raws];
+		read = { raws, modes: modeResults(raws), corpus: corpusOf(raws) };
+		source = 'a text';
+	}
+	const checked = acceptResults({
+		modes: read.modes,
+		corpus: read.corpus,
+		expectV2,
+		expectedRuntime,
+	});
+	const found = MODE_KEYS.filter((mode) => read.modes[mode]);
+	console.log(`${path}: ${checked.version} result from ${source}`);
+	console.log(`  modes: ${found.length > 0 ? found.join(', ') : 'none'}`);
+	console.log(`  corpus: ${read.corpus ? 'present' : 'missing'}`);
+	for (const problem of checked.problems) console.log(`  rejected: ${problem}`);
+	console.log(checked.accepted ? 'accepted' : `rejected, ${checked.problems.length} problem(s)`);
+	return checked.accepted;
+}
+
 async function main() {
 	const { options, rest } = parseOptions(process.argv.slice(2), {
 		values: [
@@ -767,13 +726,22 @@ async function main() {
 			'--out',
 			'--custom-id',
 			'--expect-runtime',
+			'--check-result',
 		],
 		rawValues: ['--intent-arguments'],
-		flags: ['--dry-run', '--save-logs', '--help', '--android-jit'],
+		flags: ['--dry-run', '--save-logs', '--help', '--android-jit', '--expect-v2'],
 	});
 	if (options.help) {
 		console.log(USAGE);
 		return 0;
+	}
+	if (options.checkResult) {
+		const accepted = checkSavedResult(options.checkResult, {
+			marker: options.marker ?? DEFAULT_MARKER,
+			expectV2: Boolean(options.expectV2),
+			expectedRuntime: options.expectRuntime || undefined,
+		});
+		return accepted ? 0 : 1;
 	}
 
 	let redact = (text) => String(text);
@@ -844,6 +812,7 @@ async function main() {
 	}
 	if (intentArguments) log(`android intent arguments: ${intentArguments}`);
 	if (expectedRuntime) log(`expected runtime: ${expectedRuntime}`);
+	if (options.expectV2) log('expected result: the four v2 modes and the corpus');
 	if (dryRun) {
 		log('dry run: no session was started');
 		return 0;
@@ -858,6 +827,7 @@ async function main() {
 		marker,
 		intentArguments,
 		expectedRuntime,
+		expectV2: Boolean(options.expectV2),
 		waitMs,
 		pollMs: DEFAULTS.pollMs,
 		logPollMs: DEFAULTS.logPollMs,
@@ -898,6 +868,7 @@ async function main() {
 		marker,
 		...(intentArguments && { intentArguments }),
 		...(expectedRuntime && { expectedRuntime }),
+		...(options.expectV2 && { expectV2: true }),
 		apps: appRecords,
 		comparison: merged.map(comparisonOf).filter(Boolean),
 		results: merged,

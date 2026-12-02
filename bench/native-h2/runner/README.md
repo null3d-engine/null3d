@@ -74,9 +74,19 @@ Other options:
 - `--android-jit` launches the Android app with the `jit` boolean extra.
 - `--intent-arguments <args>` sets the Android `appium:optionalIntentArguments`.
 - `--expect-runtime <label>` rejects a mode whose runtime label differs.
+- `--expect-v2` requires the four v2 modes and the corpus. Without it, a result that carries no
+  v2 data is read as a v1 result, as the earlier two-mode apps reported.
+- `--check-result <file>` parses a saved result, log or screen dump and applies the same
+  acceptance checks. It starts nothing and exits 0 when the result is accepted, 1 when it is not.
 - `--save-logs` saves each device log, redacted, under `artifacts/`.
 - `--dry-run` verifies the credentials, the plan and the device names, and prints the planned
   sessions.
+
+To check a saved record without a session:
+
+```sh
+node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-no-jit.log
+```
 
 Before a run starts, the command checks every chosen device against App Automate's device list. It
 stops before the first session when a device name or a system version does not match. This avoids
@@ -127,8 +137,9 @@ For each device, the runner:
 2. Polls the screen and the live log for the result marker. It also watches for an app error.
 3. Ends the session after the result appears, after the app reports an error, or at the time limit.
 4. Reads the session's device log from the REST API.
-5. Parses both mode results, checks the workload and native counters, writes the record to
-   `results.json`, and marks the session passed, rejected or failed on the dashboard.
+5. Parses every mode result and the corpus, checks the workload, the native counters and the v2
+   binding figures, writes the record to `results.json`, and marks the session passed, rejected or
+   failed on the dashboard.
 
 On Android, the device log is the main source. It holds the whole session, including the app's
 lines before the runner's first poll.
@@ -140,24 +151,53 @@ screenshot and a screen dump are saved when no result is found.
 
 ## The app's output
 
+The runner reads two result versions. It detects the version from the result: a result that
+carries `nativeObjects`, `nativePacked` or `corpus` is a v2 result and must hold all four modes and
+the corpus. A result with only `js` and `nativeHook` is a v1 result. Pass `--expect-v2` to require
+v2, so an app that reports no v2 lines is rejected instead of read as v1.
+
+### v1
+
 The app writes both modes in one of two forms. The runner accepts either.
 
 One object with a `js` and a `nativeHook` key:
 
 ```text
-H2RESULT:{"js":{"native":false,"nativeCallsPerFrame":0,...},"nativeHook":{"native":true,"nativeCallsPerFrame":1455,"nativeCallSink":...,...}}
+H2RESULT:{"js":{"native":false,...},"nativeHook":{"native":true,...}}
 ```
 
 Or two lines, one for each mode, which carry `native`, `mode` or `variant`:
 
 ```text
-H2RESULT:{"mode":"js-only","native":false,"nativeCallsPerFrame":0,...}
-H2RESULT:{"mode":"native-calls","native":true,"nativeCallsPerFrame":1455,"nativeCallSink":...,...}
+H2RESULT:{"mode":"js-only","native":false,...}
+H2RESULT:{"mode":"native-calls","native":true,...}
 ```
 
-Each mode carries `runtime`, `frames`, `medianMs`, `p95Ms`, `meanMs`, `commandCount`,
-`drawCallsPerFrame`, `skippedDrawsPerFrame`, `native`, `nativeCallsPerFrame` and
-`nativeCallSink`. A metadata line, `H2META:{"engine":"...","jit":false}`, and an error line,
+### v2
+
+Android writes one `H2RESULT` line with all four modes and the corpus:
+
+```text
+H2RESULT:{"js":{...},"nativeHook":{...},"nativeObjects":{...},"nativePacked":{...},"corpus":{...},"packedFieldMismatches":0}
+```
+
+iOS writes the compact v1 summary under `H2RESULT`, then one line each for the v2 modes and the
+corpus, and shows the full wrapper on the screen:
+
+```text
+H2RESULT:{"js":{...},"nativeHook":{...}}
+H2V2RESULT:{"nativeObjects":{...},"nativePacked":{...}}
+H2CORPUS:{"callsPerPass":256,"passes":20,"object":{...},"packed":{...}}
+```
+
+The compact lines keep a fixed short field list, which fits one log entry and one screen. The full
+wrapper carries the per-method map and the remaining fields. The runner reads the compact lines
+and the full wrapper from the device log, the live log, the Appium log or the screen.
+
+A v2 mode carries `mode`, `runtime`, `frames`, `medianMs`, `p95Ms`, `commandCount`,
+`drawCallsPerFrame`, `skippedDrawsPerFrame`, `nativeCallsPerFrame`, `nativeCallSink`,
+`nativeBytesPerFrame`, `nativeFieldCount` and `nativeHost`. A v1 mode carries the same figures
+without the last three. A metadata line, `H2META:{"engine":"...","jit":false}`, and an error line,
 `H2ERROR:<message>`, are also read.
 
 Keep each JSON on one line. The Android app writes a line larger than one log entry, so logcat
@@ -183,8 +223,8 @@ records of the devices that it did not run.
   "marker": "H2RESULT",
   "bundle": {
     "path": "bench/native-h2/replay/replay-bench.js",
-    "bytes": 590843,
-    "sha256": "8719a14c922efdf9332900ba208b8dc490e5b449804633c9d5a3074a34da330b"
+    "bytes": 649708,
+    "sha256": "e46237ea1fc7a35feb0fe24735075472168090824556e7974e27db8be384830f"
   },
   "apps": {
     "ios": { "appUrl": "bs://...", "sha256": "...", "fileName": "H2Bench.ipa" }
@@ -199,6 +239,7 @@ records of the devices that it did not run.
       "platform": "ios",
       "os": "iOS 26",
       "app": "bs://...",
+      "resultVersion": "v1",
       "runtime": "javascriptcore-ios",
       "commit": "3b832509241ed69b95572592c88c3c783a1760df",
       "frames": 300,
@@ -211,6 +252,7 @@ records of the devices that it did not run.
       "status": "ok",
       "accepted": true,
       "workload": { "commandCount": 1425, "drawCallsPerFrame": 614, "skippedDrawsPerFrame": 0 },
+      "corpus": null,
       "meta": null,
       "raw": { "runtime": "javascriptcore-ios", "frames": 300, "medianMs": 0.467, "p95Ms": 0.604 }
     }
@@ -223,36 +265,49 @@ A merged file names each run under `sources`; the runner itself writes one build
 top-level `notes` field, when present, records a limitation of a merged file.
 
 Every record pins the canonical replay file under `bundle` (path, bytes, SHA-256) and carries a
-`modes` object with one entry for `js` and one for `nativeHook`. The top-level `runtime`,
-`frames`, `percentiles` and `raw` mirror the native-hook mode. A run also writes a `comparison`
-array with each device's two medians, the median delta and the nanoseconds per native call. When
-an app embeds a different copy of the replay file, `appBundle` names what the app actually
-contains.
+`modes` object with one entry for each mode that the app reported: `js` and `nativeHook`, and for
+a v2 app also `nativeObjects` and `nativePacked`. The top-level `runtime`, `frames`, `percentiles`
+and `raw` mirror the native-hook mode. A run also writes a `comparison` array with each device's
+two medians, the median delta and the nanoseconds per native call. When an app embeds a different
+copy of the replay file, `appBundle` names what the app actually contains.
 
 For this benchmark the accepted values are:
 
-- Both modes: `commandCount` 1425, `drawCallsPerFrame` 614, `skippedDrawsPerFrame` 0, `frames` 300.
+- Every mode: `commandCount` 1425, `drawCallsPerFrame` 614, `skippedDrawsPerFrame` 0, `frames` 300.
 - JS-only: `native` false, `nativeCallsPerFrame` 0, `nativeCallSink` 0.
 - Native-hook: `native` true, `nativeCallsPerFrame` 1455, `nativeCallSink` above zero.
-- `gpuCallsPerFrame`, when present: its method counts sum to 1,455.
+- `gpuCallsPerFrame`, when present: the sum of its method counts is 1,455. The map ends with the
+  `nativeCalls` and `nativeSink` metadata keys, and neither enters the sum.
+- v2 object mode: `nativeHost` external, `nativeCallsPerFrame` 1455, `nativeBytesPerFrame` 40,898,
+  a non-zero `nativeCallSink` equal to 40,898 × `frames`, and `nativeFieldCount` 0 for an external
+  host.
+- v2 packed mode: `nativeHost` external, `nativeCallsPerFrame` 1455, `nativeBytesPerFrame` 54,876,
+  a non-zero `nativeCallSink` equal to 54,876 × `frames`, and `nativeFieldCount` 9,647.
+- Corpus, in both the cold and warm pass: 256 calls, 15,834 fields, 94,218 bytes in object mode and
+  136,184 bytes in packed mode. `callsPerPass` is 256.
 
 A result that differs from these ran a different script, or skipped a pipeline that the benchmark
 needs. The runner marks such a record `status: "rejected"`, sets `accepted` to false, and marks the
-session failed on the dashboard. The pinned bundle is 590,843 bytes, SHA-256
+session failed on the dashboard. The record's `error` states each failed check, for example
+`nativePacked: nativeBytesPerFrame 54875 (expected 54876)`. The current pinned bundle is 649,708
+bytes, SHA-256 `e46237ea1fc7a35feb0fe24735075472168090824556e7974e27db8be384830f`. The earlier
+two-mode bundle was 590,843 bytes, SHA-256
 `8719a14c922efdf9332900ba208b8dc490e5b449804633c9d5a3074a34da330b`.
 
 Fields:
 
-- `modes.js` and `modes.nativeHook` hold each mode's `mode`, `runtime`, `frames`, `percentiles`
-  (`p50`/`p95`), `median`, `p95`, `mean`, `native`, `nativeCallsPerFrame`, `nativeCallSink`,
-  `workload` and `raw`.
+- `modes` holds one entry for each reported mode. Each entry has `mode`, `runtime`, `frames`,
+  `percentiles` (`p50`/`p95`), `median`, `p95`, `mean`, `native`, `nativeCallsPerFrame`,
+  `nativeCallSink`, `nativeBytesPerFrame`, `nativeFieldCount`, `nativeHost`, `workload` and `raw`.
+- `resultVersion` is `v1` or `v2`. `corpus` holds the descriptor-corpus figures for a v2 result.
 - `runtime` comes from the app's result, then the app's metadata line, then the matrix's fallback.
   The iPhone and iPad fallback is `JavaScriptCore (no JIT)`. The Android fallback is
   `JavaScriptCore (JIT off)`.
 - `commit` comes from the app's result. When the result names no commit, the runner uses the
   checkout's HEAD. The top-level `commit` is always the checkout's HEAD.
-- `frames` and `percentiles` are the native-hook figures; the JS-only figures are in `modes.js`.
-  A figure that the app did not report is `null` or absent. The runner does not invent a figure.
+- `frames` and `percentiles` are the native-hook figures; the JS-only figures are in `modes.js`,
+  and the v2 figures are in `modes.nativeObjects` and `modes.nativePacked`. A figure that the app
+  did not report is `null` or absent. The runner does not invent a figure.
 - `source` names where the result came from: `device-log`, `live-log`, `appium-log` or `screen`.
 - `session` is the dashboard page for the session, without a token.
 - `sessionSeconds` is the wall time of the session, not the benchmark time.
