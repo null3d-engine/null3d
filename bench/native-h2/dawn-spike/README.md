@@ -1,4 +1,4 @@
-# Dawn iOS simulator spike
+# Dawn iOS spike
 
 A minimal UIKit app that links the pinned prebuilt Dawn with the Metal backend,
 creates a `CAMetalLayer` surface, and draws a triangle when a JavaScriptCore C
@@ -6,15 +6,21 @@ callback is called from JavaScript. It is the first spike step in
 [the binding options note](../notes/h2-native-binding-options.md) (section 5).
 
 The app has no Xcode project. A shell script fetches and verifies the Dawn
-archive, compiles five Objective-C++ files, assembles the `.app`, and signs it
-ad hoc. Another script boots a simulator, installs the app, takes a screenshot,
-pulls the in-app readback and the decoder result, and exits non-zero if a proof
-fails.
+archive, compiles five Objective-C++ files and assembles the `.app`. The
+simulator bundle is signed ad hoc; the device bundle is signed with the
+development team and a provisioning profile. A simulator script boots a
+simulator, installs the app, takes a screenshot, pulls the in-app readback and
+the decoder result, and exits non-zero if a proof fails. A prepared device
+script does the same on a connected iPad or iPhone.
 
 ## Requirements
 
 - macOS with Xcode 27.1 or later and an iOS 27 simulator runtime.
 - Apple Silicon or Intel; the pinned archive contains both simulator slices.
+- For a device build: the device Dawn archive (5.2 MB, fetched on demand), an
+  Apple Development identity, a development provisioning profile for the app's
+  bundle ID, and the existing team `7YJQA645M2`. The profile must include the
+  iPad or iPhone.
 - `curl`, `unzip`, `shasum`, `swift` and `node` (all system tools or repository
   tooling).
 - The replay bundle at `bench/native-h2/replay/replay-bench.js` to recapture the
@@ -47,9 +53,12 @@ lists repeat, and writes an ABI v5 trace to
 `build/trace/h2-steady-frame.trace` with a JSON manifest. Version 5 adds a
 per-call data block after the aux list; it carries the real `writeBuffer` and
 `writeTexture` bytes. The steady frame uploads 171,940 bytes. The trace is
-1,133,980 bytes. Version 4 added a resolve-target id after each render pass
-colour view id; the field layout is unchanged. Delete `build/trace/` to capture
-it again.
+1,133,980 bytes with SHA-256
+`febe6a2b7808a01bd7f38b55fb8091a417c470cb2aa67861ab660bcbc1f0fee7`. The capture
+raises three buffer creation sizes from 4,096 to 4,368 bytes (ids 87, 94 and
+95) so the traced resource matches the engine's 4,368-byte write. Version 4
+added a resolve-target id after each render pass colour view id; the field
+layout is unchanged. Delete `build/trace/` to capture it again.
 
 The build then extracts the real `lit`, `final` and `mipmap` programs from the
 generated WGSL:
@@ -67,6 +76,22 @@ trace capture. Override the cache with `H2_DAWN_CACHE`, or the download base
 with `H2_DAWN_BASE_URL`.
 
 The output is `build/H2DawnSpike.app`.
+
+### Device build
+
+```bash
+H2_PROVISIONING_PROFILE=/path/to/profile.mobileprovision \
+H2_SIGN_IDENTITY="Apple Development: Ramesh Nair (MDCZ7ZF3V5)" \
+bash bench/native-h2/dawn-spike/scripts/build.sh --device
+```
+
+`fetch-dawn.sh device` verifies and caches the device archive; the build
+compiles arm64 for iOS 16 and signs the app with the existing team
+`7YJQA645M2`. Override the team with `H2_DEVELOPMENT_TEAM`, the bundle ID with
+`H2_BUNDLE_ID` (default `com.hiddentao.h2dawnspike`) and the identity with
+`H2_SIGN_IDENTITY`. Set `H2_SKIP_SIGN=1` to compile and ad-hoc sign for a link
+check. The output is `build/H2DawnSpike-device.app`. The app declares both
+iPhone and iPad device families.
 
 ## Run
 
@@ -90,11 +115,32 @@ cyan triangle corners, Dawn reported no validation errors, the decoder
 consumed the steady frame's fields and data exactly, every handle list was
 consumed, the comparison sampler was created, every frame bind group was
 created, the seven render pipelines were created for real, the recorded frame
-reports 614 draws and four dispatches, the JavaScript readback bridge reads
-3,686,400 non-zero bytes, and the trace manifest lists eight indirect draws
-with defined counts.
-Override the device with `H2_SIM_DEVICE` or
-`H2_SIM_UDID`.
+reports 614 draws and four dispatches, the final pass readback bridge reads
+3,686,400 non-zero bytes with checksum `3046962203869119363`, and the trace
+manifest lists eight indirect draws with defined counts.
+Override the device with `H2_SIM_DEVICE` or `H2_SIM_UDID`.
+
+### Device run
+
+When the iPad is connected, unlocked and trusted:
+
+```bash
+H2_DEVICE=<udid-from-devicectl-list-devices> \
+bash bench/native-h2/dawn-spike/scripts/run-device.sh
+```
+
+The script installs and launches the signed app, waits 30 seconds, terminates
+it, and copies the app log, `h2-decode.json` and the triangle readback to
+`build/device-evidence/`. It repeats the simulator checks and writes
+`result.txt`. It does not run a build; build the device app first.
+
+The device run measures the same record path as the simulator: the 1,455-call
+frame, 15 uploads, six frame bind groups, the queue submit, the
+`wgpuQueueOnSubmittedWorkDone` wait, and the 3,686,400-byte readback through
+the JavaScriptCore callback. On the device, third-party apps run JavaScriptCore
+without the JIT; the simulator uses the host JIT. The device figures therefore
+measure interpreted JavaScript plus the device Metal timing, and they are not
+comparable with the simulator figures. No device run has been done.
 
 ## What runs
 
@@ -146,10 +192,9 @@ per-call data block:
   format, sample count and render-attachment usage match the pipeline, and a
   synthetic target otherwise. It creates a unique scene readback target for the
   first mesh lit pass that needs the fallback.
-- The record path applies the upload bytes: 12 `writeBuffer`/`writeTexture`
-  calls and 158,836 bytes per frame. Three frame writes (13,104 bytes) are
-  skipped because the traced buffer is 4,096 bytes and the write is 4,368
-  bytes. The setup prefix writes 57 calls and 400,964 bytes.
+- The record path applies every upload: 15 `writeBuffer`/`writeTexture` calls
+  and 171,940 bytes per frame, and 72 setup calls and 466,484 bytes. No write
+  is skipped; the capture raised the three target buffer sizes to 4,368 bytes.
 - The frame is 1,455 calls. The app decodes one cold frame, then 30 warm-up and
   300 measured frames, three times. It checks that every call's word 0 names
   its op, that the fields consume exactly the declared payload, and that every
@@ -166,16 +211,24 @@ per-call data block:
   The eight indirect draws read the trace's own 200-byte argument block; the
   counts are 36 in every field. The copy and the draw use one buffer with the
   trace's usage.
-- The recorded frame's scene target is copied to a 3,686,400-byte readback
-  buffer. All bytes are non-zero. A JavaScriptCore callback, `__h2ReadBuffer`,
-  maps the buffer with `wgpuBufferMapAsync`, pumps the instance events, reads
-  the mapped range, counts the bytes and unmaps; `__h2AfterDecode` in
-  `triangle.js` calls it. The JavaScript checksum matches the native one.
+- The final pass now has a bind group and a `CopySrc` target. The capture adds
+  `CopySrc` to the final texture (id 107), but its `rgba8unorm` view does not
+  match the `rgb10a2unorm` pipeline target, so the pass uses a synthetic
+  `rgb10a2unorm` target. The final bind group is built from the closest real
+  group, the lit scene target for binding 1 and synthetic settings, exposure
+  and grade resources; the final pipeline is recreated with that layout.
+- The final pass target is copied to a 3,686,400-byte readback buffer after a
+  clear pass. All bytes are non-zero and the checksum is
+  `3046962203869119363`. A JavaScriptCore callback, `__h2ReadBuffer`, maps the
+  buffer with `wgpuBufferMapAsync`, pumps the instance events, reads the mapped
+  range, counts the bytes and unmaps; `__h2AfterDecode` in `triangle.js` calls
+  it. The JavaScript checksum matches the native one.
 
 The results are in `h2-decode.json` and in the spike note. The warm decode is
-0.028 ms per frame and the record frame costs 0.657 ms median, plus a 3.390 ms
-GPU wait. The decode cost excludes JavaScript; the record cost includes the
-frame's uploads, native bind group creation, command calls and submit.
+0.029 ms per frame (19.8 ns per call) and the record frame costs 0.676 ms
+median, plus a 2.263 ms GPU wait. The decode cost excludes JavaScript; the
+record cost includes the frame's uploads, native bind group creation, command
+calls and submit.
 
 ## Layout
 
@@ -192,8 +245,11 @@ frame's uploads, native bind group creation, command calls and submit.
 - `tools/extract-shaders.cjs` — extracts the real WGSL from the generated
   engine shaders.
 - `scripts/fetch-dawn.sh` — pinned download, SHA-256 verification and extraction.
-- `scripts/build.sh` — capture the trace, compile, assemble and sign the app.
+- `scripts/build.sh` — capture the trace, compile, assemble and sign the app;
+  `--device` builds and signs the device bundle.
 - `scripts/run-simulator.sh` — boot, install, launch, collect and check evidence.
+- `scripts/run-device.sh` — install, launch, collect and check evidence on a
+  connected iPad or iPhone.
 - `scripts/check-screenshot.swift` — counts triangle pixels in the screenshot.
 - `build/` — ignored build products, trace and evidence.
 
@@ -202,18 +258,19 @@ The Dawn version, hashes, measured durations and the detailed findings are in
 
 ## Limits
 
-This is a functional spike, not the benchmark. It draws one triangle, submits
-the steady frame's command calls, and runs only in the simulator. The simulator
-uses the host JIT for JavaScriptCore, so its timings are not phone figures.
+This is a functional spike, not the benchmark. It draws one triangle and
+submits the steady frame's command calls. The simulator uses the host JIT for
+JavaScriptCore, so its timings are not phone figures; the device bundle is
+built, but no device run has been done.
 
 The decoder replays captured packed calls, resolves every resource by handle
-id, creates the real layouts, bind groups and render pipelines, applies the
-upload bytes and records and submits the steady frame. Three frame uploads and
-15 prefix uploads are skipped because the traced buffer is smaller than the
-write. The lit scene readback target is synthetic because the packed pass
-carries no colour target for those passes. The final screen target is real but
-has no `COPY_SRC` usage and no bind group in the trace, so the readback is the
-lit scene target, not the final screen. The eight indirect arguments are the
+id, creates the real layouts, bind groups and render pipelines, applies every
+upload byte and records and submits the steady frame. The final pass target is
+synthetic because the traced final texture is `rgba8unorm` and the pipeline
+target is `rgb10a2unorm`; the real texture 107 has `CopySrc` but is not read.
+The final bind group's settings, exposure and grade resources are synthetic;
+the lit scene target is synthetic because the packed pass carries no colour
+target for those passes. The eight indirect arguments are the
 trace's own 36-filled block; their counts are defined but come from that block.
 The replay mock returns one shared layout object, so the record path generates
 a layout per bind group and pipeline from its resources. The comparison sampler

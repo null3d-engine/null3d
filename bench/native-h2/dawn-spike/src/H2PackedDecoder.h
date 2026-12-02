@@ -283,6 +283,8 @@ class H2PackedDecoder {
                             uint32_t traceUsage = 0, uint64_t traceSize = 0);
   uint32_t FindTextureByFields(uint32_t width, uint32_t height, WGPUTextureFormat format,
                                bool requireSingleSample) const;
+  uint32_t FindBindGroupForPipeline(uint32_t pipelineId) const;
+  uint32_t FindBestBindGroup(uint32_t pipelineId) const;
   WGPUBuffer SyntheticBuffer(uint64_t size, WGPUBufferUsage usage);
   void BeginRenderPassRecord(const std::vector<H2ColorAttachmentData> &colors, bool hasDepth,
                              const H2DepthAttachmentData &depth, const std::string &label);
@@ -386,6 +388,11 @@ class H2PackedDecoder {
   std::map<uint32_t, WGPUBuffer> bufferOverrides_;
   WGPUBuffer readbackBuffer_ = nullptr;
   uint64_t readbackBufferSize_ = 0;
+  WGPUTexture finalReadbackTexture_ = nullptr;
+  WGPUTextureFormat finalReadbackFormat_ = WGPUTextureFormat_Undefined;
+  uint32_t finalReadbackWidth_ = 0;
+  uint32_t finalReadbackHeight_ = 0;
+  bool finalReadbackValid_ = false;
   WGPUTexture sceneReadbackTexture_ = nullptr;
   WGPUTextureFormat sceneReadbackFormat_ = WGPUTextureFormat_Undefined;
   uint32_t sceneReadbackWidth_ = 0;

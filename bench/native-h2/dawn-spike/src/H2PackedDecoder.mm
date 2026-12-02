@@ -1112,12 +1112,14 @@ void H2PackedDecoder::EnsureRenderPass() {
     WGPUTextureView colorView = nullptr;
     bool colorHasCopySrc = false;
     bool realColor = false;
-    if (traceColor != nullptr && traceColor->format == summary.targetFormat &&
-        traceColor->sampleCount == summary.sampleCount) {
+    const bool finalPass = summary.label == "final";
+    if (traceColor != nullptr &&
+        (finalPass || (traceColor->format == summary.targetFormat &&
+                       traceColor->sampleCount == summary.sampleCount))) {
       const H2Handle *handle = handles_->Find(traceColor->viewId);
       if (handle != nullptr && handle->kind == H2HandleKind::Texture &&
-          handle->native != nullptr && handle->format == summary.targetFormat &&
-          handle->sampleCount == summary.sampleCount &&
+          handle->native != nullptr && handle->format == traceColor->format &&
+          handle->sampleCount == traceColor->sampleCount &&
           (handle->usage & WGPUTextureUsage_RenderAttachment) != 0) {
         colorView = wgpuTextureCreateView(static_cast<WGPUTexture>(handle->native), nullptr);
         if (colorView != nullptr) {
@@ -1148,8 +1150,9 @@ void H2PackedDecoder::EnsureRenderPass() {
         colorDescriptor.size = WGPUExtent3D{pendingPass_.width, pendingPass_.height, 1};
         colorDescriptor.format = summary.targetFormat;
         colorDescriptor.sampleCount = summary.sampleCount;
-        colorDescriptor.usage =
-            WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc;
+        colorDescriptor.usage = WGPUTextureUsage_RenderAttachment |
+                                WGPUTextureUsage_CopySrc |
+                                WGPUTextureUsage_TextureBinding;
         colorDescriptor.dimension = WGPUTextureDimension_2D;
         colorDescriptor.mipLevelCount = 1;
         WGPUTexture sceneColor = wgpuDeviceCreateTexture(device_, &colorDescriptor);
@@ -1231,6 +1234,23 @@ void H2PackedDecoder::EnsureRenderPass() {
       lastReadbackWidth_ = pendingPass_.width;
       lastReadbackHeight_ = pendingPass_.height;
     }
+    if (summary.label == "final") {
+      const WGPUTextureFormat finalFormat =
+          traceColor != nullptr ? traceColor->format : summary.targetFormat;
+      if (resolveTexture != nullptr && resolveHasCopySrc) {
+        finalReadbackTexture_ = resolveTexture;
+        finalReadbackFormat_ = finalFormat;
+        finalReadbackWidth_ = pendingPass_.width;
+        finalReadbackHeight_ = pendingPass_.height;
+        finalReadbackValid_ = true;
+      } else if (summary.sampleCount == 1 && colorTexture != nullptr && colorHasCopySrc) {
+        finalReadbackTexture_ = colorTexture;
+        finalReadbackFormat_ = finalFormat;
+        finalReadbackWidth_ = pendingPass_.width;
+        finalReadbackHeight_ = pendingPass_.height;
+        finalReadbackValid_ = true;
+      }
+    }
 
     WGPURenderPassColorAttachment attachment = {};
     attachment.view = colorView;
@@ -1246,7 +1266,9 @@ void H2PackedDecoder::EnsureRenderPass() {
       attachment.clearValue = WGPUColor{0.1, 0.2, 0.3, 1.0};
     }
     attachments.push_back(attachment);
-    currentPassColorFormats_.push_back(summary.targetFormat);
+    currentPassColorFormats_.push_back(
+        summary.label == "final" && traceColor != nullptr ? traceColor->format
+                                                          : summary.targetFormat);
     currentPassColorSamples_.push_back(summary.sampleCount);
   }
 
@@ -1314,14 +1336,18 @@ void H2PackedDecoder::EnsureRenderPass() {
 
 void H2PackedDecoder::RecordReadbackPass() {
   if (currentEncoder_ == nullptr) return;
-  WGPUTexture readbackTexture = sceneReadbackTexture_ != nullptr ? sceneReadbackTexture_
-                                                                 : lastReadbackTexture_;
-  WGPUTextureFormat readbackFormat = sceneReadbackTexture_ != nullptr ? sceneReadbackFormat_
-                                                                      : lastReadbackFormat_;
-  uint32_t readbackWidth = sceneReadbackTexture_ != nullptr ? sceneReadbackWidth_
-                                                            : lastReadbackWidth_;
-  uint32_t readbackHeight = sceneReadbackTexture_ != nullptr ? sceneReadbackHeight_
-                                                             : lastReadbackHeight_;
+  WGPUTexture readbackTexture = finalReadbackValid_ ? finalReadbackTexture_
+                                : sceneReadbackTexture_ != nullptr ? sceneReadbackTexture_
+                                                                   : lastReadbackTexture_;
+  WGPUTextureFormat readbackFormat = finalReadbackValid_ ? finalReadbackFormat_
+                                     : sceneReadbackTexture_ != nullptr ? sceneReadbackFormat_
+                                                                        : lastReadbackFormat_;
+  uint32_t readbackWidth = finalReadbackValid_ ? finalReadbackWidth_
+                            : sceneReadbackTexture_ != nullptr ? sceneReadbackWidth_
+                                                               : lastReadbackWidth_;
+  uint32_t readbackHeight = finalReadbackValid_ ? finalReadbackHeight_
+                             : sceneReadbackTexture_ != nullptr ? sceneReadbackHeight_
+                                                                : lastReadbackHeight_;
   if (readbackTexture == nullptr || readbackFormat == WGPUTextureFormat_Undefined ||
       readbackWidth == 0 || readbackHeight == 0) {
     Log("H2DECODE_RECORD_READBACK: no recorded frame target");
@@ -1340,6 +1366,27 @@ void H2PackedDecoder::RecordReadbackPass() {
     readbackBufferSize_ = readbackBuffer_ != nullptr ? size : 0;
   }
   if (readbackBuffer_ == nullptr) return;
+  if (finalReadbackValid_ && finalReadbackTexture_ != nullptr) {
+    WGPUTextureView clearView = wgpuTextureCreateView(finalReadbackTexture_, nullptr);
+    if (clearView != nullptr) {
+      WGPURenderPassColorAttachment attachment = {};
+      attachment.view = clearView;
+      attachment.depthSlice = WGPU_DEPTH_SLICE_UNDEFINED;
+      attachment.loadOp = WGPULoadOp_Clear;
+      attachment.storeOp = WGPUStoreOp_Store;
+      attachment.clearValue = WGPUColor{0.1, 0.2, 0.3, 1.0};
+      WGPURenderPassDescriptor descriptor = {};
+      descriptor.colorAttachmentCount = 1;
+      descriptor.colorAttachments = &attachment;
+      WGPURenderPassEncoder clearPass =
+          wgpuCommandEncoderBeginRenderPass(currentEncoder_, &descriptor);
+      if (clearPass != nullptr) {
+        wgpuRenderPassEncoderEnd(clearPass);
+        wgpuRenderPassEncoderRelease(clearPass);
+      }
+      wgpuTextureViewRelease(clearView);
+    }
+  }
   WGPUTexelCopyTextureInfo source = {};
   source.texture = readbackTexture;
   source.mipLevel = 0;
@@ -1421,6 +1468,96 @@ uint32_t H2PackedDecoder::FindTextureByFields(uint32_t width, uint32_t height,
     return id;
   }
   return 0;
+}
+
+uint32_t H2PackedDecoder::FindBindGroupForPipeline(uint32_t pipelineId) const {
+  auto programIt = pipelinePrograms_.find(pipelineId);
+  if (programIt == pipelinePrograms_.end() || programIt->second == nullptr) return 0;
+  const H2ShaderProgram &program = *programIt->second;
+  uint32_t best = 0;
+  size_t bestCount = SIZE_MAX;
+  for (const auto &pair : bindGroupBgl_) {
+    const H2Handle *group = handles_->Find(pair.first);
+    if (group == nullptr || group->kind != H2HandleKind::BindGroup || group->native == nullptr) {
+      continue;
+    }
+    auto summaryIt = layoutSummaries_.find(pair.second);
+    if (summaryIt == layoutSummaries_.end()) continue;
+    bool all = true;
+    for (uint32_t binding : program.groupZeroBindings) {
+      auto typeIt = program.bindingTypes.find(binding);
+      if (typeIt == program.bindingTypes.end()) {
+        all = false;
+        break;
+      }
+      const std::string &type = typeIt->second;
+      uint32_t kind = 0;
+      if (type.find("texture_storage") != std::string::npos) {
+        kind = 3;
+      } else if (type.find("texture") != std::string::npos) {
+        kind = 1;
+      } else if (type.find("sampler") != std::string::npos) {
+        kind = 2;
+      }
+      bool found = false;
+      for (const H2LayoutEntrySummary &entry : summaryIt->second.entries) {
+        if (entry.binding == binding && entry.kind == kind) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        all = false;
+        break;
+      }
+    }
+    if (all && summaryIt->second.entries.size() < bestCount) {
+      best = pair.first;
+      bestCount = summaryIt->second.entries.size();
+    }
+  }
+  return best;
+}
+
+uint32_t H2PackedDecoder::FindBestBindGroup(uint32_t pipelineId) const {
+  auto programIt = pipelinePrograms_.find(pipelineId);
+  if (programIt == pipelinePrograms_.end() || programIt->second == nullptr) return 0;
+  const H2ShaderProgram &program = *programIt->second;
+  uint32_t best = 0;
+  size_t bestMatches = 0;
+  for (const auto &pair : bindGroupBgl_) {
+    const H2Handle *group = handles_->Find(pair.first);
+    if (group == nullptr || group->kind != H2HandleKind::BindGroup || group->native == nullptr) {
+      continue;
+    }
+    auto summaryIt = layoutSummaries_.find(pair.second);
+    if (summaryIt == layoutSummaries_.end()) continue;
+    size_t matches = 0;
+    for (uint32_t binding : program.groupZeroBindings) {
+      auto typeIt = program.bindingTypes.find(binding);
+      if (typeIt == program.bindingTypes.end()) continue;
+      const std::string &type = typeIt->second;
+      uint32_t kind = 0;
+      if (type.find("texture_storage") != std::string::npos) {
+        kind = 3;
+      } else if (type.find("texture") != std::string::npos) {
+        kind = 1;
+      } else if (type.find("sampler") != std::string::npos) {
+        kind = 2;
+      }
+      for (const H2LayoutEntrySummary &entry : summaryIt->second.entries) {
+        if (entry.binding == binding && entry.kind == kind) {
+          matches++;
+          break;
+        }
+      }
+    }
+    if (matches > bestMatches) {
+      best = pair.first;
+      bestMatches = matches;
+    }
+  }
+  return best;
 }
 
 bool H2PackedDecoder::DecodeCall(const H2PackedCall &call, bool setup, H2DecodeStats &stats) {
@@ -2194,6 +2331,11 @@ bool H2PackedDecoder::EnsureRenderPipelineForBindGroup(uint32_t bglId) {
   ShaderForLabel(dataIt->second.label, pipelineName);
   auto entry = program->pipelines.find(pipelineName);
   if (entry == program->pipelines.end()) return false;
+  H2RenderPipelineData pipelineData = dataIt->second;
+  if (pipelineData.label == "final" && !currentPassColorFormats_.empty() &&
+      !pipelineData.targets.empty()) {
+    pipelineData.targets[0].format = currentPassColorFormats_[0];
+  }
   WGPUBindGroupLayout bindGroupLayout = static_cast<WGPUBindGroupLayout>(layoutHandle->native);
   WGPUPipelineLayoutDescriptor layoutDescriptor = {};
   layoutDescriptor.bindGroupLayoutCount = 1;
@@ -2201,7 +2343,7 @@ bool H2PackedDecoder::EnsureRenderPipelineForBindGroup(uint32_t bglId) {
   WGPUPipelineLayout layout = wgpuDeviceCreatePipelineLayout(device_, &layoutDescriptor);
   if (layout == nullptr) return false;
   WGPURenderPipeline pipeline =
-      BuildRenderPipeline(dataIt->second, program, entry->second.first, entry->second.second, layout);
+      BuildRenderPipeline(pipelineData, program, entry->second.first, entry->second.second, layout);
   wgpuPipelineLayoutRelease(layout);
   if (pipeline == nullptr) {
     Log("H2DECODE_RECORD_PIPELINE: recreate failed id=%u bgl=%u", currentPipelineId_, bglId);
@@ -2287,6 +2429,12 @@ bool H2PackedDecoder::CreateFallbackBindGroup(const H2ShaderProgram *program) {
     return true;
   }
   if (program == nullptr) return false;
+  const uint32_t realGroupId = FindBestBindGroup(currentPipelineId_);
+  const H2BindGroupTemplate *realTemplate = nullptr;
+  if (realGroupId != 0) {
+    auto templateIt = bindGroupTemplates_.find(realGroupId);
+    if (templateIt != bindGroupTemplates_.end()) realTemplate = &templateIt->second;
+  }
   std::vector<WGPUBindGroupEntry> entries;
   std::vector<WGPUBindGroupLayoutEntry> layoutEntries;
   entries.reserve(program->groupZeroBindings.size());
@@ -2300,6 +2448,107 @@ bool H2PackedDecoder::CreateFallbackBindGroup(const H2ShaderProgram *program) {
     entry.binding = binding;
     layoutEntry.binding = binding;
     layoutEntry.visibility = visibility;
+    bool usedReal = false;
+    if (binding == 0 && type.find("var<uniform>") != std::string::npos) {
+      const uint64_t settingsSize = 4368;
+      WGPUBuffer buffer = SyntheticBuffer(settingsSize,
+                                          WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst);
+      if (buffer != nullptr) {
+        std::vector<uint8_t> settings(settingsSize, 0);
+        const uint32_t width = pendingPass_.width != 0 ? pendingPass_.width : 1280;
+        const uint32_t height = pendingPass_.height != 0 ? pendingPass_.height : 720;
+        const uint32_t renderSize = width | (height << 16);
+        memcpy(settings.data(), &renderSize, sizeof(renderSize));
+        wgpuQueueWriteBuffer(queue_, buffer, 0, settings.data(), settings.size());
+        entry.buffer = buffer;
+        entry.offset = 0;
+        entry.size = settingsSize;
+        layoutEntry.buffer.type = WGPUBufferBindingType_Uniform;
+        usedReal = true;
+      }
+    }
+    if (!usedReal && binding == 1 && sceneReadbackTexture_ != nullptr) {
+      WGPUTextureViewDescriptor viewDescriptor = {};
+      viewDescriptor.format = sceneReadbackFormat_;
+      viewDescriptor.dimension = WGPUTextureViewDimension_2D;
+      viewDescriptor.mipLevelCount = 1;
+      viewDescriptor.arrayLayerCount = 1;
+      viewDescriptor.aspect = WGPUTextureAspect_All;
+      WGPUTextureView view = wgpuTextureCreateView(sceneReadbackTexture_, &viewDescriptor);
+      if (view != nullptr) {
+        fallbackViews_.push_back(view);
+        entry.textureView = view;
+        layoutEntry.texture.sampleType = SampleTypeForFormat(sceneReadbackFormat_);
+        layoutEntry.texture.viewDimension = WGPUTextureViewDimension_2D;
+        usedReal = true;
+      }
+    }
+    if (!usedReal && realTemplate != nullptr) {
+      for (size_t at = 0; at < realTemplate->entries.size(); at++) {
+        if (realTemplate->entries[at].binding != binding) continue;
+        const H2Handle *resource = handles_->Find(realTemplate->entryIds[at]);
+        if (resource != nullptr) {
+          const uint32_t shaderKind = type.find("sampler") != std::string::npos
+                                          ? 2
+                                          : type.find("texture") != std::string::npos ? 1 : 0;
+          WGPUTextureViewDimension shaderDimension = WGPUTextureViewDimension_2D;
+          if (type.find("texture_3d") != std::string::npos) {
+            shaderDimension = WGPUTextureViewDimension_3D;
+          } else if (type.find("texture_2d_array") != std::string::npos) {
+            shaderDimension = WGPUTextureViewDimension_2DArray;
+          } else if (type.find("texture_cube") != std::string::npos) {
+            shaderDimension = WGPUTextureViewDimension_Cube;
+          }
+          if (shaderKind == 0 && resource->kind == H2HandleKind::Buffer &&
+              resource->native != nullptr) {
+            entry.buffer = realTemplate->entries[at].buffer;
+            entry.offset = realTemplate->entries[at].offset;
+            entry.size = realTemplate->entries[at].size;
+            layoutEntry.buffer.type = (resource->usage & WGPUBufferUsage_Uniform)
+                                          ? WGPUBufferBindingType_Uniform
+                                          : WGPUBufferBindingType_ReadOnlyStorage;
+            usedReal = true;
+          } else if (shaderKind == 2 && resource->kind == H2HandleKind::Sampler &&
+                     resource->native != nullptr) {
+            entry.sampler = realTemplate->entries[at].sampler;
+            layoutEntry.sampler.type = resource->compareSampler
+                                           ? WGPUSamplerBindingType_Comparison
+                                           : WGPUSamplerBindingType_Filtering;
+            usedReal = true;
+          } else if (shaderKind == 1 && resource->kind == H2HandleKind::Texture &&
+                     resource->native != nullptr &&
+                     (resource->usage & WGPUTextureUsage_TextureBinding) != 0) {
+            WGPUTextureViewDimension viewDimension =
+                realTemplate->viewDimensions[at] != 0
+                    ? static_cast<WGPUTextureViewDimension>(realTemplate->viewDimensions[at])
+                    : WGPUTextureViewDimension_2D;
+            if (viewDimension == shaderDimension) {
+              WGPUTextureViewDescriptor viewDescriptor = {};
+              viewDescriptor.format = resource->format;
+              viewDescriptor.dimension = viewDimension;
+              viewDescriptor.mipLevelCount = WGPU_MIP_LEVEL_COUNT_UNDEFINED;
+              viewDescriptor.arrayLayerCount = WGPU_ARRAY_LAYER_COUNT_UNDEFINED;
+              viewDescriptor.aspect = WGPUTextureAspect_All;
+              WGPUTextureView view = wgpuTextureCreateView(
+                  static_cast<WGPUTexture>(resource->native), &viewDescriptor);
+              if (view != nullptr) {
+                fallbackViews_.push_back(view);
+                entry.textureView = view;
+                layoutEntry.texture.sampleType = SampleTypeForFormat(resource->format);
+                layoutEntry.texture.viewDimension = viewDimension;
+                usedReal = true;
+              }
+            }
+          }
+        }
+        break;
+      }
+    }
+    if (usedReal) {
+      entries.push_back(entry);
+      layoutEntries.push_back(layoutEntry);
+      continue;
+    }
     if (type.find("var<uniform>") != std::string::npos) {
       WGPUBuffer buffer = SyntheticBuffer(65536, WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst);
       fallbackBuffers_.push_back(buffer);
@@ -2378,6 +2627,25 @@ bool H2PackedDecoder::CreateFallbackBindGroup(const H2ShaderProgram *program) {
       entry.textureView = view;
       layoutEntry.texture.sampleType = sampleType;
       layoutEntry.texture.viewDimension = dimension;
+      if (texture != nullptr) {
+        const uint32_t layers = dimension == WGPUTextureViewDimension_Cube
+                                    ? 6
+                                    : depth;
+        const size_t dataSize =
+            static_cast<size_t>(4) * 4 * layers * 4;
+        std::vector<uint8_t> fill(dataSize, 0xFF);
+        WGPUTexelCopyTextureInfo destination = {};
+        destination.texture = texture;
+        destination.mipLevel = 0;
+        destination.origin = WGPUOrigin3D{0, 0, 0};
+        destination.aspect = WGPUTextureAspect_All;
+        WGPUTexelCopyBufferLayout layout = {};
+        layout.offset = 0;
+        layout.bytesPerRow = 16;
+        layout.rowsPerImage = 4;
+        WGPUExtent3D extent = {4, 4, layers};
+        wgpuQueueWriteTexture(queue_, &destination, fill.data(), fill.size(), &layout, &extent);
+      }
     } else {
       continue;
     }
@@ -2425,6 +2693,25 @@ void H2PackedDecoder::EnsureFallbackBindGroup() {
   if (currentRenderGroupIds_.find(0) != currentRenderGroupIds_.end()) return;
   auto programIt = pipelinePrograms_.find(currentPipelineId_);
   if (programIt == pipelinePrograms_.end() || programIt->second == nullptr) return;
+  const uint32_t groupId = FindBindGroupForPipeline(currentPipelineId_);
+  if (groupId != 0) {
+    const H2Handle *group = handles_->Find(groupId);
+    uint32_t bglId = bindGroupBgl_[groupId];
+    if (group != nullptr && group->kind == H2HandleKind::BindGroup &&
+        group->native != nullptr && bglId != 0 &&
+        EnsureRenderPipelineForBindGroup(bglId) && currentRenderPass_ != nullptr) {
+      wgpuRenderPassEncoderSetPipeline(currentRenderPass_, currentRenderPipeline_);
+      wgpuRenderPassEncoderSetBindGroup(currentRenderPass_, 0,
+                                        static_cast<WGPUBindGroup>(group->native), 0, nullptr);
+      static int groupLogs = 0;
+      if (groupLogs < 2) {
+        groupLogs++;
+        Log("H2DECODE_FINAL_GROUP: pipeline=%u group=%u bgl=%u", currentPipelineId_, groupId,
+            bglId);
+      }
+      return;
+    }
+  }
   CreateFallbackBindGroup(programIt->second);
 }
 

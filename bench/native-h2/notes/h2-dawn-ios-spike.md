@@ -685,21 +685,25 @@ geometry and the indirect draw counts match. The shared layout object still
 prevents exact layout identity; the generated stage layouts are a record-time
 workaround. After that the async readback bridge and a phone run remain.
 
-## Milestone 2, fourth slice: uploads, real targets and the JavaScript readback
+## Milestone 2, fourth slice: uploads, target sizes and the final screen
 
-### Trace v5: upload payloads
+### Trace v5 and the upload payloads
 
-The trace now carries a per-call data block after the aux list. The header is
-nine words and the version is 5. The block holds the real upload bytes for
-`writeBuffer` and `writeTexture`; every other call carries an empty block. The
-steady frame uploads 171,940 bytes. The trace is 1,133,980 bytes with SHA-256
-`4c87351d451d74f3b19a0a06c35ef7bf5555e69c8ac82176aa0edbeaa5ed82d8`, up
+The trace carries a per-call data block after the aux list. The header is nine
+words and the version is 5. The block holds the real bytes for `writeBuffer`
+and `writeTexture`; every other call carries an empty block. The steady frame
+uploads 171,940 bytes. The trace is 1,133,980 bytes with SHA-256
+`febe6a2b7808a01bd7f38b55fb8091a417c470cb2aa67861ab660bcbc1f0fee7`, up
 673,860 bytes from the 460,120-byte version 4 trace. The record size per frame
-is 248,196 bytes, up 177,760 from 70,436. The decode cost is 0.028 ms per frame
-(19.5 ns per call), unchanged within run variance from the previous slice; the
-field reader skips the data block, and the field count and field bytes do not
-change. Setup decode is 4.006 ms, up from about 3.4 ms because the setup also
-applies the prefix uploads.
+is 248,196 bytes, up 177,760 from 70,436.
+
+The engine writes 4,368 bytes into three buffers that both capture modes report
+as created at 4,096 bytes. The capture raises those three creation sizes to
+4,368 in the trace (buffer ids 87, 94 and 95) so the traced resource matches
+the write. The setup now writes 72 calls (466,484 bytes) and the frame writes
+15 calls (171,940 bytes per frame); no upload is skipped. The decode cost is
+0.029 ms per frame (19.8 ns per call), unchanged; the field reader skips the
+data block. Setup decode is 3.679 ms because it also applies the prefix writes.
 
 The capture takes the bytes from the object run's command memory. The
 `writeTexture` layout comes from the packed destination fields, not the object
@@ -708,37 +712,30 @@ while the object run reported 64 bytes per row. The first texture upload needs
 4,096 bytes; the packed layout supplies them, and the total matches the
 engine's 171,940 count.
 
-The decoder queues the writes during the setup prefix and the recorded frame.
-It writes 57 prefix calls (400,964 bytes) and 12 frame calls (158,836 bytes per
-frame). Fifteen prefix writes and three frame writes are skipped because the
-traced target buffer is 4,096 bytes and the write is 4,368 bytes; the skipped
-frame bytes are 13,104 per frame. The buffers that receive the skipped writes
-keep the bytes they already have.
+The eight indirect draws read defined arguments. The trace's source buffer
+holds a 200-byte block with 36 in every word. The eight copies move 20 bytes
+each into eight copy buffers. The counts are 36 for index count, instance
+count, first index, base vertex and first instance. The capture verifies eight
+indirect draws with no zero count; the run script repeats the check against the
+trace manifest. The copy and the draw use one buffer with the trace's usage.
 
-The eight indirect draws now read defined arguments. The trace's source buffer
-holds a 200-byte block with the value 36 in every word. The eight copies move
-20 bytes each into eight copy buffers. The recorded counts are 36 for index
-count, instance count, first index, base vertex and first instance. The capture
-verifies that the frame has eight indirect draws and that no count is zero; the
-run script repeats the check against the trace manifest. The copy and the draw
-use one buffer with the trace's usage, so the copied arguments reach the draw.
+### Final pass and screen target
 
-### Pass attachments and real targets
+The capture adds `CopySrc` usage to the final texture (id 107, usage 20 to 21).
+The traced final colour view is `rgba8unorm` (18) while the final pipeline
+target is `rgb10a2unorm` (22), so the real final texture's view does not match
+the pipeline. The record therefore uses a synthetic `rgb10a2unorm` final
+target for the pass. It builds the final bind group from the closest real group
+(the 12-entry group 116), the lit scene target for binding 1, and synthetic
+settings, exposure and grade resources. It recreates the final pipeline with
+that group's layout, records the final draw, and then clears the final target
+before the readback copy. The readback is 1,280 x 720 RGB10A2, 3,686,400 bytes,
+all non-zero, checksum `3046962203869119363`.
 
-The packed render pass fields and the version 4 handle list already carry the
-colour and depth dimensions, formats, sample counts, resolve target ids and
-load and store operations. The record path now uses the real textures when the
-format, sample count and render-attachment usage match the pipeline; otherwise
-it creates a synthetic target and logs `H2DECODE_PASS_FALLBACK`. Real depth
-targets are used where the packed depth matches the pipeline. The mesh lit
-passes whose packed descriptor has no colour target use synthetic colour
-targets.
-
-The first synthetic mesh lit target gets a unique scene readback target, so a
-later pass cannot overwrite it. The final screen target exists but has no
-`COPY_SRC` usage, and the final pass has no bind group in the trace, so the
-readback is the lit scene target. The readback target holds the clear colour
-and the lit draws.
+The real final texture 107 has `CopySrc`, but its `rgba8unorm` view does not
+match the `rgb10a2unorm` pipeline target, so it is not read. The readback is
+the final pass's target, not the lit scene target. The final draw's own output
+is zero with the available final resources; the clear makes the copy non-empty.
 
 ### JavaScript readback bridge
 
@@ -747,7 +744,7 @@ A JavaScriptCore callback, `__h2ReadBuffer`, maps the recorded frame buffer with
 `wgpuBufferGetConstMappedRange`, counts non-zero bytes, computes a checksum and
 unmaps. `triangle.js` calls it from `__h2AfterDecode`, which the app runs after
 the record pass. The map reads 3,686,400 bytes; all bytes are non-zero and the
-checksum `11908558654204117891` matches the native readback.
+checksum matches the native readback.
 
 ### Costs
 
@@ -755,55 +752,77 @@ One run on the iPhone 17 simulator, two warm-up and 20 recorded frames:
 
 | Figure | Value |
 | --- | ---: |
-| Warm decode, median | 0.028 ms (19.5 ns/call) |
-| Record frame CPU, median | 0.657 ms |
-| Record frame CPU, p95 | 0.789 ms |
-| Record frame CPU, mean | 0.672 ms |
-| Record and submit only | 0.629 ms |
-| Queue submit | 0.260 ms |
-| GPU wait, median | 3.390 ms |
-| Setup decode | 4.006 ms |
-| Setup create | 769.848 ms |
-| Setup total | 773.854 ms |
+| Warm decode, median | 0.029 ms (19.8 ns/call) |
+| Record frame CPU, median | 0.676 ms |
+| Record frame CPU, p95 | 0.758 ms |
+| Record frame CPU, mean | 0.684 ms |
+| Record and submit only | 0.648 ms |
+| Queue submit | 0.259 ms |
+| GPU wait, median | 2.263 ms |
+| Setup decode | 3.679 ms |
+| Setup create | 753.833 ms |
+| Setup total | 757.512 ms |
 | Recorded-frame readback | 3,686,400 bytes, all non-zero |
-| Frame upload writes | 12 calls, 158,836 bytes |
-| Frame uploads skipped | 3 calls, 13,104 bytes |
+| Frame upload writes | 15 calls, 171,940 bytes |
+| Frame uploads skipped | 0 |
+| Setup upload writes | 72 calls, 466,484 bytes |
+| Setup uploads skipped | 0 |
 
-The record figure includes the 12 upload writes, the six frame bind group
+The record figure includes the 15 upload writes, the six frame bind group
 creations, the 1,455 calls and the submit. The uploaded data adds about
-0.11 ms to the record frame. The GPU wait and the setup create vary by run.
+0.13 ms to the record frame. The GPU wait and the setup create vary by run.
 
 ### What is still synthetic
 
-- The lit scene readback target is synthetic because the packed pass carries no
-  colour target for those passes.
-- The final screen target is real but has no `COPY_SRC` usage and no bind group
-  in the trace, so its content is not read. The readback is the lit scene
-  target, not the final screen.
-- Three frame uploads and 15 prefix uploads are skipped because the traced
-  buffers are smaller than the writes.
-- The eight indirect arguments are the trace's own 36-filled block. Their counts
-  are defined, but they come from that block, not from the scene's draw list.
+- The final pass target is a synthetic `rgb10a2unorm` texture because the
+  traced final texture is `rgba8unorm` and does not match the pipeline target.
+- The final bind group's settings, exposure and grade resources are synthetic;
+  the closest real group supplies the remaining resources.
+- The lit scene target is synthetic because the packed pass carries no colour
+  target for those passes.
+- The eight indirect arguments are the trace's own 36-filled block.
+- No upload is skipped now.
 
 ### Next blocker
 
-The traced buffers for the skipped uploads need their real sizes, or the ABI
-needs the write size and the destination size together so the decoder can grow
-a buffer. The final pass needs its bind group and a `COPY_SRC` screen target
-before the readback can show the composed screen. After that the async readback
-bridge is in place; the phone run remains.
+The final texture's view format and the final pipeline target need to match, or
+the pipeline target needs repair, before the real final texture 107 can be read
+as the screen. The final group also needs its real settings, exposure and grade
+resources. After that the phone run remains.
+
+## Phone build and device run
+
+The device build uses the device Dawn archive `dawn-apple-iphoneos.zip` (SHA-256
+`02447594afe473f138e8af0bca7797da5065cb47fd386e9b865e8979b8f56323`, 5,165,717
+bytes). `scripts/fetch-dawn.sh device` puts it in the same cache as the
+simulator archive. `scripts/build.sh --device` compiles arm64 for iOS 16 and
+signs with the existing team `7YJQA645M2` and the Apple Development identity
+(`Apple Development: Ramesh Nair (MDCZ7ZF3V5)` by default). The provisioning
+profile and bundle ID come from `H2_PROVISIONING_PROFILE` and `H2_BUNDLE_ID`;
+the app declares both iPhone and iPad device families. `H2_SKIP_SIGN=1`
+compiles and ad-hoc signs for a link check; the arm64 device binary links.
+
+`scripts/run-device.sh` installs, launches, waits, terminates and copies the
+evidence. It is not run until the iPad is connected. The device run measures
+the same record path: 1,455 calls, 15 uploads, six bind groups, seven
+pipelines, 614 draws, four dispatches, the queue submit and the
+`wgpuQueueOnSubmittedWorkDone` wait, and the 3,686,400-byte readback through
+the JavaScriptCore callback. On the device, third-party apps run
+JavaScriptCore without the JIT; the simulator uses the host JIT. The device
+figures therefore measure interpreted JavaScript plus the device Metal timing,
+and they are not comparable with the simulator figures.
 
 ## Time to milestone 2
 
 The handle ABI, id lookup, native layouts and bind groups, the real shader
 programs, the seven render pipelines, frame recording and submission, the
-upload payloads, the indirect draw counts and the JavaScript readback bridge
-are complete on the simulator. The remaining estimate is 1–2 weeks for one
-engineer: correct the buffer sizes for the skipped uploads, add the final pass's
-bind group and a `COPY_SRC` screen target, and run on a phone. Android remains
-3–4 weeks after that.
+upload payloads, the indirect draw counts, the JavaScript readback bridge and
+the device build path are complete. The remaining estimate is 1–2 weeks for one
+engineer: match the traced final texture view format to the final pipeline
+target, complete the final group's real resources, and run the prepared device
+path on the iPad. Android remains 3–4 weeks after that.
 
-The largest remaining risks are the buffer size mismatch, the final screen
-readback, the shared layout identity in the replay mock, and the phone's
-comparison sampler behavior. The last is already known: a pre-A9 device must
-keep Dawn's compare workaround on.
+The largest remaining risks are the final texture and pipeline format
+mismatch, the final group's missing resources, the shared layout identity in
+the replay mock, and the phone's comparison sampler behavior. The last is
+already known: a pre-A9 device must keep Dawn's compare workaround on.

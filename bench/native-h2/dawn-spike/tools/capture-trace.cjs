@@ -141,6 +141,18 @@ function packedWriteTextureLayout(words) {
   return { offset, bytesPerRow, rowsPerImage, width, height, depth };
 }
 
+function packedWriteBufferRange(words) {
+  let at = 4;  // buffer size and usage
+  if (words[at++] !== 0) {  // optional buffer label
+    const length = words[at++];
+    at += length;
+  }
+  const offset = words[at++];
+  at += 2;  // data byte length and data offset
+  const size = words[at++];
+  return { offset, size };
+}
+
 function writeTextureUpload(args, packedCall) {
   const data = bytesOf(args[1]);
   if (data == null) return new Uint8Array(0);
@@ -719,6 +731,61 @@ if (payloadFrameFields !== 9647)
 
 const allPacked = [...prefixPacked, ...framePacked];
 const allHandles = [...prefixHandles, ...frameHandles];
+
+// The engine writes more bytes than the traced creation size for a few
+// buffers: three frame buffers are created at 4,096 bytes and receive 4,368
+// bytes. Raise the traced creation size to the write extent so the recorded
+// write is valid. Both capture modes report the same creation size.
+const bufferCreates = new Map();
+const requiredBufferSizes = new Map();
+for (let index = 0; index < allPacked.length; index++) {
+  const call = allPacked[index];
+  const entry = allHandles[index];
+  if (call.op === 1) {
+    bufferCreates.set(entry.handles[0], { index, size: call.words[2] });
+  } else if (call.op === 21) {
+    const id = entry.handles[0];
+    const range = packedWriteBufferRange(call.words);
+    const end = range.offset + range.size;
+    const current = requiredBufferSizes.get(id) ?? 0;
+    if (end > current) requiredBufferSizes.set(id, end);
+  }
+}
+const bufferSizeRepairs = [];
+for (const [id, required] of requiredBufferSizes) {
+  const create = bufferCreates.get(id);
+  if (create === undefined || create.size >= required) continue;
+  allPacked[create.index].words[2] = required;
+  bufferSizeRepairs.push({ id, call: create.index, from: create.size, to: required });
+}
+
+// The final pass reads back the screen, but the traced screen texture has no
+// CopySrc usage. Raise the texture usage so the recorded frame can copy it.
+const textureCreates = new Map();
+for (let index = 0; index < allPacked.length; index++) {
+  const call = allPacked[index];
+  if (call.op !== 2) continue;
+  const formatLength = call.words[5];
+  const usageIndex = 6 + formatLength;
+  textureCreates.set(allHandles[index].handles[0], {
+    index,
+    usageIndex,
+    usage: call.words[usageIndex]
+  });
+}
+let finalColorId = 0;
+for (let index = frameStart; index < totalCalls; index++) {
+  if (allPacked[index].op !== 30) continue;
+  const colorCount = allPacked[index].words[2];
+  if (colorCount > 0) finalColorId = allHandles[index].handles[0];
+}
+const textureUsageRepairs = [];
+const finalTexture = textureCreates.get(finalColorId);
+if (finalTexture !== undefined && (finalTexture.usage & 1) === 0) {
+  const usage = finalTexture.usage | 1;
+  allPacked[finalTexture.index].words[finalTexture.usageIndex] = usage;
+  textureUsageRepairs.push({ id: finalColorId, from: finalTexture.usage, to: usage });
+}
 const handleWords = allHandles.reduce((sum, entry) => sum + entry.handles.length + entry.aux.length, 0);
 const headerWords = 9;
 const buffer = Buffer.alloc(headerWords * 4 + recordBytes(allPacked, allHandles));
@@ -802,7 +869,9 @@ const manifest = {
     frameOps: histogram(framePacked),
     frameRepeated: true,
     handleListsRepeated: true,
-    indirectDraws
+    indirectDraws,
+    bufferSizeRepairs,
+    textureUsageRepairs
   },
   handles: {
     nextId: ids.next,
