@@ -44,6 +44,26 @@ describe('texture load progress', () => {
 		expect(upload).toEqual({ phase: 'upload', done: 0, total: 2 });
 	});
 
+	test('reports a decode before the texture exists, and an upload when it does', async () => {
+		const { reports, progress } = tracker();
+		progress.begin();
+		progress.expect();
+		const texture = fakeTexture();
+		progress.decodeFinished();
+		await settle();
+		const decode = reports.filter((report) => report.phase === 'decode').at(-1);
+		expect(decode).toEqual({ phase: 'decode', done: 1, total: 1 });
+		expect(progress.settled).toBe(false);
+		progress.trackUpload(texture);
+		expect(progress.settled).toBe(false);
+		texture.uploaded = true;
+		progress.poll();
+		await settle();
+		const upload = reports.filter((report) => report.phase === 'upload').at(-1);
+		expect(upload).toEqual({ phase: 'upload', done: 1, total: 1 });
+		expect(progress.settled).toBe(true);
+	});
+
 	test('counts an upload once the GPU holds the texture', async () => {
 		const { reports, progress } = tracker();
 		progress.begin();

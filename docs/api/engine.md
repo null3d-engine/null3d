@@ -56,10 +56,11 @@ The texture stages report as the loads progress, so a decode can come before `sk
 The handler's second argument carries a stage's figures: `done` and `total`, in bytes, for
 `core-download`, and in textures for `texture-decode` and `texture-upload`. The handler gets it only
 while the stage has figures. The total is 0 when the response announced no length, so a page shows no
-fraction then. A texture total grows as the sketch starts more loads, and a load that fails counts as
-done. The upload stage can report after `createEngine` resolves, because textures upload over the
-frames that follow the setup. A page that shows these stages on a secondary bar draws "Decoding
-textures 37 of 69" without counting the sketch's loads itself.
+fraction then. For `texture-decode`, `done` counts the loads that finished decoding or failed, and
+`total` counts the loads that started, which grows as the sketch starts more. The upload stage can
+report after `createEngine` resolves, because textures upload over the frames that follow the setup.
+A page that shows these stages on a secondary bar draws "Decoding textures 37 of 69" without counting
+the sketch's loads itself.
 
 Before `core`, `memory-wait` comes when the browser has refused the engine's memory for 10 seconds. A browser can hold memory that an earlier engine used for a while after it stops, and Safari at times held it for 40 seconds. The engine keeps trying for about 45 seconds in all, then fails with E1109. Show the user that the start takes longer than usual.
 

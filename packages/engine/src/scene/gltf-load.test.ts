@@ -83,6 +83,60 @@ test("a load makes its textures in the file's order, whatever order its images d
 	expect(made).toEqual(['image 0', 'image 1', 'image 2']);
 });
 
+test('counts each texture decode as its image finishes, before any texture is made', async () => {
+	const made: string[] = [];
+	const decodes: { resolved: number; made: number }[] = [];
+	const uploads: string[] = [];
+	let resolved = 0;
+	// The images decode in the order opposite to the file's: the last one first.
+	const decoded = [30, 20, 10];
+	const context = {
+		textures: {
+			fromImage: (bitmap: { name: string }) => {
+				made.push(bitmap.name);
+				return { name: bitmap.name, destroy: () => {} };
+			},
+		},
+		download: async () => new Blob([new Uint8Array(16)]),
+		decode: async (_blob: Blob, address: URL) => {
+			const k = Number(address.pathname.slice(-5, -4));
+			await new Promise((resolve) => setTimeout(resolve, decoded[k]));
+			resolved++;
+			return { name: `image ${k}`, close: () => {} };
+		},
+		reloadsFrom: () => {},
+		textureProgress: {
+			expect: () => {},
+			decodeFinished: () => decodes.push({ resolved, made: made.length }),
+			trackUpload: (texture: { name: string }) => uploads.push(texture.name),
+			decodedTexture: (texture: { name: string }) => {
+				decodes.push({ resolved, made: made.length });
+				uploads.push(texture.name);
+			},
+			failedTexture: () => {},
+		},
+	} as unknown as GltfContext;
+	const data = {
+		textures: [use(0), use(1), use(2)],
+		images: [0, 1, 2].map((k) => ({ url: `https://example.com/image${k}.png` })),
+	} as unknown as GltfData;
+	await makeTextures(
+		context,
+		data,
+		[],
+		new URL('https://example.com/model.gltf'),
+		'assets.loadGltf',
+	);
+	// The images decode in the order opposite to the file's, and each finish counts as it lands:
+	// every call sees one more finished decode, and the creation loop has made no texture yet.
+	expect(decodes).toEqual([
+		{ resolved: 1, made: 0 },
+		{ resolved: 2, made: 0 },
+		{ resolved: 3, made: 0 },
+	]);
+	expect(uploads).toEqual(['image 0', 'image 1', 'image 2']);
+});
+
 test('a texture that fails destroys the textures made before it and closes the unused bitmaps', async () => {
 	const destroyed: number[] = [];
 	const closed: number[] = [];

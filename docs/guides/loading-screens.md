@@ -30,7 +30,7 @@ The loader reports these phases, in this order:
 | --- | --- | --- |
 | Start the engine | `onProgress` reports `core-download`, `memory-wait` and `core` | `core-download` has a total while the server announces a length |
 | Download the assets | `assets.onProgress` gives the bytes loaded and the bytes expected | Has a total while the server announces a length |
-| Decode the assets | `onProgress` reports `texture-decode` with counts, and the sketch may post a phase of its own | A count of the texture loads that started, which grows as the sketch starts more. It covers the loads of files; a texture made from data is not a load |
+| Decode the assets | `onProgress` reports `texture-decode` with counts, and the sketch may post a phase of its own | `done` counts the loads that finished decoding or failed. `total` counts the loads that started, and it grows as the sketch starts more. It covers the loads of files; a texture made from data is not a load |
 | Upload the textures | `onProgress` reports `texture-upload` with counts | A count of the textures the GPU holds, out of those that decoded |
 | Build the scene | The sketch posts a phase before it creates the objects | Indeterminate, or a count of steps that the sketch knows |
 | Prepare the GPU | The sketch posts a phase before `await scene.warmUp()` | Indeterminate: the call reports no count |
@@ -43,6 +43,8 @@ The download phase covers every file that the loading calls fetch, whatever its 
 The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve, not at the last message. The last message says that the scene is built. The promises say that the GPU has finished the first frame and that every map is in place. A loader that hides at the message shows a blank canvas; [the first frame](#the-first-frame) gives the promises' failures.
 
 `onProgress` also reports `sketch` after the setup and `first-frame` when the GPU finishes the first frame. The page uses the promises to hide the loader, so a handler for those stages is optional. The `texture-decode` and `texture-upload` stages count textures rather than bytes ([texture-progress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/texture-progress.ts)), so a page can show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself. The upload stage can report after `engine.firstFrame`, because textures upload over the frames that follow.
+
+Images that a glTF file holds inside itself decode in the glTF worker while the file is read, so their decode counts arrive together when the parse ends. Images that a model names by address, and KTX2 files, count one by one as each finishes.
 
 Two trade-offs apply. A file whose server announces no length needs a manifest or a size request for a total, which is one extra round trip. A minimum visible time, such as 400 ms, holds the loader for a short moment after a fast start.
 
