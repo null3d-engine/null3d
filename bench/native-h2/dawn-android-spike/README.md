@@ -80,23 +80,29 @@ SERIAL=emulator-5554 bash scripts/run-device.sh
 
 ## Measurement modes
 
-The default run is the committed evidence path. Two intent extras enable the optimization
-measurements; both are off by default:
+The default run is the committed evidence path. Three intent extras enable the optimization
+measurements; all are off by default:
 
 ```sh
 OPTIMIZE=1 SERIAL=R3CX50GPLMR bash scripts/run-device.sh
+BUNDLES=1 SERIAL=R3CX50GPLMR bash scripts/run-device.sh
 ANALYSIS=1 SERIAL=R3CX50GPLMR bash scripts/run-device.sh
 ```
 
 `OPTIMIZE=1` caches the render pass attachment views and pass descriptors across frames, so the
-lazy pass begin does not rebuild them. `ANALYSIS=1` adds the per-phase breakdown and three
-interleaved baseline/optimized rounds (`H2DECODE_PHASES_*`, `H2DECODE_ANALYSIS`). The optimized
-frame keeps the same calls, counts, uploads and readback checksum.
+lazy pass begin does not rebuild them. `BUNDLES=1` also records each render pass into a render
+bundle on the first frame and executes the bundle on later frames; the two compute passes stay
+direct. `ANALYSIS=1` adds the per-phase breakdown and three interleaved baseline/optimized
+rounds (`H2DECODE_PHASES_*`, `H2DECODE_ANALYSIS`). Every mode keeps the same calls, counts,
+uploads and readback checksum.
 
-On the S24+ the optimized record median is 2.70-3.23 ms against 5.88-6.52 ms for the baseline;
-on the emulator it is about 0.99 ms against 1.63-1.79 ms. A bind-group dedupe variant was also
-tested: it skips only 6 of the 162 render `setBindGroup` calls a frame and does not lower the
-record, so it is not part of the optimized mode. The detailed figures are in the note.
+On the S24+ the pass-cache record median is 2.57-3.23 ms against 5.88-9.16 ms for the baseline.
+With render bundles the main frame is 0.65 ms (1.57-1.78 ms in the hot analysis sequence) and
+`setBindGroup` falls from 1.04-1.55 ms to 0.015-0.037 ms. On the emulator the bundle record is
+0.67-1.16 ms and `setBindGroup` falls to 0.019-0.026 ms. A bind-group dedupe variant and a
+command-buffer pre-recording variant were tested and rejected: the dedupe skips only 6 of the
+162 calls a frame, and a command buffer cannot be submitted twice. The detailed figures are in
+the note.
 
 ## What it does
 
@@ -142,6 +148,9 @@ The checked-in evidence holds one emulator run and one Galaxy S24+ run:
   (platform Vulkan 1.2.0, real GPU).
 - `evidence/emulator-optimized/` and `evidence/s24plus-optimized/` - the same
   runs with the opt-in pass cache.
+- `evidence/s24plus-optimized-run3/` - the third pass-cache phone run.
+- `evidence/emulator-bundles/` and `evidence/s24plus-bundles/` - the same
+  runs with the opt-in render bundles.
 
 Each folder has the same four files:
 
@@ -170,8 +179,9 @@ device evidence; the emulator run proves the code path.
 With the opt-in pass cache the record falls to 0.91-0.92 ms on the emulator and
 1.25-1.58 ms (main frame) or 2.70-3.23 ms (analysis median) on the phone. The
 optimized readback is the same 3,686,400 bytes with 921,600 non-zero and checksum
-`45748149181973379`. The full breakdown and the bind-group dedupe result are in
-the note.
+`45748149181973379`. With render bundles the record is 0.67-1.16 ms on the
+emulator and 0.65-1.78 ms on the phone, with the same readback. The full
+breakdown and the failed bind-group variants are in the note.
 
 ## Files
 

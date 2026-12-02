@@ -103,6 +103,7 @@ struct RendererState {
   bool readbackOk = false;
   bool optimize = false;
   bool analysis = false;
+  bool bundles = false;
 
   H2HandleTable handles;
   WGPUBuffer decodeReadbackBuffer = nullptr;
@@ -1002,9 +1003,9 @@ void RunDecode(RendererState *state, const std::string &tracePath,
     return;
   }
   const int validationBefore = state->validationErrors.load();
-  LogLine(state, "H2DECODE_START: trace=%s shaders=%s optimize=%d analysis=%d",
+  LogLine(state, "H2DECODE_START: trace=%s shaders=%s optimize=%d analysis=%d bundles=%d",
           tracePath.c_str(), shadersPath.c_str(), state->optimize ? 1 : 0,
-          state->analysis ? 1 : 0);
+          state->analysis ? 1 : 0, state->bundles ? 1 : 0);
 
   {
     H2PackedDecoder decoder(state->instance, state->device, state->queue, &state->handles,
@@ -1119,12 +1120,18 @@ void RunDecode(RendererState *state, const std::string &tracePath,
     }
     LogLine(state, "H2DECODE_OPS: %s", opMix.c_str());
 
-    if (state->optimize) {
+    if (state->optimize || state->bundles) {
       decoder.SetCachePassSetup(true);
+    }
+    if (state->bundles) {
+      decoder.SetRenderBundles(true);
     }
     H2RecordStats record;
     decoder.RunRecordedFrames(2, 10, &record);
-    if (state->optimize) {
+    if (state->bundles) {
+      decoder.SetRenderBundles(false);
+    }
+    if (state->optimize || state->bundles) {
       decoder.SetCachePassSetup(false);
     }
     const double recordFrames = static_cast<double>(record.frames);
@@ -1230,6 +1237,16 @@ void RunDecode(RendererState *state, const std::string &tracePath,
       phaseRun("BOTH");
       decoder.SetCachePassSetup(false);
       decoder.SetDedupeBindGroups(false);
+
+      decoder.SetCachePassSetup(true);
+      decoder.SetRenderBundles(true);
+      decoder.SetPhaseTiming(true);
+      H2RecordStats bundleRun;
+      decoder.RunRecordedFrames(2, 10, &bundleRun);
+      logPhaseRun("BUNDLES", bundleRun, 0);
+      decoder.SetPhaseTiming(false);
+      decoder.SetRenderBundles(false);
+      decoder.SetCachePassSetup(false);
 
       std::vector<double> baselineTimes;
       std::vector<double> optimizedTimes;
@@ -1379,7 +1396,8 @@ Java_dev_null3d_h2dawnspike_MainActivity_nativeStart(JNIEnv *environment, jclass
                                                      jstring script, jstring tracePath,
                                                      jstring shadersPath,
                                                      jstring evidenceDirectory,
-                                                     jboolean optimize, jboolean analysis) {
+                                                     jboolean optimize, jboolean analysis,
+                                                     jboolean bundles) {
   StopRenderer();
 
   ANativeWindow *window = ANativeWindow_fromSurface(environment, surface);
@@ -1419,6 +1437,7 @@ Java_dev_null3d_h2dawnspike_MainActivity_nativeStart(JNIEnv *environment, jclass
   state->evidenceDirectory = directory;
   state->optimize = optimize != 0;
   state->analysis = analysis != 0;
+  state->bundles = bundles != 0;
 
   const std::string path = directory + "/h2-dawn-android.txt";
   state->evidenceFile = fopen(path.c_str(), "w");

@@ -545,34 +545,55 @@ The pass cache removes the whole pass-begin cost. The optimized medians are stab
 checksum are unchanged: 3,686,400 bytes, 921,600 non-zero, `45748149181973379`, native and
 JavaScriptCore matching.
 
-The bind-group dedupe was the second test. It skipped only 6 of the 162 render `setBindGroup`
-calls per frame (3.7%): consecutive calls rarely repeat the same group with the same offsets.
-The `setBindGroup` phase did not fall, and its share rose because the total record shrank. The
-calls are mostly unique, so grouping consecutive duplicates is not enough; dynamic offsets or
-pre-recorded command buffers remain if that 1.1-1.5 ms must go. The dedupe is not part of the
-optimized mode.
+The setBindGroup slice tested the three candidates. Grouping and dedupe skipped only 6 of the
+162 render `setBindGroup` calls a frame (3.7%): consecutive calls rarely repeat the same group
+with the same offsets, and the phase did not fall. Dynamic offsets cannot reduce the count,
+because a changing offset set still needs one `setBindGroup` per draw. A pre-recorded command
+buffer is one-shot in WebGPU: Dawn rejected the second submit with
+`[CommandBuffer] cannot be submitted more than once` and 11 validation errors, so that variant
+was reverted.
 
-Against the 8 ms Android budget: the optimized analysis median is 2.70-3.23 ms. Adding the
-S24+ JIT figures from the Android benchmark, replay 0.515 ms and scene busy 2.205-2.639 ms,
-gives about 4.3-6.4 ms, inside 8 ms. The no-JIT scene is 9.6-11.0 ms and misses the budget on
-its own. The scene is a TypeScript plus JavaScript-stub figure, so this is an arithmetic
-indication, not a full binding measurement.
+Render bundles are the reusable form and they work. The render-pass commands are recorded into
+one bundle per pass on the first frame; later frames begin the pass and execute the bundle. The
+bundles cover `setPipeline`, `setBindGroup`, `setVertexBuffer`, `setIndexBuffer` and the draws;
+the two compute passes stay direct. The frame's six bind group creates are skipped once the
+bundles hold them.
 
-Evidence: `dawn-android-spike/evidence/emulator-optimized/`,
-`dawn-android-spike/evidence/s24plus-optimized/` and
-`dawn-android-spike/evidence/s24plus-optimized-run3/`. The third S24+ run at 29.8 C
-recorded 1.28 ms main, 3.21 ms optimized median and 7.71 ms baseline; the earlier
-runs recorded 1.19-1.58 ms main, 2.57-3.23 ms optimized and 5.88-9.16 ms baseline.
-The default evidence folders are unchanged.
+| Figure | Emulator, SwiftShader | S24+, Xclipse 940 |
+| --- | ---: | ---: |
+| Bundle record, main frame | 0.67-0.72 ms | 0.65 ms |
+| Bundle record, analysis run | 1.14-1.16 ms | 1.57-1.78 ms |
+| `setBindGroup` phase, pass cache | 0.33-0.39 ms | 1.04-1.55 ms |
+| `setBindGroup` phase, bundles | 0.019-0.026 ms | 0.015-0.037 ms |
+| `createBindGroup` phase, bundles | 0.001 ms | 0.001 ms |
+| Recorded draws | 614 | 614 |
+| Readback checksum | `45748149181973379` | `45748149181973379` |
+
+The `setBindGroup` share falls from 25-29% of the baseline record and 48-52% of the pass-cache
+record to about 2% with bundles. The bundle record is 0.65-0.72 ms in the main frame and
+1.14-1.78 ms in the hotter analysis sequence. The readback is unchanged: 3,686,400 bytes,
+921,600 non-zero, native and JavaScriptCore matching.
+
+Against the 8 ms budget: the bundle record 0.65-1.78 ms plus the S24+ JIT replay 0.515 ms and
+the Creek-sized scene 0.119-0.173 ms is about 1.3-2.5 ms. With the no-JIT replay 1.146 ms and
+the Creek-sized no-JIT scene 0.866-1.25 ms it is about 2.7-4.2 ms. The conservative device scene
+stress 2.205-2.639 ms gives 3.4-5.0 ms. All are inside 8 ms. The Creek scene figure is an
+extrapolated estimate, not a device measurement.
+
+Evidence: the optimized folders listed above, plus
+`dawn-android-spike/evidence/emulator-bundles/` and
+`dawn-android-spike/evidence/s24plus-bundles/`. The default evidence folders are unchanged.
 
 Recommendation:
 
-1. Adopt the pass-view and pass-descriptor cache in the binding path. It is the largest single
-   saving and makes the phone record stable.
-2. Do not add the bind-group dedupe; it saves 6 calls a frame and no measurable time.
-3. The next lever is `setBindGroup`: 1.1-1.5 ms a frame, now the largest phase. Use dynamic
-   offsets, fewer distinct groups, or pre-recorded command buffers.
-4. Keep the optimized mode opt-in; the default run and its evidence stay as they are.
+1. Adopt the pass-view and pass-descriptor cache in the binding path. It makes the phone record
+   stable and removes the pass-begin cost.
+2. Adopt render bundles for a steady frame, as `BUNDLES=1` does. They remove the per-frame
+   `setBindGroup`, pipeline and draw encoding. A frame whose draw list or bind groups change must
+   re-record its bundles or fall back to the direct path; compute passes stay direct.
+3. Do not add the bind-group dedupe or command-buffer pre-recording; both failed to help or are
+   invalid.
+4. Keep the modes opt-in; the default run and its evidence stay as they are.
 
 ### Next
 

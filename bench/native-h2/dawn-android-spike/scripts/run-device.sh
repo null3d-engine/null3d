@@ -35,6 +35,7 @@ echo "device: $TARGET"
 START_ARGS=""
 if [[ "${OPTIMIZE:-0}" == "1" ]]; then START_ARGS+=" --ez optimize true"; fi
 if [[ "${ANALYSIS:-0}" == "1" ]]; then START_ARGS+=" --ez analysis true"; fi
+if [[ "${BUNDLES:-0}" == "1" ]]; then START_ARGS+=" --ez bundles true"; fi
 "${ADB[@]}" shell am start -W -n "${PACKAGE}/.MainActivity" $START_ARGS >/dev/null
 
 for _ in $(seq 1 360); do

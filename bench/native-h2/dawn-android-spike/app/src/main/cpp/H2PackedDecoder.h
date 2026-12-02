@@ -283,6 +283,7 @@ class H2PackedDecoder {
   void SetPhaseTiming(bool enabled);
   void SetCachePassSetup(bool enabled) { cachePassSetup_ = enabled; }
   void SetDedupeBindGroups(bool enabled) { dedupeBindGroups_ = enabled; }
+  void SetRenderBundles(bool enabled);
   const H2PhaseTiming &PhaseTiming() const { return phaseTiming_; }
   uint64_t DedupedBindGroups() const { return dedupedBindGroups_; }
   void ResetDedupedBindGroups() { dedupedBindGroups_ = 0; }
@@ -309,6 +310,18 @@ class H2PackedDecoder {
   WGPUTextureView CreatePassView(uint32_t id, WGPUTextureFormat format,
                                  WGPUTextureViewDimension dimension);
   WGPUBuffer ResolveBufferHandle(uint32_t id);
+  void BeginBundleEncoder();
+  void RenderSetPipeline(WGPURenderPipeline pipeline);
+  void RenderSetBindGroup(uint32_t index, WGPUBindGroup group, size_t count,
+                         const uint32_t *offsets);
+  void RenderSetVertexBuffer(uint32_t slot, WGPUBuffer buffer, uint64_t offset, uint64_t size);
+  void RenderSetIndexBuffer(WGPUBuffer buffer, WGPUIndexFormat format, uint64_t offset,
+                            uint64_t size);
+  void RenderDraw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex,
+                  uint32_t firstInstance);
+  void RenderDrawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex,
+                         int32_t baseVertex, uint32_t firstInstance);
+  void RenderDrawIndexedIndirect(WGPUBuffer buffer, uint64_t offset);
   WGPUTextureView CachedPassView(WGPUTexture texture);
   std::string PassCacheKey() const;
   WGPUBuffer BufferForUsage(uint32_t id, WGPUBufferUsage required, uint64_t minSize,
@@ -475,6 +488,12 @@ class H2PackedDecoder {
   bool phaseTimingEnabled_ = false;
   bool cachePassSetup_ = false;
   bool dedupeBindGroups_ = false;
+  bool renderBundles_ = false;
+  bool bundlesReady_ = false;
+  WGPURenderBundleEncoder currentBundleEncoder_ = nullptr;
+  std::map<uint32_t, WGPURenderBundle> cachedRenderBundles_;
+  uint32_t renderPassCounter_ = 0;
+  uint32_t currentPassIndex_ = 0;
   H2PhaseTiming phaseTiming_;
   uint64_t dedupedBindGroups_ = 0;
 };

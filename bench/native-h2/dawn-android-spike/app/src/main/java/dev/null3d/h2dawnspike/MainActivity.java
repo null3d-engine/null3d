@@ -28,7 +28,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private static native void nativeStart(Surface surface, int width, int height,
                                            String script, String tracePath, String shadersPath,
                                            String evidenceDirectory, boolean optimize,
-                                           boolean analysis);
+                                           boolean analysis, boolean bundles);
 
     private static native void nativeStop();
 
@@ -75,8 +75,9 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
             String shadersPath = copyAsset("h2-shaders.json");
             boolean optimize = getIntent().getBooleanExtra("optimize", false);
             boolean analysis = getIntent().getBooleanExtra("analysis", false);
+            boolean bundles = getIntent().getBooleanExtra("bundles", false);
             nativeStart(holder.getSurface(), width, height, script, tracePath, shadersPath,
-                    evidence.getAbsolutePath(), optimize, analysis);
+                    evidence.getAbsolutePath(), optimize, analysis, bundles);
             started = true;
         } catch (IOException error) {
             Log.e(TAG, "H2DAWN_ERROR: could not read the app assets: " + error.getMessage());
