@@ -245,15 +245,41 @@ node bench/native-h2/runner/run.mjs \
 
 Credentials come from `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY`.
 
-### Real device
+### Direct device: iPad Pro 11-inch 2018
 
-Install the .ipa with Xcode, Apple Configurator, or:
+Target: iPad Pro (11-inch) 2018, `iPad8,1`, iOS 26.7. Developer Mode is enabled. The device runs
+JavaScriptCore without a JIT, so its figures are the phone case.
+
+The app uses automatic development signing with team `7YJQA645M2`; the embedded profile is
+`iOS Team Provisioning Profile: *`, team `7YJQA645M2`, expiring 2027-10-05, and its provisioned
+device list contains the iPad UDID. `xcrun devicectl` is available (version 651.13.5).
+
+When the iPad is connected, unlocked and trusted by this Mac:
 
 ```bash
-xcrun devicectl device install app --device <UDID> build/export/H2Bench.ipa
+export H2_DEVICE_UDID=<the iPad UDID from `xcrun devicectl list devices`>
+bash scripts/build-ipa.sh
+bash scripts/run-device.sh binding
+bash scripts/run-device.sh scene
 ```
 
-The device must be unlocked and in Developer Mode.
+`scripts/run-device.sh` checks the device state, rebuilds by default (set `H2_DEVICE_SKIP_BUILD=1`
+to use the current IPA), uninstalls the old app so stale results cannot be copied, installs the
+signed IPA, launches with `--binding` or `--scene`, waits for the result in the app's Documents,
+and copies it to a dated `artifacts/ipadpro2018-device-{binding,scene}-<date>.json`.
+
+The underlying commands are:
+
+```bash
+xcrun devicectl device install app --device "$H2_DEVICE_UDID" build/export/H2Bench.ipa
+xcrun devicectl device process launch --device "$H2_DEVICE_UDID" --terminate-existing \
+  com.hiddentao.h2bench -- --binding
+xcrun devicectl device copy from --device "$H2_DEVICE_UDID" \
+  --domain-type appDataContainer --domain-identifier com.hiddentao.h2bench \
+  --source Documents/h2-result-v2.json --destination /tmp/h2-result-v2.json
+```
+
+The device run is not done yet. No BrowserStack session is used.
 
 ## Files
 
@@ -263,6 +289,7 @@ The device must be unlocked and in Developer Mode.
 - `scripts/build-ipa.sh` — archive and export.
 - `scripts/run-browserstack.sh` — XCUITest path on BrowserStack.
 - `scripts/run-simulator.sh` — local functional check.
+- `scripts/run-device.sh` — direct install and run on the connected iPad with devicectl.
 - `tools/generate_project.rb` — project generator.
 - `artifacts/` — the signed IPAs, the simulator record and the v1 runner record.
 
