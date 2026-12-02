@@ -30,10 +30,14 @@ in what container, how is it validated, and how does the engine's own bake write
 - A `light-map` file holds `width`, `height`, `encoding`, `radiance` and an optional `direction`.
   - `encoding` is `rgb8`, three bytes per texel in sRGB, or `rgba16float`, eight bytes per texel
     as little-endian half floats in linear light.
-  - `radiance` is base64 of the texels, rows along v from the first texel at u = 0, v = 0.
+  - `radiance` is base64 of the texels, rows along v from the first texel at u = 0, v = 0. The
+    first row is the row a mesh samples where its v = 0. For a glTF model, v counts from the top of
+    an image, so the first row is the map's top row. A bake that numbers rows from the bottom turns
+    them over as it writes them.
   - `direction` is base64 of three signed bytes per texel, each axis divided by 127. A plain
     light map leaves it out; a directional light map takes twice the memory of its radiance in
-    `rgb8`.
+    `rgb8`. It has the radiance's row order, and a bake that numbers rows from the bottom turns its
+    rows over as it writes them.
 - The reader checks each count against the file's own size and each limit against the engine's
   texture limits. A fault names itself. It may name the marker, the version, the kind, the spacing,
   the counts, a size or an encoding. It may also name a count of floats or bytes, a payload that is
