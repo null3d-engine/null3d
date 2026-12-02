@@ -110,6 +110,14 @@ if [[ "$TARGET" == "device" && "${H2_SKIP_SIGN:-0}" != "1" ]]; then
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>application-identifier</key>
+  <string>$TEAM.$BUNDLE_ID</string>
+  <key>com.apple.developer.team-identifier</key>
+  <string>$TEAM</string>
+  <key>keychain-access-groups</key>
+  <array>
+    <string>$TEAM.*</string>
+  </array>
   <key>get-task-allow</key>
   <true/>
 </dict>

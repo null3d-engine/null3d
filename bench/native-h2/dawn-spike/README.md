@@ -135,15 +135,28 @@ it, and copies the app log, `h2-decode.json` and the triangle readback to
 `build/device-evidence/`. It repeats the simulator checks and writes
 `result.txt`. It does not run a build; build the device app first.
 
-The iPad is paired and the device app is built and signed with the team
-wildcard profile. The install and launch wait for a go so they do not overlap
-the benchmark's device tests. The device run measures the same record path as
-the simulator: the 1,455-call frame, 15 uploads, six frame bind groups, the
-queue submit, the `wgpuQueueOnSubmittedWorkDone` wait, and the 3,686,400-byte
-readback through the JavaScriptCore callback. On the device, third-party apps
-run JavaScriptCore without the JIT; the simulator uses the host JIT. The device
-figures therefore measure interpreted JavaScript plus the device Metal timing,
-and they are not comparable with the simulator figures.
+The iPad is paired and the device app is signed with the team wildcard profile
+and the certificate that the profile authorizes. The run installed and
+launched the app on the iPad Pro 11-inch. It executed 1,455 calls, 614 draws,
+four dispatches, 15 uploads (171,940 bytes per frame), six frame bind groups,
+the queue submit and the `wgpuQueueOnSubmittedWorkDone` wait with zero Dawn
+validation errors. The 3,686,400-byte readback completed but its content is
+zero, the same unresolved final-display read as in the simulator.
+
+| Device figure | iPad Pro 11-inch, interpreted JavaScriptCore |
+| --- | ---: |
+| Warm decode, median | 0.068 ms (47.6 ns/call) |
+| Record frame CPU, median | 1.920 ms |
+| Record frame CPU, p95 | 2.258 ms |
+| Record and submit only | 1.852 ms |
+| Queue submit | 0.551 ms |
+| GPU wait | 4.525 ms |
+| Frame uploads | 15 calls, 171,940 bytes |
+| Readback | 3,686,400 bytes, 0 non-zero |
+
+The simulator uses the host JIT; the iPad runs JavaScriptCore interpreted, so
+the figures are not comparable. The app may have stayed open because the device
+script's terminator needs a process id.
 
 ## What runs
 

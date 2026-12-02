@@ -839,14 +839,32 @@ provisioning profile (team `7YJQA645M2`, embedded in the bundle) and the
 so it does not overlap the benchmark's device tests; nothing is installed or
 launched yet.
 
-`scripts/run-device.sh` installs, launches, waits, terminates and copies the
-evidence. The device run measures the same record path: 1,455 calls, 15
-uploads, six bind groups, seven pipelines, 614 draws, four dispatches, the
-queue submit and the `wgpuQueueOnSubmittedWorkDone` wait, and the
-3,686,400-byte readback through the JavaScriptCore callback. On the device,
-third-party apps run JavaScriptCore without the JIT; the simulator uses the
-host JIT. The device figures therefore measure interpreted JavaScript plus the
-device Metal timing, and they are not comparable with the simulator figures.
+`scripts/run-device.sh` installs, launches, waits and copies the evidence. The
+device run executed the same record path with zero Dawn validation errors:
+1,455 calls, 614 draws, four dispatches, 15 uploads (171,940 bytes per frame),
+six frame bind groups, the queue submit and the
+`wgpuQueueOnSubmittedWorkDone` wait. The 3,686,400-byte readback completed but
+its content is zero, the same unresolved final-display read as in the
+simulator; checksum `11929556525502169987`. The script's check therefore
+reported three failures, all from that zero readback; the terminator also needs
+a process id, so the app may have stayed open.
+
+| Device figure | iPad Pro 11-inch, interpreted JavaScriptCore |
+| --- | ---: |
+| Warm decode, median | 0.068 ms (47.6 ns/call) |
+| Warm decode, p95 | 0.072 ms |
+| Record frame CPU, median | 1.920 ms |
+| Record frame CPU, p95 | 2.258 ms |
+| Record and submit only | 1.852 ms |
+| Queue submit | 0.551 ms |
+| GPU wait | 4.525 ms |
+| Frame uploads | 15 calls, 171,940 bytes |
+| Readback | 3,686,400 bytes, 0 non-zero |
+
+The simulator uses the host JIT; the iPad runs JavaScriptCore interpreted. The
+figures are not comparable: the device warm decode is about 2.4 times the
+simulator's, the record about 1.5 times, the submit about 1.8 times and the GPU
+wait about 1.3 times.
 
 ## Time to milestone 2
 
