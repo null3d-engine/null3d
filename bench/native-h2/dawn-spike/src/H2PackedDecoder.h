@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <webgpu/webgpu.h>
@@ -14,54 +15,87 @@ struct H2PackedCall {
   uint32_t op = 0;
   uint32_t wordCount = 0;
   const uint32_t *words = nullptr;
+  const uint32_t *handles = nullptr;
+  uint32_t handleCount = 0;
+  const uint32_t *aux = nullptr;
+  uint32_t auxCount = 0;
 };
 
 struct H2DecodeStats {
   uint64_t calls = 0;
   uint64_t fields = 0;
   uint64_t bytes = 0;
+  uint64_t recordBytes = 0;
   uint64_t word0Errors = 0;
   uint64_t payloadErrors = 0;
   uint64_t unknownOps = 0;
   uint64_t overflowErrors = 0;
+  uint64_t handleErrors = 0;
   uint64_t createFailures = 0;
   uint64_t samplerCompareSkips = 0;
 
   uint64_t bufferRefs = 0;
   uint64_t bufferUnique = 0;
-  uint64_t bufferAmbiguous = 0;
+  uint64_t bufferWrongKind = 0;
   uint64_t bufferNone = 0;
   uint64_t textureRefs = 0;
   uint64_t textureUnique = 0;
-  uint64_t textureAmbiguous = 0;
+  uint64_t textureWrongKind = 0;
   uint64_t textureNone = 0;
   uint64_t samplerRefs = 0;
   uint64_t samplerUnique = 0;
-  uint64_t samplerAmbiguous = 0;
+  uint64_t samplerWrongKind = 0;
   uint64_t samplerNone = 0;
   uint64_t pipelineRefs = 0;
   uint64_t pipelineUnique = 0;
-  uint64_t pipelineAmbiguous = 0;
+  uint64_t pipelineWrongKind = 0;
   uint64_t pipelineNone = 0;
   uint64_t bindGroupRefs = 0;
   uint64_t bindGroupUnique = 0;
-  uint64_t bindGroupAmbiguous = 0;
+  uint64_t bindGroupWrongKind = 0;
   uint64_t bindGroupNone = 0;
+  uint64_t layoutRefs = 0;
+  uint64_t layoutUnique = 0;
+  uint64_t layoutWrongKind = 0;
+  uint64_t layoutNone = 0;
   uint64_t bindGroupEntries = 0;
   uint64_t bindGroupLayoutEntries = 0;
   uint64_t bindGroupLayoutAmbiguous = 0;
   uint64_t frameCreates = 0;
+
+  uint64_t nativeBindGroupLayouts = 0;
+  uint64_t nativePipelineLayouts = 0;
+  uint64_t nativeComputePipelines = 0;
+  uint64_t renderPipelineStandIns = 0;
+  uint64_t nativeBindGroups = 0;
+  uint64_t bindGroupFailures = 0;
+  uint64_t generatedLayouts = 0;
   uint64_t opCounts[64] = {};
 };
 
 using H2DecodeLog = void (*)(const char *line);
 
 class H2FieldReader;
+class H2HandleCursor;
 
-/// Replays captured packed calls, decodes every field, validates the header and
-/// the payload length, and resolves resource references against the handle
-/// table. The packaged descriptor fields are the only resource key the packed
-/// schema carries, so unmatched and ambiguous references are counted.
+struct H2LayoutEntrySummary {
+  uint32_t binding = 0;
+  uint32_t kind = 0;
+  uint32_t visibility = 0;
+  uint32_t bufferType = 0;
+  uint32_t sampleType = 0;
+  uint32_t viewDimension = 0;
+  uint32_t samplerType = 0;
+};
+
+struct H2LayoutSummary {
+  std::vector<H2LayoutEntrySummary> entries;
+};
+
+/// Replays an ABI v3 trace: the packed v2 fields plus a handle list per call.
+/// Every resource slot names a handle; the decoder resolves it in the handle
+/// table instead of matching descriptor fields. Create ops carry the id of the
+/// resource they make.
 class H2PackedDecoder {
  public:
   H2PackedDecoder(WGPUDevice device, WGPUQueue queue, H2HandleTable *handles, H2DecodeLog log);
@@ -88,36 +122,40 @@ class H2PackedDecoder {
 
  private:
   bool DecodeCall(const H2PackedCall &call, bool setup, H2DecodeStats &stats);
-  bool DecodeOp(H2FieldReader &reader, uint32_t op, bool setup, H2DecodeStats &stats);
+  bool DecodeOp(H2FieldReader &reader, H2HandleCursor &cursor, const H2PackedCall &call,
+                bool setup, H2DecodeStats &stats);
 
-  bool CreateBuffer(uint32_t size, uint32_t usage, bool mappedAtCreation, const std::string &label,
-                    H2DecodeStats &stats);
-  bool CreateTexture(uint32_t width, uint32_t height, uint32_t depthOrArrayLayers,
+  bool CreateBuffer(uint32_t id, uint32_t size, uint32_t usage, bool mappedAtCreation,
+                    const std::string &label, H2DecodeStats &stats);
+  bool CreateTexture(uint32_t id, uint32_t width, uint32_t height, uint32_t depthOrArrayLayers,
                      const std::string &format, uint32_t usage, uint32_t sampleCount,
                      uint32_t mipLevelCount, const std::string &dimension, const std::string &label,
                      H2DecodeStats &stats);
-  bool CreateSampler(const std::string &addressU, const std::string &addressV,
+  bool CreateSampler(uint32_t id, const std::string &addressU, const std::string &addressV,
                      const std::string &addressW, const std::string &magFilter,
                      const std::string &minFilter, const std::string &mipmapFilter,
                      double lodMinClamp, double lodMaxClamp, const std::string &compare,
                      bool comparePresent, uint32_t maxAnisotropy, const std::string &label,
                      H2DecodeStats &stats);
-  bool CreateShaderModule(const std::string &code, const std::string &label, H2DecodeStats &stats);
-  void AddStandIn(H2HandleKind kind, const std::string &label, uint32_t size);
-  void CountBufferRef(uint32_t size, uint32_t usage, const std::string &label, H2DecodeStats &stats);
-  void CountTextureRef(uint32_t width, uint32_t height, WGPUTextureFormat format,
-                       uint32_t sampleCount, const std::string &label, H2DecodeStats &stats);
-  void CountSamplerRef(const std::string &label, H2DecodeStats &stats);
-  void CountPipelineRef(H2HandleKind kind, const std::string &label, H2DecodeStats &stats);
-  void CountBindGroupRef(const std::string &label, H2DecodeStats &stats);
+  bool CreateShaderModule(uint32_t id, const std::string &code, const std::string &label,
+                          H2DecodeStats &stats);
+  bool CreateBindGroupLayout(uint32_t id, const std::vector<WGPUBindGroupLayoutEntry> &entries,
+                             uint32_t entryCount, H2DecodeStats &stats);
+  bool CreatePipelineLayout(uint32_t id, const std::vector<uint32_t> &layoutIds,
+                            H2DecodeStats &stats);
+  bool CreateComputePipeline(uint32_t id, uint32_t layoutId, uint32_t moduleId,
+                             const std::string &entryPoint, H2DecodeStats &stats);
+  bool CreateBindGroup(uint32_t id, uint32_t layoutId, const std::vector<uint32_t> &entryIds,
+                       const std::vector<uint32_t> &viewDimensions, uint32_t entryCount,
+                       const std::vector<WGPUBindGroupEntry> &entries, H2DecodeStats &stats);
+  void AddStandIn(uint32_t id, H2HandleKind kind, const std::string &label, uint32_t size);
+  void CountBufferRef(uint32_t id, H2DecodeStats &stats);
+  void CountTextureRef(uint32_t id, H2DecodeStats &stats);
+  void CountSamplerRef(uint32_t id, H2DecodeStats &stats);
+  void CountPipelineRef(uint32_t id, H2DecodeStats &stats);
+  void CountBindGroupRef(uint32_t id, H2DecodeStats &stats);
+  void CountLayoutRef(uint32_t id, H2DecodeStats &stats);
   void Log(const char *format, ...) const;
-
-  enum class Resolution { None, Unique, Ambiguous };
-  Resolution ResolveBuffer(uint32_t size, uint32_t usage, const std::string &label) const;
-  Resolution ResolveTexture(uint32_t width, uint32_t height, WGPUTextureFormat format,
-                            uint32_t sampleCount, const std::string &label) const;
-  Resolution ResolveSampler(const std::string &label) const;
-  Resolution ResolveByLabel(H2HandleKind kind, const std::string &label) const;
 
   WGPUDevice device_ = nullptr;
   WGPUQueue queue_ = nullptr;
@@ -127,6 +165,7 @@ class H2PackedDecoder {
   std::vector<uint32_t> storage_;
   std::vector<H2PackedCall> setupCalls_;
   std::vector<H2PackedCall> frameCalls_;
+  std::unordered_map<uint32_t, H2LayoutSummary> layoutSummaries_;
   uint32_t expectedFrameFields_ = 0;
   uint32_t expectedFrameBytes_ = 0;
 

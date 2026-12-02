@@ -1,8 +1,9 @@
 # H2 Dawn iOS simulator spike
 
-Status: milestone 1 passed. Milestone 2 first slice measured: the packed
-decoder consumes the steady frame exactly, and the handle table maps numeric
-ids to native resources. The triangle path still passes. Date: 2026-12-02.
+Status: milestone 1 passed. Milestone 2 slices 1 and 2 measured: the packed
+ABI carries handle ids, every resource reference resolves by id, and the setup
+creates real bind group layouts, pipeline layouts, a compute pipeline and bind
+groups. The triangle path still passes. Date: 2026-12-02.
 The repeatable build is in `../dawn-spike/`. No benchmark app or result was
 changed. This is the first spike step in
 [h2-native-binding-options](h2-native-binding-options.md), section 5.
@@ -19,8 +20,8 @@ changed. This is the first spike step in
 | Readback | Orange 44,474 px, cyan 30,574 px; PPM written |
 | Screenshot | Orange 44,469 px, cyan 30,575 px; same 1206 × 2622 frame |
 | JavaScript result | `lastResult=3`, 120 calls, 120 drawn frames |
-| Cold build, empty cache | 3.54 s including 10.5 MB of downloads |
-| Warm build | 1.84 s |
+| Cold build, empty cache | 4.20 s including 10.5 MB of downloads |
+| Warm build | 2.20 s |
 | Run and evidence collection | 8.67 s |
 
 The readback and the screenshot count the same triangle to within five pixels
@@ -82,19 +83,19 @@ The command under test, from an empty cache:
 
 ```bash
 rm -rf ~/Library/Caches/h2-dawn/binaries-158.1.0
-/usr/bin/time -p bash scripts/build.sh   # real 3.54 s
-/usr/bin/time -p bash scripts/build.sh   # real 1.84 s
+/usr/bin/time -p bash scripts/build.sh   # real 4.20 s
+/usr/bin/time -p bash scripts/build.sh   # real 2.20 s
 ```
 
 The build target is `arm64-apple-ios16.0-simulator` on Apple Silicon and
 `x86_64-apple-ios16.0-simulator` on Intel, using the Xcode 27.1 iPhoneSimulator
 SDK. The compile uses `-std=c++20 -fobjc-arc -O2 -gline-tables-only` and
-`-Wl,-dead_strip`. The app binary is 7,409,184 bytes. The link prints one
+`-Wl,-dead_strip`. The app binary is 7,433,168 bytes. The link prints one
 warning, `ignoring duplicate libraries: '-lc++'`, because the archive carries
 its own `-lc++` autolink directive; it is harmless.
 
-The first build's download took most of the 3.5 seconds. The archive
-extraction, the trace capture and the link finish in under two seconds when the
+The first build's download took most of the 4.2 seconds. The archive
+extraction, the trace capture and the link finish in about two seconds when the
 cache is warm. No CMake or Ninja build is needed.
 
 ## App and surface path
@@ -250,8 +251,8 @@ H2SPIKE_SUMMARY: frames=120 jsCalls=120 lastResult=3 validationErrors=0 readback
 H2SPIKE_READBACK: width=1206 height=2622 orange=44474 cyan=30574 nonClear=495194 \
   checksum=6451936497190936020 ppm=written ok=1
 screenshot width=1206 height=2622 orange=44469 cyan=30575 nonBackground=501758
-H2DECODE_SUMMARY: ok=1 coldMs=0.307 warmMedianMs=0.132 warmCallNs=98.9 \
-  setupCalls=117 frameCalls=1455
+H2DECODE_SUMMARY: ok=1 coldMs=0.031 warmMedianMs=0.029 warmCallNs=23.3 \
+  setupCalls=7403 frameCalls=1455
 ```
 
 ## Milestone 2, first slice: handle table and packed decoder
@@ -421,16 +422,144 @@ and real resource path (about two weeks) and command recording and measurement
 (about one to two weeks). Android remains 3–4 weeks after that.
 
 
+## Milestone 2, second slice: handle ids and real bind groups
+
+The trace now carries a handle list for every call. The decoder resolves every
+resource slot by id, creates the real bind group layouts, pipeline layouts, the
+compute pipeline and the bind groups, and keeps the 1,455-call steady frame.
+
+### ABI v3
+
+The v2 packed field layout is unchanged. A handle list and an auxiliary list
+follow each packed view:
+
+| Record | Contents |
+| --- | --- |
+| Header | `H2PT`, version 3, setup calls, frame calls, total calls, packed fields per frame (9,647), packed bytes per frame (54,876), handle words |
+| Call | packed view (`op`, payload word count, payload), handle count, handles, aux count, aux |
+| Create buffer/texture/sampler/shader module | result id |
+| Create bind group | result id, layout id, one resource id per entry |
+| Create bind group layout | result id; aux has one kind per entry: 0 buffer, 1 texture, 2 sampler, 3 storage texture, 4 unknown |
+| Create pipeline layout | result id, one bind group layout id per layout |
+| Create render pipeline | result id, layout id, vertex module id, fragment module id (0 if absent) |
+| Create compute pipeline | result id, layout id, module id |
+| Write, copy, set and draw-indirect ops | one resource id per slot, in payload order |
+| Begin render pass | one view id per color attachment, depth view id, timestamp query id (0), occlusion query id (0) |
+| Begin compute pass | timestamp query id (0) |
+| Submit, execute bundles | one id per command buffer or bundle |
+
+Ids are canonical and allocated in create order. The resource prefix is 7,403
+calls: the 117-call setup list plus five warm-up frames (7,286 calls). The warm
+frames are in the prefix because the steady frame reuses buffers they create;
+without them 271 buffer references had no create id. The measured frame stays
+at 1,455 calls.
+
+Trace: version 3, 460,096 bytes, SHA-256
+`a88a171ecd7ce31800cfff5950c78d0fc123b6562f9dac3abfa2288dadef0607`. The handle
+assignment matched 90 objects to their create by descriptor fields, made one
+synthetic id (a command buffer), and left 79 creates unbound: the mock returns
+one shared object for every bind group layout and pipeline layout, and four
+async render pipelines are created but never used.
+
+### Cost beside the first slice
+
+iPhone 17 simulator, iOS 27.0, host JIT. Three runs; medians with ranges. The
+first slice's warm decode used descriptor matching; this one uses id lookup and
+also creates six real bind groups per frame.
+
+| Figure | First slice | ABI v3 |
+| --- | ---: | ---: |
+| Warm frame median | 0.13 ms (0.116–0.141) | 0.030 ms (0.026–0.037) |
+| Warm per call | 92 ns (82–100) | 22 ns (18–26) |
+| Warm p95 | 0.15 ms | 0.04 ms |
+| Cold frame | 0.30 ms (0.18–0.41) | 0.063 ms (0.031–0.094) |
+| Cold per call | 203 ns | 43 ns (21–65) |
+| Setup decode | 0.25 ms for 117 calls | 6.1 ms for 7,403 prefix calls |
+| Setup creation | 1.87 ms for 37 native resources | 9.6 ms for the prefix |
+| Frame calls | 1,455 | 1,455 |
+| Fields per frame | 9,647 | 9,647 |
+| Packed bytes per frame | 54,876 | 54,876 |
+| Record bytes per frame | - | 70,432 |
+
+The record bytes per frame are the packed payload, 3,916 bytes of handle words
+and 11,640 bytes of per-call headers: 28% more than the v2 payload. Simulator
+load moves the warm median between 0.026 and 0.037 ms across runs. The "cold"
+frame follows the five warm-up frames in the prefix, so it is the first measured
+frame, not a cold decode.
+
+The frame decode is about four times faster because each resource id is one
+hash lookup, not a scan over descriptors. The frame figure includes the six
+native bind group creations. The setup figures are not comparable: the v3
+prefix includes five warm-up frames and creates 33 bind groups, 59 layouts,
+nine pipeline layouts and a compute pipeline.
+
+### Resolved resources
+
+Per frame, every reference carries an id except two texture references.
+
+| Kind | References | Unique | Wrong kind | No handle |
+| --- | ---: | ---: | ---: | ---: |
+| Buffer | 695 | 695 | 0 | 0 |
+| Texture | 64 | 62 | 0 | 2 |
+| Sampler | 18 | 18 | 0 | 0 |
+| Pipeline | 9 | 9 | 0 | 0 |
+| Bind group | 164 | 164 | 0 | 0 |
+| Layout | 6 | 6 | 0 | 0 |
+
+The two texture gaps are the only unresolved references. The next slice should
+log the op for each and either carry the missing id or mark the slot optional.
+
+### Created resources
+
+| Created in the prefix | Count | Native |
+| --- | ---: | --- |
+| Bind group layouts | 59 | 59 |
+| Pipeline layouts | 9 | 9 |
+| Compute pipeline | 1 | 1 |
+| Bind groups | 33 | 33 |
+| Render pipelines | 7 | 0 |
+| Comparison sampler | 1 | 1 |
+
+The prefix creates 33 bind groups: three from the setup list and 30 from the
+warm-up frames. The frame creates six bind groups per frame; all six are
+native, none needs a generated layout, and none fails. The handle table holds
+61 bind group layouts: the 59 created from the setup and two generated for
+prefix bind groups whose entry shape did not match. The frame's six all match a
+real layout.
+
+The comparison sampler is real. The app chains a `WGPUDawnTogglesDescriptor`
+on the instance and the device to disable Dawn's `metal_disable_sampler_compare`
+workaround. The simulator's Metal device creates comparison samplers.
+`compareSkips` is 0. A pre-A9 device should keep that toggle on.
+
+The seven render pipelines are stand-ins. The replay bundle's shader module is
+`@compute @workgroup_size(1) fn main() {}`; the render pipelines' `vs` and `fs`
+entry points do not exist in it, so Dawn cannot create them. The next slice
+needs the engine's real shader modules, or a generated shader with compatible
+entry points, before the render pipeline path can be measured.
+
+### Remaining blocker
+
+The replay mock returns one shared object for every bind group layout and
+pipeline layout. The object-mode identity therefore cannot tell two layouts
+apart, and the trace's layout id is the first layout for many bind groups. The
+decoder matches layouts by binding, kind and resource type, and generates a
+layout when nothing matches. The frame's six bind groups all match a real
+layout; two prefix bind groups use a generated layout. For exact identity
+everywhere, the mock must return distinct layout objects or the packed schema
+must carry a layout id from the create. That and the real render shader set are
+the next blockers.
+
 ## Time to milestone 2
 
-The first slice is complete. The remaining estimate is 2.5–4 weeks for one
-engineer: about two weeks for handle ids in the packed ABI, native layouts,
-pipelines and bind groups, and the resource path, then one to two weeks for
-recording the steady frame's real WebGPU commands, submitting it and measuring
-the full binding. Android remains 3–4 weeks after that.
+The handle ABI, id lookup, native layouts and bind groups are complete. The
+remaining estimate is 2–3 weeks for one engineer: recording and submitting the
+steady frame's real WebGPU commands, building the seven render pipelines from
+the engine's real shader modules (the replay bundle carries a compute stub),
+the async readback bridge, and a phone run. Android remains 3–4 weeks after
+that.
 
-The largest risks are the missing handle words, which are a schema change
-rather than GPU work, the bind group and pipeline construction that the payload
-does not yet identify, and the async readback bridge. The pinned prebuilt
-settles the simulator platform and binary-size risk; a device slice and a
-release strip are still unmeasured.
+The largest risks are the render shader set and the shared layout identity in
+the replay mock, then command recording and the async bridge. The comparison
+sampler works on the simulator with Dawn's workaround disabled; a pre-A9 phone
+would need the workaround kept on.

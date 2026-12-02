@@ -1,5 +1,61 @@
 #include "H2HandleTable.h"
 
+namespace {
+
+void ReleaseHandle(H2Handle &handle) {
+  if (!handle.ownsNative || handle.native == nullptr) {
+    return;
+  }
+  switch (handle.kind) {
+    case H2HandleKind::Buffer:
+      wgpuBufferRelease(static_cast<WGPUBuffer>(handle.native));
+      break;
+    case H2HandleKind::Texture:
+      wgpuTextureRelease(static_cast<WGPUTexture>(handle.native));
+      break;
+    case H2HandleKind::TextureView:
+      wgpuTextureViewRelease(static_cast<WGPUTextureView>(handle.native));
+      break;
+    case H2HandleKind::Sampler:
+      wgpuSamplerRelease(static_cast<WGPUSampler>(handle.native));
+      break;
+    case H2HandleKind::BindGroupLayout:
+      wgpuBindGroupLayoutRelease(static_cast<WGPUBindGroupLayout>(handle.native));
+      break;
+    case H2HandleKind::PipelineLayout:
+      wgpuPipelineLayoutRelease(static_cast<WGPUPipelineLayout>(handle.native));
+      break;
+    case H2HandleKind::ShaderModule:
+      wgpuShaderModuleRelease(static_cast<WGPUShaderModule>(handle.native));
+      break;
+    case H2HandleKind::RenderPipeline:
+      wgpuRenderPipelineRelease(static_cast<WGPURenderPipeline>(handle.native));
+      break;
+    case H2HandleKind::ComputePipeline:
+      wgpuComputePipelineRelease(static_cast<WGPUComputePipeline>(handle.native));
+      break;
+    case H2HandleKind::BindGroup:
+      wgpuBindGroupRelease(static_cast<WGPUBindGroup>(handle.native));
+      break;
+    case H2HandleKind::CommandEncoder:
+      wgpuCommandEncoderRelease(static_cast<WGPUCommandEncoder>(handle.native));
+      break;
+    case H2HandleKind::RenderPass:
+      wgpuRenderPassEncoderRelease(static_cast<WGPURenderPassEncoder>(handle.native));
+      break;
+    case H2HandleKind::ComputePass:
+      wgpuComputePassEncoderRelease(static_cast<WGPUComputePassEncoder>(handle.native));
+      break;
+    case H2HandleKind::CommandBuffer:
+      wgpuCommandBufferRelease(static_cast<WGPUCommandBuffer>(handle.native));
+      break;
+  }
+  handle.native = nullptr;
+  handle.ownsNative = false;
+}
+
+}  // namespace
+
 const char *H2HandleKindName(H2HandleKind kind) {
   switch (kind) {
     case H2HandleKind::Buffer: return "buffer";
@@ -24,24 +80,34 @@ H2HandleTable::~H2HandleTable() {
   ReleaseAll();
 }
 
-uint32_t H2HandleTable::Add(H2Handle handle) {
-  handle.id = nextId_++;
-  handles_.push_back(std::move(handle));
-  return handles_.back().id;
+uint32_t H2HandleTable::Set(uint32_t id, H2Handle handle) {
+  if (id == 0) {
+    // Generated resources never take an id from the trace's canonical range;
+    // a later create op would otherwise replace the generated handle.
+    id = nextGeneratedId_++;
+  } else if (id >= nextId_) {
+    nextId_ = id + 1;
+  }
+  handle.id = id;
+  auto existing = handles_.find(id);
+  if (existing != handles_.end()) {
+    ReleaseHandle(existing->second);
+    existing->second = std::move(handle);
+  } else {
+    handles_.emplace(id, std::move(handle));
+  }
+  return id;
 }
 
 const H2Handle *H2HandleTable::Find(uint32_t id) const {
-  if (id == 0 || id > handles_.size()) {
-    return nullptr;
-  }
-  const H2Handle &handle = handles_[id - 1];
-  return handle.id == id ? &handle : nullptr;
+  auto found = handles_.find(id);
+  return found == handles_.end() ? nullptr : &found->second;
 }
 
 size_t H2HandleTable::CountOfKind(H2HandleKind kind) const {
   size_t count = 0;
-  for (const H2Handle &handle : handles_) {
-    if (handle.kind == kind) {
+  for (const auto &entry : handles_) {
+    if (entry.second.kind == kind) {
       count++;
     }
   }
@@ -50,8 +116,8 @@ size_t H2HandleTable::CountOfKind(H2HandleKind kind) const {
 
 size_t H2HandleTable::NativeCount() const {
   size_t count = 0;
-  for (const H2Handle &handle : handles_) {
-    if (handle.ownsNative) {
+  for (const auto &entry : handles_) {
+    if (entry.second.ownsNative) {
       count++;
     }
   }
@@ -60,8 +126,8 @@ size_t H2HandleTable::NativeCount() const {
 
 size_t H2HandleTable::StandInCount() const {
   size_t count = 0;
-  for (const H2Handle &handle : handles_) {
-    if (!handle.ownsNative) {
+  for (const auto &entry : handles_) {
+    if (!entry.second.ownsNative) {
       count++;
     }
   }
@@ -69,64 +135,20 @@ size_t H2HandleTable::StandInCount() const {
 }
 
 uint32_t H2HandleTable::FirstOfKind(H2HandleKind kind) const {
-  for (const H2Handle &handle : handles_) {
-    if (handle.kind == kind) {
-      return handle.id;
+  uint32_t first = 0;
+  for (const auto &entry : handles_) {
+    if (entry.second.kind == kind && (first == 0 || entry.first < first)) {
+      first = entry.first;
     }
   }
-  return 0;
+  return first;
 }
 
 void H2HandleTable::ReleaseAll() {
-  for (H2Handle &handle : handles_) {
-    if (!handle.ownsNative || handle.native == nullptr) {
-      continue;
-    }
-    switch (handle.kind) {
-      case H2HandleKind::Buffer:
-        wgpuBufferRelease(static_cast<WGPUBuffer>(handle.native));
-        break;
-      case H2HandleKind::Texture:
-        wgpuTextureRelease(static_cast<WGPUTexture>(handle.native));
-        break;
-      case H2HandleKind::TextureView:
-        wgpuTextureViewRelease(static_cast<WGPUTextureView>(handle.native));
-        break;
-      case H2HandleKind::Sampler:
-        wgpuSamplerRelease(static_cast<WGPUSampler>(handle.native));
-        break;
-      case H2HandleKind::BindGroupLayout:
-        wgpuBindGroupLayoutRelease(static_cast<WGPUBindGroupLayout>(handle.native));
-        break;
-      case H2HandleKind::PipelineLayout:
-        wgpuPipelineLayoutRelease(static_cast<WGPUPipelineLayout>(handle.native));
-        break;
-      case H2HandleKind::ShaderModule:
-        wgpuShaderModuleRelease(static_cast<WGPUShaderModule>(handle.native));
-        break;
-      case H2HandleKind::RenderPipeline:
-        wgpuRenderPipelineRelease(static_cast<WGPURenderPipeline>(handle.native));
-        break;
-      case H2HandleKind::ComputePipeline:
-        wgpuComputePipelineRelease(static_cast<WGPUComputePipeline>(handle.native));
-        break;
-      case H2HandleKind::BindGroup:
-        wgpuBindGroupRelease(static_cast<WGPUBindGroup>(handle.native));
-        break;
-      case H2HandleKind::CommandEncoder:
-        wgpuCommandEncoderRelease(static_cast<WGPUCommandEncoder>(handle.native));
-        break;
-      case H2HandleKind::RenderPass:
-        wgpuRenderPassEncoderRelease(static_cast<WGPURenderPassEncoder>(handle.native));
-        break;
-      case H2HandleKind::ComputePass:
-        wgpuComputePassEncoderRelease(static_cast<WGPUComputePassEncoder>(handle.native));
-        break;
-      case H2HandleKind::CommandBuffer:
-        wgpuCommandBufferRelease(static_cast<WGPUCommandBuffer>(handle.native));
-        break;
-    }
+  for (auto &entry : handles_) {
+    ReleaseHandle(entry.second);
   }
   handles_.clear();
   nextId_ = 1;
+  nextGeneratedId_ = 1000000;
 }

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -39,12 +40,13 @@ struct H2Handle {
   WGPUTextureFormat format = WGPUTextureFormat_Undefined;
   uint32_t sampleCount = 0;
   uint32_t dimension = 0;
+  bool compareSampler = false;
   std::string label;
 };
 
-/// Maps host-assigned numeric ids to live WebGPU resources and their readable
-/// fields. The packed schema has no handle words, so frame calls cannot yet
-/// name these ids; the decoder matches their descriptor fields instead.
+/// Maps the packed ABI's numeric ids to live WebGPU resources and their
+/// readable fields. The ids come from the create ops; every resource slot in a
+/// call names one of them.
 class H2HandleTable {
  public:
   H2HandleTable() = default;
@@ -52,7 +54,9 @@ class H2HandleTable {
   H2HandleTable &operator=(const H2HandleTable &) = delete;
   ~H2HandleTable();
 
-  uint32_t Add(H2Handle handle);
+  /// Stores a handle under its ABI id. A zero id takes the next free id. An
+  /// existing id releases its old native resource before replacement.
+  uint32_t Set(uint32_t id, H2Handle handle);
   const H2Handle *Find(uint32_t id) const;
   size_t Count() const { return handles_.size(); }
   size_t CountOfKind(H2HandleKind kind) const;
@@ -63,6 +67,7 @@ class H2HandleTable {
   void ReleaseAll();
 
  private:
-  std::vector<H2Handle> handles_;
+  std::unordered_map<uint32_t, H2Handle> handles_;
   uint32_t nextId_ = 1;
+  uint32_t nextGeneratedId_ = 1000000;
 };

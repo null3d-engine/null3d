@@ -35,14 +35,17 @@ The build captures the steady-frame trace first:
 node bench/native-h2/dawn-spike/tools/capture-trace.cjs
 ```
 
-This runs the benchmark bundle, records 117 setup calls and one steady frame of
-1,455 packed calls, checks that the frame repeats, and writes
+This runs the benchmark bundle twice: packed mode for the field words and
+object mode for the resource identities. It records the 117-call setup list,
+five warm-up frames and one steady frame of 1,455 calls, pairs every resource
+slot with a canonical numeric handle, checks that the frame and its handle
+lists repeat, and writes an ABI v3 trace to
 `build/trace/h2-steady-frame.trace` with a JSON manifest. The tool does not
 change the bundle. Delete `build/trace/` to capture it again.
 
 The first run downloads about 10.5 MB of verified archives into
-`~/Library/Caches/h2-dawn/binaries-158.1.0` and builds the app in about 3.5
-seconds. Later builds reuse the cache and take about 1.8 seconds, including the
+`~/Library/Caches/h2-dawn/binaries-158.1.0` and builds the app in about 4.2
+seconds. Later builds reuse the cache and take about 2.2 seconds, including the
 trace capture. Override the cache with `H2_DAWN_CACHE`, or the download base
 with `H2_DAWN_BASE_URL`.
 
@@ -66,8 +69,10 @@ and writes these files to `build/evidence/`:
 - `result.txt` — the checks and their outcome.
 
 It prints `PASS` when the readback and the screenshot both show the orange and
-cyan triangle corners, Dawn reported no validation errors, and the decoder
-consumed the steady frame exactly. Override the device with `H2_SIM_DEVICE` or
+cyan triangle corners, Dawn reported no validation errors, the decoder
+consumed the steady frame exactly, every handle list was consumed, the
+comparison sampler was created, and every frame bind group was created.
+Override the device with `H2_SIM_DEVICE` or
 `H2_SIM_UDID`.
 
 ## What runs
@@ -94,22 +99,28 @@ writes a PPM. The app stops after 120 frames.
 ## Steady-frame decoder
 
 After the triangle summary, the app loads `h2-steady-frame.trace` from the
-bundle and replays the benchmark's packed calls:
+bundle and replays the benchmark's packed calls with an ABI v3 handle list:
 
-- The setup list is 117 calls. The decoder creates 20 buffers, 14 textures, two
-  samplers and one shader module natively, and keeps stand-ins for 59 bind group
-  layouts, nine pipeline layouts, seven render pipelines, one compute pipeline,
-  three bind groups and one comparison sampler.
+- The resource prefix is 7,403 calls: the 117-call setup list and five warm-up
+  frames, which create the buffers the steady frame reuses. The decoder creates
+  31 buffers, 14 textures, three samplers, 59 bind group layouts, nine pipeline
+  layouts, one shader module, one compute pipeline and 33 bind groups natively.
+  The comparison sampler is real; the app disables Dawn's
+  `metal_disable_sampler_compare` workaround on this simulator.
+- Seven render pipelines remain stand-ins: the replay bundle's shader module is
+  a compute stub, so its `vs` and `fs` entry points do not exist. Two prefix
+  bind groups use a layout generated from their entry shape because the replay
+  mock returns one shared layout object; all six steady-frame bind groups use a
+  real layout.
 - The frame is 1,455 calls. The app decodes one cold frame, then 30 warm-up and
   300 measured frames, three times. It checks that every call's word 0 names
-  its op and that the fields consume exactly the declared payload.
-- The native handle table maps numeric ids to live resources. A JavaScript call
-  to `__h2HandleProbe(id)` resolves an id after setup and returns a number
-  derived from the handle.
-- The decoder logs the cold and warm decode cost, the field and byte counts,
-  the per-op mix, and how many resource references resolve uniquely, ambiguously
-  or not at all. The packed payload has no handle words, so frame references
-  are matched by descriptor fields.
+  its op, that the fields consume exactly the declared payload, and that every
+  handle slot is consumed.
+- Every resource slot names a numeric id. The native handle table maps the id
+  to a live resource; the decoder reports unique, wrong-kind and missing
+  references. A JavaScript call to `__h2HandleProbe(id)` resolves an id after
+  setup.
+- Six bind groups are created natively on every measured frame.
 
 The results are in `h2-decode.json` and in the spike note. The decode cost is
 not the full binding: it excludes JavaScript and WebGPU command recording.
@@ -142,8 +153,12 @@ no compute pass, does not use indirect draws, surfaces or external images, and
 runs only in the simulator. The simulator uses the host JIT for JavaScriptCore,
 so its timings are not phone figures.
 
-The decoder replays captured packed calls and measures decoding and resource
-lookup. It does not record or submit WebGPU commands for the frame, and the
-packed payload has no resource handle ids, so most frame references can only be
-matched by their descriptor fields. The comparison sampler is a stand-in because
-the simulator's Metal device disables sampler comparison; a phone may support it.
+The decoder replays captured packed calls, resolves every resource by handle
+id, and creates the real layouts and bind groups. It does not record or submit
+WebGPU commands for the frame. Seven render pipelines are stand-ins because the
+replay bundle carries a compute shader stub. Some prefix bind groups use a
+layout generated from their entry shape because the replay mock returns one
+shared layout object; the steady frame's six bind groups use real layouts. Two
+of 64 texture references carry no id. The comparison sampler works on the
+simulator because the app disables Dawn's pre-A9 workaround; a pre-A9 device
+should keep it on.

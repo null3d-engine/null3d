@@ -23,6 +23,11 @@ namespace {
 constexpr int kReadbackFrame = 10;
 constexpr uint32_t kUniformBytes = 16;
 
+// The simulator reports a GPU family before A9, so Dawn normally disables
+// sampler comparison. The simulator's Metal driver can create them, so this
+// build turns that workaround off. A real pre-A9 device would keep it on.
+const char *const kDisabledDawnToggles[] = {"metal_disable_sampler_compare"};
+
 const char *kWGSL = R"WGSL(
 struct Uniforms {
   angle : f32,
@@ -543,7 +548,12 @@ JSValueRef HandleProbeCallback(JSContextRef context,
   _state->height = static_cast<uint32_t>(drawableSize.height);
   layer.framebufferOnly = NO;
 
+  WGPUDawnTogglesDescriptor instanceToggles = {};
+  instanceToggles.chain.sType = WGPUSType_DawnTogglesDescriptor;
+  instanceToggles.disabledToggleCount = 1;
+  instanceToggles.disabledToggles = kDisabledDawnToggles;
   WGPUInstanceDescriptor instanceDescriptor = {};
+  instanceDescriptor.nextInChain = &instanceToggles.chain;
   _state->instance = wgpuCreateInstance(&instanceDescriptor);
   if (_state->instance == nullptr) {
     [self fail:error code:2 format:@"wgpuCreateInstance returned null"];
@@ -605,7 +615,12 @@ JSValueRef HandleProbeCallback(JSContextRef context,
   lostCallback.callback = DeviceLostCallback;
   lostCallback.userdata1 = _state;
 
+  WGPUDawnTogglesDescriptor deviceToggles = {};
+  deviceToggles.chain.sType = WGPUSType_DawnTogglesDescriptor;
+  deviceToggles.disabledToggleCount = 1;
+  deviceToggles.disabledToggles = kDisabledDawnToggles;
   WGPUDeviceDescriptor deviceDescriptor = {};
+  deviceDescriptor.nextInChain = &deviceToggles.chain;
   deviceDescriptor.uncapturedErrorCallbackInfo = errorCallback;
   deviceDescriptor.deviceLostCallbackInfo = lostCallback;
 
@@ -928,6 +943,8 @@ JSValueRef HandleProbeCallback(JSContextRef context,
       warm.empty() ? 0 : static_cast<uint64_t>(stats.fields / warm.size());
   const uint64_t bytesPerFrame =
       warm.empty() ? 0 : static_cast<uint64_t>(stats.bytes / warm.size());
+  const uint64_t recordBytesPerFrame =
+      warm.empty() ? 0 : static_cast<uint64_t>(stats.recordBytes / warm.size());
   const double coldMs = cold.empty() ? 0 : cold[0];
   const double medianMs = Median(warm);
   const double p95Ms = Percentile(warm, 95);
@@ -943,21 +960,26 @@ JSValueRef HandleProbeCallback(JSContextRef context,
   };
   const BOOL checksOk = stats.word0Errors == 0 && stats.payloadErrors == 0 &&
                         stats.unknownOps == 0 && stats.overflowErrors == 0 &&
-                        stats.createFailures == 0 && fieldsPerFrame == decoder.ExpectedFrameFields() &&
+                        stats.handleErrors == 0 && stats.createFailures == 0 &&
+                        stats.bindGroupFailures == 0 &&
+                        fieldsPerFrame == decoder.ExpectedFrameFields() &&
                         bytesPerFrame == decoder.ExpectedFrameBytes();
 
   LogLine("H2DECODE_COLD: ms=%.3f callNs=%.1f", coldMs, coldCallNs);
   LogLine("H2DECODE_WARM: frames=%zu medianMs=%.3f p95Ms=%.3f meanMs=%.3f minMs=%.3f maxMs=%.3f callNs=%.1f",
           warm.size(), medianMs, p95Ms, meanMs, minMs, maxMs, callNs);
-  LogLine("H2DECODE_CHECK: callsPerFrame=%llu bytesPerFrame=%llu fieldsPerFrame=%llu word0Errors=%llu payloadErrors=%llu unknownOps=%llu overflowErrors=%llu createFailures=%llu ok=%d",
+  LogLine("H2DECODE_CHECK: callsPerFrame=%llu bytesPerFrame=%llu recordBytesPerFrame=%llu fieldsPerFrame=%llu word0Errors=%llu payloadErrors=%llu unknownOps=%llu overflowErrors=%llu handleErrors=%llu createFailures=%llu bindGroupFailures=%llu ok=%d",
           static_cast<unsigned long long>(callsPerFrame),
           static_cast<unsigned long long>(bytesPerFrame),
+          static_cast<unsigned long long>(recordBytesPerFrame),
           static_cast<unsigned long long>(fieldsPerFrame),
           static_cast<unsigned long long>(stats.word0Errors),
           static_cast<unsigned long long>(stats.payloadErrors),
           static_cast<unsigned long long>(stats.unknownOps),
           static_cast<unsigned long long>(stats.overflowErrors),
-          static_cast<unsigned long long>(stats.createFailures), checksOk ? 1 : 0);
+          static_cast<unsigned long long>(stats.handleErrors),
+          static_cast<unsigned long long>(stats.createFailures),
+          static_cast<unsigned long long>(stats.bindGroupFailures), checksOk ? 1 : 0);
 
   std::string opMix;
   NSMutableDictionary *opJSON = [NSMutableDictionary dictionary];
@@ -975,31 +997,47 @@ JSValueRef HandleProbeCallback(JSContextRef context,
     opJSON[[NSString stringWithFormat:@"%d", op]] = @(count);
   }
   LogLine("H2DECODE_OPS: %s", opMix.c_str());
-  LogLine("H2DECODE_RESOLVE_PER_FRAME: bufferRefs=%llu bufferUnique=%llu bufferAmbiguous=%llu bufferNone=%llu textureRefs=%llu textureUnique=%llu textureAmbiguous=%llu textureNone=%llu samplerRefs=%llu samplerUnique=%llu samplerAmbiguous=%llu samplerNone=%llu pipelineRefs=%llu pipelineUnique=%llu pipelineAmbiguous=%llu pipelineNone=%llu bindGroupRefs=%llu bindGroupUnique=%llu bindGroupAmbiguous=%llu bindGroupNone=%llu entries=%llu layoutEntries=%llu layoutAmbiguous=%llu frameCreates=%llu",
+  LogLine("H2DECODE_RESOLVE_PER_FRAME: bufferRefs=%llu bufferUnique=%llu bufferWrongKind=%llu bufferNone=%llu textureRefs=%llu textureUnique=%llu textureWrongKind=%llu textureNone=%llu samplerRefs=%llu samplerUnique=%llu samplerWrongKind=%llu samplerNone=%llu pipelineRefs=%llu pipelineUnique=%llu pipelineWrongKind=%llu pipelineNone=%llu bindGroupRefs=%llu bindGroupUnique=%llu bindGroupWrongKind=%llu bindGroupNone=%llu layoutRefs=%llu layoutUnique=%llu layoutWrongKind=%llu layoutNone=%llu entries=%llu layoutEntries=%llu layoutAmbiguous=%llu frameCreates=%llu",
           static_cast<unsigned long long>(perFrame(stats.bufferRefs)),
           static_cast<unsigned long long>(perFrame(stats.bufferUnique)),
-          static_cast<unsigned long long>(perFrame(stats.bufferAmbiguous)),
+          static_cast<unsigned long long>(perFrame(stats.bufferWrongKind)),
           static_cast<unsigned long long>(perFrame(stats.bufferNone)),
           static_cast<unsigned long long>(perFrame(stats.textureRefs)),
           static_cast<unsigned long long>(perFrame(stats.textureUnique)),
-          static_cast<unsigned long long>(perFrame(stats.textureAmbiguous)),
+          static_cast<unsigned long long>(perFrame(stats.textureWrongKind)),
           static_cast<unsigned long long>(perFrame(stats.textureNone)),
           static_cast<unsigned long long>(perFrame(stats.samplerRefs)),
           static_cast<unsigned long long>(perFrame(stats.samplerUnique)),
-          static_cast<unsigned long long>(perFrame(stats.samplerAmbiguous)),
+          static_cast<unsigned long long>(perFrame(stats.samplerWrongKind)),
           static_cast<unsigned long long>(perFrame(stats.samplerNone)),
           static_cast<unsigned long long>(perFrame(stats.pipelineRefs)),
           static_cast<unsigned long long>(perFrame(stats.pipelineUnique)),
-          static_cast<unsigned long long>(perFrame(stats.pipelineAmbiguous)),
+          static_cast<unsigned long long>(perFrame(stats.pipelineWrongKind)),
           static_cast<unsigned long long>(perFrame(stats.pipelineNone)),
           static_cast<unsigned long long>(perFrame(stats.bindGroupRefs)),
           static_cast<unsigned long long>(perFrame(stats.bindGroupUnique)),
-          static_cast<unsigned long long>(perFrame(stats.bindGroupAmbiguous)),
+          static_cast<unsigned long long>(perFrame(stats.bindGroupWrongKind)),
           static_cast<unsigned long long>(perFrame(stats.bindGroupNone)),
+          static_cast<unsigned long long>(perFrame(stats.layoutRefs)),
+          static_cast<unsigned long long>(perFrame(stats.layoutUnique)),
+          static_cast<unsigned long long>(perFrame(stats.layoutWrongKind)),
+          static_cast<unsigned long long>(perFrame(stats.layoutNone)),
           static_cast<unsigned long long>(perFrame(stats.bindGroupEntries)),
           static_cast<unsigned long long>(perFrame(stats.bindGroupLayoutEntries)),
           static_cast<unsigned long long>(perFrame(stats.bindGroupLayoutAmbiguous)),
           static_cast<unsigned long long>(perFrame(stats.frameCreates)));
+  LogLine("H2DECODE_CREATE: bgls=%llu pls=%llu computePipelines=%llu renderStandIns=%llu setupBindGroups=%llu generatedLayouts=%llu compareSkips=%llu frameBindGroups=%llu frameGeneratedLayouts=%llu frameBindGroupFailures=%llu totalBgls=%zu",
+          static_cast<unsigned long long>(setup.nativeBindGroupLayouts),
+          static_cast<unsigned long long>(setup.nativePipelineLayouts),
+          static_cast<unsigned long long>(setup.nativeComputePipelines),
+          static_cast<unsigned long long>(setup.renderPipelineStandIns),
+          static_cast<unsigned long long>(setup.nativeBindGroups),
+          static_cast<unsigned long long>(setup.generatedLayouts),
+          static_cast<unsigned long long>(setup.samplerCompareSkips),
+          static_cast<unsigned long long>(perFrame(stats.nativeBindGroups)),
+          static_cast<unsigned long long>(perFrame(stats.generatedLayouts)),
+          static_cast<unsigned long long>(perFrame(stats.bindGroupFailures)),
+          _state->handles.CountOfKind(H2HandleKind::BindGroupLayout));
   LogLine("H2DECODE_SUMMARY: ok=%d coldMs=%.3f warmMedianMs=%.3f warmCallNs=%.1f setupCalls=%u frameCalls=%u",
           checksOk && setupOk ? 1 : 0, coldMs, medianMs, callNs, decoder.SetupCalls(),
           decoder.FrameCalls());
@@ -1036,39 +1074,58 @@ JSValueRef HandleProbeCallback(JSContextRef context,
       @"callsPerFrame" : @(callsPerFrame),
       @"fieldsPerFrame" : @(fieldsPerFrame),
       @"bytesPerFrame" : @(bytesPerFrame),
+      @"recordBytesPerFrame" : @(recordBytesPerFrame),
       @"word0Errors" : @(stats.word0Errors),
       @"payloadErrors" : @(stats.payloadErrors),
       @"unknownOps" : @(stats.unknownOps),
       @"overflowErrors" : @(stats.overflowErrors),
+      @"handleErrors" : @(stats.handleErrors),
       @"createFailures" : @(stats.createFailures),
+      @"bindGroupFailures" : @(stats.bindGroupFailures),
       @"ok" : @(checksOk)
     },
     @"resolve" : @{
       @"unit" : @"per-frame",
       @"bufferRefs" : @(perFrame(stats.bufferRefs)),
       @"bufferUnique" : @(perFrame(stats.bufferUnique)),
-      @"bufferAmbiguous" : @(perFrame(stats.bufferAmbiguous)),
+      @"bufferWrongKind" : @(perFrame(stats.bufferWrongKind)),
       @"bufferNone" : @(perFrame(stats.bufferNone)),
       @"textureRefs" : @(perFrame(stats.textureRefs)),
       @"textureUnique" : @(perFrame(stats.textureUnique)),
-      @"textureAmbiguous" : @(perFrame(stats.textureAmbiguous)),
+      @"textureWrongKind" : @(perFrame(stats.textureWrongKind)),
       @"textureNone" : @(perFrame(stats.textureNone)),
       @"samplerRefs" : @(perFrame(stats.samplerRefs)),
       @"samplerUnique" : @(perFrame(stats.samplerUnique)),
-      @"samplerAmbiguous" : @(perFrame(stats.samplerAmbiguous)),
+      @"samplerWrongKind" : @(perFrame(stats.samplerWrongKind)),
       @"samplerNone" : @(perFrame(stats.samplerNone)),
       @"pipelineRefs" : @(perFrame(stats.pipelineRefs)),
       @"pipelineUnique" : @(perFrame(stats.pipelineUnique)),
-      @"pipelineAmbiguous" : @(perFrame(stats.pipelineAmbiguous)),
+      @"pipelineWrongKind" : @(perFrame(stats.pipelineWrongKind)),
       @"pipelineNone" : @(perFrame(stats.pipelineNone)),
       @"bindGroupRefs" : @(perFrame(stats.bindGroupRefs)),
       @"bindGroupUnique" : @(perFrame(stats.bindGroupUnique)),
-      @"bindGroupAmbiguous" : @(perFrame(stats.bindGroupAmbiguous)),
+      @"bindGroupWrongKind" : @(perFrame(stats.bindGroupWrongKind)),
       @"bindGroupNone" : @(perFrame(stats.bindGroupNone)),
+      @"layoutRefs" : @(perFrame(stats.layoutRefs)),
+      @"layoutUnique" : @(perFrame(stats.layoutUnique)),
+      @"layoutWrongKind" : @(perFrame(stats.layoutWrongKind)),
+      @"layoutNone" : @(perFrame(stats.layoutNone)),
       @"bindGroupEntries" : @(perFrame(stats.bindGroupEntries)),
       @"layoutEntries" : @(perFrame(stats.bindGroupLayoutEntries)),
       @"layoutAmbiguous" : @(perFrame(stats.bindGroupLayoutAmbiguous)),
       @"frameCreates" : @(perFrame(stats.frameCreates))
+    },
+    @"create" : @{
+      @"nativeBindGroupLayouts" : @(setup.nativeBindGroupLayouts),
+      @"nativePipelineLayouts" : @(setup.nativePipelineLayouts),
+      @"nativeComputePipelines" : @(setup.nativeComputePipelines),
+      @"renderPipelineStandIns" : @(setup.renderPipelineStandIns),
+      @"setupBindGroups" : @(setup.nativeBindGroups),
+      @"generatedLayouts" : @(setup.generatedLayouts),
+      @"compareSkips" : @(setup.samplerCompareSkips),
+      @"frameBindGroups" : @(perFrame(stats.nativeBindGroups)),
+      @"frameGeneratedLayouts" : @(perFrame(stats.generatedLayouts)),
+      @"frameBindGroupFailures" : @(perFrame(stats.bindGroupFailures))
     },
     @"resources" : @{
       @"handles" : @(_state->handles.Count()),
