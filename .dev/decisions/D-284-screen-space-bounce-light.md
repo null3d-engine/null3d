@@ -200,7 +200,10 @@ change the ruling.
 
 The surface term's cost came from the effect cost page's bounce scene at 1920 x 1080, timed with the
 light off and on in turns, three rounds of two seconds a side, on the merge-base build without the
-mask against the build with it. On WebGPU at High the mask's addition is inside the pair's spread:
+mask against the build with it. Another project's browser suite ran on the machine through the
+morning, so the timings waited for its gaps: the pass split ran after two quiet minutes with the
+load at 3, each round once in each build in one session, and the cost page's runs followed under
+load 6. On WebGPU at High the mask's addition is inside the pair's spread:
 the base's light-on median is 3.48 and 3.55 ms and the new build's is 3.38 and 3.61 ms, with the
 light-off medians 0.03 to 0.05 ms apart. On WebGL2 at Medium the base's light-on median is steady at
 5.14 to 5.22 ms across three runs, and the new build's is 9.95, 9.93 and 5.57 ms, its own rounds
