@@ -64,8 +64,12 @@ The descriptor modes drive the same 1,425 commands and 614 draws, but each hooke
 | iPhone 17 simulator, JIT | number-only hook | 0.445 ms | - |
 | iPhone 17 simulator, JIT | object shape | 0.463 ms | - |
 | iPhone 17 simulator, JIT | packed shape | 0.456 ms | - |
+| iPad Pro 11-inch 2018, no JIT | replay alone | 1.063 ms | 1.129 ms |
+| iPad Pro 11-inch 2018, no JIT | number-only hook | 3.016 ms | 3.082 ms |
+| iPad Pro 11-inch 2018, no JIT | object shape | 5.051 ms | 5.292 ms |
+| iPad Pro 11-inch 2018, no JIT | packed shape | 8.174 ms | 10.234 ms |
 
-These are the emulator, the iPhone simulator and one Android phone. The simulator has a host JIT. On the S24+ the object shape is 6.404 ms without the JIT and 4.886 with it; packed is 14.786 and 5.376. The packed shape pays JavaScript packing on every call, which an interpreter makes expensive. The object shape is the candidate. A second session moved the no-JIT medians by at most 4 percent and the JIT descriptor medians by 10 to 12 percent, which is about the gap between the two shapes; their order is close with the JIT.
+These are the emulator, the iPhone simulator, the S24+ and the iPad 2018. The simulator has a host JIT. On the S24+ the object shape is 6.404 ms without the JIT and 4.886 with it; packed is 14.786 and 5.376. On the iPad 2018 without a JIT the object shape is 5.051 and packed 8.174; the device is 10.9 times the simulator for the object shape and 17.9 times for packed. The packed shape pays JavaScript packing on every call, which an interpreter makes expensive. The object shape is the candidate. A second session moved the no-JIT medians by at most 4 percent and the JIT descriptor medians by 10 to 12 percent, which is about the gap between the two shapes; their order is close with the JIT.
 
 The real WebGPU binding adds resource creation, descriptor-set work, submission and GPU time, so these figures are lower bounds on the binding.
 
@@ -73,11 +77,11 @@ The real WebGPU binding adds resource creation, descriptor-set work, submission 
 
 `scene/` runs the engine's real `SketchRunner.step` over the real `Scene` API, with a JavaScript stand-in for the native core. It reports the engine's own phases and three modes: the TypeScript path with no core compute, a faithful JavaScript core surrogate, and the update plus a copied draw list. Every figure is TypeScript plus the stub, never the Rust core.
 
-At 1,000 moved objects on Node 22, the TypeScript path costs 0.184 ms with the JIT and 1.675 ms without it. The Galaxy S24+ costs 2.639 ms with the JIT and 9.568 ms without it; the Android emulator gives 1.136 and 4.463 ms; the iPhone simulator gives 0.142 ms. The Node slope is 68 ns per object with the JIT and 781 ns without it; the fixed cost is 0.12 and 0.84 ms. A steady frame makes 20 calls into the core, and the count does not grow with the object count.
+At 1,000 moved objects on Node 22, the TypeScript path costs 0.184 ms with the JIT and 1.675 ms without it. The Galaxy S24+ costs 2.639 ms with the JIT and 9.568 ms without it; the Android emulator gives 1.136 and 4.463 ms; the iPhone simulator gives 0.142 ms. The iPad 2018 without a JIT gives 5.521 ms. The Node slope is 68 ns per object with the JIT and 781 ns without it; the fixed cost is 0.12 and 0.84 ms. A steady frame makes 20 calls into the core, and the count does not grow with the object count.
 
 Creek moves only a few dozen objects per frame. At its counts the moving variant is about 0.12 to 0.17 ms with the JIT and 0.87 to 1.25 ms without it. Creek's own steady frame moves only the camera and writes uniforms.
 
-On the S24+ without the JIT, the object binding plus the 1,000-object scene stress is 16.0 ms, over the 8 ms budget. At Creek's object count the scene is an estimate of about 2 ms, so the pair is about 8.4 ms before GPU work, over the budget. With the JIT the binding is 4.9 ms and the Creek-sized scene is a fraction of a millisecond, leaving room. Packed is over the budget without the JIT; with it, 5.4 ms is inside but leaves less room than the object shape. A second session moved the no-JIT scene by 0.7 ms and the JIT scene by less than 0.04 ms, so the budget picture holds. The iPhone has no JIT; its row comes from the simulator until the iPad and iPhone runs exist.
+On the S24+ without the JIT, the object binding plus the 1,000-object scene stress is 16.0 ms, over the 8 ms budget. At Creek's object count the scene is an estimate of about 2 ms, so the pair is about 8.4 ms before GPU work, over the budget. With the JIT the binding is 4.9 ms and the Creek-sized scene is a fraction of a millisecond, leaving room. Packed is over the budget without the JIT; with it, 5.4 ms is inside but leaves less room than the object shape. A second session moved the no-JIT scene by 0.7 ms and the JIT scene by less than 0.04 ms, so the budget picture holds. On the iPad 2018 without a JIT, the object binding already exceeds the 4 ms high-refresh budget before the scene; the 60 fps budget has room, and the iPhone 17 is faster than the iPad. Its device row is still missing.
 
 ## Real binding spike
 
