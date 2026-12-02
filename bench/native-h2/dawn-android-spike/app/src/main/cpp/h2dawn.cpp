@@ -29,6 +29,11 @@ constexpr const char *kTag = "H2DAWN";
 constexpr int kReadbackFrame = 10;
 constexpr uint32_t kUniformBytes = 16;
 
+// Dawn guards timestamp query writes behind this toggle in the pinned build.
+const char *const kEnabledDawnToggles[] = {"allow_unsafe_apis"};
+// Dawn coarsens timestamps to 100 microsecond steps unless this is disabled.
+const char *const kDisabledDawnToggles[] = {"timestamp_quantization"};
+
 const char *const kWGSL = R"WGSL(
 struct Uniforms {
   angle : f32,
@@ -621,7 +626,14 @@ bool SetupEngine(RendererState *state) {
     return false;
   }
 
+  WGPUDawnTogglesDescriptor instanceToggles = {};
+  instanceToggles.chain.sType = WGPUSType_DawnTogglesDescriptor;
+  instanceToggles.enabledToggleCount = 1;
+  instanceToggles.enabledToggles = kEnabledDawnToggles;
+  instanceToggles.disabledToggleCount = 1;
+  instanceToggles.disabledToggles = kDisabledDawnToggles;
   WGPUInstanceDescriptor instanceDescriptor = {};
+  instanceDescriptor.nextInChain = &instanceToggles.chain;
   state->instance = wgpuCreateInstance(&instanceDescriptor);
   if (state->instance == nullptr) {
     LogLine(state, "H2DAWN_ERROR: wgpuCreateInstance returned null");
@@ -686,7 +698,21 @@ bool SetupEngine(RendererState *state) {
   lostCallback.callback = DeviceLostCallback;
   lostCallback.userdata1 = state;
 
+  const bool hasTimestampQuery =
+      wgpuAdapterHasFeature(state->adapter, WGPUFeatureName_TimestampQuery);
+  const WGPUFeatureName requiredFeatures[1] = {WGPUFeatureName_TimestampQuery};
+  LogLine(state, "H2DAWN_FEATURES: timestampQuery=%d", hasTimestampQuery ? 1 : 0);
+
+  WGPUDawnTogglesDescriptor deviceToggles = {};
+  deviceToggles.chain.sType = WGPUSType_DawnTogglesDescriptor;
+  deviceToggles.enabledToggleCount = 1;
+  deviceToggles.enabledToggles = kEnabledDawnToggles;
+  deviceToggles.disabledToggleCount = 1;
+  deviceToggles.disabledToggles = kDisabledDawnToggles;
   WGPUDeviceDescriptor deviceDescriptor = {};
+  deviceDescriptor.nextInChain = &deviceToggles.chain;
+  deviceDescriptor.requiredFeatureCount = hasTimestampQuery ? 1 : 0;
+  deviceDescriptor.requiredFeatures = hasTimestampQuery ? requiredFeatures : nullptr;
   deviceDescriptor.uncapturedErrorCallbackInfo = errorCallback;
   deviceDescriptor.deviceLostCallbackInfo = lostCallback;
 
@@ -1146,6 +1172,12 @@ void RunDecode(RendererState *state, const std::string &tracePath,
             record.cpuP95Ms, record.cpuMeanMs, recordOnlyMs, record.submitMedianMs,
             record.gpuWaitMedianMs, record.readbackMilliseconds,
             static_cast<unsigned long long>(record.recordErrors));
+    LogLine(state,
+            "H2DECODE_RECORD_GPU: supported=%d samples=%llu medianMs=%.3f p95Ms=%.3f "
+            "minMs=%.3f maxMs=%.3f",
+            record.gpuTimingSupported ? 1 : 0,
+            static_cast<unsigned long long>(record.gpuSamples), record.gpuMedianMs,
+            record.gpuP95Ms, record.gpuMinMs, record.gpuMaxMs);
     LogLine(state,
             "H2DECODE_UPLOADS: calls=%llu bytes=%llu skipped=%llu skippedOversize=%llu "
             "skippedMultisample=%llu",

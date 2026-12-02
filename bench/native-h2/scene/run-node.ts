@@ -15,15 +15,18 @@ const worker = join(scene, 'node-worker.cjs');
 const bundle = join(scene, 'scene-bench.js');
 const generated = join(root, 'replay/src/workload.generated.ts');
 const NODE = process.env.SCENE_NODE ?? 'node';
+const SHAPE = (process.env.SCENE_SHAPE ?? 'move') as 'move' | 'creek';
+const STEM = SHAPE === 'move' ? '' : `${SHAPE}-`;
 
 /** The full run: every mode, the N sweep and the command-record delta. */
 const JIT_OPTIONS = {
+	shape: SHAPE,
 	frames: Number(process.env.SCENE_FRAMES ?? 180),
 	warmup: Number(process.env.SCENE_WARMUP ?? 45),
 	repeats: Number(process.env.SCENE_REPEATS ?? 3),
-	n: Number(process.env.SCENE_N ?? 1000),
-	m: Number(process.env.SCENE_M ?? 4096),
-	detail: true,
+	n: Number(process.env.SCENE_N ?? (SHAPE === 'creek' ? 67 : 1000)),
+	m: Number(process.env.SCENE_M ?? (SHAPE === 'creek' ? 5990 : 4096)),
+	detail: SHAPE === 'move',
 };
 
 /** The proxy run: fewer frames, but the same modes, sweep and command probe. */
@@ -60,7 +63,7 @@ function sha256(path: string): string {
 }
 
 function measure(runtime: string, jitless: boolean, options: Record<string, unknown>) {
-	const out = join(scene, `results-${runtime}.json`);
+	const out = join(scene, `results-${STEM}${runtime}.json`);
 	const args = [...(jitless ? ['--jitless'] : []), worker, runtime, out, JSON.stringify(options)];
 	const result = spawnSync(NODE, args, { cwd: scene, encoding: 'utf8' });
 	if (result.status !== 0)
@@ -97,6 +100,7 @@ const summary = {
 		generator: 'bench/native-h2/tools/make-workload.ts',
 		sha256: sha256(generated),
 	},
+	shape: SHAPE,
 	method: {
 		clock: 'performance.now()',
 		warmupAndMeasuredFramesPerRepeat: true,
@@ -104,7 +108,9 @@ const summary = {
 		jit: JIT_OPTIONS,
 		jitless: JITLESS_OPTIONS,
 		selection:
-			'both runs carry every mode, the N sweep and the command-record probe; each figure names its runtime',
+			SHAPE === 'creek'
+				? 'the Creek shape runs the TypeScript mode only; a still scene has no N sweep and no command probe'
+				: 'both runs carry every mode, the N sweep and the command-record probe; each figure names its runtime',
 		bundleLoad: 'measured as the Node require of the bundle, not a JavaScriptCore parse',
 	},
 	runs: { 'node-jit': jit, 'node-jitless': jitless },
@@ -116,10 +122,10 @@ const summary = {
 	],
 };
 
-const file = join(scene, 'results-node.json');
+const file = join(scene, `results-${STEM}node.json`);
 writeFileSync(file, `${JSON.stringify(summary, null, 1)}\n`);
-rmSync(join(scene, 'results-node-jit.json'), { force: true });
-rmSync(join(scene, 'results-node-jitless.json'), { force: true });
+rmSync(join(scene, `results-${STEM}node-jit.json`), { force: true });
+rmSync(join(scene, `results-${STEM}node-jitless.json`), { force: true });
 
 function headline(result: Record<string, unknown>): string {
 	const modes = result.modes as Record<

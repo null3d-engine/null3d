@@ -220,6 +220,12 @@ struct H2RecordStats {
   double decodeMedianMs = 0;
   double submitMedianMs = 0;
   double gpuWaitMedianMs = 0;
+  double gpuMedianMs = 0;
+  double gpuP95Ms = 0;
+  double gpuMinMs = 0;
+  double gpuMaxMs = 0;
+  uint64_t gpuSamples = 0;
+  bool gpuTimingSupported = false;
   uint64_t readbackBytes = 0;
   uint64_t readbackNonZero = 0;
   uint64_t readbackChecksum = 0;
@@ -263,6 +269,27 @@ class H2PackedDecoder {
                  H2DecodeStats *stats);
   void RunRecordedFrames(uint32_t warmupFrames, uint32_t measuredFrames, H2RecordStats *stats);
 
+  /// Live feed: decodes setup calls as a JavaScript host packs them, instead of reading a trace.
+  /// `BeginLiveSetup` loads the real shader programs; `EndLiveSetup` closes the timing interval.
+  bool BeginLiveSetup();
+  void DecodeLiveSetupCall(const H2PackedCall &call);
+  void EndLiveSetup();
+  /// Live feed: records one frame from calls that arrive one at a time, then submits it.
+  void BeginLiveFrame();
+  void DecodeLiveFrameCall(const H2PackedCall &call);
+  void EndLiveFrame();
+  void ResetLiveStats() { liveFrameStats_ = H2DecodeStats(); }
+  const H2DecodeStats &LiveFrameStats() const { return liveFrameStats_; }
+  double LiveSubmitNanoseconds() const { return static_cast<double>(submitNs_); }
+  uint64_t LiveRecordedDraws() const { return recordedDraws_; }
+  uint64_t LiveRecordedDispatches() const { return recordedDispatches_; }
+  uint64_t LiveRecordErrors() const { return recordErrors_; }
+  uint64_t LiveUploadCalls() const { return uploadCalls_; }
+  uint64_t LiveUploadedBytes() const { return uploadedBytes_; }
+  uint64_t LiveSkippedUploads() const {
+    return skippedOversizeUploads_ + skippedMultisampleCopies_;
+  }
+
   uint32_t SetupCalls() const { return static_cast<uint32_t>(setupCalls_.size()); }
   uint32_t FrameCalls() const { return static_cast<uint32_t>(frameCalls_.size()); }
   uint32_t ExpectedFrameFields() const { return expectedFrameFields_; }
@@ -279,8 +306,12 @@ class H2PackedDecoder {
 
  private:
   bool DecodeCall(const H2PackedCall &call, bool setup, H2DecodeStats &stats);
+  void BeginRecordState();
+  void FinishRecordState();
   void RecordFrame(H2DecodeStats &stats);
   void WaitForQueue();
+  void InitGpuTiming();
+  double ReadGpuTimingMs();
   void ReadBackAfterFrame(H2RecordStats &stats);
   WGPUTextureView CreatePassView(uint32_t id, WGPUTextureFormat format,
                                  WGPUTextureViewDimension dimension);
@@ -426,6 +457,11 @@ class H2PackedDecoder {
   WGPUComputePassEncoder currentComputePass_ = nullptr;
   std::vector<WGPUTextureView> passViews_;
   std::vector<WGPUCommandBuffer> pendingCommandBuffers_;
+  bool gpuTimingSupported_ = false;
+  bool gpuTimestampPending_ = false;
+  WGPUQuerySet timingQuerySet_ = nullptr;
+  WGPUBuffer timingResolveBuffer_ = nullptr;
+  WGPUBuffer timingReadBuffer_ = nullptr;
   uint64_t submitNs_ = 0;
   uint64_t recordedDraws_ = 0;
   double recordPhaseMs_[6] = {0, 0, 0, 0, 0, 0};
@@ -442,4 +478,8 @@ class H2PackedDecoder {
   double setupCreateMs_ = 0;
   double setupTotalMs_ = 0;
   H2DecodeStats setupStats_;
+
+  /// Live-feed bookkeeping: the interval that the setup decode is charged to, and the frame stats.
+  uint64_t liveSetupStartNs_ = 0;
+  H2DecodeStats liveFrameStats_;
 };

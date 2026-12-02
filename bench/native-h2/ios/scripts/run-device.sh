@@ -21,8 +21,12 @@ case "$MODE" in
         REMOTE="h2-scene-result.json"
         LOCAL="ipadpro2018-device-scene-$(date +%Y-%m-%d).json"
         ;;
+    scene-creek)
+        REMOTE="h2-scene-result.json"
+        LOCAL="ipadpro2018-device-creek-$(date +%Y-%m-%d).json"
+        ;;
     *)
-        echo "usage: $0 [binding|scene]" >&2
+        echo "usage: $0 [binding|scene|scene-creek]" >&2
         exit 2
         ;;
 esac

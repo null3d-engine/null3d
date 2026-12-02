@@ -45,6 +45,7 @@ const STATEFUL = [
 	'createBatch',
 	'batchArrays',
 	'markBatchDirty',
+	'createLight',
 	'createShapeMesh',
 	'meshRadius',
 	'meshVertexCount',
@@ -94,6 +95,8 @@ const NOOP = [
 	'setStillEnabled',
 	'setTextureOption',
 	'setLightDefault',
+	'setBackground',
+	'setBackgroundSource',
 	'setCanvasOutput',
 	'setRenderScaling',
 	'setBatchActiveCount',
@@ -233,6 +236,7 @@ export class StubCore {
 	private nextMesh = 1;
 	private readonly meshes = new Map<number, MeshRecord>();
 	private nextMaterial = 1;
+	private nextLight = 1;
 
 	private readonly listAddresses = new Int32Array(2);
 	private readonly listWords = new Int32Array(2);
@@ -372,6 +376,7 @@ export class StubCore {
 			markBatchDirty: implemented('markBatchDirty', (batch, start, rowCount) =>
 				this.markBatchDirty(batch ?? 0, start ?? 0, rowCount ?? 0),
 			),
+			createLight: implemented('createLight', () => this.nextLight++),
 			createShapeMesh: implemented('createShapeMesh', () => this.createShapeMesh()),
 			meshRadius: implemented('meshRadius', (id) => this.meshes.get(id)?.radius ?? 1),
 			meshCenter: implemented('meshCenter', () => 0),

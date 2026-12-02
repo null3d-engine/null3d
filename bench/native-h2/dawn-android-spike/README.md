@@ -151,6 +151,8 @@ The checked-in evidence holds one emulator run and one Galaxy S24+ run:
 - `evidence/s24plus-optimized-run3/` - the third pass-cache phone run.
 - `evidence/emulator-bundles/` and `evidence/s24plus-bundles/` - the same
   runs with the opt-in render bundles.
+- `evidence/s24-browserstack/` - an SM-S926B-class S24 run through BrowserStack
+  App Automate. It holds the device log and the screenshot.
 
 Each folder has the same four files:
 
@@ -175,6 +177,15 @@ The emulator's recorded frame takes 1.54-1.66 ms of CPU and the phone takes
 5.79-11.03 ms (the first phone run is cold); the phone's queue wait is
 3.21-4.32 ms against the emulator's 22.1-23.6 ms. The phone run is real-Vulkan
 device evidence; the emulator run proves the code path.
+
+The spike requests the `timestamp-query` feature and writes two GPU timestamps
+around the recorded frame and disables Dawn's default timestamp quantization.
+The app logs them as `H2DECODE_RECORD_GPU`. The SwiftShader emulator reports
+20.616 ms median (p95 22.083, ten samples); the Galaxy S24's Xclipse 940
+reports 1.394 ms (p95 1.408, ten samples). The frame's CPU record is 1.641 ms
+and 3.964 ms. The GPU figures
+are for the synthetic 1,455-call frame, not a Creek frame. The method and the
+limits are in [the native GPU note](../notes/h2-fps-native-gpu.md).
 
 With the opt-in pass cache the record falls to 0.91-0.92 ms on the emulator and
 1.25-1.58 ms (main frame) or 2.70-3.23 ms (analysis median) on the phone. The
