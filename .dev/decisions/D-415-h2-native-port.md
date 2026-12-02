@@ -64,9 +64,10 @@ H2 is chosen.
   requires a full native scene update, batching, culling and record before any frame-rate gain.
   Reconsider it if GPU-cost work brings a preset near the CPU time: the no-JIT S24+ and Pixel 9
   H2 bands reach 16.1 and 25.6 ms indirect, and all-Rust stays at 4.9 and 7.1 ms.
-- Sixty frames a second is rejected as a port claim. The counted rows are five to seven times over
-  the 16.67 ms budget, and the web build misses it for the same reason. Reaching it takes less GPU
-  work: lower resolution, fewer passes, fewer triangles and level of detail, with either route.
+- Sixty frames a second is rejected as a port claim. The counted rows are 4.98 to 8.34 times over
+  the 16.67 ms budget by frame time, the iPhone High is 10.98 times, and the web build misses it for
+  the same reason. Reaching it takes less GPU work: lower resolution, fewer passes, fewer triangles
+  and level of detail, with either route.
 
 ## Consequences
 

@@ -8,8 +8,8 @@ that?
 ## Parity with the web build
 
 Yes. On every row that survives the checks, the browser is GPU-bound or frame-bound: the GPU time
-or frame time is far larger than the browser's own CPU time, so the browser is waiting on the GPU,
-not on JavaScript. A port submits the same GPU work, so it should deliver the web frame rate. The
+or frame time is far larger than the browser's own CPU time, so the browser is waiting on the GPU
+or the frame, not on JavaScript. A port submits the same GPU work, so it should deliver the web frame rate. The
 port removes CPU work, which can only help where the web build was CPU-heavy; it does not add GPU
 work.
 
@@ -36,6 +36,9 @@ unverified, and a row that fails a check is excluded.
 | Pixel 10, Chrome | Low | 83.02 | timer unusable | 5.47 | 11.36 | not CPU-bound; GPU split unresolved |
 | iPhone 17, Safari | Low | 22.85 | 15.48 | 1.98 | 44.06 presented | borderline; p95 17.27 ms |
 | Galaxy S25, Chrome | High / Low | 249.96 / 33.33 | 224.53 / 25.89 | 3.46 / 2.32 | 4.2 / 28.6 | display timing unreliable; indicative only |
+
+The fps column gives the presented rate where the engine recorded one; the iPhone High's 5.5 is the
+reciprocal of its median frame interval, because a first-frame stall depresses the presented rate.
 
 The Pixel 9 High is the strongest High row: 60 Hz, no warning, four tight GPU samples, and 996
 draws with 5.04 million triangles against the indirect capture's 1,000 and 5.30 million. Its GPU

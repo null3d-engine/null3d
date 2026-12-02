@@ -74,7 +74,7 @@ kept.
 The overlay's triangle readback returns zero on WebKit even when the scene drew, so the engine's
 own counter is the triangle source there. Cloud devices can be throttled or shared; a run that
 fails any check is kept, labelled and not counted. The raw runs under `fps/gpu/` are sorted into
-`runs/`, `runs-partial/`, `runs-suspect/` and `runs-excluded/`.
+`runs/`, `runs-partial/` and `runs-excluded/`.
 
 ## What the results hold
 
@@ -96,8 +96,9 @@ core benchmark. At Creek's counts the H2 CPU is 4.3 to 7.8 ms indirect on the iP
 ms on the same devices. The GPU time is larger than either everywhere measured.
 
 Reaching 60 fps at these presets is a rendering-cost question, not a port question: by frame time
-the counted rows are five to eight times over the 16.67 ms budget. Lower resolution, fewer passes, fewer
-triangles and level of detail are the levers, with either port.
+the main rows are 4.98 to 10.98 times over the 16.67 ms budget, and the iPhone Low is borderline at
+1.37 times by its median. Lower resolution, fewer passes, fewer triangles and level of detail are
+the levers, with either port.
 
 ## Evidence and reviews
 
