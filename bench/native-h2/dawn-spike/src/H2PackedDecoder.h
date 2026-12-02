@@ -210,6 +210,12 @@ struct H2RecordStats {
   double cpuMedianMs = 0;
   double cpuP95Ms = 0;
   double cpuMeanMs = 0;
+  double passBeginMs = 0;
+  double bindGroupMs = 0;
+  double uploadMs = 0;
+  double copyMs = 0;
+  double drawMs = 0;
+  double dispatchMs = 0;
   double apiMedianMs = 0;
   double decodeMedianMs = 0;
   double submitMedianMs = 0;
@@ -422,6 +428,7 @@ class H2PackedDecoder {
   std::vector<WGPUCommandBuffer> pendingCommandBuffers_;
   uint64_t submitNs_ = 0;
   uint64_t recordedDraws_ = 0;
+  double recordPhaseMs_[6] = {0, 0, 0, 0, 0, 0};
   uint64_t recordedDispatches_ = 0;
   uint64_t recordErrors_ = 0;
   uint64_t skippedUploads_ = 0;

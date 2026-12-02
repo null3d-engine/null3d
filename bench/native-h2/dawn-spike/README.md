@@ -154,6 +154,23 @@ zero, the same unresolved final-display read as in the simulator.
 | Frame uploads | 15 calls, 171,940 bytes |
 | Readback | 3,686,400 bytes, 0 non-zero |
 
+The phase breakdown, with per-call timing enabled on both runs:
+
+| Phase | Simulator, 0.924 ms record | iPad, 2.348 ms record |
+| --- | ---: | ---: |
+| Pass begin | 0.001 ms (0.1%) | 0.003 ms (0.1%) |
+| Bind groups | 0.270 ms (29.2%) | 0.824 ms (35.1%) |
+| Uploads | 0.021 ms (2.3%) | 0.063 ms (2.7%) |
+| Copies | 0.002 ms (0.2%) | 0.006 ms (0.3%) |
+| Draws | 0.020 ms (2.2%) | 0.114 ms (4.9%) |
+| Dispatch | 0.000 ms (0%) | 0.000 ms (0%) |
+| Other | 0.610 ms (66.0%) | 1.338 ms (57.0%) |
+
+The device record is 2.348 ms with the per-call timing; the earlier untimed run
+was 1.920 ms. A render-bundle experiment was started and stopped: the pass begin
+is negligible, the bundle redirection did not land, and the half-wired
+scaffolding was removed. No optimized result is claimed.
+
 The simulator uses the host JIT; the iPad runs JavaScriptCore interpreted, so
 the figures are not comparable. The app may have stayed open because the device
 script's terminator needs a process id.

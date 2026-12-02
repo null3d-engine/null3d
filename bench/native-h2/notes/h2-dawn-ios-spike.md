@@ -861,8 +861,34 @@ a process id, so the app may have stayed open.
 | Frame uploads | 15 calls, 171,940 bytes |
 | Readback | 3,686,400 bytes, 0 non-zero |
 
-The simulator uses the host JIT; the iPad runs JavaScriptCore interpreted. The
-figures are not comparable: the device warm decode is about 2.4 times the
+The phase breakdown, with per-call timing enabled on both runs:
+
+| Phase | Simulator, 0.924 ms record | iPad, 2.348 ms record |
+| --- | ---: | ---: |
+| Pass begin | 0.001 ms (0.1%) | 0.003 ms (0.1%) |
+| Bind groups | 0.270 ms (29.2%) | 0.824 ms (35.1%) |
+| Uploads | 0.021 ms (2.3%) | 0.063 ms (2.7%) |
+| Copies | 0.002 ms (0.2%) | 0.006 ms (0.3%) |
+| Draws | 0.020 ms (2.2%) | 0.114 ms (4.9%) |
+| Dispatch | 0.000 ms (0%) | 0.000 ms (0%) |
+| Other | 0.610 ms (66.0%) | 1.338 ms (57.0%) |
+
+The device record is 2.348 ms with the per-call timing; the earlier untimed run
+was 1.920 ms, so the instrumentation itself adds about 0.4 ms. The pass begin
+is negligible on iOS in both runs. Bind groups are the largest named phase at
+about 29% simulator and 35% device; the remaining "other" is pipeline sets,
+vertex and index setup and command-buffer finish.
+
+A render-bundle experiment was started and stopped. The pass begin is
+negligible, so a pass cache is not the right target. The bundle redirection did
+not land, and the half-wired scaffolding was removed rather than left as dead
+code. No optimized result is claimed.
+
+The budget: the iPhone replay is about 0.5 ms and the Creek-sized scene about
+0.12-0.14 ms; the 2.35 ms device record gives roughly 3.0 ms before GPU time,
+inside the 4 ms iPhone budget with limited headroom. The simulator and device
+figures are not comparable because the simulator uses the host JIT and the
+device runs JavaScriptCore interpreted.: the device warm decode is about 2.4 times the
 simulator's, the record about 1.5 times, the submit about 1.8 times and the GPU
 wait about 1.3 times.
 

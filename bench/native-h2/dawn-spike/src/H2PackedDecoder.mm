@@ -847,8 +847,22 @@ void H2PackedDecoder::RunRecordedFrames(uint32_t warmupFrames, uint32_t measured
     stats.uploadedBytes += uploadedBytes_;
     stats.skippedOversizeUploads += skippedOversizeUploads_;
     stats.skippedMultisampleCopies += skippedMultisampleCopies_;
+    stats.passBeginMs += recordPhaseMs_[0];
+    stats.bindGroupMs += recordPhaseMs_[1];
+    stats.uploadMs += recordPhaseMs_[2];
+    stats.copyMs += recordPhaseMs_[3];
+    stats.drawMs += recordPhaseMs_[4];
+    stats.dispatchMs += recordPhaseMs_[5];
   }
   stats.frames = measuredFrames;
+  if (measuredFrames > 0) {
+    stats.passBeginMs /= measuredFrames;
+    stats.bindGroupMs /= measuredFrames;
+    stats.uploadMs /= measuredFrames;
+    stats.copyMs /= measuredFrames;
+    stats.drawMs /= measuredFrames;
+    stats.dispatchMs /= measuredFrames;
+  }
   stats.cpuMedianMs = MedianOf(cpu);
   stats.cpuP95Ms = P95Of(cpu);
   stats.cpuMeanMs = MeanOf(cpu);
@@ -878,8 +892,27 @@ void H2PackedDecoder::RecordFrame(H2DecodeStats &stats) {
   passViews_.clear();
   pendingCommandBuffers_.clear();
 
+  for (int phase = 0; phase < 6; phase++) recordPhaseMs_[phase] = 0;
   for (const H2PackedCall &call : frameCalls_) {
+    const uint64_t callStart = NowNs();
     DecodeCall(call, false, stats);
+    const double callMs = static_cast<double>(NowNs() - callStart) / 1.0e6;
+    switch (call.op) {
+      case 30: recordPhaseMs_[0] += callMs; break;  // pass begin
+      case 4:
+      case 41: recordPhaseMs_[1] += callMs; break;  // bind groups
+      case 21:
+      case 22: recordPhaseMs_[2] += callMs; break;  // uploads
+      case 32:
+      case 33:
+      case 34:
+      case 35: recordPhaseMs_[3] += callMs; break;  // copies
+      case 46:
+      case 47:
+      case 48: recordPhaseMs_[4] += callMs; break;  // draws
+      case 49: recordPhaseMs_[5] += callMs; break;  // dispatch
+      default: break;
+    }
   }
 
   if (currentRenderPass_ != nullptr) {
