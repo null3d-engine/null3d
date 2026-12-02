@@ -5,16 +5,16 @@ native memory, and the engine's TypeScript still reads and writes them through t
 views that `MemoryViews` makes from `memory.buffer`. The open question was whether JavaScriptCore
 can expose that memory as an ArrayBuffer without a copy, on iOS and on Android.
 
-The answer is yes on both platforms. The proof is in
+The answer is yes on both platforms, on a device as well as a simulator. The proof is in
 [`../zero-copy-spike/`](../zero-copy-spike/README.md): a shared C++ bridge, the engine's real
-`CoreMemory`, a macOS host, an iOS simulator app and an Android emulator app. All twelve runs
-(four hosts, three runs each) pass every check.
+`CoreMemory`, a macOS host, an iOS simulator app, an iPad device app and an Android emulator app.
+All fifteen runs (five hosts, three runs each) pass every check.
 
 ## Answer
 
 | Platform | No-copy wrap | Growth without a copy | Shared buffer | Verdict |
 | --- | --- | --- | --- | --- |
-| iOS, system JavaScriptCore | Yes, `JSObjectMakeArrayBufferWithBytesNoCopy`, iOS 10 and later | Yes, reserve address space and commit more, then wrap the larger length over the same pointer | No `SharedArrayBuffer` in the runtime; no C API makes one | Viable for the single-threaded build |
+| iOS, system JavaScriptCore, simulator and iPad Pro 2018 | Yes, `JSObjectMakeArrayBufferWithBytesNoCopy`, iOS 10 and later | Yes, reserve address space and commit more, then wrap the larger length over the same pointer | No `SharedArrayBuffer` in the runtime; no C API makes one | Viable for the single-threaded build, proven on the device interpreted |
 | Android, `jsc-android` 294992 | Yes, same API | Yes, the same reserved-space path | `SharedArrayBuffer` exists with `JSC_useSharedArrayBuffer`, but no C API makes one no-copy; a JavaScript-allocated one can be shared with native code | Viable; shared memory needs the JavaScript direction |
 | macOS host | Yes, same API | Yes | No `SharedArrayBuffer` | Control run only |
 
@@ -67,6 +67,7 @@ The native block pointer, `JSObjectGetArrayBufferBytesPtr` of the wrapped ArrayB
 | --- | ---: |
 | macOS host | 33,407,631,360 |
 | iPhone 17 simulator | 5,637,177,344 |
+| iPad Pro 2018 device | 4,907,335,680 |
 | Android emulator, JIT | 479,021,174,784 |
 | Android emulator, no JIT | 480,450,113,536 |
 
@@ -85,6 +86,7 @@ is roughly flat with size and far below the cost of copying:
 | --- | ---: | ---: | ---: |
 | macOS host, JIT | 0.25 µs | 0.25 µs | 4.17 µs |
 | iPhone 17 simulator, host JIT | 0.17 µs | 0.63 µs | 0.50 µs |
+| iPad Pro 2018 device, no JIT | 0.88 µs | 10.7 µs | 10.3 µs |
 | Android emulator, JIT | 0.42 µs | 0.50 µs | 3.58 µs |
 | Android emulator, no JIT | 0.46 µs | 0.42 µs | 4.04 µs |
 
@@ -107,6 +109,7 @@ each, for a 1,000-row scene. Values are the median of three runs, in microsecond
 | --- | ---: | ---: | ---: | ---: |
 | macOS host, JIT | 1.00 | 0.121 | 0.029 | 1.34 |
 | iPhone 17 simulator, host JIT | 0.19 | 0.008 | 0.005 | 0.50 |
+| iPad Pro 2018 device, no JIT | 2.25 | 0.324 | 0.090 | 5.23 |
 | Android emulator, JIT | 1.52 | 0.110 | 0.028 | 5.00 |
 | Android emulator, no JIT | 5.87 | 0.640 | 0.123 | 11.09 |
 
@@ -118,6 +121,37 @@ about 0.3 to 1.8 µs per frame. The bridge should update the property only when 
 The frame figure is the engine's view work, not a whole frame. The existing H2 reports put the
 no-JIT iPhone scene update much higher; this test only isolates the cost of making the views over
 native memory.
+
+### The iPad device versus the simulator
+
+The iPad Pro 2018 is a paired device and runs the same signed app with JavaScriptCore
+interpreted. The simulator runs with the host JIT. Three runs on each give these medians:
+
+| Metric | iPhone 17 simulator, host JIT | iPad Pro 2018, no JIT | Device / simulator |
+| --- | ---: | ---: | ---: |
+| Pointer identity | same | same | - |
+| Wrap 1 MiB, minimum | 0.63 µs | 10.7 µs | 17× |
+| Wrap 16 MiB, minimum | 0.50 µs | 10.3 µs | 21× |
+| Wrap 1 MiB, median | 66 µs | 244 µs | 3.7× |
+| Wrap 16 MiB, median | 69 µs | 249 µs | 3.6× |
+| Engine frame, six views | 0.19 µs | 2.25 µs | 12× |
+| `refresh` only | 0.008 µs | 0.324 µs | 40× |
+| `buffer.byteLength` | 0.005 µs | 0.090 µs | 20× |
+| Buffer getter access, added | 0.046 µs | 0.364 µs | 7.9× |
+| Frame with native getter | 0.50 µs | 5.23 µs | 10× |
+| Copy growth, 1 MiB to 2 MiB | 88 µs | 274 µs | 3.1× |
+| `mprotect` 1 MiB more | 0.25 µs | 0.91 µs | 3.6× |
+| Reserved growth keeps the pointer | yes | yes | - |
+| Dropped buffers reaching the deallocator | 98 of 101 | 99 of 101 | - |
+
+The device confirms the bridge, and the interpreter changes the size of the costs, not their
+shape. The wrap stays cheap enough to prove no copy: 16 MiB crosses in about 10 µs. The engine's
+six views cost 2.25 µs a frame, twelve times the simulator's 0.19 µs, which is what losing the JIT
+does to the TypeScript view work. The refresh check alone is 0.324 µs, forty times the
+simulator's 0.008 µs, so the engine's call into `checkGrowth` on every core call is the figure to
+watch on the device. The reserved-address-space growth kept the pointer, the moved-count path
+stepped the generation without a re-wrap, and the old buffer stayed readable until collection, as
+on every other host.
 
 ### Growth
 
@@ -132,9 +166,9 @@ exactly as it does for `WebAssembly.Memory.grow` in the single-threaded build:
 - The new buffer holds the old bytes.
 - The new block has a different address.
 
-The copy itself costs 88 µs on the iOS simulator, 17 µs on the macOS host, and 0.23 to 0.77 ms on
-the emulator for 1 MiB to 2 MiB. The emulator's native timings are noisy. Wrapping the grown
-buffer then costs the same as any wrap.
+The copy itself costs 88 µs on the iOS simulator, 274 µs on the iPad, 17 µs on the macOS host,
+and 0.23 to 0.77 ms on the emulator for 1 MiB to 2 MiB. The emulator's native timings are noisy.
+Wrapping the grown buffer then costs the same as any wrap.
 
 One difference from WebAssembly matters. The old external ArrayBuffer is not detached. After the
 growth the old view is still readable, unlike a single-threaded WebAssembly memory, whose views
@@ -152,6 +186,7 @@ and no byte is copied.
 | --- | ---: | ---: | ---: | ---: |
 | macOS host | 4,812,980,224 | 4,812,980,224 | 0.23 µs | 0.75 µs median |
 | iPhone 17 simulator | 5,637,177,344 | 5,637,177,344 | 0.25 µs | 0.75 µs median |
+| iPad Pro 2018 device | 4,661,133,312 | 4,661,133,312 | 0.91 µs | 0.25 ms median |
 | Android emulator, JIT | 474,526,777,344 | 474,526,777,344 | 1.16 µs | 1.38 µs median |
 | Android emulator, no JIT | 476,147,499,008 | 476,147,499,008 | 0.38 µs | 0.50 ms median |
 
@@ -171,7 +206,8 @@ engine's next `refresh`.
 
 The deallocator runs when the collector drops the ArrayBuffer. In the reclamation test, 20 to 99
 of 101 dropped buffers reached the deallocator during the collection loop; the rest stayed on the
-conservative stack and were collected later. One no-JIT Android run deferred 81 of them. The native reference held by the app keeps the block
+conservative stack and were collected later. One no-JIT Android run deferred 81 of them; the
+iPad reached 99 in all three runs. The native reference held by the app keeps the block
 alive until it is released, so a dropped JavaScript buffer alone does not free the core's memory.
 Memory use therefore follows collection timing, not the engine's growth calls. With the
 reserved-address-space path the question is moot: the range is never freed at growth.
@@ -246,12 +282,13 @@ No engine code on the scene or sketch path needs `WebAssembly`, and the harness 
 
 ## Failures and limitations
 
-- The iOS figures are the iPhone 17 simulator, which runs with the host JIT. A third-party iOS
-  device runs interpreted. The API is the same and the Android no-JIT row covers the interpreter's
-  shape, but no iPhone device figure was taken in this spike.
+- The iPhone figures are the simulator, which runs with the host JIT. The iPad Pro 2018 row is a
+  device, interpreted, and is the reference for the no-JIT iOS path. No iPhone device figure was
+  taken; the iPad is the slower, interpreter-bound side of the two.
 - The JIT state is not queried at runtime. The Android app requests it with `JSC_useJIT`, the
-  benchmark's own method; the iOS simulator is taken to use the host JIT, as the H2 benchmark
-  records. No runtime check proves either state.
+  benchmark's own method; the simulator is taken to use the host JIT, as the H2 benchmark records.
+  The iPad runs a third-party app, which the platform forbids from using the JIT. No runtime check
+  proves any of the three states.
 - The emulator's per-frame and native-copy figures vary between sessions by up to about 40
   percent. The minima of the wrap are stable; the medians are not, because they include collection.
 - A large wrap can trigger a collection, costing tens to hundreds of microseconds. On the no-JIT
@@ -278,5 +315,5 @@ No engine code on the scene or sketch path needs `WebAssembly`, and the harness 
 The commands, build products and evidence are in
 [`../zero-copy-spike/README.md`](../zero-copy-spike/README.md). The three-run results and the app
 logs are committed under `zero-copy-spike/evidence/`, in `macos-host/`, `ios-simulator/`,
-`android-emulator-jit/` and `android-emulator-no-jit/`. The run scripts write fresh copies to the
-ignored `build/evidence/` directories.
+`ios-device/`, `android-emulator-jit/` and `android-emulator-no-jit/`. The run scripts write fresh
+copies to the ignored `build/evidence/` and `build/device-evidence/` directories.
