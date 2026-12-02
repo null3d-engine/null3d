@@ -4,13 +4,19 @@
 #import <QuartzCore/QuartzCore.h>
 
 #include <atomic>
+#include <algorithm>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include <dawn/dawn_version.h>
 #include <webgpu/webgpu.h>
+
+#include "H2HandleTable.h"
+#include "H2PackedDecoder.h"
 
 namespace {
 
@@ -110,7 +116,8 @@ WGPUStringView View(const char *text) {
 }
 
 struct RendererState {
-  WGPUInstance instance = nullptr;  WGPUAdapter adapter = nullptr;
+  WGPUInstance instance = nullptr;
+  WGPUAdapter adapter = nullptr;
   WGPUDevice device = nullptr;
   WGPUQueue queue = nullptr;
   WGPUSurface surface = nullptr;
@@ -152,7 +159,50 @@ struct RendererState {
   int readbackCyan = 0;
   int readbackNonClear = 0;
   uint64_t readbackChecksum = 0;
+
+  H2HandleTable handles;
 };
+
+double ProbeValue(const H2Handle &handle) {
+  double value = static_cast<double>(static_cast<uint32_t>(handle.kind)) * 1.0e9 + handle.size;
+  if (handle.kind == H2HandleKind::Texture) {
+    value = static_cast<double>(static_cast<uint32_t>(handle.kind)) * 1.0e9 +
+            static_cast<double>(handle.width) * handle.height;
+  }
+  return value;
+}
+
+void H2DecodeLogLine(const char *line) {
+  LogLine("%s", line);
+}
+
+double Mean(const std::vector<double> &values) {
+  double sum = 0;
+  for (double value : values) {
+    sum += value;
+  }
+  return values.empty() ? 0 : sum / static_cast<double>(values.size());
+}
+
+double Median(std::vector<double> values) {
+  if (values.empty()) {
+    return 0;
+  }
+  std::sort(values.begin(), values.end());
+  const size_t middle = values.size() / 2;
+  return values.size() % 2 == 1 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
+}
+
+double Percentile(std::vector<double> values, double percent) {
+  if (values.empty()) {
+    return 0;
+  }
+  std::sort(values.begin(), values.end());
+  const double rank = std::ceil(percent / 100.0 * static_cast<double>(values.size())) - 1;
+  const size_t index = static_cast<size_t>(
+      std::min<double>(static_cast<double>(values.size() - 1), std::max(0.0, rank)));
+  return values[index];
+}
 
 /// The callback has no usable private slot on a JavaScriptCore function, so
 /// the app's single renderer publishes its state here.
@@ -431,7 +481,32 @@ JSValueRef DrawCallback(JSContextRef context,
   return JSValueMakeNumber(context, presentStatus == WGPUStatus_Success ? 3 : -1);
 }
 
+JSValueRef HandleProbeCallback(JSContextRef context,
+                               JSObjectRef function,
+                               JSObjectRef thisObject,
+                               size_t argumentCount,
+                               const JSValueRef arguments[],
+                               JSValueRef *exception) {
+  auto *state = gRendererState;
+  if (state == nullptr || argumentCount < 1) {
+    return JSValueMakeNumber(context, -1);
+  }
+  double raw = JSValueToNumber(context, arguments[0], nullptr);
+  if (!(raw >= 1) || raw > 4.0e9) {
+    return JSValueMakeNumber(context, -1);
+  }
+  const H2Handle *handle = state->handles.Find(static_cast<uint32_t>(raw));
+  if (handle == nullptr) {
+    return JSValueMakeNumber(context, -1);
+  }
+  return JSValueMakeNumber(context, ProbeValue(*handle));
+}
+
 }  // namespace
+
+@interface H2DawnRenderer ()
+- (double)evaluateNumber:(NSString *)source;
+@end
 
 @implementation H2DawnRenderer {
   RendererState *_state;
@@ -715,6 +790,12 @@ JSValueRef DrawCallback(JSContextRef context,
                       _state->drawFunction, kJSPropertyAttributeNone, nullptr);
   JSStringRelease(name);
 
+  JSStringRef probeName = JSStringCreateWithUTF8CString("__h2HandleProbe");
+  JSObjectRef probe = JSObjectMakeFunctionWithCallback(_state->js, probeName, HandleProbeCallback);
+  JSObjectSetProperty(_state->js, JSContextGetGlobalObject(_state->js), probeName, probe,
+                      kJSPropertyAttributeNone, nullptr);
+  JSStringRelease(probeName);
+
   NSString *scriptPath = [[NSBundle mainBundle] pathForResource:@"triangle" ofType:@"js"];
   NSError *readError = nil;
   NSString *script = scriptPath ? [NSString stringWithContentsOfFile:scriptPath
@@ -767,6 +848,251 @@ JSValueRef DrawCallback(JSContextRef context,
           _state->readbackOk ? "ok" : (_state->readbackDone ? "failed" : "missing"));
 }
 
+- (double)evaluateNumber:(NSString *)source {
+  if (_state->js == nullptr) {
+    return NAN;
+  }
+  JSStringRef script = JSStringCreateWithUTF8CString(source.UTF8String);
+  JSValueRef exception = nullptr;
+  JSValueRef result = JSEvaluateScript(_state->js, script, nullptr, nullptr, 0, &exception);
+  JSStringRelease(script);
+  if (exception != nullptr || result == nullptr) {
+    return NAN;
+  }
+  return JSValueToNumber(_state->js, result, nullptr);
+}
+
+- (void)runDecodeBenchmark {
+  if (_state->device == nullptr) {
+    return;
+  }
+  NSString *tracePath = [[NSBundle mainBundle] pathForResource:@"h2-steady-frame" ofType:@"trace"];
+  if (tracePath == nil) {
+    LogLine("H2DECODE_ERROR: the steady-frame trace is missing from the app bundle");
+    return;
+  }
+
+  H2PackedDecoder decoder(_state->device, _state->queue, &_state->handles, H2DecodeLogLine);
+  NSError *error = nil;
+  if (!decoder.LoadTrace(tracePath, &error)) {
+    LogLine("H2DECODE_ERROR: %s", error.localizedDescription.UTF8String ?: "trace load failed");
+    return;
+  }
+  LogLine("H2DECODE_TRACE: setupCalls=%u frameCalls=%u expectedFields=%u expectedBytes=%u",
+          decoder.SetupCalls(), decoder.FrameCalls(), decoder.ExpectedFrameFields(),
+          decoder.ExpectedFrameBytes());
+
+  const BOOL setupOk = decoder.RunSetup(&error);
+  const H2DecodeStats &setup = decoder.SetupStats();
+  LogLine("H2DECODE_SETUP: ok=%d calls=%llu fields=%llu bytes=%llu decodeMs=%.3f createMs=%.3f totalMs=%.3f compareSkips=%llu",
+          setupOk ? 1 : 0, static_cast<unsigned long long>(setup.calls),
+          static_cast<unsigned long long>(setup.fields),
+          static_cast<unsigned long long>(setup.bytes), decoder.SetupDecodeMilliseconds(),
+          decoder.SetupCreateMilliseconds(), decoder.SetupTotalMilliseconds(),
+          static_cast<unsigned long long>(setup.samplerCompareSkips));
+  LogLine("H2DECODE_RESOURCES: handles=%zu native=%zu standIn=%zu buffers=%zu textures=%zu samplers=%zu layouts=%zu pipelineLayouts=%zu shaderModules=%zu renderPipelines=%zu computePipelines=%zu bindGroups=%zu",
+          _state->handles.Count(), _state->handles.NativeCount(),
+          _state->handles.StandInCount(),
+          _state->handles.CountOfKind(H2HandleKind::Buffer),
+          _state->handles.CountOfKind(H2HandleKind::Texture),
+          _state->handles.CountOfKind(H2HandleKind::Sampler),
+          _state->handles.CountOfKind(H2HandleKind::BindGroupLayout),
+          _state->handles.CountOfKind(H2HandleKind::PipelineLayout),
+          _state->handles.CountOfKind(H2HandleKind::ShaderModule),
+          _state->handles.CountOfKind(H2HandleKind::RenderPipeline),
+          _state->handles.CountOfKind(H2HandleKind::ComputePipeline),
+          _state->handles.CountOfKind(H2HandleKind::BindGroup));
+
+  const uint32_t bufferId = decoder.FirstBufferId();
+  if (bufferId != 0) {
+    const H2Handle *handle = _state->handles.Find(bufferId);
+    NSString *probeScript = [NSString stringWithFormat:@"__h2HandleProbe(%u)", bufferId];
+    const double probe = [self evaluateNumber:probeScript];
+    const double expected = handle != nullptr ? ProbeValue(*handle) : -1;
+    LogLine("H2DECODE_HANDLE: id=%u kind=%s size=%u js=%.0f expected=%.0f ok=%d", bufferId,
+            handle != nullptr ? H2HandleKindName(handle->kind) : "missing",
+            handle != nullptr ? handle->size : 0, probe, expected,
+            probe == expected ? 1 : 0);
+    const double invalid = [self evaluateNumber:@"__h2HandleProbe(4000000000)"];
+    LogLine("H2DECODE_HANDLE_INVALID: js=%.0f ok=%d", invalid, invalid < 0 ? 1 : 0);
+  }
+
+  std::vector<double> cold;
+  std::vector<double> warm;
+  H2DecodeStats stats;
+  decoder.RunFrames(30, 300, 3, &cold, &warm, &stats);
+
+  const uint64_t callsPerFrame =
+      warm.empty() ? 0 : static_cast<uint64_t>(stats.calls / warm.size());
+  const uint64_t fieldsPerFrame =
+      warm.empty() ? 0 : static_cast<uint64_t>(stats.fields / warm.size());
+  const uint64_t bytesPerFrame =
+      warm.empty() ? 0 : static_cast<uint64_t>(stats.bytes / warm.size());
+  const double coldMs = cold.empty() ? 0 : cold[0];
+  const double medianMs = Median(warm);
+  const double p95Ms = Percentile(warm, 95);
+  const double meanMs = Mean(warm);
+  const double minMs = warm.empty() ? 0 : *std::min_element(warm.begin(), warm.end());
+  const double maxMs = warm.empty() ? 0 : *std::max_element(warm.begin(), warm.end());
+  const double callNs = callsPerFrame > 0 ? meanMs * 1.0e6 / static_cast<double>(callsPerFrame) : 0;
+  const double coldCallNs =
+      decoder.FrameCalls() > 0 ? coldMs * 1.0e6 / decoder.FrameCalls() : 0;
+  const double frameCount = static_cast<double>(warm.size());
+  auto perFrame = [frameCount](uint64_t value) -> uint64_t {
+    return frameCount > 0 ? static_cast<uint64_t>(static_cast<double>(value) / frameCount) : 0;
+  };
+  const BOOL checksOk = stats.word0Errors == 0 && stats.payloadErrors == 0 &&
+                        stats.unknownOps == 0 && stats.overflowErrors == 0 &&
+                        stats.createFailures == 0 && fieldsPerFrame == decoder.ExpectedFrameFields() &&
+                        bytesPerFrame == decoder.ExpectedFrameBytes();
+
+  LogLine("H2DECODE_COLD: ms=%.3f callNs=%.1f", coldMs, coldCallNs);
+  LogLine("H2DECODE_WARM: frames=%zu medianMs=%.3f p95Ms=%.3f meanMs=%.3f minMs=%.3f maxMs=%.3f callNs=%.1f",
+          warm.size(), medianMs, p95Ms, meanMs, minMs, maxMs, callNs);
+  LogLine("H2DECODE_CHECK: callsPerFrame=%llu bytesPerFrame=%llu fieldsPerFrame=%llu word0Errors=%llu payloadErrors=%llu unknownOps=%llu overflowErrors=%llu createFailures=%llu ok=%d",
+          static_cast<unsigned long long>(callsPerFrame),
+          static_cast<unsigned long long>(bytesPerFrame),
+          static_cast<unsigned long long>(fieldsPerFrame),
+          static_cast<unsigned long long>(stats.word0Errors),
+          static_cast<unsigned long long>(stats.payloadErrors),
+          static_cast<unsigned long long>(stats.unknownOps),
+          static_cast<unsigned long long>(stats.overflowErrors),
+          static_cast<unsigned long long>(stats.createFailures), checksOk ? 1 : 0);
+
+  std::string opMix;
+  NSMutableDictionary *opJSON = [NSMutableDictionary dictionary];
+  for (int op = 0; op < 64; op++) {
+    const uint64_t count = perFrame(stats.opCounts[op]);
+    if (count == 0) {
+      continue;
+    }
+    if (!opMix.empty()) {
+      opMix += " ";
+    }
+    opMix += std::to_string(op);
+    opMix += "=";
+    opMix += std::to_string(count);
+    opJSON[[NSString stringWithFormat:@"%d", op]] = @(count);
+  }
+  LogLine("H2DECODE_OPS: %s", opMix.c_str());
+  LogLine("H2DECODE_RESOLVE_PER_FRAME: bufferRefs=%llu bufferUnique=%llu bufferAmbiguous=%llu bufferNone=%llu textureRefs=%llu textureUnique=%llu textureAmbiguous=%llu textureNone=%llu samplerRefs=%llu samplerUnique=%llu samplerAmbiguous=%llu samplerNone=%llu pipelineRefs=%llu pipelineUnique=%llu pipelineAmbiguous=%llu pipelineNone=%llu bindGroupRefs=%llu bindGroupUnique=%llu bindGroupAmbiguous=%llu bindGroupNone=%llu entries=%llu layoutEntries=%llu layoutAmbiguous=%llu frameCreates=%llu",
+          static_cast<unsigned long long>(perFrame(stats.bufferRefs)),
+          static_cast<unsigned long long>(perFrame(stats.bufferUnique)),
+          static_cast<unsigned long long>(perFrame(stats.bufferAmbiguous)),
+          static_cast<unsigned long long>(perFrame(stats.bufferNone)),
+          static_cast<unsigned long long>(perFrame(stats.textureRefs)),
+          static_cast<unsigned long long>(perFrame(stats.textureUnique)),
+          static_cast<unsigned long long>(perFrame(stats.textureAmbiguous)),
+          static_cast<unsigned long long>(perFrame(stats.textureNone)),
+          static_cast<unsigned long long>(perFrame(stats.samplerRefs)),
+          static_cast<unsigned long long>(perFrame(stats.samplerUnique)),
+          static_cast<unsigned long long>(perFrame(stats.samplerAmbiguous)),
+          static_cast<unsigned long long>(perFrame(stats.samplerNone)),
+          static_cast<unsigned long long>(perFrame(stats.pipelineRefs)),
+          static_cast<unsigned long long>(perFrame(stats.pipelineUnique)),
+          static_cast<unsigned long long>(perFrame(stats.pipelineAmbiguous)),
+          static_cast<unsigned long long>(perFrame(stats.pipelineNone)),
+          static_cast<unsigned long long>(perFrame(stats.bindGroupRefs)),
+          static_cast<unsigned long long>(perFrame(stats.bindGroupUnique)),
+          static_cast<unsigned long long>(perFrame(stats.bindGroupAmbiguous)),
+          static_cast<unsigned long long>(perFrame(stats.bindGroupNone)),
+          static_cast<unsigned long long>(perFrame(stats.bindGroupEntries)),
+          static_cast<unsigned long long>(perFrame(stats.bindGroupLayoutEntries)),
+          static_cast<unsigned long long>(perFrame(stats.bindGroupLayoutAmbiguous)),
+          static_cast<unsigned long long>(perFrame(stats.frameCreates)));
+  LogLine("H2DECODE_SUMMARY: ok=%d coldMs=%.3f warmMedianMs=%.3f warmCallNs=%.1f setupCalls=%u frameCalls=%u",
+          checksOk && setupOk ? 1 : 0, coldMs, medianMs, callNs, decoder.SetupCalls(),
+          decoder.FrameCalls());
+
+  NSDictionary *json = @{
+    @"trace" : @{
+      @"setupCalls" : @(decoder.SetupCalls()),
+      @"frameCalls" : @(decoder.FrameCalls()),
+      @"expectedFields" : @(decoder.ExpectedFrameFields()),
+      @"expectedBytes" : @(decoder.ExpectedFrameBytes())
+    },
+    @"setup" : @{
+      @"ok" : @(setupOk),
+      @"calls" : @(setup.calls),
+      @"fields" : @(setup.fields),
+      @"bytes" : @(setup.bytes),
+      @"decodeMs" : @(decoder.SetupDecodeMilliseconds()),
+      @"createMs" : @(decoder.SetupCreateMilliseconds()),
+      @"totalMs" : @(decoder.SetupTotalMilliseconds()),
+      @"compareSkips" : @(setup.samplerCompareSkips)
+    },
+    @"cold" : @{@"ms" : @(coldMs), @"callNs" : @(coldCallNs)},
+    @"opsPerFrame" : opJSON,
+    @"warm" : @{
+      @"frames" : @(warm.size()),
+      @"medianMs" : @(medianMs),
+      @"p95Ms" : @(p95Ms),
+      @"meanMs" : @(meanMs),
+      @"minMs" : @(minMs),
+      @"maxMs" : @(maxMs),
+      @"callNs" : @(callNs)
+    },
+    @"checks" : @{
+      @"callsPerFrame" : @(callsPerFrame),
+      @"fieldsPerFrame" : @(fieldsPerFrame),
+      @"bytesPerFrame" : @(bytesPerFrame),
+      @"word0Errors" : @(stats.word0Errors),
+      @"payloadErrors" : @(stats.payloadErrors),
+      @"unknownOps" : @(stats.unknownOps),
+      @"overflowErrors" : @(stats.overflowErrors),
+      @"createFailures" : @(stats.createFailures),
+      @"ok" : @(checksOk)
+    },
+    @"resolve" : @{
+      @"unit" : @"per-frame",
+      @"bufferRefs" : @(perFrame(stats.bufferRefs)),
+      @"bufferUnique" : @(perFrame(stats.bufferUnique)),
+      @"bufferAmbiguous" : @(perFrame(stats.bufferAmbiguous)),
+      @"bufferNone" : @(perFrame(stats.bufferNone)),
+      @"textureRefs" : @(perFrame(stats.textureRefs)),
+      @"textureUnique" : @(perFrame(stats.textureUnique)),
+      @"textureAmbiguous" : @(perFrame(stats.textureAmbiguous)),
+      @"textureNone" : @(perFrame(stats.textureNone)),
+      @"samplerRefs" : @(perFrame(stats.samplerRefs)),
+      @"samplerUnique" : @(perFrame(stats.samplerUnique)),
+      @"samplerAmbiguous" : @(perFrame(stats.samplerAmbiguous)),
+      @"samplerNone" : @(perFrame(stats.samplerNone)),
+      @"pipelineRefs" : @(perFrame(stats.pipelineRefs)),
+      @"pipelineUnique" : @(perFrame(stats.pipelineUnique)),
+      @"pipelineAmbiguous" : @(perFrame(stats.pipelineAmbiguous)),
+      @"pipelineNone" : @(perFrame(stats.pipelineNone)),
+      @"bindGroupRefs" : @(perFrame(stats.bindGroupRefs)),
+      @"bindGroupUnique" : @(perFrame(stats.bindGroupUnique)),
+      @"bindGroupAmbiguous" : @(perFrame(stats.bindGroupAmbiguous)),
+      @"bindGroupNone" : @(perFrame(stats.bindGroupNone)),
+      @"bindGroupEntries" : @(perFrame(stats.bindGroupEntries)),
+      @"layoutEntries" : @(perFrame(stats.bindGroupLayoutEntries)),
+      @"layoutAmbiguous" : @(perFrame(stats.bindGroupLayoutAmbiguous)),
+      @"frameCreates" : @(perFrame(stats.frameCreates))
+    },
+    @"resources" : @{
+      @"handles" : @(_state->handles.Count()),
+      @"native" : @(_state->handles.NativeCount()),
+      @"standIn" : @(_state->handles.StandInCount()),
+      @"buffers" : @(_state->handles.CountOfKind(H2HandleKind::Buffer)),
+      @"textures" : @(_state->handles.CountOfKind(H2HandleKind::Texture)),
+      @"samplers" : @(_state->handles.CountOfKind(H2HandleKind::Sampler)),
+      @"layouts" : @(_state->handles.CountOfKind(H2HandleKind::BindGroupLayout)),
+      @"pipelineLayouts" : @(_state->handles.CountOfKind(H2HandleKind::PipelineLayout)),
+      @"shaderModules" : @(_state->handles.CountOfKind(H2HandleKind::ShaderModule)),
+      @"renderPipelines" : @(_state->handles.CountOfKind(H2HandleKind::RenderPipeline)),
+      @"computePipelines" : @(_state->handles.CountOfKind(H2HandleKind::ComputePipeline)),
+      @"bindGroups" : @(_state->handles.CountOfKind(H2HandleKind::BindGroup))
+    }
+  };
+  NSData *jsonData = [NSJSONSerialization dataWithJSONObject:json
+                                                     options:NSJSONWritingPrettyPrinted
+                                                       error:nil];
+  NSString *jsonPath = [DocumentsDirectory() stringByAppendingPathComponent:@"h2-decode.json"];
+  [jsonData writeToFile:jsonPath atomically:YES];
+  LogLine("H2DECODEFILE: %s", jsonPath.UTF8String);
+}
+
 - (void)stop {
   if (_state == nullptr) {
     return;
@@ -777,6 +1103,7 @@ JSValueRef DrawCallback(JSContextRef context,
     _state->js = nullptr;
   }
   _context = nil;
+  _state->handles.ReleaseAll();
   if (_state->readbackBuffer) { wgpuBufferRelease(_state->readbackBuffer); _state->readbackBuffer = nullptr; }
   if (_state->uniformBuffer) { wgpuBufferRelease(_state->uniformBuffer); _state->uniformBuffer = nullptr; }
   if (_state->vertexBuffer) { wgpuBufferRelease(_state->vertexBuffer); _state->vertexBuffer = nullptr; }

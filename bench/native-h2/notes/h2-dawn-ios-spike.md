@@ -1,9 +1,11 @@
 # H2 Dawn iOS simulator spike
 
-Status: milestone 1 of the first spike in
-[h2-native-binding-options](h2-native-binding-options.md) (section 5). Date:
-2026-12-02. The triangle presents and the readback proves it. The repeatable
-build is in `../dawn-spike/`. No benchmark app or result was changed.
+Status: milestone 1 passed. Milestone 2 first slice measured: the packed
+decoder consumes the steady frame exactly, and the handle table maps numeric
+ids to native resources. The triangle path still passes. Date: 2026-12-02.
+The repeatable build is in `../dawn-spike/`. No benchmark app or result was
+changed. This is the first spike step in
+[h2-native-binding-options](h2-native-binding-options.md), section 5.
 
 ## Result
 
@@ -17,9 +19,9 @@ build is in `../dawn-spike/`. No benchmark app or result was changed.
 | Readback | Orange 44,474 px, cyan 30,574 px; PPM written |
 | Screenshot | Orange 44,469 px, cyan 30,575 px; same 1206 × 2622 frame |
 | JavaScript result | `lastResult=3`, 120 calls, 120 drawn frames |
-| Cold build, empty cache | 3.97 s including 10.5 MB of downloads |
-| Warm build | 1.10 s |
-| Run and evidence collection | 7.62 s |
+| Cold build, empty cache | 3.54 s including 10.5 MB of downloads |
+| Warm build | 1.84 s |
+| Run and evidence collection | 8.67 s |
 
 The readback and the screenshot count the same triangle to within five pixels
 per colour. That is the proof that the frame copied from the surface is the
@@ -80,20 +82,20 @@ The command under test, from an empty cache:
 
 ```bash
 rm -rf ~/Library/Caches/h2-dawn/binaries-158.1.0
-/usr/bin/time -p bash scripts/build.sh   # real 3.97 s
-/usr/bin/time -p bash scripts/build.sh   # real 1.10 s
+/usr/bin/time -p bash scripts/build.sh   # real 3.54 s
+/usr/bin/time -p bash scripts/build.sh   # real 1.84 s
 ```
 
 The build target is `arm64-apple-ios16.0-simulator` on Apple Silicon and
 `x86_64-apple-ios16.0-simulator` on Intel, using the Xcode 27.1 iPhoneSimulator
 SDK. The compile uses `-std=c++20 -fobjc-arc -O2 -gline-tables-only` and
-`-Wl,-dead_strip`. The app binary is 7,329,584 bytes. The link prints one
+`-Wl,-dead_strip`. The app binary is 7,409,184 bytes. The link prints one
 warning, `ignoring duplicate libraries: '-lc++'`, because the archive carries
 its own `-lc++` autolink directive; it is harmless.
 
-The first build's download took most of the four seconds on this network. The
-archive extraction and the link finish in about one second when the cache is
-warm. No CMake or Ninja build is needed.
+The first build's download took most of the 3.5 seconds. The archive
+extraction, the trace capture and the link finish in under two seconds when the
+cache is warm. No CMake or Ninja build is needed.
 
 ## App and surface path
 
@@ -213,9 +215,10 @@ images, device loss handling, phone behaviour, or App Store signing.
    directive for the C++ runtime and the build script also passes `-lc++`. The
    linker ignores the duplicate. No action needed.
 4. **No Dawn validation, device-lost or surface-status errors** appeared in
-   any run. The uncaptured-error callback and the device-lost callback are
-   installed, so a validation failure would be logged and would fail the run
-   script.
+   the milestone 1 runs. The uncaptured-error callback and the device-lost
+   callback are installed, so a validation failure would be logged and would
+   fail the run script. The milestone 2 section records the one device loss the
+   comparison sampler caused.
 
 There was no build blocker. The prebuilt archive removed the 20-minute Dawn
 build and the CMake iOS toolchain work from the critical path.
@@ -224,17 +227,21 @@ build and the CMake iOS toolchain work from the critical path.
 
 ```bash
 cd bench/native-h2/dawn-spike
+node tools/capture-trace.cjs
 bash scripts/build.sh
 bash scripts/run-simulator.sh
 ```
 
-The run script boots the first available simulator named `iPhone 17`,
-installs, launches, waits five seconds, writes `build/evidence/` and exits
-non-zero when a check fails. The checks are: setup succeeded, no error line,
-the readback found both triangle colours, `validationErrors=0`,
-`lastResult=3`, all 120 frames drew, the summary says `readback=ok`, and the
-screenshot contains both colours. Overrides: `H2_SIM_DEVICE`, `H2_SIM_UDID`,
-`H2_DAWN_CACHE`, `H2_DAWN_BASE_URL`.
+The build script captures the trace itself when the replay bundle is present.
+The run script boots the first available simulator named `iPhone 17`, installs,
+launches, waits six seconds, writes `build/evidence/` and exits non-zero when a
+check fails. The checks are: setup succeeded, no error line, the readback found
+both triangle colours, `validationErrors=0`, `lastResult=3`, all 120 frames
+drew, the summary says `readback=ok`, the screenshot contains both colours, the
+decoder setup and frame checks pass, the per-frame field and byte counts match
+the bundle, and the JavaScript handle probe resolves one id and rejects an
+invalid one. Overrides: `H2_SIM_DEVICE`, `H2_SIM_UDID`, `H2_DAWN_CACHE`,
+`H2_DAWN_BASE_URL`.
 
 The last recorded run is in `build/evidence/` (ignored by git):
 
@@ -243,28 +250,187 @@ H2SPIKE_SUMMARY: frames=120 jsCalls=120 lastResult=3 validationErrors=0 readback
 H2SPIKE_READBACK: width=1206 height=2622 orange=44474 cyan=30574 nonClear=495194 \
   checksum=6451936497190936020 ppm=written ok=1
 screenshot width=1206 height=2622 orange=44469 cyan=30575 nonBackground=501758
+H2DECODE_SUMMARY: ok=1 coldMs=0.307 warmMedianMs=0.132 warmCallNs=98.9 \
+  setupCalls=117 frameCalls=1455
 ```
+
+## Milestone 2, first slice: handle table and packed decoder
+
+The app now replays the real steady frame through a native packed decoder after
+the triangle. The decoder reads every field, checks word 0 and the payload
+length, counts fields and bytes, and resolves resource references against a
+handle table. The triangle path is unchanged and still passes.
+
+### What was added
+
+- `src/H2HandleTable.h/.mm`: numeric ids map to live `WGPUBuffer`,
+  `WGPUTexture`, `WGPUSampler`, `WGPUBindGroupLayout` and
+  `WGPUShaderModule` objects, or to stand-in records with the same readable
+  fields. The table owns and releases the native resources.
+- `src/H2PackedDecoder.h/.mm`: decoders for every op in the schema, including
+  nested bind group entries, render pipeline arrays, pass attachments, optional
+  presence words, strings, f64 pairs and data samples. Each call checks
+  `words[0] == op` and `at == 2 + words[1]`.
+- `tools/capture-trace.cjs`: captures the setup list and one steady frame from
+  `bench/native-h2/replay/replay-bench.js` without changing the bundle. The
+  tool runs the bundle twice and rejects a frame that does not repeat.
+- The app loads `h2-steady-frame.trace`, replays the setup once, replays one
+  cold frame, then 30 warm-up and 300 measured frames, three times.
+
+The trace is 89,168 bytes, SHA-256
+`cb76cfccc0a8207881c9d2555a238a7cbe81016f9737941eab98b887dd222326`. It holds
+117 setup calls and 1,455 frame calls. The cold first frame makes 1,464 calls
+because it lazily creates nine buffers; the capture takes its setup from the
+cold run and its frame from a run after five warm-ups, where the frame is
+1,455 calls and 54,876 bytes.
+
+`workload.json` lists 1,425 replay commands, not 1,455 GPU calls. A replay
+command can issue more than one hooked GPU call, and the per-method counts in
+the result are the 1,455 mix. The trace uses the measured mix, and the decoder's
+per-op counts match it exactly:
+
+```
+4=6 12=1 20=1 21=13 22=2 30=5 31=2 32=10 33=1 36=1 37=1 40=7 41=162
+42=604 43=6 44=2 45=2 46=1 47=605 48=8 50=5 60=2 61=2 62=4 63=2
+```
+
+### Decode cost
+
+iPhone 17 simulator, iOS 27.0, host JIT. Six runs; medians of the six, with
+the range in brackets. Each warm figure is 900 measured frames (3 × 300) after
+30 warm-ups per repeat.
+
+| Figure | Value |
+| --- | ---: |
+| Setup decode, 117 calls | 0.25 ms (0.20–0.41) |
+| Setup resource creation, 37 native resources | 1.87 ms (1.67–2.56) |
+| Cold frame, first frame | 0.30 ms (0.18–0.41) |
+| Cold per call | 203 ns (122–279) |
+| Warm frame median | 0.13 ms (0.116–0.141) |
+| Warm frame p95 | 0.15 ms |
+| Warm per call | 92 ns (82–100) |
+| Calls per frame | 1,455 |
+| Fields per frame | 9,647 |
+| Packed bytes per frame | 54,876 |
+| Word 0, payload, overflow, unknown-op errors | 0 |
+
+The setup decode excludes the GPU create calls, which are timed separately.
+The setup creation includes 20 buffers, 14 textures, two samplers and one
+shader module.
+
+### Beside the existing proxies
+
+| Mode | ms/frame | What it includes |
+| --- | ---: | --- |
+| `nativeObjects`, existing simulator result | 0.463 | JS replay, proxy, and JS object field reads |
+| `nativePacked`, existing simulator result | 0.456 | JS replay, proxy, JS pack and JS field reads |
+| This decoder, cold | 0.29 | Native decode only, first frame |
+| This decoder, warm | 0.13 | Native decode only, descriptor-keyed handle lookup |
+
+These are not like-for-like. The existing proxies include the JavaScript replay
+and the pack or read; this decoder includes neither, and it does not record
+WebGPU commands. It is the native decode component that a real binding adds to
+the replay, not the whole binding. The full JS pack plus replay plus native
+decode is not measured in this slice.
+
+### Resource coverage
+
+The setup creates 117 handles: 37 native and 80 stand-ins.
+
+| Created in setup | Count | Native |
+| --- | ---: | --- |
+| Buffers | 20 | 20 |
+| Textures | 14 | 14 |
+| Samplers | 3 | 2 |
+| Shader module | 1 | 1 |
+| Bind group layouts | 59 | 0 |
+| Pipeline layouts | 9 | 0 |
+| Render pipelines | 7 | 0 |
+| Compute pipeline | 1 | 0 |
+| Bind groups | 3 | 0 |
+
+The layouts, pipeline layouts, pipelines and bind groups are stand-ins. The
+packed descriptor carries no layout handle, no shader module handle and no
+resource handle, and its bind group layout entries have no kind word, so the
+entry kinds cannot be rebuilt reliably. The one sampler without a native
+counterpart is the comparison sampler, below.
+
+The handle table itself works. A JavaScript call to
+`__h2HandleProbe(78)` returned the size of the native buffer with that id
+(98,304 bytes), and an invalid id returned `-1`. The probe is a synthetic
+check; no benchmark path carries an id yet.
+
+Per frame, the decoder resolves resource references only by the descriptor
+fields in the payload:
+
+| Reference kind | Per frame | Unique | Ambiguous | None |
+| --- | ---: | ---: | ---: | ---: |
+| Buffer | 695 | 46 | 633 | 16 |
+| Texture | 64 | 34 | 30 | 0 |
+| Sampler | 18 | 0 | 18 | 0 |
+| Pipeline | 9 | 3 | 6 | 0 |
+| Bind group | 164 | 0 | 164 | 0 |
+
+The frame also creates 14 objects per frame (six bind groups, one command
+encoder, five render passes, two compute passes); they are counted and not
+added to the table because the payload has no ids.
+
+This is the main finding of the slice. The packed schema carries descriptor
+fields, not handles. A pack of size, usage, label, width and format cannot
+identify one of several identical resources. A real binding needs one handle
+word per resource slot, and a create-result id from each create op. Without
+them, the decoder can validate and measure the field read but cannot drive
+WebGPU calls.
+
+### Errors and workarounds
+
+1. **The first setup run lost the device on the comparison sampler.** The log
+   showed `H2SPIKE_DEVICE_LOST: reason=1 message=Sampler compare function
+   (CompareFunction::GreaterEqual) not supported. Compare functions are
+   disabled with the Metal backend.` Dawn enables its
+   `metal_disable_sampler_compare` toggle because the simulator's Metal device
+   reports a GPU family before A9. Workaround: the decoder keeps a stand-in for
+   a sampler with a compare function and leaves the device alive. A phone with
+   an A9 or later GPU should create it; this slice could not test that.
+2. **The first frame is not the steady frame.** It made 1,464 calls and 55,032
+   packed bytes because it lazily created nine buffers. Using it would
+   overstate the steady frame. The capture now takes the setup from the cold run
+   and the frame after five warm-ups, and rejects a capture whose frame does
+   not repeat.
+3. **The trace header was written with the op and payload count twice.** The
+   decoder rejected the second copy as a truncated payload. The trace now
+   stores only the packed view per call; the file is smaller and the decoder
+   reads word 0 and word 1 as the bundle does.
+
+### What the next slice must do
+
+1. Add a create-result id to every create op and one handle word to every
+   resource slot in the packed ABI. Re-capture the trace with ids, replace the
+   descriptor matching with an id lookup, and check that every reference
+   resolves to exactly one live handle.
+2. Add the bind group layout entry kind (or enough defaulted fields) so the 59
+   layouts can be created natively, then create pipeline layouts, pipelines and
+   bind groups from their ids.
+3. Record the steady frame's real WebGPU commands and submit them. The decode
+   cost is now known; the next measurement is the resource and command path
+   that this slice omits.
+4. Test the comparison sampler on a phone. The simulator cannot create it.
+
+The remaining estimate is 2.5–4 weeks for one engineer, covering the handle ABI
+and real resource path (about two weeks) and command recording and measurement
+(about one to two weeks). Android remains 3–4 weeks after that.
+
 
 ## Time to milestone 2
 
-Milestone 2 is the existing benchmark's setup list and one steady frame on the
-Dawn device instead of the mock, on an iPhone. The spike roughly halves the
-first estimate's platform risk: Dawn is built, the surface and swapchain work,
-the event pump and readback work, and the JavaScriptCore C callback shape is
-proven. What remains is the binding's breadth, not its platform.
+The first slice is complete. The remaining estimate is 2.5–4 weeks for one
+engineer: about two weeks for handle ids in the packed ABI, native layouts,
+pipelines and bind groups, and the resource path, then one to two weeks for
+recording the steady frame's real WebGPU commands, submitting it and measuring
+the full binding. Android remains 3–4 weeks after that.
 
-The options note's 3–5 weeks for this step still holds. A practical breakdown
-for one engineer:
-
-| Week | Work |
-| --- | --- |
-| 1 | Handle table and JavaScript object wrappers; descriptor decoding for the 41 descriptor-bearing calls per frame; device and queue plumbing |
-| 2 | Buffers, textures, samplers, shader modules, pipelines; the six bind groups with 114 entries; the five render passes and two compute passes |
-| 3 | The benchmark's setup list; Tint translation of the full shader set; uploads, copies and the two read maps per frame; the async and promise bridge |
-| 4 | Run the steady frame, measure the 1,455 calls and the 614 draws, fix validation and performance issues |
-| Next | Repeat on an iPhone, then Android with Dawn Vulkan (3–4 weeks) |
-
-The largest risks are the descriptor and bind-group surface and the async
-promise bridge, not the GPU platform. The pinned prebuilt also settles the
-binary-size question for the simulator at 7.0 MiB of app binary; a device slice
-and a release strip are still unmeasured.
+The largest risks are the missing handle words, which are a schema change
+rather than GPU work, the bind group and pipeline construction that the payload
+does not yet identify, and the async readback bridge. The pinned prebuilt
+settles the simulator platform and binary-size risk; a device slice and a
+release strip are still unmeasured.

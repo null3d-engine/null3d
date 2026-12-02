@@ -103,6 +103,7 @@ static const NSInteger kFrameLimit = 120;
   _frame += 1;
   if (_frame == kFrameLimit) {
     [_renderer writeSummary];
+    [_renderer runDecodeBenchmark];
     [_displayLink invalidate];
     _displayLink = nil;
   }

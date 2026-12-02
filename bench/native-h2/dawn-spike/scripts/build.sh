@@ -18,6 +18,17 @@ SDK_PATH="$(xcrun --sdk iphonesimulator --show-sdk-path)"
 rm -rf "$APP"
 mkdir -p "$APP"
 
+TRACE="$ROOT/build/trace/h2-steady-frame.trace"
+BUNDLE="$ROOT/../replay/replay-bench.js"
+if [[ -f "$BUNDLE" ]]; then
+  node "$ROOT/tools/capture-trace.cjs" >/dev/null
+elif [[ ! -f "$TRACE" ]]; then
+  echo "error: neither the replay bundle nor a captured trace exists" >&2
+  echo "build the bundle first: bun bench/native-h2/tools/build-replay.ts" >&2
+  exit 1
+fi
+cp "$TRACE" "$APP/h2-steady-frame.trace"
+
 cp "$ROOT/Info.plist" "$APP/Info.plist"
 cp "$ROOT/src/triangle.js" "$APP/triangle.js"
 
@@ -33,6 +44,8 @@ xcrun --sdk iphonesimulator clang++ \
   "$ROOT/src/main.mm" \
   "$ROOT/src/AppDelegate.mm" \
   "$ROOT/src/H2DawnRenderer.mm" \
+  "$ROOT/src/H2HandleTable.mm" \
+  "$ROOT/src/H2PackedDecoder.mm" \
   "$DAWN_DIR/libwebgpu_dawn.a" \
   -framework UIKit \
   -framework Foundation \

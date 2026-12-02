@@ -19,6 +19,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Writes the final counters to the evidence file and log.
 - (void)writeSummary;
 
+/// Replays the captured steady frame through the packed decoder and logs its
+/// cost, field counts and resource coverage. Runs after the triangle frames.
+- (void)runDecodeBenchmark;
+
 @property (nonatomic, readonly) NSInteger drawnFrames;
 @property (nonatomic, readonly) NSInteger javaScriptCalls;
 
