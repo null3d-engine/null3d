@@ -7,6 +7,12 @@ export interface WarmUpResult {
 	tier: string;
 	/** True when the device culls on the CPU and draws each bucket directly. */
 	directDraws: boolean;
+	/**
+	 * True when the engine reused a stored preset check. Its rounds therefore did not draw, so play
+	 * builds the pipelines those rounds would have. The page forces a fresh check; a result that
+	 * still names a reused one comes from a page that did not.
+	 */
+	reusedCheck?: boolean;
 	/** Pipelines that the first frame built. */
 	firstFramePipelines: number | null;
 	/** The preset in force when the first frame was drawn, which the check may have lowered since. */
@@ -158,7 +164,11 @@ export function warmUpProblems(result: WarmUpResult, gpu: 'webgpu' | 'webgl2'): 
 	}
 	if (result.warmUpMs === null || result.warmUpMs < 0)
 		problems.push('the engine recorded no warm-up time');
-	if (result.playPipelines !== 0) problems.push(`play built ${result.playPipelines} pipelines`);
+	// A fresh check draws its rounds before play, so play must build none. A reused check starts at
+	// its stored preset without drawing, so the play phase builds the pipelines those rounds would
+	// have; the start is valid, and the play rule judges only a fresh check.
+	if (result.reusedCheck !== true && result.playPipelines !== 0)
+		problems.push(`play built ${result.playPipelines} pipelines`);
 	if (result.afterPipelines !== 0)
 		problems.push(`play after the warm-up built ${result.afterPipelines} pipelines`);
 	if (result.magenta < ADDED_PIXELS)

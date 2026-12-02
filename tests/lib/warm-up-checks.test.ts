@@ -150,6 +150,21 @@ describe('warmUpProblems', () => {
 		]);
 	});
 
+	it('does not judge play after a reused preset check, whose rounds did not draw', () => {
+		// A stored check starts at its preset without drawing the rounds, so play builds the
+		// pipelines those rounds would have. The first frame is still judged.
+		expect(
+			warmUpProblems({ ...result(false, 29), reusedCheck: true, playPipelines: 9 }, 'webgpu'),
+		).toEqual([]);
+		expect(
+			warmUpProblems({ ...result(false, 21), reusedCheck: true, playPipelines: 9 }, 'webgpu'),
+		).toEqual(["the first frame built 21 pipelines at 'high', not 29 or 30"]);
+		// A fresh check still holds play to none.
+		expect(
+			warmUpProblems({ ...result(false, 29), reusedCheck: false, playPipelines: 9 }, 'webgpu'),
+		).toEqual(['play built 9 pipelines']);
+	});
+
 	it("accepts the final pass's 8-bit variant, which a dropped render scale builds", () => {
 		expect(warmUpProblems(result(false, 30), 'webgpu')).toEqual([]);
 		expect(warmUpProblems(result(true, 22), 'webgpu')).toEqual([]);

@@ -13,9 +13,13 @@ const MAGENTA = [255, 0, 255];
 run('warm-up', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
+	// A stored preset check starts at its stored preset without drawing the check's rounds, which
+	// this page measures. A fresh sketch identity keeps the store from matching, so the check runs.
+	const sketch = new URL('./sketches/pipelines-sketch.ts', import.meta.url);
+	sketch.searchParams.set('fresh', crypto.randomUUID());
 	const engine = await createEngine({
 		canvas,
-		sketch: new URL('./sketches/pipelines-sketch.ts', import.meta.url),
+		sketch,
 		maxPixelRatio: 1,
 	});
 	const failures: string[] = [];
@@ -49,9 +53,12 @@ run('warm-up', async () => {
 	for (let at = 0; at < pixels.length; at += 4)
 		if (pixels[at] === MAGENTA[0] && pixels[at + 1] === MAGENTA[1] && pixels[at + 2] === MAGENTA[2])
 			magenta++;
+	const mode = engine.mode;
+	const reusedCheck = mode.presetCheck?.reused === true;
 	await engine.destroy();
 	return {
-		mode: engine.mode,
+		mode,
+		reusedCheck,
 		tier: engine.capabilities.tier,
 		directDraws: engine.capabilities.directDraws,
 		firstFramePipelines: play.load.firstFramePipelines,
