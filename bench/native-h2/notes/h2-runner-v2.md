@@ -6,6 +6,10 @@ device session can settle.
 
 Code: `bench/native-h2/runner/run.mjs` and `bench/native-h2/runner/lib/result.mjs`.
 
+Bundle checked: `bench/native-h2/replay/replay-bench.js`, 650,651 bytes, SHA-256
+`000bfc025c4bcdafb5326e095b9e38d0563ae65f52dc42442d1f45ff1164e2cf`. The packed payload size and
+the corpus totals did not change from the earlier v2 bundle.
+
 ## 1. Accepted shapes
 
 The runner reads three markers and any bare JSON object. The marker names are fixed by the apps;
@@ -112,8 +116,14 @@ node bench/native-h2/runner/run.mjs --check-result bench/native-h2/ios/artifacts
   corpus: present
   accepted
 
+node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-f91b5cd-no-jit-h2-result.json
+node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-f91b5cd-no-jit.log
+  the fresh Android record and its log, the same result and exit 0
+
 node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-no-jit.json
 node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-jit.json
+node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-pinned-no-jit-h2-result.json
+node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-pinned-jit-h2-result.json
   the same result and exit 0
 
 node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/results/emulator-v2-no-jit.log
@@ -123,6 +133,10 @@ node bench/native-h2/runner/run.mjs --check-result bench/native-h2/android/resul
   corpus: present
   accepted
 ```
+
+The iOS simulator artifact was recorded before the final bundle. Its figures did not change,
+because the final fix changed only the packed word 0 and left the payload size and the corpus
+alone. It still passes.
 
 The two logs are the real emulator logs with the split line. They prove that the join works on the
 recorded input, not only on a JSON file.

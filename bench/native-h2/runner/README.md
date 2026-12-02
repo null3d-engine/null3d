@@ -223,8 +223,8 @@ records of the devices that it did not run.
   "marker": "H2RESULT",
   "bundle": {
     "path": "bench/native-h2/replay/replay-bench.js",
-    "bytes": 649708,
-    "sha256": "e46237ea1fc7a35feb0fe24735075472168090824556e7974e27db8be384830f"
+    "bytes": 650651,
+    "sha256": "000bfc025c4bcdafb5326e095b9e38d0563ae65f52dc42442d1f45ff1164e2cf"
   },
   "apps": {
     "ios": { "appUrl": "bs://...", "sha256": "...", "fileName": "H2Bench.ipa" }
@@ -289,8 +289,8 @@ For this benchmark the accepted values are:
 A result that differs from these ran a different script, or skipped a pipeline that the benchmark
 needs. The runner marks such a record `status: "rejected"`, sets `accepted` to false, and marks the
 session failed on the dashboard. The record's `error` states each failed check, for example
-`nativePacked: nativeBytesPerFrame 54875 (expected 54876)`. The current pinned bundle is 649,708
-bytes, SHA-256 `e46237ea1fc7a35feb0fe24735075472168090824556e7974e27db8be384830f`. The earlier
+`nativePacked: nativeBytesPerFrame 54875 (expected 54876)`. The current pinned bundle is 650,651
+bytes, SHA-256 `000bfc025c4bcdafb5326e095b9e38d0563ae65f52dc42442d1f45ff1164e2cf`. The earlier
 two-mode bundle was 590,843 bytes, SHA-256
 `8719a14c922efdf9332900ba208b8dc490e5b449804633c9d5a3074a34da330b`.
 
