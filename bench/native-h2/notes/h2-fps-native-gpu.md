@@ -51,8 +51,10 @@ For each measured frame the decoder does this:
 The begin timestamp sits in the frame's first submit and the end timestamp sits
 in a closing submit, so the GPU figure includes the short queue gap between
 them. It also includes the frame's queue-side uploads, which are the 15
-`writeBuffer` and `writeTexture` calls of 171,940 bytes. It stops before the
-resolve and the copy, and it excludes presentation.
+`writeBuffer` and `writeTexture` calls of 171,940 bytes. The decoder adds its
+lit-target readback copy inside the frame's last command buffer, so that copy
+is part of the figure too. It stops before the timestamp resolve and copy, and
+it excludes presentation.
 
 Dawn reports timestamp query results in nanoseconds. The code divides the
 difference by one million to give milliseconds. A non-monotonic pair is logged
@@ -202,8 +204,9 @@ draws two orders of magnitude more triangles and begins 34 passes.
 ## 6. Limits
 
 - The GPU figure is a span of the GPU timeline for the frame's submitted work.
-  It includes queue-side uploads and the gap between the frame's submits. It
-  excludes presentation and the display's refresh.
+  It includes queue-side uploads, the spike's lit-target readback copy and the
+  gap between the frame's submits. It excludes presentation and the display's
+  refresh.
 - The figure is for one synthetic command mix. It is not a Creek figure and it
   is not a full browser frame.
 - The CPU record figure includes the two timestamp command buffers, so it is
