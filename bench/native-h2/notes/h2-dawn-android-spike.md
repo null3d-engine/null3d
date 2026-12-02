@@ -94,8 +94,8 @@ fetches or reuses JavaScriptCore, writes `local.properties` when it is absent, a
 | Clean APK build, Gradle cache warm | 3.6 s |
 | Install, launch, screenshot, pull, finish | about 4 s |
 
-The first dependency fetch downloads 5.4 MB for Dawn and about 20 MB for JavaScriptCore. The APK
-is 37,144,387 bytes, SHA-256
+The first dependency fetch downloads 5.4 MB for Dawn and the `jsc-android` package (30 MB
+unpacked) for JavaScriptCore. The APK is 37,144,387 bytes, SHA-256
 `a51ea8c6d948dcdcfa480d36d9e933264268b0f8e680a4c6816de501873a2447`. It contains four arm64
 libraries: `libwebgpu_dawn.so` (15.8 MB), `libjsc.so` (19.9 MB), `libc++_shared.so` (1.3 MB)
 and the app's `libh2dawn.so` (62 KB).

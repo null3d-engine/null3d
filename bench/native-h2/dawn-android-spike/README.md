@@ -46,7 +46,8 @@ Output: `app/build/outputs/apk/debug/app-debug.apk` (37,144,387 bytes, SHA-256
 `a51ea8c6d948dcdcfa480d36d9e933264268b0f8e680a4c6816de501873a2447`).
 
 The build took 3.6 s with warm Dawn and Gradle caches. The first download is
-5.4 MB for Dawn plus 20 MB for JavaScriptCore.
+5.4 MB for Dawn plus the `jsc-android` package (30 MB unpacked) for
+JavaScriptCore.
 
 ## Run
 
