@@ -37,7 +37,7 @@ export const FIGURE_LABEL =
 	'TypeScript pipeline plus a JavaScript core stub; this is not a Rust-core figure.';
 
 /** The GPU device the benchmark's runner is built with, as the runner tests build theirs. */
-const DEVICE: CoreDevice = {
+export const DEVICE: CoreDevice = {
 	webgl2: true,
 	softwareRenderer: false,
 	storageBindingBytes: 0,
@@ -75,7 +75,7 @@ const DEVICE: CoreDevice = {
 };
 
 /** The GPU path's capabilities, as the runner tests give them. */
-const CAPABILITIES: EngineCapabilities = {
+export const CAPABILITIES: EngineCapabilities = {
 	tier: 'webgl2',
 	threaded: false,
 	features: ['WEBGL_multi_draw'],
@@ -90,7 +90,7 @@ const CAPABILITIES: EngineCapabilities = {
 };
 
 /** The quality the benchmark runs: Medium, with no preset check. */
-const QUALITY: QualityStart = {
+export const QUALITY: QualityStart = {
 	preset: 'medium',
 	settings: presetSettings('medium'),
 	options: {},
@@ -98,10 +98,10 @@ const QUALITY: QualityStart = {
 };
 
 /** The canvas the benchmark draws, in device pixels, with one device pixel per CSS pixel. */
-const CANVAS = { width: 1280, height: 720 } as const;
+export const CANVAS = { width: 1280, height: 720 } as const;
 
 /** The step between frames that the clock receives, in milliseconds. */
-const FRAME_MS = 1000 / 60;
+export const FRAME_MS = 1000 / 60;
 
 /** What a run may change. */
 export interface RunOptions {
@@ -249,7 +249,7 @@ function defaultRuntime(): string {
 }
 
 /** Decodes base64 text without assuming a host decoder. */
-function decodeBase64(text: string): Uint8Array {
+export function decodeBase64(text: string): Uint8Array {
 	const atobFn = (globalThis as { atob?: (value: string) => string }).atob;
 	if (typeof atobFn === 'function') {
 		const binary = atobFn(text);
@@ -299,7 +299,7 @@ function capturedList(): {
 }
 
 /** A control block with the benchmark's canvas. */
-function makeControl() {
+export function makeControl() {
 	const buffer = createControlBuffer(false);
 	const control = controlViews(buffer);
 	Atomics.store(control.slots, Slot.CanvasWidth, CANVAS.width);
@@ -312,7 +312,7 @@ function makeControl() {
 }
 
 /** Constructs the real runner over the stub core. */
-function makeRunner(
+export function makeRunner(
 	stub: StubCore,
 	metrics: ArrayBufferLike,
 	control: ReturnType<typeof controlViews>,

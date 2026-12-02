@@ -872,7 +872,7 @@ void H2PackedDecoder::RunRecordedFrames(uint32_t warmupFrames, uint32_t measured
   *out = stats;
 }
 
-void H2PackedDecoder::RecordFrame(H2DecodeStats &stats) {
+void H2PackedDecoder::BeginRecordState() {
   recording_ = true;
   submitNs_ = 0;
   recordedDraws_ = 0;
@@ -893,6 +893,44 @@ void H2PackedDecoder::RecordFrame(H2DecodeStats &stats) {
   pendingCommandBuffers_.clear();
 
   for (int phase = 0; phase < 6; phase++) recordPhaseMs_[phase] = 0;
+}
+
+void H2PackedDecoder::FinishRecordState() {
+  if (currentRenderPass_ != nullptr) {
+    wgpuRenderPassEncoderEnd(currentRenderPass_);
+    wgpuRenderPassEncoderRelease(currentRenderPass_);
+    currentRenderPass_ = nullptr;
+  }
+  if (currentComputePass_ != nullptr) {
+    wgpuComputePassEncoderEnd(currentComputePass_);
+    wgpuComputePassEncoderRelease(currentComputePass_);
+    currentComputePass_ = nullptr;
+  }
+  if (currentEncoder_ != nullptr) {
+    WGPUCommandBuffer commandBuffer = wgpuCommandEncoderFinish(currentEncoder_, nullptr);
+    if (commandBuffer != nullptr) {
+      pendingCommandBuffers_.push_back(commandBuffer);
+    }
+    currentEncoder_ = nullptr;
+  }
+  if (!pendingCommandBuffers_.empty()) {
+    const uint64_t before = NowNs();
+    wgpuQueueSubmit(queue_, pendingCommandBuffers_.size(), pendingCommandBuffers_.data());
+    submitNs_ += NowNs() - before;
+    for (WGPUCommandBuffer commandBuffer : pendingCommandBuffers_) {
+      wgpuCommandBufferRelease(commandBuffer);
+    }
+    pendingCommandBuffers_.clear();
+  }
+  for (WGPUTextureView view : passViews_) {
+    wgpuTextureViewRelease(view);
+  }
+  passViews_.clear();
+  recording_ = false;
+}
+
+void H2PackedDecoder::RecordFrame(H2DecodeStats &stats) {
+  BeginRecordState();
   for (const H2PackedCall &call : frameCalls_) {
     const uint64_t callStart = NowNs();
     DecodeCall(call, false, stats);
@@ -914,36 +952,40 @@ void H2PackedDecoder::RecordFrame(H2DecodeStats &stats) {
       default: break;
     }
   }
+  FinishRecordState();
+}
 
-  if (currentRenderPass_ != nullptr) {
-    wgpuRenderPassEncoderEnd(currentRenderPass_);
-    wgpuRenderPassEncoderRelease(currentRenderPass_);
-    currentRenderPass_ = nullptr;
+bool H2PackedDecoder::BeginLiveSetup() {
+  setupStats_ = H2DecodeStats();
+  setupCreateMs_ = 0;
+  liveSetupStartNs_ = NowNs();
+  if (!CreateShaderPrograms()) {
+    Log("H2DECODE_LIVE_SETUP_ERROR: the real shader programs did not load");
+    return false;
   }
-  if (currentComputePass_ != nullptr) {
-    wgpuComputePassEncoderEnd(currentComputePass_);
-    wgpuComputePassEncoderRelease(currentComputePass_);
-    currentComputePass_ = nullptr;
-  }
-  if (currentEncoder_ != nullptr) {
-    WGPUCommandBuffer commandBuffer = wgpuCommandEncoderFinish(currentEncoder_, nullptr);
-    if (commandBuffer != nullptr) {
-      pendingCommandBuffers_.push_back(commandBuffer);
-    }
-    currentEncoder_ = nullptr;
-  }
-  if (!pendingCommandBuffers_.empty()) {
-    wgpuQueueSubmit(queue_, pendingCommandBuffers_.size(), pendingCommandBuffers_.data());
-    for (WGPUCommandBuffer commandBuffer : pendingCommandBuffers_) {
-      wgpuCommandBufferRelease(commandBuffer);
-    }
-    pendingCommandBuffers_.clear();
-  }
-  for (WGPUTextureView view : passViews_) {
-    wgpuTextureViewRelease(view);
-  }
-  passViews_.clear();
-  recording_ = false;
+  return true;
+}
+
+void H2PackedDecoder::DecodeLiveSetupCall(const H2PackedCall &call) {
+  DecodeCall(call, true, setupStats_);
+}
+
+void H2PackedDecoder::EndLiveSetup() {
+  const double totalMs = static_cast<double>(NowNs() - liveSetupStartNs_) / 1.0e6;
+  setupTotalMs_ = totalMs;
+  setupDecodeMs_ = std::max(0.0, totalMs - setupCreateMs_);
+}
+
+void H2PackedDecoder::BeginLiveFrame() {
+  BeginRecordState();
+}
+
+void H2PackedDecoder::DecodeLiveFrameCall(const H2PackedCall &call) {
+  DecodeCall(call, false, liveFrameStats_);
+}
+
+void H2PackedDecoder::EndLiveFrame() {
+  FinishRecordState();
 }
 
 void H2PackedDecoder::WaitForQueue() {
