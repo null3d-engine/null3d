@@ -43,9 +43,9 @@ comparison of the same file on both sides, and let it say what it settles. <!-- 
 | GPU bytes, 4,096 x 4,096, `rgb8` radiance uploaded as RGBA8 | 67,108,864 (64 MiB) | 83,886,080 (80 MiB) | none |
 | GPU bytes, 4,096 x 4,096, `rgba16float` radiance | 134,217,728 (128 MiB) | 167,772,160 (160 MiB) | none |
 | Ratio | 1.00 | 1.25 | none |
-| GPU time per frame, 1600 x 900, WebGPU | 3.56 ms | 3.70 ms | Chrome on a Mac, 3 December 2026, load 7.1 |
-| GPU time per frame, 1600 x 900, compatibility mode | 1.75 ms | 2.12 ms | Chrome on a Mac, 3 December 2026, load 6.6 |
-| GPU time per frame, 1600 x 900, WebGL2 | 10.35 ms | 10.76 ms | Chrome on a Mac, 3 December 2026, load 6.1 |
+| GPU time per frame, 1600 x 900, WebGPU | 3.56 ms | 3.70 ms | Chrome on a Mac, 2 December 2026, load 7.1 |
+| GPU time per frame, 1600 x 900, compatibility mode | 1.75 ms | 2.12 ms | Chrome on a Mac, 2 December 2026, load 6.6 |
+| GPU time per frame, 1600 x 900, WebGL2 | 10.35 ms | 10.76 ms | Chrome on a Mac, 2 December 2026, load 6.1 |
 
 The GPU figures count the two levels that `assets.loadLightMap` makes: the radiance at level 0,
 and the direction at level 1 at half the radiance's sides. They are what the texture store holds
@@ -66,7 +66,7 @@ moves 55.70% of the pixels on WebGPU, 55.46% in compatibility mode and 55.48% on
 reaches the shader on every path. The direction adds 0.14 ms on WebGPU, 0.37 ms in compatibility
 mode and 0.41 ms on WebGL2. The load sat between 5.6 and 7.1 through the runs. The absolute times
 are higher than the October run's because the page and the engine changed, so only the deltas are
-comparable. [20261203-003100-lightmap-cost](../tested-devices/macbook-pro-chrome/20261203-003100-lightmap-cost.md)
+comparable. [20261202-162900-lightmap-cost](../tested-devices/macbook-pro-chrome/20261202-162900-lightmap-cost.md)
 holds the run. The page draws the direction as a distinct texture. Those figures cover the
 shader's direction branch, which runs the same arithmetic as the second level's branch. The
 browser test `lightmap-direction.spec.ts` covers the second level itself.

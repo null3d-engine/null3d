@@ -24,7 +24,10 @@ interface LightmapDirectionResult {
 	error?: string;
 }
 
-/** The share of the frame that the direction must move, so a wrong level fails the test. */
+/**
+ * The least share that the direction must move the frame from plain, and that the level-1 frame
+ * must differ from the radiance read as a direction.
+ */
 const LEAST_DIRECTION_SHARE = 0.02;
 /** The most that the plain material may move when it comes back: rounding alone. */
 const MOST_RETURN_SHARE = 0.005;
