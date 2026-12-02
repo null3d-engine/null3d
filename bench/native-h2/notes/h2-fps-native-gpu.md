@@ -69,7 +69,8 @@ H2DECODE_GPU_TIMING: supported=1 method=command-encoder-timestamp-query
 H2DECODE_RECORD_GPU: supported=1 samples=20 medianMs=2.820 p95Ms=3.025 minMs=1.769 maxMs=3.098
 ```
 
-The Android app writes the same lines with the `H2DAWN_FEATURES` prefix.
+The Android app names the feature line `H2DAWN_FEATURES`; the two decoder
+lines have the same names as on iOS.
 
 ## 3. What the GPU executed
 
