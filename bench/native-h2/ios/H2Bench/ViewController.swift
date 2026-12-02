@@ -43,7 +43,8 @@ final class ViewController: UIViewController {
 
         let sceneLabel = "TypeScript pipeline plus a JavaScript core stub; this is not a Rust-core figure."
         let arguments = ProcessInfo.processInfo.arguments
-        modeControl.selectedSegmentIndex = arguments.contains("--scene") ? 1 : 0
+        modeControl.selectedSegmentIndex =
+            arguments.contains("--scene") || arguments.contains("--scene-creek") ? 1 : 0
         modeControl.addTarget(self, action: #selector(modeChanged), for: .valueChanged)
         modeControl.accessibilityIdentifier = "benchmark.mode"
 
@@ -102,7 +103,9 @@ final class ViewController: UIViewController {
                 self?.finish(result: result.mapError { $0 as Error }, prefix: BenchmarkRunner.resultPrefix)
             }
         case .scene:
-            sceneRunner.run { [weak self] result in
+            var options = SceneBenchmarkOptions()
+            options.shape = ProcessInfo.processInfo.arguments.contains("--scene-creek") ? "creek" : "move"
+            sceneRunner.run(options: options) { [weak self] result in
                 self?.finish(result: result.mapError { $0 as Error }, prefix: SceneBenchmarkRunner.resultPrefix)
             }
         }

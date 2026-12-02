@@ -27,7 +27,16 @@ import { SketchRunner } from '../../../../packages/engine/src/sketch/runner';
 import { FRAME_BASE64, WORKLOAD } from '../../replay/src/workload.generated';
 import { MockReplayBackend } from './mock-replay';
 import { StubCore, type StubMode } from './stub-core';
-import { buildWorkload, checksum, makeUpdate, type Workload } from './workload';
+import {
+	buildCreekWorkload,
+	buildWorkload,
+	CREEK,
+	cameraStamp,
+	checksum,
+	makeUpdate,
+	type Workload,
+	type WorkloadShape,
+} from './workload';
 
 /** The bundle's version, which a host records beside its figures. */
 export const VERSION = '1';
@@ -111,6 +120,8 @@ export interface RunOptions {
 	warmup?: number;
 	/** Independent runs of each mode. */
 	repeats?: number;
+	/** Which frame shape to measure. */
+	shape?: WorkloadShape;
 	/** Objects that move every frame. */
 	n?: number;
 	/** Rows in the instance batch. */
@@ -141,6 +152,8 @@ interface RepeatResult {
 	motionChanged: boolean;
 	/** True when the scene values differed between the first two measured frames. */
 	frameToFrameChanged: boolean;
+	/** True when the camera pose changed over the measured frames. */
+	cameraMoved: boolean;
 	/** True when the engine's scene views hold the stub's current array addresses. */
 	viewsMatch: boolean;
 	/** True when the last transform update left every dirty bit clear. */
@@ -158,6 +171,19 @@ export interface ModeResult {
 	repeats: number;
 	frames: number;
 	warmup: number;
+	shape: WorkloadShape;
+	/** The workload's counts: moved objects and rows for the stress, scene objects and batches for Creek. */
+	counts: {
+		n: number;
+		m: number;
+		sceneObjects?: number;
+		drawables?: number;
+		lights?: number;
+		batches?: number;
+		activeRows?: number;
+		allocatedRows?: number;
+		uniformWrites?: number;
+	};
 	n: number;
 	m: number;
 	/** Each phase's percentiles over the stated frames. */
@@ -183,6 +209,8 @@ export interface ModeResult {
 	motionChanged: boolean;
 	/** True when the scene values changed between the first two measured frames in every repeat. */
 	frameToFrameChanged: boolean;
+	/** True when the camera pose changed over the measured frames in every repeat. */
+	cameraMoved: boolean;
 	/** True when the engine's scene views matched the stub's addresses in every repeat. */
 	viewsMatch: boolean;
 	/** True when every transform update left the dirty bits clear in every repeat. */
@@ -208,6 +236,7 @@ export interface RunResult {
 	measuredAt: string;
 	runtime: string;
 	label: string;
+	shape: WorkloadShape;
 	modes: Record<string, ModeResult>;
 	sweep: Record<
 		string,
@@ -346,6 +375,7 @@ function makeRunner(
 /** Runs one mode for one repeat and returns its measurements. */
 function runOnce(
 	mode: StubMode,
+	shape: WorkloadShape,
 	n: number,
 	m: number,
 	frames: number,
@@ -361,7 +391,8 @@ function runOnce(
 	const metrics = createMetricsBuffer(false, 0);
 	const { buffer: controlBuffer, control } = makeControl();
 	const runner = makeRunner(stub, metrics, control);
-	const workload = buildWorkload(runner.context, n, m);
+	const workload =
+		shape === 'creek' ? buildCreekWorkload(runner.context) : buildWorkload(runner.context, n, m);
 	const update = makeUpdate(workload, { toggle, toggleRecords });
 	(runner as unknown as { callbacks: SketchCallbacks }).callbacks = { onUpdate: update };
 	const replay =
@@ -375,6 +406,7 @@ function runOnce(
 	}
 	stub.resetCounters();
 	const before = checksum(workload, runner.context.scene.views, stub.worldHash(), false);
+	const cameraBefore = cameraStamp(workload);
 	const reader = new MetricsReader(metrics);
 	const measured: number[] = [];
 	const walls: number[] = [];
@@ -424,6 +456,7 @@ function runOnce(
 			firstFrameValue !== undefined &&
 			secondFrameValue !== undefined &&
 			firstFrameValue !== secondFrameValue,
+		cameraMoved: cameraStamp(workload) !== cameraBefore,
 		viewsMatch,
 		dirtyClear: stub.dirtyClear(),
 		elapsed: workload.elapsed,
@@ -474,6 +507,7 @@ function busySamples(reader: MetricsReader, measured: number[]): number[] {
 /** Combines a mode's repeats into one result. The percentiles pool every repeat's frames. */
 function combine(
 	mode: StubMode,
+	shape: WorkloadShape,
 	repeats: (RepeatResult & { stub: StubCore; workload: Workload })[],
 	n: number,
 	m: number,
@@ -518,8 +552,23 @@ function combine(
 		repeats: repeats.length,
 		frames,
 		warmup,
-		n,
-		m,
+		shape,
+		counts:
+			shape === 'creek'
+				? {
+						n: CREEK.sceneObjects,
+						m: CREEK.activeRows,
+						sceneObjects: CREEK.sceneObjects,
+						drawables: CREEK.drawables,
+						lights: CREEK.lights,
+						batches: CREEK.batches,
+						activeRows: CREEK.activeRows,
+						allocatedRows: CREEK.allocatedRows,
+						uniformWrites: CREEK.uniformWrites,
+					}
+				: { n, m },
+		n: shape === 'creek' ? CREEK.sceneObjects : n,
+		m: shape === 'creek' ? CREEK.activeRows : m,
 		phases,
 		busy: percentiles(pooledBusy),
 		wall: percentiles(pooledWall),
@@ -532,6 +581,7 @@ function combine(
 		sceneMoves: first.sceneMoves,
 		motionChanged: repeats.every((repeat) => repeat.motionChanged),
 		frameToFrameChanged: repeats.every((repeat) => repeat.frameToFrameChanged),
+		cameraMoved: repeats.every((repeat) => repeat.cameraMoved),
 		viewsMatch: repeats.every((repeat) => repeat.viewsMatch),
 		dirtyClear: repeats.every((repeat) => repeat.dirtyClear),
 		elapsed: first.elapsed,
@@ -543,6 +593,7 @@ function combine(
 /** Runs one mode, warm-up frames, measured frames, several repeats. */
 function runMode(
 	mode: StubMode,
+	shape: WorkloadShape,
 	n: number,
 	m: number,
 	frames: number,
@@ -554,8 +605,8 @@ function runMode(
 ): ModeResult {
 	const results: (RepeatResult & { stub: StubCore; workload: Workload })[] = [];
 	for (let repeat = 0; repeat < repeats; repeat++)
-		results.push(runOnce(mode, n, m, frames, warmup, toggle, captured, toggleRecords));
-	return combine(mode, results, n, m, frames, warmup);
+		results.push(runOnce(mode, shape, n, m, frames, warmup, toggle, captured, toggleRecords));
+	return combine(mode, shape, results, n, m, frames, warmup);
 }
 
 /** Runs the benchmark and returns its result object. */
@@ -563,16 +614,20 @@ export function runResult(options: RunOptions = {}): RunResult {
 	const frames = Math.max(1, Math.floor(options.frames ?? 240));
 	const warmup = Math.max(0, Math.floor(options.warmup ?? 60));
 	const repeats = Math.max(1, Math.floor(options.repeats ?? 3));
-	const n = Math.max(1, Math.floor(options.n ?? 1000));
-	const m = Math.max(1, Math.floor(options.m ?? 4096));
-	const modes = options.modes ?? ['ts', 'ts-faithful', 'ts-faithful-replay'];
-	const detail = options.detail ?? true;
+	const shape = options.shape ?? 'move';
+	const n = Math.max(1, Math.floor(options.n ?? (shape === 'creek' ? CREEK.sceneObjects : 1000)));
+	const m = Math.max(1, Math.floor(options.m ?? (shape === 'creek' ? CREEK.activeRows : 4096)));
+	const modes =
+		options.modes ?? (shape === 'creek' ? ['ts'] : ['ts', 'ts-faithful', 'ts-faithful-replay']);
+	// The N sweep and the command probe fit the moving stress; a still frame has neither.
+	const detail = (options.detail ?? true) && shape === 'move';
 	const captured = capturedList();
 	const result: RunResult = {
 		version: VERSION,
 		measuredAt: new Date().toISOString(),
 		runtime: options.runtime ?? defaultRuntime(),
 		label: FIGURE_LABEL,
+		shape,
 		modes: {},
 		sweep: {},
 		capturedList: {
@@ -590,6 +645,7 @@ export function runResult(options: RunOptions = {}): RunResult {
 		limitations: [
 			FIGURE_LABEL,
 			'The stub composes transforms, applies commands, copies batch rows and clears dirty bits in JavaScript when the mode says faithful; those figures are a surrogate, not the Rust core, and are not an upper bound on it.',
+			"The Creek shape places 21 drawable objects, four lights, 41 static batches and 5,990 active rows once, then moves only the camera and writes uniforms and the background. The twelve particle systems are static meshes, and the uniform writes use standard material values in place of Creek's sway, cloud and water uniforms.",
 			'In the `ts` mode the core compute is absent: the figure is the TypeScript setters, command ring, property stepping, publishing and the memory protocol plus the cost of calling the stub.',
 			'The integrated mode copies a generated draw list and walks it with a counter-only backend, not the WebGPU backend; the browser replay benchmark measures that path.',
 			'No drawing thread runs, so upload, GPU time and frame pacing are not measured. Allocations, garbage collection and bundle start-up time are not measured.',
@@ -600,7 +656,7 @@ export function runResult(options: RunOptions = {}): RunResult {
 		],
 	};
 	for (const mode of modes)
-		result.modes[mode] = runMode(mode, n, m, frames, warmup, repeats, true, captured.words);
+		result.modes[mode] = runMode(mode, shape, n, m, frames, warmup, repeats, true, captured.words);
 	if (detail) {
 		const sweepFrames = Math.min(frames, 180);
 		const sweepWarmup = Math.min(warmup, 45);
@@ -609,7 +665,9 @@ export function runResult(options: RunOptions = {}): RunResult {
 			for (const count of [1, 100, 1000, 10_000]) {
 				const points: (RepeatResult & { stub: StubCore; workload: Workload })[] = [];
 				for (let repeat = 0; repeat < repeats; repeat++)
-					points.push(runOnce(mode, count, m, sweepFrames, sweepWarmup, true, captured.words));
+					points.push(
+						runOnce(mode, 'move', count, m, sweepFrames, sweepWarmup, true, captured.words),
+					);
 				const updateSamples = points.flatMap((point) => point.samples.phases.update ?? []);
 				const busy = points.flatMap((point) => point.samples.busy);
 				const wall = points.flatMap((point) => point.samples.wall);
@@ -642,8 +700,19 @@ export function runResult(options: RunOptions = {}): RunResult {
 		// A probe with many records isolates the per-record cost from the frame's noise. The core
 		// applies nothing in the `ts` mode, so this is the TypeScript write and ring consumption.
 		const probeRecords = 4096;
-		const many = runMode('ts', n, m, frames, warmup, repeats, true, captured.words, probeRecords);
-		const without = runMode('ts', n, m, frames, warmup, repeats, false, captured.words, 0);
+		const many = runMode(
+			'ts',
+			'move',
+			n,
+			m,
+			frames,
+			warmup,
+			repeats,
+			true,
+			captured.words,
+			probeRecords,
+		);
+		const without = runMode('ts', 'move', n, m, frames, warmup, repeats, false, captured.words, 0);
 		const updateDelta =
 			((many.phases.update?.median ?? 0) - (without.phases.update?.median ?? 0)) / probeRecords;
 		const commandDelta =

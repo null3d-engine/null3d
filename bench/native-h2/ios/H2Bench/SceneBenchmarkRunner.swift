@@ -10,6 +10,8 @@ struct SceneBenchmarkOptions {
     var measuredFrames: Int = 180
     var repeats: Int = 3
     var runtimeName: String = "javascriptcore-ios"
+    /// The frame shape: the moving stress, or Creek's steady frame.
+    var shape: String = "move"
 }
 
 struct SceneBenchmarkResult {
@@ -103,7 +105,8 @@ final class SceneBenchmarkRunner {
             options.warmupFrames,
             options.measuredFrames,
             options.repeats,
-            options.runtimeName
+            options.runtimeName,
+            options.shape
         ])
         if let pendingException {
             return .failure(.invocationFailed(pendingException))
@@ -128,7 +131,7 @@ final class SceneBenchmarkRunner {
 
     /// Calls the bundle's synchronous entry with the scene shape and the frame settings.
     private static let invocationSource = """
-    (function (n, m, warmupFrames, measuredFrames, repeats, runtimeName) {
+    (function (n, m, warmupFrames, measuredFrames, repeats, runtimeName, shape) {
         var api = globalThis.Null3DSceneBench;
         if (!api || typeof api.run !== "function") {
             throw new Error("Null3DSceneBench.run is not defined");
@@ -139,7 +142,8 @@ final class SceneBenchmarkRunner {
             warmup: warmupFrames,
             frames: measuredFrames,
             repeats: repeats,
-            runtime: runtimeName
+            runtime: runtimeName,
+            shape: shape
         });
     })
     """
