@@ -27,10 +27,10 @@ The replay alone is about 11 to 12 percent of a 4 ms iPhone budget and 14 to 15 
 
 A JIT pass on the two Android phones lowers both parts. With the JIT on, the Galaxy S24 replay is 0.295 ms and the Pixel 9 is 0.573 ms; with the 1,455 calls they are 1.195 and 1.391 ms, or 619 and 562 ns per call. That is about 15 to 17 percent of the 8 ms Android budget, against 28 to 30 percent with the JIT off. The phone JIT rows are in `runner/results-binding-jit.json`; the no-JIT table above stays the primary matrix. The iPhone has no JIT, so its interpreter figure remains the tighter constraint.
 
-The replay result alone does not show that H2 meets either budget. The descriptor and scene sections below bound more of the frame, but the real binding and the integrated frame are still missing. The remaining pieces are:
+The replay result alone does not show that H2 meets either budget. The descriptor, scene and real-binding sections below bound more of the frame, but the integrated frame is still missing. The remaining pieces are:
 
-- the real native WebGPU binding, with resource creation, descriptor sets, submission and GPU time;
-- the integrated frame, with update, record, replay, binding and submit in one loop;
+- the integrated frame, with update, record, replay, binding and submit in one loop over a real GPU;
+- a captured Creek frame in place of the synthesized workload;
 - first-use shader and pipeline creation, texture streaming and mip generation;
 - direct upload copying, readback completion, GPU and driver time, presentation and frame pacing.
 
@@ -97,7 +97,11 @@ On the S24+ without the JIT, the object binding plus the 1,000-object scene stre
 
 The native decode is 0.028 ms per frame; recording costs 0.6 to 0.7 ms and the submit 0.24 to 0.28 ms on the iOS simulator, which has a JIT. On the iPad 2018, interpreted, the warm decode is 0.068 ms, the record 1.920 ms and the submit 0.551 ms; that is the real binding cost on a no-JIT iOS device, about 2.4 times the simulator's decode and 1.5 times its record. On the S24+, real Vulkan records the frame in 5.7 ms stable; an opt-in pass cache cuts that to 2.70 to 3.23 ms by removing the pass-begin cost, and render bundles cut the bind-group phase from 1.55 ms to 0.037 ms. The bundle record is 0.65 to 1.78 ms. With the compiled replay and a Creek-sized scene the frame is about 1.3 to 2.5 ms; without the compiler it is 2.7 to 4.2 ms. Both are inside the 8 ms Android budget. The bundle path assumes a steady draw list; a changing list must be re-recorded. Without thermal control the phone moved between 3.1 and 14 ms, so its clock state must be held for future figures. The Android software GPU records in 1.5 ms. The record is 248 KB per frame.
 
-The final display image is unresolved: the final group is never created, so the final shader does not sample the lit result. The binding proof does not depend on it. The iPad run is done; the S24+ real-Vulkan run is pending.
+The final display image is unresolved: the final group is never created, so the final shader does not sample the lit result. The binding proof does not depend on it.
+
+## Zero-copy core memory
+
+The native core needs JavaScriptCore to read its arrays without a copy. `zero-copy-spike/` proves `JSObjectMakeArrayBufferWithBytesNoCopy` on the macOS host, the iPhone 17 simulator, the iPad 2018 device and the Android emulator: the native, buffer and typed-array pointers are the same address, and writes cross both ways. Wrapping 16 MiB costs 0.5 to 4.2 µs with a JIT and 10.3 µs on the iPad, interpreted; the engine's six scene views for 1,000 rows cost 0.19 µs on the simulator, 2.25 µs on the iPad and 1.5 to 5.9 µs on the emulator. Growth by committing reserved address space keeps the base pointer and copies nothing. iOS has no `SharedArrayBuffer`, so the core must be single-threaded there. The engine changes stay at the memory boundary and need no scene or sketch API change.
 
 ## Layout
 
@@ -106,6 +110,8 @@ The final display image is unresolved: the final group is never created, so the 
 - `ios/`: the Swift app with in-process JavaScriptCore.
 - `android/`: the Kotlin app with in-process JavaScriptCore.
 - `runner/`: the BrowserStack App Automate upload and run scripts, and the device records.
+- `dawn-spike/` and `dawn-android-spike/`: the real WebGPU binding with Dawn on Metal and Vulkan.
+- `zero-copy-spike/`: the core memory bridge, with host and device evidence.
 - `notes/`: the interfaces, the evidence notes and the reviews.
 - `review.md`: the adversarial review of the replay measurement.
 
@@ -158,7 +164,7 @@ Credentials come from `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY`, or 
 
 ## Next measurements
 
-1. The phone runs: the object and packed binding shapes and the scene benchmark on the Galaxy S24+, and the iPhone and iPad on a device service.
-2. The real WebGPU binding, with Dawn, resource creation, descriptor-set work, submission and presentation.
-3. An integrated frame with update, record, replay, binding and submit, on a real GPU.
-4. A captured Creek frame in place of the synthesized workloads.
+1. An integrated frame with update, record, replay, binding and submit, on a real GPU.
+2. A captured Creek frame in place of the synthesized workloads.
+3. The iPhone real-Dawn binding, and the final display image.
+4. The zero-copy bridge on the Galaxy S24+, and thermal control for phone figures.
