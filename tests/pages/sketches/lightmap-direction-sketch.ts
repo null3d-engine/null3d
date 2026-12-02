@@ -86,6 +86,28 @@ function quad() {
 	return { positions, normals, uvs, indices };
 }
 
+/**
+ * The radiance bytes at the light map's size, as an sRGB direction map: the picture that a shader
+ * draws if it samples the light map's level 0 as the direction. It carries two levels so it shares
+ * the light map's texture array, which the distinct direction path requires; only its top level is
+ * read.
+ */
+function wrongDirectionTexels(): Uint8Array {
+	const source = radianceBytes();
+	const top = new Uint8Array(SIZE * SIZE * 4);
+	for (let from = 0, at = 0; at < top.length; at += 4, from += 3) {
+		top[at] = source[from] as number;
+		top[at + 1] = source[from + 1] as number;
+		top[at + 2] = source[from + 2] as number;
+		top[at + 3] = 255;
+	}
+	// The second level is the half-size level a mip chain holds. Only the top level is read.
+	const half = SIZE / 2;
+	const texels = new Uint8Array(top.length + half * half * 4);
+	texels.set(top, 0);
+	return texels;
+}
+
 export default defineSketch(
 	async ({ scene, materials, geometry, textures, assets, quality, page }) => {
 		quality.set({ governor: false });
@@ -129,10 +151,27 @@ export default defineSketch(
 			colorSpace: 'linear',
 			data: normalBytes(),
 		});
+		// The radiance read as a direction, through the distinct-texture layer path. It carries two
+		// levels so it shares the light map's array, and only its top level is read. If the mip path
+		// read level 0 instead of the direction's level 1, its frame would equal this one.
+		const wrongDirection = textures.fromDataLevels(
+			{
+				width: SIZE,
+				height: SIZE,
+				depth: 1,
+				levels: 2,
+				format: 'rgba8unorm',
+				colorSpace: 'srgb',
+				texels: wrongDirectionTexels(),
+			},
+			{},
+			'lightmap-direction',
+		);
 
 		const look = { color: '#ffffff', roughness: 1, metalness: 0, lightMap: map.texture, normalMap };
 		const plain = materials.standard(look);
 		const directional = materials.standard({ ...look, lightMapDirection: map.directionTexture });
+		const wrong = materials.standard({ ...look, lightMapDirection: wrongDirection });
 		const quads: Mesh[] = [
 			scene.createMesh({ mesh: geometry.fromArrays(quad()), material: plain }),
 		];
@@ -144,8 +183,9 @@ export default defineSketch(
 			direction: map.direction?.length ?? 0,
 		});
 		page.onMessage((message) => {
-			if (message !== 'direction' && message !== 'plain') return;
-			const material: Material = message === 'direction' ? directional : plain;
+			if (message !== 'direction' && message !== 'wrong' && message !== 'plain') return;
+			const material: Material =
+				message === 'direction' ? directional : message === 'wrong' ? wrong : plain;
 			for (const mesh of quads) mesh.setMaterial(material);
 			void scene.warmUp().then(() => page.post('settled'));
 		});

@@ -1,10 +1,12 @@
 // A light map whose direction lies in its own texture's second mip level bends the baked light
 // with a normal map, on each GPU path. The page loads a split light map through the engine and
-// draws the same quads with a plain material and then with the directional one, and reads both
-// frames back through the engine (tests/pages/lightmap-direction.ts). The test requires the
-// direction to move the picture and the plain material to return to it, so a direction that never
-// reached the shader, or a level that the texture store dropped, fails here. It keeps no image
-// reference, because the page makes the light map in code.
+// reads three frames through the engine (tests/pages/lightmap-direction.ts): a plain material, the
+// material that names the light map's own texture as `lightMapDirection`, and a material that names
+// the radiance as a distinct direction texture. The test requires the directional frame to differ
+// from both. So the direction texture is the light map's own handle at the level size, the level-1
+// branch moves the picture, and the picture is not the radiance read as a direction. It keeps no
+// image reference, because the page makes the light map in code. A dropped level is the texture
+// budget's concern, which its Rust test covers.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -15,12 +17,14 @@ interface LightmapDirectionResult {
 	sameTexture?: boolean;
 	directionBytes?: number;
 	directionShare: number;
+	wrongShare: number;
+	wrongPlainShare: number;
 	returnShare: number;
 	failures: string[];
 	error?: string;
 }
 
-/** The share of the frame that the direction must move, so a dropped direction fails the test. */
+/** The share of the frame that the direction must move, so a wrong level fails the test. */
 const LEAST_DIRECTION_SHARE = 0.02;
 /** The most that the plain material may move when it comes back: rounding alone. */
 const MOST_RETURN_SHARE = 0.005;
@@ -44,5 +48,13 @@ for (const { gpu, tier } of PATHS)
 		expect(result.sameTexture).toBe(true);
 		expect(result.directionBytes).toBe(32 * 32 * 3);
 		expect(result.directionShare).toBeGreaterThan(LEAST_DIRECTION_SHARE);
+		// The directional frame must differ from the radiance drawn as a direction, so the mip path
+		// reads level 1 and not level 0. The radiance must also move the picture from plain, so the
+		// wrong material really samples it rather than dropping it.
+		expect(result.wrongShare).toBeGreaterThan(LEAST_DIRECTION_SHARE);
+		expect(result.wrongPlainShare).toBeGreaterThan(LEAST_DIRECTION_SHARE);
 		expect(result.returnShare).toBeLessThan(MOST_RETURN_SHARE);
+		console.log(
+			`LIGHTMAPDIRECTION ${result.tier}: direction ${(result.directionShare * 100).toFixed(2)}%, radiance-as-direction from directional ${(result.wrongShare * 100).toFixed(2)}%, from plain ${(result.wrongPlainShare * 100).toFixed(2)}%, return ${(result.returnShare * 100).toFixed(2)}%`,
+		);
 	});

@@ -1,11 +1,13 @@
 // The direction in a light map's second mip level: the page loads a split light map through the
 // engine, whose radiance fills level 0 and whose varying direction fills level 1 at half the
-// sides, with a normal map. It draws the same quads with a plain material and then with the
-// material that names the light map's own texture as `lightMapDirection`, and requires the frames
-// that the engine reads back to differ. A direction that never reached the shader, or a level that
-// the texture store dropped, leaves the two frames equal and fails the page. It also returns to
-// the plain material, whose frame must match the first. The sketch builds the light map in code
-// (sketches/lightmap-direction-sketch.ts), so the test keeps no reference image.
+// sides, with a normal map. It draws the same quads with a plain material, then with the material
+// that names the light map's own texture as `lightMapDirection`, and then with a material that
+// names the radiance as a distinct direction texture. It requires the directional frame to differ
+// from both others: the first pair proves the level-1 branch moves the picture, and the second pair
+// proves the picture is not the radiance read as a direction. A wrong level 0 would draw the wrong
+// material's frame. It also returns to the plain material, whose frame must match the first. The
+// sketch builds the light map in code (sketches/lightmap-direction-sketch.ts), so the test keeps no
+// reference image. A dropped level is the texture budget's concern, which its Rust test covers.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 
@@ -90,8 +92,11 @@ run('lightmap-direction', async () => {
 	engine.postToSketch('direction');
 	await waitFor(() => settled >= 1, 60_000, 'the directional material’s frame');
 	const directional = await steady();
+	engine.postToSketch('wrong');
+	await waitFor(() => settled >= 2, 60_000, 'the radiance-as-direction frame');
+	const wrong = await steady();
 	engine.postToSketch('plain');
-	await waitFor(() => settled >= 2, 60_000, 'the plain material’s frame');
+	await waitFor(() => settled >= 3, 60_000, 'the plain material’s frame');
 	const plainAgain = await steady();
 	await engine.destroy();
 	return {
@@ -101,6 +106,10 @@ run('lightmap-direction', async () => {
 		directionBytes: ready?.direction,
 		/** The share of the pixels that the direction moves. */
 		directionShare: changed(directional, plain) / (plain.width * plain.height),
+		/** The share that the radiance read as a direction moves: the level-1 branch must differ. */
+		wrongShare: changed(directional, wrong) / (plain.width * plain.height),
+		/** The share that the radiance read as a direction moves from plain. */
+		wrongPlainShare: changed(wrong, plain) / (plain.width * plain.height),
 		/** The share that the plain material moves when it comes back: rounding alone. */
 		returnShare: changed(plainAgain, plain) / (plain.width * plain.height),
 		failures,

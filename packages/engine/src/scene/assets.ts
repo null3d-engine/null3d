@@ -745,10 +745,16 @@ export class Assets {
 		const directionWidth = Math.max(1, Math.floor(file.width / 2));
 		const directionHeight = Math.max(1, Math.floor(file.height / 2));
 		// A 1 x 1 light map has no second mip level on either GPU path, so its direction takes a
-		// texture of its own and the material reads it through the light map's array as before.
+		// texture of its own and the material reads it through the light map's array.
 		const mipDirection = file.width > 1 || file.height > 1;
 		this.progress?.expect();
 		let expected = 1;
+		// The direction's texture starts with the download, so a failed payload counts against a
+		// total that includes it and the total does not grow after the payloads arrive.
+		if (directionUrl !== undefined && !mipDirection) {
+			this.progress?.expect();
+			expected = 2;
+		}
 		let decoded = 0;
 		try {
 			const [radiance, direction] = await Promise.all([
@@ -782,8 +788,6 @@ export class Assets {
 			} else {
 				texture = radianceTexture(this.textures, map, uvSet);
 				if (map.direction) {
-					this.progress?.expect();
-					expected = 2;
 					directionTexture = separateDirectionTexture(
 						this.textures,
 						map,

@@ -64,10 +64,12 @@ directional builds swap in turns for four rounds each, and the order reverses on
 rounds. Before the timing the page draws one frame of each side and compares them. The direction
 moves 55.70% of the pixels on WebGPU, 55.46% in compatibility mode and 55.48% on WebGL2, so it
 reaches the shader on every path. The direction adds 0.14 ms on WebGPU, 0.37 ms in compatibility
-mode and 0.41 ms on WebGL2. The load sat between 5.6 and 7.1 through the runs. The page draws the
-direction as a distinct texture. Those figures cover the shader's direction branch, which runs
-the same arithmetic as the second level's branch. The browser test
-`lightmap-direction.spec.ts` covers the second level itself.
+mode and 0.41 ms on WebGL2. The load sat between 5.6 and 7.1 through the runs. The absolute times
+are higher than the October run's because the page and the engine changed, so only the deltas are
+comparable. [20261203-003100-lightmap-cost](../tested-devices/macbook-pro-chrome/20261203-003100-lightmap-cost.md)
+holds the run. The page draws the direction as a distinct texture. Those figures cover the
+shader's direction branch, which runs the same arithmetic as the second level's branch. The
+browser test `lightmap-direction.spec.ts` covers the second level itself.
 
 The comparison with Needle's viewer is built, as the owner's ruling asks, and
 [20261101-160830-needle-viewer-comparison](../tested-devices/macbook-pro-chrome/20261101-160830-needle-viewer-comparison.md)
