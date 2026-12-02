@@ -1320,7 +1320,7 @@ jobs:
     # the page's build.
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 24
+    timeout-minutes: 36
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       HUSKY: "0"
@@ -1360,10 +1360,11 @@ jobs:
             fresh-project-shaders-
       # The step packs the packages, builds a fresh project and a website page of the demos, and
       # starts them in a browser. Its limit ends a stuck browser before the job's, with the step
-      # named as the one that ran out of time. A cold run measures 18m37s when the shader cache
-      # stamp changes, which the branch's shader attribute does, so the limit holds that with room.
+      # named as the one that ran out of time. A cold run measured 18m37s when the shader cache
+      # stamp changes, and the bounce light's surface term adds a program for every build of the
+      # materials that shade, so a cold run over the larger set needs more room.
       - name: The packed packages in a fresh project
-        timeout-minutes: 21
+        timeout-minutes: 32
         env:
           # The build job's generated shader modules, which the artifact beside them carries. The
           # plugin uses them instead of the release asset, which no release offers yet, and instead
@@ -2309,9 +2310,12 @@ jobs:
           if-no-files-found: ignore
 
   real-browsers-firefox:
-    # Firefox's share of the pages that the job above runs, in 41 shards rather than Safari's 49:
-    # it is the faster browser, and a split sized for Safari would leave its shards idle. The steps
-    # are the job above's, anchored and shared, so the two cannot drift.
+    # Firefox's share of the pages that the job above runs, in 64 shards rather than Safari's 49.
+    # Firefox compiles every build of the shaders page, and the bounce light's surface term adds a
+    # program for every build of the materials that shade, so its plan nearly doubled. Its shards
+    # run on Linux, which has no cap like the 50 macOS jobs that Safari's shards take, and the
+    # 10-minute budget of each shard sets the count. The steps are the job above's, anchored and
+    # shared, so the two cannot drift.
     name: real-browsers (${{ matrix.browser }} ${{ matrix.shard }}/${{ matrix.shards }})
     needs: [build, sketch-shaders]
     runs-on: ${{ matrix.browser == 'Safari' && 'macos-26' || 'ubuntu-latest' }}
@@ -2320,8 +2324,8 @@ jobs:
       fail-fast: false
       matrix:
         browser: [Firefox]
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41]
-        shards: [41]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64]
+        shards: [64]
     env:
       NULL3D_REQUIRE_FRESH_SHADERS: "1"
       HUSKY: "0"
