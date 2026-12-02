@@ -2,7 +2,7 @@
 
 Date: 2026-12-01, updated 2026-12-02 with the native-call binding run. Scope: the replay benchmark, the iOS and Android apps, the runner, the recorded results, the native-call proxy and the binding run. I read the code and result files, unzipped the app packages, checked the engine source, and re-ran the Node worker in both modes on the review host.
 
-The short answer: the replay measurement is real and the numbers reproduce, but the result is a replay cost, not a frame cost. The mock is a lower bound by construction and not a fair model of the native binding. The workload is synthesized and conservative on draw count, not representative in the full sense. The iPhone result is the real H2 interpreter case and is plausible. The primary Android records are the exact-bundle r294992 phone runs. The older r250231 phone runs, with a downleveled bundle, are a labelled cross-check. The emulator logs on disk are the older build and are not the primary. The native-call proxy is now measured on all four devices. It adds one four-integer native call per hooked mock GPU method. It measures the hook, not the real WebGPU marshalling, and the full binding is still unmeasured.
+The short answer: the replay measurement is real and the numbers reproduce, but the result is a replay cost, not a frame cost. The mock is a lower bound by construction and not a fair model of the native binding. The workload is synthesized, heavier on draw count and far lighter on instancing, not representative in the full sense. The iPhone result is the real H2 interpreter case and is plausible. The primary Android records are the exact-bundle r294992 phone runs. The older r250231 phone runs, with a downleveled bundle, are a labelled cross-check. The emulator logs on disk are the older build and are not the primary. The native-call proxy is now measured on all four devices. It adds one four-integer native call per hooked mock GPU method. It measures the hook, not the real WebGPU marshalling, and the full binding is still unmeasured.
 
 ## Claim table
 
@@ -10,7 +10,7 @@ The short answer: the replay measurement is real and the numbers reproduce, but 
 | --- | --- | --- | --- |
 | 1 | The bundle runs the engine's real `WebGPUBackend.replay`, not a synthetic stand-in. | CONFIRMED | The harness imports `packages/engine/src/gpu/webgpu/backend.ts`; the bundle contains `class WebGPUBackend` and a `replay` loop that matches the engine source; the shader stub changes only pipeline creation, which is in the unmeasured setup list. |
 | 2 | The mock GPU is a fair lower bound; a no-op call model is enough to judge the 4 ms budget. | REFUTED as "fair"; CONFIRMED only as a lower bound by exclusion | The mock no-ops about 1,455 calls per frame, including about 41 descriptor calls. It excludes the real WebGPU binding, upload copying, descriptor conversion, readback completion, and GPU work. A four-integer native-call hook was measured separately: 0.503 ms on iPhone, 0.499 on iPad, 1.070 on S24 and 1.185 on Pixel for 1,455 calls. That is the hook cost, not the binding cost. |
-| 3 | The workload is representative: 614 draws against Creek's 164 to 320. | UNCERTAIN; conservative on draw count, not representative in the full sense | The lists are synthesized, not captured. The frame has no pipeline creation, no first-use shader load, no image or mip upload, no texture streaming, and no scene update or draw-list recording. The 7,261-triangle and 606-instance figures exclude the eight indirect draws. Creek's recorded draw range is asserted but not recorded in the repository. |
+| 3 | The workload is representative: 614 draws against Creek's recorded 87 to 358. | UNCERTAIN; heavier on draw count, far lighter on instancing, not representative in the full sense | The lists are synthesized, not captured. The frame has no pipeline creation, no first-use shader load, no image or mip upload, no texture streaming, and no scene update or draw-list recording. The 7,261-triangle and 606-instance figures exclude the eight indirect draws. The recorded Creek frames make 87 to 358 draws; the phone High run makes 149 draws and 2.07M triangles; the derived High model is 184 to 187 passes. The workload's 606 counted instances are about ten times fewer than Creek's 5,990 active rows. |
 | 4 | The iPhone result is the real H2 case: in-process JavaScriptCore, no JIT, no WKWebView. | CONFIRMED | `BenchmarkRunner.swift` creates a `JSContext` on a background queue; the binary links `JavaScriptCore.framework`, not WebKit; the entitlements have no `dynamic-codesigning`. The result reports 1,425 commands, 614 draws and 900 samples, and the embedded bundle hash matches the canonical bundle. The 0.472 ms is 1.4 times Node `--jitless`; the simulator JIT result is 22.5 times faster, close to V8's 21 times JIT-to-jitless ratio. |
 | 5 | The Android result is valid; the emulator is not a phone. JSC_useJIT=false disables the JIT. | REFUTED as the primary; CONFIRMED for the exact-bundle phone results | The primary Android records are the r294992 exact-bundle build (`4f5f1650`): Galaxy S24 1.009 ms p50 and 1.075 p95; Pixel 9 1.157 and 1.771, from the device log, with `jit: false`, 1,425 commands, 614 draws and 0 skipped. The r250231 build (`26276e2f`, downleveled bundle `bb098b2d`) gives 1.176/1.596 and 1.394/1.792 and is a labelled cross-check only. The emulator logs on disk are the older r250231 build and are not the primary. |
 | 6 | The Node JIT figure is 10 times faster than the browser's 0.16 ms replay; explain the gap and whether the benchmark undercounts. | CONFIRMED there is a gap; REFUTED that the two figures are comparable | The 0.16 ms figures are not a like-for-like replay. One is total CPU for a 70-draw scene; the other is a replay phase for a 2-draw scene with 4.8 MB of uploads. The browser's replay phase is 0.04 to 0.21 ms for 100 to 1,134 draws. The Node JIT figure is a pure-JS mock that V8 can inline and partly eliminate. It undercounts the real browser replay. |
@@ -44,7 +44,7 @@ The phrase "fair lower bound" is wrong. The mock is a lower bound because it rem
 
 The counts are internally consistent. `workload.json` and `results-node.json` agree on 1,425 commands, 614 draws, 4 dispatches, 606 instances, 7,261 triangles, 171,940 upload bytes, 0 pipelines and 0 skipped draws. The frame command sum is 1,425. The GPU call counts show the 15 bundle draws and the 2 bundle setPipeline, setBindGroup, setVertexBuffer and setIndexBuffer calls. The draw count is 590 indexed draws, 8 indirect draws, 15 bundle draws, and 1 full-screen draw.
 
-The workload is conservative on draw count. Creek's recorded frames are said to make 164 to 320 draws, so 614 is 1.9 to 3.7 times that. The comparison is asserted in `replay/README.md:89` and `notes/h2-replay.md:109`, but no result file in this worktree records the Creek figures or their source. That is a traceability gap.
+The recorded Creek frames make 87 to 358 draws, depending on device, preset and path; the phone High run records 149 draws and 2.07M triangles, and the derived High model is 184 to 187 passes. The workload's 614 draws is 1.7 to 7.1 times the recorded range and about 4.1 times the phone High run. The docs now cite the recorded range; the earlier 164 to 320 figure had no recorded source. The workload's 606 counted instances are about ten times fewer than Creek's 5,990 active rows, so it is heavier on draw count but far lighter on instancing. It is not a Creek scene-update workload.
 
 The workload omits much of a real frame:
 
@@ -59,7 +59,7 @@ The workload omits much of a real frame:
 
 The published triangle and instance figures also undercount the frame. The backend's counters exclude indirect draws because their counts are GPU-written. The workload's indirect buffer sets every 32-bit word to 36 (`tools/make-workload.ts:316`), so each of the eight indirect draws asks for 36 indices and 36 instances. A real GPU would add about 3,456 triangles and 288 instances. The replay cost per indirect draw does not change, but the stated "7,261 triangles and 606 instances per frame" is not the whole frame.
 
-The mix is a judgement call. The README says so. The correct claim is "plausible, and conservative on draw count", not "representative".
+The mix is a judgement call. The correct claim is "plausible for draw count, far lighter on instancing", not "representative".
 
 ### 4. iPhone result
 
@@ -92,9 +92,9 @@ The emulator is not the primary. The logs on disk are the older r250231 build: n
 
 The app defaults to no JIT (`MainActivity.java:58`). `h2jsc.cpp:104-113` sets `JSC_useJIT=false`, `JSC_useDFGJIT=false`, and `JSC_useFTLJIT=false` before `JSGlobalContextCreate`. The old r250231 probe did not separate the modes. The new r294992 integer probe separates them, 37.0 ms no-JIT against 11.2 ms JIT. The float probe does not separate them, 15.2 against 14.0. The integer probe supports the no-JIT state of the primary phone runs. The float probe is not a mode check.
 
-The no-JIT to JIT ratio is 2.9 times on the r294992 emulator (0.604/0.208) and 3.17 times on the r250231 emulator. Both ratios are plausible for this call-heavy workload. A ratio alone is not proof of the mode; the integer probe is the better check. The phone runs are no-JIT only, so the phone JIT case is not measured.
+The no-JIT to JIT ratio is 2.9 times on the r294992 emulator (0.604/0.208) and 3.17 times on the r250231 emulator. Both ratios are plausible for this call-heavy workload. A ratio alone is not proof of the mode; the integer probe is the better check. The phone JIT case is now measured on both phones; the app reports the requested mode and the integer probe supports it.
 
-What must be re-measured on the S24 and Pixel: the JIT mode with a reliable mode check, at least two fresh runs per mode for variance, the real binding marshalling, and the full frame. Use the exact-bundle r294992 build, not the cross-check. A second APK whose default is the JIT mode, or a runner intent extra, is needed.
+What must be re-measured on the S24 and Pixel: at least two fresh runs per mode for variance, an independent JSC mode query, the real binding marshalling, and the full frame. Use the exact-bundle r294992 build, not the cross-check. The JIT pass now runs through the intent extra on that build.
 
 ### 6. The 10 times gap
 
@@ -150,7 +150,7 @@ The defects are documentary and timing-related:
 
 The PR may say this:
 
-> Measured the H2 draw-list replay on real devices. On iPhone 17 (iOS 26), using in-process JavaScriptCore without a JIT, the engine's real `WebGPUBackend.replay` processed a synthesized 1,425-command frame with 614 draws and 172 KB of uploads against a mock GPU in 0.498 ms median over 900 measured frames. On Galaxy S24 and Pixel 9 with JavaScriptCore r294992 and JIT off, the paired replay took 1.147 ms and 1.177 ms median. A four-integer native-call hook added 0.503 ms on iPhone 17, 0.499 on iPad, 1.070 on Galaxy S24 and 1.185 on Pixel, or 346, 343, 735 and 814 ns per call. The hook measures one native crossing per hooked mock GPU method. It does not pass or marshal WebGPU objects, bind group entries, render pass descriptors, texture or buffer descriptors or data views, so the real binding cost is higher. The replay plus hook is 1.001 ms on iPhone and 2.217 and 2.362 ms on the Android phones, not a frame time. An older r250231 build with a downleveled copy of the same bundle gives 1.176 ms and 1.394 ms median as a replay cross-check. The result measures the JavaScript replay and the four-integer hook. It excludes the real WebGPU marshalling, the scene update, first-use shader and pipeline work, texture streaming, upload copying, GPU and driver time, and presentation. The workload is synthesized and heavier in draw count than Creek's recorded 164 to 320 draws, but its command mix is a judgement call. The mock counts calls and does no GPU work. The result is not a frame time and it does not show that the 4 ms iPhone or 8 ms Android budget is met.
+> Measured the H2 draw-list replay on real devices. On iPhone 17 (iOS 26), using in-process JavaScriptCore without a JIT, the engine's real `WebGPUBackend.replay` processed a synthesized 1,425-command frame with 614 draws and 172 KB of uploads against a mock GPU in 0.498 ms median over 900 measured frames. On Galaxy S24 and Pixel 9 with JavaScriptCore r294992 and JIT off, the paired replay took 1.147 ms and 1.177 ms median. A four-integer native-call hook added 0.503 ms on iPhone 17, 0.499 on iPad, 1.070 on Galaxy S24 and 1.185 on Pixel, or 346, 343, 735 and 814 ns per call. The hook measures one native crossing per hooked mock GPU method. It does not pass or marshal WebGPU objects, bind group entries, render pass descriptors, texture or buffer descriptors or data views, so the real binding cost is higher. The replay plus hook is 1.001 ms on iPhone and 2.217 and 2.362 ms on the Android phones, not a frame time. An older r250231 build with a downleveled copy of the same bundle gives 1.176 ms and 1.394 ms median as a replay cross-check. The result measures the JavaScript replay and the four-integer hook. It excludes the real WebGPU marshalling, the scene update, first-use shader and pipeline work, texture streaming, upload copying, GPU and driver time, and presentation. The workload is synthesized; it has more draws than the recorded Creek frames (87 to 358; 149 on the phone High run) but about ten times fewer instances (606 against 5,990), so its command mix is a judgement call. The mock counts calls and does no GPU work. The result is not a frame time and it does not show that the 4 ms iPhone or 8 ms Android budget is met.
 
 The PR must not say:
 
@@ -160,10 +160,10 @@ The PR must not say:
 - "The binding costs 0.5 ms on iPhone or 1.1 ms on Android." Those are the hook figures, not the binding.
 - "The native hook includes WebGPU object or descriptor marshalling." It does not; it passes four integers.
 - "The iPhone frame costs 1.00 ms." That is the replay plus the hook, not a frame.
-- "The workload is representative of Creek." It is synthesized and conservative on draw count only.
+- "The workload is representative of Creek." It is synthesized, heavier on draw count and about ten times lighter on instancing.
 - "The 7,261 triangles and 606 instances are the whole frame." They exclude the eight indirect draws.
-- "Android JIT is measured on a phone." The phone runs are no-JIT; the JIT case is measured only on the emulator.
-- "`JSC_useJIT=false` is proven to disable the JIT on the phone." The setting is requested. The new integer probe supports the emulator no-JIT state; the phone JIT case is not measured.
+- "The Android JIT label is proof that the JIT engaged." The app reports the requested mode. The integer probe is the evidence.
+- "`JSC_useJIT=false` is proven to disable the JIT on the phone." The setting is requested. The new integer probe supports the requested state, but no independent query proves it.
 - "The mock validates the commands." It counts them.
 - "The browser replay is 0.16 ms." That figure is a different scene and, in one record, total CPU rather than a replay phase.
 - "The Node JIT result stands for an embedded V8 on Android." The mock calls are inlinable JavaScript; a native binding changes the cost.
@@ -191,7 +191,7 @@ The iPhone replay plus four-integer hook is 1.001 ms, leaving 3.00 ms of the 4 m
 
 The iPhone result is credible. The Android emulator result is credible as an emulator result and should not be presented as a phone result. The primary Android phone results are the exact-bundle r294992 runs. The r250231 phone results are the conservative cross-check.
 
-The workload is heavier than Creek on draw count. That makes the replay figure pessimistic for a Creek draw count, not optimistic. It does not make the omitted parts smaller. The omitted parts are the risk.
+The workload is heavier than Creek on draw count but about ten times lighter on instancing. The replay figure is pessimistic for a draw-count-only comparison and optimistic for the instancing work; it is not a Creek scene-update figure. The omitted parts are the risk.
 
 ## Native-call proxy: four-device results
 
@@ -234,16 +234,29 @@ Severity of the binding findings:
 - Low: the host callback adds an atomic or counter increment, argument conversion and a generic callback. The per-call figure is a proxy, not the cheapest possible binding.
 - Low: the new bundle is not the old baseline. Use the paired JS-only mode, not the earlier `5beec6de` figures.
 
+## Android JIT pass
+
+The same Android APK ran with the JIT requested through an intent extra. The app reports the requested mode as `android-jsc-jit` or `android-jsc-nojit`, and the runner rejects a mode whose label differs from the expected one, so a launch that ignores the extra fails rather than passing as a JIT run. The label comes from the requested mode, not from an independent JSC query. The app's integer probe, logged after the benchmark, separates the modes and supports the label.
+
+| Device | Replay p50 | With hook p50 | Delta | ns/call |
+| --- | ---: | ---: | ---: | ---: |
+| Galaxy S24 | 0.295 | 1.195 | +0.900 | 619 |
+| Pixel 9 | 0.573 | 1.391 | +0.818 | 562 |
+
+Both modes report 1,425 commands, 614 draws, zero skipped draws and 300 frames, and every per-method map sums to 1,455. The JIT lowers the replay by 3.9 times on the S24 and 2.1 times on the Pixel, and the per-call cost falls from 735 to 619 ns on the S24 and from 814 to 562 ns on the Pixel. The replay plus the calls is 1.195 and 1.391 ms, about 15 and 17 percent of the 8 ms Android budget, against 28 and 30 percent with the JIT off. The iPhone has no JIT, so its 1.001 ms interpreter figure remains the harder constraint.
+
+The JIT rows are in `runner/results-binding-jit.json`. The no-JIT matrix in `runner/results-binding.json` is unchanged and stays the primary Android matrix. The sessions are one run per device, so variance is not characterized.
+
 ## Limitations the PR must state
 
 1. The measurement is the JavaScript draw-list replay against a mock GPU. It is not a frame time.
 2. The real WebGPU object and descriptor marshalling, the scene update, the Rust core, GPU and driver time, presentation, and frame pacing are outside it. The four-integer native hook is measured separately.
-3. The workload is synthesized. It is conservative on draw count compared with Creek's reported 164 to 320 draws, but its command mix is a judgement call and its triangle and instance counts exclude the indirect draws.
+3. The workload is synthesized. It has more draws than the recorded Creek frames (87 to 358; 149 on the phone High run) but about ten times fewer instances (606 against 5,990), so its command mix is a judgement call. Its triangle and instance counts exclude the indirect draws.
 4. The shaders are stubbed at permutation zero. Pipeline creation and first-use shader loading are outside the steady frame.
 5. The mock no-ops GPU calls, does not validate them, does not copy direct upload data, and does not complete the readback maps.
 6. The iPhone result uses in-process JavaScriptCore without the JIT. The no-JIT state rests on the platform rule and the entitlement check, not on a runtime query.
-7. The primary Android no-JIT state is requested with `JSC_useJIT=false`. The r294992 integer probe supports the mode; the float probe does not. The JIT-on-phone case is not measured.
-8. The Android emulator is not a phone. The emulator logs on disk are the older r250231 build. The phone results are no-JIT only.
+7. The primary Android no-JIT state is requested with `JSC_useJIT=false`, and the JIT state with an intent extra. The r294992 integer probe supports both; the float probe does not. The phone JIT case is measured, but the app reports the requested mode and no independent query proves it.
+8. The Android emulator is not a phone. The emulator logs on disk are the older r250231 build. The primary phone matrix is no-JIT; the phone JIT rows are a separate record.
 9. The iPhone result is read from the screen. The binding record's `raw` is the full JSON, so the per-call maps are captured there; the app's log line is the compact summary.
 10. The Node JIT figure is a pure-JS mock result. It is not a browser result and not an embedded-V8-with-binding result.
 11. One host and one session for the Node reference; one run per mode for the emulator; one run per phone. Run-to-run variance is not fully characterized.
@@ -255,14 +268,14 @@ Severity of the binding findings:
 17. The top-level and iOS rows carry the binding commit 1ca31215; the Android rows keep 23d82e92 because they were not rerun. Use the bundle and app hashes. The hardened iOS app is 0cc54324; the earlier 6a05352f sessions are replaced. The artifact copy is `artifacts/H2Bench-summary-hardening-2026-12-02.ipa`; the build path has the same file.
 18. The earlier iOS compact summary could drop `nativeCallSink` above 900 bytes. The hardened build keeps the sink and checks the cap, so that risk is fixed; the earlier sessions were unaffected. The hardened summary omits the `native` flag; the runner read the full JSON for these rows, so they passed. A summary-only parse would fail; add the flag or infer it from the mode.
 19. The paired JS-only replay for the binding run is 0.498/1.147/1.177 ms, not the earlier 0.472/1.009/1.157 figures.
-20. The phone binding runs are no-JIT. The JIT-on-phone case is not measured.
+20. The primary phone binding matrix is no-JIT. The JIT rows are separate and rest on the app-reported mode label and the integer probe.
 
 ## Next measurement for a full H2 frame
 
 1. Real binding marshalling. The four-integer hook is measured. Next, build a JSC host that passes real WebGPU objects and descriptors (bind group entries, render pass descriptors, buffer and texture descriptors, data views) to native functions that consume them. Measure the conversion on iPhone 17, Galaxy S24 and Pixel 9. The current hook is only a crossing estimate.
 2. Scene update. Run the engine's real sketch update, transform, batch, cull and draw-list recording for a Creek-like scene on the same JSC runtime, or instrument a full native host. Report the phase times separately.
 3. Integrated frame. Measure update, recording, replay, binding and submit in one loop on device, with a real GPU. Report p50, p95, CPU and GPU, and separate the first frame with pipeline and shader creation from the steady state.
-4. Android JIT on phones. Use the exact-bundle r294992 build. Add a JIT-by-default APK or a runner intent extra, verify the mode independently, and run each mode at least twice.
+4. Android JIT variance. Use the exact-bundle r294992 build and its intent extra. Run each mode at least twice and add an independent mode query.
 5. Captured workload. Replace the synthesized list with a captured Creek frame, or record the Creek draw count, command mix and source in the repository. Fix the indirect buffer's argument words and report the full triangle and instance counts.
 6. Full iOS result. The binding record's `raw` is the full JSON. Add a file or XCUITest log copy so the result does not depend on parsing the screen.
 
@@ -300,12 +313,14 @@ Apps and docs:
 - The local Android APK hash churned through `e706bc11` and now matches the uploaded `4f5f1650`. A result must name the uploaded hash; the current records do.
 - The emulator logs on disk are the older r250231 build. `android/README.md` reports r294992 emulator figures whose logs are not saved. Save the logs or mark the figures as reported.
 - The primary Android app embeds the canonical bundle; the r250231 cross-check app embeds the downleveled copy. Keep that distinction and do not apply the downlevel caveat to the primary.
-- `bench/native-h2/README.md:24` still says the replay is 14.7 to 17.4 percent of the 8 ms Android budget. The primary Android numbers 1.009 and 1.157 ms are 12.6 and 14.5 percent. Update it to match the records. The same README says the emulator probe did not confirm the mode; the new integer probe does, while the float probe does not.
+- `bench/native-h2/README.md` now reports the paired binding-run budget shares. The earlier 14.7 to 17.4 percent line came from the original replay records, and the emulator-probe wording is updated.
 - `android/README.md:165` says the mock device "validates and counts" GPU calls. It counts only, as the replay README and the current top README say.
-- `notes/h2-replay.md` is stale; it still says the on-device measurements are not done. `notes/h2-runner.md` is current.
-- `ios/README.md` points to `artifacts/results-device-matrix-2026-12-01.json`. That file holds the older r250231 Android records, not the primary matrix. Point it to `runner/results.json` or regenerate it.
+- `notes/h2-replay.md` is current; `notes/h2-runner.md` is current.
+- `ios/README.md` labels `artifacts/results-device-matrix-2026-12-01.json` as the earlier JS-only matrix and points the binding result at `artifacts/results-binding-2026-12-02.json`. The matrix file also holds the older r250231 Android rows, so the label matters.
 - The iOS app logs only the compact summary. The binding run captured the full JSON from the screen, but a file or test-log copy would be more robust.
 - The iOS artifact session time predates the recorded upload time. The runner notes explain it as the reused iPhone run; state that in the record.
+- `tests/pages/creek-cascade-share.ts:4,44` documents `?without=grass`, but the Creek sketch only reads `plants`, `water` and `fog` (`examples/showcase/creek/sketch.ts:147`). A run with `?without=grass` removes nothing, so both sides of the movers-versus-still-casters comparison draw the same scene. The working switch is `?without=plants`. This is outside the H2 PR scope; fix it where the test page is owned.
+- The top README and replay README now cite the recorded 87 to 358 draws and the phone High run. The untracked `notes/h2-replay.md` is updated locally.
 
 ## Reproduction
 

@@ -143,10 +143,7 @@ The setup list has 71 commands: 3 render pipelines, 1 compute pipeline, 20 buffe
 The command words take 8090 words (32,360 bytes). With the data that its writes read, the frame
 arena is 225,024 bytes.
 
-The frame makes 614 draw calls. Creek's recorded frames make 164 to 320 draws, so this workload has
-roughly twice to nearly four times that draw count. It is **conservative on draw count**: a real
-Creek frame should cost no more per draw, and its lower count should cost less. The rest of the mix
-is a judgement call, not a capture.
+The frame makes 614 draw calls. The recorded Creek frames make 87 to 358 draws, and the phone High run records 149 draws and 2.07M triangles. This workload therefore has more draw calls than a real Creek frame, so the replay is pessimistic on the draw path. The instancing load is the opposite: the frame counts 606 instances against Creek's 5,990 active rows, about ten times fewer. The rest of the mix is a judgement call, not a capture.
 
 ## Node baseline
 
