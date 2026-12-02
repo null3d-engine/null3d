@@ -1,6 +1,6 @@
 ---
 name: null3d-develop
-description: Build, extend, debug and speed up 3D web experiences made with the null3D engine (also written null3d, Null3D or null 3d), such as games, product viewers, configurators, product and marketing pages, data visualizations and interactive scenes. Use this skill whenever a task touches a null3D project or the @null3d packages, even for short requests like add a spinning cube, load this model, soften the shadows, click to select units, add a water shader, why is it slow on my phone, or make it load faster. Also use it to start a new null3D project, to write WGSL materials, post effects or render passes for null3D, and to test or profile null3D scenes. To convert existing three.js or React Three Fiber code, use the null3d-port-threejs skill instead.
+description: Build, extend, debug and speed up 3D web experiences made with the null3D engine (also written null3d, Null3D or null 3d), such as games, product viewers, configurators, product and marketing pages, data visualizations and interactive scenes. Use this skill whenever a task touches a null3D project or the @null3d packages, even for short requests like add a spinning cube, load this model, soften the shadows, click to select units, add a water shader, why is it slow on my phone, or make it load faster. Also use it to start a new null3D project, to write WGSL materials, post effects or render passes for null3D, and to test or profile null3D scenes. Use it for a project built with the engine, not for work on the engine's own Rust core or GPU backend. To convert existing three.js or React Three Fiber code, use the null3d-port-threejs skill instead.
 compatibility: Needs Node.js 20.19 or a later 20 release, or Node.js 22.12 or newer, and a null3D project. The engine docs ship inside the engine package, so their version always matches the installed engine.
 metadata:
   skill-version: 0.1.0
@@ -35,7 +35,7 @@ HTML, CSS, UI, audio   -->   input, onUpdate, scene changes -->  GPU uploads and
 creates the engine           shared typed arrays                 never runs your code
 ```
 
-- `page.ts` owns the DOM, HTML UI and Web Audio. `sketch.ts` has no `document` or `window`. `createEngine({ sketchThread: 'main' })` runs the sketch on the main thread, beside the DOM. Use it only for DOM-heavy apps and debugging: its frames share the page thread. They talk by `engine.postToSketch` and `page.onMessage`, and `page.post` and `engine.onSketchMessage`; the setup reads `createEngine`'s `sketchData` as `ctx.data`. (`concepts/architecture`, `api/page`)
+- `page.ts` owns the DOM, HTML UI and Web Audio. `sketch.ts` has no `document` or `window`. `createEngine({ sketchThread: 'main' })` runs the sketch on the main thread. Use it only for DOM-heavy apps and debugging: its frames share the page thread. They talk by `engine.postToSketch` and `page.onMessage`, and `page.post` and `engine.onSketchMessage`; the setup reads `createEngine`'s `sketchData` as `ctx.data`. (`concepts/architecture`, `api/page`)
 - Scene objects are small wrappers around 30-bit integer handles. Change them with setters such as `setPosition`; never assign properties like `mesh.position.x = 1`. (`concepts/handles`, `api/objects`)
 - For many objects, write typed arrays directly: instance batches and dynamic objects, where null3D gets its speed. (`concepts/instances`)
 - Objects are static by default: they cost nothing per frame until a setter changes them. Objects with `dynamic: true` are recomputed every frame and may be written through arrays. (`concepts/static-dynamic`)
@@ -83,11 +83,13 @@ export default defineSketch(({ scene, geometry, materials }) => {
 1. Pin down the target when the request leaves it open: devices, frame rate and the WebGL2 path. Assume phones matter unless told otherwise.
 2. Read the doc pages for the features involved (section 1).
 3. Make the change in small steps. Scene logic and sounds go in `sketch.ts`; DOM, HTML UI and the audio's start go in `page.ts`.
-4. Look at the result. `bunx vite` serves the project with the right headers. `bunx @null3d/cli shot --out shot.png` renders one frame. Open the image: code that compiles can still draw nothing. Read `references/testing-and-debugging.md`, whose section 6 covers `?inspect` and `bunx @null3d/cli mcp`.
-5. Check the cost of a production build with `bunx @null3d/cli bench`, or `await engine.measure(5)` on it. Compare the frame phases with the preset's budget (`references/performance.md`).
+4. Look at the result. `bunx vite` serves the project with the right headers. `bunx @null3d/cli shot --out shot.png` renders one frame. Open the image: code that compiles can still draw nothing. Read `references/testing-and-debugging.md`.
+5. Check the cost of a production build with `bunx @null3d/cli bench`, or `await engine.measure(5)`, or `?stats`. For a speed request, state the before-and-after method even when you cannot run it. Compare the frame phases with the preset's budget (`references/performance.md`).
 6. Add or update a test. Anything visual gets a hold-mode image test in `null3d.json` (`references/testing-and-debugging.md`). Run `bunx @null3d/cli test`, and open each failed image. An app or a game also gets a browser suite that drives the real page (`references/e2e-testing.md`).
-7. If the change touches rendering, check the WebGL2 path: add `?gpu=webgl2` to the dev URL, or run `bunx @null3d/cli shot --gpu webgl2`.
-8. Summarize what changed, how you verified it (images, numbers), and the limits: the engine limits that you worked around, and the devices not tested.
+7. If the change touches rendering or performance, check the WebGL2 path: add `?gpu=webgl2` to the dev URL, or run `bunx @null3d/cli shot --gpu webgl2`. Many Android phones run that path.
+8. Summarize what changed, how you verified it (images, numbers), and the limits: the engine limits and the devices not tested.
+
+For a review, answer the eight questions in `references/performance.md` section 13 in order.
 
 Tests: push suites force no GPU path, read no pixels (`references/scene-testing.md`). Use builder and adversarial reviewer subagents, with a five-minute check-in (`references/agent-teams.md`).
 
@@ -100,16 +102,17 @@ Each rule gives its reason, which covers cases the rule does not name.
 3. Move many objects by writing arrays, not by setters in a loop: each setter crosses into WebAssembly, a typed-array write does not.
 4. Create `dynamic: true` objects only for what changes most frames; write arrays for those and batches.
 5. Pool short-lived objects such as bullets in a batch with a fixed capacity and `setActiveCount`. A structural change (create, destroy, a new mesh or material) rebuilds the draw tables; `setVisible` and `setActiveCount` do not. Create meshes, materials and batches at setup, since the engine sizes memory for what the scene holds.
-6. Every scene ships with a loader: start, download, decode, build, prepare the GPU, ready. A determinate phase shows its value; an indeterminate one moves; concurrent work gets a sub-bar. Hide the loader once `engine.firstFrame` and `engine.texturesResident` resolve. `onProgress` gives texture decode and upload counts. List the first view's files in `downloads`, start the rest after the first frame, and warm up behind the loader. Create every shader variant before play. To change the scene in one page, call `engine.swapScene`: the workers, core, GPU device and canvas stay, and it resolves at the new first frame. Failure and tests: `references/recipes.md` §8. (`guides/loading-screens#change-the-scene-without-a-cold-start`, `guides/start-time`)
+6. Every scene ships with a loader: start, download, decode, build, prepare the GPU, ready. A determinate phase shows its value; an indeterminate one moves; concurrent work gets a sub-bar. Hide the loader once `engine.firstFrame` and `engine.texturesResident` resolve. `onProgress` gives texture decode and upload counts. List the first view's files in `downloads`, start the rest after the first frame, and warm up behind the loader. Build only the first view in the setup; stage the rest hidden behind `scene.warmUp()`, then show them. Create every shader variant before play. To change the scene in one page, call `engine.swapScene`: the workers, core, GPU device and canvas stay, and it resolves at the new first frame. Failure and tests: `references/recipes.md` §8. (`guides/loading-screens#change-the-scene-without-a-cold-start`, `guides/start-time`)
 7. Keep the DOM on the page and messages rare: send events, not per-frame state. Labels that follow objects use `ui.trackLabel`, which needs no messages. (`guides/ui-overlays`)
 8. Use layer masks to limit work. A camera with a mask draws fewer objects, and a raycast with a mask tests fewer. (`concepts/render-layers`)
 9. Respect the quality preset. Do not force a heavier preset on phones. When frames run long, the governor lowers a sketch's budgets and the render scale, then the shadow and effect settings once the scale floors, by itself. Keep your own values per preset, such as particle counts or AI update rates, in one table keyed by `quality.preset`, and apply them in `quality.onChange`. (`concepts/quality-presets`)
-10. Ship optimized assets: KTX2 textures, compressed on the GPU, and glTF models with integer vertices. `bunx @null3d/cli assets optimize <in> <out>` makes both, or a `?optimized` import of a `.glb` through the Vite plugin. It compresses with meshopt, stores raycast trees, and bakes normal detail into the roughness mips. It records each model's shader features, so the engine builds only the pipelines it draws. The decoders load with the first file that needs them: set no decoder path and copy no worker file. (`api/textures`, `guides/assets-pipeline`, `concepts/assets`)
+10. Ship optimized assets: KTX2 textures, compressed on the GPU, and glTF models with integer vertices. `bunx @null3d/cli assets optimize <in> <out>` makes both, or a `?optimized` import of a `.glb` through the Vite plugin. It compresses with meshopt, stores raycast trees, and bakes normal detail into the roughness mips. It records each model's shader features, so the engine builds only the pipelines it draws. The decoders load with the first file: set no path and copy no worker file. (`api/textures`, `guides/assets-pipeline`, `concepts/assets`)
 11. Keep custom WGSL portable: only the three language features every browser shares, and flat interpolation as `@interpolate(flat, either)`. The build rejects other features, `enable` lines and `f16`, but cannot check the portable limits or `textureSample` in branches. Test those on each GPU path. (`shaders/wgsl-rules`)
 12. Never branch on GPU names or user agents; read `engine.capabilities`. A name does not say what is enabled; `capabilities.drawPath` says why the direct path is on or off.
 13. Put performance-sensitive work in Rust, where the engine's per-frame loops run; your TypeScript is an interface to it. Use bulk calls over many objects. For a loop that grows with the scene, use a Rust WebAssembly module on the job workers through `runTask`; a task answers between frames, so a loop for the current frame belongs in the engine's calls. Keep setup, wiring and page logic in TypeScript. (`guides/performance`, `api/tasks`)
 14. Night scenes: make the sky's stand-in light follow the hour. A fixed ambient or hemisphere light lights sand and walls as bright at night as at noon. Scale and cool it; set exposure at the hour shown longest. (`concepts/lighting`)
 15. A far card must read as its mesh: bake its views (five by five or more), unlit sRGB, a normal per texel, check a matched crop. One side view serves only cards of a few tens of pixels. (`api/impostors`)
+16. A repeat visit keeps the engine's stored preset check and its transcoded textures. Keep generated arrays in the engine's cache of derived data, `assets.cache(name, version)`: a new version deletes the older entries. (`api/assets`, `getting-started/hosting` "Caches between visits")
 
 ## 5. When a request names no engine feature
 
@@ -147,7 +150,7 @@ Check this table before you write a generator, control, effect or loader. Each a
 | Trees that sway in the wind | a glTF or code-made mesh, with a material that reads `@null3d/wind`'s field | `api/wind` (recipe 24) |
 | Wind that plants, flags and smoke read, with travelling gusts and pushes | `@null3d/wind` | `api/wind` |
 | Sound placed in the scene, from a sea bed to a street of cars | `@null3d/sound` | `api/sound` |
-| three.js's Reinhard and Cineon tone curves and `OutlinePass`'s soft outline, and nothing more. It runs no three.js code: port a scene with null3d-port-threejs | `@null3d/three-compat` | `api/three-compat` |
+| three.js's Reinhard and Cineon tone curves and `OutlinePass`'s soft outline. It runs no three.js code: port a scene with null3d-port-threejs | `@null3d/three-compat` | `api/three-compat` |
 
 Drawing:
 
@@ -175,13 +178,13 @@ Materials:
 | A custom look that still gets lights, shadows and fog | `materials.shader({ wgsl })` with `fn surface` in the WGSL | `shaders/surface-functions` |
 | A fully custom effect, such as a hologram | `materials.shader({ wgsl })` with a `@vertex` entry point that takes an `InstanceIn`, and a `@fragment` one | `guides/custom-shaders` |
 
-Lighting and shadows: surfaces take up to four directional lights (the first visible casts shadows), the ambient and hemisphere lights, and clustered point and spot lights. A shadowed directional light covers most outdoor scenes, and its layers choose the casters. Hemisphere light is cheap fill. Point and spot lights cost little unshadowed. Rectangle and tube lights show their shape in highlights, at several times a point light's cost. Contact shadows ground small objects on High and Ultra, and WebGL2's Medium. An environment gives standard materials reflections and soft diffuse light. Set it up before play: the GPU filters the whole map in one frame. The sky lights outdoor scenes. The physical atmosphere hazes distant land blue. Indoors, give each room its own reflection probe. (`api/lights`, `concepts/lighting`, `concepts/environment`, `concepts/shadows`; every option and default is in `references/api-quickref.md` section 7.)
+Lighting and shadows: surfaces take up to four directional lights (the first visible casts shadows), the ambient and hemisphere lights, and clustered point and spot lights. A shadowed directional light covers most outdoor scenes, and its layers choose the casters. Hemisphere light is cheap fill. Point and spot lights cost little unshadowed. Rectangle and tube lights cost several times a point light. Contact shadows ground small objects on High and Ultra, and WebGL2's Medium. An environment gives standard materials reflections and soft diffuse light. Set it up before play: the GPU filters the whole map in one frame. The physical atmosphere hazes distant land blue. Indoors, give each room its own reflection probe. (`api/lights`, `concepts/lighting`, `concepts/environment`, `concepts/shadows`; every option and default is in `references/api-quickref.md` section 7.)
 
 Interaction:
 
 | Need | Use | Docs |
 | --- | --- | --- |
-| Click or hover on objects | `obj.on('click', fn)` and `'pointerenter'` or `'pointerleave'`, or `camera.screenToRay` with `scene.raycast` | `api/input`, `api/raycast` |
+| Click or hover on objects | Present both: `obj.on('click', fn)` for a few objects where every object is pickable, and `camera.screenToRay` with `scene.raycast` and a layer mask to pick only units | `api/input`, `api/raycast`, `concepts/render-layers` |
 | Keys, pointer, touch, gamepad | `input.isDown`, `input.wasPressed`, `input.value`, `input.pointer`, `input.touches`, `input.actions.define` | `api/input` |
 | Rules a server replays | `@null3d/engine/math`, `createMath`, `input: false` | `guides/deterministic-simulation` |
 | HTML UI and settings panels | On the page, sending messages to the sketch | `guides/ui-overlays` |
@@ -222,7 +225,7 @@ Effects:
 
 ## 7. Custom shaders in brief
 
-Prefer surface functions. You describe the surface; the engine adds lighting, shadows, fog and instancing, on both backends. The material's WGSL goes in one `wgsl` option, tagged so the Vite plugin compiles it, and the material takes every `materials.standard` option.
+Prefer surface functions. You describe the surface; the engine adds lighting, shadows, fog and instancing, on both backends. The material's WGSL goes in one `wgsl` option, tagged so the Vite plugin compiles it, and the material takes every `materials.standard` option. Animate the WGSL from `frame.time`; use a uniform only for requested reduced-motion control.
 
 ```ts
 const rings = materials.shader({
@@ -259,12 +262,5 @@ Read these when needed:
 
 ## 10. Before you finish
 
-- The code uses only APIs that the installed engine's docs and type declarations show.
-- Per-frame callbacks allocate nothing.
-- DOM, HTML UI and the audio's start are in `page.ts`.
-- You looked at a rendered image from `bunx @null3d/cli shot` or the dev server, not only at build output.
-- `bunx @null3d/cli test` passes, including a new or updated image test for visual changes.
 - An app's browser suite passes on the dev server and on the production build. It waits for a hook, never a fixed sleep, and asserts state, not screenshots (`references/e2e-testing.md`).
-- For rendering changes, the WebGL2 path renders too.
-- Performance was checked against the preset budget for the target devices.
 - Before a release, also work through "Before you ship" in `references/testing-and-debugging.md`.

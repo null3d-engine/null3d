@@ -79,7 +79,7 @@ Product pages, marketing pages and landing pages that show a 3D scene next to te
 
 - The page reads fully with JavaScript off, and with the engine failing to start. Point `sketch` at a missing file to force the failure.
 - With a fresh time stamp written to the marker by hand, the page shows the fallback and downloads none of the engine's WebAssembly.
-- A cold load on Chrome's Slow 4G profile shows the text at once and moves to late at the deadline.
+- A cold load on Chrome's Slow 4G profile shows the text at once and moves to late at the deadline. The headline stays visible while the scene loads.
 - The scene stops when scrolled out of view, and under reduced motion.
 - The canvas's markup matches its purpose (section 1). The loading indicator has `role="progressbar"`, an `aria-label` and a live `aria-valuenow`, and nothing hidden takes keyboard focus.
 - The framing works on a phone held both ways, and in a tall, narrow window.

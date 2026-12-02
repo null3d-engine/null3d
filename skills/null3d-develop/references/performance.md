@@ -375,6 +375,10 @@ Inside the null3D repository, `bun run bench:startup` times the engine's own sta
 
 ## 12. Caching across visits
 
+A repeat visit keeps the stored preset check, the transcoded textures and the arrays that the sketch wrote to `assets.cache`.
+A new cache version deletes the older entries, so change the version when the bytes change.
+Build the first view in the setup and stage the rest behind `scene.warmUp()`, or place rows over frames with `setActiveCount` (section 11).
+
 Each layer keeps something different, and most are in place already:
 
 | Layer | Keeps | Set up by |
@@ -438,11 +442,11 @@ What browsers keep, and for how long (MDN, "Storage quotas and eviction criteria
 
 Ask these in order, because each answer changes what the next one means.
 
-1. How was the frame rate measured? Trust `engine.measure` or `bunx @null3d/cli bench`, which take the lower of the presented and completed rates. A count of frame callbacks can show 60 while the GPU finishes far fewer.
+1. How was the frame rate measured? Trust `engine.measure` or `bunx @null3d/cli bench`, which take the lower of the presented and completed rates. A count of frame callbacks can show 60 while the GPU finishes far fewer. Do this on a real phone, at the preset phones get.
 2. Which preset ran, and what did the governor lower? Read `engine.mode.preset`, `quality.renderScale` and `quality.governor.steps`. Measure with `quality.set({ governor: false })` to see the scene's own cost.
 3. How many passes walk the scene in a frame? Count the shadow cascades and tiles that draw, scene passes, the depth prepass, outlines and custom effects before you count triangles (`guides/performance`).
-4. What builds or rebuilds during play? `rebuilds`, `pipelines` or `skippedDraws` above zero points to section 9.
-5. What does the page show with JavaScript off, after a failed start and after a crash (`references/content-pages.md`)?
+4. What builds or rebuilds during play? `rebuilds`, `pipelines` or `skippedDraws` above zero points to section 9. A skipped draw is a pipeline still building.
+5. What does the page show with JavaScript off, after a failed start and after a crash? Does the headline stay visible while the scene loads? Does the scene pause off screen with an `IntersectionObserver`, and come to rest under reduced motion? Is the canvas `aria-hidden`, and does the page pass `powerPreference: 'low-power'` (`references/content-pages.md`)?
 6. What happens on a repeat visit and on back navigation? Time both visits (section 11), and check each layer of section 12.
-7. Where does the page's thread block during the start? Read `mainThread` from `engine.measure`, and click a control while the engine starts.
+7. Where does the page's thread block during the start, and how long are its long tasks? Read `mainThread` from `engine.measure`, and click a control while the engine starts.
 8. What does Low leave out? Read the scene's own table per preset. A Low that only scales numbers down is a smaller desktop scene, and it will not hold a phone's frame rate.
