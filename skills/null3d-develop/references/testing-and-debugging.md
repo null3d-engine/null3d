@@ -223,9 +223,15 @@ Each code has a docs page, such as `errors/E1203`, with the full explanation. Re
 
 ## 8. Troubleshooting table
 
+For a blank canvas after deploy, check the isolation headers: COOP `same-origin` and COEP `require-corp`.
+Check CORS or CORP for assets from another origin.
+Safari has no COEP `credentialless`, so use `require-corp` where it must run threaded.
+The host guide is `getting-started/hosting`.
+The rows below give each cause and fix.
+
 | Symptom | Likely cause | Fix | Docs |
 | --- | --- | --- | --- |
-| Blank canvas; console mentions `SharedArrayBuffer` or `crossOriginIsolated` | No isolation headers | The null3D Vite plugin, or set COOP `same-origin` and COEP `require-corp` on the host | `getting-started/hosting` |
+| Blank canvas; console mentions `SharedArrayBuffer` or `crossOriginIsolated` | No isolation headers | The null3D Vite plugin, or set COOP `same-origin` and COEP `require-corp` on the host. Safari does not support COEP `credentialless`, so use `require-corp` where Safari must run threaded | `getting-started/hosting` |
 | The production build's worker files are tens of MB each, or Vite warns that workers do not build as ES modules | The build runs without the null3D Vite plugin, or another setting replaced its worker format | Add the plugin to `vite.config.ts`, and leave `worker.format` unset | `getting-started/install` |
 | In an Electron app, the window stays blank, `engine.capabilities.threaded` is `false`, or `createEngine` rejects with E1405 or E1406 | The app opens the page from `file://`, which cannot be isolated, or its custom scheme lacks a privilege. A Chromium switch that turns on `SharedArrayBuffer` leaves `crossOriginIsolated` `false` | Serve the build from a custom scheme with `protocol.handle`, privileged as `standard`, `secure` and `supportFetchAPI`, and send COOP `same-origin` and COEP `require-corp` on each response | `guides/electron` |
 | Offline, the engine runs single-threaded, or a development build warns that a service worker controls a page that is not isolated | The service worker answers the page without its COOP and COEP headers | Cache the page's own response with `cache.addAll`, which keeps the headers, or copy them into the response the worker makes | `guides/offline-play` |
