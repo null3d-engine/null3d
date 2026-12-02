@@ -227,7 +227,7 @@ Two options remove work from the host that calls it:
 | `sourceFormat` | `'rgba8'`, the default, or `'rgb8'` | An `rgb8` source gives each texel an alpha of 255. It needs three bytes for each texel in the source, against four, so the host does not build a four-channel buffer. The engine writes the four channels into texture memory. An `rgb8` source takes no `rgba16float` texture. |
 | `flipY` | `true` or `false`, the default | True reads the source's first row as the top of a plane, and the engine turns the rows over as it writes them. The host does not copy or reverse them. |
 
-An `rgb8` source helps most with a large payload whose rows already run bottom-up, such as a baked light map. A payload of 4096 x 4096 texels holds 48 MiB as `rgb8`, against 64 MiB as `rgba8`. `flipY` costs one turn of the rows in the engine core, and no host loop.
+An `rgb8` source helps most with a large payload in the texture's row order, such as a baked light map. A payload of 4096 x 4096 texels holds 48 MiB as `rgb8`, against 64 MiB as `rgba8`. `flipY` costs one turn of the rows in the engine core, and no host loop.
 
 A texture with `depth` above 1 holds that many layers, up to 256, one after another in `data`. Its layers are a texture array of their own, and `flipY` turns each layer's rows on its own. Materials read its first layer.
 

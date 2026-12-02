@@ -78,8 +78,9 @@ export interface BakedLightMapData {
 	readonly scale: number;
 	/**
 	 * The radiance bytes, as the file holds them: three bytes per texel for `rgb8`, in sRGB, and
-	 * eight bytes per texel for `rgba16float`, as little-endian half floats. Rows run along v from
-	 * the first texel at u = 0, v = 0.
+	 * eight bytes per texel for `rgba16float`, as little-endian half floats. Row 0 is the row a
+	 * mesh samples where its v = 0. glTF models count v from the top of a texture image, so for
+	 * them row 0 is the map's top row.
 	 */
 	readonly radiance: Uint8Array;
 	/** Three signed bytes per texel at the radiance's size, or undefined without a direction. */
@@ -100,9 +101,9 @@ export interface LightMapData {
 	/** The radiance, as a texture that a material takes as `lightMap`. */
 	readonly texture: Texture;
 	/**
-	 * Three signed bytes per texel, from -127 to 127: each axis of the direction times 127. It runs
-	 * from the same first texel as the radiance, and it is undefined for a light map without a
-	 * direction.
+	 * Three signed bytes per texel, from -127 to 127: each axis of the direction times 127. It
+	 * starts at the same row as the radiance: the row a mesh samples where its v = 0, which for
+	 * glTF models is the map's top row. It is undefined for a light map without a direction.
 	 */
 	readonly direction: Int8Array | undefined;
 	/**
