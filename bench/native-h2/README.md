@@ -77,7 +77,7 @@ At 1,000 moved objects on Node 22, the TypeScript path costs 0.184 ms with the J
 
 Creek moves only a few dozen objects per frame. At its counts the moving variant is about 0.12 to 0.17 ms with the JIT and 0.87 to 1.25 ms without it. Creek's own steady frame moves only the camera and writes uniforms.
 
-On the S24+ without the JIT, the object binding plus the 1,000-object scene stress is 16.0 ms, over the 8 ms budget. At Creek's object count the scene is about 2 ms, so the pair is about 8.4 ms before GPU work, over the budget. With the JIT the binding is 4.9 ms and the Creek-sized scene is a fraction of a millisecond, leaving room. Packed is over the budget in both states. The iPhone has no JIT; its row comes from the simulator until the iPad and iPhone runs exist.
+On the S24+ without the JIT, the object binding plus the 1,000-object scene stress is 16.0 ms, over the 8 ms budget. At Creek's object count the scene is an estimate of about 2 ms, so the pair is about 8.4 ms before GPU work, over the budget. With the JIT the binding is 4.9 ms and the Creek-sized scene is a fraction of a millisecond, leaving room. Packed is over the budget without the JIT; with it, 5.4 ms is inside but leaves less room than the object shape. The iPhone has no JIT; its row comes from the simulator until the iPad and iPhone runs exist.
 
 ## Layout
 
