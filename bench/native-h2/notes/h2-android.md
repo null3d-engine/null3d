@@ -4,7 +4,7 @@ Status: ready. The runner may upload this APK and run one session per device.
 
 ## App
 
-- APK path: `/Users/ram/orca/workspaces/null3d/h2-native-spike/bench/native-h2/android/app/build/outputs/apk/debug/app-debug.apk`
+- APK path: `bench/native-h2/android/app/build/outputs/apk/debug/app-debug.apk`
 - APK SHA-256: `72f34bcb059e86c0cd5602b26b67635fa6b3667030888e9e4db916216f62a004`
 - Size: 27,060,712 bytes, arm64-v8a only
 - Package: `dev.null3d.h2bench`

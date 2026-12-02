@@ -16,7 +16,7 @@ Updated: 2026-12-02
 - Bundle: `bench/native-h2/replay/replay-bench.js`, 590,843 bytes, SHA-256
   `8719a14c922efdf9332900ba208b8dc490e5b449804633c9d5a3074a34da330b`.
 - Commit: `1ca31215771629bfd68e36d1195e01bf3989eb2f`.
-- Record: `/Users/ram/orca/workspaces/null3d/h2-native-spike/bench/native-h2/ios/artifacts/results-binding-2026-12-02.json`
+- Record: `bench/native-h2/ios/artifacts/results-binding-2026-12-02.json`
   (copy of `bench/native-h2/runner/results-binding.json`, build
   `h2-native-binding-2026-12-02-ios-hardened`).
 

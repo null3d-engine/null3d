@@ -150,7 +150,7 @@ host's returns are not summed into it.
 ## Reproduction
 
 ```bash
-cd /Users/ram/orca/workspaces/null3d/h2-native-spike/bench/native-h2/ios
+cd bench/native-h2/ios
 bash scripts/run-simulator.sh
 bash scripts/build-ipa.sh
 ```

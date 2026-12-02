@@ -127,7 +127,7 @@ JIT engaging on a phone.
 ## Commands
 
 ```sh
-cd /Users/ram/orca/workspaces/null3d/h2-native-spike
+# run from the repository root
 node bench/native-h2/runner/upload.mjs --out bench/native-h2/runner/apps-binding.json <app>
 node bench/native-h2/runner/run.mjs \
   --only iphone17,ipadpro13 \

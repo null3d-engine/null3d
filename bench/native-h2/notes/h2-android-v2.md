@@ -23,6 +23,10 @@ Validation runs, emulator Android 16 (API 36), arm64-v8a, one fresh process each
 | No JIT | `bench/native-h2/android/results/emulator-v2-no-jit.log` | `bench/native-h2/android/results/emulator-v2-no-jit.json` |
 | JIT | `bench/native-h2/android/results/emulator-v2-jit.log` | `bench/native-h2/android/results/emulator-v2-jit.json` |
 
+The summary that names the pinned APK, both runs and every check is
+`bench/native-h2/android/results/emulator-v2-SUMMARY.md`. The phone placeholder is
+`bench/native-h2/android/results/s24plus-v2-PENDING.txt`.
+
 The phone records will be added at the same paths with `s24plus-v2-…` names when the device is
 attached.
 
@@ -97,14 +101,14 @@ every corpus call, but the corpus does not feed the host's return into a sink.
 
 ## Phone runs
 
-Not done. The S24+ (serial `R3CX50GPLMR`) was on adb at 14:19 and then dropped. It did not return:
-`adb devices` listed only the emulator, and Tailscale reported `ram-s24` offline. The placeholder
+Not done. The S24+ (serial withheld) was on adb at 14:19 and then dropped. It did not return:
+`adb devices` listed only the emulator, and its remote-debugging link was offline. The placeholder
 record is `bench/native-h2/android/results/s24plus-v2-PENDING.txt`; it holds no measurement. The
 prepared command is:
 
 ```sh
 cd bench/native-h2/android
-SERIAL=R3CX50GPLMR scripts/run-device.sh
+SERIAL=<device-serial> scripts/run-device.sh
 ```
 
 That runs the APK once with no JIT and once with `--ez jit true`, each a fresh process. The full
