@@ -26,7 +26,10 @@ constexpr uint32_t kUniformBytes = 16;
 // The simulator reports a GPU family before A9, so Dawn normally disables
 // sampler comparison. The simulator's Metal driver can create them, so this
 // build turns that workaround off. A real pre-A9 device would keep it on.
-const char *const kDisabledDawnToggles[] = {"metal_disable_sampler_compare"};
+const char *const kDisabledDawnToggles[] = {"metal_disable_sampler_compare",
+                                            "timestamp_quantization"};
+// Dawn guards timestamp query writes behind this toggle in the pinned build.
+const char *const kEnabledDawnToggles[] = {"allow_unsafe_apis"};
 
 const char *kWGSL = R"WGSL(
 struct Uniforms {
@@ -624,8 +627,10 @@ JSValueRef ReadBufferCallback(JSContextRef context,
 
   WGPUDawnTogglesDescriptor instanceToggles = {};
   instanceToggles.chain.sType = WGPUSType_DawnTogglesDescriptor;
-  instanceToggles.disabledToggleCount = 1;
+  instanceToggles.disabledToggleCount = 2;
   instanceToggles.disabledToggles = kDisabledDawnToggles;
+  instanceToggles.enabledToggleCount = 1;
+  instanceToggles.enabledToggles = kEnabledDawnToggles;
   WGPUInstanceDescriptor instanceDescriptor = {};
   instanceDescriptor.nextInChain = &instanceToggles.chain;
   _state->instance = wgpuCreateInstance(&instanceDescriptor);
@@ -689,12 +694,21 @@ JSValueRef ReadBufferCallback(JSContextRef context,
   lostCallback.callback = DeviceLostCallback;
   lostCallback.userdata1 = _state;
 
+  const bool hasTimestampQuery =
+      wgpuAdapterHasFeature(_state->adapter, WGPUFeatureName_TimestampQuery);
+  const WGPUFeatureName requiredFeatures[1] = {WGPUFeatureName_TimestampQuery};
+  LogLine("H2SPIKE_FEATURES: timestampQuery=%d", hasTimestampQuery ? 1 : 0);
+
   WGPUDawnTogglesDescriptor deviceToggles = {};
   deviceToggles.chain.sType = WGPUSType_DawnTogglesDescriptor;
-  deviceToggles.disabledToggleCount = 1;
+  deviceToggles.disabledToggleCount = 2;
   deviceToggles.disabledToggles = kDisabledDawnToggles;
+  deviceToggles.enabledToggleCount = 1;
+  deviceToggles.enabledToggles = kEnabledDawnToggles;
   WGPUDeviceDescriptor deviceDescriptor = {};
   deviceDescriptor.nextInChain = &deviceToggles.chain;
+  deviceDescriptor.requiredFeatureCount = hasTimestampQuery ? 1 : 0;
+  deviceDescriptor.requiredFeatures = hasTimestampQuery ? requiredFeatures : nullptr;
   deviceDescriptor.uncapturedErrorCallbackInfo = errorCallback;
   deviceDescriptor.deviceLostCallbackInfo = lostCallback;
 
@@ -1093,6 +1107,11 @@ JSValueRef ReadBufferCallback(JSContextRef context,
           recordStats.readbackOk ? 1 : 0,
           static_cast<unsigned long long>(recordStats.readbackBytes),
           static_cast<unsigned long long>(recordStats.readbackNonZero));
+  LogLine("H2DECODE_RECORD_GPU: supported=%d samples=%llu medianMs=%.3f p95Ms=%.3f minMs=%.3f maxMs=%.3f",
+          recordStats.gpuTimingSupported ? 1 : 0,
+          static_cast<unsigned long long>(recordStats.gpuSamples),
+          recordStats.gpuMedianMs, recordStats.gpuP95Ms, recordStats.gpuMinMs,
+          recordStats.gpuMaxMs);
   LogLine("H2DECODE_PHASES: passBeginMs=%.3f bindGroupMs=%.3f uploadMs=%.3f copyMs=%.3f drawMs=%.3f dispatchMs=%.3f",
           recordStats.passBeginMs, recordStats.bindGroupMs, recordStats.uploadMs,
           recordStats.copyMs, recordStats.drawMs, recordStats.dispatchMs);
@@ -1281,6 +1300,12 @@ JSValueRef ReadBufferCallback(JSContextRef context,
       @"recordOnlyMs" : @(recordOnlyMs),
       @"submitMedianMs" : @(recordStats.submitMedianMs),
       @"gpuWaitMedianMs" : @(recordStats.gpuWaitMedianMs),
+      @"gpuTimingSupported" : @(recordStats.gpuTimingSupported),
+      @"gpuSamples" : @(recordStats.gpuSamples),
+      @"gpuMedianMs" : @(recordStats.gpuMedianMs),
+      @"gpuP95Ms" : @(recordStats.gpuP95Ms),
+      @"gpuMinMs" : @(recordStats.gpuMinMs),
+      @"gpuMaxMs" : @(recordStats.gpuMaxMs),
       @"recordErrors" : @(recordStats.recordErrors),
       @"skippedUploads" : @(recordStats.skippedUploads),
       @"uploadCalls" : @(recordStats.uploadCalls),

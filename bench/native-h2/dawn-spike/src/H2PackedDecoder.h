@@ -220,6 +220,12 @@ struct H2RecordStats {
   double decodeMedianMs = 0;
   double submitMedianMs = 0;
   double gpuWaitMedianMs = 0;
+  double gpuMedianMs = 0;
+  double gpuP95Ms = 0;
+  double gpuMinMs = 0;
+  double gpuMaxMs = 0;
+  uint64_t gpuSamples = 0;
+  bool gpuTimingSupported = false;
   uint64_t readbackBytes = 0;
   uint64_t readbackNonZero = 0;
   uint64_t readbackChecksum = 0;
@@ -281,6 +287,8 @@ class H2PackedDecoder {
   bool DecodeCall(const H2PackedCall &call, bool setup, H2DecodeStats &stats);
   void RecordFrame(H2DecodeStats &stats);
   void WaitForQueue();
+  void InitGpuTiming();
+  double ReadGpuTimingMs();
   void ReadBackAfterFrame(H2RecordStats &stats);
   WGPUTextureView CreatePassView(uint32_t id, WGPUTextureFormat format,
                                  WGPUTextureViewDimension dimension);
@@ -426,6 +434,11 @@ class H2PackedDecoder {
   WGPUComputePassEncoder currentComputePass_ = nullptr;
   std::vector<WGPUTextureView> passViews_;
   std::vector<WGPUCommandBuffer> pendingCommandBuffers_;
+  bool gpuTimingSupported_ = false;
+  bool gpuTimestampPending_ = false;
+  WGPUQuerySet timingQuerySet_ = nullptr;
+  WGPUBuffer timingResolveBuffer_ = nullptr;
+  WGPUBuffer timingReadBuffer_ = nullptr;
   uint64_t submitNs_ = 0;
   uint64_t recordedDraws_ = 0;
   double recordPhaseMs_[6] = {0, 0, 0, 0, 0, 0};

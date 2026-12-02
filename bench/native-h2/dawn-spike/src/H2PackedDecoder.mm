@@ -583,9 +583,14 @@ void AddStats(H2DecodeStats &total, const H2DecodeStats &frame) {
 
 H2PackedDecoder::H2PackedDecoder(WGPUInstance instance, WGPUDevice device, WGPUQueue queue,
                                  H2HandleTable *handles, H2DecodeLog log)
-    : instance_(instance), device_(device), queue_(queue), handles_(handles), log_(log) {}
+    : instance_(instance), device_(device), queue_(queue), handles_(handles), log_(log) {
+  InitGpuTiming();
+}
 
 H2PackedDecoder::~H2PackedDecoder() {
+  if (timingReadBuffer_ != nullptr) wgpuBufferRelease(timingReadBuffer_);
+  if (timingResolveBuffer_ != nullptr) wgpuBufferRelease(timingResolveBuffer_);
+  if (timingQuerySet_ != nullptr) wgpuQuerySetRelease(timingQuerySet_);
   for (const auto &entry : syntheticColorTargets_) wgpuTextureRelease(entry.second);
   for (const auto &entry : syntheticDepthTargets_) wgpuTextureRelease(entry.second);
   for (WGPUTexture texture : sceneTargets_) {
@@ -610,6 +615,78 @@ H2PackedDecoder::~H2PackedDecoder() {
   for (auto &entry : shaders_) {
     if (entry.second.module != nullptr) wgpuShaderModuleRelease(entry.second.module);
   }
+}
+
+/// Creates the timestamp query resources when the device exposes the
+/// timestamp-query feature. Timestamp values are copied to a mappable buffer
+/// so the record loop can read them after the queue drains.
+void H2PackedDecoder::InitGpuTiming() {
+  if (device_ == nullptr || !wgpuDeviceHasFeature(device_, WGPUFeatureName_TimestampQuery)) {
+    Log("H2DECODE_GPU_TIMING: supported=0");
+    return;
+  }
+  WGPUQuerySetDescriptor queryDescriptor = {};
+  queryDescriptor.type = WGPUQueryType_Timestamp;
+  queryDescriptor.count = 2;
+  timingQuerySet_ = wgpuDeviceCreateQuerySet(device_, &queryDescriptor);
+
+  WGPUBufferDescriptor resolveDescriptor = {};
+  resolveDescriptor.size = 2 * sizeof(uint64_t);
+  resolveDescriptor.usage = WGPUBufferUsage_QueryResolve | WGPUBufferUsage_CopySrc;
+  timingResolveBuffer_ = wgpuDeviceCreateBuffer(device_, &resolveDescriptor);
+
+  WGPUBufferDescriptor readDescriptor = {};
+  readDescriptor.size = 2 * sizeof(uint64_t);
+  readDescriptor.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+  timingReadBuffer_ = wgpuDeviceCreateBuffer(device_, &readDescriptor);
+
+  if (timingQuerySet_ == nullptr || timingResolveBuffer_ == nullptr ||
+      timingReadBuffer_ == nullptr) {
+    Log("H2DECODE_GPU_TIMING: supported=0 reason=resource-create-failed");
+    return;
+  }
+  gpuTimingSupported_ = true;
+  Log("H2DECODE_GPU_TIMING: supported=1 method=command-encoder-timestamp-query");
+}
+
+/// Waits for the queue, maps the two timestamps and returns the elapsed GPU
+/// milliseconds. Returns -1 when no valid elapsed time is available.
+double H2PackedDecoder::ReadGpuTimingMs() {
+  if (!gpuTimingSupported_ || !gpuTimestampPending_) {
+    return -1;
+  }
+  gpuTimestampPending_ = false;
+  H2MapWait wait;
+  WGPUBufferMapCallbackInfo callback = {};
+  callback.mode = WGPUCallbackMode_AllowSpontaneous;
+  callback.callback = MapDoneCallback;
+  callback.userdata1 = &wait;
+  wgpuBufferMapAsync(timingReadBuffer_, WGPUMapMode_Read, 0, 2 * sizeof(uint64_t), callback);
+  for (int elapsed = 0; elapsed < 10000 && !wait.done.load(); elapsed++) {
+    wgpuInstanceProcessEvents(instance_);
+    usleep(1000);
+  }
+  if (!wait.done.load() || wait.status != WGPUMapAsyncStatus_Success) {
+    Log("H2DECODE_GPU_TIMING: map failed status=%u", static_cast<unsigned>(wait.status));
+    return -1;
+  }
+  const uint64_t *stamps = static_cast<const uint64_t *>(
+      wgpuBufferGetConstMappedRange(timingReadBuffer_, 0, 2 * sizeof(uint64_t)));
+  if (stamps == nullptr) {
+    Log("H2DECODE_GPU_TIMING: no mapped range");
+    wgpuBufferUnmap(timingReadBuffer_);
+    return -1;
+  }
+  const uint64_t begin = stamps[0];
+  const uint64_t end = stamps[1];
+  wgpuBufferUnmap(timingReadBuffer_);
+  if (end < begin) {
+    Log("H2DECODE_GPU_TIMING: non-monotonic begin=%llu end=%llu",
+        static_cast<unsigned long long>(begin), static_cast<unsigned long long>(end));
+    return -1;
+  }
+  // Dawn reports timestamp query results in nanoseconds.
+  return static_cast<double>(end - begin) / 1.0e6;
 }
 
 void H2PackedDecoder::Log(const char *format, ...) const {
@@ -828,6 +905,7 @@ void H2PackedDecoder::RunRecordedFrames(uint32_t warmupFrames, uint32_t measured
   std::vector<double> cpu;
   std::vector<double> submits;
   std::vector<double> waits;
+  std::vector<double> gpu;
   for (uint32_t frame = 0; frame < measuredFrames; frame++) {
     H2DecodeStats frameStats;
     const uint64_t start = NowNs();
@@ -836,6 +914,8 @@ void H2PackedDecoder::RunRecordedFrames(uint32_t warmupFrames, uint32_t measured
     const uint64_t waitStart = NowNs();
     WaitForQueue();
     const double waitMs = static_cast<double>(NowNs() - waitStart) / 1.0e6;
+    const double gpuMs = ReadGpuTimingMs();
+    if (gpuMs >= 0) gpu.push_back(gpuMs);
     cpu.push_back(cpuMs);
     submits.push_back(static_cast<double>(submitNs_) / 1.0e6);
     waits.push_back(waitMs);
@@ -868,6 +948,14 @@ void H2PackedDecoder::RunRecordedFrames(uint32_t warmupFrames, uint32_t measured
   stats.cpuMeanMs = MeanOf(cpu);
   stats.submitMedianMs = MedianOf(submits);
   stats.gpuWaitMedianMs = MedianOf(waits);
+  stats.gpuSamples = static_cast<uint64_t>(gpu.size());
+  stats.gpuMedianMs = MedianOf(gpu);
+  stats.gpuP95Ms = P95Of(gpu);
+  if (!gpu.empty()) {
+    stats.gpuMinMs = *std::min_element(gpu.begin(), gpu.end());
+    stats.gpuMaxMs = *std::max_element(gpu.begin(), gpu.end());
+  }
+  stats.gpuTimingSupported = gpuTimingSupported_;
   ReadBackAfterFrame(stats);
   *out = stats;
 }
@@ -891,6 +979,17 @@ void H2PackedDecoder::RecordFrame(H2DecodeStats &stats) {
   pendingPass_ = H2PendingPass();
   passViews_.clear();
   pendingCommandBuffers_.clear();
+  gpuTimestampPending_ = false;
+
+  if (gpuTimingSupported_) {
+    WGPUCommandEncoder timingEncoder = wgpuDeviceCreateCommandEncoder(device_, nullptr);
+    if (timingEncoder != nullptr) {
+      wgpuCommandEncoderWriteTimestamp(timingEncoder, timingQuerySet_, 0);
+      WGPUCommandBuffer timingBuffer = wgpuCommandEncoderFinish(timingEncoder, nullptr);
+      if (timingBuffer != nullptr) pendingCommandBuffers_.push_back(timingBuffer);
+      wgpuCommandEncoderRelease(timingEncoder);
+    }
+  }
 
   for (int phase = 0; phase < 6; phase++) recordPhaseMs_[phase] = 0;
   for (const H2PackedCall &call : frameCalls_) {
@@ -931,6 +1030,22 @@ void H2PackedDecoder::RecordFrame(H2DecodeStats &stats) {
       pendingCommandBuffers_.push_back(commandBuffer);
     }
     currentEncoder_ = nullptr;
+  }
+  if (gpuTimingSupported_) {
+    WGPUCommandEncoder timingEncoder = wgpuDeviceCreateCommandEncoder(device_, nullptr);
+    if (timingEncoder != nullptr) {
+      wgpuCommandEncoderWriteTimestamp(timingEncoder, timingQuerySet_, 1);
+      wgpuCommandEncoderResolveQuerySet(timingEncoder, timingQuerySet_, 0, 2,
+                                        timingResolveBuffer_, 0);
+      wgpuCommandEncoderCopyBufferToBuffer(timingEncoder, timingResolveBuffer_, 0,
+                                           timingReadBuffer_, 0, 2 * sizeof(uint64_t));
+      WGPUCommandBuffer timingBuffer = wgpuCommandEncoderFinish(timingEncoder, nullptr);
+      if (timingBuffer != nullptr) {
+        pendingCommandBuffers_.push_back(timingBuffer);
+        gpuTimestampPending_ = true;
+      }
+      wgpuCommandEncoderRelease(timingEncoder);
+    }
   }
   if (!pendingCommandBuffers_.empty()) {
     wgpuQueueSubmit(queue_, pendingCommandBuffers_.size(), pendingCommandBuffers_.data());

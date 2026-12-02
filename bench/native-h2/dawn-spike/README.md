@@ -164,6 +164,15 @@ iPad profile's device list is not the cause. The second session was not spent.
 The iPhone row remains missing; the iPad device run and the simulator proof
 stand.
 
+The app requests the `timestamp-query` feature and, when the adapter offers it,
+writes two GPU timestamps around the recorded frame and logs
+`H2DECODE_RECORD_GPU`. It disables Dawn's default timestamp quantization. The
+iPad reports a GPU median of 2.820 ms (p95 3.025, twenty samples) against a
+2.174 ms CPU record. The simulator's adapter does not
+offer the feature, so it logs `timestampQuery=0` and reports no GPU figure. The
+figures are for the synthetic steady frame. The method and the limits are in
+[the native GPU note](../notes/h2-fps-native-gpu.md).
+
 The phase breakdown, with per-call timing enabled on both runs:
 
 | Phase | Simulator, 0.924 ms record | iPad, 2.348 ms record |
