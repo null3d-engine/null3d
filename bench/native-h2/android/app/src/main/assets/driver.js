@@ -112,6 +112,12 @@
 			if (typeof globalThis.__h2NativeCall !== 'function') {
 				throw new Error('Null3DReplayBench.runModesJSON needs globalThis.__h2NativeCall');
 			}
+			if (typeof globalThis.__h2NativeCallObject !== 'function') {
+				throw new Error('Null3DReplayBench.runModesJSON needs globalThis.__h2NativeCallObject');
+			}
+			if (typeof globalThis.__h2NativeCallPacked !== 'function') {
+				throw new Error('Null3DReplayBench.runModesJSON needs globalThis.__h2NativeCallPacked');
+			}
 			entry = function (settings) {
 				return bench.runModesJSON(settings);
 			};

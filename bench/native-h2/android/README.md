@@ -72,6 +72,59 @@ bunx esbuild bench/native-h2/replay/replay-bench.js --target=es2017 --format=iif
   --outfile=bench/native-h2/android/app/src/main/assets/replay-bench.js
 ```
 
+## Binding v2 hooks
+
+The app installs three callbacks on the JavaScriptCore global object before it evaluates the
+bundle. All three stay for the life of the context, and the bundle picks the one its current mode
+needs.
+
+- `__h2NativeCall(op, a, b, c)` is the v1 numeric hook, unchanged. It converts up to four numbers,
+  counts the call and returns their sum.
+- `__h2NativeCallObject(op, ...args)` receives the mock GPU method's real arguments in their
+  original positions, up to eight. It reads every field that `Null3DReplayBench.nativeFields`
+  lists for the op, including nested descriptor objects, arrays, typed arrays and strings. It
+  returns the number of logical bytes it read.
+- `__h2NativeCallPacked(op, view)` receives one reused `Uint32Array` over one buffer. Word 0 is
+  the op, word 1 the payload word count and the rest the op's fields in order. It reads the
+  payload and returns the bytes of the whole view it consumed, `(payload + 2) × 4`.
+
+The object reader counts one field for each property it reads. A required string costs two fields
+and its length word plus two bytes per UTF-16 code unit; an optional string adds a presence field;
+an integer, boolean or single-precision number costs four bytes and a double eight; a data sample
+costs its length word plus one word per four sampled bytes. The host does no GPU work and keeps no
+`JSValue` after the call.
+
+One launch calls `Null3DReplayBench.runModesJSON` once. The result has five keys: `js`,
+`nativeHook`, `nativeObjects`, `nativePacked` and `corpus`. Each mode reports `nativeHost`
+(`external` on the device), `nativeCallsPerFrame`, `nativeCallSink`, and for the descriptor modes
+`nativeBytesPerFrame` and `nativeFieldCount`. The corpus reports cold and warm passes for both
+descriptor modes with its own call, field and byte counts.
+
+The steady-frame checks are:
+
+| Check | Expected |
+| --- | --- |
+| `commandCount` in every mode | 1,425 |
+| `drawCallsPerFrame` in every mode | 614 |
+| `skippedDrawsPerFrame` in every mode | 0 |
+| `nativeCallsPerFrame` in the three native modes | 1,455 |
+| Sum of the per-method map in every mode | 1,455 |
+| `nativeObjects.nativeCallSink` | 12,269,400 (40,898 per frame) |
+| `nativePacked.nativeCallSink` | 16,462,800 (54,876 per frame) |
+| `nativePacked.nativeFieldCount` | 9,647 |
+| Corpus per pass, both modes | 256 calls, 15,834 fields |
+| Corpus object mode bytes | 94,218 |
+| Corpus packed mode bytes | 136,184 |
+
+The bundle reports `nativeObjects.nativeFieldCount` as 0 when the object host is external: its
+external object path does not accumulate the field counter, while the packed path counts through
+the packer. The object-mode byte total still proves that the host read the same 9,647 fields,
+because the byte ledger is a function of the same walk.
+
+The v2 modes include the bundle's JavaScript proxy and, in packed mode, the JavaScript packing
+cost. They bound the descriptor conversion and transfer, not a real WebGPU binding or GPU work.
+
+
 ## Build
 
 Requirements: Android SDK with platform 36, build-tools 36, NDK 28.2.13676358, CMake 3.22.1,
@@ -100,12 +153,15 @@ The app runs the benchmark as soon as it starts and writes:
 
 - the metadata on logcat tag `H2RESULT`, level I, message prefixed `H2META:`
 - one result on logcat tag `H2RESULT`, level I, message prefixed `H2RESULT:` followed by one
-  JSON object with two keys: `js` and `nativeHook`. Both objects carry `runtime`, `frames`,
-  `medianMs`, `p95Ms`, `commandCount` 1425, `drawCallsPerFrame` 614,
-  `skippedDrawsPerFrame` 0 and `nativeCallsPerFrame` (0 for `js`, 1455 for `nativeHook`).
-  `nativeHook` also carries `nativeCallTotal`, `deltaMedianMs` and `nativeNanosPerCall`.
+  JSON object with five keys: `js`, `nativeHook`, `nativeObjects`, `nativePacked` and `corpus`.
+  Every mode carries `runtime`, `frames`, `medianMs`, `p95Ms`, `commandCount` 1425,
+  `drawCallsPerFrame` 614, `skippedDrawsPerFrame` 0 and its call counts. The three native modes
+  also carry `nativeCallsPerFrame` 1455 and a non-zero `nativeCallSink`; the two descriptor modes
+  carry `nativeBytesPerFrame` and `nativeFieldCount`. The corpus carries cold and warm passes.
+  `js` alone reports `nativeCallsPerFrame` 0 and `nativeCallSink` 0.
 - the JIT probe on logcat tag `H2RESULT`, level I, message prefixed `H2PROBE:`
-- the same JSON to `Android/data/dev.null3d.h2bench/files/h2-result.json`
+- the same JSON to `Android/data/dev.null3d.h2bench/files/h2-result.json`; the line is about
+  8.3 KB, so logcat may split it, and the file is the reliable copy.
 
 ```sh
 adb install -r app/build/outputs/apk/debug/app-debug.apk
@@ -113,6 +169,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 # conservative: no JIT
 adb shell am start -W -n dev.null3d.h2bench/.MainActivity
 adb logcat -d -s H2RESULT:I
+adb pull /sdcard/Android/data/dev.null3d.h2bench/files/h2-result.json
 
 # optimistic: JIT
 adb shell am start -W -n dev.null3d.h2bench/.MainActivity --ez jit true
@@ -142,6 +199,30 @@ A run with `--dry-run` checks the account, the plan and the device names without
 session.
 
 ## Results
+
+### Binding v2, descriptor modes
+
+The v2 APK is `72f28b3dab6d46ea81cd863e11d999dcb388d1ed1c7314a1a868bd2eba0916d6` (27,060,712
+bytes) and embeds the canonical bundle `e46237ea…` (649,708 bytes). One launch runs all four modes
+and the corpus. The emulator (Android 16, API 36, arm64-v8a) validation runs are
+`results/emulator-v2-no-jit.json` and `results/emulator-v2-jit.json`:
+
+| Run | Mode | Median | p95 | Calls/frame | Sink | Bytes/frame | Fields/frame |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| No JIT | `js` | 0.596 ms | 2.014 ms | 0 | 0 | - | - |
+| No JIT | `nativeHook` | 1.102 ms | 1.276 ms | 1,455 | 698,644,500 | - | - |
+| No JIT | `nativeObjects` | 2.994 ms | 3.270 ms | 1,455 | 12,269,400 | 40,898 | 0 |
+| No JIT | `nativePacked` | 6.755 ms | 9.312 ms | 1,455 | 16,462,800 | 54,876 | 9,647 |
+| JIT | `js` | 0.293 ms | 1.134 ms | 0 | 0 | - | - |
+| JIT | `nativeHook` | 0.539 ms | 0.652 ms | 1,455 | 698,644,500 | - | - |
+| JIT | `nativeObjects` | 2.022 ms | 2.224 ms | 1,455 | 12,269,400 | 40,898 | 0 |
+| JIT | `nativePacked` | 2.354 ms | 2.539 ms | 1,455 | 16,462,800 | 54,876 | 9,647 |
+
+Every mode reports 1,425 commands, 614 draws and 0 skipped draws. Both runs report
+`packedFieldMismatches` 0, so every packed call consumed exactly its declared payload. The corpus
+counts are 256 calls and 15,834 fields per pass, 94,218 object bytes and 136,184 packed bytes. The
+S24+ phone runs are pending because the device was not attached; the note
+`bench/native-h2/notes/h2-android-v2.md` records the state.
 
 ### Primary Android matrix, r294992 exact-bundle build, no JIT
 

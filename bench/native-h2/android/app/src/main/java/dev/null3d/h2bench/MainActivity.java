@@ -39,6 +39,8 @@ public final class MainActivity extends Activity {
 
     private static native long nativeNativeCallCount();
 
+    private static native long nativePackedMismatchCount();
+
     private static native void nativeResetNativeCalls();
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -98,15 +100,11 @@ public final class MainActivity extends Activity {
             if (js == null || nativeHook == null) {
                 throw new IllegalStateException("The benchmark did not return both modes");
             }
-            final double deltaMedian = nativeHook.optDouble("medianMs") - js.optDouble("medianMs");
+            annotateMode(nativeHook, js);
             nativeHook.put("nativeCallTotal", nativeCallTotal);
-            nativeHook.put("jsMedianMs", round(js.optDouble("medianMs")));
-            nativeHook.put("deltaMedianMs", round(deltaMedian));
-            final double callsPerFrame = nativeHook.optDouble("nativeCallsPerFrame", 0);
-            if (callsPerFrame > 0) {
-                nativeHook.put("nativeNanosPerCall",
-                    round(deltaMedian * 1_000_000.0 / callsPerFrame));
-            }
+            annotateMode(combined.optJSONObject("nativeObjects"), js);
+            annotateMode(combined.optJSONObject("nativePacked"), js);
+            combined.put("packedFieldMismatches", nativePackedMismatchCount());
 
             final String result = combined.toString();
             logLine(LOG_PREFIX + result);
@@ -142,6 +140,26 @@ public final class MainActivity extends Activity {
 
     private static double round(double value) {
         return Math.round(value * 1000.0) / 1000.0;
+    }
+
+    /** Adds the paired JavaScript baseline and the per-call cost to one native mode. */
+    private static void annotateMode(JSONObject mode, JSONObject js) {
+        if (mode == null) {
+            return;
+        }
+        try {
+            final double baseline = js.optDouble("medianMs");
+            final double delta = mode.optDouble("medianMs") - baseline;
+            mode.put("jsMedianMs", round(baseline));
+            mode.put("deltaMedianMs", round(delta));
+            final double callsPerFrame = mode.optDouble("nativeCallsPerFrame", 0);
+            if (callsPerFrame > 0) {
+                mode.put("nativeNanosPerCall",
+                    round(delta * 1_000_000.0 / callsPerFrame));
+            }
+        } catch (JSONException error) {
+            // A mode that cannot carry its extra fields keeps the result it returned.
+        }
     }
 
     private String runDriver(long handle, String source) throws JSONException {
