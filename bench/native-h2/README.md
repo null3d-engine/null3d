@@ -1,8 +1,8 @@
-# H2 native replay measurement
+# H2 native measurement
 
-This folder measures the JavaScript cost of the H2 route. H2 keeps the engine's TypeScript scene API and draw-list replay, makes the Rust core native, and connects the replay to Metal or Vulkan through a native WebGPU binding. The open question is whether the interpreted JavaScript replay is fast enough on iPhone, where a third-party app gets no JIT.
+This folder measures the JavaScript cost of the H2 route. H2 keeps the engine's TypeScript scene API and draw-list replay, makes the Rust core native, and connects the replay to Metal or Vulkan through a native WebGPU binding. The open question is whether the interpreted JavaScript is fast enough on iPhone, where a third-party app gets no JIT.
 
-The benchmark isolates the replay and the JavaScript-to-native call boundary. It runs the engine's real `WebGPUBackend.replay` over a synthesized frame with a mock GPU that counts calls and does no GPU work. A lowered native-call hook times the JavaScript-to-native crossing for every call, with four numeric arguments and no GPU work. It does not measure the scene update, the descriptor conversion of a real WebGPU binding, the native core, upload copying or GPU time. A result here is a replay and call-boundary cost, not a frame time.
+Three benchmarks measure separate parts. The replay benchmark runs the engine's real `WebGPUBackend.replay` over a synthesized frame against a mock GPU that counts calls and does no GPU work. The descriptor benchmark passes the replay's real WebGPU arguments to a native-style host in two shapes. The scene benchmark runs the engine's real per-frame scene pipeline with a JavaScript stand-in for the native core. Each result is a lower bound on a frame, not a frame time.
 
 ## Result
 
@@ -27,10 +27,10 @@ The replay alone is about 11 to 12 percent of a 4 ms iPhone budget and 14 to 15 
 
 A JIT pass on the two Android phones lowers both parts. With the JIT on, the Galaxy S24 replay is 0.295 ms and the Pixel 9 is 0.573 ms; with the 1,455 calls they are 1.195 and 1.391 ms, or 619 and 562 ns per call. That is about 15 to 17 percent of the 8 ms Android budget, against 28 to 30 percent with the JIT off. The phone JIT rows are in `runner/results-binding-jit.json`; the no-JIT table above stays the primary matrix. The iPhone has no JIT, so its interpreter figure remains the tighter constraint.
 
-The result does not show that H2 meets either budget. The missing pieces are:
+The replay result alone does not show that H2 meets either budget. The descriptor and scene sections below bound more of the frame, but the real binding and the integrated frame are still missing. The remaining pieces are:
 
-- the real native WebGPU binding, which converts the descriptors that the four-number hook skips;
-- the scene update, transform, batching, culling and draw-list recording;
+- the real native WebGPU binding, with resource creation, descriptor sets, submission and GPU time;
+- the integrated frame, with update, record, replay, binding and submit in one loop;
 - first-use shader and pipeline creation, texture streaming and mip generation;
 - direct upload copying, readback completion, GPU and driver time, presentation and frame pacing.
 
@@ -38,21 +38,59 @@ For reference, Node 22.19.0 on an Apple M5 Max gives about 0.02 ms with V8's JIT
 
 The workload is synthesized, not captured. It has more draws than the recorded Creek frames, 87 to 358 with 149 on the phone High run, but about ten times fewer instances, 606 against 5,990, so its command mix is a judgement call. Its triangle and instance counts exclude the eight indirect draws, whose counts are GPU-written.
 
+## Descriptor binding
+
+The descriptor modes drive the same 1,425 commands and 614 draws, but each hooked mock GPU method calls a host function with the real WebGPU arguments. `nativeObjects` reads the descriptor fields from the JavaScript objects. `nativePacked` packs the fields into one `Uint32Array`, and the host decodes the payload. The final bundle is 652,067 bytes, SHA-256 `798e3d93…`. Every mode reports 1,455 calls, 1,425 commands, 614 draws and zero skipped draws. The object and packed byte totals, 40,898 and 54,876 per frame, match across Node, iOS and Android.
+
+| Host | Mode | Median | p95 |
+| --- | --- | ---: | ---: |
+| Android emulator, no JIT | replay alone | 0.586 ms | 2.048 ms |
+| Android emulator, no JIT | number-only hook | 1.088 ms | 1.189 ms |
+| Android emulator, no JIT | object shape | 2.984 ms | 3.233 ms |
+| Android emulator, no JIT | packed shape | 6.755 ms | 9.311 ms |
+| Android emulator, JIT | replay alone | 0.299 ms | 1.129 ms |
+| Android emulator, JIT | number-only hook | 0.542 ms | 0.640 ms |
+| Android emulator, JIT | object shape | 2.216 ms | 4.124 ms |
+| Android emulator, JIT | packed shape | 3.603 ms | 5.998 ms |
+| iPhone 17 simulator, JIT | replay alone | 0.021 ms | - |
+| iPhone 17 simulator, JIT | number-only hook | 0.445 ms | - |
+| iPhone 17 simulator, JIT | object shape | 0.463 ms | - |
+| iPhone 17 simulator, JIT | packed shape | 0.456 ms | - |
+
+These are emulator and simulator figures, not phones. The simulator has a host JIT; the phone does not, so it is a correctness check, not the device case. On the simulator the two shapes differ by 7 microseconds, which is run noise. On the no-JIT emulator the object shape costs 2.984 ms and the packed shape 6.755 ms: the packed shape pays JavaScript packing on every call, which an interpreter makes expensive. The object shape is the candidate for a phone.
+
+The real WebGPU binding adds resource creation, descriptor-set work, submission and GPU time, so these figures are lower bounds on the binding.
+
+## Scene update
+
+`scene/` runs the engine's real `SketchRunner.step` over the real `Scene` API, with a JavaScript stand-in for the native core. It reports the engine's own phases and three modes: the TypeScript path with no core compute, a faithful JavaScript core surrogate, and the update plus a copied draw list. Every figure is TypeScript plus the stub, never the Rust core.
+
+At 1,000 moved objects on Node 22, the TypeScript path costs 0.184 ms with the JIT and 1.675 ms without it. The slope is 68 ns per object with the JIT and 781 ns without it; the fixed cost is 0.12 and 0.84 ms. The Android emulator gives 1.136 ms with the JIT and 4.463 ms without it; the iPhone simulator gives 0.142 ms. A steady frame makes 20 calls into the core, and the count does not grow with the object count.
+
+Creek moves only a few dozen objects per frame. At its counts the moving variant is about 0.12 to 0.17 ms with the JIT and 0.87 to 1.25 ms without it. Creek's own steady frame moves only the camera and writes uniforms.
+
+On the Android emulator without the JIT, the object binding plus the 1,000-object scene stress is about 7.4 ms of the 8 ms budget, before GPU work. At Creek's object count the scene is about 1 ms, so the binding is the dominant cost. The phone rows decide whether either fits.
+
 ## Layout
 
-- `replay/`: the benchmark source, the workload generator, the Node results and the device call-cost results.
+- `replay/`: the replay and descriptor benchmark source, the workload generator, the Node results and the device call-cost results.
+- `scene/`: the scene benchmark source, its Node results and how to read the phases.
 - `ios/`: the Swift app with in-process JavaScriptCore.
 - `android/`: the Kotlin app with in-process JavaScriptCore.
 - `runner/`: the BrowserStack App Automate upload and run scripts, and the device records.
-- `review.md`: the adversarial review of the measurement.
+- `notes/`: the interfaces, the evidence notes and the reviews.
+- `review.md`: the adversarial review of the replay measurement.
 
 ## Build and run
 
-The bundle and the generated workload are build products and are not committed.
+The bundles and the generated workload are build products and are not committed.
 
 ```sh
 bun bench/native-h2/tools/build-replay.ts
+bun bench/native-h2/tools/build-scene.ts
 node bench/native-h2/replay/run-node.ts
+bun bench/native-h2/replay/run-node-v2.ts
+bun bench/native-h2/scene/run-node.ts
 ```
 
 The iOS app is generated and built by:
@@ -85,12 +123,14 @@ Credentials come from `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY`, or 
 8. The iPhone result is read from the app's on-screen summary because App Automate's iOS device log omits the app's own log line. The binding run parsed the full wrapper from the screen; the app's log line is still the compact summary.
 9. Run-to-run variance is not fully characterized: one Node host, one run per emulator mode, one run per phone.
 10. The bundle is unminified. A production build can change interpreter behavior.
+11. The descriptor binding figures are emulator and simulator figures, not phones. The simulator has a JIT; the phone does not.
+12. The binding passes the fields the schema lists. Four engine fields are not read, and the binding is a proxy for a real WebGPU implementation.
+13. The scene figures are TypeScript plus a JavaScript core stub, never the Rust core. Upload, GPU time and frame pacing are absent.
+14. Android exposes `Atomics` only when the scene context enables the shared array buffer.
 
 ## Next measurements
 
-1. The real WebGPU binding, which converts descriptors and objects, in place of the four-number hook. This turns the lower bound into a measured binding cost.
-2. The real scene update, transform, batch, cull and record phases on the same runtime.
+1. The phone runs: the object and packed binding shapes and the scene benchmark on the Galaxy S24+, and the iPhone and iPad on a device service.
+2. The real WebGPU binding, with Dawn, resource creation, descriptor-set work, submission and presentation.
 3. An integrated frame with update, record, replay, binding and submit, on a real GPU.
-4. Repeats and an independent mode query for the Android JIT case on a phone.
-5. A captured Creek frame in place of the synthesized workload.
-6. The full iOS result object, including the per-call maps, saved through a file or the test log.
+4. A captured Creek frame in place of the synthesized workloads.
