@@ -160,7 +160,7 @@ A material with `transmission` may take `transmissionMap` and `thicknessMap` bes
 
 </details>
 
-The maps of a material are fixed when you create it. A mesh needs texture coordinates to show them, and a mesh without them draws the material without its maps. A map reads the set of coordinates that its texture's `uvSet` names. Light maps usually use the second set, so load them with `uvSet: 1`.
+The maps of a material are fixed when you create it. A mesh needs texture coordinates to show them, and a mesh without them draws the material without its maps. A map reads the set of coordinates that its texture's `uvSet` names. Light maps usually use the second set, so load one with `assets.loadLightMap(url, { uvSet: 1 })`, or give its texture `uvSet: 1` where another call loads it.
 
 A mesh without a second set gives its first set to such a map.
 

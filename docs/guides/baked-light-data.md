@@ -127,8 +127,9 @@ export default defineSketch(async ({ scene, assets, materials }) => {
   scene.setLightProbeGrid(grid);
 
   // A light map, which a material takes as one of its maps. A directional map also bends its
-  // light with the material's normal map.
-  const map = await assets.loadLightMap('/light/light-map.json');
+  // light with the material's normal map. A bake usually places its light map on the second set
+  // of texture coordinates, so this reads that set.
+  const map = await assets.loadLightMap('/light/light-map.json', { uvSet: 1 });
   const wallTexture = await assets.loadTexture('/tex/wall.png');
   const wall = materials.standard({
     map: wallTexture,
@@ -143,6 +144,8 @@ export default defineSketch(async ({ scene, assets, materials }) => {
 `loadLightProbeGrid` gives the texture and the three placement values, so its result goes straight to `scene.setLightProbeGrid`. The grid replaces the environment's diffuse light, as a grid that `bakeProbes` made does. Both calls are [`assets.loadLightProbeGrid` and `assets.loadLightMap`](../api/assets.md#baked-light).
 
 `loadLightMap` gives a texture for a material's `lightMap`. A file with a `directionFile` also gives a `directionTexture`, which a material takes as `lightMapDirection`. The first load of either kind loads the reader, which is about 2 KB after Brotli. A page that reads no baked light file downloads none of it.
+
+Both textures read the set of texture coordinates that the load's `uvSet` option names: 0, the first set, unless the option gives 1. A bake usually places its light map on the mesh's second set, as the example above does, so pass `{ uvSet: 1 }` for it. A mesh with only one set gives its first set to the map.
 
 A split light map's metadata, radiance and direction download through the asset loader. Each one reports its bytes to `assets.onProgress`, and the two textures report to the setup's decode and upload counts. A host can therefore keep its loading bar moving through the whole load:
 
