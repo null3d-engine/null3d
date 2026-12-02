@@ -54,7 +54,7 @@ lists repeat, and writes an ABI v5 trace to
 per-call data block after the aux list; it carries the real `writeBuffer` and
 `writeTexture` bytes. The steady frame uploads 171,940 bytes. The trace is
 1,133,980 bytes with SHA-256
-`19946f40356be043d3f8aeff027c9b6302c9b1d4f87cffd147d723e54a5a407f`. The capture
+`782ebc68bd79c58762f414f09369fd71e5c0626125b66259d3d48fd73ea7ad41`. The capture
 raises three buffer creation sizes from 4,096 to 4,368 bytes (ids 87, 94 and
 95) so the traced resource matches the engine's 4,368-byte write. Version 4
 added a resolve-target id after each render pass colour view id; the field
@@ -220,17 +220,21 @@ per-call data block:
   95, scene texture 111, LUT 106, sampler 113, outline texture 111, exposure
   texture 110 and grade LUT 106. The final pipeline is recreated with that
   layout, and the final pass targets the real texture 107.
-- The final draw still writes no colour: the shader's display path uses the
-  scene texel alpha as coverage, and the synthetic lit target's alpha is zero.
-  The real final texture reads 3,686,400 bytes, 0 non-zero, checksum
+- The capture now takes every render pass's colour, resolve, depth and
+  load/store fields from the object run. The lit attachment resolves to the
+  one-sample final texture 107 while the lit pipelines expect four samples, so
+  the decoder still uses a synthetic four-sample lit target. The final group
+  binds the real 256 x 256 resolve 111, but the synthetic target supplies the
+  coverage, so the final draw writes no colour.
+- The real final texture reads 3,686,400 bytes, 0 non-zero, checksum
   `11929556525502169987`. The extra clear was removed. A JavaScriptCore
   callback, `__h2ReadBuffer`, maps the buffer with `wgpuBufferMapAsync`, pumps
   the instance events, reads the mapped range, counts the bytes and unmaps;
   `__h2AfterDecode` in `triangle.js` calls it.
 
 The results are in `h2-decode.json` and in the spike note. The warm decode is
-0.028 ms per frame (19.4 ns per call) and the record frame costs 0.628 ms
-median, plus a 2.262 ms GPU wait. The decode cost excludes JavaScript; the
+0.029 ms per frame (19.9 ns per call) and the record frame costs 0.705 ms
+median, plus a 3.393 ms GPU wait. The decode cost excludes JavaScript; the
 record cost includes the frame's uploads, native bind group creation, command
 calls and submit.
 

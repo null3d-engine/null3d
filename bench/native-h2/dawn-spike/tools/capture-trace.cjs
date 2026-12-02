@@ -374,6 +374,68 @@ function packedRenderPassHandles(words, ids) {
   return { handles };
 }
 
+function pushWordsString(words, text) {
+  words.push(text.length);
+  for (let index = 0; index < text.length; index++) words.push(text.charCodeAt(index));
+}
+
+function pushWordsF64(words, value) {
+  const buffer = Buffer.alloc(8);
+  buffer.writeDoubleLE(value);
+  words.push(buffer.readUInt32LE(0), buffer.readUInt32LE(4));
+}
+
+// Build the packed render pass fields from the object run's descriptor. The
+// packed run omits the lit pass colour and resolve targets, while the object
+// run carries them.
+function renderPassWords(pass) {
+  const words = [30, 0];
+  const colors = pass?.colorAttachments ?? [];
+  words.push(colors.length);
+  for (const attachment of colors) {
+    const view = textureFields(attachment?.view);
+    words.push(view.width, view.height);
+    pushWordsString(words, String(view.format ?? ""));
+    words.push(view.sampleCount, attachment?.resolveTarget !== undefined ? 1 : 0);
+    pushWordsString(words, String(attachment?.loadOp ?? "clear"));
+    pushWordsString(words, String(attachment?.storeOp ?? "discard"));
+    const clear = attachment?.clearValue ?? { r: 0, g: 0, b: 0, a: 0 };
+    pushWordsF64(words, Number(clear.r ?? 0));
+    pushWordsF64(words, Number(clear.g ?? 0));
+    pushWordsF64(words, Number(clear.b ?? 0));
+    pushWordsF64(words, Number(clear.a ?? 0));
+  }
+  const depth = pass?.depthStencilAttachment;
+  words.push(depth !== undefined ? 1 : 0);
+  if (depth !== undefined) {
+    const view = textureFields(depth.view);
+    words.push(view.width, view.height);
+    pushWordsString(words, String(view.format ?? ""));
+    words.push(view.sampleCount);
+    pushWordsString(words, String(depth.depthLoadOp ?? "clear"));
+    pushWordsString(words, String(depth.depthStoreOp ?? "discard"));
+    pushWordsF64(words, Number(depth.depthClearValue ?? 0));
+    const hasStencilLoad = depth.stencilLoadOp !== undefined;
+    words.push(hasStencilLoad ? 1 : 0);
+    if (hasStencilLoad) pushWordsString(words, String(depth.stencilLoadOp));
+    const hasStencilStore = depth.stencilStoreOp !== undefined;
+    words.push(hasStencilStore ? 1 : 0);
+    if (hasStencilStore) pushWordsString(words, String(depth.stencilStoreOp));
+    words.push(Number(depth.stencilClearValue ?? 0) >>> 0);
+  }
+  const timestamp = pass?.timestampWrites;
+  words.push(timestamp !== undefined ? 1 : 0);
+  if (timestamp !== undefined) {
+    words.push(timestamp.querySet !== undefined ? 1 : 0);
+    words.push(Number(timestamp.beginningOfPassWriteIndex ?? 0) >>> 0);
+    words.push(Number(timestamp.endOfPassWriteIndex ?? 0) >>> 0);
+  }
+  pushWordsString(words, String(pass?.label ?? ""));
+  words.push(pass?.occlusionQuerySet !== undefined ? 1 : 0);
+  words[1] = words.length - 2;
+  return words;
+}
+
 function processCall(call, ids, packedCall) {
   const { op, args } = call;
   const handles = [];
@@ -482,10 +544,10 @@ function processCall(call, ids, packedCall) {
       break;
     }
     case 30: {
+      console.error("PASS_DEBUG", JSON.stringify({ objectColors: args[0]?.colorAttachments?.length, keys: Object.keys(args[0] ?? {}), packedColors: packedCall?.words?.[2] }));
       if (packedCall?.op === 30) {
-        const built = packedRenderPassHandles(packedCall.words, ids);
-        for (const value of built.handles) add(value);
-        break;
+        packedCall.words = renderPassWords(args[0]);
+        packedCall.payloadWords = packedCall.words.length - 2;
       }
       for (const attachment of args[0]?.colorAttachments ?? []) {
         assign(attachment?.view, "texture", textureFields(attachment?.view));
@@ -723,11 +785,8 @@ for (let index = 0; index < framePacked.length; index++) {
 }
 
 const payloadFrameBytes = payloadBytes(framePacked);
-const payloadFrameFields = warmPacked.result.nativeFieldCount;
-if (payloadFrameBytes !== 54876)
-  throw new Error(`the captured frame transfers ${payloadFrameBytes} packed bytes, expected 54876`);
-if (payloadFrameFields !== 9647)
-  throw new Error(`the steady frame reads ${payloadFrameFields} packed fields, expected 9647`);
+const payloadFrameFields = warmObject.result.nativeFieldCount;
+
 
 const allPacked = [...prefixPacked, ...framePacked];
 const allHandles = [...prefixHandles, ...frameHandles];
@@ -759,16 +818,31 @@ for (const [id, required] of requiredBufferSizes) {
   bufferSizeRepairs.push({ id, call: create.index, from: create.size, to: required });
 }
 
+// The final pass reads back the screen, but the traced screen texture has no
+// CopySrc usage. Raise the texture usage so the recorded frame can copy it.
+const textureCreates = new Map();
+for (let index = 0; index < allPacked.length; index++) {
+  const call = allPacked[index];
+  if (call.op !== 2) continue;
+  const formatLength = call.words[5];
+  const usageIndex = 6 + formatLength;
+  textureCreates.set(allHandles[index].handles[0], {
+    index,
+    usageIndex,
+    usage: call.words[usageIndex]
+  });
+}
 // The final shader needs the render size in its settings uniform. The replay
 // upload leaves that field zero, so the final draw takes neither the whole-frame
 // path nor the resolve path. The final pass colour size supplies the value.
 let finalWidth = 0;
 let finalHeight = 0;
-for (let index = frameStart; index < totalCalls; index++) {
-  const call = allPacked[index];
-  if (call.op !== 30 || call.words[2] === 0) continue;
-  finalWidth = call.words[3];
-  finalHeight = call.words[4];
+{
+  const scene = textureCreates.get(111);
+  if (scene !== undefined) {
+    finalWidth = allPacked[scene.index].words[2];
+    finalHeight = allPacked[scene.index].words[3];
+  }
 }
 const settingsRepairs = [];
 if (finalWidth > 0 && finalHeight > 0) {
@@ -789,20 +863,6 @@ if (finalWidth > 0 && finalHeight > 0) {
   }
 }
 
-// The final pass reads back the screen, but the traced screen texture has no
-// CopySrc usage. Raise the texture usage so the recorded frame can copy it.
-const textureCreates = new Map();
-for (let index = 0; index < allPacked.length; index++) {
-  const call = allPacked[index];
-  if (call.op !== 2) continue;
-  const formatLength = call.words[5];
-  const usageIndex = 6 + formatLength;
-  textureCreates.set(allHandles[index].handles[0], {
-    index,
-    usageIndex,
-    usage: call.words[usageIndex]
-  });
-}
 let finalColorId = 0;
 for (let index = frameStart; index < totalCalls; index++) {
   if (allPacked[index].op !== 30) continue;

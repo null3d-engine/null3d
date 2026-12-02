@@ -1130,6 +1130,20 @@ void H2PackedDecoder::EnsureRenderPass() {
         }
       }
     }
+    if (!realColor && traceColor != nullptr && summary.label != "final") {
+      static int traceLogs = 0;
+      if (traceLogs < 6) {
+        traceLogs++;
+        const H2Handle *traceHandle = handles_->Find(traceColor->viewId);
+        Log("H2DECODE_PASS_TRACE: pipeline=%u view=%u colorFmt=%d colorSample=%u summaryFmt=%d summarySample=%u handle=%d handleFmt=%d handleSample=%u usage=%u", currentPipelineId_,
+            traceColor->viewId, static_cast<int>(traceColor->format), traceColor->sampleCount,
+            static_cast<int>(summary.targetFormat), summary.sampleCount,
+            traceHandle != nullptr ? 1 : 0,
+            traceHandle != nullptr ? static_cast<int>(traceHandle->format) : -1,
+            traceHandle != nullptr ? traceHandle->sampleCount : 0,
+            traceHandle != nullptr ? traceHandle->usage : 0);
+      }
+    }
     const bool finalReadbackFallback = summary.label == "final" && !colorHasCopySrc;
     if (!realColor || finalReadbackFallback) {
       realColor = false;
@@ -2678,7 +2692,10 @@ bool H2PackedDecoder::CreateFinalBindGroup() {
     }
     return true;
   }
-  if (sceneReadbackTexture_ == nullptr) return false;
+  const H2Handle *scene = handles_->Find(111);
+  if (scene == nullptr || scene->kind != H2HandleKind::Texture || scene->native == nullptr) {
+    return false;
+  }
   const H2Handle *layoutHandle = handles_->Find(16);
   if (layoutHandle == nullptr || layoutHandle->kind != H2HandleKind::BindGroupLayout ||
       layoutHandle->native == nullptr) {
@@ -2710,17 +2727,7 @@ bool H2PackedDecoder::CreateFinalBindGroup() {
     if (view != nullptr) fallbackViews_.push_back(view);
     return view;
   };
-  WGPUTextureView sceneView;
-  {
-    WGPUTextureViewDescriptor descriptor = {};
-    descriptor.format = sceneReadbackFormat_;
-    descriptor.dimension = WGPUTextureViewDimension_2D;
-    descriptor.mipLevelCount = 1;
-    descriptor.arrayLayerCount = 1;
-    descriptor.aspect = WGPUTextureAspect_All;
-    sceneView = wgpuTextureCreateView(sceneReadbackTexture_, &descriptor);
-    if (sceneView != nullptr) fallbackViews_.push_back(sceneView);
-  }
+  WGPUTextureView sceneView = makeView(scene, WGPUTextureViewDimension_2D);
   WGPUTextureView lutView = makeView(lut, WGPUTextureViewDimension_3D);
   WGPUTextureView outlineView = makeView(outline, WGPUTextureViewDimension_2D);
   WGPUTextureView exposureView = makeView(exposure, WGPUTextureViewDimension_2D);
@@ -2764,8 +2771,8 @@ bool H2PackedDecoder::CreateFinalBindGroup() {
     wgpuRenderPassEncoderSetPipeline(currentRenderPass_, currentRenderPipeline_);
     wgpuRenderPassEncoderSetBindGroup(currentRenderPass_, 0, group, 0, nullptr);
   }
-  Log("H2DECODE_FINAL_REAL: group=%u settings=%u scene=%u lut=%u sampler=%u", currentPipelineId_,
-      settings->size, sceneReadbackWidth_, sceneReadbackHeight_, lut->format);
+  Log("H2DECODE_FINAL_REAL: group=%u settings=%u scene=%ux%u lut=%u", currentPipelineId_,
+      settings->size, scene->width, scene->height, lut->format);
   return true;
 }
 

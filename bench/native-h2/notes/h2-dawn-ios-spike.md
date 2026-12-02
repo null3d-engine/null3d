@@ -692,8 +692,8 @@ workaround. After that the async readback bridge and a phone run remain.
 The trace carries a per-call data block after the aux list. The header is nine
 words and the version is 5. The block holds the real bytes for `writeBuffer`
 and `writeTexture`; every other call carries an empty block. The steady frame
-uploads 171,940 bytes. The trace is 1,133,980 bytes with SHA-256
-`19946f40356be043d3f8aeff027c9b6302c9b1d4f87cffd147d723e54a5a407f`, up
+uploads 171,940 bytes. The trace is 1,132,636 bytes with SHA-256
+`782ebc68bd79c58762f414f09369fd71e5c0626125b66259d3d48fd73ea7ad41`, up
 673,860 bytes from the 460,120-byte version 4 trace. The settings repair sets
 the final shader's render size in the 4,368-byte settings buffer, and the
 texture usage repairs add `CopySrc` to the final texture and
@@ -746,11 +746,21 @@ The shader therefore returns the zero colour, and the real final texture reads
 all zero: 3,686,400 bytes, 0 non-zero, checksum
 `11929556525502169987`. The extra clear is removed; it did not mask the draw.
 
-The next fix is to carry the lit pass colour and resolve targets from the
-object run into the trace. The packed lit passes report no colour target, while
-the object run has a 1,280 x 720 sample-4 colour target resolved to a 256 x 256
-target. With that in the trace, the final group's scene binding can be the real
-lit resolve and the final draw can write colour.
+The capture now takes each render pass's colour, resolve, depth and load/store
+fields from the object run. The lit passes report one colour attachment, but
+that attachment resolves to the final texture 107 with one sample, while the
+lit pipelines expect four samples. The decoder therefore still falls back to a
+synthetic four-sample target. The lit resolve is the real texture 111, and the
+final group binds it as a 256 x 256 scene, but the fallback target, not the lit
+result, supplies the final shader's coverage, so the final readback stays zero.
+
+The next fix is the lit colour view identity: the object pass points at the
+one-sample final texture rather than the four-sample lit target the pipeline
+declares. Matching that attachment to the right colour target lets the lit
+passes render for real and the final group read their resolve.
+
+The trace now carries 9,623 fields and 54,636 payload bytes per frame because
+the object pass fields replace the packed pass fields.
 
 ### JavaScript readback bridge
 
@@ -768,16 +778,16 @@ One run on the iPhone 17 simulator, two warm-up and 20 recorded frames:
 | Figure | Value |
 | --- | ---: |
 | Warm decode, median | 0.028 ms (19.4 ns/call) |
-| Record frame CPU, median | 0.628 ms |
-| Record frame CPU, p95 | 0.686 ms |
-| Record frame CPU, mean | 0.642 ms |
-| Record and submit only | 0.600 ms |
-| Queue submit | 0.244 ms |
-| GPU wait, median | 2.262 ms |
+| Record frame CPU, median | 0.705 ms |
+| Record frame CPU, p95 | 0.859 ms |
+| Record frame CPU, mean | 0.702 ms |
+| Record and submit only | 0.677 ms |
+| Queue submit | 0.276 ms |
+| GPU wait, median | 3.393 ms |
 | Setup decode | 3.547 ms |
 | Setup create | 767.969 ms |
 | Setup total | 771.517 ms |
-| Recorded-frame readback | 3,686,400 bytes, 0 non-zero |
+| Recorded-frame readback | 3,686,400 bytes, 0 non-zero (checksum 11929556525502169987) |
 | Frame upload writes | 15 calls, 171,940 bytes |
 | Frame uploads skipped | 0 |
 | Setup upload writes | 72 calls, 466,484 bytes |
