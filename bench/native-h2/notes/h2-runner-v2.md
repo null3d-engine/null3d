@@ -190,7 +190,9 @@ accepted.
 - **`packedFieldMismatches` is not checked.** The Android wrapper carries it, and the recorded
   runs report 0, but the acceptance list for this runner does not include it. A packed walk that
   disagrees with the payload count would still show the correct byte total.
-- **Log splitting can break on interleaved output.** The join removes the line prefixes and the
-  newlines. A line from another process inserted inside the app's line would corrupt the JSON. The
-  runner also reads the live log, the Appium log and the screen, so one broken source is not
-  decisive.
+- **Log splitting and the prefix form can break on interleaved output.** The join removes the line
+  prefixes and the newlines. It handles both logcat forms: the threadtime form with the process and
+  thread ids first, and the time form with the priority and tag joined by a slash and the process
+  id in brackets, which the Pixel 9 session used. A line from another process inserted inside the
+  app's line would corrupt the JSON. The runner also reads the live log, the Appium log and the
+  screen, so one broken source is not decisive.
