@@ -195,3 +195,24 @@ bake. The bounce-to-bake gap moved from 10.06 levels to 3.06 at the left floor b
 0.01 at the right, on both WebGPU and WebGL2, inside the four-level limit. The figures above stand
 as the run that led to the owner's amendment; this addendum records the later state and does not
 change the ruling.
+
+## Addendum: the surface term's cost and its picture
+
+The surface term's cost came from the effect cost page's bounce scene at 1920 x 1080, timed with the
+light off and on in turns, three rounds of two seconds a side, on the merge-base build without the
+mask against the build with it. On WebGPU at High the mask's addition is inside the pair's spread:
+the base's light-on median is 3.48 and 3.55 ms and the new build's is 3.38 and 3.61 ms, with the
+light-off medians 0.03 to 0.05 ms apart. On WebGL2 at Medium the base's light-on median is steady at
+5.14 to 5.22 ms across three runs, and the new build's is 9.95, 9.93 and 5.57 ms, its own rounds
+crossing a slower state. Its typical addition is about 1.4 ms, and it is the same at half the render
+scale: the base's light adds 0.89 ms there and the new build's adds 2.31 ms. A cost that does not
+follow the render scale points at the mask target's resolve rather than the half-size gather, since
+the target is allocated at the canvas size and the WebGL2 resolve covers all of it. The WebGPU
+per-pass split of S4 at High measured the prepass pass at 0.16 to 0.17 ms, and the whole frame
+3.325 to 3.760 ms, inside that check's noise. The GPU check judges both scenes `same`.
+
+The picture the term fixes is measured by the gloss room of `bounce-gloss.spec.ts`: white walls, a
+metal floor and a red glowing panel on the back wall that the floor mirrors, with the bake reading
+no albedo from the panel or the floor. The bake's box stays neutral at 0.06 and 0.02 levels of
+red-minus-green on WebGPU and WebGL2, where the build before the term read 11.57 and 10.12 on the
+box; with the term it reads 0.11 and 0.06. The four-level match and the moved share hold.

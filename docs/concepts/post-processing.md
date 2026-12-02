@@ -386,7 +386,7 @@ quality.set({ bounceRays: 8 });
 - The light is one frame behind the scene, as screen-space reflections are. The first frame after it turns on shows none.
 - The light draws nothing on the 8-bit path, whose copy holds display color. Compatibility mode with MSAA draws that path until a feature moves it to HDR color.
 - A scene with a [light probe grid](environment.md#light-probe-grid) draws no bounce light. The grid already holds one bounce, with the validity and sky-occlusion terms that the screen cannot supply.
-- The cost follows the render scale, because the grid does. The light is part of the preset table, so a page pays only where the preset asks for it.
+- The cost follows the render scale, because the grid does. On WebGL2 the surface term's one-byte target adds a resolve at the canvas size, which the render scale does not shrink. The light is part of the preset table, so a page pays only where the preset asks for it.
 
 ### What screen-space bounce light costs
 
