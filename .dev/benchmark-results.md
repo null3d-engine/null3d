@@ -388,6 +388,42 @@ The archive also keeps runs that compare no engine with three.js. Their records 
 - Gate runs (`-gate`): each step's figure and verdict, and the benchmark runs that the timing steps made.
 - Runs of null3D's pages alone, such as the WebGL call timing pages and the depth prepass pages. The runs of S4 with the band between shadow cascades on and off are of this kind ([D-73](decisions/D-73-cascade-blend.md)): `20261005-094430-bench` to `20261005-095758-bench`.
 
+### Job worker counts
+
+These runs vary only the number of job workers, so they show what a count change costs a scene.
+S1, S2 and S5 ran on an Apple M3 Max (14 cores) with Chrome 156. The pages drew WebGL2 at Medium
+with the quality governor off. Each count has ten runs in the same rounds, at 2 and at 12 workers.
+
+The machine alternates between a fast and a slow CPU state that doubles every phase. The table
+gives the medians and the mean of the paired differences within each round. A state that the two
+runs of a round share then cancels. A negative difference means 12 workers were faster.
+
+| Scene | Phase | 2 workers, ms | 12 workers, ms | Paired difference, ms |
+| --- | --- | --- | --- | --- |
+| S1 | batch update | 0.381 | 0.245 | -0.133 |
+| S2 | transforms | 0.384 | 0.397 | +0.017 |
+| S5 | transforms | 2.012 | 1.939 | -0.081 |
+
+The source is `20261202-080857-jobs`, and the commit is `21ff3b6ca`.
+
+The page's job workers grow as the work arrives, so a cap of 12 is not always reached. S2 reached
+12 in eight of its ten rounds; two started 4. Its row uses the eight rounds that started 12, with
+the same rounds on the 2-worker side. S1 and S5 started the asked count in every round.
+
+The worker count does not explain S2's transform time. In the eight rounds the transforms read
+0.397 ms at 12 workers against 0.384 at 2. The paired differences average +0.017 ms, and the
+per-round differences run from -0.092 to +0.085 ms. The base commit `21de365f` also ran 12 job
+workers, so a change in the count cannot explain a rise between it and the head.
+
+S1 does need the workers, because its batch update falls by 0.13 ms. A growth cap or a level
+threshold would leave S2's transforms unchanged and cost S1 that 0.13 ms. No tune is warranted.
+
+S5's medians differ by 0.07 ms in 12 workers' favor. Two of its rounds pair a fast run with a
+slow one, so that difference is within the noise.
+
+The residual against the base is the per-object work of the hidden-subtree check, not the job
+workers. Whether that check can skip work it already knows is a separate follow-up.
+
 ## Add a run
 
 After every benchmark, job worker, comparison, sweep, scale, governor, soak, startup or gate run, archive it and add its rows here:
