@@ -7,16 +7,16 @@ that?
 
 ## Parity with the web build
 
-Yes. On every row that passes validation, the web build is GPU-bound: the GPU time is far larger
-than the browser's own CPU time, so the browser is waiting on the GPU, not on JavaScript. A port
-submits the same GPU work, so it should deliver the web frame rate. The port removes CPU work,
+Yes. On both rows that survive validation, the browser is GPU-bound or frame-bound: the GPU time
+or frame time is far larger than the browser's own CPU time, so the browser is waiting on the GPU,
+not on JavaScript. A port submits the same GPU work, so it should deliver the web frame rate. The port removes CPU work,
 which can only help where the web build was CPU-heavy; it does not add GPU work.
 
 The one asymmetry is that a third-party iOS app runs JavaScript without the just-in-time compiler
 that Safari has. The H2 port's JavaScript is therefore more expensive than the same code in Safari.
-The measured H2 CPU at Creek's calls is 4.3 to 7.8 ms on the iPhone 17, against a Safari CPU of
-about 4.0 ms, so the H2 CPU can be slightly higher, but the GPU time is 83 to 120 ms on the rows
-that pass validation, so the CPU stays far below it. The all-Rust port removes that JavaScript and
+The model puts the H2 CPU at 4.3 to 7.8 ms on the iPhone 17, against a Safari CPU of about 4.0 ms,
+so the H2 CPU can be slightly higher, but the frame or GPU time is 83 to 120 ms on the rows that
+survive validation, so the CPU stays far below it. The all-Rust port removes that JavaScript and
 cannot lose on this comparison.
 
 The frame rate the web build achieves today therefore becomes the native target, not 60.
@@ -24,21 +24,24 @@ The frame rate the web build achieves today therefore becomes the native target,
 ## The frame rate that passes validation
 
 Proof required a row where the display held its rate, the triangles were nonzero, the draws were
-near the captured Creek count, and the GPU time agreed with the frame time. Two rows pass, both at
-the Low preset. No High row passes.
+near the captured Creek count, and the GPU time agreed with the frame time. Two rows survive, both
+at the Low preset. The iPad passes all four checks. The Pixel 10's frame and CPU pass the first
+three, but its GPU split is unusable, so only its frame rate counts. No High row survives.
 
 | Device | Preset | Frame ms | GPU ms | CPU ms | fps | Status |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
-| iPad Pro 2018, Safari | Low | 138.96 | 120.18 | 7.84 | 7.14 | pass |
-| Pixel 10, Chrome | Low | 83.02 | timer unusable | 5.47 | 11.36 | frame and CPU pass |
+| iPad Pro 2018, Safari | Low | 138.96 | 120.18 | 7.84 | 7.14 | all four checks pass |
+| Pixel 10, Chrome | Low | 83.02 | timer unusable | 5.47 | 11.36 | frame and CPU pass; GPU split unusable |
 
-The iPad's GPU time is 7.21 times the 16.67 ms budget of a 60 fps frame; the Pixel 10's frame time
-is 4.98 times it. At Low, both devices are five to seven times short of 60 fps, and the port does
-not change that GPU work.
+The iPad's frame time is 8.34 times the 16.67 ms budget of a 60 fps frame, and its GPU time 7.21
+times; the Pixel 10's frame time is 4.98 times. By frame time, both devices are five to eight times
+short of 60 fps, and the port does not change that GPU work.
 
-No High row passes: the iPad and the Pixel 10 both failed to build their pipelines on the grown
-High scene (E1404 and E1307), and the cloud High rows are excluded or suspect. High draws more
-triangles and more render passes than Low, so it cannot be cheaper than the Low rows above.
+No High row survives validation: on the iPad and the Pixel 10 the grown High scene failed to build
+its pipelines (E1404 and E1307), and the cloud High rows are excluded or suspect. On those two
+devices, High draws more triangles and more render passes than Low, so it cannot be cheaper than
+their Low rows above. The cloud High workload counts, about 5.0 million triangles, are evidence of
+the scene, not of its timing.
 
 Earlier cloud rows are recorded but not counted: the Pixel 9 is four times the cooler Galaxy S25
 record with a heavier scene, the iPhone 17's cloud device state is unverified, and the S25's
@@ -121,4 +124,3 @@ passes, so the CPU model scales the replay, binding and record to the captured c
 - `notes/h2-fps-native-gpu.md`: native Dawn GPU timestamps, branch `hiddentao/fps-native`.
 - `notes/h2-integrated-frame.md`: the end-to-end loop, branch `hiddentao/h2-integrated-frame`.
 - `notes/h2-creek-capture.md`: the captured real frame's command mix.
-- Adversarial reviews: `fps-method-review.md`, `fps-gpu-review.md` in the research folder.

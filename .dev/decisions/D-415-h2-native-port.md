@@ -5,7 +5,7 @@ spikes; the production host is pending.
 
 Summary: The native build takes the H2 route: the Rust core and the WebGPU calls are native, and
 the TypeScript scene API and draw-list replay stay in JavaScriptCore. It holds the web frame rate
-on every measurement that passes validation, because the scene is GPU-bound. An all-Rust route
+on every measurement that survives validation, because the scene is GPU-bound. An all-Rust route
 waits until CPU work becomes the limit.
 
 ## Question

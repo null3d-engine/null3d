@@ -64,12 +64,10 @@ Every result carries counters that must agree across Node, iOS and Android: 1,45
 commands, 614 draws, zero skipped draws, and the same field and byte totals. The replay bundle
 reproduces byte for byte from its source, and the scene bundle does too.
 
-A phone frame rate counts only when all of these hold:
-
-- The display held its measured rate, with no thermal warning.
-- The engine's triangle counter is nonzero.
-- The draws are near the captured Creek frame's count.
-- The GPU time agrees with the frame time.
+A frame rate counts when the display held its measured rate with no thermal warning, the engine's
+triangle counter is nonzero, and the draws are near the captured Creek frame's count. A GPU split
+counts only when, in addition, the GPU time agrees with the frame time. A row can therefore give a
+valid frame rate with an unusable GPU timer, and the note says which figures it uses.
 
 The overlay's triangle readback returns zero on WebKit even when the scene drew, so the engine's
 own counter is the triangle source there. Cloud devices can be throttled or shared; a run that
@@ -80,11 +78,11 @@ fails any check is kept, labelled and not counted. The raw runs under `fps/gpu/`
 
 The web build is GPU-bound at every row that passes the checks: the GPU time is much larger than
 the busiest thread's CPU time. A native port submits the same GPU work, so it holds the web frame
-rate; it does not raise it. The two rows that pass validation, both at Creek's Low preset, are the
-iPad Pro 2018 at 120.18 ms of GPU time (7.14 frames a second) and the Pixel 10 at 83.02 ms a frame
-(11.36 frames a second, GPU timer unusable). No High row passes validation; the iPad and the Pixel
-10 failed to build their pipelines on the grown High scene, and the cloud High rows are suspect or
-excluded.
+rate; it does not raise it. The two rows that survive validation, both at Creek's Low preset, are the
+iPad Pro 2018 at 120.18 ms of GPU time (7.14 frames a second, all checks pass) and the Pixel 10 at
+83.02 ms a frame (11.36 frames a second, GPU timer unusable). No High row survives; the iPad and
+the Pixel 10 failed to build their pipelines on the grown High scene, and the cloud High rows are
+suspect or excluded.
 
 The CPU side is a model built from measured pieces: the scene harness, the replay and binding
 benchmarks scaled to the captured call counts, the native Dawn record and submit, and a native Rust
@@ -92,8 +90,8 @@ core benchmark. At Creek's counts the H2 CPU is 4.3 to 7.8 ms indirect on the iP
 13.3 ms on the S24+ with its JIT, and 13.1 to 14.1 ms on the iPad; the all-Rust path is 1.9 to 5.1
 ms on the same devices. The GPU time is larger than either everywhere measured.
 
-Reaching 60 fps at these presets is a rendering-cost question, not a port question: the counted
-rows are five to seven times over the 16.67 ms budget. Lower resolution, fewer passes, fewer
+Reaching 60 fps at these presets is a rendering-cost question, not a port question: by frame time
+the counted rows are five to eight times over the 16.67 ms budget. Lower resolution, fewer passes, fewer
 triangles and level of detail are the levers, with either port.
 
 ## Evidence and reviews
