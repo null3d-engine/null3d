@@ -455,9 +455,14 @@ const NO_TONE = 'tone=none';
 /**
  * The limits of the glTF model scenes whose images three.js's rule would fail for reasons outside
  * the loader, with the largest share measured on a Mac (`.dev/image-tests.md` records them). The
- * lamp's masked glass keeps its transmission map now, so it differs from three.js in 0.107% to
- * 0.118% of its pixels, against the 0.093% by which three.js's two renderers differ, in fine marks
- * on the clear-coated metal rim and the beads, and on the glass's own highlights. The masked glass scene differs in 0.220% on WebGL2,
+ * lamp's masked glass keeps its transmission map, so it differs from three.js in 0.095% to 0.148%
+ * of its pixels, against the 0.093% to 0.120% by which three.js's two renderers differ, in fine
+ * marks on the clear-coated metal rim and the beads, and on the glass's own highlights. The lamp
+ * has no light map: the shared lit shader's two-level light map changes every lit material's
+ * compiled shader, and its explicit level-0 radiance sample shifts SwiftShader's edge rounding.
+ * The scene measures 0.127% on WebGPU, 0.147% in compatibility mode and 0.095% on WebGL2 under
+ * SwiftShader, and 0.126%, 0.148% and 0.106% on a Mac's GPU. Its limits sit above those shares:
+ * 0.14% on every tier and 0.16% in compatibility mode. The masked glass scene differs in 0.220% on WebGL2,
  * in a one-pixel column at each pane's outer edge, where alpha to coverage takes a whole sample at
  * each step, as the alpha-coverage scene does. The instanced cubes have black faces beside white
  * ones at hundreds of edges, which compatibility mode's 8-bit path averages after it encodes the
@@ -468,7 +473,7 @@ const NO_TONE = 'tone=none';
  * limits, and the toy car's glossy trim, glass and coat take it too.
  */
 const MODEL_LIMITS: Partial<Record<(typeof MODEL_NAMES)[number], number>> = {
-	ktx2: 0.13,
+	ktx2: 0.14,
 	'transmission-mask': ALPHA_COVERAGE_MAX_DIFFERENT_PERCENT,
 	clearcoat: 0.15,
 	'metal-rough': SPECULAR_AA_LIMITS['gltf-metal-rough'],
@@ -488,10 +493,13 @@ const MODEL_LIMITS: Partial<Record<(typeof MODEL_NAMES)[number], number>> = {
  * own: its 8-bit path averages edge samples after it encodes them, so bright edges on black differ
  * from three.js only there. Measured on a Mac and under SwiftShader: the instanced cubes 0.40%
  * and 0.40% against nothing on the other tiers, meshopt's the same cubes 0.40% and 0.40%, and the
- * clear coat test's tiles 0.20% and 0.20% against 0.07% elsewhere. The light-map scene's two-level
- * shader shifts SwiftShader's edge rounding on the lamp's masked glass by about 0.03 percentage
- * points, from 0.115% to 0.147%, against three.js's own 0.120%. Its difference is fine marks on
- * the same rim, beads and glass edges, and the pictures look the same.
+ * clear coat test's tiles 0.20% and 0.20% against 0.07% elsewhere. The shared lit shader's
+ * two-level light map changes every lit material's compiled shader, and the lamp has no light map
+ * of its own: its explicit level-0 radiance sample shifts SwiftShader's edge rounding on the
+ * masked glass. The scene measures 0.147% in compatibility mode under SwiftShader and 0.148% on a
+ * Mac's GPU, against the 0.120% and 0.093% by which three.js's two renderers differ, so its
+ * compatibility limit is 0.16%. Its difference is fine marks on the same rim, beads and glass
+ * edges, and the pictures look the same.
  */
 const MODEL_COMPAT_LIMITS: Partial<Record<(typeof MODEL_NAMES)[number], number>> = {
 	instancing: 0.5,
