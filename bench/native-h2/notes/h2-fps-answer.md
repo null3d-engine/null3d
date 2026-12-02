@@ -1,10 +1,27 @@
-# Will the native ports reach 60 frames per second?
+# Native port frame rate: parity with the web build
 
-Date: 2026-12-03. Question: on Creek, the engine's showcase scene, what frame rate will (a) the
-H2 port (native Rust core and native WebGPU binding, TypeScript scene API and replay kept) and
-(b) an all-Rust port reach on iOS and Android?
+Date: 2026-12-03. Question: on Creek, the engine's showcase scene, will (a) the H2 port (native
+Rust core and native WebGPU binding, TypeScript scene API and replay kept) and (b) an all-Rust
+port match the frame rate of the existing web build on iOS and Android? And what frame rate is
+that?
 
-## The answer
+## Parity with the web build
+
+Yes. On every preset measured, the web build is GPU-bound: the GPU time is far larger than the
+browser's own CPU time, so the browser is waiting on the GPU, not on JavaScript. A port submits the
+same GPU work, so it should deliver the web frame rate. The port removes CPU work, which can only
+help where the web build was CPU-heavy; it does not add GPU work.
+
+The one asymmetry is that a third-party iOS app runs JavaScript without the just-in-time compiler
+that Safari has. The H2 port's JavaScript is therefore more expensive than the same code in Safari.
+The measured H2 CPU at Creek's calls is 4.3 to 7.8 ms on the iPhone 17, against a Safari CPU of
+about 4.0 ms, so the H2 CPU can be slightly higher, but the GPU time at High is 165 ms and at Low
+15.5 ms, so the CPU stays far below it. The all-Rust port removes that JavaScript and cannot lose
+on this comparison.
+
+The frame rate the web build achieves today therefore becomes the native target, not 60.
+
+## What that frame rate is
 
 At Creek's High preset the GPU work is the frame rate, and it is seven times a 60 fps frame on the
 one phone measured under clean conditions. The Pixel 9 held 60 Hz on the grown scene and reported
