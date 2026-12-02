@@ -211,31 +211,32 @@ session.
 
 ### Binding v2, descriptor modes
 
-The current APK is `f91b5cdd51a7509b3746766e8e5263332acb2122273eacc6c2845760d3cb3550` (27,060,779
-bytes). It embeds the corrected replay bundle `000bfc02…` (650,651 bytes) and the corrected scene
+The current APK is `973f9577bd11bbc29308e8bb7e2de320925a469c5c77a7596e68d61d182b1139` (27,060,779
+bytes). It embeds the final replay bundle `798e3d93…` (652,067 bytes) and the corrected scene
 bundle `311ff605…` (1,390,760 bytes). One launch runs all four binding modes and the corpus. The
 emulator (Android 16, API 36, arm64-v8a) validation runs are
-`results/emulator-v2-f91b5cd-no-jit-h2-result.json` and
-`results/emulator-v2-f91b5cd-jit-h2-result.json`:
+`results/emulator-v2-973f957-no-jit-h2-result.json` and
+`results/emulator-v2-973f957-jit-h2-result.json`:
 
 | Run | Mode | Median | p95 | Calls/frame | Sink | Bytes/frame | Fields/frame |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| No JIT | `js` | 0.590 ms | 1.686 ms | 0 | 0 | - | - |
-| No JIT | `nativeHook` | 1.003 ms | 1.121 ms | 1,455 | 698,644,500 | - | - |
-| No JIT | `nativeObjects` | 2.825 ms | 3.098 ms | 1,455 | 12,269,400 | 40,898 | 0 |
-| No JIT | `nativePacked` | 6.543 ms | 9.024 ms | 1,455 | 16,462,800 | 54,876 | 9,647 |
-| JIT | `js` | 0.319 ms | 1.034 ms | 0 | 0 | - | - |
-| JIT | `nativeHook` | 0.520 ms | 0.590 ms | 1,455 | 698,644,500 | - | - |
-| JIT | `nativeObjects` | 1.951 ms | 2.129 ms | 1,455 | 12,269,400 | 40,898 | 0 |
-| JIT | `nativePacked` | 2.195 ms | 2.356 ms | 1,455 | 16,462,800 | 54,876 | 9,647 |
+| No JIT | `js` | 0.586 ms | 2.048 ms | 0 | 0 | - | - |
+| No JIT | `nativeHook` | 1.088 ms | 1.189 ms | 1,455 | 698,644,500 | - | - |
+| No JIT | `nativeObjects` | 2.984 ms | 3.233 ms | 1,455 | 12,269,400 | 40,898 | 0 |
+| No JIT | `nativePacked` | 6.755 ms | 9.311 ms | 1,455 | 16,462,800 | 54,876 | 9,647 |
+| JIT | `js` | 0.299 ms | 1.129 ms | 0 | 0 | - | - |
+| JIT | `nativeHook` | 0.542 ms | 0.640 ms | 1,455 | 698,644,500 | - | - |
+| JIT | `nativeObjects` | 2.216 ms | 4.124 ms | 1,455 | 12,269,400 | 40,898 | 0 |
+| JIT | `nativePacked` | 3.603 ms | 5.998 ms | 1,455 | 16,462,800 | 54,876 | 9,647 |
 
 Every mode reports 1,425 commands, 614 draws and 0 skipped draws. Both runs report
 `packedHeaderMismatches` 0 and `packedFieldMismatches` 0, so every packed call named the right op
-in word 0 and consumed exactly its declared payload. The corpus counts are 256 calls and 15,834
-fields per pass, 94,218 object bytes and 136,184 packed bytes. The summary is
-`results/emulator-v2-SUMMARY.md`.
+in word 0 and consumed exactly its declared payload. The corpus is 257 calls and 15,839 fields per
+pass, 96,226 object bytes and 140,196 packed bytes. The summary is
+`results/emulator-v2-SUMMARY.md`. The shared emulator made the JIT run noisy; the table reports the
+medians over all measured frames, not a best repeat.
 
-On the no-JIT emulator the object shape is about 1.8 ms and the packed shape about 5.5 ms above
+On the no-JIT emulator the object shape is about 1.9 ms and the packed shape about 5.7 ms above
 the number-only hook. The emulator is not the phone: the earlier local check put the phone near
 twice the emulator on the v1 hook, so the phone rows decide the budget. The S24+ phone runs are
 pending because the device was not attached; the note
@@ -256,17 +257,17 @@ it only for scene contexts, so the binding environment is unchanged. The first s
 superseded because its frame clock and checksum were wrong; its run is not recorded. The corrected
 bundle `311ff605…` adds `motionChanged`, `frameToFrameChanged`, `viewsMatch` and `dirtyClear` to
 the result. The emulator validation runs are
-`results/emulator-scene-f91b5cd-no-jit-h2-scene-result.json` and
-`results/emulator-scene-f91b5cd-jit-h2-scene-result.json`:
+`results/emulator-scene-973f957-no-jit-h2-scene-result.json` and
+`results/emulator-scene-973f957-jit-h2-scene-result.json`:
 
 | Run | Mode | Busy median | Busy p95 | Wall median | Crossings/frame |
 | --- | --- | ---: | ---: | ---: | ---: |
-| No JIT | `ts` | 4.367 ms | 4.711 ms | 4.369 ms | 20.04 |
-| No JIT | `ts-faithful` | 5.295 ms | 5.574 ms | 5.298 ms | 20.04 |
-| No JIT | `ts-faithful-replay` | 5.359 ms | 5.656 ms | 5.362 ms | 20.04 |
-| JIT | `ts` | 1.166 ms | 2.519 ms | 1.168 ms | 20.01 |
-| JIT | `ts-faithful` | 1.157 ms | 1.402 ms | 1.158 ms | 20.01 |
-| JIT | `ts-faithful-replay` | 1.117 ms | 1.217 ms | 1.118 ms | 20.01 |
+| No JIT | `ts` | 4.463 ms | 4.701 ms | 4.465 ms | 20.04 |
+| No JIT | `ts-faithful` | 5.450 ms | 5.703 ms | 5.454 ms | 20.05 |
+| No JIT | `ts-faithful-replay` | 5.519 ms | 5.733 ms | 5.523 ms | 20.06 |
+| JIT | `ts` | 1.136 ms | 2.867 ms | 1.137 ms | 20.01 |
+| JIT | `ts-faithful` | 1.118 ms | 1.269 ms | 1.119 ms | 20.01 |
+| JIT | `ts-faithful-replay` | 1.107 ms | 1.210 ms | 1.108 ms | 20.01 |
 
 Every mode reports `motionChanged`, `frameToFrameChanged`, `viewsMatch` and `dirtyClear` true, so
 the scene moves every frame and the checksum sees it. Every mode is deterministic, applies one

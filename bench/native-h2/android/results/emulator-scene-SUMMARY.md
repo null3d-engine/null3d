@@ -5,7 +5,7 @@ and it is not a Rust-core figure: the label is "TypeScript pipeline plus a JavaS
 this is not a Rust-core figure."
 
 - APK: `bench/native-h2/android/app/build/outputs/apk/debug/app-debug.apk`
-- APK SHA-256: `f91b5cdd51a7509b3746766e8e5263332acb2122273eacc6c2845760d3cb3550`
+- APK SHA-256: `973f9577bd11bbc29308e8bb7e2de320925a469c5c77a7596e68d61d182b1139`
 - APK size: 27,060,779 bytes
 - Scene bundle: `311ff605ddd888acb6e83a0a1da0778dc287ac7237f321350e542520bfaa7f11`, 1,390,760 bytes,
   built from commit `df03584ed`
@@ -15,17 +15,17 @@ this is not a Rust-core figure."
 
 | Run | Log | Result |
 | --- | --- | --- |
-| No JIT | `emulator-scene-f91b5cd-no-jit.log` | `emulator-scene-f91b5cd-no-jit-h2-scene-result.json` |
-| JIT | `emulator-scene-f91b5cd-jit.log` | `emulator-scene-f91b5cd-jit-h2-scene-result.json` |
+| No JIT | `emulator-scene-973f957-no-jit.log` | `emulator-scene-973f957-no-jit-h2-scene-result.json` |
+| JIT | `emulator-scene-973f957-jit.log` | `emulator-scene-973f957-jit-h2-scene-result.json` |
 
 | Run | Mode | Busy median ms | Busy p95 ms | Wall median ms | Crossings/frame |
 | --- | --- | ---: | ---: | ---: | ---: |
-| no JIT | ts | 4.367 | 4.711 | 4.369 | 20.04 |
-| no JIT | ts-faithful | 5.295 | 5.574 | 5.298 | 20.04 |
-| no JIT | ts-faithful-replay | 5.359 | 5.656 | 5.362 | 20.04 |
-| JIT | ts | 1.166 | 2.519 | 1.168 | 20.01 |
-| JIT | ts-faithful | 1.157 | 1.402 | 1.158 | 20.01 |
-| JIT | ts-faithful-replay | 1.117 | 1.217 | 1.118 | 20.01 |
+| no JIT | ts | 4.463 | 4.701 | 4.465 | 20.04 |
+| no JIT | ts-faithful | 5.450 | 5.703 | 5.454 | 20.05 |
+| no JIT | ts-faithful-replay | 5.519 | 5.733 | 5.523 | 20.06 |
+| JIT | ts | 1.136 | 2.867 | 1.137 | 20.01 |
+| JIT | ts-faithful | 1.118 | 1.269 | 1.119 | 20.01 |
+| JIT | ts-faithful-replay | 1.107 | 1.210 | 1.108 | 20.01 |
 
 Motion and consistency checks, both runs:
 
@@ -34,15 +34,18 @@ Motion and consistency checks, both runs:
 - Every mode is deterministic across its three repeats, applies one command record per frame and
   4,096 instance rows, and reports four scene-array moves.
 - The label matches the TypeScript-plus-stub label in every result.
-- The no-JIT run settled after about 76 s and the JIT run after about 18 s.
+- The no-JIT run settled after about 78 s and the JIT run after about 18 s.
 
-The command-record cost is 603.52 ns per record no-JIT (577.18 update, 26.33 commands) and 142.42 ns
-with the JIT (134.32 update, 8.10 commands). The per-object slope is about 1,821 ns no-JIT and
-about 331 ns with the JIT in the `ts` mode.
+The command-record cost is 661.47 ns per record no-JIT and 138.64 ns with the JIT. The per-object
+slope is about 2,026 ns no-JIT and about 322 ns with the JIT in the `ts` mode.
 
 The first scene bundle `a9e1718f…` was superseded because it treated the frame delta as absolute
 time and its checksum sampled one component per vector. No result from that bundle is recorded.
 The corrected bundle accumulates absolute sketch time and hashes every component.
+
+The Android JavaScriptCore build does not expose `Atomics` by default. The app sets
+`JSC_useSharedArrayBuffer=true` for the scene context only; without it the bundle fails with
+`ReferenceError: Can't find variable: Atomics`.
 
 This is the TypeScript scene pipeline plus a JavaScript core stub on the emulator. It is not the
 native Rust core, not a phone, and not a GPU measurement. The S24+ scene run is pending; see
