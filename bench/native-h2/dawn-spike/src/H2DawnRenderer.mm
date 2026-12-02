@@ -106,6 +106,12 @@ void LogLine(const char *format, ...) {
     fprintf(file, "%s\n", buffer);
     fflush(file);
   }
+  NSString *line = [NSString stringWithUTF8String:buffer];
+  if (line != nil) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [[NSNotificationCenter defaultCenter] postNotificationName:@"H2DawnLogLine" object:line];
+    });
+  }
 }
 
 std::string StringView(WGPUStringView view) {

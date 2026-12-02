@@ -861,6 +861,19 @@ a process id, so the app may have stayed open.
 | Frame uploads | 15 calls, 171,940 bytes |
 | Readback | 3,686,400 bytes, 0 non-zero |
 
+The iPhone 17 row was attempted through BrowserStack App Automate. The app
+uploaded as `bs://c07dac88054ad429cae96403ebd6b785844aec75`, and the session
+`f919281c8d636e7f989d12d16a6607e4218603f2` ran on iPhone 17 with iOS 26. The
+app was not running after 300 s, and the screen read reported "possibly
+crashed"; the session record is in
+`dawn-spike/evidence/iphone17-browserstack.json`.
+
+BrowserStack re-signs every uploaded iOS app automatically with its own
+provisioning profile. The App Automate REST API has no separate resign
+endpoint, so the iPad development profile's device list is not the cause. The
+second and final session was not spent. The iPhone real-Dawn binding row
+remains missing; the iPad device run and the simulator proof stand.
+
 The phase breakdown, with per-call timing enabled on both runs:
 
 | Phase | Simulator, 0.924 ms record | iPad, 2.348 ms record |

@@ -61,6 +61,8 @@ static const NSInteger kFrameLimit = 120;
   H2DawnRenderer *_renderer;
   CADisplayLink *_displayLink;
   NSInteger _frame;
+  UITextView *_resultView;
+  id _logObserver;
 }
 
 - (void)viewDidLoad {
@@ -69,6 +71,46 @@ static const NSInteger kFrameLimit = 120;
   _metalView = [[MetalView alloc] initWithFrame:self.view.bounds];
   _metalView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   [self.view addSubview:_metalView];
+
+  _resultView = [[UITextView alloc] initWithFrame:CGRectZero];
+  _resultView.editable = NO;
+  _resultView.selectable = NO;
+  _resultView.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.72];
+  _resultView.textColor = [UIColor whiteColor];
+  _resultView.font = [UIFont monospacedSystemFontOfSize:9 weight:UIFontWeightRegular];
+  _resultView.textContainerInset = UIEdgeInsetsMake(6, 6, 6, 6);
+  _resultView.accessibilityIdentifier = @"h2decode.result";
+  _resultView.translatesAutoresizingMaskIntoConstraints = NO;
+  [self.view addSubview:_resultView];
+  [NSLayoutConstraint activateConstraints:@[
+    [_resultView.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+    [_resultView.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
+    [_resultView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
+    [_resultView.heightAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.heightAnchor
+                                          multiplier:0.55]
+  ]];
+  __weak TriangleViewController *weakSelf = self;
+  _logObserver = [[NSNotificationCenter defaultCenter]
+      addObserverForName:@"H2DawnLogLine"
+                  object:nil
+                   queue:[NSOperationQueue mainQueue]
+              usingBlock:^(NSNotification *note) {
+                NSString *line = (NSString *)note.object;
+                if (![line isKindOfClass:[NSString class]]) return;
+                if ([line hasPrefix:@"H2DECODE"] || [line hasPrefix:@"H2SPIKE_SUMMARY"] ||
+                    [line hasPrefix:@"H2SPIKE_ERROR"]) {
+                  [weakSelf appendResultLine:line];
+                }
+              }];
+}
+
+- (void)appendResultLine:(NSString *)line {
+  NSString *text = _resultView.text.length > 0
+                       ? [_resultView.text stringByAppendingFormat:@"\n%@", line]
+                       : line;
+  _resultView.text = text;
+  NSRange end = NSMakeRange(_resultView.text.length, 0);
+  [_resultView scrollRangeToVisible:end];
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -111,6 +153,9 @@ static const NSInteger kFrameLimit = 120;
 
 - (void)dealloc {
   [_displayLink invalidate];
+  if (_logObserver != nil) {
+    [[NSNotificationCenter defaultCenter] removeObserver:_logObserver];
+  }
 }
 
 @end
