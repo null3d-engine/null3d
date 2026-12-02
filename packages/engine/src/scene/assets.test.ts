@@ -739,9 +739,9 @@ describe('baked light files', () => {
 		// texture array, so a shader reads the direction through the light map's binding. Its
 		// sRGB bytes are the ones that decode closest to the axes' values, +1, 0 and -1, and so on.
 		expect(datas[1]).toMatchObject({ width: 2, height: 2, colorSpace: 'srgb' });
-		// The payloads keep the file's row order, the first row at v = 0.
-		expect(datas[0]?.flipY).toBeUndefined();
-		expect(datas[1]?.flipY).toBeUndefined();
+		// The loader never asks the texture maker to turn the payload rows.
+		expect(datas[0]?.flipY).not.toBe(true);
+		expect(datas[1]?.flipY).not.toBe(true);
 		const direction = datas[1]?.data as Uint8Array;
 		expect(direction.length).toBe(16);
 		// Each of the four texels is the same axis, up: 0.5, 1 and 0.5 in linear light.
@@ -814,6 +814,9 @@ describe('baked light files', () => {
 		expect(halves[3]).toBe(0x3c00);
 		// The direction takes the radiance's new format, half floats in linear light.
 		expect(datas[1]).toMatchObject({ format: 'rgba16float', colorSpace: 'linear' });
+		// The scaled path keeps the file's row order.
+		expect(datas[0]?.flipY).not.toBe(true);
+		expect(datas[1]?.flipY).not.toBe(true);
 	});
 
 	test('loads an rgba16float light map as a linear texture of half floats', async () => {
@@ -837,6 +840,8 @@ describe('baked light files', () => {
 		expect([map.width, map.height]).toEqual([1, 1]);
 		expect(datas[0]).toMatchObject({ width: 1, height: 1, format: 'rgba16float' });
 		expect(datas[0]?.colorSpace).toBe('linear');
+		// The half-float path keeps the file's row order.
+		expect(datas[0]?.flipY).not.toBe(true);
 		const data = datas[0]?.data;
 		if (!data) throw new Error('the light map made no texture');
 		expect((data as Uint16Array).length).toBe(4);
