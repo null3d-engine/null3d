@@ -65,7 +65,7 @@ The descriptor modes drive the same 1,425 commands and 614 draws, but each hooke
 | iPhone 17 simulator, JIT | object shape | 0.463 ms | - |
 | iPhone 17 simulator, JIT | packed shape | 0.456 ms | - |
 
-These are the emulator, the iPhone simulator and one Android phone. The simulator has a host JIT. On the S24+ the object shape is 6.404 ms without the JIT and 4.886 with it; packed is 14.786 and 5.376. The packed shape pays JavaScript packing on every call, which an interpreter makes expensive. The object shape is the candidate.
+These are the emulator, the iPhone simulator and one Android phone. The simulator has a host JIT. On the S24+ the object shape is 6.404 ms without the JIT and 4.886 with it; packed is 14.786 and 5.376. The packed shape pays JavaScript packing on every call, which an interpreter makes expensive. The object shape is the candidate. A second session moved the no-JIT medians by at most 4 percent and the JIT descriptor medians by 10 to 12 percent, which is about the gap between the two shapes; their order is close with the JIT.
 
 The real WebGPU binding adds resource creation, descriptor-set work, submission and GPU time, so these figures are lower bounds on the binding.
 
@@ -77,7 +77,7 @@ At 1,000 moved objects on Node 22, the TypeScript path costs 0.184 ms with the J
 
 Creek moves only a few dozen objects per frame. At its counts the moving variant is about 0.12 to 0.17 ms with the JIT and 0.87 to 1.25 ms without it. Creek's own steady frame moves only the camera and writes uniforms.
 
-On the S24+ without the JIT, the object binding plus the 1,000-object scene stress is 16.0 ms, over the 8 ms budget. At Creek's object count the scene is an estimate of about 2 ms, so the pair is about 8.4 ms before GPU work, over the budget. With the JIT the binding is 4.9 ms and the Creek-sized scene is a fraction of a millisecond, leaving room. Packed is over the budget without the JIT; with it, 5.4 ms is inside but leaves less room than the object shape. The iPhone has no JIT; its row comes from the simulator until the iPad and iPhone runs exist.
+On the S24+ without the JIT, the object binding plus the 1,000-object scene stress is 16.0 ms, over the 8 ms budget. At Creek's object count the scene is an estimate of about 2 ms, so the pair is about 8.4 ms before GPU work, over the budget. With the JIT the binding is 4.9 ms and the Creek-sized scene is a fraction of a millisecond, leaving room. Packed is over the budget without the JIT; with it, 5.4 ms is inside but leaves less room than the object shape. A second session moved the no-JIT scene by 0.7 ms and the JIT scene by less than 0.04 ms, so the budget picture holds. The iPhone has no JIT; its row comes from the simulator until the iPad and iPhone runs exist.
 
 ## Layout
 
