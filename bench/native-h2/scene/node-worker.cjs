@@ -6,7 +6,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+const loadStart = performance.now();
 require(path.join(__dirname, 'scene-bench.js'));
+const bundleLoadMs = performance.now() - loadStart;
 
 const runtime = process.argv[2] || 'node';
 const resultFile = process.argv[3];
@@ -21,6 +23,7 @@ if (!api || typeof api.run !== 'function') {
 
 try {
 	const result = JSON.parse(api.run(options));
+	result.bundleLoadMs = Math.round(bundleLoadMs * 1000) / 1000;
 	if (!resultFile) process.stdout.write(`${JSON.stringify(result)}\n`);
 	else fs.writeFileSync(resultFile, `${JSON.stringify(result, null, 1)}\n`);
 } catch (error) {

@@ -23,11 +23,9 @@ const BOOLEAN_CALLS = new Set(['drawTablesRebuilt', 'frameRests', 'isThreadedBui
 /** Calls that answer with text. */
 const TEXT_CALLS = new Set(['engineVersion', 'renderGraphMessage', 'renderGraphDot']);
 
-/** The methods the stub implements with real work. */
-const IMPLEMENTED = [
+/** The methods that read or change the stub's memory or bookkeeping. */
+const STATEFUL = [
 	'initEngine',
-	'engineVersion',
-	'isThreadedBuild',
 	'sceneCapacity',
 	'arraysMovedAddress',
 	'sceneArrays',
@@ -41,10 +39,25 @@ const IMPLEMENTED = [
 	'updateTransforms',
 	'updateLateTransforms',
 	'updateBatches',
-	'cullFrame',
 	'recordFrame',
 	'drawListAddress',
 	'drawListWords',
+	'createBatch',
+	'batchArrays',
+	'markBatchDirty',
+	'createShapeMesh',
+	'meshRadius',
+	'meshVertexCount',
+	'meshFormat',
+	'createMaterial',
+] as const;
+
+/** The methods that answer with a fixed value and keep no state. */
+const CONSTANT_ANSWER = [
+	'engineVersion',
+	'isThreadedBuild',
+	'initSync',
+	'cullFrame',
 	'drawTablesRebuilt',
 	'cellsRefused',
 	'visibleEntries',
@@ -52,34 +65,25 @@ const IMPLEMENTED = [
 	'patchRanges',
 	'frameRests',
 	'planEpoch',
-	'createBatch',
-	'batchArrays',
-	'markBatchDirty',
-	'createShapeMesh',
-	'meshRadius',
 	'meshCenter',
-	'meshVertexCount',
-	'meshFormat',
 	'meshMemoryBytes',
-	'createMaterial',
-	'setMaterialValue',
-	'setMaterialValues',
-	'setMaterialMap',
-	'setMaterialFlag',
-	'setMaterialDisplacement',
 	'setPerspectiveCamera',
 	'setOrthographicCamera',
 	'setMemoryMaximum',
 	'setPixelRatio',
 	'setShadowTiles',
 	'setMorphTargets',
-	'initSync',
+	'setMaterialValue',
+	'setMaterialValues',
+	'setMaterialMap',
+	'setMaterialFlag',
+	'setMaterialDisplacement',
+	'lastErrorCode',
+	'lastErrorDetail',
 ] as const;
 
 /** The methods the stub answers without doing work, so the frame path can run. */
 const NOOP = [
-	'lastErrorCode',
-	'lastErrorDetail',
 	'prepareJobs',
 	'syncTextures',
 	'gpuFrameTime',
@@ -122,8 +126,18 @@ const NOOP = [
 	'drawDebugLines',
 ] as const;
 
-const IMPLEMENTED_SET = new Set<string>(IMPLEMENTED);
-const NOOP_SET = new Set<string>(NOOP);
+/** The methods that stand in for core compute with a JavaScript surrogate. */
+const SURROGATES = [
+	'beginFrame',
+	'updateTransforms',
+	'updateLateTransforms',
+	'updateBatches',
+	'recordFrame',
+	'worldMatrix',
+	'markBatchDirty',
+] as const;
+
+const KNOWN = new Set<string>([...STATEFUL, ...CONSTANT_ANSWER, ...NOOP]);
 
 /** A 3 x 4 matrix of doubles, row by row. */
 const MATRIX_FLOATS = 12;
@@ -256,15 +270,54 @@ export class StubCore {
 		return [...this.calls].sort((a, b) => b[1] - a[1]);
 	}
 
-	/** The ledger this result carries: what is implemented, what is a no-op, and what ran. */
+	/** The address that the stub currently gives a scene field. */
+	sceneAddress(field: number): number {
+		return this.sceneAddresses[field] ?? 0;
+	}
+
+	/** True when the last transform update cleared every dirty bit. */
+	dirtyClear(): boolean {
+		const words = this.dirtyView;
+		if (words === undefined) return true;
+		for (let i = 0; i < words.length; i++) if ((words[i] as number) !== 0) return false;
+		return true;
+	}
+
+	/**
+	 * A checksum of every component of every live object's composed world matrix. A no-op core
+	 * leaves these at zero; a faithful core fills them during the transform update.
+	 */
+	worldHash(): number {
+		let hash = 2166136261;
+		const bits = new Uint32Array(1);
+		const floats = new Float32Array(bits.buffer);
+		for (let slot = 1; slot < this.nextSlot; slot++) {
+			const at = slot * MATRIX_FLOATS;
+			for (let k = 0; k < MATRIX_FLOATS; k++) {
+				floats[0] = this.world[at + k] as number;
+				hash ^= bits[0] as number;
+				hash = Math.imul(hash, 16777619);
+			}
+		}
+		return hash >>> 0;
+	}
+
+	/** The ledger this result carries: what holds state, what is fixed, what does nothing. */
 	ledger() {
 		const called = this.called();
 		return {
-			implemented: [...IMPLEMENTED],
+			counts: {
+				stateful: STATEFUL.length,
+				constantAnswer: CONSTANT_ANSWER.length,
+				noop: NOOP.length,
+				implemented: STATEFUL.length + CONSTANT_ANSWER.length,
+				totalKnown: KNOWN.size,
+			},
+			stateful: [...STATEFUL],
+			constantAnswer: [...CONSTANT_ANSWER],
 			noop: [...NOOP],
-			unlistedCalled: called
-				.filter(([name]) => !IMPLEMENTED_SET.has(name) && !NOOP_SET.has(name))
-				.map(([name]) => name),
+			surrogates: [...SURROGATES],
+			unlistedCalled: called.filter(([name]) => !KNOWN.has(name)).map(([name]) => name),
 			calledDuringMeasurement: Object.fromEntries(called),
 		};
 	}
@@ -341,6 +394,17 @@ export class StubCore {
 			'setMaterialDisplacement',
 		])
 			table[name] = implemented(name, () => 0);
+		const constantValues: Record<string, unknown> = {
+			engineVersion: 'stub',
+			isThreadedBuild: false,
+			initSync: { memory: this.memory },
+			drawTablesRebuilt: false,
+			frameRests: false,
+			patchRanges: C.CORE_NOT_COUNTED,
+		};
+		for (const name of CONSTANT_ANSWER)
+			if (table[name] === undefined)
+				table[name] = implemented(name, () => constantValues[name] ?? 0);
 		for (const name of NOOP)
 			if (table[name] === undefined)
 				table[name] = implemented(name, () =>

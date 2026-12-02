@@ -27,9 +27,10 @@ export interface Workload {
 	scales: Float32Array;
 	cameraPosition: Float32Array;
 	cameraTarget: Float32Array;
+	/** The absolute sketch time, in seconds, accumulated from the frame steps. */
+	elapsed: number;
 	frames: number;
 	visible: boolean;
-	checksum: number;
 }
 
 /**
@@ -68,9 +69,9 @@ export function buildWorkload(context: SketchContext, n: number, m: number): Wor
 		scales: batch.scales,
 		cameraPosition: new Float32Array(3),
 		cameraTarget: new Float32Array(3),
+		elapsed: 0,
 		frames: 0,
 		visible: true,
-		checksum: 0,
 	};
 }
 
@@ -83,9 +84,11 @@ export interface UpdateOptions {
 
 /**
  * Writes each frame's motion: every object's transform, every batch row, the structural toggle and
- * the camera. It allocates nothing, so the measured phase holds only the engine's own work.
+ * the camera. The callback receives the frame's step in seconds, which it adds to the absolute
+ * sketch time, because the S1 motion and camera paths take absolute time. It allocates nothing, so
+ * the measured phase holds only the engine's own work.
  */
-export function makeUpdate(workload: Workload, options: UpdateOptions): (seconds: number) => void {
+export function makeUpdate(workload: Workload, options: UpdateOptions): (step: number) => void {
 	const {
 		n,
 		m,
@@ -106,7 +109,9 @@ export function makeUpdate(workload: Workload, options: UpdateOptions): (seconds
 	const phaseRows = batchData.phase;
 	const speedRows = batchData.speed;
 	const spinRows = batchData.spin;
-	return (seconds: number) => {
+	return (step: number) => {
+		workload.elapsed += step;
+		const seconds = workload.elapsed;
 		for (let i = 0; i < n; i++) {
 			const b = i * 3;
 			const speedHere = speed[i] as number;
@@ -155,12 +160,15 @@ export function makeUpdate(workload: Workload, options: UpdateOptions): (seconds
 }
 
 /**
- * A checksum of the values that the frame wrote: positions, rotations and scales of the objects,
- * the batch rows, and the frame count. Two runs with the same workload must give the same value.
+ * A checksum of every component of the object arrays, the batch rows, and, where the caller gives
+ * one, the composed world matrices. `withTime` folds in the absolute sketch time, for the recorded
+ * determinism check; the motion check leaves it out, so a frozen scene cannot pass by time alone.
  */
 export function checksum(
 	workload: Workload,
 	views: { positions: Float32Array; rotations: Float32Array; scales: Float32Array },
+	worldHash = 0,
+	withTime = false,
 ): number {
 	let hash = 2166136261;
 	const bits = new Uint32Array(1);
@@ -170,16 +178,16 @@ export function checksum(
 		hash ^= bits[0] as number;
 		hash = Math.imul(hash, 16777619);
 	};
-	const sample = (array: Float32Array, stride: number) => {
-		for (let i = 0; i < array.length; i += Math.max(1, stride)) mix(array[i] as number);
+	const every = (array: Float32Array) => {
+		for (let i = 0; i < array.length; i++) mix(array[i] as number);
 	};
-	sample(views.positions, 3);
-	sample(views.rotations, 4);
-	sample(views.scales, 3);
-	sample(workload.positions, 3);
-	sample(workload.rotations, 4);
-	sample(workload.scales, 3);
-	mix(workload.frames);
-	mix(workload.visible ? 1 : 0);
+	every(views.positions);
+	every(views.rotations);
+	every(views.scales);
+	every(workload.positions);
+	every(workload.rotations);
+	every(workload.scales);
+	mix(worldHash >>> 0);
+	if (withTime) mix(workload.elapsed);
 	return hash >>> 0;
 }

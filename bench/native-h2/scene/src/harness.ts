@@ -4,6 +4,7 @@
 // core loops and from an integrated draw-list replay. Every figure is TypeScript plus stub, never a
 // native-core figure.
 
+import * as C from '../../../../packages/engine/src/generated/core';
 import type { EngineCapabilities } from '../../../../packages/engine/src/page/engine';
 import type { CoreDevice } from '../../../../packages/engine/src/page/limits';
 import { presetSettings } from '../../../../packages/engine/src/quality/presets';
@@ -134,7 +135,18 @@ interface Samples {
 /** One repeat's summary. */
 interface RepeatResult {
 	samples: Samples;
+	/** The full-component scene checksum at the end, with the elapsed time folded in. */
 	checksum: number;
+	/** True when the scene values differ between the start and the end of the measured frames. */
+	motionChanged: boolean;
+	/** True when the scene values differed between the first two measured frames. */
+	frameToFrameChanged: boolean;
+	/** True when the engine's scene views hold the stub's current array addresses. */
+	viewsMatch: boolean;
+	/** True when the last transform update left every dirty bit clear. */
+	dirtyClear: boolean;
+	/** The absolute sketch time at the end of the measured frames. */
+	elapsed: number;
 	recordsPerFrame: number;
 	sceneMoves: number;
 }
@@ -167,6 +179,16 @@ export interface ModeResult {
 	recordsPerFrame: number;
 	/** Scene-array moves during the run, from the memory protocol. */
 	sceneMoves: number;
+	/** True when the scene values changed over the measured frames in every repeat. */
+	motionChanged: boolean;
+	/** True when the scene values changed between the first two measured frames in every repeat. */
+	frameToFrameChanged: boolean;
+	/** True when the engine's scene views matched the stub's addresses in every repeat. */
+	viewsMatch: boolean;
+	/** True when every transform update left the dirty bits clear in every repeat. */
+	dirtyClear: boolean;
+	/** The absolute sketch time at the end of the measured frames of the first repeat. */
+	elapsed: number;
 	/** The stub ledger, taken from the last repeat's measured frames. */
 	ledger: ReturnType<StubCore['ledger']>;
 	/** Per-repeat medians, for a reader that wants the spread. */
@@ -175,6 +197,7 @@ export interface ModeResult {
 		busy: Percentiles;
 		wall: Percentiles;
 		checksum: number;
+		motionChanged: boolean;
 		replay?: Percentiles;
 	}[];
 }
@@ -207,9 +230,17 @@ export interface RunResult {
 		commandsNsPerRecord: number;
 		totalNsPerRecord: number;
 		recordsPerFrame: number;
+		/** The raw probe medians, so the derived figure can be recomputed. */
+		probe: {
+			withRecords: { update: Percentiles; commands: Percentiles };
+			withoutRecords: { update: Percentiles; commands: Percentiles };
+			perRepeatNsPerRecord: number[];
+			rangeNsPerRecord: { min: number; max: number };
+		};
 	};
-	capturedList: { source: string; words: number; commands: number; copied: boolean };
+	capturedList: { source: string; words: number; commands: number; hash: number; copied: boolean };
 	ledgerNote: string;
+	checksumNote: string;
 	limitations: readonly string[];
 }
 
@@ -242,8 +273,13 @@ function decodeBase64(text: string): Uint8Array {
 	return bytes.slice(0, at);
 }
 
-/** The committed recording that the integrated mode copies, and a walk of its op headers. */
-function capturedList(): { words: Uint32Array; commands: number; bytes: Uint8Array } {
+/** The generated recording that the integrated mode copies, and a walk of its op headers. */
+function capturedList(): {
+	words: Uint32Array;
+	commands: number;
+	bytes: Uint8Array;
+	hash: number;
+} {
 	const bytes = decodeBase64(FRAME_BASE64);
 	const words = new Uint32Array(bytes.buffer, bytes.byteOffset, WORKLOAD.frameWords);
 	let at = 0;
@@ -254,7 +290,12 @@ function capturedList(): { words: Uint32Array; commands: number; bytes: Uint8Arr
 		commands++;
 		at += length;
 	}
-	return { words, commands, bytes };
+	let hash = 2166136261;
+	for (let i = 0; i < words.length; i++) {
+		hash ^= words[i] as number;
+		hash = Math.imul(hash, 16777619);
+	}
+	return { words, commands, bytes, hash: hash >>> 0 };
 }
 
 /** A control block with the benchmark's canvas. */
@@ -333,16 +374,25 @@ function runOnce(
 		runner.step(stamp);
 	}
 	stub.resetCounters();
+	const before = checksum(workload, runner.context.scene.views, stub.worldHash(), false);
 	const reader = new MetricsReader(metrics);
 	const measured: number[] = [];
 	const walls: number[] = [];
 	const replayTimes: number[] = [];
+	let firstFrameValue: number | undefined;
+	let secondFrameValue: number | undefined;
 	for (let k = 0; k < frames; k++) {
 		stamp += FRAME_MS;
 		const start = now();
 		const frame = runner.step(stamp);
 		walls.push(now() - start);
 		measured.push(frame);
+		// Two adjacent-frame checks, outside the timed step, prove that the setters change the values
+		// between frames and not only once over the window.
+		if (k === 0)
+			firstFrameValue = checksum(workload, runner.context.scene.views, stub.worldHash(), false);
+		else if (k === 1)
+			secondFrameValue = checksum(workload, runner.context.scene.views, stub.worldHash(), false);
 		if (replay !== undefined) {
 			const replayStart = now();
 			replay.prepare(frame);
@@ -353,6 +403,14 @@ function runOnce(
 	// Read the records without turning the costly measurement sampling on: the phase timing is
 	// always written, and the warm-up records are filtered out by their frame numbers.
 	reader.readWritten();
+	const views = runner.context.scene.views;
+	const worldHash = stub.worldHash();
+	const after = checksum(workload, views, worldHash, false);
+	const viewsMatch =
+		views.positions.byteOffset === stub.sceneAddress(C.SCENE_FIELD_POSITIONS) &&
+		views.rotations.byteOffset === stub.sceneAddress(C.SCENE_FIELD_ROTATIONS) &&
+		views.scales.byteOffset === stub.sceneAddress(C.SCENE_FIELD_SCALES) &&
+		views.dirty.byteOffset === stub.sceneAddress(C.SCENE_FIELD_DIRTY_WORDS);
 	return {
 		samples: {
 			phases: phaseSamples(reader, measured),
@@ -360,7 +418,15 @@ function runOnce(
 			wall: walls,
 			...(replayTimes.length > 0 ? { replay: replayTimes } : {}),
 		},
-		checksum: checksum(workload, runner.context.scene.views),
+		checksum: checksum(workload, views, worldHash, true),
+		motionChanged: before !== after,
+		frameToFrameChanged:
+			firstFrameValue !== undefined &&
+			secondFrameValue !== undefined &&
+			firstFrameValue !== secondFrameValue,
+		viewsMatch,
+		dirtyClear: stub.dirtyClear(),
+		elapsed: workload.elapsed,
 		recordsPerFrame: stub.recordsApplied / frames,
 		sceneMoves: stub.sceneMoves,
 		stub,
@@ -440,6 +506,7 @@ function combine(
 			busy: percentiles(repeat.samples.busy),
 			wall: percentiles(repeat.samples.wall),
 			checksum: repeat.checksum,
+			motionChanged: repeat.motionChanged,
 			...(repeat.samples.replay === undefined
 				? {}
 				: { replay: percentiles(repeat.samples.replay) }),
@@ -463,6 +530,11 @@ function combine(
 		crossingsPerFrame: Math.round((sumCalls / crossFrames) * 100) / 100,
 		recordsPerFrame: first.recordsPerFrame,
 		sceneMoves: first.sceneMoves,
+		motionChanged: repeats.every((repeat) => repeat.motionChanged),
+		frameToFrameChanged: repeats.every((repeat) => repeat.frameToFrameChanged),
+		viewsMatch: repeats.every((repeat) => repeat.viewsMatch),
+		dirtyClear: repeats.every((repeat) => repeat.dirtyClear),
+		elapsed: first.elapsed,
 		ledger,
 		perRepeat,
 	};
@@ -504,20 +576,27 @@ export function runResult(options: RunOptions = {}): RunResult {
 		modes: {},
 		sweep: {},
 		capturedList: {
-			source: 'bench/native-h2/replay/workload.generated.ts (FRAME_BASE64)',
+			source:
+				'bench/native-h2/tools/make-workload.ts -> replay/src/workload.generated.ts (FRAME_BASE64)',
 			words: captured.words.length,
 			commands: captured.commands,
+			hash: captured.hash,
 			copied: modes.includes('ts-faithful-replay'),
 		},
 		ledgerNote:
-			'The ledger names every CoreGlue member the stub implements, every one it answers as a no-op, and every call made during the measured frames.',
+			'The ledger splits the implemented members into stateful work and fixed answers, names the no-ops, and lists the surrogates that stand in for core compute. The called map names every member that ran during the measured frames.',
+		checksumNote:
+			'The checksum hashes every component of the object arrays, the batch rows and, in the faithful modes, the composed world matrices. The recorded value also folds in the elapsed time; motionChanged compares the value before and after the measured frames without the time, so a frozen scene cannot pass.',
 		limitations: [
 			FIGURE_LABEL,
-			'The stub composes transforms, applies commands, copies batch rows and clears dirty bits in JavaScript when the mode says faithful; those figures are a surrogate, not the Rust core.',
+			'The stub composes transforms, applies commands, copies batch rows and clears dirty bits in JavaScript when the mode says faithful; those figures are a surrogate, not the Rust core, and are not an upper bound on it.',
 			'In the `ts` mode the core compute is absent: the figure is the TypeScript setters, command ring, property stepping, publishing and the memory protocol plus the cost of calling the stub.',
-			'The integrated mode copies a captured draw list and walks it with a counter-only backend, not the WebGPU backend; the browser replay benchmark measures that path.',
-			'No drawing thread runs, so upload, GPU time and frame pacing are not measured.',
-			'Node with V8 stands in for the host JavaScript engine; it is not the iPhone JavaScriptCore.',
+			'The integrated mode copies a generated draw list and walks it with a counter-only backend, not the WebGPU backend; the browser replay benchmark measures that path.',
+			'No drawing thread runs, so upload, GPU time and frame pacing are not measured. Allocations, garbage collection and bundle start-up time are not measured.',
+			'Only the moved-count half of the growth protocol runs: the scene arrays move, but the fixed ArrayBuffer never grows, so CoreMemory.grown() does not run.',
+			"The bundle carries the engine's WebAssembly loader module as dead code; the measured path never calls it, but the bundle is not WebAssembly-free.",
+			'Atomics on the non-shared control and metrics buffers works in Node V8; it is not verified on JavaScriptCore.',
+			'Node with V8 stands in for the host JavaScript engine; it is not the iPhone JavaScriptCore. Figures are labelled with the runtime that produced them.',
 		],
 	};
 	for (const mode of modes)
@@ -569,11 +648,33 @@ export function runResult(options: RunOptions = {}): RunResult {
 			((many.phases.update?.median ?? 0) - (without.phases.update?.median ?? 0)) / probeRecords;
 		const commandDelta =
 			((many.phases.commands?.median ?? 0) - (without.phases.commands?.median ?? 0)) / probeRecords;
+		const perRepeatNsPerRecord = many.perRepeat.map((repeat, index) => {
+			const plain = without.perRepeat[index];
+			const update = (repeat.phases.update?.median ?? 0) - (plain?.phases.update?.median ?? 0);
+			const commands =
+				(repeat.phases.commands?.median ?? 0) - (plain?.phases.commands?.median ?? 0);
+			return Math.round(((update + commands) / probeRecords) * 1e6 * 100) / 100;
+		});
 		result.commandCost = {
 			updateNsPerRecord: Math.round(updateDelta * 1e6 * 100) / 100,
 			commandsNsPerRecord: Math.round(commandDelta * 1e6 * 100) / 100,
 			totalNsPerRecord: Math.round((updateDelta + commandDelta) * 1e6 * 100) / 100,
 			recordsPerFrame: many.recordsPerFrame,
+			probe: {
+				withRecords: {
+					update: many.phases.update as Percentiles,
+					commands: many.phases.commands as Percentiles,
+				},
+				withoutRecords: {
+					update: without.phases.update as Percentiles,
+					commands: without.phases.commands as Percentiles,
+				},
+				perRepeatNsPerRecord,
+				rangeNsPerRecord: {
+					min: Math.min(...perRepeatNsPerRecord),
+					max: Math.max(...perRepeatNsPerRecord),
+				},
+			},
 		};
 	}
 	// A prior measurement put an iPhone WebAssembly crossing at 346 ns. The stub's own calls are

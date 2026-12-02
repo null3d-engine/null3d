@@ -4,6 +4,7 @@
 //   bun bench/native-h2/scene/run-node.ts
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg, platform, release } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +13,7 @@ const root = join(import.meta.dir, '..');
 const scene = join(root, 'scene');
 const worker = join(scene, 'node-worker.cjs');
 const bundle = join(scene, 'scene-bench.js');
+const generated = join(root, 'replay/src/workload.generated.ts');
 const NODE = process.env.SCENE_NODE ?? 'node';
 
 /** The full run: every mode, the N sweep and the command-record delta. */
@@ -24,13 +26,13 @@ const JIT_OPTIONS = {
 	detail: true,
 };
 
-/** The proxy run, which takes the slower engine longer, so it measures the modes alone. */
+/** The proxy run: fewer frames, but the same modes, sweep and command probe. */
 const JITLESS_OPTIONS = {
 	...JIT_OPTIONS,
 	frames: Math.min(JIT_OPTIONS.frames, 120),
 	warmup: Math.min(JIT_OPTIONS.warmup, 30),
 	repeats: Math.min(JIT_OPTIONS.repeats, 2),
-	detail: false,
+	detail: true,
 };
 
 function nodeVersion(): string {
@@ -38,9 +40,23 @@ function nodeVersion(): string {
 	return result.status === 0 ? result.stdout.trim().replace(/^v/, '') : 'unknown';
 }
 
-function commit(): string {
-	const result = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' });
-	return result.status === 0 ? result.stdout.trim() : 'unknown';
+function workingTree(): { commit: string; dirty: boolean; changes: number } {
+	const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' });
+	const status = spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' });
+	const changes = status.stdout.split('\n').filter(Boolean).length;
+	return {
+		commit: head.status === 0 ? head.stdout.trim() : 'unknown',
+		dirty: changes > 0,
+		changes,
+	};
+}
+
+function sha256(path: string): string {
+	try {
+		return createHash('sha256').update(readFileSync(path)).digest('hex');
+	} catch {
+		return 'missing';
+	}
 }
 
 function measure(runtime: string, jitless: boolean, options: Record<string, unknown>) {
@@ -55,13 +71,15 @@ function measure(runtime: string, jitless: boolean, options: Record<string, unkn
 }
 
 const loadBefore = loadavg().map((value) => Math.round(value * 100) / 100);
+const tree = workingTree();
 const jit = measure('node-jit', false, JIT_OPTIONS);
 const jitless = measure('node-jitless', true, JITLESS_OPTIONS);
 const loadAfter = loadavg().map((value) => Math.round(value * 100) / 100);
 
 const summary = {
 	measuredAt: new Date().toISOString(),
-	commit: commit(),
+	commit: tree.commit,
+	workingTree: { dirty: tree.dirty, changes: tree.changes },
 	node: nodeVersion(),
 	platform: platform(),
 	release: release(),
@@ -72,6 +90,12 @@ const summary = {
 	bundle: {
 		path: 'bench/native-h2/scene/scene-bench.js',
 		bytes: statSync(bundle).size,
+		sha256: sha256(bundle),
+	},
+	generatedWorkload: {
+		path: 'bench/native-h2/replay/src/workload.generated.ts',
+		generator: 'bench/native-h2/tools/make-workload.ts',
+		sha256: sha256(generated),
 	},
 	method: {
 		clock: 'performance.now()',
@@ -79,12 +103,14 @@ const summary = {
 		repeats: 'each mode runs its repeats in one process, with fresh runners',
 		jit: JIT_OPTIONS,
 		jitless: JITLESS_OPTIONS,
-		selection: 'the JIT run carries every mode, the sweep and the command-record delta',
+		selection:
+			'both runs carry every mode, the N sweep and the command-record probe; each figure names its runtime',
+		bundleLoad: 'measured as the Node require of the bundle, not a JavaScriptCore parse',
 	},
 	runs: { 'node-jit': jit, 'node-jitless': jitless },
 	limitations: [
 		'Every figure is TypeScript plus a JavaScript core stub, never a Rust-core figure.',
-		'No drawing thread runs: upload, GPU time and frame pacing are absent.',
+		'No drawing thread runs: upload, GPU time and frame pacing are absent. Allocations and garbage collection are not measured.',
 		'Node with --jitless is a proxy for JavaScriptCore without a JIT, not the iPhone itself.',
 		'The host was shared with other work (see loadBefore and loadAfter).',
 	],
