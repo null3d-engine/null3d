@@ -12,6 +12,8 @@ android/app/src/main/cpp/include/
 android/app/src/main/assets/replay-bench.js
 android/results/*.log
 replay/replay-bench.js
+scene/scene-bench.js
 replay/src/workload.generated.ts
+scene/src/workload.generated.ts
 runner/artifacts/
 tools/probe-bundle.js
