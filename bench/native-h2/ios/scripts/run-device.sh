@@ -49,7 +49,7 @@ print("missing")
 
 if [ "$STATE" != "connected" ]; then
     echo "iPad $UDID is $STATE."
-    echo "Connect it, unlock it, and trust this Mac, then run this command again." >&2
+    echo "Connect it, unlock it, and trust this computer, then run this command again." >&2
     exit 1
 fi
 

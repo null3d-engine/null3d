@@ -254,7 +254,7 @@ The app uses automatic development signing with team `7YJQA645M2`; the embedded 
 `iOS Team Provisioning Profile: *`, team `7YJQA645M2`, expiring 2027-10-05, and its provisioned
 device list contains the iPad UDID. `xcrun devicectl` is available (version 651.13.5).
 
-When the iPad is connected, unlocked and trusted by this Mac:
+When the iPad is connected, unlocked and trusted by this computer:
 
 ```bash
 export H2_DEVICE_UDID=<the iPad UDID from `xcrun devicectl list devices`>
