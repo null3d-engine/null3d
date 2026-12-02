@@ -1,13 +1,14 @@
 // Screen-space bounce light in the room with a polished metal floor and a white diffuse box on it.
-// A metal reflects all of its color as specular light, not light that it sends every way, so the
-// diffuse gather must leave the metal floor's screen color out. Before the surface term, the
-// gather bounced the floor's reflection of the red wall onto the box, and the red and green walls'
-// colors mixed there.
+// The floor mirrors a red glowing panel on the room's back wall, so the floor's screen color where
+// the reflection lies is red, though its material sends no diffuse light at all. A diffuse gather
+// that read the floor's color as diffuse light would bounce the panel's red onto the box; the bake
+// sees no albedo in the panel, so it holds none of that red on the box.
 //
-// The bake and the screen-space light both light the box with the red wall's diffuse light, so the
-// test compares the two against each other: the box's red-minus-green in the bounce picture must
-// stay within a level of the bake's. A gather that read the metal floor's specular color moves the
-// box past that, in the direction of the floor's reflection.
+// The bake and the screen-space light both light the box with the room's neutral diffuse light, so
+// the test compares the two against each other: the box's red-minus-green in the bounce picture
+// must stay within four levels of the bake's. A gather that read the metal floor's specular color
+// moves the box past that, in the direction of the panel's red. A moved-picture check shows the
+// bounce light drawing at all.
 import { expect, test } from '@playwright/test';
 import type { Tier } from '../../bench/lib/parity.ts';
 import { compareImages } from '../../packages/cli/src/compare.js';
@@ -24,10 +25,11 @@ const MOVED = 1 / 255;
 const MOVES = 0.02;
 /**
  * How far the white box's red-minus-green may lie from the bake's, in 8-bit levels. The bake holds
- * the red wall's diffuse light on the box but not the metal floor's reflection, so a gather that
- * reads the floor's specular color moves the figure past this. A screen-space estimate differs from
- * a bake by up to four levels on the existing bounce test's floor boxes, so this comparison takes
- * the same allowance; the drawing sets the final figure.
+ * no red on the box, because it reads no albedo from the panel and none from the metal floor, so a
+ * gather that reads the floor's specular red moves the figure past this. The screen-space estimate
+ * agrees with the bake within a twentieth of a level on this room (0.11 and 0.06 against 0.06 and
+ * 0.02 across the two GPU paths), and the code before the surface term drew 11.57 and 10.12. The
+ * four-level allowance is the existing bounce test's own, so the comparison keeps one rule.
  */
 const MATCH = 4.0;
 /**

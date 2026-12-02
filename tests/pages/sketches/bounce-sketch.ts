@@ -6,10 +6,11 @@
 // neither draws the room's environment light alone. The corner between the wall and the floor is
 // what the bounce spec measures; `bounce-grid` compares the two against each other.
 //
-// ?gloss makes the floor a polished metal and puts a white diffuse box on it. The metal floor
-// reflects the red and green walls, so its screen color is almost all specular: a diffuse gather
-// that read that color would bounce red and green onto the white box, which the bake, whose metal
-// albedo is black, never does. `bounce-gloss` measures the box against the bake.
+// ?gloss makes the floor a polished metal and puts a white diffuse box on it, in a room of white
+// walls with a red glowing panel on the back wall. The metal floor reflects the panel, so its
+// screen color where the reflection lies is red: a diffuse gather that read that color would bounce
+// red onto the white box. The panel's albedo is black, so the bake, whose metal floor albedo is
+// black too, bounces none of the panel's red. `bounce-gloss` measures the box against the bake.
 import { bakeProbes, defineSketch, type QueryTarget } from '@null3d/engine';
 
 const params = new URL(import.meta.url).searchParams;
@@ -26,9 +27,9 @@ export default defineSketch(
 		// sets the light itself, so a preset's own value cannot hide a fault.
 		quality.set({ bounceRays: 0 });
 		if (gloss) {
-			// The metal floor reflects the red and green walls through the screen, so the gather can see
-			// their color across it. Without a reflection, the floor shows only the neutral environment,
-			// which would hide the fault.
+			// The metal floor reflects the red panel on the back wall through the screen, so the gather
+			// can see its color across the floor. Without a reflection, the floor shows only the neutral
+			// environment, which would hide the fault.
 			quality.set({ ssrScale: 0.5, ssrSteps: 64 });
 			post.set({ ssr: { maxDistance: 30, thickness: 0.6 } });
 		}
@@ -64,13 +65,27 @@ export default defineSketch(
 			position: [0, -0.1, 0],
 		});
 		colours.set(floor, gloss ? black : white);
+		// The gloss room's walls are white: the bake's box stays neutral, so the only color the room
+		// can send the box is the panel's reflection, which the bake cannot see.
 		surface(white, [6, 3, 0.2], [0, 1.5, -3.1]);
-		surface(red, [0.2, 3, 6], [-3.1, 1.5, 0]);
-		surface(green, [0.2, 3, 6], [3.1, 1.5, 0]);
+		surface(gloss ? white : red, [0.2, 3, 6], [-3.1, 1.5, 0]);
+		surface(gloss ? white : green, [0.2, 3, 6], [3.1, 1.5, 0]);
 		if (gloss) {
-			// A white diffuse box stands on the metal floor, near the red wall, so the color that the
-			// floor reflects reaches the box's lower faces.
+			// A white diffuse box stands on the metal floor. The floor in front of the box reflects the
+			// back wall at the panel's height, so the panel's red reaches the gather around the box's
+			// base. A panel's light is its own color: the bake reads no albedo from it, so the bake's
+			// box holds none of the red that the floor mirrors.
 			surface(white, [0.8, 0.8, 0.8], [-1.7, 0.4, 0.2]);
+			scene.createMesh({
+				mesh: geometry.box({ width: 5.9, height: 2.9, depth: 0.08 }),
+				material: materials.standard({
+					color: '#000000',
+					roughness: 1,
+					emissive: '#ff2a18',
+					emissiveIntensity: 20,
+				}),
+				position: [0, 1.5, -2.95],
+			});
 		}
 
 		if (params.has('bounce')) {
