@@ -257,13 +257,15 @@ export interface TextureData extends TextureOptions {
 	sourceFormat?: TextureSourceFormat;
 	/**
 	 * True to read the rows of `data` from the top down, so its first row is the top of a plane.
-	 * The default is false, which puts the first row at v = 0, the bottom. The engine turns the
-	 * rows over as it writes them into engine memory.
+	 * The default is false, which puts the first row at v = 0. The engine turns the rows over as
+	 * it writes them into engine memory.
 	 */
 	flipY?: boolean;
 	/**
 	 * Four numbers per texel, from the first row to the last, layer after layer, or three for an
-	 * `rgb8` source. The first row is at v = 0, the bottom of a plane, unless `flipY` is true.
+	 * `rgb8` source. The first row is at v = 0 unless `flipY` is true. A plane whose texture
+	 * coordinates count v upward from its bottom shows that row at the bottom; a glTF mesh counts
+	 * v from the top of its image, so it reads that row at the top.
 	 */
 	data: TextureDataArray;
 }
@@ -1077,8 +1079,8 @@ export class Textures {
 	}
 
 	/**
-	 * A texture from data: four numbers per texel, or three for an `rgb8` source, in rows from the
-	 * bottom up unless `flipY` is true, layer after layer. A texture of several layers is a texture
+	 * A texture from data: four numbers per texel, or three for an `rgb8` source, in rows from v = 0
+	 * unless `flipY` is true, layer after layer. A texture of several layers is a texture
 	 * array of its own. In development builds, throws E1208 when the data does not fit the size and
 	 * format, and for options the engine does not know.
 	 */
