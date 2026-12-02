@@ -106,9 +106,11 @@ A light map file is a small metadata file. It names two binary files beside it: 
 | `radianceFile` | The radiance file's name, relative to the metadata file's address |
 | `directionFile` | Optional. The direction file's name, relative to the metadata file's address |
 
-The radiance file holds exactly `width * height` texels: three bytes each for `rgb8`, or eight bytes each for `rgba16float`. Rows run bottom-up, from the first texel at u = 0, v = 0.
+The radiance file holds exactly `width * height` texels: three bytes each for `rgb8`, or eight bytes each for `rgba16float`. Rows run from the first payload row to the last.
 
-The direction file holds `directionWidth * directionHeight` texels of three signed bytes each. Each byte is one axis of the unit direction times 127, from -127 to 127, and the direction points from the surface toward the light.
+A mesh reads the first payload row where its v = 0. For a glTF model, v counts from the top of a texture image, so the first payload row is the map's top row. A bake that numbers rows from the bottom, as Blender does, turns each payload's rows over as it writes them.
+
+The direction file holds `directionWidth * directionHeight` texels of three signed bytes each. Each byte is one axis of the unit direction times 127, from -127 to 127, and the direction points from the surface toward the light. The direction payload has the same row order as the radiance.
 
 `directionWidth` and `directionHeight` may differ from the radiance's size. The engine samples the direction to the light map texture's second mip level: half the radiance's sides, or 1 where a side is 1. It blends the axes bilinearly between the file's texels. The texture holds the radiance at level 0 and the direction at level 1. Both levels use the texture's one format and color space, so no second texture is needed.
 

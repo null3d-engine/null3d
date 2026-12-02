@@ -1,7 +1,12 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readBakedLight, readLightMapPayloads, writeBakedProbeGrid } from './baked-light';
+import {
+	type BakedLightMapFile,
+	readBakedLight,
+	readLightMapPayloads,
+	writeBakedProbeGrid,
+} from './baked-light';
 import { Environment } from './environment';
 import { bakeProbes, LightProbeGridData } from './light-probes';
 import type { RaycastBatchHits } from './queries';
@@ -82,6 +87,26 @@ test('reads a split light map’s payloads, with the direction at the direction 
 	const map = readLightMapPayloads(file, payload('radiance.bin'), payload('direction.bin'), [1, 1]);
 	expect(Array.from(map.radiance)).toEqual([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]);
 	expect(Array.from(map.direction ?? [])).toEqual([0, 127, 0]);
+});
+
+test('keeps the payloads’ rows in the file’s order', () => {
+	const file: BakedLightMapFile = {
+		kind: 'light-map',
+		width: 2,
+		height: 2,
+		encoding: 'rgb8',
+		scale: 1,
+		directionWidth: 2,
+		directionHeight: 2,
+		radianceFile: 'radiance.bin',
+		directionFile: 'direction.bin',
+	};
+	// Two rows of two texels each. Row 0 holds the low values and row 1 the high values.
+	const radiance = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+	const direction = new Int8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+	const map = readLightMapPayloads(file, radiance.buffer, direction.buffer);
+	expect(Array.from(map.radiance)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+	expect(Array.from(map.direction ?? [])).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
 });
 
 test('a light map without a direction reads', () => {

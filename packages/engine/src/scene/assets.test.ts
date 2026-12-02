@@ -752,6 +752,7 @@ describe('baked light files', () => {
 		expect(Array.from(texture.texels.subarray(0, 16))).toEqual([
 			255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
 		]);
+		// The two-level texture keeps the file's row order, which its first level proves.
 		const direction = texture.texels.subarray(16);
 		expect(Array.from(direction)).toEqual([188, 255, 188, 255]);
 		expect(hash(direction)).toBe(1789665661);
@@ -784,6 +785,9 @@ describe('baked light files', () => {
 		expect(dataLevels).toHaveLength(0);
 		expect(datas).toHaveLength(2);
 		expect(map.directionTexture).not.toBe(map.texture);
+		// The loader never asks the texture maker to turn the payload rows.
+		expect(datas[0]?.flipY).not.toBe(true);
+		expect(datas[1]?.flipY).not.toBe(true);
 		expect(datas[1]).toMatchObject({ width: 1, height: 1, colorSpace: 'srgb' });
 		expect(Array.from(map.direction ?? [])).toEqual([0, 127, 0]);
 	});
@@ -880,6 +884,8 @@ describe('baked light files', () => {
 		expect([map.width, map.height]).toEqual([1, 1]);
 		expect(datas[0]).toMatchObject({ width: 1, height: 1, format: 'rgba16float' });
 		expect(datas[0]?.colorSpace).toBe('linear');
+		// The half-float path keeps the file's row order.
+		expect(datas[0]?.flipY).not.toBe(true);
 		const data = datas[0]?.data;
 		if (!data) throw new Error('the light map made no texture');
 		expect((data as Uint16Array).length).toBe(4);
