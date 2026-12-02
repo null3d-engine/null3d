@@ -8,7 +8,7 @@ A Creek-like scene is doable on a native host. The engine's architecture transfe
 
 The strongest single result is the iPhone 17, interpreted, with the object binding: 1.462 ms for the replay plus 1,455 descriptor calls. Its 1,000-object scene stress is 2.374 ms, so the pair is 3.84 ms; at Creek's object count the scene is lower, but the 4 ms budget is tight and needs a Creek-sized device scene. The Android S24+ with its compiler and the optimized bundling path records a frame in 0.65 to 1.78 ms, and the whole frame estimate is 1.3 to 2.5 ms inside the 8 ms budget.
 
-The caveats are real. The scene figures are TypeScript plus a JavaScript core stub, not the Rust core. The real binding runs a recorded trace, not the engine's live recorder. GPU and presentation time are outside the figures. The final screen image from the display pass is unresolved. The zero-copy core memory bridge is proven on the iPhone simulator, the Android emulator and the iPad 2018 running interpreted on the device; the S24+ repeat is pending. iOS has no `SharedArrayBuffer`, so the core must stay single-threaded there.
+The caveats are real. A captured desktop Creek frame shows the synthetic workload understates instancing by about ten times and render passes by about seven, so the figures bound a low-instance variant rather than a settled Creek frame. The scene figures are TypeScript plus a JavaScript core stub, not the Rust core. The real binding runs a recorded trace, not the engine's live recorder. GPU and presentation time are outside the figures. The final screen image from the display pass is unresolved. The zero-copy core memory bridge is proven on the iPhone simulator, the Android emulator and the iPad 2018 running interpreted on the device; the S24+ repeat is pending. iOS has no `SharedArrayBuffer`, so the core must stay single-threaded there.
 
 ## What was measured
 
@@ -17,6 +17,8 @@ Three layers, each isolating a cost:
 1. **Replay.** The engine's real `WebGPUBackend.replay` over a synthesized 1,425-command, 614-draw frame against a mock GPU. It measures the JavaScript replay and a number-only native call.
 2. **Descriptor binding.** The same replay with one host call per mock GPU method, carrying the real WebGPU arguments. Two shapes: `nativeObjects` reads the descriptor fields from JavaScript objects; `nativePacked` packs the fields into one `Uint32Array` that the host decodes.
 3. **Scene.** The engine's real `SketchRunner.step` over the real `Scene` API, with a JavaScript stand-in for the native core, in three modes: TypeScript with no core compute, a faithful JavaScript core surrogate, and the update plus a copied draw list.
+
+The synthetic workload is a low-instance variant. A separate capture of one real Creek steady frame recorded every WebGPU call in desktop Chrome: 1,620 calls and 420 draws on the direct path, or 2,415 calls and 1,009 indirect draws, with 16,536 instance rows, 34 render passes and 5.3 million triangles. The synthetic frame has 606 rows, five passes and 7,261 triangles. The capture is in `notes/h2-creek-capture.md`.
 
 Two real-binding spikes then connect the replay to a real GPU: Dawn on Metal for iOS and Dawn on Vulkan for Android. They draw a triangle from JavaScriptCore, then record and submit the steady frame from a packed trace with handle ids, real shaders and the real resources, and read the result back through JavaScriptCore.
 
@@ -87,6 +89,8 @@ All of this is conditional on a steady draw list. A changing draw list must re-r
 - **Pixel 9, 8 ms.** The no-JIT object binding is 6.881 ms and over the budget; the JIT case was not measured.
 - **Android emulator.** The optimized record is 0.67 to 1.16 ms; the emulator is not a phone.
 
+A captured Creek frame changes the scaling. On the direct path the replay sees 1,620 calls, about 1.14 times the synthetic, and the indirect path sees 2,415, about 1.7 times. A real binding sees that call count, not 1,455, so the iPhone number-only lower bound becomes 0.56 to 0.84 ms. The frame also has 34 render passes, not five: the pass cache and the one-bundle-per-pass plan must cover 34 pass begins and 34 candidate bundles, though the 28 fullscreen post passes carry one draw each. The captured frame's instancing, 16,536 rows across passes, also leaves the synthetic's instanced path untested.
+
 The scene's conservative moving stress at 1,000 objects adds 2.2 to 2.6 ms on the S24+ with the JIT, still inside 8 ms. The no-JIT stress is 9.6 to 11.0 ms and misses on its own, but that is not Creek's steady update.
 
 ## Zero-copy core memory
@@ -109,7 +113,7 @@ The engine changes are small and stay at the memory boundary: pass a plain `{ bu
 - The zero-copy bridge is proven on the simulators, the emulator and the iPad 2018 interpreted; no Android phone row exists yet. Its wrap costs 0.5 to 4.2 µs at 16 MiB on the JIT hosts and 10.3 µs on the iPad, and a wrap can trigger a collection. iOS has no `SharedArrayBuffer`, so the core must be single-threaded there; growth must swap the buffer inside the native call, and the engine's moved-count refresh costs 0.19 to 5.9 µs.
 - Phone figures need thermal control: the same S24+ app moved between 3.1 and 14 ms across launches.
 - Most rows are one session. The S24+ binding and scene rows have a second session; the desktop and simulator rows have repeats.
-- The workload is synthesized. It has more draws than the recorded Creek frames (87 to 358, 149 on the phone High run) but about ten times fewer instances (606 against 5,990).
+- The workload is synthesized and is a low-instance variant. A captured desktop Creek frame has 420 direct or 1,009 indirect draws, 16,536 instance rows across passes and 34 render passes, against 614 draws, 606 rows and five passes in the synthetic frame. The capture is desktop Chrome on Metal, not a phone. Its 420 to 1,009 draws also do not match the 149-draw phone High record, which needs its own check.
 
 ## Recommendation
 
@@ -129,7 +133,7 @@ The host layer then needs the platform surface, frame timing, input, audio, asse
 
 1. **Integrated frame.** Run the engine's real scene update, record, replay, binding and submit in one loop on the S24+ and the iPhone class, with a real GPU. This is the first true frame measurement.
 2. **Zero-copy on the phone.** The bridge is proven on the iOS simulator, the Android emulator and the iPad 2018 interpreted, with the growth path and the engine's real views; repeat it on the S24+.
-3. **Creek capture.** Replace the synthesized workload with a captured Creek frame, and run the integrated frame on a phone with controlled thermal state.
+3. **Creek-shaped workload.** Rebuild the workload from the captured frame: 34 passes, about 1,000 indirect or 420 direct draws, 16,536 instance rows and 5.3 million triangles. Then run the integrated frame on a phone with controlled thermal state. The 149-draw phone High record needs reconciling with this capture.
 4. **Full binding.** Replace the trace with the engine's live recorder and the real descriptor path, including uploads and the async readback bridge.
 
 ## Artifacts
@@ -141,5 +145,6 @@ The host layer then needs the platform surface, frame timing, input, audio, asse
 - `bench/native-h2/notes/h2-dawn-ios-spike.md` and `h2-dawn-android-spike.md`: the real binding, the phase breakdowns and the optimizations.
 - `bench/native-h2/notes/h2-native-binding-options.md`: the Dawn versus wgpu comparison.
 - `bench/native-h2/notes/h2-zero-copy-bridge.md` and `bench/native-h2/zero-copy-spike/`: the core memory bridge and its device evidence.
+- `bench/native-h2/notes/h2-creek-capture.md` and `bench/native-h2/creek-capture/`: the real Creek command mix and the recorder.
 - `bench/native-h2/runner/`: the BrowserStack runner, the apps and the final device records.
 - PR #697: the branch `hiddentao/h2-native-spike`.

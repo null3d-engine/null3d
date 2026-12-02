@@ -30,13 +30,13 @@ A JIT pass on the two Android phones lowers both parts. With the JIT on, the Gal
 The replay result alone does not show that H2 meets either budget. The descriptor, scene and real-binding sections below bound more of the frame, but the integrated frame is still missing. The remaining pieces are:
 
 - the integrated frame, with update, record, replay, binding and submit in one loop over a real GPU;
-- a captured Creek frame in place of the synthesized workload;
+- a Creek-shaped workload rebuilt from the captured frame;
 - first-use shader and pipeline creation, texture streaming and mip generation;
 - direct upload copying, readback completion, GPU and driver time, presentation and frame pacing.
 
 For reference, Node 22.19.0 on an Apple M5 Max gives about 0.02 ms with V8's JIT and 0.34 ms with `--jitless`. The Node JIT figure is a pure-JavaScript mock that V8 can inline and partly eliminate, so it is not comparable to a browser or to an embedded V8 with a native binding.
 
-The workload is synthesized, not captured. It has more draws than the recorded Creek frames, 87 to 358 with 149 on the phone High run, but about ten times fewer instances, 606 against 5,990, so its command mix is a judgement call. Its triangle and instance counts exclude the eight indirect draws, whose counts are GPU-written.
+The workload is synthesized, not captured, and it is a low-instance variant. A captured desktop Creek frame has 420 direct or 1,009 indirect draws, 16,536 instance rows across passes and 34 render passes; the synthetic frame has 614 draws, 606 rows and five passes. Its triangle and instance counts exclude the eight indirect draws, whose counts are GPU-written. The capture is in `notes/h2-creek-capture.md`.
 
 ## Descriptor binding
 
@@ -91,6 +91,10 @@ Creek moves only a few dozen objects per frame. At its counts the moving variant
 
 On the S24+ without the JIT, the object binding plus the 1,000-object scene stress is 16.0 ms, over the 8 ms budget. At Creek's object count the scene is an estimate of about 2 ms, so the pair is about 8.4 ms before GPU work, over the budget. With the JIT the binding is 4.9 ms and the Creek-sized scene is a fraction of a millisecond, leaving room. Packed is over the budget without the JIT; with it, 5.4 ms is inside but leaves less room than the object shape. A second session moved the no-JIT scene by 0.7 ms and the JIT scene by less than 0.04 ms, so the budget picture holds. On the iPhone 17 the object binding is 1.462 ms and the 1,000-object scene stress 2.374 ms, which together are 3.84 ms; a Creek-sized scene is lower but is not measured on the device, so the 4 ms budget is tight and needs a Creek-sized device scene. Packed's p95 does not fit. On the iPad 2018 the object binding already exceeds the 4 ms high-refresh budget before the scene, while 60 fps has room. On the Pixel 9 without the JIT the object shape is over the 8 ms budget on its own.
 
+## Creek capture
+
+`creek-capture/` records one real steady frame of the showcase page in headless Chrome and keeps every WebGPU call. The direct path makes 1,620 calls and 420 draws with 16,536 instance rows; the default indirect path makes 2,415 calls and 1,009 draws. The frame has 34 render passes, 26 to 30 compute dispatches, 62 to 318 uploads and 5.3 million triangles, against five passes, four dispatches and 7,261 triangles in the synthetic frame. The capture is desktop Chrome on Metal, not a phone, and its draw count does not match the 149-draw phone High record, which needs its own check. The note is `notes/h2-creek-capture.md`.
+
 ## Real binding spike
 
 `dawn-spike/` and `dawn-android-spike/` link Dawn, the WebGPU implementation Chrome uses, with Metal on iOS and Vulkan on Android. Both draw a triangle driven from JavaScriptCore, and both record and submit the steady frame: 1,455 calls, 614 draws, five render passes, 162 bind groups, every upload, and zero validation errors. The lit resolve reads back the same checksum, 45748149181973379, on both platforms, so the command path agrees across Metal and Vulkan.
@@ -112,6 +116,7 @@ The native core needs JavaScriptCore to read its arrays without a copy. `zero-co
 - `runner/`: the BrowserStack App Automate upload and run scripts, and the device records.
 - `dawn-spike/` and `dawn-android-spike/`: the real WebGPU binding with Dawn on Metal and Vulkan.
 - `zero-copy-spike/`: the core memory bridge, with host and device evidence.
+- `creek-capture/`: the recorder for one real Creek frame and its captured command lists.
 - `notes/`: the interfaces, the evidence notes and the reviews.
 - `review.md`: the adversarial review of the replay measurement.
 
@@ -149,7 +154,7 @@ Credentials come from `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY`, or 
 
 1. The measurement is the JavaScript draw-list replay and a four-number native-call hook against a mock GPU. It is not a frame time.
 2. The real native WebGPU binding, with its descriptor conversion and object marshaling, the scene update, the Rust core, GPU and driver time, presentation and frame pacing are outside it. The hook gives a lower bound on the binding cost.
-3. The workload is synthesized. It has more draws than the recorded Creek frames but about ten times fewer instances, so its command mix is a judgement call.
+3. The workload is synthesized and is a low-instance variant: 606 rows and five passes against 16,536 rows and 34 passes in a captured desktop Creek frame.
 4. The shader text is stubbed at permutation zero. Pipeline creation and first-use shader loading are outside the steady frame.
 5. The mock counts calls, does not validate them, does not copy direct upload data and does not complete the readback maps.
 6. The iPhone no-JIT state rests on the platform rule and the app's entitlements, not on a runtime query.
@@ -165,6 +170,6 @@ Credentials come from `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY`, or 
 ## Next measurements
 
 1. An integrated frame with update, record, replay, binding and submit, on a real GPU.
-2. A captured Creek frame in place of the synthesized workloads.
+2. A Creek-shaped workload rebuilt from the captured frame.
 3. The iPhone real-Dawn binding, and the final display image.
 4. The zero-copy bridge on the Galaxy S24+, and thermal control for phone figures.
