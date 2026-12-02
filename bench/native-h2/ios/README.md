@@ -10,12 +10,12 @@ the screen.
 
 ## Status
 
-Working in the simulator with binding bundle `798e3d93` (652,067 bytes) and scene bundle
-`311ff605` (1,390,760 bytes). The binding path remains the default. The packed mode now decodes
-every field rather than scanning words. The simulator uses the host JIT, so its figures are a
-functional check, not the iPhone case. The signed development IPA is built and in `artifacts/`.
-**No device run has been done.** The binding and scene records are in `../notes/h2-ios-v2.md` and
-`artifacts/`.
+Working in the simulator and on the iPad Pro 11-inch 2018, with binding bundle `798e3d93`
+(652,067 bytes) and scene bundle `311ff605` (1,390,760 bytes). The iPad runs JavaScriptCore without
+a JIT and is the phone-case record. The binding path remains the default, and the packed mode
+decodes every field rather than scanning words. The signed development IPA is built, installed and
+run on the iPad. Device records are in `artifacts/ipadpro2018-device-*.json`; both simulator and
+device figures are in `../notes/h2-ios-v2.md`.
 
 ## Modes and hooks
 
@@ -49,8 +49,8 @@ autoreleased `JSValue` wrapper and matches the Android host.
 - The v1 `__h2NativeCall` block and its figures are unchanged.
 
 The byte convention is the bundle's: the same field walk packs, reads back and reads a JavaScript
-object. The simulator host returns exactly the bundle's JavaScript-reader figures, 40,898 bytes per
-frame for `nativeObjects` and 54,876 for `nativePacked`.
+object. The simulator and iPad hosts return exactly the bundle's JavaScript-reader figures, 40,898
+bytes per frame for `nativeObjects` and 54,876 for `nativePacked`.
 
 ## Simulator result
 
@@ -84,6 +84,39 @@ host. The host's own counter reads 9,902,547 fields over the run, and the packed
 same total. Removing the corpus (21 passes of 15,839 fields) and three setup replays leaves
 9,550,530 over 990 frames, which is 9,647 per frame.
 
+## Device result: iPad Pro 2018, no JIT
+
+iPad Pro 11-inch 2018 (`iPad8,1`), iOS 26.7, interpreted JavaScriptCore, UDID
+`00008027-000639021E07002E`. 30 warm-up frames, 300 measured frames, 3 repeats. Figures in
+milliseconds per frame.
+
+| Mode | Median | p95 | Mean | Calls/frame | Sink | Bytes/frame | Fields/frame |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `js` | 1.063 | 1.129 | 1.074 | 0 | 0 | - | - |
+| `nativeHook` | 3.016 | 3.082 | 3.012 | 1,455 | 534,356,778,750 | - | - |
+| `nativeObjects` | 5.051 | 5.292 | 5.146 | 1,455 | 12,269,400 | 40,898 | 9,647 |
+| `nativePacked` | 8.174 | 10.234 | 8.364 | 1,455 | 16,462,800 | 54,876 | 9,647 |
+
+Every mode reports 1,425 commands, 614 draws, 0 skipped draws and a per-method call sum of 1,455.
+The packed run completed with the expected field and byte totals, so the decoder did not fail. The
+result's `nativeObjects.nativeFieldCount` is 0 because the harness does not track an external object
+host; the 9,647 is the packed field walk. The device is 6.8 times the simulator for `nativeHook`, 10.9 times for `nativeObjects` and 17.9 times
+for `nativePacked`; the `js` replay alone is 50 times slower because it runs interpreted.
+
+On the device the packed mode is slower than the object mode: the bundle's JavaScript packing loop
+runs interpreted and dominates the native field decode, while the object mode pays native
+JavaScriptCore property access. This is a mechanism difference, not a field-access delta.
+
+Device corpus, 257 calls and 15,839 fields per pass:
+
+| Mode | Calls | Fields | Bytes | Cold (ms) | Warm median (ms) | Warm p95 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `nativeObjects` | 257 | 15,839 | 96,226 | 4.423 | 3.903 | 3.976 |
+| `nativePacked` | 257 | 15,839 | 140,196 | 9.619 | 9.446 | 9.524 |
+
+Records: `artifacts/ipadpro2018-device-binding-2026-12-02.json` and
+`artifacts/ipadpro2018-device-scene-2026-12-02.json`.
+
 ## Scene mode
 
 The app has a mode switch with `Binding v2` and `Scene`. Binding v2 is selected by default and runs
@@ -111,10 +144,22 @@ detail suite gives a per-object slope of 38.9 ns and a command-record cost of 8.
 simulator JIT figures.
 
 The scene bundle is 1,390,760 bytes, SHA-256
-`311ff605ddd888acb6e83a0a1da0778dc287ac7237f321350e542520bfaa7f11`. The full result is
+`311ff605ddd888acb6e83a0a1da0778dc287ac7237f321350e542520bfaa7f11`. The full simulator result is
 `artifacts/scene-modes-2026-12-02.json`.
 
-## Corpus
+On the iPad, no JIT, the same settings:
+
+| Mode | Busy median | Busy p95 | Update median | Update p95 | Transforms | Batches | Replay |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ts` | 5.521 | 5.622 | 5.477 | 5.564 | 0.007 | 0.004 | - |
+| `ts-faithful` | 6.809 | 7.052 | 5.385 | 5.618 | 1.369 | 0.011 | - |
+| `ts-faithful-replay` | 6.914 | 7.048 | 5.496 | 5.611 | 1.370 | 0.011 | 0.045 |
+
+`motionChanged` and `frameToFrameChanged` are true in every mode, the views match, the dirty bits
+clear, and the checksums agree. The device detail suite gives 2,331 ns per object and 881 ns per
+command record. The full device result is `artifacts/ipadpro2018-device-scene-2026-12-02.json`.
+
+## Corpus (simulator, JIT)
 
 The corpus is 257 fresh descriptor calls per pass, with 20 warm passes after one cold pass. Figures
 per pass.
@@ -231,7 +276,7 @@ bash scripts/run-simulator.sh
 It builds, boots a simulator, installs, launches, and prints the `H2RESULT:` line. The full result
 is in the app's Documents folder. Simulator results use the JIT and are not the iPhone measurement.
 
-### BrowserStack App Automate (the measured path)
+### BrowserStack App Automate (alternative, not used)
 
 The shared runner uploads the app, launches it with Appium, waits for the result, and writes one
 record per device:
@@ -247,8 +292,8 @@ Credentials come from `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY`.
 
 ### Direct device: iPad Pro 11-inch 2018
 
-Target: iPad Pro (11-inch) 2018, `iPad8,1`, iOS 26.7. Developer Mode is enabled. The device runs
-JavaScriptCore without a JIT, so its figures are the phone case.
+Target: iPad Pro (11-inch) 2018, `iPad8,1`, iOS 26.7, UDID `00008027-000639021E07002E`. Developer
+Mode is enabled. The device runs JavaScriptCore without a JIT, so its figures are the phone case.
 
 The app uses automatic development signing with team `7YJQA645M2`; the embedded profile is
 `iOS Team Provisioning Profile: *`, team `7YJQA645M2`, expiring 2027-10-05, and its provisioned
@@ -263,10 +308,16 @@ bash scripts/run-device.sh binding
 bash scripts/run-device.sh scene
 ```
 
+The device run is done. The iPad records are
+`artifacts/ipadpro2018-device-binding-2026-12-02.json` and
+`artifacts/ipadpro2018-device-scene-2026-12-02.json`, from the signed IPA
+`artifacts/H2Bench-binding-scene-2026-12-02.ipa` (403,216 bytes, SHA-256
+`908f9d7f035f5348b4720b76e839ac64046db8fb4a96593107065de23e0d1167`).
+
 `scripts/run-device.sh` checks the device state, rebuilds by default (set `H2_DEVICE_SKIP_BUILD=1`
-to use the current IPA), uninstalls the old app so stale results cannot be copied, installs the
-signed IPA, launches with `--binding` or `--scene`, waits for the result in the app's Documents,
-and copies it to a dated `artifacts/ipadpro2018-device-{binding,scene}-<date>.json`.
+to use the current IPA), uninstalls the old app unless `H2_DEVICE_KEEP_DATA=1`, installs the signed
+IPA, launches with `--binding` or `--scene`, waits for the result in the app's Documents, and
+copies it to a dated `artifacts/ipadpro2018-device-{binding,scene}-<date>.json`.
 
 The underlying commands are:
 
@@ -279,7 +330,7 @@ xcrun devicectl device copy from --device "$H2_DEVICE_UDID" \
   --source Documents/h2-result-v2.json --destination /tmp/h2-result-v2.json
 ```
 
-The device run is not done yet. No BrowserStack session is used.
+No BrowserStack session was used.
 
 ## Files
 
@@ -291,7 +342,7 @@ The device run is not done yet. No BrowserStack session is used.
 - `scripts/run-simulator.sh` — local functional check.
 - `scripts/run-device.sh` — direct install and run on the connected iPad with devicectl.
 - `tools/generate_project.rb` — project generator.
-- `artifacts/` — the signed IPAs, the simulator record and the v1 runner record.
+- `artifacts/` — the signed IPAs, the simulator records, the iPad records and the v1 runner record.
 
 ## Limitations
 
@@ -301,8 +352,8 @@ The device run is not done yet. No BrowserStack session is used.
   figures and outside `js` and `nativeHook`.
 - The v2 modes read the fields the bundle exports. `vertex.constants`, `premultipliedAlpha`,
   `minBindingSize` and `hasDynamicOffset` are not in that set, as the bundle note records.
-- The simulator uses the JIT. The device case is interpreted and is not measured here.
+- The simulator uses the JIT; the iPad runs interpreted. Both records are separate and labelled.
 - The corpus calls the hooks directly. It does not drive the engine replay or the mock device.
 - The scene figures are the TypeScript pipeline plus a JavaScript core stub, never a Rust-core
   figure. The stub's loops are absent in `ts` and are a JavaScript surrogate in the faithful modes.
-- The device IPA is built and signed but not run. No phone figures exist for the v2 or scene modes.
+- The device IPA is built, signed and run on the iPad Pro 2018. No BrowserStack session was used.

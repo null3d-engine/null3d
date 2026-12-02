@@ -74,11 +74,13 @@ if [ ! -f "$IPA" ]; then
 fi
 
 # A fresh install clears the result files, so a stale record cannot be copied. The optional
-# keep-data path skips the uninstall so the install can start immediately after an unlock.
-if [ "${H2_DEVICE_KEEP_DATA:-0}" != "1" ]; then
-    xcrun devicectl device uninstall app --device "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
+# keep-data path skips the uninstall, and skip-install reuses an app that is already installed.
+if [ "${H2_DEVICE_SKIP_INSTALL:-0}" != "1" ]; then
+    if [ "${H2_DEVICE_KEEP_DATA:-0}" != "1" ]; then
+        xcrun devicectl device uninstall app --device "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
+    fi
+    xcrun devicectl device install app --device "$UDID" "$IPA"
 fi
-xcrun devicectl device install app --device "$UDID" "$IPA"
 
 echo "launching $MODE on $UDID"
 xcrun devicectl device process launch \
