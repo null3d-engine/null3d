@@ -68,10 +68,11 @@ of that stress because no row and no object setter runs.
 These figures include a JavaScript stub call in place of every native core call. The real H2 scene
 adds the cost of 47 native crossings. The replay hook gives a per-call figure per device: 347 ns on
 the iPhone 17, 1,342 ns on the iPad 2018, 774 ns on the S24+ without the JIT and 517 ns with it,
-850 ns on the Pixel 9 without the JIT and 562 ns with it. Forty-seven crossings therefore add
-0.016, 0.063, 0.036, 0.024, 0.040 and 0.026 ms. This allowance is an upper bound, because the
-measured scene figure already holds a light JavaScript call in its place. The H2 table adds it to
-the measured scene component.
+850 ns on the Pixel 9 without the JIT and 562 ns with it. The Pixel 9 JIT value is the `nativeHook`
+median 1.391 ms minus the `js` median 0.573 ms in `runner/results-binding-jit.json`, divided by
+1,455 calls. Forty-seven crossings therefore add 0.016, 0.063, 0.036, 0.024, 0.040 and 0.026 ms.
+This allowance is an upper bound, because the measured scene figure already holds a light
+JavaScript call in its place. The H2 table adds it to the measured scene component.
 
 Only the iPad has a measured Creek-shaped scene. The iPhone, S24+ and Pixel 9 scene components are
 estimates: their own measured 1,000-object figure scaled by the iPad's Creek-to-stress ratio,
@@ -143,25 +144,26 @@ submit once. It uses one source for each device and never adds the submit twice.
 The iPad source gives record and submit separately. The S24+ source's record CPU already includes
 the submit.
 
-**iPad 2018.** `h2-fps-native-gpu.md` gives a record CPU of 2.174 ms with the per-call timing, or
-2.348 ms in the earlier per-call run, and a queue submit of 0.552 ms. The total at 1,455 calls is
-2.725 to 2.900 ms. Scaling gives 3.04 to 3.23 ms direct and 4.52 to 4.81 ms indirect. Pass begin
-on the iPad costs 0.003 ms for the whole 5-pass frame, so 29 more passes add about 0.017 ms. The
-result is 3.05 to 3.25 ms direct and 4.54 to 4.83 ms indirect.
+**iPad 2018.** `h2-fps-native-gpu.md` gives a record CPU of 2.174 ms and a queue submit of 0.552 ms.
+The earlier 2.348 ms per-call record includes the submit, so the model does not use it. The total
+at 1,455 calls is 2.726 ms. Scaling gives 3.04 ms direct and 4.52 ms indirect. Pass begin on the
+iPad costs 0.003 ms for the whole 5-pass frame, so 29 more passes add about 0.017 ms. The result is
+3.05 ms direct and 4.54 ms indirect.
 
 **Galaxy S24+.** The Android spike's bundle path gives a record CPU of 0.651 ms in the main frame
 and 1.782 ms in the analysis run, at 1,455 calls and 5 passes. Both figures include the decode,
 record and submit. Scaling gives 0.72 to 1.98 ms direct and 1.08 to 2.96 ms indirect. The measured
 render-pass begin and end phase costs 0.030 to 0.053 ms a pass: 0.151 to 0.187 ms for 5 passes in
 the cached run, and 0.265 ms for 5 passes in the bundle run. The 29 extra passes therefore add
-0.87 to 1.54 ms. The descriptor-cache `ensurePass` phase, 0.035 to 0.042 ms, is not the pass
-begin and is not used. The result is 1.60 to 3.52 ms direct and 1.95 to 4.50 ms indirect. The 28
-fullscreen passes are lighter than the synthetic scene passes, so the pass band is conservative.
+0.87 to 1.54 ms (0.030 x 29 to 0.053 x 29). The descriptor-cache `ensurePass` phase, 0.035 to
+0.042 ms, is not the pass begin and is not used. The result is 1.60 to 3.52 ms direct and 1.95 to
+4.50 ms indirect. The 28 fullscreen passes are lighter than the synthetic scene passes, so the
+pass band is conservative.
 
 **iPhone 17 and Pixel 9.** Neither has a native Dawn run. The iPhone 17 uses the iPad 2018 band
 scaled by 0.4 to 1.0, on the view that the newer phone is no slower and may be much faster. The
 Pixel 9 uses the S24+ band scaled by 1.0 to 1.5 for its different Mali driver. Both are estimates:
-1.22 to 3.25 ms direct and 1.82 to 4.83 ms indirect on the iPhone, and 1.60 to 5.28 / 1.95 to
+1.22 to 3.05 ms direct and 1.82 to 4.54 ms indirect on the iPhone, and 1.60 to 5.28 / 1.95 to
 6.75 ms on the Pixel.
 
 The record figures include the packed decode. The all-Rust port would produce its draw list
@@ -247,8 +249,8 @@ case and the high total a worst case. The totals are an envelope, not a confiden
 
 | Device | Scene + crossings | Replay D | Replay I | Binding D | Binding I | Core D | Core I | Record D | Record I |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| iPhone 17 | 0.045-0.055 est. | 0.480-0.587 | 0.716-0.875 | 1.094-1.275 | 1.632-1.900 | 0.16-0.67 est. | 0.13-0.39 est. | 1.22-3.25 est. | 1.82-4.83 est. |
-| iPad Pro 2018 | 0.126-0.140 | 1.065-1.302 | 1.588-1.941 | 4.440-4.635 | 6.619-6.911 | 0.24-0.89 est. | 0.20-0.52 est. | 3.05-3.25 | 4.54-4.83 |
+| iPhone 17 | 0.045-0.055 est. | 0.480-0.587 | 0.716-0.875 | 1.094-1.275 | 1.632-1.900 | 0.16-0.67 est. | 0.13-0.39 est. | 1.22-3.05 est. | 1.82-4.54 est. |
+| iPad Pro 2018 | 0.126-0.140 | 1.065-1.302 | 1.588-1.941 | 4.440-4.635 | 6.619-6.911 | 0.24-0.89 est. | 0.20-0.52 est. | 3.05 | 4.54 |
 | S24+, JIT | 0.119-0.195 est. | 0.537-0.657 | 0.801-0.979 | 4.843-4.860 | 7.220-7.245 | 0.16-0.67 est. | 0.13-0.39 est. | 1.60-3.52 | 1.95-4.50 |
 | S24+, no JIT | 0.154-0.170 est. | 1.068-1.306 | 1.593-1.947 | 5.943-6.115 | 8.860-9.116 | 0.16-0.67 est. | 0.13-0.39 est. | 1.60-3.52 | 1.95-4.50 |
 | Pixel 9, JIT | 0.127-0.212 est. | 0.574-0.702 | 0.856-1.046 | 5.18-6.22 est. | 7.72-9.27 est. | 0.16-0.67 est. | 0.13-0.39 est. | 1.60-5.28 est. | 1.95-6.75 est. |
@@ -261,8 +263,8 @@ separate submit added.
 
 | Device | H2 direct | H2 indirect | All-Rust direct | All-Rust indirect |
 | --- | ---: | ---: | ---: | ---: |
-| iPhone 17 | 3.00-5.84 | 4.34-8.05 | 1.38-3.92 | 1.95-5.22 |
-| iPad Pro 2018 | 8.92-10.22 | 13.07-14.34 | 3.29-4.14 | 4.74-5.35 |
+| iPhone 17 | 3.00-5.64 | 4.34-7.76 | 1.38-3.72 | 1.95-4.93 |
+| iPad Pro 2018 | 8.92-10.02 | 13.07-14.05 | 3.29-3.94 | 4.74-5.06 |
 | S24+, JIT | 7.26-9.90 | 10.22-13.31 | 1.76-4.19 | 2.08-4.89 |
 | S24+, no JIT | 8.93-11.78 | 12.69-16.12 | 1.76-4.19 | 2.08-4.89 |
 | Pixel 9, JIT | 7.64-13.08 | 10.78-17.67 | 1.76-5.95 | 2.08-7.14 |
@@ -312,7 +314,7 @@ another: upload data copy, allocation, frame pacing and queue wait are outside i
 | Native record and submit, iPad 2018 | `notes/h2-fps-native-gpu.md` (fps-native 6357437a4) |
 | Native record and submit, S24+ | `notes/h2-dawn-android-spike.md` |
 | Rust core | `crates/null3d-render/tests/bench_creek.rs`, this branch, output in section 4 |
-| Per-crossing cost | replay hook deltas in the device records; zero-copy note |
+| Per-crossing cost | `runner/results-final-bundles-*.json`, `runner/results-binding-jit.json`, `results-binding.json`; zero-copy note |
 
 The Pixel 9 scene and JIT binding cells have no measured source. They are marked `est.` and their
 basis is in sections 2 and 3.3.
