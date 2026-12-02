@@ -6,7 +6,7 @@ Date: 2026-12-02. Scope: the replay, descriptor binding and scene benchmarks in 
 
 A Creek-like scene is doable on a native host. The engine's architecture transfers: the Rust core is already native-capable, the TypeScript scene layer is a thin write path, and the draw-list replay is a command stream that suits a native WebGPU implementation. The measurements put the JavaScript parts at a small cost and locate the real expense at the native boundary, where batching, a pass cache and render bundles cut it enough to fit both budgets on the target devices.
 
-The strongest single result is the iPhone 17, interpreted, with the object binding: 1.462 ms for the replay plus 1,455 descriptor calls, which leaves room for a Creek-sized scene inside the 4 ms high-refresh budget. The Android S24+ with its compiler and the optimized bundling path records a frame in 0.65 to 1.78 ms, and the whole frame estimate is 1.3 to 2.5 ms inside the 8 ms budget.
+The strongest single result is the iPhone 17, interpreted, with the object binding: 1.462 ms for the replay plus 1,455 descriptor calls. Its 1,000-object scene stress is 2.374 ms, so the pair is 3.84 ms; at Creek's object count the scene is lower, but the 4 ms budget is tight and needs a Creek-sized device scene. The Android S24+ with its compiler and the optimized bundling path records a frame in 0.65 to 1.78 ms, and the whole frame estimate is 1.3 to 2.5 ms inside the 8 ms budget.
 
 The caveats are real. The scene figures are TypeScript plus a JavaScript core stub, not the Rust core. The real binding runs a recorded trace, not the engine's live recorder. GPU and presentation time are outside the figures. The final screen image from the display pass is unresolved. The zero-copy core memory bridge, the key feasibility question for the native core, is not yet proven.
 
@@ -49,7 +49,7 @@ The original four-phone matrix, no JIT: iPhone 17 replay 0.498 ms and with 1,455
 
 At 1,000 moved objects on Node 22, the TypeScript path costs 0.184 ms with the V8 JIT and 1.675 ms without. The per-object slope is 68 ns with the JIT and 781 ns without; the fixed cost is 0.12 and 0.84 ms. A steady frame makes 20 calls into the core, and the count does not grow with the object count.
 
-On the devices, at the same 1,000-object stress count: S24+ 2.639 ms with the JIT and 9.568 without; Android emulator 1.136 and 4.463; iPhone simulator 0.142; iPad 2018 5.521, interpreted.
+On the devices, at the same 1,000-object stress count: S24+ 2.639 ms with the JIT and 9.568 without; Android emulator 1.136 and 4.463; iPhone simulator 0.142; iPhone 17 2.374 (faithful 3.058, replay 3.074); iPad 2018 5.521, interpreted.
 
 Creek has 67 objects, 41 batches and about 5,990 instance rows, and its steady frame moves only the camera and writes uniforms. At Creek's object counts the moving variant is about 0.12 to 0.17 ms with the JIT and 0.87 to 1.25 ms without, from the Node and emulator slopes. That is an estimate, not a measured Creek frame, and the figures are TypeScript plus the stub.
 
@@ -81,7 +81,7 @@ All of this is conditional on a steady draw list. A changing draw list must re-r
 
 ## Budget picture
 
-- **iPhone 17, 4 ms high-refresh budget.** Object binding 1.462 ms plus a Creek-sized scene of roughly 0.5 to 1 ms is about 2 ms. The real Dawn record on the iPad class is 1.9 ms, so an iPhone-class frame with the replay and scene is roughly 3 to 3.5 ms. Both are inside 4 ms; the real binding has less headroom than the object-binding-only estimate. The packed shape does not fit at p95.
+- **iPhone 17, 4 ms high-refresh budget.** Object binding 1.462 ms plus the 1,000-object scene stress 2.374 ms is 3.84 ms, which fits with almost no headroom. At Creek's object count the scene is lower, but that figure is not measured on the device; the fixed row work and engine overhead may still be significant. The real Dawn record on the iPad class is 1.92 ms, so an iPhone-class real frame with the replay and scene is roughly 3.5 to 4 ms. The budget is tight and needs a Creek-sized device scene and an iPhone real-binding run. The packed shape does not fit at p95. At 60 fps both are comfortable.
 - **iPad 2018, 4 ms.** The object binding alone is 5.05 ms, over the budget before the scene; at 60 fps there is room.
 - **Galaxy S24+, 8 ms.** With the JIT the object binding is 4.886 ms; with the optimized Dawn path the record is 0.65 to 1.78 ms, so the whole frame is 1.3 to 2.5 ms with a Creek-sized scene. Without the JIT the object binding is 6.4 ms and the scene estimate pushes it over.
 - **Pixel 9, 8 ms.** The no-JIT object binding is 6.881 ms and over the budget; the JIT case was not measured.
