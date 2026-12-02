@@ -1058,13 +1058,7 @@ impl Layout {
         let links = &self.level_links;
         let picks = |bucket: u32| links.get(bucket as usize).is_some_and(LevelLink::has_next);
         // A run whose rows draw in a distance band looks each row up too, even without levels.
-        let scene_ranges = (0..self.scene_rows as usize).any(|slot| {
-            let [start, end] = scene
-                .draw_ranges()
-                .get(slot * 2..slot * 2 + 2)
-                .map_or([0.0, f32::INFINITY], |range| [range[0], range[1]]);
-            start > 0.0 || end.is_finite()
-        });
+        let scene_ranges = scene.any_draw_range();
         // Rows that fade list two pairs of words in place of one entry, and a row inside a
         // distance band's edge lists its entry and a fade value.
         // A levels debug view pairs every source with its level code, so every run lists pairs,

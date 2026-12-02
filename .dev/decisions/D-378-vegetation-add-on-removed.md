@@ -101,5 +101,5 @@ stand-ins for most species, which look worse than either.
 - The release guide lists the grass package among the public packages.
 - `tools/samples/blender/` holds the scripts that build the showcase scenes' plant models.
 - Records that settle code that stays as well as the add-on keep that part:
-  [D-241](D-241-vegetation-foundation.md), [D-273](D-273-vertex-morphing.md),
+  [D-419](D-419-gpu-grass.md), [D-273](D-273-vertex-morphing.md),
   [D-274](D-274-impostors.md) and [D-283](D-283-fluid-wind-cost.md).

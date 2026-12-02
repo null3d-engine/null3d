@@ -6,7 +6,7 @@ Summary: Git keeps no file that the docs generator or the skills sync writes, an
 
 ## Question
 
-Branches land on main one after another ([D-157](D-157-direct-pushes-to-main.md)), and each landing can conflict with the branches still open. Most such conflicts come in generated files. Which generated files leave git, how do they get built, and how does a fresh clone still work for people and agents?
+Branches land on main one after another ([D-379](D-379-one-pull-request-per-piece-of-work.md)), and each landing can conflict with the branches still open. Most such conflicts come in generated files. Which generated files leave git, how do they get built, and how does a fresh clone still work for people and agents?
 
 ## Rule
 

@@ -123,15 +123,15 @@ export interface FrameStats {
 	readonly drawCalls: number;
 	/**
 	 * Mean triangles drawn per frame, over every pass: shadow maps and the depth prepass count as
-	 * well as the passes that shade. Lines count none. On WebGPU the GPU culls most objects, and the
-	 * count of their triangles comes back from the GPU on one frame in eleven, a few frames late.
+	 * well as the passes that shade. Lines count none. Where the GPU culls on WebGPU, the count of
+	 * their triangles comes back from the GPU on one frame in eleven, a few frames late.
 	 */
 	readonly triangles: number;
 	/**
 	 * Mean objects drawn per frame, over every pass: each draw counts its instances, so an object
 	 * counts once in each pass that draws it, such as a shadow cascade, and each part of a mesh with
-	 * several materials counts once. On WebGPU the count of the objects that the GPU culls comes
-	 * back from the GPU on one frame in eleven, a few frames late.
+	 * several materials counts once. Where the GPU culls on WebGPU, the count of the objects that it
+	 * culls comes back from the GPU on one frame in eleven, a few frames late.
 	 */
 	readonly objects: number;
 	/** Mean bytes uploaded to the GPU per frame. */

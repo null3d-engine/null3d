@@ -101,6 +101,7 @@ values, which the add-on makes once, when it builds the meshes.
 | `depth` | A number, one for each point, or a function of the point and the distance along the river | 1 | The depth under the middle line, in meters below the surface |
 | `speed` | A number from 0, in meters a second | 0.35 | How fast the current runs downstream. 0 stills the water. A `current` function replaces it |
 | `current` | A function of `x` and `z` that returns a velocity `[x, z]` in meters a second | None | The current at any point, where it does not follow the middle line. The surface carries its waves with it |
+| `currentInto` | A function of a point list and an `out` pair, which writes the velocity | None | The same current for a frame's path: it passes no fraction as an argument and builds no tuple |
 | `bed` | A function of `x` and `z` that returns a depth in meters | None | The depth of the bed at any point, where it does not follow the width and the depth. The surface reads it when the call is given `bed: 'shape'` |
 | `mesh` | `{ step, across, reach }` | The call's `mesh` | This body's mesh detail, in place of the call's |
 
@@ -233,6 +234,9 @@ It follows the camera, so the reflection draws in every frame while the view mov
 `surfaceHeight` and `currentAt` use the body that the point lies over, so a boat, a leaf or a
 swimmer floats and drifts with the water under it. Where a river meets a lake, `currentAt` gives the
 current of the body that owns the point, and `surfaceHeight` follows the flat, mixed surface there.
+A frame's view that asks for both takes `sampleAt(place, out)`: `place` holds x, z and the time,
+and `out` takes the height and the current. The lists carry the fractions, so the call allocates
+nothing.
 
 ## The tint of the water
 
@@ -268,9 +272,10 @@ The package's [underwater.ts](https://github.com/null3d-engine/null3d/blob/main/
 | `ready` | A number, in meters | 0.6 | How near above the surface the camera comes before the effect is added |
 | `release` | A number, in meters | 1 | How far above the surface the camera goes before the effect is removed |
 
-Call `update(t, air, caustics)` in each frame with the sketch's time, the light of the air at the
-horizon, and the light of the caustics. The surface seen from below shows the world above through a
-window overhead, and turns the light back past that window's edge.
+Call `update(air, caustics)` in each frame with the light of the air at the horizon and the light of
+the caustics. The view reads the sketch's time from the context that made it, so the waterline
+follows the surface. The surface seen from below shows the world above through a window overhead,
+and turns the light back past that window's edge.
 
 The camera under the water adds the effect, and sets the caustics on the bed:
 
@@ -283,7 +288,7 @@ water.setCaustics(caustics);
 
 return {
   onUpdate() {
-    underwater.update(ctx.time.now, [0.7, 0.85, 1], caustics);
+    underwater.update([0.7, 0.85, 1], caustics);
   },
 };
 ```

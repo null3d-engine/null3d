@@ -6,12 +6,12 @@ Summary: The engine keeps its target at the display's refresh rate, at most 60 f
 
 ## Question
 
-On a 120 Hz display, the stats overlay's header can show `120 fps` while its card reads `Target 60 fps · 16.7 ms`. The engine draws at the display's rate, but the preset check and the quality governor defend only 60 ([D-11](D-11-frames-in-flight.md#the-preset-checks-thresholds-m1-g3) set the 60). How should the overlay show the two rates, and should a page be able to defend more than 60?
+On a 120 Hz display, the stats overlay's header can show `120 fps` while its card reads `Target 60 fps · 16.7 ms`. The engine draws at the display's rate, but the preset check and the quality governor defend only 60 ([D-415](D-415-preset-check-thresholds.md) set the 60). How should the overlay show the two rates, and should a page be able to defend more than 60?
 
 ## Rule
 
 - The card stays short, with symbols, not words, by the owner's ruling. The full explanation goes into a tooltip.
-- The default stays as D-11 set it. A preset that holds 60 plays smoothly on a faster display, and a higher target would push 120 Hz tablets and laptops to lighter presets.
+- The default stays as [D-415](D-415-preset-check-thresholds.md) set it. A preset that holds 60 plays smoothly on a faster display, and a higher target would push 120 Hz tablets and laptops to lighter presets.
 - A page that wants the full rate, such as a game on a 120 or 144 Hz display, asks for it in one place. The preset check, the governor and the overlay all follow it.
 - A stored preset check applies only to a start that defends the same target ([D-17](D-17-stored-preset-check.md)).
 - The overlay's code stays in its own file that loads on first use, out of the start ([D-14](D-14-js-budget.md)).
@@ -29,7 +29,7 @@ Screenshots of the open card on a Mac's 120 Hz screen and on a 144 Hz screen sho
 1. **Show the display's rate in the header pill.** Rejected: the pill shows what the page gets now, and the ring compares it with the target. A second rate there would crowd the one place that must read at a glance.
 2. **Show both rates in the card, in words** (`Display 120 Hz · target 60 fps`). The owner ruled it too long.
 3. **Show both rates in the card with symbols, and the words in a tooltip.** Chosen.
-4. **Raise the default target to the display's rate.** Rejected, as D-11 found: the iPad keeps a preset that holds 60 but not 120. A 120 Hz Mac would drop presets that play smoothly.
+4. **Raise the default target to the display's rate.** Rejected, as [D-415](D-415-preset-check-thresholds.md) found: the iPad keeps a preset that holds 60 but not 120. A 120 Hz Mac would drop presets that play smoothly.
 5. **An option on the sketch** (`defineSketch(setup, { targetFps })`). Rejected: the page decides whether a stored check applies before the sketch module loads, and the overlay runs on the page. Only a page option reaches every part in time.
 
 ## Decision
@@ -68,4 +68,4 @@ Each work bar keeps its dark mark at the target's interval, in its middle. Where
 - The overlay reads the highest target in place of the `?fps=` cap. `debug/overlay-look.ts` has a `Note` class that both symbols use. It also has the target's figures (`display`, `target`, `target-note`) and the faint marks. `debug/frame-target.ts` keeps the color rules only.
 - Unit tests cover the target rule, the option, the switch, the governor with the opt-in, the stored checks across targets and the tooltip's words. The stats browser test checks the display's rate, the floor sign, the faint marks and the tooltip with `?target-fps=30`, and the single figure with `?target-fps=display`.
 - `docs/concepts/quality-presets.md` holds "The target frame rate". `docs/api/engine.md`, `docs/api/quality.md`, `docs/api/stats.md`, the testing and loading screen guides and the generated preset rules describe the option, the switch and the card. The develop skill's quick reference, performance and testing references name them.
-- D-11's open question on 120 Hz displays, the overlay's target rule in [D-116](D-116-stats-overlay-figures.md#the-rules) and D-17's storage rule point here.
+- [D-415](D-415-preset-check-thresholds.md)'s open question on 120 Hz displays, the overlay's target rule in [D-116](D-116-stats-overlay-figures.md#the-rules) and D-17's storage rule point here.

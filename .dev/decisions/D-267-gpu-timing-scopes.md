@@ -6,7 +6,7 @@ Summary: The draw list carries the scope of each GPU pass: the step of the frame
 
 ## Question
 
-D-173 asks the stats overlay to show each add-on's GPU time. D-199's decision 4 asks for one GPU timing scope per built-in step and per add-on feature. The frame records held a whole-frame GPU time and the times of up to seven passes. Those passes were named by their kind and order. How does a pass name the step it records, and how does a feature learn the time of its own passes?
+[D-418](D-418-public-hooks-and-marketplace.md)'s shared budgets ask the stats overlay to show each add-on's GPU time. D-199's decision 4 asks for one GPU timing scope per built-in step and per add-on feature. The frame records held a whole-frame GPU time and the times of up to seven passes. Those passes were named by their kind and order. How does a pass name the step it records, and how does a feature learn the time of its own passes?
 
 ## Rule
 

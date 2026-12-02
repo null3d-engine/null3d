@@ -10,13 +10,13 @@ When the page leaves the quality preset to the engine, the preset check measures
 
 ## Rule
 
-The engine must run the preset that the check would choose, with the same settings. The change must not show a switch of preset to the player. Hard rule 14 holds: no decision from GPU names. Among the designs that pass, take the one that saves the most time on the iPad.
+The engine must run the preset that the check would choose, with the same settings. By the owner's ruling, a first visit checks during play by default, and `presetCheck: 'before-play'` keeps the check before play. Hard rule 14 holds: no decision from GPU names. A repeat visit reuses the stored result, so the check costs nothing after the first.
 
 ## Data
 
 ### What the check costs
 
-Before play, the check draws the first frames behind the loading screen, and every figure in this record measures that timing. For each preset it measures, it draws for 250 ms, then measures for 500 ms, so each preset costs at least 0.75 s. It draws up to 2 s more while textures upload. A lower preset adds the wait for its pipelines. In practice one preset took about 0.8 s on a MacBook Pro, in [D-11](D-11-frames-in-flight.md#the-preset-checks-thresholds-m1-g3) and in the table below. On the iPad it took about 1 s.
+Before play, the check draws the first frames behind the loading screen, and every figure in this record measures that timing. For each preset it measures, it draws for 250 ms, then measures for 500 ms, so each preset costs at least 0.75 s. It draws up to 2 s more while textures upload. A lower preset adds the wait for its pipelines. In practice one preset took about 0.8 s on a MacBook Pro, in [D-415](D-415-preset-check-thresholds.md) and in the table below. On the iPad it took about 1 s.
 
 From [D-13](D-13-shader-variants.md)'s warm-up time runs, the time from `createEngine` until the first frame was on screen:
 
@@ -57,12 +57,7 @@ On a repeat visit the first view comes 0.7 to 2.1 s sooner. What remains is the 
 
 ### The designs
 
-(a) Draw at once and check during play. `createEngine` resolves after the setup, and the check runs while the sketch plays. This record's rule, which keeps the switch out of the player's view, rejects it for the reasons below. The owner's ruling in [D-386](D-386-preset-check-during-play.md) makes it the default, and keeps the check before play as the `presetCheck` option's `before-play`. D-386 answers each reason. The player sees the switch by the owner's choice, and the governor waits until the check ends. The check measures the load of play, which is the load that the preset must hold. The reasons:
-
-- The player sees the switch. A lower preset changes the pixel ratio and the shadows. Its first frame waits for its pipelines, and the last frame stays on screen meanwhile: 21 to 412 ms on the iPad, by D-13's figures.
-- The frame-budget governor runs during play. It lowers the render scale when frames are slow. A check during play would then measure the lowered scale, and keep a preset that misses the target. Turning the governor off during the check leaves the first second of play unguarded.
-- The frames of play hold the sketch's own work and the player's input, so the check would measure a different load on each start.
-- Starting at a safe preset, Low, does not help. Its rate says nothing about whether Medium holds. Raising the preset needs a measurement at Medium in front of the player, and a drop back when it misses.
+(a) Draw at once and check during play. `createEngine` resolves after the setup, and the check runs while the sketch plays. The owner's ruling in [D-386](D-386-preset-check-during-play.md) makes it the default, and keeps the check before play as the `presetCheck` option's `before-play`. The player sees the switch by the owner's choice, and the governor waits until the check ends. The check measures the load of play, which is the load that the preset must hold.
 
 (b) A shorter check on GPUs that the engine knows. Rejected: knowing a GPU means a list of GPU names, which hard rule 14 forbids. Firefox and Brave can hide the names, and such a list goes out of date with each new device. A shorter window for every device saves at most a quarter to half a second for each preset. At 60 Hz, 500 ms is 30 frames. With fewer frames, one slow frame moves the rate more, so the check would decide less reliably.
 

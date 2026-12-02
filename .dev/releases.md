@@ -490,7 +490,7 @@ All 17 items are closed. Every item that ran again, and each browser fix that jo
 
 After each run, a run file goes in [the record of tested devices](tested-devices.md).
 
-The gate's `workflows` step counts only a full CI run of the gate commit: main's own run after the merge, or one started by hand ([D-99](decisions/D-99-no-merge-queue.md)). A newer merge cancels main's own run. So the final pass starts with a full CI run of the final main commit, started by hand with `gh workflow run ci.yml --ref main`, which no merge cancels.
+The gate's `workflows` step counts only a full CI run of the gate commit: main's own run after the merge, or one started by hand ([D-379](decisions/D-379-one-pull-request-per-piece-of-work.md)). A newer merge cancels main's own run. So the final pass starts with a full CI run of the final main commit, started by hand with `gh workflow run ci.yml --ref main`, which no merge cancels.
 
 ### The owner's rulings on the gate
 

@@ -53,9 +53,29 @@ function covers(mesh: MeshArrays, x: number, z: number): boolean {
 	return false;
 }
 
+/** A point for the map's list queries, written in place, and the share and flatness that they return. */
+const PLACE = new Float64Array(2);
+const MIX = new Float64Array(2);
+/** The point at `x` and `z`, in the list that a map query reads. */
+function atPoint(x: number, z: number): Float64Array {
+	PLACE[0] = x;
+	PLACE[1] = z;
+	return PLACE;
+}
+/** The river's share of the waves at a point. */
+function shareAt(map: Junctions, x: number, z: number): number {
+	map.mixInto(atPoint(x, z), MIX);
+	return MIX[0] as number;
+}
+/** How flat the surface lies at a point. */
+function flatnessAt(map: Junctions, x: number, z: number): number {
+	map.mixInto(atPoint(x, z), MIX);
+	return MIX[1] as number;
+}
+
 /** The body that the shader lets draw a point: none where the map names another body. */
 function draws(map: Junctions, x: number, z: number, body: number): boolean {
-	const owner = map.ownerAt(x, z);
+	const owner = map.ownerAt(atPoint(x, z));
 	return owner < 0 || owner === body;
 }
 
@@ -81,20 +101,20 @@ describe('where a river runs into a lake', () => {
 
 	it('gives the lake the water inside its shore, and the river the water outside it', () => {
 		// The river's middle, a meter inside the lake's shore and just outside it beside the mouth.
-		expect(map.ownerAt(21.5, 0.5)).toBe(1);
-		expect(map.ownerAt(20.1, 3)).toBe(0);
+		expect(map.ownerAt(atPoint(21.5, 0.5))).toBe(1);
+		expect(map.ownerAt(atPoint(20.1, 3))).toBe(0);
 	});
 
 	it('lets the river’s waves give way to still water’s smoothly', () => {
 		const [ox, oz] = map.origin;
 		const [sx, sz] = map.size;
-		expect(map.shareAt(ox + 0.1, 0)).toBe(1);
-		expect(map.shareAt(ox + sx - 0.1, 0)).toBe(0);
-		expect(map.shareAt(0, oz + sz + 1)).toBe(1);
-		let last = map.shareAt(ox, 0.5);
+		expect(shareAt(map, ox + 0.1, 0)).toBe(1);
+		expect(shareAt(map, ox + sx - 0.1, 0)).toBe(0);
+		expect(shareAt(map, 0, oz + sz + 1)).toBe(1);
+		let last = shareAt(map, ox, 0.5);
 		let between = 0;
 		for (let x = ox; x < ox + sx; x += 0.1) {
-			const share = map.shareAt(x, 0.5);
+			const share = shareAt(map, x, 0.5);
 			expect(Math.abs(share - last)).toBeLessThan(0.05);
 			if (share > 0.05 && share < 0.95) between++;
 			last = share;
@@ -104,11 +124,11 @@ describe('where a river runs into a lake', () => {
 	});
 
 	it('lays the surface flat where the meshes meet, and keeps whole waves past it', () => {
-		expect(map.flatnessAt(21.5, 0.5)).toBe(1);
-		expect(map.flatnessAt(20.1, 3)).toBe(1);
+		expect(flatnessAt(map, 21.5, 0.5)).toBe(1);
+		expect(flatnessAt(map, 20.1, 3)).toBe(1);
 		const [ox, oz] = map.origin;
-		expect(map.flatnessAt(ox + 0.1, oz + 0.1)).toBe(0);
-		expect(map.flatnessAt(ox - 1, 0)).toBe(0);
+		expect(flatnessAt(map, ox + 0.1, oz + 0.1)).toBe(0);
+		expect(flatnessAt(map, ox - 1, 0)).toBe(0);
 	});
 
 	it('gives both meshes the same current near the meeting', () => {
@@ -228,17 +248,17 @@ describe('a lake with a river running in and a stream running out', () => {
 					if (meshes.some((mesh) => covers(mesh, x, z)))
 						expect(shown.length).toBeGreaterThanOrEqual(1);
 				}
-		expect(map.ownerAt(86.5, 0)).toBe(1);
+		expect(map.ownerAt(atPoint(86.5, 0))).toBe(1);
 		// Just outside the shore, where the lake's grid still reaches.
-		expect(map.ownerAt(87.9, 2.5)).toBe(2);
+		expect(map.ownerAt(atPoint(87.9, 2.5))).toBe(2);
 	});
 
 	it('gives each meeting the current of its own stream', () => {
 		if (!map) throw new Error('the bodies should meet');
 		const out: [number, number] = [0, 0];
-		expect(map.currentAt(21.5, 0.5, out)).toBe(true);
+		expect(map.currentAt(atPoint(21.5, 0.5), out)).toBe(true);
 		expect(out[0]).toBeCloseTo(0.6, 5);
-		expect(map.currentAt(87, 0, out)).toBe(true);
+		expect(map.currentAt(atPoint(87, 0), out)).toBe(true);
 		expect(out[0]).toBeCloseTo(0.4, 5);
 	});
 });

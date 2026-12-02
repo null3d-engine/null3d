@@ -29,14 +29,14 @@ A study read a closed-source native game engine: its shipped kit, its headers an
 
 ### M4's feature tasks
 
-[D-173](D-173-addon-hooks.md) and [D-179](D-179-technique-rulings.md) put 21 tasks in M4: the glTF intent gaps (4), six API features, the add-on platform items (4), hooks H1, H2 and H8, H4 as a fallback, the FFT ocean, the script-tag build and the temporal upscaler.
+[D-173](D-173-addon-hooks.md), [D-418](D-418-public-hooks-and-marketplace.md) and [D-179](D-179-technique-rulings.md) put 21 tasks in M4: the glTF intent gaps (4), six API features, the add-on platform items (4), hooks H1, H2 and H8, H4 as a fallback, the FFT ocean, the script-tag build and the temporal upscaler.
 
 ## Decision
 
 1. All of M4's feature tasks move into M3. M4 keeps the API freeze, the device-lab pass, the size budgets, full fuzzing of all loaders and the public benchmarks. The plugin interface version is built in M3 and freezes with the API in M4.
-2. The new IDs are M3-G1 to M3-G4 (glTF intent gaps), M3-K1 to M3-K6 (API features), M3-D6 to M3-D9 (add-on platform), M3-E8 to M3-E10 (H1, H2, H8), M3-F9 (FFT ocean), M3-F10 (temporal upscaler) and M3-O1 (script-tag build). H4's fallback task merges into M3-E7. `tools/hooks/task-ids.txt` does not list the M4 feature IDs.
+2. The new IDs are M3-G1 to M3-G4 (glTF intent gaps), M3-K1 to M3-K6 (API features), M3-D6 to M3-D9 (add-on platform), M3-E8 to M3-E10 (H1, H2, H8), M3-F9 (FFT ocean), M3-F10 (temporal upscaler) and M3-O1 (script-tag build). H4's fallback task merges into M3-E7.
 3. The study's tasks join M3 as M3-R1 to M3-R18:
-   - M3-R1 (P0): one public feature description that every D-173 hook is an instance of, built before H3. It names the frame point, the declared reads and writes, the ready, quality, resize, reset and destroy callbacks, published outputs with neutral defaults, lighting slots, an order band and a view mask. A test writes one real built-in feature against it; the test does not ship and moves no built-in.
+   - M3-R1 (P0): one public feature description that every [D-418](D-418-public-hooks-and-marketplace.md) hook is an instance of, built before H3. It names the frame point, the declared reads and writes, the ready, quality, resize, reset and destroy callbacks, published outputs with neutral defaults, lighting slots, an order band and a view mask. A test writes one real built-in feature against it; the test does not ship and moves no built-in.
    - M3-R2: probation and ceilings in the quality governor. M3-R3: a memory register per allocator in the stats overlay. M3-R4: an offset allocator for GPU sub-ranges, in M3 if capacity allows. M3-R5: a GPU frame-time method that is correct on tile GPUs.
    - M3-R6 and M3-R7 (P0): measure the alpha-masked lit shader with MSAA, and the untaken 5x5 shadow-filter branch on Low.
    - M3-R8: the bitmask AO prototype. M3-R9: depth-fitted light-cluster slices and occupancy words. M3-R10: sky maps that refresh only when the sun moves. M3-R11: evaluate a static shadow cache. M3-R12: build only listed shader permutations, in M3 if capacity allows.
@@ -52,9 +52,9 @@ A study read a closed-source native game engine: its shipped kit, its headers an
 ## Consequences
 
 - The private plan and M3's task list hold the moved tasks and the study's tasks.
-- `tools/hooks/task-ids.txt` lists the M3 IDs and none of M4-A1 to M4-D2.
+- M3's task list holds the moved IDs and none of M4-A1 to M4-D2.
 - The docs and skills give the moved features M3's label, 0.3: `tools/lib/docs.ts`, `docs/data/threejs-mapping.json` and both skills.
-- D-173, D-179 and D-180 point here. D-54 and D-129 name M4 for the plugin interface version and the temporal upscaler, and this record moves both into M3.
+- D-418, D-179 and D-180 point here. D-54 and D-129 name M4 for the plugin interface version and the temporal upscaler, and this record moves both into M3.
 - `AGENTS.md` add-on rule 14 states point 5.
 - The guide for phones gives the iPad's WebGPU buffer point from D-12, 2,528 MiB.
 - A head-to-head benchmark against the studied engine would need its licensed build tool, which contacts its vendor. The owner has not asked for one.

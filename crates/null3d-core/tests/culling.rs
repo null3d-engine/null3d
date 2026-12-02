@@ -608,6 +608,7 @@ fn cull_levels_with_ranges(
         biases: RowBiases::One(1.0),
         ranges,
     };
+    let has_ranges = |_: u32| !ranges.is_none();
     let levels = [0u32, 1, 2, 3, 4, 5];
     let choice = LevelChoice {
         rule: LevelRule {
@@ -619,6 +620,7 @@ fn cull_levels_with_ranges(
         },
         links: &links,
         rows: &rows,
+        has_ranges: &has_ranges,
         codes,
         levels: &levels,
     };

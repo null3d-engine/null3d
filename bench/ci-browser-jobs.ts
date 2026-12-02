@@ -1,8 +1,8 @@
 // Prints the jobs of the gate commit's CI run, for the gate's software-renderer picture step. That
 // step judges the image test manifest as CI drew it on Linux SwiftShader, which is the authority
 // for those pictures, rather than drawing them again on a Mac. The gate counts a run of a push to
-// main or one started by hand, as its workflows step does (D-99): a push to a milestone branch runs
-// no browser jobs. From the repository root:
+// main or one started by hand, as its workflows step does: a pull request's run judges GitHub's
+// merge rather than the branch's own commit. From the repository root:
 //   bun bench/ci-browser-jobs.ts <commit>
 // It needs the GitHub CLI with access to the repository. The output is one JSON object, which
 // `browserPictures` in bench/lib/gate.ts judges: the counted run, or null, and its jobs.

@@ -12,7 +12,7 @@ it returns to that light's specular. The surface function passes its own four va
 
 ## Question
 
-D-173's hook H4 lets a custom material add a specular lobe beside the base lobe. M3-B5's car-paint
+D-418's hook H4 lets a custom material add a specular lobe beside the base lobe. M3-B5's car-paint
 glints are its first user ([D-179](D-179-technique-rulings.md), ruling 17). A glint model
 needs the light, the view and the half vector, and it multiplies the base specular. A surface
 function has none of those. What does an add-on write, and what does the engine call?

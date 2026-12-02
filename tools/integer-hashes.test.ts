@@ -23,12 +23,18 @@ const HASHING_HELPER = /hash|random/i;
  */
 const FLOAT_HASH = /fract\([^;]*\*[^;]*\d\.\d[^;]*\)/;
 
+/** An evaluation input: a snapshot of another project, not this repository's code. */
+const isEvalInput = (path: string) => /^skills\/[^/]+\/evals\//.test(path);
+
 /** The files of code that git keeps: TypeScript, JavaScript, WGSL, GLSL and Rust. */
 function codeFiles(): string[] {
 	const listed = Bun.spawnSync(['git', 'ls-files', '*.ts', '*.js', '*.wgsl', '*.glsl', '*.rs'], {
 		cwd: ROOT,
 	});
-	return listed.stdout.toString().split('\n').filter(Boolean);
+	return listed.stdout
+		.toString()
+		.split('\n')
+		.filter((path) => path && !isEvalInput(path));
 }
 
 /** Each `fn` of `source` whose name says it hashes or randomises, with the name and body. */

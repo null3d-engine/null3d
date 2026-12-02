@@ -123,7 +123,7 @@ The `gltf-ktx2` test, which draws the lamp, matches its references on all three 
 
 The GPU check reports `not judged` for the maps, because the benchmark pages changed between main's commit and the branch. Its figures are s4 Medium 4.24 to 4.20 ms, s6 Medium 4.69 to 4.61 ms, s4 High 4.54 to 2.24 ms and s6 High 6.51 to 6.70 ms. Neither scene draws a material with a clear coat and transmission, so the maps add nothing to their work.
 
-The merge of m3-start into the maps' branch made the shader build compile 39 of its 80 entries and reuse 41, in 23 minutes of wall time and 77 minutes of processor time at about three cores, at a machine load of 100 to 175.
+A merge into the maps' branch made the shader build compile 39 of its 80 entries and reuse 41, in 23 minutes of wall time and 77 minutes of processor time at about three cores, at a machine load of 100 to 175.
 
 ## Decision
 

@@ -782,7 +782,30 @@ impl Culling {
                 ranges: core_culling::batch_ranges(batches, batch),
             }
         };
+        // True for a set whose rows draw in a distance range, which the lookup test needs without
+        // building the set's rows. The scene holds a range for every object, 0 to infinity until
+        // `setDrawRange` gives one, so it asks whether any pair departs from that.
+        let scene_has_ranges = scene.any_draw_range();
+        let has_ranges = |set: u32| -> bool {
+            if set < FIRST_BATCH_SET {
+                return scene_has_ranges;
+            }
+            let k = (set - FIRST_BATCH_SET) as usize;
+            let slot = &slots[k % slots.len()];
+            let batch = batches.get(slot.id).expect("the layout names live batches");
+            !core_culling::batch_ranges(batches, batch).is_none()
+        };
         let links = &layout.level_links;
+        // A row reads its own entry when it picks a level or draws in a distance range. A scene
+        // with neither takes culling's plain path, which never reads a row.
+        let rows_look_up = layout.codes
+            || !layout.level_buckets.is_empty()
+            || scene_has_ranges
+            || layout.batches.iter().any(|slot| {
+                batches
+                    .get(slot.id)
+                    .is_ok_and(|batch| !core_culling::batch_ranges(batches, batch).is_none())
+            });
         for (k, view) in self.views.iter_mut().enumerate() {
             let Some(frame) = &view.frame else {
                 continue;
@@ -791,9 +814,13 @@ impl Culling {
                 rule: rule_of(ViewId::from_index(first + k)),
                 links,
                 rows: &level_rows,
+                has_ranges: &has_ranges,
                 codes: layout.codes,
                 levels: &layout.bucket_levels,
             };
+            // A scene with no level or distance bucket reads no row for a level, so culling takes
+            // its plain path.
+            let levels = rows_look_up.then_some(&choice);
             let buffer = occlusion
                 .as_ref()
                 .filter(|o| k == 0 && o.occluders.buffer().is_active())
@@ -841,7 +868,7 @@ impl Culling {
                 &self.runs,
                 &layout.scene_buckets,
                 layout.buckets.len() as u32,
-                Some(&choice),
+                levels,
                 &mut view.culls[parity],
             );
             view.occluded = view.culls[parity].hidden() as u32;

@@ -37,11 +37,7 @@ it exists (D-363), and the forest's remaining cost keeps its own measured work.
 
 ## Where the rows were measured
 
-The rows were measured at `3c4e5b546`, the governor branch's head at the time. The run files say so,
-and they say the landing re-reads them. That branch has since landed on the milestone: its
-governor change is `df6788f3a` and the settled pages and held camera are `0cbc5c37f`, both in the
-branch's history. The landing carried the same code, so the measured tree and the landed tree differ
-in nothing that draws.
+The rows were measured at `3c4e5b546`, the governor branch's head at the time. The run files say so, and they say a later read repeats them. That branch has since landed on main: its governor change is `df6788f3a` and the settled pages and held camera are `0cbc5c37f`, both in main's history. The landed tree differs from the measured tree in nothing that draws.
 
 ## What "settled" means here
 
@@ -72,9 +68,7 @@ The five tasks close on these rows, by the owner's ruling.
 
 ## Consequences
 
-`tools/pr-status.ts` stops listing the five as audit gaps, and this record carries what those gaps
-said. The rebuilt Creek and the forest's remaining cost continue as work with their own rows. The
-masked-card prepass's extension to standard materials is measured and reported beside them.
+The five tasks leave the list of unfinished work, and this record carries what those gaps said. The rebuilt Creek and the forest's remaining cost continue as work with their own rows. The masked-card prepass's extension to standard materials is measured and reported beside them.
 
 ## What the gaps said
 

@@ -189,7 +189,7 @@ therefore equal. That run's other red jobs are other work: the aurora's E1408, `
 `program-units`, and a video texture that sent no frame. None of them runs an iridescence test.
 
 The earlier run's other red jobs belong to other work. The aurora's E1408 and `sky-layer-light` are
-the sky-layer branch's, and the landing range holds the fix. `program-units` is
+the sky-layer branch's. `program-units` is
 `fix/m3-program-units`'s. The canvas allocation check is `ci/allocation-canvas`'s. Two Firefox
 picture differences have no
 branch yet: `demo-skyway` misses its tolerance by 0.081 points and `demo-canvas-screen` by 0.115.

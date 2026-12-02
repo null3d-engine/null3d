@@ -160,9 +160,11 @@
     },
     {
       "id": 12,
-      "prompt": "Review the null3d hero scene on our marketing homepage before launch. It's decorative, it sits behind the headline, and the team says it runs at 60 fps on their laptops.",
+      "prompt": "Review the null3d hero scene on our marketing homepage before launch. It's decorative, it sits behind the headline, and the team says it runs at 60 fps on their laptops. The page snapshot is in evals/files/hero-page.",
       "expected_output": "A review in order: how the frame rate was measured, the preset and governor state, the passes, rebuilds and pipelines during play, the page without JavaScript, after a failed start and after a crash, repeat visits and back navigation, the page thread during the start, and what Low leaves out. It recommends content-page rules for a decorative scene.",
-      "files": [],
+      "files": [
+        "evals/files/hero-page"
+      ],
       "expectations": [
         "Asks how 60 fps was measured, and recommends engine.measure or bunx @null3d/cli bench, which take the lower of the presented and completed rates",
         "Asks for measurements on a real phone and on the WebGL2 path, at the presets that phones get",

@@ -506,7 +506,7 @@ addendum changes the owner's ruling; it records how the ruling reaches the engin
 | Budget, ms a frame | 0.5 | 1.2 | 4.9 | 6.25 | floor 0.25 |
 
 - The add-on declares no setting for branch springs. Branch poses were measured and removed
-  ([D-241](D-241-vegetation-foundation.md#wind-by-branch-poses-built-and-measured)), so nothing
+  ([D-420](D-420-wind-on-custom-materials.md#wind-by-branch-poses-built-and-measured)), so nothing
   would read one.
 - The `webgl2` row gives 66 ms at Medium and above, which is 15 cycles a second. That is the row
   this record already proposes for WebGL2, where each run costs about 0.16 ms whatever its cells.

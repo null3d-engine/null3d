@@ -81,7 +81,7 @@ The standard material has eight map slots, two of them for these maps, so the ma
 
 WebGPU allows 16 sampled textures and 16 samplers per stage by default. The fragment stage of the maps build sees 12 textures and 9 samplers, and the vertex stage of a custom material 9 textures.
 
-On WebGL2, each program numbers its own textures from unit 0, as the [implementation notes](../implementation-notes.md#textures-on-both-gpu-paths) describe. A unit for each binding slot would reach unit 32 with the eight maps and the environment map's slots. With one unit per map, the busiest stage reads all 16 units that WebGL2 guarantees to a stage. [D-65](D-65-webgl2-texture-units.md) keeps 4 of them free, and [D-89](D-89-webgl2-texture-units.md) packs the maps to do so.
+On WebGL2, each program numbers its own textures from unit 0, as the [implementation notes](../implementation-notes.md#textures-on-both-gpu-paths) describe. A unit for each binding slot would reach unit 32 with the eight maps and the environment map's slots. With one unit per map, the busiest stage reads all 16 units that WebGL2 guarantees to a stage. [D-89](D-89-webgl2-texture-units.md) packs the maps into six shared units, so the stage reads 12 and keeps 4 free.
 
 ### The shader
 

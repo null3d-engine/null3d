@@ -17,6 +17,7 @@ export { createOcean, OCEAN_BANDS } from './ocean';
 export type {
 	BedDepth,
 	FlowAt,
+	FlowInto,
 	LakeDepth,
 	LakeShape,
 	RiverDepth,

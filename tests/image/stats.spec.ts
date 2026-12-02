@@ -128,6 +128,16 @@ for (const mode of MODES)
 		await expect(overlay).toHaveCount(0);
 	});
 
+test('the stats overlay counts the draws of a WebGPU page that culls on the CPU', async ({
+	page,
+}) => {
+	const result = await openStats(page, 'gpu=webgpu&direct=on');
+	// The forced switch proves that this page draws directly, where no culled readback will come.
+	expect(result.drawPath).toBe('forced');
+	expect(result.directDraws).toBe(true);
+	expect(statsProblems(result)).toEqual([]);
+});
+
 /** The instance rows of the GPU memory test: twice the instances demo's. */
 const ROWS = 20_000;
 const MIB = 1024 * 1024;

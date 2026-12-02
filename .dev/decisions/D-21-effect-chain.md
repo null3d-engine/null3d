@@ -312,7 +312,7 @@ Its preset rows. The quality setting `aoScale` sets its targets' share of the re
 
 - Below a render scale of 1, WebGPU draws a corner of a target into its first rows. WebGL2 counts rows from the bottom and draws the corner into its last ones. Every effect step that reads another step's target must place the corner on each path. Bloom's blocks carry the corner's origin for that: its first step reads the scene's corner, and after the governor's step every level draws a corner.
 - A draw never samples the target that it draws into. Bloom's step up blends into its level's target through the blend state and samples only the level below. The graph's reads "so far" let each step down read its source before the step up blends into it.
-- The governor's step halves bloom's base once while bloom is on ([D-11](D-11-frames-in-flight.md)).
+- The governor's step halves bloom's base once while bloom is on ([D-416](D-416-governor-thresholds.md)).
 
 ## Notes for ambient occlusion
 

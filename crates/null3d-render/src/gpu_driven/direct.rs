@@ -177,13 +177,36 @@ impl Direct {
                 ranges: batch_ranges(batches, batch),
             }
         };
+        let scene_has_ranges = scene.any_draw_range();
+        let has_ranges = |set: u32| -> bool {
+            if set < FIRST_BATCH_SET {
+                return scene_has_ranges;
+            }
+            let batch = batches
+                .get(Handle::from_raw(
+                    drawn.batch_id((set - FIRST_BATCH_SET) as usize),
+                ))
+                .expect("the layout names live batches");
+            !batch_ranges(batches, batch).is_none()
+        };
         let choice = LevelChoice {
             rule,
             links: drawn.level_links(),
             rows: &level_rows,
+            has_ranges: &has_ranges,
             codes: drawn.codes,
             levels: drawn.bucket_levels(),
         };
+        // A row reads its own entry when it picks a level or draws in a distance range. A scene
+        // with neither takes culling's plain path, which never reads a row.
+        let rows_look_up = drawn.codes
+            || drawn.level_links().iter().any(|link| link.has_next())
+            || scene_has_ranges
+            || (0..drawn.batch_count()).any(|index| {
+                batches
+                    .get(Handle::from_raw(drawn.batch_id(index)))
+                    .is_ok_and(|batch| !batch_ranges(batches, batch).is_none())
+            });
         let by_row = runs
             .iter()
             .filter(|run| choice.run_looks_up(run.bucket, run.set))
@@ -208,7 +231,7 @@ impl Direct {
             runs,
             drawn.cull_buckets(),
             buckets,
-            Some(&choice),
+            rows_look_up.then_some(&choice),
             cull,
         );
         let source_rows = SourceRows {

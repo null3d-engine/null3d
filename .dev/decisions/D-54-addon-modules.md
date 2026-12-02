@@ -60,7 +60,7 @@ Draco:
 - Public API only: add-ons and examples reach the engine only through `@null3d/engine` and `@null3d/engine/stats`. `bun tools/check-addon-imports.ts`, which `bun run check` runs, enforces it. Particles are no exception: their add-on uses the public `scene.createParticleBuffer`.
 - Foundations: the engine's team builds physics, Gaussian splats, MSDF text, particles, terrain, water, controls, geometry, impostors and `three-compat`. M3's content add-ons are example add-ons in `examples/addons/`.
 
-The owner set these three rules, and the publishing rules below, with [D-173](D-173-addon-hooks.md), which gives the hooks that add-ons use.
+The owner set these three rules, and the publishing rules below, with [D-418](D-418-public-hooks-and-marketplace.md), which gives the hooks that add-ons use.
 
 ### Publishing
 

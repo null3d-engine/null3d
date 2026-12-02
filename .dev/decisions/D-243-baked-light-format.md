@@ -12,7 +12,7 @@ cut-short file with E1434, and its message names the fault.
 
 ## Question
 
-D-173's hook H6 asks for one documented format for baked probes and light maps. D-146 records that
+D-418's hook H6 asks for one documented format for baked probes and light maps. D-146 records that
 the grid's format for a grid baked elsewhere becomes stable and documented. What does a file hold,
 in what container, how is it validated, and how does the engine's own bake write it?
 

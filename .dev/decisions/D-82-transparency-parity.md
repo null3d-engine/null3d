@@ -210,5 +210,5 @@ whose WGSL never names the alpha keeps the builds it had, and `materials.shader`
 `alphaToCoverage` and for the `hash` mode there, as this record says. The builds load with the
 material's first use. A material that declares `fn coverage` keeps that function as its caster's
 shape, in the light's view.
-[D-241](D-241-vegetation-foundation.md#addendum-how-custom-materials-cut-their-shape)
+[D-420](D-420-wind-on-custom-materials.md#addendum-how-custom-materials-cut-their-shape)
 holds the choices and the figures.

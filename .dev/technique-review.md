@@ -16,7 +16,7 @@ The owner decides each question. The decisions and their reasons are records:
 - [D-53](decisions/D-53-technique-defaults.md): the 28 technique rulings.
 - [D-54](decisions/D-54-addon-modules.md): add-on modules, the one on-demand loader, and CDN delivery.
 - [D-14](decisions/D-14-js-budget.md): the budget for first-use shader files, Draco's exception and the gzip columns.
-- [D-173](decisions/D-173-addon-hooks.md): one place per feature, public API only for add-ons, the foundation add-ons and the hooks.
+- [D-173](decisions/D-173-addon-hooks.md) and [D-418](decisions/D-418-public-hooks-and-marketplace.md): one place per feature, public API only, the foundation add-ons and the hooks.
 - [D-179](decisions/D-179-technique-rulings.md): the newer techniques, and every item that was set for after 1.0.
 - [Device sessions](devices.md#which-device-runs-a-check): real phones on BrowserStack Automate first.
 
@@ -281,7 +281,7 @@ three.js lacks:
 - grass made on the GPU;
 - splats with detail levels and streaming.
 
-null3D has these in its core, and three.js does not: GPU and CPU occlusion culling, large-world precision and clustered lights with shadows. It also has compute skinning, built-in raycasts and the worker threads. The core also has the leak-free probe volume, moment transparency ([D-261](decisions/D-261-moment-transparency.md)) and screen-space bounce light ([D-284](decisions/D-284-screen-space-bounce-light.md)). Its sky draws volumetric clouds on High and Ultra ([D-297](decisions/D-297-volumetric-clouds.md)). The grass add-on makes grass on the GPU with wind ([D-241](decisions/D-241-vegetation-foundation.md)), and the water add-on has an FFT ocean.
+null3D has these in its core, and three.js does not: GPU and CPU occlusion culling, large-world precision and clustered lights with shadows. It also has compute skinning, built-in raycasts and the worker threads. The core also has the leak-free probe volume, moment transparency ([D-261](decisions/D-261-moment-transparency.md)) and screen-space bounce light ([D-284](decisions/D-284-screen-space-bounce-light.md)). Its sky draws volumetric clouds on High and Ultra ([D-297](decisions/D-297-volumetric-clouds.md)). The grass add-on makes grass on the GPU with wind ([D-419](decisions/D-419-gpu-grass.md), and [D-420](decisions/D-420-wind-on-custom-materials.md) for the wind), and the water add-on has an FFT ocean.
 
 ### Other web engines
 

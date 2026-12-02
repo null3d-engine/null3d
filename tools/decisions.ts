@@ -1,14 +1,15 @@
 // Lists the decision records from each record's own title, status and summary, or checks that
 // every record has them, or names the next number no branch holds. Run from the repository root:
 //   bun tools/decisions.ts           print the list
-//   bun tools/decisions.ts --check   report records without a title, status or summary, and
-//                                    numbers that two records share
+//   bun tools/decisions.ts --check   report records without a title, status or summary, numbers
+//                                    that two records share, and user-facing pages that point at a
+//                                    decision record
 //   bun tools/decisions.ts --next    print the number after the highest that this tree, every
 //                                    local branch and every remote-tracking branch hold, so a
 //                                    branch started hours ago does not claim one that a landing
 //                                    or another branch has taken since. Run `git fetch` first
 import { execFileSync } from 'node:child_process';
-import { readRecords, recordFiles, recordList } from './lib/decisions';
+import { readRecords, recordFiles, recordList, userDocDecisionLinks } from './lib/decisions';
 
 const numberIn = (path: string): number | undefined => {
 	const match = path.match(/D-(\d+)-/);
@@ -63,6 +64,7 @@ if (process.argv.includes('--next')) {
 }
 
 const { records, problems } = readRecords(recordFiles(process.cwd()));
+if (process.argv.includes('--check')) problems.push(...userDocDecisionLinks(process.cwd()));
 
 if (!process.argv.includes('--check')) console.log(recordList(records));
 for (const p of problems) console.error(`error: ${p}`);
