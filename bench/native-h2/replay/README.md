@@ -2,28 +2,32 @@
 
 This is the H2 replay measurement: the engine's own `WebGPUBackend.replay` over a fixed draw list,
 against a mock GPU device that records and counts calls and does no GPU work. It measures the
-interpreted JavaScript replay, and through a lowered hook the per-call cost of crossing into native
-code. It does not measure the real binding's descriptor conversion, the scene update, the Rust core
-or GPU time.
+interpreted JavaScript replay, and through lowered hooks the per-call cost of crossing into native
+code. Two descriptor-consuming modes add the object and packed binding shapes. It does not measure
+the real binding's descriptor conversion, the scene update, the Rust core or GPU time.
 
 ## Files
 
 | File | What it is |
 | --- | --- |
-| `replay-bench.js` | The self-contained classic-script bundle for iOS, Android and Node, 590,843 bytes, SHA-256 `8719a14c922efdf9332900ba208b8dc490e5b449804633c9d5a3074a34da330b`, not minified. It needs only JavaScript built-ins. |
+| `replay-bench.js` | The self-contained classic-script bundle for iOS, Android and Node, 649,708 bytes, SHA-256 `e46237ea1fc7a35feb0fe24735075472168090824556e7974e27db8be384830f`, not minified. It needs only JavaScript built-ins. |
 | `src/harness.ts` | The mock device and the benchmark runner. |
+| `src/binding-v2.ts` | The op ids, field order, packed layout, JavaScript hosts and descriptor corpus. |
 | `src/entry.ts` | Publishes the runner on the global object. |
 | `src/workload.generated.ts` | The two draw lists, as base64. Generated; do not edit. |
 | `workload.json` | The command counts and the provenance of the lists. |
-| `node-worker.cjs` | Loads the bundle in Node and runs one measurement. |
+| `node-worker.cjs` | Loads the bundle in Node and runs one mode or the corpus. |
 | `run-node.ts` | Runs the worker with the JIT and with `--jitless`, then writes `results-node.json`. |
-| `results-node.json` | The recorded Node results, with host and method metadata. |
+| `run-node-v2.ts` | Runs every mode and the corpus with both runtimes, then writes `results-node-v2.json`. |
+| `results-node.json` | The frozen v1 Node results, with host and method metadata. |
+| `results-node-v2.json` | The v2 Node results for all four modes and the corpus. |
 
 Rebuild the lists and the bundle:
 
 ```
 bun bench/native-h2/tools/build-replay.ts
 bun bench/native-h2/replay/run-node.ts
+bun bench/native-h2/replay/run-node-v2.ts
 ```
 
 ## Method
@@ -65,9 +69,42 @@ globalThis.__h2NativeCall = function (op, a, b, c) {
 - The mock still counts and returns its own objects; the hook adds the host's binding work on top.
   The result is the replay plus that hook cost, not a real submission or GPU time.
 - A device session that can launch the app once calls `runModes(options)` or `runModesJSON(options)`.
-  The host installs the hook first. The call runs the JavaScript-only mode with the hook disabled,
-  then the same frame with the hook active, and returns `{ "js": RunResult, "nativeHook": RunResult }`.
-  It throws when no hook is installed, so a JavaScript-only result is never labelled as native.
+  The host installs the hook first. The call runs the JavaScript-only mode, the v1 hook mode and
+  the two descriptor modes, and returns `{ "js": RunResult, "nativeHook": RunResult,
+  "nativeObjects": RunResult, "nativePacked": RunResult, "corpus": CorpusResult }`. It throws when
+  no v1 hook is installed, so a JavaScript-only result is never labelled as native.
+
+### Descriptor modes
+
+The v2 modes call one host function for each hooked mock GPU method, with the real arguments. The
+contract is `../notes/h2-binding-schema.md`; the bundle exports the op ids and field tables as
+`Null3DReplayBench.nativeOps` and `Null3DReplayBench.nativeFields`.
+
+| Mode | Hook | Shape |
+| --- | --- | --- |
+| `nativeObjects` | `globalThis.__h2NativeCallObject` | `(op, ...args)`, the method's real arguments in their original positions, up to 8 |
+| `nativePacked` | `globalThis.__h2NativeCallPacked` | `(op, view)`, one reused `Uint32Array` over one shared buffer |
+
+- The harness builds the packed payload from the same field walk that reads it back, so a payload
+  size and its reader cannot disagree. The built-in reader checks that every call consumed exactly
+  the declared payload.
+- In Node, or on a device that installs neither v2 hook, the bundle supplies a JavaScript reader
+  that reads every schema field. The result's `nativeHost` says `external` or `javascript`.
+- The v2 modes report the sink as logical bytes read, plus `nativeBytesPerFrame` and
+  `nativeFieldCount`. On the steady frame that is 9,647 fields per frame. An external object host
+  reports 0 fields, because the bundle cannot see its reads; the packed mode counts fields while it
+  builds the payload.
+- Run one mode with `run({ mode: "nativeObjects" })`; `runModes` runs all four in one launch and
+  also runs the corpus.
+
+### Descriptor corpus
+
+`runCorpus(options)` and the `corpus` key of `runModes` measure 256 fresh-descriptor calls per pass:
+64 `createTexture`, 64 `createBindGroup`, 32 `beginRenderPass`, 32 `createRenderPipeline`,
+32 `writeBuffer` and 32 numeric calls. Each call builds new descriptor objects and arrays, so the
+shapes stay polymorphic. The first pass is labelled cold and the following passes warm; each set
+reports its call count, field count, logical bytes, cold time and warm median and p95. The corpus is
+outside the steady frame and its counters do not enter any mode's frame totals.
 
 ## Device results: native-call cost
 
@@ -172,6 +209,44 @@ The study's budget is about 4 ms per frame on an iPhone for the replay plus the 
 scene update, the Rust core and the native binding, but see the limitations before reading that as
 an iPhone figure.
 
+## Node baseline: descriptor modes
+
+Bundle `e46237ea` at 649,708 bytes. Host: Apple M5 Max, Darwin `25.6.0`, Node 22.19.0. One
+process per runtime and mode, started 3 times; the lowest median is recorded. Each process runs 30
+warm-up frames, 300 measured frames and 3 repeats. Figures are milliseconds per frame.
+
+| Runtime | Mode | Median | p95 | Calls | Fields | Bytes read |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Node 22.19.0, V8 JIT | `js` | 0.018 | 0.104 | 0 | - | - |
+| Node 22.19.0, V8 JIT | `nativeHook` | 0.020 | 0.108 | 1,455 | - | - |
+| Node 22.19.0, V8 JIT | `nativeObjects` | 0.133 | 0.179 | 1,455 | 9,647 | 40,898 |
+| Node 22.19.0, V8 JIT | `nativePacked` | 0.248 | 0.274 | 1,455 | 9,647 | 54,876 |
+| Node 22.19.0, `--jitless` | `js` | 0.341 | 0.355 | 0 | - | - |
+| Node 22.19.0, `--jitless` | `nativeHook` | 0.431 | 0.455 | 1,455 | - | - |
+| Node 22.19.0, `--jitless` | `nativeObjects` | 1.590 | 1.645 | 1,455 | 9,647 | 40,898 |
+| Node 22.19.0, `--jitless` | `nativePacked` | 3.202 | 3.307 | 1,455 | 9,647 | 54,876 |
+
+All four modes report 1,425 commands, 614 draws, 0 skipped draws and a per-method call sum of
+1,455. The v2 sinks are non-zero and equal the bytes their hosts read. The `js` median is 0.018; the
+frozen 0.017 and the old bundle's 0.018 on this host differ by host noise, and a direct old/new
+comparison gave the same figure, so the mock path is unchanged by the v2 modes.
+
+The descriptor corpus, 256 calls and 15,834 fields per pass:
+
+| Runtime | Mode | Cold | Warm median | Warm p95 | Bytes per pass |
+| --- | --- | ---: | ---: | ---: | ---: |
+| V8 JIT | `nativeObjects` | 2.499 | 0.329 | 0.506 | 94,218 |
+| V8 JIT | `nativePacked` | 1.620 | 0.536 | 0.784 | 136,184 |
+| `--jitless` | `nativeObjects` | 2.755 | 1.547 | 1.633 | 94,218 |
+| `--jitless` | `nativePacked` | 4.709 | 4.636 | 4.793 | 136,184 |
+
+The corpus includes building fresh descriptors on every pass. The `nativePacked` bytes are larger
+because one UTF-16 code unit takes one 32-bit word in the packed layout.
+
+These figures include the bundle's JavaScript reader, not a native host. They prove the interface,
+the counters and the packed layout; they do not estimate a native binding's conversion rate. The
+per-device records are in `results-node-v2.json`.
+
 ## Limitations
 
 - **A mock GPU is not a GPU.** Every call is counted, not executed. These figures are the
@@ -198,6 +273,16 @@ an iPhone figure.
 - **The native hook is not a submission.** It receives four numbers and no descriptors, adds the
   host binding's own cost for each call to the replay, and does not encode commands, submit them or
   wait on the GPU.
+- **The v2 hosts in Node are JavaScript.** The bundle's reader walks every schema field, and the
+  measured frame includes that walk. A native host replaces it; these figures bound the interface
+  and the data volume, not the native conversion time.
+- **The v2 instrumentation is a proxy.** The descriptor modes wrap each mock object so the hook
+  sees the real arguments. The proxy's own cost is inside their figures and outside the `js` and
+  `nativeHook` figures.
+- **The modes run in separate processes in Node.** A device launch runs them in sequence; the
+  per-repeat medians are reported, but the result has no paired same-process delta.
+- **The corpus is a fixed shape set.** It is the schema's section 7 mix, not a captured scene
+  descriptor stream. It reports its own calls, fields and bytes and does not enter the frame totals.
 - **Unminified code.** The bundle keeps the engine's source shape. A production build minifies the
   engine, which can change interpreter and JIT behaviour in either direction.
 - **One host, one session.** The numbers move with the machine, background load and Node version.
