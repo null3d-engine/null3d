@@ -253,6 +253,26 @@ describe('the shader modules', () => {
 		]);
 	});
 
+	it('keep the keys when the release version changes', () => {
+		const root = repository();
+		const manifest = (version: string) =>
+			`[workspace]\n\n[workspace.package]\nversion = "${version}"\n`;
+		// A release writes its version into every workspace package of the lock.
+		const lock = (version: string) =>
+			LOCKED.replace(
+				/(name = "(?:null3d-core|null3d-gpu|null3d-shaders)"\nversion = ")[^"]*(")/g,
+				`$1${version}$2`,
+			);
+		writeFileSync(join(root, 'Cargo.toml'), manifest('0.1.6'));
+		writeFileSync(join(root, 'Cargo.lock'), lock('0.1.6'));
+		const inputs = inputHash(root);
+		const stamp = compilerStamp(root);
+		writeFileSync(join(root, 'Cargo.toml'), manifest('0.1.7'));
+		writeFileSync(join(root, 'Cargo.lock'), lock('0.1.7'));
+		expect(inputHash(root)).toBe(inputs);
+		expect(compilerStamp(root)).toBe(stamp);
+	});
+
 	it('change the keys when a lock entry inside the shader closure changes', () => {
 		const root = repository();
 		writeFileSync(join(root, 'Cargo.lock'), LOCKED);

@@ -65,6 +65,33 @@ const MANIFEST = `${SHADER_CRATE}/shaders.toml`;
 const LOCK = 'Cargo.lock';
 /** Workspace files that change how Cargo builds the command. */
 const WORKSPACE_FILES = ['Cargo.toml', LOCK, 'rust-toolchain.toml'];
+/**
+ * The stand-in for the release version when a shader build's key reads it. A release rewrites the
+ * version in the workspace manifest and the lock's workspace entries, and no shader compiles
+ * differently because of it, so the shader cache keys must not change with it.
+ */
+const RELEASE_VERSION_STAND_IN = '0.0.0';
+
+/** A workspace manifest's text with the release version replaced by the stand-in. */
+function withoutWorkspaceVersion(text: string): string {
+	let section = '';
+	return text
+		.split('\n')
+		.map((line) => {
+			const header = /^\s*\[([^\]]+)\]\s*$/.exec(line);
+			if (header !== null) section = header[1] ?? '';
+			return section === 'workspace.package' && /^\s*version\s*=/.test(line)
+				? line.replace(/"[^"]*"/, `"${RELEASE_VERSION_STAND_IN}"`)
+				: line;
+		})
+		.join('\n');
+}
+
+/** A lock entry's text with its package version replaced by the stand-in. */
+function withoutPackageVersion(text: string): string {
+	return text.replace(/^version = "[^"]*"/m, `version = "${RELEASE_VERSION_STAND_IN}"`);
+}
+
 /** Crate folders that hold no input of the command. */
 const SKIPPED_FOLDERS = new Set(['tests', 'benches', 'examples', 'target']);
 /** The record of the inputs and modules of the last build. Cleaning `target` forces a new build. */
@@ -247,9 +274,10 @@ function cratePackageName(root: string, folder: string): string {
  * An entry outside that closure changes nothing that the build compiles, so it must not enter the
  * build's key. When the lock does not describe the closure, such as a lock that a manifest edit has
  * left stale, the whole file is the input: a key that missed a real input would ship a stale build.
- * The shader build's closure by default.
+ * The shader build's closure by default. With `releaseVersionStable`, a workspace package's version
+ * reads the release version's stand-in, because a release changes it without changing any shader.
  */
-function lockClosure(root: string, crate = SHADER_CRATE): string {
+function lockClosure(root: string, crate = SHADER_CRATE, releaseVersionStable = false): string {
 	const text = readFileSync(join(root, LOCK), 'utf8');
 	const { version, packages } = lockPackages(text);
 	const byName = new Map<string, LockPackage[]>();
@@ -278,18 +306,31 @@ function lockClosure(root: string, crate = SHADER_CRATE): string {
 		for (const entry of named) if (!visit(entry)) return text;
 	}
 	// Code-unit order, not a locale's order: the same lock must give the same key on every machine.
-	const nameOf = (entry: LockPackage) => `${entry.name}\0${entry.version}\0${entry.source}`;
+	const keyVersion = (entry: LockPackage) =>
+		releaseVersionStable && entry.source === '' ? RELEASE_VERSION_STAND_IN : entry.version;
+	const nameOf = (entry: LockPackage) => `${entry.name}\0${keyVersion(entry)}\0${entry.source}`;
 	const ordered = [...closure].sort((one, two) => {
 		const left = nameOf(one);
 		const right = nameOf(two);
 		return left < right ? -1 : left > right ? 1 : 0;
 	});
-	return `version = ${version}\n\n${ordered.map((entry) => entry.text).join('\n\n')}\n`;
+	const textOf = (entry: LockPackage) =>
+		releaseVersionStable && entry.source === '' ? withoutPackageVersion(entry.text) : entry.text;
+	return `version = ${version}\n\n${ordered.map(textOf).join('\n\n')}\n`;
 }
 
 /** The contents of `file` that enter a build's key: the lock's closure in place of the whole file. */
 function inputContent(root: string, file: string, crate: string): string | Buffer {
-	return file === LOCK ? lockClosure(root, crate) : readFileSync(join(root, file));
+	// A release writes its version into the workspace manifest and the lock's workspace entries, and
+	// that version changes nothing that the shader build compiles. The shader build's keys read a
+	// stand-in instead, so a release reuses every entry that the commit before it built. The engine
+	// core reports its version, so the other crates' keys keep the real text.
+	const releaseVersionStable = crate === SHADER_CRATE;
+	if (file === LOCK) return lockClosure(root, crate, releaseVersionStable);
+	const content = readFileSync(join(root, file));
+	return file === 'Cargo.toml' && releaseVersionStable
+		? withoutWorkspaceVersion(content.toString('utf8'))
+		: content;
 }
 
 function filesBelow(root: string, folder: string, files: string[]): void {
