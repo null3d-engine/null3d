@@ -342,6 +342,10 @@ run('demo-device', async () => {
 		totalBytes: OVERLAY ? overlayMiB(overlayFigure('memory')) : null,
 		wasmBytes: metrics?.memory.wasmBytes ?? null,
 	};
+	// The page's layout and the canvas's own drawing size, so a row records the pixels that the
+	// scene drew at, whatever the preset's pixel-ratio cap.
+	const viewport = { width: innerWidth, height: innerHeight, devicePixelRatio };
+	const drawingBuffer = { width: canvas.width, height: canvas.height };
 	const { tier } = engine.capabilities;
 	const mode = { ...engine.mode };
 	if (OVERLAY) engine.stats(false);
@@ -366,6 +370,8 @@ run('demo-device', async () => {
 	return {
 		tier,
 		mode,
+		viewport,
+		drawingBuffer,
 		demo: demo.name,
 		heading,
 		measured: metrics !== undefined,
@@ -386,6 +392,7 @@ run('demo-device', async () => {
 		gpuStepMs: metrics?.gpuStepMs ?? null,
 		gpuPassMs: metrics?.gpuPassMs ?? null,
 		drawCalls: metrics?.drawCalls ?? null,
+		trianglesDrawn: metrics?.triangles ?? null,
 		uploadBytes: metrics?.uploadBytes ?? null,
 		visibleEntries: metrics?.visibleEntries ?? null,
 		overlayReady,

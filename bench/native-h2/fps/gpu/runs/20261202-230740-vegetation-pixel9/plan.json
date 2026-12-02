@@ -1,0 +1,48 @@
+{
+	"run": "20261202-230740-vegetation",
+	"createdAt": "2026-12-02T23:07:40.881Z",
+	"items": [
+		{
+			"id": "vegetation-creek-low-webgpu",
+			"path": "/tests/pages/demo-device.html?gpu=webgpu&demo=creek&preset=low&target-fps=1&seconds=5&grown",
+			"timeoutSeconds": 900,
+			"check": {
+				"kind": "probe",
+				"tier": "webgpu"
+			},
+			"gpu": "webgpu"
+		},
+		{
+			"id": "vegetation-creek-medium-webgpu",
+			"path": "/tests/pages/demo-device.html?gpu=webgpu&demo=creek&preset=medium&target-fps=1&seconds=5&grown",
+			"timeoutSeconds": 900,
+			"check": {
+				"kind": "probe",
+				"tier": "webgpu"
+			},
+			"gpu": "webgpu"
+		},
+		{
+			"id": "vegetation-creek-high-webgpu",
+			"path": "/tests/pages/demo-device.html?gpu=webgpu&demo=creek&preset=high&target-fps=1&seconds=5&grown",
+			"timeoutSeconds": 900,
+			"check": {
+				"kind": "probe",
+				"tier": "webgpu"
+			},
+			"gpu": "webgpu"
+		},
+		{
+			"id": "vegetation-creek-ultra-webgpu",
+			"path": "/tests/pages/demo-device.html?gpu=webgpu&demo=creek&preset=ultra&target-fps=1&seconds=5&grown",
+			"timeoutSeconds": 900,
+			"check": {
+				"kind": "probe",
+				"tier": "webgpu"
+			},
+			"gpu": "webgpu"
+		}
+	],
+	"measureRefresh": true,
+	"tabEvery": 6
+}
