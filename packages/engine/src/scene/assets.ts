@@ -57,6 +57,20 @@ export interface LoadTextureOptions extends TextureOptions {
 }
 
 /**
+ * The options of `assets.loadLightMap`.
+ *
+ * @category api/assets
+ */
+export interface LoadLightMapOptions {
+	/**
+	 * The set of texture coordinates that a material reads the light map at: 0 for the first set,
+	 * 1 for the second. The default is 0. A light map that a bake placed on the second set, as most
+	 * bakes do, needs 1. Both the radiance and the direction textures take the set.
+	 */
+	uvSet?: 0 | 1;
+}
+
+/**
  * The options of `assets.loadImageBitmap`, which decode an image as `loadTexture` would.
  *
  * @category api/assets
@@ -709,12 +723,16 @@ export class Assets {
 	 * binary files beside it. The parts download together through the asset loader, so each one
 	 * counts in `onProgress`. The call gives the radiance as a texture for a material's `lightMap`,
 	 * and the light's direction at each texel as a second texture for the same material's
-	 * `lightMapDirection`. The first light map loads the reader, about 2 KB after Brotli. Throws
-	 * E1411 or E1413 as `loadTexture` does, E1434 when a file is not a light map that this engine
-	 * reads, and E1406 when the reader does not load.
+	 * `lightMapDirection`. Both textures read the set of coordinates that `uvSet` names, which is
+	 * the first set, 0, unless the options set 1. The first light map loads the reader, about 2 KB
+	 * after Brotli. Throws E1411 or E1413 as `loadTexture` does, E1434 when a file is not a light
+	 * map that this engine reads, and E1406 when the reader does not load.
 	 */
-	async loadLightMap(url: string | URL): Promise<LightMapData> {
+	async loadLightMap(url: string | URL, options: LoadLightMapOptions = {}): Promise<LightMapData> {
 		const call = 'assets.loadLightMap';
+		const { uvSet = 0 } = options;
+		if (DEV && uvSet !== 0 && uvSet !== 1)
+			throw new EngineError('E1208', `${call}() got the uvSet ${uvSet}: give 0 or 1.`);
 		const address = this.resolve(url);
 		const text = await (await this.downloads.load(address, call)).text();
 		const file = await bakedLightFile(text, address, call, 'light-map');
@@ -739,12 +757,12 @@ export class Assets {
 			} catch (error) {
 				throw new EngineError('E1434', `${call}() could not read ${address}: ${reasonOf(error)}.`);
 			}
-			const texture = radianceTexture(this.textures, map);
+			const texture = radianceTexture(this.textures, map, uvSet);
 			decoded++;
 			this.progress?.decodedTexture(texture);
 			let directionTexture: Texture | undefined;
 			if (map.direction) {
-				directionTexture = directionTextureFor(this.textures, map);
+				directionTexture = directionTextureFor(this.textures, map, uvSet);
 				decoded++;
 				this.progress?.decodedTexture(directionTexture);
 			}
@@ -1138,9 +1156,10 @@ async function decode(
 /**
  * The radiance texture of a split light map. A `scale` of 1 keeps the file's own format, so an
  * rgb8 file needs no per-texel work beyond the source's expansion. Another scale multiplies each
- * linear value and stores the map as `rgba16float`, so values above 1 keep their range.
+ * linear value and stores the map as `rgba16float`, so values above 1 keep their range. Both
+ * textures of the map read the set of coordinates that `uvSet` names.
  */
-function radianceTexture(textures: Textures, map: BakedLightMapData): Texture {
+function radianceTexture(textures: Textures, map: BakedLightMapData, uvSet: 0 | 1): Texture {
 	const { width, height, encoding, scale, radiance } = map;
 	if (encoding === 'rgb8' && scale === 1)
 		return textures.fromData({
@@ -1149,6 +1168,7 @@ function radianceTexture(textures: Textures, map: BakedLightMapData): Texture {
 			colorSpace: 'srgb',
 			sourceFormat: 'rgb8',
 			data: radiance,
+			uvSet,
 		});
 	const texels = width * height * 4;
 	if (encoding === 'rgba16float' && scale === 1) {
@@ -1159,6 +1179,7 @@ function radianceTexture(textures: Textures, map: BakedLightMapData): Texture {
 			format: 'rgba16float',
 			colorSpace: 'linear',
 			data: source,
+			uvSet,
 		});
 	}
 	const halves = new Uint16Array(texels);
@@ -1185,15 +1206,17 @@ function radianceTexture(textures: Textures, map: BakedLightMapData): Texture {
 		format: 'rgba16float',
 		colorSpace: 'linear',
 		data: halves,
+		uvSet,
 	});
 }
 
 /**
  * The direction texture of a split light map, in the radiance's format and color space so that
  * both share one texture array and one binding. An sRGB texture holds the byte whose decoded value
- * comes closest to each axis's value. A linear texture keeps each axis at half precision.
+ * comes closest to each axis's value. A linear texture keeps each axis at half precision. It reads
+ * the same set of coordinates as the radiance.
  */
-function directionTextureFor(textures: Textures, map: BakedLightMapData): Texture {
+function directionTextureFor(textures: Textures, map: BakedLightMapData, uvSet: 0 | 1): Texture {
 	const { width, height, encoding, scale, direction } = map;
 	if (!direction) throw new Error('the light map has no direction');
 	if (encoding === 'rgb8' && scale === 1) {
@@ -1207,7 +1230,7 @@ function directionTextureFor(textures: Textures, map: BakedLightMapData): Textur
 			}
 			texels[at + 3] = 255;
 		}
-		return textures.fromData({ width, height, colorSpace: 'srgb', data: texels });
+		return textures.fromData({ width, height, colorSpace: 'srgb', data: texels, uvSet });
 	}
 	const texels = new Uint16Array(width * height * 4);
 	for (let from = 0, at = 0; at < texels.length; at += 4, from += 3) {
@@ -1221,6 +1244,7 @@ function directionTextureFor(textures: Textures, map: BakedLightMapData): Textur
 		format: 'rgba16float',
 		colorSpace: 'linear',
 		data: texels,
+		uvSet,
 	});
 }
 

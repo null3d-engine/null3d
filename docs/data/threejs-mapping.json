@@ -1184,7 +1184,7 @@
       "status": "changed",
       "target": "materials.standard({ lightMap, lightMapIntensity, lightMapOffset, lightMapRepeat })",
       "notes": "The light map adds baked light to the ambient light, times `lightMapIntensity`. The texture's offset and repeat become `lightMapOffset` and `lightMapRepeat`, fixed when the material is created. The engine computes `uv × repeat + offset` for the light map alone, and the other maps keep their transform. A material with a clear coat, a sheen, iridescence or anisotropy takes no light map.",
-      "details": "Load the map with `uvSet: 1` where three.js sets its channel to 1.",
+      "details": "Load the map with `uvSet: 1` where three.js sets its channel to 1, or with `assets.loadLightMap(url, { uvSet: 1 })` for a split baked light file.",
       "docs": "api/materials",
       "detect": "\\blightMap(Intensity)?\\b"
     },

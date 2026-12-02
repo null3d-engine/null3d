@@ -105,7 +105,7 @@ declare class Assets {
 	loadGltf(url: URL | string, options?: LoadGltfOptions): Promise<Prefab>;
 	loadImageBitmap(url: URL | string, options?: LoadImageOptions): Promise<ImageBitmap>;
 	loadJson<T = unknown>(url: URL | string): Promise<T>;
-	loadLightMap(url: URL | string): Promise<LightMapData>;
+	loadLightMap(url: URL | string, options?: LoadLightMapOptions): Promise<LightMapData>;
 	loadLightProbeGrid(url: URL | string): Promise<LightProbeGridOptions>;
 	loadLut(url: URL | string): Promise<Lut>;
 	loadTexture(url: URL | string, options?: LoadTextureOptions): Promise<Texture>;
@@ -1384,6 +1384,10 @@ export interface LoadImageOptions {
 	colorSpace?: TextureColorSpace;
 	flipY?: boolean;
 	premultipliedAlpha?: boolean;
+}
+
+export interface LoadLightMapOptions {
+	uvSet?: 0 | 1;
 }
 
 export interface LoadTextureOptions extends TextureOptions {

@@ -92,7 +92,11 @@ function fakeTextures() {
 		},
 		fromData(texture: TextureData) {
 			datas.push(texture);
-			return { width: texture.width, height: texture.height } as Texture;
+			return {
+				width: texture.width,
+				height: texture.height,
+				uvSet: texture.uvSet ?? 0,
+			} as Texture;
 		},
 		fromVolumeData(
 			width: number,
@@ -718,6 +722,8 @@ describe('baked light files', () => {
 		const { textures, datas } = fakeTextures();
 		const map = await new Assets(textures, PAGE).loadLightMap('/light/light-map.json');
 		expect([map.width, map.height]).toEqual([2, 2]);
+		// Without options, both textures read the first set of coordinates.
+		expect([map.texture.uvSet, map.directionTexture?.uvSet]).toEqual([0, 0]);
 		// The radiance goes to the texture as an rgb8 source, so no host expands it to rgba.
 		expect(datas[0]).toMatchObject({
 			width: 2,
@@ -740,6 +746,26 @@ describe('baked light files', () => {
 			188, 255, 188, 255, 188, 255, 188, 255, 188, 255, 188, 255, 188, 255, 188, 255,
 		]);
 		expect(hash(direction)).toBe(3323066149);
+	});
+
+	test('reads a light map at the second texture coordinates', async () => {
+		serve(served());
+		const { textures, datas } = fakeTextures();
+		const map = await new Assets(textures, PAGE).loadLightMap('/light/light-map.json', {
+			uvSet: 1,
+		});
+		// Both textures take the set, so the direction follows the radiance.
+		expect([map.texture.uvSet, map.directionTexture?.uvSet]).toEqual([1, 1]);
+		expect([datas[0]?.uvSet, datas[1]?.uvSet]).toEqual([1, 1]);
+	});
+
+	test('refuses a uvSet other than 0 or 1, before it downloads', async () => {
+		const assets = new Assets(fakeTextures().textures, PAGE);
+		const uvSet = 2 as unknown as 0;
+		expect(await codeOf(assets.loadLightMap('/light/light-map.json', { uvSet }))).toBe(
+			'E1208: assets.loadLightMap() got the uvSet 2: give 0 or 1.',
+		);
+		expect(fetched).toHaveLength(0);
 	});
 
 	test('reports each part of a split light map to onProgress', async () => {
