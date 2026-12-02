@@ -106,6 +106,5 @@ answer. `h2-fps-answer.md` states the frame-rate result and its limits. The adve
 the CPU model and the GPU evidence record what each check found and what remains a bound or an
 estimate.
 
-The measurements live on their own branches: `hiddentao/fps-gpu`, `hiddentao/fps-native`,
-`hiddentao/fps-model`, `hiddentao/h2-integrated-frame`, and `hiddentao/fps-answer`, which merges
-them and carries the answer.
+The notes, the raw runs and the answer live together under `bench/native-h2/`; this branch carries
+all of them.

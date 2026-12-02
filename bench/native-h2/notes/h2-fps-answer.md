@@ -125,9 +125,8 @@ passes, so the CPU model scales the replay, binding and record to the captured c
 
 ## Sources
 
-- `notes/h2-fps-gpu-baseline.md`: real Creek CPU and GPU per device and preset, branch
-  `hiddentao/fps-gpu`.
-- `notes/h2-fps-cpu-model.md`: CPU model, components and totals, branch `hiddentao/fps-model`.
-- `notes/h2-fps-native-gpu.md`: native Dawn GPU timestamps, branch `hiddentao/fps-native`.
-- `notes/h2-integrated-frame.md`: the end-to-end loop, branch `hiddentao/h2-integrated-frame`.
+- `notes/h2-fps-gpu-baseline.md`: real Creek CPU and GPU per device and preset.
+- `notes/h2-fps-cpu-model.md`: CPU model, components and totals.
+- `notes/h2-fps-native-gpu.md`: native Dawn GPU timestamps.
+- `notes/h2-integrated-frame.md`: the end-to-end loop.
 - `notes/h2-creek-capture.md`: the captured real frame's command mix.
