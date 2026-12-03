@@ -28,7 +28,7 @@ triangle counter is nonzero, and the draws are near the captured Creek count. A 
 only when the GPU time agrees with the frame time. Cloud devices are counted with their state
 unverified, and a row that fails a check is excluded.
 
-| Device | Preset | Frame ms | GPU ms | CPU ms | fps | Status |
+| Device | Preset | Frame ms | GPU ms | Web CPU ms | fps | Status |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
 | Pixel 9, Chrome | High | 116.73 | 119.34 | 21.96 | 7.5 | decisive; 60 Hz, four samples 115.80-133.69, cloud state unverified |
 | iPhone 17, Safari | High | 182.96 | 165.34 | 3.96 | about 5.5 | WebKit span 69.55-191.30 ms; faster sample still 4.2x over budget |
