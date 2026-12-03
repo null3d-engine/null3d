@@ -381,9 +381,11 @@ const DOCS = {
 		example: 'E1404: the render worker failed: out of memory.',
 		cases: [
 			"The message may quote a failed import of a table of shared shader paragraphs. An older build's module names a fixed table file, so a deploy that mixes builds can pair it with a table from another build. The browser reports that the module does not provide an export that it imports, such as AREA_LIGHTS_SHARED_126.",
+			'The message may name a bound texture that does not exist. The draw-list words and the binding table then come from two engine builds, and a dependency cache served an older build beside a newer one.',
 		],
 		fixCases: [
 			"If an older build's page shows this, rebuild it with this version of the plugin. That version names each table after its content, so the page cannot ask for an old table. A cache purge also removes the old files.",
+			'If the message names a bound texture, install every @null3d package at one version, delete node_modules/.vite and node_modules/.cache/null3d-shaders, and restart. The engine stops such a mix at the start with E1438.',
 		],
 	},
 	E1405: {
@@ -614,6 +616,16 @@ const DOCS = {
 			"The null3D command-line tool did not install Chrome for Testing, the browser that draws on the computer's GPU. The archive does not have the SHA-256 hash that the tool records for the pinned version, or the tool has no build for this platform. The tool deletes a refused archive before it unpacks it, and the command then draws with the installed Google Chrome.",
 		example:
 			'E1437: the Chrome for Testing 156.0.8078.80 archive for mac-arm64 has the SHA-256 hash 5d41402abc4b2a76b9719d911017c592ae2f4d3c1a0d9b7e6c9a3f5b8e7d2c10, not 8bc590d1b1acac042a000234c768f31830f25a3983a83ed5e067114c87c4cad1, so the tool deleted it.',
+	},
+	E1438: {
+		title: 'Engine versions mixed',
+		cause:
+			'Two engine builds ran in one thread, or a worker ran another build than the page. Each thread runs one engine build: its code, its core and its shaders come from one version. A dependency cache can serve an older package beside a newer one.',
+		example: 'E1438: the render worker reports null3D 0.1.5, and this page runs null3D 0.1.6.',
+		details:
+			"The page's engine code and each worker compare versions at the start. A worker's ready reply carries the version of the code that runs it, and the page compares it with its own. A worker from another build that reports no version fails the same way. When the sketch runs on the page, the page also compares the version that its own core reports.\n\nEach thread's copy of the version module claims the thread's build under a symbol on the thread's global object. A second build in that thread throws as the module loads, so the module that imports it does not load. The sketch module loads by a dynamic import, so the engine reports that failure as the start's error. Two copies of one version are allowed.",
+		detailsSummary: 'where the engine compares versions',
+		see: ['getting-started/install', 'guides/debugging'],
 	},
 	E1501: {
 		title: 'Render space full',

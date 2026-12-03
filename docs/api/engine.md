@@ -89,6 +89,7 @@ An `AbortSignal` in `signal` cancels a start in progress. Then `createEngine` st
 | [E1423](../errors/E1423.md) | An engine file from another origin came without a CORS header ([Files from other sites](../getting-started/hosting.md#files-from-other-sites)). |
 | [E1109](../errors/E1109.md) | The browser refused the engine's memory, even after about 45 seconds of tries. |
 | [E1402](../errors/E1402.md) | The engine core's file comes from another build than the engine's JavaScript. Every build checks that the threaded core imports shared memory, and development builds also check each function. |
+| [E1438](../errors/E1438.md) | A worker, or the page's own core, runs another engine build than the page. The message names both versions. Install every `@null3d` package at one version, delete `node_modules/.vite` and `node_modules/.cache/null3d-shaders`, and restart. |
 | [E1410](../errors/E1410.md) | The sketch module did not load, at the first import or the second: it did not download, or its code threw an error while it loaded. |
 | [E1435](../errors/E1435.md) | The `?replay=` switch names a file that is not a recording of this sketch. |
 | [E1401](../errors/E1401.md) | The sketch module's default export is not `defineSketch(...)`. |
@@ -213,6 +214,7 @@ These calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main
 ### Failures and sketch errors
 
 - `onFailure(handler)` receives a failure after the start. A failure that ends the frames reaches these handlers before the `onStop` handlers. The first handler that attaches after a failure that no handler heard still receives it, and the engine also logs the failure to the console. The handler is the only place where these failures show: no promise rejects for them. [Failures after the start](#failures-after-the-start) lists each code and what happens next.
+- A page may start again once after E1404, whose cause can pass. E1438 and E1424 are deterministic: a retry meets them again until the caches are purged and the page reloads. After `destroy()` the canvas is reusable, so a retry starts a new engine on the same canvas.
 - `onStop(handler)` calls the handler once, when the engine stops drawing for good. That happens as `destroy()` begins, or at a failure after which it draws no new frames. At such a failure, the `onFailure` handlers hear it first.
 - A handler added after that runs at once. A handler that throws reaches the console, and the other handlers and the stop go on. Use it to end the page's own work for the engine, such as a frame loop that sends the sketch messages. It returns a function that removes the handler.
 - `onSketchError(handler)` receives each distinct error that the sketch's frame code threw, or a core call in a frame, and the engine keeps drawing. A frame's failure arrives again when it comes back after 30 frames in a row drew, such as E1109 after the scene freed memory. The `measure()` call counts each frame whose update failed in `updateErrors`, and leaves it out of `updatedFps`. Without a handler, the error reaches the console, and the `onSketchError` option adds a handler from the start.
@@ -225,6 +227,7 @@ These calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main
 | [E1302](../errors/E1302.md) | The browser took the GPU away, and no new device started. The engine stops drawing new frames: destroy it and start again. |
 | [E1404](../errors/E1404.md) | An engine thread, or the drawing on the page, failed. The engine stops drawing new frames: destroy it and start again. |
 | [E1424](../errors/E1424.md) | A file of a custom shader's builds that a pipeline needs did not download. The engine stops drawing new frames: destroy it and start again. |
+| [E1438](../errors/E1438.md) | A worker runs another engine build than the page. The engine stops drawing new frames: the page cannot run on with two builds. Install every `@null3d` package at one version, delete both caches, and reload. |
 | [E1405](../errors/E1405.md) | A job worker did not start. The engine draws on without that worker's share of the work. |
 | [E1304](../errors/E1304.md) | The GPU ran out of memory. The engine draws on without the objects that failed. |
 | [E1305](../errors/E1305.md) | The GPU rejected the engine's work. The engine draws on without the objects that failed. |

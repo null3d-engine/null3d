@@ -156,7 +156,7 @@ Reaching the dev server:
 - A dev page asks for hundreds of files, and HTTPS goes over HTTP/1.1, six requests at a time. The plugin's `http2: true` option serves HTTP/2, which sends them all at once. Leave it off for Safari on an iPad, which can stall on HTTP/2 while a worker loads its modules.
 - Record the device, browser version, GPU tier and preset with every result: `engine.capabilities.tier` and `engine.mode.preset` give the last two. Record the engine version, the canvas size in CSS pixels, the pixel ratio, any CPU throttle and where the camera stood too. Without them, two numbers cannot be compared.
 - Measure one page at a time. A second tab or a preview that draws a scene shares the GPU, and lowers what each one measures.
-- After a core rebuild or a merge that changes the shaders, delete `node_modules/.vite` and `node_modules/.cache/null3d-shaders`, then start the server with `--force`. The second folder holds the compiled custom materials, and `--force` does not clear it. An entry compiled against an older frame group keeps its old binding declarations, and the page dies with E1404 at a binding, which reads like an engine fault.
+- After a core rebuild or a merge that changes the shaders, delete `node_modules/.vite` and `node_modules/.cache/null3d-shaders`, then start the server with `--force`. The second folder holds the compiled custom materials, and `--force` does not clear it. An entry compiled against an older frame group keeps its old binding declarations, and the page dies with E1404 at a binding, which reads like an engine fault. The page now stops at the start with E1438, which names both versions, when a worker or the page's core comes from another build.
 
 ## 5. Debugging tools
 
@@ -276,6 +276,7 @@ The rows below give each cause and fix.
 | Pointer position off by a factor | Mixing CSS pixels and render pixels | `input.pointer.x` and `y` are CSS pixels, as `ctx.engine.viewport` gives the canvas size | `api/input` |
 | E1432 at the start of a sketch that imports an add-on | The add-on and the engine are at different versions, and each add-on pins the engine version it was built for | `bunx @null3d/cli upgrade`, then `bun install`, so every null3D package takes one version | `errors/E1432`, `cli/null3d` |
 | E1433 at the start of a sketch that imports an add-on from another developer | The add-on declares a plugin interface range that this engine's interface is outside | Install the add-on release that matches the engine's plugin interface, or run the engine version that the add-on declares | `errors/E1433`, `api/engine` |
+| E1438 at the start, or a page that dies with E1404 at a bound texture | Two engine builds met: a dependency cache served an older `@null3d` package, or a worker runs another build | Install every `@null3d` package at one version, delete `node_modules/.vite` and `node_modules/.cache/null3d-shaders`, and restart. A deployed build needs a rebuild and a host cache purge. Retry a failed start once after E1404 only | `errors/E1438`, `errors/E1404`, `guides/debugging` |
 
 ## 9. Before you ship
 

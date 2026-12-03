@@ -15,6 +15,9 @@
 //   comes as the start's rejection, and a page that saw no job worker says so in its result.
 // - late-handler: the engine's frame step throws before the page attaches its failure handler, as a
 //   page that does its own work before it listens does. The first handler must still hear E1404.
+// - wrong-version: the test rewrites a worker's script so that its ready reply reports another
+//   engine version. The start must reject with E1438, and the message must name both versions and
+//   both cache folders.
 // - same-canvas: an engine starts, and is destroyed without a wait while a second one starts on the
 //   same canvas, as React's StrictMode does. A third start follows at once. With &pattern=then, the first start is destroyed once
 //   it resolves; with &pattern=abort, it is cancelled. The second must draw, with no more workers
@@ -206,6 +209,12 @@ run('failures', async () => {
 			limitMs: JOB_WORKER_WAIT_MS,
 			missing: `no job worker started within ${JOB_WORKER_WAIT_MS / 1000} s`,
 		});
+	}
+	if (which === 'wrong-version') {
+		return await createEngine({ canvas, sketch }).then(
+			(engine) => engine.destroy().then(() => ({ code: 'none' })),
+			(error: EngineError) => ({ code: error.code, message: error.message }),
+		);
 	}
 	if (which === 'same-canvas') {
 		const first = await started();

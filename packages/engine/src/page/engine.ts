@@ -71,7 +71,7 @@ import type { ReplayProgram, ReplayResult } from '../shared/recording';
 import { sketchDataText } from '../shared/sketch-data';
 import { clearJobTasks, type JobTaskHost, jobAsker, setJobTasks } from '../shared/task-host';
 import { type GpuPath, pathOfTier } from '../shared/tier';
-import { hearAddonsEarly, onAddonChecked } from '../shared/version';
+import { checkEngineVersion, hearAddonsEarly, onAddonChecked } from '../shared/version';
 import { VIDEO_FOLLOW, type VideoFollowMessage } from '../shared/videos';
 import { notifySlot, setWakeByMessage } from '../shared/wake';
 import { WGSL_UPDATE_EVENT, type WgslUpdate } from '../shared/wgsl-updates';
@@ -875,22 +875,25 @@ export interface Engine {
 	onSketchMessage(handler: (name: string, data: unknown) => void): () => void;
 	/**
 	 * Receives a failure after the engine started: the browser took the GPU away and the engine could
-	 * not carry on with a new device (E1302), or an engine thread failed (E1404). A custom shader's
-	 * builds that a pipeline needs and that did not download fail the thread that draws with E1424.
-	 * After E1404 or E1424 the engine draws no new frames: destroy it and start a new one. On WebGPU,
-	 * the GPU can also run out of memory (E1304) or reject the engine's work (E1305). On either GPU
-	 * path, its driver can refuse to build a pipeline that draws objects of the scene twice (E1307).
-	 * After these three the engine draws on without the objects that failed. The engine reports each
-	 * failure once. A failure that no handler listened for when the engine reported it reaches the
-	 * first handler that listens, so a failure that the app could not hear yet still arrives, and the
-	 * engine also logs it to the console. A failure that ends the frames reaches these handlers before `onStop`'s. Returns a
-	 * function that removes the handler.
+	 * not carry on with a new device (E1302), an engine thread failed (E1404), or the page and a
+	 * thread ran two engine builds (E1438). A custom shader's builds that a pipeline needs and that
+	 * did not download fail the thread that draws with E1424. After E1404, E1424 or E1438 the engine
+	 * draws no new frames: destroy it and start a new one. A page may start again once after E1404,
+	 * whose cause can pass; E1438 and E1424 stay until the engine's caches are purged and the page
+	 * reloads, so a retry meets them again. On WebGPU, the GPU can also run out of memory (E1304) or
+	 * reject the engine's work (E1305). On either GPU path, its driver can refuse to build a pipeline
+	 * that draws objects of the scene twice (E1307). After these three the engine draws on without the
+	 * objects that failed. The engine reports each failure once. A failure that no handler listened
+	 * for when the engine reported it reaches the first handler that listens, so a failure that the
+	 * app could not hear yet still arrives, and the engine also logs it to the console. A failure
+	 * that ends the frames reaches these handlers before `onStop`'s. Returns a function that removes
+	 * the handler.
 	 */
 	onFailure(handler: (error: EngineError) => void): () => void;
 	/**
 	 * Calls `handler` once, when the engine stops drawing for good: as `destroy()` begins, or at a
-	 * failure after which it draws no new frames (E1302, E1404 or E1424). At such a failure, the
-	 * `onFailure` handlers hear it first. A handler added after that runs at once. A handler that
+	 * failure after which it draws no new frames (E1302, E1404, E1424 or E1438). At such a failure,
+	 * the `onFailure` handlers hear it first. A handler added after that runs at once. A handler that
 	 * throws reaches the console, and the other handlers and the stop go on. Use it to end the page's
 	 * own work for the engine, such as a frame loop that sends the sketch messages. Returns a
 	 * function that removes the handler.
@@ -1056,10 +1059,15 @@ const DEFAULT_POWER_PREFERENCE: PowerPreference = 'high-performance';
 const DRAIN_INTERVAL_MS = 250;
 /**
  * The failures after which the engine draws no new frames, as `onFailure`'s docs say: a GPU that
- * did not come back, a failed engine thread, and builds that a pipeline needed and did not get.
- * `onStop`'s handlers hear each of them.
+ * did not come back, a failed engine thread, builds that a pipeline needed and did not get, and
+ * two engine builds that met. `onStop`'s handlers hear each of them.
  */
-const FAILURES_THAT_END_DRAWING: ReadonlySet<string> = new Set(['E1302', 'E1404', 'E1424']);
+const FAILURES_THAT_END_DRAWING: ReadonlySet<string> = new Set([
+	'E1302',
+	'E1404',
+	'E1424',
+	'E1438',
+]);
 /** How many sketch messages the page keeps while no handler listens. */
 const MAX_EARLY_MESSAGES = 256;
 /**
@@ -1301,7 +1309,8 @@ export function gpuFailure(thread: string, kind: GpuErrorKind, message: string):
 /**
  * A worker whose replies are routed: events to the page's handlers, answers to the oldest request.
  * A failure that a started worker reports, or that ends it, reaches the page as E1404, or with its
- * own code when it is an engine error.
+ * own code when it is an engine error. A ready reply of another engine version, or of none from an
+ * older build, fails the request that waits for it with E1438.
  */
 export class EngineWorker {
 	private readonly waiting: Pending[] = [];
@@ -1500,6 +1509,14 @@ export class EngineWorker {
 				}
 				const pending = this.waiting.shift();
 				if (!pending) return;
+				if (reply.type === 'ready') {
+					try {
+						checkEngineVersion(`the ${this.role} worker`, reply.version);
+					} catch (error) {
+						pending.reject(error as Error);
+						return;
+					}
+				}
 				if (reply.type === 'error') pending.reject(startError(reply.role, reply.message));
 				else pending.resolve(reply);
 			};
@@ -1868,10 +1885,13 @@ function startJobWorker(
 	started: (index: number) => void,
 ): EngineWorker | undefined {
 	const failed = (error: unknown) => {
+		// A job worker of another engine build ends the start: the engine cannot run on with code
+		// from two builds, so the start fails with E1438 rather than without that worker's share.
+		const endsStart = error instanceof EngineError && error.code === 'E1438';
 		if (Atomics.load(slots, Slot.Running) !== 0)
 			events.failure(
 				error instanceof EngineError ? error : startError(`job ${index}`, messageOf(error)),
-				false,
+				endsStart,
 				false,
 			);
 	};
@@ -3380,6 +3400,9 @@ async function startEngine(
 				throw error;
 			});
 			localCore = started.glue;
+			// The page's own core comes from the same build as its JavaScript, so a version that
+			// differs means the build mixed two engine files.
+			checkEngineVersion('the engine core on the page', started.glue.engineVersion());
 			const memory = started.memory as WebAssembly.Memory;
 			wasmMemory = memory;
 			const imageTable = new ImageTable();

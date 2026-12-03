@@ -1,7 +1,7 @@
 # Native port plan: one engine for web, iOS and Android
 
 Status: planned. The next engine release comes first; the port starts after it. The route is
-settled by [D-421](decisions/D-421-h2-native-port.md): the Rust core and the WebGPU calls are
+settled by [D-429](decisions/D-429-h2-native-port.md): the Rust core and the WebGPU calls are
 native, and the TypeScript scene API and draw-list replay stay. This plan covers the build, the
 platform integration and the work items. It does not re-open the route.
 

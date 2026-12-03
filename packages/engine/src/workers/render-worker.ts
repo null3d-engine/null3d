@@ -16,6 +16,7 @@ import {
 import { captureFrame, captureImage, startDrawing, startEarly } from '../render/draw';
 import type { EarlyStart } from '../render/renderer';
 import { controlViews } from '../shared/control';
+import { VERSION } from '../shared/version';
 import { setWakeByMessage } from '../shared/wake';
 import { DrawingHost } from './drawing-host';
 import {
@@ -97,6 +98,7 @@ startWorker(
 					type: 'ready',
 					role: 'render',
 					threaded: message.build === 'threaded',
+					version: VERSION,
 					tier: drawing.renderer.tier,
 				});
 			} catch (e) {
