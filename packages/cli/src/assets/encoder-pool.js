@@ -100,13 +100,31 @@ const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
  *
  * @param {readonly import('./padding.js').CoverageGroup[]} groups
  */
-export function coverageHash(groups) {
+function coverageHash(groups) {
 	const digest = createHash('sha256');
 	for (const { wrapS, wrapT, uvs } of groups)
-		digest
-			.update(Uint8Array.of(wrapS, wrapT))
-			.update(new Uint8Array(uvs.buffer, uvs.byteOffset, uvs.byteLength));
+		digest.update(`${wrapS} ${wrapT} ${trianglesHash(uvs)}\n`);
 	return digest.digest('hex');
+}
+
+/** The hash of each triangle array, which the maps of one material share. */
+const triangleHashes = new WeakMap();
+
+/**
+ * A hash of a triangle array, made once for each array.
+ *
+ * @param {Float32Array} uvs
+ * @returns {string}
+ */
+function trianglesHash(uvs) {
+	let hashed = triangleHashes.get(uvs);
+	if (!hashed) {
+		hashed = createHash('sha256')
+			.update(new Uint8Array(uvs.buffer, uvs.byteOffset, uvs.byteLength))
+			.digest('hex');
+		triangleHashes.set(uvs, hashed);
+	}
+	return hashed;
 }
 
 /**
@@ -124,9 +142,7 @@ export function encodeOnce(encode) {
 		const { bake } = job;
 		const baked = bake ? ` ${hash(bake.bytes)} ${bake.scale} ${bake.factor}` : '';
 		const padded =
-			job.padding && job.coverage
-				? ` ${job.padding} ${job.coverageKey ?? coverageHash(job.coverage)}`
-				: '';
+			job.padding && job.coverage ? ` ${job.padding} ${coverageHash(job.coverage)}` : '';
 		const key = `${hash(job.bytes)} ${job.kind} ${job.codec} ${job.maxSide}${baked}${padded}`;
 		let pending = started.get(key);
 		if (!pending) {

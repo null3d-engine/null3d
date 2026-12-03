@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import { Document, type Primitive } from '@gltf-transform/core';
-import { KHRTextureTransform } from '@gltf-transform/extensions';
+import { KHRMaterialsVariants, KHRTextureTransform } from '@gltf-transform/extensions';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
+import { srgbToLinear } from './images.js';
 import { type CoverageGroup, coverageMask, gutterChanged, padImage, WRAP } from './padding.js';
 import { textureCoverage } from './textures.js';
 
@@ -86,6 +87,15 @@ describe('the island mask', () => {
 		expect(line.filter((v) => v === 1).length).toBe(4);
 	});
 
+	it('marks only the columns of a thin strip that repeats many times down the texture', () => {
+		// A cable or trunk strip, under a texel wide, that repeats twenty times down the texture.
+		const strip = [0.2, 0, 0.3, 0, 0.2, 20, 0.3, 0, 0.3, 20, 0.2, 20];
+		expect(rows(coverageMask([group(strip)], 8, 8), 8)).toEqual(Array(8).fill('01100000'));
+		expect(rows(coverageMask([group(strip, WRAP.mirror)], 8, 8), 8)).toEqual(
+			Array(8).fill('01100000'),
+		);
+	});
+
 	it('marks large and tiled triangles quickly', () => {
 		const side = 4096;
 		const start = performance.now();
@@ -117,7 +127,7 @@ describe('the gutter fill', () => {
 
 	it('copies the island edge into the ring and leaves no black texel', () => {
 		const image = islandImage(mask, width, [200, 40, 40, 255]);
-		const gutter = padImage(image, mask, 2, false);
+		const gutter = padImage(image, mask, 2, 'data');
 		expect(gutter).toBeCloseTo(1 - 128 / (width * width), 6);
 		// The ring next to an island of one color is that color.
 		expect([...image.data.subarray((4 * width + 10) * 4, (4 * width + 10) * 4 + 4)]).toEqual([
@@ -129,10 +139,22 @@ describe('the gutter fill', () => {
 			);
 	});
 
+	it('averages a color map in linear light, so far colors do not mix darker', () => {
+		const image = islandImage(mask, width, [220, 40, 40, 255]);
+		for (let i = 0; i < mask.length; i++)
+			if (mask[i] === 1 && i % width >= 16) image.data.set([40, 60, 220, 255], i * 4);
+		padImage(image, mask, 2, 'color');
+		const light = (i: number) =>
+			[0, 1, 2].reduce((sum, c) => sum + srgbToLinear(image.data[i * 4 + c]!) / 65535, 0);
+		const darkestIsland = Math.min(light(4 * width + 2), light(18 * width + 20));
+		// A texel far from both islands, which takes the average of the two.
+		expect(light(31 * width)).toBeGreaterThan(0.9 * darkestIsland);
+	});
+
 	it('leaves the islands as they were', () => {
 		const image = islandImage(mask, width, [10, 220, 90, 255]);
 		const before = image.data.slice();
-		padImage(image, mask, 8, false);
+		padImage(image, mask, 8, 'data');
 		for (let i = 0; i < mask.length; i++)
 			if (mask[i] === 1)
 				expect([...image.data.subarray(i * 4, i * 4 + 4)]).toEqual([
@@ -143,14 +165,14 @@ describe('the gutter fill', () => {
 	it('gives the same bytes every time', () => {
 		const a = islandImage(mask, width, [120, 60, 220, 255]);
 		const b = islandImage(mask, width, [120, 60, 220, 255]);
-		padImage(a, mask, 3, false);
-		padImage(b, mask, 3, false);
+		padImage(a, mask, 3, 'color');
+		padImage(b, mask, 3, 'color');
 		expect(Buffer.from(a.data).equals(Buffer.from(b.data))).toBe(true);
 	});
 
 	it('gives a normal map unit normals in the gutter', () => {
 		const image = islandImage(mask, width, [128, 128, 255, 255]);
-		padImage(image, mask, 1, true);
+		padImage(image, mask, 1, 'normal');
 		for (let i = 0; i < mask.length; i++) {
 			const n = [0, 1, 2].map((c) => image.data[i * 4 + c]! / 127.5 - 1);
 			expect(Math.hypot(...n)).toBeCloseTo(1, 1);
@@ -160,7 +182,7 @@ describe('the gutter fill', () => {
 	it('leaves an image with no island as it is, with no gutter to report', () => {
 		const empty = new Uint8Array(16);
 		const image = islandImage(empty, 4, [0, 0, 0, 255]);
-		expect(padImage(image, empty, 8, false)).toBeNull();
+		expect(padImage(image, empty, 8, 'data')).toBeNull();
 		expect(image.data.every((v, i) => (i % 4 === 3 ? v === 255 : v === 0))).toBe(true);
 	});
 });
@@ -176,12 +198,27 @@ describe('the test for a gutter that the fill changes', () => {
 
 	it("counts a black gutter that takes the islands' colors", () => {
 		const before = image([0, 0, 0, 255]);
-		expect(gutterChanged(before, image([180, 120, 60, 255]), mask)).toBe(true);
+		expect(gutterChanged(before, image([180, 120, 60, 255]), mask, 10)).toBe(true);
+	});
+
+	it('counts a dark outline one texel wide around the islands, though the rest was filled', () => {
+		const width = 200;
+		const outlined = new Uint8Array(width * 10);
+		outlined.fill(1);
+		const before = new Uint8Array(width * 10 * 4);
+		const after = new Uint8Array(width * 10 * 4);
+		for (let i = 0; i < width * 10; i++) {
+			const x = i % width;
+			if (x >= 5) outlined[i] = 0;
+			before.set(x === 5 ? [0, 0, 0, 255] : [180, 120, 60, 255], i * 4);
+			after.set([180, 120, 60, 255], i * 4);
+		}
+		expect(gutterChanged(before, after, outlined, width)).toBe(true);
 	});
 
 	it('does not count a gutter that a fill made before, moved a little by compression', () => {
 		const before = image([170, 128, 52, 255]);
-		expect(gutterChanged(before, image([180, 120, 60, 255]), mask)).toBe(false);
+		expect(gutterChanged(before, image([180, 120, 60, 255]), mask, 10)).toBe(false);
 	});
 });
 
@@ -202,7 +239,7 @@ describe('the triangles that read a texture', () => {
 			.setAttribute(`TEXCOORD_${set}`, accessor('VEC2', Float32Array.from(uvs)))
 			.setMaterial(material);
 		doc.createMesh().addPrimitive(primitive);
-		return { doc, texture, material };
+		return { doc, texture, material, primitive };
 	}
 	const uvsOf = (doc: Document) => [...textureCoverage(doc).values()].flat().map((g) => [...g.uvs]);
 
@@ -243,5 +280,31 @@ describe('the triangles that read a texture', () => {
 			[...wall, ...small, ...small].map((v) => Math.fround(v)),
 		);
 		expect(group?.uvs.buffer).toBeInstanceOf(SharedArrayBuffer);
+	});
+
+	it('shares one triangle array between the maps of a material that read them alike', () => {
+		const { doc, material } = scene([0, 0, 0.5, 0, 0, 0.5]);
+		const normal = doc.createTexture('n').setImage(new Uint8Array(8)).setMimeType('image/png');
+		material.setNormalTexture(normal);
+		const coverage = textureCoverage(doc);
+		const [base] = coverage.get(material.getBaseColorTexture()!) ?? [];
+		const [bumps] = coverage.get(normal) ?? [];
+		expect(base?.uvs).toBe(bumps?.uvs as Float32Array);
+	});
+
+	it('reads the primitives that draw a material only as one of their variants', () => {
+		const { doc, primitive } = scene([0, 0, 0.5, 0, 0, 0.5]);
+		const other = doc.createTexture('o').setImage(new Uint8Array(8)).setMimeType('image/png');
+		const variantMaterial = doc.createMaterial('variant').setBaseColorTexture(other);
+		const variants = doc.createExtension(KHRMaterialsVariants);
+		const mapping = variants
+			.createMapping()
+			.setMaterial(variantMaterial)
+			.addVariant(variants.createVariant('red'));
+		primitive.setExtension(
+			'KHR_materials_variants',
+			variants.createMappingList().addMapping(mapping),
+		);
+		expect([...(textureCoverage(doc).get(other)?.[0]?.uvs ?? [])]).toEqual([0, 0, 0.5, 0, 0, 0.5]);
 	});
 });

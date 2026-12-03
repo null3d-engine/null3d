@@ -3,7 +3,7 @@
 // contents, so models that share a texture share its file, and a host may keep them for good.
 import { createHash } from 'node:crypto';
 import { ktx2Size } from './encoder.js';
-import { coverageHash, encodeOnce } from './encoder-pool.js';
+import { encodeOnce } from './encoder-pool.js';
 import { WRAP } from './padding.js';
 
 /** @import { Document, Material, Primitive, Property, Texture, TextureInfo } from '@gltf-transform/core' */
@@ -290,14 +290,6 @@ export async function encodeTextures(
 		? planBakes(doc, kinds, { ktx2: padding > 0, coverage })
 		: { bakes: new Map(), skipped: [] };
 	const encodeImage = encodeOnce(encode);
-	/** @type {Map<CoverageGroup[], string>} */
-	const keys = new Map();
-	/** @param {CoverageGroup[]} groups */
-	const keyOf = (groups) => {
-		const key = keys.get(groups) ?? coverageHash(groups);
-		keys.set(groups, key);
-		return key;
-	};
 	const results = await Promise.all(
 		[...kinds].map(async ([texture, kind]) => {
 			const image = texture.getImage();
@@ -305,19 +297,26 @@ export async function encodeTextures(
 			if (!image) return undefined;
 			const name = texture.getName() || texture.getURI();
 			const plan = bakes.get(texture);
-			/** @param {string} reason */
-			const kept = (reason) => ({
+			/** @param {string | undefined} why */
+			const unbaked = (why) =>
+				why ? (plan?.materials ?? []).map((material) => ({ material, reason: why })) : [];
+			/** @param {string} why */
+			const kept = (why) => ({
 				texture,
 				record: keptRecord(name, image),
 				ktx2: image,
-				unbaked: (plan?.materials ?? []).map((/** @type {string} */ material) => ({
-					material,
-					reason,
-				})),
+				unbaked: unbaked(`the tool keeps its KTX2 metal-rough map as it is, since ${why}`),
 			});
 			const groups = padding > 0 ? coverage.get(texture) : undefined;
 			const inputCodec = mimeType === 'image/ktx2' ? basisCodec(image) : undefined;
-			if (mimeType === 'image/ktx2' && !(groups && inputCodec)) return kept(KEPT_KTX2_BAKE);
+			if (mimeType === 'image/ktx2' && !(groups && inputCodec))
+				return kept(
+					!inputCodec
+						? 'it holds no Basis Universal data'
+						: padding > 0
+							? 'no triangle reads it'
+							: 'texture padding is off',
+				);
 			if (mimeType !== 'image/ktx2' && !ENCODED_TYPES.has(mimeType)) return undefined;
 			// A KTX2 input keeps its own format, so a second encode neither grows nor shrinks it.
 			const codec = plan ? 'uastc' : (inputCodec ?? codecFor(kind, quality));
@@ -334,9 +333,9 @@ export async function encodeTextures(
 				codec,
 				maxSide,
 				bake,
-				...(groups && { padding, coverage: groups, coverageKey: keyOf(groups) }),
+				...(groups && { padding, coverage: groups }),
 			});
-			if (encoded.kept) return kept(KEPT_KTX2_BAKE);
+			if (encoded.kept) return kept(encoded.kept);
 			/** @type {TextureRecord} */
 			const record = {
 				name,
@@ -348,13 +347,13 @@ export async function encodeTextures(
 				sourceWidth: encoded.sourceWidth,
 				sourceHeight: encoded.sourceHeight,
 				alpha: encoded.alpha,
-				baked: plan !== undefined,
+				baked: plan !== undefined && !encoded.unbaked,
 				padding: encoded.padding,
 				gutter: encoded.gutter,
 				bytes: encoded.ktx2.byteLength,
 				ms: encoded.ms,
 			};
-			return { texture, record, ktx2: encoded.ktx2, unbaked: [] };
+			return { texture, record, ktx2: encoded.ktx2, unbaked: unbaked(encoded.unbaked) };
 		}),
 	);
 	for (const result of results) if (result) skipped.push(...result.unbaked);
@@ -378,10 +377,6 @@ export async function encodeTextures(
 	}
 	return { files, records, uris, skipped };
 }
-
-/** Why a material's KTX2 metal-rough map kept its own levels, without the bake. */
-const KEPT_KTX2_BAKE =
-	'the tool keeps its KTX2 metal-rough map as it is, since padding changes nothing in it or the transcoder cannot read it';
 
 /** The bytes of a KTX2 file's header, up to its supercompression scheme. */
 const KTX2_HEADER_BYTES = 48;
@@ -585,6 +580,28 @@ function sharedTriangles(parts) {
  * @returns {Map<Texture, CoverageGroup[]>}
  */
 export function textureCoverage(doc) {
+	/** @type {Map<Material, Map<string, Float32Array>>} */
+	const made = new Map();
+	/**
+	 * The triangles of a material's primitives through one set and transform, made once for all
+	 * the maps that read them alike.
+	 *
+	 * @param {Material} material
+	 * @param {number} set
+	 * @param {{ offset: number[], rotation: number, scale: number[] }} t
+	 */
+	const trianglesOf = (material, set, t) => {
+		const key = `${set} ${t.offset} ${t.rotation} ${t.scale}`;
+		const byKey = made.get(material) ?? new Map();
+		made.set(material, byKey);
+		let uvs = byKey.get(key);
+		if (!uvs) {
+			const transform = transformOf(t);
+			uvs = sharedTriangles(primitivesOf(material).map((p) => uvTriangles(p, set, transform)));
+			byKey.set(key, uvs);
+		}
+		return uvs;
+	};
 	/** @type {Map<Texture, CoverageGroup[]>} */
 	const coverage = new Map();
 	for (const texture of doc.getRoot().listTextures()) {
@@ -599,28 +616,53 @@ export function textureCoverage(doc) {
 			if (!info) continue;
 			/** @type {Property[]} */
 			const owners = parent.propertyType === 'Material' ? [parent] : parent.listParents();
-			const primitives = owners
-				.filter((owner) => owner.propertyType === 'Material')
-				.flatMap((material) => material.listParents())
-				.filter((owner) => owner.propertyType === 'Primitive');
 			const t = /** @type {any} */ (info.getExtension('KHR_texture_transform'));
 			const set = t?.getTexCoord() ?? info.getTexCoord();
-			const transform = transformOf({
+			const transform = {
 				offset: t?.getOffset() ?? [0, 0],
 				rotation: t?.getRotation() ?? 0,
 				scale: t?.getScale() ?? [1, 1],
-			});
-			const uvs = sharedTriangles(
-				primitives.map((p) => uvTriangles(/** @type {Primitive} */ (p), set, transform)),
-			);
-			if (uvs.length === 0) continue;
-			groups.push({
-				wrapS: /** @type {WrapCode} */ (WRAP_CODES.get(info.getWrapS()) ?? WRAP.repeat),
-				wrapT: /** @type {WrapCode} */ (WRAP_CODES.get(info.getWrapT()) ?? WRAP.repeat),
-				uvs,
-			});
+			};
+			const wrapS = /** @type {WrapCode} */ (WRAP_CODES.get(info.getWrapS()) ?? WRAP.repeat);
+			const wrapT = /** @type {WrapCode} */ (WRAP_CODES.get(info.getWrapT()) ?? WRAP.repeat);
+			for (const owner of owners) {
+				if (owner.propertyType !== 'Material') continue;
+				const uvs = trianglesOf(/** @type {Material} */ (owner), set, transform);
+				if (uvs.length > 0) groups.push({ wrapS, wrapT, uvs });
+			}
 		}
 		if (groups.length > 0) coverage.set(texture, groups);
 	}
 	return coverage;
+}
+
+/** The properties between a material and a primitive that draws it as one of its variants. */
+const VARIANT_LINKS = new Set(['Mapping', 'MappingList']);
+
+/**
+ * The primitives that draw a material: those that name it, and those that list it as one of
+ * their material variants.
+ *
+ * @param {Material} material
+ * @returns {Primitive[]}
+ */
+function primitivesOf(material) {
+	/** @type {Set<Primitive>} */
+	const primitives = new Set();
+	/** @type {Property[]} */
+	let level = [material];
+	const seen = new Set(level);
+	while (level.length > 0) {
+		/** @type {Property[]} */
+		const next = [];
+		for (const property of level)
+			for (const parent of property.listParents()) {
+				if (seen.has(parent)) continue;
+				seen.add(parent);
+				if (parent.propertyType === 'Primitive') primitives.add(/** @type {Primitive} */ (parent));
+				else if (VARIANT_LINKS.has(parent.propertyType)) next.push(parent);
+			}
+		level = next;
+	}
+	return [...primitives];
 }

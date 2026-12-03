@@ -3,9 +3,24 @@
 // of texels next to each island copies the island's edge, and the rest of the gutter takes the
 // averages of the islands nearby. The fill uses only integer additions, divisions and rounding,
 // and the island test and the normals' lengths use only IEEE arithmetic, which every machine
-// rounds alike. So the same image and triangles give the same pixels on every machine.
+// rounds alike. So the same image and triangles give the same pixels on every machine. A rotated
+// texture transform is the one exception: the sine and cosine that place its triangles may differ
+// in their last bit between machines, which can move a texel on an island's edge.
 
+import { linearToSrgb, srgbToLinear } from './images.js';
+
+/** @import { TextureKind } from './encoder.js' */
 /** @import { Pixels } from './images.js' */
+
+/**
+ * An image's texels as the fill works on them: four channels a texel, 8-bit as stored, or 16-bit
+ * linear light for a color map.
+ *
+ * @typedef {object} Texels
+ * @property {number} width
+ * @property {number} height
+ * @property {Uint8Array | Uint16Array} data
+ */
 
 /** The texels of ring that each island gets when a command asks for none. */
 export const DEFAULT_TEXTURE_PADDING = 8;
@@ -26,8 +41,9 @@ export const WRAP = /** @type {const} */ ({ repeat: 0, mirror: 1, clamp: 2 });
  */
 
 /**
- * A triangle whose rows span more than this many images along a repeating axis is a tiled
- * surface: the tool takes the whole image as island instead of drawing each tile.
+ * A triangle whose rows span more than this many images along a repeating axis reaches every row
+ * of the image many times over. The tool then marks each row with the triangle's whole span
+ * across, which keeps every texel it reads, instead of drawing each repeat.
  */
 const TILED_SPAN = 4;
 
@@ -122,7 +138,6 @@ function bandSpan(xs, ys, lo, hi) {
  * triangle whose corners meet in a point or lie on a line, as faces that read one color of a
  * palette do, marks every texel whose square it touches, edges included, since bilinear filtering
  * reads them. A texel past the image's edge marks the edge texel that a clamping sampler reads.
- * Returns false when the triangle tiles the image, and marks nothing.
  *
  * @param {Uint8Array} mask
  * @param {number} width
@@ -138,7 +153,7 @@ function drawTriangle(mask, width, height, group, t) {
 		at(uvs, t * 6 + 3) * height,
 		at(uvs, t * 6 + 5) * height,
 	];
-	if (![...xs, ...ys].every(Number.isFinite)) return true;
+	if (![...xs, ...ys].every(Number.isFinite)) return;
 	const [ax, bx, cx] = /** @type {[number, number, number]} */ (xs);
 	const [ay, by, cy] = /** @type {[number, number, number]} */ (ys);
 	const closed = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) === 0;
@@ -148,7 +163,14 @@ function drawTriangle(mask, width, height, group, t) {
 	let r1 = closed ? Math.floor(maxY) : Math.ceil(maxY) - 1;
 	const clampT = wrapT === WRAP.clamp;
 	if (clampT) [r0, r1] = [wrapped(r0, height, wrapT), wrapped(r1, height, wrapT)];
-	else if (r1 - r0 + 1 > TILED_SPAN * height) return false;
+	else if (r1 - r0 + 1 > TILED_SPAN * height) {
+		const minX = Math.min(ax, bx, cx);
+		const maxX = Math.max(ax, bx, cx);
+		const c0 = closed ? Math.ceil(minX) - 1 : Math.floor(minX);
+		const c1 = closed ? Math.floor(maxX) : Math.ceil(maxX) - 1;
+		for (let r = 0; r < height; r++) markRow(mask, r * width, width, c0, c1, wrapS);
+		return;
+	}
 	for (let r = r0; r <= r1; r++) {
 		// A clamped edge row also stands for every height past it.
 		const lo = clampT && r === 0 ? Number.NEGATIVE_INFINITY : r;
@@ -159,7 +181,6 @@ function drawTriangle(mask, width, height, group, t) {
 		const c1 = closed ? Math.floor(span[1]) : Math.ceil(span[1]) - 1;
 		if (c1 >= c0) markRow(mask, wrapped(r, height, wrapT) * width, width, c0, c1, wrapS);
 	}
-	return true;
 }
 
 /**
@@ -178,7 +199,7 @@ export function coverageMask(groups, width, height) {
 	let gutter = 0;
 	for (const group of groups)
 		for (let t = 0; t < group.uvs.length / 6; t++) {
-			if (!drawTriangle(mask, width, height, group, t)) return mask.fill(1);
+			drawTriangle(mask, width, height, group, t);
 			gutter = mask.indexOf(0, gutter);
 			if (gutter < 0) return mask;
 		}
@@ -194,11 +215,53 @@ export function coverageMask(groups, width, height) {
 const rounded = (sum, count) => Math.floor((sum + (count >> 1)) / count);
 
 /**
+ * A new array of the same kind as another, 8-bit or 16-bit.
+ *
+ * @template {Uint8Array | Uint16Array} T
+ * @param {T} array
+ * @param {number} length
+ * @returns {T}
+ */
+const sameKind = (array, length) =>
+	/** @type {T} */ (
+		array instanceof Uint16Array ? new Uint16Array(length) : new Uint8Array(length)
+	);
+
+/** The 16-bit steps of linear alpha for each 8-bit step. */
+const ALPHA_STEP = 257;
+
+/**
+ * Runs a fill on a color map's texels in linear light, as the encoder averages its mip levels,
+ * and writes the gutter's results back as sRGB. Averages of far colors in sRGB come out darker
+ * than either color, which would show at a distance. Alpha stays linear and takes 16-bit steps
+ * so it rounds alike.
+ *
+ * @param {Pixels} pixels
+ * @param {Uint8Array} mask
+ * @param {(texels: Texels) => void} fill
+ */
+function inLinearLight(pixels, mask, fill) {
+	const { width, height, data } = pixels;
+	const linear = new Uint16Array(data.length);
+	for (let i = 0; i < data.length; i += 4) {
+		for (let c = 0; c < 3; c++) linear[i + c] = srgbToLinear(at(data, i + c));
+		linear[i + 3] = at(data, i + 3) * ALPHA_STEP;
+	}
+	fill({ width, height, data: linear });
+	for (let t = 0; t < mask.length; t++) {
+		if (mask[t] === 1) continue;
+		const i = t * 4;
+		for (let c = 0; c < 3; c++) data[i + c] = linearToSrgb(at(linear, i + c));
+		data[i + 3] = rounded(at(linear, i + 3), ALPHA_STEP);
+	}
+}
+
+/**
  * Grows the islands by rings of one texel. Each texel of a ring takes the rounded average of its
  * eight neighbors that earlier rings or the islands filled, so the order of the texels in a ring
  * does not change the result. The rings stop at the image's border.
  *
- * @param {Pixels} pixels
+ * @param {Texels} pixels
  * @param {Uint8Array} filled 1 for each filled texel; the rings' texels become 1.
  * @param {number} rings
  */
@@ -225,7 +288,7 @@ function growRings(pixels, filled, rings) {
 	};
 	for (let i = 0; i < filled.length; i++) if (filled[i] === 1) touch(i);
 	for (let r = 0; r < rings && ring.length > 0; r++) {
-		const values = new Uint8Array(ring.length * 4);
+		const values = sameKind(data, ring.length * 4);
 		ring.forEach((i, k) => {
 			const x = i % width;
 			const y = (i - x) / width;
@@ -258,16 +321,16 @@ function growRings(pixels, filled, rings) {
  * texels of the level above in blocks of 2 x 2, down to one texel, and then each empty texel
  * takes the value of the first coarser texel above it that has one.
  *
- * @param {Pixels} pixels
+ * @param {Texels} pixels
  * @param {Uint8Array} filled
  */
 function pullPush(pixels, filled) {
-	/** @type {{ width: number, height: number, data: Uint8Array, has: Uint8Array }[]} */
+	/** @type {{ width: number, height: number, data: Uint8Array | Uint16Array, has: Uint8Array }[]} */
 	const levels = [{ width: pixels.width, height: pixels.height, data: pixels.data, has: filled }];
 	for (let top = levels[0]; top && (top.width > 1 || top.height > 1); top = levels.at(-1)) {
 		const width = (top.width + 1) >> 1;
 		const height = (top.height + 1) >> 1;
-		const data = new Uint8Array(width * height * 4);
+		const data = sameKind(top.data, width * height * 4);
 		const has = new Uint8Array(width * height);
 		for (let y = 0; y < height; y++)
 			for (let x = 0; x < width; x++) {
@@ -328,25 +391,31 @@ function renormalize(pixels, mask) {
 /**
  * Fills an image's gutter in place: `ring` texels around each island copy the island's edge, and
  * every texel past them takes the averages of the islands nearby, so no texel of the gutter keeps
- * its own color. An image with no island texel stays as it is, and has no gutter to report.
+ * its own color. A color map averages in linear light, and a normal map's filled texels take unit
+ * length. An image with no island texel stays as it is, and has no gutter to report.
  *
  * @param {Pixels} pixels
  * @param {Uint8Array} mask 1 for each island texel, as `coverageMask` gives it.
  * @param {number} ring
- * @param {boolean} normal True for a normal map, whose filled texels take unit length.
+ * @param {TextureKind} kind
  * @returns {number | null} The share of the image's texels that are gutter, or null when no
  *   texel is island.
  */
-export function padImage(pixels, mask, ring, normal) {
+export function padImage(pixels, mask, ring, kind) {
 	let island = 0;
 	for (let i = 0; i < mask.length; i++) island += at(mask, i);
 	if (island === 0) return null;
 	const gutter = (mask.length - island) / mask.length;
 	if (island === mask.length) return gutter;
-	const filled = mask.slice();
-	growRings(pixels, filled, ring);
-	if (filled.includes(0)) pullPush(pixels, filled);
-	if (normal) renormalize(pixels, mask);
+	/** @param {Texels} texels */
+	const fill = (texels) => {
+		const filled = mask.slice();
+		growRings(texels, filled, ring);
+		if (filled.includes(0)) pullPush(texels, filled);
+	};
+	if (kind === 'color') inLinearLight(pixels, mask, fill);
+	else fill(pixels);
+	if (kind === 'normal') renormalize(pixels, mask);
 	return gutter;
 }
 
@@ -357,25 +426,39 @@ const CHANGE_STEP = 32;
 const CHANGED_SHARE = 0.01;
 
 /**
- * True when the fill changed more than a small share of the gutter by more than a few steps:
- * the gutter held colors far from its islands', such as black. A gutter that a fill made before,
- * and that compression moved a little, does not count.
+ * True when the fill changed more than a small share of the gutter, or of the gutter texels next
+ * to an island, by more than a few steps: the gutter held colors far from its islands', such as
+ * black. The texels next to an island count on their own because the first mip levels mix them
+ * in, so a dark outline one texel wide counts even when the rest of the gutter was filled. A
+ * gutter that a fill made before, and that compression moved a little, does not count.
  *
  * @param {Uint8Array} before The image's texels before the fill.
  * @param {Uint8Array} after The same texels after it.
  * @param {Uint8Array} mask
+ * @param {number} width
  */
-export function gutterChanged(before, after, mask) {
+export function gutterChanged(before, after, mask, width) {
 	let gutter = 0;
 	let changed = 0;
+	let edge = 0;
+	let edgeChanged = 0;
 	for (let i = 0; i < mask.length; i++) {
 		if (mask[i] === 1) continue;
+		const x = i % width;
+		const nextToIsland =
+			(x > 0 && mask[i - 1] === 1) ||
+			(x < width - 1 && mask[i + 1] === 1) ||
+			mask[i - width] === 1 ||
+			mask[i + width] === 1;
+		let moved = false;
+		for (let c = 0; c < 4 && !moved; c++)
+			moved = Math.abs(at(before, i * 4 + c) - at(after, i * 4 + c)) > CHANGE_STEP;
 		gutter++;
-		for (let c = 0; c < 4; c++)
-			if (Math.abs(at(before, i * 4 + c) - at(after, i * 4 + c)) > CHANGE_STEP) {
-				changed++;
-				break;
-			}
+		if (moved) changed++;
+		if (nextToIsland) {
+			edge++;
+			if (moved) edgeChanged++;
+		}
 	}
-	return changed > CHANGED_SHARE * gutter;
+	return changed > CHANGED_SHARE * gutter || edgeChanged > CHANGED_SHARE * edge;
 }

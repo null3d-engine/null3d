@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
-import { KHRTextureBasisu } from '@gltf-transform/extensions';
+import { KHRTextureBasisu, KHRTextureTransform } from '@gltf-transform/extensions';
 import { ktx2Header, transcodeLevel } from '../../../../tests/lib/basis-transcoder.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import { encodePng } from '../png.js';
@@ -91,6 +91,24 @@ interface ImageFile {
 }
 
 /**
+ * A texture transform of a quarter turn, as the engine applies it: rotate, then scale, then
+ * offset. A model that takes one reads the base color map through its second UV set.
+ */
+interface Transform {
+	offset: [number, number];
+	scale: [number, number];
+}
+
+/**
+ * The coordinates that a quarter-turn transform moves onto `[u, v]`, from the engine's
+ * `u' = sx * v + ox` and `v' = -sy * u + oy`.
+ */
+const untransformed = ({ offset: [ox, oy], scale: [sx, sy] }: Transform, u: number, v: number) => [
+	(oy - v) / sy,
+	(u - ox) / sx,
+];
+
+/**
  * Writes a model of one quad for each island, whose texture coordinates cover the island, with a
  * material that reads the given maps, and returns its path.
  */
@@ -98,6 +116,7 @@ async function writeModel(
 	name: string,
 	islands: Island[],
 	maps: { base: ImageFile; normal?: ImageFile; orm?: ImageFile },
+	transform?: Transform,
 ) {
 	const doc = new Document();
 	const buffer = doc.createBuffer();
@@ -109,7 +128,13 @@ async function writeModel(
 	islands.forEach(({ u, v, size }, k) => {
 		const x = k * 2;
 		positions.push(x, 0, 0, x + 1, 0, 0, x, 1, 0, x + 1, 1, 0);
-		uvs.push(u, v + size, u + size, v + size, u, v, u + size, v);
+		const corners = [u, v + size, u + size, v + size, u, v, u + size, v];
+		for (let c = 0; c < 8; c += 2)
+			uvs.push(
+				...(transform
+					? untransformed(transform, corners[c]!, corners[c + 1]!)
+					: [corners[c]!, corners[c + 1]!]),
+			);
 		indices.push(k * 4, k * 4 + 1, k * 4 + 2, k * 4 + 2, k * 4 + 1, k * 4 + 3);
 	});
 	const accessor = (
@@ -119,18 +144,33 @@ async function writeModel(
 	const texture = (name: string, { bytes, mimeType }: ImageFile) =>
 		doc.createTexture(name).setImage(bytes).setMimeType(mimeType);
 	const material = doc.createMaterial('islands').setBaseColorTexture(texture('base', maps.base));
+	if (transform) {
+		const info = material.getBaseColorTextureInfo();
+		info?.setTexCoord(1);
+		info?.setExtension(
+			'KHR_texture_transform',
+			doc
+				.createExtension(KHRTextureTransform)
+				.createTransform()
+				.setRotation(Math.PI / 2)
+				.setOffset(transform.offset)
+				.setScale(transform.scale),
+		);
+	}
 	if (maps.normal) material.setNormalTexture(texture('normal', maps.normal));
 	if (maps.orm) material.setMetallicRoughnessTexture(texture('orm', maps.orm));
 	const primitive = doc
 		.createPrimitive()
 		.setAttribute('POSITION', accessor('VEC3', Float32Array.from(positions)))
 		.setAttribute('TEXCOORD_0', accessor('VEC2', Float32Array.from(uvs)))
+		.setAttribute('TEXCOORD_1', accessor('VEC2', Float32Array.from(uvs)))
 		.setIndices(accessor('SCALAR', Uint16Array.from(indices)))
 		.setMaterial(material);
 	const mesh = doc.createMesh('quads').addPrimitive(primitive);
 	doc.createScene().addChild(doc.createNode('quads').setMesh(mesh));
 	const path = join(scratch, `${name}.glb`);
-	writeFileSync(path, await new NodeIO().registerExtensions([KHRTextureBasisu]).writeBinary(doc));
+	const io = new NodeIO().registerExtensions([KHRTextureBasisu, KHRTextureTransform]);
+	writeFileSync(path, await io.writeBinary(doc));
 	return path;
 }
 
@@ -180,6 +220,23 @@ async function darkestOverIslands(ktx2: Uint8Array, islands: Island[]) {
  * tenth.
  */
 const DARK = 0.8;
+
+/**
+ * The largest change of any channel of a texel inside an island at the full-size level, against
+ * the island's source color. The texels near the island's edge, which block compression mixes
+ * with the gutter's, are left out.
+ */
+async function islandColorChange(ktx2: Uint8Array, islands: Island[]) {
+	const { out } = await transcodeLevel(ktx2, 0);
+	const inset = 4;
+	let most = 0;
+	for (const { u, v, size, color } of islands)
+		for (let y = v * SIDE + inset; y < (v + size) * SIDE - inset; y++)
+			for (let x = u * SIDE + inset; x < (u + size) * SIDE - inset; x++)
+				for (let c = 0; c < 3; c++)
+					most = Math.max(most, Math.abs(out[(y * SIDE + x) * 4 + c]! - color[c]!));
+	return most;
+}
 
 /** One island over the whole texture, as a tiling texture has. */
 const WHOLE: Island[] = [{ u: 0, v: 0, size: 1, color: [200, 120, 40, 255] }];
@@ -326,5 +383,31 @@ describe('texture padding', () => {
 		expect(textureFile(model, 'base').record.uri).not.toBe(
 			textureFile(await padded, 'base').record.uri,
 		);
+	});
+
+	it("keeps each island's own color where a rotated, stretched transform of the second UV set puts it", async () => {
+		// Colors far enough apart that an island filled from the other one fails the color check,
+		// and close enough that one compressed block of the smallest levels holds both.
+		const islands: Island[] = [
+			{ ...ISLANDS[0]!, color: [220, 90, 50, 255] },
+			{ ...ISLANDS[1]!, color: [150, 150, 60, 255] },
+		];
+		const path = await writeModel(
+			'transformed',
+			islands,
+			{ base: islandPng(islands) },
+			{
+				offset: [0.1, 0.9],
+				scale: [2, 0.5],
+			},
+		);
+		const model = await optimizeModel(path, { ...DEFAULT_OPTIONS, textureQuality: 'high' }, encode);
+		const { ktx2, record } = textureFile(model, 'base');
+		expect(record).toMatchObject({ codec: 'uastc', padding: 8 });
+		// The rotation's cosine is not quite 0, so an island edge may take one more row of texels.
+		expect(record.gutter).toBeCloseTo(GUTTER, 2);
+		expect(await islandColorChange(ktx2, islands)).toBeLessThan(12);
+		for (const value of await darkestOverIslands(ktx2, islands))
+			expect(value).toBeGreaterThan(DARK);
 	});
 });

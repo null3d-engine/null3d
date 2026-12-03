@@ -355,12 +355,13 @@ type EncodedTexture = {
 	alpha: boolean;
 	gutter: null | number;
 	height: number;
-	kept: boolean;
+	kept: false | string;
 	ktx2: Uint8Array;
 	ms: number;
 	padding: number;
 	sourceHeight: number;
 	sourceWidth: number;
+	unbaked?: string | undefined;
 	width: number;
 };
 
@@ -496,7 +497,6 @@ type TextureJob = {
 	bytes: Uint8Array;
 	codec: Codec;
 	coverage?: CoverageGroup[] | undefined;
-	coverageKey?: string | undefined;
 	kind: TextureKind;
 	maxSide: number;
 	mimeType: string;
