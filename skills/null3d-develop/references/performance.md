@@ -276,6 +276,10 @@ Performance advice written for other engines assumes things that do not hold in 
 
 The visitor waits for the setup. `createEngine` resolves after it, and the first frame waits for its pipelines (`guides/loading-screens`). The preset check runs in the first frames of play, unless the page passes `presetCheck: 'before-play'`, which adds it to the wait. So what the setup builds decides when anything shows.
 
+A test page on a software renderer, such as CI's SwiftShader, needs a smaller start. Pass `preset: 'low'`, give the canvas a small CSS size, and set `maxPixelRatio: 1`.
+
+Wait for `engine.texturesResident` with a timeout of minutes, never for `engine.firstFrame` alone. A live page uploads its textures over many frames that SwiftShader draws slowly. A screenshot test instead uses `?hold`, which uploads the whole scene in the one frame it draws.
+
 - Build the first view in the setup, with its textures, and leave the rest for later. The preset check measures the first frames, so include everything that the first view shows, far scenery in view too.
 - Name the first view's files in `defineSketch(setup, { downloads: [...] })`, in the order that the setup needs them. They start to download as soon as the module has loaded, often before the core has arrived. The setup's loads take them with no second download. Two download at a time, so the engine's own files keep free connections. A load of a later file moves it to the front, and up to four download while loads wait for them (`api/sketch`, "The download list"). Hold mode, replays and recordings ignore the list.
 - Start the setup's loads together, before the first `await`, as with `Promise.all`. Each `await` between two loads adds the second file's whole download to the start. A development build warns once, naming both files, when a load started only after another's file arrived with nothing else downloading. Turn it off with `serialLoadWarning: false` only when the second address comes from the first file.
