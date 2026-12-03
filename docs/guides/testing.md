@@ -217,7 +217,7 @@ A suite that drives the game's states can also write the list of shader permutat
 
 CI's Linux runners have no GPU, so Chromium draws with SwiftShader, a GPU in software ([The browser and the GPU path](#the-browser-and-the-gpu-path)). Every frame runs on the CPU. A scene with thousands of KTX2 files can spend minutes decoding them there, and its textures then upload within the preset's budget.
 
-The engine uploads the textures in frames that draw nothing, so the first drawn frame holds every map. Those frames clear the canvas to the background, which a loading screen covers. A page that turns that off with `?load-frames=off`, or a frame that a pass, probe or pick keeps drawing, can capture the scene before its maps are resident.
+The engine uploads the textures in frames that draw nothing, so the first drawn frame holds every map. Those frames clear the canvas to the background, which a loading screen covers. A page that turns that off with `?load-frames=off` can capture the scene before its maps are resident. So can a frame that a pass, a pick or a waiting probe keeps drawing.
 
 ### Name the lowest preset
 
@@ -253,7 +253,7 @@ In a live page, the setup's `assets` calls run side by side, and each KTX2 trans
 
 ### Wait for the textures
 
-`engine.firstFrame` resolves when the GPU finishes the first frame that draws. By default that frame holds every map, because the uploads ran in frames that drew nothing. With `?load-frames=off`, or a frame that a pass, probe or pick keeps drawing, a large texture can still be uploading in the frames after it ([Wait for the first frame](../api/engine.md#wait-for-the-first-frame)).
+`engine.firstFrame` resolves when the GPU finishes the first frame that draws. By default that frame holds every map, because the uploads ran in frames that drew nothing. With `?load-frames=off` a large texture can still be uploading in the frames after it. So can a frame that a pass, a pick or a waiting probe keeps drawing ([Wait for the first frame](../api/engine.md#wait-for-the-first-frame)).
 
 `engine.texturesResident` resolves only when every load has decoded or failed and no texture waits to upload ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). Await it before a screenshot on either kind of device, and give the test a timeout of minutes:
 

@@ -45,7 +45,7 @@ The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve,
 
 `onProgress` also reports `sketch` after the setup and `first-frame` when the GPU finishes the first frame. The page uses the promises to hide the loader, so a handler for those stages is optional. The `texture-decode` and `texture-upload` stages count textures ([texture-progress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/texture-progress.ts)), so a page can show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself.
 
-The upload stage can report after `engine.firstFrame`, because textures upload over the frames that follow. With upload-only frames it can finish before that promise, because those frames draw nothing. `?load-frames=off` or a frame that must draw makes the uploads follow the first frame again.
+The upload stage can report after `engine.firstFrame`, because textures upload over the frames that follow. With upload-only frames it can finish before that promise. Those frames draw nothing. `?load-frames=off`, or a frame that must draw, makes the uploads follow again.
 
 A texture stage also gives a rate, an estimate, its texel bytes and the texture that it waits for. `perSecond` is the textures that the stage finished each second. It comes from the stage's recent reports. `etaSeconds` is the time that its known work needs at that rate.
 
@@ -322,9 +322,13 @@ A texture returns at once, and its texels go to the GPU over the frames that fol
 
 A drawn frame carries a texture upload at the preset's pace, so a texture uploaded only inside a drawn frame arrives slowly. After the setup, the engine records frames that run the scene's uploads and creations without drawing, until its textures are on the GPU. The engine resolves `engine.firstFrame` at the first frame that draws, so the first frame a visitor sees holds every map. This holds on a GPU and on a software renderer.
 
-Those upload-only frames clear the canvas to the background, which the loading screen covers. A GPU can upload between draws, but the engine still holds the first drawn frame until every map is resident, so that picture is complete. `?load-frames=off` makes every frame draw, and the maps then arrive over the first frames.
+Those upload-only frames clear the canvas to the background, which the loading screen covers. A GPU can upload between draws. The engine still holds the first drawn frame until every map is resident, so that picture is complete. A visitor sees that background behind the loading screen until the upload span ends.
 
-The `?load-frames=on` and `?load-frames=off` switches force the behavior on or off in development. Without a switch the engine keeps the upload-only frames on. A frame that a reflection or bounce pass reads the frame before from, that a probe captures, or that has temporal anti-aliasing on still draws. A preset with those features therefore uploads only around drawn frames. Keep such a scene's first view smaller, or use a preset without them.
+That wait is about 1.4 s on a Galaxy S25 and about 2.1 s on a Windows software renderer. The switch-off run drew an incomplete picture for that time instead. `?load-frames=off` makes every frame draw, and the maps then arrive over the first frames.
+
+The `?load-frames=on` and `?load-frames=off` switches force the behavior on or off in development. Without a switch the engine keeps the upload-only frames on. A frame that a reflection or bounce pass reads the frame before from still draws. So does a frame that a probe waits to capture, or that has temporal anti-aliasing on.
+
+A preset with those features therefore uploads only around drawn frames. Keep such a scene's first view smaller, or use a preset without them.
 
 The promise of `createEngine` resolves once the sketch's setup has run. Either can come first. So remove the loading screen only once both have resolved, as the page above does. Neither waits for the preset check, unless the page asks for the check before play, as the next section says.
 

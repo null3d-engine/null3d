@@ -31,7 +31,7 @@ The scene is `tests/pages/texture-residency.html`, with its 4096 x 4096 map, two
 
 With the switch off, the first captured frame shows the large map's base color. Residency follows after 18 or 19 drawn frames. The machine ran at a load average of about 9, with 53% of its memory free.
 
-The run used Playwright's Chromium with SwiftShader on a 14-core Mac. It is not the 4-vCPU Linux SwiftShader runner, so it does not give that runner's timeout headroom. The same spec runs on that runner in CI, and it sets the switch in the page's address.
+The run used Playwright's Chromium with SwiftShader on a 14-core Mac. It is not the 4-vCPU Linux SwiftShader runner, so it does not give that runner's timeout headroom. The same spec runs on that runner in CI, and its force-on and force-off cases set the switch in the page's address.
 
 ### Cloud guides
 
@@ -48,11 +48,13 @@ Each device ran 6 loads with the switch on and 6 with it off, in turns in the sa
 
 The cloud devices give no control of heat or clocks. Their absolute times include downloading the 120 KTX2 files through the tunnel.
 
-Compare each setting with the other on the same device, not these seconds with the Mac run or with CI. BrowserStack has no Linux desktop, so its 4-vCPU Linux SwiftShader target is not measured here. This record claims no figure for it.
+Compare each setting with the other on the same device, not these seconds with the earlier SwiftShader measurement or with CI. BrowserStack has no Linux desktop, so its 4-vCPU Linux SwiftShader target is not measured here. This record claims no figure for it.
 
-With the frames on, the first drawn frame already holds every map. The upload span is shorter on the software device.
+With the frames on, the first drawn frame already holds every map. The canvas shows the background behind the loading screen until the upload span ends.
 
-It is about the same on the phone, where the GPU uploaded at the same pace either way. On both kinds of device, the frames move the upload out of drawn frames. They make the first picture complete.
+That wait is about 1.4 s on the Galaxy S25 and about 2.1 s on the Windows software device. The switch-off run drew an incomplete picture for that time instead.
+
+The upload span is shorter on the software device and about the same on the phone. The GPU uploaded at the same pace either way on the phone. On both kinds of device, the frames move the upload out of drawn frames.
 
 The unit tests are in `packages/engine/src/sketch/runner.test.ts` for the gates and the slots. They also check the default. A device without the switch takes load-only frames, on a software renderer and on a real GPU.
 

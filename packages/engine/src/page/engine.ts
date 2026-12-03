@@ -869,8 +869,10 @@ export interface Engine {
 	/**
 	 * Resolves once every texture of the scene holds its texels on the GPU, so each material draws
 	 * with its maps rather than with its base color alone. It resolves no later than the frame after
-	 * the last texture uploads, which can follow the first frame by several frames for large
-	 * compressed textures. A start with no texture resolves with the first frame. It rejects when
+	 * the last texture uploads. With upload-only frames, which run by default, this can be just
+	 * before the first frame. With `?load-frames=off`, or a frame that must draw, a large compressed
+	 * texture can still upload over the frames that follow. A start with no texture resolves with the
+	 * first frame. It rejects when
 	 * the engine stops drawing first, with the failure that ended its frames. It also rejects with
 	 * E1109 when a texture waits to upload while every frame fails for engine memory for 10 seconds:
 	 * the engine keeps running, and the uploads finish when memory frees. Await it together
