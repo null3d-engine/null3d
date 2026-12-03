@@ -31,7 +31,7 @@ The loader reports these phases, in this order:
 | Start the engine | `onProgress` reports `core-download`, `memory-wait` and `core` | `core-download` has a total while the server announces a length |
 | Download the assets | `assets.onProgress` gives the bytes loaded and the bytes expected | Has a total while the server announces a length |
 | Decode the assets | `onProgress` reports `texture-decode` with counts, and the sketch may post a phase of its own | `done` counts the loads that finished decoding or failed. `total` counts the loads that started, and it grows as the sketch starts more. It covers the loads of files; a texture made from data is not a load |
-| Upload the textures | `onProgress` reports `texture-upload` with counts | A count of the textures the GPU holds, out of those that decoded |
+| Upload the textures | `onProgress` reports `texture-upload` with counts and texel bytes | The textures the GPU holds, out of those that decoded, and the uploaded texel bytes out of those that decoded |
 | Build the scene | The sketch posts a phase before it creates the objects | Indeterminate, or a count of steps that the sketch knows |
 | Prepare the GPU | The sketch posts a phase before `await scene.warmUp()` | Indeterminate: the call reports no count |
 | Ready | The sketch posts its last message | The loader still waits for `engine.firstFrame` and `engine.texturesResident` |
@@ -42,7 +42,15 @@ The download phase covers every file that the loading calls fetch, whatever its 
 
 The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve, not at the last message. The last message says that the scene is built. The promises say that the GPU has finished the first frame and that every map is in place. A loader that hides at the message shows a blank canvas; [the first frame](#the-first-frame) gives the promises' failures.
 
-`onProgress` also reports `sketch` after the setup and `first-frame` when the GPU finishes the first frame. The page uses the promises to hide the loader, so a handler for those stages is optional. The `texture-decode` and `texture-upload` stages count textures rather than bytes ([texture-progress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/texture-progress.ts)), so a page can show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself. The upload stage can report after `engine.firstFrame`, because textures upload over the frames that follow.
+`onProgress` also reports `sketch` after the setup and `first-frame` when the GPU finishes the first frame. The page uses the promises to hide the loader, so a handler for those stages is optional. The `texture-decode` and `texture-upload` stages count textures ([texture-progress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/texture-progress.ts)), so a page can show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself. The upload stage can report after `engine.firstFrame`, because textures upload over the frames that follow.
+
+A texture stage also gives a rate, an estimate, its texel bytes and the texture that it waits for. `perSecond` is the textures that the stage finished each second. It comes from the stage's recent reports. `etaSeconds` is the time that its known work needs at that rate.
+
+The upload stage counts texel bytes too. `texelBytesDone` is the bytes that the GPU holds, out of `texelBytesTotal`, the bytes of the textures that decoded so far. `current` names the waiting texture, with its `address` and the `seconds` that it has waited. `stalled` is true when the stage made no progress for 30 seconds.
+
+Show the texture's address and a note that the load takes longer than usual, rather than a bar that never moves. A running stage reports once a second while work remains, so these figures arrive without another count change.
+
+An image that a glTF file holds inside itself names `<gltf> image 3` for its image 3, which tells an embedded image from a file. A stage's `current.address` uses that label, or a file's address.
 
 An image that a glTF file holds inside itself, when it is not KTX2, decodes in the glTF worker while the file is read, so its decode count arrives when the parse ends. Embedded KTX2 data, images that a model names by address, and KTX2 files count one by one as each finishes.
 

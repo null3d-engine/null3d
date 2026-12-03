@@ -64,6 +64,19 @@ report after `createEngine` resolves, because textures upload over the frames th
 A page that shows these stages on a secondary bar draws "Decoding textures 37 of 69" without counting
 the sketch's loads itself.
 
+A texture stage also gives `perSecond`, `etaSeconds`, `texelBytesDone`, `texelBytesTotal` and
+`current`. `perSecond` is the textures that the stage finished each second. It comes from the
+stage's recent reports. `etaSeconds` is the time that its known work needs at that rate.
+
+The upload stage counts texel bytes too. `texelBytesDone` is the bytes that the GPU holds, and
+`texelBytesTotal` is the bytes of the textures that decoded so far. `current` names the texture that
+the stage waits for now: its `address`, the `seconds` that it has waited, and `stalled`. `stalled` is
+true when the stage made no progress for 30 seconds.
+
+The address is a file's address, or a label such as `<gltf> image 3` for an image that a model
+embeds. A running stage reports once a second while work remains. The wait then grows, and the stall
+appears without another count change.
+
 Before `core`, `memory-wait` comes when the browser has refused the engine's memory for 10 seconds. A browser can hold memory that an earlier engine used for a while after it stops, and Safari at times held it for 40 seconds. The engine keeps trying for about 45 seconds in all, then fails with E1109. Show the user that the start takes longer than usual.
 
 A worker's script, or a file that the script imports, can fail to load now and then. The engine starts one more copy of such a worker before it reports the failure. It calls `onWorkerRetry` with the worker's role and the address of its script, and warns in the console. When the second copy fails too, the start rejects with [E1405](../errors/E1405.md), whose message names the worker and its script.

@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, jest, test } from 'bun:test';
+import type { TextureProgressFigures } from '../shared/texture-progress';
 import {
 	TextureLoadProgress,
 	type TextureProgressPhase,
@@ -9,11 +10,12 @@ interface Report {
 	phase: TextureProgressPhase;
 	done: number;
 	total: number;
+	figures?: TextureProgressFigures;
 }
 
 /** A texture whose upload the test can hold. */
-function fakeTexture(): UploadTracked & { uploaded: boolean; live: boolean } {
-	return { uploaded: false, live: true };
+function fakeTexture(decodedBytes?: number): UploadTracked & { uploaded: boolean; live: boolean } {
+	return { uploaded: false, live: true, decodedBytes };
 }
 
 /** Waits past the reporter's interval, so every queued figure has sent. */
@@ -21,11 +23,20 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
 
 function tracker() {
 	const reports: Report[] = [];
-	const progress = new TextureLoadProgress((phase, done, total) =>
-		reports.push({ phase, done, total }),
+	const progress = new TextureLoadProgress((phase, done, total, figures) =>
+		reports.push({ phase, done, total, figures }),
 	);
 	return { reports, progress };
 }
+
+/** The last report of a phase that carries figures. */
+function lastOf(reports: readonly Report[], phase: TextureProgressPhase): Report {
+	return reports.filter((report) => report.phase === phase).at(-1)!;
+}
+
+afterEach(() => {
+	jest.useRealTimers();
+});
 
 describe('texture load progress', () => {
 	test('counts a load from its start through its decode', async () => {
@@ -39,9 +50,9 @@ describe('texture load progress', () => {
 		progress.decodedTexture(second);
 		await settle();
 		const decode = reports.filter((report) => report.phase === 'decode').at(-1);
-		expect(decode).toEqual({ phase: 'decode', done: 2, total: 2 });
+		expect(decode).toMatchObject({ phase: 'decode', done: 2, total: 2 });
 		const upload = reports.filter((report) => report.phase === 'upload').at(-1);
-		expect(upload).toEqual({ phase: 'upload', done: 0, total: 2 });
+		expect(upload).toMatchObject({ phase: 'upload', done: 0, total: 2 });
 	});
 
 	test('reports a decode before the texture exists, and an upload when it does', async () => {
@@ -52,13 +63,13 @@ describe('texture load progress', () => {
 		progress.decodeFinished();
 		await settle();
 		const decode = reports.filter((report) => report.phase === 'decode').at(-1);
-		expect(decode).toEqual({ phase: 'decode', done: 1, total: 1 });
+		expect(decode).toMatchObject({ phase: 'decode', done: 1, total: 1 });
 		progress.trackUpload(texture);
 		texture.uploaded = true;
 		progress.poll();
 		await settle();
 		const upload = reports.filter((report) => report.phase === 'upload').at(-1);
-		expect(upload).toEqual({ phase: 'upload', done: 1, total: 1 });
+		expect(upload).toMatchObject({ phase: 'upload', done: 1, total: 1 });
 		expect(progress.settled).toBe(true);
 	});
 
@@ -72,7 +83,7 @@ describe('texture load progress', () => {
 		progress.poll();
 		await settle();
 		const upload = reports.filter((report) => report.phase === 'upload').at(-1);
-		expect(upload).toEqual({ phase: 'upload', done: 1, total: 1 });
+		expect(upload).toMatchObject({ phase: 'upload', done: 1, total: 1 });
 	});
 
 	test('counts a texture destroyed before its upload as done, so the bar fills', async () => {
@@ -85,7 +96,7 @@ describe('texture load progress', () => {
 		progress.poll();
 		await settle();
 		const upload = reports.filter((report) => report.phase === 'upload').at(-1);
-		expect(upload).toEqual({ phase: 'upload', done: 1, total: 1 });
+		expect(upload).toMatchObject({ phase: 'upload', done: 1, total: 1 });
 	});
 
 	test('counts a failed load as done, and does not wait for its upload', async () => {
@@ -97,7 +108,7 @@ describe('texture load progress', () => {
 		progress.decodedTexture(fakeTexture());
 		await settle();
 		const decode = reports.filter((report) => report.phase === 'decode').at(-1);
-		expect(decode).toEqual({ phase: 'decode', done: 2, total: 2 });
+		expect(decode).toMatchObject({ phase: 'decode', done: 2, total: 2 });
 		const upload = reports.filter((report) => report.phase === 'upload').at(-1);
 		expect(upload?.total).toBe(1);
 	});
@@ -123,7 +134,7 @@ describe('texture load progress', () => {
 		progress.expect();
 		await settle();
 		const last = reports.at(-1);
-		expect(last).toEqual({ phase: 'decode', done: 0, total: 1 });
+		expect(last).toMatchObject({ phase: 'decode', done: 0, total: 1 });
 	});
 
 	test('stops counting after the setup ends', async () => {
@@ -155,5 +166,83 @@ describe('texture load progress', () => {
 		expect(progress.settled).toBe(false);
 		progress.failedTexture();
 		expect(progress.settled).toBe(true);
+	});
+
+	test('reports a rate and an estimate from its recent samples', () => {
+		jest.useFakeTimers();
+		const { reports, progress } = tracker();
+		progress.begin();
+		for (let k = 0; k < 10; k++) progress.expect(`/tex/${k}.ktx2`);
+		progress.decodedTexture(fakeTexture(1000), '/tex/0.ktx2');
+		jest.advanceTimersByTime(500);
+		for (let k = 1; k < 5; k++) progress.decodedTexture(fakeTexture(1000), `/tex/${k}.ktx2`);
+		jest.advanceTimersByTime(500);
+		const decode = lastOf(reports, 'decode');
+		expect(decode.done).toBe(5);
+		// Five decodes over the samples' span of about a second, with five left.
+		const rate = decode.figures?.perSecond;
+		expect(rate).toBeGreaterThan(3);
+		expect(rate).toBeLessThan(5);
+		expect(decode.figures?.etaSeconds).toBeCloseTo(5 / (rate as number), 6);
+		progress.end();
+	});
+
+	test('names the oldest in-flight texture, and marks a stall after the stall period', () => {
+		jest.useFakeTimers();
+		const { reports, progress } = tracker();
+		progress.begin();
+		progress.expect('/slow.ktx2');
+		jest.advanceTimersByTime(29_000);
+		let decode = lastOf(reports, 'decode');
+		expect(decode.figures?.current).toEqual({
+			address: '/slow.ktx2',
+			seconds: expect.any(Number),
+			stalled: false,
+		});
+		jest.advanceTimersByTime(1000);
+		decode = lastOf(reports, 'decode');
+		expect(decode.figures?.current?.address).toBe('/slow.ktx2');
+		expect(decode.figures?.current?.stalled).toBe(true);
+		expect(decode.figures?.current?.seconds).toBeGreaterThanOrEqual(30);
+		progress.end();
+	});
+
+	test('follows a texture name when loads finish out of order', () => {
+		jest.useFakeTimers();
+		const { reports, progress } = tracker();
+		progress.begin();
+		progress.expect('/first.ktx2');
+		progress.expect('/second.ktx2');
+		progress.decodeFinished('/second.ktx2');
+		jest.advanceTimersByTime(150);
+		expect(lastOf(reports, 'decode').figures?.current?.address).toBe('/first.ktx2');
+		progress.end();
+	});
+
+	test('measures the upload stage in texel bytes, and reports while a texture still waits', () => {
+		jest.useFakeTimers();
+		const { reports, progress } = tracker();
+		progress.begin();
+		progress.expect('/first.ktx2');
+		progress.expect('/second.ktx2');
+		const first = fakeTexture(1000);
+		const second = fakeTexture(2000);
+		progress.decodedTexture(first, '/first.ktx2');
+		progress.decodedTexture(second, '/second.ktx2');
+		jest.advanceTimersByTime(150);
+		first.uploaded = true;
+		progress.poll();
+		jest.advanceTimersByTime(150);
+		const upload = lastOf(reports, 'upload');
+		expect(upload.done).toBe(1);
+		expect(upload.figures?.texelBytesDone).toBe(1000);
+		expect(upload.figures?.texelBytesTotal).toBe(3000);
+		expect(upload.figures?.current?.address).toBe('/second.ktx2');
+		// A heartbeat reports again while the second texture waits, though no count moved.
+		const before = reports.length;
+		jest.advanceTimersByTime(1000);
+		expect(reports.length).toBeGreaterThan(before);
+		expect(lastOf(reports, 'upload').figures?.current?.address).toBe('/second.ktx2');
+		progress.end();
 	});
 });

@@ -305,7 +305,9 @@ Until its texels are on the GPU, a texture draws as if the material had no map. 
 When the engine memory is full, a frame can stop before it uploads the textures that wait. If that lasts for 10 seconds of the scene's time, `engine.texturesResident` rejects with [E1109](../errors/E1109.md). A page that waits for its maps then reports the stall. The engine keeps running, and the uploads finish when memory frees.
 
 - `textures.pendingUploads` counts the textures that still wait, for a page that shows an upload phase.
-- `createEngine`'s `onProgress` reports the counts without any code in the sketch: `texture-decode` counts the setup's texture loads that decoded or failed, and `texture-upload` counts those that the GPU holds, both in textures.
+- `createEngine`'s `onProgress` reports the counts without any code in the sketch. `texture-decode` counts the setup's texture loads that decoded or failed. `texture-upload` counts those that the GPU holds. Both count textures, and the upload stage also gives the texel bytes that the GPU holds out of those decoded.
+- A texture stage also gives its rate (`perSecond`), its estimate (`etaSeconds`) and the texture that it waits for (`current`). `current` gives the texture's `address`, its wait in `seconds`, and `stalled`, which is true after 30 seconds without progress. A page then shows which texture holds the load, rather than a bar that never moves. A running stage reports once a second while work remains.
+- The engine warns in the console when the page hears no texture report for 30 seconds, which names a thread that stopped rather than a texture that uploads slowly. The warning ignores a hidden document, where the browser gives the page no frames.
 
 <details>
 <summary>Technical details: how texels reach the GPU</summary>

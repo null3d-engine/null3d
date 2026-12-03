@@ -2708,7 +2708,12 @@ export interface StandardValues extends MaterialOptions {
 }
 
 export interface StartupProgress {
+	current?: TextureProgressCurrent;
 	done: number;
+	etaSeconds?: number;
+	perSecond?: number;
+	texelBytesDone?: number;
+	texelBytesTotal?: number;
 	total: number;
 	unit: 'bytes' | 'textures';
 }
@@ -2813,6 +2818,12 @@ export interface TextureOptions {
 	mipmaps?: boolean;
 	uvSet?: 0 | 1;
 	wrap?: TextureWrap | readonly [TextureWrap, TextureWrap];
+}
+
+export interface TextureProgressCurrent {
+	address: string;
+	seconds: number;
+	stalled: boolean;
 }
 
 export type TextureSourceFormat = 'rgb8' | 'rgba8';
