@@ -288,6 +288,7 @@ async function start(
 		data,
 		resident,
 		stall,
+		textureProgress,
 	}: {
 		quality?: QualityStart;
 		drawing?: FakeDrawing;
@@ -322,6 +323,8 @@ async function start(
 		resident?: () => void;
 		/** How the page hears of a texture upload stall. */
 		stall?: (error: EngineError) => void;
+		/** How the page hears of a setup's texture loads, which keeps the runner's load count. */
+		textureProgress?: (phase: 'decode' | 'upload', done: number, total: number) => void;
 	} = {},
 ) {
 	const log: string[] = [];
@@ -403,6 +406,7 @@ async function start(
 			data,
 			texturesResident: resident,
 			textureStall: stall,
+			textureProgress,
 		},
 		holdSeconds,
 		holdScript,
@@ -538,7 +542,11 @@ describe('SketchRunner', () => {
 
 	it('draws a frame that a probe captures from, that reads the frame before, or that a check measures', async () => {
 		const waiting = { textureStat: (field: number) => (field === C.TEXTURE_STAT_WAITING ? 2 : 0) };
-		for (const gate of [{ probesWaiting: () => 1 }, { readsLastFrame: () => 1 }]) {
+		for (const gate of [
+			{ probesWaiting: () => 1 },
+			{ readsLastFrame: () => 1 },
+			{ pickWaiting: () => 1 },
+		]) {
 			const { runner, control } = await start(() => ({}), undefined, {
 				answers: { ...waiting, ...gate },
 				device: { softwareRenderer: true },
@@ -553,6 +561,34 @@ describe('SketchRunner', () => {
 		(check.runner as unknown as { checking: boolean }).checking = true;
 		const checked = check.runner.step(0);
 		expect(Atomics.load(check.control.slots, Slot.LoadFrame0 + (checked & 1))).toBe(0);
+	});
+
+	it('draws a setup frame that a swap publishes, even while textures upload', async () => {
+		const answers = { textureStat: (field: number) => (field === C.TEXTURE_STAT_WAITING ? 2 : 0) };
+		const { runner, control } = await start(() => ({}), undefined, {
+			answers,
+			device: { softwareRenderer: true },
+			drawing: { presentedMs: 0, completedMs: 0 },
+		});
+		const published = await (
+			runner as unknown as { publishSetupFrame(): Promise<number> }
+		).publishSetupFrame();
+		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (published & 1))).toBe(0);
+	});
+
+	it('draws while a setup load is still unsettled, even with nothing left to upload', async () => {
+		const answers = { textureStat: () => 0 };
+		const { runner, control } = await start(() => ({}), undefined, {
+			answers,
+			device: { softwareRenderer: true },
+			textureProgress: () => {},
+		});
+		// A load that started and has not decoded keeps the setup unsettled, so residency does not
+		// signal. With no upload waiting, the frame must still draw.
+		const loads = (runner as unknown as { textureLoads: { started: number } }).textureLoads;
+		loads.started = 1;
+		const frame = runner.step(0);
+		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (frame & 1))).toBe(0);
 	});
 
 	it('draws every frame of hold mode, even while textures upload', async () => {

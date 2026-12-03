@@ -1,7 +1,11 @@
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import * as G from '../../generated/gpu';
 import { type DeviceShaders, loadGlslShaders, type ShaderVariants } from '../../generated/shaders';
+import { FrameReplay } from '../../render/scene-renderer';
+import { webgl2Renderer } from '../../render/webgl2-renderers';
+import { controlViews, createControlBuffer, Slot } from '../../shared/control';
 import { MemoryViews } from '../../shared/memory-views';
+import type { FrameRecorder } from '../../shared/metrics';
 import { type DeviceShaderSet, ShaderLoadError } from '../device-shaders';
 import { ReadSink } from '../readback';
 import { receiveMissingVariants, receiveUnavailableShaders } from '../variants';
@@ -879,5 +883,59 @@ describe('WebGL2Backend, when a shader is missing or failed to load', () => {
 				'the engine could not download the shaders that a pipeline needs: 404 Not Found',
 			],
 		]);
+	});
+});
+
+describe('the WebGL2 scene renderer', () => {
+	it('replays a load-only frame without its draws, and every other frame with them', async () => {
+		const { gl } = fakeContext();
+		const canvas = {
+			width: 4,
+			height: 4,
+			addEventListener() {},
+			removeEventListener() {},
+		} as unknown as OffscreenCanvas;
+		const control = createControlBuffer(false);
+		const { slots } = controlViews(control);
+		const memory = new WebAssembly.Memory({ initial: 1 });
+		const shaders = {
+			shaders: await loadGlslShaders(0),
+			onPreloaded() {},
+		} as unknown as DeviceShaderSet;
+		const renderer = webgl2Renderer(
+			canvas,
+			gl,
+			{
+				tier: 'webgl2',
+				scene: { memory, control },
+				device: {
+					sharedUploads: true,
+					depth: 'reversed',
+					parallelCompile: true,
+					transparent: false,
+					multiDraw: true,
+				},
+				imageTable: undefined,
+			} as never,
+			shaders,
+			undefined,
+		);
+		const record = {
+			figures: undefined,
+			addPhase() {},
+			count() {},
+			publishGpuMemory() {},
+		} as unknown as FrameRecorder;
+		const replay = spyOn(FrameReplay.prototype, 'replay');
+		try {
+			Atomics.store(slots, Slot.LoadFrame0 + 1, 1);
+			renderer.drawFrame({ frame: 1, background: [0, 0, 0] } as never, record);
+			expect(replay).toHaveBeenLastCalledWith(1, false);
+			Atomics.store(slots, Slot.LoadFrame0 + 1, 0);
+			renderer.drawFrame({ frame: 2, background: [0, 0, 0] } as never, record);
+			expect(replay).toHaveBeenLastCalledWith(2, true);
+		} finally {
+			replay.mockRestore();
+		}
 	});
 });

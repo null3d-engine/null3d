@@ -11,7 +11,8 @@ The engine uploads each frame's share of the waiting textures inside a recorded 
 ## Rule
 
 - A load-only frame is a frame of play after the setup. Frames are not held, the preset check is not measuring, and residency is not signalled.
-- A texture waits to upload, and no pass reads the frame before and no probe capture waits.
+- A texture waits to upload. No pass reads the frame before, such as screen-space reflections or bounce light, and temporal anti-aliasing is off.
+- No GPU pick waits, and no probe waits for a first capture or for one that a recapture asked for.
 - A load-only frame runs every resource creation, upload, copy and mip generation. It runs no draw, dispatch or render bundle. The WebGPU first pass still draws.
 - The sketch thread writes 0 to the frame parity's rest slot and the frame number to the parity's load-only slot. The thread that draws takes the frame, so the sketch keeps stepping, but the frame neither presents nor resolves `engine.firstFrame`.
 - The switch `?load-frames=on|off` forces the behavior in development, or in a production build with URL switches. Without it the engine turns load-only frames on for a software renderer and off otherwise.
@@ -36,7 +37,7 @@ The unit tests are in `packages/engine/src/sketch/runner.test.ts` for the gates 
 
 ## Look
 
-The two options draw the same picture once the uploads end. With the switch on, the first picture already holds every map, and the frames before it show the previous picture, which is the loading screen. With it off, the first picture shows base colors and fills in over later frames.
+The two options draw the same picture once the uploads end. With the switch on, the first picture already holds every map. The frames before it clear the canvas to the background, which a loading screen covers; a page without an overlay sees the background. With it off, the first picture shows base colors and fills in over later frames.
 
 ## Decision
 
@@ -57,7 +58,8 @@ Rejected: upload only in the setup's warm-up frames. A start need not run a warm
 - The control block has two more slots, and `SLOT_COUNT` is 67.
 - `shared/control.ts` has `frameLoadsOnly`, `shared/slot.ts` has the two slots, and `page/switches.ts` has the switch. The switch travels to the sketch thread through `SketchWorkerInit`.
 - `FrameReplay.replay` takes `draws`, and both GPU backends skip draws, dispatches and bundles only on a load-only frame.
-- `render/loop.ts` presents no load-only frame and leaves `engine.firstFrame` for the first frame that draws.
+- `render/loop.ts` presents no load-only frame and leaves `engine.firstFrame` for the first frame that draws. A load-only frame records no interval, marks the frame after it as a rest, and carries `loadOnly`, so the frame sums leave it out.
+- The history gate covers temporal anti-aliasing from the frame that it turns on for, since that frame's record advances the jitter and history before the resolve builds. The pick gate reads `pickWaiting`, and the probe gate reads `probesWaiting`, which now includes a capture that a recapture asked for.
 - The loading-screen, engine API, testing guide and backends concept pages, and the develop skill's performance reference, state the behavior.
 - The texture residency test now asks for `?load-frames=off`, so it keeps testing the drawn-frame upload path on a software renderer.
 - No frame allocates: the gate reads integers and properties, and the slot write is an atomic store.

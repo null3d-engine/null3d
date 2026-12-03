@@ -444,6 +444,9 @@ export function summarizeFrames(
 	const ring = (role: number) => records[role] ?? NO_RECORDS;
 	const indexes = records.map((r) => new Map(r.frames.map((frame, i) => [frame, i])));
 	const drawn = indexes[Role.Render] ?? new Map<number, number>();
+	// A frame that presented nothing, such as a load-only frame, is no frame of the figures.
+	const loadOnly = ring(Role.Render).counters[Counter.LoadOnly];
+	if (loadOnly) for (const [frame, at] of drawn) if ((loadOnly[at] ?? 0) !== 0) drawn.delete(frame);
 	const sketch = ring(Role.Sketch);
 	const frames = sketch.frames.filter((frame) => drawn.has(frame));
 

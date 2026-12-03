@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { controlViews, createControlBuffer, Slot } from '../shared/control';
-import { createMetricsBuffer, MetricsReader } from '../shared/metrics';
+import { createMetricsBuffer, MetricsReader, Role } from '../shared/metrics';
 import { setWakeByMessage } from '../shared/wake';
 import type { SketchRunner } from '../sketch/runner';
 import { runDirectLoop } from './direct-loop';
@@ -140,20 +140,47 @@ describe('the render loop', () => {
 	it('presents no load-only frame, and leaves the first-frame signal for a frame that draws', () => {
 		const { control, metrics, slots, drawn, renderer, reader } = setup();
 		loop = runRenderLoop(renderer, control, metrics, {});
-		// Frame 1 is odd, so its mark is in the odd parity's slot.
-		Atomics.store(slots, Slot.LoadFrame0 + 1, 1);
-		Atomics.store(slots, Slot.FramesPublished, 1);
-		refresh(DISPLAY_HZ, 2);
-		expect(drawn).toEqual([1]);
-		expect(Atomics.load(slots, Slot.FramesTaken)).toBe(1);
-		expect(Atomics.load(slots, Slot.FramePresented)).toBe(0);
-		expect(reader.firstFrameTime).toBe(0);
-		// The next frame draws, presents and resolves the first-frame signal.
-		Atomics.store(slots, Slot.LoadFrame0 + 1, 0);
-		Atomics.store(slots, Slot.FramesPublished, 2);
-		refresh(DISPLAY_HZ, 2);
-		expect(Atomics.load(slots, Slot.FramePresented)).toBe(2);
+		// Frame 1 is odd, so its mark is in the odd parity's slot. Frame 2 draws, and frame 3 draws
+		// after it.
+		refresh(DISPLAY_HZ, 6, (call) => {
+			if (call === 0) {
+				Atomics.store(slots, Slot.LoadFrame0 + 1, 1);
+				Atomics.store(slots, Slot.FramesPublished, 1);
+			}
+			if (call === 2) {
+				Atomics.store(slots, Slot.LoadFrame0 + 1, 0);
+				Atomics.store(slots, Slot.FramesPublished, 2);
+			}
+			if (call === 3) Atomics.store(slots, Slot.FramesPublished, 3);
+		});
+		expect(drawn).toEqual([1, 2, 3]);
+		expect(Atomics.load(slots, Slot.FramePresented)).toBe(3);
 		expect(reader.firstFrameTime).toBeGreaterThan(0);
+	});
+
+	it('records no interval over a load-only frame, and times the next drawn frame from the one after it', () => {
+		const { control, metrics, slots, drawn, renderer, reader } = setup();
+		loop = runRenderLoop(renderer, control, metrics, {});
+		// Frame 1 draws. Frame 2, even, is load-only. Frames 3 and 4 draw.
+		refresh(DISPLAY_HZ, 6, (call) => {
+			if (call === 0) Atomics.store(slots, Slot.FramesPublished, 1);
+			if (call === 1) {
+				Atomics.store(slots, Slot.LoadFrame0, 2);
+				Atomics.store(slots, Slot.FramesPublished, 2);
+			}
+			if (call === 2) {
+				Atomics.store(slots, Slot.LoadFrame0, 0);
+				Atomics.store(slots, Slot.FramesPublished, 3);
+			}
+			if (call === 3) Atomics.store(slots, Slot.FramesPublished, 4);
+		});
+		expect(drawn).toEqual([1, 2, 3, 4]);
+		const render = reader.readWritten()[Role.Render];
+		expect(render?.frames).toEqual([1, 2, 3, 4]);
+		// The drawn frame after the uploads records no interval over them; the next frame times
+		// from that drawn frame.
+		expect(render?.intervals[2]).toBe(0);
+		expect(render?.intervals[3]).toBeCloseTo(1000 / DISPLAY_HZ, 4);
 	});
 
 	it('draws later frames at once while their pipelines build, and reports them built after', () => {

@@ -1,9 +1,9 @@
-// Texture residency on both GPU paths: the first frame that a page reports ready must hold every
-// material's map, not the base color that a texture still uploading reads. The scene loads a 4096
-// map beside two small ones with a small per-frame upload budget, so the first frame draws before
-// the large map reaches the GPU on any machine. The page captures a frame as `engine.firstFrame`
-// resolves, awaits `engine.texturesResident`, and captures another. The first capture must show the
-// magenta base color that an unready map leaves, the second the maps themselves, and the sketch's
+// Texture residency on both GPU paths with uploads in drawn frames: `?load-frames=off` keeps every
+// upload in a frame that draws, as a GPU does. A scene loads a 4096 map beside two small ones with
+// a small per-frame upload budget, so the first drawn frame comes before the large map reaches the
+// GPU. The page captures a frame as `engine.firstFrame` resolves, awaits
+// `engine.texturesResident`, and captures another. The first capture must show the magenta base
+// color that the large map's upload leaves, the second the maps themselves, and the sketch's
 // pending count must be zero at the frame that residency reports.
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
@@ -30,7 +30,7 @@ interface ResidencyResult {
 }
 
 for (const gpu of ['webgpu', 'webgl2'] as const)
-	test(`the first frame a page reports ready holds every KTX2 map, on ${gpu}`, async ({ page }) => {
+	test(`drawn frames upload the large map after the first frame, on ${gpu}`, async ({ page }) => {
 		test.setTimeout(180_000);
 		// A drawn frame uploads the maps at the budget's pace, so the first frame comes before
 		// residency. A software renderer would otherwise take its upload frames without drawing.

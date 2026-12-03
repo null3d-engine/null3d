@@ -10,7 +10,7 @@
 
 import { controlLabels, controlViews, frameAfter, frameLoadsOnly, Slot } from '../shared/control';
 import { type LabelRegion, presentLabels } from '../shared/labels';
-import { FrameRecorder, Role } from '../shared/metrics';
+import { Counter, FrameRecorder, Role } from '../shared/metrics';
 import { TARGET_CAP_HZ } from '../shared/stats';
 import { notifySlot, type WakeTarget } from '../shared/wake';
 import { FramePacer } from './pacer';
@@ -480,8 +480,11 @@ export class Presenter {
 		this.record.begin(frame);
 		this.renderer.drawFrame(emptySceneInput(frame, this.input), this.record);
 		// A load-only frame creates and uploads its resources but draws nothing: nothing reaches the
-		// screen, so it neither presents a frame nor resolves the first-frame signal.
+		// screen, so it neither presents a frame nor resolves the first-frame signal. Like a rest,
+		// it also makes the next drawn frame record no interval over the uploads.
 		if (loadsOnly) {
+			this.rested = true;
+			this.record.count(Counter.LoadOnly, 1);
 			this.record.commit(performance.now() - start);
 			return;
 		}

@@ -217,7 +217,7 @@ A suite that drives the game's states can also write the list of shader permutat
 
 CI's Linux runners have no GPU, so Chromium draws with SwiftShader, a GPU in software ([The browser and the GPU path](#the-browser-and-the-gpu-path)). Every frame runs on the CPU. A scene with thousands of KTX2 files can spend minutes decoding them there, and its textures then upload within the preset's budget.
 
-On a software renderer the engine uploads the textures in frames that draw nothing, so the first drawn frame holds every map. A page that turns that off with `?load-frames=off`, or a GPU that draws each upload frame, can capture the scene before its maps are resident.
+On a software renderer the engine uploads the textures in frames that draw nothing, so the first drawn frame holds every map. Those frames clear the canvas to the background, which a loading screen covers. A page that turns that off with `?load-frames=off`, or a GPU that draws each upload frame, can capture the scene before its maps are resident.
 
 ### Name the lowest preset
 

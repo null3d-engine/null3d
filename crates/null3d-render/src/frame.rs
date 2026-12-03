@@ -546,8 +546,9 @@ pub trait FrameBuilder {
     /// render scale in thousandths.
     fn two_step_report(&self) -> [u32; 5];
     /// True when the frame recorded last draws with what the frame before it drew, as
-    /// screen-space reflections read the frame before's color. Hold mode then records its frame
-    /// twice, so the frame it shows has a frame before it.
+    /// screen-space reflections read the frame before's color, or when temporal anti-aliasing is
+    /// on for the next frame, whose record advances its history before its passes build. Hold
+    /// mode then records its frame twice, so the frame it shows has a frame before it.
     fn reads_last_frame(&self) -> bool;
     /// A render graph error's message, with the passes and resources by name.
     fn graph_message(&self, error: GraphError) -> String;

@@ -334,6 +334,11 @@ export interface CoreGlue extends CoreErrors {
 	 * already waits.
 	 */
 	requestPick(x: number, y: number, ring: number, slot: number): number;
+	/**
+	 * 1 while a pick waits for the next recorded frame to draw it, and 0 otherwise. That frame
+	 * must draw: its copy and read still run, so a skipped draw would answer with no hit.
+	 */
+	pickWaiting(): number;
 	/** The address in engine memory of the pick ring's results, four words for each read. */
 	pickResultAddress(): number;
 	/** True when GPU picking finds every source that the scene draws. */
@@ -682,7 +687,10 @@ export interface CoreGlue extends CoreErrors {
 	captureReflectionProbe(slot: number): number;
 	/** Sets the texels across each reflection probe map's largest level, 128, 256 or 512. */
 	setProbeSize(size: number): number;
-	/** 1 while a reflection probe waits for its first capture, and 0 otherwise. */
+	/**
+	 * 1 while a reflection probe waits for its first capture or for one that a recapture asked
+	 * for, and 0 otherwise.
+	 */
 	probesWaiting(): number;
 	/** 1 while a light's picture waits for its texture's texels to be copied, and 0 otherwise. */
 	lightImagesWaiting(): number;
@@ -983,7 +991,8 @@ export interface CoreGlue extends CoreErrors {
 	setSsr(on: boolean): number;
 	/**
 	 * 1 when the frame recorded last draws with what the frame before it drew, as screen-space
-	 * reflections read the frame before's color, else 0.
+	 * reflections or bounce light read it, or when temporal anti-aliasing is on for the next
+	 * frame, whose record advances its history before its passes build, else 0.
 	 */
 	readsLastFrame(): number;
 	/**
@@ -1494,6 +1503,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'raycastBatch',
 	'overlap',
 	'requestPick',
+	'pickWaiting',
 	'pickResultAddress',
 	'pickCoversScene',
 	'pickFrame',

@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import * as G from '../../generated/gpu';
 import type { DeviceShaders } from '../../generated/shaders';
+import { FrameReplay } from '../../render/scene-renderer';
 import { webgpuRenderer } from '../../render/webgpu-renderers';
 import { controlViews, createControlBuffer, Slot } from '../../shared/control';
 import type { FrameRecorder } from '../../shared/metrics';
@@ -82,6 +83,22 @@ describe('the first pass on a device', () => {
 		scene.renderer.drawFrame({ frame: FRAME } as never, RECORDER);
 		scene.renderer.drawFrame({ frame: FRAME } as never, RECORDER);
 		expect(scene.log).toEqual(['first pass', 'submit', 'frame', 'submit', 'frame', 'submit']);
+	});
+
+	it('replays a load-only frame without its draws, and every other frame with them', () => {
+		const scene = sceneRenderer();
+		const replay = spyOn(FrameReplay.prototype, 'replay');
+		try {
+			const { slots } = controlViews(scene.control);
+			Atomics.store(slots, Slot.LoadFrame0 + (FRAME & 1), FRAME);
+			scene.renderer.drawFrame({ frame: FRAME } as never, RECORDER);
+			expect(replay).toHaveBeenLastCalledWith(FRAME, false);
+			Atomics.store(slots, Slot.LoadFrame0 + (FRAME & 1), 0);
+			scene.renderer.drawFrame({ frame: FRAME + 1 } as never, RECORDER);
+			expect(replay).toHaveBeenLastCalledWith(FRAME + 1, true);
+		} finally {
+			replay.mockRestore();
+		}
 	});
 
 	it("is drawn by the scene renderer before the device's first capture", async () => {

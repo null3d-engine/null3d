@@ -13,13 +13,15 @@ use null3d_gpu::drawlist::{Op, format, layout};
 use null3d_gpu::mock::MockBackend;
 use null3d_gpu::pass_role::{self, PassRole};
 use null3d_render::cpu_culled::{CpuCulledConfig, CpuCulledRenderer};
-use null3d_render::frame::{FrameBuilder, NO_MESH};
-use null3d_render::gpu_driven::GpuDrivenRenderer;
+use null3d_render::frame::{CanvasOutput, FrameBuilder, NO_MESH};
+use null3d_render::gpu_driven::{GpuDrivenRenderer, RendererConfig};
 use null3d_render::graph::{ALL_LAYERS, GraphError};
 use null3d_render::light_grid::LightGrid;
 use null3d_render::materials::{MapSlot, Shading};
 use null3d_render::mirror::Mirror;
+use null3d_render::output::{Antialias, SceneColor};
 use null3d_render::shadow_tiles::TileSettings;
+use null3d_render::taa;
 use null3d_render::view::{View, ViewFrame, ViewId, ViewNames, ViewTarget};
 
 /// The size of the minimap's texture in the tests.
@@ -854,4 +856,51 @@ fn a_refused_removal_keeps_the_pass_in_its_own_place() {
         World::build(CpuCulledRenderer::new(CpuCulledConfig::default())),
         "WebGL2",
     );
+}
+
+fn taa_reads_the_frame_before<B: FrameBuilder>(mut world: World<B>) {
+    let mut mock = MockBackend::default();
+    assert!(
+        !world.renderer.reads_last_frame(),
+        "a world without temporal anti-aliasing reads nothing of the frame before"
+    );
+    world
+        .renderer
+        .settings_mut()
+        .set_taa(Some(taa::Taa::default()));
+    // A recorded frame advances the resolve's jitter and history view before its passes build, so
+    // the only frame that may skip its draws is the one before it turns on.
+    assert!(
+        world.renderer.reads_last_frame(),
+        "the first frame with temporal anti-aliasing on reads the frame before it"
+    );
+    world.step(&mut mock, false);
+    world.step(&mut mock, false);
+    assert!(
+        world.renderer.reads_last_frame(),
+        "a frame with temporal anti-aliasing reads the frame before it"
+    );
+    world.renderer.settings_mut().set_taa(None);
+    world.step(&mut mock, false);
+    assert!(
+        !world.renderer.reads_last_frame(),
+        "a frame without temporal anti-aliasing reads nothing of the frame before"
+    );
+}
+
+#[test]
+fn temporal_anti_aliasing_reads_the_frame_before() {
+    let canvas = CanvasOutput {
+        scene_color: SceneColor::from_format(format::RGBA16_FLOAT),
+        antialias: Antialias::Fxaa,
+        transparent: false,
+    };
+    taa_reads_the_frame_before(World::with_config(RendererConfig {
+        canvas,
+        ..RendererConfig::default()
+    }));
+    taa_reads_the_frame_before(World::build(CpuCulledRenderer::new(CpuCulledConfig {
+        canvas,
+        ..CpuCulledConfig::default()
+    })));
 }

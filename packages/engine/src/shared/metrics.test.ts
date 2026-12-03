@@ -327,6 +327,24 @@ describe('frame records', () => {
 		expect(detailed.sums.every((sum) => sum === 0)).toBe(true);
 	});
 
+	it('leave a load-only frame out of the window sums', () => {
+		const buffer = createMetricsBuffer(false, 0);
+		const render = new FrameRecorder(buffer, Role.Render);
+		const sums = new RingSums(buffer, Role.Render, true);
+		// The load-only frame uploads for 5 ms and presents nothing.
+		render.begin(1);
+		render.count(Counter.LoadOnly, 1);
+		render.interval(0);
+		render.commit(5);
+		render.begin(2);
+		render.interval(16);
+		render.commit(1);
+		sums.add();
+		expect(sums.sums[SUM_RECORDS]).toBe(1);
+		expect(sums.sums[SUM_INTERVAL_MS]).toBe(16);
+		expect(sums.sums[SUM_BUSY_MS]).toBe(1);
+	});
+
 	it('refuse a ring the buffer does not have', () => {
 		expect(() => new FrameRecorder(createMetricsBuffer(true, 1), Role.Job + 1)).toThrow('no ring');
 	});
@@ -451,6 +469,30 @@ describe('summarizeFrames', () => {
 		// The sketch worker also draws: 1 + 2, 2 + 2, 3 + 2.
 		expect(summary.cpuMs.median).toBe(4);
 		expect(summary.threads['sketch-worker']?.busyMs.median).toBe(4);
+	});
+
+	it('leaves a load-only frame out of the frames', () => {
+		const buffer = createMetricsBuffer(true, 0);
+		const reader = new MetricsReader(buffer);
+		reader.begin();
+		const sketch = new FrameRecorder(buffer, Role.Sketch);
+		const render = new FrameRecorder(buffer, Role.Render);
+		for (const frame of [1, 2]) {
+			sketch.begin(frame);
+			sketch.commit(1);
+			render.begin(frame);
+			render.count(Counter.LoadOnly, frame === 1 ? 1 : 0);
+			render.commit(2);
+		}
+		reader.end();
+		const summary = summarizeFrames(
+			reader.records,
+			new Map([
+				['sketch-worker', [Role.Sketch]],
+				['render-worker', [Role.Render]],
+			]),
+		);
+		expect(summary.frames).toBe(1);
 	});
 });
 

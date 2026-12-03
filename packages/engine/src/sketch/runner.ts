@@ -1588,8 +1588,9 @@ export class SketchRunner {
 	 * True when this frame may run its resource commands without drawing, so the setup's texture
 	 * uploads reach the GPU at the budget's pace. Only a frame of play qualifies: a setup frame, a
 	 * warm-up, hold mode and a replay draw the frames they show, and so does a preset check. A frame
-	 * with no upload waiting gains nothing, and a frame whose draws a probe captures or whose pass
-	 * reads the frame before must draw, because the work that it records is lost otherwise.
+	 * with no upload waiting gains nothing, and a frame whose draws a probe captures, a GPU pick
+	 * waits for, or whose pass reads the frame before must draw, because the work that it records
+	 * is lost otherwise.
 	 */
 	private loadsOnlyFrame(play: boolean): boolean {
 		if (
@@ -1603,7 +1604,7 @@ export class SketchRunner {
 			return false;
 		if (this.textures.pendingUploads <= 0) return false;
 		const { glue } = this.sketch;
-		return glue.readsLastFrame() === 0 && glue.probesWaiting() === 0;
+		return glue.readsLastFrame() === 0 && glue.probesWaiting() === 0 && glue.pickWaiting() === 0;
 	}
 
 	/** True once the setup function has returned, so the frame loop may step the sketch. */

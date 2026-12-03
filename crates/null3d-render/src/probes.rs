@@ -374,9 +374,13 @@ impl Probes {
         self.filter
     }
 
-    /// True while a probe waits for its first capture, so a held frame draws without it.
+    /// True while a probe waits for its first capture or for a capture that a recapture asked for,
+    /// so a frame that skips its draws would lose that capture.
     pub fn waiting(&self) -> bool {
-        self.probes.iter().flatten().any(|probe| !probe.ready)
+        self.probes
+            .iter()
+            .flatten()
+            .any(|probe| !probe.ready || probe.due)
     }
 
     /// Records the frame's work on the probes' maps, ahead of the frame's passes: the array and
@@ -983,6 +987,22 @@ mod tests {
         probes.record(&mut list, shape, 0, false, 0).unwrap();
         assert_eq!(made_and_destroyed(&list), (vec![], vec![7, 8]));
         assert_eq!(probes.array().unwrap().0, 9, "the shared array stays");
+    }
+
+    #[test]
+    fn a_recapture_that_is_due_waits() {
+        let mut probes = Probes::default();
+        probes.set_textures(TEXTURES);
+        probes.set_generator(3);
+        let mut list = DrawList::with_capacity(1024);
+        probes.set(0, probe_at(0.0)).unwrap();
+        frame(&mut probes, &mut list);
+        assert!(!probes.waiting(), "the probe's first capture is done");
+        probes.capture(0);
+        assert!(
+            probes.waiting(),
+            "a capture that a recapture asked for waits"
+        );
     }
 
     #[test]

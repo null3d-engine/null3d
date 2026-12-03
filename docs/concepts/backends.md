@@ -40,7 +40,7 @@ On WebGL2 there are no compute shaders, so the job workers cull on the CPU ([Cul
 
 On a software renderer, a frame may run the scene's resource commands without drawing. The engine records such frames after the setup while texture texels still upload. Uploads then reach the GPU at the budget's pace, rather than once per drawn frame.
 
-Every resource creation, upload, copy and mip generation still runs; only the draws, dispatches and render bundles do not. A frame that a pass reads the frame before from still draws.
+Every resource creation, upload, copy and mip generation still runs; only the draws, dispatches and render bundles do not. A frame that a reflection or bounce pass reads the frame before from, that a probe captures, or that has temporal anti-aliasing on still draws.
 
 <details>
 <summary>Technical details: how WebGL2 uploads a frame</summary>
