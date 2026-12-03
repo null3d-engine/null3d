@@ -1,0 +1,9 @@
+{
+	"bsgalaxys25-chrome": {
+		"pass": 4,
+		"skip": 0,
+		"fail": 0,
+		"unreliableTiming": "the display ran at 30 Hz (expected 60)",
+		"browser": "Chrome 152.0.7977.54"
+	}
+}

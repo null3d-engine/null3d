@@ -1,0 +1,9 @@
+.gradle/
+build/
+local.properties
+app/.cxx/
+app/build/
+app/src/main/jniLibs/
+app/src/main/cpp/include/
+artifacts/
+results/*.log

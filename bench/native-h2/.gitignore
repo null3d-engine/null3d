@@ -1,0 +1,20 @@
+# Build products, downloaded toolchains and generated copies.
+ios/build/
+ios/H2Bench.xcodeproj/
+ios/artifacts/*.ipa
+android/.gradle/
+android/build/
+android/local.properties
+android/app/.cxx/
+android/app/build/
+android/app/src/main/jniLibs/
+android/app/src/main/cpp/include/
+android/app/src/main/assets/replay-bench.js
+android/results/*.log
+replay/replay-bench.js
+scene/scene-bench.js
+replay/src/workload.generated.ts
+scene/src/workload.generated.ts
+runner/artifacts/
+tools/probe-bundle.js
+android/results/*-PENDING.txt

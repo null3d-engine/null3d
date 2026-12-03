@@ -1,0 +1,82 @@
+{
+	"generatedAt": "2026-12-01T15:47:45.428Z",
+	"build": "H2 native replay iOS iphone17",
+	"commit": "3b832509241ed69b95572592c88c3c783a1760df",
+	"marker": "H2RESULT",
+	"apps": {
+		"ios": {
+			"appUrl": "bs://f05f7d71d35736a2a2139a1d0d0c490d52e9cd0d",
+			"customId": "h2-ios-ce0923c3",
+			"fileName": "H2Bench.ipa",
+			"sha256": "ce0923c317b0dfb4646e195c6283bb218b5102b3493a89e346fc553cc0989eed",
+			"sizeBytes": 84239
+		}
+	},
+	"results": [
+		{
+			"key": "iphone17",
+			"device": "iPhone 17",
+			"platform": "ios",
+			"os": "iOS 26",
+			"app": "bs://f05f7d71d35736a2a2139a1d0d0c490d52e9cd0d",
+			"startedAt": "2026-12-01T15:47:06.790Z",
+			"sessionSeconds": 39,
+			"runtime": "javascriptcore-ios",
+			"commit": "3b832509241ed69b95572592c88c3c783a1760df",
+			"frames": 300,
+			"percentiles": {
+				"p95": 0.561,
+				"p50": 0.472
+			},
+			"unit": "ms",
+			"source": "screen",
+			"session": "https://app-automate.browserstack.com/builds/be49c7ffee92e4f19afed217bf496839a33b2641/sessions/aaa08b471a53bf251c25de2fa9778b3240899e9c",
+			"status": "ok",
+			"meta": null,
+			"raw": {
+				"uploadBytesPerFrame": 171940,
+				"pipelinesPerFrame": 0,
+				"runtime": "javascriptcore-ios",
+				"p95Ms": 0.561,
+				"objectsPerFrame": 6,
+				"repeats": 3,
+				"instancesPerFrame": 606,
+				"perRepeat": [
+					{
+						"p95Ms": 0.686,
+						"frames": 300,
+						"medianMs": 0.468,
+						"meanMs": 0.507
+					},
+					{
+						"frames": 300,
+						"medianMs": 0.472,
+						"meanMs": 0.489,
+						"p95Ms": 0.535
+					},
+					{
+						"meanMs": 0.482,
+						"frames": 300,
+						"medianMs": 0.473,
+						"p95Ms": 0.509
+					}
+				],
+				"maxMs": 1.513,
+				"commandCount": 1425,
+				"workloadBytes": 225024,
+				"trianglesPerFrame": 7261,
+				"drawCallsPerFrame": 614,
+				"version": "1",
+				"warmup": 30,
+				"medianMs": 0.472,
+				"meanMs": 0.493,
+				"workloadWords": 8090,
+				"samples": 900,
+				"dispatchesPerFrame": 4,
+				"skippedDrawsPerFrame": 0,
+				"frames": 300,
+				"minMs": 0.425
+			}
+		}
+	]
+}

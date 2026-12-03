@@ -1,0 +1,1037 @@
+{
+	"measuredAt": "2026-12-02T23:08:33.649Z",
+	"commit": "b09216edfb44d07e7a2ce5869ea60a687abdaca3",
+	"workingTree": {
+		"dirty": true,
+		"changes": 12
+	},
+	"node": "22.19.0",
+	"platform": "darwin",
+	"release": "25.6.0",
+	"arch": "arm64",
+	"cpu": "Apple M5 Max",
+	"loadBefore": [6.07, 3.87, 3.07],
+	"loadAfter": [6.07, 3.87, 3.07],
+	"bundle": {
+		"path": "bench/native-h2/scene/scene-bench.js",
+		"bytes": 1398031,
+		"sha256": "8544fc814793b4fa71a4e1c584c9110b70f5da67ce9c3b0973454483671ba150"
+	},
+	"generatedWorkload": {
+		"path": "bench/native-h2/replay/src/workload.generated.ts",
+		"generator": "bench/native-h2/tools/make-workload.ts",
+		"sha256": "83bc55dd33f5ff9f20103e2093eb396bc47e46008f5a45c705c0503a12a04886"
+	},
+	"shape": "creek",
+	"method": {
+		"clock": "performance.now()",
+		"warmupAndMeasuredFramesPerRepeat": true,
+		"repeats": "each mode runs its repeats in one process, with fresh runners",
+		"jit": {
+			"shape": "creek",
+			"frames": 180,
+			"warmup": 45,
+			"repeats": 3,
+			"n": 67,
+			"m": 5990,
+			"detail": false
+		},
+		"jitless": {
+			"shape": "creek",
+			"frames": 120,
+			"warmup": 30,
+			"repeats": 2,
+			"n": 67,
+			"m": 5990,
+			"detail": true
+		},
+		"selection": "the Creek shape runs the TypeScript mode only; a still scene has no N sweep and no command probe",
+		"bundleLoad": "measured as the Node require of the bundle, not a JavaScriptCore parse"
+	},
+	"runs": {
+		"node-jit": {
+			"version": "1",
+			"measuredAt": "2026-12-02T23:08:33.560Z",
+			"runtime": "node-jit",
+			"label": "TypeScript pipeline plus a JavaScript core stub; this is not a Rust-core figure.",
+			"shape": "creek",
+			"modes": {
+				"ts": {
+					"mode": "ts",
+					"label": "TypeScript pipeline plus a JavaScript core stub; this is not a Rust-core figure.",
+					"repeats": 3,
+					"frames": 180,
+					"warmup": 45,
+					"shape": "creek",
+					"counts": {
+						"n": 67,
+						"m": 5990,
+						"sceneObjects": 67,
+						"drawables": 21,
+						"lights": 4,
+						"batches": 41,
+						"activeRows": 5990,
+						"allocatedRows": 7190,
+						"uniformWrites": 27
+					},
+					"n": 67,
+					"m": 5990,
+					"phases": {
+						"update": {
+							"count": 540,
+							"median": 0.003708000062033534,
+							"p95": 0.007633350091055028,
+							"p99": 0.014761510295793418,
+							"max": 0.03112499974668026,
+							"min": 0.0027089999057352543,
+							"mean": 0.00438729074731883
+						},
+						"commands": {
+							"count": 540,
+							"median": 0.0003330000035930425,
+							"p95": 0.0005409999866969883,
+							"p99": 0.0018744999670889332,
+							"max": 0.008957999758422375,
+							"min": 0.00020799999765586108,
+							"mean": 0.000413261116099656
+						},
+						"transforms": {
+							"count": 540,
+							"median": 0.0002500000118743628,
+							"p95": 0.000375000003259629,
+							"p99": 0.0004836200125282636,
+							"max": 0.1332080066204071,
+							"min": 0.0001250000059371814,
+							"mean": 0.0004972926107897096
+						},
+						"batches": {
+							"count": 540,
+							"median": 0.000375000003259629,
+							"p95": 0.0005419999943114817,
+							"p99": 0.0013262499845586734,
+							"max": 0.014209000393748283,
+							"min": 0.0002500000118743628,
+							"mean": 0.000422457413622868
+						},
+						"cull": {
+							"count": 540,
+							"median": 0.00041599999531172216,
+							"p95": 0.0005840000230818987,
+							"p99": 0.002306880051037306,
+							"max": 0.14333400130271912,
+							"min": 0.000291000003926456,
+							"mean": 0.0007371407463560226
+						},
+						"record": {
+							"count": 540,
+							"median": 0.0014169999631121755,
+							"p95": 0.0022951999795623084,
+							"p99": 0.006451250035315753,
+							"max": 0.014541000127792358,
+							"min": 0.001167000038549304,
+							"mean": 0.0016430685096161647
+						}
+					},
+					"busy": {
+						"count": 540,
+						"median": 0.006624999921768904,
+						"p95": 0.013608049834147073,
+						"p99": 0.025370489638298833,
+						"max": 0.1628749966621399,
+						"min": 0.004958000034093857,
+						"mean": 0.008230122201213682
+					},
+					"wall": {
+						"count": 540,
+						"median": 0.007041999999998438,
+						"p95": 0.014999999999993819,
+						"p99": 0.02866174000000193,
+						"max": 0.16450000000000387,
+						"min": 0.005290999999999713,
+						"mean": 0.008740653703703704
+					},
+					"unmeasuredPhases": ["upload"],
+					"checksums": [1431801091, 1431801091, 1431801091],
+					"deterministic": true,
+					"crossingsPerFrame": 47,
+					"recordsPerFrame": 0,
+					"sceneMoves": 0,
+					"motionChanged": true,
+					"frameToFrameChanged": true,
+					"cameraMoved": true,
+					"viewsMatch": true,
+					"dirtyClear": true,
+					"elapsed": 3.7333333333333347,
+					"ledger": {
+						"counts": {
+							"stateful": 26,
+							"constantAnswer": 26,
+							"noop": 42,
+							"implemented": 52,
+							"totalKnown": 94
+						},
+						"stateful": [
+							"initEngine",
+							"sceneCapacity",
+							"arraysMovedAddress",
+							"sceneArrays",
+							"reserveObject",
+							"reserveObjects",
+							"worldMatrix",
+							"worldMatrixAddress",
+							"callValues",
+							"commandRing",
+							"beginFrame",
+							"updateTransforms",
+							"updateLateTransforms",
+							"updateBatches",
+							"recordFrame",
+							"drawListAddress",
+							"drawListWords",
+							"createBatch",
+							"batchArrays",
+							"markBatchDirty",
+							"createLight",
+							"createShapeMesh",
+							"meshRadius",
+							"meshVertexCount",
+							"meshFormat",
+							"createMaterial"
+						],
+						"constantAnswer": [
+							"engineVersion",
+							"isThreadedBuild",
+							"initSync",
+							"cullFrame",
+							"drawTablesRebuilt",
+							"cellsRefused",
+							"visibleEntries",
+							"occludedEntries",
+							"patchRanges",
+							"frameRests",
+							"planEpoch",
+							"meshCenter",
+							"meshMemoryBytes",
+							"setPerspectiveCamera",
+							"setOrthographicCamera",
+							"setMemoryMaximum",
+							"setPixelRatio",
+							"setShadowTiles",
+							"setMorphTargets",
+							"setMaterialValue",
+							"setMaterialValues",
+							"setMaterialMap",
+							"setMaterialFlag",
+							"setMaterialDisplacement",
+							"lastErrorCode",
+							"lastErrorDetail"
+						],
+						"noop": [
+							"prepareJobs",
+							"syncTextures",
+							"gpuFrameTime",
+							"takeJobBusyUs",
+							"takeHandedUs",
+							"timeHandedLoops",
+							"resetGpu",
+							"setStillEnabled",
+							"setTextureOption",
+							"setLightDefault",
+							"setBackground",
+							"setBackgroundSource",
+							"setCanvasOutput",
+							"setRenderScaling",
+							"setBatchActiveCount",
+							"setBatchUnculled",
+							"setBatchBounds",
+							"setBatchDrawRange",
+							"setBatchLayers",
+							"setBatchShadows",
+							"updateAnimations",
+							"destroyBatch",
+							"addSceneView",
+							"setOcclusionBuffer",
+							"setOcclusionReadSlot",
+							"holdOcclusionCheck",
+							"allowMotion",
+							"readsLastFrame",
+							"holdsFrameBefore",
+							"shadowCasters",
+							"hasLevels",
+							"probesWaiting",
+							"lightImagesWaiting",
+							"textureStat",
+							"takeTextureReload",
+							"pickCoversScene",
+							"pickFrame",
+							"memoryEpoch",
+							"memoryAreas",
+							"updateMemoryRegister",
+							"reserveDebugLines",
+							"drawDebugLines"
+						],
+						"surrogates": [
+							"beginFrame",
+							"updateTransforms",
+							"updateLateTransforms",
+							"updateBatches",
+							"recordFrame",
+							"worldMatrix",
+							"markBatchDirty"
+						],
+						"unlistedCalled": [],
+						"calledDuringMeasurement": {
+							"setMaterialValue": 4680,
+							"textureStat": 360,
+							"setBackground": 180,
+							"setBackgroundSource": 180,
+							"prepareJobs": 180,
+							"beginFrame": 180,
+							"updateTransforms": 180,
+							"updateBatches": 180,
+							"cellsRefused": 180,
+							"syncTextures": 180,
+							"cullFrame": 180,
+							"recordFrame": 180,
+							"worldMatrix": 180,
+							"drawTablesRebuilt": 180,
+							"visibleEntries": 180,
+							"occludedEntries": 180,
+							"patchRanges": 180,
+							"drawListAddress": 180,
+							"drawListWords": 180,
+							"frameRests": 180,
+							"planEpoch": 180
+						}
+					},
+					"perRepeat": [
+						{
+							"phases": {
+								"update": {
+									"count": 180,
+									"median": 0.004604499787092209,
+									"p95": 0.008963949931785448,
+									"p99": 0.017535000350326367,
+									"max": 0.03112499974668026,
+									"min": 0.0028329999186098576,
+									"mean": 0.005431722236486773
+								},
+								"commands": {
+									"count": 180,
+									"median": 0.000375000003259629,
+									"p95": 0.0006690500129479908,
+									"p99": 0.0028931800229475176,
+									"max": 0.008957999758422375,
+									"min": 0.0003330000035930425,
+									"mean": 0.0005053222261873695
+								},
+								"transforms": {
+									"count": 180,
+									"median": 0.000291000003926456,
+									"p95": 0.000375000003259629,
+									"p99": 0.0006556099915178535,
+									"max": 0.1332080066204071,
+									"min": 0.00020799999765586108,
+									"mean": 0.0010342667125870422
+								},
+								"batches": {
+									"count": 180,
+									"median": 0.00041700000292621553,
+									"p95": 0.0008413500007009105,
+									"p99": 0.0025500400620512794,
+									"max": 0.014209000393748283,
+									"min": 0.0003330000035930425,
+									"mean": 0.0005629777845266896
+								},
+								"cull": {
+									"count": 180,
+									"median": 0.00041700000292621553,
+									"p95": 0.0008770500251557671,
+									"p99": 0.003143070072401336,
+									"max": 0.00829199980944395,
+									"min": 0.000375000003259629,
+									"mean": 0.000573633333584035
+								},
+								"record": {
+									"count": 180,
+									"median": 0.0016044999938458204,
+									"p95": 0.003302399930544194,
+									"p99": 0.0067188201379031025,
+									"max": 0.009875000454485416,
+									"min": 0.001500000013038516,
+									"mean": 0.001963905544511767
+								}
+							},
+							"busy": {
+								"count": 180,
+								"median": 0.00816649990156293,
+								"p95": 0.016427049692720158,
+								"p99": 0.03159525103867067,
+								"max": 0.1628749966621399,
+								"min": 0.005874999798834324,
+								"mean": 0.01018177776131779
+							},
+							"wall": {
+								"count": 180,
+								"median": 0.00862499999999855,
+								"p95": 0.01922355000000006,
+								"p99": 0.03468307000000206,
+								"max": 0.16450000000000387,
+								"min": 0.006291999999994857,
+								"mean": 0.010900038888888988
+							},
+							"checksum": 1431801091,
+							"motionChanged": true
+						},
+						{
+							"phases": {
+								"update": {
+									"count": 180,
+									"median": 0.004666999913752079,
+									"p95": 0.006904199975542714,
+									"p99": 0.012351180231198695,
+									"max": 0.015250000171363354,
+									"min": 0.0034580000210553408,
+									"mean": 0.004786811110615317
+								},
+								"commands": {
+									"count": 180,
+									"median": 0.00033400001120753586,
+									"p95": 0.0005000000237487257,
+									"p99": 0.001982540009194092,
+									"max": 0.008124999701976776,
+									"min": 0.000291000003926456,
+									"mean": 0.00043977222537958165
+								},
+								"transforms": {
+									"count": 180,
+									"median": 0.0002500000118743628,
+									"p95": 0.000375000003259629,
+									"p99": 0.00041700000292621553,
+									"max": 0.0006249999860301614,
+									"min": 0.00020799999765586108,
+									"mean": 0.00026181111784858834
+								},
+								"batches": {
+									"count": 180,
+									"median": 0.000375000003259629,
+									"p95": 0.0005000000237487257,
+									"p99": 0.000750000006519258,
+									"max": 0.001415999955497682,
+									"min": 0.000291000003926456,
+									"mean": 0.00039212778210639954
+								},
+								"cull": {
+									"count": 180,
+									"median": 0.00041700000292621553,
+									"p95": 0.00058305001584813,
+									"p99": 0.0019033200293779794,
+									"max": 0.14333400130271912,
+									"min": 0.000375000003259629,
+									"mean": 0.0012657722324042374
+								},
+								"record": {
+									"count": 180,
+									"median": 0.0013749999925494194,
+									"p95": 0.0017131499771494403,
+									"p99": 0.0031368198874406677,
+									"max": 0.006000000052154064,
+									"min": 0.0012499999720603228,
+									"mean": 0.0014930666624827103
+								}
+							},
+							"busy": {
+								"count": 180,
+								"median": 0.007520499872043729,
+								"p95": 0.014502099622040986,
+								"p99": 0.02174742972478281,
+								"max": 0.15449999272823334,
+								"min": 0.006041999906301498,
+								"mean": 0.00886572216792653
+							},
+							"wall": {
+								"count": 180,
+								"median": 0.007999999999999119,
+								"p95": 0.014999999999993819,
+								"p99": 0.022348860000001556,
+								"max": 0.1559999999999988,
+								"min": 0.006374999999998465,
+								"mean": 0.00931938333333342
+							},
+							"checksum": 1431801091,
+							"motionChanged": true
+						},
+						{
+							"phases": {
+								"update": {
+									"count": 180,
+									"median": 0.002833999926224351,
+									"p95": 0.0034610500326380128,
+									"p99": 0.0043751100962981645,
+									"max": 0.005874999798834324,
+									"min": 0.0027089999057352543,
+									"mean": 0.002943338894854403
+								},
+								"commands": {
+									"count": 180,
+									"median": 0.000291000003926456,
+									"p95": 0.00033400001120753586,
+									"p99": 0.0005672499909996996,
+									"max": 0.003957999870181084,
+									"min": 0.00020799999765586108,
+									"mean": 0.0002946888967320168
+								},
+								"transforms": {
+									"count": 180,
+									"median": 0.00020799999765586108,
+									"p95": 0.0002500000118743628,
+									"p99": 0.0003094300098018727,
+									"max": 0.000375000003259629,
+									"min": 0.0001250000059371814,
+									"mean": 0.0001958000019334981
+								},
+								"batches": {
+									"count": 180,
+									"median": 0.00029200001154094934,
+									"p95": 0.000375000003259629,
+									"p99": 0.0004582099965773523,
+									"max": 0.0006249999860301614,
+									"min": 0.0002500000118743628,
+									"mean": 0.00031226667423551487
+								},
+								"cull": {
+									"count": 180,
+									"median": 0.0003330000035930425,
+									"p95": 0.00041599999531172216,
+									"p99": 0.000583210017066449,
+									"max": 0.007333999965339899,
+									"min": 0.000291000003926456,
+									"mean": 0.0003720166730797953
+								},
+								"record": {
+									"count": 180,
+									"median": 0.0012919999426230788,
+									"p95": 0.0014610500482376658,
+									"p99": 0.007367390003055342,
+									"max": 0.014541000127792358,
+									"min": 0.001167000038549304,
+									"mean": 0.0014722333218540168
+								}
+							},
+							"busy": {
+								"count": 180,
+								"median": 0.005312499823048711,
+								"p95": 0.006599650066345925,
+								"p99": 0.01350743027403956,
+								"max": 0.01887499913573265,
+								"min": 0.004958000034093857,
+								"mean": 0.005642866674396727
+							},
+							"wall": {
+								"count": 180,
+								"median": 0.005666500000000241,
+								"p95": 0.007058649999998673,
+								"p99": 0.013891250000001331,
+								"max": 0.01933400000000063,
+								"min": 0.005290999999999713,
+								"mean": 0.0060025388888887065
+							},
+							"checksum": 1431801091,
+							"motionChanged": true
+						}
+					]
+				}
+			},
+			"sweep": {},
+			"capturedList": {
+				"source": "bench/native-h2/tools/make-workload.ts -> replay/src/workload.generated.ts (FRAME_BASE64)",
+				"words": 8090,
+				"commands": 1425,
+				"hash": 482050090,
+				"copied": false
+			},
+			"ledgerNote": "The ledger splits the implemented members into stateful work and fixed answers, names the no-ops, and lists the surrogates that stand in for core compute. The called map names every member that ran during the measured frames.",
+			"checksumNote": "The checksum hashes every component of the object arrays, the batch rows and, in the faithful modes, the composed world matrices. The recorded value also folds in the elapsed time; motionChanged compares the value before and after the measured frames without the time, so a frozen scene cannot pass.",
+			"limitations": [
+				"TypeScript pipeline plus a JavaScript core stub; this is not a Rust-core figure.",
+				"The stub composes transforms, applies commands, copies batch rows and clears dirty bits in JavaScript when the mode says faithful; those figures are a surrogate, not the Rust core, and are not an upper bound on it.",
+				"The Creek shape places 21 drawable objects, four lights, 41 static batches and 5,990 active rows once, then moves only the camera and writes uniforms and the background. The twelve particle systems are static meshes, and the uniform writes use standard material values in place of Creek's sway, cloud and water uniforms.",
+				"In the `ts` mode the core compute is absent: the figure is the TypeScript setters, command ring, property stepping, publishing and the memory protocol plus the cost of calling the stub.",
+				"The integrated mode copies a generated draw list and walks it with a counter-only backend, not the WebGPU backend; the browser replay benchmark measures that path.",
+				"No drawing thread runs, so upload, GPU time and frame pacing are not measured. Allocations, garbage collection and bundle start-up time are not measured.",
+				"Only the moved-count half of the growth protocol runs: the scene arrays move, but the fixed ArrayBuffer never grows, so CoreMemory.grown() does not run.",
+				"The bundle carries the engine's WebAssembly loader module as dead code; the measured path never calls it, but the bundle is not WebAssembly-free.",
+				"Atomics on the non-shared control and metrics buffers works in Node V8; it is not verified on JavaScriptCore.",
+				"Node with V8 stands in for the host JavaScript engine; it is not the iPhone JavaScriptCore. Figures are labelled with the runtime that produced them."
+			],
+			"crossingEstimate": {
+				"nanosecondsPerCrossing": 346,
+				"source": "prior iPhone figure in h2-scene-analysis.md, used as a sanity check only",
+				"byMode": {
+					"ts": {
+						"crossingsPerFrame": 47,
+						"estimatedMs": 0.016,
+						"shareOfBusy": 2.4546
+					}
+				}
+			},
+			"bundleLoadMs": 11.159
+		},
+		"node-jitless": {
+			"version": "1",
+			"measuredAt": "2026-12-02T23:08:33.621Z",
+			"runtime": "node-jitless",
+			"label": "TypeScript pipeline plus a JavaScript core stub; this is not a Rust-core figure.",
+			"shape": "creek",
+			"modes": {
+				"ts": {
+					"mode": "ts",
+					"label": "TypeScript pipeline plus a JavaScript core stub; this is not a Rust-core figure.",
+					"repeats": 2,
+					"frames": 120,
+					"warmup": 30,
+					"shape": "creek",
+					"counts": {
+						"n": 67,
+						"m": 5990,
+						"sceneObjects": 67,
+						"drawables": 21,
+						"lights": 4,
+						"batches": 41,
+						"activeRows": 5990,
+						"allocatedRows": 7190,
+						"uniformWrites": 27
+					},
+					"n": 67,
+					"m": 5990,
+					"phases": {
+						"update": {
+							"count": 240,
+							"median": 0.012791000306606293,
+							"p95": 0.015046150423586367,
+							"p99": 0.017874500397592773,
+							"max": 0.026417000219225883,
+							"min": 0.012291000224649906,
+							"mean": 0.01317275003142034
+						},
+						"commands": {
+							"count": 240,
+							"median": 0.0008750000270083547,
+							"p95": 0.0010420000180602074,
+							"p99": 0.0015342499839607609,
+							"max": 0.002374999923631549,
+							"min": 0.0007910000276751816,
+							"mean": 0.0008925500100303907
+						},
+						"transforms": {
+							"count": 240,
+							"median": 0.0005840000230818987,
+							"p95": 0.0007520500075770536,
+							"p99": 0.001434870016528291,
+							"max": 0.0017920000245794654,
+							"min": 0.0005409999866969883,
+							"mean": 0.0006305500059776629
+						},
+						"batches": {
+							"count": 240,
+							"median": 0.0008750000270083547,
+							"p95": 0.0010850999795366072,
+							"p99": 0.0014352600194979435,
+							"max": 0.002957999939098954,
+							"min": 0.000750000006519258,
+							"mean": 0.000894929173955461
+						},
+						"cull": {
+							"count": 240,
+							"median": 0.001041000010445714,
+							"p95": 0.0013360500277485692,
+							"p99": 0.00177562003605999,
+							"max": 0.002374999923631549,
+							"min": 0.0009580000187270343,
+							"mean": 0.0010786791858360327
+						},
+						"record": {
+							"count": 240,
+							"median": 0.0036249998956918716,
+							"p95": 0.00471220000181347,
+							"p99": 0.00604575980920344,
+							"max": 0.116457998752594,
+							"min": 0.0034580000210553408,
+							"mean": 0.004245670825669853
+						}
+					},
+					"busy": {
+						"count": 240,
+						"median": 0.020124999806284904,
+						"p95": 0.023279200494289387,
+						"p99": 0.031790260821580804,
+						"max": 0.13300000131130219,
+						"min": 0.01924999989569187,
+						"mean": 0.02115314166682462
+					},
+					"wall": {
+						"count": 240,
+						"median": 0.02110399999999757,
+						"p95": 0.02540415000000386,
+						"p99": 0.04113576000000482,
+						"max": 0.1591670000000036,
+						"min": 0.020042000000003668,
+						"mean": 0.022714541666666786
+					},
+					"unmeasuredPhases": ["upload"],
+					"checksums": [2620999876, 2620999876],
+					"deterministic": true,
+					"crossingsPerFrame": 47,
+					"recordsPerFrame": 0,
+					"sceneMoves": 0,
+					"motionChanged": true,
+					"frameToFrameChanged": true,
+					"cameraMoved": true,
+					"viewsMatch": true,
+					"dirtyClear": true,
+					"elapsed": 2.483333333333339,
+					"ledger": {
+						"counts": {
+							"stateful": 26,
+							"constantAnswer": 26,
+							"noop": 42,
+							"implemented": 52,
+							"totalKnown": 94
+						},
+						"stateful": [
+							"initEngine",
+							"sceneCapacity",
+							"arraysMovedAddress",
+							"sceneArrays",
+							"reserveObject",
+							"reserveObjects",
+							"worldMatrix",
+							"worldMatrixAddress",
+							"callValues",
+							"commandRing",
+							"beginFrame",
+							"updateTransforms",
+							"updateLateTransforms",
+							"updateBatches",
+							"recordFrame",
+							"drawListAddress",
+							"drawListWords",
+							"createBatch",
+							"batchArrays",
+							"markBatchDirty",
+							"createLight",
+							"createShapeMesh",
+							"meshRadius",
+							"meshVertexCount",
+							"meshFormat",
+							"createMaterial"
+						],
+						"constantAnswer": [
+							"engineVersion",
+							"isThreadedBuild",
+							"initSync",
+							"cullFrame",
+							"drawTablesRebuilt",
+							"cellsRefused",
+							"visibleEntries",
+							"occludedEntries",
+							"patchRanges",
+							"frameRests",
+							"planEpoch",
+							"meshCenter",
+							"meshMemoryBytes",
+							"setPerspectiveCamera",
+							"setOrthographicCamera",
+							"setMemoryMaximum",
+							"setPixelRatio",
+							"setShadowTiles",
+							"setMorphTargets",
+							"setMaterialValue",
+							"setMaterialValues",
+							"setMaterialMap",
+							"setMaterialFlag",
+							"setMaterialDisplacement",
+							"lastErrorCode",
+							"lastErrorDetail"
+						],
+						"noop": [
+							"prepareJobs",
+							"syncTextures",
+							"gpuFrameTime",
+							"takeJobBusyUs",
+							"takeHandedUs",
+							"timeHandedLoops",
+							"resetGpu",
+							"setStillEnabled",
+							"setTextureOption",
+							"setLightDefault",
+							"setBackground",
+							"setBackgroundSource",
+							"setCanvasOutput",
+							"setRenderScaling",
+							"setBatchActiveCount",
+							"setBatchUnculled",
+							"setBatchBounds",
+							"setBatchDrawRange",
+							"setBatchLayers",
+							"setBatchShadows",
+							"updateAnimations",
+							"destroyBatch",
+							"addSceneView",
+							"setOcclusionBuffer",
+							"setOcclusionReadSlot",
+							"holdOcclusionCheck",
+							"allowMotion",
+							"readsLastFrame",
+							"holdsFrameBefore",
+							"shadowCasters",
+							"hasLevels",
+							"probesWaiting",
+							"lightImagesWaiting",
+							"textureStat",
+							"takeTextureReload",
+							"pickCoversScene",
+							"pickFrame",
+							"memoryEpoch",
+							"memoryAreas",
+							"updateMemoryRegister",
+							"reserveDebugLines",
+							"drawDebugLines"
+						],
+						"surrogates": [
+							"beginFrame",
+							"updateTransforms",
+							"updateLateTransforms",
+							"updateBatches",
+							"recordFrame",
+							"worldMatrix",
+							"markBatchDirty"
+						],
+						"unlistedCalled": [],
+						"calledDuringMeasurement": {
+							"setMaterialValue": 3120,
+							"textureStat": 240,
+							"setBackground": 120,
+							"setBackgroundSource": 120,
+							"prepareJobs": 120,
+							"beginFrame": 120,
+							"updateTransforms": 120,
+							"updateBatches": 120,
+							"cellsRefused": 120,
+							"syncTextures": 120,
+							"cullFrame": 120,
+							"recordFrame": 120,
+							"worldMatrix": 120,
+							"drawTablesRebuilt": 120,
+							"visibleEntries": 120,
+							"occludedEntries": 120,
+							"patchRanges": 120,
+							"drawListAddress": 120,
+							"drawListWords": 120,
+							"frameRests": 120,
+							"planEpoch": 120
+						}
+					},
+					"perRepeat": [
+						{
+							"phases": {
+								"update": {
+									"count": 120,
+									"median": 0.012791000306606293,
+									"p95": 0.014606850221753119,
+									"p99": 0.017234980370849372,
+									"max": 0.019874999299645424,
+									"min": 0.012416999787092209,
+									"mean": 0.013140341670562824
+								},
+								"commands": {
+									"count": 120,
+									"median": 0.0008340000058524311,
+									"p95": 0.0010000000474974513,
+									"p99": 0.0014262700441759083,
+									"max": 0.001832999987527728,
+									"min": 0.0007910000276751816,
+									"mean": 0.000882241676057068
+								},
+								"transforms": {
+									"count": 120,
+									"median": 0.0005840000230818987,
+									"p95": 0.0008392499992623922,
+									"p99": 0.0016684799757786099,
+									"max": 0.0017920000245794654,
+									"min": 0.0005419999943114817,
+									"mean": 0.000648991673369892
+								},
+								"batches": {
+									"count": 120,
+									"median": 0.0008750000270083547,
+									"p95": 0.001169050036696717,
+									"p99": 0.0014684600161854182,
+									"max": 0.002957999939098954,
+									"min": 0.0007910000276751816,
+									"mean": 0.0009193916771134051
+								},
+								"cull": {
+									"count": 120,
+									"median": 0.0010420000180602074,
+									"p95": 0.0014169999631121755,
+									"p99": 0.0017840200301725419,
+									"max": 0.0019160000374540687,
+									"min": 0.0009580000187270343,
+									"mean": 0.0010944833503648019
+								},
+								"record": {
+									"count": 120,
+									"median": 0.0036249998956918716,
+									"p95": 0.004712200001813471,
+									"p99": 0.0052088098926469685,
+									"max": 0.006207999773323536,
+									"min": 0.0034580000210553408,
+									"mean": 0.0037913499962693702
+								}
+							},
+							"busy": {
+								"count": 120,
+								"median": 0.02027100045233965,
+								"p95": 0.022843450866639612,
+								"p99": 0.027776729390025144,
+								"max": 0.03400000184774399,
+								"min": 0.019375000149011612,
+								"mean": 0.02071150002690653
+							},
+							"wall": {
+								"count": 120,
+								"median": 0.02122900000000172,
+								"p95": 0.02525624999999998,
+								"p99": 0.03563431000000095,
+								"max": 0.1591670000000036,
+								"min": 0.02029100000000028,
+								"mean": 0.02288601666666672
+							},
+							"checksum": 2620999876,
+							"motionChanged": true
+						},
+						{
+							"phases": {
+								"update": {
+									"count": 120,
+									"median": 0.012791000306606293,
+									"p95": 0.01517739980481565,
+									"p99": 0.01792152034118772,
+									"max": 0.026417000219225883,
+									"min": 0.012291000224649906,
+									"mean": 0.013205158392277856
+								},
+								"commands": {
+									"count": 120,
+									"median": 0.0008750000270083547,
+									"p95": 0.0010830499813891947,
+									"p99": 0.001551459949696437,
+									"max": 0.002374999923631549,
+									"min": 0.0007910000276751816,
+									"mean": 0.0009028583440037134
+								},
+								"transforms": {
+									"count": 120,
+									"median": 0.0005840000230818987,
+									"p95": 0.0007080499781295657,
+									"p99": 0.0008592300175223501,
+									"max": 0.0012910000514239073,
+									"min": 0.0005409999866969883,
+									"mean": 0.0006121083385854339
+								},
+								"batches": {
+									"count": 120,
+									"median": 0.0008329999982379377,
+									"p95": 0.0010440500162076205,
+									"p99": 0.001326020013075322,
+									"max": 0.0017089999746531248,
+									"min": 0.000750000006519258,
+									"mean": 0.0008704666707975169
+								},
+								"cull": {
+									"count": 120,
+									"median": 0.0010000000474974513,
+									"p95": 0.0012919999426230788,
+									"p99": 0.0015672299591824414,
+									"max": 0.002374999923631549,
+									"min": 0.0009580000187270343,
+									"mean": 0.0010628750213072635
+								},
+								"record": {
+									"count": 120,
+									"median": 0.0036249998956918716,
+									"p95": 0.00451459982432425,
+									"p99": 0.006635210062377157,
+									"max": 0.116457998752594,
+									"min": 0.0035000001080334187,
+									"mean": 0.0046999916550703345
+								}
+							},
+							"busy": {
+								"count": 120,
+								"median": 0.020042000338435173,
+								"p95": 0.024627099651843308,
+								"p99": 0.03886319074779752,
+								"max": 0.13300000131130219,
+								"min": 0.01924999989569187,
+								"mean": 0.021594783306742707
+							},
+							"wall": {
+								"count": 120,
+								"median": 0.02087500000000375,
+								"p95": 0.025958050000002685,
+								"p99": 0.04134723000000615,
+								"max": 0.13545799999999986,
+								"min": 0.020042000000003668,
+								"mean": 0.022543066666666847
+							},
+							"checksum": 2620999876,
+							"motionChanged": true
+						}
+					]
+				}
+			},
+			"sweep": {},
+			"capturedList": {
+				"source": "bench/native-h2/tools/make-workload.ts -> replay/src/workload.generated.ts (FRAME_BASE64)",
+				"words": 8090,
+				"commands": 1425,
+				"hash": 482050090,
+				"copied": false
+			},
+			"ledgerNote": "The ledger splits the implemented members into stateful work and fixed answers, names the no-ops, and lists the surrogates that stand in for core compute. The called map names every member that ran during the measured frames.",
+			"checksumNote": "The checksum hashes every component of the object arrays, the batch rows and, in the faithful modes, the composed world matrices. The recorded value also folds in the elapsed time; motionChanged compares the value before and after the measured frames without the time, so a frozen scene cannot pass.",
+			"limitations": [
+				"TypeScript pipeline plus a JavaScript core stub; this is not a Rust-core figure.",
+				"The stub composes transforms, applies commands, copies batch rows and clears dirty bits in JavaScript when the mode says faithful; those figures are a surrogate, not the Rust core, and are not an upper bound on it.",
+				"The Creek shape places 21 drawable objects, four lights, 41 static batches and 5,990 active rows once, then moves only the camera and writes uniforms and the background. The twelve particle systems are static meshes, and the uniform writes use standard material values in place of Creek's sway, cloud and water uniforms.",
+				"In the `ts` mode the core compute is absent: the figure is the TypeScript setters, command ring, property stepping, publishing and the memory protocol plus the cost of calling the stub.",
+				"The integrated mode copies a generated draw list and walks it with a counter-only backend, not the WebGPU backend; the browser replay benchmark measures that path.",
+				"No drawing thread runs, so upload, GPU time and frame pacing are not measured. Allocations, garbage collection and bundle start-up time are not measured.",
+				"Only the moved-count half of the growth protocol runs: the scene arrays move, but the fixed ArrayBuffer never grows, so CoreMemory.grown() does not run.",
+				"The bundle carries the engine's WebAssembly loader module as dead code; the measured path never calls it, but the bundle is not WebAssembly-free.",
+				"Atomics on the non-shared control and metrics buffers works in Node V8; it is not verified on JavaScriptCore.",
+				"Node with V8 stands in for the host JavaScript engine; it is not the iPhone JavaScriptCore. Figures are labelled with the runtime that produced them."
+			],
+			"crossingEstimate": {
+				"nanosecondsPerCrossing": 346,
+				"source": "prior iPhone figure in h2-scene-analysis.md, used as a sanity check only",
+				"byMode": {
+					"ts": {
+						"crossingsPerFrame": 47,
+						"estimatedMs": 0.016,
+						"shareOfBusy": 0.808
+					}
+				}
+			},
+			"bundleLoadMs": 11.923
+		}
+	},
+	"limitations": [
+		"Every figure is TypeScript plus a JavaScript core stub, never a Rust-core figure.",
+		"No drawing thread runs: upload, GPU time and frame pacing are absent. Allocations and garbage collection are not measured.",
+		"Node with --jitless is a proxy for JavaScriptCore without a JIT, not the iPhone itself.",
+		"The host was shared with other work (see loadBefore and loadAfter)."
+	]
+}
