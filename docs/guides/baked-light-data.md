@@ -129,7 +129,9 @@ A directional map larger than one texel is one texture of two levels. The radian
 
 A `rgb8` file with a `scale` other than 1 takes the `rgba16float` row.
 
-The loader holds the downloaded payloads, the resampled direction and one combined level buffer on the page's JavaScript heap. It then copies both levels into the engine's shared memory for the upload. The map must fit [the memory maximum](../api/engine.md#memory) and the [texture memory budget](../concepts/quality-presets.md#texture-memory). The peak also takes those host copies, which the memory maximum does not count.
+The loader holds the downloaded payloads and one combined level buffer on the page's JavaScript heap. It adds a resampled direction copy only when the file's size differs from the level size. A file already at half size is used in place. It then copies both levels into the engine's shared memory, so the map must fit [the memory maximum](../api/engine.md#memory) and the [texture memory budget](../concepts/quality-presets.md#texture-memory).
+
+The peak also takes those host copies, which the memory maximum does not count.
 
 The engine frees its copy once the upload finishes. [`engine.texturesResident`](../api/engine.md#wait-for-the-first-frame) resolves after the upload, so a large map holds back the scene's ready report.
 
