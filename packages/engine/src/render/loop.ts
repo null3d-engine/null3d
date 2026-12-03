@@ -8,7 +8,7 @@
 // draw nothing while the frames run slower than the display, so the interval between them measures
 // the display.
 
-import { controlLabels, controlViews, frameAfter, Slot } from '../shared/control';
+import { controlLabels, controlViews, frameAfter, frameLoadsOnly, Slot } from '../shared/control';
 import { type LabelRegion, presentLabels } from '../shared/labels';
 import { FrameRecorder, Role } from '../shared/metrics';
 import { TARGET_CAP_HZ } from '../shared/stats';
@@ -475,9 +475,16 @@ export class Presenter {
 			return;
 		}
 		const start = performance.now();
-		this.drew = true;
+		const loadsOnly = frameLoadsOnly(this.slots, frame);
+		this.drew = !loadsOnly;
 		this.record.begin(frame);
 		this.renderer.drawFrame(emptySceneInput(frame, this.input), this.record);
+		// A load-only frame creates and uploads its resources but draws nothing: nothing reaches the
+		// screen, so it neither presents a frame nor resolves the first-frame signal.
+		if (loadsOnly) {
+			this.record.commit(performance.now() - start);
+			return;
+		}
 		Atomics.store(this.slots, Slot.FramePresented, frame);
 		if (this.labels) presentLabels(this.labels, frame);
 		this.presented?.();

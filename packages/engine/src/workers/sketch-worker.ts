@@ -168,6 +168,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					maxTargetFps: message.maxTargetFps,
 					threads: message.threads,
 					twoStepProbe: message.twoStepProbe,
+					loadFrames: message.loadFrames,
 					showStats: (show) => replyToPage({ type: 'stats', show }),
 					wantJobs,
 					sendLabelSlot: (id, table, slot, generation) =>

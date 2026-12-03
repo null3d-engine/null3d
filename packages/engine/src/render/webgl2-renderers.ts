@@ -9,7 +9,7 @@ import { WebGL2Backend } from '../gpu/webgl2/backend';
 import { contextFinished, releaseContext, simulateContextLoss } from '../gpu/webgl2/context';
 import { WebGL2GpuTimer } from '../gpu/webgl2/gpu-timer';
 import type { CoreDevice } from '../page/limits';
-import { Slot } from '../shared/control';
+import { frameLoadsOnly, Slot } from '../shared/control';
 import { DEV } from '../shared/dev';
 import type { ImageTable } from '../shared/images';
 import { type FrameRecorder, Phase } from '../shared/metrics';
@@ -239,7 +239,8 @@ class WebGL2SceneRenderer implements Renderer {
 		const start = performance.now();
 		try {
 			this.timer?.beginFrame(input.frame);
-			this.frames.replay(input.frame);
+			// A load-only frame creates and uploads its resources but runs none of its draws.
+			this.frames.replay(input.frame, !frameLoadsOnly(this.slots, input.frame));
 			this.timer?.endFrame();
 		} catch (error) {
 			this.lostDuring(error);

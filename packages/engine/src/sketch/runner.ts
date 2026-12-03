@@ -191,6 +191,12 @@ export interface SketchCore {
 	jobWorkers: number;
 	/** The device the engine draws with. */
 	device: CoreDevice;
+	/**
+	 * True when a frame with a texture upload pending may run its resource commands without drawing,
+	 * so the uploads reach the GPU at the budget's pace. The page's ?load-frames= switch gives it;
+	 * without the switch the device's software renderer decides.
+	 */
+	loadFrames?: boolean;
 	/** The quality preset and settings that the page chose. */
 	quality: QualityStart;
 	/** Gives the page the quality preset and settings after each change. */
@@ -574,6 +580,12 @@ export class SketchRunner {
 	/** True once the setup's textures all reached the GPU and the host heard of it. */
 	private residentSignalled = false;
 	/**
+	 * True when a frame with a texture upload pending may run its resource commands without drawing.
+	 * The page's switch gives it, and without the switch a software renderer takes it; a real GPU
+	 * uploads between its draws at no cost worth a frame of its own.
+	 */
+	private readonly loadFrames: boolean;
+	/**
 	 * True when the frame in progress failed to record for engine memory, so a texture may wait to
 	 * upload behind a full heap.
 	 */
@@ -837,6 +849,7 @@ export class SketchRunner {
 		);
 		const { glue, device } = sketch;
 		const { slots } = sketch.control;
+		this.loadFrames = sketch.loadFrames ?? device.softwareRenderer;
 		this.canvasSceneColor = device.sceneColor;
 		this.canvasAntialias = device.antialias;
 		glue.setMemoryMaximum(device.memoryMaximumMiB ?? 0);
@@ -1543,6 +1556,28 @@ export class SketchRunner {
 		if (this.textures.pendingUploads > 0) return;
 		this.residentSignalled = true;
 		this.sketch.texturesResident?.();
+	}
+
+	/**
+	 * True when this frame may run its resource commands without drawing, so the setup's texture
+	 * uploads reach the GPU at the budget's pace. Only a frame of play qualifies: a setup frame, a
+	 * warm-up, hold mode and a replay draw the frames they show, and so does a preset check. A frame
+	 * with no upload waiting gains nothing, and a frame whose draws a probe captures or whose pass
+	 * reads the frame before must draw, because the work that it records is lost otherwise.
+	 */
+	private loadsOnlyFrame(play: boolean): boolean {
+		if (
+			!play ||
+			!this.loadFrames ||
+			this.residentSignalled ||
+			!this.setUp ||
+			this.holdsFrames ||
+			this.checking
+		)
+			return false;
+		if (this.textures.pendingUploads <= 0) return false;
+		const { glue } = this.sketch;
+		return glue.readsLastFrame() === 0 && glue.probesWaiting() === 0;
 	}
 
 	/** True once the setup function has returned, so the frame loop may step the sketch. */
@@ -2768,6 +2803,7 @@ export class SketchRunner {
 		if (this.textures.pollBudget()) this.quality.governed();
 		if (this.textureLoads?.uploading) this.textures.pollProgress();
 		this.checkTexturesResident();
+		const loadsOnly = this.loadsOnlyFrame(play);
 		const built = Atomics.load(slots, Slot.PipelinesBuilt);
 		const joinFailed = Atomics.exchange(slots, Slot.JoinFailed, 0);
 		if (joinFailed !== 0) this.post.dropJoin(joinFailed);
@@ -2833,7 +2869,9 @@ export class SketchRunner {
 		Atomics.store(slots, Slot.DrawListAddress0 + parity, glue.drawListAddress(parity));
 		Atomics.store(slots, Slot.DrawListWords0 + parity, glue.drawListWords(frame));
 		Atomics.store(slots, Slot.DrawListFrame0 + parity, frame);
-		Atomics.store(slots, Slot.FrameRest0 + parity, glue.frameRests() ? 1 : 0);
+		// A load-only frame runs the frame's uploads and creates, so a still view must not rest it.
+		Atomics.store(slots, Slot.FrameRest0 + parity, loadsOnly ? 0 : glue.frameRests() ? 1 : 0);
+		if (this.loadFrames) Atomics.store(slots, Slot.LoadFrame0 + parity, loadsOnly ? frame : 0);
 		Atomics.store(slots, Slot.FrameEpoch0 + (frame & 1), epoch);
 		// The frame may have made the plan's targets again, which leaves the other parity's list
 		// naming textures that the new plan replaced.

@@ -173,6 +173,9 @@ function fakeDevice() {
 			submit() {
 				log.push('submit');
 			},
+			writeBuffer() {
+				log.push('write buffer');
+			},
 			// The backend frees a texture that a later creation replaced once this settles.
 			onSubmittedWorkDone: () => Promise.resolve(),
 		},
@@ -188,13 +191,20 @@ function drawList(...commands: [number, ...number[]][]): Uint32Array {
 	return Uint32Array.from(words);
 }
 
-function replay(backend: WebGPUBackend, words: Uint32Array): void {
-	backend.replay(words, new Float32Array(words.buffer), 0, words.length, new ArrayBuffer(0));
+function replay(backend: WebGPUBackend, words: Uint32Array, draws = true): void {
+	backend.replay(words, new Float32Array(words.buffer), 0, words.length, new ArrayBuffer(0), draws);
 }
 
 /** Replays a draw list from `from`, after the pipelines that its front creates. */
-function replayFrom(backend: WebGPUBackend, words: Uint32Array, from: number): void {
-	backend.replay(words, new Float32Array(words.buffer), from, words.length, new ArrayBuffer(0));
+function replayFrom(backend: WebGPUBackend, words: Uint32Array, from: number, draws = true): void {
+	backend.replay(
+		words,
+		new Float32Array(words.buffer),
+		from,
+		words.length,
+		new ArrayBuffer(0),
+		draws,
+	);
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -760,6 +770,49 @@ describe('WebGPUBackend', () => {
 		replay(backend, drawList(begin, [G.OP_DRAW_INDEXED_INDIRECT, 1, 0], [G.OP_END_RENDER_PASS]));
 		expect(backend.culledDrawn).toBe(true);
 		backend.destroy();
+	});
+
+	it('creates and uploads a load-only frame, and runs none of its draws, dispatches or bundles', async () => {
+		const { device, log } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		backend.canvasTarget = { createView: () => ({}) } as unknown as GPUTexture;
+		await settle();
+		log.length = 0;
+		const begin: [number, ...number[]] = [
+			G.OP_BEGIN_RENDER_PASS,
+			...[0, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, G.PASS_CLEAR_COLOR],
+		];
+		const words = drawList(
+			[G.OP_CREATE_BUFFER, 1, 40, INDIRECT],
+			[G.OP_WRITE_BUFFER, 1, 0, 0, 16],
+			[G.OP_BEGIN_BUNDLE, 5, G.FORMAT_CANVAS, G.FORMAT_NONE, 1],
+			[G.OP_DRAW_INDEXED_INDIRECT, 1, 0],
+			[G.OP_END_BUNDLE],
+			[G.OP_CREATE_COMPUTE_PIPELINE, 2, G.TEMPLATE_SKIN, 0],
+			begin,
+			[G.OP_DRAW_INDEXED_INDIRECT, 1, 20],
+			[G.OP_EXECUTE_BUNDLES, 1, 5],
+			[G.OP_END_RENDER_PASS],
+			[G.OP_BEGIN_COMPUTE_PASS],
+			[G.OP_SET_COMPUTE_PIPELINE, 2],
+			[G.OP_DISPATCH, 2, 1, 1],
+			[G.OP_END_COMPUTE_PASS],
+		);
+		backend.resetCounts();
+		replay(backend, words, false);
+		// The frame's buffer, upload, bundle and compute pipeline run; none of its draws or dispatches do.
+		expect(backend.counts.objects).toBeGreaterThan(0);
+		expect(backend.counts.uploadBytes).toBe(16);
+		expect(backend.counts.drawCalls).toBe(0);
+		expect(backend.counts.dispatches).toBe(0);
+		expect(log.filter((entry) => entry.startsWith('draw') || entry.startsWith('dispatch'))).toEqual(
+			[],
+		);
+		// The same list runs its draws, its dispatch and its bundle normally.
+		backend.resetCounts();
+		replay(backend, words, true);
+		expect(backend.counts.drawCalls).toBe(2);
+		expect(backend.counts.dispatches).toBe(1);
 	});
 
 	it('draws straight from the shared buffer of arguments in other browsers', () => {

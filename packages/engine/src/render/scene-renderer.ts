@@ -36,6 +36,7 @@ interface SceneBackend {
 		start: number,
 		end: number,
 		memory: ArrayBufferLike,
+		draws?: boolean,
 	): void;
 	/** What the replays since the last reset did; WebGL2 dispatches no compute work. */
 	readonly counts: {
@@ -170,8 +171,12 @@ export class FrameReplay {
 		return this.complete || !this.backend.building;
 	}
 
-	/** Replays a frame's list, apart from the pipelines it creates, which are building already. */
-	replay(frame: number): void {
+	/**
+	 * Replays a frame's list, apart from the pipelines it creates, which are building already. With
+	 * `draws` false, a load-only frame, the backend runs every resource command but no draw,
+	 * dispatch or bundle, so its uploads and creations reach the GPU without drawing.
+	 */
+	replay(frame: number, draws = true): void {
 		const delay = Atomics.load(this.slots, Slot.ReplayDelayMs);
 		if (delay > 0) {
 			// The test switch's wait: the sketch thread steps the next frame meanwhile.
@@ -180,7 +185,7 @@ export class FrameReplay {
 		}
 		const from = this.restOf(frame);
 		const words = this.views.heap(Uint32Array);
-		this.backend.replay(words, this.views.heap(Float32Array), from, this.end, words.buffer);
+		this.backend.replay(words, this.views.heap(Float32Array), from, this.end, words.buffer, draws);
 		if (!this.backend.building) this.complete = true;
 		if (this.listing) this.endListing();
 	}

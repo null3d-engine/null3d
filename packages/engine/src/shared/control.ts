@@ -10,7 +10,7 @@ import * as Slot from './slot';
 export { Slot };
 
 /** The Int32 slots at the start of the control block, one for every name in the slot table. */
-export const SLOT_COUNT = 65;
+export const SLOT_COUNT = 67;
 /** Int32 values per input event record. */
 export const INPUT_EVENT_INTS = 8;
 /** Input events the ring holds, a power of two; older unread events are overwritten. */
@@ -193,4 +193,13 @@ export function frameAfter(a: number, b: number): boolean {
 /** True when frame `a` is frame `b` or comes after it. */
 export function frameReached(a: number, b: number): boolean {
 	return ((a - b) | 0) >= 0;
+}
+
+/**
+ * True when the thread that draws takes `frame` without drawing it: a frame that the sketch thread
+ * recorded to let the setup's texture uploads reach the GPU at the upload budget's pace. Reads the
+ * slot of the frame's parity, so a later frame of that parity never matches an earlier one's mark.
+ */
+export function frameLoadsOnly(slots: Int32Array, frame: number): boolean {
+	return Atomics.load(slots, Slot.LoadFrame0 + (frame & 1)) === frame;
 }

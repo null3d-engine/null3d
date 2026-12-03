@@ -280,6 +280,71 @@ describe('WebGL2Backend', () => {
 		expect(calls.filter((name) => name === 'drawArrays')).toHaveLength(3 * 6);
 	});
 
+	it('creates and uploads a load-only frame, and runs none of its draws', async () => {
+		const { gl, calls } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		const stage = { source: '', uniformBlocks: [], textures: [] };
+		const shader: ShaderVariants = {
+			table: { permutation: 0, wgsl: null, glsl: { main: { vertex: stage, fragment: stage } } },
+		};
+		backend.defineTemplate(G.TEMPLATE_CUSTOM_FIRST, { shader, pipeline: 'main' });
+		const words: number[] = [];
+		const push = (op: number, operands: number[]) =>
+			words.push(op | ((operands.length + 1) << 8), ...operands);
+		push(G.OP_CREATE_BUFFER, [1, 8192, G.BUFFER_USAGE_VERTEX | G.BUFFER_USAGE_COPY_DST]);
+		push(G.OP_WRITE_BUFFER, [1, 0, 0, 16]);
+		push(G.OP_CREATE_TEXTURE, [
+			2,
+			4,
+			4,
+			1,
+			G.FORMAT_RGBA8_UNORM,
+			G.TEXTURE_USAGE_RENDER_ATTACHMENT,
+			1,
+			1,
+			G.VIEW_2D,
+		]);
+		push(G.OP_CREATE_RENDER_PIPELINE, [
+			3,
+			G.TEMPLATE_CUSTOM_FIRST,
+			0,
+			G.FORMAT_RGBA8_UNORM,
+			G.FORMAT_NONE,
+			1,
+			G.STATE_CULL_NONE,
+			0,
+			0,
+			0,
+		]);
+		push(G.OP_BEGIN_RENDER_PASS, [2, G.NO_TARGET, G.NO_TARGET, 0, 0, 0, 0, 0, 0]);
+		push(G.OP_SET_PIPELINE, [3]);
+		push(G.OP_DRAW, [3, 1, 0, 0]);
+		push(G.OP_END_RENDER_PASS, []);
+		const list = new Uint32Array(words);
+		const replay = (draws: boolean) =>
+			backend.replay(
+				list,
+				new Float32Array(list.buffer),
+				0,
+				list.length,
+				new ArrayBuffer(64),
+				draws,
+			);
+		// The frame's resources reach the GPU while its draw runs none.
+		backend.resetCounts();
+		replay(false);
+		expect(backend.counts.objects).toBeGreaterThan(0);
+		expect(backend.counts.uploadBytes).toBe(16);
+		expect(backend.counts.drawCalls).toBe(0);
+		expect(calls).not.toContain('drawArraysInstanced');
+		// The same list draws normally.
+		backend.resetCounts();
+		replay(true);
+		expect(backend.counts.drawCalls).toBe(1);
+		expect(calls).toContain('drawArraysInstanced');
+	});
+
 	it('keeps a running total of the GPU memory that its buffers, textures and renderbuffers take', async () => {
 		const { gl } = fakeContext();
 		const canvas = { width: 4, height: 4 } as OffscreenCanvas;

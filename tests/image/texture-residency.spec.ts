@@ -32,7 +32,9 @@ interface ResidencyResult {
 for (const gpu of ['webgpu', 'webgl2'] as const)
 	test(`the first frame a page reports ready holds every KTX2 map, on ${gpu}`, async ({ page }) => {
 		test.setTimeout(180_000);
-		await page.goto(`texture-residency.html?gpu=${gpu}`);
+		// A drawn frame uploads the maps at the budget's pace, so the first frame comes before
+		// residency. A software renderer would otherwise take its upload frames without drawing.
+		await page.goto(`texture-residency.html?gpu=${gpu}&load-frames=off`);
 		const result = await pageResult<ResidencyResult>(page, 120_000);
 		expect(result.error).toBeUndefined();
 		// Every map is on the GPU when residency reports, and the frame that drew before it did not

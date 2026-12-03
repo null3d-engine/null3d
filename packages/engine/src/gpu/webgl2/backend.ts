@@ -1171,6 +1171,7 @@ export class WebGL2Backend {
 		start: number,
 		end: number,
 		memory: ArrayBufferLike,
+		draws = true,
 	): void {
 		if (memory !== this.memory) {
 			this.memory = memory;
@@ -1187,7 +1188,7 @@ export class WebGL2Backend {
 		this.unpackSlot = (this.unpackSlot + 1) % UNPACK_RING;
 		this.unpackUsed = 0;
 		try {
-			this.replayOps(words, floats, start, end);
+			this.replayOps(words, floats, start, end, draws);
 		} catch (error) {
 			if (!(error instanceof WebGL2TargetRefused)) throw error;
 			// A live context refused a target. The driver can answer a lost context's check this
@@ -1215,8 +1216,17 @@ export class WebGL2Backend {
 		this.replayed = true;
 	}
 
-	/** Replays a draw list's commands, as `replay` describes them. */
-	private replayOps(words: Uint32Array, floats: Float32Array, start: number, end: number): void {
+	/**
+	 * Replays a draw list's commands, as `replay` describes them. With `draws` false, the list's
+	 * draws are skipped and every other command, such as a texture upload or a mip generation, runs.
+	 */
+	private replayOps(
+		words: Uint32Array,
+		floats: Float32Array,
+		start: number,
+		end: number,
+		draws: boolean,
+	): void {
 		const gl = this.gl;
 		for (let i = start; i < end; ) {
 			const header = words[i] as number;
@@ -1380,6 +1390,7 @@ export class WebGL2Backend {
 					this.indexBytes = words[a + 1] === G.INDEX_FORMAT_UINT32 ? 4 : 2;
 					break;
 				case G.OP_DRAW:
+					if (!draws) break;
 					if (this.skipDraws) {
 						this.counts.skippedDraws++;
 						break;
@@ -1395,6 +1406,7 @@ export class WebGL2Backend {
 					this.countDraw(words[a] as number, words[a + 1] as number);
 					break;
 				case G.OP_DRAW_INDEXED: {
+					if (!draws) break;
 					if (this.skipDraws) {
 						this.counts.skippedDraws++;
 						break;
@@ -1413,6 +1425,7 @@ export class WebGL2Backend {
 					break;
 				}
 				case G.OP_MULTI_DRAW_INDEXED:
+					if (!draws) break;
 					if (this.skipDraws) this.counts.skippedDraws++;
 					else this.multiDrawIndexed(words, a);
 					break;

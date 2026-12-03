@@ -34,9 +34,13 @@ try {
 
 ### Wait for the first frame
 
-`engine.firstFrame` resolves once the GPU has finished the first frame. If the engine stops drawing before that frame, `engine.firstFrame` rejects with the failure that ended its frames, such as [E1404](../errors/E1404.md) when the thread that draws fails. A destroy before the first frame rejects it with [E1420](../errors/E1420.md).
+`engine.firstFrame` resolves once the GPU has finished the first frame that draws. If the engine stops drawing before that frame, `engine.firstFrame` rejects with the failure that ended its frames, such as [E1404](../errors/E1404.md) when the thread that draws fails. A destroy before the first frame rejects it with [E1420](../errors/E1420.md).
 
-`engine.texturesResident` resolves once every texture of the scene holds its texels on the GPU. A large compressed texture uploads a band of rows per frame, so its material draws with its base color alone until the upload ends, which can follow the first frame by several frames. Await both promises before the page reports the scene ready. A scene with no texture, or only small ones, resolves the second promise as the first frame arrives, so the wait adds nothing there. It rejects with the same failures as `engine.firstFrame`.
+On a software renderer, the engine first records frames that run the scene's texture uploads without drawing. The promise then waits for the first frame with draws.
+
+`engine.texturesResident` resolves once every texture of the scene holds its texels on the GPU. A large compressed texture uploads a band of rows per frame. Its material draws with its base color alone until the upload ends, which can follow the first frame by several frames. On a software renderer the upload frames draw nothing, so this promise can resolve just before `engine.firstFrame`.
+
+Await both promises before the page reports the scene ready. A scene with no texture, or only small ones, resolves the second promise as the first frame arrives, so the wait adds nothing there. It rejects with the same failures as `engine.firstFrame`.
 
 It also rejects with [E1109](../errors/E1109.md) when a texture waits to upload while every frame fails for engine memory for 10 seconds. The scene then shows no map, so the page reports the stall rather than waiting for ever. The engine keeps running. The uploads finish when memory frees.
 

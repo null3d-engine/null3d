@@ -16,6 +16,7 @@ function fakeBackend() {
 		replayed: 0,
 		prepared: [] as number[],
 		replayedFrom: [] as number[],
+		drawFlags: [] as boolean[],
 		counts: {
 			uploadBytes: 0,
 			drawCalls: 0,
@@ -32,9 +33,17 @@ function fakeBackend() {
 		restStart(_words: Uint32Array, start: number) {
 			return start + 3;
 		},
-		replay(_words: Uint32Array, _floats: Float32Array, from: number) {
+		replay(
+			_words: Uint32Array,
+			_floats: Float32Array,
+			from: number,
+			_end: number,
+			_memory: ArrayBufferLike,
+			draws = true,
+		) {
 			this.replayed++;
 			this.replayedFrom.push(from);
+			this.drawFlags.push(draws);
 		},
 		resetCounts() {},
 		gpuMemory: new GpuMemory(),
@@ -80,6 +89,13 @@ describe('FrameReplay', () => {
 		replay.replay(2);
 		expect(heard).toEqual([[1]]);
 		expect(backend.listings).toBe(1);
+	});
+
+	it('replays a load-only frame without its draws, and every other frame with them', () => {
+		const { backend, replay } = setup();
+		replay.replay(1, false);
+		replay.replay(2);
+		expect(backend.drawFlags).toEqual([false, true]);
 	});
 
 	it('holds the first frame until its pipelines are built, and later frames draw at once', () => {

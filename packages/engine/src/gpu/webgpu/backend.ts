@@ -1583,6 +1583,7 @@ export class WebGPUBackend {
 		start: number,
 		end: number,
 		memory: ArrayBufferLike,
+		draws = true,
 	): void {
 		const device = this.device;
 		let pass: GPURenderPassEncoder | undefined;
@@ -1836,11 +1837,15 @@ export class WebGPUBackend {
 				case G.OP_DRAW:
 				case G.OP_DRAW_INDEXED:
 				case G.OP_DRAW_INDEXED_INDIRECT:
-					if (pass) this.passCommand(op, words, a, pass);
+					if (pass) this.passCommand(op, words, a, pass, draws);
 					break;
 				case G.OP_EXECUTE_BUNDLES:
-					for (let k = 0; pass && k < (words[a] as number); k++)
-						this.replayBundle(this.need(this.bundles, words[a + 1 + k] as number, 'bundle'), pass);
+					for (let k = 0; draws && pass && k < (words[a] as number); k++)
+						this.replayBundle(
+							this.need(this.bundles, words[a + 1 + k] as number, 'bundle'),
+							pass,
+							draws,
+						);
 					break;
 				case G.OP_END_RENDER_PASS:
 					pass?.end();
@@ -1877,7 +1882,7 @@ export class WebGPUBackend {
 					break;
 				}
 				case G.OP_DISPATCH:
-					if (this.skipDispatches) break;
+					if (!draws || this.skipDispatches) break;
 					this.counts.dispatches++;
 					computePass?.dispatchWorkgroups(
 						words[a] as number,
@@ -2003,6 +2008,7 @@ export class WebGPUBackend {
 		words: Uint32Array,
 		a: number,
 		pass: GPURenderPassEncoder,
+		draws = true,
 	): boolean {
 		switch (op) {
 			case G.OP_SET_PIPELINE: {
@@ -2038,6 +2044,7 @@ export class WebGPUBackend {
 				return true;
 			}
 			case G.OP_DRAW:
+				if (!draws) return true;
 				if (this.skipDraws) return this.skipDraw();
 				this.countDraw(words[a] as number, words[a + 1] as number);
 				pass.draw(
@@ -2048,6 +2055,7 @@ export class WebGPUBackend {
 				);
 				return true;
 			case G.OP_DRAW_INDEXED:
+				if (!draws) return true;
 				if (this.skipDraws) return this.skipDraw();
 				this.countDraw(words[a] as number, words[a + 1] as number);
 				pass.drawIndexed(
@@ -2061,7 +2069,9 @@ export class WebGPUBackend {
 			case G.OP_DRAW_INDEXED_INDIRECT: {
 				const id = words[a] as number;
 				const offset = words[a + 1] as number;
+				// Every indirect draw of the pass takes its copy, in order, also one that does not draw.
 				const copy = this.indirect.take(id, offset);
+				if (!draws) return true;
 				if (this.skipDraws) return this.skipDraw();
 				this.counts.drawCalls++;
 				const buffer = this.need(this.buffers, id, 'buffer');
@@ -2082,11 +2092,11 @@ export class WebGPUBackend {
 		return true;
 	}
 
-	/** Replays a recorded bundle's commands into the render pass. */
-	private replayBundle(commands: Uint32Array, pass: GPURenderPassEncoder): void {
+	/** Replays a recorded bundle's commands into the render pass, as `passCommand` describes. */
+	private replayBundle(commands: Uint32Array, pass: GPURenderPassEncoder, draws = true): void {
 		for (let i = 0; i < commands.length; ) {
 			const header = commands[i] as number;
-			if (!this.passCommand(header & 0xff, commands, i + 1, pass))
+			if (!this.passCommand(header & 0xff, commands, i + 1, pass, draws))
 				throw new Error(`a bundle holds command ${header & 0xff}, which only a pass can run`);
 			i += header >>> 8;
 		}

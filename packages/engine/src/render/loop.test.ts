@@ -137,6 +137,25 @@ describe('the render loop', () => {
 		expect(reader.firstFramePipelines).toBe(0);
 	});
 
+	it('presents no load-only frame, and leaves the first-frame signal for a frame that draws', () => {
+		const { control, metrics, slots, drawn, renderer, reader } = setup();
+		loop = runRenderLoop(renderer, control, metrics, {});
+		// Frame 1 is odd, so its mark is in the odd parity's slot.
+		Atomics.store(slots, Slot.LoadFrame0 + 1, 1);
+		Atomics.store(slots, Slot.FramesPublished, 1);
+		refresh(DISPLAY_HZ, 2);
+		expect(drawn).toEqual([1]);
+		expect(Atomics.load(slots, Slot.FramesTaken)).toBe(1);
+		expect(Atomics.load(slots, Slot.FramePresented)).toBe(0);
+		expect(reader.firstFrameTime).toBe(0);
+		// The next frame draws, presents and resolves the first-frame signal.
+		Atomics.store(slots, Slot.LoadFrame0 + 1, 0);
+		Atomics.store(slots, Slot.FramesPublished, 2);
+		refresh(DISPLAY_HZ, 2);
+		expect(Atomics.load(slots, Slot.FramePresented)).toBe(2);
+		expect(reader.firstFrameTime).toBeGreaterThan(0);
+	});
+
 	it('draws later frames at once while their pipelines build, and reports them built after', () => {
 		const { control, metrics, slots, drawn, builds, renderer } = setup();
 		loop = runRenderLoop(renderer, control, metrics, {});

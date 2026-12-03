@@ -153,6 +153,10 @@ A scene's engine memory peaks in its first frame, which copies every mesh. E1109
 
 A texture that waits to upload holds the scene's materials back while the frames fail for memory. If that lasts for 10 seconds of the scene's time, `engine.texturesResident` rejects with E1109. The engine keeps running, and the uploads finish when memory frees. A page that waits for the signal shows the failure instead of waiting for ever.
 
+On a software renderer, the engine uploads the scene's textures in frames that draw nothing, until they are on the GPU. The engine resolves `engine.firstFrame` at the first drawn frame, so the first frame holds every map. A GPU draws every frame, because an upload between draws costs no frame.
+
+A frame that a reflection, bounce or probe pass reads the frame before from still draws. A preset with those passes uploads around drawn frames. The switches `?load-frames=off` and `?load-frames=on` force the behavior in development.
+
 The supported maximum is 1024 MiB. A larger value of the `memory` option, up to 4096 MiB, is a measurement on one device. A software renderer can refuse memory earlier, so test it on the devices that you ship to.
 
 `engine.measure()` reports the engine's WebAssembly memory and the JavaScript heaps in `memory`. In the sketch, `textures.memoryBytes` gives the GPU memory that textures hold. `quality.textureMemory` gives it with the budget and the dropped levels, and `debug.frameStats()` reports them as `textureBytes`, `textureBudgetBytes` and `droppedLevels`.

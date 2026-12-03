@@ -328,6 +328,7 @@ These change what a run measures. [Measure fairly](performance.md#measure-fairly
 | `?gpu-samples=every` | Time every drawn frame instead of one in eleven, for `engine.measure`'s slow-frame figures |
 | `?prepass=on`, `?prepass=off` | Turn the depth prepass on or off, in place of the preset's choice |
 | `?occlusion=on`, `?occlusion=off` | Turn GPU occlusion culling on or off |
+| `?load-frames=on`, `?load-frames=off` | Force or stop the frames that run texture uploads without drawing, on a device that draws every frame, to measure their effect ([Loading screens](loading-screens.md#the-first-frame)) |
 
 Other switches measure what one engine saving costs.
 
