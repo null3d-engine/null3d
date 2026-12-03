@@ -38,6 +38,8 @@ try {
 
 `engine.texturesResident` resolves once every texture of the scene holds its texels on the GPU. A large compressed texture uploads a band of rows per frame, so its material draws with its base color alone until the upload ends, which can follow the first frame by several frames. Await both promises before the page reports the scene ready. A scene with no texture, or only small ones, resolves the second promise as the first frame arrives, so the wait adds nothing there. It rejects with the same failures as `engine.firstFrame`.
 
+It also rejects with [E1109](../errors/E1109.md) when a texture waits to upload while every frame fails for engine memory for 10 seconds. The scene then shows no map, so the page reports the stall rather than waiting for ever. The engine keeps running. The uploads finish when memory frees.
+
 When the engine chose the preset itself, its [preset check](../concepts/quality-presets.md#the-preset-check) measures the first frames of play, and `engine.presetChecked` resolves once the check has ended. With the `presetCheck` option's `before-play`, the check runs before play, and `createEngine` waits for it. The first frame is then on the screen before `createEngine` resolves. On a repeat visit, the engine takes the check's stored result instead, and runs no check.
 
 ### Report the start's progress
@@ -171,11 +173,17 @@ Use it to put a model over the page's own background, such as a product on a mar
 
 ## Memory
 
-On a page with worker threads, the engine's threads share one WebAssembly memory, which holds the scene. The memory's maximum is 1024 MiB on every quality preset. A scene that needs more can ask for up to 4096 MiB, in whole MiB, which [loader.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/loader.ts) and [memory-pool.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/memory-pool.ts) set and share:
+On a page with worker threads, the engine's threads share one WebAssembly memory, which holds the scene. The memory's maximum is 1024 MiB on every quality preset, the supported maximum.
+
+The `memory` option accepts a whole number of MiB from 256 to 4096. A value above 1024 is a measurement on one device, not a promise that another device gives it. This asks for 1024 MiB, the default:
 
 ```ts
-const engine = await createEngine({ canvas, sketch, memory: { maximumMiB: 2048 } });
+const engine = await createEngine({ canvas, sketch, memory: { maximumMiB: 1024 } });
 ```
+
+The measured devices differ. An 11-inch iPad Pro ran Safari to 2592 MiB and closed the tab at 2624 MiB. A Galaxy S24+ filled the 4096 MiB cap in Chrome and in Brave.
+
+A software renderer can refuse memory earlier. Test any larger maximum on the devices that you ship to.
 
 The browser reserves address space for the whole maximum when the engine starts, and the memory grows into it as the scene needs. Every other engine and WebAssembly module on the page, such as a physics engine, shares the address space that is left. So a larger maximum leaves less room for them. In Safari on an iPad Pro, a page holds the memories of 6 engines at 1024 MiB, and of 3 at 4096 MiB.
 

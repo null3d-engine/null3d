@@ -318,7 +318,7 @@ The loader reports these phases, in this order:
 
 A determinate phase has a total, so its bar fills by the share done. An indeterminate phase has no total, so its bar moves and the phase name carries the meaning. Never make a number from a timer or from the phase's place in the start.
 
-The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve, not at the last message. The message says that the scene is built. The promises say that the GPU has finished the first frame and that every map reached it.
+The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve, not at the last message. The message says that the scene is built. The promises say that the GPU has finished the first frame and that every map reached it. `engine.texturesResident` also rejects when a texture waits to upload while every frame fails for memory for 10 seconds. The loader then shows E1109 instead of waiting for ever.
 
 ### Sketch: name the phases
 

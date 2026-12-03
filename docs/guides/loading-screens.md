@@ -244,6 +244,8 @@ On a repeat visit, the engine builds the first frame's pipelines from a stored l
 
 `engine.texturesResident` resolves once every texture of the scene holds its texels on the GPU. A large compressed texture takes several frames to upload, and its material draws with its base color alone until the upload ends. Hide the loader only after both promises resolve, so the first frame a visitor sees holds every map. A scene without textures resolves the second promise as the first frame arrives, so the wait adds nothing there. It rejects with the same failures as `engine.firstFrame`.
 
+It also rejects when a texture waits to upload while every frame fails for engine memory for 10 seconds. The loader then shows [E1109](../errors/E1109.md) instead of waiting for ever. The engine keeps running, and the uploads finish when memory frees.
+
 A texture returns at once, and its texels go to the GPU over the frames that follow. Each frame uploads no more texel bytes than the preset's upload budget, so a scene with many large textures does not stall a frame. A large texture of the first view still makes `engine.texturesResident`, and with it the loading screen, wait longer, so keep the first view's textures small. [Textures](../api/textures.md) says how uploads work.
 
 The promise of `createEngine` resolves once the sketch's setup has run. Either can come first. So remove the loading screen only once both have resolved, as the page above does. Neither waits for the preset check, unless the page asks for the check before play, as the next section says.

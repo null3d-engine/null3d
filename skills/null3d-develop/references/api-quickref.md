@@ -53,7 +53,7 @@ const engine = await createEngine({
   gpu: 'auto',           // 'auto' | 'webgpu' | 'webgl2' (testing only)
   powerPreference: 'high-performance',   // the default; 'low-power' saves battery on devices with two GPUs
   latency: 'pipelined',  // or 'low'; 'pipelined' is the default
-  memory: { maximumMiB: 1024 },          // the default; up to 4096 for scenes that need more (E1409 outside 256 to 4096)
+  memory: { maximumMiB: 1024 },          // the default and supported maximum; values to 4096 are per-device measurements (E1409 outside 256 to 4096)
   maxLabels: 4096,                       // the default; labels that ui.trackLabel holds at once, 1 to 65,536
   maxLabels3d: 256,                      // the default; labels that are planes of the scene, 0 to 65,536
   expectedObjects: 22000,                // the scene starts with room for this many objects (default 1,023) and never grows in play; it grows on its own past it
@@ -75,7 +75,7 @@ const engine = await createEngine({
 // createEngine rejects with an EngineError when the browser cannot run the engine (error.code)
 
 await engine.firstFrame;                 // the GPU finished the first frame; rejects with the failure when the engine stops drawing first
-await engine.texturesResident;           // every material's map is on the GPU: now remove the loading screen
+await engine.texturesResident;           // every material's map is on the GPU: now remove the loading screen; rejects with E1109 on a sustained upload stall
 engine.postToSketch('difficulty', { level: 2 });            // an optional third argument lists transferables
 const off = engine.onSketchMessage((type, data) => { /* ... */ }); // the first handler also gets earlier messages
 off();                                   // every on... call returns a function that removes its handler

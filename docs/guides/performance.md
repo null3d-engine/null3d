@@ -107,6 +107,8 @@ The engine keeps the last 8 MiB under the limit for its own small requests. A sc
 
 The engine takes the room back in blocks of up to 4 MiB, and each block needs one unbroken stretch of free memory. Memory freed only in smaller pieces does not bring the frames back.
 
+A texture that waits to upload holds the scene's materials back while the frames fail for memory. When this lasts for 10 seconds of the scene's time, `engine.texturesResident` rejects with [E1109](../errors/E1109.md). A page that waits for its maps then reports the stall instead of waiting for ever. The engine keeps running, and the uploads finish when memory frees.
+
 So keep the peak well under the limit on both paths, and test on the devices you ship to, because a browser can refuse memory before the limit.
 
 When a scene comes too close:
