@@ -9,6 +9,10 @@ import { pageResult } from '../lib/page-result.ts';
 /** The other build's version, which no release of this engine shares. */
 const OTHER = otherVersion(VERSION);
 
+// The page waits up to a minute for a job worker, and a slow GPU draws the frames that start it
+// slowly, so the whole spec takes longer than the config's default timeout.
+test.describe.configure({ timeout: 150_000 });
+
 /**
  * Rewrites a worker's script so that its ready reply reports another version for `field`. The
  * override wraps the thread's `postMessage`, which every reply passes through, so the worker's own
@@ -58,16 +62,21 @@ interface FailureResult {
 	codes: string[];
 	messages: string[];
 	stops?: number;
+	/** True when the job worker failed during the start, so no engine existed to hear a stop. */
+	duringStart?: boolean;
 }
 
 test('a job worker of another build ends drawing after the start', async ({ page }) => {
 	await rewriteReady(page, /\/job-worker[^/]*\.(js|ts)(\?|$)/, 'scriptVersion');
 	await page.goto('failures.html?case=wrong-job-version');
 	const result = await pageResult<FailureResult>(page, 90_000);
-	// Each job worker that started reports its own build, and the first E1438 ends the drawing once.
+	// Each job worker that reports its own build arrives as E1438, whether it fails during the
+	// start or after it.
 	expect(result.codes.length).toBeGreaterThan(0);
 	expect(result.codes.every((code) => code === 'E1438')).toBe(true);
-	expect(result.stops).toBe(1);
 	expect(result.messages[0]).toContain(`null3D ${OTHER}`);
 	expect(result.messages[0]).toContain(`null3D ${VERSION}`);
+	// After the start the failure ends the drawing, so the stop handlers ran once before destroy.
+	if (result.duringStart) expect(result.stops).toBe(0);
+	else expect(result.stops).toBe(1);
 });

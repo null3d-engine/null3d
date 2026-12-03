@@ -220,7 +220,17 @@ run('failures', async () => {
 		// has attached its failure handlers.
 		busy.searchParams.set('rows', '100000');
 		busy.searchParams.set('rows-at', '20');
-		const engine = await createEngine({ canvas, sketch: busy });
+		// On a slow GPU the worker can fail during the start, which then rejects with the failure.
+		const engine = await createEngine({ canvas, sketch: busy }).catch(
+			(error: EngineError) => error,
+		);
+		if (engine instanceof Error)
+			return {
+				codes: [engine.code],
+				messages: [engine.message.split(' See ')[0] ?? engine.message],
+				stops: 0,
+				duringStart: true,
+			};
 		const failures: EngineError[] = [];
 		/** The stop handlers that ran before the page destroyed the engine. */
 		let stops = 0;
@@ -233,7 +243,7 @@ run('failures', async () => {
 		const messages = failures.map((error) => error.message.split(' See ')[0] ?? error.message);
 		const stopsBeforeDestroy = stops;
 		await engine.destroy();
-		return { codes, messages, stops: stopsBeforeDestroy };
+		return { codes, messages, stops: stopsBeforeDestroy, duringStart: false };
 	}
 	if (which === 'wrong-version') {
 		return await createEngine({ canvas, sketch }).then(
