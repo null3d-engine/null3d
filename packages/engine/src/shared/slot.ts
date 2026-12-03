@@ -138,6 +138,14 @@ export const JobsYieldAddress = 36;
 export const FrameRest0 = 33;
 export const FrameRest1 = 34;
 /**
+ * The frame that the thread that draws takes without drawing it, by frame parity, or 0: the sketch
+ * thread records such a frame while the setup's textures still upload, so their texels reach the GPU
+ * at the upload budget's pace rather than once per drawn frame. Every resource command of the frame
+ * still runs; only its draws, dispatches and bundles do not.
+ */
+export const LoadFrame0 = 65;
+export const LoadFrame1 = 66;
+/**
  * Nonzero where the page turns the still-camera accumulation off, such as in hold mode, a replay
  * and the image tests: a still view then draws every frame as it moves.
  */

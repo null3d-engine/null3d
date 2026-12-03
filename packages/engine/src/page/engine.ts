@@ -3549,6 +3549,7 @@ async function startEngine(
 					maxTargetFps: maxTarget,
 					threads: engineThreads,
 					twoStepProbe: DEV && switches.twoStep,
+					loadFrames: switches.loadFrames,
 					showStats: events.stats,
 					wantJobs,
 					sendLabelSlot: events.labelSlot,
@@ -3625,6 +3626,7 @@ async function startEngine(
 				maxTargetFps: maxTarget,
 				threads: engineThreads,
 				twoStepProbe: DEV && switches.twoStep,
+				loadFrames: switches.loadFrames,
 			};
 			withCore.add(sketch);
 			if (renderThread === 'sketch-worker') {

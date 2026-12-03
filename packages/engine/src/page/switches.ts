@@ -1,6 +1,7 @@
 // URL switches that let one device exercise every engine path: ?gpu=, ?threads=off, ?render=main,
 // ?sketch-thread=main, ?latency=, ?uploads=copy, ?multidraw=off, ?depth=, ?compile=wait, ?shaders=fresh,
-// ?check=fresh, ?wake=message, ?hdr=off, ?scene-format=, ?half= and ?compression=. Twelve more
+// ?check=fresh, ?wake=message, ?hdr=off, ?scene-format=, ?half=, ?compression= and
+// ?load-frames=on or off. Twelve more
 // set what the benchmarks vary: ?fps= for a fixed frame rate, ?jobs= for the job worker count,
 // ?memory= for the shared memory's maximum, ?queue= for the frames that may wait on the GPU,
 // ?cells=off for culling without grid cells, ?prepass=on or off for the depth prepass,
@@ -381,6 +382,12 @@ export interface Switches {
 	 * frame's list, or undefined for no wait. The sketch thread then steps the next frame first.
 	 */
 	replayDelay: number | undefined;
+	/**
+	 * True when ?load-frames=on lets a frame run its resource commands without drawing while the
+	 * setup's textures still upload, false when ?load-frames=off stops it, and undefined for the
+	 * engine's own choice: on for a software renderer, off otherwise.
+	 */
+	loadFrames: boolean | undefined;
 }
 
 /** The longest wait that ?replay-delay= gives, in ms: longer would stall the frames for good. */
@@ -523,5 +530,6 @@ export function parseSwitches(search: string): Switches {
 				? 'sync'
 				: 'calls',
 		replayDelay: whole(params.get('replay-delay'), MAX_REPLAY_DELAY_MS),
+		loadFrames: onOff(params.get('load-frames')),
 	};
 }

@@ -57,7 +57,14 @@ describe('parseSwitches', () => {
 			glTiming: undefined,
 			gpuSamples: undefined,
 			replayDelay: undefined,
+			loadFrames: undefined,
 		});
+	});
+
+	it('reads ?load-frames= as on or off, and leaves the choice to the engine otherwise', () => {
+		expect(parseSwitches('?load-frames=on').loadFrames).toBe(true);
+		expect(parseSwitches('?load-frames=off').loadFrames).toBe(false);
+		expect(parseSwitches('?load-frames=maybe').loadFrames).toBeUndefined();
 	});
 
 	it('sizes the software occlusion buffer with ?occlusion-buffer=, and leaves it to the core otherwise', () => {

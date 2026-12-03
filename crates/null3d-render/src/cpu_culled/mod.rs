@@ -3603,7 +3603,12 @@ impl FrameBuilder for CpuCulledRenderer {
     }
 
     fn reads_last_frame(&self) -> bool {
-        self.graph.ssr_draws() || self.graph.bounce_draws()
+        // A recorded frame advances temporal anti-aliasing's jitter and history view, and its
+        // passes build a frame or two after it turns on, so the setting on an HDR canvas keeps
+        // every frame drawing from the first one.
+        self.graph.ssr_draws()
+            || self.graph.bounce_draws()
+            || (self.settings.taa().is_some() && self.settings.canvas().scene_color.is_hdr())
     }
 
     fn graph_message(&self, error: GraphError) -> String {

@@ -5250,7 +5250,9 @@ pub fn set_ssr(on: bool) -> u32 {
 }
 
 /// 1 when the frame recorded last draws with what the frame before it drew, as screen-space
-/// reflections read the frame before's color, else 0. Hold mode then records its frame twice.
+/// reflections or bounce light read it, or when temporal anti-aliasing is on for the next frame,
+/// whose record advances its history before its passes build, else 0. A frame that reads the frame
+/// before must draw, and hold mode then records its frame twice.
 #[wasm_bindgen(js_name = readsLastFrame)]
 pub fn reads_last_frame() -> u32 {
     // SAFETY: as in `with_engine`.
@@ -5815,9 +5817,9 @@ pub fn set_probe_size(size: u32) -> u32 {
     })
 }
 
-// Returns 1 while a reflection probe waits for its first capture, and 0 otherwise. Hold mode then
-// records the held frame once more, so the frame that it draws has the probe.
-/// True while a reflection probe waits for its first capture.
+// Returns 1 while a reflection probe waits for its first capture or for a capture that a recapture
+// asked for, and 0 otherwise. A frame that skips its draws would lose that capture.
+/// True while a reflection probe waits for its first capture or for one that a recapture asked for.
 #[wasm_bindgen(js_name = probesWaiting)]
 pub fn probes_waiting() -> u32 {
     with_engine(|e| u32::from(e.renderer.settings().probes().waiting()))
@@ -6687,6 +6689,13 @@ pub fn request_pick(x: i32, y: i32, ring: u32, slot: u32) -> u32 {
 #[wasm_bindgen(js_name = pickResultAddress)]
 pub fn pick_result_address() -> u32 {
     value_with_engine(|e| Ok(address(&e.pick_results[..])))
+}
+
+/// 1 while a pick waits for the next recorded frame to draw it, else 0. That frame must draw: its
+/// copy and read run whatever the frame's draws do, so a skipped draw would answer with no hit.
+#[wasm_bindgen(js_name = pickWaiting)]
+pub fn pick_waiting() -> u32 {
+    with_engine(|e| u32::from(e.renderer.settings().picking()))
 }
 
 /// True when the frame that recorded the landed pick drew every source of the scene. Else a pick

@@ -76,6 +76,7 @@ export const COUNTER_NAMES = [
 	'drawnObjects',
 	'uncountedFigures',
 	'updateErrors',
+	'loadOnly',
 ] as const;
 
 export type CounterName = (typeof COUNTER_NAMES)[number];
@@ -811,6 +812,7 @@ export class RingSums {
 			if (!views.holds(at, sequence)) continue;
 			const busy = floats[at + BUSY] as number;
 			const interval = floats[at + INTERVAL] as number;
+			const loadOnly = words[at + COUNTERS + Counter.LoadOnly] as number;
 			const step = stepCounter >= 0 ? (words[at + COUNTERS + stepCounter] as number) : 0;
 			if (detail) {
 				for (let p = 0; p < PHASE_NAMES.length; p++) detail[p] = floats[at + PHASES + p] as number;
@@ -818,6 +820,8 @@ export class RingSums {
 					detail[PHASE_NAMES.length + c] = words[at + COUNTERS + c] as number;
 			}
 			if (!views.holds(at, sequence)) continue;
+			// A frame that presented nothing is no frame of the window.
+			if (loadOnly !== 0) continue;
 			if (step > 0) this.step = gcd(this.step, step);
 			if (keep) {
 				for (let c = 0; c < COUNTER_NAMES.length; c++)

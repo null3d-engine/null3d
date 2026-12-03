@@ -132,6 +132,11 @@ export type SketchWorkerInit = CoreHandoff & {
 	maxTargetFps: number;
 	/** True when the page asked for the development probe of the two-step pass. */
 	twoStepProbe: boolean;
+	/**
+	 * True when a frame with a texture upload pending may run its resource commands without drawing,
+	 * from the page's ?load-frames= switch; undefined for the software renderer to decide.
+	 */
+	loadFrames?: boolean;
 	/** The port that texture images go through to the thread that draws, when that is another. */
 	imagePort?: MessagePort;
 	/** One port to each job worker, by index, for the on-demand loader's tasks. */

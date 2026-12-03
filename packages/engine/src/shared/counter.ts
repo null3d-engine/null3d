@@ -54,3 +54,8 @@ export const UncountedFigures = 11;
  * count these frames.
  */
 export const UpdateErrors = 12;
+/**
+ * 1 in a frame that the thread that draws took without drawing it, on its record, else 0: a
+ * load-only frame. It presents no frame and records no interval, so the frame figures leave it out.
+ */
+export const LoadOnly = 13;

@@ -281,12 +281,14 @@ async function start(
 		maxTargetFps = 60,
 		jobs = { most: 0, handedMs: 0, asked: [] },
 		device,
+		loadFrames,
 		answers,
 		hearAddons = onAddonChecked,
 		listed,
 		data,
 		resident,
 		stall,
+		textureProgress,
 	}: {
 		quality?: QualityStart;
 		drawing?: FakeDrawing;
@@ -308,6 +310,8 @@ async function start(
 		 */
 		jobs?: { most: number; handedMs: number; asked: number[]; timing?: boolean[] };
 		device?: Partial<CoreDevice>;
+		/** The page's ?load-frames= switch, or undefined for the software renderer to decide. */
+		loadFrames?: boolean;
 		answers?: GlueAnswers;
 		/** How the runner hears add-ons, which a worker gives as `onAddonChecked`. */
 		hearAddons?: (heard: (name: string) => void) => () => void;
@@ -319,6 +323,8 @@ async function start(
 		resident?: () => void;
 		/** How the page hears of a texture upload stall. */
 		stall?: (error: EngineError) => void;
+		/** How the page hears of a setup's texture loads, which keeps the runner's load count. */
+		textureProgress?: (phase: 'decode' | 'upload', done: number, total: number) => void;
 	} = {},
 ) {
 	const log: string[] = [];
@@ -375,6 +381,7 @@ async function start(
 				occlusionCheck: true,
 				...device,
 			},
+			loadFrames,
 			capabilities: CAPABILITIES,
 			quality,
 			applyQuality: (update) => {
@@ -399,6 +406,7 @@ async function start(
 			data,
 			texturesResident: resident,
 			textureStall: stall,
+			textureProgress,
 		},
 		holdSeconds,
 		holdScript,
@@ -480,6 +488,119 @@ describe('SketchRunner', () => {
 		expect(heard).toEqual([0]);
 		runner.step(32);
 		expect(heard).toEqual([0]);
+	});
+
+	it('marks a frame load-only while the setup uploads textures, and not once they are resident', async () => {
+		let waiting = 3;
+		const answers = {
+			textureStat: (field: number) => (field === C.TEXTURE_STAT_WAITING ? waiting : 0),
+		};
+		const { runner, control } = await start(() => ({}), undefined, {
+			answers,
+			device: { softwareRenderer: true },
+		});
+		const first = runner.step(0);
+		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (first & 1))).toBe(first);
+		expect(Atomics.load(control.slots, Slot.FrameRest0 + (first & 1))).toBe(0);
+		// A frame that still has an upload waiting is load-only too.
+		const second = runner.step(16);
+		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (second & 1))).toBe(second);
+		// The frame that finds no upload waiting draws, and signals residency.
+		waiting = 0;
+		const drawn = runner.step(32);
+		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (drawn & 1))).toBe(0);
+		// A texture that arrives after residency waits with the frames that draw.
+		waiting = 2;
+		const later = runner.step(48);
+		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (later & 1))).toBe(0);
+	});
+
+	it('leaves a frame drawing unless the page or a software renderer asks for load-only frames', async () => {
+		const answers = { textureStat: (field: number) => (field === C.TEXTURE_STAT_WAITING ? 2 : 0) };
+		const off = await start(() => ({}), undefined, {
+			answers,
+			loadFrames: false,
+			device: { softwareRenderer: true },
+		});
+		const drawn = off.runner.step(0);
+		expect(Atomics.load(off.control.slots, Slot.LoadFrame0 + (drawn & 1))).toBe(0);
+		const gpu = await start(() => ({}), undefined, {
+			answers,
+			device: { softwareRenderer: false },
+		});
+		const gpuFrame = gpu.runner.step(0);
+		expect(Atomics.load(gpu.control.slots, Slot.LoadFrame0 + (gpuFrame & 1))).toBe(0);
+		// The switch turns it on for a real GPU too.
+		const on = await start(() => ({}), undefined, {
+			answers,
+			loadFrames: true,
+			device: { softwareRenderer: false },
+		});
+		const onFrame = on.runner.step(0);
+		expect(Atomics.load(on.control.slots, Slot.LoadFrame0 + (onFrame & 1))).toBe(onFrame);
+	});
+
+	it('draws a frame that a probe captures from, that reads the frame before, or that a check measures', async () => {
+		const waiting = { textureStat: (field: number) => (field === C.TEXTURE_STAT_WAITING ? 2 : 0) };
+		for (const gate of [
+			{ probesWaiting: () => 1 },
+			{ readsLastFrame: () => 1 },
+			{ pickWaiting: () => 1 },
+		]) {
+			const { runner, control } = await start(() => ({}), undefined, {
+				answers: { ...waiting, ...gate },
+				device: { softwareRenderer: true },
+			});
+			const frame = runner.step(0);
+			expect(Atomics.load(control.slots, Slot.LoadFrame0 + (frame & 1))).toBe(0);
+		}
+		const check = await start(() => ({}), undefined, {
+			answers: waiting,
+			device: { softwareRenderer: true },
+		});
+		(check.runner as unknown as { checking: boolean }).checking = true;
+		const checked = check.runner.step(0);
+		expect(Atomics.load(check.control.slots, Slot.LoadFrame0 + (checked & 1))).toBe(0);
+	});
+
+	it('draws a setup frame that a swap publishes, even while textures upload', async () => {
+		const answers = { textureStat: (field: number) => (field === C.TEXTURE_STAT_WAITING ? 2 : 0) };
+		const { runner, control } = await start(() => ({}), undefined, {
+			answers,
+			device: { softwareRenderer: true },
+			drawing: { presentedMs: 0, completedMs: 0 },
+		});
+		const published = await (
+			runner as unknown as { publishSetupFrame(): Promise<number> }
+		).publishSetupFrame();
+		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (published & 1))).toBe(0);
+	});
+
+	it('draws while a setup load is still unsettled, even with nothing left to upload', async () => {
+		const answers = { textureStat: () => 0 };
+		const { runner, control } = await start(() => ({}), undefined, {
+			answers,
+			device: { softwareRenderer: true },
+			textureProgress: () => {},
+		});
+		// A load that started and has not decoded keeps the setup unsettled, so residency does not
+		// signal. With no upload waiting, the frame must still draw.
+		const loads = (runner as unknown as { textureLoads: { started: number } }).textureLoads;
+		loads.started = 1;
+		const frame = runner.step(0);
+		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (frame & 1))).toBe(0);
+	});
+
+	it('draws every frame of hold mode, even while textures upload', async () => {
+		const answers = { textureStat: (field: number) => (field === C.TEXTURE_STAT_WAITING ? 3 : 0) };
+		const { runner, control } = await start(() => ({}), undefined, {
+			answers,
+			device: { softwareRenderer: true },
+			holdSeconds: 0.1,
+		});
+		expect(runner.started).toBe(true);
+		expect(Atomics.load(control.slots, Slot.LoadFrame0)).toBe(0);
+		expect(Atomics.load(control.slots, Slot.LoadFrame1)).toBe(0);
 	});
 
 	it('asks for twice the job workers, up to the most, after each 30 frames that hand out 0.2 ms or more of parallel work', async () => {

@@ -11,6 +11,7 @@ import { WebGPUBackend } from '../gpu/webgpu/backend';
 import { FirstPass } from '../gpu/webgpu/first-pass';
 import { GpuTimer, setSampleEvery } from '../gpu/webgpu/gpu-timer';
 import { RenderPassSetup, submitOne } from '../gpu/webgpu/reusable';
+import { frameLoadsOnly } from '../shared/control';
 import { DEV } from '../shared/dev';
 import type { ImageTable } from '../shared/images';
 import { Counter, type FrameRecorder, Phase } from '../shared/metrics';
@@ -161,6 +162,8 @@ class WebGPUSceneRenderer implements Renderer {
 	private readonly context: GPUCanvasContext;
 	private readonly format: GPUTextureFormat;
 	private readonly frames: FrameReplay;
+	/** The control block's slots, where a load-only frame's mark is. */
+	private readonly slots: Int32Array;
 	/** The pass that the device draws before its first frame. */
 	private readonly firstPass: FirstPass;
 	readonly completions: QueueCompletion | undefined;
@@ -196,6 +199,7 @@ class WebGPUSceneRenderer implements Renderer {
 	) {
 		this.lost = deviceLoss(device, () => this.simulated);
 		this.errors = new GpuErrorWatch(device, gpuError);
+		this.slots = new Int32Array(control);
 		this.firstPass = new FirstPass(device);
 		const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
 		if (!context) throw new Error('the canvas has no WebGPU context');
@@ -253,8 +257,10 @@ class WebGPUSceneRenderer implements Renderer {
 		// count to read, and fetches no part for one.
 		if ((figures || DEV) && backend.culledDrawn && !this.culledLoading) this.loadCulledCounts();
 		backend.culled?.beginFrame(figures || DEV);
+		// The device's first pass still draws. A load-only frame creates and uploads its resources
+		// but runs none of its draws, dispatches or bundles.
 		this.firstPass.draw();
-		this.frames.replay(input.frame);
+		this.frames.replay(input.frame, !frameLoadsOnly(this.slots, input.frame));
 		this.completions?.afterSubmit(input.frame);
 		record.addPhase(Phase.Replay, performance.now() - start);
 		const culled = backend.culled;

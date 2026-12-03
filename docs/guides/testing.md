@@ -215,9 +215,9 @@ A suite that drives the game's states can also write the list of shader permutat
 
 ## Run a very large scene on a software renderer
 
-CI's Linux runners have no GPU, so Chromium draws with SwiftShader, a GPU in software ([The browser and the GPU path](#the-browser-and-the-gpu-path)). Every frame runs on the CPU. A scene with thousands of KTX2 files can spend minutes uploading its textures there.
+CI's Linux runners have no GPU, so Chromium draws with SwiftShader, a GPU in software ([The browser and the GPU path](#the-browser-and-the-gpu-path)). Every frame runs on the CPU. A scene with thousands of KTX2 files can spend minutes decoding them there, and its textures then upload within the preset's budget.
 
-A test that treats the first frame as ready captures the scene while its textures still upload. A later wait for them can then time out.
+On a software renderer the engine uploads the textures in frames that draw nothing, so the first drawn frame holds every map. Those frames clear the canvas to the background, which a loading screen covers. A page that turns that off with `?load-frames=off`, or a GPU that draws each upload frame, can capture the scene before its maps are resident.
 
 ### Name the lowest preset
 
@@ -237,7 +237,7 @@ SwiftShader fills pixels on the CPU, so the frame's cost grows with the pixel co
 
 `uploadBytesPerFrame` is a quality setting, not a `createEngine` option. Change it in the setup with `quality.set({ uploadBytesPerFrame })` ([presets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/presets.ts)). It takes a whole number from 65,536 (64 KiB) to 67,108,864 (64 MiB), and Low starts it at 2 MiB.
 
-A higher budget uploads more texel bytes in each frame, so every texture reaches the GPU in fewer frames. The frames that carry the uploads take longer. For a test that waits for residency, 64 MiB is the fastest choice.
+A higher budget uploads more texel bytes in each frame, so every texture reaches the GPU in fewer frames. On a software renderer those frames draw nothing and run fast, and on a GPU every frame draws the scene. The switch `?load-frames=off` makes each upload frame draw the scene too, which takes longer. For a test that waits for residency, 64 MiB is the fastest choice.
 
 ### Keep the texture files small
 
@@ -251,11 +251,11 @@ Low sets that budget to 256 MiB. Keep the scene under it, or raise it with the `
 
 In a live page, the setup's `assets` calls run side by side, and each KTX2 transcode runs on a job worker ([runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts)). Start them together, as with `Promise.all`, before the first `await`, so the transcodes queue behind one another and the workers stay busy. Awaiting each load before starting the next leaves the transcoder idle between files. Hold mode runs the calls one at a time instead, for a repeatable picture.
 
-### Wait for the textures, not the first frame
+### Wait for the textures
 
-`engine.firstFrame` resolves when the GPU finishes the first frame. A large texture can still be uploading in the frames after it ([Wait for the first frame](../api/engine.md#wait-for-the-first-frame)).
+`engine.firstFrame` resolves when the GPU finishes the first frame that draws. On a software renderer that frame holds every map, because the uploads ran in frames that drew nothing. On a GPU, or with `?load-frames=off`, a large texture can still be uploading in the frames after it ([Wait for the first frame](../api/engine.md#wait-for-the-first-frame)).
 
-`engine.texturesResident` resolves only when every load has decoded or failed and no texture waits to upload ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). On a software renderer those are many slow frames. Await it before a screenshot, and give the test a timeout of minutes:
+`engine.texturesResident` resolves only when every load has decoded or failed and no texture waits to upload ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). Await it before a screenshot on either kind of device, and give the test a timeout of minutes:
 
 ```ts
 await engine.firstFrame;
@@ -392,6 +392,7 @@ These change what a run measures. [Measure fairly](performance.md#measure-fairly
 | `?gpu-samples=every` | Time every drawn frame instead of one in eleven, for `engine.measure`'s slow-frame figures |
 | `?prepass=on`, `?prepass=off` | Turn the depth prepass on or off, in place of the preset's choice |
 | `?occlusion=on`, `?occlusion=off` | Turn GPU occlusion culling on or off |
+| `?load-frames=on`, `?load-frames=off` | Force or stop the frames that run texture uploads without drawing, on a device that draws every frame, to measure their effect ([Loading screens](loading-screens.md#the-first-frame)) |
 
 Other switches measure what one engine saving costs.
 
