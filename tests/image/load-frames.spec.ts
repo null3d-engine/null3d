@@ -1,9 +1,10 @@
-// Frames that upload without drawing: while the setup's textures still upload on a software
-// renderer, the sketch records frames that create and upload their resources and run none of their
-// draws, so the uploads reach the GPU at the budget's pace. The scene loads a 4096 map with a small
-// per-frame upload budget beside two small maps. With ?load-frames=on, the first frame that a page
-// sees holds every map, because no frame draws before the uploads finish. With ?load-frames=off,
-// the first drawn frame arrives while the large map still uploads, and residency comes later.
+// Frames that upload without drawing: while the setup's textures still upload, the sketch records
+// frames that create and upload their resources and run none of their draws, so the uploads reach
+// the GPU at the budget's pace. They run on every device unless ?load-frames=off stops them. The
+// scene loads a 4096 map with a small per-frame upload budget beside two small maps. With the
+// frames on, by default or through ?load-frames=on, the first frame that a page sees holds every
+// map. With ?load-frames=off, the first drawn frame arrives while the large map still uploads, and
+// residency comes later.
 import { expect, type Page, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -25,6 +26,15 @@ async function load(query: string, page: Page): Promise<LoadFramesResult> {
 }
 
 for (const gpu of ['webgpu', 'webgl2'] as const) {
+	test(`without a switch, the first drawn frame holds every map, on ${gpu}`, async ({ page }) => {
+		test.setTimeout(180_000);
+		// The engine records load-only frames by default, so they run with no switch in the address.
+		const result = await load(`gpu=${gpu}&preset=low`, page);
+		expect(result.beforeMagenta).toEqual([false, false, false]);
+		expect(result.afterMagenta).toEqual([false, false, false]);
+		expect(result.lastPending).toBe(0);
+	});
+
 	test(`load-only frames upload every map before the first drawn frame, on ${gpu}`, async ({
 		page,
 	}) => {

@@ -1,8 +1,8 @@
 # D-425: Upload textures in frames that draw nothing
 
-Status: decided and built. On a software renderer, the sketch records frames that run the scene's resource commands without drawing while its textures still upload. The first frame that draws then holds every map. `?load-frames=on` and `?load-frames=off` force or stop it.
+Status: decided and built. The sketch records frames that run the scene's resource commands without drawing while its textures still upload, on every device. The first frame that draws then holds every map. `?load-frames=on` and `?load-frames=off` force or stop it.
 
-Summary: On a software renderer, a frame after the setup runs the scene's uploads and creations without drawing while its textures still upload. The engine resolves `engine.firstFrame` at the first frame that draws, so the first picture holds every map. The switches `?load-frames=on` and `?load-frames=off` force or stop it, and without a switch the engine turns it on for a software renderer.
+Summary: After the setup, a frame runs the scene's uploads and creations without drawing while its textures still upload. The engine resolves `engine.firstFrame` at the first frame that draws, so the first picture holds every map. The switches `?load-frames=on` and `?load-frames=off` force or stop it, and without a switch the engine keeps it on for every device.
 
 ## Question
 
@@ -15,7 +15,7 @@ The engine uploads each frame's share of the waiting textures inside a recorded 
 - No GPU pick waits, and no probe waits for a first capture or for one that a recapture asked for.
 - A load-only frame runs every resource creation, upload, copy and mip generation. It runs no draw, dispatch or render bundle. The WebGPU first pass still draws.
 - The sketch thread writes 0 to the frame parity's rest slot and the frame number to the parity's load-only slot. The thread that draws takes the frame, so the sketch keeps stepping, but the frame neither presents nor resolves `engine.firstFrame`.
-- The switch `?load-frames=on|off` forces the behavior in development, or in a production build with URL switches. Without it the engine turns load-only frames on for a software renderer and off otherwise.
+- The switch `?load-frames=on|off` forces the behavior in development, or in a production build with URL switches. Without it the engine keeps load-only frames on for every device.
 - A preset with screen-space reflections, bounce light or a waiting probe draws its upload frames, because those passes read the frame before. Such a scene keeps the old pace, and a smaller first view or a cheaper preset is the fix.
 
 ## Data
@@ -33,7 +33,30 @@ With the switch off, the first captured frame shows the large map's base color. 
 
 The run used Playwright's Chromium with SwiftShader on a 14-core Mac. It is not the 4-vCPU Linux SwiftShader runner, so it does not give that runner's timeout headroom. The same spec runs on that runner in CI, and it sets the switch in the page's address.
 
-The unit tests are in `packages/engine/src/sketch/runner.test.ts` for the gates and the slots. `packages/engine/src/render/loop.test.ts` checks that `firstFrame` waits for a drawn frame. `packages/engine/src/render/scene-renderer.test.ts` checks the replay flag. Both backends' `backend.test.ts` check that creates and uploads run while draws, dispatches and bundles do not.
+### Cloud guides
+
+A BrowserStack Automate run measured both settings on a Windows 11 desktop and a Galaxy S25. The scene loads 120 KTX2 maps of the sample city on a wall of quads. A map that is not on the GPU draws magenta.
+
+Each device ran 6 loads with the switch on and 6 with it off, in turns in the same session. "Fully textured" is the timing relation between `engine.texturesResident` and `engine.firstFrame`. The software image tests in CI cover the pixels.
+
+| Device and GPU path | Switch | First drawn frame, median | All maps resident, median | Upload span, median | First minus resident, median | Fully textured |
+| --- | --- | --- | --- | --- | --- | --- |
+| Windows 11 Chrome, software WebGL2 | on | 53,155 ms | 52,616 ms | 1,107 ms | +550 ms | 6 of 6 |
+| Windows 11 Chrome, software WebGL2 | off | 52,854 ms | 54,924 ms | 2,565 ms | -2,071 ms | 0 of 6 |
+| Galaxy S25 Chrome, Adreno 830 WebGPU | on | 37,946 ms | 37,880 ms | 1,507 ms | +66 ms | 6 of 6 |
+| Galaxy S25 Chrome, Adreno 830 WebGPU | off | 37,686 ms | 39,086 ms | 1,552 ms | -1,401 ms | 0 of 6 |
+
+The cloud devices give no control of heat or clocks. Their absolute times include downloading the 120 KTX2 files through the tunnel.
+
+Compare each setting with the other on the same device, not these seconds with the Mac run or with CI. BrowserStack has no Linux desktop, so its 4-vCPU Linux SwiftShader target is not measured here. This record claims no figure for it.
+
+With the frames on, the first drawn frame already holds every map. The upload span is shorter on the software device.
+
+It is about the same on the phone, where the GPU uploaded at the same pace either way. On both kinds of device, the frames move the upload out of drawn frames. They make the first picture complete.
+
+The unit tests are in `packages/engine/src/sketch/runner.test.ts` for the gates and the slots. They also check the default. A device without the switch takes load-only frames, on a software renderer and on a real GPU.
+
+`packages/engine/src/render/loop.test.ts` checks that `firstFrame` waits for a drawn frame. `packages/engine/src/render/scene-renderer.test.ts` checks the replay flag. Both backends' `backend.test.ts` check that creates and uploads run while draws, dispatches and bundles do not.
 
 ## Look
 
@@ -41,7 +64,9 @@ The two options draw the same picture once the uploads end. With the switch on, 
 
 ## Decision
 
-Take the load-only frame, gated as the rule says. The first drawn frame is complete, and the uploads no longer wait behind drawn frames.
+Take the load-only frame on every device, gated as the rule says. The first drawn frame is complete, and the uploads no longer wait behind drawn frames. The cloud guides show the gain on a real GPU as well as on a software renderer.
+
+A preset that keeps a frame drawing uploads around drawn frames, as the rule says. A smaller first view or a cheaper preset is its fix.
 
 The two signals take slots 65 and 66, the first numbers past the control block's table. The plan named 37 and 38. The running engine gives those to GPU picking's read counts, so a frame number there would read as a landed pick.
 

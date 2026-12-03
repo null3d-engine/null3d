@@ -38,7 +38,7 @@ On WebGPU, the GPU culls the scene itself. The engine records one draw for each 
 
 On WebGL2 there are no compute shaders, so the job workers cull on the CPU ([Culling](culling.md#how-each-path-culls)). Where the browser has the `WEBGL_multi_draw` extension, one call draws each group with the same shading, texture maps and mesh buffer. Firefox lacks the extension, so there each group takes one call.
 
-On a software renderer, a frame may run the scene's resource commands without drawing. The engine records such frames after the setup while texture texels still upload. Uploads then reach the GPU at the budget's pace, rather than once per drawn frame.
+While textures still upload, a frame may run the scene's resource commands without drawing. The engine records such frames after the setup on every device. Uploads then reach the GPU at the budget's pace, rather than once per drawn frame, and the first drawn frame holds every map.
 
 Every resource creation, upload, copy and mip generation still runs; only the draws, dispatches and render bundles do not. A frame that a reflection or bounce pass reads the frame before from, that a probe captures, or that has temporal anti-aliasing on still draws.
 
@@ -206,7 +206,7 @@ A production build can ship the shaders of one path alone. It suits a deployment
 
 Other switches make one device test the paths of other devices. They cover copied uploads, shader compiles without the parallel compile extension, the 8-bit color path, each WebGL2 depth mode and each compressed texture family. The engine reads them in development builds, or in a production build with the Vite plugin's `urlSwitches` option on.
 
-Copied uploads test a browser that refuses to read the shared memory, so it gets a copy of each upload ([Architecture](architecture.md#one-frame)). The switches `?load-frames=on` and `?load-frames=off` force or stop the frames that upload without drawing, on a device that draws every frame.
+Copied uploads test a browser that refuses to read the shared memory, so it gets a copy of each upload ([Architecture](architecture.md#one-frame)). The switches `?load-frames=on` and `?load-frames=off` force or stop the frames that upload without drawing. Without a switch the engine records them on every device.
 
 The switch `?depth=` forces a WebGL2 depth mode: `reversed`, `reversed-gl` or `standard`, where the near plane stores 0 and the far plane 1. A browser without `EXT_clip_control` cannot draw `reversed`, so it draws its own mode instead. Shadow maps hold the same depth values as on WebGPU in `reversed` and `reversed-gl`. In `standard` they would hold them the other way around, so WebGL2 draws no shadows in that mode.
 

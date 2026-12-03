@@ -153,9 +153,9 @@ A scene's engine memory peaks in its first frame, which copies every mesh. E1109
 
 A texture that waits to upload holds the scene's materials back while the frames fail for memory. If that lasts for 10 seconds of the scene's time, `engine.texturesResident` rejects with E1109. The engine keeps running, and the uploads finish when memory frees. A page that waits for the signal shows the failure instead of waiting for ever.
 
-On a software renderer, the engine uploads the scene's textures in frames that draw nothing, until they are on the GPU. The engine resolves `engine.firstFrame` at the first drawn frame, so the first frame holds every map. A GPU draws every frame, because an upload between draws costs no frame.
+The engine uploads the scene's textures in frames that draw nothing, until they are on the GPU. The engine resolves `engine.firstFrame` at the first drawn frame, so the first frame holds every map. This holds on a GPU and on a software renderer.
 
-A frame that a reflection or bounce pass reads the frame before from, that a probe captures, or that has temporal anti-aliasing on still draws. A preset with those features uploads around drawn frames. The switches `?load-frames=off` and `?load-frames=on` force the behavior in development.
+A frame that a reflection or bounce pass reads the frame before from, that a probe captures, or that has temporal anti-aliasing on still draws. A preset with those features uploads around drawn frames. The switches `?load-frames=off` and `?load-frames=on` force the behavior in development. Without a switch the engine keeps the upload-only frames on.
 
 The texture stages of `onProgress` report a stage that makes no progress for 30 seconds as stalled, and name the texture that waits. That flag marks a slow or stopped load, not memory exhaustion. E1109 rejects first, after 10 seconds of scene time when every frame fails for memory.
 
