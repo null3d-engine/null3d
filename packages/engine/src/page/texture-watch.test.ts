@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, jest, test } from 'bun:test';
+import { TEXTURE_STALL_SECONDS } from '../shared/texture-progress';
+import { createEngine } from './engine';
 import { TextureLoadWatch } from './texture-watch';
 
 afterEach(() => {
@@ -124,5 +126,45 @@ describe('texture load watch', () => {
 		expect(warnings).toHaveLength(1);
 		expect(warnings[0]).toContain('/named.ktx2');
 		watch.destroy();
+	});
+});
+
+describe('the engine texture watch', () => {
+	test('arms the watch when a start begins and stops it when the scene is destroyed', async () => {
+		const realSetTimeout = globalThis.setTimeout;
+		const realClearTimeout = globalThis.clearTimeout;
+		const isolated = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
+		/** The silence timers that the watch armed, and the timers that a stop cleared. */
+		const armed: unknown[] = [];
+		const cleared: unknown[] = [];
+		globalThis.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
+			const timer = realSetTimeout(handler, delay, ...args);
+			if (delay === TEXTURE_STALL_SECONDS * 1000) armed.push(timer);
+			return timer;
+		}) as typeof setTimeout;
+		globalThis.clearTimeout = ((timer?: ReturnType<typeof setTimeout>) => {
+			if (timer !== undefined) cleared.push(timer);
+			return realClearTimeout(timer);
+		}) as typeof clearTimeout;
+		// A threaded start loads no sketch module on the page, so the start fails at its GPU probe.
+		Object.defineProperty(globalThis, 'crossOriginIsolated', { value: true, configurable: true });
+		try {
+			const start = createEngine({
+				canvas: {} as HTMLCanvasElement,
+				sketch: 'https://example.com/sketch.js',
+			});
+			const error = await start.then(
+				() => undefined,
+				(reason: unknown) => reason,
+			);
+			expect(error).toBeInstanceOf(Error);
+			expect(armed).toHaveLength(1);
+			expect(cleared).toContain(armed[0]);
+		} finally {
+			globalThis.setTimeout = realSetTimeout;
+			globalThis.clearTimeout = realClearTimeout;
+			if (isolated) Object.defineProperty(globalThis, 'crossOriginIsolated', isolated);
+			else delete (globalThis as { crossOriginIsolated?: unknown }).crossOriginIsolated;
+		}
 	});
 });

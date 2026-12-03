@@ -324,7 +324,11 @@ A software renderer draws each frame slowly, so a texture uploaded only inside a
 
 Those upload-only frames clear the canvas to the background, which the loading screen covers. The engine draws every frame on a GPU, where an upload between draws costs no frame.
 
-The `?load-frames=on` and `?load-frames=off` switches force the behavior on or off in development. A frame that a reflection or bounce pass reads the frame before from, that a probe captures, or that has temporal anti-aliasing on still draws. A preset with those features therefore uploads only around drawn frames. Keep such a scene's first view smaller, or use a preset without them.
+The `?load-frames=on` and `?load-frames=off` switches force the behavior on or off in development. A frame still draws when a reflection or bounce pass reads the frame before. It also draws when it holds a probe's first capture or a recapture the page asked for, or when it has temporal anti-aliasing on. A preset with those features therefore uploads only around drawn frames.
+
+Keep such a scene's first view smaller, or use a preset without them.
+
+An `always` probe's own turn does not keep a frame drawing. An upload-only frame can skip that recapture, and its map keeps the last capture until the probe's next turn.
 
 The promise of `createEngine` resolves once the sketch's setup has run. Either can come first. So remove the loading screen only once both have resolved, as the page above does. Neither waits for the preset check, unless the page asks for the check before play, as the next section says.
 

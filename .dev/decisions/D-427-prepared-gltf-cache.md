@@ -1,6 +1,6 @@
 # D-427: Keep a parsed glTF file in the cache of derived data
 
-Status: decided, and built. The glTF worker keeps each parsed file in a namespace of the cache of derived data. A repeat load reads it back instead of parsing. The public warm-up call that fills the cache before a load is not built yet.
+Status: decided, and built. The glTF worker keeps each parsed file in a namespace of the cache of derived data. A repeat load reads it back instead of parsing. There is no separate warm-up call: the `downloads` option starts files early, and the cache saves the repeat parse.
 
 Summary: A parsed glTF file, its vertex arrays included, is kept in the cache of derived data. A repeat load of a 4.3 MB meshopt showcase model took 3.78 ms against 6.14 ms. The saving is 2.37 ms, including a local read of its 7.2 MB entry. The entry is 1.68 times the file, and the images still decode.
 
@@ -56,6 +56,7 @@ The options look the same: a hit returns the same tree that a parse makes, and t
 - **Sort the extension names in the key.** The parser keeps the handler order in the primitives it returns. The loader draws those parts in that order, so two orders are two outputs. The key keeps the order.
 - **Read a sketch's own store from the worker.** A store belongs to the thread that made it, and the page cannot reach a sketch worker's. The worker skips the cache instead.
 - **Keep the cache code inside the worker.** The build measured 72,142 bytes raw and 21,644 bytes Brotli with it in place. That is over the 64 KB and 18 KB budgets that a first-use file holds. A chunk of its own keeps both within budget.
+- **A separate warm-up call that fills the parsed-model cache before a load.** The cache's measured saving is 1 to 4 ms per model, and the `downloads` option already starts files early. The cache itself is the useful part, so a call that only fills it adds work to a start for no gain.
 
 ## Consequences
 
