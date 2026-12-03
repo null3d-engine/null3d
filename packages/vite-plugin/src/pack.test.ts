@@ -253,6 +253,21 @@ describe('listedSetModule', () => {
 		);
 	});
 
+	it('refuses a set whose kept build names a block of text that its table lacks', () => {
+		const table = (value: object) => JSON.stringify(JSON.stringify(value));
+		const build = (permutation: number) => ({
+			permutation,
+			wgsl: { source: 0, pipelines: {} },
+			glsl: null,
+		});
+		const record = [{ lit_0: build(0), lit_1: build(1) }];
+		const tables = [table({ blocks: [], lists: [[5]] }), table({ blocks: [], lists: [] })];
+		const code = `export default ${UNPACK}(${table(record)});\n${UNPACK}.paths = [${tables.join(', ')}];\n`;
+		expect(() => listedSetModule(code, 'damaged.js', (word) => word === 0)).toThrow(
+			/cannot keep the listed builds of damaged\.js/,
+		);
+	});
+
 	it('gives back every packed value, sources and all', () => {
 		const pack = new ShaderPack();
 		const shader = material(3);

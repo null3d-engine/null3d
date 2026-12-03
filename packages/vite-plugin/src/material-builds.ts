@@ -303,23 +303,27 @@ export function listedSetModule(
 	keep: (permutation: number) => boolean,
 ): string | undefined {
 	const what = 'keep the listed builds of';
-	const shaders = unpackShaderModule(text, file, what);
-	const records = shaders[0];
-	if (shaders.length !== 1 || !Array.isArray(records)) return undefined;
 	let dropped = false;
-	const kept = records.map((record: unknown) => {
-		if (record === null || typeof record !== 'object')
-			throw new Error(`null3D cannot ${what} ${file}: a record of the set is not an object.`);
-		const builds: Record<string, ShaderVariant> = {};
-		for (const [name, build] of Object.entries(record as Builds)) {
-			if (typeof build?.permutation !== 'number')
-				throw new Error(`null3D cannot ${what} ${file}: the build ${name} names no word.`);
-			if (keep(build.permutation)) builds[name] = build;
-			else dropped = true;
-		}
-		return builds;
+	// The records are narrowed before their text is built, so no dropped build's text is built.
+	const [kept] = unpackShaderModule(text, file, what, (shaders) => {
+		const records = shaders[0];
+		if (shaders.length !== 1 || !Array.isArray(records)) return [];
+		const narrowed = records.map((record: unknown) => {
+			if (record === null || typeof record !== 'object')
+				throw new Error(`null3D cannot ${what} ${file}: a record of the set is not an object.`);
+			const builds: Record<string, unknown> = {};
+			for (const [name, build] of Object.entries(record)) {
+				const permutation = (build as { permutation?: unknown } | null)?.permutation;
+				if (typeof permutation !== 'number')
+					throw new Error(`null3D cannot ${what} ${file}: the build ${name} names no word.`);
+				if (keep(permutation)) builds[name] = build;
+				else dropped = true;
+			}
+			return builds;
+		});
+		return dropped ? [narrowed] : [];
 	});
-	return dropped ? setModule(kept) : undefined;
+	return kept === undefined ? undefined : setModule(kept as Builds[]);
 }
 
 /**

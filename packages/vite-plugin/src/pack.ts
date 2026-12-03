@@ -119,11 +119,17 @@ interface TextTable {
 
 /**
  * The compiled shaders of a packed module, in the order that the module unpacks them, each with
- * its sources' text in place of their numbers, as the module's own function gives them. `what`
- * says what the build is to do with the module, for the message when the text is not in the form
- * that `ShaderPack` writes.
+ * its sources' text in place of their numbers, as the module's own function gives them. `pick`
+ * takes the shaders before their text is built, and gives those whose text to build, so that no
+ * text is built for a part that it drops. `what` says what the build is to do with the module, for
+ * the message when the text is not in the form that `ShaderPack` writes.
  */
-export function unpackShaderModule(text: string, file: string, what: string): unknown[] {
+export function unpackShaderModule(
+	text: string,
+	file: string,
+	what: string,
+	pick: (shaders: unknown[]) => unknown[] = (shaders) => shaders,
+): unknown[] {
 	const found = pathsTables(text);
 	if (found === undefined) throw unreadablePack(file, what);
 	const parse = (literal: string): unknown => {
@@ -138,7 +144,13 @@ export function unpackShaderModule(text: string, file: string, what: string): un
 		const table = tables[n < 0 ? 1 : 0];
 		const list = table?.lists[n < 0 ? -1 - n : n];
 		if (list === undefined) throw unreadablePack(file, what);
-		return list.map((block) => table?.blocks[block] ?? '').join('');
+		return list
+			.map((block) => {
+				const piece = table?.blocks[block];
+				if (piece === undefined) throw unreadablePack(file, what);
+				return piece;
+			})
+			.join('');
 	};
 	const walk = (item: unknown): void => {
 		if (item === null || typeof item !== 'object') return;
@@ -149,13 +161,10 @@ export function unpackShaderModule(text: string, file: string, what: string): un
 			else walk(field);
 		}
 	};
-	const shaders: unknown[] = [];
-	for (const call of packCalls(text)) {
-		const shader = parse(textOf(text, call));
-		walk(shader);
-		shaders.push(shader);
-	}
-	if (shaders.length === 0) throw unreadablePack(file, what);
+	const calls = packCalls(text);
+	if (calls.length === 0) throw unreadablePack(file, what);
+	const shaders = pick(calls.map((call) => parse(textOf(text, call))));
+	for (const shader of shaders) walk(shader);
 	return shaders;
 }
 

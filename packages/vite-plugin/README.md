@@ -69,8 +69,9 @@ null3d({ shaders: { list: 'shader-permutations.txt' } });
   relative to Vite's root. `bunx @null3d/cli shaders record` writes it. A production build then
   copies only the builds of the listed words, and fails when no shader build of the project holds
   a listed word. It compiles the project's custom materials, effects and tone curves for those words
-  alone, and keeps only their builds of an add-on package's compiled ones. Without it, a build copies the whole set, thousands of files and gigabytes, and warns with
-  the size that it copied.
+  alone. Of those that an add-on package ships compiled, it ships the builds of those words alone.
+  Without it, a build copies the whole set, thousands of files and gigabytes, and warns with the
+  size that it copied.
 - `shaders.gpuPaths` names the GPU paths whose shaders a build ships, such as `['webgpu']` for an
   app whose browser always offers WebGPU. A build then copies no WebGL2 shader files, and compiles
   your own shaders for WebGPU alone. A page on a device that would need WebGL2 fails with E1308,
