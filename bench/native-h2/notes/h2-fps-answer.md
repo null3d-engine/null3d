@@ -15,7 +15,7 @@ work.
 
 The one asymmetry is that a third-party iOS app runs JavaScript without the just-in-time compiler
 that Safari has. The model puts the H2 CPU at 4.3 to 7.8 ms on the iPhone 17, against a Safari CPU
-of about 4.0 ms, so the H2 CPU can be slightly higher, but the GPU or frame time is 15.5 to 225 ms
+of about 4.0 ms, so the H2 CPU can be slightly higher, but the GPU or frame time is 15.5 to 183 ms
 on the counted rows, so the CPU stays far below it. The all-Rust port removes that JavaScript and
 cannot lose on this comparison.
 
