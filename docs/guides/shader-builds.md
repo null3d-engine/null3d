@@ -125,7 +125,9 @@ A production build then copies only the builds of the listed words. A shader fil
 
 The list narrows your own custom materials, effects and tone curves too. A custom material builds into every variant of the standard material, on both GPU paths. With a list, the build compiles, holds and ships only the variants of the listed words. A set with no listed variant is not written, such as a material's skinned builds where no mesh skins.
 
-The null3D website has about 40 modules of custom materials and a list of 285 words. Narrowing its custom materials to the list cuts its build without a shader cache from 282 s to 117 s. It cuts the build's peak memory from 9.2 GB to 6.0 GB.
+An add-on package ships its custom materials and effects already compiled, with every variant. A build with a list keeps only the listed variants of each, too.
+
+The null3D website has about 40 modules of custom materials and a list of 285 words. Narrowing its custom materials to the list cuts its build without a shader cache from 282 s to 117 s. It cuts the build's peak memory from 9.2 GB to 6.0 GB. The list also cuts its add-ons' compiled materials from 117 MB to 64 MB.
 
 It takes the engine's set from the same place as before: the release asset, or the folder that `NULL3D_ENGINE_SHADERS` names.
 

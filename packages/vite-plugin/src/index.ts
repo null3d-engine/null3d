@@ -58,7 +58,13 @@ import {
 	WGSL_UPDATE_EVENT,
 	type WgslUpdate,
 } from './hot.ts';
-import { MATERIAL_BUILDS_ADDRESS, MaterialBuilds, ModuleBuilds } from './material-builds.ts';
+import {
+	BUILD_SET_FILE,
+	listedSetModule,
+	MATERIAL_BUILDS_ADDRESS,
+	MaterialBuilds,
+	ModuleBuilds,
+} from './material-builds.ts';
 import { checkPackageVersions, NULL3D_PACKAGE_IDS } from './null3d-packages.ts';
 import {
 	engineModule,
@@ -1449,6 +1455,16 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			if (!shipped.glsl && text.includes(UNPACK)) {
 				text = narrowShaderPack(text, file);
 				changed = true;
+			}
+			// An add-on package's sets of builds hold every word, which a build with a list narrows
+			// to the listed words, as it compiles the project's own shaders.
+			const list = shaderList;
+			if (list !== undefined && BUILD_SET_FILE.test(name) && text.includes(UNPACK)) {
+				const listed = listedSetModule(text, file, (word) => list.holds(word));
+				if (listed !== undefined) {
+					text = listed;
+					changed = true;
+				}
 			}
 			if (!text.includes('import.meta.url')) return changed ? { code: text, map: null } : undefined;
 			// The files this module names.

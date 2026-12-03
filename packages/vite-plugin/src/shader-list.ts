@@ -88,7 +88,8 @@ export interface ShaderOptions {
 	 * relative to Vite's root. A production build then copies only the shader builds of those words,
 	 * for every value of the bits a device fixes, and fails when no shader build of the project
 	 * holds a listed word. It compiles the project's custom materials, effects and tone curves for
-	 * those words alone too. Without it, a build copies the whole set and compiles every build. The
+	 * those words alone too, and keeps only their builds of those that an add-on package ships
+	 * compiled. Without it, a build copies the whole set and compiles every build. The
 	 * dev server draws with every build, and warns in the terminal and the browser's console about
 	 * each word that a page draws with and the list lacks.
 	 */

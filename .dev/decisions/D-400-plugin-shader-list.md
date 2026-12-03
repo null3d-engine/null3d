@@ -2,7 +2,7 @@
 
 Status: decided and built. The Vite plugin's `shaders.list` option narrows the copies of a production build, and `bunx @null3d/cli shaders record` writes the list. Task: none.
 
-Summary: A production build that names a list of permutation words copies only the builds of those words from the engine's shader set, and compiles the project's own custom materials, effects and tone curves for those words alone. It compiles none of the engine's shaders. The whole set is 7,597 files and 4,115 MB. The examples' 270 words copy 795 files and 257 MB, and a small scene's 6 words copy 218 files and 17 MB.
+Summary: A production build that names a list of permutation words copies only the builds of those words from the engine's shader set, and compiles the project's own custom materials, effects and tone curves for those words alone. It keeps only the listed builds of the custom materials and effects that its add-on packages ship compiled. It compiles none of the engine's shaders. The whole set is 7,597 files and 4,115 MB. The examples' 270 words copy 795 files and 257 MB, and a small scene's 6 words copy 218 files and 17 MB.
 
 ## Question
 
@@ -13,6 +13,7 @@ The plugin takes the engine's shader set from the release asset, from the folder
 - A narrowed build draws every state that the project's pages offer, on every GPU path and every quality preset, as D-276's compiled list does.
 - It needs no checkout of the engine and compiles none of the engine's shaders. It reads the set that it already has.
 - It compiles the project's own custom materials, effects and tone curves for the listed words alone, so it never compiles, holds or ships a build that the list leaves out.
+- It ships only the listed builds of the custom materials and effects that an add-on package ships compiled.
 - A listed word that no shader build of the project holds fails the build, and the message names the word. The engine's set holds most builds. The project's custom materials and add-ons hold the rest.
 - A page that asks for a word outside the list fails that pipeline with a message that names the word as the list writes it. It never draws nothing in silence, and it never fails as a lost download.
 - The dev server names a word that a page draws with and the list lacks, while the page runs, before a build ships the page. It keeps drawing with the whole set.
@@ -102,7 +103,11 @@ The website's production build has about 40 modules of custom materials and a li
 | The project's own material sets, WebGPU | 56.1 MB | 43.1 MB |
 | The whole output | 1,159.8 MB | 1,012.4 MB |
 
-The output keeps its 4,147 files: the list holds skinned words, so no set goes empty. The sets that add-on packages ship ready built, 116 MB, are the same in both builds.
+The output keeps its 4,147 files: the list holds skinned words, so no set goes empty. The sets that add-on packages ship compiled are the same in both builds.
+
+An add-on package ships each of its custom materials and effects compiled, with a module for each set beside the shader's module, as its own build writes them for every word. A production build with a list reads each such set as Vite loads it, keeps the builds of the listed words by the same rule, and packs them again, so the text that only the dropped builds used goes too. A set's module that is not in the packed form fails the build, as for a build that ships WebGPU alone. The shader's module itself keeps the bits of every build. With the website's list, its add-ons' 98 sets, as the packages install them, go from 117.7 MB to 64.4 MB: WebGL2 materials from 102.9 MB to 55.6 MB, and WebGPU materials from 14.6 MB to 8.6 MB.
+
+A packed module holds string literals of megabytes. The plugin finds where each one ends with a scan from quote to quote. A regular expression that matched the literal made Bun's engine give up on a set of about 1 MB and report no match, which failed the build.
 
 Options rejected for custom shaders:
 
@@ -112,7 +117,7 @@ Options rejected for custom shaders:
 
 ## Consequences
 
-- `packages/vite-plugin/src/shader-list.ts` reads the list and narrows a device file and a table. Its `listedCompiler` adds the list's words to each custom material, effect and tone curve that a production build compiles. Sky layers and whole shaders keep every build.
+- `packages/vite-plugin/src/shader-list.ts` reads the list and narrows a device file and a table. Its `listedCompiler` adds the list's words to each custom material, effect and tone curve that a production build compiles. Sky layers and whole shaders keep every build. `listedSetModule` in `material-builds.ts` narrows an add-on package's set, and `unpackShaderModule` in `pack.ts` reads a packed module back.
 - `MaterialSource` and `EffectSource` in `crates/null3d-shaders` take the words. A material's output names the bits of every build it has.
 - The hash worker, `hash-worker.js`, scans a file's words in the same read as its hash. The plugin's `index.ts` takes the option and replaces the module of listed words. It fails on a missing word, and it reports what it copied.
 - `packages/engine/src/gpu/variants.ts` names the missing word as the list writes it. The two GPU paths pass the word of the build they looked for. The WebGPU passes that the start builds, such as culling, name it through `missingShader`. In a development build, `reportPermutations` hands the drawing thread's words to the page, which fires the event of `shared/permutation-words.ts`.

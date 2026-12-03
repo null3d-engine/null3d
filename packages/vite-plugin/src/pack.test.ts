@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { scaledBudget } from '../../../tests/lib/run-budget.ts';
 import { moduleShare, wgslModules } from '../../../tools/lib/wgsl-modules';
 import { CompilerPool } from './compile-pool';
-import { buildSets, loadBuilds, setModule } from './material-builds';
-import { LOAD_BUILDS, narrowShaderPack, ShaderPack, UNPACK } from './pack';
+import { buildSets, listedSetModule, loadBuilds, setModule } from './material-builds';
+import { LOAD_BUILDS, narrowShaderPack, ShaderPack, UNPACK, unpackShaderModule } from './pack';
 import { ShaderCache, shaderCacheOff } from './shader-cache';
 import type { ShaderCompiler } from './shader-compiler';
 import type {
@@ -183,6 +183,81 @@ describe('narrowShaderPack', () => {
 		expect(() => narrowShaderPack('export default 1;\n', 'yours.js')).toThrow(
 			/cannot drop the WebGL2 builds of yours\.js/,
 		);
+	});
+});
+
+describe('listedSetModule', () => {
+	/** A set of two materials' builds, of the words 0, 1, 16 and 17 between them. */
+	const records: Record<string, ShaderVariant>[] = [
+		{ standard_0: variant(0), standard_16: variant(16) },
+		{ standard_1: variant(1), standard_17: variant(17) },
+	];
+	/** Keeps the words 0 and 16, as a list of those words does. */
+	const listed = (word: number) => word === 0 || word === 16;
+
+	it('keeps the builds of the listed words alone, with their text, and drops the rest', async () => {
+		const narrowed = listedSetModule(setModule(records), 'water.wgsl-material-glsl-0.js', listed);
+		expect(narrowed).toBeDefined();
+		const loaded = (await run(narrowed as string)) as Record<string, ShaderVariant>[];
+		expect(Object.keys(loaded[0] ?? {})).toEqual(['standard_0', 'standard_16']);
+		expect(loaded[1]).toEqual({});
+		expect(loaded[0]?.standard_16?.wgsl).toEqual(records[0]?.standard_16?.wgsl);
+		expect(loaded[0]?.standard_16?.glsl).toEqual(records[0]?.standard_16?.glsl);
+		// The text that only the dropped builds used goes with them.
+		expect(narrowed).not.toContain('fs_17');
+		expect(narrowed).not.toContain('f1;');
+		expect((narrowed as string).length).toBeLessThan(setModule(records).length);
+	});
+
+	it('leaves a set that keeps every build, and a module of compiled shaders, as they are', () => {
+		expect(listedSetModule(setModule(records), 'set.js', () => true)).toBeUndefined();
+		const pack = new ShaderPack();
+		const code = `export default ${pack.value(material(2))};\n${pack.unpacker()}`;
+		expect(listedSetModule(code, 'water.wgsl.js', () => false)).toBeUndefined();
+	});
+
+	it('narrows a set that a build for WebGPU alone has already narrowed', async () => {
+		const webgpu = narrowShaderPack(setModule(records), 'set.js');
+		const narrowed = listedSetModule(webgpu, 'set.js', listed) as string;
+		expect(narrowed).not.toContain('#version 300 es');
+		const loaded = (await run(narrowed)) as Record<string, ShaderVariant>[];
+		expect(loaded[0]?.standard_0?.glsl).toBeNull();
+		expect(loaded[0]?.standard_0?.wgsl).toEqual(records[0]?.standard_0?.wgsl);
+	});
+
+	it('reads a set whose text runs to megabytes, as a large material makes', () => {
+		// One block of text of a few megabytes, with escapes all through it, in each path's table.
+		const long = `fn big() {\n${'    let s = "x\\n";\n'.repeat(200_000)}}`;
+		const big = (permutation: number): ShaderVariant => {
+			const built = variant(permutation);
+			const main = built.glsl?.main as GlslProgram;
+			return {
+				permutation,
+				wgsl: { source: `${long}\n${permutation}`, pipelines: built.wgsl?.pipelines ?? {} },
+				glsl: {
+					main: { ...main, fragment: { ...main.fragment, source: `${long}\n${permutation}` } },
+				},
+			};
+		};
+		const code = setModule([{ standard_0: big(0), standard_1: big(1) }]);
+		expect(code.length).toBeGreaterThan(4_000_000);
+		const narrowed = listedSetModule(code, 'big.js', (word) => word === 0) as string;
+		expect(narrowed).toBeDefined();
+		expect(narrowed.length).toBeLessThan(code.length);
+		expect(() => narrowShaderPack(code, 'big.js')).not.toThrow();
+	});
+
+	it('refuses a module that is not in the packed form', () => {
+		expect(() => listedSetModule('export default 1;\n', 'yours.js', listed)).toThrow(
+			/cannot keep the listed builds of yours\.js/,
+		);
+	});
+
+	it('gives back every packed value, sources and all', () => {
+		const pack = new ShaderPack();
+		const shader = material(3);
+		const code = `export default ${pack.value(shader)};\n${pack.unpacker()}`;
+		expect(unpackShaderModule(code, 'water.wgsl.js', 'read')).toEqual([shader]);
 	});
 });
 

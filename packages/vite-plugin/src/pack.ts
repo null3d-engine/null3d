@@ -18,15 +18,81 @@
  */
 export const UNPACK = '__null3dShader';
 
-/**
- * The two tables of an unpacked module in its text: the WGSL table and the GLSL table, each the
- * JavaScript string literal that `JSON.stringify(JSON.stringify(...))` writes.
- */
-const PATHS_TABLES =
-	/__null3dShader\.paths = \[\s*("(?:[^"\\]|\\.)*")\s*,\s*("(?:[^"\\]|\\.)*")\s*\]/;
+/** The text before the two tables of an unpacked module: the WGSL table, then the GLSL one. */
+const PATHS_START = '__null3dShader.paths = [';
 
-/** The call that a module makes to unpack each compiled shader, and its first argument. */
-const PACK_CALL = /__null3dShader\(\s*("(?:[^"\\]|\\.)*")/g;
+/** The text before the call that a module makes to unpack each compiled shader. */
+const CALL_START = '__null3dShader(';
+
+/** A JavaScript string literal of a module's text, by where it starts and ends. */
+interface Literal {
+	readonly start: number;
+	/** The place just past its closing quote. */
+	readonly end: number;
+}
+
+/** The place of the first character at or after `at` that is not white space. */
+function skipSpace(text: string, at: number): number {
+	let i = at;
+	while (/\s/.test(text[i] ?? '')) i++;
+	return i;
+}
+
+/**
+ * The string literal in double quotes that starts at `start`, or undefined when none does. It steps
+ * from quote to quote and counts the backslashes before each, so a literal of megabytes takes time
+ * that grows with its length. A regular expression of the same literal makes some engines give up
+ * on a long one and report no match.
+ */
+function literalAt(text: string, start: number): Literal | undefined {
+	if (text[start] !== '"') return undefined;
+	for (let from = start + 1; ; ) {
+		const quote = text.indexOf('"', from);
+		if (quote < 0) return undefined;
+		let slashes = 0;
+		while (text[quote - 1 - slashes] === '\\') slashes++;
+		if (slashes % 2 === 0) return { start, end: quote + 1 };
+		from = quote + 1;
+	}
+}
+
+/** The two tables of a packed module in its text, each the literal that `tablesOf` writes. */
+function pathsTables(text: string): [Literal, Literal] | undefined {
+	const at = text.indexOf(PATHS_START);
+	if (at < 0) return undefined;
+	const wgsl = literalAt(text, skipSpace(text, at + PATHS_START.length));
+	if (wgsl === undefined) return undefined;
+	const comma = skipSpace(text, wgsl.end);
+	if (text[comma] !== ',') return undefined;
+	const glsl = literalAt(text, skipSpace(text, comma + 1));
+	if (glsl === undefined || text[skipSpace(text, glsl.end)] !== ']') return undefined;
+	return [wgsl, glsl];
+}
+
+/** The first argument of each call that a packed module makes to unpack a compiled shader. */
+function packCalls(text: string): Literal[] {
+	const calls: Literal[] = [];
+	for (let at = text.indexOf(CALL_START); at >= 0; at = text.indexOf(CALL_START, at + 1)) {
+		const literal = literalAt(text, skipSpace(text, at + CALL_START.length));
+		if (literal !== undefined) calls.push(literal);
+	}
+	return calls;
+}
+
+/** The text of `literal` in `text`, with its quotes. */
+const textOf = (text: string, literal: Literal) => text.slice(literal.start, literal.end);
+
+/** `text` with each literal of `changes` replaced by its new text. */
+function spliced(text: string, changes: readonly (readonly [Literal, string])[]): string {
+	const parts: string[] = [];
+	let from = 0;
+	for (const [literal, replacement] of [...changes].sort(([a], [b]) => a.start - b.start)) {
+		parts.push(text.slice(from, literal.start), replacement);
+		from = literal.end;
+	}
+	parts.push(text.slice(from));
+	return parts.join('');
+}
 
 /** The entries of a build-set loader that hold the sets of one GPU path, one on each line. */
 const SET_ENTRY =
@@ -35,11 +101,62 @@ const SET_ENTRY =
 /** The JSON text of a table that holds no text, in the form that the module's tables take. */
 const EMPTY_TABLE = JSON.stringify(JSON.stringify({ blocks: [], lists: [] }));
 
-/** Why a packed shader module cannot be narrowed: its text is not the form that the pack writes. */
-function unreadablePack(file: string): Error {
+/**
+ * Why a packed shader module cannot be narrowed: its text is not the form that the pack writes.
+ * `what` says what the build was to do with it.
+ */
+function unreadablePack(file: string, what = 'drop the WebGL2 builds of'): Error {
 	return new Error(
-		`null3D cannot drop the WebGL2 builds of ${file}: the module is not in the form that the null3D plugin packs a compiled shader in. Install the same version of @null3d/vite-plugin as the package that wrote it.`,
+		`null3D cannot ${what} ${file}: the module is not in the form that the null3D plugin packs a compiled shader in. Install the same version of @null3d/vite-plugin as the package that wrote it.`,
 	);
+}
+
+/** A path's table of a packed module: each distinct block of text, and each source's blocks. */
+interface TextTable {
+	readonly blocks: readonly string[];
+	readonly lists: readonly (readonly number[])[];
+}
+
+/**
+ * The compiled shaders of a packed module, in the order that the module unpacks them, each with
+ * its sources' text in place of their numbers, as the module's own function gives them. `what`
+ * says what the build is to do with the module, for the message when the text is not in the form
+ * that `ShaderPack` writes.
+ */
+export function unpackShaderModule(text: string, file: string, what: string): unknown[] {
+	const found = pathsTables(text);
+	if (found === undefined) throw unreadablePack(file, what);
+	const parse = (literal: string): unknown => {
+		try {
+			return JSON.parse(JSON.parse(literal) as string);
+		} catch {
+			throw unreadablePack(file, what);
+		}
+	};
+	const tables = found.map((literal) => parse(textOf(text, literal))) as TextTable[];
+	const sourceOf = (n: number): string => {
+		const table = tables[n < 0 ? 1 : 0];
+		const list = table?.lists[n < 0 ? -1 - n : n];
+		if (list === undefined) throw unreadablePack(file, what);
+		return list.map((block) => table?.blocks[block] ?? '').join('');
+	};
+	const walk = (item: unknown): void => {
+		if (item === null || typeof item !== 'object') return;
+		const record = item as Record<string, unknown>;
+		for (const key of Object.keys(record)) {
+			const field = record[key];
+			if (key === SOURCE && typeof field === 'number') record[key] = sourceOf(field);
+			else walk(field);
+		}
+	};
+	const shaders: unknown[] = [];
+	for (const call of packCalls(text)) {
+		const shader = parse(textOf(text, call));
+		walk(shader);
+		shaders.push(shader);
+	}
+	if (shaders.length === 0) throw unreadablePack(file, what);
+	return shaders;
 }
 
 /**
@@ -68,27 +185,21 @@ function dropWebgl2(value: unknown): void {
  * that it misread.
  */
 export function narrowShaderPack(text: string, file: string): string {
-	const tables = PATHS_TABLES.exec(text);
-	if (tables === null) throw unreadablePack(file);
-	let narrowed = text.replace(
-		PATHS_TABLES,
-		(_match, wgsl: string, _glsl: string) => `__null3dShader.paths = [${wgsl}, ${EMPTY_TABLE}]`,
-	);
-	let calls = 0;
-	narrowed = narrowed.replace(PACK_CALL, (match, literal: string) => {
-		let packed: string;
+	const tables = pathsTables(text);
+	const calls = packCalls(text);
+	if (tables === undefined || calls.length === 0) throw unreadablePack(file);
+	const changes: [Literal, string][] = [[tables[1], EMPTY_TABLE]];
+	for (const call of calls) {
 		let records: unknown;
 		try {
-			packed = JSON.parse(literal) as string;
-			records = JSON.parse(packed);
+			records = JSON.parse(JSON.parse(textOf(text, call)) as string);
 		} catch {
 			throw unreadablePack(file);
 		}
 		dropWebgl2(records);
-		calls++;
-		return match.replace(literal, () => JSON.stringify(JSON.stringify(records)));
-	});
-	if (calls === 0) throw unreadablePack(file);
+		changes.push([call, JSON.stringify(JSON.stringify(records))]);
+	}
+	const narrowed = spliced(text, changes);
 	return narrowed.replace(SET_ENTRY, '');
 }
 
