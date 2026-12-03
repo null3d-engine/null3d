@@ -10,5 +10,9 @@ const jump = params.get('jump');
 const sketch = new URL('./sketches/reflection-sketch.ts', import.meta.url);
 sketch.search = `?water&jump&every=${every}${jump === null ? '' : `&jump=${jump}`}`;
 (globalThis as { __ready?: boolean }).__ready = false;
-await createEngine({ canvas, sketch, preset: 'high' });
+const engine = await createEngine({ canvas, sketch, preset: 'high' });
+// A page hides its loader at these promises. A capture that starts before them would record the
+// frames that upload without drawing, whose cleared canvas is no frame of the scene.
+await engine.firstFrame;
+await engine.texturesResident;
 (globalThis as { __ready?: boolean }).__ready = true;
