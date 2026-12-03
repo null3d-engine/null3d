@@ -13,9 +13,12 @@ interface Report {
 	figures?: TextureProgressFigures;
 }
 
-/** A texture whose upload the test can hold. */
-function fakeTexture(decodedBytes?: number): UploadTracked & { uploaded: boolean; live: boolean } {
-	return { uploaded: false, live: true, decodedBytes };
+/** A texture whose upload the test can hold, with the bytes it decoded and the bytes the GPU keeps. */
+function fakeTexture(
+	decodedBytes?: number,
+	bytes?: number,
+): UploadTracked & { uploaded: boolean; live: boolean } {
+	return { uploaded: false, live: true, decodedBytes, bytes };
 }
 
 /** Waits past the reporter's interval, so every queued figure has sent. */
@@ -243,6 +246,92 @@ describe('texture load progress', () => {
 		jest.advanceTimersByTime(1000);
 		expect(reports.length).toBeGreaterThan(before);
 		expect(lastOf(reports, 'upload').figures?.current?.address).toBe('/second.ktx2');
+		progress.end();
+	});
+
+	test('keeps a stall clock for each stage, so an upload finish cannot clear a decode stall', () => {
+		jest.useFakeTimers();
+		const { reports, progress } = tracker();
+		progress.begin();
+		progress.expect('/stuck.ktx2');
+		progress.expect('/moving.ktx2');
+		const moving = fakeTexture(100);
+		progress.decodedTexture(moving, '/moving.ktx2');
+		jest.advanceTimersByTime(20_000);
+		moving.uploaded = true;
+		progress.poll();
+		jest.advanceTimersByTime(11_000);
+		const decode = lastOf(reports, 'decode');
+		expect(decode.figures?.current?.address).toBe('/stuck.ktx2');
+		expect(decode.figures?.current?.stalled).toBe(true);
+		progress.end();
+	});
+
+	test('marks an upload stall while later decodes land', () => {
+		jest.useFakeTimers();
+		const { reports, progress } = tracker();
+		progress.begin();
+		progress.expect('/upload-a.ktx2');
+		progress.expect('/upload-b.ktx2');
+		progress.decodedTexture(fakeTexture(100), '/upload-a.ktx2');
+		progress.decodedTexture(fakeTexture(100), '/upload-b.ktx2');
+		jest.advanceTimersByTime(10_000);
+		progress.expect('/late-1.ktx2');
+		progress.decodeFinished('/late-1.ktx2');
+		jest.advanceTimersByTime(10_000);
+		progress.expect('/late-2.ktx2');
+		progress.decodeFinished('/late-2.ktx2');
+		jest.advanceTimersByTime(11_000);
+		const upload = lastOf(reports, 'upload');
+		expect(upload.figures?.current?.address).toBe('/upload-a.ktx2');
+		expect(upload.figures?.current?.stalled).toBe(true);
+		progress.end();
+	});
+
+	test('counts the bytes the GPU holds, not the full levels that the budget dropped', () => {
+		jest.useFakeTimers();
+		const { reports, progress } = tracker();
+		progress.begin();
+		progress.expect('/dropped.ktx2');
+		const texture = fakeTexture(4000, 1500);
+		progress.decodedTexture(texture, '/dropped.ktx2');
+		texture.uploaded = true;
+		progress.poll();
+		jest.advanceTimersByTime(150);
+		const upload = lastOf(reports, 'upload');
+		expect(upload.figures?.texelBytesDone).toBe(1500);
+		expect(upload.figures?.texelBytesTotal).toBe(4000);
+		progress.end();
+	});
+
+	test('counts no bytes for a texture destroyed before its upload', () => {
+		jest.useFakeTimers();
+		const { reports, progress } = tracker();
+		progress.begin();
+		progress.expect('/destroyed.ktx2');
+		const texture = fakeTexture(4000);
+		progress.decodedTexture(texture, '/destroyed.ktx2');
+		texture.live = false;
+		progress.poll();
+		jest.advanceTimersByTime(150);
+		const upload = lastOf(reports, 'upload');
+		expect(upload.done).toBe(1);
+		expect(upload.figures?.texelBytesDone).toBe(0);
+		expect(upload.figures?.texelBytesTotal).toBe(4000);
+		progress.end();
+	});
+
+	test('stops reporting a finished decode stage while an upload waits', () => {
+		jest.useFakeTimers();
+		const { reports, progress } = tracker();
+		progress.begin();
+		progress.expect('/waiting-upload.ktx2');
+		progress.decodedTexture(fakeTexture(100), '/waiting-upload.ktx2');
+		jest.advanceTimersByTime(150);
+		const decodes = reports.filter((report) => report.phase === 'decode').length;
+		jest.advanceTimersByTime(3000);
+		expect(reports.filter((report) => report.phase === 'decode').length).toBe(decodes);
+		expect(reports.filter((report) => report.phase === 'upload').length).toBeGreaterThan(0);
 		progress.end();
 	});
 });

@@ -68,10 +68,12 @@ A texture stage also gives `perSecond`, `etaSeconds`, `texelBytesDone`, `texelBy
 `current`. `perSecond` is the textures that the stage finished each second. It comes from the
 stage's recent reports. `etaSeconds` is the time that its known work needs at that rate.
 
-The upload stage counts texel bytes too. `texelBytesDone` is the bytes that the GPU holds, and
-`texelBytesTotal` is the bytes of the textures that decoded so far. `current` names the texture that
-the stage waits for now: its `address`, the `seconds` that it has waited, and `stalled`. `stalled` is
-true when the stage made no progress for 30 seconds.
+The upload stage counts texel bytes too. `texelBytesDone` is the bytes that the GPU holds now, and
+`texelBytesTotal` is the full-level bytes of the textures that decoded so far. The memory budget can
+drop levels, and a texture destroyed before its upload holds nothing, so the done bytes can stay
+below the total. `current` names the texture that the stage waits for now: its `address`, the
+`seconds` that it has waited, and `stalled`. `stalled` is true when that stage's finished count has
+not moved for 30 seconds. Progress in one stage does not clear the other's stall.
 
 The address is a file's address, or a label such as `<gltf> image 3` for an image that a model
 embeds. A running stage reports once a second while work remains. The wait then grows, and the stall

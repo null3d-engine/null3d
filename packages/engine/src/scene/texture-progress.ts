@@ -36,6 +36,9 @@ const MIN_RATE_SPAN_MS = 400;
 /** The milliseconds between two rate samples that hold the same counts. */
 const RATE_SAMPLE_MS = 500;
 
+/** The phases that a report covers, in the order that one flush sends them. */
+const PHASES = ['decode', 'upload'] as const;
+
 /**
  * One phase's report, coalesced: a run of loads that finish together sends one message, not one for
  * each texture. The last figure of a finished phase sends at once, so a host never waits for a bar
@@ -50,14 +53,16 @@ export type TextureProgressReporter = (
 ) => void;
 
 /**
- * A texture as this module counts its upload: it says whether it lives, whether the GPU has it, and
- * the texel bytes that it decoded.
+ * A texture as this module counts its upload: it says whether it lives, whether the GPU has it, the
+ * texel bytes that it decoded, and the bytes that the GPU holds once it has them.
  */
 export interface UploadTracked {
 	readonly live: boolean;
 	readonly uploaded: boolean;
-	/** The GPU bytes of the texture's texels, which the upload stage measures progress in. */
+	/** The full-level texel bytes of the texture, which the upload stage's total counts. */
 	readonly decodedBytes?: number;
+	/** The bytes that the GPU holds now, which drop levels below the decoded bytes. */
+	readonly bytes?: number;
 }
 
 /** A load that started, which waits for its decode. */
@@ -129,8 +134,9 @@ export class TextureLoadProgress {
 		decode: [],
 		upload: [],
 	};
-	/** When a count last moved, after which the stall period runs. */
-	private lastProgressAt = 0;
+	/** When each stage's finished count last moved, after which its stall period runs. */
+	private lastDecodeProgressAt = 0;
+	private lastUploadProgressAt: number | undefined;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private heartbeat: ReturnType<typeof setTimeout> | undefined;
 	/** True when the next report sends its figures even though the counts hold still. */
@@ -162,7 +168,8 @@ export class TextureLoadProgress {
 		this.samples.decode.length = 0;
 		this.samples.upload.length = 0;
 		this.force = false;
-		this.lastProgressAt = this.now();
+		this.lastDecodeProgressAt = this.now();
+		this.lastUploadProgressAt = undefined;
 		this.active = true;
 	}
 
@@ -217,6 +224,9 @@ export class TextureLoadProgress {
 	/** Counts one texture load that started, which `address` names. */
 	expect(address = ''): void {
 		if (!this.active) return;
+		// The first load after an idle stage starts the decode stage's clock. A further start while
+		// loads wait is no progress, so it leaves the clock alone.
+		if (this.inflight.length === 0) this.lastDecodeProgressAt = this.now();
 		this.started++;
 		this.inflight.push({ address, at: this.now() });
 		this.queue('decode');
@@ -228,7 +238,7 @@ export class TextureLoadProgress {
 		if (!this.active) return;
 		this.removeInflight(address);
 		this.decoded++;
-		this.noteProgress();
+		this.lastDecodeProgressAt = this.now();
 		this.queue('decode');
 	}
 
@@ -239,6 +249,9 @@ export class TextureLoadProgress {
 	trackUpload(texture: UploadTracked, address = ''): void {
 		if (!this.active) return;
 		const bytes = texture.decodedBytes ?? 0;
+		// The first texture after an idle upload stage starts its clock. A texture that decodes
+		// while another waits is no upload progress, so it leaves the clock alone.
+		if (this.pending.length === 0) this.lastUploadProgressAt = this.now();
 		this.uploadTotal++;
 		this.decodedBytes += bytes;
 		this.pending.push({ texture, address, bytes, at: this.now() });
@@ -260,7 +273,7 @@ export class TextureLoadProgress {
 		if (!this.active) return;
 		this.removeInflight(address);
 		this.failed++;
-		this.noteProgress();
+		this.lastDecodeProgressAt = this.now();
 		this.queue('decode');
 	}
 
@@ -276,17 +289,22 @@ export class TextureLoadProgress {
 		for (let read = 0; read < this.pending.length; read++) {
 			const entry = this.pending[read]!;
 			// A texture that was destroyed before its texels arrived never uploads; count it done so
-			// the bar fills.
-			if (!entry.texture.live || entry.texture.uploaded) {
+			// the bar fills, but the GPU holds none of its bytes.
+			if (!entry.texture.live) {
 				this.uploaded++;
-				this.uploadedBytes += entry.bytes;
+				moved = true;
+			} else if (entry.texture.uploaded) {
+				this.uploaded++;
+				// The GPU holds the levels that the memory budget kept, which a drop can make fewer
+				// than the full levels that the texture decoded.
+				this.uploadedBytes += entry.texture.bytes ?? entry.bytes;
 				moved = true;
 			} else {
 				this.pending[wrote++] = entry;
 			}
 		}
 		this.pending.length = wrote;
-		if (moved) this.lastProgressAt = now;
+		if (moved) this.lastUploadProgressAt = now;
 		this.queue('upload');
 		if (this.pending.length === 0) this.flush();
 		this.ensureHeartbeat();
@@ -316,7 +334,7 @@ export class TextureLoadProgress {
 		const now = this.now();
 		const force = this.force;
 		this.force = false;
-		for (const phase of ['decode', 'upload'] as const) {
+		for (const phase of PHASES) {
 			const latest = this.latest[phase];
 			if (!latest.queued) continue;
 			const last = this.sent[phase];
@@ -355,10 +373,17 @@ export class TextureLoadProgress {
 			figures.current = {
 				address: current.address,
 				seconds: Math.max(0, (now - current.at) / 1000),
-				stalled: now - this.lastProgressAt >= TEXTURE_STALL_SECONDS * 1000,
+				stalled: this.stalled(phase, now),
 			};
 		}
 		return figures;
+	}
+
+	/** True when a stage's finished count has not moved for the stall period. */
+	private stalled(phase: TextureProgressPhase, now: number): boolean {
+		const last = phase === 'decode' ? this.lastDecodeProgressAt : this.lastUploadProgressAt;
+		if (last === undefined) return false;
+		return now - last >= TEXTURE_STALL_SECONDS * 1000;
 	}
 
 	/**
@@ -375,7 +400,7 @@ export class TextureLoadProgress {
 		const oldest = samples[0];
 		if (oldest === undefined || samples.length < 2) return undefined;
 		const span = now - oldest.at;
-		if (span < MIN_RATE_SPAN_MS) return undefined;
+		if (span <= 0 || span < MIN_RATE_SPAN_MS) return undefined;
 		return Math.max(0, (done - oldest.done) / (span / 1000));
 	}
 
@@ -390,11 +415,6 @@ export class TextureLoadProgress {
 		}
 		// A load whose call gave no address takes the oldest place, so the list drains.
 		if (address === '' && loads.length > 0) loads.shift();
-	}
-
-	/** Notes a count that moved, which ends the stall period. */
-	private noteProgress(): void {
-		this.lastProgressAt = this.now();
 	}
 
 	/** Schedules the next report of a running load while its work remains. */
@@ -412,11 +432,11 @@ export class TextureLoadProgress {
 		this.heartbeat = timer;
 	}
 
-	/** Sends a report of each phase that has counts, whether or not they moved. */
+	/** Sends a report of each stage that still has work, whether or not its counts moved. */
 	private beat(): void {
 		this.force = true;
-		this.queue('decode');
-		this.queue('upload');
+		if (this.started > this.decoded + this.failed) this.queue('decode');
+		if (this.pending.length > 0) this.queue('upload');
 		this.flush();
 	}
 

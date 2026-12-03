@@ -19,8 +19,8 @@ export interface TextureProgressCurrent {
 	/** How many seconds the texture has waited. */
 	seconds: number;
 	/**
-	 * True when the stage made no progress for 30 seconds while this texture waited. A page then
-	 * shows that the load is stalled rather than slow, and names the texture.
+	 * True when this stage's finished count has not moved for 30 seconds. Each stage keeps its own
+	 * clock, so progress in one stage does not clear the other's stall.
 	 */
 	stalled: boolean;
 }
@@ -31,9 +31,9 @@ export interface TextureProgressFigures {
 	perSecond?: number;
 	/** Seconds that the stage needs to finish its known work at `perSecond`, when it moves. */
 	etaSeconds?: number;
-	/** Texel bytes that the GPU holds, of those that decoded: an upload-stage figure. */
+	/** Texel bytes that the GPU holds now: an upload-stage figure, below the decoded bytes when levels drop. */
 	texelBytesDone?: number;
-	/** Texel bytes of the textures that decoded so far: the upload stage's known work. */
+	/** The full-level texel bytes of the textures that decoded so far: the upload stage's known work. */
 	texelBytesTotal?: number;
 	/** The texture that the stage waits for now. */
 	current?: TextureProgressCurrent;

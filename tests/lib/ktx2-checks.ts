@@ -49,9 +49,15 @@ export function textureProgressProblems(
 			problems.push(`a report names the stage ${String(report.stage)}`);
 		if (!Number.isInteger(report.done) || !Number.isInteger(report.total))
 			problems.push(`a count is not whole: ${report.done} of ${report.total}`);
-		if (report.perSecond !== undefined && !(report.perSecond >= 0))
+		if (
+			report.perSecond !== undefined &&
+			!(Number.isFinite(report.perSecond) && report.perSecond >= 0)
+		)
 			problems.push(`a rate is ${String(report.perSecond)}`);
-		if (report.etaSeconds !== undefined && !(report.etaSeconds >= 0))
+		if (
+			report.etaSeconds !== undefined &&
+			!(Number.isFinite(report.etaSeconds) && report.etaSeconds >= 0)
+		)
 			problems.push(`an estimate is ${String(report.etaSeconds)}`);
 		if (report.current !== undefined) {
 			const { address, seconds, stalled } = report.current;

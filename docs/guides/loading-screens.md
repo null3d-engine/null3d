@@ -46,13 +46,11 @@ The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve,
 
 A texture stage also gives a rate, an estimate, its texel bytes and the texture that it waits for. `perSecond` is the textures that the stage finished each second. It comes from the stage's recent reports. `etaSeconds` is the time that its known work needs at that rate.
 
-The upload stage counts texel bytes too. `texelBytesDone` is the bytes that the GPU holds, out of `texelBytesTotal`, the bytes of the textures that decoded so far. `current` names the waiting texture, with its `address` and the `seconds` that it has waited. `stalled` is true when the stage made no progress for 30 seconds.
+The upload stage counts texel bytes too. `texelBytesDone` is the bytes that the GPU holds now, out of `texelBytesTotal`, the full-level bytes of the textures that decoded so far. A dropped level, or a texture destroyed before its upload, keeps the done bytes below the total. `current` names the waiting texture, with its `address` and the `seconds` that it has waited. `stalled` is true when that stage's finished count has not moved for 30 seconds.
 
 Show the texture's address and a note that the load takes longer than usual, rather than a bar that never moves. A running stage reports once a second while work remains, so these figures arrive without another count change.
 
-An image that a glTF file holds inside itself names `<gltf> image 3` for its image 3, which tells an embedded image from a file. A stage's `current.address` uses that label, or a file's address.
-
-An image that a glTF file holds inside itself, when it is not KTX2, decodes in the glTF worker while the file is read, so its decode count arrives when the parse ends. Embedded KTX2 data, images that a model names by address, and KTX2 files count one by one as each finishes.
+An image that a glTF file holds inside itself, when it is not KTX2, decodes in the glTF worker while the file is read, so its decode count arrives when the parse ends. Embedded KTX2 data, images that a model names by address, and KTX2 files count one by one as each finishes. An embedded image names `<gltf> image 3` for its image 3, which tells it from a file. A stage's `current.address` uses that label, or a file's address.
 
 Two trade-offs apply. A file whose server announces no length needs a manifest or a size request for a total, which is one extra round trip. A minimum visible time, such as 400 ms, holds the loader for a short moment after a fast start.
 

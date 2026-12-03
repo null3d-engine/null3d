@@ -1303,10 +1303,11 @@ export async function makeTextures(
 		return image?.url ? new URL(image.url, address).href : `<gltf> image ${use.image}`;
 	};
 	const uses = data.textures.length;
-	for (let k = 0; k < uses; k++) progress?.expect(labelOf(data.textures[k]!));
+	const labels = data.textures.map((use) => labelOf(use));
+	for (let k = 0; k < uses; k++) progress?.expect(labels[k]!);
 	const sources = await Promise.allSettled(
 		data.textures.map((use, k) => {
-			const label = labelOf(use);
+			const label = labels[k]!;
 			return sourceOf(use, bitmaps[k]).then(
 				(source) => {
 					if (source === undefined) progress?.failedTexture(label);
@@ -1350,7 +1351,7 @@ export async function makeTextures(
 							)
 						: context.textures.fromTexels(source.texels, options, call);
 			textures.push(texture);
-			if (texture) progress?.trackUpload(texture, labelOf(use));
+			if (texture) progress?.trackUpload(texture, labels[k]!);
 			// The texture memory budget may drop the levels of a texture whose file the engine can
 			// read again: an image file, or an image inside a buffer of a file.
 			const image = data.images[use.image];

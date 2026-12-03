@@ -573,11 +573,11 @@ export interface StartupProgress {
 	 */
 	etaSeconds?: number;
 	/**
-	 * Texel bytes that the GPU holds, of those that decoded, for `texture-upload`. The total grows
-	 * as decodes land. Absent on other stages.
+	 * Texel bytes that the GPU holds now, for `texture-upload`. The total holds the full decoded
+	 * bytes, so dropped levels and destroyed textures leave this below it. Absent on other stages.
 	 */
 	texelBytesDone?: number;
-	/** Texel bytes of the textures that decoded so far, for `texture-upload`. Absent on other stages. */
+	/** The full-level texel bytes of the textures that decoded so far, for `texture-upload`. */
 	texelBytesTotal?: number;
 	/** The texture that a texture stage waits for now. Absent when the stage waits for none. */
 	current?: TextureProgressCurrent;
@@ -1495,7 +1495,13 @@ export class EngineWorker {
 						events.recording?.(reply.bytes);
 						return;
 					case 'asset-progress':
-						events.assetProgress?.(reply.phase, reply.done, reply.total, reply);
+						events.assetProgress?.(reply.phase, reply.done, reply.total, {
+							perSecond: reply.perSecond,
+							etaSeconds: reply.etaSeconds,
+							texelBytesDone: reply.texelBytesDone,
+							texelBytesTotal: reply.texelBytesTotal,
+							current: reply.current,
+						});
 						return;
 					case 'textures-resident':
 						events.texturesResident?.();
@@ -2491,9 +2497,11 @@ async function startEngine(
 	const texturesResident = new TexturesResident();
 	/**
 	 * Warns when a setup's texture reports stop arriving: the sketch thread then misses the message
-	 * that a load is stalled, and the page still waits on a texture bar.
+	 * that a load is stalled, and the page still waits on a texture bar. A start or a swap arms it,
+	 * and residency disarms it.
 	 */
 	const textureWatch = new TextureLoadWatch();
+	textureWatch.begin();
 	/** The metrics' header, where the thread that draws writes when the GPU finished the first frame. */
 	let header: MetricsReader | undefined;
 	/** True once the GPU has finished the first frame. */
@@ -2540,7 +2548,7 @@ async function startEngine(
 		endCheck();
 		firstFrame.stopped(firstFrameDone(), failure);
 		texturesResident.stopped(failure);
-		textureWatch.stop();
+		textureWatch.destroy();
 		const handlers = [...stopHandlers];
 		stopHandlers.clear();
 		// The other handlers and the stop go on past one that throws.
@@ -2617,7 +2625,7 @@ async function startEngine(
 			else onProgress(stage, progress);
 		},
 		texturesResident: () => {
-			textureWatch.stop();
+			textureWatch.resident();
 			texturesResident.reached();
 		},
 		textureStall: (error) => {
@@ -3758,6 +3766,7 @@ async function startEngine(
 			// The texture counts of the new setup reach this swap, and keep reaching it after the
 			// call resolves, while the last uploads finish.
 			swapProgress = report;
+			textureWatch.begin();
 			if (localRunner) {
 				report('prepare');
 				const sketch = await loadSketch(url);
