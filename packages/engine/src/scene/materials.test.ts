@@ -1942,9 +1942,11 @@ describe('materials.destroyAllForSwap', () => {
 			);
 			expect(error.message).toContain('make the material again in each setup.');
 		}
-		// A material that a sketch itself destroyed keeps the message of destroy().
+		// A material that a sketch itself destroyed keeps the message of destroy(), and a swap sweep
+		// after it neither marks the material nor frees it again.
 		const own = materials.standard();
 		own.destroy();
+		materials.destroyAllForSwap();
 		expect(thrown(() => own.id).message).toStartWith(
 			'E1101: a call used a material of materials.standard() after its destroy().',
 		);

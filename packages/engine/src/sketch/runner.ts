@@ -1340,7 +1340,7 @@ export class SketchRunner {
 		for (const prefab of [...this.swapPrefabs]) {
 			if (!prefab.live) continue;
 			try {
-				prefab.destroy();
+				prefab.destroyForSwap();
 			} catch (error) {
 				console.error(error);
 			}

@@ -244,7 +244,20 @@ export class Prefab {
 	 * throw E1101.
 	 */
 	destroy(): void {
-		const call = 'prefab.destroy';
+		this.free('prefab.destroy');
+	}
+
+	/**
+	 * @internal Destroys the model as a scene swap does: each live material learns that the swap
+	 * freed it, so a setup that kept one makes its own. Its meshes, textures, skeleton and data go
+	 * as `destroy` frees them.
+	 */
+	destroyForSwap(): void {
+		this.free('prefab.destroy', true);
+	}
+
+	/** Frees the model's resources, marking its live materials as a swap freed them when told. */
+	private free(call: string, forSwap = false): void {
 		this.checkLive(call);
 		const { meshes, materials, geometry, error } = this.owned;
 		const user = geometry?.users?.userOf(new Set(meshes), new Set(materials), this.rig);
@@ -258,7 +271,11 @@ export class Prefab {
 			meshes.filter((mesh) => mesh.live),
 			call,
 		);
-		for (const material of materials) if (material.live) material.destroy();
+		for (const material of materials) {
+			if (!material.live) continue;
+			if (forSwap) material.destroyForSwap();
+			else material.destroy();
+		}
 		for (const texture of this.textures) if (texture.live) texture.destroy();
 		if (this.rig) destroyRig(this.core, this.rig);
 		this.destroyed = true;
