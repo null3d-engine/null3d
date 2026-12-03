@@ -219,3 +219,87 @@ fn two_probes_both_capture_in_the_held_frames() {
         })),
     );
 }
+
+/// An `always` probe's capture filters its six faces into its map. A frame that draws nothing
+/// skips the capture's draws, so the faces hold the clear color; both GPU backends therefore skip
+/// the filter too, and the map keeps the texels of its last capture. Nothing else in the recorded
+/// frame may write the map, or a load-only frame would change it.
+fn check_always_filter_keeps_map<B: FrameBuilder>(name: &str, mut world: World<B>) {
+    let mut mock = MockBackend::default();
+    world.step(&mut mock, true);
+    let settings = world.renderer.settings_mut();
+    let probe = ProbeSettings {
+        low: [-5.0, -5.0, -5.0],
+        high: [5.0, 5.0, 5.0],
+        capture: [0.0, 1.0, 0.0],
+        always: true,
+        ..ProbeSettings::default()
+    };
+    settings.set_probe(0, probe).unwrap();
+    let generator = settings.textures_mut().take_image_id();
+    settings.probes_mut().set_generator(generator);
+    world.step(&mut mock, false);
+    mock.provide_generator(generator);
+    let taken = world.frame - 1;
+    world
+        .renderer
+        .settings_mut()
+        .textures_mut()
+        .sync(generator, taken);
+
+    let mut commands = Vec::new();
+    let mut found = Vec::new();
+    for _ in 0..6 {
+        commands = world.step(&mut mock, false);
+        found = filters(&commands);
+        if !found.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(
+        found.len(),
+        1,
+        "{name}: the always probe captures with one filter"
+    );
+
+    let (place, words) = &found[0];
+    let map = words[0];
+    let faces = &words[4..10];
+    assert!(
+        !faces.contains(&map),
+        "{name}: the filter writes the probe's map, not one of its faces"
+    );
+    let mut sorted = faces.to_vec();
+    sorted.sort_unstable();
+    assert!(
+        sorted.windows(2).all(|pair| pair[0] != pair[1]),
+        "{name}: the filter reads six different faces: {faces:?}"
+    );
+
+    // Beyond the bind-group definitions that read it, the map is named only by the filter. A
+    // load-only frame skips that filter, so no command in its replay writes the map and it keeps
+    // its texels.
+    let written: Vec<(usize, Op)> = commands
+        .iter()
+        .enumerate()
+        .filter(|(k, (op, o))| *k != *place && *op != Op::CreateBindGroup && o.contains(&map))
+        .map(|(k, (op, _))| (k, *op))
+        .collect();
+    assert!(
+        written.is_empty(),
+        "{name}: beyond the bind groups, only the probe filter may name the map {map}, so a \
+         skipped filter leaves it unchanged, but {written:?} name it"
+    );
+}
+
+#[test]
+fn an_always_probe_filter_is_the_only_writer_of_its_map_on_both_paths() {
+    check_always_filter_keeps_map("gpu-driven", World::new());
+    check_always_filter_keeps_map(
+        "cpu-culled",
+        World::build(CpuCulledRenderer::new(CpuCulledConfig {
+            multi_draw: true,
+            ..CpuCulledConfig::default()
+        })),
+    );
+}

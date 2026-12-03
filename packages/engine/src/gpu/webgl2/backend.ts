@@ -1290,7 +1290,9 @@ export class WebGL2Backend {
 					this.destroyPipeline(words[a] as number);
 					break;
 				case G.OP_PROBE_FILTER:
-					this.filterProbe(words, a);
+					// A load-only frame skips the capture's draws, so the faces hold the clear color. Filtering
+					// them would replace the probe's map with the background, so the map keeps its last capture.
+					if (draws) this.filterProbe(words, a);
 					break;
 				case G.OP_GENERATE_TEXTURE:
 				case G.OP_SKY_MAP_STEP:

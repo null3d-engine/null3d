@@ -326,9 +326,11 @@ Those upload-only frames clear the canvas to the background, which the loading s
 
 That wait is about 1.4 s on a Galaxy S25 and about 2.1 s on a Windows software renderer. The switch-off run drew an incomplete picture for that time instead. `?load-frames=off` makes every frame draw, and the maps then arrive over the first frames.
 
-The `?load-frames=on` and `?load-frames=off` switches force the behavior on or off in development. Without a switch the engine keeps the upload-only frames on. A frame that a reflection or bounce pass reads the frame before from still draws. So does a frame that a probe waits to capture, or that has temporal anti-aliasing on.
+The `?load-frames=on` and `?load-frames=off` switches force the behavior on or off in development. Without a switch the engine keeps the upload-only frames on. A frame still draws when a reflection or bounce pass reads the frame before. It also draws when it holds a probe's first capture or a recapture the page asked for, or when it has temporal anti-aliasing on. A preset with those features therefore uploads only around drawn frames.
 
-A preset with those features therefore uploads only around drawn frames. Keep such a scene's first view smaller, or use a preset without them.
+Keep such a scene's first view smaller, or use a preset without them.
+
+An `always` probe's own turn does not keep a frame drawing. An upload-only frame can skip that recapture, and its map keeps the last capture until the probe's next turn.
 
 The promise of `createEngine` resolves once the sketch's setup has run. Either can come first. So remove the loading screen only once both have resolved, as the page above does. Neither waits for the preset check, unless the page asks for the check before play, as the next section says.
 
