@@ -617,6 +617,8 @@ export class Textures {
 	 * none, or the store that a sketch passed to `defineSketch`.
 	 */
 	private cacheStore: CacheStore | false | undefined;
+	/** True when the store is the engine's own, which the glTF worker may use too. */
+	private usingDefaultCache = false;
 	/** The textures that this made and that a destroy has not freed. */
 	private readonly made = new Set<Texture>();
 
@@ -670,6 +672,16 @@ export class Textures {
 	 */
 	setCacheStore(store: CacheStore | false | undefined): void {
 		this.cacheStore = store;
+		this.usingDefaultCache = false;
+	}
+
+	/**
+	 * @internal True when loads keep derived data in the engine's own store, which a worker may use
+	 * too. False for a store that a sketch named, for none, and when the page's switch turns the
+	 * cache off.
+	 */
+	get usesDefaultCacheStore(): boolean {
+		return this.usingDefaultCache;
 	}
 
 	/**
@@ -678,7 +690,10 @@ export class Textures {
 	 * file downloads none of the cache's code.
 	 */
 	useDefaultCacheStore(store: CacheStore): void {
-		if (this.cacheStore === undefined) this.cacheStore = store;
+		if (this.cacheStore === undefined) {
+			this.cacheStore = store;
+			this.usingDefaultCache = true;
+		}
 	}
 
 	/**

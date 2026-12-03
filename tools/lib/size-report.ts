@@ -560,6 +560,11 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 		alsoInStart: true,
 	},
 	{ name: 'gltf-worker.js', module: 'workers/gltf-worker.ts', loadedBy: 'sketch-worker-gltf.js' },
+	{
+		name: 'gltf-cache.js',
+		module: 'scene/gltf-cache-load.ts',
+		loadedBy: 'gltf-worker.js',
+	},
 	{ name: 'gltf-meshopt.js', module: 'scene/gltf-meshopt.ts', loadedBy: 'gltf-worker.js' },
 	{ name: 'gltf-draco.js', module: 'scene/gltf-draco.ts', loadedBy: 'gltf-worker.js' },
 	{

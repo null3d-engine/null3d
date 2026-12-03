@@ -131,8 +131,8 @@ The lower of `presentedFps` and `completedFps` is the rate users see. The engine
 - 4096 x 4096 textures cost sixteen times the texels of 2048. Give them only to the hero surfaces that the camera comes close to, and keep the set within the preset's `textureMemoryMiB` budget.
 - A 4096 texture takes about 21.3 MiB with BC7 or ASTC, so four material sets of three maps take about 256 MiB. Raise the page's budget only for a scene that needs it.
 - Texture memory budget: the preset's `textureMemoryMiB` caps the GPU memory of textures. It is 256 MiB on Low, and at most 1,008 MiB on any phone or tablet. Past it, the engine drops up to 3 of the largest mip levels of textures from files (`assets.loadTexture`, glTF). It drops first where no view needs the detail, then from the textures unseen the longest, then from the largest. It loads the levels again from the file once room returns. Textures from `fromImageBitmap` or `fromData` never drop, so keep big ones in files. Do not raise the budget on phones to stop the drops: the cap stays under half the memory at which an iPad's tab died (`concepts/quality-presets`).
-- Repeat visits: the engine keeps transcoded KTX2 textures in its cache of derived data, so a repeat visit skips the transcoder. Keep data that the sketch generates at load, such as a terrain, in a namespace of the same cache: `assets.cache(name, version)`. A miss costs only the work it saves, so make the data on every miss (`api/assets`, `getting-started/hosting` "Caches between visits").
-- The engine's own store reads fastest. A sketch may pass a store of its own to `defineSketch`'s `cache` option, such as `indexedDbCache()` from `@null3d/engine/cache`, or `false` for none (`api/assets`).
+- Repeat visits: the engine keeps transcoded KTX2 textures and parsed glTF models in its cache of derived data. A repeat visit skips the transcoder, and a repeat load of a model skips its parse. The model's images still decode. Keep data that the sketch generates at load, such as a terrain, in a namespace of the same cache: `assets.cache(name, version)`. A miss costs only the work it saves, so make the data on every miss (`api/assets`, `getting-started/hosting` "Caches between visits").
+- The engine's own store reads fastest. A sketch may pass a store of its own to `defineSketch`'s `cache` option, such as `indexedDbCache()` from `@null3d/engine/cache`, or `false` for none (`api/assets`). The glTF worker reaches only the engine's store, so a store of the sketch's own and `false` also keep parsed models out of the cache.
 - For comparison runs, fix the refresh rate at 60 Hz and start with a cool, charged device (engine docs `guides/phones`).
 
 ## 6. Memory
@@ -156,6 +156,8 @@ A texture that waits to upload holds the scene's materials back while the frames
 On a software renderer, the engine uploads the scene's textures in frames that draw nothing, until they are on the GPU. The engine resolves `engine.firstFrame` at the first drawn frame, so the first frame holds every map. A GPU draws every frame, because an upload between draws costs no frame.
 
 A frame that a reflection or bounce pass reads the frame before from, that a probe captures, or that has temporal anti-aliasing on still draws. A preset with those features uploads around drawn frames. The switches `?load-frames=off` and `?load-frames=on` force the behavior in development.
+
+The texture stages of `onProgress` report a stage that makes no progress for 30 seconds as stalled, and name the texture that waits. That flag marks a slow or stopped load, not memory exhaustion. E1109 rejects first, after 10 seconds of scene time when every frame fails for memory.
 
 The supported maximum is 1024 MiB. A larger value of the `memory` option, up to 4096 MiB, is a measurement on one device. A software renderer can refuse memory earlier, so test it on the devices that you ship to.
 

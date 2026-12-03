@@ -35,15 +35,27 @@ export type GltfRequest =
 			id: number;
 			file: ArrayBuffer;
 			url: string;
-			extensions?: string[];
+			extensions: string[];
 			/** The MiB that one file may decode to, in place of the engine's own cap. */
-			decodedMemoryMiB?: number;
+			cap?: number;
+			/**
+			 * True when the sketch keeps derived data in the engine's own store, so the worker may
+			 * keep the parsed file in its namespace too. A sketch's own store lives in its own
+			 * thread, and the page's switch and `cache: false` keep none, so the flag is false then.
+			 */
+			cache?: boolean;
 	  }
 	| {
 			id: number;
 			buffers: [number, ArrayBuffer][];
 			decoders?: [GltfDecoder, WebAssembly.Module][];
 	  };
+
+/** A request that starts a file, which the cache and the parse read. */
+type FileRequest = Extract<GltfRequest, { file: ArrayBuffer }>;
+
+/** The cache's module, which loads with the first file that may use it. */
+type CacheModule = Promise<typeof import('../scene/gltf-cache-load') | undefined>;
 
 /** An answer: the buffers and decoders a file needs, the parsed file, or why it failed. */
 export type GltfAnswer =
@@ -54,15 +66,10 @@ export type GltfAnswer =
 /** The identifier that starts every KTX2 file. */
 const KTX2_IDENTIFIER = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
 
-/** Files that wait for their buffers, by request, with the extensions that the handlers read. */
+/** Files that wait for their buffers, by request. */
 const waiting = new Map<
 	number,
-	{
-		container: GltfContainer;
-		url: string;
-		extensions: string[];
-		decodedMemoryMiB?: number;
-	}
+	{ container: GltfContainer; request: FileRequest; cache?: CacheModule }
 >();
 
 /** The meshopt decoder, once a file has needed it. A failed start lets the next file try again. */
@@ -119,22 +126,20 @@ self.onmessage = (event: MessageEvent<GltfRequest>) => {
 	const { id } = request;
 	try {
 		if ('file' in request) {
-			const extensions = request.extensions ?? [];
-			const container = readContainer(new Uint8Array(request.file), request.url, extensions);
+			const file = new Uint8Array(request.file);
+			const container = readContainer(file, request.url, request.extensions);
 			const decoders: GltfDecoder[] = [];
 			if (usesMeshopt(container) && !meshopt) decoders.push('meshopt');
 			if (usesDraco(container) && !dracoModule) decoders.push('draco');
+			const cache = request.cache
+				? import('../scene/gltf-cache-load').catch(() => undefined)
+				: undefined;
 			if (container.external.size > 0 || decoders.length > 0) {
-				waiting.set(id, {
-					container,
-					url: request.url,
-					extensions,
-					decodedMemoryMiB: request.decodedMemoryMiB,
-				});
+				waiting.set(id, { container, request, cache });
 				answer({ id, needs: [...container.external], decoders });
 				return;
 			}
-			void finish(id, container, new Map(), request.url, extensions, request.decodedMemoryMiB);
+			void finish(id, container, new Map(), request, cache);
 			return;
 		}
 		for (const [name, compiled] of request.decoders ?? [])
@@ -144,7 +149,7 @@ self.onmessage = (event: MessageEvent<GltfRequest>) => {
 		waiting.delete(id);
 		if (!file) return;
 		const buffers = new Map(request.buffers.map(([k, bytes]) => [k, new Uint8Array(bytes)]));
-		void finish(id, file.container, buffers, file.url, file.extensions, file.decodedMemoryMiB);
+		void finish(id, file.container, buffers, file.request, file.cache);
 	} catch (error) {
 		fail(id, error);
 	}
@@ -158,31 +163,40 @@ async function finish(
 	id: number,
 	container: GltfContainer,
 	buffers: Map<number, Uint8Array>,
-	url: string,
-	extensions: readonly string[],
-	decodedMemoryMiB?: number,
+	request: FileRequest,
+	cache?: CacheModule,
 ): Promise<void> {
 	try {
-		const meshoptDecode = usesMeshopt(container)
-			? await (meshopt ??
-					Promise.reject(new GltfError('E1406', 'the meshopt decoder did not load')))
-			: undefined;
-		const dracoDecode = usesDraco(container) ? (await dracoDecoder()).decode : undefined;
-		const data = parseGltf(
-			container,
-			buffers,
-			url,
-			{ meshopt: meshoptDecode, draco: dracoDecode },
-			extensions,
-			fileLimitsWithCap(decodedMemoryMiB),
-		);
+		const parse = async (): Promise<GltfData> => {
+			const meshoptDecode = usesMeshopt(container)
+				? await (meshopt ??
+						Promise.reject(new GltfError('E1406', 'the meshopt decoder did not load')))
+				: undefined;
+			const dracoDecode = usesDraco(container) ? (await dracoDecoder()).decode : undefined;
+			return parseGltf(
+				container,
+				buffers,
+				request.url,
+				{ meshopt: meshoptDecode, draco: dracoDecode },
+				request.extensions,
+				fileLimitsWithCap(request.cap),
+			);
+		};
+		const module = await cache;
+		const data = module
+			? await module.cachedGltfFile(request, container, buffers, parse)
+			: await parse();
 		const bitmaps = await Promise.all(
 			data.textures.map((use) => decode(data, use.image, use.colorSpace)),
 		);
 		const transfer = new Set<Transferable>();
 		for (const bitmap of bitmaps) if (bitmap) transfer.add(bitmap);
-		for (const mesh of data.meshes)
-			for (const p of mesh.primitives)
+		for (const mesh of data.meshes) {
+			for (const p of mesh.extensionPrimitives ?? []) {
+				for (const array of Object.values(p.attributes)) transfer.add(array.buffer as ArrayBuffer);
+				if (p.indices) transfer.add(p.indices.buffer as ArrayBuffer);
+			}
+			for (const p of mesh.primitives) {
 				for (const array of [
 					p.positions,
 					p.normals,
@@ -194,13 +208,6 @@ async function finish(
 					p.weights,
 				])
 					if (array) transfer.add(array.array.buffer as ArrayBuffer);
-		for (const mesh of data.meshes)
-			for (const p of mesh.extensionPrimitives ?? []) {
-				for (const array of Object.values(p.attributes)) transfer.add(array.buffer as ArrayBuffer);
-				if (p.indices) transfer.add(p.indices.buffer as ArrayBuffer);
-			}
-		for (const mesh of data.meshes)
-			for (const p of mesh.primitives) {
 				if (p.indices) transfer.add(p.indices.buffer as ArrayBuffer);
 				if (p.bvh) transfer.add(p.bvh.buffer as ArrayBuffer);
 				if (p.patches)
@@ -213,6 +220,7 @@ async function finish(
 				for (const deltas of [morph?.positions, morph?.normals, morph?.tangents])
 					for (const array of deltas ?? []) transfer.add(array.buffer as ArrayBuffer);
 			}
+		}
 		// Key times and values can be views of the file's own bytes, which then go along once.
 		for (const clip of data.animation?.clips ?? []) {
 			for (const track of clip.tracks) {
@@ -248,7 +256,7 @@ async function finish(
  * The bitmap of an image that the file holds, decoded for one color space, or undefined for an
  * image that the file names by address or that holds KTX2 data, which the loader handles.
  */
-async function decode(
+export async function decode(
 	data: GltfData,
 	k: number,
 	colorSpace: 'srgb' | 'linear',

@@ -3,6 +3,7 @@
 // the GPU. ?decoders runs the sketch that loads a meshopt glTF file and KTX2 files together
 // instead. Each sketch's address is a literal, so a production build ships both.
 import { createEngine } from '@null3d/engine';
+import type { TextureProgressReport } from '../lib/ktx2-checks';
 import { run } from './lib/result';
 
 const params = new URLSearchParams(location.search);
@@ -10,19 +11,36 @@ const params = new URLSearchParams(location.search);
 run('ktx2-files', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
+	const progress: TextureProgressReport[] = [];
 	const engine = await createEngine({
 		canvas,
 		sketch: params.has('decoders')
 			? new URL('./sketches/decoders-sketch.ts', import.meta.url)
 			: new URL('./sketches/ktx2-formats-sketch.ts', import.meta.url),
 		maxPixelRatio: 1,
+		onProgress: (stage, figures) => {
+			if ((stage === 'texture-decode' || stage === 'texture-upload') && figures)
+				progress.push({
+					stage,
+					done: figures.done,
+					total: figures.total,
+					perSecond: figures.perSecond,
+					etaSeconds: figures.etaSeconds,
+					texelBytesDone: figures.texelBytesDone,
+					texelBytesTotal: figures.texelBytesTotal,
+					current: figures.current,
+				});
+		},
 	});
 	const recorded = await new Promise<unknown>((resolve) =>
 		engine.onSketchMessage((name, data) => {
 			if (name === 'result') resolve(data);
 		}),
 	);
+	// The upload reports and the residency signal come from the frames after the setup, and the
+	// spec reads the reports' texel bytes.
+	await engine.texturesResident;
 	const { mode, capabilities } = engine;
 	await engine.destroy();
-	return { mode, tier: capabilities.tier, features: capabilities.features, recorded };
+	return { mode, tier: capabilities.tier, features: capabilities.features, recorded, progress };
 });

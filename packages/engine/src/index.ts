@@ -67,6 +67,7 @@ export type {
 	StartupProgress,
 	StartupStage,
 	SwapStage,
+	TextureProgressCurrent,
 } from './page/engine';
 export { createEngine } from './page/engine';
 export type {

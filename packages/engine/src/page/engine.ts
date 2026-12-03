@@ -70,6 +70,7 @@ import { GPU_PATH_EVENT, PERMUTATION_WORD_EVENT } from '../shared/permutation-wo
 import type { ReplayProgram, ReplayResult } from '../shared/recording';
 import { sketchDataText } from '../shared/sketch-data';
 import { clearJobTasks, type JobTaskHost, jobAsker, setJobTasks } from '../shared/task-host';
+import type { TextureProgressCurrent, TextureProgressFigures } from '../shared/texture-progress';
 import { type GpuPath, pathOfTier } from '../shared/tier';
 import {
 	checkEngineVersion,
@@ -164,6 +165,7 @@ import {
 	type SketchThread,
 	type Switches,
 } from './switches';
+import { TextureLoadWatch } from './texture-watch';
 // The video support loads at the first call that needs it, so a page that shows no video downloads
 // none of its code.
 import type { PageVideos, VideoOptions } from './videos';
@@ -431,7 +433,10 @@ export interface EngineOptions {
 	 * decoded or failed, and `texture-upload` how many of those textures the GPU holds. Both count
 	 * textures. They report as their loads progress, so a decode can come before `sketch`, and an
 	 * upload can come after it, because uploads finish over the frames that follow the setup. Their
-	 * totals grow as the sketch starts more loads, and a load that fails still counts as done.
+	 * totals grow as the sketch starts more loads, and a load that fails still counts as done. A
+	 * texture stage also gives its speed and estimate, the upload stage's texel bytes, and the
+	 * texture that it waits for. A stage that makes no progress for 30 seconds marks that wait as
+	 * stalled, and names the texture.
 	 */
 	onProgress?: (stage: StartupStage, progress?: StartupProgress) => void;
 	/**
@@ -557,7 +562,28 @@ export interface StartupProgress {
 	total: number;
 	/** What `done` and `total` count. */
 	unit: 'bytes' | 'textures';
+	/**
+	 * Textures that a texture stage finished each second, measured over its recent reports. Absent
+	 * while the stage has too few reports to measure a rate.
+	 */
+	perSecond?: number;
+	/**
+	 * Seconds that a texture stage needs to finish its known work at `perSecond`. Absent while the
+	 * stage has no rate, moves at no rate, or has finished.
+	 */
+	etaSeconds?: number;
+	/**
+	 * Texel bytes that the GPU holds now, for `texture-upload`. The total holds the full decoded
+	 * bytes, so dropped levels and destroyed textures leave this below it. Absent on other stages.
+	 */
+	texelBytesDone?: number;
+	/** The full-level texel bytes of the textures that decoded so far, for `texture-upload`. */
+	texelBytesTotal?: number;
+	/** The texture that a texture stage waits for now. Absent when the stage waits for none. */
+	current?: TextureProgressCurrent;
 }
+
+export type { TextureProgressCurrent };
 
 /**
  * A stage of a scene swap, as `engine.swapScene`'s `onProgress` reports it. `prepare` loads the new
@@ -595,9 +621,10 @@ export interface SceneSwapOptions {
 	/**
 	 * Called as the swap reaches each stage. `progress` gives the texture counts of
 	 * `texture-decode` and `texture-upload`, in textures: how many of the new setup's loads have
-	 * decoded or failed, and how many of those textures the GPU holds. The upload stage can report
-	 * after `swapScene` resolves, because textures upload over the frames that follow. A handler
-	 * that throws reaches the console, and the swap goes on.
+	 * decoded or failed, and how many of those textures the GPU holds. It gives the same speed,
+	 * estimate, texel-byte and waiting-texture figures that `createEngine`'s `onProgress` gives. The
+	 * upload stage can report after `swapScene` resolves, because textures upload over the frames
+	 * that follow. A handler that throws reaches the console, and the swap goes on.
 	 */
 	onProgress?: (stage: SwapStage, progress?: StartupProgress) => void;
 	/**
@@ -1280,7 +1307,12 @@ interface WorkerEvents {
 	/** The recording of the session so far, which the page saves as a file. */
 	recording?(bytes: Uint8Array): void;
 	/** How many of the setup's texture loads have decoded, or reached the GPU. */
-	assetProgress?(phase: 'decode' | 'upload', done: number, total: number): void;
+	assetProgress?(
+		phase: 'decode' | 'upload',
+		done: number,
+		total: number,
+		figures?: TextureProgressFigures,
+	): void;
 	/** Every texture of the setup holds its texels on the GPU, so the scene's materials are complete. */
 	texturesResident?(): void;
 	/**
@@ -1463,7 +1495,13 @@ export class EngineWorker {
 						events.recording?.(reply.bytes);
 						return;
 					case 'asset-progress':
-						events.assetProgress?.(reply.phase, reply.done, reply.total);
+						events.assetProgress?.(reply.phase, reply.done, reply.total, {
+							perSecond: reply.perSecond,
+							etaSeconds: reply.etaSeconds,
+							texelBytesDone: reply.texelBytesDone,
+							texelBytesTotal: reply.texelBytesTotal,
+							current: reply.current,
+						});
 						return;
 					case 'textures-resident':
 						events.texturesResident?.();
@@ -2457,6 +2495,13 @@ async function startEngine(
 	const firstFrame = new FirstFrame();
 	/** Resolves `engine.texturesResident`, once the scene's textures are on the GPU. */
 	const texturesResident = new TexturesResident();
+	/**
+	 * Warns when a setup's texture reports stop arriving: the sketch thread then misses the message
+	 * that a load is stalled, and the page still waits on a texture bar. A start or a swap arms it,
+	 * and residency disarms it.
+	 */
+	const textureWatch = new TextureLoadWatch();
+	textureWatch.begin();
 	/** The metrics' header, where the thread that draws writes when the GPU finished the first frame. */
 	let header: MetricsReader | undefined;
 	/** True once the GPU has finished the first frame. */
@@ -2503,6 +2548,7 @@ async function startEngine(
 		endCheck();
 		firstFrame.stopped(firstFrameDone(), failure);
 		texturesResident.stopped(failure);
+		textureWatch.destroy();
 		const handlers = [...stopHandlers];
 		stopHandlers.clear();
 		// The other handlers and the stop go on past one that throws.
@@ -2571,13 +2617,17 @@ async function startEngine(
 		sketchMessage: onSketchMessage,
 		sketchError: onSketchError,
 		failure: onFailure,
-		assetProgress: (phase, done, total) => {
+		assetProgress: (phase, done, total, figures) => {
 			const stage = phase === 'decode' ? 'texture-decode' : 'texture-upload';
-			const progress = { done, total, unit: 'textures' } as const;
+			const progress: StartupProgress = { done, total, unit: 'textures', ...figures };
+			textureWatch.report(figures?.current);
 			if (swapProgress) swapProgress(stage, progress);
 			else onProgress(stage, progress);
 		},
-		texturesResident: () => texturesResident.reached(),
+		texturesResident: () => {
+			textureWatch.resident();
+			texturesResident.reached();
+		},
 		textureStall: (error) => {
 			console.error(error);
 			texturesResident.stalled(error);
@@ -3503,7 +3553,8 @@ async function startEngine(
 					showStats: events.stats,
 					wantJobs,
 					sendLabelSlot: events.labelSlot,
-					textureProgress: (phase, done, total) => events.assetProgress?.(phase, done, total),
+					textureProgress: (phase, done, total, figures?: TextureProgressFigures) =>
+						events.assetProgress?.(phase, done, total, figures),
 					texturesResident: () => events.texturesResident?.(),
 					textureStall: (error) => events.textureStall?.(error),
 					reportSketchError: (message) => events.sketchError(new Error(message)),
@@ -3717,6 +3768,7 @@ async function startEngine(
 			// The texture counts of the new setup reach this swap, and keep reaching it after the
 			// call resolves, while the last uploads finish.
 			swapProgress = report;
+			textureWatch.begin();
 			if (localRunner) {
 				report('prepare');
 				const sketch = await loadSketch(url);

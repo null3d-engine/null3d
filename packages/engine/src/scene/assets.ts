@@ -285,6 +285,11 @@ export class Assets {
 		 * that never swaps leaves it out.
 		 */
 		private readonly prefabs?: Set<Prefab>,
+		/**
+		 * The glTF loader's module, which a test replaces to read the context that a load builds.
+		 * @internal
+		 */
+		private readonly loadGltfModule: typeof loadModule = loadModule,
 	) {
 		// The cache's code loads with the loader's file. A sketch that passes a store of its own,
 		// or turns the cache off, keeps that answer.
@@ -306,7 +311,7 @@ export class Assets {
 	async loadTexture(url: string | URL, options: LoadTextureOptions = {}): Promise<Texture> {
 		const call = 'assets.loadTexture';
 		const address = this.resolve(url);
-		this.progress?.expect();
+		this.progress?.expect(address.href);
 		try {
 			const blob = await this.downloads.load(address, call);
 			const texture = (await isKtx2(blob))
@@ -317,11 +322,11 @@ export class Assets {
 						options.premultipliedAlpha ? 1 : 0,
 						call,
 					);
-			this.progress?.decodedTexture(texture);
+			this.progress?.decodedTexture(texture, address.href);
 			this.reloadsFrom(texture, { url: address }, options, call);
 			return texture;
 		} catch (error) {
-			this.progress?.failedTexture();
+			this.progress?.failedTexture(address.href);
 			throw error;
 		}
 	}
@@ -391,7 +396,7 @@ export class Assets {
 		const address = this.resolve(url);
 		const makers = this.makers;
 		if (!makers) throw new Error(`${call}() needs the engine's meshes and materials`);
-		const loader = loadModule(address, call);
+		const loader = this.loadGltfModule(address, call);
 		// The loader's worker starts as soon as its code arrives, while the file still downloads. A
 		// worker that fails reports it to the load that needs it.
 		loader.then(
@@ -420,6 +425,7 @@ export class Assets {
 				},
 				error: engineError,
 				extensionHandlers: this.extensions.all(),
+				cache: this.textures.usesDefaultCacheStore,
 			},
 			file,
 			address,
@@ -460,7 +466,9 @@ export class Assets {
 				`${call}() got ${String(urls)}, which takes the addresses of six images: +X, -X, +Y, -Y, +Z and -Z.`,
 			);
 		const limit = Math.min(this.textures.maxSize, CUBE_FACE_LIMIT);
-		this.progress?.expect();
+		// The six faces make one texture, so the load carries the first face's address.
+		const faceAddress = this.resolve(urls[0] as string | URL).href;
+		this.progress?.expect(faceAddress);
 		try {
 			const faces = await Promise.all(
 				urls.map(async (url) => {
@@ -481,10 +489,10 @@ export class Assets {
 				);
 			}
 			const texture = this.textures.fromCubeImages(faces, call);
-			this.progress?.decodedTexture(texture);
+			this.progress?.decodedTexture(texture, faceAddress);
 			return new Cubemap(texture, size);
 		} catch (error) {
-			this.progress?.failedTexture();
+			this.progress?.failedTexture(faceAddress);
 			throw error;
 		}
 	}
@@ -511,13 +519,13 @@ export class Assets {
 				`${call}() could not read ${address} as a color grading table: ${reasonOf(error)}.`,
 			);
 		}
-		this.progress?.expect();
+		this.progress?.expect(address.href);
 		try {
 			const lut = this.lut(table, call);
-			this.progress?.decodedTexture(lut.texture);
+			this.progress?.decodedTexture(lut.texture, address.href);
 			return lut;
 		} catch (error) {
-			this.progress?.failedTexture();
+			this.progress?.failedTexture(address.href);
 			throw error;
 		}
 	}
@@ -569,13 +577,13 @@ export class Assets {
 		const call = 'assets.loadEnvironment';
 		const address = this.resolve(url);
 		if (HDR_FILE.test(address.pathname)) this.prepareHdr();
-		this.progress?.expect();
+		this.progress?.expect(address.href);
 		try {
 			const environment = await this.environment(address, call);
-			this.progress?.decodedTexture(environment.texture);
+			this.progress?.decodedTexture(environment.texture, address.href);
 			return environment;
 		} catch (error) {
-			this.progress?.failedTexture();
+			this.progress?.failedTexture(address.href);
 			throw error;
 		}
 	}
@@ -697,13 +705,13 @@ export class Assets {
 	async loadLightProbeGrid(url: string | URL): Promise<LightProbeGridOptions> {
 		const call = 'assets.loadLightProbeGrid';
 		const address = this.resolve(url);
-		this.progress?.expect();
+		this.progress?.expect(address.href);
 		try {
 			const text = await (await this.downloads.load(address, call)).text();
 			const file = await bakedLightFile(text, address, call, 'probe-grid');
 			const { grid } = file;
 			const texture = grid.toTexture(this.textures);
-			this.progress?.decodedTexture(texture);
+			this.progress?.decodedTexture(texture, address.href);
 			return {
 				texture,
 				origin: grid.origin,
@@ -711,7 +719,7 @@ export class Assets {
 				counts: grid.counts,
 			};
 		} catch (error) {
-			this.progress?.failedTexture();
+			this.progress?.failedTexture(address.href);
 			throw error;
 		}
 	}
@@ -747,12 +755,14 @@ export class Assets {
 		// A 1 x 1 light map has no second mip level on either GPU path, so its direction takes a
 		// texture of its own and the material reads it through the light map's array.
 		const mipDirection = file.width > 1 || file.height > 1;
-		this.progress?.expect();
+		const loadAddresses = [radianceUrl.href];
+		this.progress?.expect(loadAddresses[0]);
 		let expected = 1;
 		// The direction's texture starts with the download, so a failed payload counts against a
 		// total that includes it and the total does not grow after the payloads arrive.
 		if (directionUrl !== undefined && !mipDirection) {
-			this.progress?.expect();
+			loadAddresses.push(directionUrl.href);
+			this.progress?.expect(loadAddresses[1]);
 			expected = 2;
 		}
 		let decoded = 0;
@@ -798,10 +808,10 @@ export class Assets {
 				}
 			}
 			decoded++;
-			this.progress?.decodedTexture(texture);
+			this.progress?.decodedTexture(texture, loadAddresses[0]!);
 			if (directionTexture && directionTexture !== texture) {
 				decoded++;
-				this.progress?.decodedTexture(directionTexture);
+				this.progress?.decodedTexture(directionTexture, loadAddresses[1] ?? loadAddresses[0]!);
 			}
 			return {
 				width: map.width,
@@ -811,7 +821,7 @@ export class Assets {
 				directionTexture,
 			};
 		} catch (error) {
-			for (let k = decoded; k < expected; k++) this.progress?.failedTexture();
+			for (let k = decoded; k < expected; k++) this.progress?.failedTexture(loadAddresses[k]!);
 			throw error;
 		}
 	}
