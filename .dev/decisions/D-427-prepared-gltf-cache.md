@@ -2,7 +2,7 @@
 
 Status: decided, and built. The glTF worker keeps each parsed file in a namespace of the cache of derived data. A repeat load reads it back instead of parsing. The public warm-up call that fills the cache before a load is not built yet.
 
-Summary: A parsed glTF file, its vertex arrays included, is kept in the cache of derived data. Its key holds its bytes, its external buffers, its address, the registered extensions and the decoded memory cap. A repeat load of a 1 MiB model took 0.67 ms against 1.98 ms with the cache off, a saving of 1.31 ms. The images still decode.
+Summary: A parsed glTF file, its vertex arrays included, is kept in the cache of derived data. Its key holds its bytes, its external buffers, its address, the registered extensions and the decoded memory cap. A repeat load of a 1 MiB model took 0.68 ms against 1.90 ms with the cache off, a saving of 1.22 ms. The images still decode.
 
 ## Question
 
@@ -16,16 +16,16 @@ A repeat visit skips work that an earlier visit did. A cached value is keyed by 
 
 | Path | Median of 21 rounds |
 | --- | --- |
-| Cache off: read the container and parse | 1.98 ms |
-| Cache on, miss: key, read, parse, encode and store | 2.72 ms |
-| Cache on, hit: key, read, get and decode | 0.67 ms |
-| The key alone, with its SHA-256 of the file | 0.46 ms |
+| Cache off: read the container and parse | 1.90 ms |
+| Cache on, miss: key, read, parse, encode and store | 2.84 ms |
+| Cache on, hit: key, read, get and decode | 0.68 ms |
+| The key alone, with its SHA-256 of the file | 0.43 ms |
 
-The file is `tests/pages/assets/models/cluster-terrain.glb`, 1,006,944 bytes, with meshopt-compressed views. The parse decodes them with the meshopt decoder. The machine is an Apple M3 Max with 36 GiB. The 1-minute load was 5.72 at the start and at the end.
+The file is `tests/pages/assets/models/cluster-terrain.glb`, 1,006,944 bytes, with meshopt-compressed views. The parse decodes them with the meshopt decoder. The machine is an Apple M3 Max with 36 GiB. The 1-minute load was 7.53 at the start and at the end.
 
 The run reads the file in Bun. It waits for a quiet computer through `waitForQuietLoad` in `tests/lib/cost-runs.ts`, then warms up five parses. It takes the median of 21 rounds of `readContainer` and `parseGltf`, of a missed `cachedGltfData` and of a hit. The entry is 2,569,359 bytes, because the parse expands the compressed views into arrays.
 
-The hit saves 1.31 ms of the 1.98 ms path, 66 per cent. A miss costs 0.74 ms more than the path with the cache off.
+The hit saves 1.22 ms of the 1.90 ms path, 64 per cent. A miss costs 0.94 ms more than the path with the cache off.
 
 ## Look
 
