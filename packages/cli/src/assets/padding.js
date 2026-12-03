@@ -1,9 +1,9 @@
 // Texture padding: the texels between a texture's UV islands, the gutter, take the colors of the
 // islands around them, so mip levels that average island and gutter texels show no seam. A ring
 // of texels next to each island copies the island's edge, and the rest of the gutter takes the
-// averages of the islands nearby. The steps use only integer additions, divisions and rounding,
-// apart from the conservative test of each triangle and the length of each normal, which are
-// exact in IEEE arithmetic. So the same image gives the same pixels on every machine.
+// averages of the islands nearby. The fill uses only integer additions, divisions and rounding,
+// and the island test and the normals' lengths use only IEEE arithmetic, which every machine
+// rounds alike. So the same image and triangles give the same pixels on every machine.
 
 /** @import { Pixels } from './images.js' */
 
@@ -26,10 +26,10 @@ export const WRAP = /** @type {const} */ ({ repeat: 0, mirror: 1, clamp: 2 });
  */
 
 /**
- * A triangle whose box covers more texels than this many images is a tiled surface: the tool
- * takes the whole image as island instead of drawing each tile.
+ * A triangle whose rows span more than this many images along a repeating axis is a tiled
+ * surface: the tool takes the whole image as island instead of drawing each tile.
  */
-const TILED_AREA = 4;
+const TILED_SPAN = 4;
 
 /**
  * The value at an index that the caller knows lies inside the array.
@@ -56,10 +56,73 @@ function wrapped(i, side, wrap) {
 }
 
 /**
- * Marks the texels that a triangle touches. A texel counts when the triangle overlaps the inside
- * of its square, so a sliver thinner than a texel still marks the texels under it, and a texel
- * that only shares an edge with the triangle does not. Returns false
- * when the triangle tiles the image, and marks nothing.
+ * Marks the texels from column `c0` to column `c1` of one row, as the sampler's wrap mode reads
+ * them.
+ *
+ * @param {Uint8Array} mask
+ * @param {number} row The index of the row's first texel.
+ * @param {number} width
+ * @param {number} c0
+ * @param {number} c1
+ * @param {WrapCode} wrap
+ */
+function markRow(mask, row, width, c0, c1, wrap) {
+	const length = c1 - c0 + 1;
+	if (wrap === WRAP.clamp) {
+		mask.fill(1, row + wrapped(c0, width, wrap), row + wrapped(c1, width, wrap) + 1);
+	} else if (wrap === WRAP.repeat) {
+		if (length >= width) {
+			mask.fill(1, row, row + width);
+			return;
+		}
+		const start = wrapped(c0, width, wrap);
+		const end = start + length;
+		mask.fill(1, row + start, row + Math.min(end, width));
+		if (end > width) mask.fill(1, row, row + end - width);
+	} else if (length >= 2 * width) mask.fill(1, row, row + width);
+	else for (let c = c0; c <= c1; c++) mask[row + wrapped(c, width, wrap)] = 1;
+}
+
+/**
+ * The span of x that a triangle covers between two rows' heights, `lo` and `hi`, either of which
+ * may be infinite, or undefined when the triangle does not reach that band.
+ *
+ * @param {number[]} xs
+ * @param {number[]} ys
+ * @param {number} lo
+ * @param {number} hi
+ * @returns {[number, number] | undefined}
+ */
+function bandSpan(xs, ys, lo, hi) {
+	let min = Number.POSITIVE_INFINITY;
+	let max = Number.NEGATIVE_INFINITY;
+	for (let k = 0; k < 3; k++) {
+		const x0 = at(xs, k);
+		const y0 = at(ys, k);
+		const x1 = at(xs, (k + 1) % 3);
+		const y1 = at(ys, (k + 1) % 3);
+		if (y0 >= lo && y0 <= hi) {
+			min = Math.min(min, x0);
+			max = Math.max(max, x0);
+		}
+		for (const y of [lo, hi])
+			if (Number.isFinite(y) && (y0 - y) * (y1 - y) < 0) {
+				const x = x0 + ((x1 - x0) * (y - y0)) / (y1 - y0);
+				min = Math.min(min, x);
+				max = Math.max(max, x);
+			}
+	}
+	return min <= max ? [min, max] : undefined;
+}
+
+/**
+ * Marks the texels that a triangle touches, row by row. A texel of a triangle with area counts
+ * when the triangle overlaps the inside of its square, so a sliver thinner than a texel still
+ * marks the texels under it, and a texel that only shares an edge with the triangle does not. A
+ * triangle whose corners meet in a point or lie on a line, as faces that read one color of a
+ * palette do, marks every texel whose square it touches, edges included, since bilinear filtering
+ * reads them. A texel past the image's edge marks the edge texel that a clamping sampler reads.
+ * Returns false when the triangle tiles the image, and marks nothing.
  *
  * @param {Uint8Array} mask
  * @param {number} width
@@ -69,58 +132,39 @@ function wrapped(i, side, wrap) {
  */
 function drawTriangle(mask, width, height, group, t) {
 	const { uvs, wrapS, wrapT } = group;
-	const ax = at(uvs, t * 6) * width;
-	const ay = at(uvs, t * 6 + 1) * height;
-	const bx = at(uvs, t * 6 + 2) * width;
-	const by = at(uvs, t * 6 + 3) * height;
-	const cx = at(uvs, t * 6 + 4) * width;
-	const cy = at(uvs, t * 6 + 5) * height;
-	if (![ax, ay, bx, by, cx, cy].every(Number.isFinite)) return true;
-	const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-	if (area === 0) return true;
-	const s = area > 0 ? 1 : -1;
-	// Each edge as a line a x + b y + c, positive inside.
-	/** @param {number} x0 @param {number} y0 @param {number} x1 @param {number} y1 */
-	const edge = (x0, y0, x1, y1) => {
-		const a = -s * (y1 - y0);
-		const b = s * (x1 - x0);
-		return { a, b, c: -(a * x0 + b * y0) };
-	};
-	const edges = [edge(ax, ay, bx, by), edge(bx, by, cx, cy), edge(cx, cy, ax, ay)];
-	const minX = Math.min(ax, bx, cx);
-	const maxX = Math.max(ax, bx, cx);
+	const xs = [at(uvs, t * 6) * width, at(uvs, t * 6 + 2) * width, at(uvs, t * 6 + 4) * width];
+	const ys = [
+		at(uvs, t * 6 + 1) * height,
+		at(uvs, t * 6 + 3) * height,
+		at(uvs, t * 6 + 5) * height,
+	];
+	if (![...xs, ...ys].every(Number.isFinite)) return true;
+	const [ax, bx, cx] = /** @type {[number, number, number]} */ (xs);
+	const [ay, by, cy] = /** @type {[number, number, number]} */ (ys);
+	const closed = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) === 0;
 	const minY = Math.min(ay, by, cy);
 	const maxY = Math.max(ay, by, cy);
-	// A box overlaps the triangle's inside of an edge when its corner furthest inside lies inside.
-	/** @param {number} x0 @param {number} x1 @param {number} y0 @param {number} y1 */
-	const overlaps = (x0, x1, y0, y1) =>
-		edges.every(({ a, b, c }) => a * (a > 0 ? x1 : x0) + b * (b > 0 ? y1 : y0) + c > 0);
-	let i0 = Math.floor(minX);
-	let i1 = Math.ceil(maxX) - 1;
-	let j0 = Math.floor(minY);
-	let j1 = Math.ceil(maxY) - 1;
-	const clampS = wrapS === WRAP.clamp;
+	let r0 = closed ? Math.ceil(minY) - 1 : Math.floor(minY);
+	let r1 = closed ? Math.floor(maxY) : Math.ceil(maxY) - 1;
 	const clampT = wrapT === WRAP.clamp;
-	if (clampS) [i0, i1] = [Math.max(i0, 0), Math.min(i1, width - 1)];
-	if (clampT) [j0, j1] = [Math.max(j0, 0), Math.min(j1, height - 1)];
-	if (i1 < i0 || j1 < j0) return true;
-	if ((i1 - i0 + 1) * (j1 - j0 + 1) > TILED_AREA * width * height) return false;
-	for (let j = j0; j <= j1; j++) {
-		// A clamped edge texel also stands for every coordinate past it.
-		const y0 = clampT && j === 0 ? Math.min(0, minY) : j;
-		const y1 = clampT && j === height - 1 ? Math.max(height, maxY) : j + 1;
-		const row = wrapped(j, height, wrapT) * width;
-		for (let i = i0; i <= i1; i++) {
-			const x0 = clampS && i === 0 ? Math.min(0, minX) : i;
-			const x1 = clampS && i === width - 1 ? Math.max(width, maxX) : i + 1;
-			if (overlaps(x0, x1, y0, y1)) mask[row + wrapped(i, width, wrapS)] = 1;
-		}
+	if (clampT) [r0, r1] = [wrapped(r0, height, wrapT), wrapped(r1, height, wrapT)];
+	else if (r1 - r0 + 1 > TILED_SPAN * height) return false;
+	for (let r = r0; r <= r1; r++) {
+		// A clamped edge row also stands for every height past it.
+		const lo = clampT && r === 0 ? Number.NEGATIVE_INFINITY : r;
+		const hi = clampT && r === height - 1 ? Number.POSITIVE_INFINITY : r + 1;
+		const span = bandSpan(xs, ys, lo, hi);
+		if (!span) continue;
+		const c0 = closed ? Math.ceil(span[0]) - 1 : Math.floor(span[0]);
+		const c1 = closed ? Math.floor(span[1]) : Math.ceil(span[1]) - 1;
+		if (c1 >= c0) markRow(mask, wrapped(r, height, wrapT) * width, width, c0, c1, wrapS);
 	}
 	return true;
 }
 
 /**
- * The texels of an image that the triangles touch: 1 for an island texel, 0 for the gutter.
+ * The texels of an image that the triangles touch: 1 for an island texel, 0 for the gutter. It
+ * stops as soon as every texel is island.
  *
  * @param {readonly CoverageGroup[]} groups
  * @param {number} width
@@ -129,9 +173,15 @@ function drawTriangle(mask, width, height, group, t) {
  */
 export function coverageMask(groups, width, height) {
 	const mask = new Uint8Array(width * height);
+	// The first texel that is still gutter only moves forward, so the search for it costs one pass
+	// over the image in all.
+	let gutter = 0;
 	for (const group of groups)
-		for (let t = 0; t < group.uvs.length / 6; t++)
+		for (let t = 0; t < group.uvs.length / 6; t++) {
 			if (!drawTriangle(mask, width, height, group, t)) return mask.fill(1);
+			gutter = mask.indexOf(0, gutter);
+			if (gutter < 0) return mask;
+		}
 	return mask;
 }
 
@@ -278,22 +328,54 @@ function renormalize(pixels, mask) {
 /**
  * Fills an image's gutter in place: `ring` texels around each island copy the island's edge, and
  * every texel past them takes the averages of the islands nearby, so no texel of the gutter keeps
- * its own color. An image with no island texel stays as it is.
+ * its own color. An image with no island texel stays as it is, and has no gutter to report.
  *
  * @param {Pixels} pixels
  * @param {Uint8Array} mask 1 for each island texel, as `coverageMask` gives it.
  * @param {number} ring
  * @param {boolean} normal True for a normal map, whose filled texels take unit length.
- * @returns {number} The share of the image's texels that are gutter.
+ * @returns {number | null} The share of the image's texels that are gutter, or null when no
+ *   texel is island.
  */
 export function padImage(pixels, mask, ring, normal) {
 	let island = 0;
 	for (let i = 0; i < mask.length; i++) island += at(mask, i);
+	if (island === 0) return null;
 	const gutter = (mask.length - island) / mask.length;
-	if (island === 0 || island === mask.length) return gutter;
+	if (island === mask.length) return gutter;
 	const filled = mask.slice();
 	growRings(pixels, filled, ring);
 	if (filled.includes(0)) pullPush(pixels, filled);
 	if (normal) renormalize(pixels, mask);
 	return gutter;
+}
+
+/** The change of a channel, out of 255, past which a gutter texel counts as changed by the fill. */
+const CHANGE_STEP = 32;
+
+/** The share of the gutter that the fill must change for a KTX2 input to be encoded again. */
+const CHANGED_SHARE = 0.01;
+
+/**
+ * True when the fill changed more than a small share of the gutter by more than a few steps:
+ * the gutter held colors far from its islands', such as black. A gutter that a fill made before,
+ * and that compression moved a little, does not count.
+ *
+ * @param {Uint8Array} before The image's texels before the fill.
+ * @param {Uint8Array} after The same texels after it.
+ * @param {Uint8Array} mask
+ */
+export function gutterChanged(before, after, mask) {
+	let gutter = 0;
+	let changed = 0;
+	for (let i = 0; i < mask.length; i++) {
+		if (mask[i] === 1) continue;
+		gutter++;
+		for (let c = 0; c < 4; c++)
+			if (Math.abs(at(before, i * 4 + c) - at(after, i * 4 + c)) > CHANGE_STEP) {
+				changed++;
+				break;
+			}
+	}
+	return changed > CHANGED_SHARE * gutter;
 }

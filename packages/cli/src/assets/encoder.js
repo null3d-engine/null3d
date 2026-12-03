@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decodeImage, hasAlpha, resizeImage, textureSize } from './images.js';
-import { coverageMask, padImage } from './padding.js';
+import { coverageMask, gutterChanged, padImage } from './padding.js';
 import { bakeLevels } from './roughness.js';
 
 /** @import { Pixels } from './images.js' */
@@ -52,6 +52,8 @@ export const ENCODER_FILES = {
  *   0, or with no coverage, the gutter keeps its texels.
  * @property {CoverageGroup[]} [coverage] The triangles that read the texture, which mark its UV
  *   islands. A bake's normal map reads the same triangles.
+ * @property {string} [coverageKey] A key that only the same triangles share, under which a thread
+ *   keeps their island mask for the next map that reads them.
  */
 
 /**
@@ -232,6 +234,33 @@ async function sourcePixels(bytes, mimeType) {
 	return { width, height, data };
 }
 
+/** The island masks that this thread made last, by their triangles' key and the image's size. */
+const masks = new Map();
+
+/** The most island masks that a thread keeps: a model's maps of one size share one. */
+const KEPT_MASKS = 4;
+
+/**
+ * The island mask of a job's triangles at an image's size, made once for the maps that share
+ * them on this thread.
+ *
+ * @param {TextureJob} job
+ * @param {number} width
+ * @param {number} height
+ * @returns {Uint8Array}
+ */
+function islandMask(job, width, height) {
+	const groups = /** @type {CoverageGroup[]} */ (job.coverage);
+	if (!job.coverageKey) return coverageMask(groups, width, height);
+	const key = `${job.coverageKey} ${width}x${height}`;
+	let mask = masks.get(key);
+	if (mask) masks.delete(key);
+	else mask = coverageMask(groups, width, height);
+	masks.set(key, mask);
+	if (masks.size > KEPT_MASKS) masks.delete(masks.keys().next().value);
+	return mask;
+}
+
 /**
  * Fills the gutter of a source image in place, before it shrinks to the texture's size, so the
  * shrink mixes no gutter texel into an island's edge. The ring grows with the shrink, so the
@@ -242,31 +271,66 @@ async function sourcePixels(bytes, mimeType) {
  * @param {boolean} normal
  * @param {number} width The texture's width.
  * @param {number} height The texture's height.
- * @returns {number | null} The share of the image that is gutter, or null with no coverage.
+ * @returns {{ gutter: number | null, mask?: Uint8Array }} The share of the image that is gutter,
+ *   and its island mask, or null with no triangles or no island texel.
  */
 function padSource(image, job, normal, width, height) {
-	if (!job.padding || !job.coverage || job.coverage.length === 0) return null;
-	const mask = coverageMask(job.coverage, image.width, image.height);
+	if (!job.padding || !job.coverage || job.coverage.length === 0) return { gutter: null };
+	const mask = islandMask(job, image.width, image.height);
 	const ring = Math.ceil(job.padding * Math.max(image.width / width, image.height / height));
-	return padImage(image, mask, ring, normal);
+	return { gutter: padImage(image, mask, ring, normal), mask };
+}
+
+/**
+ * The pixels of a texture from its source: the source with its gutter filled, at the texture's
+ * size.
+ *
+ * @param {Pixels} source
+ * @param {TextureJob} job
+ */
+function textureFrom(source, job) {
+	const [width, height] = textureSize(source.width, source.height, job.maxSide);
+	const { gutter, mask } = padSource(source, job, job.kind === 'normal', width, height);
+	return {
+		pixels: resizeImage(source, width, height, job.kind === 'color'),
+		sourceWidth: source.width,
+		sourceHeight: source.height,
+		gutter,
+		mask,
+	};
 }
 
 /**
  * The pixels of a texture: the source image with its gutter filled, at the texture's size.
  *
  * @param {TextureJob} job
- * @returns {Promise<{ pixels: Pixels, sourceWidth: number, sourceHeight: number, gutter: number | null }>}
+ * @returns {Promise<{ pixels: Pixels, sourceWidth: number, sourceHeight: number, gutter: number | null, mask?: Uint8Array }>}
  */
 export async function texturePixels(job) {
-	const source = await sourcePixels(job.bytes, job.mimeType);
-	const [width, height] = textureSize(source.width, source.height, job.maxSide);
-	const gutter = padSource(source, job, job.kind === 'normal', width, height);
-	return {
-		pixels: resizeImage(source, width, height, job.kind === 'color'),
-		sourceWidth: source.width,
-		sourceHeight: source.height,
-		gutter,
-	};
+	return textureFrom(await sourcePixels(job.bytes, job.mimeType), job);
+}
+
+/**
+ * The top level of a KTX2 input with its gutter filled, at the texture's size, or undefined when
+ * the input should stay as it is: the transcoder cannot read it, it holds sRGB colors where the
+ * slot reads linear values or the other way round, or the fill changes too little of its gutter
+ * to pay for a second encode, as in a texture that the tool padded before.
+ *
+ * @param {TextureJob} job
+ */
+async function ktx2Texture(job) {
+	let decoded;
+	try {
+		decoded = await decodeKtx2(job.bytes);
+	} catch {
+		return undefined;
+	}
+	if (decoded.srgb !== (job.kind === 'color')) return undefined;
+	const source = { width: decoded.width, height: decoded.height, data: decoded.data };
+	const before = source.data.slice();
+	const texture = textureFrom(source, job);
+	if (!texture.mask || !gutterChanged(before, source.data, texture.mask)) return undefined;
+	return texture;
 }
 
 /**
@@ -304,7 +368,8 @@ function encodeImage(basis, pixels, kind, codec, baked) {
 /**
  * Encodes a texture as a KTX2 file with every mip level. A baked metal-rough map encodes each of
  * its own levels alone, then joins them, since the encoder makes levels only from the top one.
- * A KTX2 input that has no gutter, or that the transcoder cannot read, comes back unchanged, so
+ * A KTX2 input whose gutter the fill would barely change, or that the transcoder cannot read,
+ * comes back unchanged, so
  * it does not lose detail to a second encode.
  *
  * @param {TextureJob} job
@@ -313,9 +378,9 @@ function encodeImage(basis, pixels, kind, codec, baked) {
 export async function encodeTexture(job) {
 	const basis = await loadEncoder();
 	const start = performance.now();
-	const ktx2Input = job.mimeType === 'image/ktx2';
-	/** @param {number | null} gutter */
-	const kept = (gutter) => {
+	const prepared =
+		job.mimeType === 'image/ktx2' ? await ktx2Texture(job) : await texturePixels(job);
+	if (!prepared) {
 		const [width, height] = ktx2Size(job.bytes);
 		return {
 			ktx2: job.bytes,
@@ -326,19 +391,11 @@ export async function encodeTexture(job) {
 			alpha: false,
 			ms: performance.now() - start,
 			padding: 0,
-			gutter,
+			gutter: null,
 			kept: true,
 		};
-	};
-	let prepared;
-	try {
-		prepared = await texturePixels(job);
-	} catch (error) {
-		if (ktx2Input) return kept(null);
-		throw error;
 	}
 	const { pixels, sourceWidth, sourceHeight, gutter } = prepared;
-	if (ktx2Input && !(gutter !== null && gutter > 0)) return kept(gutter);
 	const bake = job.bake;
 	let ktx2;
 	if (bake) {

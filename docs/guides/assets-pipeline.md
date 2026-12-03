@@ -231,15 +231,21 @@ A texture that a mesh unwraps into UV islands has space between them that no tri
 
 Before the encoder makes the mip levels, the command fills that space. It reads the triangles that each material slot draws with the texture. It reads them through the slot's texture coordinate set, texture transform and wrap modes.
 
+Faces that read one color of a palette often have all three corners on one point. Such a face keeps the texels it reads too, and so does a face whose corners lie on a line.
+
 A ring of `--texture-padding` texels around each island, 8 by default, copies the island's edge. Every texel past the ring takes the averages of the islands nearby. A ring alone does not remove the seams: each mip level halves it, so 8 texels last only four levels. Base color, normal, metal-rough and every other map take the same fill.
 
-A KTX2 image of Basis Universal data with such space is encoded again from its top level. So a model whose source images are lost loses its seams too. The image keeps UASTC if it had it.
+A KTX2 image of Basis Universal data whose space holds colors far from its islands', such as black, is encoded again from its top level. So a model whose source images are lost loses its seams too. The image keeps its own format, ETC1S or UASTC, unless the roughness bake needs UASTC.
 
-The second encode loses a little detail, so the command keeps a KTX2 image that its islands cover whole, byte for byte. It also keeps KTX2 data that the transcoder cannot read, such as uncompressed texels.
+The second encode loses a little detail, so the command keeps every other KTX2 image byte for byte. That covers an image that its islands cover whole, and an image that the command padded before, so a second run changes nothing. It also covers KTX2 data that the transcoder cannot read, such as uncompressed texels. And it covers an image whose color space differs from its slot's.
+
+A metal-rough map that the command keeps does not take the roughness bake, and the report names its material.
 
 The report gives each texture's ring and the share of its source image that lay between islands. In the file that `--report` writes, they are each texture's `padding` and `gutter` fields and the model's `texturePadding` field. The report also names each texture that it did not pad. No triangle reads such a texture, or the command keeps its KTX2 file.
 
-The command reads islands only from triangle lists. A texture that only points, lines, strips or fans draw keeps its space as it is. A texture that two models read with different islands becomes one file for each model.
+The command reads islands from every kind of primitive: triangle lists, strips and fans, and the texels under points and lines. A texture that two models read with different islands becomes one file for each model.
+
+The command places the islands as the engine samples them. For a map with a texture transform, the engine rotates the coordinates, then scales them, then offsets them, as three.js does. The glTF extension scales before it rotates. The two orders differ only for a rotated map whose scale differs between its two axes.
 
 ### The roughness bake
 

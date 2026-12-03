@@ -278,7 +278,12 @@ describe('the bake plan', () => {
 		expect(read[0]).toBe(rough);
 		expect(read[1]).toBe(rough);
 		expect(new Set(read).size).toBe(4);
-		expect(bakes.get(rough)).toEqual({ normal: bumps, scale: 1, factor: 1 });
+		expect(bakes.get(rough)).toEqual({
+			normal: bumps,
+			scale: 1,
+			factor: 1,
+			materials: ['a', 'b'],
+		});
 		expect(bakes.get(read[2]!)?.normal).toBe(dents);
 		expect(bakes.has(read[3]!)).toBe(false);
 		expect(bakes.get(read[4]!)?.factor).toBe(0.5);

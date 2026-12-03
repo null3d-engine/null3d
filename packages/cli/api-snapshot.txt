@@ -496,6 +496,7 @@ type TextureJob = {
 	bytes: Uint8Array;
 	codec: Codec;
 	coverage?: CoverageGroup[] | undefined;
+	coverageKey?: string | undefined;
 	kind: TextureKind;
 	maxSide: number;
 	mimeType: string;

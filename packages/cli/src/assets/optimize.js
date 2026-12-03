@@ -51,8 +51,8 @@ power of two. Normal maps take UASTC; color and data maps take ETC1S, or UASTC w
 map's detail in its roughness levels, so distant bumpy surfaces do not flicker, and takes UASTC.
 Before a texture's mip levels are made, the space between its UV islands takes the islands'
 colors, so distant surfaces show no dark seams: a ring next to each island copies its edge, and
-the rest takes the averages of the islands nearby. A KTX2 texture of the input with such space
-encodes again from its top level, in UASTC if it held UASTC.
+the rest takes the averages of the islands nearby. A KTX2 texture of the input whose space the
+fill changes encodes again from its top level, in its own format; any other stays as it is.
 Every texture encodes on its own worker thread, and the same input gives the same bytes on
 every machine.
 

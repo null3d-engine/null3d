@@ -3,7 +3,7 @@
 // contents, so models that share a texture share its file, and a host may keep them for good.
 import { createHash } from 'node:crypto';
 import { ktx2Size } from './encoder.js';
-import { encodeOnce } from './encoder-pool.js';
+import { coverageHash, encodeOnce } from './encoder-pool.js';
 import { WRAP } from './padding.js';
 
 /** @import { Document, Material, Primitive, Property, Texture, TextureInfo } from '@gltf-transform/core' */
@@ -132,6 +132,7 @@ export const codecFor = (kind, quality) =>
  * @property {Texture} normal
  * @property {number} scale The material's normal scale.
  * @property {number} factor The material's roughness factor.
+ * @property {string[]} [materials] The names of the materials that read the map with this bake.
  */
 
 /**
@@ -241,7 +242,7 @@ export function planBakes(doc, kinds, { ktx2 = false, coverage } = {}) {
 				kinds.set(target, 'data');
 				copyCoverage(coverage, texture, target);
 			}
-			if (plan) bakes.set(target, plan);
+			if (plan) bakes.set(target, { ...plan, materials: materials.map((m) => m.getName()) });
 		});
 	}
 	return { bakes, skipped };
@@ -261,8 +262,9 @@ const fileName = (bytes) => `${createHash('sha256').update(bytes).digest('hex').
  * metal-rough maps of materials with normal maps take the roughness bake, in UASTC.
  *
  * With padding, each texture's gutter takes its islands' colors before the encode makes its mip
- * levels, and a KTX2 image of Basis Universal data with a gutter encodes again from its top
- * level, in UASTC if it held UASTC. A KTX2 image with no gutter stays as it is.
+ * levels. A KTX2 image of Basis Universal data whose gutter the fill changes encodes again from
+ * its top level, in its own format. Any other KTX2 image stays as it is, and a metal-rough map
+ * among them keeps its levels without the bake, which the skipped bakes name.
  *
  * @param {Document} doc
  * @param {object} options
@@ -283,23 +285,42 @@ export async function encodeTextures(
 	{ encode, maxSide, quality, folder, roughnessBake, padding = 0, coverage = new Map() },
 ) {
 	const kinds = textureKinds(doc, coverage);
+	/** @type {{ bakes: Map<Texture, BakePlan>, skipped: BakeSkip[] }} */
 	const { bakes, skipped } = roughnessBake
 		? planBakes(doc, kinds, { ktx2: padding > 0, coverage })
 		: { bakes: new Map(), skipped: [] };
 	const encodeImage = encodeOnce(encode);
+	/** @type {Map<CoverageGroup[], string>} */
+	const keys = new Map();
+	/** @param {CoverageGroup[]} groups */
+	const keyOf = (groups) => {
+		const key = keys.get(groups) ?? coverageHash(groups);
+		keys.set(groups, key);
+		return key;
+	};
 	const results = await Promise.all(
 		[...kinds].map(async ([texture, kind]) => {
 			const image = texture.getImage();
 			const mimeType = texture.getMimeType();
 			if (!image) return undefined;
 			const name = texture.getName() || texture.getURI();
+			const plan = bakes.get(texture);
+			/** @param {string} reason */
+			const kept = (reason) => ({
+				texture,
+				record: keptRecord(name, image),
+				ktx2: image,
+				unbaked: (plan?.materials ?? []).map((/** @type {string} */ material) => ({
+					material,
+					reason,
+				})),
+			});
 			const groups = padding > 0 ? coverage.get(texture) : undefined;
 			const inputCodec = mimeType === 'image/ktx2' ? basisCodec(image) : undefined;
-			if (mimeType === 'image/ktx2' && !(groups && inputCodec))
-				return { texture, record: keptRecord(name, image), ktx2: image };
+			if (mimeType === 'image/ktx2' && !(groups && inputCodec)) return kept(KEPT_KTX2_BAKE);
 			if (mimeType !== 'image/ktx2' && !ENCODED_TYPES.has(mimeType)) return undefined;
-			const plan = bakes.get(texture);
-			const codec = plan || inputCodec === 'uastc' ? 'uastc' : codecFor(kind, quality);
+			// A KTX2 input keeps its own format, so a second encode neither grows nor shrinks it.
+			const codec = plan ? 'uastc' : (inputCodec ?? codecFor(kind, quality));
 			const bake = plan && {
 				bytes: /** @type {Uint8Array} */ (plan.normal.getImage()),
 				mimeType: plan.normal.getMimeType(),
@@ -313,14 +334,9 @@ export async function encodeTextures(
 				codec,
 				maxSide,
 				bake,
-				...(groups && { padding, coverage: groups }),
+				...(groups && { padding, coverage: groups, coverageKey: keyOf(groups) }),
 			});
-			if (encoded.kept)
-				return {
-					texture,
-					record: { ...keptRecord(name, image), gutter: encoded.gutter },
-					ktx2: image,
-				};
+			if (encoded.kept) return kept(KEPT_KTX2_BAKE);
 			/** @type {TextureRecord} */
 			const record = {
 				name,
@@ -338,9 +354,10 @@ export async function encodeTextures(
 				bytes: encoded.ktx2.byteLength,
 				ms: encoded.ms,
 			};
-			return { texture, record, ktx2: encoded.ktx2 };
+			return { texture, record, ktx2: encoded.ktx2, unbaked: [] };
 		}),
 	);
+	for (const result of results) if (result) skipped.push(...result.unbaked);
 	/** @type {Map<string, Uint8Array>} */
 	const files = new Map();
 	/** @type {Map<Texture, string>} */
@@ -361,6 +378,10 @@ export async function encodeTextures(
 	}
 	return { files, records, uris, skipped };
 }
+
+/** Why a material's KTX2 metal-rough map kept its own levels, without the bake. */
+const KEPT_KTX2_BAKE =
+	'the tool keeps its KTX2 metal-rough map as it is, since padding changes nothing in it or the transcoder cannot read it';
 
 /** The bytes of a KTX2 file's header, up to its supercompression scheme. */
 const KTX2_HEADER_BYTES = 48;
@@ -433,45 +454,132 @@ const WRAP_CODES = new Map([
 	[10497, WRAP.repeat],
 ]);
 
-/** glTF's mode of a list of triangles. */
-const TRIANGLES = 4;
+/** glTF's primitive modes. */
+const MODE = { points: 0, lines: 1, lineLoop: 2, lineStrip: 3, triangles: 4, strip: 5, fan: 6 };
 
 /**
- * The texture coordinates of each triangle of a primitive, three pairs per triangle, through a
- * slot's texture transform. Empty for a primitive that is not a triangle list or has no such set.
+ * The corners of each triangle that a primitive draws, as vertex indices, three per triangle.
+ * Strips and fans become their triangles. A point becomes a triangle whose corners meet, and a
+ * line one whose corners lie on it, so the texels they read count as island too.
+ *
+ * @param {number} mode
+ * @param {(k: number) => number} vertex The vertex of the primitive's k-th index.
+ * @param {number} count The primitive's indices.
+ * @returns {number[]}
+ */
+function triangleCorners(mode, vertex, count) {
+	/** @type {number[]} */
+	const out = [];
+	const v = vertex;
+	if (mode === MODE.triangles)
+		for (let k = 0; k + 2 < count; k += 3) out.push(v(k), v(k + 1), v(k + 2));
+	else if (mode === MODE.strip)
+		for (let k = 0; k + 2 < count; k++) out.push(v(k), v(k + 1), v(k + 2));
+	else if (mode === MODE.fan) for (let k = 1; k + 1 < count; k++) out.push(v(0), v(k), v(k + 1));
+	else if (mode === MODE.points) for (let k = 0; k < count; k++) out.push(v(k), v(k), v(k));
+	else if (mode === MODE.lines)
+		for (let k = 0; k + 1 < count; k += 2) out.push(v(k), v(k + 1), v(k + 1));
+	else {
+		for (let k = 0; k + 1 < count; k++) out.push(v(k), v(k + 1), v(k + 1));
+		if (mode === MODE.lineLoop && count > 1) out.push(v(count - 1), v(0), v(0));
+	}
+	return out;
+}
+
+/**
+ * A slot's texture transform as the engine applies it: each coordinate rotated, then scaled,
+ * then offset. That order matches three.js, and differs from the glTF extension's only for a
+ * rotated map with a scale that differs between its axes. A slot with no rotation needs no sine
+ * or cosine, so its coordinates do not depend on how a machine rounds them.
+ *
+ * @param {{ offset: number[], rotation: number, scale: number[] }} transform
+ * @returns {(u: number, v: number, out: Float32Array, at: number) => void}
+ */
+function transformOf({ offset, rotation, scale }) {
+	const [ox = 0, oy = 0] = offset;
+	const [sx = 1, sy = 1] = scale;
+	const c = rotation === 0 ? 1 : Math.cos(rotation);
+	const s = rotation === 0 ? 0 : Math.sin(rotation);
+	return (u, v, out, at) => {
+		out[at] = sx * (c * u + s * v) + ox;
+		out[at + 1] = sy * (-s * u + c * v) + oy;
+	};
+}
+
+/**
+ * The texture coordinates of each triangle that a primitive draws, three pairs per triangle,
+ * through a slot's texture transform. Empty for a primitive with no such set.
  *
  * @param {Primitive} primitive
  * @param {number} set
- * @param {{ offset: number[], rotation: number, scale: number[] }} transform
+ * @param {ReturnType<typeof transformOf>} transform
  * @returns {Float32Array}
  */
-function uvTriangles(primitive, set, { offset, rotation, scale }) {
+function uvTriangles(primitive, set, transform) {
 	const uv = primitive.getAttribute(`TEXCOORD_${set}`);
-	if (primitive.getMode() !== TRIANGLES || !uv) return new Float32Array(0);
+	if (!uv) return new Float32Array(0);
 	const indices = primitive.getIndices();
-	const count = indices ? indices.getCount() : uv.getCount();
-	const corners = new Float32Array((count - (count % 3)) * 2);
-	const c = Math.cos(rotation);
-	const s = Math.sin(rotation);
-	const [ox = 0, oy = 0] = offset;
-	const [sx = 1, sy = 1] = scale;
+	const corners = triangleCorners(
+		primitive.getMode(),
+		indices ? (k) => indices.getScalar(k) : (k) => k,
+		indices ? indices.getCount() : uv.getCount(),
+	);
+	const out = new Float32Array(corners.length * 2);
 	/** @type {number[]} */
 	const value = [0, 0];
-	for (let k = 0; k < corners.length / 2; k++) {
-		uv.getElement(indices ? indices.getScalar(k) : k, value);
-		const u = /** @type {number} */ (value[0]) * sx;
-		const v = /** @type {number} */ (value[1]) * sy;
-		corners[k * 2] = ox + c * u + s * v;
-		corners[k * 2 + 1] = oy - s * u + c * v;
-	}
-	return corners;
+	corners.forEach((vertex, k) => {
+		uv.getElement(vertex, value);
+		transform(/** @type {number} */ (value[0]), /** @type {number} */ (value[1]), out, k * 2);
+	});
+	return out;
+}
+
+/**
+ * The share of the unit square of texture coordinates past which two equal triangles count as
+ * one: marking a large triangle costs a pass over its rows, and tiled walls repeat the same large
+ * triangles many times. Small triangles cost little, and comparing them would cost more.
+ */
+const LARGE_TRIANGLE = 1 / 1024;
+
+/**
+ * The triangles of a group with each large triangle kept once, in a buffer that worker threads
+ * share without a copy.
+ *
+ * @param {Float32Array[]} parts
+ * @returns {Float32Array}
+ */
+function sharedTriangles(parts) {
+	/** @type {Set<string>} */
+	const seen = new Set();
+	const all = new Float32Array(parts.reduce((sum, part) => sum + part.length, 0));
+	let length = 0;
+	for (const part of parts)
+		for (let t = 0; t < part.length; t += 6) {
+			const ax = /** @type {number} */ (part[t + 0]);
+			const ay = /** @type {number} */ (part[t + 1]);
+			const bx = /** @type {number} */ (part[t + 2]);
+			const by = /** @type {number} */ (part[t + 3]);
+			const cx = /** @type {number} */ (part[t + 4]);
+			const cy = /** @type {number} */ (part[t + 5]);
+			const area = Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) / 2;
+			if (area > LARGE_TRIANGLE) {
+				const key = `${ax} ${ay} ${bx} ${by} ${cx} ${cy}`;
+				if (seen.has(key)) continue;
+				seen.add(key);
+			}
+			all.set(part.subarray(t, t + 6), length);
+			length += 6;
+		}
+	const uvs = new Float32Array(new SharedArrayBuffer(length * 4));
+	uvs.set(all.subarray(0, length));
+	return uvs;
 }
 
 /**
  * The triangles that read each texture, by the sampler that reads them: for each material slot
- * that names the texture, the triangles of every triangle list drawn with the material, through
- * the slot's texture coordinate set and texture transform. A texture that no triangle reads has
- * no entry. Read it before simplification and levels of detail cut or move triangles.
+ * that names the texture, the triangles of every primitive drawn with the material, through the
+ * slot's texture coordinate set and texture transform. A texture that no triangle reads has no
+ * entry. Read it before simplification and levels of detail cut or move triangles.
  *
  * @param {Document} doc
  * @returns {Map<Texture, CoverageGroup[]>}
@@ -497,22 +605,15 @@ export function textureCoverage(doc) {
 				.filter((owner) => owner.propertyType === 'Primitive');
 			const t = /** @type {any} */ (info.getExtension('KHR_texture_transform'));
 			const set = t?.getTexCoord() ?? info.getTexCoord();
-			const transform = {
+			const transform = transformOf({
 				offset: t?.getOffset() ?? [0, 0],
 				rotation: t?.getRotation() ?? 0,
 				scale: t?.getScale() ?? [1, 1],
-			};
-			const parts = primitives.map((p) =>
-				uvTriangles(/** @type {Primitive} */ (p), set, transform),
+			});
+			const uvs = sharedTriangles(
+				primitives.map((p) => uvTriangles(/** @type {Primitive} */ (p), set, transform)),
 			);
-			const length = parts.reduce((sum, part) => sum + part.length, 0);
-			if (length === 0) continue;
-			const uvs = new Float32Array(length);
-			let at = 0;
-			for (const part of parts) {
-				uvs.set(part, at);
-				at += part.length;
-			}
+			if (uvs.length === 0) continue;
 			groups.push({
 				wrapS: /** @type {WrapCode} */ (WRAP_CODES.get(info.getWrapS()) ?? WRAP.repeat),
 				wrapT: /** @type {WrapCode} */ (WRAP_CODES.get(info.getWrapT()) ?? WRAP.repeat),

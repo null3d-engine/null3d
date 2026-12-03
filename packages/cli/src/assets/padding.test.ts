@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { type CoverageGroup, coverageMask, padImage, WRAP } from './padding.js';
+import { Document, type Primitive } from '@gltf-transform/core';
+import { KHRTextureTransform } from '@gltf-transform/extensions';
+import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
+import { type CoverageGroup, coverageMask, gutterChanged, padImage, WRAP } from './padding.js';
+import { textureCoverage } from './textures.js';
 
 /** One group of triangles, read with the same wrap mode on both axes. */
 const group = (uvs: number[], wrap: CoverageGroup['wrapS'] = WRAP.repeat): CoverageGroup => ({
@@ -53,6 +57,51 @@ describe('the island mask', () => {
 		const mask = coverageMask([group([-1, -1, 0.2, -1, -1, 0.2], WRAP.clamp)], 10, 10);
 		expect(rows(mask, 10)[0]?.startsWith('11')).toBe(true);
 		expect(mask.filter((v) => v === 1).length).toBeLessThan(10);
+	});
+
+	it('marks the edge texels that a clamped triangle wholly past the image reads', () => {
+		const mask = coverageMask([group([1.1, 0.1, 1.3, 0.1, 1.1, 0.4], WRAP.clamp)], 8, 8);
+		expect(rows(mask, 8)).toEqual([
+			'00000001',
+			'00000001',
+			'00000001',
+			'00000001',
+			'00000000',
+			'00000000',
+			'00000000',
+			'00000000',
+		]);
+	});
+
+	it('marks the texels of a face whose corners meet in a point or lie on a line', () => {
+		// A palette's swatch: every corner at one point inside texel (2, 1).
+		const point = coverageMask([group([0.3, 0.15, 0.3, 0.15, 0.3, 0.15])], 8, 8);
+		expect(rows(point, 8).slice(0, 3)).toEqual(['00000000', '00100000', '00000000']);
+		// A point on a texel corner touches the four texels that bilinear filtering reads there.
+		const corner = coverageMask([group([0.25, 0.25, 0.25, 0.25, 0.25, 0.25])], 8, 8);
+		expect(rows(corner, 8).slice(0, 3)).toEqual(['00000000', '01100000', '01100000']);
+		// A gradient strip: the corners on one row.
+		const line = coverageMask([group([0.05, 0.55, 0.45, 0.55, 0.25, 0.55])], 8, 8);
+		expect(rows(line, 8)[4]).toBe('11110000');
+		expect(line.filter((v) => v === 1).length).toBe(4);
+	});
+
+	it('marks large and tiled triangles quickly', () => {
+		const side = 4096;
+		const start = performance.now();
+		// A thousand walls that each read the whole texture, a thousand that each read a different
+		// half of it, and a sliver across it.
+		const walls = Array.from({ length: 1000 }, () => [0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1]).flat();
+		const halves = Array.from({ length: 1000 }, (_, k) => [k / 1000, 0, 1, 0, 0, 1]).flat();
+		const full = coverageMask([group(walls), group(halves)], side, side);
+		expect(full.every((v) => v === 1)).toBe(true);
+		const open = coverageMask(
+			[group(halves), group([0, 0, 1, 0.001, 0, 0.002]), group([0, 0, 3, 0, 0, 3])],
+			side,
+			side,
+		);
+		expect(open.every((v) => v === 1)).toBe(true);
+		expect(performance.now() - start).toBeLessThan(scaledBudget(5000));
 	});
 });
 
@@ -108,10 +157,91 @@ describe('the gutter fill', () => {
 		}
 	});
 
-	it('leaves an image with no island as it is', () => {
+	it('leaves an image with no island as it is, with no gutter to report', () => {
 		const empty = new Uint8Array(16);
 		const image = islandImage(empty, 4, [0, 0, 0, 255]);
-		expect(padImage(image, empty, 8, false)).toBe(1);
+		expect(padImage(image, empty, 8, false)).toBeNull();
 		expect(image.data.every((v, i) => (i % 4 === 3 ? v === 255 : v === 0))).toBe(true);
+	});
+});
+
+describe('the test for a gutter that the fill changes', () => {
+	const mask = new Uint8Array(100);
+	mask.fill(1, 0, 50);
+	const image = (gutter: number[]) => {
+		const data = new Uint8Array(400);
+		for (let i = 0; i < 100; i++) data.set(i < 50 ? [180, 120, 60, 255] : gutter, i * 4);
+		return data;
+	};
+
+	it("counts a black gutter that takes the islands' colors", () => {
+		const before = image([0, 0, 0, 255]);
+		expect(gutterChanged(before, image([180, 120, 60, 255]), mask)).toBe(true);
+	});
+
+	it('does not count a gutter that a fill made before, moved a little by compression', () => {
+		const before = image([170, 128, 52, 255]);
+		expect(gutterChanged(before, image([180, 120, 60, 255]), mask)).toBe(false);
+	});
+});
+
+describe('the triangles that read a texture', () => {
+	/** A document with one textured material, and a primitive of a mode with the given corners. */
+	function scene(uvs: number[], mode = 4, set = 0) {
+		const doc = new Document();
+		const buffer = doc.createBuffer();
+		const texture = doc.createTexture('t').setImage(new Uint8Array(8)).setMimeType('image/png');
+		const material = doc.createMaterial('m').setBaseColorTexture(texture);
+		material.getBaseColorTextureInfo()?.setTexCoord(set);
+		const accessor = (type: 'VEC2' | 'VEC3', array: Float32Array<ArrayBuffer>) =>
+			doc.createAccessor().setType(type).setArray(array).setBuffer(buffer);
+		const primitive = doc
+			.createPrimitive()
+			.setMode(mode as ReturnType<Primitive['getMode']>)
+			.setAttribute('POSITION', accessor('VEC3', new Float32Array((uvs.length / 2) * 3)))
+			.setAttribute(`TEXCOORD_${set}`, accessor('VEC2', Float32Array.from(uvs)))
+			.setMaterial(material);
+		doc.createMesh().addPrimitive(primitive);
+		return { doc, texture, material };
+	}
+	const uvsOf = (doc: Document) => [...textureCoverage(doc).values()].flat().map((g) => [...g.uvs]);
+
+	it("reads the slot's texture coordinate set", () => {
+		const { doc } = scene([0, 0, 0.5, 0, 0, 0.5], 4, 1);
+		expect(uvsOf(doc)).toEqual([[0, 0, 0.5, 0, 0, 0.5]]);
+	});
+
+	it('applies the texture transform as the engine does: rotate, then scale, then offset', () => {
+		const { doc, material } = scene([1, 0, 0, 1, 0, 0]);
+		const transform = doc
+			.createExtension(KHRTextureTransform)
+			.createTransform()
+			.setRotation(Math.PI / 2)
+			.setScale([2, 0.5])
+			.setOffset([0.1, 0.2]);
+		material.getBaseColorTextureInfo()?.setExtension('KHR_texture_transform', transform);
+		const [uvs] = uvsOf(doc);
+		// (1, 0) rotates to (0, -1), scales to (0, -0.5) and moves to (0.1, -0.3).
+		expect(uvs?.slice(0, 4).map((v) => Number(v.toFixed(5)))).toEqual([0.1, -0.3, 2.1, 0.2]);
+	});
+
+	it('turns strips into triangles, and points into triangles whose corners meet', () => {
+		const strip = scene([0, 0, 1, 0, 0, 1, 1, 1], 5);
+		expect(uvsOf(strip.doc)[0]).toHaveLength(12);
+		const points = scene([0.25, 0.5, 0.75, 0.5], 0);
+		expect(uvsOf(points.doc)).toEqual([
+			[0.25, 0.5, 0.25, 0.5, 0.25, 0.5, 0.75, 0.5, 0.75, 0.5, 0.75, 0.5],
+		]);
+	});
+
+	it('keeps each large triangle once, in memory that worker threads share', () => {
+		const wall = [0, 0, 1, 0, 0, 1];
+		const small = [0, 0, 0.01, 0, 0, 0.01];
+		const { doc } = scene([...wall, ...wall, ...small, ...small]);
+		const [group] = [...textureCoverage(doc).values()].flat();
+		expect([...(group?.uvs ?? [])]).toEqual(
+			[...wall, ...small, ...small].map((v) => Math.fround(v)),
+		);
+		expect(group?.uvs.buffer).toBeInstanceOf(SharedArrayBuffer);
 	});
 });
