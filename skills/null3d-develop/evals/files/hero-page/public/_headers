@@ -1,0 +1,42 @@
+# Cloudflare Pages response headers: https://developers.cloudflare.com/pages/configuration/headers/
+
+# The engine's threads share memory, which a browser allows only on a cross-origin isolated page.
+# Every document of the site is isolated, since the docs and the home page share one document.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+
+# The build puts a hash in the name of each script and stylesheet, so a browser keeps them for good.
+/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The page and llms.txt change with each deploy, so a browser checks them every time.
+/
+  Cache-Control: public, max-age=0, must-revalidate
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+# The docs pages, their markdown, their article files and the search list change with each sync,
+# so a browser checks them every time. So do the sitemap and llms.txt.
+/docs/*
+  Cache-Control: public, max-age=0, must-revalidate
+/sitemap.xml
+  Cache-Control: public, max-age=0, must-revalidate
+
+# llms.txt shows as text in a browser instead of downloading.
+/llms.txt
+  Content-Type: text/plain; charset=utf-8
+  Cache-Control: public, max-age=0, must-revalidate
+
+# The demo pictures keep their names when a sync replaces them, so a browser checks them after a day.
+/assets/*
+  Cache-Control: public, max-age=86400
+
+# The posters, the fonts and the sounds keep their names from one deploy to the next. A browser uses
+# its copy for an hour, then checks it in the background.
+/posters/*
+  Cache-Control: public, max-age=3600, stale-while-revalidate=604800
+/fonts/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/sounds/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800

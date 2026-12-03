@@ -121,6 +121,7 @@ export type {
 	GltfExtensionPrimitive,
 	LoadGltfOptions,
 	LoadImageOptions,
+	LoadLightMapOptions,
 	LoadTextureOptions,
 	ProgressHandler,
 } from './scene/assets';

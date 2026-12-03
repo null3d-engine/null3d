@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://null3d.dev/sitemap.xml

@@ -348,7 +348,7 @@ fn effect(input: EffectInput) -> vec4f {
 		expect(built.functions).toEqual(['surface']);
 		// Each build has a twin that skins, for skinned meshes, and each build has a twin that reads
 		// the row values of instance batches. Each also has a twin that fades between levels and at
-		// a distance band's edge, which a custom material's levels take (D-241), so no build does its
+		// a distance band's edge, which a custom material's levels take (D-420), so no build does its
 		// math at half precision: the material's sets of builds (material-builds.ts) are not split by
 		// the half bit.
 		const plain = [
@@ -410,7 +410,11 @@ fn effect(input: EffectInput) -> vec4f {
 		);
 		const webgpu = built.variants.webgpu;
 		expect(webgpu?.wgsl?.source).toMatch(/fn surface\(\w+: SurfaceInput\) -> Surface/);
-		expect(webgpu?.wgsl?.pipelines).toEqual({ main: { vertex: 'vs', fragment: 'fs' } });
+		expect(webgpu?.wgsl?.pipelines).toEqual({
+			main: { vertex: 'vs', fragment: 'fs' },
+			// The depth prepass writes the bounce light's surface term with its own fragment.
+			mask: { vertex: 'vs', fragment: 'fs_mask' },
+		});
 		expect(built.variants.webgl2?.glsl?.main?.fragment.source).toContain('#version 300 es');
 	});
 

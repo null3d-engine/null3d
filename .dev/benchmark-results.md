@@ -166,6 +166,8 @@ S2 is a forest of 5,096 nodes in a hierarchy of 6 levels.
 | 2026-09-29 | sm-s926b-chrome, Chrome 154.0.8037.57 | WebGL2 | 5,096 | 1.72 / 10.62 (WebGL) | 16% | 1.65 / n/a | n/a | 59.9 / 59.9 | n/a | 394bafb2 | 20260929-192015-bench |
 | 2026-11-04 | Apple M5 Max, Chrome 156 | WebGPU | 5,096 | 0.35 / 3.18 (WebGL) | 11% | 0.34 / 3.18 (WebGL) | 11% | 120.0 / 120.0 | 0.78 | e61ad018 | 20261104-155425-bench |
 
+- The WebGL2 rows draw the depth prepass at every preset ([D-43](decisions/D-43-webgl2-prepass.md)). The prepass replays each opaque draw. S2 at Medium draws 207 calls, where the base commit `21de365f` drew 101. A page with only `?prepass=off` still draws 207, because contact shadows and bounce light read the prepass's depth. Its own work carries the second pass over the draw list. The S4 note gives what the prepass restores.
+
 ## S3
 
 S3 lights 20,000 still boxes with 256 moving point lights ([Benchmarks](benchmarks.md#many-point-lights)). three.js's WebGL renderer cannot build the shader for 256 point lights on most GPUs, so those rows say failed.
@@ -223,6 +225,7 @@ S4 is the phone scene: a town of 5,000 still objects and 200 cars, with shadows,
 | 2026-11-04 | Apple M5 Max, Chrome 156 | WebGPU | 5,000 | 0.34 / 1.85 (WebGL) | 18% | 0.32 / 1.84 (WebGL) | 17% | 120.0 / 120.0 | 3.34 | e61ad018 | 20261104-155425-bench |
 
 - The iPad's WebGL2 rows of 2 October measure the path without [#212](https://github.com/null3d-engine/null3d/pull/212), as in S3.
+- The WebGL2 rows draw the depth prepass at every preset. The 2,815 visible entries then draw 141 calls, where the base commit `21de365f` drew 70. At Medium the page also draws contact shadows and bounce light, which read the prepass's depth. So `?prepass=off` does not turn it off there. The prepass keeps S4 at 60 frames a second on the iPad at Low and at 37 at Medium, against 38 and 17 without it ([D-43](decisions/D-43-webgl2-prepass.md)). The cost is deliberate. The `Bench-Expected:` trailer on the commit that records it gives the reason for a comparison that includes that commit.
 
 ## S5
 
@@ -384,6 +387,42 @@ The archive also keeps runs that compare no engine with three.js. Their records 
 - Governor, soak and startup runs: the device runner's report of each runner, and each page's result without images and long lists.
 - Gate runs (`-gate`): each step's figure and verdict, and the benchmark runs that the timing steps made.
 - Runs of null3D's pages alone, such as the WebGL call timing pages and the depth prepass pages. The runs of S4 with the band between shadow cascades on and off are of this kind ([D-73](decisions/D-73-cascade-blend.md)): `20261005-094430-bench` to `20261005-095758-bench`.
+
+### Job worker counts
+
+These runs vary only the number of job workers, so they show what a count change costs a scene.
+S1, S2 and S5 ran on an Apple M3 Max (14 cores) with Chrome 156. The pages drew WebGL2 at Medium
+with the quality governor off. Each count has ten runs in the same rounds, at 2 and at 12 workers.
+
+The machine alternates between a fast and a slow CPU state that doubles every phase. The table
+gives the medians and the mean of the paired differences within each round. A state that the two
+runs of a round share then cancels. A negative difference means 12 workers were faster.
+
+| Scene | Phase | 2 workers, ms | 12 workers, ms | Paired difference, ms |
+| --- | --- | --- | --- | --- |
+| S1 | batch update | 0.381 | 0.245 | -0.133 |
+| S2 | transforms | 0.384 | 0.397 | +0.017 |
+| S5 | transforms | 2.012 | 1.939 | -0.081 |
+
+The source is `20261202-080857-jobs`, and the commit is `21ff3b6ca`.
+
+The page's job workers grow as the work arrives, so a cap of 12 is not always reached. S2 reached
+12 in eight of its ten rounds; two started 4. Its row uses the eight rounds that started 12, with
+the same rounds on the 2-worker side. S1 and S5 started the asked count in every round.
+
+The worker count does not explain S2's transform time. In the eight rounds the transforms read
+0.397 ms at 12 workers against 0.384 at 2. The paired differences average +0.017 ms, and the
+per-round differences run from -0.092 to +0.085 ms. The base commit `21de365f` also ran 12 job
+workers, so a change in the count cannot explain a rise between it and the head.
+
+S1 does need the workers, because its batch update falls by 0.13 ms. A growth cap or a level
+threshold would leave S2's transforms unchanged and cost S1 that 0.13 ms. No tune is warranted.
+
+S5's medians differ by 0.07 ms in 12 workers' favor. Two of its rounds pair a fast run with a
+slow one, so that difference is within the noise.
+
+The residual against the base is the per-object work of the hidden-subtree check, not the job
+workers. Whether that check can skip work it already knows is a separate follow-up.
 
 ## Add a run
 

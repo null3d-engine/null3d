@@ -1,17 +1,18 @@
 # D-258: Directional light maps, and reading Needle's light maps
 
-Status: decided by the helper of M3-F4, for the owner's review. Built: the second texture, the
-shader weighting, the glTF reader, the picture test, the memory figure, the cost page with its
-figures, and the comparison with Needle's viewer that the done criterion needs. Task: M3-F4.
+Status: decided by the helper of M3-F4, for the owner's review. Built: the second mip level, the
+shader weighting, the glTF reader, the picture test and the memory table. Also built: the browser
+test of the second level, the cost page with its figures, and the comparison with Needle's
+viewer. Task: M3-F4.
 
-Summary: A directional light map carries the light's direction in a second texture of the
-radiance's own size, format and color space, so both share one texture array, one binding and one
-WebGL2 texture unit, and the map costs exactly twice the radiance's memory. The direction is a
-unit vector in world space, and the shader weights the baked light by the surface's half-Lambert
-term against the bake's, so a normal map's relief reacts to the baked light while a surface that
-faces as the bake did keeps its light. The loader reads `NEEDLE_lightmaps` and each node's Needle
-`MeshRenderer`, which gives a light map its RGBM decode, the second texture coordinates and its own
-scale and offset.
+Summary: A directional light map carries the light's direction in the light map texture's second
+mip level, at half the radiance's sides. The radiance and the direction share one texture, one
+binding and one WebGL2 texture unit. The map costs a quarter more GPU memory than a plain one. The
+direction is a unit vector in world space. The shader weights the baked light by the surface's
+half-Lambert term against the bake's. A normal map's relief then reacts to the baked light, and a
+surface that faces as the bake did keeps its light. The loader reads `NEEDLE_lightmaps` and each
+node's Needle `MeshRenderer`. These give a light map its RGBM decode, the second texture
+coordinates and its own scale and offset.
 
 ## Question
 
@@ -37,43 +38,38 @@ comparison of the same file on both sides, and let it say what it settles. <!-- 
 | Measure | Plain light map | Directional light map | Device |
 | --- | --- | --- | --- |
 | File bytes, per texel | 3 (`rgb8`) | 6 (`rgb8` and 3 direction bytes) | none |
-| GPU bytes, 1,024 x 1,024, `rgb8` radiance uploaded as RGBA8 | 4,194,304 (4 MiB) | 8,388,608 (8 MiB) | none |
-| GPU bytes, 1,024 x 1,024, `rgba16float` radiance | 8,388,608 (8 MiB) | 16,777,216 (16 MiB) | none |
-| Ratio | 1.00 | 2.00 | none |
-| GPU time per frame, 1600 x 900, WebGPU | 0.99 ms | 1.05 ms | Chrome on a Mac, 25 October 2026 |
-| GPU time per frame, 1600 x 900, compatibility mode | 0.99 ms | 1.06 ms | Chrome on a Mac, 26 October 2026, High preset, pixel ratio 1, gate 7.8 (below) |
-| GPU time per frame, 1600 x 900, WebGL2 | 1.48 ms | 1.58 ms | Chrome on a Mac, 25 October 2026 |
+| GPU bytes, 1,024 x 1,024, `rgb8` radiance uploaded as RGBA8 | 4,194,304 (4 MiB) | 5,242,880 (5 MiB) | none |
+| GPU bytes, 1,024 x 1,024, `rgba16float` radiance | 8,388,608 (8 MiB) | 10,485,760 (10 MiB) | none |
+| GPU bytes, 4,096 x 4,096, `rgb8` radiance uploaded as RGBA8 | 67,108,864 (64 MiB) | 83,886,080 (80 MiB) | none |
+| GPU bytes, 4,096 x 4,096, `rgba16float` radiance | 134,217,728 (128 MiB) | 167,772,160 (160 MiB) | none |
+| Ratio | 1.00 | 1.25 | none |
+| GPU time per frame, 1600 x 900, WebGPU | 3.56 ms | 3.70 ms | Chrome on a Mac, 2 December 2026, load 7.1 |
+| GPU time per frame, 1600 x 900, compatibility mode | 1.75 ms | 2.12 ms | Chrome on a Mac, 2 December 2026, load 6.6 |
+| GPU time per frame, 1600 x 900, WebGL2 | 10.35 ms | 10.76 ms | Chrome on a Mac, 2 December 2026, load 6.1 |
 
-The GPU figures count the one level that `assets.loadLightMap` makes, which holds no mip chain for
-either encoding, at 4 bytes for each texel of an `rgb8` radiance and 8 for one of `rgba16float`.
-They are what the texture store holds for a texture of that size and format, not an estimate
-from the file.
+The GPU figures count the two levels that `assets.loadLightMap` makes: the radiance at level 0,
+and the direction at level 1 at half the radiance's sides. They are what the texture store holds
+for a texture of that size and format, not an estimate from the file. A 4,096 x 4,096
+`rgba16float` map takes 160 MiB, of which the direction's level takes 32 MiB. The loader samples
+the direction once to the level's size, so it holds no radiance-sized resampled array and no
+full-size temporary.
 
-The `lightmap-cost` page measured the cost in headless Chrome on a Mac's GPU.
-The figures were taken on `1c76d6cf8`, whose drawing code is the code that this record describes.
-The page draws 24 lit quads that fill a 1600 by 900 view once, so every pixel shades one fragment.
-The plain and directional builds swap in turns for four rounds each, and the order reverses on
-alternate rounds. Before the timing the page draws one frame of each side and compares them. The
-direction moved 55.71% of the pixels on WebGPU, 55.46% in compatibility mode and 55.48% on WebGL2,
-so it reached the shader on every path. The direction costs about a tenth of a millisecond on every
-path: 0.06 ms on WebGPU, 0.07 ms in compatibility mode and 0.10 ms on WebGL2.
+A 1 x 1 radiance has no second mip level. The GPU allows as many levels as the largest side's
+chain has, and a one-texel side has one. Such a map keeps its direction in a second texture of the
+light map's own array. The material reads it through the light map's array.
 
-The first run took its slot at 22:39:45. These facts bound how far its figures can be trusted. The
-gate checks the load only before each path's page. It polls every 15 seconds until the load is
-below 8, and it never checks during the rounds. The first run's three readings were 7.5, 7.9 and
-7.5. WebGPU and WebGL2 then measured while the load drifted upward, to 9.9 and 9.2 by the end of
-each path. The indexer ran between 180% and 280% through that run. Those two paths' medians match
-their trials to 0.00 ms on WebGPU and 0.03 ms on WebGL2's directional side.
-
-The compatibility path's first attempt ran from 22:41 to 22:46. That span contained the push
-session's commit hook and shader-set copy from 22:43:45 to 22:44:06, about twenty seconds of another
-job's work. It read 1.11 ms plain against 1.26 ms directional, so 0.15 ms, and that doubt stands:
-the record discards it. A later run measured that path alone at the High preset and pixel ratio 1,
-with the indexer quiet and the gate at 7.8 before the page and 6.9 after. It
-read 0.99 ms plain against 1.06 ms directional, so 0.07 ms, and moved 55.46% of the pixels. That
-is the compatibility figure in the table, and
-[20261026-005236-lightmap-cost](../tested-devices/macbook-pro-chrome/20261026-005236-lightmap-cost.md)
-holds the run. [Benchmarks](../benchmarks.md#directional-light-maps) gives the command.
+The `lightmap-cost` page gives the cost in Chrome on a Mac's GPU. The page draws 24 lit
+quads that fill a 1600 by 900 view once, so every pixel shades one fragment. The plain and
+directional builds swap in turns for four rounds each, and the order reverses on alternate
+rounds. Before the timing the page draws one frame of each side and compares them. The direction
+moves 55.70% of the pixels on WebGPU, 55.46% in compatibility mode and 55.48% on WebGL2, so it
+reaches the shader on every path. The direction adds 0.14 ms on WebGPU, 0.37 ms in compatibility
+mode and 0.41 ms on WebGL2. The load sat between 5.6 and 7.1 through the runs. The absolute times
+are higher than the October run's because the page and the engine changed, so only the deltas are
+comparable. [20261202-162900-lightmap-cost](../tested-devices/macbook-pro-chrome/20261202-162900-lightmap-cost.md)
+holds the run. The page draws the direction as a distinct texture. Those figures cover the
+shader's direction branch, which runs the same arithmetic as the second level's branch. The
+browser test `lightmap-direction.spec.ts` covers the second level itself.
 
 The comparison with Needle's viewer is built, as the owner's ruling asks, and
 [20261101-160830-needle-viewer-comparison](../tested-devices/macbook-pro-chrome/20261101-160830-needle-viewer-comparison.md)
@@ -93,9 +89,9 @@ and the rounding of surfaces that agree within a step. The pixels past the thres
 roof slab's and the wall's edges, where the two renderers smooth an edge with their own samples.
 
 The comparison covers the plain light map alone, because the reduced sample carries no direction
-texture; the direction rests on the cost page's movement between the plain and directional builds
-and on the Rust test, not on the viewer, and a viewer comparison of it needs a sample with a
-direction texture.
+texture; the direction rests on the cost page's movement between the plain and directional builds,
+the browser test of the second level, and the Rust test, not on the viewer. A viewer comparison of
+it needs a sample with a direction texture.
 
 The comparison settles the done clause's picture: the reduced `NEEDLE_lightmaps` file draws as
 Needle's viewer shows it. A wrong RGBM decode would change the brightness, and a wrong coordinate
@@ -104,11 +100,16 @@ renderers' edges and their rounding, not the light map.
 
 ## Decision
 
-- The direction travels in a texture of its own, in the radiance's format, size and color space,
-  which the texture store therefore places in the radiance's own array. A shader reads it through
-  the light map's binding at its own layer, so it needs no binding, no shader variant and no
-  WebGL2 texture unit of its own. The materials' row keeps the direction's layer in the spare
-  float of the transmission's vector.
+- The direction travels in the light map texture's second mip level, at half the radiance's sides.
+  Level 0 holds the radiance. A shader reads the radiance at explicit level 0 and the direction at
+  level 1 through the light map's own binding and layer. A directional map therefore needs no
+  second binding, no shader variant and no WebGL2 texture unit of its own.
+- The loader makes the two-level texture from data, so the texture memory budget keeps both
+  levels: a texture whose texels come from a file can drop its largest levels, which would take
+  the direction with it.
+- The materials' row keeps the direction in the spare float of the transmission's vector. When
+  the direction texture is the light map's own handle, the value is a sentinel plus the mip level;
+  a distinct direction texture keeps the layer encoding, with the shared unit on WebGL2.
 - The direction is a unit vector in world space, one per texel. A bake tool knows the world, and a
   world-space direction needs no tangent frame at bake time, unlike the tangent-space form that a
   Unity bake uses.
@@ -131,6 +132,11 @@ renderers' edges and their rounding, not the light map.
 
 ## Options rejected
 
+- **A second texture of the radiance's size.** Both share one array and one binding, but the
+  direction takes as many texels as the radiance, so the map costs twice the memory of a plain
+  one. At 4,096 x 4,096 in `rgba16float` the direction alone takes 128 MiB, and the loader also
+  holds a resampled direction array and a full-size temporary. The second level costs a quarter as
+  many texels.
 - **The direction in the radiance texture's alpha or low bits.** Eight bits carry one axis at best,
   and the low bits of an 8-bit radiance band before the direction is usable.
 - **An `rgba16float` radiance with the direction in its alpha.** One texture and no second
@@ -147,16 +153,20 @@ renderers' edges and their rounding, not the light map.
 
 - `materials.standard` takes `lightMapDirection`, `lightMapOffset`, `lightMapRepeat` and
   `lightMapDecode`. `assets.loadLightMap` gives `directionTexture` beside the radiance's texture,
-  and the [baked light data guide](../../docs/guides/baked-light-data.md) shows both.
+  which is the same texture for a map with a second level, and the [baked light data
+  guide](../../docs/guides/baked-light-data.md) shows both.
 - The material row is 592 bytes (`MATERIAL_BYTES`). The light map's transform is the `vec4f` at
   floats 68 to 71 (`LIGHT_MAP_SCALE` and `LIGHT_MAP_OFFSET` in `crates/null3d-render/src/materials.rs`).
   The shader's fragment stage reads the light map's transform and direction layer only for a
   material that has a light map.
 - `NEEDLE_lightmaps` and `NEEDLE_components` join the extensions that the loader reads, and the
   [assets page](../../docs/api/assets.md) names what each gives.
-- The guards: the picture test `needle-lightmap` holds the decode and the placement still, a unit
-  test parses the reduced real sample's fields, the texture store drops a direction that is not in
-  the radiance's array, and a material test covers each option's refusal.
+- The guards: the picture test `needle-lightmap` holds the decode and the placement still, and a
+  unit test parses the reduced real sample's fields. A texture-store test keeps both levels of a
+  data texture under the budget and refuses a second level of a one-texel texture. A material
+  test covers the sentinel and the light map that is not ready, the browser test
+  `lightmap-direction.spec.ts` requires the second level to move the picture, and a material test
+  covers each option's refusal.
 - The viewer comparison is `tools/needle-viewer-compare.ts`. It needs a checkout of
   madjin/lightmap-tests at the pinned commit, starts the viewer and the dev server, and writes both
   pictures, their diffs and a JSON record. The reduced sample carries the capture camera as a node,

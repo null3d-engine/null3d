@@ -114,7 +114,7 @@ export interface GltfContext {
 	scene: Scene;
 	/** Downloads a file through `assets`, which counts it and gives failures their codes. */
 	download(address: URL, call: string): Promise<Blob>;
-	/** The setup's texture loads, which the model's images report as they decode. */
+	/** The setup's texture loads: each image reports its decode as it lands, and each made texture its upload. */
 	textureProgress?: import('./texture-progress').TextureLoadProgress;
 	/** Decodes an image file, as `assets.loadImageBitmap` does. */
 	decode(
@@ -1231,9 +1231,10 @@ type Ktx2Texels = Awaited<ReturnType<typeof import('./ktx2')['transcodeKtx2']>>;
  * One texture for each texture use: from a bitmap the worker decoded, an image file, or KTX2 data.
  * Every use decodes at once, and the textures are made in the order the file lists them once all
  * have decoded, so their order never follows the order in which the images finish decoding: a
- * texture's id, and so the order of the draws that use it, is the same on every run. When one
- * fails, it closes the images and destroys the textures it made, and throws the first failure.
- * Exported for its tests.
+ * texture's id, and so the order of the draws that use it, is the same on every run. Each use
+ * counts its decode as it lands, and each made texture counts for upload. When one fails, it
+ * closes the images and destroys the textures it made, and throws the first failure. Exported for
+ * its tests.
  */
 export async function makeTextures(
 	context: GltfContext,
@@ -1268,7 +1269,19 @@ export async function makeTextures(
 	const uses = data.textures.length;
 	for (let k = 0; k < uses; k++) progress?.expect();
 	const sources = await Promise.allSettled(
-		data.textures.map((use, k) => sourceOf(use, bitmaps[k])),
+		data.textures.map((use, k) =>
+			sourceOf(use, bitmaps[k]).then(
+				(source) => {
+					if (source === undefined) progress?.failedTexture();
+					else progress?.decodeFinished();
+					return source;
+				},
+				(reason) => {
+					progress?.failedTexture();
+					throw reason;
+				},
+			),
+		),
 	);
 	/** Closes the decoded images of the uses from `first` on, and the bitmaps of those that failed. */
 	const closeFrom = (first: number) => {
@@ -1280,7 +1293,6 @@ export async function makeTextures(
 	};
 	const failed = sources.find((r): r is PromiseRejectedResult => r.status === 'rejected');
 	if (failed) {
-		for (let k = 0; k < uses; k++) progress?.failedTexture();
 		closeFrom(0);
 		throw failed.reason;
 	}
@@ -1301,8 +1313,7 @@ export async function makeTextures(
 							)
 						: context.textures.fromTexels(source.texels, options, call);
 			textures.push(texture);
-			if (texture) progress?.decodedTexture(texture);
-			else progress?.failedTexture();
+			if (texture) progress?.trackUpload(texture);
 			// The texture memory budget may drop the levels of a texture whose file the engine can
 			// read again: an image file, or an image inside a buffer of a file.
 			const image = data.images[use.image];
@@ -1312,7 +1323,6 @@ export async function makeTextures(
 			if (texture && file) context.reloadsFrom(texture, file, use.colorSpace, call);
 		}
 	} catch (error) {
-		for (let k = textures.length; k < uses; k++) progress?.failedTexture();
 		for (const texture of textures) texture?.destroy();
 		closeFrom(textures.length);
 		throw error;

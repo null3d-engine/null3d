@@ -464,6 +464,20 @@ describe('the warm-up time plan', () => {
 
 describe('the GPU pages of the checks plan', () => {
 	const items = checksPlan();
+	it('measures a fresh preset check and fresh builds on every warm-up page', () => {
+		const warmUps = items.filter(({ id }) => id.startsWith('warm-up-'));
+		expect(warmUps.map(({ id }) => id)).toEqual([
+			'warm-up-webgpu',
+			'warm-up-webgl2',
+			'warm-up-webgl2-compile-wait',
+		]);
+		for (const item of warmUps) {
+			expect(item.path).toContain('check=fresh');
+			expect(item.path).toContain('builds=fresh');
+			// The settle windows before the play measurement can add up, so these pages keep margin.
+			expect(item.timeoutSeconds).toBe(45);
+		}
+	});
 	const checkOf = (id: string) => {
 		const found = items.find((item) => item.id === id);
 		if (!found) throw new Error(`the checks plan has no ${id}`);

@@ -557,7 +557,8 @@ fn material_map_uv(id: u32, slot: u32) -> MapUvRows {
 #endif
 }
 
-/// The layer of material `id`'s light map direction map, or a negative value without one.
+/// The layer of material `id`'s light map direction map, or a negative value without one. A
+/// direction in the light map's own texture carries the sentinel plus its mip level instead.
 fn material_light_map_direction(id: u32) -> f32 {
 #ifdef WEBGL2
     return textureLoad(materials, vec2u(9u, id), 0).w;

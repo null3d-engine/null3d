@@ -2,7 +2,7 @@
 
 Status: decided by the owner, and built. The settings come from trial runs on CI's machines (below). Task: CI.
 
-Summary: CI's `allocation` job runs `bun run bench:allocation` on S1, once on WebGPU and once on WebGL2. It runs in every full CI run: each push to main and each run started by hand. On SwiftShader it draws 1,000 boxes and counts the frames that S1 steps. It keeps its own budgets for three places that the browser fills between frames. The browser optimizes after fewer calls there, so 1,200 frames of warm-up do the work of 3,600. A job takes about 4 minutes, against 17 to 18 with the full warm-up.
+Summary: CI's `allocation` job runs `bun run bench:allocation` on S1, once on WebGPU and once on WebGL2. It runs in every full CI run: each pull request that is not documentation-only, each push to main and each run started by hand. On SwiftShader it draws 1,000 boxes and counts the frames that S1 steps. It keeps its own budgets for three places that the browser fills between frames. The browser optimizes after fewer calls there, so 1,200 frames of warm-up do the work of 3,600. A job takes about 4 minutes, against 17 to 18 with the full warm-up.
 
 ## Question
 
@@ -41,10 +41,10 @@ The browser's optimizing compiler takes a function after 3,000 calls by default,
 - The page runs as a demo, which runs until the page closes, so no timer of the page stops the engine.
 - Each call to the browser after the warm-up has a time limit of one minute, and names its step when it runs out. A stalled run fails fast and says where.
 - A mouse or key press that never returns gives a warning, not a failure. It stopped 3 of 12 trial jobs after their samples, while S1 went on stepping. The summary line counts the input steps in the samples.
-- The job runs in every full CI run: each push to main and each run started by hand ([D-157](D-157-direct-pushes-to-main.md)). A push to a milestone branch runs only the quick checks, so the job skips there ([D-249](D-249-milestone-push-runs.md)).
+- The job runs in every full CI run: each pull request that is not documentation-only, each push to main and each run started by hand ([D-379](D-379-one-pull-request-per-piece-of-work.md), [D-413](D-413-docs-only-pull-request-run.md)). A documentation-only pull request skips it.
 
 ## Consequences
 
-- `.github/workflows/ci.yml` has the `allocation` job, and `ci-passed` lets it skip in a quick run.
+- `.github/workflows/ci.yml` has the `allocation` job, and `ci-passed` lets it skip on a documentation-only pull request.
 - `bench/allocation.ts` holds `SWIFTSHADER_COUNT`, `SWIFTSHADER_JS_FLAGS`, `SWIFTSHADER_WARMUP_FRAMES` and `SWIFTSHADER_BUDGETS`. The job's time limit is 15 minutes. The benchmark page's `frames` switch publishes the count of frames that S1 steps.
 - [Benchmarks](../benchmarks.md#allocation-and-profiling) and [Branches and parallel work](../pull-requests.md#cis-jobs) describe the job.

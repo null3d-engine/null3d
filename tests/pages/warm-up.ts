@@ -1,7 +1,9 @@
 // Starts the engine with the ten pipelines of the pipelines sketch, whose setup warms the scene up,
 // in the mode and on the GPU path that the switches ask for. It measures play, then asks the sketch
 // to add an object that needs a new pipeline, which the sketch warms up before it shows the object.
-// It reports what each measurement built, and whether the capture shows the new object.
+// It reports what each measurement built, and whether the capture shows the new object. Load it
+// with `?check=fresh` and `?builds=fresh`, so the preset check measures this start and the first
+// frame builds every pipeline itself: the plans and the image test do.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 
@@ -24,6 +26,12 @@ run('warm-up', async () => {
 	// measures once the preset check has chosen the preset that play keeps.
 	await engine.firstFrame;
 	await engine.presetChecked;
+	// The engine builds its remaining pipelines behind the first frame. A preset check's rounds
+	// would hide those builds, but the engine runs no check at Low, so wait for a measured window
+	// with no builds before the play measurement.
+	let settling = await engine.measure(SECONDS);
+	for (let attempt = 0; attempt < 20 && settling.pipelines > 0; attempt++)
+		settling = await engine.measure(SECONDS);
 	const play = await engine.measure(SECONDS);
 	/** The depth prepass setting while the object warmed up, as the sketch reported it. */
 	let depthPrepass: boolean | undefined;
@@ -49,17 +57,20 @@ run('warm-up', async () => {
 	for (let at = 0; at < pixels.length; at += 4)
 		if (pixels[at] === MAGENTA[0] && pixels[at + 1] === MAGENTA[1] && pixels[at + 2] === MAGENTA[2])
 			magenta++;
+	const mode = engine.mode;
+	const reusedCheck = mode.presetCheck?.reused === true;
 	await engine.destroy();
 	return {
-		mode: engine.mode,
+		mode,
+		reusedCheck,
 		tier: engine.capabilities.tier,
 		directDraws: engine.capabilities.directDraws,
-		firstFramePipelines: play.load.firstFramePipelines,
-		firstFramePreset: play.load.firstFramePreset,
+		firstFramePipelines: settling.load.firstFramePipelines,
+		firstFramePreset: settling.load.firstFramePreset,
 		playPreset,
-		warmUpMs: play.load.warmUpMs,
-		engineStartMs: play.load.engineStartMs,
-		firstFrameDoneMs: play.load.firstFrameDoneMs,
+		warmUpMs: settling.load.warmUpMs,
+		engineStartMs: settling.load.engineStartMs,
+		firstFrameDoneMs: settling.load.firstFrameDoneMs,
 		playPipelines: play.pipelines,
 		addedPipelines: added.pipelines,
 		depthPrepass,

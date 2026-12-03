@@ -37,10 +37,12 @@ Run 39744891020, on commit 4dc998d9f of the draft pull request #549, ran the qui
 
 How the data was produced: `gh api repos/{owner}/{repo}/actions/runs/<run>/jobs` gave the job and step times of this run and of the branch's runs before it. The logs of the slowest steps gave the times of single tests.
 
+The browser and benchmark page shards take most of a full run's runner time: 73 to 82 of 95 to 107 runner minutes, from the 5 newest successful runs on main and on pull requests when that count was taken. So the work those shards do is where a run's time goes.
+
 ## What each slow job did
 
 - **`shader-compiler`, shard 1.** Every shard builds its share of the shader build natively and runs every check that reads that build. Then it builds the same share through the compiler on every core and compares the two. In the run, shard 1 also ran the Vite plugin's compiler tests, which no other shard ran. The two halves do not depend on each other, but they ran one after the other.
-- **The shader module exports test.** It prepares a module set through the compiler's exports, lists the module names, and renders one module of each kind. D-192 found that the renders take seconds and the build takes the rest. The test runs as native code under cargo-nextest, so its build is the native build that the shader build test already checks. The build job renders the whole module set whenever the shader inputs change.
+- **The shader module exports test.** It prepares a module set through the compiler's exports, lists the module names, and renders one module of each kind. Its checks need one module of each kind, and the build of the whole shader set is what costs the time: that build made the test take 1,291 s or more, and the renders take seconds. The test runs as native code under cargo-nextest, so its build is the native build that the shader build test already checks. The build job renders the whole module set whenever the shader inputs change.
 - **The whole shader build parts of `rust-tests`.** They ran the same test function as the `shader-compiler` shards, on the same native build, with the same checks, without the compiler. The `shader-compiler` key holds every file of their key, so they never ran without the shards. They added no coverage.
 - **Pass keys.** In the run, the `shader-compiler` key held all of `tools/lib`, so a change to the size report rebuilt every shard. It left out the compiler's runner script, `tools/shader-compiler.ts`, which the Rust test starts. It also left out the WGSL that the packing test compiles, in the test pages, fixtures and demos. A change to any of these files reused a pass that no longer held.
 
@@ -69,7 +71,7 @@ How the data was produced: `gh api repos/{owner}/{repo}/actions/runs/<run>/jobs`
   - Every job that downloads the build job's files sets `NULL3D_REQUIRE_FRESH_SHADERS`.
   - Only `shader-compiler` runs the test that builds every shader, apart from the determinism part. No job names the module exports test.
   - Each pass key names every script that its part starts, with the files that those scripts import. A part that reads the build job's shader modules names the files they are built from.
-- This record supersedes D-192's rule that the module exports test reads the engine's whole build, and D-194's shader test layout.
+- The module exports test builds two small entries, `unlit` and `environment`, rather than the engine's whole build. [D-194](D-194-ci-jobs-in-parallel-on-enterprise.md) points here for the shader test layout.
 - The estimated run time when shader inputs change is about 16 minutes, and about 15 with the faster build job. A run without shader changes takes about 15 minutes, which `packages` sets.
 
 ## The compiler shards read the native build
@@ -93,3 +95,9 @@ A download can also stall: in run 39990527400 the download of `load-pages` never
 ## A stalled checkout
 
 A checkout's fetch can stall. On a Safari shard of run 40049563192 it waited for curl's own receive timeout, 23 s on the first try and 11 minutes on the next. In run 40056066922 a Firefox shard's checkout waited 35 minutes, until the job's limit cancelled it. It held the run's end at 47 minutes, where its other jobs ended by 24. CI's and the benchmark workflow's environments set `GIT_HTTP_LOW_SPEED_LIMIT` to 1,000 bytes a second and `GIT_HTTP_LOW_SPEED_TIME` to 30 s. Git then gives up on a transfer that stays that slow, and `actions/checkout` fetches again, as it does up to three times. A stall in the checkout's own fetch of the files that a sparse checkout reads fails the step within the same 30 s in place of hanging, since `actions/checkout` does not repeat that step. A test in `tools/lib/ci-workflow.test.ts` keeps both settings.
+
+## Main's benchmark comparison runs once a day
+
+On main the Benchmarks workflow compares its newest commit with the last commit on main that a run measured. It starts once a day, at 19:07 UTC, in the hour when the fewest pull requests merge, so CI's Safari jobs need the macOS runners least then. The comparison includes S5 and S6, so its 18 pages run in 9 shards of 2 pages.
+
+The owner chose a daily run. A run on each push to main would hold the macOS machines that CI's Safari and real-browser jobs need, and those jobs would wait behind it. Main's benchmark runs share one concurrency group, so two never overlap; a newer run replaces one that waits, and a run in progress is never cancelled. [Benchmarks](../benchmarks.md#the-benchmark-job-in-ci) gives the figures.

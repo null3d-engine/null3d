@@ -198,7 +198,7 @@ is red until a CI run draws them and `images:review` takes them from it.
 
 `createOcean` draws an open sea. Its waves come from two or three bands of wave spectra. Compute
 passes transform each band into the height of the sea every frame. The fragment forms of the same
-passes draw the chain on WebGL2. It is the compute hook's first user (D-173's H1, M3-E8).
+passes draw the chain on WebGL2. It is the compute hook's first user ([D-418](D-418-public-hooks-and-marketplace.md)'s H1, M3-E8).
 
 ### Question
 
@@ -536,12 +536,15 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   water it replaced. Its four held pictures pass against the references already in the tree on
   WebGPU, compatibility mode and WebGL2, on a Mac and on SwiftShader, so no Creek reference moved.
 - The page and allocation gates ran in the browser against E4a's engine: the water page starts from
-  another origin under the strict policy, threaded and single-threaded, and the add-on's own code
-  allocates zero bytes a frame on all four presets. That is E4a's first user, end to end.
+  another origin under the strict policy, threaded and single-threaded. That is E4a's first user,
+  end to end. The allocation gate's later measurements found a residue at the call boundaries,
+  which the last two bullets below treat.
 - The add-on's cost gate has run at this head. `bun packages/cli/bin/null3d.js check-addon
   packages/water` passed the page, cost, allocation and size gates. Its cost per preset read 2.03,
   2.85, 2.56 and 2.85 ms of GPU time a frame. Its allocation read zero bytes a frame in the add-on's
-  own code at every preset. The machine stood at a load of about 30 to 44 through the run, so the
+  own code at that run. Later measurements of the same path found 58 to 135 bytes a frame, so that
+  reading was not steady; the audit's same-condition control at `51b4d1f3f` read 74, 77, 63 and 75
+  bytes a frame. The machine stood at a load of about 30 to 44 through the run, so the
   cost figures are notes until a quiet run. The transform's own cost is treated above, with the
   WebGPU quiet window and the older path's closed one.
 - The ocean's simulation costs 2.850 ms a frame on WebGL2. That is the least of three batches of an
@@ -564,7 +567,24 @@ just under 4,000 triangles, below the count at which the engine plans levels for
   place of 20 s, the gate still read 58 to 79, so what is left is not warm-up. It is the numbers
   that the view passes to the water's `surfaceHeight` and `currentAt`, the camera's place, and the
   heights they return: a fraction that crosses a call the browser does not inline becomes an object,
-  in optimized code too. Taking the place as a list would change the public API, so it stays.
+  in optimized code too. The audit's same-condition control at `51b4d1f3f` read 74, 77, 63 and 75
+  bytes a frame at Low through Ultra, inside that band. With the browser's inliners off, the same
+  gate read 166, 161, 153 and 172 bytes and moved the places to the functions that return
+  fractions, so the allocation is the boxes and not the sampling.
+- **The list path.** The frame's view passes the place, the time and the wave settings in lists. It
+  takes the height and the current in one list through `water.sampleAt(place, out)`. The body and
+  junction queries behind it have list forms. `update(air, caustics)` reads the sketch's time from
+  its context.
+- **A shape's current.** A river's own current has the list form `currentInto`. The Creek gives one,
+  so a custom current stays on the list path.
+- **Outside every body.** The sample gives zero current. That matches `currentAt`. The height keeps
+  the first body's fallback.
+- **The numeric calls.** `waveHeight`, `surfaceHeight` and `currentAt` stay for callers that pass
+  numbers. They write through the list forms.
+- **The zero reading.** At the fix's head the gate read zero bytes a frame at every preset. It ran
+  on Chrome 156.
+- **The frame-loop test.** It runs the path with the engine paused and finds no allocation in the
+  add-on's own code. On the code before the fix it found 109 bytes an iteration in five places.
 - The demo's tour is one loop of shots through the route of `examples/lib/cinematic.ts`, as a
   function of the time. It drifts down the river along the bank and dives under the lake for about
   24 s. It then rises, turns to face back over the scene, and circles the valley back to its first

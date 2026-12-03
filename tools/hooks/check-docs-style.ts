@@ -24,6 +24,8 @@ const CONTRIBUTOR_FILES = new Set(['AGENTS.md']);
  * AGENTS.md and the maintainer guides.
  */
 export function isStyleChecked(path: string): boolean {
+	// Evaluation inputs are snapshots of other projects, not the repository's published prose.
+	if (/^skills\/[^/]+\/evals\//.test(path)) return false;
 	return (
 		ROOT_LINKED_FILES.includes(path) ||
 		isGuide(path) ||
@@ -58,7 +60,9 @@ export function publishedFiles(root: string): string[] {
 		...(existsSync(join(root, CHANGELOG)) ? [CHANGELOG] : []),
 		...packageReadmes,
 		...docsFiles(root),
-		...walkFiles(root, 'skills', (p) => p.endsWith('.md')),
+		...walkFiles(root, 'skills', (p) => p.endsWith('.md')).filter(
+			(path) => !/^skills\/[^/]+\/evals\//.test(path),
+		),
 	];
 }
 

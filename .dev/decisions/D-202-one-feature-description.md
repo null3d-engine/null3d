@@ -6,7 +6,7 @@ Summary: Every add-on render hook declares one `FeatureDescription`, which `defi
 
 ## Question
 
-The D-173 hooks H1 to H9 were designed one at a time, each with its first user. Before H3 builds a new kind of draw, the engine needs one public shape for all of them. What does a feature declare, how does the engine check it, and which hooks does one shape fail to hold?
+The D-418 hooks H1 to H9 were designed one at a time, each with its first user. Before H3 builds a new kind of draw, the engine needs one public shape for all of them. What does a feature declare, how does the engine check it, and which hooks does one shape fail to hold?
 
 ## Rule
 
@@ -14,7 +14,7 @@ The D-173 hooks H1 to H9 were designed one at a time, each with its first user. 
 - A feature declares enough for its adapter to place it. It gives the point where it records, its order inside the point, its view mask, and the scene resources that its adapter binds or refuses.
 - One provider per lighting slot. Two answers for one kind of light would be a silent bug.
 - A missing, switched-off or not-ready feature breaks nothing downstream. Each output carries a neutral default.
-- Only the public entry point `@null3d/engine` exposes the shape. The check `tools/check-addon-imports.ts` holds that rule ([D-173](D-173-addon-hooks.md), ruling 2).
+- Only the public entry point `@null3d/engine` exposes the shape. The check `tools/check-addon-imports.ts` holds that rule ([D-173](D-173-addon-hooks.md)).
 - The shape must express the engine's own features, even though they do not move onto it. If a real built-in does not fit, the shape is incomplete.
 
 ## Data
@@ -166,7 +166,7 @@ The shape therefore holds the render hooks H1, H2, H3, H7 and H8, and the preset
 
 Task M3-E1 builds H3's adapter, `scene.addFeatureDraw(description, options)`. It takes a checked description with `kind: 'draw'` and the draw's own declaration: its compiled WGSL, the vertex arrays of one shape, and its uniforms. Choices that were not obvious:
 
-- **A draw is a scene object, not a new draw-list command.** The adapter makes a mesh from the add-on's arrays, a custom material from its WGSL, and an ordinary scene object that draws them. The engine already culls objects, uploads changed vertices, sorts blended ones and records them for both GPU paths and every thread mode. A new draw-list command would repeat the pass recording of both frame builders and the pipeline setup of both backends for the same picture, and would break the 1 to 2 KB start-code budget that D-173 gives H3. Rejected for the same reason: a new `Shading` kind.
+- **A draw is a scene object, not a new draw-list command.** The adapter makes a mesh from the add-on's arrays, a custom material from its WGSL, and an ordinary scene object that draws them. The engine already culls objects, uploads changed vertices, sorts blended ones and records them for both GPU paths and every thread mode. A new draw-list command would repeat the pass recording of both frame builders and the pipeline setup of both backends for the same picture, and would break the 1 to 2 KB start-code budget that [D-418](D-418-public-hooks-and-marketplace.md) gives H3. Rejected for the same reason: a new `Shading` kind.
 - **The shader compiles through the custom-material path.** A surface function or a full shader is what the plugin already compiles to WGSL and to GLSL ES 3.00, and what the custom-material template sends to the thread that draws. H3 adds no second shader route.
 - **The vertex format is the arrays that the add-on gives.** `geometry.fromArrays` fixes the attributes and their types, as it does for any mesh. The adapter turns vertex colors on when the arrays have colors, so a surface function reads the per-vertex color as `input.vertexColor`.
 - **The payload is the material's uniforms.** They fit the same 32-number row that `materials.shader` already writes, and `draw.setUniform` changes them with no allocation. A compact per-copy payload that a shader reads from its own buffer is not this declaration: it belongs to the draws whose count the GPU writes (H2, M3-E9).
@@ -178,7 +178,7 @@ Task M3-E1 builds H3's adapter, `scene.addFeatureDraw(description, options)`. It
 
 ## The preset and stats link (M3-E6)
 
-Task M3-E6. [D-173](D-173-addon-hooks.md#4-shared-budgets-and-names-for-add-ons) asks for two links that the shape alone does not carry. An add-on declares its settings per preset, and the governor's steps reach them. The stats overlay shows each add-on's GPU time and memory. Its first users are the Gaussian splats' budget and the water add-on's reflection cadence.
+Task M3-E6. [D-418](D-418-public-hooks-and-marketplace.md#4-shared-budgets-and-names-for-add-ons) asks for two links that the shape alone does not carry. An add-on declares its settings per preset, and the governor's steps reach them. The stats overlay shows each add-on's GPU time and memory. Its first users are the Gaussian splats' budget and the water add-on's reflection cadence.
 
 ### The problem
 
@@ -204,7 +204,7 @@ The stats have the same gap without the link. `FrameStats` reports the engine's 
 ### Options rejected
 
 - **A second quality table for add-ons in `QualitySettings`.** The type is the sketch's own settings, and the engine's own table gives every row a value for every preset. An add-on's row would need a matching member, and a preset change would have to walk two tables.
-- **New steps in the governor's `LEVELS` and step order.** The budgets' scale already has the order that D-173's ruling asks for: a feature scales down before the render scale reaches its floor. A per-feature step would add a trial, a wait and a level to the governor for each add-on.
+- **New steps in the governor's `LEVELS` and step order.** The budgets' scale already has the order that D-418's ruling asks for: a feature scales down before the render scale reaches its floor. A per-feature step would add a trial, a wait and a level to the governor for each add-on.
 - **A feature's figures in the metrics buffer's header.** It has fixed slots, one per named figure, which the overlay names. Feature names are dynamic, up to 64 characters, and the buffer is shared with the job workers. The sketch message carries the names as they are and costs nothing while no figure changes.
 - **The add-on reporting its own GPU time.** A page could then print a figure that no engine thread measured. The scope belongs to the engine's timer or it does not exist.
 - **Memory attributed by the engine.** The GPU layer counts buffers and textures as one pool. Splitting that by feature needs ownership on every GPU object, which is M3-D6's namespace work, not this hook.
@@ -419,7 +419,7 @@ registered. The feature's own values are therefore current only if the host came
 
 The description's own code did not change. The method and its first-use loader sit in the start's
 runner chunk. The size report gives `js/page-sketch-runner.js` at 215,009 bytes and 61,356 after
-Brotli. An earlier landing checkout's build holds 214,410 and 61,276 for the same chunk. The
+Brotli. An earlier checkout's build holds 214,410 and 61,276 for the same chunk. The
 adapter therefore adds 599 bytes before compression and 80 after Brotli against that build. The two
 tips differ by other commits, so that figure shows the order of the cost rather than an exact one.
 The adapter is a chunk of its own: `js/page-feature-effects.js` at 3,526 bytes, 1,136 after Brotli,

@@ -133,7 +133,7 @@ Where the GPU path has no timer queries, the GPU bar reads `not measured` and st
 
 ### Frame figures in the sketch
 
-`debug.frameStats()` gives the sketch the engine's figures that the overlay shows. Each figure per frame is a mean over the frames of the last window, about half a second of presented frames. The figures change when a window ends. Only the page can measure its JavaScript heap and its memory, so those figures show only on the overlay. The counts of triangles and objects arrive late on WebGPU, as [Triangles and objects](#triangles-and-objects) explains. [FrameStats](reference/stats.md#framestats) lists every figure.
+`debug.frameStats()` gives the sketch the engine's figures that the overlay shows. Each figure per frame is a mean over the frames of the last window, about half a second of presented frames. The figures change when a window ends. Only the page can measure its JavaScript heap and its memory, so those figures show only on the overlay. The counts of triangles and objects arrive late where the GPU culls on WebGPU, as [Triangles and objects](#triangles-and-objects) explains. [FrameStats](reference/stats.md#framestats) lists every figure.
 
 ```ts
 export default defineSketch(({ debug, page, time }) => {
@@ -160,9 +160,10 @@ The engine counts every draw of every pass on the thread that draws. That covers
 
 - A draw of triangles adds its vertices or indices over 3, times its instances. A draw of lines adds no triangles.
 - A draw adds its instances to `objects`. So an object counts once in each pass that draws it. A box that casts shadows into 4 cascades counts 5 times, and 6 with the depth prepass. Each part of a mesh with several materials counts once, because each part is an object of its own.
-- On WebGPU, the GPU culls most objects itself, and only the GPU knows how many it drew. The engine copies those counts back from the GPU on one frame in eleven. It does so while the overlay's card is open, and after the sketch's first call of `debug.frameStats()`.
-- A development build copies them back in any case, so that it can warn about copies that the culling shader drops. The counts arrive a few frames late, and each frame adds the newest of them. Until then, the WebGPU figures count only the draws that the CPU issues.
-- So in a production build on WebGPU, `engine.measure` counts only the draws that the CPU issues, unless the card is open or the sketch has called `debug.frameStats()`. A scene that the GPU culls can then show almost no triangles. Call `debug.frameStats()` once in the sketch to count them all, at the cost that [Cost](#cost) gives.
+- Where the GPU culls on WebGPU, only the GPU knows how many objects it drew. The engine copies those counts back from the GPU on one frame in eleven. It does so while the overlay's card is open, and after the sketch's first call of `debug.frameStats()`.
+- A development build copies them back in any case, so that it can warn about copies that the culling shader drops. The counts arrive a few frames late, and each frame adds the newest of them. Until they arrive, the WebGPU figures count only the draws that the CPU issues.
+- A device that draws directly culls on the CPU, as [Culling](../concepts/culling.md#how-each-path-culls) explains. It issues a draw for each group of objects that it keeps, with the instance count that it found. So it knows the triangles and objects at once, with no counts to wait for. The figures on that path never read as zero while the scene draws.
+- So in a production build where the GPU culls, `engine.measure` counts only the draws that the CPU issues. That changes once the card is open or the sketch has called `debug.frameStats()`. A scene that the GPU culls can then show almost no triangles. Call `debug.frameStats()` once in the sketch to count them all, at the cost that [Cost](#cost) gives.
 
 ### Memory figures
 

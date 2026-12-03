@@ -127,7 +127,7 @@ reference comes from a SwiftShader drawing: the spec saves each new picture as a
 accepting one makes it a reference. CI run `40445667147` drew the three and saved them as
 candidates, and it failed only because those references did not exist yet, as a run that draws new
 references does. The redraw replaced those three with drawings made on a Mac at the landed head,
-because a push to a milestone branch runs no image job; `local-references.json` records them. A local run with `CI=1` then compared the accepted references and passed four of
+because CI draws the software set only; `local-references.json` records them. A local run with `CI=1` then compared the accepted references and passed four of
 four in 1.4 minutes.
 
 The rejected option drove `examples/input`, a basic demo, for its input steps. The showcase reads

@@ -2,7 +2,7 @@
 
 Status: decided by the owner. Tasks: M4-S1 to M4-S9.
 
-Summary: M4 starts by auditing every showcase scene with one set of methods, and fixing what they find. The Island scene then continues to its full brief: real models, the FFT ocean, scripted people and cars, and fine detail at any zoom. This record holds that brief, every open fault, what was tried and rejected, and what a session owes to land the `m3-start-2` branch. It stands alone: nothing else records these rulings.
+Summary: M4 starts by auditing every showcase scene with one set of methods, and fixing what they find. The Island scene then continues to its full brief: real models, the FFT ocean, scripted people and cars, and fine detail at any zoom. This record holds that brief, every open fault, what was tried and rejected, and what a pull request owes before it lands. It stands alone: nothing else records these rulings.
 
 ## Question
 
@@ -86,7 +86,7 @@ Near plants: eye-level forest floor has no litter or undergrowth, and the golf t
 
 ### M4-S6: the ocean
 
-The FFT ocean is on the milestone. Swap it in through `examples/showcase/island/sea.ts`, which keeps the swap to one file, with surf and waves. Evenly spaced foam arcs read like ripples from above, and breaking waves are missing, so both belong here.
+The FFT ocean is on main. Swap it in through `examples/showcase/island/sea.ts`, which keeps the swap to one file, with surf and waves. Evenly spaced foam arcs read like ripples from above, and breaking waves are missing, so both belong here.
 
 ### M4-S7: scripted people and cars
 
@@ -135,11 +135,10 @@ The veil on high views stands: with fog off, the far sea's red falls by only 9 t
 
 ## M4-S8: engine
 
-- **`bench:allocation` fails on the milestone and this branch:** `generateMipmaps` in the WebGPU backend takes 160 to 171 bytes a frame on S1's render worker, against a budget of 4. Hard rule 1.
+- **`bench:allocation` fails on main and this branch:** `generateMipmaps` in the WebGPU backend takes 160 to 171 bytes a frame on S1's render worker, against a budget of 4. Hard rule 1.
 - `fillHeapForTest` ships in the production core, for the tests that need it. The upload bound now serves only a forecast, and could be simplified.
 - **The bounce light's cost, for its owner:** S1 on WebGPU 3.18 to 4.36 ms of GPU time, +37.4%. S4 High on WebGPU +8 to +11%, and S4's WebGL2 GPU time +84%, about 4 ms, on that path's Medium row. With it off, S1 reads +4.4% and S4 +1.8%. D-284 gives its figures. WebGL2's noise at a character's feet differs from WebGPU's by 0.12% of pixels, so `skinning-sketch.ts` turns it off to hold the skin alone.
-- **The bounce light and glossy surfaces.** The gather leaves out the plane of a mirror view, for the first two mirrors, but a glossy floor with no mirror view still sends its colour. No buffer holds roughness. The owner ruled out a roughness mask for now, and the guide names the limit.
-- **S4 WebGL2's busiest thread,** 0.11 to 0.21 ms, on the milestone too. A profile puts about 0.085 ms in `LevelChoice::pick`, on 5,000 objects of CPU culling, which gained nearest-point distance, hiding and fades. Not bisected to one commit.
+- **S4 WebGL2's busiest thread,** 0.11 to 0.21 ms, on main too. A profile puts about 0.085 ms in `LevelChoice::pick`, on 5,000 objects of CPU culling, which gained nearest-point distance, hiding and fades. Not bisected to one commit.
 - S4 Medium's noise, 30 to 60%, leaves its small shifts unmeasurable.
 - Compatibility mode loses MSAA for FXAA in a scene with a reflection, which is the named cost of fixing its double tone map.
 - Ultra's slowest second on the Island was 21 fps at the worst view, not remeasured since.
@@ -161,7 +160,7 @@ The veil on high views stands: with fog off, the far sea's red falls by only 9 t
 | Tried | Why not |
 |---|---|
 | Conifers from the add-on for the cypresses | A cypress map on the existing mesh looks closer to the concept |
-| Temporal smoothing for the dots | It halves the dots on a still frame, but D-206 keeps it from shipping for 0.1.0 |
+| Temporal smoothing for the dots | It halves the dots on a still frame, but D-206 and D-408 keep it off every preset and demo |
 | A noise pattern in the level fade | It looks no better, and it redraws every fading picture |
 | A wider fade band, 0.16 | More dots over more of the view |
 | Alpha to coverage on cards | No visible change in the fade |
@@ -179,15 +178,15 @@ The veil on high views stands: with fog off, the far sea's red falls by only 9 t
 
 Terrain level stays 5. Ground under roads stays at 0.34 m. Deep-cut walls are not needed: each of the 9 stations without one has at most 1.3 m of ground above the road. Rocks and climbing flowers wait for models.
 
-## Landing `m3-start-2`
+## Landing the work
 
-The commits on this branch are unsigned where 1Password refused, and they carry their trailers. Never touch the milestone branch from this work without a session that lands it.
+Each piece of work lands on main through its own pull request ([D-379](D-379-one-pull-request-per-piece-of-work.md)). The commits carry their trailers, and CI's commit check reads them.
 
-### Faults on the milestone that this branch fixes
+### Faults on main that this work fixes
 
 | Fault | Commit | Confirmed by |
 |---|---|---|
-| `demo-multiple-views` on WebGPU: the GPU rejects the frame | 1c4649af | Clean copy of the milestone fails |
+| `demo-multiple-views` on WebGPU: the GPU rejects the frame | 1c4649af | A clean copy of main fails |
 | `reflection-water` on WebGPU and WebGL2, 1.6%: a sun glint through the bounce light | 5cb07f59 | Clean copy fails |
 | Mirror pictures move by 3.7% from the bounce light on a mirror | b7e34e7c | Clean copy fails |
 | Moment layer reads and writes one texture with depth of field | ce94f20c | Reading, and a test |
@@ -202,15 +201,15 @@ The commits on this branch are unsigned where 1Password refused, and they carry 
 | A resting reflection stays empty after a scale change | #509: a paced view draws at once into a texture of a new size | A unit test in `view.rs`. The water paces its reflection with `render.setPassEvery` |
 | A raised reflection count lags on a moving camera | 1d016784 | A live test on three paths. The option is new, and the Island alone takes it |
 
-### What stays failing on the milestone and here
+### What stays failing on main and here
 
 - `bench:allocation`, from `generateMipmaps`.
 - S1's GPU time against main, from the bounce light. `bench:run --compare` exits failing without a `Bench-Expected:` line.
-- `skinning-shadows` on WebGL2 and its no-prepass form fail on the clean milestone. Here the page turns bounce off.
+- `skinning-shadows` on WebGL2 and its no-prepass form fail on a clean main. Here the page turns bounce off.
 
 ### Checks owed before it lands
 
-Run them on one final commit on a quiet Mac, in this order:
+Run them on the pull request's final commit on a quiet Mac, in this order:
 
 1. `bun run check`, `bun run limits`, `bun run typecheck`, `bun run test`, `bun tests/unit.ts`.
 2. `cargo test --workspace`.
@@ -218,13 +217,13 @@ Run them on one final commit on a quiet Mac, in this order:
 4. `CI=1 bun run test:images`, the whole software set. Push, and take the owed software references from CI: at least the island, impostor, Creek and water pictures, and `ssr-quarter`.
 5. `bun run bench:gpu-check`. Put its `GPU-Checked:` line on a commit: it must cover the shader changes since 4218ed56, which are b7e34e7c's bounce shader. e0a69a9f's water shader and 3c9b2578 need it too.
 6. A `Bench-Expected:` line naming the bounce light as the cause: S1 +37.4% and the S4 pages on WebGPU, and S4's WebGL2 GPU time. The maintainer notes say the same.
-7. `bun bench/run.ts --compare <milestone tip>,. --scenes s1,s4,s6`, for this branch's own cost.
-8. `bun run bench:allocation`. Expect only the milestone's `generateMipmaps` failure.
+7. `bun bench/run.ts --compare <main tip>,. --scenes s1,s4,s6`, for this branch's own cost.
+8. `bun run bench:allocation`. Expect only main's `generateMipmaps` failure.
 9. The Island's whole route at High on WebGPU and at Medium on WebGL2, twice each.
-10. `tools/hooks/check-trailers.ts`, `check-merges.ts` and `check-copies.ts` over the final range.
+10. `tools/hooks/check-trailers.ts` and `check-merges.ts` over the final range.
 11. Firefox and Safari: load and look. Phones: the cloud stand-in if none is attached.
 
 ## Consequences
 
-- `tools/hooks/task-ids.txt` lists M4-S1 to M4-S9, so commits can name them.
+- The milestone plan lists M4-S1 to M4-S9.
 - A task's fix removes its row from this record, so that what stays is what is open.

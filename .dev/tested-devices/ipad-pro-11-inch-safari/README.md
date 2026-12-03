@@ -14,7 +14,7 @@ The first engine start in a frame can stall in its setup, so the engine checks e
 The tab closes at 2016 MiB of GPU textures ([D-12](../../decisions/D-12-memory-budgets.md)).
 The governor needs [#222](https://github.com/null3d-engine/null3d/pull/222) to see slow frames here.
 Without [#212](https://github.com/null3d-engine/null3d/pull/212), the WebGL2 path waits for the GPU.
-Warm, S4 at Medium holds 44 to 47 fps against 60, at a render scale of 0.6 ([D-11](../../decisions/D-11-frames-in-flight.md)).
+Warm, S4 at Medium holds 44 to 47 fps against 60, at a render scale of 0.6 ([D-417](../../decisions/D-417-preset-values.md)).
 WebGL2 costs about three times WebGPU's GPU time per pixel.
 S4 at Medium draws 15.6 to 17.0 fps on WebGL2 against 55.5 to 58.5 fps on WebGPU, and 36 fps at Low ([implementation notes](../../implementation-notes.md#safaris-webgl2-path)).
 In hold mode, a screenshot of the heaviest S4 frame that draws again can fail its read-back with E1414 ([run](20260929-earlier-runs.md)).

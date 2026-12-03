@@ -142,6 +142,7 @@ enable draw_index;
 #import null3d::builtins::{camera, fill_builtins, frame, object}
 #import null3d::color::srgb_to_linear
 #import null3d::globals::{FILL_LIGHT_SLOTS, Material}
+#import null3d::surface_term::{diffuse_share}
 #ifdef SCENE_DEPTH
 #import null3d::depth::{linear_depth, orthographic_depth_to_view_z}
 #endif
@@ -322,6 +323,11 @@ const HEIGHT_NORMALS: u32 = 64u;
 /// The bit of a material's flags that says its light map holds RGBM texels.
 const LIGHT_MAP_RGBM: u32 = 16777216u;
 
+/// The base of the row's light map direction that shares the light map's own texture: add the mip
+/// level. A map's layer value stays below it, because it is a shared unit times the layer count
+/// plus a layer.
+const LIGHT_MAP_DIRECTION_SAME: f32 = 4096.0;
+
 /// The row of the material that the pixel shows, which the fragment shader reads once.
 var<private> material_row: Material;
 
@@ -331,7 +337,8 @@ var<private> map_material: u32;
 /// The scale of the light map's texture coordinates along u and v, then their offset along u and
 /// v, which the fragment shader reads once.
 var<private> light_map_uv: vec4f;
-/// The layer of the light map's direction map, or a negative value without one.
+/// The layer of the light map's direction map, a sentinel plus the mip level for a direction in
+/// the light map's own texture, or a negative value without one.
 var<private> light_map_direction: f32;
 #endif
 
@@ -627,6 +634,19 @@ fn base_color_texel(layer: f32, at: MapUv) -> vec4f { return map_texel(layer, at
 fn metal_rough_texel(layer: f32, at: MapUv) -> vec4f { return map_texel(layer, at); }
 fn normal_texel(layer: f32, at: MapUv) -> vec4f { return map_texel(layer, at); }
 
+/// The texel of a map whose layer, as the row holds it, is `layer`, at `at`, read from mip `level`.
+fn map_texel_level(layer: f32, at: MapUv, level: f32) -> vec4f {
+    let l = map_layer(layer);
+    switch map_unit(layer) {
+        case 0u: { return textureSampleLevel(unit_0_map, unit_0_sampler, at.uv, l, level); }
+        case 1u: { return textureSampleLevel(unit_1_map, unit_1_sampler, at.uv, l, level); }
+        case 2u: { return textureSampleLevel(unit_2_map, unit_2_sampler, at.uv, l, level); }
+        case 3u: { return textureSampleLevel(unit_3_map, unit_3_sampler, at.uv, l, level); }
+        case 4u: { return textureSampleLevel(unit_4_map, unit_4_sampler, at.uv, l, level); }
+        default: { return textureSampleLevel(unit_5_map, unit_5_sampler, at.uv, l, level); }
+    }
+}
+
 /// The size in texels of the top level of the normal map's slot, whose layer is `layer`.
 fn normal_size(layer: f32) -> vec2f {
     switch map_unit(layer) {
@@ -640,7 +660,13 @@ fn normal_size(layer: f32) -> vec2f {
 }
 fn occlusion_texel(layer: f32, at: MapUv) -> vec4f { return map_texel(layer, at); }
 fn emissive_texel(layer: f32, at: MapUv) -> vec4f { return map_texel(layer, at); }
-fn light_texel(layer: f32, at: MapUv) -> vec4f { return map_texel(layer, at); }
+/// The light map's texel of its top level, which is the radiance: an explicit level 0 keeps
+/// minification from reading the direction in its second level.
+fn light_texel(layer: f32, at: MapUv) -> vec4f { return map_texel_level(layer, at, 0.0); }
+/// The light map's texel of mip `level`, whose layer is `layer`.
+fn light_level_texel(layer: f32, at: MapUv, level: f32) -> vec4f {
+    return map_texel_level(layer, at, level);
+}
 fn specular_intensity_texel(layer: f32, at: MapUv) -> vec4f { return map_texel(layer, at); }
 fn specular_color_texel(layer: f32, at: MapUv) -> vec4f { return map_texel(layer, at); }
 #else
@@ -672,7 +698,11 @@ fn emissive_texel(layer: f32, at: MapUv) -> vec4f {
 }
 fn light_texel(layer: f32, at: MapUv) -> vec4f {
     let l = map_layer(layer);
-    return textureSampleGrad(light_map, light_sampler, at.uv, l, at.dx, at.dy);
+    return textureSampleLevel(light_map, light_sampler, at.uv, l, 0.0);
+}
+fn light_level_texel(layer: f32, at: MapUv, level: f32) -> vec4f {
+    let l = map_layer(layer);
+    return textureSampleLevel(light_map, light_sampler, at.uv, l, level);
 }
 fn specular_intensity_texel(layer: f32, at: MapUv) -> vec4f {
     let l = map_layer(layer);
@@ -1307,6 +1337,20 @@ fn light_map_texel(layer: f32, at: MapUv) -> vec4f {
     return texel;
 }
 
+/// The light map's direction texel at `at`. A direction in the light map's own texture carries the
+/// sentinel plus its mip level in the material's row, and reads that level of the light map's own
+/// layer. A distinct direction texture reads its own layer at level 0.
+fn light_direction_texel(at: MapUv) -> vec4f {
+    if light_map_direction >= LIGHT_MAP_DIRECTION_SAME {
+        return light_level_texel(
+            material_row.more_maps.y,
+            at,
+            light_map_direction - LIGHT_MAP_DIRECTION_SAME,
+        );
+    }
+    return light_texel(light_map_direction, at);
+}
+
 /// The surface with the material's texture maps: each map that has an image multiplies or
 /// replaces the values that it holds, and the normal map bends the normal last.
 fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
@@ -1491,7 +1535,7 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     // does not blow up.
     if map_ready(light_map_direction) {
         let at = light_map_at(map_uv(flags, 5u, raw));
-        let direction = normalize(light_texel(light_map_direction, at).rgb * 2.0 - 1.0);
+        let direction = normalize(light_direction_texel(at).rgb * 2.0 - 1.0);
         let toward = dot(s.normal, direction);
         let baked = dot(input.normal, direction);
         let weight = (0.5 + 0.5 * toward) / max(0.5 + 0.5 * baked, 0.25);
@@ -3114,11 +3158,16 @@ fn fs(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
 #endif
     // A fragment has one return: the Metal backend declares the fragment's result once for each
     // return it finds, and refuses a program whose paths each declare it.
+    //
+    // The prepass keeps a color for a masked custom material, whose row names its metalness and
+    // roughness, and writes the surface term's diffuse share there. The default row is a matte
+    // dielectric, so it writes one; the hole that the mask cuts never reaches here.
+    let share = vec4f(diffuse_share(material_row.surface));
 #ifdef SAMPLE_MASK
     // Every sample of the fragment, which the opaque pass covers alike where the mask keeps it whole.
-    return MaskedFragment(vec4f(0.0, 0.0, 0.0, 1.0), 0xfu);
+    return MaskedFragment(share, 0xfu);
 #else
-    return vec4f(0.0, 0.0, 0.0, 1.0);
+    return share;
 #endif
 #else
 #ifdef CUSTOM_UNLIT
@@ -3307,3 +3356,15 @@ fn fs(in: VertexOut) -> @location(0) vec4f {
 }
 #endif
 #endif
+
+/// Writes the surface's diffuse share, which the bounce light's gather weights each sampled surface
+/// by. A metal sends all of its screen color as specular light, so it sends no diffuse light, and a
+/// smooth surface concentrates its light into a specular reflection, so its screen color is mostly
+/// specular too. The share is therefore one minus the metalness, times the roughness; the gather
+/// makes it Fresnel-aware from the sample's own normal and view direction. The depth prepass draws
+/// this build where the bounce light reads the depth, so the share matches the surface at the
+/// sample.
+@fragment
+fn fs_mask(in: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+    return vec4f(diffuse_share(material_of(in.material).surface));
+}

@@ -174,6 +174,8 @@ run('stats', async (): Promise<StatsResult> => {
 	const gpuTimer = engine.capabilities.features.includes(gpuTimerFeature(engine.capabilities.tier));
 	const result = {
 		tier: engine.capabilities.tier,
+		drawPath: engine.capabilities.drawPath,
+		directDraws: engine.capabilities.directDraws,
 		mode: engine.mode,
 		gpuTimer,
 		noPageMemory: params.has('no-page-memory'),

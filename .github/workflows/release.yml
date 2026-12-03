@@ -313,8 +313,12 @@ jobs:
   # failed is finished by the workflow as it stands now, not as it stood when the release ran.
   publish-npm:
     runs-on: ubuntu-latest
-    # The WebAssembly build takes several minutes on a machine with no Rust cache.
-    timeout-minutes: 30
+    # A cache hit restores the shader modules and compiles nothing, and the job then takes about ten
+    # minutes. A cold cache compiles every shader entry, which measured about 50 minutes, and the
+    # WebAssembly build and the pack add several more. The limit covers a cold run, which happens
+    # when the caches of the released commit are gone, so a rare miss ends as a slow success rather
+    # than a job that GitHub cancels at its limit.
+    timeout-minutes: 90
     needs: release
     if: >-
       always() && github.ref == 'refs/heads/main' &&

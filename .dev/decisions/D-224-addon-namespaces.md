@@ -1,6 +1,6 @@
 # D-224: Namespaces for add-ons
 
-Status: decided and built. Task: M3-D8. [D-173](D-173-addon-hooks.md) asks each add-on for a shader library name (`<add-on>::`), an error-code range and its quality keys. This record says what a namespace is, where an add-on declares it, and where a clash is refused.
+Status: decided and built. Task: M3-D8. [D-418](D-418-public-hooks-and-marketplace.md) asks each add-on for a shader library name (`<add-on>::`), an error-code range and its quality keys. This record says what a namespace is, where an add-on declares it, and where a clash is refused.
 
 Summary: An add-on claims a namespace with `declareAddonNamespace()` as its module loads, beside `checkAddonVersion`. The namespace holds the add-on's name, the package that owns it, its shader library, its error-code range and the quality keys that it adds. An add-on from another developer also declares the plugin interface range it was built for. The engine reserves `null3d` and its own codes below 2000. Every add-on of one thread shares one registry, and `FeatureHost` registers each feature's name, outputs and lighting slots there. A second owner of any name is refused with E1225, which names both add-ons and both packages. An add-on's names are checked once, where it loads, and the engine's names stay out of its reach.
 
@@ -10,7 +10,7 @@ Shader library names, error codes and quality keys form one flat space. `null3d:
 
 ## Rule
 
-- An add-on reaches the engine only through `@null3d/engine` ([D-173](D-173-addon-hooks.md), ruling 2), so its namespace is part of that entry point.
+- An add-on reaches the engine only through `@null3d/engine` ([D-173](D-173-addon-hooks.md)), so its namespace is part of that entry point.
 - Names are claimed once, where the add-on's module loads. Importing an add-on is using it, and a clash then stops the load before any frame work.
 - The engine's names are reserved: the name `null3d`, the shader library `null3d`, the codes of the engine's table and every key of the preset table.
 - The check names both owners, including the add-on that holds the name, so a large page finds the second add-on without a search.

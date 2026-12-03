@@ -257,13 +257,15 @@ export interface TextureData extends TextureOptions {
 	sourceFormat?: TextureSourceFormat;
 	/**
 	 * True to read the rows of `data` from the top down, so its first row is the top of a plane.
-	 * The default is false, which puts the first row at v = 0, the bottom. The engine turns the
-	 * rows over as it writes them into engine memory.
+	 * The default is false, which puts the first row at v = 0. The engine turns the rows over as
+	 * it writes them into engine memory.
 	 */
 	flipY?: boolean;
 	/**
 	 * Four numbers per texel, from the first row to the last, layer after layer, or three for an
-	 * `rgb8` source. The first row is at v = 0, the bottom of a plane, unless `flipY` is true.
+	 * `rgb8` source. The first row is at v = 0 unless `flipY` is true. A plane whose texture
+	 * coordinates count v upward from its bottom shows that row at the bottom; a glTF mesh counts
+	 * v from the top of its image, so it reads that row at the top.
 	 */
 	data: TextureDataArray;
 }
@@ -359,6 +361,24 @@ export interface FileTexels {
 	texels: Uint8Array;
 }
 
+/**
+ * @internal Texels that a data texture brings, level 0 first and then each higher level. The
+ * texture holds every level, and the memory budget keeps them, because its texels come from no
+ * file that could load them again.
+ */
+export interface DataTexels {
+	width: number;
+	height: number;
+	/** Layers: 1, or more for an array texture. */
+	depth: number;
+	/** Mip levels, from level 0. */
+	levels: number;
+	format: TextureFormat;
+	colorSpace: TextureColorSpace;
+	/** Tightly packed rows, level after level. */
+	texels: Uint8Array;
+}
+
 /** Bytes that each texel of an uncompressed format takes. */
 const TEXEL_BYTES: Partial<Record<AnyTextureFormat, number>> = {
 	rgba8unorm: 4,
@@ -442,7 +462,7 @@ export class Texture {
 		readonly fromFile = false,
 		/** @internal The render pass whose texture this is, whose texels come from the pass alone. */
 		readonly pass?: RenderPass,
-		/** @internal The levels that a file holds, or 1. A chain that the GPU makes ignores it. */
+		/** @internal The mip levels that the texels bring, or 1. A GPU-made chain ignores it. */
 		private readonly levelCount = 1,
 		/** @internal True when the GPU makes a full mip chain, as for an image. */
 		private readonly makeMips = false,
@@ -1077,8 +1097,8 @@ export class Textures {
 	}
 
 	/**
-	 * A texture from data: four numbers per texel, or three for an `rgb8` source, in rows from the
-	 * bottom up unless `flipY` is true, layer after layer. A texture of several layers is a texture
+	 * A texture from data: four numbers per texel, or three for an `rgb8` source, in rows from v = 0
+	 * unless `flipY` is true, layer after layer. A texture of several layers is a texture
 	 * array of its own. In development builds, throws E1208 when the data does not fit the size and
 	 * format, and for options the engine does not know.
 	 */
@@ -1111,6 +1131,43 @@ export class Textures {
 		const made = this.create(width, height, depth, format, texture, 'data', call);
 		try {
 			this.setData(made, data, call, false, flipY, sourceFormat);
+		} catch (error) {
+			made.destroy();
+			throw error;
+		}
+		return made;
+	}
+
+	/**
+	 * @internal A texture from data that brings every mip level, level 0 first. It is a data
+	 * texture, so the memory budget keeps its levels: its texels come from no file that could load
+	 * one again.
+	 */
+	fromDataLevels(file: DataTexels, options: TextureOptions, call: string): Texture {
+		const { width, height, depth, levels, format, colorSpace, texels } = file;
+		if (DEV) {
+			if (!(Number.isInteger(levels) && levels >= 1))
+				throw invalid(call, `got the levels ${levels}: give a whole number of 1 or more.`);
+			const bytes = textureMemoryBytes(format, width, height, depth, levels);
+			if (texels.length !== bytes)
+				throw invalid(
+					call,
+					`got ${texels.length} bytes for ${width} x ${height} x ${depth} texels of ${levels} levels in ${format}, not ${bytes}.`,
+				);
+		}
+		const made = this.create(
+			width,
+			height,
+			depth,
+			format,
+			{ colorSpace, ...options, mipmaps: false },
+			'data',
+			call,
+			levels,
+		);
+		try {
+			const address = this.texelAddress(made, width, height, call);
+			this.core.view(Uint8Array, address, texels.length).set(texels);
 		} catch (error) {
 			made.destroy();
 			throw error;
@@ -1343,7 +1400,7 @@ export class Textures {
 			this,
 			source === 'file',
 			undefined,
-			source === 'file' ? levels : 1,
+			levels,
 			mipmaps === true,
 		);
 		this.counted.add(texture);

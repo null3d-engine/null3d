@@ -17,7 +17,7 @@ hook. The other is a WebAssembly module that the terrain add-on loads on first u
 
 Hard rule 42 asks that the per-frame loops over vertices run in Rust. Rule 11 says each feature lives
 in one place. Rule 12 says an add-on reaches the engine only through public entry points. A hook
-built for one add-on must let another developer build the same add-on. D-173 ruling 14 says a feature
+built for one add-on must let another developer build the same add-on. D-418 says a feature
 that leaves the core goes through the public hooks like any add-on. The core's public API freezes at
 1.0 ([D-223](D-223-plugin-interface-version.md)), so a new core call is permanent.
 
@@ -39,7 +39,7 @@ No build of either option exists, so the costs below are what each option adds, 
 | Build time | The core wasm build grows by the builder | A new crate, its compile in the build, and its pack step |
 | Thread | The call is synchronous in the core, so the sketch thread waits | The task runs on the job workers |
 | New machinery | No new crate; the hook must take and hold the height samples | A crate, a loader entry, a cache key and the pack gates |
-| Rule fit | One-consumer public API, against rule 12 and D-173 ruling 14 | The terrain logic stays in the add-on (rule 11) |
+| Rule fit | One-consumer public API, against rule 12 and D-418 | The terrain logic stays in the add-on (rule 11) |
 
 ## Look
 

@@ -139,7 +139,8 @@ Names: your WGSL shares a file with the engine's standard material. Do not decla
   let rgb = mix(day.rgb * day.a, night.rgb * night.a, t) / max(a, 1e-5);
   ```
 
-- Motion that reads `frame.time` keeps moving under reduced motion, because the engine's clock runs on. Drive decorative motion from a uniform that the sketch advances, and stop advancing it while `preferences.reducedMotion` is true:
+- Animate shader motion from `frame.time` by default. It is the shader's own clock, so the sketch updates no uniform and makes no per-frame call for it.
+- Motion that reads `frame.time` keeps moving under reduced motion, because the engine's clock runs on. When the request asks for reduced-motion control of decorative motion, do not read `frame.time`. Drive that motion from a uniform that the sketch advances, and stop advancing it while `preferences.reducedMotion` is true:
 
   ```ts
   const water = materials.shader({ wgsl: waves, uniforms: { phase: 0 } });  // the WGSL reads material.phase

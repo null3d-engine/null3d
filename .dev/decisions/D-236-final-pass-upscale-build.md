@@ -20,11 +20,11 @@ S1 with 1,000 objects on SwiftShader, the allocation check's warm-up cut to 150 
 
 | Final pass | WebGL2 (eastus) | WebGPU (centralus) |
 | --- | --- | --- |
-| As on `m3-start` at 8748fa707 | 172 s | 230 s |
+| As at `8748fa707` | 172 s | 230 s |
 | The same, in a 700 by 400 window: a quarter of the pixels | 163 s | 226 s |
 | The GSR round put back to the bilinear loop of four taps | 82 s | 105 s |
 | Neither loop: no upscale and no sharpening | 42 s | 37 s |
-| As on `m3-start`, rebuilt in the job | 171 s | 218 s |
+| The same, rebuilt in the job | 171 s | 218 s |
 
 | Allocation warm-up of 1,200 frames, CI runs of 17 to 23 October 2026 | Before 4b7882f9a | After |
 | --- | --- | --- |

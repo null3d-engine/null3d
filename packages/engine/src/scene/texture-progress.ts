@@ -35,8 +35,9 @@ export interface UploadTracked {
 
 /**
  * The texture loads of one setup. The runner begins it as a setup starts and polls it once each
- * frame; the loading calls report each load that starts, decodes or fails. Totals grow as loads
- * start, because a sketch can start loads while others run; a host shows the counts it has.
+ * frame; the loading calls report each load that starts, and each decode or failure as it lands.
+ * A decode is counted when it lands, and an upload when the engine makes the texture. Totals grow
+ * as loads start, because a sketch can start loads while others run; a host shows the counts it has.
  */
 export class TextureLoadProgress {
 	private started = 0;
@@ -119,7 +120,10 @@ export class TextureLoadProgress {
 
 	/**
 	 * True once every load that started has decoded or failed and the GPU holds every texture that
-	 * decoded. A start with no texture load is settled from the first frame.
+	 * decoded. A start with no texture load is settled from the first frame. An upload place is not
+	 * required: the creation loop records one in the same microtask turn as the last decode, and
+	 * the resident gate reads this only after the setup returns, so it never sees the gap. A batch
+	 * that fails leaves some decoded loads without a texture, and the setup is settled too.
 	 */
 	get settled(): boolean {
 		return this.started === this.decoded + this.failed && this.pending.size === 0;
@@ -132,14 +136,31 @@ export class TextureLoadProgress {
 		this.queue('decode');
 	}
 
-	/** Counts one texture load that decoded, and waits for its upload. */
-	decodedTexture(texture: UploadTracked): void {
+	/** Counts one texture load that decoded, as soon as it lands. */
+	decodeFinished(): void {
 		if (!this.active) return;
 		this.decoded++;
+		this.queue('decode');
+	}
+
+	/**
+	 * Counts the upload that a made texture waits for, so the upload phase shows every texture that
+	 * decoded.
+	 */
+	trackUpload(texture: UploadTracked): void {
+		if (!this.active) return;
 		this.uploadTotal++;
 		this.pending.add(texture);
-		this.queue('decode');
 		this.queue('upload');
+	}
+
+	/**
+	 * Counts one texture load that decoded and the upload its made texture waits for. A caller that
+	 * makes the texture as the decode ends reports both together.
+	 */
+	decodedTexture(texture: UploadTracked): void {
+		this.decodeFinished();
+		this.trackUpload(texture);
 	}
 
 	/** Counts one texture load that failed, so a host's bar fills rather than stalls. */

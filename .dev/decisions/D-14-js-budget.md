@@ -111,7 +111,7 @@ The owner's decision (ruling 23 of [D-53](D-53-technique-defaults.md)): the size
 
 ### Where the start's bytes are
 
-`bun run build` at the milestone branch's commit `2166104f7`, then the report's own `downloadSizes` over its parts. The start in pipelined WebGL2 mode, in bytes:
+`bun run build` at commit `2166104f7`, then the report's own `downloadSizes` over its parts. The start in pipelined WebGL2 mode, in bytes:
 
 | Part | Brotli | gzip | Uncompressed | Holds |
 | --- | ---: | ---: | ---: | --- |

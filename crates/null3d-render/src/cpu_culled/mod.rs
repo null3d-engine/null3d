@@ -668,6 +668,9 @@ pub struct CpuCulledRenderer {
     pieces_switched: bool,
     /// True when the scene's layout was built with the depth prepass's pipelines.
     layout_prepass: bool,
+    /// True when the layout was built while the depth prepass wrote the bounce light's surface
+    /// term, which changes the prepass pipelines' color target.
+    layout_mask: bool,
     clusters: Clusters,
     /// Each mesh's tree of cluster patches, as its GPU buffers, by the mesh's id minus one.
     patch_buffers: Vec<PatchBuffers>,
@@ -956,6 +959,7 @@ impl CpuCulledRenderer {
             layouts_picked: false,
             pieces_switched: false,
             layout_prepass: false,
+            layout_mask: false,
             clusters: Clusters::default(),
             patch_buffers: Vec::new(),
             cells: CellCulling::new(config.cell_culling, true),
@@ -1243,6 +1247,7 @@ impl CpuCulledRenderer {
         };
         let targets = self.with_draw_index(self.graph.scene_targets());
         self.layout_prepass = self.graph.depth_prepass();
+        self.layout_mask = self.graph.draws_surface_mask();
         let prepass = self.graph.depth_pass(Prepass::OwnVertexShader);
         let motion_targets = motion.then(|| self.with_draw_index(self.graph.motion_targets()));
         let pick_targets = self.with_draw_index(self.graph.pick_targets());
@@ -3163,6 +3168,7 @@ impl FrameBuilder for CpuCulledRenderer {
         self.graph
             .set_bounce(settings.bounce_frame(canvas, scene, parity));
         let prepass_changed = self.graph.depth_prepass() != self.layout_prepass;
+        let mask_changed = self.graph.draws_surface_mask() != self.layout_mask;
         // A pick that waits declares the pick's passes, and builds the layout again with their
         // pipelines, so the frame draws them with the camera's culling. The passes stay declared
         // for a few frames after a read, while its copy may still wait.
@@ -3203,6 +3209,7 @@ impl FrameBuilder for CpuCulledRenderer {
             || wanted.tones != self.layouts_toned
             || wanted.motion != self.layouts_moving
             || prepass_changed
+            || mask_changed
             || self.redraws_wanted() != self.redraws_built
             || picking != self.layouts_picked
             || skinned_appear

@@ -30,7 +30,7 @@ The two formats draw the same light, because the engine builds the same textures
 
 - A light map is version 2 of the baked light format. Its metadata names `radianceFile` and `directionFile`, which are binary files relative to the metadata. Probe grids stay at version 1, with their base64 payloads in the JSON.
 - The engine has no public release, so a version 1 light map never shipped and the reader keeps no legacy for it. The reader refuses any other version with E1434, and the message names the file's version and the version that the kind takes.
-- `textures.fromData` takes `sourceFormat: 'rgb8'` and `flipY`. An `rgb8` source expands into engine memory as it copies. The host therefore does not allocate a four-channel buffer for a large payload. `flipY` turns rows in the core, so the host does not copy or reverse them.
+- `textures.fromData` takes `sourceFormat: 'rgb8'` and `flipY`. An `rgb8` source expands into engine memory as it copies. The host therefore does not allocate a four-channel buffer for a large payload. `flipY` turns rows in the core, so the host does not copy or reverse them. The file's rows are in the engine's order. A bake that numbers rows from the bottom turns them over as it writes; the loader never flips.
 - `assets.loadJson` warns in development builds above 1 MiB. Production builds leave the warning out.
 
 Rejected:

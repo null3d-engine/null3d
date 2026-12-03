@@ -213,7 +213,7 @@ The page side, the upload budget and what a paused video sends are in [Video tex
 
 ## Data
 
-`textures.fromData` takes four numbers per texel, or three with an `rgb8` source, in rows from the bottom up unless `flipY` is true. It stores them in one of two formats:
+`textures.fromData` takes four numbers per texel, or three with an `rgb8` source, in rows that start at v = 0 unless `flipY` is true. It stores them in one of two formats:
 
 | Format | Data | Use |
 | --- | --- | --- |
@@ -225,9 +225,9 @@ Two options remove work from the host that calls it:
 | Option | Value | Effect |
 | --- | --- | --- |
 | `sourceFormat` | `'rgba8'`, the default, or `'rgb8'` | An `rgb8` source gives each texel an alpha of 255. It needs three bytes for each texel in the source, against four, so the host does not build a four-channel buffer. The engine writes the four channels into texture memory. An `rgb8` source takes no `rgba16float` texture. |
-| `flipY` | `true` or `false`, the default | True reads the source's first row as the top of a plane, and the engine turns the rows over as it writes them. The host does not copy or reverse them. |
+| `flipY` | `true` or `false`, the default | True reads the source's first row as the top of a plane, and the engine turns the rows over as it writes them. The host does not copy or reverse them. With the default, the first row is at v = 0: a plane shows it at its bottom, and a glTF mesh reads it at the top of its map. |
 
-An `rgb8` source helps most with a large payload whose rows already run bottom-up, such as a baked light map. A payload of 4096 x 4096 texels holds 48 MiB as `rgb8`, against 64 MiB as `rgba8`. `flipY` costs one turn of the rows in the engine core, and no host loop.
+An `rgb8` source helps most with a large payload in the texture's row order, such as a baked light map. A payload of 4096 x 4096 texels holds 48 MiB as `rgb8`, against 64 MiB as `rgba8`. `flipY` costs one turn of the rows in the engine core, and no host loop.
 
 A texture with `depth` above 1 holds that many layers, up to 256, one after another in `data`. Its layers are a texture array of their own, and `flipY` turns each layer's rows on its own. Materials read its first layer.
 
@@ -267,6 +267,8 @@ A texture's `width`, `height` and `depth` give its size, and `bytes` its GPU mem
 Textures of one size, one format and one number of mip levels share a 2D texture array on the GPU. Each texture takes one layer of the array. Materials whose maps are in one array share one bind group when they sample their maps the same way. The GPU then switches textures less often between draws.
 
 An array holds at most 256 layers, the most that an iPad allows, and at most 128 MiB. When a size has more textures than an array holds, another array holds the rest.
+
+A directional light map is one texture of two mip levels: its radiance at level 0 and its direction at level 1. Level 1 holds half the radiance's sides. The engine reads both through the one layer. The texture store keeps both levels, because the texels come from the loader's data rather than from a file that it can load again.
 
 <details>
 <summary>Technical details: how texture arrays grow and shrink</summary>

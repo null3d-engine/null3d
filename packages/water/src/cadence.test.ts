@@ -4,7 +4,8 @@
 // such row, and the figures go when the water goes. The add-on's `water-bounds` debug view draws
 // each body's bounds at the surface, and stops when another view replaces it. The surface also takes
 // the share of the view's path through the water that the page asks for, and reads its depth alone
-// by default. Rain rings the surface only when a page asks for it.
+// by default. Rain rings the surface only when a page asks for it. The combined sample gives the
+// same height and current as the single-purpose calls, and a shape's list form supplies its current.
 import { describe, expect, it } from 'bun:test';
 import type {
 	Camera,
@@ -520,5 +521,60 @@ describe('the water-bounds debug view', () => {
 		expect(context.boxes.length).toBe(water.bodies.length);
 		water.destroy();
 		expect(hasAddonDebugView('water-bounds')).toBe(false);
+	});
+});
+
+describe('the water at a point', () => {
+	it('gives the same height and current as the single-purpose calls, and no current outside every body', () => {
+		const context = fakeContext('medium');
+		const water = waterOn(context);
+		// The list holds x at 0, z at 1 and the time at 2.
+		const place = new Float64Array([3.25, 0.75, 1.5]);
+		const sample = new Float64Array(3);
+		water.sampleAt(place, sample);
+		expect(sample[0] as number).toBeCloseTo(water.surfaceHeight(3.25, 0.75, 1.5), 9);
+		const current: [number, number] = [0, 0];
+		water.currentAt(3.25, 0.75, current);
+		expect(sample[1] as number).toBeCloseTo(current[0], 9);
+		expect(sample[2] as number).toBeCloseTo(current[1], 9);
+		expect(current[0]).toBeGreaterThan(0);
+		// Outside the river the current is zero, as the single-purpose call gives it, while the
+		// height keeps the first body's fallback.
+		place[0] = 50.25;
+		place[1] = 8.75;
+		water.sampleAt(place, sample);
+		expect(sample[0] as number).toBeCloseTo(water.surfaceHeight(50.25, 8.75, 1.5), 9);
+		expect(sample[1]).toBe(0);
+		expect(sample[2]).toBe(0);
+		water.currentAt(50.25, 8.75, current);
+		expect(current).toEqual([0, 0]);
+		water.destroy();
+	});
+
+	it('reads a shape’s own current from its list form, with no tuple', () => {
+		const context = fakeContext('medium');
+		let calls = 0;
+		const water = waterOn(context, {
+			shapes: {
+				kind: 'river',
+				middle: [
+					[0, 0],
+					[10, 0],
+				],
+				halfWidth: 2,
+				currentInto(place, out) {
+					calls++;
+					out[0] = 2 * (place[0] as number);
+					out[1] = 3 * (place[1] as number);
+				},
+			},
+		});
+		const place = new Float64Array([3.25, 0.75, 1.5]);
+		const sample = new Float64Array(3);
+		water.sampleAt(place, sample);
+		expect(calls).toBeGreaterThan(0);
+		expect(sample[1] as number).toBeCloseTo(6.5, 9);
+		expect(sample[2] as number).toBeCloseTo(2.25, 9);
+		water.destroy();
 	});
 });

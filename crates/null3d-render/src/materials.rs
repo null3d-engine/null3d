@@ -612,10 +612,10 @@ pub mod param {
     /// The index of refraction, 1 or more, which bends the light that passes through. The float
     /// after it holds the light map's direction layer.
     pub const IOR: usize = 38;
-    /// The layer of the map that holds a light map's direction, in the radiance's own texture
-    /// array, or [`NO_MAP`] where the material has none. On WebGL2 the value is the light map's
-    /// unit times [`UNIT_LAYERS`], plus the layer. A shader reads the direction through the light
-    /// map's binding, at a layer of its array.
+    /// The layer of the map that holds a light map's direction, or [`NO_MAP`] where the material
+    /// has none. On WebGL2 the value is the light map's unit times [`UNIT_LAYERS`], plus the
+    /// layer. A direction in the light map's own texture carries [`LIGHT_MAP_DIRECTION_SAME`] plus
+    /// its mip level instead, and a shader reads that level of the light map's own layer.
     pub const LIGHT_MAP_DIRECTION: usize = 39;
     /// The color that white light takes after it travels [`ATTENUATION_DISTANCE`] through the
     /// volume: 3 floats, linear.
@@ -777,6 +777,14 @@ pub const UNIT_LAYERS: u32 = crate::textures::MAX_LAYERS;
 
 /// The unit of a map that found no shared unit (see [`MaterialTable::set_map_units`]).
 pub const NO_UNIT: u8 = u8::MAX;
+
+/// The row's value of a light map's direction that shares the light map's own texture, with the
+/// direction in its second mip level: this base plus the mip level. A map's layer value stays
+/// below it, because it is a shared unit times [`UNIT_LAYERS`] plus a layer.
+pub const LIGHT_MAP_DIRECTION_SAME: f32 = 4096.0;
+
+/// The mip level that holds a direction beside its radiance in one texture.
+pub const LIGHT_MAP_DIRECTION_LEVEL: f32 = 1.0;
 
 /// The maps a material can sample, in the order their layers sit in its row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1625,9 +1633,10 @@ impl MaterialTable {
     }
 
     /// Gives a material the direction map of its light map, or `Handle::NONE` to light as a plain
-    /// light map. A shader reads the direction through the light map's own binding, so the map
-    /// must share the light map's texture array; [`MaterialTable::update_map_layers`] writes no
-    /// layer for a map that does not.
+    /// light map. A direction in the light map's own texture lies in its second mip level, and
+    /// [`MaterialTable::update_map_layers`] writes the sentinel that says so. A distinct direction
+    /// map must share the light map's texture array, so the shader reads it through the light
+    /// map's binding; `update_map_layers` writes no layer for a map that does not.
     pub fn set_light_map_direction(
         &mut self,
         id: u32,
@@ -1920,20 +1929,32 @@ impl MaterialTable {
                 changed |= *layer != value;
                 *layer = value;
             }
-            // A light map's direction map sits in the light map's own texture array, so a shader
-            // reads it through the light map's binding, at the light map's unit. A direction map
-            // in another array, or a light map without a unit, leaves the light map plain.
+            // A light map's direction shares the light map's binding. A direction in the light
+            // map's own texture lies in its second mip level, and the row says so with a sentinel
+            // plus the level. A distinct direction map sits in the light map's own texture array,
+            // so a shader reads it through the light map's binding at the light map's unit. A
+            // direction map in another array, or a light map without a unit, leaves the light map
+            // plain.
             let light = maps[MapSlot::Light as usize];
             let direction = self.directions[id as usize];
             let light_unit = units[MapSlot::Light as usize];
+            let same = !light.is_none() && direction == light;
             let ready = if light.is_none() || direction.is_none() || light_unit == NO_UNIT {
                 None
+            } else if same {
+                ready_layer(light)
             } else {
                 ready_layer(direction).filter(|_| same_array(light, direction))
             };
-            let value = ready.map_or(NO_MAP, |layer| {
-                (u32::from(light_unit) * UNIT_LAYERS + layer) as f32
-            });
+            let value = if same {
+                ready.map_or(NO_MAP, |_| {
+                    LIGHT_MAP_DIRECTION_SAME + LIGHT_MAP_DIRECTION_LEVEL
+                })
+            } else {
+                ready.map_or(NO_MAP, |layer| {
+                    (u32::from(light_unit) * UNIT_LAYERS + layer) as f32
+                })
+            };
             changed |= row[param::LIGHT_MAP_DIRECTION] != value;
             row[param::LIGHT_MAP_DIRECTION] = value;
             // A transmission or thickness map samples the specular slot's texture array at a layer
@@ -3054,6 +3075,25 @@ mod tests {
             .set_map(id, MapSlot::Light, Handle::NONE, false)
             .unwrap();
         table.update_map_layers(true, |_| Some(5), |_, _| true, |_| Premultiplied::No);
+        assert_eq!(row(&table, id)[param::LIGHT_MAP_DIRECTION], NO_MAP);
+    }
+
+    #[test]
+    fn a_light_maps_own_texture_carries_the_direction_in_its_second_level() {
+        let mut table = MaterialTable::with_capacity(1);
+        let id = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        let light = Handle::new(1, 0);
+        table.set_map(id, MapSlot::Light, light, true).unwrap();
+        // The direction texture is the light map's own, so the row names its second mip level,
+        // whatever array two textures of that handle would report.
+        table.set_light_map_direction(id, light).unwrap();
+        table.update_map_layers(true, |_| Some(4), |_, _| false, |_| Premultiplied::No);
+        assert_eq!(
+            row(&table, id)[param::LIGHT_MAP_DIRECTION],
+            LIGHT_MAP_DIRECTION_SAME + LIGHT_MAP_DIRECTION_LEVEL
+        );
+        // The light map's image is not on the GPU yet, so neither it nor the direction draws.
+        table.update_map_layers(true, |_| None, |_, _| false, |_| Premultiplied::No);
         assert_eq!(row(&table, id)[param::LIGHT_MAP_DIRECTION], NO_MAP);
     }
 

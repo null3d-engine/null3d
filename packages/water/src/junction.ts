@@ -49,21 +49,28 @@ export interface Junctions {
 	 * surface lies; and 0, which a texture still on its way to the GPU reads as 1.
 	 */
 	readonly data: Uint8Array;
-	/** The index of the body that draws the water at a point, or -1 where the map names none. */
-	ownerAt(x: number, z: number): number;
+	/**
+	 * The index of the body that draws the water at a point, or -1 where the map names none. The
+	 * point arrives in `place`, which holds x at `PLACE_X` and z at `PLACE_Z`, so a frame passes no
+	 * fraction as an argument.
+	 */
+	ownerAt(place: ArrayLike<number>): number;
 	/**
 	 * The share of the river's waves at a point, from 0 for still water's to 1, and 1 outside the
-	 * map. It filters the texels as the GPU does.
+	 * map, written into `out[0]`; and how flat the surface lies there, from 0 to 1 where it lies
+	 * flat and 0 outside the map, written into `out[1]`. The filters run as the GPU's do.
 	 */
-	shareAt(x: number, z: number): number;
-	/** How flat the surface lies at a point, from 0 to 1 where it lies flat, and 0 outside the map. */
-	flatnessAt(x: number, z: number): number;
+	mixInto(place: ArrayLike<number>, out: Float64Array): void;
 	/**
 	 * The current that the meshes carry at a point near a meeting, written into `out`. False where
 	 * the meshes keep their own current.
 	 */
-	currentAt(x: number, z: number, out: [x: number, z: number]): boolean;
+	currentAt(place: ArrayLike<number>, out: [x: number, z: number]): boolean;
 }
+
+/** Where a place list holds a point's coordinates. */
+const PLACE_X = 0;
+const PLACE_Z = 1;
 
 /** A box on the water's plane, in meters. */
 interface Box {
@@ -371,9 +378,9 @@ export function junctions(
 	const toOverlap = chamfer((k) => overlap[k] === 1, width, height, texel);
 	// A vertex is checked at its texel's center, up to half a diagonal away.
 	const near = (reach + texel) * CHAMFER;
-	const texelAt = (x: number, z: number) => {
-		const i = Math.floor((x - ox) / texel);
-		const j = Math.floor((z - oz) / texel);
+	const texelAt = (place: ArrayLike<number>) => {
+		const i = Math.floor(((place[PLACE_X] as number) - ox) / texel);
+		const j = Math.floor(((place[PLACE_Z] as number) - oz) / texel);
 		return i < 0 || j < 0 || i >= width || j >= height ? -1 : j * width + i;
 	};
 	/** The river whose current the meshes carry at a texel, or -1 where they keep their own. */
@@ -390,26 +397,40 @@ export function junctions(
 		data[k * 4 + 2] = Math.round((1 - math.smoothstep(distance, flat, flat + RISE)) * 255);
 		data[k * 4 + 3] = 0;
 	}
-	/** A channel of the map at a point, filtered between the four nearest texel centers. */
-	/** One texel's value in `channel`, from 0 to 1, at a column and row clamped to the map. */
-	const at = (a: number, b: number, channel: number) => {
-		const ci = Math.min(Math.max(a, 0), width - 1);
-		const cj = Math.min(Math.max(b, 0), height - 1);
-		return (data[(cj * width + ci) * 4 + channel] as number) / 255;
-	};
-	// The view from under the water reads the map in every frame, so this makes no closure of its own.
-	const filtered = (x: number, z: number, channel: number, outside: number) => {
-		const u = (x - ox) / texel - 0.5;
-		const w = (z - oz) / texel - 0.5;
-		if (u < -0.5 || w < -0.5 || u > width - 0.5 || w > height - 0.5) return outside;
+	// The view from under the water reads the map in every frame, so this makes no closure of its own,
+	// reads the four texels beside the point here, and writes the value into a list that the caller
+	// keeps. A helper that returned each texel's fraction would make an object where it is not inlined.
+	const filteredInto = (
+		place: ArrayLike<number>,
+		channel: number,
+		outside: number,
+		out: Float64Array,
+		slot: number,
+	): void => {
+		const u = ((place[PLACE_X] as number) - ox) / texel - 0.5;
+		const w = ((place[PLACE_Z] as number) - oz) / texel - 0.5;
+		if (u < -0.5 || w < -0.5 || u > width - 0.5 || w > height - 0.5) {
+			out[slot] = outside;
+			return;
+		}
 		const i = Math.floor(u);
 		const j = Math.floor(w);
 		const fu = u - i;
 		const fw = w - j;
-		const low = at(i, j, channel) + (at(i + 1, j, channel) - at(i, j, channel)) * fu;
-		const high = at(i, j + 1, channel) + (at(i + 1, j + 1, channel) - at(i, j + 1, channel)) * fu;
-		return low + (high - low) * fw;
+		const i0 = Math.min(Math.max(i, 0), width - 1);
+		const i1 = Math.min(Math.max(i + 1, 0), width - 1);
+		const j0 = Math.min(Math.max(j, 0), height - 1);
+		const j1 = Math.min(Math.max(j + 1, 0), height - 1);
+		const at00 = (data[(j0 * width + i0) * 4 + channel] as number) / 255;
+		const at10 = (data[(j0 * width + i1) * 4 + channel] as number) / 255;
+		const at01 = (data[(j1 * width + i0) * 4 + channel] as number) / 255;
+		const at11 = (data[(j1 * width + i1) * 4 + channel] as number) / 255;
+		const low = at00 + (at10 - at00) * fu;
+		const high = at01 + (at11 - at01) * fu;
+		out[slot] = low + (high - low) * fw;
 	};
+	const vertexPlace = new Float64Array(2);
+	const vertexMix = new Float64Array(1);
 	for (let m = 0; m < count; m++) {
 		const mesh = meshes[m] as MeshArrays;
 		const kind = (bodies[m] as WaterBody).kind;
@@ -417,13 +438,18 @@ export function junctions(
 		const uvs = mesh.uvs as Float32Array;
 		const uvs1 = mesh.uvs1 as Float32Array;
 		for (let v = 0; v < p.length / 3; v++) {
-			const k = texelAt(p[v * 3] as number, p[v * 3 + 2] as number);
+			vertexPlace[PLACE_X] = p[v * 3] as number;
+			vertexPlace[PLACE_Z] = p[v * 3 + 2] as number;
+			const k = texelAt(vertexPlace);
 			if (k < 0) continue;
 			// The fraction of the body's number holds how flat the surface lies, at half scale.
-			uvs[v * 2 + 1] = m + 1 + 0.5 * filtered(p[v * 3] as number, p[v * 3 + 2] as number, 2, 0);
+			filteredInto(vertexPlace, 2, 0, vertexMix, 0);
+			uvs[v * 2 + 1] = m + 1 + 0.5 * (vertexMix[0] as number);
 			const river = carrier(k, kind, m);
 			if (river < 0) continue;
-			const [cx, cz] = carried[river] as [number, number];
+			const current = carried[river] as [number, number];
+			const cx = current[0];
+			const cz = current[1];
 			const speed = Math.hypot(cx, cz);
 			uvs[v * 2] = speed;
 			uvs1[v * 2] = speed > 0 ? (cx / speed) * 0.5 + 0.5 : 1;
@@ -436,20 +462,22 @@ export function junctions(
 		width,
 		height,
 		data,
-		ownerAt(x, z) {
-			const k = texelAt(x, z);
+		ownerAt(place) {
+			const k = texelAt(place);
 			return k < 0 ? -1 : (owner[k] as number) - 1;
 		},
-		shareAt: (x, z) => filtered(x, z, 1, 1),
-		flatnessAt: (x, z) => filtered(x, z, 2, 0),
-		currentAt(x, z, out) {
-			const k = texelAt(x, z);
+		mixInto(place, out) {
+			filteredInto(place, 1, 1, out, 0);
+			filteredInto(place, 2, 0, out, 1);
+		},
+		currentAt(place, out) {
+			const k = texelAt(place);
 			if (k < 0) return false;
 			const river = carrier(k, 'lake', -1);
 			if (river < 0) return false;
-			const [cx, cz] = carried[river] as [number, number];
-			out[0] = cx;
-			out[1] = cz;
+			const current = carried[river] as [number, number];
+			out[0] = current[0];
+			out[1] = current[1];
 			return true;
 		},
 	};

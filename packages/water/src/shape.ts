@@ -50,6 +50,15 @@ export type BedDepth = (x: number, z: number) => number;
 export type FlowAt = (x: number, z: number) => WaterPoint;
 
 /**
+ * The current at a point, written into `out`, with the point in a list that holds x at `PLACE_X`
+ * and z at `PLACE_Z`. A frame reads a shape's current through this form, so it passes no fraction
+ * as an argument and builds no tuple.
+ *
+ * @category api/water
+ */
+export type FlowInto = (place: ArrayLike<number>, out: [x: number, z: number]) => void;
+
+/**
  * A river: the water that follows a line, with a width and a depth along it.
  *
  * @category api/water
@@ -79,9 +88,15 @@ export interface RiverShape {
 	speed?: number;
 	/**
 	 * The current at any point, as a velocity in meters a second, where it does not follow the
-	 * middle line. The surface carries its waves, its foam and its caustics with it.
+	 * middle line. The surface carries its waves, its foam and its caustics with it. A frame that
+	 * reads the current every frame gives `currentInto` instead, which passes no fraction.
 	 */
 	current?: FlowAt;
+	/**
+	 * The current at any point, written into `out` from a point in a list. It takes the place of
+	 * `current` for a frame's path: the call passes no fraction as an argument and builds no tuple.
+	 */
+	currentInto?: FlowInto;
 	/**
 	 * The depth of the bed at any point, in meters, where it does not follow the shape's width and
 	 * depth. The surface reads it as its bed when `createWater` is told `bed: 'shape'`.
@@ -159,6 +174,24 @@ export interface WaterBody {
 	currentAt(x: number, z: number, out: [x: number, z: number]): void;
 }
 
+/**
+ * A body's frame path: the same queries as `WaterBody`, with the point in a list that holds x at
+ * `PLACE_X` and z at `PLACE_Z`, so no fraction crosses a call as an argument.
+ */
+export interface SampledBody extends WaterBody {
+	/** True when a point that `place` holds lies over the water. */
+	containsAt(place: ArrayLike<number>): boolean;
+	/** Writes the current at a point that `place` holds into `out`. */
+	currentInto(place: ArrayLike<number>, out: [x: number, z: number]): void;
+}
+
+/** Where a place list holds a point's coordinates. */
+const PLACE_X = 0;
+const PLACE_Z = 1;
+
+/** The point that a scalar query writes before it calls the list form. */
+const POINT = new Float64Array(2);
+
 /** The smallest width, depth or distance that a shape takes. */
 const SMALL = 1e-4;
 
@@ -231,7 +264,13 @@ interface Nearest {
  * Finds the segment of a river's middle line nearest to a point, and how far the point lies from
  * it. It writes into `found`, so a frame allocates nothing.
  */
-function nearestSegment(segments: readonly Segment[], x: number, z: number, found: Nearest): void {
+function nearestSegment(
+	segments: readonly Segment[],
+	place: ArrayLike<number>,
+	found: Nearest,
+): void {
+	const x = place[PLACE_X] as number;
+	const z = place[PLACE_Z] as number;
 	let best = Number.POSITIVE_INFINITY;
 	found.segment = undefined;
 	// An indexed loop: the view from under the water asks for the current in every frame.
@@ -254,7 +293,7 @@ function nearestSegment(segments: readonly Segment[], x: number, z: number, foun
 }
 
 /** Resolves a river shape into the body that the add-on draws. */
-function riverBody(shape: RiverShape): WaterBody {
+function riverBody(shape: RiverShape): SampledBody {
 	const { middle } = shape;
 	if (!Array.isArray(middle) || middle.length < 2)
 		throw error('a river needs at least two points along its middle line');
@@ -327,6 +366,54 @@ function riverBody(shape: RiverShape): WaterBody {
 	const found: Nearest = { segment: undefined, distance: 0, share: 0 };
 	const bed = shape.bed;
 	const flow = shape.current;
+	const flowInto = shape.currentInto;
+	const containsAt = (place: ArrayLike<number>): boolean => {
+		nearestSegment(segments, place, found);
+		const segment = found.segment;
+		if (!segment) return false;
+		const half = segment.halfA + (segment.halfB - segment.halfA) * found.share;
+		return found.distance < half * 1.32;
+	};
+	const currentInto = (place: ArrayLike<number>, out: [x: number, z: number]): void => {
+		if (flowInto) {
+			// The shape's list form writes the two parts itself, so the call passes no fraction.
+			flowInto(place, out);
+			if (!Number.isFinite(out[0] as number))
+				throw error('the water current x must be a finite number');
+			if (!Number.isFinite(out[1] as number))
+				throw error('the water current z must be a finite number');
+			return;
+		}
+		if (flow) {
+			// The shape's numeric current function takes a point, so its answer is read by index.
+			const current = flow(place[PLACE_X] as number, place[PLACE_Z] as number);
+			out[0] = numberSetting(current[0], 'current x');
+			out[1] = numberSetting(current[1], 'current z');
+			return;
+		}
+		nearestSegment(segments, place, found);
+		const segment = found.segment;
+		if (!segment || speed === 0) {
+			out[0] = 0;
+			out[1] = 0;
+			return;
+		}
+		out[0] = segment.dx * speed;
+		out[1] = segment.dz * speed;
+	};
+	const depthOf = (place: ArrayLike<number>): number => {
+		const x = place[PLACE_X] as number;
+		const z = place[PLACE_Z] as number;
+		if (bed) return Math.max(0, numberSetting(bed(x, z), 'bed depth'));
+		nearestSegment(segments, place, found);
+		const segment = found.segment;
+		if (!segment) return 0;
+		const half = segment.halfA + (segment.halfB - segment.halfA) * found.share;
+		const across = found.distance / half;
+		if (across >= 1.32) return 0;
+		const deep = segment.depthA + (segment.depthB - segment.depthA) * found.share;
+		return deep * acrossDepth(across);
+	};
 	return {
 		kind: 'river',
 		minX,
@@ -334,40 +421,22 @@ function riverBody(shape: RiverShape): WaterBody {
 		minZ,
 		maxZ,
 		depthAt(x, z) {
-			if (bed) return Math.max(0, numberSetting(bed(x, z), 'bed depth'));
-			nearestSegment(segments, x, z, found);
-			const segment = found.segment;
-			if (!segment) return 0;
-			const half = segment.halfA + (segment.halfB - segment.halfA) * found.share;
-			const across = found.distance / half;
-			if (across >= 1.32) return 0;
-			const deep = segment.depthA + (segment.depthB - segment.depthA) * found.share;
-			return deep * acrossDepth(across);
+			POINT[PLACE_X] = x;
+			POINT[PLACE_Z] = z;
+			return depthOf(POINT);
 		},
 		contains(x, z) {
-			nearestSegment(segments, x, z, found);
-			const segment = found.segment;
-			if (!segment) return false;
-			const half = segment.halfA + (segment.halfB - segment.halfA) * found.share;
-			return found.distance < half * 1.32;
+			POINT[PLACE_X] = x;
+			POINT[PLACE_Z] = z;
+			return containsAt(POINT);
 		},
 		currentAt(x, z, out) {
-			if (flow) {
-				const [vx, vz] = flow(x, z);
-				out[0] = numberSetting(vx, 'current x');
-				out[1] = numberSetting(vz, 'current z');
-				return;
-			}
-			nearestSegment(segments, x, z, found);
-			const segment = found.segment;
-			if (!segment || speed === 0) {
-				out[0] = 0;
-				out[1] = 0;
-				return;
-			}
-			out[0] = segment.dx * speed;
-			out[1] = segment.dz * speed;
+			POINT[PLACE_X] = x;
+			POINT[PLACE_Z] = z;
+			currentInto(POINT, out);
 		},
+		containsAt,
+		currentInto,
 	};
 }
 
@@ -387,8 +456,10 @@ export function fromShore(shore: readonly WaterPoint[], x: number, z: number): n
 	return best;
 }
 
-/** True when a point lies inside an outline, by the even-odd rule. */
-function insideOutline(shore: readonly WaterPoint[], x: number, z: number): boolean {
+/** True when a point that `place` holds lies inside an outline, by the even-odd rule. */
+function insideOutline(shore: readonly WaterPoint[], place: ArrayLike<number>): boolean {
+	const x = place[PLACE_X] as number;
+	const z = place[PLACE_Z] as number;
 	let inside = false;
 	// The corners are read by index: destructuring would make an iterator for each one, and the
 	// view from under the water asks for the surface in every frame.
@@ -405,7 +476,7 @@ function insideOutline(shore: readonly WaterPoint[], x: number, z: number): bool
 }
 
 /** Resolves a lake shape into the body that the add-on draws. */
-function lakeBody(shape: LakeShape): WaterBody {
+function lakeBody(shape: LakeShape): SampledBody {
 	const { shore } = shape;
 	if (!Array.isArray(shore) || shore.length < 3)
 		throw error('a lake needs at least three points around its shore');
@@ -436,6 +507,23 @@ function lakeBody(shape: LakeShape): WaterBody {
 	const shoreWidth = numberSetting(shape.shoreWidth ?? 2, 'shore width');
 	if (shoreWidth < SMALL) throw error('the water shore width must be above 0');
 	if (typeof depth === 'number' && depth < 0) throw error('the water depth must be 0 or more');
+	const containsAt = (place: ArrayLike<number>): boolean => insideOutline(points, place);
+	const currentInto = (_place: ArrayLike<number>, out: [x: number, z: number]): void => {
+		out[0] = 0;
+		out[1] = 0;
+	};
+	const depthOf = (place: ArrayLike<number>): number => {
+		const x = place[PLACE_X] as number;
+		const z = place[PLACE_Z] as number;
+		if (bed) return Math.max(0, numberSetting(bed(x, z), 'bed depth'));
+		if (!insideOutline(points, place)) return 0;
+		const from = fromShore(points, x, z);
+		if (typeof depth === 'function') {
+			const at = numberSetting(depth(x, z, from), 'depth');
+			return at < 0 ? 0 : at;
+		}
+		return depth * math.smoothstep(from, 0, shoreWidth);
+	};
 	return {
 		kind: 'lake',
 		minX,
@@ -443,22 +531,22 @@ function lakeBody(shape: LakeShape): WaterBody {
 		minZ,
 		maxZ,
 		depthAt(x, z) {
-			if (bed) return Math.max(0, numberSetting(bed(x, z), 'bed depth'));
-			if (!insideOutline(points, x, z)) return 0;
-			const from = fromShore(points, x, z);
-			if (typeof depth === 'function') {
-				const at = numberSetting(depth(x, z, from), 'depth');
-				return at < 0 ? 0 : at;
-			}
-			return depth * math.smoothstep(from, 0, shoreWidth);
+			POINT[PLACE_X] = x;
+			POINT[PLACE_Z] = z;
+			return depthOf(POINT);
 		},
 		contains(x, z) {
-			return insideOutline(points, x, z);
+			POINT[PLACE_X] = x;
+			POINT[PLACE_Z] = z;
+			return containsAt(POINT);
 		},
-		currentAt(_x, _z, out) {
-			out[0] = 0;
-			out[1] = 0;
+		currentAt(x, z, out) {
+			POINT[PLACE_X] = x;
+			POINT[PLACE_Z] = z;
+			currentInto(POINT, out);
 		},
+		containsAt,
+		currentInto,
 	};
 }
 

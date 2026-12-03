@@ -1,5 +1,86 @@
 # Changelog
 
+## 0.1.6 - 2026-12-02
+
+### Features
+
+#### Repository and tooling
+
+- Check the published API against a snapshot ([#691](https://github.com/null3d-engine/null3d/pull/691), [292c60328](https://github.com/null3d-engine/null3d/commit/292c6032886f43d4219fcd9462f3dbb661e56deb))
+
+### Bug fixes
+
+#### @null3d/engine
+
+- Let loadLightMap read the second texture coordinates ([#711](https://github.com/null3d-engine/null3d/pull/711), [2804b6016](https://github.com/null3d-engine/null3d/commit/2804b6016618496a2026607c8e5703010a51df23))
+- Weight the bounce light by a surface's diffuse share ([#706](https://github.com/null3d-engine/null3d/pull/706), [21ff3b6ca](https://github.com/null3d-engine/null3d/commit/21ff3b6cadba0c035a13fe3a492e5bd13bd21bc8))
+- Count the figures a direct-draw frame draws ([#704](https://github.com/null3d-engine/null3d/pull/704), [6f572d558](https://github.com/null3d-engine/null3d/commit/6f572d558afcf1a5744912d56122bb087b6432ab))
+- Let the heap reserve come back once memory is free ([#690](https://github.com/null3d-engine/null3d/pull/690), [f9a55d05d](https://github.com/null3d-engine/null3d/commit/f9a55d05d8d55d947a613d78c4fe657de08740c1))
+- Tie a view's drawn mark to the view and keep it off at a resize ([#689](https://github.com/null3d-engine/null3d/pull/689), [6314b8014](https://github.com/null3d-engine/null3d/commit/6314b8014de77cae69b03687c5e21a7fbf35d285))
+
+#### Other parts
+
+- **build:** Make the helper scripts work on any supported system ([#695](https://github.com/null3d-engine/null3d/pull/695), [2dc7a3336](https://github.com/null3d-engine/null3d/commit/2dc7a333695513ca88d14510324b013f4caf147c))
+
+### Performance
+
+#### @null3d/engine
+
+- Test the default draw range once in the layout too ([#703](https://github.com/null3d-engine/null3d/pull/703), [758dfe2e5](https://github.com/null3d-engine/null3d/commit/758dfe2e516f3f48a5f15908fa07c9c71d1f4919))
+- Read no level row when its bucket has no level or range ([#702](https://github.com/null3d-engine/null3d/pull/702), [86d289188](https://github.com/null3d-engine/null3d/commit/86d2891882c1500a7caf2a6356ac00df1ababb93))
+- Stop holding an extra frame for a mirror ([#694](https://github.com/null3d-engine/null3d/pull/694), [3b8325092](https://github.com/null3d-engine/null3d/commit/3b832509241ed69b95572592c88c3c783a1760df))
+- Scan the passes for a reflection without a closure ([#688](https://github.com/null3d-engine/null3d/pull/688), [08f33f212](https://github.com/null3d-engine/null3d/commit/08f33f21228a361096845d885ba61b4337eb517b))
+
+#### @null3d/water
+
+- Sample the surface from lists so a frame allocates nothing ([#699](https://github.com/null3d-engine/null3d/pull/699), [4ebe3ae74](https://github.com/null3d-engine/null3d/commit/4ebe3ae746f1d535ef1448e5366d2970d7f13688))
+
+### Documentation
+
+#### Docs and skills
+
+- Record the evaluation and fix the homepage case ([#701](https://github.com/null3d-engine/null3d/pull/701), [247f6aeee](https://github.com/null3d-engine/null3d/commit/247f6aeeec335f942dc549622fbfb1ece750bef7))
+
+#### Other parts
+
+- **tested-devices:** Record the iOS refusal checks ([#708](https://github.com/null3d-engine/null3d/pull/708), [aeb185f75](https://github.com/null3d-engine/null3d/commit/aeb185f755f247b04503ec232c8b1ba78bdaa561))
+
+#### Repository and tooling
+
+- Record the job worker counts' effect on S1, S2 and S5 ([#710](https://github.com/null3d-engine/null3d/pull/710), [20ba309a8](https://github.com/null3d-engine/null3d/commit/20ba309a8b2951ea2aee7c5255f42199867a729a))
+- Record the device-class runs and the smoke plan's size ([#705](https://github.com/null3d-engine/null3d/pull/705), [b60adb7f7](https://github.com/null3d-engine/null3d/commit/b60adb7f74a1a1187e757517804435bed850c944))
+- Simplify the decision records ([#698](https://github.com/null3d-engine/null3d/pull/698), [6b46ea2d5](https://github.com/null3d-engine/null3d/commit/6b46ea2d5e09b444eafa3d4437d99a3004661722))
+- Record the WebGL2 depth prepass as S2 and S4's draw-call cost ([#700](https://github.com/null3d-engine/null3d/pull/700), [8d39c8676](https://github.com/null3d-engine/null3d/commit/8d39c867645fb754585ff0f4d0d200130f121636))
+
+#### Across the project
+
+- Show the new null3D logo in the README ([#709](https://github.com/null3d-engine/null3d/pull/709), [dc4eff117](https://github.com/null3d-engine/null3d/commit/dc4eff11742c64930a4e0659cec9241bfedd0d73))
+- Name a Mac by its kind in the API record ([#693](https://github.com/null3d-engine/null3d/pull/693), [51b4d1f3f](https://github.com/null3d-engine/null3d/commit/51b4d1f3fe9fa5824ae178c7b98420eda726b17b))
+- Name computers by kind, not by whose they are ([#692](https://github.com/null3d-engine/null3d/pull/692), [60e364b46](https://github.com/null3d-engine/null3d/commit/60e364b466588ef4a67559975be941b96a16e6a3))
+- Describe the pull-request flow for any contributor ([#687](https://github.com/null3d-engine/null3d/pull/687), [742eeaf2f](https://github.com/null3d-engine/null3d/commit/742eeaf2f9112b822455c39fe58cbf8820705844))
+
+### Tests
+
+#### @null3d/engine
+
+- Count the direct path's pipelines in the warm-up check ([#707](https://github.com/null3d-engine/null3d/pull/707), [6bb2bbb96](https://github.com/null3d-engine/null3d/commit/6bb2bbb9641c9b48350be3b362832712dbe04a47))
+
+#### Across the project
+
+- Fuzz every reader of user files, and fix the crashes it finds ([#696](https://github.com/null3d-engine/null3d/pull/696), [73b126808](https://github.com/null3d-engine/null3d/commit/73b126808e2092975ee36f7412d7bdddea93b4af))
+
+### Build and tooling
+
+#### Other parts
+
+- **showcase:** Shard the HUD toasts test across four jobs ([#685](https://github.com/null3d-engine/null3d/pull/685), [3af6b9ac1](https://github.com/null3d-engine/null3d/commit/3af6b9ac100ffe1c7a62dd8c7c43b7b2f89371b2))
+
+#### Across the project
+
+- Check dependencies for advisories ([#686](https://github.com/null3d-engine/null3d/pull/686), [ab004fe2a](https://github.com/null3d-engine/null3d/commit/ab004fe2ade1a350b3504a5a70bdbcfb6543adaa))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.1.5...0.1.6
+
 ## 0.1.5 - 2026-12-01
 
 ### Features

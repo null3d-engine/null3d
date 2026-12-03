@@ -51,13 +51,15 @@ struct Settings {
 }
 
 // Binding 1 is the depth copy, binding 2 the horizon step's target, which holds the normal's x and
-// y, and binding 3 the color copy for the trace, or the traced light for the denoise. The copy is
-// an array of layers, as the surfaces that let light through sample it; the traced light binds as
-// an array of one layer so both builds take one layout.
+// y, binding 3 the color copy for the trace, or the traced light for the denoise, and binding 4 the
+// depth prepass's surface term at the render size: each pixel's diffuse share. The copy is an array
+// of layers, as the surfaces that let light through sample it; the traced light binds as an array
+// of one layer so both builds take one layout.
 @group(0) @binding(0) var<uniform> settings: Settings;
 @group(0) @binding(1) var depths: texture_2d<f32>;
 @group(0) @binding(2) var horizons: texture_2d<f32>;
 @group(0) @binding(3) var source: texture_2d_array<f32>;
+@group(0) @binding(4) var surfaces: texture_2d<f32>;
 
 const PI: f32 = 3.141592653589793;
 /// The taps of the denoise's disk, and its rings, as ambient occlusion's denoise uses them.
@@ -172,7 +174,20 @@ fn gathered(center: vec3f, normal: vec3f, at: vec2i) -> vec4f {
     // a bright block on the texel. A Karis weight keeps a bright sample to a bounded share.
     let color = copied_color(scene_pixel(at));
     let share = cosine / (1.0 + luminance(color));
-    return vec4f(color * share, share);
+    // A metal or a glossy surface sends most of its screen color as specular light, which the
+    // surface does not send every way, so the sample takes only the surface's diffuse share. The
+    // depth prepass wrote that share where it wrote the depth, so it names the surface that the
+    // sample's color came from. The target is the scene color's size, and its drawn corner is the
+    // render size, so its rows turn as the color copy's do. Fresnel turns a dielectric's share down
+    // at grazing angles, where its reflected light is brightest.
+    let pixel = scene_pixel(at);
+    let row = turned(pixel.y, settings.copy.y);
+    let surface = clamp(textureLoad(surfaces, vec2i(pixel.x, row), 0).x, 0.0, 1.0);
+    let to_eye = -held / max(length(held), 1e-4);
+    let facing = clamp(dot(normal_at(at), to_eye), 0.0, 1.0);
+    let fresnel = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
+    let diffuse = surface * (1.0 - fresnel);
+    return vec4f(color * share * diffuse, share);
 }
 
 @fragment

@@ -370,11 +370,11 @@ Bounce light off and on.
 
 Bounce light needs no `post.set` call. The High and Ultra presets draw it, and so does Medium on WebGL2. While it draws, the depth prepass runs too. `quality.set({ bounceRays: 0 })` turns it off.
 
-A mirror's color holds what it shows this view, not light that its surface sends every way, so the gather leaves out what lies on the plane of a mirror view: the first two mirrors of a scene, and water's reflection among them. A glossy surface with no mirror view, such as a floor that screen-space reflections draw, still sends its color. No buffer holds a surface's roughness for the gather to read.
+A surface's screen color holds its specular light too: the sky that a metal reflects, or a glossy floor's reflection of the room. The gather takes only the light that a surface sends every way. The depth prepass writes each lit surface's diffuse share into a one-byte target at the render size, in the same pass that writes its depth, so it matches the depth the gather reads. The share is one minus the metalness, times the roughness: a metal sends none of its color as diffuse light, and a smooth surface concentrates its color into a specular reflection. The gather weights each sample by that share and by the sample's Fresnel. A metal's or a glossy floor's reflection is therefore not bounced as diffuse light. A mirror's color holds what it shows this view alone, so the gather still leaves out what lies on the plane of a mirror view: the first two mirrors of a scene, and water's reflection among them.
 
 The light draws on ambient occlusion's grid, at half the render size, and it reuses that feature's depth copy and normals. The [`bounce.rs`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/bounce.rs) module draws the pass, and [`bounce.wgsl`](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-shaders/wgsl/bounce.wgsl) traces the light:
 
-1. The trace samples a disk of screen texels around each surface, almost half the grid wide. A wall beside a floor then shows its upper part. A sample whose surface lies above or beside it takes the color that the frame before showed there. The light is weighted by the cosine of the sample's direction, and the surface must lie in the hemisphere and within reach. The trace reads that color from the copy that screen-space reflections read too.
+1. The trace samples a disk of screen texels around each surface, almost half the grid wide. A wall beside a floor then shows its upper part. A sample whose surface lies above or beside it takes the color that the frame before showed there, weighted by the cosine of the sample's direction and by the sampled surface's diffuse share. The surface must lie in the hemisphere and within reach. The trace reads that color from the copy that screen-space reflections read too, and the share from the depth prepass's one-byte target.
 2. A denoise blurs the traced light over a small disk that stays on each texel's own surface. It compares depth and normal, as ambient occlusion's denoise does, so light does not bend around a corner.
 3. The opaque pass adds the light to the ambient light. The light takes the place of the environment's diffuse light by its share. Where the rays left the screen or hit nothing, the environment keeps that share.
 
@@ -386,7 +386,7 @@ quality.set({ bounceRays: 8 });
 - The light is one frame behind the scene, as screen-space reflections are. The first frame after it turns on shows none.
 - The light draws nothing on the 8-bit path, whose copy holds display color. Compatibility mode with MSAA draws that path until a feature moves it to HDR color.
 - A scene with a [light probe grid](environment.md#light-probe-grid) draws no bounce light. The grid already holds one bounce, with the validity and sky-occlusion terms that the screen cannot supply.
-- The cost follows the render scale, because the grid does. The light is part of the preset table, so a page pays only where the preset asks for it.
+- The cost follows the render scale, because the grid does. On WebGL2 the surface term's one-byte target adds a resolve at the canvas size, which the render scale does not shrink. The light is part of the preset table, so a page pays only where the preset asks for it.
 
 ### What screen-space bounce light costs
 
