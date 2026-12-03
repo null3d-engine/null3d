@@ -420,6 +420,7 @@ export class Assets {
 				},
 				error: engineError,
 				extensionHandlers: this.extensions.all(),
+				derivedCache: this.textures.usesDefaultCacheStore,
 			},
 			file,
 			address,

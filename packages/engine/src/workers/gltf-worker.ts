@@ -38,6 +38,12 @@ export type GltfRequest =
 			extensions?: string[];
 			/** The MiB that one file may decode to, in place of the engine's own cap. */
 			decodedMemoryMiB?: number;
+			/**
+			 * True when the sketch keeps derived data in the engine's own store, so the worker may
+			 * keep the parsed file in its namespace too. A sketch's own store lives in its own
+			 * thread, and the page's switch and `cache: false` keep none, so the flag is false then.
+			 */
+			derivedCache?: boolean;
 	  }
 	| {
 			id: number;
@@ -62,8 +68,15 @@ const waiting = new Map<
 		url: string;
 		extensions: string[];
 		decodedMemoryMiB?: number;
+		cache?: PreparedCache;
 	}
 >();
+
+/** One file's cache: the file's bytes and the module that answers. */
+interface PreparedCache {
+	file: Uint8Array;
+	module: Promise<typeof import('../scene/gltf-cache-load')>;
+}
 
 /** The meshopt decoder, once a file has needed it. A failed start lets the next file try again. */
 let meshopt: Promise<MeshoptDecode> | undefined;
@@ -120,21 +133,34 @@ self.onmessage = (event: MessageEvent<GltfRequest>) => {
 	try {
 		if ('file' in request) {
 			const extensions = request.extensions ?? [];
-			const container = readContainer(new Uint8Array(request.file), request.url, extensions);
+			const file = new Uint8Array(request.file);
+			const container = readContainer(file, request.url, extensions);
 			const decoders: GltfDecoder[] = [];
 			if (usesMeshopt(container) && !meshopt) decoders.push('meshopt');
 			if (usesDraco(container) && !dracoModule) decoders.push('draco');
+			const cache = request.derivedCache
+				? { file, module: import('../scene/gltf-cache-load') }
+				: undefined;
 			if (container.external.size > 0 || decoders.length > 0) {
 				waiting.set(id, {
 					container,
 					url: request.url,
 					extensions,
 					decodedMemoryMiB: request.decodedMemoryMiB,
+					cache,
 				});
 				answer({ id, needs: [...container.external], decoders });
 				return;
 			}
-			void finish(id, container, new Map(), request.url, extensions, request.decodedMemoryMiB);
+			void finish(
+				id,
+				container,
+				new Map(),
+				request.url,
+				extensions,
+				request.decodedMemoryMiB,
+				cache,
+			);
 			return;
 		}
 		for (const [name, compiled] of request.decoders ?? [])
@@ -144,11 +170,49 @@ self.onmessage = (event: MessageEvent<GltfRequest>) => {
 		waiting.delete(id);
 		if (!file) return;
 		const buffers = new Map(request.buffers.map(([k, bytes]) => [k, new Uint8Array(bytes)]));
-		void finish(id, file.container, buffers, file.url, file.extensions, file.decodedMemoryMiB);
+		void finish(
+			id,
+			file.container,
+			buffers,
+			file.url,
+			file.extensions,
+			file.decodedMemoryMiB,
+			file.cache,
+		);
 	} catch (error) {
 		fail(id, error);
 	}
 };
+
+/**
+ * A file's parsed data: from the cache of parsed glTF files when it holds the file, else from
+ * `parse`. A failed read, a refused entry, a failed write and a failed key all count as a miss.
+ */
+async function dataWithCache(
+	cache: PreparedCache | undefined,
+	container: GltfContainer,
+	buffers: ReadonlyMap<number, Uint8Array>,
+	url: string,
+	extensions: readonly string[],
+	decodedMemoryMiB: number | undefined,
+	parse: () => GltfData | Promise<GltfData>,
+): Promise<GltfData> {
+	if (!cache) return parse();
+	try {
+		const module = await cache.module;
+		return module.cachedGltfFile(
+			cache.file,
+			container,
+			buffers,
+			url,
+			extensions,
+			decodedMemoryMiB,
+			parse,
+		);
+	} catch {
+		return parse();
+	}
+}
 
 /**
  * Parses a file whose buffers are all here, with the decoders of the compressed data that it holds,
@@ -161,20 +225,31 @@ async function finish(
 	url: string,
 	extensions: readonly string[],
 	decodedMemoryMiB?: number,
+	cache?: PreparedCache,
 ): Promise<void> {
 	try {
-		const meshoptDecode = usesMeshopt(container)
-			? await (meshopt ??
-					Promise.reject(new GltfError('E1406', 'the meshopt decoder did not load')))
-			: undefined;
-		const dracoDecode = usesDraco(container) ? (await dracoDecoder()).decode : undefined;
-		const data = parseGltf(
+		const data = await dataWithCache(
+			cache,
 			container,
 			buffers,
 			url,
-			{ meshopt: meshoptDecode, draco: dracoDecode },
 			extensions,
-			fileLimitsWithCap(decodedMemoryMiB),
+			decodedMemoryMiB,
+			async () => {
+				const meshoptDecode = usesMeshopt(container)
+					? await (meshopt ??
+							Promise.reject(new GltfError('E1406', 'the meshopt decoder did not load')))
+					: undefined;
+				const dracoDecode = usesDraco(container) ? (await dracoDecoder()).decode : undefined;
+				return parseGltf(
+					container,
+					buffers,
+					url,
+					{ meshopt: meshoptDecode, draco: dracoDecode },
+					extensions,
+					fileLimitsWithCap(decodedMemoryMiB),
+				);
+			},
 		);
 		const bitmaps = await Promise.all(
 			data.textures.map((use) => decode(data, use.image, use.colorSpace)),
@@ -244,14 +319,18 @@ async function finish(
 	}
 }
 
+/** Makes an image bitmap from a blob, as the browser's `createImageBitmap` does. */
+export type ImageBitmapMaker = (blob: Blob, options: ImageBitmapOptions) => Promise<ImageBitmap>;
+
 /**
  * The bitmap of an image that the file holds, decoded for one color space, or undefined for an
  * image that the file names by address or that holds KTX2 data, which the loader handles.
  */
-async function decode(
+export async function decode(
 	data: GltfData,
 	k: number,
 	colorSpace: 'srgb' | 'linear',
+	create: ImageBitmapMaker = createImageBitmap,
 ): Promise<ImageBitmap | undefined> {
 	const image = data.images[k];
 	if (!image?.bytes || isKtx2(image.bytes)) return undefined;
@@ -259,7 +338,7 @@ async function decode(
 		type: image.mimeType ?? '',
 	});
 	try {
-		return await createImageBitmap(blob, {
+		return await create(blob, {
 			premultiplyAlpha: 'none',
 			colorSpaceConversion: colorSpace === 'linear' ? 'none' : 'default',
 		});

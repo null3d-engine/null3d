@@ -148,6 +148,12 @@ export interface GltfContext {
 	): EngineError;
 	/** The handlers that add-ons registered for glTF extensions, if the page loaded any. */
 	extensionHandlers: readonly GltfExtensionHandler[];
+	/**
+	 * True when the sketch keeps derived data in the engine's own store, so the glTF worker may keep
+	 * each file's parsed data there too. A store that the sketch named lives in its own thread, and
+	 * the page's switch and `cache: false` keep none, so the worker parses on every load then.
+	 */
+	derivedCache?: boolean;
 }
 
 /**
@@ -314,6 +320,7 @@ function parse(
 				url: address.href,
 				extensions: [...new Set(context.extensionHandlers.flatMap((h) => h.extensions))],
 				decodedMemoryMiB: options.decodedMemoryMiB,
+				derivedCache: context.derivedCache === true,
 			},
 			[file],
 		);
