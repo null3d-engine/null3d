@@ -1,0 +1,8 @@
+{
+	"bspixel9-chrome": {
+		"pass": 4,
+		"skip": 0,
+		"fail": 0,
+		"browser": "Chrome 152.0.7977.54"
+	}
+}

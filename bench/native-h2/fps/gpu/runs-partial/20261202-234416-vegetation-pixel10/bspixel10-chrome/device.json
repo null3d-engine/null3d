@@ -1,0 +1,41 @@
+{
+	"receivedAt": "2026-12-02T23:44:39.955Z",
+	"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+	"userAgentData": {
+		"architecture": "",
+		"bitness": "",
+		"brands": [
+			{ "brand": "Chromium", "version": "152" },
+			{ "brand": "Not?A_Brand", "version": "24" },
+			{ "brand": "Google Chrome", "version": "152" }
+		],
+		"fullVersionList": [
+			{ "brand": "Chromium", "version": "152.0.7977.54" },
+			{ "brand": "Not?A_Brand", "version": "24.0.0.0" },
+			{ "brand": "Google Chrome", "version": "152.0.7977.54" }
+		],
+		"mobile": true,
+		"model": "Pixel 10",
+		"platform": "Android",
+		"platformVersion": "16.0.0"
+	},
+	"brave": false,
+	"browser": { "name": "Chrome", "version": "152.0.7977.54" },
+	"gpu": {
+		"webgpu": { "vendor": "img-tec", "architecture": "d-series", "device": "", "description": "" },
+		"compatibility": true,
+		"webgl2": {
+			"renderer": "ANGLE (Imagination Technologies, PowerVR D-Series DXT-48-1536, OpenGL ES 3.2)"
+		}
+	},
+	"hardwareConcurrency": 8,
+	"deviceMemory": 8,
+	"maxTouchPoints": 5,
+	"screen": { "width": 412, "height": 924 },
+	"devicePixelRatio": 2.625,
+	"refreshRateHz": 60,
+	"visibility": "visible",
+	"crossOriginIsolated": true,
+	"origin": "https://bs-local.com:7312",
+	"startedAt": "2026-12-02T23:44:40.108Z"
+}

@@ -611,7 +611,7 @@ The `physical-sky` plan measures what the physical sky costs, for [D-143](decisi
 - The cost of the page thread's checks of the display: S4 on the warm iPad at Medium with the governor off. The checks are on and off in turn. There the frames run under 90% of the display rate, so the checks run. Warm the iPad first, then run each command twice, in the order A, B, A, B:
   - A: `bun tests/real-browsers.ts --plan bench --lan ipad-safari --scenes s4 --pages null3d-webgpu,null3d-webgl2 --runs 3 --switches 'render=main&preset=medium&governor=off'`
   - B: the same with `--switches 'render=main&preset=medium&governor=off&display-check=off'`
-  - Compare the presented frame rates of A and B on each GPU path. Each run's refresh rate must stay at 60 Hz in A. [D-416](decisions/D-416-governor-thresholds.md#drawing-on-the-pages-thread-m2-r3) gives the expected cost.
+  - Compare the presented frame rates of A and B on each GPU path. Each run's refresh rate must stay at 60 Hz in A. [D-416](decisions/D-416-governor-thresholds.md) gives the expected cost.
 
 ## The tab memory plan
 

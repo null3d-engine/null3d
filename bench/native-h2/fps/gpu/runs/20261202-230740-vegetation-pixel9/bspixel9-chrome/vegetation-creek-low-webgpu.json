@@ -1,0 +1,374 @@
+{
+	"receivedAt": "2026-12-02T23:08:41.819Z",
+	"page": "demo-device",
+	"userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36",
+	"url": "https://bs-local.com:7312/tests/pages/demo-device.html?gpu=webgpu&demo=creek&preset=low&target-fps=1&seconds=5&grown=&still-camera=off",
+	"calibrationMs": 1.905000001192093,
+	"ok": true,
+	"tier": "webgpu",
+	"mode": {
+		"build": "threaded",
+		"latency": "pipelined",
+		"sketchThread": "worker",
+		"renderThread": "render-worker",
+		"jobWorkers": 6,
+		"hold": null,
+		"preset": "low",
+		"presetCheck": null,
+		"crashedStarts": 0,
+		"memoryMaximumMiB": 1024,
+		"renderFallback": null,
+		"keepTextureCopies": true
+	},
+	"viewport": { "width": 411, "height": 753, "devicePixelRatio": 2.625 },
+	"drawingBuffer": { "width": 617, "height": 1130 },
+	"demo": "creek",
+	"heading": "webgpu  low  scale 1.00",
+	"measured": true,
+	"overlay": true,
+	"keepCopies": true,
+	"pageFrames": 1962,
+	"off": [],
+	"seconds": 5.000640000015498,
+	"frames": 99,
+	"windows": [
+		{
+			"frames": 99,
+			"seconds": 5.000640000015498,
+			"fps": 19.797465924300326,
+			"intervalMs": {
+				"count": 99,
+				"median": 50.025001525878906,
+				"p95": 100.0255012512207,
+				"p99": 154.29009796142495,
+				"max": 362.29998779296875,
+				"min": 16.665000915527344,
+				"mean": 55.03600979814626
+			},
+			"gpuPassMs": [
+				{
+					"name": "compute",
+					"ms": {
+						"count": 9,
+						"median": 1.0485759973526,
+						"p95": 1.6252928018569945,
+						"p99": 1.6882073450088502,
+						"max": 1.703935980796814,
+						"min": 0.131071999669075,
+						"mean": 0.9393493384122849
+					}
+				},
+				{
+					"name": "shadow cascade 0",
+					"ms": {
+						"count": 9,
+						"median": 0.7208960056304932,
+						"p95": 0.8912896037101745,
+						"p99": 0.9122611308097839,
+						"max": 0.9175040125846863,
+						"min": 0.32767999172210693,
+						"mean": 0.6626417802439796
+					}
+				},
+				{
+					"name": "shadow cascade 1",
+					"ms": {
+						"count": 9,
+						"median": 4.456448078155518,
+						"p95": 4.587520122528076,
+						"p99": 4.587520122528076,
+						"max": 4.587520122528076,
+						"min": 4.25984001159668,
+						"mean": 4.4637298583984375
+					}
+				},
+				{
+					"name": "opaque",
+					"ms": {
+						"count": 9,
+						"median": 36.24140930175781,
+						"p95": 37.840485382080075,
+						"p99": 38.343802032470705,
+						"max": 38.46963119506836,
+						"min": 34.73408126831055,
+						"mean": 36.10305404663086
+					}
+				},
+				{
+					"name": "transmission copy",
+					"ms": {
+						"count": 9,
+						"median": 36.37247848510742,
+						"p95": 38.01088027954101,
+						"p99": 38.53516860961914,
+						"max": 38.66624069213867,
+						"min": 34.865150451660156,
+						"mean": 36.24868901570638
+					}
+				},
+				{
+					"name": "particle depth copy",
+					"ms": {
+						"count": 9,
+						"median": 36.63462448120117,
+						"p95": 38.338558959960935,
+						"p99": 38.86284729003906,
+						"max": 38.993919372558594,
+						"min": 35.192832946777344,
+						"mean": 36.55452431572808
+					}
+				},
+				{
+					"name": "transparent",
+					"ms": {
+						"count": 1,
+						"median": 46.727169036865234,
+						"p95": 46.727169036865234,
+						"p99": 46.727169036865234,
+						"max": 46.727169036865234,
+						"min": 46.727169036865234,
+						"mean": 46.727169036865234
+					}
+				},
+				{
+					"name": "later passes",
+					"ms": {
+						"count": 9,
+						"median": 45.80966567993164,
+						"p95": 47.69710235595703,
+						"p99": 48.17944732666015,
+						"max": 48.30003356933594,
+						"min": 43.90911865234375,
+						"mean": 45.8970455593533
+					}
+				},
+				{
+					"name": "between passes",
+					"ms": { "count": 9, "median": 0, "p95": 0, "p99": 0, "max": 0, "min": 0, "mean": 0 }
+				},
+				{
+					"name": "opaque 1",
+					"ms": {
+						"count": 8,
+						"median": 11.403264045715332,
+						"p95": 11.858739233016967,
+						"p99": 11.913789625167846,
+						"max": 11.927552223205566,
+						"min": 8.781824111938477,
+						"mean": 10.846207976341248
+					}
+				},
+				{
+					"name": "copies",
+					"ms": { "count": 1, "median": 0, "p95": 0, "p99": 0, "max": 0, "min": 0, "mean": 0 }
+				}
+			],
+			"memory": {
+				"wasmBytes": 136183808,
+				"jsHeap": { "bytes": 12307634, "byScope": { "Window": 12307634 } },
+				"jsHeapSamples": [],
+				"jsHeapNote": "this browser does not measure the heap of workers"
+			},
+			"gpuTextures": null,
+			"gpuBuffers": null
+		}
+	],
+	"presentedFps": 18.169921905088444,
+	"updatedFps": 18.169921905088444,
+	"refreshHz": 60,
+	"intervalMs": {
+		"count": 99,
+		"median": 50.025001525878906,
+		"p95": 100.0255012512207,
+		"p99": 154.29009796142495,
+		"max": 362.29998779296875,
+		"min": 16.665000915527344,
+		"mean": 55.03600979814626
+	},
+	"cpuMs": {
+		"count": 99,
+		"median": 7.71999979019165,
+		"p95": 12.543500423431391,
+		"p99": 35.65569915771355,
+		"max": 354.92498779296875,
+		"min": 2.2200000286102295,
+		"mean": 11.688535230328338
+	},
+	"cpuMsAllThreads": {
+		"count": 99,
+		"median": 13.40500020980835,
+		"p95": 21.113000106811516,
+		"p99": 72.50937909125551,
+		"max": 1870.04398727417,
+		"min": 3.350000023841858,
+		"mean": 31.943525126486115
+	},
+	"gpuMs": {
+		"count": 9,
+		"median": 50.00396728515625,
+		"p95": 50.960794067382814,
+		"p99": 51.086622924804686,
+		"max": 51.118080139160156,
+		"min": 48.62771224975586,
+		"mean": 49.80007807413737
+	},
+	"gpuStepMs": 0.065536,
+	"gpuPassMs": [
+		{
+			"name": "compute",
+			"ms": {
+				"count": 9,
+				"median": 1.0485759973526,
+				"p95": 1.6252928018569945,
+				"p99": 1.6882073450088502,
+				"max": 1.703935980796814,
+				"min": 0.131071999669075,
+				"mean": 0.9393493384122849
+			}
+		},
+		{
+			"name": "shadow cascade 0",
+			"ms": {
+				"count": 9,
+				"median": 0.7208960056304932,
+				"p95": 0.8912896037101745,
+				"p99": 0.9122611308097839,
+				"max": 0.9175040125846863,
+				"min": 0.32767999172210693,
+				"mean": 0.6626417802439796
+			}
+		},
+		{
+			"name": "shadow cascade 1",
+			"ms": {
+				"count": 9,
+				"median": 4.456448078155518,
+				"p95": 4.587520122528076,
+				"p99": 4.587520122528076,
+				"max": 4.587520122528076,
+				"min": 4.25984001159668,
+				"mean": 4.4637298583984375
+			}
+		},
+		{
+			"name": "opaque",
+			"ms": {
+				"count": 9,
+				"median": 36.24140930175781,
+				"p95": 37.840485382080075,
+				"p99": 38.343802032470705,
+				"max": 38.46963119506836,
+				"min": 34.73408126831055,
+				"mean": 36.10305404663086
+			}
+		},
+		{
+			"name": "transmission copy",
+			"ms": {
+				"count": 9,
+				"median": 36.37247848510742,
+				"p95": 38.01088027954101,
+				"p99": 38.53516860961914,
+				"max": 38.66624069213867,
+				"min": 34.865150451660156,
+				"mean": 36.24868901570638
+			}
+		},
+		{
+			"name": "particle depth copy",
+			"ms": {
+				"count": 9,
+				"median": 36.63462448120117,
+				"p95": 38.338558959960935,
+				"p99": 38.86284729003906,
+				"max": 38.993919372558594,
+				"min": 35.192832946777344,
+				"mean": 36.55452431572808
+			}
+		},
+		{
+			"name": "transparent",
+			"ms": {
+				"count": 1,
+				"median": 46.727169036865234,
+				"p95": 46.727169036865234,
+				"p99": 46.727169036865234,
+				"max": 46.727169036865234,
+				"min": 46.727169036865234,
+				"mean": 46.727169036865234
+			}
+		},
+		{
+			"name": "later passes",
+			"ms": {
+				"count": 9,
+				"median": 45.80966567993164,
+				"p95": 47.69710235595703,
+				"p99": 48.17944732666015,
+				"max": 48.30003356933594,
+				"min": 43.90911865234375,
+				"mean": 45.8970455593533
+			}
+		},
+		{
+			"name": "between passes",
+			"ms": { "count": 9, "median": 0, "p95": 0, "p99": 0, "max": 0, "min": 0, "mean": 0 }
+		},
+		{
+			"name": "opaque 1",
+			"ms": {
+				"count": 8,
+				"median": 11.403264045715332,
+				"p95": 11.858739233016967,
+				"p99": 11.913789625167846,
+				"max": 11.927552223205566,
+				"min": 8.781824111938477,
+				"mean": 10.846207976341248
+			}
+		},
+		{
+			"name": "copies",
+			"ms": { "count": 1, "median": 0, "p95": 0, "p99": 0, "max": 0, "min": 0, "mean": 0 }
+		}
+	],
+	"drawCalls": {
+		"count": 99,
+		"median": 649,
+		"p95": 651,
+		"p99": 651,
+		"max": 651,
+		"min": 430,
+		"mean": 634.9191919191919
+	},
+	"uploadBytes": {
+		"count": 99,
+		"median": 448568,
+		"p95": 2546962,
+		"p99": 2713486.87999997,
+		"max": 10093616,
+		"min": 70344,
+		"mean": 748719.191919192
+	},
+	"visibleEntries": null,
+	"overlayReady": true,
+	"triangles": 2180000,
+	"objects": 4968,
+	"draws": 648,
+	"memory": {
+		"engineBytes": 136210022,
+		"gpuTextureBytes": 89024102,
+		"gpuBufferBytes": 42047898,
+		"jsHeapBytes": 13002342,
+		"totalBytes": 280284365,
+		"wasmBytes": 136183808
+	},
+	"firstFrameMs": 32530.52001953125,
+	"firstFrameDoneMs": 32811.4951171875,
+	"engineStartMs": 21389.125,
+	"warmUpMs": 6659.889892578125,
+	"firstFramePipelines": 37,
+	"bytesBeforeFirstFrame": 4587185,
+	"bytesTotal": 4610094,
+	"failures": [],
+	"runnerRefreshHz": 60
+}

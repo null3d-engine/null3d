@@ -1,0 +1,26 @@
+{
+	"receivedAt": "2026-12-02T23:23:26.520Z",
+	"userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6 Mobile/15E148 Safari/604.1",
+	"brave": false,
+	"browser": { "name": "Safari", "version": "26.6" },
+	"gpu": {
+		"webgpu": {
+			"vendor": "apple",
+			"architecture": "apple",
+			"device": "apple",
+			"description": "apple"
+		},
+		"compatibility": true,
+		"webgl2": { "renderer": "Apple GPU" }
+	},
+	"hardwareConcurrency": 4,
+	"deviceMemory": null,
+	"maxTouchPoints": 5,
+	"screen": { "width": 402, "height": 874 },
+	"devicePixelRatio": 3,
+	"refreshRateHz": 59,
+	"visibility": "visible",
+	"crossOriginIsolated": true,
+	"origin": "https://bs-local.com:7312",
+	"startedAt": "2026-12-02T23:23:23.857Z"
+}

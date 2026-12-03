@@ -1,0 +1,27 @@
+ZC_TEST ok native memory and JavaScript typed array share one pointer
+ZC_TEST ok a write from JavaScript is visible in native memory
+ZC_TEST ok a write from native memory is visible in JavaScript
+ZC_TEST ok a bulk pattern crosses the bridge whole, both ways
+ZC_TIME wrap-noop 65536 trials=20 median_ns=208 min_ns=125 max_ns=195458
+ZC_TIME wrap-noop 1048576 trials=20 median_ns=62875 min_ns=542 max_ns=148208
+ZC_TIME wrap-noop 16777216 trials=20 median_ns=71000 min_ns=708 max_ns=140208
+ZC_TEST ok a wrap of any size stays below the frame cost, though a large wrap may collect
+ZC_TEST ok the deallocator frees native memory when the collector drops a buffer
+ZC_TIME engine frame with data-property buffer iterations=20000 total_ms=3.737 ns_per_op=186.84
+ZC_TIME engine refresh only iterations=200000 total_ms=1.585 ns_per_op=7.92
+ZC_TIME memory buffer byteLength iterations=200000 total_ms=0.947 ns_per_op=4.74
+ZC_TEST ok the engine memory makes its views each frame and refreshes without growth
+ZC_TIME engine frame with native getter buffer iterations=20000 total_ms=10.011 ns_per_op=500.55
+ZC_TEST ok a native buffer getter costs more per frame than a data property
+ZC_TIME grow by copy 1 MiB to 2 MiB iterations=20 total_ms=1.920 ns_per_op=96000.00
+ZC_TIME wrap grown buffer trials=20 median_ns=792 min_ns=167 max_ns=177792
+ZC_TEST ok growth by copy moves the memory and the engine makes its views again
+ZC_TIME commit 1 MiB more iterations=1000 total_ms=0.248 ns_per_op=248.38
+ZC_TIME wrap committed growth trials=20 median_ns=63000 min_ns=250 max_ns=159042
+ZC_TEST ok growth by committing reserved address space keeps the pointer and copies nothing
+ZC_TEST ok a move of the scene arrays within the memory steps the engine without a re-wrap
+ZC_TEST ok a shared buffer allocated in JavaScript can be written by native code
+ZC_TIME wrap typed array trials=20 median_ns=250 min_ns=167 max_ns=3792
+ZC_TEST ok the typed array no-copy API exposes the same bytes
+ZC_TEST ok the engine runs on the native memory with no WebAssembly memory object
+ZC_RESULT <documents>/zero-copy-result.json 6820 bytes

@@ -365,6 +365,8 @@ export default defineSketch(async ({ scene, assets, materials, page }) => {
 
 The first load of either kind loads the reader, about 2 KB after Brotli. A file that the engine cannot read rejects with [E1434](../errors/E1434.md), and the message names the fault.
 
+The radiance and direction levels take GPU memory together and pass through the engine's shared memory, which has [a maximum](engine.md#memory). [Baked light data](../guides/baked-light-data.md#large-baked-maps) gives the figures, the memory limits and the choices for a very large venue.
+
 ## Addresses
 
 A relative address resolves against the page's address, in every thread mode, as it would in a page's own script. So `assets.loadTexture('tex/bricks.png')` on `https://example.com/game/` loads `https://example.com/game/tex/bricks.png`. An address from `new URL('./bricks.png', import.meta.url)` resolves against the sketch module instead, and Vite then ships the file with the build.

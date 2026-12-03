@@ -1,0 +1,28 @@
+ZC_TEST ok native memory and JavaScript typed array share one pointer
+ZC_TEST ok a write from JavaScript is visible in native memory
+ZC_TEST ok a write from native memory is visible in JavaScript
+ZC_TEST ok a bulk pattern crosses the bridge whole, both ways
+ZC_TIME wrap-noop 65536 trials=20 median_ns=3500 min_ns=875 max_ns=1498958
+ZC_TIME wrap-noop 1048576 trials=20 median_ns=243583 min_ns=10667 max_ns=329583
+ZC_TIME wrap-noop 16777216 trials=20 median_ns=291417 min_ns=11417 max_ns=396792
+ZC_TEST ok a wrap of any size stays below the frame cost, though a large wrap may collect
+ZC_TEST ok the deallocator frees native memory when the collector drops a buffer
+ZC_TIME engine frame with data-property buffer iterations=20000 total_ms=47.403 ns_per_op=2370.13
+ZC_TIME engine refresh only iterations=200000 total_ms=68.341 ns_per_op=341.70
+ZC_TIME memory buffer byteLength iterations=200000 total_ms=19.040 ns_per_op=95.20
+ZC_TEST ok the engine memory makes its views each frame and refreshes without growth
+ZC_TIME engine frame with native getter buffer iterations=20000 total_ms=111.372 ns_per_op=5568.60
+ZC_TIME memory buffer getter byteLength iterations=200000 total_ms=96.286 ns_per_op=481.43
+ZC_TEST ok a native buffer getter costs more per frame than a data property
+ZC_TIME grow by copy 1 MiB to 2 MiB iterations=20 total_ms=5.144 ns_per_op=257181.25
+ZC_TIME wrap grown buffer trials=20 median_ns=272083 min_ns=8500 max_ns=331083
+ZC_TEST ok growth by copy moves the memory and the engine makes its views again
+ZC_TIME commit 1 MiB more iterations=1000 total_ms=0.914 ns_per_op=914.29
+ZC_TIME wrap committed growth trials=20 median_ns=273375 min_ns=9333 max_ns=307417
+ZC_TEST ok growth by committing reserved address space keeps the pointer and copies nothing
+ZC_TEST ok a move of the scene arrays within the memory steps the engine without a re-wrap
+ZC_TEST ok a shared buffer allocated in JavaScript can be written by native code
+ZC_TIME wrap typed array trials=20 median_ns=1167 min_ns=1042 max_ns=6167
+ZC_TEST ok the typed array no-copy API exposes the same bytes
+ZC_TEST ok the engine runs on the native memory with no WebAssembly memory object
+ZC_RESULT <documents>/zero-copy-result.json 7200 bytes

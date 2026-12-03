@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>H2 replay benchmark</title>
+</head>
+<body>
+	<pre id="status">Running</pre>
+	<script src="../replay/replay-bench.js"></script>
+	<script>
+		(function () {
+			var status = document.getElementById('status');
+			try {
+				var bench = globalThis.Null3DReplayBench;
+				if (!bench) throw new Error('the replay bundle did not load');
+				var text = bench.runJSON({ runtime: 'browser-jit', frames: 300, warmup: 30 });
+				JSON.parse(text);
+				globalThis.__h2result = JSON.parse(text);
+				status.textContent = 'H2RESULT:' + text;
+			} catch (error) {
+				status.textContent = 'H2ERROR:' + ((error && error.stack) || error);
+			}
+		})();
+	</script>
+</body>
+</html>

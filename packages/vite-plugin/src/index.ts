@@ -59,6 +59,7 @@ import {
 	type WgslUpdate,
 } from './hot.ts';
 import { MATERIAL_BUILDS_ADDRESS, MaterialBuilds, ModuleBuilds } from './material-builds.ts';
+import { checkPackageVersions, NULL3D_PACKAGE_IDS } from './null3d-packages.ts';
 import {
 	engineModule,
 	FILES_LIST,
@@ -789,14 +790,20 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				},
 				// A prebundled copy of the engine would lose the addresses of its workers and core files,
 				// and one of the sound add-on's page half the address of the mixer it loads into the
-				// browser's audio thread.
-				optimizeDeps: { exclude: ['@null3d/engine', '@null3d/sound'] },
+				// browser's audio thread. A prebundled add-on can also carry its own engine copy, which
+				// outlives a package upgrade while Vite's dependency cache keeps its key. Vite merges
+				// these arrays with the project's own entries, so a project's choices survive.
+				optimizeDeps: { exclude: [...NULL3D_PACKAGE_IDS] },
+				resolve: { dedupe: [...NULL3D_PACKAGE_IDS] },
 			};
 		},
 		configResolved(config) {
 			building = config.command === 'build';
 			buildingPages = building && !config.build.lib && !config.build.ssr;
 			root = config.root;
+			// The resolved root is where the project resolves its packages, whatever the user's
+			// config named before Vite filled it in.
+			checkPackageVersions(root);
 			base = config.base;
 			assetsDir = config.build.assetsDir;
 			if (config.worker.format !== 'es') {
