@@ -6,13 +6,14 @@
 // It compiles each WebAssembly module once per page with WebAssembly.compileStreaming, and posts
 // the compiled module to each worker that runs it, which only instantiates it. Tasks run in the
 // engine's job workers: a job worker leaves the job loop between frame jobs to run its tasks, and
-// with two or more job workers the first takes no new task, so one always serves frames. The page
-// says which job workers run, each as soon as it is ready, and the first task runs on the first
-// that is. A worker whose script or its core did not load is left out of the tasks, because it
-// would never answer, and where no job worker is left to take them the loader starts one task
-// worker with its first task. The glTF worker takes compiled modules from the loader too
-// (scene/gltf.ts). When the engine on this thread stops, the loader stops its task worker and fails
-// the tasks that wait, and the next engine's tasks start afresh.
+// while the first worker is reserved for frames the first of two or more takes no new task, so one
+// always serves frames. A setup that lifts the reservation lets every worker take a task while no
+// frame draws. The page says which job workers run, each as soon as it is ready, and the first task
+// runs on the first that is. A worker whose script or its core did not load is left out of the
+// tasks, because it would never answer, and where no job worker is left to take them the loader
+// starts one task worker with its first task. The glTF worker takes compiled modules from the
+// loader too (scene/gltf.ts). When the engine on this thread stops, the loader stops its task worker
+// and fails the tasks that wait, and the next engine's tasks start afresh.
 //
 // A thread can hold two copies of this module: in a production build, the sketch worker runs the
 // engine's worker code, and the sketch's bundle, the add-ons' tasks among it, imports the engine
@@ -375,9 +376,10 @@ class Runners {
 
 	/**
 	 * Takes the job workers that the page's newest word says run, once tasks go to some already: a
-	 * worker that has just started takes tasks from the next one on, and the first of two or more
-	 * takes no new task. A word that leaves no job worker keeps the runners there are, such as the
-	 * task worker. A task already sent to a worker answers there, whichever workers take the next.
+	 * worker that has just started takes tasks from the next one on, and while the first worker is
+	 * reserved the first of two or more takes no new task. A word that leaves no job worker keeps
+	 * the runners there are, such as the task worker. A task already sent to a worker answers there,
+	 * whichever workers take the next.
 	 */
 	private retake(host: JobTaskHost): void {
 		this.heard = host.running;

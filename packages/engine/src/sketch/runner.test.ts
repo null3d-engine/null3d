@@ -38,7 +38,14 @@ import {
 	sampleFrames,
 } from '../shared/metrics';
 import { decodeRecording, type ReplayProgram } from '../shared/recording';
-import { jobAsker } from '../shared/task-host';
+import {
+	clearJobTasks,
+	type JobTaskHost,
+	jobAsker,
+	jobTasks,
+	setJobTasks,
+	taskTakers,
+} from '../shared/task-host';
 import { checkAddonVersion, onAddonChecked, VERSION } from '../shared/version';
 import { defineSketch, type SketchContext, type SketchOptions } from './define-sketch';
 import { INPUT_OFF_NOTES } from './input-off';
@@ -2448,6 +2455,188 @@ describe('a runner on a page that writes no input', () => {
 			expect(asked).toBe(0);
 		} finally {
 			warn.mockRestore();
+		}
+	});
+});
+
+/**
+ * A job task host with the given number of job worker ports, as the thread's start gives one. The
+ * ports carry no messages: a start only reads and writes the reservation flag.
+ */
+function fakeJobHost(ports = 2): JobTaskHost {
+	return {
+		ports: Array.from({ length: ports }, () => ({}) as MessagePort),
+		reserveFrameWorker: true,
+		call: () => {},
+		want: () => ports,
+	};
+}
+
+describe("SketchRunner and a software start's worker reservation", () => {
+	const WORKERS = 2;
+	/** The workers that take tasks under the host's current flag, out of two job workers. */
+	const takers = () => taskTakers(undefined, WORKERS, jobTasks()?.reserveFrameWorker);
+
+	it('lets every job worker take the setup loads of a software renderer, then reserves the first', async () => {
+		const host = fakeJobHost();
+		setJobTasks(host);
+		try {
+			let during: boolean | undefined;
+			let taking: number[] = [];
+			await start(
+				() => {
+					during = jobTasks()?.reserveFrameWorker;
+					taking = takers();
+					return {};
+				},
+				undefined,
+				{ device: { softwareRenderer: true } },
+			);
+			expect(during).toBe(false);
+			expect(taking).toEqual([0, 1]);
+			expect(jobTasks()?.reserveFrameWorker).toBe(true);
+			expect(takers()).toEqual([1]);
+		} finally {
+			clearJobTasks(host);
+		}
+	});
+
+	it('keeps the first job worker reserved on a real GPU', async () => {
+		const host = fakeJobHost();
+		setJobTasks(host);
+		try {
+			let during: boolean | undefined;
+			await start(() => {
+				during = jobTasks()?.reserveFrameWorker;
+				return {};
+			});
+			expect(during).toBe(true);
+			expect(jobTasks()?.reserveFrameWorker).toBe(true);
+		} finally {
+			clearJobTasks(host);
+		}
+	});
+
+	it('keeps the first job worker reserved for a check before play', async () => {
+		const host = fakeJobHost();
+		setJobTasks(host);
+		try {
+			let during: boolean | undefined;
+			const { stopDrawing } = await start(
+				() => {
+					during = jobTasks()?.reserveFrameWorker;
+					return {};
+				},
+				undefined,
+				{
+					device: { softwareRenderer: true },
+					quality: { ...MEDIUM, check: 'before-play' },
+					drawing: { presentedMs: 16, completedMs: 16 },
+				},
+			);
+			stopDrawing();
+			expect(during).toBe(true);
+			expect(jobTasks()?.reserveFrameWorker).toBe(true);
+		} finally {
+			clearJobTasks(host);
+		}
+	});
+
+	it('keeps the first job worker reserved in hold mode', async () => {
+		const host = fakeJobHost();
+		setJobTasks(host);
+		try {
+			let during: boolean | undefined;
+			await start(
+				() => {
+					during = jobTasks()?.reserveFrameWorker;
+					return {};
+				},
+				undefined,
+				{ device: { softwareRenderer: true }, holdSeconds: 0 },
+			);
+			expect(during).toBe(true);
+			expect(jobTasks()?.reserveFrameWorker).toBe(true);
+		} finally {
+			clearJobTasks(host);
+		}
+	});
+
+	it('reserves the first job worker again when the setup throws', async () => {
+		const host = fakeJobHost();
+		setJobTasks(host);
+		try {
+			await expect(
+				start(
+					() => {
+						throw new Error('the setup failed');
+					},
+					undefined,
+					{ device: { softwareRenderer: true } },
+				),
+			).rejects.toThrow('the setup failed');
+			expect(jobTasks()?.reserveFrameWorker).toBe(true);
+		} finally {
+			clearJobTasks(host);
+		}
+	});
+
+	it("lets every job worker take a swap's setup loads of a software renderer, then reserves the first", async () => {
+		const host = fakeJobHost();
+		setJobTasks(host);
+		try {
+			const running = await start(() => ({}), undefined, {
+				device: { softwareRenderer: true },
+				drawing: { presentedMs: 16, completedMs: 16 },
+			});
+			try {
+				const played = running.runner.step(0);
+				Atomics.store(running.control.slots, Slot.FramesPublished, played);
+				let during: boolean | undefined;
+				await running.runner.swap(
+					defineSketch(() => {
+						during = jobTasks()?.reserveFrameWorker;
+						return {};
+					}),
+					undefined,
+					{ stage: () => {} },
+				);
+				expect(during).toBe(false);
+				expect(jobTasks()?.reserveFrameWorker).toBe(true);
+			} finally {
+				running.stopDrawing();
+			}
+		} finally {
+			clearJobTasks(host);
+		}
+	});
+
+	it("reserves the first job worker again when a swap's setup throws", async () => {
+		const host = fakeJobHost();
+		setJobTasks(host);
+		try {
+			const running = await start(() => ({}), undefined, {
+				device: { softwareRenderer: true },
+				drawing: { presentedMs: 16, completedMs: 16 },
+			});
+			try {
+				const played = running.runner.step(0);
+				Atomics.store(running.control.slots, Slot.FramesPublished, played);
+				await expect(
+					running.runner.swap(
+						defineSketch(() => {
+							throw new Error('the swap setup failed');
+						}),
+						undefined,
+						{ stage: () => {} },
+					),
+				).rejects.toThrow('the swap setup failed');
+				expect(jobTasks()?.reserveFrameWorker).toBe(true);
+			} finally {
+				running.stopDrawing();
+			}
+		} finally {
+			clearJobTasks(host);
 		}
 	});
 });

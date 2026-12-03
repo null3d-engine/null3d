@@ -287,10 +287,10 @@ export interface EnginePart {
 	 */
 	onFirstCall?: boolean;
 	/**
-	 * True for a part whose module the start's own files also hold, which the bundler keeps inline:
-	 * it writes a file of its own only for the thread that loads the module on demand. Every page
-	 * downloads the module's code at its start in the start's files, so no first-use check watches
-	 * it, and its own file carries the threads that load it on demand only.
+	 * True for a part whose module the start's own files also hold: the bundler gives the start's
+	 * copy its own start chunk, which every page downloads before its first frame. Every page
+	 * downloads the module's code at its start, so no first-use check watches it, and the part's own
+	 * file carries the threads that load it on demand only.
 	 */
 	alsoInStart?: boolean;
 }

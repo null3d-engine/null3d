@@ -1237,8 +1237,9 @@ export class SketchRunner {
 			if (DEV) this.stopAddonNotes?.();
 			throw error;
 		} finally {
-			this.textureLoads?.end();
+			// The reservation comes back before the progress flush, which runs the page's reporter.
 			this.endLoads();
+			this.textureLoads?.end();
 		}
 	}
 
@@ -1423,8 +1424,9 @@ export class SketchRunner {
 			await this.setupFrames;
 			this.setUp = true;
 		} finally {
-			this.textureLoads?.end();
+			// The reservation comes back before the progress flush, which runs the page's reporter.
 			this.endLoads();
+			this.textureLoads?.end();
 		}
 	}
 
