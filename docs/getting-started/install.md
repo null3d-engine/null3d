@@ -118,9 +118,13 @@ To ignore the cache, set `NULL3D_NO_CACHE=1`, or start the dev server with Vite'
 rm -rf node_modules/.cache/null3d-shaders
 ```
 
+Vite keeps its own cache of prebundled dependencies in `node_modules/.vite`. That cache is keyed by the lockfile and the Vite config, not by the version of each installed package. The plugin keeps every `@null3d` package out of that cache, and its config change discards an old one on the first start. After you upgrade a `@null3d` package, delete `node_modules/.vite` and `node_modules/.cache/null3d-shaders`, and restart the server.
+
 ## Keep versions in step
 
 All `@null3d/*` packages share one version number, because the WebAssembly core and the TypeScript API must match. Install the same version of each. The docs in `node_modules/@null3d/engine/docs/` always match the installed engine.
+
+The plugin checks the version of `@null3d/vite-plugin` against the installed `@null3d/engine`. A build or the dev server stops when they differ, and the message names both versions. Install every `@null3d` package at one version, then delete `node_modules/.vite` and `node_modules/.cache/null3d-shaders`, and restart. Set `NULL3D_NO_VERSION_CHECK=1` to skip the check.
 
 ## The `null3d` command
 
