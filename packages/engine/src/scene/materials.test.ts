@@ -1921,6 +1921,39 @@ describe('material.destroy', () => {
 	});
 });
 
+describe('materials.destroyAllForSwap', () => {
+	test('frees each material once, and its E1101 names the swap', () => {
+		const { destroyed, materials } = fakeCore();
+		const paint = materials.standard();
+		const glass = materials.unlit();
+		materials.destroyAllForSwap();
+		// A second teardown frees nothing again.
+		materials.destroyAllForSwap();
+		expect(destroyed).toEqual([1, 2]);
+		// A material that the swap freed says so, so a setup learns to make its own.
+		for (const [call, name] of [
+			[() => paint.id, 'materials.standard'],
+			[() => glass.id, 'materials.unlit'],
+		] as const) {
+			const error = thrown(call);
+			expect(error.code).toBe('E1101');
+			expect(error.message).toContain(
+				`a call used a material of ${name}() after engine.swapScene() freed it.`,
+			);
+			expect(error.message).toContain('make the material again in each setup.');
+		}
+		// A material that a sketch itself destroyed keeps the message of destroy(), and a swap sweep
+		// after it neither marks the material nor frees it again.
+		const own = materials.standard();
+		own.destroy();
+		materials.destroyAllForSwap();
+		expect(thrown(() => own.id).message).toStartWith(
+			'E1101: a call used a material of materials.standard() after its destroy().',
+		);
+		expect(destroyed).toEqual([1, 2, 3]);
+	});
+});
+
 describe('material values in every frame', () => {
 	test('reads each number of set by its own name, inside a test that the object holds it', async () => {
 		// A read by a key from a list boxes each fraction, and so does a plain read by name where

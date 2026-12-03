@@ -1340,14 +1340,14 @@ export class SketchRunner {
 		for (const prefab of [...this.swapPrefabs]) {
 			if (!prefab.live) continue;
 			try {
-				prefab.destroy();
+				prefab.destroyForSwap();
 			} catch (error) {
 				console.error(error);
 			}
 		}
 		this.swapPrefabs.clear();
 		this.context.geometry.destroyAll('geometry.destroy');
-		this.context.materials.destroyAll();
+		this.context.materials.destroyAllForSwap();
 		this.textures.destroyAll();
 		this.context.scene.stopPicks();
 		this.render.stopReads();

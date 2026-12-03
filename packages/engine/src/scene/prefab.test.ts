@@ -1089,8 +1089,24 @@ describe('prefab.destroy', () => {
 				error: scene.checks.error,
 			},
 		);
-		return { prefab, body, paint, texture };
+		return { prefab, body, paint, variant, texture };
 	}
+
+	test('a swap frees the model once and its materials name the swap', () => {
+		const { core, scene, destroyed } = fakeCore();
+		const { prefab, paint, variant, texture } = ownedPrefab(core, scene);
+		prefab.destroyForSwap();
+		expect(destroyed).toEqual({ meshes: [7, 8], meshCalls: 1, materials: [4, 5], skeletons: [3] });
+		expect(texture.live).toBe(false);
+		for (const material of [paint, variant]) {
+			expect(codeOf(() => material.id)).toBe('E1101');
+			expect(() => material.id).toThrow('after engine.swapScene() freed it');
+			expect(() => material.id).toThrow('make the material again in each setup');
+		}
+		// A second teardown frees nothing again, because the model is gone.
+		expect(codeOf(() => prefab.destroyForSwap())).toBe('E1101');
+		expect(destroyed.materials).toEqual([4, 5]);
+	});
 
 	test('frees every mesh, material, texture and the skeleton once, and later calls throw E1101', () => {
 		const { core, scene, destroyed } = fakeCore();

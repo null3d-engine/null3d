@@ -39,6 +39,12 @@ interface SwapResult {
 	firstA: SceneMessage;
 	secondB: SceneMessage;
 	whiteScene: SceneMessage;
+	cachedScene: Center;
+	materialFailure: string;
+	materialCode: string;
+	staleEmpty: Center;
+	staleNames?: string[];
+	freshRecovered: Center;
 	red: Center;
 	green: Center;
 	white: Center;
@@ -114,6 +120,17 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			expect(result.secondNames).toContain('b-marker');
 			expect(result.secondNames).not.toContain('a-marker');
 		}
+
+		// A material that the previous setup cached belongs to that setup: the swap that replaced it
+		// freed it, and a setup that reuses it rejects with E1101 that says how to fix it, leaving no
+		// scene. A setup that makes a fresh material draws again.
+		expect(isRed(result.cachedScene)).toBe(true);
+		expect(result.materialCode).toBe('E1101');
+		expect(result.materialFailure).toContain('engine.swapScene() freed it');
+		expect(result.materialFailure).toContain('make the material again');
+		expect(isBlack(result.staleEmpty)).toBe(true);
+		expect(result.staleNames ?? []).not.toContain('a-marker');
+		expect(isWhite(result.freshRecovered)).toBe(true);
 
 		// The new scene's texture memory is its own, not the old scene's plus its own: the same
 		// sketch swapped in again reports the figure that its first load did.

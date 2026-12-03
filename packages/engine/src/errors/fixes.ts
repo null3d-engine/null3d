@@ -6,7 +6,7 @@
 
 export const ERROR_FIXES = {
 	E1101:
-		'Stop using an object after you call destroy() on it. Look for places that still keep a reference, such as arrays of enemies or selection state.',
+		'Stop using an object after you call destroy() on it. Look for places that still keep a reference, such as arrays of enemies or selection state. A material, mesh, texture or loaded resource that engine.swapScene() freed belongs to the previous setup: make it again in each setup, or keep its options and build a new one from them.',
 	E1102:
 		'Draw many copies of one mesh with scene.createInstances(): a batch takes none of the places for objects, however many rows it has. Destroy the objects and batches that you no longer need, and spread a very large number of changes over several frames.',
 	E1103:
