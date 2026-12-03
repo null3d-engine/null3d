@@ -120,24 +120,27 @@ The direction is a unit vector in world space. The engine stores it in the light
 
 ## Large baked maps
 
-A directional map is one texture of two levels. The radiance fills level 0 at the file's `width` and `height`, and the direction fills level 1 at half those sides. The engine samples the file's own direction to that size, so a coarser direction file is upsampled. A direction cannot sit coarser than half, because the two levels share the texture.
+A directional map larger than one texel is one texture of two levels. The radiance fills level 0 at the file's `width` and `height`. The direction fills level 1 at half those sides. A coarser direction file is sampled up to that size, and no option stores the direction coarser while the two levels share the one texture.
 
 | Radiance, 4,096 x 4,096 | Radiance level | Direction level | Together |
 | --- | --- | --- | --- |
-| `rgb8` | 64 MiB | 16 MiB | 80 MiB |
+| `rgb8`, `scale: 1` | 64 MiB | 16 MiB | 80 MiB |
 | `rgba16float` | 128 MiB | 32 MiB | 160 MiB |
 
-The loader copies both levels into the engine's shared memory for the upload. The map must fit [the memory maximum](../api/engine.md#memory) and the [texture memory budget](../concepts/quality-presets.md#texture-memory). The engine frees its copy once the upload finishes. [`engine.texturesResident`](../api/engine.md#wait-for-the-first-frame) resolves after the upload, so a large map holds back the scene's ready report.
+A `rgb8` file with a `scale` other than 1 takes the `rgba16float` row.
+
+The loader holds the downloaded payloads, the resampled direction and one combined level buffer on the page's JavaScript heap. It then copies both levels into the engine's shared memory for the upload. The map must fit [the memory maximum](../api/engine.md#memory) and the [texture memory budget](../concepts/quality-presets.md#texture-memory). The peak also takes those host copies, which the memory maximum does not count.
+
+The engine frees its copy once the upload finishes. [`engine.texturesResident`](../api/engine.md#wait-for-the-first-frame) resolves after the upload, so a large map holds back the scene's ready report.
 
 For a very large venue:
 
-- put the bake on the second texture coordinate set, with `{ uvSet: 1 }`;
 - keep the radiance at 4,096 texels a side or less, and at `textures.maxSize` where a device allows less;
 - prefer `rgb8` with `scale: 1` when its light fits, because it takes half the memory of `rgba16float`;
 - give surfaces that do not need 4,096 texels a smaller map or a tile of their own;
 - raise the memory maximum only after a measurement on the device, up to 4,096 MiB.
 
-The loader builds one texture and no radiance-sized direction array. The radiance and the direction occupy level 0 and level 1 of that texture. Only the file's own direction payload downloads. The [Assets API](../api/assets.md#baked-light) gives the loading calls.
+For a map larger than one texel, the loader builds one texture and no radiance-sized direction array. The radiance and the direction occupy level 0 and level 1 of that texture. A 1 x 1 radiance has no second level, so its direction takes a separate texture in the light map's array. The [Assets API](../api/assets.md#baked-light) gives the loading calls.
 
 ## Load a file
 
