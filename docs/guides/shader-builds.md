@@ -123,7 +123,7 @@ export default defineConfig({
 
 A production build then copies only the builds of the listed words. A shader file whose builds the list leaves out gives way to one small module that holds no build. A table of shared paragraphs keeps only the paragraphs that the kept builds read. The build compiles none of the engine's shaders.
 
-The list narrows your own custom materials, effects and tone curves too. A custom material builds into every variant of the standard material, on both GPU paths. With a list, the build compiles only the variants of the listed words, so it compiles, holds in memory and ships only those. A set of a material's builds that keeps no listed variant, such as its skinned builds in a project that draws no skinned mesh, is not written. A project with many custom materials builds much faster with a list, and in much less memory.
+The list narrows your own custom materials, effects and tone curves too. A custom material builds into every variant of the standard material, on both GPU paths. With a list, the build compiles, holds and ships only the variants of the listed words. A set with no listed variant is not written, such as a material's skinned builds where no mesh skins.
 
 It takes the engine's set from the same place as before: the release asset, or the folder that `NULL3D_ENGINE_SHADERS` names.
 
@@ -151,13 +151,15 @@ With null3D 0.1.0's shader set, the builds copied these shader files:
 
 A listed word that no shader build of the project holds stops the build, and the message names the word. The builds are those of the engine's set and of the project's own shaders, such as its custom materials and its add-ons' shaders. Such a word comes from a typing mistake, or from a list that another version of the engine recorded. Record the list again.
 
-A page that asks for a word that the list lacks draws without it. A pipeline whose word is missing draws nothing, and an engine pass whose shader is missing does nothing. This holds for your own custom materials, effects and tone curves too: a build has no variant of theirs for a word outside the list. A later pass that reads a skipped pass's target draws from a blank target, so that part of the scene can be lost. The engine reports the word once and keeps drawing.
+A page that asks for a word that the list lacks draws without it. A pipeline whose word is missing draws nothing, and an engine pass whose shader is missing does nothing. A later pass that reads a skipped pass's target draws from a blank target, so that part of the scene can be lost. The engine reports the word once and keeps drawing.
 
 A shader file that fails to load leaves the pipeline or pass without its shader. The engine warns once and draws without it.
 
 A table of shared shader paragraphs can also fail to load, and that fault is not a missing word. The browser reports that the module "does not provide an export named ...". This happens to a page that an older version of the plugin built: its modules name a fixed table file. A mixed deploy can then pair that page with a table from another build.
 
 Recording the list again does not fix it. Rebuild the page with this version of the plugin, or purge those files from the host's cache. Each table's name carries a hash of its content, so a current build never asks for an old table.
+
+Your own custom materials, effects and tone curves work the same way, because a build has no variant of theirs for a word outside the list.
 
 The engine publishes each missing word on `window.__null3dMissingWords`, and logs it once:
 
@@ -177,7 +179,7 @@ bunx @null3d/cli shaders verify --live / --live /game.html --steps ./steps.mjs
 
 The command names each missing word, the page and the path. A page that does not load, start or take its drive fails the check too, unless the device lacks that GPU path. Run it in CI before the build ships, with the same list, so a missed word fails there and not in front of a player. [The null3D command](../cli/null3d.md#shaders-verify) lists every option.
 
-The dev server names such a word before a build ships the page. It still draws with the whole set, and with every variant of your own custom shaders. When a page first draws with a word that the list lacks, from the engine's shaders or from your own, the terminal and the browser's console show a warning:
+The dev server names such a word before a build ships the page. It still draws with the whole set, and with every variant of your own custom shaders. A word of the engine's shaders and a word of your own get the same warning. When a page first draws with a word that the list lacks, the terminal and the browser's console show it:
 
 ```text
 null3D: /level.html draws with the permutation word 0x00000010, which the shader list shader-permutations.txt lacks. The dev server draws it, but a production build with this list skips the pipeline or pass that asks for the word and reports it. Record the page again with bunx @null3d/cli shaders record, add the word by hand with bunx @null3d/cli shaders record --extra 0x00000010, or check the build with bunx @null3d/cli shaders verify.

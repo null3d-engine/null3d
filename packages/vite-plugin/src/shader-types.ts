@@ -163,8 +163,8 @@ export interface CompiledMaterial<
 		set: number,
 	) => Promise<Readonly<Record<string, ShaderVariant>>>;
 	/**
-	 * Every permutation bit of the material's builds, joined, also those of the builds that a
-	 * shader list leaves out.
+	 * Every permutation bit of the material's builds on both GPU paths, joined, also those of the
+	 * builds that a shader list leaves out.
 	 */
 	readonly permutations?: number;
 	/** The vertex shader locations that the vertex stage reads from a mesh's vertices. */

@@ -15,8 +15,8 @@
 // download. Custom shaders build without half precision, so the half bit, which splits the engine's
 // own WebGPU modules, does not split these sets. A production build with a shader list compiles
 // only the builds of the listed words, so a set holds those alone, and a set that is left with no
-// build is not made. A material's value still names the bits of every build it has, which tell the
-// engine what it can draw. Each set keeps its packed module alone, not the full text of each build.
+// build is not made. A material's value still names the bits of every build it has on both GPU
+// paths, which tell the engine what it can draw. Each set keeps its packed module alone, not the full text of each build.
 import { createHash } from 'node:crypto';
 import { LOAD_BUILDS, ShaderPack } from './pack.ts';
 import type { CompiledWgsl, EffectPieces, ShaderPiece, ShaderVariant } from './shader-types.ts';

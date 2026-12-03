@@ -1227,7 +1227,7 @@ fn a_glsl_refusal_of_the_materials_own_form_is_not_blamed_on_the_template() {
 }
 
 #[test]
-fn shares_of_a_material_hold_every_build_once_and_the_vertex_inputs_each() {
+fn shares_of_a_material_hold_every_build_once_and_the_first_the_vertex_inputs() {
     for source in [STRIPES, FULL] {
         let whole = compile(source).expect("the material builds");
         let count = 3;
@@ -1236,13 +1236,17 @@ fn shares_of_a_material_hold_every_build_once_and_the_vertex_inputs_each() {
             let share =
                 compile_share(source, Some(Share { index, count })).expect("the share builds");
             assert!(share.variants.len() < whole.variants.len());
-            assert_eq!(share.locations, whole.locations);
-            assert_eq!(share.attributes, whole.attributes);
             assert_eq!(share.uniforms, whole.uniforms);
+            // The first share gives the material's fields, so it holds the builds that give the
+            // vertex inputs.
+            if index == 0 {
+                assert_eq!(share.locations, whole.locations);
+                assert_eq!(share.attributes, whole.attributes);
+            }
             for (name, variant) in share.variants {
                 let first = joined.insert(name.clone(), variant.clone());
-                // Only the WebGPU builds without bits, which give the vertex inputs, repeat.
-                assert!(first.is_none() || variant.permutation == 0, "{name}");
+                // Each build comes from one share alone.
+                assert!(first.is_none(), "{name}");
             }
         }
         assert_eq!(joined, whole.variants);

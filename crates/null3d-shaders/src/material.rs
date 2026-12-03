@@ -607,8 +607,9 @@ pub struct MaterialSource {
 
 /// One share of a custom material's builds, so that several threads build one material at once
 /// and the caller joins their outputs. A share holds the builds whose place in the build order,
-/// counted from 0, leaves `index` when divided by `count`. Every share also holds the WebGPU builds
-/// without permutation bits, which give the vertex inputs that each output carries.
+/// counted from 0, leaves `index` when divided by `count`, but the WebGPU builds without
+/// permutation bits, which give the material's vertex inputs, all go to the first share. The
+/// caller takes the material's fields from that share.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Share {
@@ -619,8 +620,11 @@ pub struct Share {
 impl Share {
     /// True when the share holds the build at `place` in the build order, of `variant`.
     pub(crate) fn holds(self, place: usize, variant: &Variant, permutation: u32) -> bool {
-        place % self.count as usize == self.index as usize
-            || (permutation == 0 && variant.targets.contains(&Target::Wgsl))
+        if permutation == 0 && variant.targets.contains(&Target::Wgsl) {
+            self.index == 0
+        } else {
+            place % self.count as usize == self.index as usize
+        }
     }
 
     /// The problem of a share that holds no place, or None.
@@ -664,8 +668,8 @@ pub struct MaterialOutput {
     /// True when the WGSL sets or reads the surface's alpha, so the material has the builds of
     /// alpha to coverage, the alpha hash, a masked shadow caster and a masked motion.
     pub alpha: bool,
-    /// The permutation bits of every build that the material has, also those that a shader list
-    /// leaves out, which tell the engine what the material can draw.
+    /// The permutation bits of every build that the material has on both GPU paths, also those
+    /// that a shader list leaves out, which tell the engine what the material can draw.
     pub permutations: u32,
 }
 

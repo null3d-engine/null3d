@@ -206,7 +206,7 @@ bunx playwright test --grep-invert @visual
 
 ## 10. Record the shader words that the suite reaches
 
-A production build with the Vite plugin's `shaders.list` copies only the shader builds of the listed permutation words, and compiles the game's custom materials, effects and tone curves for those words alone. The suite drives the states that the game offers, so it can write that list. Open the page with `withRecordingSwitch('/?gpu=webgl2&preset=low')` from `@null3d/cli/shaders`, drive it, then `await saveRecordedWords(page, 'shader-permutations.txt')`. The call ends the page's recording and adds its words to the list. The page must run a development build, or a production build with `urlSwitches: true`. Run it on both GPU paths at the low and high presets.
+A production build with the Vite plugin's `shaders.list` copies only the shader builds of the listed permutation words. The suite drives the states that the game offers, so it can write that list. Open the page with `withRecordingSwitch('/?gpu=webgl2&preset=low')` from `@null3d/cli/shaders`, drive it, then `await saveRecordedWords(page, 'shader-permutations.txt')`. The call ends the page's recording and adds its words to the list. The page must run a development build, or a production build with `urlSwitches: true`. Run it on both GPU paths at the low and high presets.
 
 Run the suite against the production build with the list too. A page that asks for a word that the list lacks draws without the pipeline or pass that needs it. The engine reports the word on `window.__null3dMissingWords`. Run `bunx @null3d/cli shaders verify` to fail on it. Record again after you add a feature, a material or a level.
 

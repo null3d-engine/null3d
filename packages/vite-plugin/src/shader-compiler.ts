@@ -142,8 +142,8 @@ export interface MaterialBuild {
 	/** True when the WGSL sets or reads the surface's alpha. */
 	readonly alpha: boolean;
 	/**
-	 * The permutation bits of every build that the material has, also those that a shader list
-	 * leaves out, which tell the engine what the material can draw.
+	 * The permutation bits of every build that the material has on both GPU paths, also those that
+	 * a shader list leaves out, which tell the engine what the material can draw.
 	 */
 	readonly permutations: number;
 }
@@ -251,7 +251,8 @@ export function skyLayerResult(response: Response<SkyLayerBuild>): SkyLayerResul
 /**
  * The result of a custom material from the results of its shares: every build, by name in the
  * order that the compiler gives them, with every warning, or every problem of every share. Each
- * problem and warning comes once, with every build that has it.
+ * problem and warning comes once, with every build that has it. The material's other fields come
+ * from the first share, which alone holds the builds that give its vertex inputs.
  */
 export function joinShares(shares: readonly MaterialResult[]): MaterialResult {
 	const problems = new Map<string, ShaderProblem>();
