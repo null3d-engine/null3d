@@ -484,6 +484,7 @@ hideLoader();
 - Stages: `prepare` loads the new module while the old scene draws; `dispose` frees the old scene; `setup` runs the new one; `texture-decode` and `texture-upload` count its textures; `first-frame` marks the frame the promise waits for. Upload counts can continue after the promise resolves.
 - A module that fails to load, or a `signal` abort before `dispose`, keeps the old scene and rejects. An abort after `dispose` is ignored, so the swap finishes.
 - A setup that throws frees what it made and leaves an empty scene; the engine keeps running, so retry or restart.
+- Materials, meshes, textures and loaded resources belong to the setup that made them. A swap frees all of them, so build new ones in each setup. A setup that reuses one from an earlier setup gets E1101 that names the swap: cache options and texture descriptions, not the objects.
 - E1427 when the engine is paused, the preset check runs, the engine is in hold mode, a replay or a recording, or another swap runs. Swaps queue: a second call waits for the first.
 - The old sketch's module stays loaded, and its module-level timers, listeners and `assets.onProgress` handlers end only in its `onDestroy`. Custom shader modules also stay on the drawing thread. Restart the engine instead when it needs another engine option, or must unload the code.
 

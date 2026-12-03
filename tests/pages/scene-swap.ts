@@ -170,6 +170,41 @@ run('scene-swap', async () => {
 		.at(-1) as SceneMessage;
 	progress('the same sketch builds a white scene');
 
+	// A setup's resources belong to that setup. A page that caches a material at module level keeps
+	// it past the setup that made it, so a swap frees it. A later setup that reuses the cached
+	// material rejects with E1101 that names the swap, and the engine draws an empty scene. A setup
+	// that makes a fresh material recovers.
+	await bounded(
+		engine.swapScene({ sketch: A, sketchData: { color: '#ff0000', cache: true } }),
+		30_000,
+		'the cached-material swap',
+	);
+	const cachedScene = await center(engine);
+	progress('a cached material draws the red scene');
+	await bounded(engine.swapScene({ sketch: B }), 30_000, 'the freeing swap');
+	progress('the second scene freed the cached material');
+	let materialFailure = '';
+	let materialCode = '';
+	try {
+		await bounded(
+			engine.swapScene({ sketch: A, sketchData: { color: '#ff0000', cache: true } }),
+			30_000,
+			'the stale-material swap',
+		);
+	} catch (error) {
+		materialFailure = (error as Error).message;
+		materialCode = (error as { code?: string }).code ?? '';
+	}
+	const staleEmpty = await center(engine);
+	const staleNames = await objectNames(engine);
+	await bounded(
+		engine.swapScene({ sketch: A, sketchData: { color: '#ffffff', fresh: true } }),
+		30_000,
+		'the fresh-material swap',
+	);
+	const freshRecovered = await center(engine);
+	progress('a stale material rejects, leaves no scene, and a fresh one recovers');
+
 	// A setup that throws leaves no half-built scene: the canvas clears, the call rejects, and the
 	// engine still swaps after it.
 	let setupFailure = '';
@@ -276,6 +311,12 @@ run('scene-swap', async () => {
 		firstA,
 		secondB,
 		whiteScene,
+		cachedScene,
+		materialFailure,
+		materialCode,
+		staleEmpty,
+		staleNames,
+		freshRecovered,
 		red,
 		green,
 		white,

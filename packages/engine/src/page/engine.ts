@@ -1006,8 +1006,11 @@ export interface Engine {
 	 * WebAssembly core, its GPU device, its texture decoder, its canvas and the pipelines that the
 	 * new scene's shaders share stay as they are. The old sketch's `onDestroy` runs, its scene's
 	 * objects, geometry, materials, textures, render targets, shadow casters and models are freed,
-	 * and then the new sketch's setup builds its scene over the same engine. `swapScene` resolves
-	 * once the new scene's first frame has drawn with every pipeline that it needs.
+	 * and then the new sketch's setup builds its scene over the same engine. A setup's materials,
+	 * meshes, textures and loaded resources belong to that setup: the swap frees every one that an
+	 * earlier setup made, so the new setup makes its own, even when the same sketch module ran
+	 * before. `swapScene` resolves once the new scene's first frame has drawn with every pipeline
+	 * that it needs.
 	 *
 	 * The old scene stays if the new sketch's module does not load, or if `signal` aborts before
 	 * the swap frees it. A setup that throws leaves no scene: the engine draws an empty scene, and

@@ -106,6 +106,8 @@ The context's type is in [define-sketch.ts](https://github.com/null3d-engine/nul
 | `ui` | HTML labels that follow scene objects: [Labels that follow objects](ui.md) |
 | `debug` | Lines, boxes, spheres, axes, grids, frustums and lights, drawn for one frame in development builds: [Debug drawing and views](debug.md) |
 
+Materials, meshes, textures and the resources that `assets` loads belong to the setup that made or loaded them. `engine.swapScene` frees every one that an earlier setup made, even when the same sketch module runs again, so each setup makes its own. A setup that reuses a material from an earlier setup gets [E1101](../errors/E1101.md), whose message names the swap. Keep a cache of options and texture descriptions instead of the objects themselves.
+
 ## The engine field
 
 The field's type is in [define-sketch.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/define-sketch.ts).

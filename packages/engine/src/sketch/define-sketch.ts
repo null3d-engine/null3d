@@ -168,13 +168,27 @@ export interface SketchContext<Data = unknown> {
 	readonly data: Data | undefined;
 	/** Objects, cameras, lights and instance batches. */
 	scene: Scene;
-	/** Material factories. */
+	/**
+	 * Material factories. A material belongs to the setup that made it: `engine.swapScene` frees
+	 * every material that an earlier setup made, and the new setup makes its own.
+	 */
 	materials: Materials;
-	/** Mesh generators. */
+	/**
+	 * Mesh generators. A mesh belongs to the setup that made it: `engine.swapScene` frees every
+	 * mesh that an earlier setup made, and the new setup makes its own.
+	 */
 	geometry: Geometry;
-	/** Textures from decoded images and from data. */
+	/**
+	 * Textures from decoded images and from data. A texture belongs to the setup that made it:
+	 * `engine.swapScene` frees every texture that an earlier setup made, and the new setup makes its
+	 * own.
+	 */
 	textures: Textures;
-	/** Loading of textures and files, with the bytes of their downloads for loading screens. */
+	/**
+	 * Loading of textures and files, with the bytes of their downloads for loading screens. A
+	 * texture or model that a load returns belongs to the setup that loaded it: `engine.swapScene`
+	 * frees it, and the new setup loads its own. The cache outlives the setup.
+	 */
 	assets: Assets;
 	/** Pointer, touch, keyboard and gamepad input, which the page forwards to the sketch. */
 	input: Input;

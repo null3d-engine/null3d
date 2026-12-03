@@ -323,6 +323,12 @@ The call frees the old scene, then runs the new sketch's setup over the same eng
 the new sketch's `time` starts at 0, and its `engine.firstFrame` resolves at the new scene's first
 frame. The call resolves once that frame has drawn with every pipeline that it needs.
 
+A setup's materials, meshes, textures and loaded resources belong to that setup. The swap frees
+every one that an earlier setup made, even when the same sketch module runs again, so the new setup
+makes its own. A setup that reuses a material from an earlier setup gets
+[E1101](../errors/E1101.md), whose message names the swap. Keep options and texture descriptions in
+a page cache, and build new objects from them in each setup.
+
 <details>
 <summary>Technical details: what a swap frees and what it keeps</summary>
 

@@ -39,11 +39,15 @@ const DOCS = {
 	E1101: {
 		title: 'Stale handle',
 		cause:
-			'A call used an object, instance batch or resource after you destroyed it. The engine reuses the freed slot, but a call through the old handle never changes the object that takes it.',
+			'A call used an object, instance batch or resource after you destroyed it, or after `engine.swapScene` freed a material, mesh, texture or loaded resource that an earlier setup made. The engine reuses the freed slot, but a call through the old handle never changes the object that takes it.',
 		example:
 			'E1101: setPosition() was called on "Crate" (slot 7), which was destroyed in frame 120.',
+		cases: [
+			'A call used an object, an instance batch or a resource after `destroy()`.',
+			'A setup used a material, mesh, texture or loaded resource that an earlier setup made. `engine.swapScene` frees those, so the new setup makes its own.',
+		],
 		details:
-			"Development builds check every call on a scene object. Release builds skip that check: a destroyed object's setters write to a row that no object uses, and a second `destroy()` frees nothing.\n\nThe engine core checks each change that waits for the next frame and logs E1101 for a change to a destroyed object, such as a destroyed parent. Meshes, textures, color tables, probes, environments and instance batches throw E1101 in every build. A batch's array getters do too. An array that you read from a batch before its destroy can point at memory that another batch now uses.",
+			"Development builds check every call on a scene object. Release builds skip that check: a destroyed object's setters write to a row that no object uses, and a second `destroy()` frees nothing.\n\nThe engine core checks each change that waits for the next frame and logs E1101 for a change to a destroyed object, such as a destroyed parent. Meshes, textures, color tables, probes, environments and instance batches throw E1101 in every build. A batch's array getters do too. An array that you read from a batch before its destroy can point at memory that another batch now uses.\n\nA material that `engine.swapScene` freed throws E1101 in every build, and its message names the swap.",
 		detailsSummary: 'which builds check',
 		see: ['concepts/handles'],
 	},

@@ -1347,7 +1347,7 @@ export class SketchRunner {
 		}
 		this.swapPrefabs.clear();
 		this.context.geometry.destroyAll('geometry.destroy');
-		this.context.materials.destroyAll();
+		this.context.materials.destroyAllForSwap();
 		this.textures.destroyAll();
 		this.context.scene.stopPicks();
 		this.render.stopReads();

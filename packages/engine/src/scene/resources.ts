@@ -4098,6 +4098,11 @@ export function textureSlots(
 export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/** The engine core's id, or 0 once the material is destroyed. */
 	private liveId: number;
+	/**
+	 * @internal True once a scene swap freed the material. Its id getter then names the swap in
+	 * E1101, so a setup that kept the material learns to make its own.
+	 */
+	freedBySwap = false;
 	/** The name that errors from `setUniform` give the call, made once. */
 	protected readonly oneCall: string;
 
@@ -4247,13 +4252,15 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		else if (defaults) this.inspectorBlending = 'normal';
 	}
 
-	/** @internal The engine core's id. Throws E1101 once the material is destroyed. */
+	/** @internal The engine core's id. Throws E1101 once the material is destroyed or a swap freed it. */
 	get id(): number {
-		if (this.liveId === 0)
-			throw new EngineError(
-				'E1101',
-				`a call used a material of ${this.call.replace(/\.set$/, '')}() after its destroy().`,
-			);
+		if (this.liveId === 0) {
+			const name = this.call.replace(/\.set$/, '');
+			const ended = this.freedBySwap
+				? 'after engine.swapScene() freed it. A swap frees the materials that the previous setup made; make the material again in each setup.'
+				: 'after its destroy().';
+			throw new EngineError('E1101', `a call used a material of ${name}() ${ended}`);
+		}
 		return this.liveId;
 	}
 
@@ -4479,6 +4486,16 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		this.liveId = 0;
 		this.maker?.forget(this);
 	}
+
+	/**
+	 * @internal Frees the material as a scene swap does: the setup that made it is gone, so later
+	 * calls throw E1101 that names the swap. A material that a sketch itself destroyed keeps the
+	 * message of `destroy`.
+	 */
+	destroyForSwap(): void {
+		this.freedBySwap = true;
+		this.destroy();
+	}
 }
 
 /** A custom material, whose `set` changes its uniforms too. */
@@ -4561,9 +4578,12 @@ export class Materials {
 		this.made.delete(material);
 	}
 
-	/** @internal Frees every live material, as a scene's teardown does before it builds another. */
-	destroyAll(): void {
-		for (const material of [...this.made]) if (material.live) material.destroy();
+	/**
+	 * @internal Frees every live material, as a scene swap does before the next setup builds its
+	 * scene. A setup that kept one of them learns to make its own when it uses it.
+	 */
+	destroyAllForSwap(): void {
+		for (const material of [...this.made]) if (material.live) material.destroyForSwap();
 		this.made.clear();
 	}
 
