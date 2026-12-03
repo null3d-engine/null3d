@@ -1,4 +1,4 @@
-# D-430: Keep every null3D package out of Vite's dependency optimizer
+# D-421: Keep every null3D package out of Vite's dependency optimizer
 
 Status: decided, and built. The Vite plugin keeps every published `@null3d` package out of Vite's optimizer. It resolves them to one copy, and stops a start whose plugin and engine versions differ.
 
