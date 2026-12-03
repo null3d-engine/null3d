@@ -85,7 +85,11 @@ So the quality preset's texture memory budget ([budget.rs](https://github.com/nu
 
 ### The engine's WebAssembly memory
 
-On a page with worker threads, the engine's threads share one WebAssembly memory, whose maximum the preset sets. The browser reserves address space for the whole maximum, and every other engine and WebAssembly module on the page shares what is left. [Page API: createEngine](../api/engine.md#memory) says when to ask for more.
+On a page with worker threads, the engine's threads share one WebAssembly memory, whose maximum the preset sets to 1024 MiB. That is the maximum the engine supports on every device.
+
+A page can ask for a larger maximum, up to 4096 MiB, but each value above 1024 MiB is a measurement on one device. An 11-inch iPad Pro ran Safari to 2592 MiB and closed the tab at 2624 MiB. A Galaxy S24+ filled the 4096 MiB cap.
+
+A software renderer can refuse memory earlier. Test a larger maximum on the devices you ship to. The browser reserves address space for the whole maximum, and every other engine and WebAssembly module on the page shares what is left. [Page API: createEngine](../api/engine.md#memory) says when to ask for more.
 
 ### Use less memory
 

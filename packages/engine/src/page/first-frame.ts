@@ -69,6 +69,14 @@ export class TexturesResident extends StartSignal {
 	}
 
 	/**
+	 * A texture stayed waiting to upload while the engine memory was full, so the scene may never
+	 * show its textures. The promise rejects with `error`, and a later `reached` changes nothing.
+	 */
+	stalled(error: EngineError): void {
+		this.fail(error);
+	}
+
+	/**
 	 * The engine draws no more frames. Where no texture reached the GPU, the promise rejects with
 	 * `failure`, the failure that ended the frames, or with E1420 for a stop that no failure caused.
 	 */

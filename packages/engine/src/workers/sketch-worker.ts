@@ -175,6 +175,8 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					textureProgress: (phase, done, total) =>
 						replyToPage({ type: 'asset-progress', phase, done, total }),
 					texturesResident: () => replyToPage({ type: 'textures-resident' }),
+					textureStall: (error) =>
+						replyToPage({ type: 'texture-stall', message: messageOf(error), code: error.code }),
 					reportSketchError: (message) => replyToPage({ type: 'sketch-error', message }),
 					listed: taken?.listed,
 					// What the sketch's module loaded before the runner existed, then each later load.

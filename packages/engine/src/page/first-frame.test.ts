@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { EngineError } from '../errors/engine-error';
-import { FirstFrame } from './first-frame';
+import { FirstFrame, TexturesResident } from './first-frame';
 
 describe('FirstFrame', () => {
 	it('resolves once the GPU has finished the first frame, and a later stop changes nothing', async () => {
@@ -43,5 +43,34 @@ describe('FirstFrame', () => {
 		} finally {
 			process.off('unhandledRejection', listen);
 		}
+	});
+});
+
+describe('TexturesResident', () => {
+	it('rejects with the stall error, and a later reached changes nothing', async () => {
+		const resident = new TexturesResident();
+		const failure = new EngineError('E1109', 'texture upload stalled: 4 textures wait to upload.');
+		resident.stalled(failure);
+		resident.reached();
+		await expect(resident.promise).rejects.toBe(failure);
+	});
+
+	it('keeps its resolution when the textures reached the GPU before a later stall', async () => {
+		const resident = new TexturesResident();
+		resident.reached();
+		resident.stalled(
+			new EngineError('E1109', 'texture upload stalled: 4 textures wait to upload.'),
+		);
+		await expect(resident.promise).resolves.toBeUndefined();
+	});
+
+	it('does not reject while the textures are still uploading', async () => {
+		const resident = new TexturesResident();
+		await Promise.race([
+			new Promise((resolve) => setTimeout(resolve, 10)),
+			resident.promise.then(() => expect.unreachable()),
+		]);
+		resident.reached();
+		await expect(resident.promise).resolves.toBeUndefined();
 	});
 });

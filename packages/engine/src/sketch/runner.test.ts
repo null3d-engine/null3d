@@ -1,5 +1,6 @@
 import { describe, expect, it, spyOn } from 'bun:test';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
+import type { EngineError } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
 import * as C from '../generated/core';
 import { FORMAT_CANVAS, FORMAT_RGBA16_FLOAT } from '../generated/gpu';
@@ -49,6 +50,7 @@ import {
 	runPipelined,
 	SketchRunner,
 	startListedFiles,
+	UPLOAD_STALL_SECONDS,
 } from './runner';
 
 /** The core's frame steps, which the tests follow among the sketch's callbacks. */
@@ -275,6 +277,7 @@ async function start(
 		listed,
 		data,
 		resident,
+		stall,
 	}: {
 		quality?: QualityStart;
 		drawing?: FakeDrawing;
@@ -305,6 +308,8 @@ async function start(
 		data?: string;
 		/** How the page hears that the setup's textures reached the GPU. */
 		resident?: () => void;
+		/** How the page hears of a texture upload stall. */
+		stall?: (error: EngineError) => void;
 	} = {},
 ) {
 	const log: string[] = [];
@@ -384,6 +389,7 @@ async function start(
 			listed,
 			data,
 			texturesResident: resident,
+			textureStall: stall,
 		},
 		holdSeconds,
 		holdScript,
@@ -650,6 +656,153 @@ describe('SketchRunner', () => {
 			const step = await stopping(() => frame++ % 2 === 1);
 			step(2 * FRAMES_TO_RECOVER);
 			expect(error).toHaveBeenCalledTimes(1);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	/** The step between the frames of a stall test, in milliseconds. */
+	const STEP_MS = 250;
+
+	/**
+	 * Starts a runner whose frames fail for engine memory while `failing` says so, with `waiting`
+	 * textures waiting to upload, and returns a function that steps frames in quarter-second steps.
+	 * Each stall that the runner reports goes into `stalls`.
+	 */
+	async function stalling(failing: () => boolean, waiting: () => number, stalls: EngineError[]) {
+		let failingCode = 0;
+		const { runner } = await start(() => ({}), undefined, {
+			answers: {
+				cullFrame: () => {
+					failingCode = failing() ? 1 : 0;
+					return failingCode;
+				},
+				recordFrame: () => failingCode,
+				lastErrorCode: () => 1109,
+				lastErrorDetail: (index) => (index === 0 ? 8 << 20 : 0),
+				textureStat: (field) => (field === C.TEXTURE_STAT_WAITING ? waiting() : 0),
+			},
+			stall: (error) => stalls.push(error),
+		});
+		let timestamp = 0;
+		return (frames: number) => {
+			for (let k = 0; k < frames; k++) {
+				runner.step(timestamp);
+				timestamp += STEP_MS;
+			}
+		};
+	}
+
+	/** The frames of quarter-second steps that reach the stall threshold. */
+	const STALL_STEPS = UPLOAD_STALL_SECONDS / (STEP_MS / 1000);
+
+	it('reports a texture upload stall once the frames have failed for memory for 10 seconds', async () => {
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const stalls: EngineError[] = [];
+			const step = await stalling(
+				() => true,
+				() => 3,
+				stalls,
+			);
+			step(STALL_STEPS);
+			expect(stalls).toEqual([]);
+			step(1);
+			expect(stalls).toHaveLength(1);
+			expect(stalls[0]?.code).toBe('E1109');
+			expect(stalls[0]?.message).toContain('3 textures wait to upload');
+			// One report for each stall, however long the frames keep failing.
+			step(40);
+			expect(stalls).toHaveLength(1);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it('restarts the stall clock when a frame records', async () => {
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const stalls: EngineError[] = [];
+			let failing = true;
+			const step = await stalling(
+				() => failing,
+				() => 3,
+				stalls,
+			);
+			step(32);
+			expect(stalls).toEqual([]);
+			failing = false;
+			step(4);
+			expect(stalls).toEqual([]);
+			failing = true;
+			step(STALL_STEPS);
+			expect(stalls).toEqual([]);
+			step(1);
+			expect(stalls).toHaveLength(1);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it('restarts the stall clock when an upload finishes', async () => {
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const stalls: EngineError[] = [];
+			let waiting = 3;
+			const step = await stalling(
+				() => true,
+				() => waiting,
+				stalls,
+			);
+			step(32);
+			expect(stalls).toEqual([]);
+			waiting = 2;
+			step(1);
+			step(STALL_STEPS - 1);
+			expect(stalls).toEqual([]);
+			step(1);
+			expect(stalls).toHaveLength(1);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it('reports a later stall again once the textures stopped waiting', async () => {
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const stalls: EngineError[] = [];
+			let waiting = 3;
+			const step = await stalling(
+				() => true,
+				() => waiting,
+				stalls,
+			);
+			step(STALL_STEPS + 1);
+			expect(stalls).toHaveLength(1);
+			waiting = 0;
+			step(1);
+			waiting = 3;
+			step(STALL_STEPS);
+			expect(stalls).toHaveLength(1);
+			step(1);
+			expect(stalls).toHaveLength(2);
+			expect(stalls[1]?.code).toBe('E1109');
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it('never stalls while no texture waits to upload', async () => {
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const stalls: EngineError[] = [];
+			const step = await stalling(
+				() => true,
+				() => 0,
+				stalls,
+			);
+			step(60);
+			expect(stalls).toEqual([]);
 		} finally {
 			error.mockRestore();
 		}

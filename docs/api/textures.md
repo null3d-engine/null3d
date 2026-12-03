@@ -302,6 +302,8 @@ The engine spreads uploads over frames, so loading many textures does not make o
 
 Until its texels are on the GPU, a texture draws as if the material had no map. A material then shows its base color alone. `texture.uploaded` is true once its texels are on the GPU. A page that reports the scene ready waits for `engine.texturesResident`, which resolves once no texture waits, so its first frame holds every map.
 
+When the engine memory is full, a frame can stop before it uploads the textures that wait. If that lasts for 10 seconds of the scene's time, `engine.texturesResident` rejects with [E1109](../errors/E1109.md). A page that waits for its maps then reports the stall. The engine keeps running, and the uploads finish when memory frees.
+
 - `textures.pendingUploads` counts the textures that still wait, for a page that shows an upload phase.
 - `createEngine`'s `onProgress` reports the counts without any code in the sketch: `texture-decode` counts the setup's texture loads that decoded or failed, and `texture-upload` counts those that the GPU holds, both in textures.
 

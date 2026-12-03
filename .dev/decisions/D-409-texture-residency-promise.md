@@ -1,6 +1,6 @@
 # D-409: A promise for when a start's textures are on the GPU
 
-Status: decided and built. `engine.texturesResident` resolves when every texture of the start holds its texels on the GPU, and rejects when the engine stops drawing first. Task: Falmouth boathouse AAA fixes.
+Status: decided and built. `engine.texturesResident` resolves when every texture of the start holds its texels on the GPU, and rejects when the engine stops drawing first. It also rejects when a texture waits to upload while every frame fails for memory for 10 seconds, as [D-423](D-423-texture-upload-stall.md) says. Task: Falmouth boathouse AAA fixes.
 
 Summary: A cold start that loads several KTX2 maps can draw its first frames with base colors while the large maps upload. `engine.texturesResident` names the frame after which every map is on the GPU: with a 4096 x 4096 map at a 1 MiB budget, it resolved 320 ms after `engine.firstFrame` on WebGPU and 315 ms on WebGL2, 19 sketch frames later. A start with no texture resolves it at its first frame.
 
@@ -13,6 +13,7 @@ Summary: A cold start that loads several KTX2 maps can draw its first frames wit
 - The signal is a promise on the engine, and the first frame's meaning does not change.
 - A scene whose materials load no texture gets the signal with its first frame, so the wait adds nothing there.
 - The signal rejects when the engine stops before it, with the failure that ended the frames.
+- The signal also rejects on a sustained upload stall. At least one texture waits to upload, and every frame fails for engine memory for 10 seconds of the scene's time, as [D-423](D-423-texture-upload-stall.md) says.
 
 ## Data
 

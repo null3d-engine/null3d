@@ -277,6 +277,12 @@ export type WorkerReply =
 	 */
 	| { type: 'textures-resident' }
 	/**
+	 * A texture stayed waiting to upload while every frame failed for engine memory. The engine keeps
+	 * running, so the uploads resume when memory frees. The page reports the error and fails its
+	 * textures-ready signal with it.
+	 */
+	| { type: 'texture-stall'; message: string; code?: ErrorCode }
+	/**
 	 * A scene swap's stage: the new sketch module loading before the old scene goes, the old scene
 	 * being freed, the new setup running, or the new scene's first frame drawing.
 	 */

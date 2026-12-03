@@ -81,6 +81,51 @@ test('a live engine draws again once the page frees memory, and reports each sto
 	]);
 });
 
+/** The result that the texture stall page publishes. */
+interface TextureStallResult {
+	ok?: boolean;
+	error?: string;
+	resident?: string;
+	stallError?: string;
+	filled?: boolean;
+	pending?: number;
+	total?: number;
+	framesAtReject?: number;
+	framesAtEnd?: number;
+}
+
+// A texture that waits to upload while every frame fails for memory never reaches the GPU, so a
+// page that waits for its textures would wait for ever. After the stall the engine keeps running,
+// and a page that frees memory sees the uploads finish.
+test('a texture upload stall rejects the textures-ready signal and the frames keep running', async ({
+	page,
+}) => {
+	test.setTimeout(300_000);
+	const sketch = encodeURIComponent('/tests/pages/sketches/texture-stall-sketch.ts');
+	await page.goto(`/tests/pages/texture-stall.html?sketch=${sketch}`);
+	const result = await pageResult<TextureStallResult>(page, 240_000);
+	expect(result.error).toBeUndefined();
+	expect(result.filled).toBe(true);
+	expect(result.resident).toBe('rejected');
+	expect(result.stallError).toContain('E1109');
+	expect(result.stallError).toContain('texture upload stalled');
+	// The page freed the heap after the stall, and the frames it ran uploaded the textures.
+	expect(result.total as number).toBeGreaterThan(0);
+	expect(result.pending).toBe(0);
+	expect(result.framesAtEnd as number).toBeGreaterThan(result.framesAtReject as number);
+});
+
+test('a heap that frees before the threshold does not stall the textures', async ({ page }) => {
+	test.setTimeout(300_000);
+	const sketch = encodeURIComponent('/tests/pages/sketches/texture-stall-sketch.ts');
+	await page.goto(`/tests/pages/texture-stall.html?sketch=${sketch}&freeAfterMs=2000`);
+	const result = await pageResult<TextureStallResult>(page, 240_000);
+	expect(result.error).toBeUndefined();
+	expect(result.filled).toBe(true);
+	expect(result.resident).toBe('reached');
+	expect(result.stallError).toBe('');
+});
+
 /** The mesh data to try, in MiB: from a first frame that fits the limit to one that does not. */
 const MESH_MIB = [70, 85, 100, 110, 120, 130, 140, 160, 200];
 

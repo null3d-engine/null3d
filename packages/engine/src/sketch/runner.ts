@@ -245,6 +245,12 @@ export interface SketchCore {
 	 */
 	texturesResident?(): void;
 	/**
+	 * Tells the page that a texture stayed waiting to upload while every frame failed for engine
+	 * memory. It reports once per stall, and the engine keeps running, so the uploads resume when
+	 * memory frees. The page reports the error and fails its textures-ready signal with it.
+	 */
+	textureStall?(error: EngineError): void;
+	/**
 	 * Tells the page of an error that the sketch's own code threw in a frame, once for each distinct
 	 * message. The engine keeps drawing; the page reports it through `onSketchError`, and counts the
 	 * frames whose update failed.
@@ -369,6 +375,12 @@ const MEMORY_EVERY = 8;
  * to frame, such as a list near its limit while the camera moves, is one stop.
  */
 export const FRAMES_TO_RECOVER = 30;
+/**
+ * Seconds of the scene's own time that a texture may wait to upload while every frame fails for
+ * engine memory before the runner reports the stall. A stalled scene would otherwise keep drawing
+ * with no textures and say nothing.
+ */
+export const UPLOAD_STALL_SECONDS = 10;
 /** Frames over which the sketch thread averages its parallel work before it asks for job workers. */
 const JOB_WINDOW = 30;
 /**
@@ -561,6 +573,20 @@ export class SketchRunner {
 	private readonly textureLoads: TextureLoadProgress | undefined;
 	/** True once the setup's textures all reached the GPU and the host heard of it. */
 	private residentSignalled = false;
+	/**
+	 * True when the frame in progress failed to record for engine memory, so a texture may wait to
+	 * upload behind a full heap.
+	 */
+	private frameOutOfMemory = false;
+	/**
+	 * The scene time in seconds at which the current upload stall began, or -1 while no frame has
+	 * failed for memory with a texture waiting.
+	 */
+	private uploadStallSince = -1;
+	/** How many textures waited to upload when the runner last checked the stall. */
+	private uploadStallWaiting = 0;
+	/** True once the current stall reached the page, so it reports once. */
+	private uploadStallReported = false;
 	/** True once the setup function has returned. */
 	private setUp = false;
 	/** The downloads of the sketch's list, once a live setup began or took them. */
@@ -1371,6 +1397,10 @@ export class SketchRunner {
 		this.clock.reset();
 		this.setupFrames = Promise.resolve(this.recorded.frame);
 		this.setUp = false;
+		this.frameOutOfMemory = false;
+		this.uploadStallSince = -1;
+		this.uploadStallWaiting = 0;
+		this.uploadStallReported = false;
 	}
 
 	/**
@@ -1674,9 +1704,44 @@ export class SketchRunner {
 	/** Reports the failure of a frame step, once until the frames recover. */
 	private reportFrameFailure(glue: CoreGlue): void {
 		const error = coreFailure(glue, 'the frame');
+		if (error.code === 'E1109') this.frameOutOfMemory = true;
 		this.framesRecorded = 0;
 		this.frameFailures.add(error.message);
 		this.report(error);
+	}
+
+	/**
+	 * Reports a texture upload stall once: textures wait to upload while every frame fails for engine
+	 * memory for `UPLOAD_STALL_SECONDS` of the scene's time. A frame that records, a change in the
+	 * count of waiting textures, or no waiting texture ends the stall, and the next one reports
+	 * again. The engine keeps running, so the uploads resume when memory frees.
+	 */
+	private checkUploadStall(now: number, waiting: number, recorded: boolean): void {
+		if (recorded || !this.frameOutOfMemory || waiting === 0) {
+			this.uploadStallSince = -1;
+			this.uploadStallWaiting = waiting;
+			this.uploadStallReported = false;
+			return;
+		}
+		// Upload progress, or new loads that join the queue, starts the stall's clock again.
+		if (waiting !== this.uploadStallWaiting) {
+			this.uploadStallSince = now;
+			this.uploadStallWaiting = waiting;
+			this.uploadStallReported = false;
+			return;
+		}
+		if (this.uploadStallSince < 0) {
+			this.uploadStallSince = now;
+			return;
+		}
+		if (this.uploadStallReported || now - this.uploadStallSince < UPLOAD_STALL_SECONDS) return;
+		this.uploadStallReported = true;
+		this.sketch.textureStall?.(
+			new EngineError(
+				'E1109',
+				`texture upload stalled: ${waiting} ${waiting === 1 ? 'texture waits' : 'textures wait'} to upload while every frame failed for engine memory for ${UPLOAD_STALL_SECONDS} seconds.`,
+			),
+		);
 	}
 
 	/**
@@ -2714,6 +2779,7 @@ export class SketchRunner {
 			this.stillEnabled = stillEnabled;
 			glue.setStillEnabled(stillEnabled);
 		}
+		this.frameOutOfMemory = false;
 		const culled = glue.cullFrame(frame, width, height, scale, built) === 0;
 		if (!culled) this.reportFrameFailure(glue);
 		this.endPhase(Phase.Cull);
@@ -2725,8 +2791,10 @@ export class SketchRunner {
 				this.report(error);
 			}
 		}
-		if (glue.recordFrame(frame, width, height, scale, built) !== 0) this.reportFrameFailure(glue);
+		const recorded = glue.recordFrame(frame, width, height, scale, built) === 0;
+		if (!recorded) this.reportFrameFailure(glue);
 		else if (culled) this.frameRecorded();
+		this.checkUploadStall(this.time.now, this.textures.pendingUploads, recorded);
 		if (this.sketch.twoStepProbe) this.reportTwoStep();
 		Atomics.store(slots, Slot.RenderScale, scale);
 		// Input names frames in the engine's count, so each frame of the setup and of the preset

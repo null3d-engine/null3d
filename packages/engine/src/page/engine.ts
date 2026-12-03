@@ -839,7 +839,9 @@ export interface Engine {
 	 * with its maps rather than with its base color alone. It resolves no later than the frame after
 	 * the last texture uploads, which can follow the first frame by several frames for large
 	 * compressed textures. A start with no texture resolves with the first frame. It rejects when
-	 * the engine stops drawing first, with the failure that ended its frames. Await it together
+	 * the engine stops drawing first, with the failure that ended its frames. It also rejects with
+	 * E1109 when a texture waits to upload while every frame fails for engine memory for 10 seconds:
+	 * the engine keeps running, and the uploads finish when memory frees. Await it together
 	 * with `firstFrame` before a page reports the scene ready or removes its loading screen: a
 	 * scene whose first frames still upload would otherwise appear with plain materials.
 	 */
@@ -1265,6 +1267,11 @@ interface WorkerEvents {
 	assetProgress?(phase: 'decode' | 'upload', done: number, total: number): void;
 	/** Every texture of the setup holds its texels on the GPU, so the scene's materials are complete. */
 	texturesResident?(): void;
+	/**
+	 * A texture stayed waiting to upload while every frame failed for engine memory. The engine keeps
+	 * running, so the page fails its textures-ready signal and reports the error without stopping.
+	 */
+	textureStall?(error: EngineError): void;
 	/** A scene swap reached a stage: loading its module, freeing the old scene, or its first frame. */
 	swapStage?(id: number, stage: 'prepare' | SceneSwapStage): void;
 	/** A scene swap finished, with the new scene's first frame drawn. */
@@ -1443,6 +1450,12 @@ export class EngineWorker {
 						return;
 					case 'textures-resident':
 						events.texturesResident?.();
+						return;
+					case 'texture-stall':
+						events.textureStall?.(
+							errorOfMessage(reply.message) ??
+								new EngineError(reply.code ?? 'E1109', reply.message),
+						);
 						return;
 					case 'swap-stage':
 						events.swapStage?.(reply.id, reply.stage);
@@ -2514,6 +2527,10 @@ async function startEngine(
 			else onProgress(stage, progress);
 		},
 		texturesResident: () => texturesResident.reached(),
+		textureStall: (error) => {
+			console.error(error);
+			texturesResident.stalled(error);
+		},
 		swapStage: (id, stage) => {
 			if (swapWaiter?.id === id) swapWaiter.stage(stage);
 		},
@@ -3433,6 +3450,7 @@ async function startEngine(
 					sendLabelSlot: events.labelSlot,
 					textureProgress: (phase, done, total) => events.assetProgress?.(phase, done, total),
 					texturesResident: () => events.texturesResident?.(),
+					textureStall: (error) => events.textureStall?.(error),
 					reportSketchError: (message) => events.sketchError(new Error(message)),
 					listed: sketchModule ? listed : undefined,
 					// What the sketch's module loaded before the runner existed, then each later load.
