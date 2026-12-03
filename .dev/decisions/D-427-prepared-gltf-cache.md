@@ -2,7 +2,7 @@
 
 Status: decided, and built. The glTF worker keeps each parsed file in a namespace of the cache of derived data. A repeat load reads it back instead of parsing. The public warm-up call that fills the cache before a load is not built yet.
 
-Summary: A parsed glTF file, its vertex arrays included, is kept in the cache of derived data. A repeat load of a 1 MiB meshopt model took 0.71 ms against 1.98 ms. A 4.3 MiB meshopt showcase model took 2.26 ms against 5.41 ms. The entry is 1.68 times the file for the large model, and the images still decode.
+Summary: A parsed glTF file, its vertex arrays included, is kept in the cache of derived data. A repeat load of a 1 MB meshopt model took 0.71 ms against 1.98 ms. A 4.3 MB meshopt showcase model took 2.26 ms against 5.41 ms. The entry is 1.68 times the file for the large model, and the images still decode.
 
 ## Question
 
