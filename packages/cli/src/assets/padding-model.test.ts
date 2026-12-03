@@ -1,0 +1,486 @@
+import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Document, NodeIO } from '@gltf-transform/core';
+import { KHRTextureBasisu, KHRTextureTransform } from '@gltf-transform/extensions';
+import { ktx2Header, transcodeLevel } from '../../../../tests/lib/basis-transcoder.ts';
+import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
+import { encodePng } from '../png.js';
+import { encodePixels, keyValue, PADDING_KEY } from './encoder.js';
+import { encodeOnce, encoderPool } from './encoder-pool.js';
+import { srgbToLinear } from './images.js';
+import { DEFAULT_OPTIONS, optimizeModel } from './pipeline.js';
+import { reportLines } from './report.js';
+
+// Texture encodes take seconds each on a busy machine or a CI runner of four cores.
+setDefaultTimeout(scaledBudget(60_000));
+
+const pool = encoderPool(4);
+const encode = encodeOnce((job) => pool.encode(job));
+const scratch = mkdtempSync(join(tmpdir(), 'null3d-padding-'));
+afterAll(async () => {
+	await pool.close();
+	rmSync(scratch, { recursive: true, force: true });
+});
+
+/** The side of the test's textures. */
+const SIDE = 256;
+
+/** A UV island: a square from `[u, v]`, `size` wide, with its color in each map. */
+interface Island {
+	u: number;
+	v: number;
+	size: number;
+	color: number[];
+}
+
+/**
+ * Two islands apart on a texture whose gutter is black: about 80% of the texture. Their colors
+ * are close, since ETC1S gives each block of 4 x 4 texels one line of colors, and a small level
+ * whose block held two far colors would lose them to the format and not to the gutter.
+ */
+const ISLANDS: Island[] = [
+	{ u: 0.125, v: 0.125, size: 0.25, color: [230, 150, 70, 255] },
+	{ u: 0.5, v: 0.5, size: 0.375, color: [200, 170, 100, 255] },
+];
+
+/** The share of the texture's texels outside the islands. */
+const GUTTER = 1 - ISLANDS.reduce((sum, { size }) => sum + size * size, 0);
+
+/** 1 for each texel of the full-size texture that an island covers. */
+const islandMask = (islands: Island[]) => {
+	const mask = new Uint8Array(SIDE * SIDE);
+	for (const { u, v, size } of islands)
+		for (let y = v * SIDE; y < (v + size) * SIDE; y++)
+			for (let x = u * SIDE; x < (u + size) * SIDE; x++) mask[y * SIDE + x] = 1;
+	return mask;
+};
+
+/** The pixels of the islands, each in its color, on a black gutter. */
+function islandPixels(
+	islands: Island[],
+	color?: number[],
+	{ side = SIDE, striped = false }: { side?: number; striped?: boolean } = {},
+) {
+	const data = new Uint8Array(side * side * 4);
+	for (let i = 0; i < side * side; i++) data.set([0, 0, 0, 255], i * 4);
+	for (const island of islands)
+		for (let y = island.v * side; y < (island.v + island.size) * side; y++)
+			for (let x = island.u * side; x < (island.u + island.size) * side; x++) {
+				const base = color ?? island.color;
+				// Stripes four texels wide, detail that compression moves by many steps.
+				const shade = striped && Math.floor(x / 4) % 2 === 1 ? 0.6 : 1;
+				data.set(
+					base.map((v, c) => (c < 3 ? Math.round(v * shade) : v)),
+					(y * side + x) * 4,
+				);
+			}
+	return { width: side, height: side, data };
+}
+
+/** A PNG of the islands, each in its color, on a black gutter. */
+const islandPng = (islands: Island[], color?: number[]) =>
+	({ bytes: encodePng(islandPixels(islands, color)), mimeType: 'image/png' }) as const;
+
+/** A KTX2 file of the islands on a black gutter, as another tool may have written it. */
+const islandKtx2 = async (
+	islands: Island[],
+	kind: 'color' | 'data' | 'normal',
+	codec: 'etc1s' | 'uastc',
+	color?: number[],
+) =>
+	({
+		bytes: await encodePixels(islandPixels(islands, color), kind, codec),
+		mimeType: 'image/ktx2',
+	}) as const;
+
+/** An image file and its type. */
+interface ImageFile {
+	bytes: Uint8Array;
+	mimeType: string;
+}
+
+/**
+ * A texture transform of a quarter turn, as the engine applies it: rotate, then scale, then
+ * offset. A model that takes one reads the base color map through its second UV set.
+ */
+interface Transform {
+	offset: [number, number];
+	scale: [number, number];
+}
+
+/**
+ * The coordinates that a quarter-turn transform moves onto `[u, v]`, from the engine's
+ * `u' = sx * v + ox` and `v' = -sy * u + oy`.
+ */
+const untransformed = ({ offset: [ox, oy], scale: [sx, sy] }: Transform, u: number, v: number) => [
+	(oy - v) / sy,
+	(u - ox) / sx,
+];
+
+/**
+ * Writes a model of one quad for each island, whose texture coordinates cover the island, with a
+ * material that reads the given maps, and returns its path.
+ */
+async function writeModel(
+	name: string,
+	islands: Island[],
+	maps: { base: ImageFile; normal?: ImageFile; orm?: ImageFile },
+	transform?: Transform,
+) {
+	const doc = new Document();
+	const buffer = doc.createBuffer();
+	if (Object.values(maps).some((map) => map.mimeType === 'image/ktx2'))
+		doc.createExtension(KHRTextureBasisu).setRequired(true);
+	const positions: number[] = [];
+	const uvs: number[] = [];
+	const indices: number[] = [];
+	islands.forEach(({ u, v, size }, k) => {
+		const x = k * 2;
+		positions.push(x, 0, 0, x + 1, 0, 0, x, 1, 0, x + 1, 1, 0);
+		const corners = [u, v + size, u + size, v + size, u, v, u + size, v];
+		for (let c = 0; c < 8; c += 2)
+			uvs.push(
+				...(transform
+					? untransformed(transform, corners[c]!, corners[c + 1]!)
+					: [corners[c]!, corners[c + 1]!]),
+			);
+		indices.push(k * 4, k * 4 + 1, k * 4 + 2, k * 4 + 2, k * 4 + 1, k * 4 + 3);
+	});
+	const accessor = (
+		type: 'VEC3' | 'VEC2' | 'SCALAR',
+		array: Float32Array<ArrayBuffer> | Uint16Array<ArrayBuffer>,
+	) => doc.createAccessor().setType(type).setArray(array).setBuffer(buffer);
+	const texture = (name: string, { bytes, mimeType }: ImageFile) =>
+		doc.createTexture(name).setImage(bytes).setMimeType(mimeType);
+	const material = doc.createMaterial('islands').setBaseColorTexture(texture('base', maps.base));
+	if (transform) {
+		const info = material.getBaseColorTextureInfo();
+		info?.setTexCoord(1);
+		info?.setExtension(
+			'KHR_texture_transform',
+			doc
+				.createExtension(KHRTextureTransform)
+				.createTransform()
+				.setRotation(Math.PI / 2)
+				.setOffset(transform.offset)
+				.setScale(transform.scale),
+		);
+	}
+	if (maps.normal) material.setNormalTexture(texture('normal', maps.normal));
+	if (maps.orm) material.setMetallicRoughnessTexture(texture('orm', maps.orm));
+	const primitive = doc
+		.createPrimitive()
+		.setAttribute('POSITION', accessor('VEC3', Float32Array.from(positions)))
+		.setAttribute('TEXCOORD_0', accessor('VEC2', Float32Array.from(uvs)))
+		.setAttribute('TEXCOORD_1', accessor('VEC2', Float32Array.from(uvs)))
+		.setIndices(accessor('SCALAR', Uint16Array.from(indices)))
+		.setMaterial(material);
+	const mesh = doc.createMesh('quads').addPrimitive(primitive);
+	doc.createScene().addChild(doc.createNode('quads').setMesh(mesh));
+	const path = join(scratch, `${name}.glb`);
+	const io = new NodeIO().registerExtensions([KHRTextureBasisu, KHRTextureTransform]);
+	writeFileSync(path, await io.writeBinary(doc));
+	return path;
+}
+
+/** The output file of the texture that the record names. */
+function textureFile(model: Awaited<ReturnType<typeof optimizeModel>>, name: string) {
+	const record = model.report.textures.find((t) => t.name === name);
+	if (!record) throw new Error(`no texture ${name}`);
+	return { record, ktx2: model.files.get(record.uri.split('/').at(-1) as string) as Uint8Array };
+}
+
+/** A texel's brightness: its red, green and blue added up as linear values from 0 to 1 each. */
+const brightness = (rgb: ArrayLike<number>, srgb: boolean) =>
+	[0, 1, 2].reduce((sum, c) => sum + (srgb ? srgbToLinear(rgb[c]!) / 65535 : rgb[c]! / 255), 0);
+
+/**
+ * The darkest texel of each mip level among the texels that cover any part of an island, at the
+ * smallest levels every texel, against the darkest island: 1 when it is as bright as that island.
+ * A texel below one half shows as a dark seam.
+ */
+async function darkestOverIslands(ktx2: Uint8Array, islands: Island[]) {
+	const { levels } = ktx2Header(ktx2);
+	const mask = islandMask(islands);
+	const darkest: number[] = [];
+	for (let level = 0; level < levels; level++) {
+		const { out, srgb } = await transcodeLevel(ktx2, level);
+		const island = Math.min(...islands.map(({ color }) => brightness(color, srgb)));
+		const side = Math.max(1, SIDE >> level);
+		const block = SIDE / side;
+		let least = Number.POSITIVE_INFINITY;
+		for (let y = 0; y < side; y++)
+			for (let x = 0; x < side; x++) {
+				let touches = false;
+				for (let by = 0; by < block && !touches; by++)
+					for (let bx = 0; bx < block && !touches; bx++)
+						touches = mask[(y * block + by) * SIDE + x * block + bx] === 1;
+				if (!touches) continue;
+				least = Math.min(least, brightness(out.subarray((y * side + x) * 4), srgb) / island);
+			}
+		darkest.push(least);
+	}
+	return darkest;
+}
+
+/**
+ * The brightness against the island's below which a texel shows as a seam. A texel that averages
+ * an island with black gutter falls far below it; compression alone moves a texel by about a
+ * tenth.
+ */
+const DARK = 0.8;
+
+/**
+ * The largest change of any channel of a texel inside an island at the full-size level, against
+ * the island's source color. The texels near the island's edge, which block compression mixes
+ * with the gutter's, are left out.
+ */
+async function islandColorChange(ktx2: Uint8Array, islands: Island[]) {
+	const { out } = await transcodeLevel(ktx2, 0);
+	const inset = 4;
+	let most = 0;
+	for (const { u, v, size, color } of islands)
+		for (let y = v * SIDE + inset; y < (v + size) * SIDE - inset; y++)
+			for (let x = u * SIDE + inset; x < (u + size) * SIDE - inset; x++)
+				for (let c = 0; c < 3; c++)
+					most = Math.max(most, Math.abs(out[(y * SIDE + x) * 4 + c]! - color[c]!));
+	return most;
+}
+
+/** One island over the whole texture, as a tiling texture has. */
+const WHOLE: Island[] = [{ u: 0, v: 0, size: 1, color: [200, 120, 40, 255] }];
+
+/** The islands with one color for a map that gives every island the same value. */
+const colored = (color: number[]) => ISLANDS.map((island) => ({ ...island, color }));
+
+const NORMAL = [128, 128, 255, 255];
+const ORM = [255, 200, 200, 255];
+const pngModel = writeModel('islands', ISLANDS, {
+	base: islandPng(ISLANDS),
+	normal: islandPng(ISLANDS, NORMAL),
+	orm: islandPng(ISLANDS, ORM),
+});
+const padded = pngModel.then((path) => optimizeModel(path, DEFAULT_OPTIONS, encode));
+const unpadded = pngModel.then((path) =>
+	optimizeModel(path, { ...DEFAULT_OPTIONS, texturePadding: 0 }, encode),
+);
+
+describe('texture padding', () => {
+	it('leaves no dark texel over an island at any mip level, in every map', async () => {
+		const model = await padded;
+		for (const [name, islands] of [
+			['base', ISLANDS],
+			['normal', colored(NORMAL)],
+			['orm', colored(ORM)],
+		] as const) {
+			const { ktx2 } = textureFile(model, name);
+			const darkest = await darkestOverIslands(ktx2, islands);
+			expect(darkest).toHaveLength(9);
+			for (const value of darkest) expect(value).toBeGreaterThan(DARK);
+			// The smallest level, a single texel, averages the whole texture.
+			expect(darkest.at(-1)).toBeGreaterThan(DARK);
+		}
+	});
+
+	it('is what removes the seam: without it the smallest levels are dark', async () => {
+		const { ktx2 } = textureFile(await unpadded, 'base');
+		const darkest = await darkestOverIslands(ktx2, ISLANDS);
+		expect(darkest.at(-1)).toBeLessThan(DARK);
+	});
+
+	it('reports the padding and the share of the texture that is gutter', async () => {
+		const model = await padded;
+		const { record } = textureFile(model, 'base');
+		expect(record.padding).toBe(8);
+		expect(record.gutter).toBeCloseTo(GUTTER, 6);
+		expect(model.report.texturePadding).toMatchObject({ texels: 8, unpadded: [] });
+		expect(model.report.texturePadding.gutter).toBeCloseTo(GUTTER, 6);
+		expect(reportLines(model.report).join('\n')).toContain(
+			`  texture padding: 8 texels of ring, then the rest filled; ${(100 * GUTTER).toFixed(1)}% of the source texels lay between UV islands`,
+		);
+		const none = textureFile(await unpadded, 'base').record;
+		expect(none).toMatchObject({ padding: 0, gutter: null });
+		expect((await unpadded).report.texturePadding).toEqual({
+			texels: 0,
+			gutter: null,
+			unpadded: [],
+		});
+	});
+
+	it('encodes a KTX2 input with a gutter again, with its gutter filled', async () => {
+		const { ktx2 } = textureFile(await unpadded, 'base');
+		const path = await writeModel('ktx2-islands', ISLANDS, {
+			base: { bytes: ktx2, mimeType: 'image/ktx2' },
+		});
+		const model = await optimizeModel(path, DEFAULT_OPTIONS, encode);
+		const out = textureFile(model, 'base');
+		expect(out.record).toMatchObject({ kind: 'color', codec: 'etc1s', padding: 8 });
+		expect(out.record.gutter).toBeCloseTo(GUTTER, 6);
+		for (const value of await darkestOverIslands(out.ktx2, ISLANDS))
+			expect(value).toBeGreaterThan(DARK);
+		// Without padding, the tool keeps the file as it is.
+		const kept = await optimizeModel(path, { ...DEFAULT_OPTIONS, texturePadding: 0 }, encode);
+		const same = textureFile(kept, 'base');
+		expect(same.record.kind).toBe('kept');
+		expect(Buffer.from(same.ktx2).equals(Buffer.from(ktx2))).toBe(true);
+	});
+
+	it('keeps a KTX2 input whose islands cover the whole texture byte for byte', async () => {
+		const source = await writeModel('whole', WHOLE, { base: islandPng(WHOLE) });
+		const { ktx2 } = textureFile(await optimizeModel(source, DEFAULT_OPTIONS, encode), 'base');
+		const path = await writeModel('ktx2-whole', WHOLE, {
+			base: { bytes: ktx2, mimeType: 'image/ktx2' },
+		});
+		const model = await optimizeModel(path, DEFAULT_OPTIONS, encode);
+		const out = textureFile(model, 'base');
+		expect(out.record).toMatchObject({ kind: 'kept', padding: 0, gutter: null });
+		expect(Buffer.from(out.ktx2).equals(Buffer.from(ktx2))).toBe(true);
+	});
+
+	it('fills the gutter past a ring of one texel too, at every mip level', async () => {
+		const model = await optimizeModel(
+			await pngModel,
+			{ ...DEFAULT_OPTIONS, texturePadding: 1 },
+			encode,
+		);
+		const { ktx2, record } = textureFile(model, 'base');
+		expect(record.padding).toBe(1);
+		for (const value of await darkestOverIslands(ktx2, ISLANDS))
+			expect(value).toBeGreaterThan(DARK);
+	});
+
+	it('keeps its own padded output byte for byte when it optimizes it again', async () => {
+		const { ktx2 } = textureFile(await padded, 'base');
+		expect(keyValue(ktx2, PADDING_KEY)).toBe('8');
+		const path = await writeModel('again', ISLANDS, {
+			base: { bytes: ktx2, mimeType: 'image/ktx2' },
+		});
+		const model = await optimizeModel(path, DEFAULT_OPTIONS, encode);
+		const out = textureFile(model, 'base');
+		expect(out.record).toMatchObject({ kind: 'kept', padding: 8 });
+		expect(model.report.texturePadding.unpadded).toEqual([]);
+		expect(Buffer.from(out.ktx2).equals(Buffer.from(ktx2))).toBe(true);
+	});
+
+	it('keeps its own baked metal-rough map on a second run, still counted as baked', async () => {
+		const model = await padded;
+		const ktx2Of = (name: string) =>
+			({ bytes: textureFile(model, name).ktx2, mimeType: 'image/ktx2' }) as const;
+		expect(textureFile(model, 'orm').record.baked).toBe(true);
+		const path = await writeModel('baked-again', ISLANDS, {
+			base: ktx2Of('base'),
+			normal: ktx2Of('normal'),
+			orm: ktx2Of('orm'),
+		});
+		const again = await optimizeModel(path, DEFAULT_OPTIONS, encode);
+		expect(textureFile(again, 'orm').record).toMatchObject({
+			kind: 'kept',
+			baked: true,
+			padding: 8,
+		});
+		expect(again.report.unbaked).toEqual([]);
+		expect(again.report.texturePadding.unpadded).toEqual([]);
+		// Without padding the tool keeps every KTX2 map, and still counts the baked one as baked.
+		const unpadded = await optimizeModel(path, { ...DEFAULT_OPTIONS, texturePadding: 0 }, encode);
+		expect(textureFile(unpadded, 'orm').record).toMatchObject({ kind: 'kept', baked: true });
+		expect(unpadded.report.unbaked).toEqual([]);
+	});
+
+	it('keeps its own output of a detailed ETC1S texture byte for byte too', async () => {
+		const source = await writeModel('striped', ISLANDS, {
+			base: {
+				bytes: encodePng(islandPixels(ISLANDS, undefined, { striped: true })),
+				mimeType: 'image/png',
+			},
+		});
+		const { ktx2, record } = textureFile(
+			await optimizeModel(source, DEFAULT_OPTIONS, encode),
+			'base',
+		);
+		expect(record).toMatchObject({ codec: 'etc1s', padding: 8 });
+		const path = await writeModel('striped-again', ISLANDS, {
+			base: { bytes: ktx2, mimeType: 'image/ktx2' },
+		});
+		const out = textureFile(await optimizeModel(path, DEFAULT_OPTIONS, encode), 'base');
+		expect(out.record.kind).toBe('kept');
+		expect(Buffer.from(out.ktx2).equals(Buffer.from(ktx2))).toBe(true);
+	});
+
+	it('shrinks a larger source from its islands alone, with no dark texel at any level', async () => {
+		const path = await writeModel('large', ISLANDS, {
+			base: {
+				bytes: encodePng(islandPixels(ISLANDS, undefined, { side: SIDE * 4 })),
+				mimeType: 'image/png',
+			},
+		});
+		const model = await optimizeModel(path, { ...DEFAULT_OPTIONS, maxTextureSize: SIDE }, encode);
+		const { ktx2, record } = textureFile(model, 'base');
+		expect(record).toMatchObject({ width: SIDE, sourceWidth: SIDE * 4, padding: 8 });
+		expect(record.gutter).toBeCloseTo(GUTTER, 6);
+		for (const value of await darkestOverIslands(ktx2, ISLANDS))
+			expect(value).toBeGreaterThan(DARK);
+	});
+
+	it('keeps the format of a KTX2 input that it encodes again', async () => {
+		const path = await writeModel('etc1s-normal', ISLANDS, {
+			base: islandPng(ISLANDS),
+			normal: await islandKtx2(ISLANDS, 'normal', 'etc1s', NORMAL),
+		});
+		const model = await optimizeModel(path, { ...DEFAULT_OPTIONS, textureQuality: 'high' }, encode);
+		expect(textureFile(model, 'normal').record).toMatchObject({
+			kind: 'normal',
+			codec: 'etc1s',
+			padding: 8,
+		});
+	});
+
+	it('names a material whose KTX2 metal-rough map it keeps without the roughness bake', async () => {
+		const path = await writeModel('kept-bake', WHOLE, {
+			base: islandPng(WHOLE),
+			normal: islandPng(WHOLE, NORMAL),
+			orm: await islandKtx2(WHOLE, 'data', 'uastc', ORM),
+		});
+		const model = await optimizeModel(path, DEFAULT_OPTIONS, encode);
+		expect(textureFile(model, 'orm').record).toMatchObject({ kind: 'kept', baked: false });
+		expect(model.report.unbaked).toEqual([
+			{ material: 'islands', reason: expect.stringContaining('keeps its KTX2 metal-rough map') },
+		]);
+	});
+
+	it('pads one image read with other islands into a file of its own', async () => {
+		const other: Island[] = [{ u: 0.25, v: 0.0625, size: 0.5, color: [230, 150, 70, 255] }];
+		const path = await writeModel('other-islands', other, { base: islandPng(ISLANDS) });
+		const model = await optimizeModel(path, DEFAULT_OPTIONS, encode);
+		expect(textureFile(model, 'base').record.uri).not.toBe(
+			textureFile(await padded, 'base').record.uri,
+		);
+	});
+
+	it("keeps each island's own color where a rotated, stretched transform of the second UV set puts it", async () => {
+		// Colors far enough apart that an island filled from the other one fails the color check,
+		// and close enough that one compressed block of the smallest levels holds both.
+		const islands: Island[] = [
+			{ ...ISLANDS[0]!, color: [220, 90, 50, 255] },
+			{ ...ISLANDS[1]!, color: [150, 150, 60, 255] },
+		];
+		const path = await writeModel(
+			'transformed',
+			islands,
+			{ base: islandPng(islands) },
+			{
+				offset: [0.1, 0.9],
+				scale: [2, 0.5],
+			},
+		);
+		const model = await optimizeModel(path, { ...DEFAULT_OPTIONS, textureQuality: 'high' }, encode);
+		const { ktx2, record } = textureFile(model, 'base');
+		expect(record).toMatchObject({ codec: 'uastc', padding: 8 });
+		// The rotation's cosine is not quite 0, so an island edge may take one more row of texels.
+		expect(record.gutter).toBeCloseTo(GUTTER, 2);
+		expect(await islandColorChange(ktx2, islands)).toBeLessThan(12);
+		for (const value of await darkestOverIslands(ktx2, islands))
+			expect(value).toBeGreaterThan(DARK);
+	});
+});

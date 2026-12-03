@@ -662,6 +662,15 @@ describe('the command', () => {
 		expect(() => parseOptimizeArgs(['a', 'b', '--simplify-error', '2'])).toThrow('not "2"');
 		for (const bad of ['-1', '1.5', 'all'])
 			expect(() => parseOptimizeArgs(['a', 'b', `--bvh=${bad}`])).toThrow(`not "${bad}"`);
+		expect(parseOptimizeArgs(['a', 'b']).options.texturePadding).toBe(8);
+		expect(parseOptimizeArgs(['a', 'b', '--texture-padding', '0']).options.texturePadding).toBe(0);
+		expect(parseOptimizeArgs(['a', 'b', '--texture-padding', '16']).options.texturePadding).toBe(
+			16,
+		);
+		for (const bad of ['-1', '2.5', 'wide'])
+			expect(() => parseOptimizeArgs(['a', 'b', `--texture-padding=${bad}`])).toThrow(
+				`--texture-padding takes a whole number of texels from 0, such as 8, not "${bad}"`,
+			);
 	});
 
 	it('optimizes each model of a folder into the output folder, with the textures in one folder', async () => {

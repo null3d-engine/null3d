@@ -24,6 +24,7 @@ export interface AssetOptions {
 	simplify?: number;
 	simplifyError?: number;
 	stages?: boolean;
+	texturePadding?: number;
 	textureQuality?: 'high' | 'size';
 }
 

@@ -4,11 +4,14 @@
 // a texture to the same bytes. The tool runs one copy on each worker thread, one texture at a time.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
-import { decodeImage, hasAlpha, resizeImage, textureSize } from './images.js';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { decodeImage, hasAlpha, resizeImage, resizeIslands, textureSize } from './images.js';
+import { coverageMask, gutterChanged, padImage } from './padding.js';
 import { bakeLevels } from './roughness.js';
 
 /** @import { Pixels } from './images.js' */
+/** @import { CoverageGroup } from './padding.js' */
 /** @import { RoughnessBake } from './roughness.js' */
 
 /** The encoder's files: its JavaScript glue and its WebAssembly module. */
@@ -37,12 +40,21 @@ export const ENCODER_FILES = {
  *
  * @typedef {object} TextureJob
  * @property {Uint8Array} bytes The source image file.
- * @property {string} mimeType `image/png` or `image/jpeg`.
+ * @property {string} mimeType `image/png`, `image/jpeg`, or `image/ktx2` for a KTX2 file of Basis
+ *   Universal data to encode again with its gutter filled. Such a file comes back unchanged when
+ *   the tool padded it before, the fill barely changes its gutter, its color space differs from
+ *   its slot's, or the transcoder cannot read it.
  * @property {TextureKind} kind
  * @property {Codec} codec
  * @property {number} maxSide The largest side, a power of two up to 4096.
  * @property {RoughnessBake} [bake] For a metal-rough map, the normal map whose detail its
  *   roughness levels take. A baked map takes UASTC.
+ * @property {Codec} [unbakedCodec] The codec of a metal-rough map whose bake falls back, since
+ *   the transcoder cannot read its KTX2 normal map.
+ * @property {number} [padding] The texels of ring that each UV island gets in the texture. With
+ *   0, or with no coverage, the gutter keeps its texels.
+ * @property {CoverageGroup[]} [coverage] The triangles that read the texture, which mark its UV
+ *   islands. A bake's normal map reads the same triangles.
  */
 
 /**
@@ -56,6 +68,13 @@ export const ENCODER_FILES = {
  * @property {number} sourceHeight The source image's height.
  * @property {boolean} alpha True when the texture keeps an alpha channel.
  * @property {number} ms The time the encode took, in milliseconds.
+ * @property {number} padding The texels of ring that the islands got, or 0 when the gutter kept
+ *   its texels.
+ * @property {number | null} gutter The share of the source image's texels outside every UV
+ *   island, or null when no triangle marked the islands.
+ * @property {string | false} kept Why a KTX2 input came back unchanged, or false when the
+ *   texture was encoded.
+ * @property {string} [unbaked] Why a metal-rough map with a planned bake encoded without it.
  */
 
 /** ETC1S's quality, from 1 to 255: the default of the basisu command. */
@@ -130,20 +149,177 @@ function configure(basis, encoder, kind, codec, baked) {
 	encoder.setCheckForAlpha(true);
 }
 
+/** The folder of the engine's Basis Universal transcoder, which the engine package ships. */
+function transcoderFolder() {
+	const engine = createRequire(import.meta.url).resolve('@null3d/engine/package.json');
+	return join(dirname(engine), 'vendor/basis');
+}
+
+/** The bytes of a KTX2 file's header up to its height. */
+const KTX2_SIZE_END = 28;
+
 /**
- * The pixels of a texture: the source image at the texture's size.
+ * The width and height of a KTX2 file's top level, from its header, or 0 x 0 for a file too short
+ * to hold them.
  *
- * @param {TextureJob} job
- * @returns {{ pixels: Pixels, sourceWidth: number, sourceHeight: number }}
+ * @param {Uint8Array} ktx2
+ * @returns {[number, number]}
  */
-export function texturePixels(job) {
-	const source = decodeImage(job.bytes, job.mimeType);
+export function ktx2Size(ktx2) {
+	if (ktx2.byteLength < KTX2_SIZE_END) return [0, 0];
+	const view = new DataView(ktx2.buffer, ktx2.byteOffset, ktx2.byteLength);
+	return [view.getUint32(20, true), view.getUint32(24, true)];
+}
+
+/** @type {Promise<any> | undefined} */
+let transcoder;
+
+/**
+ * The engine's transcoder, loaded on the first call: the same build that reads the tool's KTX2
+ * files in the browser.
+ *
+ * @returns {Promise<any>}
+ */
+export function loadTranscoder() {
+	transcoder ??= (async () => {
+		const folder = transcoderFolder();
+		const { default: start } = await import(
+			pathToFileURL(join(folder, 'basis_transcoder.mjs')).href
+		);
+		const basis = await start({ wasmBinary: readFileSync(join(folder, 'basis_transcoder.wasm')) });
+		basis.initializeBasis();
+		return basis;
+	})();
+	return transcoder;
+}
+
+/**
+ * A level of a KTX2 file of Basis Universal data as RGBA8 pixels, the values that the file
+ * stores, and whether those values are sRGB colors. Throws when the transcoder cannot read it.
+ *
+ * @param {Uint8Array} ktx2
+ * @param {number} [level]
+ * @returns {Promise<Pixels & { srgb: boolean }>}
+ */
+export async function decodeKtx2(ktx2, level = 0) {
+	const basis = await loadTranscoder();
+	const [top, side] = ktx2Size(ktx2);
+	const width = Math.max(1, top >> level);
+	const height = Math.max(1, side >> level);
+	const file = new basis.KTX2File(ktx2);
+	try {
+		if (!file.isValid() || !file.startTranscoding())
+			throw new Error('the transcoder could not read the KTX2 file');
+		const format = basis.transcoder_texture_format.cTFRGBA32.value;
+		const data = new Uint8Array(file.getImageTranscodedSizeInBytes(level, 0, 0, format));
+		if (
+			data.byteLength !== width * height * 4 ||
+			!file.transcodeImage(data, level, 0, 0, format, 0, -1, -1)
+		)
+			throw new Error(`the transcoder could not read level ${level} of the KTX2 file`);
+		return { width, height, data, srgb: Boolean(file.isSRGB()) };
+	} finally {
+		file.close();
+		file.delete();
+	}
+}
+
+/**
+ * The pixels of an image file: PNG and JPEG files decoded, and the top level of a KTX2 file.
+ *
+ * @param {Uint8Array} bytes
+ * @param {string} mimeType
+ * @returns {Promise<Pixels>}
+ */
+async function sourcePixels(bytes, mimeType) {
+	if (mimeType !== 'image/ktx2') return decodeImage(bytes, mimeType);
+	const { width, height, data } = await decodeKtx2(bytes);
+	return { width, height, data };
+}
+
+/**
+ * A source image at a texture's size with its gutter filled. The shrink mixes only the island
+ * texels under each texel, so no gutter texel darkens an island's edge, and the fill then works
+ * at the texture's size, which costs far less memory than at a large source's.
+ *
+ * @param {Pixels} image The source image, which the fill may change.
+ * @param {TextureJob} job
+ * @param {TextureKind} kind
+ * @param {number} width The texture's width.
+ * @param {number} height The texture's height.
+ * @returns {{ pixels: Pixels, gutter: number | null, mask?: Uint8Array }} The texture's pixels,
+ *   the share of the source's texels that are gutter, and the texture's island mask; the share
+ *   is null with no triangles or no island texel.
+ */
+function paddedPixels(image, job, kind, width, height) {
+	const srgb = kind === 'color';
+	if (!job.padding || !job.coverage || job.coverage.length === 0)
+		return { pixels: resizeImage(image, width, height, srgb), gutter: null };
+	const mask = coverageMask(job.coverage, image.width, image.height);
+	let island = 0;
+	for (let i = 0; i < mask.length; i++) island += /** @type {number} */ (mask[i]);
+	if (island === 0) return { pixels: resizeImage(image, width, height, srgb), gutter: null };
+	const shrunk = resizeIslands(image, mask, width, height, srgb);
+	padImage(shrunk.image, shrunk.mask, job.padding, kind);
+	return { pixels: shrunk.image, gutter: 1 - island / mask.length, mask: shrunk.mask };
+}
+
+/**
+ * The pixels of a texture from its source: the source with its gutter filled, at the texture's
+ * size.
+ *
+ * @param {Pixels} source
+ * @param {TextureJob} job
+ */
+function textureFrom(source, job) {
 	const [width, height] = textureSize(source.width, source.height, job.maxSide);
 	return {
-		pixels: resizeImage(source, width, height, job.kind === 'color'),
+		...paddedPixels(source, job, job.kind, width, height),
 		sourceWidth: source.width,
 		sourceHeight: source.height,
 	};
+}
+
+/**
+ * The pixels of a texture: the source image with its gutter filled, at the texture's size.
+ *
+ * @param {TextureJob} job
+ * @returns {Promise<{ pixels: Pixels, sourceWidth: number, sourceHeight: number, gutter: number | null, mask?: Uint8Array }>}
+ */
+export async function texturePixels(job) {
+	return textureFrom(await sourcePixels(job.bytes, job.mimeType), job);
+}
+
+/**
+ * The top level of a KTX2 input with its gutter filled, at the texture's size, or why the input
+ * should stay as it is: the transcoder cannot read it, it holds sRGB colors where the slot reads
+ * linear values or the other way round, or the fill changes too little of its gutter to pay for
+ * a second encode, as in a texture that the tool padded before.
+ *
+ * @param {TextureJob} job
+ * @returns {Promise<ReturnType<typeof textureFrom> | string>}
+ */
+async function ktx2Texture(job) {
+	const marked = paddingMark(job.bytes);
+	if (marked > 0 && marked >= (job.padding ?? 0)) return 'the tool padded it before';
+	let decoded;
+	try {
+		decoded = await decodeKtx2(job.bytes);
+	} catch {
+		return 'the transcoder cannot read it';
+	}
+	const srgb = job.kind === 'color';
+	if (decoded.srgb !== srgb) return 'its color space differs from the one its slot reads';
+	const source = { width: decoded.width, height: decoded.height, data: decoded.data };
+	const [width, height] = textureSize(source.width, source.height, job.maxSide);
+	const before =
+		width === source.width && height === source.height
+			? source.data.slice()
+			: resizeImage(source, width, height, srgb).data;
+	const texture = textureFrom(source, job);
+	if (!texture.mask || !gutterChanged(before, texture.pixels.data, texture.mask, width))
+		return 'padding changes too little of it';
+	return texture;
 }
 
 /**
@@ -181,6 +357,8 @@ function encodeImage(basis, pixels, kind, codec, baked) {
 /**
  * Encodes a texture as a KTX2 file with every mip level. A baked metal-rough map encodes each of
  * its own levels alone, then joins them, since the encoder makes levels only from the top one.
+ * A KTX2 input that the fill would barely change, or that the transcoder cannot read, comes
+ * back unchanged, so it does not lose detail to a second encode.
  *
  * @param {TextureJob} job
  * @returns {Promise<EncodedTexture>}
@@ -188,16 +366,37 @@ function encodeImage(basis, pixels, kind, codec, baked) {
 export async function encodeTexture(job) {
 	const basis = await loadEncoder();
 	const start = performance.now();
-	const { pixels, sourceWidth, sourceHeight } = texturePixels(job);
+	const prepared =
+		job.mimeType === 'image/ktx2' ? await ktx2Texture(job) : await texturePixels(job);
+	if (typeof prepared === 'string') {
+		const [width, height] = ktx2Size(job.bytes);
+		return {
+			ktx2: job.bytes,
+			width,
+			height,
+			sourceWidth: width,
+			sourceHeight: height,
+			alpha: false,
+			ms: performance.now() - start,
+			padding: 0,
+			gutter: null,
+			kept: prepared,
+		};
+	}
+	const { pixels, sourceWidth, sourceHeight, gutter } = prepared;
 	const bake = job.bake;
+	const normal = bake && (await bakeNormal(bake));
 	let ktx2;
-	if (bake) {
-		const normal = decodeImage(bake.bytes, bake.mimeType);
+	if (bake && normal) {
 		const [width, height] = textureSize(normal.width, normal.height, job.maxSide);
-		const normals = resizeImage(normal, width, height, false);
+		const normals = paddedPixels(normal, job, 'normal', width, height).pixels;
 		const levels = bakeLevels(pixels, normals, bake.scale, bake.factor);
 		ktx2 = joinLevels(levels.map((level) => encodeImage(basis, level, job.kind, job.codec, true)));
-	} else ktx2 = encodeImage(basis, pixels, job.kind, job.codec, false);
+	} else
+		ktx2 = encodeImage(basis, pixels, job.kind, (bake && job.unbakedCodec) || job.codec, false);
+	const padded = gutter !== null && gutter > 0;
+	if (padded) ktx2 = withKeyValue(ktx2, PADDING_KEY, String(job.padding));
+	if (bake && normal) ktx2 = withKeyValue(ktx2, BAKE_KEY, '1');
 	return {
 		ktx2,
 		width: pixels.width,
@@ -206,7 +405,26 @@ export async function encodeTexture(job) {
 		sourceHeight,
 		alpha: hasAlpha(pixels),
 		ms: performance.now() - start,
+		padding: padded ? /** @type {number} */ (job.padding) : 0,
+		gutter,
+		kept: false,
+		...(bake && !normal && { unbaked: 'the transcoder cannot read its KTX2 normal map' }),
 	};
+}
+
+/**
+ * The pixels of a bake's normal map, or undefined for a KTX2 file that the transcoder cannot
+ * read, so the metal-rough map encodes without the bake.
+ *
+ * @param {NonNullable<TextureJob['bake']>} bake
+ */
+async function bakeNormal(bake) {
+	if (bake.mimeType !== 'image/ktx2') return sourcePixels(bake.bytes, bake.mimeType);
+	try {
+		return await sourcePixels(bake.bytes, bake.mimeType);
+	} catch {
+		return undefined;
+	}
 }
 
 /**
@@ -281,5 +499,132 @@ export function joinLevels(files) {
 		view.setBigUint64(entry + 16, BigInt(part.uncompressed), true);
 		out.set(part.data, at);
 	});
+	return out;
+}
+
+/**
+ * The key of the KTX2 key-value entry that marks a texture whose gutter the tool filled: its
+ * value is the ring, in texels. A later run keeps such a file as it is, since a second encode
+ * would only lose detail.
+ */
+export const PADDING_KEY = 'null3d.texturePadding';
+
+/**
+ * The key of the KTX2 key-value entry that marks a metal-rough map whose levels took the
+ * roughness bake, so a later run that keeps the file still counts it as baked.
+ */
+export const BAKE_KEY = 'null3d.roughnessBake';
+
+/**
+ * The ring that a KTX2 file's padding mark gives, or 0 when it has none or its value is not a
+ * whole number from 1 up.
+ *
+ * @param {Uint8Array} ktx2
+ */
+export function paddingMark(ktx2) {
+	const value = keyValue(ktx2, PADDING_KEY);
+	return value && /^[1-9][0-9]*$/.test(value) ? Number(value) : 0;
+}
+
+/**
+ * The key-value entries of a KTX2 file, in their order.
+ *
+ * @param {Uint8Array} ktx2
+ * @returns {[string, Uint8Array][]}
+ */
+function keyValues(ktx2) {
+	if (ktx2.byteLength < KTX2_INDEX_END) return [];
+	const view = new DataView(ktx2.buffer, ktx2.byteOffset, ktx2.byteLength);
+	const start = view.getUint32(56, true);
+	const end = start + view.getUint32(60, true);
+	/** @type {[string, Uint8Array][]} */
+	const entries = [];
+	for (let at = start; at + 4 <= end && end <= ktx2.byteLength; ) {
+		const length = view.getUint32(at, true);
+		const entry = ktx2.subarray(at + 4, at + 4 + length);
+		const split = entry.indexOf(0);
+		if (split < 0) break;
+		entries.push([new TextDecoder().decode(entry.subarray(0, split)), entry.subarray(split + 1)]);
+		at += 4 + length + ((4 - (length % 4)) % 4);
+	}
+	return entries;
+}
+
+/**
+ * The value of a KTX2 file's key-value entry as text, without its closing zero, or undefined
+ * when the file has no such entry.
+ *
+ * @param {Uint8Array} ktx2
+ * @param {string} key
+ */
+export function keyValue(ktx2, key) {
+	const value = keyValues(ktx2).find(([k]) => k === key)?.[1];
+	if (!value) return undefined;
+	const text = value.at(-1) === 0 ? value.subarray(0, -1) : value;
+	return new TextDecoder().decode(text);
+}
+
+/** The alignment of KTX2 supercompression data. */
+const KTX2_SGD_ALIGN = 8;
+
+/** The alignment of the levels of a KTX2 file of Basis Universal data with no supercompression. */
+const KTX2_LEVEL_ALIGN = 16;
+
+/**
+ * A KTX2 file with one key-value entry set to a text value, the entries sorted by key as the
+ * format asks. The format descriptor, supercompression data and levels keep their bytes. The data
+ * after the entries starts at the first place the format allows: the next multiple of 8 for
+ * supercompression data, the next multiple of 16 for levels with no supercompression, or right
+ * after the entries for supercompressed levels.
+ *
+ * @param {Uint8Array} ktx2
+ * @param {string} key
+ * @param {string} value
+ * @returns {Uint8Array}
+ */
+export function withKeyValue(ktx2, key, value) {
+	const text = new TextEncoder();
+	const entries = keyValues(ktx2).filter(([k]) => k !== key);
+	entries.push([key, text.encode(`${value}\0`)]);
+	entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+	const blocks = entries.map(([k, v]) => {
+		const body = new Uint8Array([...text.encode(k), 0, ...v]);
+		const block = new Uint8Array(4 + body.byteLength + ((4 - (body.byteLength % 4)) % 4));
+		new DataView(block.buffer).setUint32(0, body.byteLength, true);
+		block.set(body, 4);
+		return block;
+	});
+	const kvdLength = blocks.reduce((sum, block) => sum + block.byteLength, 0);
+	const view = new DataView(ktx2.buffer, ktx2.byteOffset, ktx2.byteLength);
+	const levels = Math.max(1, view.getUint32(40, true));
+	const supercompressed = view.getUint32(44, true) !== 0;
+	const dfd = view.getUint32(48, true);
+	const dfdLength = view.getUint32(52, true);
+	const sgd = Number(view.getBigUint64(64, true));
+	const sgdLength = Number(view.getBigUint64(72, true));
+	const offsets = Array.from({ length: levels }, (_, l) =>
+		Number(view.getBigUint64(KTX2_INDEX_END + l * KTX2_LEVEL_ENTRY, true)),
+	);
+	// Everything from the supercompression data, or the first level, to the end moves as one.
+	const tail = sgdLength > 0 ? sgd : Math.min(...offsets);
+	const kvdAt = dfd + dfdLength;
+	const kvdEnd = kvdAt + kvdLength;
+	const align = sgdLength > 0 ? KTX2_SGD_ALIGN : supercompressed ? 1 : KTX2_LEVEL_ALIGN;
+	const shift = Math.ceil(kvdEnd / align) * align - tail;
+	const out = new Uint8Array(ktx2.byteLength + shift);
+	const outView = new DataView(out.buffer);
+	out.set(ktx2.subarray(0, kvdAt));
+	outView.setUint32(56, kvdLength > 0 ? kvdAt : 0, true);
+	outView.setUint32(60, kvdLength, true);
+	if (sgdLength > 0) outView.setBigUint64(64, BigInt(sgd + shift), true);
+	offsets.forEach((offset, l) => {
+		outView.setBigUint64(KTX2_INDEX_END + l * KTX2_LEVEL_ENTRY, BigInt(offset + shift), true);
+	});
+	let at = kvdAt;
+	for (const block of blocks) {
+		out.set(block, at);
+		at += block.byteLength;
+	}
+	out.set(ktx2.subarray(tail), tail + shift);
 	return out;
 }

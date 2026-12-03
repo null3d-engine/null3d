@@ -30,6 +30,7 @@ import {
 	storeStages,
 } from './levels.js';
 import { lodOf, MSFTLod } from './lod-extension.js';
+import { DEFAULT_TEXTURE_PADDING } from './padding.js';
 import { NULL3D_PIECES, Null3dPieces, storePieces } from './pieces-extension.js';
 import { modelReport, shownBytes } from './report.js';
 import { shaderList, writeShaderList } from './shaders.js';
@@ -40,7 +41,7 @@ import {
 	Null3dMeshBvh,
 	Null3dOccluder,
 } from './spatial-extensions.js';
-import { encodeTextures, TEXTURE_FOLDER } from './textures.js';
+import { encodeTextures, TEXTURE_FOLDER, textureCoverage } from './textures.js';
 
 /** @import { Document } from '@gltf-transform/core' */
 /** @import { EncodedTexture, TextureJob } from './encoder.js' */
@@ -61,6 +62,9 @@ import { encodeTextures, TEXTURE_FOLDER } from './textures.js';
  *   mesh's longest side.
  * @property {number} maxTextureSize The largest side of a texture, a power of two up to 4096.
  * @property {TextureQuality} textureQuality
+ * @property {number} texturePadding The texels of ring that each UV island of a texture gets,
+ *   copied from the island's edge, before the encode makes the mip levels. The rest of the gutter
+ *   takes the averages of the islands nearby. 0 leaves the gutter as it is.
  * @property {boolean} roughnessBake Add the detail of each material's normal map to the roughness
  *   levels of its metal-rough map, which then takes UASTC. The default is true.
  * @property {boolean} meshopt Compress the model's buffers with meshopt, which the engine decodes
@@ -81,6 +85,7 @@ export const DEFAULT_OPTIONS = /** @type {const} */ ({
 	simplifyError: SIMPLIFY_MAX_ERROR,
 	maxTextureSize: DEFAULT_TEXTURE_SIDE,
 	textureQuality: 'size',
+	texturePadding: DEFAULT_TEXTURE_PADDING,
 	roughnessBake: true,
 	meshopt: true,
 	blockers: true,
@@ -390,6 +395,9 @@ export async function optimizeModel(path, options, encode) {
 			extension.dispose();
 	bakeClips(doc);
 	const merged = dedup(doc);
+	// The triangles that mark each texture's UV islands, before simplification and the levels of
+	// detail cut them or move the finest ones to stage files.
+	const coverage = options.texturePadding > 0 ? textureCoverage(doc) : new Map();
 	if (options.simplify < 1) await simplifyMeshes(doc, options.simplify, options.simplifyError);
 	await reorderMeshes(doc);
 	quantizeMeshes(doc);
@@ -427,6 +435,8 @@ export async function optimizeModel(path, options, encode) {
 		quality: options.textureQuality,
 		folder: options.textureFolder,
 		roughnessBake: options.roughnessBake,
+		padding: options.texturePadding,
+		coverage,
 	});
 	// glTF names a KTX2 image only through KHR_texture_basisu. Readers that follow the rules, such
 	// as three.js's GLTFLoader, refuse a KTX2 image that a texture names directly.
@@ -448,6 +458,7 @@ export async function optimizeModel(path, options, encode) {
 		inputBytes,
 		modelBytes: glb.byteLength,
 		textures: records,
+		padding: options.texturePadding,
 		unbaked: skipped,
 		files,
 		stages,

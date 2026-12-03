@@ -113,7 +113,7 @@ describe('the encoder', () => {
 			codec: 'etc1s',
 			maxSide: 64,
 		} as const;
-		const { pixels, sourceWidth } = texturePixels(job);
+		const { pixels, sourceWidth } = await texturePixels(job);
 		expect([pixels.width, pixels.height, sourceWidth]).toEqual([64, 16, 100]);
 		const texture = await encodeTexture(job);
 		expect(ktx2Header(texture.ktx2)).toMatchObject({ width: 64, height: 16, levels: 7 });
