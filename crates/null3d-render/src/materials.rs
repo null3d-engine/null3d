@@ -1165,8 +1165,8 @@ pub struct MaterialTable {
     states: Vec<State>,
     /// The ids that new materials take before the table grows, the lowest last.
     free: Vec<u32>,
-    /// True while destroyed materials wait for their ids to go back to the table.
-    destroyed: bool,
+    /// The destroyed materials whose ids wait to go back to the table.
+    waiting: u32,
     capacity: u32,
     /// The ids whose rows changed since the last upload; empty when none did.
     changed: Range<u32>,
@@ -1194,8 +1194,9 @@ fn keeps_display_color(features: u32) -> bool {
 /// Why a material could not be created or changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MaterialError {
-    /// The table holds its capacity already.
-    Full,
+    /// The table holds its capacity already. `waiting` of its ids belong to destroyed materials
+    /// that the next rebuild of the draw tables may give back.
+    Full { waiting: u32 },
     /// No material has this id.
     Unknown(u32),
     /// No value that sketches set starts at this float of a row, or the value has another width.
@@ -1221,7 +1222,7 @@ impl MaterialTable {
             single_layer: Vec::with_capacity(capacity as usize),
             states: Vec::with_capacity(capacity as usize),
             free: Vec::new(),
-            destroyed: false,
+            waiting: 0,
             capacity,
             changed: 0..0,
             values_changed: 0..0,
@@ -1261,7 +1262,11 @@ impl MaterialTable {
                 self.states.push(State::Live);
                 self.len() - 1
             }
-            None => return Err(MaterialError::Full),
+            None => {
+                return Err(MaterialError::Full {
+                    waiting: self.waiting,
+                });
+            }
         };
         let at = id as usize;
         let features = features & feature::ALL;
@@ -1322,29 +1327,36 @@ impl MaterialTable {
         self.heights[at] = Handle::NONE;
         self.directions[at] = Handle::NONE;
         self.maps_changed = true;
-        self.destroyed = true;
+        self.waiting += 1;
         Ok(())
     }
 
     /// True while a destroyed material waits for its id to go back to the table.
     pub fn has_destroyed(&self) -> bool {
-        self.destroyed
+        self.waiting > 0
+    }
+
+    /// The ids that materials hold: the live ones, and the destroyed ones whose ids have not gone
+    /// back to the table yet. A new material fails once this reaches the capacity.
+    pub fn taken(&self) -> u32 {
+        self.len() - self.free.len() as u32
+    }
+
+    /// The destroyed materials whose ids have not gone back to the table yet.
+    pub fn waiting(&self) -> u32 {
+        self.waiting
     }
 
     /// Gives the ids of destroyed materials back to the table, unless `used` says that an object
     /// or a batch still names them.
     pub fn release_unused(&mut self, used: impl Fn(u32) -> bool) {
-        self.destroyed = false;
         for id in 0..self.len() {
-            if self.states[id as usize] != State::Destroyed {
+            if self.states[id as usize] != State::Destroyed || used(id) {
                 continue;
             }
-            if used(id) {
-                self.destroyed = true;
-            } else {
-                self.states[id as usize] = State::Free;
-                self.free.push(id);
-            }
+            self.states[id as usize] = State::Free;
+            self.free.push(id);
+            self.waiting -= 1;
         }
         // The lowest free id goes first, so ids stay low.
         self.free.sort_unstable_by(|a, b| b.cmp(a));
@@ -2179,7 +2191,7 @@ mod tests {
         assert_eq!(table.create(Shading::Unlit, 0, [0.0, 1.0, 0.0, 1.0]), Ok(1));
         assert_eq!(
             table.create(Shading::Lit, 0, [0.0; 4]),
-            Err(MaterialError::Full)
+            Err(MaterialError::Full { waiting: 0 })
         );
         assert_eq!(table.take_changed(), Some(0..2));
         assert_eq!(table.take_changed(), None);
@@ -2191,6 +2203,37 @@ mod tests {
             table.set(2, param::COLOR, &[0.0; 3]),
             Err(MaterialError::Unknown(2))
         );
+    }
+
+    #[test]
+    fn destroyed_materials_hold_their_ids_until_a_release_gives_them_back() {
+        let mut table = MaterialTable::with_capacity(3);
+        assert_eq!((table.taken(), table.waiting()), (0, 0));
+        let first = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        let second = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
+        assert_eq!((table.taken(), table.waiting()), (3, 0));
+        table.destroy(first).unwrap();
+        table.destroy(second).unwrap();
+        assert_eq!(
+            (table.taken(), table.waiting()),
+            (3, 2),
+            "a destroyed material holds its id"
+        );
+        assert_eq!(
+            table.create(Shading::Lit, 0, [1.0; 4]),
+            Err(MaterialError::Full { waiting: 2 }),
+            "a full table says how many of its ids wait to come back"
+        );
+        // An object still names the second material, so only the first id comes back.
+        table.release_unused(|id| id == second);
+        assert_eq!((table.taken(), table.waiting()), (2, 1));
+        assert!(table.has_destroyed());
+        assert_eq!(table.create(Shading::Lit, 0, [1.0; 4]), Ok(first));
+        assert_eq!((table.taken(), table.waiting()), (3, 1));
+        table.release_unused(|_| false);
+        assert_eq!((table.taken(), table.waiting()), (2, 0));
+        assert!(!table.has_destroyed());
     }
 
     #[test]

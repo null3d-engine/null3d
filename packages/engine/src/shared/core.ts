@@ -604,6 +604,13 @@ export interface CoreGlue extends CoreErrors {
 	/** Destroys a material: objects that still use it draw nothing. */
 	destroyMaterial(material: number): number;
 	/**
+	 * The places of the material table that materials hold: the live ones, and the destroyed ones
+	 * whose places no rebuild of the draw tables has given back yet.
+	 */
+	materialsTaken(): number;
+	/** The destroyed materials that still hold their places in the material table. */
+	materialsWaiting(): number;
+	/**
 	 * A texture with no texels yet, in `depth` layers of a texture array. `format` is a `FORMAT_*` code.
 	 * `mipmaps` has the GPU make the mip levels; without it, `levels` is the mip levels that its data
 	 * brings. The rest set its sampler with `ADDRESS_*` and `FILTER_*` codes. Returns its handle.
@@ -1546,6 +1553,8 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setMaterialMap',
 	'setMaterialDisplacement',
 	'destroyMaterial',
+	'materialsTaken',
+	'materialsWaiting',
 	'createTexture',
 	'createVolumeTexture',
 	'createCubeTexture',

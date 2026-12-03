@@ -146,6 +146,13 @@ export const FrameRest1 = 34;
 export const LoadFrame0 = 65;
 export const LoadFrame1 = 66;
 /**
+ * The places of the material table that materials hold, and of those the places that destroyed
+ * materials still hold, as the sketch thread found them after its newest frame. The page reports
+ * them in `engine.measure`'s figures.
+ */
+export const MaterialsTaken = 67;
+export const MaterialsWaiting = 68;
+/**
  * Nonzero where the page turns the still-camera accumulation off, such as in hold mode, a replay
  * and the image tests: a still view then draws every frame as it moves.
  */

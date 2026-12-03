@@ -64,6 +64,8 @@ const CONSTANT_ANSWER = [
 	'visibleEntries',
 	'occludedEntries',
 	'patchRanges',
+	'materialsTaken',
+	'materialsWaiting',
 	'frameRests',
 	'planEpoch',
 	'meshCenter',

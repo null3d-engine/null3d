@@ -8,7 +8,7 @@ import { DEV } from '../errors/checks';
 import { EngineError, errorFixesReady, errorOfMessage } from '../errors/engine-error';
 import type { ErrorCode } from '../errors/fixes';
 import { messageOf } from '../errors/message';
-import { FORMAT_CANVAS, PERMUTATION_HALF } from '../generated/gpu';
+import { FORMAT_CANVAS, PERMUTATION_HALF, SIZE_MAX_MATERIALS } from '../generated/gpu';
 import { SHADER_FEATURES, type ShaderFeature } from '../generated/shader-features';
 import { SHIPPED_GPU_PATHS } from '../generated/shader-permutations';
 import {
@@ -673,6 +673,13 @@ export interface EngineCapabilities {
 	 * memory can run out first: see E1109.
 	 */
 	maxInstances: number;
+	/**
+	 * The most materials that the engine holds at once: 1,024 on both GPU paths and on every device.
+	 * No option changes it. A destroyed material holds its place until a frame finds nothing in the
+	 * scene that uses it. A new material past the limit fails with E1501, and `engine.measure()`
+	 * reports the places in use as `materials.used`.
+	 */
+	maxMaterials: number;
 	/**
 	 * The widest and tallest drawing buffer, in device pixels, that the GPU path draws into: 8,192
 	 * on WebGPU, 4,096 in its compatibility mode, and on WebGL2 the smallest of the device's texture,
@@ -3300,6 +3307,7 @@ async function startEngine(
 			hdr: device.sceneColor !== FORMAT_CANVAS,
 			halfPrecision: (device.shaderBits & PERMUTATION_HALF) !== 0,
 			maxInstances: maxInstances(device),
+			maxMaterials: SIZE_MAX_MATERIALS,
 			maxCanvasSize: maxCanvasSize(tier, report),
 			depth: device.depth,
 			directDraws: device.directDraws,
@@ -3776,7 +3784,9 @@ async function startEngine(
 				const sketch = await loadSketch(url);
 				signal?.throwIfAborted();
 				try {
-					await localRunner.swap(sketch, data, { stage: (stage) => report(stage) });
+					await localRunner.swap(sketch, url, data, {
+						stage: (stage) => report(stage),
+					});
 				} catch (error) {
 					throw error instanceof EngineError
 						? error
@@ -3941,6 +3951,11 @@ async function startEngine(
 						drawingStart: drawingStartFigures(reader),
 					},
 					gpuLosses: Atomics.load(slots, Slot.GpuEpoch),
+					materials: {
+						used: Atomics.load(slots, Slot.MaterialsTaken),
+						waiting: Atomics.load(slots, Slot.MaterialsWaiting),
+						capacity: SIZE_MAX_MATERIALS,
+					},
 					downloadBytes: { wasm: wasmDownloadBytes() },
 					lostRecords: reader.lost,
 					completionSignal: tier === 'webgl2' ? 'fence' : 'queue',

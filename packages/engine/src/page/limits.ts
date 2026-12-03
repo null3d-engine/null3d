@@ -16,6 +16,7 @@ import {
 	PERMUTATION_DRAW_INDEX,
 	PERMUTATION_HALF,
 	PERMUTATION_TONE_MAP,
+	SIZE_MAX_MATERIALS,
 } from '../generated/gpu';
 import type { DrawPathProbe, DrawPathReason } from '../gpu/webgpu/draw-path-probe';
 import type { QualitySettings } from '../quality/presets';
@@ -605,6 +606,21 @@ export function rowLimitWarning(sources: number, webgl2: boolean): string | unde
 		? `WebGL2 devices whose textures reach only ${count(C.LIMIT_WEBGL2_MIN_TEXTURE_SIZE)} pixels`
 		: "devices with WebGPU's default limits";
 	return `null3D: this scene counts ${count(sources)} objects and instance rows toward the GPU's limit. This device draws them, but ${smallest} draw at most ${count(portable)} and fail with E1501. engine.capabilities.maxInstances gives the limit of each device.`;
+}
+
+/**
+ * The places of the material table at which a development build warns, once for each sketch:
+ * three quarters of the table, so that a scene learns how near the limit it runs before a material
+ * fails.
+ */
+export const MATERIAL_WARNING_PLACES = (SIZE_MAX_MATERIALS * 3) / 4;
+
+/**
+ * The development warning for the sketch at the address `sketch`, whose materials hold the places
+ * of the material table that `places` gives in words.
+ */
+export function materialTableWarning(sketch: string, places: string): string {
+	return `null3D: the sketch ${sketch} nears the limit of the material table (${places}). A new material past the limit fails with E1501. Share one material between objects that look alike. engine.measure() reports the count as materials.used.`;
 }
 
 /**

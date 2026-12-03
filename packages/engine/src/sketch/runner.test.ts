@@ -80,6 +80,7 @@ const CAPABILITIES: EngineCapabilities = {
 	hdr: true,
 	halfPrecision: false,
 	maxInstances: 2_097_152,
+	maxMaterials: 1024,
 	maxCanvasSize: 4096,
 	depth: 'reversed',
 	directDraws: false,
@@ -1024,6 +1025,7 @@ describe('SketchRunner', () => {
 				expect(stalls).toHaveLength(1);
 				await runner.swap(
 					defineSketch(() => ({})),
+					'http://localhost/swapped.ts',
 					undefined,
 					{ stage: () => {} },
 				);
@@ -1054,6 +1056,53 @@ describe('SketchRunner', () => {
 			runner.step(48);
 			expect(warn).toHaveBeenCalledTimes(1);
 			expect(String(warn.mock.calls[0]?.[0])).toContain(`all ${C.CELL_MAX} grid cells are in use`);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it("publishes the material table's places each frame, and warns once for each sketch past three quarters", async () => {
+		const warn = spyOn(console, 'warn').mockImplementation(() => {});
+		try {
+			let taken = 700;
+			const { runner, control, stopDrawing } = await start(() => ({}), undefined, {
+				drawing: { presentedMs: 16, completedMs: 16 },
+				answers: { materialsTaken: () => taken, materialsWaiting: () => 3 },
+			});
+			try {
+				let timestamp = 0;
+				const step = () => {
+					const played = runner.step(timestamp);
+					Atomics.store(control.slots, Slot.FramesPublished, played);
+					Atomics.notify(control.slots, Slot.FramesPublished);
+					timestamp += STEP_MS;
+				};
+				step();
+				expect(Atomics.load(control.slots, Slot.MaterialsTaken)).toBe(700);
+				expect(Atomics.load(control.slots, Slot.MaterialsWaiting)).toBe(3);
+				expect(warn).not.toHaveBeenCalled();
+				taken = 768;
+				step();
+				taken = 900;
+				step();
+				expect(Atomics.load(control.slots, Slot.MaterialsTaken)).toBe(900);
+				expect(warn).toHaveBeenCalledTimes(1);
+				expect(String(warn.mock.calls[0]?.[0])).toContain(
+					'the sketch http://localhost/sketch.ts nears the limit of the material table (768 of 1,024 places taken, 3 of them by destroyed materials,',
+				);
+				// A swap's sketch is another sketch, which hears of the table once itself.
+				await runner.swap(
+					defineSketch(() => ({})),
+					'http://localhost/swapped.ts',
+					undefined,
+					{ stage: () => {} },
+				);
+				step();
+				expect(warn).toHaveBeenCalledTimes(2);
+				expect(String(warn.mock.calls[1]?.[0])).toContain('the sketch http://localhost/swapped.ts');
+			} finally {
+				stopDrawing();
+			}
 		} finally {
 			warn.mockRestore();
 		}
@@ -2003,6 +2052,7 @@ describe('SketchRunner and quality presets', () => {
 			Atomics.store(control.slots, Slot.FramesPublished, played);
 			await runner.swap(
 				defineSketch(() => ({})),
+				'http://localhost/swapped.ts',
 				undefined,
 				{ stage: () => {} },
 			);
@@ -2049,6 +2099,7 @@ describe('SketchRunner and quality presets', () => {
 			Atomics.store(control.slots, Slot.FramesPublished, played);
 			await runner.swap(
 				defineSketch(() => ({})),
+				'http://localhost/swapped.ts',
 				undefined,
 				{ stage: () => {} },
 			);
@@ -3023,6 +3074,7 @@ describe("SketchRunner and a software start's worker reservation", () => {
 						during = jobTasks()?.reserveFrameWorker;
 						return {};
 					}),
+					'http://localhost/swapped.ts',
 					undefined,
 					{ stage: () => {} },
 				);
@@ -3052,6 +3104,7 @@ describe("SketchRunner and a software start's worker reservation", () => {
 						defineSketch(() => {
 							throw new Error('the swap setup failed');
 						}),
+						'http://localhost/swapped.ts',
 						undefined,
 						{ stage: () => {} },
 					),

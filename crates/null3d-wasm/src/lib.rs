@@ -190,6 +190,7 @@ mod render_detail {
     /// The second detail is the most the draw list holds, in mebibytes.
     pub const DRAW_LIST_FULL: u32 = 1;
     pub const TOO_MANY_SOURCES: u32 = 3;
+    /// The second detail is the destroyed materials that still hold their places in the table.
     pub const MATERIALS_FULL: u32 = 4;
     pub const UNKNOWN_MATERIAL: u32 = 5;
     pub const UNKNOWN_MESH: u32 = 6;
@@ -513,7 +514,7 @@ fn texture_or_none(settings: &SceneSettings, texture: u32) -> Result<Handle, u32
 
 fn material_failure(error: MaterialError) -> u32 {
     match error {
-        MaterialError::Full => render_failure(render_detail::MATERIALS_FULL, 0),
+        MaterialError::Full { waiting } => render_failure(render_detail::MATERIALS_FULL, waiting),
         MaterialError::Unknown(id) => render_failure(render_detail::UNKNOWN_MATERIAL, id),
         // The engine's own calls name only the values that sketches set.
         MaterialError::Value(_) => render_failure(render_detail::UNKNOWN_MATERIAL, 0),
@@ -3119,6 +3120,21 @@ pub fn destroy_material(material: u32) -> u32 {
             Err(error) => material_failure(error),
         }
     })
+}
+
+/// The places of the material table that materials hold: the live ones, and the destroyed ones
+/// whose places no rebuild of the draw tables has given back yet. A new material fails with E1501
+/// once every place is held.
+#[wasm_bindgen(js_name = materialsTaken)]
+pub fn materials_taken() -> u32 {
+    value_with_engine(|e| Ok(e.renderer.settings().materials().taken()))
+}
+
+/// The destroyed materials that still hold their places in the material table, until a rebuild of
+/// the draw tables finds no object or batch that names them.
+#[wasm_bindgen(js_name = materialsWaiting)]
+pub fn materials_waiting() -> u32 {
+    value_with_engine(|e| Ok(e.renderer.settings().materials().waiting()))
 }
 
 /// Changes one value of a material, by the float where the value starts in the material's row

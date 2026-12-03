@@ -92,6 +92,7 @@ export const CAPABILITIES: EngineCapabilities = {
 	hdr: true,
 	halfPrecision: false,
 	maxInstances: 2_097_152,
+	maxMaterials: 1024,
 	maxCanvasSize: 4096,
 	depth: 'reversed',
 	directDraws: false,

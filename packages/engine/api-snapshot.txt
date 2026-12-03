@@ -554,6 +554,7 @@ export interface EngineCapabilities {
 	limits: Record<string, null | number>;
 	maxCanvasSize: number;
 	maxInstances: number;
+	maxMaterials: number;
 	threaded: boolean;
 	tier: Tier;
 }
@@ -892,6 +893,7 @@ export interface FrameMetrics extends FrameSummary {
 	load: LoadFigures;
 	lostRecords: number;
 	mainThread: MainThreadStats | null;
+	materials: MaterialTableStats;
 	memory: MemoryStats;
 	perSecond: SecondRates[];
 	refreshHz: null | number;
@@ -1463,6 +1465,12 @@ export interface MaterialOptions {
 	alphaCutoff?: number;
 	color?: ColorInput;
 	opacity?: number;
+}
+
+export interface MaterialTableStats {
+	capacity: number;
+	used: number;
+	waiting: number;
 }
 
 declare class Materials {
