@@ -173,7 +173,7 @@ Use it to put a model over the page's own background, such as a product on a mar
 
 ## Memory
 
-On a page with worker threads, the engine's threads share one WebAssembly memory, which holds the scene. The memory's maximum is 1024 MiB on every quality preset, and that is the maximum the engine supports on every device.
+On a page with worker threads, the engine's threads share one WebAssembly memory, which holds the scene. The memory's maximum is 1024 MiB on every quality preset, the supported maximum.
 
 The `memory` option accepts a whole number of MiB from 256 to 4096. A value above 1024 is a measurement on one device, not a promise that another device gives it. This asks for 1024 MiB, the default:
 

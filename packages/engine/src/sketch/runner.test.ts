@@ -667,18 +667,24 @@ describe('SketchRunner', () => {
 	/**
 	 * Starts a runner whose frames fail for engine memory while `failing` says so, with `waiting`
 	 * textures waiting to upload, and returns a function that steps frames in quarter-second steps.
-	 * Each stall that the runner reports goes into `stalls`.
+	 * Each stall that the runner reports goes into `stalls`. `errorCode` gives the core's code for a
+	 * failure, and `records` says whether the frame's record succeeds, so a test can leave the cull
+	 * failing while the record draws.
 	 */
-	async function stalling(failing: () => boolean, waiting: () => number, stalls: EngineError[]) {
-		let failingCode = 0;
+	async function stalling(
+		failing: () => boolean,
+		waiting: () => number,
+		stalls: EngineError[],
+		{
+			errorCode = () => 1109,
+			records = () => !failing(),
+		}: { errorCode?: () => number; records?: () => boolean } = {},
+	) {
 		const { runner } = await start(() => ({}), undefined, {
 			answers: {
-				cullFrame: () => {
-					failingCode = failing() ? 1 : 0;
-					return failingCode;
-				},
-				recordFrame: () => failingCode,
-				lastErrorCode: () => 1109,
+				cullFrame: () => (failing() ? 1 : 0),
+				recordFrame: () => (records() ? 0 : 1),
+				lastErrorCode: () => errorCode(),
 				lastErrorDetail: (index) => (index === 0 ? 8 << 20 : 0),
 				textureStat: (field) => (field === C.TEXTURE_STAT_WAITING ? waiting() : 0),
 			},
@@ -803,6 +809,94 @@ describe('SketchRunner', () => {
 			);
 			step(60);
 			expect(stalls).toEqual([]);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it('never stalls when the frames fail for a reason other than engine memory', async () => {
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const stalls: EngineError[] = [];
+			const step = await stalling(
+				() => true,
+				() => 3,
+				stalls,
+				{ errorCode: () => 1501 },
+			);
+			step(60);
+			expect(stalls).toEqual([]);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it('restarts the stall clock when a frame fails its cull for memory but records', async () => {
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const stalls: EngineError[] = [];
+			let records = false;
+			const step = await stalling(
+				() => true,
+				() => 3,
+				stalls,
+				{ records: () => records },
+			);
+			step(STALL_STEPS - 4);
+			expect(stalls).toEqual([]);
+			// The cull fails for memory while the record draws, so the frames still upload.
+			records = true;
+			step(1);
+			records = false;
+			step(STALL_STEPS);
+			expect(stalls).toEqual([]);
+			step(1);
+			expect(stalls).toHaveLength(1);
+		} finally {
+			error.mockRestore();
+		}
+	});
+
+	it('does not carry a stall across a scene swap', async () => {
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const stalls: EngineError[] = [];
+			const { runner, control, stopDrawing } = await start(() => ({}), undefined, {
+				drawing: { presentedMs: 16, completedMs: 16 },
+				answers: {
+					cullFrame: () => 1,
+					recordFrame: () => 1,
+					lastErrorCode: () => 1109,
+					lastErrorDetail: (index) => (index === 0 ? 8 << 20 : 0),
+					textureStat: (field) => (field === C.TEXTURE_STAT_WAITING ? 3 : 0),
+				},
+				stall: (stallError) => stalls.push(stallError),
+			});
+			try {
+				let timestamp = 0;
+				const step = (frames: number) => {
+					for (let k = 0; k < frames; k++) {
+						const played = runner.step(timestamp);
+						Atomics.store(control.slots, Slot.FramesPublished, played);
+						Atomics.notify(control.slots, Slot.FramesPublished);
+						timestamp += STEP_MS;
+					}
+				};
+				step(STALL_STEPS + 1);
+				expect(stalls).toHaveLength(1);
+				await runner.swap(
+					defineSketch(() => ({})),
+					undefined,
+					{ stage: () => {} },
+				);
+				// The new scene's clock starts again: the same waiting count needs its own 10 seconds.
+				step(STALL_STEPS);
+				expect(stalls).toHaveLength(1);
+				step(1);
+				expect(stalls).toHaveLength(2);
+			} finally {
+				stopDrawing();
+			}
 		} finally {
 			error.mockRestore();
 		}

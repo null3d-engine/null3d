@@ -176,7 +176,7 @@ On WebGL2 the limit follows the largest texture the device allows. Each object's
 
 `engine.capabilities.maxInstances` gives the number on WebGL2 too. On WebGL2, development builds warn once when a scene passes 1,048,576, because a device with the smallest textures refuses that scene.
 
-Engine memory holds the rows too. A page with worker threads gives the engine 1 GiB by default. That is the maximum the engine supports on every device, and it holds about 5 million instance rows. The `memory` option of `createEngine` accepts up to 4 GiB, but each larger value is a measurement on one device ([Page API](../api/engine.md#memory)). A call that needs more memory than the engine can get fails with [E1109](../errors/E1109.md).
+Engine memory holds the rows too. A page with worker threads gives the engine 1 GiB by default. That is the supported maximum, and it holds about 5 million instance rows. The `memory` option of `createEngine` accepts up to 4 GiB, but each larger value is a measurement on one device ([Page API](../api/engine.md#memory)). A call that needs more memory than the engine can get fails with [E1109](../errors/E1109.md).
 
 A 2018 iPad Pro on iPadOS 26 reports almost exactly WebGPU's default limits, which makes it a good test that the budget holds.
 
