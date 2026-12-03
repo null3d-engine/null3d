@@ -212,7 +212,7 @@ An asset, shader or engine failure shows the real error and a retry, and never l
 - A retry is bounded: at most one, and only after E1404, whose cause can pass. E1438 and E1424 are deterministic, so a retry meets them again until the caches are purged and the page reloads. After `destroy()` the canvas is reusable, so a retry starts a new engine on the same canvas.
 - A `firstFrame` rejection means that the engine stopped before its first frame. Destroy the engine, then apply the bounded rule: retry only after E1404.
 
-A retry covers both a start that rejects and a failure after it. A start's error waits for the fix text, so its message holds the fix. A failure after the start reaches `onFailure` first, and the engine adds the fix to the same message a moment later: show `error.docs` at once, and re-read the message when it changes. E1438 names the two caches to delete, and E1424 says to fix the deploy and reload.
+A retry covers both a start that rejects and a failure after it. A start's error waits for the fix text, so its message holds the fix. A failure after the start reaches `onFailure` first. The engine then adds the fix to the same message a moment later. Show `error.docs` at once, and re-read the message when it changes. E1438 names the two caches to delete, and E1424 says to fix the deploy and reload.
 
 ```ts
 // page.ts

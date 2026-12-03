@@ -65,7 +65,7 @@ try {
 
 `showFallback` stands for your own code, such as a still image and a short message.
 
-A failure that ends the frames after the start reaches `engine.onFailure`. Start again at most once, and only after E1404. E1438 and E1424 are deterministic, so a retry meets them again: show `error.docs` at once, and re-read the message for the fix, which the engine adds a moment later.
+A failure that ends the frames after the start reaches `engine.onFailure`. Start again at most once, and only after E1404. E1438 and E1424 are deterministic, so a retry meets them again. Show `error.docs` at once. Re-read the message for the fix, which the engine adds a moment later.
 
 ```ts
 // page.ts
