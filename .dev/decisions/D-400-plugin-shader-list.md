@@ -89,7 +89,7 @@ The list joins each compile request before the shader cache keys it. So an entry
 
 The compiler pool splits a material into one share of its builds for each worker. The first share also makes the WebGPU builds without any bit, which give the material's vertex inputs, and the pool takes the material's fields from it. The other shares make none of those builds again, so a short list's few builds are not swamped by copies.
 
-The website's production build has about 40 modules of custom materials and a list of 285 words. It was measured with the plugin from 3ed80919f and from d650e3b8f, under Node, on an 18-core Mac. The two cold builds ran back to back with no shader cache (`NULL3D_NO_CACHE=1`), at a load of about 11:
+The website's production build has about 40 modules of custom materials and a list of 285 words. It was measured with the plugin of release 0.1.7 and with the plugin of pull request #735, under Node, on an 18-core Mac. The two cold builds ran back to back with no shader cache (`NULL3D_NO_CACHE=1`), at a load of about 11:
 
 | The website's build | Without the narrowing | With it |
 | --- | --- | --- |
@@ -112,7 +112,7 @@ Options rejected for custom shaders:
 
 ## Consequences
 
-- `packages/vite-plugin/src/shader-list.ts` reads the list and narrows a device file and a table. Its `listedCompiler` adds the list's words to each custom shader that a production build compiles.
+- `packages/vite-plugin/src/shader-list.ts` reads the list and narrows a device file and a table. Its `listedCompiler` adds the list's words to each custom material, effect and tone curve that a production build compiles. Sky layers and whole shaders keep every build.
 - `MaterialSource` and `EffectSource` in `crates/null3d-shaders` take the words. A material's output names the bits of every build it has.
 - The hash worker, `hash-worker.js`, scans a file's words in the same read as its hash. The plugin's `index.ts` takes the option and replaces the module of listed words. It fails on a missing word, and it reports what it copied.
 - `packages/engine/src/gpu/variants.ts` names the missing word as the list writes it. The two GPU paths pass the word of the build they looked for. The WebGPU passes that the start builds, such as culling, name it through `missingShader`. In a development build, `reportPermutations` hands the drawing thread's words to the page, which fires the event of `shared/permutation-words.ts`.

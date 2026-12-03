@@ -125,7 +125,7 @@ A production build then copies only the builds of the listed words. A shader fil
 
 The list narrows your own custom materials, effects and tone curves too. A custom material builds into every variant of the standard material, on both GPU paths. With a list, the build compiles, holds and ships only the variants of the listed words. A set with no listed variant is not written, such as a material's skinned builds where no mesh skins.
 
-The null3D website has about 40 modules of custom materials and a list of 285 words. With the list, its build without a shader cache takes 117 s, against 282 s without the narrowing. It peaks at 6.0 GB of memory, against 9.2 GB.
+The null3D website has about 40 modules of custom materials and a list of 285 words. Narrowing its custom materials to the list cuts its build without a shader cache from 282 s to 117 s. It cuts the build's peak memory from 9.2 GB to 6.0 GB.
 
 It takes the engine's set from the same place as before: the release asset, or the folder that `NULL3D_ENGINE_SHADERS` names.
 
@@ -155,13 +155,13 @@ A listed word that no shader build of the project holds stops the build, and the
 
 A page that asks for a word that the list lacks draws without it. A pipeline whose word is missing draws nothing, and an engine pass whose shader is missing does nothing. A later pass that reads a skipped pass's target draws from a blank target, so that part of the scene can be lost. The engine reports the word once and keeps drawing.
 
+Your own custom materials, effects and tone curves work the same way, because a build has no variant of theirs for a word outside the list.
+
 A shader file that fails to load leaves the pipeline or pass without its shader. The engine warns once and draws without it.
 
 A table of shared shader paragraphs can also fail to load, and that fault is not a missing word. The browser reports that the module "does not provide an export named ...". This happens to a page that an older version of the plugin built: its modules name a fixed table file. A mixed deploy can then pair that page with a table from another build.
 
 Recording the list again does not fix it. Rebuild the page with this version of the plugin, or purge those files from the host's cache. Each table's name carries a hash of its content, so a current build never asks for an old table.
-
-Your own custom materials, effects and tone curves work the same way, because a build has no variant of theirs for a word outside the list.
 
 The engine publishes each missing word on `window.__null3dMissingWords`, and logs it once:
 
