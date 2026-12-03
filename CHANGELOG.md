@@ -1,5 +1,70 @@
 # Changelog
 
+## 0.1.7 - 2026-12-03
+
+### Features
+
+#### @null3d/engine
+
+- Draw the first frame only when its textures are ready ([#733](https://github.com/null3d-engine/null3d/pull/733), [4cbc46bfb](https://github.com/null3d-engine/null3d/commit/4cbc46bfbfe572a636b830b9f8b88afdb7561cce))
+- Upload textures in frames that draw nothing ([#729](https://github.com/null3d-engine/null3d/pull/729), [29df47b2b](https://github.com/null3d-engine/null3d/commit/29df47b2b6d6d6ab064778b17be582bebd69a30d))
+- Report a texture load's rate, estimate and stall ([#730](https://github.com/null3d-engine/null3d/pull/730), [b8a3379af](https://github.com/null3d-engine/null3d/commit/b8a3379af60effafc88aad55fd817fd91c583cb8))
+- Keep a parsed glTF file in the cache of derived data ([#725](https://github.com/null3d-engine/null3d/pull/725), [48334b585](https://github.com/null3d-engine/null3d/commit/48334b585622d76179a9f80727c82f38b44f0ead))
+- Let a software start use every job worker ([#721](https://github.com/null3d-engine/null3d/pull/721), [7068de88a](https://github.com/null3d-engine/null3d/commit/7068de88ab964289608fcba74ca5f10d9b70b5a4))
+- Fail a texture upload stall with E1109 ([#723](https://github.com/null3d-engine/null3d/pull/723), [234515843](https://github.com/null3d-engine/null3d/commit/2345158430b94f167d49843235e7e1784ce6d838))
+
+### Bug fixes
+
+#### @null3d/engine
+
+- Refuse two engine versions in one thread ([#724](https://github.com/null3d-engine/null3d/pull/724), [5a4dc714e](https://github.com/null3d-engine/null3d/commit/5a4dc714e2b499235610ba03fc3d5413e51124e6))
+- Name the scene swap in a stale material's E1101 ([#722](https://github.com/null3d-engine/null3d/pull/722), [97427af46](https://github.com/null3d-engine/null3d/commit/97427af462885973411f74522d2eda5fcff10a34))
+- Keep a light map's direction in its second mip level ([#718](https://github.com/null3d-engine/null3d/pull/718), [686f33739](https://github.com/null3d-engine/null3d/commit/686f33739701fa35dad2c48e6e1a2f091495285e))
+- Count each texture decode as it finishes ([#717](https://github.com/null3d-engine/null3d/pull/717), [043f52915](https://github.com/null3d-engine/null3d/commit/043f5291515a1ca954f86ab76d277bcded0820d1))
+
+#### @null3d/vite-plugin
+
+- Keep every null3D package out of the dependency optimizer ([#720](https://github.com/null3d-engine/null3d/pull/720), [e056034a3](https://github.com/null3d-engine/null3d/commit/e056034a3629270d9c311addebb55a0d098e319d))
+
+#### Repository and tooling
+
+- Reuse the shader cache at the release tag ([#713](https://github.com/null3d-engine/null3d/pull/713), [bfd050356](https://github.com/null3d-engine/null3d/commit/bfd050356e40d5c2d9369f1716958ee83222013c))
+
+### Documentation
+
+#### @null3d/engine
+
+- Guide large baked light maps ([#719](https://github.com/null3d-engine/null3d/pull/719), [408aeaed5](https://github.com/null3d-engine/null3d/commit/408aeaed56eb3b01b187de4ec388f5af773bc00a))
+- State the light map row order the reader uses ([#716](https://github.com/null3d-engine/null3d/pull/716), [11b76f5de](https://github.com/null3d-engine/null3d/commit/11b76f5dec1a4620b94a4684a463cfa9902ed1b7))
+
+#### Docs and skills
+
+- Name the raycast picker and staged row generation ([#715](https://github.com/null3d-engine/null3d/pull/715), [2d0fa5e11](https://github.com/null3d-engine/null3d/commit/2d0fa5e11e079498ce84f8c3a621cb113f4662be))
+- Close the develop skill's measured misses ([#712](https://github.com/null3d-engine/null3d/pull/712), [e61337e1b](https://github.com/null3d-engine/null3d/commit/e61337e1b6107f3393a0103105bf86d734fd44b0))
+
+#### Other parts
+
+- **testing:** Give a software renderer a start it can finish ([#727](https://github.com/null3d-engine/null3d/pull/727), [8e432699e](https://github.com/null3d-engine/null3d/commit/8e432699ebac44a9f131bcdd9f17ee79c270a917))
+- **tested-devices:** Record the S24+ over USB ([#714](https://github.com/null3d-engine/null3d/pull/714), [cbbf7114f](https://github.com/null3d-engine/null3d/commit/cbbf7114fc33b876225b4b6c774a90d27f41b225))
+
+#### Repository and tooling
+
+- Give the H2 record its own number ([#726](https://github.com/null3d-engine/null3d/pull/726), [40613dbb8](https://github.com/null3d-engine/null3d/commit/40613dbb8420309eb90cc94849b5135a7d4a63c4))
+
+### Tests
+
+#### @null3d/engine
+
+- Cover the upload frames' counter and watchdog wiring ([#731](https://github.com/null3d-engine/null3d/pull/731), [2ddc87cfb](https://github.com/null3d-engine/null3d/commit/2ddc87cfb97ca7912838a8ceaf9b41be71a4d6db))
+- Prove a caught E1404 leaves the canvas ready ([#728](https://github.com/null3d-engine/null3d/pull/728), [9a4224891](https://github.com/null3d-engine/null3d/commit/9a42248911a932e2d4ca199093bf6eae279af4de))
+
+#### Repository and tooling
+
+- Measure upload-only frames in CI ([#732](https://github.com/null3d-engine/null3d/pull/732), [fc2b220f6](https://github.com/null3d-engine/null3d/commit/fc2b220f69d21b3340c73ed2a7a3028b9d8abb79))
+- Measure the H2 replay, binding and scene on mobile ([#697](https://github.com/null3d-engine/null3d/pull/697), [02ceda2a3](https://github.com/null3d-engine/null3d/commit/02ceda2a37fe67d29748384252854da9ac178ade))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.1.6...0.1.7
+
 ## 0.1.6 - 2026-12-02
 
 ### Features
