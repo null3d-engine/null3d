@@ -518,7 +518,10 @@ function paddingOf(textures, padding) {
 	return {
 		texels: textures.reduce((most, t) => Math.max(most, t.padding), 0),
 		gutter: texels > 0 ? gutter / texels : null,
-		unpadded: padding > 0 ? textures.filter((t) => t.gutter === null).map((t) => t.name) : [],
+		unpadded:
+			padding > 0
+				? textures.filter((t) => t.gutter === null && t.padding === 0).map((t) => t.name)
+				: [],
 	};
 }
 

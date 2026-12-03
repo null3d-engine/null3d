@@ -376,48 +376,91 @@ function axisWeights(from, to) {
  */
 export function resizeImage(image, width, height, srgb) {
 	if (image.width === width && image.height === height) return image;
-	const toLinear = srgb ? srgbToLinear : (/** @type {number} */ v) => v * 257;
-	const source = new Float64Array(image.width * image.height * 4);
-	for (let i = 0; i < image.width * image.height; i++) {
-		const a = /** @type {number} */ (image.data[i * 4 + 3]) / 255;
-		for (let c = 0; c < 3; c++)
-			source[i * 4 + c] = toLinear(/** @type {number} */ (image.data[i * 4 + c])) * a;
-		source[i * 4 + 3] = a;
-	}
-	const across = filterRows(source, image.width, image.height, width);
-	const done = filterColumns(across, width, image.height, height);
-	const out = new Uint8Array(width * height * 4);
-	for (let i = 0; i < width * height; i++) {
-		const a = /** @type {number} */ (done[i * 4 + 3]);
-		for (let c = 0; c < 3; c++) {
-			const linear = a > 0 ? /** @type {number} */ (done[i * 4 + c]) / a : 0;
-			const clamped = linear < 0 ? 0 : linear > 65535 ? 65535 : linear;
-			out[i * 4 + c] = srgb ? linearToSrgb(clamped) : Math.round(clamped / 257);
-		}
-		out[i * 4 + 3] = Math.round((a < 0 ? 0 : a > 1 ? 1 : a) * 255);
-	}
-	return { width, height, data: out };
+	return resample(image, width, height, srgb).image;
 }
 
 /**
- * Resamples each row of four-channel samples to a new width.
+ * The image at another size from its UV islands alone: each texel of the result mixes only the
+ * island texels under it, so no texel between the islands darkens an island's edge. A texel of
+ * the result with no island texel under it is gutter, and stays empty for the fill.
+ *
+ * @param {Pixels} image
+ * @param {Uint8Array} mask 1 for each island texel of the image.
+ * @param {number} width
+ * @param {number} height
+ * @param {boolean} srgb True when the colors are sRGB, as in color maps.
+ * @returns {{ image: Pixels, mask: Uint8Array }} The result, and its island texels.
+ */
+export function resizeIslands(image, mask, width, height, srgb) {
+	if (image.width === width && image.height === height) return { image, mask };
+	const { image: resized, mask: islands } = resample(image, width, height, srgb, mask);
+	return { image: resized, mask: /** @type {Uint8Array} */ (islands) };
+}
+
+/**
+ * Resamples an image with a tent filter, whose weights are never negative, so each texel of the
+ * result is an average of the texels under it. With a mask, only the mask's texels count.
+ *
+ * @param {Pixels} image
+ * @param {number} width
+ * @param {number} height
+ * @param {boolean} srgb
+ * @param {Uint8Array} [mask]
+ */
+function resample(image, width, height, srgb, mask) {
+	const toLinear = srgb ? srgbToLinear : (/** @type {number} */ v) => v * 257;
+	// Three premultiplied colors and alpha, and with a mask the weight of island texels.
+	const channels = mask ? 5 : 4;
+	const source = new Float64Array(image.width * image.height * channels);
+	for (let i = 0; i < image.width * image.height; i++) {
+		const m = mask ? /** @type {number} */ (mask[i]) : 1;
+		const alpha = /** @type {number} */ (image.data[i * 4 + 3]);
+		const a = (alpha / 255) * m;
+		for (let c = 0; c < 3; c++)
+			source[i * channels + c] = toLinear(/** @type {number} */ (image.data[i * 4 + c])) * a;
+		source[i * channels + 3] = a;
+		if (mask) source[i * channels + 4] = m;
+	}
+	const across = filterRows(source, image.width, image.height, width, channels);
+	const done = filterColumns(across, width, image.height, height, channels);
+	const out = new Uint8Array(width * height * 4);
+	const islands = mask && new Uint8Array(width * height);
+	for (let i = 0; i < width * height; i++) {
+		const weight = mask ? /** @type {number} */ (done[i * channels + 4]) : 1;
+		if (weight <= 0) continue;
+		if (islands) islands[i] = 1;
+		const a = /** @type {number} */ (done[i * channels + 3]);
+		for (let c = 0; c < 3; c++) {
+			const linear = a > 0 ? /** @type {number} */ (done[i * channels + c]) / a : 0;
+			const clamped = linear < 0 ? 0 : linear > 65535 ? 65535 : linear;
+			out[i * 4 + c] = srgb ? linearToSrgb(clamped) : Math.round(clamped / 257);
+		}
+		const alpha = a / weight;
+		out[i * 4 + 3] = Math.round((alpha < 0 ? 0 : alpha > 1 ? 1 : alpha) * 255);
+	}
+	return { image: { width, height, data: out }, mask: islands };
+}
+
+/**
+ * Resamples each row of samples of `channels` values to a new width.
  *
  * @param {Float64Array} source
  * @param {number} width
  * @param {number} height
  * @param {number} to
+ * @param {number} channels
  */
-function filterRows(source, width, height, to) {
+function filterRows(source, width, height, to, channels) {
 	const { start, count, weights, width: span } = axisWeights(width, to);
-	const out = new Float64Array(to * height * 4);
+	const out = new Float64Array(to * height * channels);
 	for (let y = 0; y < height; y++)
 		for (let x = 0; x < to; x++) {
 			const first = /** @type {number} */ (start[x]);
 			for (let k = 0; k < /** @type {number} */ (count[x]); k++) {
 				const w = /** @type {number} */ (weights[x * span + k]);
-				const from = (y * width + first + k) * 4;
-				const at = (y * to + x) * 4;
-				for (let c = 0; c < 4; c++)
+				const from = (y * width + first + k) * channels;
+				const at = (y * to + x) * channels;
+				for (let c = 0; c < channels; c++)
 					out[at + c] =
 						/** @type {number} */ (out[at + c]) + w * /** @type {number} */ (source[from + c]);
 			}
@@ -426,23 +469,25 @@ function filterRows(source, width, height, to) {
 }
 
 /**
- * Resamples each column of four-channel samples to a new height.
+ * Resamples each column of samples of `channels` values to a new height.
  *
  * @param {Float64Array} source
  * @param {number} width
  * @param {number} height
  * @param {number} to
+ * @param {number} channels
  */
-function filterColumns(source, width, height, to) {
+function filterColumns(source, width, height, to, channels) {
 	const { start, count, weights, width: span } = axisWeights(height, to);
-	const out = new Float64Array(width * to * 4);
+	const out = new Float64Array(width * to * channels);
+	const stride = width * channels;
 	for (let y = 0; y < to; y++) {
 		const first = /** @type {number} */ (start[y]);
 		for (let k = 0; k < /** @type {number} */ (count[y]); k++) {
 			const w = /** @type {number} */ (weights[y * span + k]);
-			const row = (first + k) * width * 4;
-			const at = y * width * 4;
-			for (let i = 0; i < width * 4; i++)
+			const row = (first + k) * stride;
+			const at = y * stride;
+			for (let i = 0; i < stride; i++)
 				out[at + i] =
 					/** @type {number} */ (out[at + i]) + w * /** @type {number} */ (source[row + i]);
 		}

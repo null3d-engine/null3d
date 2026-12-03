@@ -235,11 +235,15 @@ Faces that read one color of a palette often have all three corners on one point
 
 A ring of `--texture-padding` texels around each island, 8 by default, copies the island's edge. Every texel past the ring takes the averages of the islands nearby. A ring alone does not remove the seams: each mip level halves it, so 8 texels last only four levels.
 
-Base color, normal, metal-rough and every other map take the same fill. A base color map averages in linear light, as its mip levels do, so two far colors do not mix into a darker one.
+Base color, normal, metal-rough and every other map take the same fill. Color maps, such as base color and emissive maps, average in linear light, as their mip levels do. So two far colors do not mix into a darker one.
+
+A source image larger than its texture shrinks first, and each texel of the texture mixes only the island texels under it. The fill then works at the texture's size, so a large scanned image costs little more memory than without padding.
 
 A KTX2 image of Basis Universal data whose space holds colors far from its islands', such as black, is encoded again from its top level. So a model whose source images are lost loses its seams too. The image keeps its own format, ETC1S or UASTC, unless the roughness bake needs UASTC.
 
-The second encode loses a little detail, so the command keeps every other KTX2 image byte for byte. That covers an image that its islands cover whole, and an image that the command padded before, so a second run changes nothing. It also covers KTX2 data that the transcoder cannot read, such as uncompressed texels. And it covers an image whose color space differs from its slot's.
+The second encode loses a little detail, so the command keeps every other KTX2 image byte for byte. Each texture that the command pads carries its ring in a key-value entry of the file, `null3d.texturePadding`. So a second run keeps the command's own output byte for byte, and its report still gives that ring.
+
+The command also keeps an image that its islands cover whole. It also covers KTX2 data that the transcoder cannot read, such as uncompressed texels. And it covers an image whose color space differs from its slot's.
 
 A metal-rough map that the command keeps does not take the roughness bake, and the report names its material.
 

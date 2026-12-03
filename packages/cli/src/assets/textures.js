@@ -2,7 +2,7 @@
 // model, encoded for what the materials read from it. The files take their names from their
 // contents, so models that share a texture share its file, and a host may keep them for good.
 import { createHash } from 'node:crypto';
-import { ktx2Size } from './encoder.js';
+import { keyValue, ktx2Size, PADDING_KEY } from './encoder.js';
 import { encodeOnce } from './encoder-pool.js';
 import { WRAP } from './padding.js';
 
@@ -333,6 +333,7 @@ export async function encodeTextures(
 				codec,
 				maxSide,
 				bake,
+				...(plan && { unbakedCodec: inputCodec ?? codecFor(kind, quality) }),
 				...(groups && { padding, coverage: groups }),
 			});
 			if (encoded.kept) return kept(encoded.kept);
@@ -341,7 +342,7 @@ export async function encodeTextures(
 				name,
 				uri: '',
 				kind,
-				codec,
+				codec: encoded.unbaked ? (inputCodec ?? codecFor(kind, quality)) : codec,
 				width: encoded.width,
 				height: encoded.height,
 				sourceWidth: encoded.sourceWidth,
@@ -423,7 +424,7 @@ function keptRecord(name, ktx2) {
 		sourceHeight: height,
 		alpha: false,
 		baked: false,
-		padding: 0,
+		padding: Number(keyValue(ktx2, PADDING_KEY) ?? 0),
 		gutter: null,
 		bytes: ktx2.byteLength,
 		ms: 0,

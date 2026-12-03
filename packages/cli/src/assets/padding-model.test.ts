@@ -7,7 +7,7 @@ import { KHRTextureBasisu, KHRTextureTransform } from '@gltf-transform/extension
 import { ktx2Header, transcodeLevel } from '../../../../tests/lib/basis-transcoder.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import { encodePng } from '../png.js';
-import { encodePixels } from './encoder.js';
+import { encodePixels, keyValue, PADDING_KEY } from './encoder.js';
 import { encodeOnce, encoderPool } from './encoder-pool.js';
 import { srgbToLinear } from './images.js';
 import { DEFAULT_OPTIONS, optimizeModel } from './pipeline.js';
@@ -58,14 +58,25 @@ const islandMask = (islands: Island[]) => {
 };
 
 /** The pixels of the islands, each in its color, on a black gutter. */
-function islandPixels(islands: Island[], color?: number[]) {
-	const data = new Uint8Array(SIDE * SIDE * 4);
-	for (let i = 0; i < SIDE * SIDE; i++) data.set([0, 0, 0, 255], i * 4);
+function islandPixels(
+	islands: Island[],
+	color?: number[],
+	{ side = SIDE, striped = false }: { side?: number; striped?: boolean } = {},
+) {
+	const data = new Uint8Array(side * side * 4);
+	for (let i = 0; i < side * side; i++) data.set([0, 0, 0, 255], i * 4);
 	for (const island of islands)
-		for (let y = island.v * SIDE; y < (island.v + island.size) * SIDE; y++)
-			for (let x = island.u * SIDE; x < (island.u + island.size) * SIDE; x++)
-				data.set(color ?? island.color, (y * SIDE + x) * 4);
-	return { width: SIDE, height: SIDE, data };
+		for (let y = island.v * side; y < (island.v + island.size) * side; y++)
+			for (let x = island.u * side; x < (island.u + island.size) * side; x++) {
+				const base = color ?? island.color;
+				// Stripes four texels wide, detail that compression moves by many steps.
+				const shade = striped && Math.floor(x / 4) % 2 === 1 ? 0.6 : 1;
+				data.set(
+					base.map((v, c) => (c < 3 ? Math.round(v * shade) : v)),
+					(y * side + x) * 4,
+				);
+			}
+	return { width: side, height: side, data };
 }
 
 /** A PNG of the islands, each in its color, on a black gutter. */
@@ -342,12 +353,50 @@ describe('texture padding', () => {
 
 	it('keeps its own padded output byte for byte when it optimizes it again', async () => {
 		const { ktx2 } = textureFile(await padded, 'base');
+		expect(keyValue(ktx2, PADDING_KEY)).toBe('8');
 		const path = await writeModel('again', ISLANDS, {
+			base: { bytes: ktx2, mimeType: 'image/ktx2' },
+		});
+		const model = await optimizeModel(path, DEFAULT_OPTIONS, encode);
+		const out = textureFile(model, 'base');
+		expect(out.record).toMatchObject({ kind: 'kept', padding: 8 });
+		expect(model.report.texturePadding.unpadded).toEqual([]);
+		expect(Buffer.from(out.ktx2).equals(Buffer.from(ktx2))).toBe(true);
+	});
+
+	it('keeps its own output of a detailed ETC1S texture byte for byte too', async () => {
+		const source = await writeModel('striped', ISLANDS, {
+			base: {
+				bytes: encodePng(islandPixels(ISLANDS, undefined, { striped: true })),
+				mimeType: 'image/png',
+			},
+		});
+		const { ktx2, record } = textureFile(
+			await optimizeModel(source, DEFAULT_OPTIONS, encode),
+			'base',
+		);
+		expect(record).toMatchObject({ codec: 'etc1s', padding: 8 });
+		const path = await writeModel('striped-again', ISLANDS, {
 			base: { bytes: ktx2, mimeType: 'image/ktx2' },
 		});
 		const out = textureFile(await optimizeModel(path, DEFAULT_OPTIONS, encode), 'base');
 		expect(out.record.kind).toBe('kept');
 		expect(Buffer.from(out.ktx2).equals(Buffer.from(ktx2))).toBe(true);
+	});
+
+	it('shrinks a larger source from its islands alone, with no dark texel at any level', async () => {
+		const path = await writeModel('large', ISLANDS, {
+			base: {
+				bytes: encodePng(islandPixels(ISLANDS, undefined, { side: SIDE * 4 })),
+				mimeType: 'image/png',
+			},
+		});
+		const model = await optimizeModel(path, { ...DEFAULT_OPTIONS, maxTextureSize: SIDE }, encode);
+		const { ktx2, record } = textureFile(model, 'base');
+		expect(record).toMatchObject({ width: SIDE, sourceWidth: SIDE * 4, padding: 8 });
+		expect(record.gutter).toBeCloseTo(GUTTER, 6);
+		for (const value of await darkestOverIslands(ktx2, ISLANDS))
+			expect(value).toBeGreaterThan(DARK);
 	});
 
 	it('keeps the format of a KTX2 input that it encodes again', async () => {

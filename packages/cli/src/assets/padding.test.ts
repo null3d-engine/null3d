@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import { Document, type Primitive } from '@gltf-transform/core';
 import { KHRMaterialsVariants, KHRTextureTransform } from '@gltf-transform/extensions';
+import { transcodeLevel } from '../../../../tests/lib/basis-transcoder.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
-import { srgbToLinear } from './images.js';
+import { encodePixels, keyValue, withKeyValue } from './encoder.js';
+import { resizeIslands, srgbToLinear } from './images.js';
 import { type CoverageGroup, coverageMask, gutterChanged, padImage, WRAP } from './padding.js';
 import { textureCoverage } from './textures.js';
 
@@ -307,4 +309,40 @@ describe('the triangles that read a texture', () => {
 		);
 		expect([...(textureCoverage(doc).get(other)?.[0]?.uvs ?? [])]).toEqual([0, 0, 0.5, 0, 0, 0.5]);
 	});
+});
+
+describe('the island-only shrink', () => {
+	it('mixes only island texels, and marks each texel with an island texel under it', () => {
+		// An 8 x 8 image whose left half is a red island on a black gutter.
+		const mask = new Uint8Array(64);
+		for (let i = 0; i < 64; i++) if (i % 8 < 4) mask[i] = 1;
+		const image = islandImage(mask, 8, [200, 40, 40, 255]);
+		const shrunk = resizeIslands(image, mask, 4, 4, true);
+		expect(rows(shrunk.mask, 4)).toEqual(Array(4).fill('1110'));
+		for (let i = 0; i < 16; i++)
+			if (shrunk.mask[i] === 1)
+				expect([...shrunk.image.data.subarray(i * 4, i * 4 + 4)]).toEqual([200, 40, 40, 255]);
+	});
+});
+
+describe('the mark of a padded KTX2 file', () => {
+	const pixels = islandImage(new Uint8Array(64 * 64).fill(1), 64, [180, 90, 30, 255]);
+
+	for (const codec of ['etc1s', 'uastc'] as const)
+		it(`adds a key-value entry to a ${codec} file and keeps its texels`, async () => {
+			const ktx2 = await encodePixels(pixels, 'color', codec);
+			const marked = withKeyValue(ktx2, 'null3d.texturePadding', '8');
+			expect(keyValue(marked, 'null3d.texturePadding')).toBe('8');
+			expect(keyValue(marked, 'KTXwriter')).toBe(keyValue(ktx2, 'KTXwriter'));
+			for (const level of [0, 6]) {
+				const [a, b] = await Promise.all([
+					transcodeLevel(ktx2, level),
+					transcodeLevel(marked, level),
+				]);
+				expect(Buffer.from(b.out).equals(Buffer.from(a.out))).toBe(true);
+			}
+			expect(
+				keyValue(withKeyValue(marked, 'null3d.texturePadding', '4'), 'null3d.texturePadding'),
+			).toBe('4');
+		});
 });

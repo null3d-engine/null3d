@@ -501,6 +501,7 @@ type TextureJob = {
 	maxSide: number;
 	mimeType: string;
 	padding?: number | undefined;
+	unbakedCodec?: Codec | undefined;
 };
 
 type TextureKind = "color" | "data" | "normal";
