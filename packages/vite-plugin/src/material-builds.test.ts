@@ -172,6 +172,12 @@ describe("a module's custom materials", () => {
 		const values = [
 			moduleBuilds.value(pack, material(all), 'src/a.ts#0'),
 			moduleBuilds.value(pack, material({ wgsl_0: build('wgsl', 0) })),
+			// A material that a shader list narrowed: the compiler names the bits of every build it
+			// has, also of those that the list left out.
+			moduleBuilds.value(pack, {
+				...material({ wgsl_0: build('wgsl', 0) }),
+				permutations: SHADOWS | CASTER,
+			}),
 		];
 		expect(values.join('')).not.toContain('// wgsl');
 		const end = materialBuilds.finish('src/a.ts', moduleBuilds);
@@ -194,7 +200,7 @@ describe("a module's custom materials", () => {
 		);
 		const file = join(folder, 'module.mjs');
 		writeFileSync(file, code.replace(/\.\/(material-[\w-]+)"/g, './$1.mjs"'));
-		const [first, second] = (await import(file)).default as CompiledMaterial[];
+		const [first, second, narrowed] = (await import(file)).default as CompiledMaterial[];
 		expect(first?.variants).toEqual({});
 		expect(first?.hot).toBe('src/a.ts#0');
 		expect(first?.permutations).toBe(TONE_MAP | DRAW_INDEX | SKIN | SHADOWS | CASTER);
@@ -203,6 +209,9 @@ describe("a module's custom materials", () => {
 				expect(await first?.builds?.(target, set)).toEqual(buildsOfSet(all, target, set));
 		expect(await second?.builds?.('wgsl', 0)).toEqual({ wgsl_0: build('wgsl', 0) });
 		expect(await second?.builds?.('glsl', 3)).toEqual({});
+		expect(second?.permutations).toBe(0);
+		expect(narrowed?.permutations).toBe(SHADOWS | CASTER);
+		expect(await narrowed?.builds?.('wgsl', 0)).toEqual({ wgsl_0: build('wgsl', 0) });
 	});
 
 	it("drop a module's old sets at its next compile, and keep those another module shares", () => {

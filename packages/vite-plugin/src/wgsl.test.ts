@@ -6,8 +6,10 @@ import { scaledBudget } from '../../../tests/lib/run-budget.ts';
 import { fixture } from '../../../tools/lib/fixture';
 import { WGSL_UPDATE_EVENT } from './hot';
 import null3d, { FILES_LIST, type Null3dPluginOptions } from './index';
+import { SKIN } from './material-builds';
 import { UNPACK } from './pack';
 import type { ShaderProblem } from './shader-compiler';
+import { builtWords, DEVICE_BITS, ShaderList } from './shader-list';
 import type { CompiledMaterial, CompiledShader } from './shader-types';
 import {
 	codeFrame,
@@ -810,6 +812,68 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 			for (const set of sets) expect(start).toContain(set.fileName);
 		},
 		scaledBudget(60_000),
+	);
+
+	it(
+		'compiles and ships the builds of custom shaders for the listed words alone, with a list',
+		async () => {
+			const shaders = [
+				'fn surface(input: SurfaceInput) -> Surface {\n    return defaultSurface(input);\n}\n',
+				'fn effect(input: EffectInput) -> vec4f {\n    return input.color;\n}\n',
+				'fn toneCurve(color: vec3f) -> vec3f {\n    return color / (vec3f(1.0) + color);\n}\n',
+			];
+			const sketch = `${PROJECT['src/sketch.ts']}${shaders
+				.map((wgsl, n) => `export const custom${n} = /* wgsl */ \`${wgsl}\`;\n`)
+				.join('')}`;
+			/** The words of each set file of the project's build with the list `list`, by set. */
+			const setsOf = async (list?: string) => {
+				const changes: Record<string, string> = { 'src/sketch.ts': sketch };
+				if (list !== undefined) changes['list.txt'] = list;
+				const result = await build({
+					root: project(changes),
+					configFile: false,
+					logLevel: 'silent',
+					plugins: [
+						null3d({
+							wgslDeclarations: false,
+							...(list !== undefined && { shaders: { list: 'list.txt' } }),
+						}),
+					],
+					build: { write: false },
+				});
+				const sets = new Map<string, number[]>();
+				for (const output of Array.isArray(result) ? result : [result])
+					if ('output' in output)
+						for (const file of output.output) {
+							const set = file.fileName.match(/\/((?:material|effect|curve)-\w+-\d+)-/)?.[1];
+							if (set !== undefined && file.type === 'chunk') sets.set(set, builtWords(file.code));
+						}
+				return sets;
+			};
+			const whole = await setsOf();
+			const listed = new ShaderList('list.txt', [0, SKIN]);
+			const narrowed = await setsOf('0x0\n0x40\n');
+			const base = await setsOf('0x0\n');
+			// Without a list, every set holds builds of words that the list leaves out.
+			const wholeWords = [...whole.values()].flat();
+			expect(wholeWords.some((word) => !listed.holds(word))).toBe(true);
+			expect([...whole.keys()].filter((set) => set.startsWith('curve-'))).toHaveLength(2);
+			// With a list, the sets keep the builds of the listed words alone, the skinned ones too.
+			const narrowedWords = [...narrowed.values()].flat();
+			expect(narrowedWords.every((word) => listed.holds(word))).toBe(true);
+			expect(narrowedWords.some((word) => (word & SKIN) !== 0)).toBe(true);
+			expect([...narrowed.keys()].sort()).toEqual([...whole.keys()].sort());
+			for (const [set, words] of narrowed) {
+				const kept = whole.get(set)?.filter((word) => listed.holds(word)) ?? [];
+				expect(words.sort()).toEqual(kept.sort());
+			}
+			// A list without the skinning word leaves the skinned sets with no build, so they go.
+			expect([...base.keys()].sort()).toEqual(
+				[...whole.keys()].filter((set) => !/-(?:64|65|66|67)$/.test(set)).sort(),
+			);
+			expect([...base.values()].flat().every((word) => (word & ~DEVICE_BITS) === 0)).toBe(true);
+		},
+		scaledBudget(180_000),
 	);
 
 	it('compiles WGSL in the dev server, and gives Vite the place of a problem', async () => {

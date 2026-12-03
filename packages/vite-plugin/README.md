@@ -67,7 +67,8 @@ null3d({ shaders: { list: 'shader-permutations.txt' } });
   `maxTextureSize`.
 - `shaders.list` names a list of the shader permutation words that the project's pages draw with,
   relative to Vite's root. `bunx @null3d/cli shaders record` writes it. A production build then
-  copies only the builds of the listed words, and fails when the engine's shader set lacks a listed
+  copies only the builds of the listed words, compiles the project's custom materials, effects and
+  tone curves for those words alone, and fails when no shader build of the project holds a listed
   word. Without it, a build copies the whole set, thousands of files and gigabytes, and warns with
   the size that it copied.
 - `shaders.gpuPaths` names the GPU paths whose shaders a build ships, such as `['webgpu']` for an

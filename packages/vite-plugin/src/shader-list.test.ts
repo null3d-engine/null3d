@@ -7,10 +7,13 @@ import { join } from 'node:path';
 import { parseAst } from 'vite';
 import { fixture } from '../../../tools/lib/fixture';
 import { HashPool } from './hash-pool';
+import { ShaderCache } from './shader-cache';
+import type { MaterialSource, ShaderCompiler, ShaderSource } from './shader-compiler';
 import {
 	builtWords,
 	DEVICE_BITS,
 	holdWord,
+	listedCompiler,
 	moduleWords,
 	narrowShaderModule,
 	parseShaderList,
@@ -132,6 +135,71 @@ describe('ShaderList', () => {
 
 	it('leaves out the draw index, tone mapping and half precision', () => {
 		expect(DEVICE_BITS).toBe(1 | 2 | 8192);
+	});
+});
+
+/** A compiler that keeps each request it is given, by its kind, and compiles none. */
+class RecordingCompiler implements ShaderCompiler {
+	readonly requests: [string, ShaderSource | MaterialSource][] = [];
+	private answer(kind: string, request: ShaderSource | MaterialSource) {
+		this.requests.push([kind, request]);
+		return Promise.resolve({ ok: false as const, problems: [] });
+	}
+	shader = (shader: ShaderSource) => this.answer('shader', shader);
+	material = (material: MaterialSource) => this.answer('material', material);
+	effect = (effect: MaterialSource) => this.answer('effect', effect);
+	skyLayer = (layer: MaterialSource) => this.answer('skyLayer', layer);
+}
+
+describe('listedCompiler', () => {
+	const source = { path: 'src/a.wgsl', source: 'fn surface() {}' };
+	const shader = { ...source, variants: { webgpu: { targets: ['wgsl'] as const } } };
+
+	it("adds the list's words to custom materials, effects and tone curves alone", async () => {
+		const inner = new RecordingCompiler();
+		const list = new ShaderList('list.txt', [0x30, 0, 0x10]);
+		const compiler = listedCompiler(inner, () => list.sorted);
+		await compiler.material(source);
+		await compiler.effect(source);
+		await compiler.shader(shader);
+		await compiler.skyLayer(source);
+		expect(inner.requests).toEqual([
+			['material', { ...source, words: [0, 0x10, 0x30] }],
+			['effect', { ...source, words: [0, 0x10, 0x30] }],
+			['shader', shader],
+			['skyLayer', source],
+		]);
+	});
+
+	it('keeps every build without a list, as the dev server and a build without one do', async () => {
+		const inner = new RecordingCompiler();
+		const compiler = listedCompiler(inner, () => undefined);
+		await compiler.material(source);
+		await compiler.effect(source);
+		expect(inner.requests).toEqual([
+			['material', source],
+			['effect', source],
+		]);
+	});
+
+	it('keys a narrowed compile apart from the whole set in the shader cache', async () => {
+		const root = fixture({ 'package.json': '{}' });
+		const inner = new RecordingCompiler();
+		let words: readonly number[] | undefined;
+		const compiler = listedCompiler(
+			new ShaderCache(() => root, inner, { version: 'test-1' }),
+			() => words,
+		);
+		await compiler.material(source);
+		words = [0, 0x10];
+		await compiler.material(source);
+		await compiler.material(source);
+		words = undefined;
+		await compiler.material(source);
+		expect(inner.requests.map(([, request]) => (request as MaterialSource).words)).toEqual([
+			undefined,
+			[0, 0x10],
+		]);
 	});
 });
 

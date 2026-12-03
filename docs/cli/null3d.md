@@ -655,7 +655,7 @@ flowchart LR
     plugin --> build["A production build that<br/>copies only those builds"]
 ```
 
-`shaders record` writes the list of the shader permutation words that your pages draw with ([shader-record.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shader-record.js)). The Vite plugin's `shaders.list` option names the list, and a production build then copies only the builds of those words. Without a list, a build copies the engine's whole shader set: thousands of files and gigabytes, although a page downloads a few of them. [Build only the shader permutations you draw with](../guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with) explains the list.
+`shaders record` writes the list of the shader permutation words that your pages draw with ([shader-record.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/shader-record.js)). The Vite plugin's `shaders.list` option names the list, and a production build then copies only the builds of those words. It compiles your own custom materials, effects and tone curves for those words alone too. Without a list, a build copies the engine's whole shader set: thousands of files and gigabytes, although a page downloads a few of them. [Build only the shader permutations you draw with](../guides/shader-builds.md#build-only-the-shader-permutations-you-draw-with) explains the list.
 
 ```sh
 bunx @null3d/cli shaders record

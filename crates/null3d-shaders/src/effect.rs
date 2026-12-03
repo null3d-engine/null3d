@@ -31,7 +31,7 @@
 //!
 //! Problems in the WGSL name its own lines; problems in a template's lines say so.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -42,7 +42,9 @@ use crate::position::locate;
 use crate::scan::{Token, find_function, tokenize};
 use crate::textures::{self, Texture, TextureOwner, resource_declarations};
 use crate::uniforms::{self, Owner, Uniform};
-use crate::{BuildError, Compiler, Inputs, Position, Problem, VariantOutput, features};
+use crate::{
+    BuildError, Compiler, Inputs, Position, Problem, VariantOutput, features, listed_words,
+};
 
 /// The function that an effect's WGSL declares, and its signature as messages show it.
 const EFFECT: &str = "effect";
@@ -125,6 +127,11 @@ pub struct EffectSource {
     pub path: String,
     /// The WGSL: `fn effect` or `fn toneCurve`, and anything it uses.
     pub source: String,
+    /// The permutation words of the project's shader list: only the builds whose word, or whose
+    /// word without the bits that a device fixes, is listed are made. `None` makes every build.
+    /// The pieces that join the engine's hosts keep every build.
+    #[serde(default)]
+    pub words: Option<BTreeSet<u32>>,
 }
 
 /// An effect built into every variant of the effect template, or a tone curve built into every
@@ -390,12 +397,14 @@ impl Compiler {
             });
         let source = format!("{}{own}{loader}{bindings}", template.source());
         let mut errors = BuildError::default();
+        let words = listed_words(effect.words.as_ref());
         let built = self.variants(
             path,
             &source,
             template.pipelines(),
             &variants,
             None,
+            words.as_ref(),
             &str::to_owned,
             &mut errors,
         );
@@ -508,6 +517,7 @@ impl Compiler {
             &source,
             host.pipelines(),
             &variants,
+            None,
             None,
             &str::to_owned,
             &mut errors,

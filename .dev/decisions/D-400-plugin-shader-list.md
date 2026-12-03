@@ -2,7 +2,7 @@
 
 Status: decided and built. The Vite plugin's `shaders.list` option narrows the copies of a production build, and `bunx @null3d/cli shaders record` writes the list. Task: none.
 
-Summary: A production build that names a list of permutation words copies only the builds of those words from the engine's shader set. It compiles nothing. The whole set is 7,597 files and 4,115 MB. The examples' 270 words copy 795 files and 257 MB, and a small scene's 6 words copy 218 files and 17 MB.
+Summary: A production build that names a list of permutation words copies only the builds of those words from the engine's shader set, and compiles the project's own custom materials, effects and tone curves for those words alone. It compiles none of the engine's shaders. The whole set is 7,597 files and 4,115 MB. The examples' 270 words copy 795 files and 257 MB, and a small scene's 6 words copy 218 files and 17 MB.
 
 ## Question
 
@@ -11,7 +11,8 @@ The plugin takes the engine's shader set from the release asset, from the folder
 ## Rule
 
 - A narrowed build draws every state that the project's pages offer, on every GPU path and every quality preset, as D-276's compiled list does.
-- It needs no checkout of the engine and compiles no shader. It reads the set that it already has.
+- It needs no checkout of the engine and compiles none of the engine's shaders. It reads the set that it already has.
+- It compiles the project's own custom materials, effects and tone curves for the listed words alone, so it never compiles, holds or ships a build that the list leaves out.
 - A listed word that no shader build of the project holds fails the build, and the message names the word. The engine's set holds most builds. The project's custom materials and add-ons hold the rest.
 - A page that asks for a word outside the list fails that pipeline with a message that names the word as the list writes it. It never draws nothing in silence, and it never fails as a lost download.
 - The dev server names a word that a page draws with and the list lacks, while the page runs, before a build ships the page. It keeps drawing with the whole set.
@@ -76,9 +77,25 @@ Options rejected:
 - Give the engine the list through a constant that the plugin defines, so the page compares on its own. The constant is fixed when the server starts, and a recording made while it runs changes the file. The dev server reads the file again instead.
 - Pick the files to keep from their names. The feature that a file's name gives belongs to its shaders, not to the word, so every listed word would keep each feature's own files.
 
+## Custom shaders and the list
+
+A custom material builds into every variant of the standard material that a custom material can draw with, on both GPU paths, and the plugin splits the builds into 4 WebGPU sets and 8 WebGL2 sets (`material-builds.ts`). An effect or a tone curve builds into every variant of its template. Without the list's narrowing, a project with many custom materials compiled every variant, held each set's builds in memory until the bundle was written, and shipped them all, while its pages draw with the listed words alone.
+
+So a production build with a list passes the list's words with each custom material, effect and tone curve that it compiles. The shader compiler makes only the builds whose word, or whose word without the bits that a device fixes, is listed. That is the rule of the engine's own narrowed set (`planned_builds` in `crates/null3d-shaders/src/lib.rs`, which the engine's recordings already use). It always makes the build without any bit, whose WebGPU build gives the material's vertex inputs, and the plugin refuses a list without that word anyway. A set that is left with no build is not written, and the engine's loader then gives no build for its words.
+
+A material's value names the bits of every build that it has, and the engine reads them to decide what the material can draw: light through it, a thin translucent surface, a coat or a sheen, row values, a shadow caster and moving vertices. The compiler gives those bits from every variant of the material, whatever the list keeps. A page that draws a skipped word then gets the engine's message that names the word, as for the engine's own shaders, and never a material that lost a feature in silence. An effect's pieces, which join the engine's hosts, keep every build. The dev server compiles every build, and it warns about a custom shader's unlisted word as about the engine's, since the engine reports each word that a pipeline finds, whatever its template.
+
+The list joins each compile request before the shader cache keys it, so an entry of every build never stands for a narrowed one, and a new list compiles the custom shaders again. Each set keeps its packed module, in which the text that its builds share comes once, and not the full text of each build.
+
+Options rejected for custom shaders:
+
+- Drop the unlisted builds when the plugin writes the sets. The compile, the cache and the memory of every build stay, and on a host with no cache between builds the compile is most of the build's time.
+- Compile each listed word in a call of its own, so the cache keeps one entry for each word. A material then compiles its template once for each word, and the share of builds that the compiler pool splits a material into would hold a few builds each.
+- Give the material's bits from the kept builds alone. A material whose list drops its caster builds would then cast no shadow and report nothing.
+
 ## Consequences
 
-- `packages/vite-plugin/src/shader-list.ts` reads the list and narrows a device file and a table. The hash worker, `hash-worker.js`, scans a file's words in the same read as its hash. The plugin's `index.ts` takes the option and replaces the module of listed words. It fails on a missing word, and it reports what it copied.
+- `packages/vite-plugin/src/shader-list.ts` reads the list and narrows a device file and a table. Its `listedCompiler` adds the list's words to each custom material, effect and tone curve that a production build compiles. `MaterialSource` and `EffectSource` in `crates/null3d-shaders` take the words, and a material's output names the bits of every build it has. The hash worker, `hash-worker.js`, scans a file's words in the same read as its hash. The plugin's `index.ts` takes the option and replaces the module of listed words. It fails on a missing word, and it reports what it copied.
 - `packages/engine/src/gpu/variants.ts` names the missing word as the list writes it. The two GPU paths pass the word of the build they looked for. The WebGPU passes that the start builds, such as culling, name it through `missingShader`. In a development build, `reportPermutations` hands the drawing thread's words to the page, which fires the event of `shared/permutation-words.ts`.
 - The plugin's `hot.ts` writes the client module that sends the words, and `UnlistedWords` in `shader-list.ts` compares them with the list on the dev server.
 - `packages/cli/src/shader-record.js` holds the recorder, `shaders.js` the command, and `tools/shader-permutations.ts` keeps the demos' pages.

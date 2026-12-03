@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use null3d_gpu::drawlist::permutation;
 use null3d_shaders::{
     BuildError, Compiler, EffectOutput, EffectSource, Inputs, PostTemplates, Problem,
 };
@@ -36,6 +37,12 @@ const REINHARD: &str = "fn toneCurve(color: vec3f) -> vec3f {
 
 /// Builds WGSL into the repository's templates.
 fn compile(source: &str) -> Result<EffectOutput, BuildError> {
+    compile_listed(source, None)
+}
+
+/// Builds WGSL into the repository's templates, with a project's shader list of `words`, or every
+/// build without one.
+fn compile_listed(source: &str, words: Option<&[u32]>) -> Result<EffectOutput, BuildError> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let inputs = Inputs::read(&root).expect("the repository's shaders");
     let templates = PostTemplates::load(&inputs).expect("the templates of effects and curves");
@@ -45,6 +52,7 @@ fn compile(source: &str) -> Result<EffectOutput, BuildError> {
         &EffectSource {
             path: PATH.to_owned(),
             source: source.to_owned(),
+            words: words.map(|words| words.iter().copied().collect()),
         },
     )
 }
@@ -256,4 +264,26 @@ fn toneCurve(color: vec3f) -> vec3f {
 }
 ";
     compile(curve).expect("the curve builds with library imports");
+}
+
+#[test]
+fn a_shader_list_keeps_the_builds_of_its_words_and_the_pieces_whole() {
+    for source in [FOG, REINHARD] {
+        let whole = compile(source).expect("the WGSL builds");
+        let narrowed = compile_listed(source, Some(&[0])).expect("the listed builds compile");
+        let kept: std::collections::BTreeMap<_, _> = whole
+            .variants
+            .iter()
+            .filter(|(_, variant)| variant.permutation & !permutation::DEVICE == 0)
+            .map(|(name, variant)| (name.clone(), variant.clone()))
+            .collect();
+        assert!(!kept.is_empty());
+        assert!(
+            kept.len() < whole.variants.len(),
+            "{:?}",
+            whole.variants.keys()
+        );
+        assert_eq!(narrowed.variants, kept);
+        assert_eq!(narrowed.pieces, whole.pieces);
+    }
 }

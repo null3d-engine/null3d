@@ -42,19 +42,39 @@ fn compile_with(
     share: Option<Share>,
     only: &[u32],
 ) -> Result<MaterialOutput, BuildError> {
+    compile_request(
+        &MaterialSource {
+            path: PATH.to_owned(),
+            source: source.to_owned(),
+            share,
+            words: None,
+        },
+        only,
+    )
+}
+
+/// Builds a custom material with a project's shader list of `words`, as the plugin asks for it in
+/// a production build with a list.
+fn compile_listed(source: &str, words: &[u32]) -> Result<MaterialOutput, BuildError> {
+    compile_request(
+        &MaterialSource {
+            path: PATH.to_owned(),
+            source: source.to_owned(),
+            share: None,
+            words: Some(words.iter().copied().collect()),
+        },
+        &[],
+    )
+}
+
+/// Builds `material` into the repository's template, with the compiler's own list of `only`.
+fn compile_request(material: &MaterialSource, only: &[u32]) -> Result<MaterialOutput, BuildError> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let inputs = Inputs::read(&root).expect("the repository's shaders");
     let template = MaterialTemplate::load(&inputs).expect("the template of custom materials");
     let mut compiler = Compiler::new(&inputs.files).expect("the shader library");
     compiler.build_only(only.iter().copied());
-    compiler.compile_material(
-        &template,
-        &MaterialSource {
-            path: PATH.to_owned(),
-            source: source.to_owned(),
-            share,
-        },
-    )
+    compiler.compile_material(&template, material)
 }
 
 /// The one problem of a build that should fail.
@@ -117,6 +137,7 @@ fn compile_variant(
             path: PATH.to_owned(),
             source: source.to_owned(),
             share: None,
+            words: None,
         },
     )
 }
@@ -1226,6 +1247,80 @@ fn shares_of_a_material_hold_every_build_once_and_the_vertex_inputs_each() {
         }
         assert_eq!(joined, whole.variants);
     }
+}
+
+/// True when a project's list of `words` names a build of word `word`: the word itself, or the
+/// word without the bits that a device fixes.
+fn listed(words: &[u32], word: u32) -> bool {
+    words.contains(&word) || words.contains(&(word & !permutation::DEVICE))
+}
+
+#[test]
+fn a_shader_list_keeps_the_builds_of_its_words_and_every_bit_of_the_material() {
+    for source in [STRIPES, DEPTH, FULL] {
+        let whole = compile(source).expect("the material builds");
+        let every = whole
+            .variants
+            .values()
+            .fold(0, |bits, variant| bits | variant.permutation);
+        assert_eq!(whole.permutations, every);
+        // A word with a bit that no device fixes, which a page of the material draws with.
+        let word = whole
+            .variants
+            .values()
+            .map(|variant| variant.permutation & !permutation::DEVICE)
+            .find(|&word| word != 0)
+            .expect("a build with a bit that no device fixes");
+        // The list may leave out the word without any bit: the base build gives the vertex
+        // inputs, so it is always made.
+        let words = [word];
+        let narrowed = compile_listed(source, &words).expect("the listed builds compile");
+        let kept: std::collections::BTreeMap<_, _> = whole
+            .variants
+            .iter()
+            .filter(|(_, variant)| {
+                variant.permutation & !permutation::DEVICE == 0
+                    || listed(&words, variant.permutation)
+            })
+            .map(|(name, variant)| (name.clone(), variant.clone()))
+            .collect();
+        // The listed word keeps its builds, and a build of any other word goes.
+        let others = whole.variants.values().any(|variant| {
+            let bare = variant.permutation & !permutation::DEVICE;
+            bare != 0 && bare != word
+        });
+        assert_eq!(kept.len() < whole.variants.len(), others);
+        assert!(
+            kept.values()
+                .any(|variant| variant.permutation & !permutation::DEVICE == word)
+        );
+        assert_eq!(narrowed.variants, kept);
+        assert_eq!(narrowed.permutations, whole.permutations);
+        assert_eq!(narrowed.locations, whole.locations);
+        assert_eq!(narrowed.attributes, whole.attributes);
+    }
+}
+
+#[test]
+fn a_shader_list_and_a_share_build_the_listed_builds_of_the_share() {
+    let whole = compile_listed(STRIPES, &[0]).expect("the listed builds compile");
+    let count = 2;
+    let mut joined = std::collections::BTreeMap::new();
+    for index in 0..count {
+        let share = compile_request(
+            &MaterialSource {
+                path: PATH.to_owned(),
+                source: STRIPES.to_owned(),
+                share: Some(Share { index, count }),
+                words: Some([0].into()),
+            },
+            &[],
+        )
+        .expect("the share builds");
+        assert_eq!(share.permutations, whole.permutations);
+        joined.extend(share.variants);
+    }
+    assert_eq!(joined, whole.variants);
 }
 
 #[test]

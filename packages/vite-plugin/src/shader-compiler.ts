@@ -111,6 +111,12 @@ export interface MaterialSource {
 	 * material together, or every build without it. `joinShares` joins the shares' results.
 	 */
 	readonly share?: { readonly index: number; readonly count: number };
+	/**
+	 * The permutation words of the project's shader list, from the smallest: only the builds whose
+	 * word, or whose word without the bits that a device fixes, is listed are made, and the build
+	 * without any bit. Every build without it.
+	 */
+	readonly words?: readonly number[];
 }
 
 /** A custom material, built into every variant of the engine's standard material. */
@@ -135,6 +141,11 @@ export interface MaterialBuild {
 	readonly sceneDepth: boolean;
 	/** True when the WGSL sets or reads the surface's alpha. */
 	readonly alpha: boolean;
+	/**
+	 * The permutation bits of every build that the material has, also those that a shader list
+	 * leaves out, which tell the engine what the material can draw.
+	 */
+	readonly permutations: number;
 }
 
 /** The result of a custom material's compile, with its warnings when it succeeds. */

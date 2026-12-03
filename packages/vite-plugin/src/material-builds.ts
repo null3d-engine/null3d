@@ -13,7 +13,10 @@
 // builds without tone mapping once bloom turns on, or those that skin for the first skinned mesh.
 // A build of the project puts each set in a file of its own, which pages of other devices never
 // download. Custom shaders build without half precision, so the half bit, which splits the engine's
-// own WebGPU modules, does not split these sets.
+// own WebGPU modules, does not split these sets. A production build with a shader list compiles
+// only the builds of the listed words, so a set holds those alone, and a set that is left with no
+// build is not made. A material's value still names the bits of every build it has, which tell the
+// engine what it can draw. Each set keeps its packed module alone, not the full text of each build.
 import { createHash } from 'node:crypto';
 import { LOAD_BUILDS, ShaderPack } from './pack.ts';
 import type { CompiledWgsl, EffectPieces, ShaderPiece, ShaderVariant } from './shader-types.ts';
@@ -155,12 +158,9 @@ export class ModuleBuilds {
 		// An effect's pieces reach the thread that draws. An effect that reads the pixels beside its
 		// own joins a host as the first member of a group or of the fold. The shader build gives no
 		// pieces to an effect that declares textures or reads bloom's chain, which draws its own pass.
-		return pack.value(
-			{ ...kept, variants: {}, permutations: permutationsOf(variants) },
-			hot,
-			index,
-			kind as BuildKind,
-		);
+		const permutations =
+			(kept as { readonly permutations?: number }).permutations ?? permutationsOf(variants);
+		return pack.value({ ...kept, variants: {}, permutations }, hot, index, kind as BuildKind);
 	}
 }
 
@@ -171,8 +171,11 @@ export interface BuildSet {
 	/** The kind, the GPU path and the permutation bits of the set, as the engine names it:
 	 * `"material wgsl 2"`. */
 	readonly key: string;
-	/** The builds of each shader of the module that the set serves, by name. */
-	readonly records: readonly Builds[];
+	/**
+	 * The code of the set's module: the builds of each shader of the module that the set serves,
+	 * packed with the text that they share once.
+	 */
+	readonly code: string;
 }
 
 /** The builds of `variants` that the GPU path `target` draws, and no output for the other path. */
@@ -236,11 +239,14 @@ function variantsOf(sources: readonly BuildSource[], kind: BuildKind): Builds[] 
 	return sources.filter((source) => source.kind === kind).map((source) => source.variants);
 }
 
-/** The set of `records`, named after its bits and a hash of its builds. */
+/**
+ * The set of `records`, named after its bits and a hash of its module. The set keeps the packed
+ * module alone, so the full text of each build goes once the set is made.
+ */
 function setOf(bits: string, key: string, records: readonly Builds[]): BuildSet {
-	const json = JSON.stringify(records);
-	const digest = createHash('sha256').update(json).digest('hex').slice(0, 16);
-	return { name: `${bits}-${digest}`, key, records };
+	const code = setModule(records);
+	const digest = createHash('sha256').update(code).digest('hex').slice(0, 16);
+	return { name: `${bits}-${digest}`, key, code };
 }
 
 /**
@@ -298,7 +304,8 @@ function ${LOAD_BUILDS}(kind, target, set) {
 
 /** The sets of builds that the plugin wrote, by the name of each set's virtual module. */
 export class MaterialBuilds {
-	private readonly sets = new Map<string, Builds[]>();
+	/** The code of each set's module, by its name. */
+	private readonly sets = new Map<string, string>();
 	/** The names of the sets of each module, so a module's new compile drops its old sets. */
 	private readonly owners = new Map<string, Set<string>>();
 
@@ -313,7 +320,7 @@ export class MaterialBuilds {
 	finish(file: string, builds: ModuleBuilds): string {
 		const sets = buildSets(builds.sources, this.glsl());
 		const names = new Set(sets.map((set) => set.name));
-		for (const set of sets) this.sets.set(set.name, [...set.records]);
+		for (const set of sets) this.sets.set(set.name, set.code);
 		const before = this.owners.get(file);
 		if (names.size > 0) this.owners.set(file, names);
 		else this.owners.delete(file);
@@ -324,8 +331,7 @@ export class MaterialBuilds {
 
 	/** The code of the virtual module `id`, or undefined for a module that this plugin did not name. */
 	module(id: string): string | undefined {
-		const records = this.sets.get(id.slice(id.lastIndexOf('/') + 1));
-		return records && setModule(records);
+		return this.sets.get(id.slice(id.lastIndexOf('/') + 1));
 	}
 
 	/** True when a module's current compile has the set named `name`. */
