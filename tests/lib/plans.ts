@@ -3366,37 +3366,6 @@ export const recordPlan = (): PlanItem<Check>[] => [
 	},
 ];
 
-/** How long one load of the texture load-frames page may take: the city's 120 maps, and on a first visit their downloads. */
-const TEXTURE_LOAD_FRAMES_TIMEOUT_SECONDS = 300;
-
-/**
- * The city scene's 120 maps in a page whose setup awaits them, so the first drawn frame and texture
- * residency can be timed with upload-only frames forced on and then off. Each run makes a first
- * visit and a repeat visit with each switch, in turns, so the visits share the device's warmth.
- * The page reports what it found, and nothing judges it: the figures are the run's result.
- */
-export function textureLoadFramesPlan({ runs = 1 }: PlanSettings = {}): PlanItem<Check>[] {
-	return Array.from({ length: runs }, (_, k) =>
-		(['on', 'off'] as const).flatMap((swing) =>
-			(['cold', 'warm'] as const).map((load) =>
-				pageItem(
-					`texture-load-frames-${swing}-${load}-${k + 1}`,
-					'texture-load-frames',
-					{ kind: 'probe', tier: 'webgl2' },
-					{
-						switches: [
-							'files=city',
-							`load-frames=${swing}`,
-							...(load === 'cold' ? ['clear', 'fresh'] : []),
-						],
-						timeoutSeconds: TEXTURE_LOAD_FRAMES_TIMEOUT_SECONDS,
-					},
-				),
-			),
-		),
-	).flat();
-}
-
 export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanItem<Check>[]>> = {
 	record: recordPlan,
 	checks: checksPlan,
@@ -3472,7 +3441,6 @@ export const PLANS: Readonly<Record<string, (settings?: PlanSettings) => PlanIte
 	'warm-up-time': warmUpTimePlan,
 	governor: governorPlan,
 	'texture-cache': textureCachePlan,
-	'texture-load-frames': textureLoadFramesPlan,
 	'storage-speed': storageSpeedPlan,
 	'object-growth': objectGrowthPlan,
 	'compare-bench': compareBenchPlan,

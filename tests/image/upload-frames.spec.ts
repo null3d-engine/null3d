@@ -21,9 +21,13 @@ interface LoadFramesResult {
 
 /** How long a load may take on a slow machine: the city's 120 maps, and their first encoding. */
 const LOAD_TIMEOUT_MS = 360_000;
+/** The two loads' waits, and the page loads around them, with a minute to spare. */
+const TEST_TIMEOUT_MS = 2 * LOAD_TIMEOUT_MS + 60_000;
+/** The maps that the sample content's city list holds. */
+const CITY_MAPS = 120;
 
 test('upload-only frames make the first drawn frame complete', async ({ page }) => {
-	test.setTimeout(LOAD_TIMEOUT_MS + 60_000);
+	test.setTimeout(TEST_TIMEOUT_MS);
 	await page.setViewportSize({ width: 1280, height: 720 });
 	for (const swing of ['on', 'off'] as const) {
 		// Each switch starts a first visit: the derived cache is emptied and every texture address
@@ -35,7 +39,7 @@ test('upload-only frames make the first drawn frame complete', async ({ page }) 
 		const result = await pageResult<LoadFramesResult>(page, LOAD_TIMEOUT_MS);
 		expect(result.error).toBeUndefined();
 		expect(result.ok).toBe(true);
-		expect(result.count).toBeGreaterThan(0);
+		expect(result.count).toBe(CITY_MAPS);
 		expect(Number.isFinite(result.firstFrameMs)).toBe(true);
 		expect(Number.isFinite(result.residentMs)).toBe(true);
 		expect(Number.isFinite(result.engineMs)).toBe(true);
@@ -52,8 +56,9 @@ test('upload-only frames make the first drawn frame complete', async ({ page }) 
 			// The engine draws no frame while maps upload, so the first drawn frame waits for all of them.
 			expect(result.firstFrameMs).toBeGreaterThanOrEqual(result.residentMs);
 		} else {
-			// Without the switch the page still draws. Its first frame comes while maps still upload,
-			// which the printed times show; no absolute time limit judges the machine's speed.
+			// Without the switch the page still draws. Its first frame normally comes before residency,
+			// but on a fast device it can legitimately come after, so only the switch-on case asserts the
+			// defining relation; the printed figures carry the off case.
 			expect(result.firstFrameMs).toBeGreaterThan(0);
 			expect(result.residentMs).toBeGreaterThan(0);
 		}
