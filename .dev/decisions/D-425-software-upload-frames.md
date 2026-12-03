@@ -58,6 +58,6 @@ Rejected: upload only in the setup's warm-up frames. A start need not run a warm
 - `shared/control.ts` has `frameLoadsOnly`, `shared/slot.ts` has the two slots, and `page/switches.ts` has the switch. The switch travels to the sketch thread through `SketchWorkerInit`.
 - `FrameReplay.replay` takes `draws`, and both GPU backends skip draws, dispatches and bundles only on a load-only frame.
 - `render/loop.ts` presents no load-only frame and leaves `engine.firstFrame` for the first frame that draws.
-- The loading-screen and engine API pages, the backends concept page and the develop skill's performance reference state the behavior.
+- The loading-screen, engine API, testing guide and backends concept pages, and the develop skill's performance reference, state the behavior.
 - The texture residency test now asks for `?load-frames=off`, so it keeps testing the drawn-frame upload path on a software renderer.
 - No frame allocates: the gate reads integers and properties, and the slot write is an atomic store.
