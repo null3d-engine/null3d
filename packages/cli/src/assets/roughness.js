@@ -18,7 +18,7 @@ export const BAKE_LIMIT = 0.4;
  *
  * @typedef {object} RoughnessBake
  * @property {Uint8Array} bytes The normal map's source image file.
- * @property {string} mimeType `image/png` or `image/jpeg`.
+ * @property {string} mimeType `image/png`, `image/jpeg` or `image/ktx2`.
  * @property {number} scale The material's normal scale, which glTF applies to x and y.
  * @property {number} factor The material's roughness factor, which multiplies the texture's value.
  */

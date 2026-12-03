@@ -58,6 +58,11 @@ import { BLOCK } from './images.js';
  * @property {string[]} partialBlocks Textures that the model had as KTX2 files whose sides are
  *   not whole blocks of 4 texels, which the engine loads uncompressed.
  * @property {TextureGroup[]} textureGroups
+ * @property {{ texels: number, gutter: number | null, unpadded: string[] }} texturePadding The
+ *   ring of texels that the textures' UV islands got, or 0 when none got one; the share of their
+ *   source images' texels that lay outside every island, or null when the tool looked at none;
+ *   and, with padding on, the textures whose gutter the tool left as it was, since no triangle
+ *   reads them or their KTX2 files stay as they are.
  * @property {TextureBytes[]} textureBytes Each texture's GPU memory, in the order of `textures`.
  * @property {{ etc2: number, bc7: number, rgba8: number }} textureMemory The textures' GPU
  *   memory in bytes with every mip level: where the GPU takes ETC2 and ASTC, as phones, tablets
@@ -425,7 +430,7 @@ function levelTriangles(levels) {
  * The report's figures for a model, from its document after every step.
  *
  * @param {Document} doc
- * @param {{ name: string, inputBytes: number, modelBytes: number, textures: TextureRecord[], unbaked: BakeSkip[], files: Map<string, Uint8Array>, stages?: Map<string, Uint8Array>, levels: MeshLevels[], clusters: ClusterSummary, merged: DedupReport, spatial: SpatialReport, shaders: ShaderList, ms: number }} facts
+ * @param {{ name: string, inputBytes: number, modelBytes: number, textures: TextureRecord[], padding?: number, unbaked: BakeSkip[], files: Map<string, Uint8Array>, stages?: Map<string, Uint8Array>, levels: MeshLevels[], clusters: ClusterSummary, merged: DedupReport, spatial: SpatialReport, shaders: ShaderList, ms: number }} facts
  * @returns {ModelReport}
  */
 export function modelReport(
@@ -435,6 +440,7 @@ export function modelReport(
 		inputBytes,
 		modelBytes,
 		textures,
+		padding = 0,
 		unbaked,
 		files,
 		stages = new Map(),
@@ -484,12 +490,35 @@ export function modelReport(
 		unbaked,
 		partialBlocks: textures.filter((t) => !wholeBlocks(t)).map((t) => t.name),
 		textureGroups: textureGroups(textures),
+		texturePadding: paddingOf(textures, padding),
 		textureMemory: memory,
 		textureMs: textures.reduce((sum, t) => sum + t.ms, 0),
 		ms,
 		shaders: { permutations: shaders.permutations, features: shaders.features },
 		buckets: shaders.buckets,
 		budgetWarnings: budgetWarnings(memory),
+	};
+}
+
+/**
+ * The report's figures for the textures' padding.
+ *
+ * @param {readonly TextureRecord[]} textures
+ * @param {number} padding The ring that the options ask for.
+ * @returns {ModelReport['texturePadding']}
+ */
+function paddingOf(textures, padding) {
+	let texels = 0;
+	let gutter = 0;
+	for (const t of textures)
+		if (t.gutter !== null) {
+			texels += t.sourceWidth * t.sourceHeight;
+			gutter += t.gutter * t.sourceWidth * t.sourceHeight;
+		}
+	return {
+		texels: textures.reduce((most, t) => Math.max(most, t.padding), 0),
+		gutter: texels > 0 ? gutter / texels : null,
+		unpadded: padding > 0 ? textures.filter((t) => t.gutter === null).map((t) => t.name) : [],
 	};
 }
 
@@ -546,8 +575,22 @@ function spatialLines({ blockers, blockerTriangles, ownBlockers, noBlocker, tree
  * @param {ModelReport} report
  * @returns {string[]}
  */
-function textureNotes({ textures, unbaked, partialBlocks }) {
+function textureNotes({ textures, unbaked, partialBlocks, texturePadding }) {
 	const lines = [];
+	const { texels, gutter, unpadded } = texturePadding;
+	if (gutter !== null)
+		lines.push(
+			`  texture padding: ${texels > 0 ? `${counted(texels, 'texel')} of ring, then the rest filled` : 'none needed'}; ${(100 * gutter).toFixed(1)}% of the source texels lay between UV islands`,
+		);
+	if (unpadded.length > 0)
+		lines.push(
+			`  no padding for ${counted(unpadded.length, 'texture')}, since no triangle reads them or their KTX2 files stay as they are: ${unpadded
+				.slice(0, LISTED_REASONS)
+				.map((n) => n || 'a texture with no name')
+				.join(
+					', ',
+				)}${unpadded.length > LISTED_REASONS ? ` and ${unpadded.length - LISTED_REASONS} more` : ''}`,
+		);
 	const baked = textures.filter((t) => t.baked).length;
 	if (baked > 0)
 		lines.push(`  roughness levels baked from normal maps: ${counted(baked, 'texture')}`);

@@ -193,7 +193,7 @@ So a stored tree pays only for large meshes, whose build would hold up the first
 
 ## Textures
 
-The command encodes each PNG and JPEG texture of a model as a KTX2 file of Basis Universal data, with every mip level ([textures.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/textures.js)). KTX2 images that the model already had move to files of their own, unchanged. The engine turns each file into the compressed format that the device supports, as [Textures](../api/textures.md) lists.
+The command encodes each PNG and JPEG texture of a model as a KTX2 file of Basis Universal data, with every mip level ([textures.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/textures.js)). KTX2 images that the model already had move to files of their own, unchanged, unless [padding](#padding-between-uv-islands) encodes them again. The engine turns each file into the compressed format that the device supports, as [Textures](../api/textures.md) lists.
 
 | Texture | Format | Color space |
 | --- | --- | --- |
@@ -208,7 +208,7 @@ A texture in part blocks would load uncompressed, at 4 to 8 times the GPU memory
 
 A cap above 2048 keeps a source that fits at its own size, in whole blocks. A 3840 x 2160 photo stays 3840 x 2160, and a 4096 x 4096 source stays 4096. A source that fits is never enlarged. A source larger than the cap takes its nearest power of two, and both sides halve until they fit, which can enlarge its shorter side.
 
-The command cannot resize a KTX2 image that the model already had. When such an image is not whole blocks, the report names it and counts it as uncompressed. Give the command its PNG or JPEG source instead.
+The command resizes a KTX2 image that the model already had only when padding encodes it again. When such an image is not whole blocks, the report names it and counts it as uncompressed. Give the command its PNG or JPEG source instead.
 
 Textures are at most 4096 x 4096, the largest that every GPU path holds. The option raises the cap. The default stays 2048, because four times the side is sixteen times the texels and the GPU memory.
 
@@ -224,6 +224,22 @@ The report lists the largest textures' costs, and the whole set's cost on each f
 Compare the set's cost with the texture memory budget of the quality preset that the scene runs, which starts at 256 MiB. A scene that passes the budget drops the largest mip levels of its textures during play.
 
 In 40 sets of photographed materials at 1024 x 1024, each ETC1S color map took about 110 KB to download. Each UASTC normal map took about 670 KB. On the GPU, ETC1S takes an eighth of the memory of RGBA8 where the device has ETC2, and UASTC takes a quarter.
+
+### Padding between UV islands
+
+A texture that a mesh unwraps into UV islands has space between them that no triangle reads, often black. The mip levels average texels together. So at a distance that black mixes into the edges of each island, and the surface shows dark seams.
+
+Before the encoder makes the mip levels, the command fills that space. It reads the triangles that each material slot draws with the texture. It reads them through the slot's texture coordinate set, texture transform and wrap modes.
+
+A ring of `--texture-padding` texels around each island, 8 by default, copies the island's edge. Every texel past the ring takes the averages of the islands nearby. A ring alone does not remove the seams: each mip level halves it, so 8 texels last only four levels. Base color, normal, metal-rough and every other map take the same fill.
+
+A KTX2 image of Basis Universal data with such space is encoded again from its top level. So a model whose source images are lost loses its seams too. The image keeps UASTC if it had it.
+
+The second encode loses a little detail, so the command keeps a KTX2 image that its islands cover whole, byte for byte. It also keeps KTX2 data that the transcoder cannot read, such as uncompressed texels.
+
+The report gives each texture's ring and the share of its source image that lay between islands. In the file that `--report` writes, they are each texture's `padding` and `gutter` fields and the model's `texturePadding` field. The report also names each texture that it did not pad. No triangle reads such a texture, or the command keeps its KTX2 file.
+
+The command reads islands only from triangle lists. A texture that only points, lines, strips or fans draw keeps its space as it is. A texture that two models read with different islands becomes one file for each model.
 
 ### The roughness bake
 

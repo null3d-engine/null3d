@@ -2,10 +2,13 @@
 // model, encoded for what the materials read from it. The files take their names from their
 // contents, so models that share a texture share its file, and a host may keep them for good.
 import { createHash } from 'node:crypto';
+import { ktx2Size } from './encoder.js';
 import { encodeOnce } from './encoder-pool.js';
+import { WRAP } from './padding.js';
 
-/** @import { Document, Material, Texture, TextureInfo } from '@gltf-transform/core' */
+/** @import { Document, Material, Primitive, Property, Texture, TextureInfo } from '@gltf-transform/core' */
 /** @import { Codec, EncodedTexture, TextureKind } from './encoder.js' */
+/** @import { CoverageGroup, WrapCode } from './padding.js' */
 
 /** The folder of the texture files, beside the models, unless a command names another. */
 export const TEXTURE_FOLDER = 'textures';
@@ -46,6 +49,11 @@ const ENCODED_TYPES = new Set(['image/png', 'image/jpeg']);
  * @property {number} sourceHeight
  * @property {boolean} alpha
  * @property {boolean} baked True when the roughness levels carry a normal map's detail.
+ * @property {number} padding The texels of ring that its UV islands got, or 0 when its gutter
+ *   kept its texels.
+ * @property {number | null} gutter The share of its source image outside every UV island, or null
+ *   when the tool did not look: no triangle reads it, padding is off, or it is a KTX2 file that
+ *   the tool keeps.
  * @property {number} bytes The file's size.
  * @property {number} ms The encode's time, or 0 for a texture that took none.
  */
@@ -74,12 +82,13 @@ function usesOf(doc, texture) {
  * Gives each texture one kind. A texture that slots of two kinds read, such as a base color map
  * that a material also reads as its occlusion map, gets a copy for each other kind, which the
  * materials of that kind then read. A material that reads one image in two kinds keeps it in the
- * first kind.
+ * first kind. A copy keeps the triangles that read its source, if `coverage` holds them.
  *
  * @param {Document} doc
+ * @param {Map<Texture, CoverageGroup[]>} [coverage]
  * @returns {Map<Texture, TextureKind>}
  */
-export function textureKinds(doc) {
+export function textureKinds(doc, coverage) {
 	/** @type {Map<Texture, TextureKind>} */
 	const kinds = new Map();
 	const order = /** @type {TextureKind[]} */ (['normal', 'color', 'data']);
@@ -99,6 +108,7 @@ export function textureKinds(doc) {
 			const copy = texture.clone();
 			for (const parent of parents) parent.swap(texture, copy);
 			kinds.set(copy, kind);
+			copyCoverage(coverage, texture, copy);
 		}
 	}
 	return kinds;
@@ -149,18 +159,35 @@ function coordinates(info) {
 }
 
 /**
+ * True when the tool reads the texture's pixels: a PNG or JPEG image, or, when `ktx2` is true, a
+ * KTX2 file of Basis Universal data.
+ *
+ * @param {Texture} texture
+ * @param {boolean} ktx2
+ */
+function readable(texture, ktx2) {
+	const type = texture.getMimeType();
+	if (ENCODED_TYPES.has(type)) return true;
+	const image = texture.getImage();
+	return ktx2 && type === 'image/ktx2' && image !== null && basisCodec(image) !== undefined;
+}
+
+/**
  * The bake of a material's metal-rough map, or why it has none. A material without a normal map
  * needs none.
  *
  * @param {Material} material
+ * @param {boolean} ktx2 True when the tool encodes KTX2 maps again, and so can bake them.
  * @returns {BakePlan | string | undefined}
  */
-function bakeOf(material) {
+function bakeOf(material, ktx2) {
 	const normal = material.getNormalTexture();
 	const texture = /** @type {Texture} */ (material.getMetallicRoughnessTexture());
 	if (!normal) return undefined;
-	if (!ENCODED_TYPES.has(normal.getMimeType()) || !ENCODED_TYPES.has(texture.getMimeType()))
-		return 'the tool bakes only PNG and JPEG maps';
+	if (!readable(normal, ktx2) || !readable(texture, ktx2))
+		return ktx2
+			? 'the tool bakes only PNG, JPEG and Basis Universal KTX2 maps'
+			: 'the tool bakes only PNG and JPEG maps';
 	if (
 		coordinates(material.getNormalTextureInfo()) !==
 		coordinates(material.getMetallicRoughnessTextureInfo())
@@ -174,13 +201,16 @@ function bakeOf(material) {
 /**
  * Plans the roughness bake of each metal-rough map. A map that materials read with different
  * bakes, or with a bake and without, gets a copy for each other bake, which those materials then
- * read. A copy is a data map, as its source is.
+ * read. A copy is a data map, as its source is, and keeps the triangles that read its source.
  *
  * @param {Document} doc
  * @param {Map<Texture, TextureKind>} kinds Each texture's kind, which takes the copies.
+ * @param {object} [options]
+ * @param {boolean} [options.ktx2] Bake KTX2 maps too, since the tool encodes them again.
+ * @param {Map<Texture, CoverageGroup[]>} [options.coverage]
  * @returns {{ bakes: Map<Texture, BakePlan>, skipped: BakeSkip[] }}
  */
-export function planBakes(doc, kinds) {
+export function planBakes(doc, kinds, { ktx2 = false, coverage } = {}) {
 	/** @type {Map<Texture, Map<string, { plan: BakePlan | undefined, materials: Material[] }>>} */
 	const uses = new Map();
 	/** @type {Map<Texture, number>} */
@@ -190,7 +220,7 @@ export function planBakes(doc, kinds) {
 	for (const material of doc.getRoot().listMaterials()) {
 		const texture = material.getMetallicRoughnessTexture();
 		if (!texture) continue;
-		const bake = bakeOf(material);
+		const bake = bakeOf(material, ktx2);
 		if (typeof bake === 'string') skipped.push({ material: material.getName(), reason: bake });
 		const plan = typeof bake === 'object' ? bake : undefined;
 		if (plan && !normalIds.has(plan.normal)) normalIds.set(plan.normal, normalIds.size);
@@ -209,6 +239,7 @@ export function planBakes(doc, kinds) {
 			if (i > 0) {
 				for (const material of materials) material.swap(texture, target);
 				kinds.set(target, 'data');
+				copyCoverage(coverage, texture, target);
 			}
 			if (plan) bakes.set(target, plan);
 		});
@@ -229,6 +260,10 @@ const fileName = (bytes) => `${createHash('sha256').update(bytes).digest('hex').
  * stay as they are. The same image read in the same way encodes once. Unless told not to, the
  * metal-rough maps of materials with normal maps take the roughness bake, in UASTC.
  *
+ * With padding, each texture's gutter takes its islands' colors before the encode makes its mip
+ * levels, and a KTX2 image of Basis Universal data with a gutter encodes again from its top
+ * level, in UASTC if it held UASTC. A KTX2 image with no gutter stays as it is.
+ *
  * @param {Document} doc
  * @param {object} options
  * @param {(job: import('./encoder.js').TextureJob) => Promise<EncodedTexture>} options.encode
@@ -236,14 +271,20 @@ const fileName = (bytes) => `${createHash('sha256').update(bytes).digest('hex').
  * @param {string} options.folder The texture folder's address from the model, such as `textures`.
  * @param {TextureQuality} options.quality
  * @param {boolean} options.roughnessBake Bake normal maps' detail into roughness levels.
+ * @param {number} [options.padding] The texels of ring around each UV island, or 0 for none.
+ * @param {Map<Texture, CoverageGroup[]>} [options.coverage] The triangles that read each
+ *   texture, as `textureCoverage` gives them.
  * @returns {Promise<{ files: Map<string, Uint8Array>, records: TextureRecord[], uris: Map<Texture, string>, skipped: BakeSkip[] }>}
  *   The texture files by name, a record of each texture, each texture's file address, and the
  *   materials whose maps could take the bake but did not.
  */
-export async function encodeTextures(doc, { encode, maxSide, quality, folder, roughnessBake }) {
-	const kinds = textureKinds(doc);
+export async function encodeTextures(
+	doc,
+	{ encode, maxSide, quality, folder, roughnessBake, padding = 0, coverage = new Map() },
+) {
+	const kinds = textureKinds(doc, coverage);
 	const { bakes, skipped } = roughnessBake
-		? planBakes(doc, kinds)
+		? planBakes(doc, kinds, { ktx2: padding > 0, coverage })
 		: { bakes: new Map(), skipped: [] };
 	const encodeImage = encodeOnce(encode);
 	const results = await Promise.all(
@@ -252,18 +293,34 @@ export async function encodeTextures(doc, { encode, maxSide, quality, folder, ro
 			const mimeType = texture.getMimeType();
 			if (!image) return undefined;
 			const name = texture.getName() || texture.getURI();
-			if (mimeType === 'image/ktx2')
+			const groups = padding > 0 ? coverage.get(texture) : undefined;
+			const inputCodec = mimeType === 'image/ktx2' ? basisCodec(image) : undefined;
+			if (mimeType === 'image/ktx2' && !(groups && inputCodec))
 				return { texture, record: keptRecord(name, image), ktx2: image };
-			if (!ENCODED_TYPES.has(mimeType)) return undefined;
+			if (mimeType !== 'image/ktx2' && !ENCODED_TYPES.has(mimeType)) return undefined;
 			const plan = bakes.get(texture);
-			const codec = plan ? 'uastc' : codecFor(kind, quality);
+			const codec = plan || inputCodec === 'uastc' ? 'uastc' : codecFor(kind, quality);
 			const bake = plan && {
 				bytes: /** @type {Uint8Array} */ (plan.normal.getImage()),
 				mimeType: plan.normal.getMimeType(),
 				scale: plan.scale,
 				factor: plan.factor,
 			};
-			const encoded = await encodeImage({ bytes: image, mimeType, kind, codec, maxSide, bake });
+			const encoded = await encodeImage({
+				bytes: image,
+				mimeType,
+				kind,
+				codec,
+				maxSide,
+				bake,
+				...(groups && { padding, coverage: groups }),
+			});
+			if (encoded.kept)
+				return {
+					texture,
+					record: { ...keptRecord(name, image), gutter: encoded.gutter },
+					ktx2: image,
+				};
 			/** @type {TextureRecord} */
 			const record = {
 				name,
@@ -276,6 +333,8 @@ export async function encodeTextures(doc, { encode, maxSide, quality, folder, ro
 				sourceHeight: encoded.sourceHeight,
 				alpha: encoded.alpha,
 				baked: plan !== undefined,
+				padding: encoded.padding,
+				gutter: encoded.gutter,
 				bytes: encoded.ktx2.byteLength,
 				ms: encoded.ms,
 			};
@@ -306,6 +365,28 @@ export async function encodeTextures(doc, { encode, maxSide, quality, folder, ro
 /** The bytes of a KTX2 file's header, up to its supercompression scheme. */
 const KTX2_HEADER_BYTES = 48;
 
+/** The color models of the data format descriptor that mark Basis Universal's ETC1S and UASTC. */
+const BASIS_MODELS = new Map([
+	[163, /** @type {Codec} */ ('etc1s')],
+	[166, /** @type {Codec} */ ('uastc')],
+]);
+
+/**
+ * The Basis Universal format of a KTX2 file, read from its header and its data format
+ * descriptor, or undefined for any other KTX2 data, such as uncompressed texels.
+ *
+ * @param {Uint8Array} ktx2
+ * @returns {Codec | undefined}
+ */
+export function basisCodec(ktx2) {
+	if (ktx2.byteLength < KTX2_HEADER_BYTES + 8) return undefined;
+	const view = new DataView(ktx2.buffer, ktx2.byteOffset, ktx2.byteLength);
+	if (view.getUint32(12, true) !== 0) return undefined;
+	const dfd = view.getUint32(48, true);
+	if (dfd + 13 > ktx2.byteLength) return undefined;
+	return BASIS_MODELS.get(view.getUint8(dfd + 12));
+}
+
 /**
  * The record of a KTX2 image that the model had, with its size and format from the file's header.
  *
@@ -314,23 +395,131 @@ const KTX2_HEADER_BYTES = 48;
  * @returns {TextureRecord}
  */
 function keptRecord(name, ktx2) {
-	const view = new DataView(ktx2.buffer, ktx2.byteOffset, ktx2.byteLength);
-	const header = ktx2.byteLength >= KTX2_HEADER_BYTES;
-	const width = header ? view.getUint32(20, true) : 0;
-	const height = header ? view.getUint32(24, true) : 0;
-	const basisLz = header && view.getUint32(44, true) === 1;
+	const [width, height] = ktx2Size(ktx2);
 	return {
 		name,
 		uri: '',
 		kind: 'kept',
-		codec: basisLz ? 'etc1s' : 'uastc',
+		codec: basisCodec(ktx2) ?? 'uastc',
 		width,
 		height,
 		sourceWidth: width,
 		sourceHeight: height,
 		alpha: false,
 		baked: false,
+		padding: 0,
+		gutter: null,
 		bytes: ktx2.byteLength,
 		ms: 0,
 	};
+}
+
+/**
+ * Gives a texture's copy the triangles that read its source.
+ *
+ * @param {Map<Texture, CoverageGroup[]> | undefined} coverage
+ * @param {Texture} source
+ * @param {Texture} copy
+ */
+function copyCoverage(coverage, source, copy) {
+	const groups = coverage?.get(source);
+	if (groups) coverage?.set(copy, groups);
+}
+
+/** glTF's wrap modes by their WebGL numbers. */
+const WRAP_CODES = new Map([
+	[33071, WRAP.clamp],
+	[33648, WRAP.mirror],
+	[10497, WRAP.repeat],
+]);
+
+/** glTF's mode of a list of triangles. */
+const TRIANGLES = 4;
+
+/**
+ * The texture coordinates of each triangle of a primitive, three pairs per triangle, through a
+ * slot's texture transform. Empty for a primitive that is not a triangle list or has no such set.
+ *
+ * @param {Primitive} primitive
+ * @param {number} set
+ * @param {{ offset: number[], rotation: number, scale: number[] }} transform
+ * @returns {Float32Array}
+ */
+function uvTriangles(primitive, set, { offset, rotation, scale }) {
+	const uv = primitive.getAttribute(`TEXCOORD_${set}`);
+	if (primitive.getMode() !== TRIANGLES || !uv) return new Float32Array(0);
+	const indices = primitive.getIndices();
+	const count = indices ? indices.getCount() : uv.getCount();
+	const corners = new Float32Array((count - (count % 3)) * 2);
+	const c = Math.cos(rotation);
+	const s = Math.sin(rotation);
+	const [ox = 0, oy = 0] = offset;
+	const [sx = 1, sy = 1] = scale;
+	/** @type {number[]} */
+	const value = [0, 0];
+	for (let k = 0; k < corners.length / 2; k++) {
+		uv.getElement(indices ? indices.getScalar(k) : k, value);
+		const u = /** @type {number} */ (value[0]) * sx;
+		const v = /** @type {number} */ (value[1]) * sy;
+		corners[k * 2] = ox + c * u + s * v;
+		corners[k * 2 + 1] = oy - s * u + c * v;
+	}
+	return corners;
+}
+
+/**
+ * The triangles that read each texture, by the sampler that reads them: for each material slot
+ * that names the texture, the triangles of every triangle list drawn with the material, through
+ * the slot's texture coordinate set and texture transform. A texture that no triangle reads has
+ * no entry. Read it before simplification and levels of detail cut or move triangles.
+ *
+ * @param {Document} doc
+ * @returns {Map<Texture, CoverageGroup[]>}
+ */
+export function textureCoverage(doc) {
+	/** @type {Map<Texture, CoverageGroup[]>} */
+	const coverage = new Map();
+	for (const texture of doc.getRoot().listTextures()) {
+		/** @type {CoverageGroup[]} */
+		const groups = [];
+		for (const edge of doc.getGraph().listParentEdges(texture)) {
+			const slot = edge.getName();
+			if (slot === 'textures') continue;
+			const parent = /** @type {any} */ (edge.getParent());
+			/** @type {TextureInfo | null} */
+			const info = parent.getRef?.(`${slot}Info`) ?? null;
+			if (!info) continue;
+			/** @type {Property[]} */
+			const owners = parent.propertyType === 'Material' ? [parent] : parent.listParents();
+			const primitives = owners
+				.filter((owner) => owner.propertyType === 'Material')
+				.flatMap((material) => material.listParents())
+				.filter((owner) => owner.propertyType === 'Primitive');
+			const t = /** @type {any} */ (info.getExtension('KHR_texture_transform'));
+			const set = t?.getTexCoord() ?? info.getTexCoord();
+			const transform = {
+				offset: t?.getOffset() ?? [0, 0],
+				rotation: t?.getRotation() ?? 0,
+				scale: t?.getScale() ?? [1, 1],
+			};
+			const parts = primitives.map((p) =>
+				uvTriangles(/** @type {Primitive} */ (p), set, transform),
+			);
+			const length = parts.reduce((sum, part) => sum + part.length, 0);
+			if (length === 0) continue;
+			const uvs = new Float32Array(length);
+			let at = 0;
+			for (const part of parts) {
+				uvs.set(part, at);
+				at += part.length;
+			}
+			groups.push({
+				wrapS: /** @type {WrapCode} */ (WRAP_CODES.get(info.getWrapS()) ?? WRAP.repeat),
+				wrapT: /** @type {WrapCode} */ (WRAP_CODES.get(info.getWrapT()) ?? WRAP.repeat),
+				uvs,
+			});
+		}
+		if (groups.length > 0) coverage.set(texture, groups);
+	}
+	return coverage;
 }

@@ -351,6 +351,8 @@ describe('whole blocks', () => {
 			sourceHeight: 20,
 			alpha: false,
 			baked: false,
+			padding: 0,
+			gutter: null,
 			bytes: 100,
 			ms: 0,
 		};

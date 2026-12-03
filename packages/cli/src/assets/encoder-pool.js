@@ -96,8 +96,23 @@ export function encoderPool(size) {
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 /**
+ * A hash of the triangles that mark a texture's UV islands, with their wrap modes.
+ *
+ * @param {readonly import('./padding.js').CoverageGroup[]} groups
+ */
+function coverageHash(groups) {
+	const digest = createHash('sha256');
+	for (const { wrapS, wrapT, uvs } of groups)
+		digest
+			.update(Uint8Array.of(wrapS, wrapT))
+			.update(new Uint8Array(uvs.buffer, uvs.byteOffset, uvs.byteLength));
+	return digest.digest('hex');
+}
+
+/**
  * An encode that runs once for each image and setting: a second texture with the same image,
- * kind, format, largest side and bake, in this model or another, takes the first one's result.
+ * kind, format, largest side, bake and padding of the same UV islands, in this model or another,
+ * takes the first one's result.
  *
  * @param {(job: TextureJob) => Promise<EncodedTexture>} encode
  * @returns {(job: TextureJob) => Promise<EncodedTexture>}
@@ -108,7 +123,9 @@ export function encodeOnce(encode) {
 	return (job) => {
 		const { bake } = job;
 		const baked = bake ? ` ${hash(bake.bytes)} ${bake.scale} ${bake.factor}` : '';
-		const key = `${hash(job.bytes)} ${job.kind} ${job.codec} ${job.maxSide}${baked}`;
+		const padded =
+			job.padding && job.coverage ? ` ${job.padding} ${coverageHash(job.coverage)}` : '';
+		const key = `${hash(job.bytes)} ${job.kind} ${job.codec} ${job.maxSide}${baked}${padded}`;
 		let pending = started.get(key);
 		if (!pending) {
 			pending = encode(job);

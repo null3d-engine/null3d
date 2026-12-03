@@ -22,6 +22,7 @@ const OPTIONS = /** @type {const} */ ({
 	'simplify-error': { type: 'string', default: String(DEFAULT_OPTIONS.simplifyError) },
 	'max-texture-size': { type: 'string', default: String(DEFAULT_TEXTURE_SIDE) },
 	'texture-quality': { type: 'string', default: DEFAULT_OPTIONS.textureQuality },
+	'texture-padding': { type: 'string', default: String(DEFAULT_OPTIONS.texturePadding) },
 	'no-roughness-bake': { type: 'boolean', default: false },
 	compression: { type: 'string', default: DEFAULT_OPTIONS.meshopt ? 'meshopt' : 'none' },
 	'no-blockers': { type: 'boolean', default: false },
@@ -48,6 +49,10 @@ Textures: PNG and JPEG images encoded to KTX2 with every mip level, each side at
 power of two. Normal maps take UASTC; color and data maps take ETC1S, or UASTC with
 --texture-quality high. A metal-rough map whose material has a normal map takes the normal
 map's detail in its roughness levels, so distant bumpy surfaces do not flicker, and takes UASTC.
+Before a texture's mip levels are made, the space between its UV islands takes the islands'
+colors, so distant surfaces show no dark seams: a ring next to each island copies its edge, and
+the rest takes the averages of the islands nearby. A KTX2 texture of the input with such space
+encodes again from its top level, in UASTC if it held UASTC.
 Every texture encodes on its own worker thread, and the same input gives the same bytes on
 every machine.
 
@@ -75,6 +80,9 @@ Options:
                                such as 2048 for most surfaces or 4096 for a hero (2048)
   --texture-quality <size|high> ETC1S for color and data maps, or UASTC, several times
                                larger with less loss (size)
+  --texture-padding <texels>   The ring of texels around each UV island that copies its edge,
+                               with the rest of the space between islands filled too; 0 leaves
+                               that space and every KTX2 input as they are (8)
   --no-roughness-bake          Leave roughness levels as plain averages of the metal-rough map
   --compression <none|meshopt> Compress the file's buffers with meshopt
                                (EXT_meshopt_compression), or leave them as they are (meshopt)
@@ -117,6 +125,11 @@ export function parseOptimizeArgs(args) {
 	const quality = values['texture-quality'];
 	if (quality !== 'size' && quality !== 'high')
 		throw new UsageError(`--texture-quality takes size or high, not "${quality}"`);
+	const padding = Number(values['texture-padding']);
+	if (!Number.isInteger(padding) || padding < 0)
+		throw new UsageError(
+			`--texture-padding takes a whole number of texels from 0, such as 8, not "${values['texture-padding']}"`,
+		);
 	const compression = values.compression;
 	if (compression !== 'none' && compression !== 'meshopt')
 		throw new UsageError(`--compression takes none or meshopt, not "${compression}"`);
@@ -155,6 +168,7 @@ export function parseOptimizeArgs(args) {
 			simplifyError,
 			maxTextureSize: side,
 			textureQuality: quality,
+			texturePadding: padding,
 			roughnessBake: !values['no-roughness-bake'],
 			meshopt: compression === 'meshopt',
 			blockers: !values['no-blockers'],

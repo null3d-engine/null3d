@@ -46,6 +46,13 @@ export interface AssetOptions {
 	/** `size` encodes color and data maps in ETC1S, the default; `high` in UASTC. */
 	textureQuality?: 'size' | 'high';
 	/**
+	 * The ring of texels around each UV island of a texture that copies the island's edge, before
+	 * the mip levels are made. The rest of the space between islands takes the islands' colors
+	 * too, so distant surfaces show no dark seams. 0 leaves that space, and KTX2 inputs, as they
+	 * are. The default is 8.
+	 */
+	texturePadding?: number;
+	/**
 	 * Add the detail of each material's normal map to the roughness levels of its metal-rough map,
 	 * which then takes UASTC, so distant bumpy surfaces do not flicker. The default is true.
 	 */

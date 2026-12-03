@@ -79,6 +79,7 @@ export namespace DEFAULT_OPTIONS {
 	export { SIMPLIFY_MAX_ERROR as simplifyError };
 	export { DEFAULT_TEXTURE_SIDE as maxTextureSize };
 	export let textureQuality: "size";
+	export { DEFAULT_TEXTURE_PADDING as texturePadding };
 	export let roughnessBake: true;
 	export let meshopt: true;
 	export let blockers: true;
@@ -176,6 +177,7 @@ null3d assets optimize <arguments>
 	--simplify: string
 	--simplify-error: string
 	--stages: boolean = false
+	--texture-padding: string
 	--texture-quality: string = "size"
 null3d assets pack-orm <arguments>
 	--help, -h: boolean = false
@@ -324,6 +326,14 @@ type ClusterSummary = {
 };
 
 type Codec = "etc1s" | "uastc";
+
+type CoverageGroup = {
+	uvs: Float32Array;
+	wrapS: WrapCode;
+	wrapT: WrapCode;
+};
+
+const DEFAULT_TEXTURE_PADDING: 8;
 const DEFAULT_TEXTURE_SIDE: 2048;
 
 type DedupReport = {
@@ -343,9 +353,12 @@ type DrawBucket = {
 
 type EncodedTexture = {
 	alpha: boolean;
+	gutter: null | number;
 	height: number;
+	kept: boolean;
 	ktx2: Uint8Array;
 	ms: number;
+	padding: number;
 	sourceHeight: number;
 	sourceWidth: number;
 	width: number;
@@ -389,6 +402,11 @@ type ModelReport = {
 		rgba8: number;
 	};
 	textureMs: number;
+	texturePadding: {
+		gutter: null | number;
+		texels: number;
+		unpadded: string[];
+	};
 	textures: TextureRecord[];
 	triangles: number;
 	unbaked: BakeSkip[];
@@ -407,6 +425,7 @@ type OptimizeOptions = {
 	simplifyError: number;
 	stages: boolean;
 	textureFolder: string;
+	texturePadding: number;
 	textureQuality: TextureQuality;
 };
 
@@ -476,9 +495,11 @@ type TextureJob = {
 	bake?: RoughnessBake | undefined;
 	bytes: Uint8Array;
 	codec: Codec;
+	coverage?: CoverageGroup[] | undefined;
 	kind: TextureKind;
 	maxSide: number;
 	mimeType: string;
+	padding?: number | undefined;
 };
 
 type TextureKind = "color" | "data" | "normal";
@@ -489,12 +510,22 @@ type TextureRecord = {
 	baked: boolean;
 	bytes: number;
 	codec: Codec;
+	gutter: null | number;
 	height: number;
 	kind: "kept" | TextureKind;
 	ms: number;
 	name: string;
+	padding: number;
 	sourceHeight: number;
 	sourceWidth: number;
 	uri: string;
 	width: number;
 };
+
+namespace WRAP {
+	let repeat: 0;
+	let mirror: 1;
+	let clamp: 2;
+}
+
+type WrapCode = (typeof WRAP)[keyof typeof WRAP];

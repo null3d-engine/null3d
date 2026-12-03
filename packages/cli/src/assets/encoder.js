@@ -4,11 +4,14 @@
 // a texture to the same bytes. The tool runs one copy on each worker thread, one texture at a time.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decodeImage, hasAlpha, resizeImage, textureSize } from './images.js';
+import { coverageMask, padImage } from './padding.js';
 import { bakeLevels } from './roughness.js';
 
 /** @import { Pixels } from './images.js' */
+/** @import { CoverageGroup } from './padding.js' */
 /** @import { RoughnessBake } from './roughness.js' */
 
 /** The encoder's files: its JavaScript glue and its WebAssembly module. */
@@ -37,12 +40,18 @@ export const ENCODER_FILES = {
  *
  * @typedef {object} TextureJob
  * @property {Uint8Array} bytes The source image file.
- * @property {string} mimeType `image/png` or `image/jpeg`.
+ * @property {string} mimeType `image/png`, `image/jpeg`, or `image/ktx2` for a KTX2 file of Basis
+ *   Universal data to encode again with its gutter filled. Such a file comes back unchanged when
+ *   it has no gutter or the transcoder cannot read it.
  * @property {TextureKind} kind
  * @property {Codec} codec
  * @property {number} maxSide The largest side, a power of two up to 4096.
  * @property {RoughnessBake} [bake] For a metal-rough map, the normal map whose detail its
  *   roughness levels take. A baked map takes UASTC.
+ * @property {number} [padding] The texels of ring that each UV island gets in the texture. With
+ *   0, or with no coverage, the gutter keeps its texels.
+ * @property {CoverageGroup[]} [coverage] The triangles that read the texture, which mark its UV
+ *   islands. A bake's normal map reads the same triangles.
  */
 
 /**
@@ -56,6 +65,11 @@ export const ENCODER_FILES = {
  * @property {number} sourceHeight The source image's height.
  * @property {boolean} alpha True when the texture keeps an alpha channel.
  * @property {number} ms The time the encode took, in milliseconds.
+ * @property {number} padding The texels of ring that the islands got, or 0 when the gutter kept
+ *   its texels.
+ * @property {number | null} gutter The share of the source image's texels outside every UV
+ *   island, or null when no triangle marked the islands.
+ * @property {boolean} kept True when a KTX2 input came back unchanged.
  */
 
 /** ETC1S's quality, from 1 to 255: the default of the basisu command. */
@@ -130,19 +144,128 @@ function configure(basis, encoder, kind, codec, baked) {
 	encoder.setCheckForAlpha(true);
 }
 
+/** The folder of the engine's Basis Universal transcoder, which the engine package ships. */
+function transcoderFolder() {
+	const engine = createRequire(import.meta.url).resolve('@null3d/engine/package.json');
+	return join(dirname(engine), 'vendor/basis');
+}
+
+/** The bytes of a KTX2 file's header up to its height. */
+const KTX2_SIZE_END = 28;
+
 /**
- * The pixels of a texture: the source image at the texture's size.
+ * The width and height of a KTX2 file's top level, from its header, or 0 x 0 for a file too short
+ * to hold them.
+ *
+ * @param {Uint8Array} ktx2
+ * @returns {[number, number]}
+ */
+export function ktx2Size(ktx2) {
+	if (ktx2.byteLength < KTX2_SIZE_END) return [0, 0];
+	const view = new DataView(ktx2.buffer, ktx2.byteOffset, ktx2.byteLength);
+	return [view.getUint32(20, true), view.getUint32(24, true)];
+}
+
+/** @type {Promise<any> | undefined} */
+let transcoder;
+
+/**
+ * The engine's transcoder, loaded on the first call: the same build that reads the tool's KTX2
+ * files in the browser.
+ *
+ * @returns {Promise<any>}
+ */
+export function loadTranscoder() {
+	transcoder ??= (async () => {
+		const folder = transcoderFolder();
+		const { default: start } = await import(
+			pathToFileURL(join(folder, 'basis_transcoder.mjs')).href
+		);
+		const basis = await start({ wasmBinary: readFileSync(join(folder, 'basis_transcoder.wasm')) });
+		basis.initializeBasis();
+		return basis;
+	})();
+	return transcoder;
+}
+
+/**
+ * A level of a KTX2 file of Basis Universal data as RGBA8 pixels, the values that the file
+ * stores, and whether those values are sRGB colors. Throws when the transcoder cannot read it.
+ *
+ * @param {Uint8Array} ktx2
+ * @param {number} [level]
+ * @returns {Promise<Pixels & { srgb: boolean }>}
+ */
+export async function decodeKtx2(ktx2, level = 0) {
+	const basis = await loadTranscoder();
+	const [top, side] = ktx2Size(ktx2);
+	const width = Math.max(1, top >> level);
+	const height = Math.max(1, side >> level);
+	const file = new basis.KTX2File(ktx2);
+	try {
+		if (!file.isValid() || !file.startTranscoding())
+			throw new Error('the transcoder could not read the KTX2 file');
+		const format = basis.transcoder_texture_format.cTFRGBA32.value;
+		const data = new Uint8Array(file.getImageTranscodedSizeInBytes(level, 0, 0, format));
+		if (
+			data.byteLength !== width * height * 4 ||
+			!file.transcodeImage(data, level, 0, 0, format, 0, -1, -1)
+		)
+			throw new Error(`the transcoder could not read level ${level} of the KTX2 file`);
+		return { width, height, data, srgb: Boolean(file.isSRGB()) };
+	} finally {
+		file.close();
+		file.delete();
+	}
+}
+
+/**
+ * The pixels of an image file: PNG and JPEG files decoded, and the top level of a KTX2 file.
+ *
+ * @param {Uint8Array} bytes
+ * @param {string} mimeType
+ * @returns {Promise<Pixels>}
+ */
+async function sourcePixels(bytes, mimeType) {
+	if (mimeType !== 'image/ktx2') return decodeImage(bytes, mimeType);
+	const { width, height, data } = await decodeKtx2(bytes);
+	return { width, height, data };
+}
+
+/**
+ * Fills the gutter of a source image in place, before it shrinks to the texture's size, so the
+ * shrink mixes no gutter texel into an island's edge. The ring grows with the shrink, so the
+ * texture keeps the ring that the job asks for.
+ *
+ * @param {Pixels} image
+ * @param {TextureJob} job
+ * @param {boolean} normal
+ * @param {number} width The texture's width.
+ * @param {number} height The texture's height.
+ * @returns {number | null} The share of the image that is gutter, or null with no coverage.
+ */
+function padSource(image, job, normal, width, height) {
+	if (!job.padding || !job.coverage || job.coverage.length === 0) return null;
+	const mask = coverageMask(job.coverage, image.width, image.height);
+	const ring = Math.ceil(job.padding * Math.max(image.width / width, image.height / height));
+	return padImage(image, mask, ring, normal);
+}
+
+/**
+ * The pixels of a texture: the source image with its gutter filled, at the texture's size.
  *
  * @param {TextureJob} job
- * @returns {{ pixels: Pixels, sourceWidth: number, sourceHeight: number }}
+ * @returns {Promise<{ pixels: Pixels, sourceWidth: number, sourceHeight: number, gutter: number | null }>}
  */
-export function texturePixels(job) {
-	const source = decodeImage(job.bytes, job.mimeType);
+export async function texturePixels(job) {
+	const source = await sourcePixels(job.bytes, job.mimeType);
 	const [width, height] = textureSize(source.width, source.height, job.maxSide);
+	const gutter = padSource(source, job, job.kind === 'normal', width, height);
 	return {
 		pixels: resizeImage(source, width, height, job.kind === 'color'),
 		sourceWidth: source.width,
 		sourceHeight: source.height,
+		gutter,
 	};
 }
 
@@ -181,6 +304,8 @@ function encodeImage(basis, pixels, kind, codec, baked) {
 /**
  * Encodes a texture as a KTX2 file with every mip level. A baked metal-rough map encodes each of
  * its own levels alone, then joins them, since the encoder makes levels only from the top one.
+ * A KTX2 input that has no gutter, or that the transcoder cannot read, comes back unchanged, so
+ * it does not lose detail to a second encode.
  *
  * @param {TextureJob} job
  * @returns {Promise<EncodedTexture>}
@@ -188,12 +313,38 @@ function encodeImage(basis, pixels, kind, codec, baked) {
 export async function encodeTexture(job) {
 	const basis = await loadEncoder();
 	const start = performance.now();
-	const { pixels, sourceWidth, sourceHeight } = texturePixels(job);
+	const ktx2Input = job.mimeType === 'image/ktx2';
+	/** @param {number | null} gutter */
+	const kept = (gutter) => {
+		const [width, height] = ktx2Size(job.bytes);
+		return {
+			ktx2: job.bytes,
+			width,
+			height,
+			sourceWidth: width,
+			sourceHeight: height,
+			alpha: false,
+			ms: performance.now() - start,
+			padding: 0,
+			gutter,
+			kept: true,
+		};
+	};
+	let prepared;
+	try {
+		prepared = await texturePixels(job);
+	} catch (error) {
+		if (ktx2Input) return kept(null);
+		throw error;
+	}
+	const { pixels, sourceWidth, sourceHeight, gutter } = prepared;
+	if (ktx2Input && !(gutter !== null && gutter > 0)) return kept(gutter);
 	const bake = job.bake;
 	let ktx2;
 	if (bake) {
-		const normal = decodeImage(bake.bytes, bake.mimeType);
+		const normal = await sourcePixels(bake.bytes, bake.mimeType);
 		const [width, height] = textureSize(normal.width, normal.height, job.maxSide);
+		padSource(normal, job, true, width, height);
 		const normals = resizeImage(normal, width, height, false);
 		const levels = bakeLevels(pixels, normals, bake.scale, bake.factor);
 		ktx2 = joinLevels(levels.map((level) => encodeImage(basis, level, job.kind, job.codec, true)));
@@ -206,6 +357,9 @@ export async function encodeTexture(job) {
 		sourceHeight,
 		alpha: hasAlpha(pixels),
 		ms: performance.now() - start,
+		padding: gutter !== null && gutter > 0 ? /** @type {number} */ (job.padding) : 0,
+		gutter,
+		kept: false,
 	};
 }
 
