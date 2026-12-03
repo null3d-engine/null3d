@@ -20,12 +20,6 @@ export const VERSION = '0.1.6';
  */
 const ENGINE_BUILD = /* @__PURE__ */ Symbol.for('null3d.engineBuild');
 
-/** The two caches that hold a build's derived files, which a mixed-build fix deletes. */
-const CACHES = 'node_modules/.vite and node_modules/.cache/null3d-shaders';
-
-/** The steps that end a mixed-build fault, as each error's detail gives them. */
-const FIX = `Install every @null3d package at one version, delete ${CACHES}, and restart.`;
-
 /** A reported engine version in words, or that the build reported none. */
 function versionText(version: string | undefined): string {
 	return version === undefined || version === ''
@@ -50,19 +44,37 @@ export function claimEngineBuild(version: string): void {
 	if (found === version) return;
 	throw new EngineError(
 		'E1438',
-		`another engine build of null3D ${version} loaded in a thread that runs null3D ${found}. ${FIX}`,
+		`another engine build of null3D ${version} loaded in a thread that runs null3D ${found}.`,
 	);
 }
 
 /**
- * Checks the engine version that a worker, or the page's own core, reports against this build's.
- * A different version, or none from a worker of an older build, throws E1438.
+ * Checks one engine build's version against this page's. A different version, or none from an
+ * older build, throws E1438. The worker check compares a worker's script and core with it.
  */
 export function checkEngineVersion(where: string, version: string | undefined): void {
 	if (version === VERSION) return;
 	throw new EngineError(
 		'E1438',
-		`${where} runs ${versionText(version)}, and this page runs null3D ${VERSION}. ${FIX}`,
+		`${where} runs ${versionText(version)}, and this page runs null3D ${VERSION}.`,
+	);
+}
+
+/**
+ * Checks the two versions that a worker reports: the build of its own script, which every worker
+ * sends, and the core's, which a worker that runs a copy of the core sends. A script of another
+ * build, a missing script version, or a core of another build throws E1438.
+ */
+export function checkWorkerVersions(
+	where: string,
+	scriptVersion: string | undefined,
+	coreVersion: string | undefined,
+): void {
+	checkEngineVersion(where, scriptVersion);
+	if (coreVersion === undefined || coreVersion === VERSION) return;
+	throw new EngineError(
+		'E1438',
+		`${where}'s core runs ${versionText(coreVersion)}, and this page runs null3D ${VERSION}.`,
 	);
 }
 

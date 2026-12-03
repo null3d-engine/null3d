@@ -89,7 +89,7 @@ An `AbortSignal` in `signal` cancels a start in progress. Then `createEngine` st
 | [E1423](../errors/E1423.md) | An engine file from another origin came without a CORS header ([Files from other sites](../getting-started/hosting.md#files-from-other-sites)). |
 | [E1109](../errors/E1109.md) | The browser refused the engine's memory, even after about 45 seconds of tries. |
 | [E1402](../errors/E1402.md) | The engine core's file comes from another build than the engine's JavaScript. Every build checks that the threaded core imports shared memory, and development builds also check each function. |
-| [E1438](../errors/E1438.md) | A worker, or the page's own core, runs another engine build than the page. The message names both versions. Install every `@null3d` package at one version, delete `node_modules/.vite` and `node_modules/.cache/null3d-shaders`, and restart. |
+| [E1438](../errors/E1438.md) | A worker's script, or the core that it runs, comes from another engine build than the page. The message names both versions. Install every `@null3d` package at one version, delete `node_modules/.vite` and `node_modules/.cache/null3d-shaders`, and restart. |
 | [E1410](../errors/E1410.md) | The sketch module did not load, at the first import or the second: it did not download, or its code threw an error while it loaded. |
 | [E1435](../errors/E1435.md) | The `?replay=` switch names a file that is not a recording of this sketch. |
 | [E1401](../errors/E1401.md) | The sketch module's default export is not `defineSketch(...)`. |
@@ -227,7 +227,7 @@ These calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main
 | [E1302](../errors/E1302.md) | The browser took the GPU away, and no new device started. The engine stops drawing new frames: destroy it and start again. |
 | [E1404](../errors/E1404.md) | An engine thread, or the drawing on the page, failed. The engine stops drawing new frames: destroy it and start again. |
 | [E1424](../errors/E1424.md) | A file of a custom shader's builds that a pipeline needs did not download. The engine stops drawing new frames: destroy it and start again. |
-| [E1438](../errors/E1438.md) | A worker runs another engine build than the page. The engine stops drawing new frames: the page cannot run on with two builds. Install every `@null3d` package at one version, delete both caches, and reload. |
+| [E1438](../errors/E1438.md) | A job worker's script, or the core that it runs, comes from another engine build than the page. The engine stops drawing new frames: the page cannot run on with two builds. Install every `@null3d` package at one version, delete both caches, and reload. |
 | [E1405](../errors/E1405.md) | A job worker did not start. The engine draws on without that worker's share of the work. |
 | [E1304](../errors/E1304.md) | The GPU ran out of memory. The engine draws on without the objects that failed. |
 | [E1305](../errors/E1305.md) | The GPU rejected the engine's work. The engine draws on without the objects that failed. |

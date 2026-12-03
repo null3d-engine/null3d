@@ -71,7 +71,12 @@ import type { ReplayProgram, ReplayResult } from '../shared/recording';
 import { sketchDataText } from '../shared/sketch-data';
 import { clearJobTasks, type JobTaskHost, jobAsker, setJobTasks } from '../shared/task-host';
 import { type GpuPath, pathOfTier } from '../shared/tier';
-import { checkEngineVersion, hearAddonsEarly, onAddonChecked } from '../shared/version';
+import {
+	checkEngineVersion,
+	checkWorkerVersions,
+	hearAddonsEarly,
+	onAddonChecked,
+} from '../shared/version';
 import { VIDEO_FOLLOW, type VideoFollowMessage } from '../shared/videos';
 import { notifySlot, setWakeByMessage } from '../shared/wake';
 import { WGSL_UPDATE_EVENT, type WgslUpdate } from '../shared/wgsl-updates';
@@ -875,19 +880,19 @@ export interface Engine {
 	onSketchMessage(handler: (name: string, data: unknown) => void): () => void;
 	/**
 	 * Receives a failure after the engine started: the browser took the GPU away and the engine could
-	 * not carry on with a new device (E1302), an engine thread failed (E1404), or the page and a
-	 * thread ran two engine builds (E1438). A custom shader's builds that a pipeline needs and that
-	 * did not download fail the thread that draws with E1424. After E1404, E1424 or E1438 the engine
-	 * draws no new frames: destroy it and start a new one. A page may start again once after E1404,
-	 * whose cause can pass; E1438 and E1424 stay until the engine's caches are purged and the page
-	 * reloads, so a retry meets them again. On WebGPU, the GPU can also run out of memory (E1304) or
-	 * reject the engine's work (E1305). On either GPU path, its driver can refuse to build a pipeline
-	 * that draws objects of the scene twice (E1307). After these three the engine draws on without the
-	 * objects that failed. The engine reports each failure once. A failure that no handler listened
-	 * for when the engine reported it reaches the first handler that listens, so a failure that the
-	 * app could not hear yet still arrives, and the engine also logs it to the console. A failure
-	 * that ends the frames reaches these handlers before `onStop`'s. Returns a function that removes
-	 * the handler.
+	 * not carry on with a new device (E1302), an engine thread failed (E1404), or a worker's script,
+	 * or the core that it runs, came from another engine build (E1438). A custom shader's builds that
+	 * a pipeline needs and that did not download fail the thread that draws with E1424. After E1404,
+	 * E1424 or E1438 the engine draws no new frames: destroy it and start a new one. A page may start
+	 * again once after E1404, whose cause can pass; E1438 and E1424 stay until the engine's caches
+	 * are purged and the page reloads, so a retry meets them again. On WebGPU, the GPU can also run
+	 * out of memory (E1304) or reject the engine's work (E1305). On either GPU path, its driver can
+	 * refuse to build a pipeline that draws objects of the scene twice (E1307). After these three
+	 * the engine draws on without the objects that failed. The engine reports each failure once. A
+	 * failure that no handler listened for when the engine reported it reaches the first handler
+	 * that listens, so a failure that the app could not hear yet still arrives, and the engine also
+	 * logs it to the console. A failure that ends the frames reaches these handlers before
+	 * `onStop`'s. Returns a function that removes the handler.
 	 */
 	onFailure(handler: (error: EngineError) => void): () => void;
 	/**
@@ -1309,8 +1314,8 @@ export function gpuFailure(thread: string, kind: GpuErrorKind, message: string):
 /**
  * A worker whose replies are routed: events to the page's handlers, answers to the oldest request.
  * A failure that a started worker reports, or that ends it, reaches the page as E1404, or with its
- * own code when it is an engine error. A ready reply of another engine version, or of none from an
- * older build, fails the request that waits for it with E1438.
+ * own code when it is an engine error. A ready reply whose script or core is another build, or one
+ * that reports no script version, fails the request that waits for it with E1438.
  */
 export class EngineWorker {
 	private readonly waiting: Pending[] = [];
@@ -1511,7 +1516,7 @@ export class EngineWorker {
 				if (!pending) return;
 				if (reply.type === 'ready') {
 					try {
-						checkEngineVersion(`the ${this.role} worker`, reply.version);
+						checkWorkerVersions(`the ${this.role} worker`, reply.scriptVersion, reply.version);
 					} catch (error) {
 						pending.reject(error as Error);
 						return;
@@ -1872,29 +1877,55 @@ function allWorkers(workers: EngineWorkers | undefined): EngineWorker[] {
 }
 
 /**
+ * Reports a job worker's failure to the page. A worker of another engine build ends the start:
+ * the engine cannot run on with code from two builds, so the start fails with E1438 rather than
+ * without that worker's share.
+ */
+function reportJobFailure(
+	index: number,
+	slots: Int32Array,
+	events: WorkerEvents,
+	error: unknown,
+): void {
+	const endsStart = error instanceof EngineError && error.code === 'E1438';
+	if (Atomics.load(slots, Slot.Running) !== 0)
+		events.failure(
+			error instanceof EngineError ? error : startError(`job ${index}`, messageOf(error)),
+			endsStart,
+			false,
+		);
+}
+
+/**
+ * Routes a job worker's ready reply: the page hears that the worker runs, or its failure, which an
+ * E1438 ends the start.
+ */
+export function routeJobReady(
+	index: number,
+	job: EngineWorker,
+	slots: Int32Array,
+	events: WorkerEvents,
+	started: (index: number) => void,
+): void {
+	job.ready().then(
+		() => started(index),
+		(error: unknown) => reportJobFailure(index, slots, events, error),
+	);
+}
+
+/**
  * Starts job worker `index`. It joins the job system once it is ready: until then the sketch thread
  * and the job workers already running take every chunk, so no frame waits for it. `started` hears
  * once it is ready, so the thread that runs the sketch learns which workers run. A job worker that
  * fails to start is reported as a failure of the running engine, and returns undefined when the
  * browser refuses it at once.
  */
-function startJobWorker(
+export function startJobWorker(
 	index: number,
 	slots: Int32Array,
 	events: WorkerEvents,
 	started: (index: number) => void,
 ): EngineWorker | undefined {
-	const failed = (error: unknown) => {
-		// A job worker of another engine build ends the start: the engine cannot run on with code
-		// from two builds, so the start fails with E1438 rather than without that worker's share.
-		const endsStart = error instanceof EngineError && error.code === 'E1438';
-		if (Atomics.load(slots, Slot.Running) !== 0)
-			events.failure(
-				error instanceof EngineError ? error : startError(`job ${index}`, messageOf(error)),
-				endsStart,
-				false,
-			);
-	};
 	const start = () => newJobWorker(index);
 	try {
 		const first = startEngineWorker(start);
@@ -1905,13 +1936,10 @@ function startJobWorker(
 			events,
 			() => startEngineWorker(start).worker,
 		);
-		job.ready().then(
-			() => started(index),
-			(error: unknown) => failed(error),
-		);
+		routeJobReady(index, job, slots, events, started);
 		return job;
 	} catch (thrown) {
-		failed(thrown);
+		reportJobFailure(index, slots, events, thrown);
 		return undefined;
 	}
 }

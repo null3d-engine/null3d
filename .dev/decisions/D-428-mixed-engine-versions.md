@@ -4,10 +4,10 @@ Status: decided, and built. Each thread claims one engine build, every worker re
 the start, and the page refuses a second build with E1438.
 
 Summary: A warm dependency cache can serve an older engine build beside a newer one. The draw-list
-replay then names a texture that its binding table lacks. The engine claims each thread for one
-build, allows two copies of one version, and carries its version in every worker's ready reply. A
-different version, or none from an older worker, fails with E1438 before the first frame, and no
-automatic restart runs.
+replay then names a texture that its binding table lacks. Each thread claims one build, and every
+worker reports its own script's version, beside the core's when it runs one. A different version,
+or none from an older worker, fails with E1438 before the first frame, and no automatic restart
+runs.
 
 ## Question
 
@@ -63,16 +63,22 @@ The guards change no pixel that the engine draws. A mixed build already draws wr
   build of another version throws E1438 there, so the module that imports it does not load, while
   two copies of one version pass. The sketch module loads by a dynamic import, so the engine reports
   the failure as the start's error rather than as an uncaught error.
-- **Every worker reports its build.** The sketch worker and job workers already send the core's
-  version. The render worker runs no core, so its ready reply carries the version of its own code.
-- **The page checks each ready reply.** `EngineWorker` compares every ready reply's version with
-  `VERSION`. A different version, or no version from a worker that an older build parked, rejects
-  the request that waits for it, which fails the start.
+- **Every worker reports its build.** Every worker sends the version of its own script, so a stale
+  script fails even beside the page's new core. The sketch and job workers also send the version of
+  the core that they run.
+- **The page checks each ready reply.** `EngineWorker` compares a ready reply's script version and,
+  when it has one, its core version with `VERSION`. A different version, or no script version from
+  an older worker, rejects the request that waits for it, which fails the start.
 - **The page checks its own core.** Where the sketch runs on the page, the page compares
-  `engineVersion()` from the core that it started with `VERSION`.
+  `engineVersion()` from the core that it started with `VERSION`. The check calls the unit-tested
+  function. No test makes the core report another version, because a rewrite of the generated glue
+  is fragile.
+- **The thread claim has a limit.** A build from before this claim writes none, so an old build
+  that loads second in one thread passes the claim. The worker checks cover the directions that run
+  a worker of an older build.
 - **E1438 ends the drawing.** It joins the failures that stop the frames. A job worker's E1438 ends
-  the start rather than letting the engine run without that worker's share. The start rejects with
-  the error, so the failure handler does not report it a second time.
+  the start rather than running without that worker's share. A worker that starts later ends the
+  drawing through the failure handler, and the stop handlers run once.
 - **No automatic restart.** The fault is deterministic, so a restart would meet it again and hide a
   fault that the developer must fix. A page may retry a failed start once, and only after E1404,
   whose cause can pass. E1438 and E1424 need the purge and a reload, and after `destroy()` the

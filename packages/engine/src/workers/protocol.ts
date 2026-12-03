@@ -186,7 +186,9 @@ export type WorkerReply =
 			role: 'sketch' | 'render' | 'job';
 			index?: number;
 			threaded: boolean;
-			/** The core's version, from each thread that runs a copy of the core. */
+			/** The version of the worker's own script, which every worker reports. */
+			scriptVersion?: string;
+			/** The core's version, from a worker that runs a copy of the core. */
 			version?: string;
 			tier?: Tier;
 	  }

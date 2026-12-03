@@ -98,7 +98,7 @@ startWorker(
 					type: 'ready',
 					role: 'render',
 					threaded: message.build === 'threaded',
-					version: VERSION,
+					scriptVersion: VERSION,
 					tier: drawing.renderer.tier,
 				});
 			} catch (e) {

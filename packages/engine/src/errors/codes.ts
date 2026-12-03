@@ -621,9 +621,9 @@ const DOCS = {
 		title: 'Engine versions mixed',
 		cause:
 			'Two engine builds ran in one thread, or a worker ran another build than the page. Each thread runs one engine build: its code, its core and its shaders come from one version. A dependency cache can serve an older package beside a newer one.',
-		example: 'E1438: the render worker reports null3D 0.1.5, and this page runs null3D 0.1.6.',
+		example: 'E1438: the render worker runs null3D 0.1.5, and this page runs null3D 0.1.6.',
 		details:
-			"The page's engine code and each worker compare versions at the start. A worker's ready reply carries the version of the code that runs it, and the page compares it with its own. A worker from another build that reports no version fails the same way. When the sketch runs on the page, the page also compares the version that its own core reports.\n\nEach thread's copy of the version module claims the thread's build under a symbol on the thread's global object. A second build in that thread throws as the module loads, so the module that imports it does not load. The sketch module loads by a dynamic import, so the engine reports that failure as the start's error. Two copies of one version are allowed.",
+			"The page compares each worker's ready reply with its own build. Every worker reports the version of its own script, and a worker that runs a copy of the core also reports the core's version. A script or a core of another version fails, and so does a worker that reports no script version, as an older worker does.\n\nWhen the sketch runs on the page, the page compares the version that its own core reports. Each thread's copy of the version module claims the thread's build under a symbol on the thread's global object. A second build in that thread throws as the module loads, so the module that imports it does not load. The sketch module loads by a dynamic import, so the engine reports that failure as the start's error. Two copies of one version are allowed. A build from before this claim writes none, so a page that pairs it with this build in one thread can pass the claim.",
 		detailsSummary: 'where the engine compares versions',
 		see: ['getting-started/install', 'guides/debugging'],
 	},
