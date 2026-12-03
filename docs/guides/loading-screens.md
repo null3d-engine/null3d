@@ -1,7 +1,7 @@
 ---
 id: guides/loading-screens
 title: Loading screens and warm-up
-summary: "The progress loader and its phases; determinate and indeterminate bars; sub-bars for work that runs at the same time; the download list; preload; onProgress; loads one after another; failure, retry and reset; accessibility; tests; scene.warmUp; shader files that load up front; the preset check during play or before it; upload budgets; frames that upload without drawing on a software renderer; switching presets behind a loading screen."
+summary: "The progress loader and its phases; determinate and indeterminate bars; sub-bars for work that runs at the same time; the download list; preload; onProgress; loads one after another; failure, retry and reset; accessibility; tests; scene.warmUp; shader files that load up front; the preset check during play or before it; upload budgets; frames that upload without drawing; switching presets behind a loading screen."
 ---
 
 # Loading screens and warm-up
@@ -11,9 +11,9 @@ flowchart LR
     start["createEngine starts<br/>the core and the sketch"] --> preload["The sketch's listed files download<br/>while the engine starts"]
     preload --> setup["The setup reports progress and<br/>builds its scene from the files"]
     setup --> warm["await scene.warmUp():<br/>the GPU builds its pipelines"]
-    warm --> load["On a software renderer: frames that<br/>upload without drawing run until the maps are on the GPU"]
+    warm --> load["Frames that upload without drawing<br/>run until the maps are on the GPU"]
     load --> first["createEngine, engine.firstFrame and<br/>engine.texturesResident resolve: remove the loading screen"]
-    first --> uploads["On a GPU: textures upload over<br/>the first frames"]
+    first --> uploads["When a pass, probe or pick keeps the frames drawing:<br/>textures upload over the first frames"]
     first --> check["The preset check in the first frames of play:<br/>a lighter preset if the GPU is slow,<br/>skipped on a repeat visit"]
 ```
 
@@ -45,7 +45,7 @@ The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve,
 
 `onProgress` also reports `sketch` after the setup and `first-frame` when the GPU finishes the first frame. The page uses the promises to hide the loader, so a handler for those stages is optional. The `texture-decode` and `texture-upload` stages count textures ([texture-progress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/texture-progress.ts)), so a page can show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself.
 
-The upload stage can report after `engine.firstFrame`, because textures upload over the frames that follow. On a software renderer it can finish before that promise, because the frames that upload there draw nothing.
+The upload stage can report after `engine.firstFrame`, because textures upload over the frames that follow. With upload-only frames it can finish before that promise. Those frames draw nothing. `?load-frames=off`, or a frame that must draw, makes the uploads follow again.
 
 A texture stage also gives a rate, an estimate, its texel bytes and the texture that it waits for. `perSecond` is the textures that the stage finished each second. It comes from the stage's recent reports. `etaSeconds` is the time that its known work needs at that rate.
 
@@ -320,13 +320,15 @@ It also rejects when a texture waits to upload while every frame fails for engin
 
 A texture returns at once, and its texels go to the GPU over the frames that follow. Each frame uploads no more texel bytes than the preset's upload budget, so a scene with many large textures does not stall a frame. A large texture of the first view still makes `engine.texturesResident`, and with it the loading screen, wait longer, so keep the first view's textures small. [Textures](../api/textures.md) says how uploads work.
 
-A software renderer draws each frame slowly, so a texture uploaded only inside a drawn frame arrives slowly. After the setup, the engine there records frames that run the scene's uploads and creations without drawing, until its textures are on the GPU. The engine resolves `engine.firstFrame` at the first frame that draws, so the first frame a visitor sees holds every map.
+A drawn frame carries a texture upload at the preset's pace, so a texture uploaded only inside a drawn frame arrives slowly. After the setup, the engine records frames that run the scene's uploads and creations without drawing, until its textures are on the GPU. The engine resolves `engine.firstFrame` at the first frame that draws, so the first frame a visitor sees holds every map. This holds on a GPU and on a software renderer.
 
-Those upload-only frames clear the canvas to the background, which the loading screen covers. The engine draws every frame on a GPU, where an upload between draws costs no frame.
+Those upload-only frames clear the canvas to the background, which the loading screen covers. A GPU can upload between draws. The engine still holds the first drawn frame until every map is resident, so that picture is complete. A visitor sees that background behind the loading screen until the upload span ends.
 
-The `?load-frames=on` and `?load-frames=off` switches force the behavior on or off in development. A frame still draws when a reflection or bounce pass reads the frame before. It also draws when it holds a probe's first capture or a recapture the page asked for, or when it has temporal anti-aliasing on. A preset with those features therefore uploads only around drawn frames.
+That wait is about 1.4 s on a Galaxy S25 and about 2.1 s on a Windows software renderer. The switch-off run drew an incomplete picture for that time instead. `?load-frames=off` makes every frame draw, and the maps then arrive over the first frames.
 
-Keep such a scene's first view smaller, or use a preset without them.
+The `?load-frames=on` and `?load-frames=off` switches force the behavior on or off in development. Without a switch the engine keeps the upload-only frames on. A frame still draws when a reflection or bounce pass reads the frame before. It also draws when it holds a probe's first capture or a recapture the page asked for, or when it has temporal anti-aliasing on.
+
+A preset with those features therefore uploads only around drawn frames. Keep such a scene's first view smaller, or use a preset without them.
 
 An `always` probe's own turn does not keep a frame drawing. An upload-only frame can skip that recapture, and its map keeps the last capture until the probe's next turn.
 

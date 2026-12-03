@@ -195,7 +195,7 @@ export interface SketchCore {
 	/**
 	 * True when a frame with a texture upload pending may run its resource commands without drawing,
 	 * so the uploads reach the GPU at the budget's pace. The page's ?load-frames= switch gives it;
-	 * without the switch the device's software renderer decides.
+	 * without the switch the engine keeps it on, so the first drawn frame holds every map.
 	 */
 	loadFrames?: boolean;
 	/** The quality preset and settings that the page chose. */
@@ -582,8 +582,8 @@ export class SketchRunner {
 	private residentSignalled = false;
 	/**
 	 * True when a frame with a texture upload pending may run its resource commands without drawing.
-	 * The page's switch gives it, and without the switch a software renderer takes it; a real GPU
-	 * uploads between its draws at no cost worth a frame of its own.
+	 * The page's switch gives it, and without the switch the engine keeps it on for every device, so
+	 * the first drawn frame holds every map.
 	 */
 	private readonly loadFrames: boolean;
 	/**
@@ -850,7 +850,7 @@ export class SketchRunner {
 		);
 		const { glue, device } = sketch;
 		const { slots } = sketch.control;
-		this.loadFrames = sketch.loadFrames ?? device.softwareRenderer;
+		this.loadFrames = sketch.loadFrames ?? true;
 		this.canvasSceneColor = device.sceneColor;
 		this.canvasAntialias = device.antialias;
 		glue.setMemoryMaximum(device.memoryMaximumMiB ?? 0);

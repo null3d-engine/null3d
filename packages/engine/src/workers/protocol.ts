@@ -134,7 +134,7 @@ export type SketchWorkerInit = CoreHandoff & {
 	twoStepProbe: boolean;
 	/**
 	 * True when a frame with a texture upload pending may run its resource commands without drawing,
-	 * from the page's ?load-frames= switch; undefined for the software renderer to decide.
+	 * from the page's ?load-frames= switch; undefined for the engine to keep it on.
 	 */
 	loadFrames?: boolean;
 	/** The port that texture images go through to the thread that draws, when that is another. */

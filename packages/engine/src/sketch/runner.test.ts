@@ -310,7 +310,7 @@ async function start(
 		 */
 		jobs?: { most: number; handedMs: number; asked: number[]; timing?: boolean[] };
 		device?: Partial<CoreDevice>;
-		/** The page's ?load-frames= switch, or undefined for the software renderer to decide. */
+		/** The page's ?load-frames= switch, or undefined for the engine to keep load-only frames on. */
 		loadFrames?: boolean;
 		answers?: GlueAnswers;
 		/** How the runner hears add-ons, which a worker gives as `onAddonChecked`. */
@@ -515,29 +515,27 @@ describe('SketchRunner', () => {
 		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (later & 1))).toBe(0);
 	});
 
-	it('leaves a frame drawing unless the page or a software renderer asks for load-only frames', async () => {
+	it('marks a frame load-only without a switch on any device, and draws when the switch stops it', async () => {
 		const answers = { textureStat: (field: number) => (field === C.TEXTURE_STAT_WAITING ? 2 : 0) };
-		const off = await start(() => ({}), undefined, {
-			answers,
-			loadFrames: false,
-			device: { softwareRenderer: true },
-		});
-		const drawn = off.runner.step(0);
-		expect(Atomics.load(off.control.slots, Slot.LoadFrame0 + (drawn & 1))).toBe(0);
-		const gpu = await start(() => ({}), undefined, {
-			answers,
-			device: { softwareRenderer: false },
-		});
-		const gpuFrame = gpu.runner.step(0);
-		expect(Atomics.load(gpu.control.slots, Slot.LoadFrame0 + (gpuFrame & 1))).toBe(0);
-		// The switch turns it on for a real GPU too.
-		const on = await start(() => ({}), undefined, {
-			answers,
-			loadFrames: true,
-			device: { softwareRenderer: false },
-		});
-		const onFrame = on.runner.step(0);
-		expect(Atomics.load(on.control.slots, Slot.LoadFrame0 + (onFrame & 1))).toBe(onFrame);
+		// Without a switch a software renderer and a real GPU both take load-only frames.
+		for (const softwareRenderer of [true, false]) {
+			const { runner, control } = await start(() => ({}), undefined, {
+				answers,
+				device: { softwareRenderer },
+			});
+			const frame = runner.step(0);
+			expect(Atomics.load(control.slots, Slot.LoadFrame0 + (frame & 1))).toBe(frame);
+		}
+		// The switch stops them on either device.
+		for (const softwareRenderer of [true, false]) {
+			const { runner, control } = await start(() => ({}), undefined, {
+				answers,
+				loadFrames: false,
+				device: { softwareRenderer },
+			});
+			const frame = runner.step(0);
+			expect(Atomics.load(control.slots, Slot.LoadFrame0 + (frame & 1))).toBe(0);
+		}
 	});
 
 	it('draws a frame that a probe captures from, that reads the frame before, or that a check measures', async () => {

@@ -385,7 +385,7 @@ export interface Switches {
 	/**
 	 * True when ?load-frames=on lets a frame run its resource commands without drawing while the
 	 * setup's textures still upload, false when ?load-frames=off stops it, and undefined for the
-	 * engine's own choice: on for a software renderer, off otherwise.
+	 * engine's own choice: on for every device, so the first drawn frame holds every map.
 	 */
 	loadFrames: boolean | undefined;
 }
