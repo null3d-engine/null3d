@@ -125,6 +125,8 @@ A production build then copies only the builds of the listed words. A shader fil
 
 The list narrows your own custom materials, effects and tone curves too. A custom material builds into every variant of the standard material, on both GPU paths. With a list, the build compiles, holds and ships only the variants of the listed words. A set with no listed variant is not written, such as a material's skinned builds where no mesh skins.
 
+The null3D website has about 40 modules of custom materials and a list of 285 words. With the list, its build without a shader cache takes 117 s, against 282 s without the narrowing. It peaks at 6.0 GB of memory, against 9.2 GB.
+
 It takes the engine's set from the same place as before: the release asset, or the folder that `NULL3D_ENGINE_SHADERS` names.
 
 The dev server serves the whole set, so a recording sees every word. It compares each word that a page draws with against the list, as [When the list lacks a word](#when-the-list-lacks-a-word) says.

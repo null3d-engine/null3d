@@ -89,6 +89,21 @@ The list joins each compile request before the shader cache keys it. So an entry
 
 The compiler pool splits a material into one share of its builds for each worker. The first share also makes the WebGPU builds without any bit, which give the material's vertex inputs, and the pool takes the material's fields from it. The other shares make none of those builds again, so a short list's few builds are not swamped by copies.
 
+The website's production build has about 40 modules of custom materials and a list of 285 words. It was measured with the plugin from 3ed80919f and from d650e3b8f, under Node, on an 18-core Mac. The two cold builds ran back to back with no shader cache (`NULL3D_NO_CACHE=1`), at a load of about 11:
+
+| The website's build | Without the narrowing | With it |
+| --- | --- | --- |
+| Cold build, wall time | 282 s | 117 s |
+| Cold build, CPU time | 2,149 s | 864 s |
+| Cold build, peak memory | 9.18 GB | 5.96 GB |
+| Build with the cache, wall time and peak memory | 34 s, 9.55 GB | 18 s, 6.57 GB |
+| The shader cache | 2.9 GB | 1.8 GB |
+| The project's own material sets, WebGL2 | 452.5 MB | 318.0 MB |
+| The project's own material sets, WebGPU | 56.1 MB | 43.1 MB |
+| The whole output | 1,159.8 MB | 1,012.4 MB |
+
+The output keeps its 4,147 files: the list holds skinned words, so no set goes empty. The sets that add-on packages ship ready built, 116 MB, are the same in both builds.
+
 Options rejected for custom shaders:
 
 - Drop the unlisted builds when the plugin writes the sets. The compile, the cache and the memory of every build stay. On a host with no cache between builds, the compile is most of the build's time.
