@@ -25,7 +25,7 @@ import { controlViews } from '../shared/control';
 import type { CoreGlue } from '../shared/core';
 import { drawingSenders, ImageTable } from '../shared/images';
 import { clearJobTasks, type JobTaskHost, jobAsker, setJobTasks } from '../shared/task-host';
-import { type EarlyAddons, hearAddonsEarly, onAddonChecked } from '../shared/version';
+import { type EarlyAddons, hearAddonsEarly, onAddonChecked, VERSION } from '../shared/version';
 import { setWakeByMessage, wakeWaiters } from '../shared/wake';
 import { loadSketch, type SketchDefinition } from '../sketch/define-sketch';
 import {
@@ -265,6 +265,7 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 				type: 'ready',
 				role: 'sketch',
 				threaded: core.isThreadedBuild(),
+				scriptVersion: VERSION,
 				version: core.engineVersion(),
 				tier,
 			});

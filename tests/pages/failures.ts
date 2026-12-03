@@ -15,6 +15,13 @@
 //   comes as the start's rejection, and a page that saw no job worker says so in its result.
 // - late-handler: the engine's frame step throws before the page attaches its failure handler, as a
 //   page that does its own work before it listens does. The first handler must still hear E1404.
+// - wrong-version: the test rewrites a worker's script so that its ready reply reports another
+//   engine version. The start must reject with E1438, and the message must name both versions and
+//   both cache folders.
+// - wrong-job-version: the test rewrites the job worker's script, and the sketch creates its
+//   parallel batch after the start, so the worker starts while the page listens. The page must hear
+//   E1438 through its failure handler, and its stop handlers must run once, before it destroys the
+//   engine.
 // - same-canvas: an engine starts, and is destroyed without a wait while a second one starts on the
 //   same canvas, as React's StrictMode does. A third start follows at once. With &pattern=then, the first start is destroyed once
 //   it resolves; with &pattern=abort, it is cancelled. The second must draw, with no more workers
@@ -206,6 +213,43 @@ run('failures', async () => {
 			limitMs: JOB_WORKER_WAIT_MS,
 			missing: `no job worker started within ${JOB_WORKER_WAIT_MS / 1000} s`,
 		});
+	}
+	if (which === 'wrong-job-version') {
+		const busy = new URL(sketch);
+		// The batch appears after the start, so its parallel work starts a job worker once the page
+		// has attached its failure handlers.
+		busy.searchParams.set('rows', '100000');
+		busy.searchParams.set('rows-at', '20');
+		// On a slow GPU the worker can fail during the start, which then rejects with the failure.
+		const engine = await createEngine({ canvas, sketch: busy }).catch(
+			(error: EngineError) => error,
+		);
+		if (engine instanceof Error)
+			return {
+				codes: [engine.code],
+				messages: [engine.message.split(' See ')[0] ?? engine.message],
+				stops: 0,
+				duringStart: true,
+			};
+		const failures: EngineError[] = [];
+		/** The stop handlers that ran before the page destroyed the engine. */
+		let stops = 0;
+		engine.onFailure((error) => failures.push(error));
+		engine.onStop(() => stops++);
+		const deadline = performance.now() + JOB_WORKER_WAIT_MS;
+		while (failures.length === 0 && performance.now() < deadline)
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		const codes = failures.map((error) => error.code);
+		const messages = failures.map((error) => error.message.split(' See ')[0] ?? error.message);
+		const stopsBeforeDestroy = stops;
+		await engine.destroy();
+		return { codes, messages, stops: stopsBeforeDestroy, duringStart: false };
+	}
+	if (which === 'wrong-version') {
+		return await createEngine({ canvas, sketch }).then(
+			(engine) => engine.destroy().then(() => ({ code: 'none' })),
+			(error: EngineError) => ({ code: error.code, message: error.message }),
+		);
 	}
 	if (which === 'same-canvas') {
 		const first = await started();

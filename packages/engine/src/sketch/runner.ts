@@ -118,6 +118,7 @@ import {
 	refreshRate,
 } from '../shared/metrics';
 import type { Recorder, ReplayProgram, ReplayResult } from '../shared/recording';
+import { jobTasks } from '../shared/task-host';
 import {
 	endPlanHold,
 	holdPlans,
@@ -1190,6 +1191,25 @@ export class SketchRunner {
 	}
 
 	/**
+	 * Lets every job worker take a software renderer's setup loads: with the first worker reserved
+	 * for frames, one transcode runs at a time, and a software renderer's slow frames leave the
+	 * others waiting. A check before play needs its frames, and hold mode and a replay draw their
+	 * own, so each keeps the reservation.
+	 */
+	private beginLoads(): void {
+		if (!this.sketch.device.softwareRenderer || this.holdsFrames) return;
+		if (this.sketch.quality.check === 'before-play') return;
+		const tasks = jobTasks();
+		if (tasks) tasks.reserveFrameWorker = false;
+	}
+
+	/** Reserves the first job worker for frames again, once a setup's loads end. */
+	private endLoads(): void {
+		const tasks = jobTasks();
+		if (tasks) tasks.reserveFrameWorker = true;
+	}
+
+	/**
 	 * Runs the sketch's setup function, which returns the sketch's callbacks. When the page asks for
 	 * the preset check before play, the check follows, and the setup resolves after it. When it asks
 	 * for the check during play, the check starts as the setup resolves, and measures the frames
@@ -1200,6 +1220,7 @@ export class SketchRunner {
 	 */
 	async setup(sketch: SketchDefinition): Promise<void> {
 		const { options } = sketch;
+		this.beginLoads();
 		this.textureLoads?.begin();
 		this.residentSignalled = false;
 		try {
@@ -1255,6 +1276,8 @@ export class SketchRunner {
 			if (DEV) this.stopAddonNotes?.();
 			throw error;
 		} finally {
+			// The reservation comes back before the progress flush, which runs the page's reporter.
+			this.endLoads();
 			this.textureLoads?.end();
 		}
 	}
@@ -1423,6 +1446,7 @@ export class SketchRunner {
 	 */
 	private async runSwapSetup(sketch: SketchDefinition): Promise<void> {
 		const { options } = sketch;
+		this.beginLoads();
 		this.textureLoads?.begin();
 		this.residentSignalled = false;
 		try {
@@ -1443,6 +1467,8 @@ export class SketchRunner {
 			await this.setupFrames;
 			this.setUp = true;
 		} finally {
+			// The reservation comes back before the progress flush, which runs the page's reporter.
+			this.endLoads();
 			this.textureLoads?.end();
 		}
 	}

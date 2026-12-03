@@ -15,6 +15,73 @@ import { DEV } from './dev';
 export const VERSION = '0.1.6';
 
 /**
+ * The key of the engine build that a thread runs, on its global object. Every copy of this module
+ * in the thread reads the same entry, so a second build of another version finds the first.
+ */
+const ENGINE_BUILD = /* @__PURE__ */ Symbol.for('null3d.engineBuild');
+
+/** A reported engine version in words, or that the build reported none. */
+function versionText(version: string | undefined): string {
+	return version === undefined || version === ''
+		? 'an older engine build that reports no version'
+		: `null3D ${version}`;
+}
+
+/**
+ * Claims this thread for `version` of the engine. A second build of another version in the thread
+ * throws E1438, and two copies of one version pass. This module calls it as it loads, so a thread
+ * that imports two builds fails while it evaluates the second: the sketch module, another dynamic
+ * import or a worker's script then fails to load, and the engine reports that failure as the
+ * start's error. It never throws as an uncaught error after a page runs.
+ */
+export function claimEngineBuild(version: string): void {
+	const thread = globalThis as { [ENGINE_BUILD]?: string };
+	const found = thread[ENGINE_BUILD];
+	if (found === undefined) {
+		thread[ENGINE_BUILD] = version;
+		return;
+	}
+	if (found === version) return;
+	throw new EngineError(
+		'E1438',
+		`another engine build of null3D ${version} loaded in a thread that runs null3D ${found}.`,
+	);
+}
+
+/**
+ * Checks one engine build's version against this page's. A different version, or none from an
+ * older build, throws E1438. The worker check compares a worker's script and core with it.
+ */
+export function checkEngineVersion(where: string, version: string | undefined): void {
+	if (version === VERSION) return;
+	throw new EngineError(
+		'E1438',
+		`${where} runs ${versionText(version)}, and this page runs null3D ${VERSION}.`,
+	);
+}
+
+/**
+ * Checks the two versions that a worker reports: the build of its own script, which every worker
+ * sends, and the core's, which a worker that runs a copy of the core sends. A script of another
+ * build, a missing script version, or a core of another build throws E1438.
+ */
+export function checkWorkerVersions(
+	where: string,
+	scriptVersion: string | undefined,
+	coreVersion: string | undefined,
+): void {
+	checkEngineVersion(where, scriptVersion);
+	if (coreVersion === undefined || coreVersion === VERSION) return;
+	throw new EngineError(
+		'E1438',
+		`${where}'s core runs ${versionText(coreVersion)}, and this page runs null3D ${VERSION}.`,
+	);
+}
+
+// Claims the thread as this module loads, so two engine builds in one thread fail at the import.
+claimEngineBuild(VERSION);
+
+/**
  * The version of the plugin interface that an add-on from another developer builds against. It is
  * a whole number, and it changes only when a stable add-on hook changes, never with every engine
  * release. The engine's own add-ons pin the engine version instead.

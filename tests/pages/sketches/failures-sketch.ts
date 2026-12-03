@@ -14,6 +14,8 @@ const FAULT = params.get('fault');
 const FAULT_FRAME = 10;
 const MESHES = Number(params.get('meshes') ?? 200);
 const ROWS = Number(params.get('rows') ?? 0);
+/** The frame that creates the batch with ?rows-at=, so its parallel work starts after the start. */
+const ROWS_AT = Number(params.get('rows-at') ?? 0);
 /** True when the page must hear that the frame-step fault is armed. */
 const REPORT_ARMED = params.has('report-armed');
 const COLUMNS = 60;
@@ -42,20 +44,24 @@ export default defineSketch((context) => {
 	const meshes = Array.from({ length: MESHES }, (_, k) =>
 		scene.createMesh({ mesh: box, material, position: [...place(k, 0)] }),
 	);
-	const batch =
-		ROWS > 0 ? scene.createInstances(box, ROWS, { material, dynamic: true }) : undefined;
+	let laterBatch =
+		ROWS > 0 && ROWS_AT === 0
+			? scene.createInstances(box, ROWS, { material, dynamic: true })
+			: undefined;
 	const shared: FailuresSketch = { context, destroyed: 0 };
 	if (typeof document !== 'undefined')
 		(globalThis as { __failuresSketch?: FailuresSketch }).__failuresSketch = shared;
 	return {
 		onUpdate() {
 			const offset = Math.sin(time.now) * 0.5;
+			if (ROWS > 0 && ROWS_AT > 0 && time.frame === ROWS_AT)
+				laterBatch = scene.createInstances(box, ROWS, { material, dynamic: true });
 			for (let k = 0; k < meshes.length; k++) {
 				const [x, y, z] = place(k, offset);
 				meshes[k]?.setPosition(x, y, z);
 			}
-			if (batch) {
-				const positions = batch.positions;
+			if (laterBatch) {
+				const positions = laterBatch.positions;
 				for (let i = 0; i < ROWS; i++) {
 					positions[i * 3] = (i % 300) + offset;
 					positions[i * 3 + 1] = Math.floor(i / 300);

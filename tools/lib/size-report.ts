@@ -287,10 +287,10 @@ export interface EnginePart {
 	 */
 	onFirstCall?: boolean;
 	/**
-	 * True for a part whose module the start's own files also hold, which the bundler keeps inline:
-	 * it writes a file of its own only for the thread that loads the module on demand. Every page
-	 * downloads the module's code at its start in the start's files, so no first-use check watches
-	 * it, and its own file carries the threads that load it on demand only.
+	 * True for a part whose module the start's own files also hold: the bundler gives the start's
+	 * copy its own start chunk, which every page downloads before its first frame. Every page
+	 * downloads the module's code at its start, so no first-use check watches it, and the part's own
+	 * file carries the threads that load it on demand only.
 	 */
 	alsoInStart?: boolean;
 }
@@ -438,6 +438,13 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{ name: 'page-check.js', module: 'quality/check.ts', loadedBy: 'page.js' },
 	{ name: 'page-core.js', module: 'generated/core.ts', loadedBy: 'page.js' },
 	{ name: 'page-tasks.js', module: 'shared/tasks.ts', loadedBy: 'page-ktx2.js' },
+	{
+		// The worker bootstrap's page copy. The page's start and its file loader both reach the
+		// module, so the bundler keeps a file of its own that every page loads.
+		name: 'page-worker-start.js',
+		module: 'shared/worker-start.ts',
+		loadedBy: 'page-tasks.js',
+	},
 	{ name: 'task-worker.js', module: 'workers/task-worker.ts', loadedBy: 'page-tasks.js' },
 	{ name: 'task-worker-ktx2.js', module: 'scene/ktx2-transcode.ts', loadedBy: 'task-worker.js' },
 	{ name: 'task-worker-grade.js', module: 'scene/grade-task.ts', loadedBy: 'task-worker.js' },
@@ -863,6 +870,7 @@ export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, part
 			'page-shader-features.js',
 			'page-control.js',
 			'page-half-float.js',
+			'page-worker-start.js',
 			`${drawing}-${path.part}.js`,
 			`${drawing}-gpu-shared.js`,
 		],
