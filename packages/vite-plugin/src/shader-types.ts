@@ -162,7 +162,10 @@ export interface CompiledMaterial<
 		target: 'wgsl' | 'glsl',
 		set: number,
 	) => Promise<Readonly<Record<string, ShaderVariant>>>;
-	/** In a module's value, every permutation bit of the material's builds, joined. */
+	/**
+	 * Every permutation bit of the material's builds on both GPU paths, joined, also those of the
+	 * builds that a shader list leaves out.
+	 */
 	readonly permutations?: number;
 	/** The vertex shader locations that the vertex stage reads from a mesh's vertices. */
 	readonly locations: readonly number[];

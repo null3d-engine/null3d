@@ -604,6 +604,20 @@ fn planned_builds<'a>(
     planned
 }
 
+/// The words that a request for a project's own shader lists, as [`Compiler::variants`] takes
+/// them, with the word without any bit, whose WebGPU build gives a material's vertex inputs. None
+/// builds every word.
+pub(crate) fn listed_words(words: Option<&BTreeSet<u32>>) -> Option<BTreeSet<u32>> {
+    words.map(|words| words.iter().copied().chain([0]).collect())
+}
+
+/// The permutation bits of every build of `variants`, whichever of them a call builds.
+pub(crate) fn every_bit(variants: &BTreeMap<String, Variant>) -> u32 {
+    planned_builds(variants, &BTreeSet::new(), |_, _, _| true)
+        .iter()
+        .fold(0, |bits, (_, build)| bits | build.permutation)
+}
+
 /// Checks that every entry shader the manifest names exists, that every entry shader is in the
 /// manifest, and that WGSL directives sit where the composer keeps them.
 fn check_files(inputs: &Inputs, manifest: &Manifest) -> BuildError {
@@ -716,6 +730,7 @@ impl Compiler {
             &shader.pipelines,
             &shader.variants,
             None,
+            None,
             &str::to_owned,
             &mut errors,
         );
@@ -723,7 +738,8 @@ impl Compiler {
     }
 
     /// Builds the variants of one entry shader, each once for every combination of its
-    /// permutation bits, by build name: all of them, or the builds that `share` holds. Problems go
+    /// permutation bits, by build name: all of them, or the builds that `share` holds. `words`
+    /// narrows them to a project's listed words, in place of the compiler's own list. Problems go
     /// to `errors`, each named with the `label` of its build.
     #[allow(clippy::too_many_arguments)]
     fn variants(
@@ -733,6 +749,7 @@ impl Compiler {
         pipelines: &BTreeMap<String, Pipeline>,
         variants: &BTreeMap<String, Variant>,
         share: Option<Share>,
+        words: Option<&BTreeSet<u32>>,
         label: &dyn Fn(&str) -> String,
         errors: &mut BuildError,
     ) -> BTreeMap<String, VariantOutput> {
@@ -740,7 +757,8 @@ impl Compiler {
         let held = |place, variant: &Variant, permutation| {
             share.is_none_or(|share| share.holds(place, variant, permutation))
         };
-        for (variant, build) in planned_builds(variants, &self.only, held) {
+        let planned = planned_builds(variants, words.unwrap_or(&self.only), held);
+        for (variant, build) in planned {
             match self.variant(path, source, pipelines, variant, &build) {
                 Ok(Built {
                     output, warnings, ..

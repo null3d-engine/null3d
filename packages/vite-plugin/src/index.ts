@@ -82,6 +82,7 @@ import { ShaderCache, shaderCacheOff } from './shader-cache.ts';
 import {
 	builtWords,
 	holdWord,
+	listedCompiler,
 	moduleWords,
 	narrowShaderModule,
 	ShaderList,
@@ -685,8 +686,17 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 	const assetPath = (name: string) => (assetsDir === '' ? name : posix.join(assetsDir, name));
 	/** Compiles WGSL on worker threads, so the dev server answers other requests meanwhile. */
 	const compiler = new CompilerPool();
-	/** Keeps each compiled shader in the project's cache, so a later build skips the compile. */
-	const shaders = new ShaderCache(() => root, compiler, { disabled: () => noShaderCache });
+	/**
+	 * Keeps each compiled shader in the project's cache, so a later build skips the compile. A
+	 * production build with a shader list compiles the project's custom materials, effects and tone
+	 * curves for the listed words alone. The list joins each request before the cache keys it, so
+	 * an entry of the whole set never stands for a narrowed one. The dev server reads no list here
+	 * and keeps every build.
+	 */
+	const shaders = listedCompiler(
+		new ShaderCache(() => root, compiler, { disabled: () => noShaderCache }),
+		() => shaderList?.sorted,
+	);
 	/** Custom materials' builds, which load on first use from modules of their own by device. */
 	const materialBuilds = new MaterialBuilds(() => !building || shipped.glsl);
 	/** What the dev server's pages run, to judge each change of WGSL. */

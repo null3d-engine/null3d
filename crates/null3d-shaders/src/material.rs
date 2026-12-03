@@ -16,7 +16,7 @@
 //! own, for WebGPU and for WebGL2 with and without the draw index. Either way, the output says
 //! which vertex attributes the vertex stage reads, which a mesh needs to draw with the material.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -28,7 +28,8 @@ use crate::scan::{Token, find_function, tokenize};
 use crate::textures::{self, Texture, TextureOwner};
 use crate::uniforms::{self, Owner, Uniform};
 use crate::{
-    BuildError, Compiler, Inputs, MANIFEST_PATH, Position, Problem, VariantOutput, features,
+    BuildError, Compiler, Inputs, MANIFEST_PATH, Position, Problem, VariantOutput, every_bit,
+    features, listed_words,
 };
 
 /// The shader def that makes the template load a custom material's uniforms.
@@ -598,12 +599,17 @@ pub struct MaterialSource {
     /// The share of the builds to make, or `None` for every build.
     #[serde(default)]
     pub share: Option<Share>,
+    /// The permutation words of the project's shader list: only the builds whose word, or whose
+    /// word without the bits that a device fixes, is listed are made. `None` makes every build.
+    #[serde(default)]
+    pub words: Option<BTreeSet<u32>>,
 }
 
 /// One share of a custom material's builds, so that several threads build one material at once
 /// and the caller joins their outputs. A share holds the builds whose place in the build order,
-/// counted from 0, leaves `index` when divided by `count`. Every share also holds the WebGPU builds
-/// without permutation bits, which give the vertex inputs that each output carries.
+/// counted from 0, leaves `index` when divided by `count`, but the WebGPU builds without
+/// permutation bits, which give the material's vertex inputs, all go to the first share. The
+/// caller takes the material's fields from that share.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Share {
@@ -614,8 +620,11 @@ pub struct Share {
 impl Share {
     /// True when the share holds the build at `place` in the build order, of `variant`.
     pub(crate) fn holds(self, place: usize, variant: &Variant, permutation: u32) -> bool {
-        place % self.count as usize == self.index as usize
-            || (permutation == 0 && variant.targets.contains(&Target::Wgsl))
+        if permutation == 0 && variant.targets.contains(&Target::Wgsl) {
+            self.index == 0
+        } else {
+            place % self.count as usize == self.index as usize
+        }
     }
 
     /// The problem of a share that holds no place, or None.
@@ -659,6 +668,9 @@ pub struct MaterialOutput {
     /// True when the WGSL sets or reads the surface's alpha, so the material has the builds of
     /// alpha to coverage, the alpha hash, a masked shadow caster and a masked motion.
     pub alpha: bool,
+    /// The permutation bits of every build that the material has on both GPU paths, also those
+    /// that a shader list leaves out, which tell the engine what the material can draw.
+    pub permutations: u32,
 }
 
 /// The entry points of a full shader: its `@vertex` function's name and the `@fragment` ones'.
@@ -978,12 +990,14 @@ impl Compiler {
         let loader = uniforms.as_ref().map_or("", |found| found.loader.as_str());
         let source = format!("{}{own_source}{loader}{bindings}", template.source);
         let mut errors = BuildError::default();
+        let words = listed_words(material.words.as_ref());
         let built = self.variants(
             path,
             &source,
             &template.pipelines,
             &variants,
             material.share,
+            words.as_ref(),
             &str::to_owned,
             &mut errors,
         );
@@ -1004,6 +1018,7 @@ impl Compiler {
             object_ids: inputs.contains(&OBJECT_IDS_DEF),
             scene_depth,
             alpha,
+            permutations: every_bit(&variants),
         })
     }
 
@@ -1068,12 +1083,14 @@ impl Compiler {
         ]);
         let source = format!("{FULL_SHADER_HEADER}{}", material.source);
         let mut errors = BuildError::default();
+        let words = listed_words(material.words.as_ref());
         let built = self.variants(
             path,
             &source,
             &pipelines,
             &variants,
             material.share,
+            words.as_ref(),
             &str::to_owned,
             &mut errors,
         );
@@ -1094,6 +1111,7 @@ impl Compiler {
             object_ids: false,
             scene_depth: false,
             alpha: false,
+            permutations: every_bit(&variants),
         })
     }
 }

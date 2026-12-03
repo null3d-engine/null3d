@@ -88,6 +88,7 @@ fn compile(source: &str) -> EffectOutput {
             &EffectSource {
                 path: "src/sketch.ts".to_owned(),
                 source: source.to_owned(),
+                words: None,
             },
         )
         .expect("the WGSL builds")

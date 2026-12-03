@@ -28,7 +28,6 @@ import {
 	buildSets,
 	loadBuilds,
 	ModuleBuilds,
-	setModule,
 } from '../../packages/vite-plugin/src/material-builds.ts';
 import { ShaderPack } from '../../packages/vite-plugin/src/pack.ts';
 import {
@@ -540,8 +539,7 @@ export async function compileShaders(
 		const to = join(dir, LIB_DIR, `${name}.js`);
 		const folder = dirname(to);
 		mkdirSync(folder, { recursive: true });
-		for (const set of sets)
-			writeFileSync(join(folder, `${base}-${set.name}.js`), setModule(set.records));
+		for (const set of sets) writeFileSync(join(folder, `${base}-${set.name}.js`), set.code);
 		writeFileSync(
 			to,
 			`export default ${value};\n${pack.unpacker()}${loadBuilds(sets, (set) => `./${base}-${set}.js`)}`,

@@ -191,6 +191,7 @@ impl Compiler {
                 template.pipelines(),
                 &variants,
                 None,
+                None,
                 &str::to_owned,
                 errors,
             );

@@ -4,13 +4,16 @@
 // downloads the few that its device needs. With a list, a build copies only the builds of the
 // listed words: a device file keeps the listed builds and drops the others, and a file that holds
 // no listed build is replaced by one module without builds. A page that then asks for a word
-// outside the list gets the engine's message that names the word. With a path set, a build drops
-// the other path's files, and the engine refuses that path on a device that needs it.
+// outside the list gets the engine's message that names the word. The project's own custom
+// materials, effects and tone curves build for the listed words alone too: the compiler makes no
+// other build of them, so a build compiles, holds and ships only those. With a path set, a build
+// drops the other path's files, and the engine refuses that path on a device that needs it.
 
 import { readFileSync, statSync } from 'node:fs';
 import MagicString from 'magic-string';
 import { parseAst } from 'vite';
 import { DRAW_INDEX, HALF, TONE_MAP } from './material-builds.ts';
+import type { MaterialSource, ShaderCompiler } from './shader-compiler.ts';
 
 /**
  * The permutation bits that a device fixes when it starts. A listed word leaves them out, so one
@@ -83,10 +86,11 @@ export interface ShaderOptions {
 	 * The file that lists the permutation words that the project's pages draw with, one
 	 * hexadecimal word on each line, as `bunx @null3d/cli shaders record` writes it. The path is
 	 * relative to Vite's root. A production build then copies only the shader builds of those words,
-	 * for every value of the bits a device fixes, and fails when the engine's shader set lacks a
-	 * listed word. Without it, a build copies the whole set. The dev server draws with the whole
-	 * set, and warns in the terminal and the browser's console about each word that a page draws
-	 * with and the list lacks.
+	 * for every value of the bits a device fixes, and fails when no shader build of the project
+	 * holds a listed word. It compiles the project's custom materials, effects and tone curves for
+	 * those words alone too. Without it, a build copies the whole set and compiles every build. The
+	 * dev server draws with every build, and warns in the terminal and the browser's console about
+	 * each word that a page draws with and the list lacks.
 	 */
 	list?: string;
 	/**
@@ -134,6 +138,8 @@ export function parseShaderList(text: string, file: string): number[] {
 export class ShaderList {
 	/** The listed words, without the bits that a device fixes. */
 	readonly words: ReadonlySet<number>;
+	/** The listed words, from the smallest. */
+	readonly sorted: readonly number[];
 
 	constructor(
 		/** The list's file, as the build names it in its messages. */
@@ -141,6 +147,7 @@ export class ShaderList {
 		words: Iterable<number>,
 	) {
 		this.words = new Set([...words].map((word) => word >>> 0));
+		this.sorted = [...this.words].sort((a, b) => a - b);
 	}
 
 	/**
@@ -174,8 +181,32 @@ export class ShaderList {
 
 	/** The listed words that none of `held`, the words that a set's builds answer, holds. */
 	missing(held: ReadonlySet<number>): number[] {
-		return [...this.words].filter((word) => !held.has(word)).sort((a, b) => a - b);
+		return this.sorted.filter((word) => !held.has(word));
 	}
+}
+
+/**
+ * A compiler that builds the project's custom materials, effects and tone curves only for the
+ * words that `words` gives, a shader list's words from the smallest, and every build of them when
+ * it gives none. The compiler makes only the builds of those words, matched as the engine's set
+ * matches them: a build's word, or that word without the bits that a device fixes. A page that
+ * draws with another word gets the engine's message that names it, as for the engine's own
+ * shaders. Whole shaders and sky layers keep every build.
+ */
+export function listedCompiler(
+	inner: ShaderCompiler,
+	words: () => readonly number[] | undefined,
+): ShaderCompiler {
+	const listed = (request: MaterialSource): MaterialSource => {
+		const list = words();
+		return list === undefined ? request : { ...request, words: list };
+	};
+	return {
+		shader: (shader) => inner.shader(shader),
+		material: (material) => inner.material(listed(material)),
+		effect: (effect) => inner.effect(listed(effect)),
+		skyLayer: (layer) => inner.skyLayer(layer),
+	};
 }
 
 /** The dev server's warning about a word that a page draws with and the project's list lacks. */
