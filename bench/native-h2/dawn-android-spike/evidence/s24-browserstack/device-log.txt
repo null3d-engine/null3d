@@ -1,0 +1,374 @@
+12-02 23:09:06.694 I/l3d.h2dawnspike( 9184): Late-enabling -Xcheck:jni
+12-02 23:09:06.708 I/l3d.h2dawnspike( 9184): Using CollectorTypeCMC GC.
+12-02 23:09:06.713 D/nativeloader( 9184): Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
+12-02 23:09:06.715 D/ActivityThread( 9184): setConscryptValidator
+12-02 23:09:06.715 D/ActivityThread( 9184): setConscryptValidator - put
+12-02 23:09:06.729 D/nativeloader( 9184): Configuring clns-9 for other apk /data/app/~~5rR0rrzyRdkf0KKB1R_oLA==/dev.null3d.h2dawnspike-6EfXUJygNM2PfdljwK-QdQ==/base.apk. target_sdk_version=36, uses_libraries=, library_path=/data/app/~~5rR0rrzyRdkf0KKB1R_oLA==/dev.null3d.h2dawnspike-6EfXUJygNM2PfdljwK-QdQ==/lib/arm64:/data/app/~~5rR0rrzyRdkf0KKB1R_oLA==/dev.null3d.h2dawnspike-6EfXUJygNM2PfdljwK-QdQ==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/dev.null3d.h2dawnspike
+12-02 23:09:06.734 V/GraphicsEnvironment( 9184): Currently set values for:
+12-02 23:09:06.734 V/GraphicsEnvironment( 9184):   angle_gl_driver_selection_pkgs=[]
+12-02 23:09:06.734 V/GraphicsEnvironment( 9184):   angle_gl_driver_selection_values=[]
+12-02 23:09:06.734 V/GraphicsEnvironment( 9184): dev.null3d.h2dawnspike is not listed in per-application setting
+12-02 23:09:06.734 V/GraphicsEnvironment( 9184): ANGLE allowlist from config: 
+12-02 23:09:06.734 V/GraphicsEnvironment( 9184): dev.null3d.h2dawnspike is not listed in ANGLE allowlist or settings, returning default
+12-02 23:09:06.734 V/GraphicsEnvironment( 9184): App is not on the allowlist for updatable production driver.
+12-02 23:09:06.761 D/ActivityThread( 9184): dev.null3d.h2dawnspike will use render engine as VK
+12-02 23:09:06.761 D/HWUI    ( 9184): HWUI - treat SMPTE_170M as sRGB
+12-02 23:09:06.770 D/JavaScriptCore.Version( 9184): 294992.0.0
+12-02 23:09:06.770 D/nativeloader( 9184): Load /data/app/~~5rR0rrzyRdkf0KKB1R_oLA==/dev.null3d.h2dawnspike-6EfXUJygNM2PfdljwK-QdQ==/base.apk!/lib/arm64-v8a/libh2dawn.so using class loader ns clns-9 (caller=/data/app/~~5rR0rrzyRdkf0KKB1R_oLA==/dev.null3d.h2dawnspike-6EfXUJygNM2PfdljwK-QdQ==/base.apk!classes2.dex): ok
+12-02 23:09:06.774 I/DisplayManager( 9184): Choreographer implicitly registered for the refresh rate.
+12-02 23:09:06.774 D/HWUI    ( 9184): CacheManager constructor. deviceInfo=(1080, 1920)
+12-02 23:09:06.774 E/ashmem  ( 9184): Pinning is deprecated since Android Q. Please use trim or other methods.
+12-02 23:09:06.775 D/vulkan  ( 9184): searching for layers in '/data/app/~~5rR0rrzyRdkf0KKB1R_oLA==/dev.null3d.h2dawnspike-6EfXUJygNM2PfdljwK-QdQ==/lib/arm64'
+12-02 23:09:06.775 D/vulkan  ( 9184): searching for layers in '/data/app/~~5rR0rrzyRdkf0KKB1R_oLA==/dev.null3d.h2dawnspike-6EfXUJygNM2PfdljwK-QdQ==/base.apk!/lib/arm64-v8a'
+12-02 23:09:06.775 V/XGL     ( 9184): ----------------------------------------------------------------------
+12-02 23:09:06.775 V/XGL     ( 9184): SUMD version compiled date     = 2025-06-11 14:47 - KST
+12-02 23:09:06.775 V/XGL     ( 9184): SUMD version revision number   = 1fc295b0d2
+12-02 23:09:06.775 V/XGL     ( 9184): SUMD version info              = Driver version: 24.0.545, git hash: 1fc295b0d2
+12-02 23:09:06.775 V/XGL     ( 9184): ----------------------------------------------------------------------
+12-02 23:09:06.775 V/XGL     ( 9184): Entering: Create
+12-02 23:09:06.781 D/CompatChangeReporter( 9184): Compat change id reported: 377864165; UID 10478; state: ENABLED
+12-02 23:09:06.782 D/DesktopModeFlags( 9184): Toggle override initialized to: OVERRIDE_UNSET
+12-02 23:09:06.784 I/DecorView( 9184): setWindowBackground: isPopOver=false color=ff303030 d=android.graphics.drawable.ColorDrawable@1d87395
+12-02 23:09:06.784 V/XGL     ( 9184): Exiting: Create
+12-02 23:09:06.793 D/ViewRootImpl( 9184): desktopMode is false
+12-02 23:09:06.794 I/ViewRootImpl( 9184): dVRR is disabled
+12-02 23:09:06.794 D/HardwareRenderer( 9184): onDisplayChanged. displayId=0 current wxh=1080x2340 mLargest wxh=0x0
+12-02 23:09:06.795 D/HardwareRenderer( 9184): Set largestWidth and largestHeight as logical resolution. (1080x2340)
+12-02 23:09:06.795 D/HWUI    ( 9184): setMaxSurfaceArea requested wxh=(1080,2340) requestedSurfaceArea(2527200) mMaxSurfaceArea(2073600)
+12-02 23:09:06.795 D/NativeCustomFrequencyManager( 9184): [NativeCFMS] BpCustomFrequencyManager::BpCustomFrequencyManager()
+12-02 23:09:06.797 D/InsetsController( 9184): Setting requestedVisibleTypes to -14 (was -9)
+12-02 23:09:06.797 I/InsetsController( 9184): setRequestedVisibleTypes: visible=false, mask=statusBars captionBar, host=dev.null3d.h2dawnspike/dev.null3d.h2dawnspike.MainActivity, from=android.view.InsetsController.controlAnimationUnchecked:1604 android.view.InsetsController.applyAnimation:2416 android.view.InsetsController.applyAnimation:2343 android.view.InsetsController.hide:1540 android.view.InsetsController.hide:1450 android.view.ViewRootImpl.controlInsetsForCompatibility:4170 android.view.ViewRootImpl.setView:1970 android.view.WindowManagerGlobal.addView:604 android.view.WindowManagerImpl.addView:158 android.app.ActivityThread.handleResumeActivity:6395 
+12-02 23:09:06.799 D/InputTransport( 9184): Input channel constructed: 'd54e9fe', fd=112
+12-02 23:09:06.800 I/l3d.h2dawnspike( 9184): [HIDL_FETCH_IMapper] android.hardware.graphics.mapper@4.0: Loaded Mapper successfully.
+12-02 23:09:06.801 I/InsetsController( 9184): onStateChanged: host=dev.null3d.h2dawnspike/dev.null3d.h2dawnspike.MainActivity, from=android.view.ViewRootImpl.onInsetsStateChanged:3026, state=InsetsState: {mDisplayFrame=Rect(0, 0 - 1080, 2340), mDisplayCutout=DisplayCutout{insets=Rect(0, 91 - 0, 0) waterfall=Insets{left=0, top=0, right=0, bottom=0} boundingRect={Bounds=[Rect(0, 0 - 0, 0), Rect(511, 0 - 569, 91), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0)]} cutoutPathParserInfo={CutoutPathParserInfo{displayWidth=1080 displayHeight=2340 physicalDisplayWidth=1080 physicalDisplayHeight=2340 density={3.0} cutoutSpec={M 0,0 H -9.666666666666667 V 30.33333333333333 H 9.666666666666667 V 0 H 0 Z @dp} rotation={0} scale={1.0} physicalPixelDisplaySizeRatio={1.0}}} sideOverrides={}}, mRoundedCorners=RoundedCorners{[RoundedCorner{position=TopLeft, radius=108, center=Point(108, 108)}, RoundedCorner{position=TopRight, radius=108, center=Point(972, 108)}, RoundedCorner{position=BottomRight, radius=108, center=Point(972, 2232)}, RoundedCorner{position=BottomLeft, radius=108, center=Point(108, 2232)}]}  mRoundedCornerFrame=Rect(0, 0 - 1080, 2340), mPrivacyIndicatorBounds=PrivacyIndicatorBounds {static bounds=Rect(948, 0 - 1080, 91) rotation=0}, mDisplayShape=DisplayShape{ spec=-311912193 displayWidth=1080 displayHeight=2340 physicalPixelDisplaySizeRatio=1.0 rotation=0 offsetX=0 offsetY=0 scale=1.0}, mSources= { InsetsSource: {de440000 mType=statusBars mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {de440005 mType=mandatorySystemGestures mFrame=[0,0][1080,127] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {de440006 mType=tappableElement mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {3 mType=ime mFrame=[0,0][0,0] mVisible=false mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {27 mType=displayCutout mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {14450001 mType=navigationBars mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {14450004 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {14450005 mType=mandatorySystemGestures mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {14450006 mType=tappableElement mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {14450024 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null} }
+12-02 23:09:06.802 I/VRI[MainActivity]@a04702( 9184): synced displayState. AttachInfo displayState=2
+12-02 23:09:06.803 I/VRI[MainActivity]@a04702( 9184): setView = com.android.internal.policy.DecorView@a4fd14e IsHRR=false mFlingFrameRateChange=0 TM=true
+12-02 23:09:06.803 I/IDS_TAG ( 9184): Starting IDS observe window
+12-02 23:09:06.803 I/IDS_TAG ( 9184): Getting Shared Preference for android.app.Application@ed536ab uid = 10478
+12-02 23:09:06.804 I/IDS_TAG ( 9184): App android.app.Application@ed536ab has not finished training
+12-02 23:09:06.805 D/HWUI    ( 9184): HWUI - treat SMPTE_170M as sRGB
+12-02 23:09:06.805 I/IDS_TAG ( 9184): Closing IDS observe window
+12-02 23:09:06.805 I/IDS_TAG ( 9184): Getting Shared Preference for android.app.Application@ed536ab uid = 10478
+12-02 23:09:06.805 I/IDS_TAG ( 9184): IDS count updated to 1 for android.app.Application@ed536ab
+12-02 23:09:06.806 I/SV[66577746 MainActivity]( 9184): onWindowVisibilityChanged(0) true android.view.SurfaceView{3f7e552 V.E...... ......I. 0,0-0,0} of VRI[MainActivity]@a04702
+12-02 23:09:06.806 D/SurfaceView( 9184): 66577746 updateSurface: has no frame
+12-02 23:09:06.811 I/BLASTBufferQueue_Java( 9184): new BLASTBufferQueue, mName= VRI[MainActivity]@a04702 mNativeObject= 0xb4000075cae968d0 caller= android.view.ViewRootImpl.updateBlastSurfaceIfNeeded:3585 android.view.ViewRootImpl.relayoutWindow:11685 android.view.ViewRootImpl.performTraversals:4804 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 android.view.Choreographer$CallbackRecord.run:1910 android.view.Choreographer.doCallbacks:1367 android.view.Choreographer.doFrame:1292 android.view.Choreographer$FrameDisplayEventReceiver.run:1870 
+12-02 23:09:06.811 I/BLASTBufferQueue_Java( 9184): update, w= 1080 h= 2340 mName = VRI[MainActivity]@a04702 mNativeObject= 0xb4000075cae968d0 sc.mNativeObject= 0xb40000753ae0c010 format= -3 caller= android.view.ViewRootImpl.updateBlastSurfaceIfNeeded:3590 android.view.ViewRootImpl.relayoutWindow:11685 android.view.ViewRootImpl.performTraversals:4804 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 
+12-02 23:09:06.812 I/VRI[MainActivity]@a04702( 9184): Relayout returned: old=(0,0,1080,2340) new=(0,0,1080,2340) relayoutAsync=false req=(1080,2340)0 dur=3 res=0x3 s={true 0xb40000758ae2f950} ch=true seqId=0
+12-02 23:09:06.812 I/VRI[MainActivity]@a04702( 9184): performConfigurationChange setNightDimText nightDimLevel=0
+12-02 23:09:06.813 D/VRI[MainActivity]@a04702( 9184): mThreadedRenderer.initialize() mSurface={isValid=true 0xb40000758ae2f950} hwInitialized=true
+12-02 23:09:06.813 D/SurfaceView( 9184): 66577746 updateSurface: has no frame
+12-02 23:09:06.813 I/SV[66577746 MainActivity]( 9184): windowStopped(false) true android.view.SurfaceView{3f7e552 V.E...... ......ID 0,0-1080,2340} of VRI[MainActivity]@a04702
+12-02 23:09:06.813 D/SurfaceView( 9184): 66577746 updateSurface: has no frame
+12-02 23:09:06.814 D/VRI[MainActivity]@a04702( 9184): reportNextDraw android.view.ViewRootImpl.performTraversals:5443 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 android.view.Choreographer$CallbackRecord.run:1910 
+12-02 23:09:06.814 I/SurfaceView( 9184): 66577746 Changes: creating=true format=true size=true visible=true alpha=false hint=false left=true top=true z=false attached=true lifecycleStrategy=false
+12-02 23:09:06.815 I/BLASTBufferQueue_Java( 9184): new BLASTBufferQueue, mName= 3f7e552 SurfaceView[dev.null3d.h2dawnspike/dev.null3d.h2dawnspike.MainActivity]@0 mNativeObject= 0xb4000075cae948b0 caller= android.view.SurfaceView.createBlastSurfaceControls:1781 android.view.SurfaceView.updateSurface:1450 android.view.SurfaceView.lambda$new$0:280 android.view.SurfaceView.$r8$lambda$NfZyM_TG8F8lqzaOVZ7noREFjzU:0 android.view.SurfaceView$$ExternalSyntheticLambda1.onPreDraw:0 android.view.ViewTreeObserver.dispatchOnPreDraw:1229 android.view.ViewRootImpl.performTraversals:5448 android.view.ViewRootImpl.doTraversal:3924 android.view.ViewRootImpl$TraversalRunnable.run:12903 android.view.Choreographer$CallbackRecord.run:1901 
+12-02 23:09:06.815 I/BLASTBufferQueue_Java( 9184): update, w= 1080 h= 2340 mName = 3f7e552 SurfaceView[dev.null3d.h2dawnspike/dev.null3d.h2dawnspike.MainActivity]@0 mNativeObject= 0xb4000075cae948b0 sc.mNativeObject= 0xb40000753ae0c6d0 format= 1 caller= android.view.SurfaceView.createBlastSurfaceControls:1782 android.view.SurfaceView.updateSurface:1450 android.view.SurfaceView.lambda$new$0:280 android.view.SurfaceView.$r8$lambda$NfZyM_TG8F8lqzaOVZ7noREFjzU:0 android.view.SurfaceView$$ExternalSyntheticLambda1.onPreDraw:0 android.view.ViewTreeObserver.dispatchOnPreDraw:1229 
+12-02 23:09:06.815 I/SurfaceView( 9184): 66577746 Cur surface: Surface(name=null mNativeObject=0)/@0xaf41e14
+12-02 23:09:06.815 D/SurfaceComposerClient( 9184): setCornerRadius ## 3f7e552 SurfaceView[dev.null3d.h2dawnspike/dev.null3d.h2dawnspike.MainActivity]@0#36988 cornerRadius=0.000000
+12-02 23:09:06.815 I/SV[66577746 MainActivity]( 9184): pST: sr = Rect(0, 0 - 1080, 2340) sw = 1080 sh = 2340
+12-02 23:09:06.815 D/SurfaceView( 9184): 66577746 performSurfaceTransaction RenderWorker position = [0, 0, 1080, 2340] surfaceSize = 1080x2340
+12-02 23:09:06.815 I/SV[66577746 MainActivity]( 9184): updateSurface: mVisible = true mSurface.isValid() = true
+12-02 23:09:06.815 I/SV[66577746 MainActivity]( 9184): updateSurface: mSurfaceCreated = false surfaceChanged = true visibleChanged = true
+12-02 23:09:06.815 I/SurfaceView( 9184): 66577746 visibleChanged -- surfaceCreated
+12-02 23:09:06.815 I/SV[66577746 MainActivity]( 9184): surfaceCreated 1 #8 android.view.SurfaceView{3f7e552 V.E...... ......ID 0,0-1080,2340}
+12-02 23:09:06.815 I/H2DAWN  ( 9184): H2DAWN_SURFACE: created
+12-02 23:09:06.815 I/SurfaceView( 9184): 66577746 surfaceChanged -- format=1 w=1080 h=2340
+12-02 23:09:06.815 I/SV[66577746 MainActivity]( 9184): surfaceChanged (1080,2340) 1 #8 android.view.SurfaceView{3f7e552 V.E...... ......ID 0,0-1080,2340}
+12-02 23:09:06.815 I/H2DAWN  ( 9184): H2DAWN_SURFACE: changed width=1080 height=2340 format=1
+12-02 23:09:06.821 I/SurfaceView( 9184): 66577746 surfaceRedrawNeeded
+12-02 23:09:06.821 I/SurfaceView( 9184): 66577746 finishedDrawing
+12-02 23:09:06.821 V/SurfaceView( 9184): Layout: x=0 y=0 w=1080 h=2340, frame=Rect(0, 0 - 1080, 2340)
+12-02 23:09:06.821 D/VRI[MainActivity]@a04702( 9184): Setup new sync=wmsSync-VRI[MainActivity]@a04702#1
+12-02 23:09:06.821 I/VRI[MainActivity]@a04702( 9184): Creating new active sync group VRI[MainActivity]@a04702#2
+12-02 23:09:06.822 D/VRI[MainActivity]@a04702( 9184): registerCallbacksForSync syncBuffer=false
+12-02 23:09:06.823 D/SurfaceView( 9184): 66577746 updateSurfacePosition RenderWorker, frameNr = 1, position = [0, 0, 1080, 2340] surfaceSize = 1080x2340
+12-02 23:09:06.823 I/SV[66577746 MainActivity]( 9184): uSP: rtp = Rect(0, 0 - 1080, 2340) rtsw = 1080 rtsh = 2340
+12-02 23:09:06.823 I/SV[66577746 MainActivity]( 9184): onSSPAndSRT: pl = 0 pt = 0 sx = 1.0 sy = 1.0
+12-02 23:09:06.824 I/SV[66577746 MainActivity]( 9184): aOrMT: VRI[MainActivity]@a04702 t = android.view.SurfaceControl$Transaction@6b9e80a fN = 1 android.view.SurfaceView.-$$Nest$mapplyOrMergeTransaction:0 android.view.SurfaceView$SurfaceViewPositionUpdateListener.positionChanged:1932 android.graphics.RenderNode$CompositePositionUpdateListener.positionChanged:401 
+12-02 23:09:06.824 I/VRI[MainActivity]@a04702( 9184): mWNT: t=0xb40000760ae315d0 mBlastBufferQueue=0xb4000075cae968d0 fn= 1 HdrRenderState mRenderHdrSdrRatio=1.0 caller= android.view.SurfaceView.applyOrMergeTransaction:1863 android.view.SurfaceView.-$$Nest$mapplyOrMergeTransaction:0 android.view.SurfaceView$SurfaceViewPositionUpdateListener.positionChanged:1932 
+12-02 23:09:06.824 D/VRI[MainActivity]@a04702( 9184): Received frameDrawingCallback syncResult=0 frameNum=1.
+12-02 23:09:06.824 I/VRI[MainActivity]@a04702( 9184): mWNT: t=0xb40000760ae32c90 mBlastBufferQueue=0xb4000075cae968d0 fn= 1 HdrRenderState mRenderHdrSdrRatio=1.0 caller= android.view.ViewRootImpl$12.onFrameDraw:15441 android.view.ThreadedRenderer$1.onFrameDraw:718 <bottom of call stack> 
+12-02 23:09:06.824 I/VRI[MainActivity]@a04702( 9184): Setting up sync and frameCommitCallback
+12-02 23:09:06.825 V/XGL     ( 9184): ----------------------------------------------------------------------
+12-02 23:09:06.825 V/XGL     ( 9184): SUMD version compiled date     = 2025-06-11 14:47 - KST
+12-02 23:09:06.825 V/XGL     ( 9184): SUMD version revision number   = 1fc295b0d2
+12-02 23:09:06.825 V/XGL     ( 9184): SUMD version info              = Driver version: 24.0.545, git hash: 1fc295b0d2
+12-02 23:09:06.825 V/XGL     ( 9184): ----------------------------------------------------------------------
+12-02 23:09:06.825 V/XGL     ( 9184): Entering: Create
+12-02 23:09:06.828 V/XGL     ( 9184): Exiting: Create
+12-02 23:09:06.829 W/Dawn    ( 9184): Warning: maxDynamicUniformBuffersPerPipelineLayout artificially reduced from 24 to 16 to fit dynamic offset allocation limit.
+12-02 23:09:06.829 I/H2DAWN  ( 9184): H2DAWN_ADAPTER: backend=6 type=2 vendor=0x144d device=0x2600200 name=Samsung Proprietary driver: Driver version: 24.0.545, git hash: 1fc295b0d2 
+12-02 23:09:06.829 I/H2DAWN  ( 9184): H2DAWN_ADAPTER_STRINGS: vendor=samsung architecture=rdna-3 device=Samsung Xclipse 940
+12-02 23:09:06.829 I/H2DAWN  ( 9184): H2DAWN_FEATURES: timestampQuery=1
+12-02 23:09:06.832 I/GSC     ( 9184): SID[0] : 3fbab2d0b9a11634, Kind: 1, time : 1.449 ms
+12-02 23:09:06.833 D/l3d.h2dawnspike( 9184): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-02 23:09:06.833 D/l3d.h2dawnspike( 9184): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-02 23:09:06.833 I/H2DAWN  ( 9184): H2DAWN_SURFACE: formats=4 presentModes=2 alphaModes=1 usages=0x1f format=22 copySrc=1
+12-02 23:09:06.833 I/H2DAWN  ( 9184): H2DAWN_SURFACE_ALPHA: index=0 mode=4
+12-02 23:09:06.833 I/H2DAWN  ( 9184): H2DAWN_SURFACE_PRESENT: index=0 mode=4
+12-02 23:09:06.833 I/H2DAWN  ( 9184): H2DAWN_SURFACE_PRESENT: index=1 mode=1
+12-02 23:09:06.833 D/l3d.h2dawnspike( 9184): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-02 23:09:06.833 D/l3d.h2dawnspike( 9184): [is_supported_usage] Other IPs besides the CPU do not support the format 59
+12-02 23:09:06.836 I/GSC     ( 9184): SID[1] : 9fb7104710fc7e74, Kind: 0, time : 4.753 ms
+12-02 23:09:06.838 I/GSC     ( 9184): SID[2] : fe6ff4e467193f9c, Kind: 1, time : 0.797 ms
+12-02 23:09:06.840 I/GSC     ( 9184): SID[3] : 9fb7104710fc7e74, Kind: 0, time : 1.695 ms
+12-02 23:09:06.840 I/BLASTBufferQueue( 9184): [VRI[MainActivity]@a04702#0](f:0,a:0,s:0) onFrameAvailable the first frame is available
+12-02 23:09:06.841 I/VRI[MainActivity]@a04702( 9184): Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true
+12-02 23:09:06.841 D/HWUI    ( 9184): CFMS:: SetUp Pid : 9184    Tid : 9222
+12-02 23:09:06.841 D/VRI[MainActivity]@a04702( 9184): reportDrawFinished seqId=0
+12-02 23:09:06.847 I/H2DAWN  ( 9184): H2DAWN_SURFACE_CONFIG: alphaMode=4 presentMode=1
+12-02 23:09:06.869 I/GSC     ( 9184): SID[4] : 9f809bd0b91b0d0e, Kind: 1, time : 7.361 ms
+12-02 23:09:06.873 I/GSC     ( 9184): SID[5] : 49d2f1145d63dc8d, Kind: 0, time : 3.571 ms
+12-02 23:09:06.874 I/H2DAWN  ( 9184): H2DAWN_SETUP: ok width=1080 height=2340 format=22 readback=1
+12-02 23:09:06.879 I/InsetsController( 9184): onStateChanged: host=dev.null3d.h2dawnspike/dev.null3d.h2dawnspike.MainActivity, from=android.view.ViewRootImpl.onInsetsStateChanged:3026, state=InsetsState: {mDisplayFrame=Rect(0, 0 - 1080, 2340), mDisplayCutout=DisplayCutout{insets=Rect(0, 91 - 0, 0) waterfall=Insets{left=0, top=0, right=0, bottom=0} boundingRect={Bounds=[Rect(0, 0 - 0, 0), Rect(511, 0 - 569, 91), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0)]} cutoutPathParserInfo={CutoutPathParserInfo{displayWidth=1080 displayHeight=2340 physicalDisplayWidth=1080 physicalDisplayHeight=2340 density={3.0} cutoutSpec={M 0,0 H -9.666666666666667 V 30.33333333333333 H 9.666666666666667 V 0 H 0 Z @dp} rotation={0} scale={1.0} physicalPixelDisplaySizeRatio={1.0}}} sideOverrides={}}, mRoundedCorners=RoundedCorners{[RoundedCorner{position=TopLeft, radius=108, center=Point(108, 108)}, RoundedCorner{position=TopRight, radius=108, center=Point(972, 108)}, RoundedCorner{position=BottomRight, radius=108, center=Point(972, 2232)}, RoundedCorner{position=BottomLeft, radius=108, center=Point(108, 2232)}]}  mRoundedCornerFrame=Rect(0, 0 - 1080, 2340), mPrivacyIndicatorBounds=PrivacyIndicatorBounds {static bounds=Rect(948, 0 - 1080, 91) rotation=0}, mDisplayShape=DisplayShape{ spec=-311912193 displayWidth=1080 displayHeight=2340 physicalPixelDisplaySizeRatio=1.0 rotation=0 offsetX=0 offsetY=0 scale=1.0}, mSources= { InsetsSource: {de440000 mType=statusBars mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {de440005 mType=mandatorySystemGestures mFrame=[0,0][1080,127] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {de440006 mType=tappableElement mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {3 mType=ime mFrame=[0,0][0,0] mVisible=false mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {27 mType=displayCutout mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {14450001 mType=navigationBars mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {14450004 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {14450005 mType=mandatorySystemGestures mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {14450006 mType=tappableElement mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {14450024 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null} }
+12-02 23:09:06.879 I/InsetsSourceConsumer( 9184): applyRequestedVisibilityToControl: visible=true, type=navigationBars, host=dev.null3d.h2dawnspike/dev.null3d.h2dawnspike.MainActivity
+12-02 23:09:06.882 I/InsetsController( 9184): controlAnimationUncheckedInner: Added types=statusBars, animType=1, host=dev.null3d.h2dawnspike/dev.null3d.h2dawnspike.MainActivity, from=android.view.InsetsController.controlAnimationUnchecked:1608 android.view.InsetsController.applyAnimation:2416 android.view.InsetsController.applyAnimation:2343 
+12-02 23:09:06.882 I/BLASTBufferQueue( 9184): [3f7e552 SurfaceView[dev.null3d.h2dawnspike/dev.null3d.h2dawnspike.MainActivity]@0#1](f:0,a:0,s:0) onFrameAvailable the first frame is available
+12-02 23:09:06.882 I/H2DAWN  ( 9184): H2DAWN_JS: call=0 result=3 drawn=1
+12-02 23:09:06.882 I/InsetsController( 9184): onStateChanged: host=dev.null3d.h2dawnspike/dev.null3d.h2dawnspike.MainActivity, from=android.view.ViewRootImpl.onInsetsStateChanged:3026, state=InsetsState: {mDisplayFrame=Rect(0, 0 - 1080, 2340), mDisplayCutout=DisplayCutout{insets=Rect(0, 91 - 0, 0) waterfall=Insets{left=0, top=0, right=0, bottom=0} boundingRect={Bounds=[Rect(0, 0 - 0, 0), Rect(511, 0 - 569, 91), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0)]} cutoutPathParserInfo={CutoutPathParserInfo{displayWidth=1080 displayHeight=2340 physicalDisplayWidth=1080 physicalDisplayHeight=2340 density={3.0} cutoutSpec={M 0,0 H -9.666666666666667 V 30.33333333333333 H 9.666666666666667 V 0 H 0 Z @dp} rotation={0} scale={1.0} physicalPixelDisplaySizeRatio={1.0}}} sideOverrides={}}, mRoundedCorners=RoundedCorners{[RoundedCorner{position=TopLeft, radius=108, center=Point(108, 108)}, RoundedCorner{position=TopRight, radius=108, center=Point(972, 108)}, RoundedCorner{position=BottomRight, radius=108, center=Point(972, 2232)}, RoundedCorner{position=BottomLeft, radius=108, center=Point(108, 2232)}]}  mRoundedCornerFrame=Rect(0, 0 - 1080, 2340), mPrivacyIndicatorBounds=PrivacyIndicatorBounds {static bounds=Rect(948, 0 - 1080, 91) rotation=0}, mDisplayShape=DisplayShape{ spec=-311912193 displayWidth=1080 displayHeight=2340 physicalPixelDisplaySizeRatio=1.0 rotation=0 offsetX=0 offsetY=0 scale=1.0}, mSources= { InsetsSource: {de440000 mType=statusBars mFrame=[0,0][1080,91] mVisible=false mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {de440005 mType=mandatorySystemGestures mFrame=[0,0][1080,127] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {de440006 mType=tappableElement mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {3 mType=ime mFrame=[0,0][0,0] mVisible=false mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {27 mType=displayCutout mFrame=[0,0][1080,91] mVisible=true mFlags= mSideHint=TOP mBoundingRects=null}, InsetsSource: {14450001 mType=navigationBars mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {14450004 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null}, InsetsSource: {14450005 mType=mandatorySystemGestures mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {14450006 mType=tappableElement mFrame=[0,2196][1080,2340] mVisible=true mFlags= mSideHint=BOTTOM mBoundingRects=null}, InsetsSource: {14450024 mType=systemGestures mFrame=[0,0][0,0] mVisible=true mFlags= mSideHint=NONE mBoundingRects=null} }
+12-02 23:09:06.883 I/VRI[MainActivity]@a04702( 9184): handleResized, frames=ClientWindowFrames{frame=[0,0][1080,2340] display=[0,0][1080,2340] parentFrame=[0,0][0,0]} displayId=0 dragResizing=false compatScale=1.0 frameChanged=false attachedFrameChanged=false configChanged=false displayChanged=false compatScaleChanged=false dragResizingChanged=false
+12-02 23:09:06.893 D/VRI[MainActivity]@a04702( 9184): mThreadedRenderer.initializeIfNeeded()#2 mSurface={isValid=true 0xb40000758ae2f950}
+12-02 23:09:06.894 D/InputMethodManagerUtils( 9184): startInputInner - Id : 0
+12-02 23:09:06.894 I/InputMethodManager( 9184): startInputInner - IInputMethodManagerGlobalInvoker.startInputOrWindowGainedFocus
+12-02 23:09:06.896 I/InputMethodManager( 9184): handleMessage: setImeVisibility visible=false
+12-02 23:09:06.896 D/InsetsController( 9184): hide(ime(), fromIme=false)
+12-02 23:09:06.896 I/ImeTracker( 9184): dev.null3d.h2dawnspike:4f253edb: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-02 23:09:06.898 D/InputTransport( 9184): Input channel constructed: 'ClientS', fd=131
+12-02 23:09:07.047 I/l3d.h2dawnspike( 9184): Explicit concurrent mark compact GC freed 30MB AllocSpace bytes, 4(240KB) LOS objects, 92% free, 2120KB/26MB, paused 350us,1.093ms total 12.040ms
+12-02 23:09:07.109 I/l3d.h2dawnspike( 9184): Compiler allocated 5101KB to compile void android.view.ViewRootImpl.performTraversals()
+12-02 23:09:07.210 I/l3d.h2dawnspike( 9184): Explicit concurrent mark compact GC freed 236KB AllocSpace bytes, 1(20KB) LOS objects, 92% free, 2108KB/26MB, paused 168us,1.065ms total 7.601ms
+12-02 23:09:07.251 I/H2DAWN  ( 9184): H2DAWN_READBACK: width=1080 height=2340 format=22 orange=35567 cyan=24455 nonClear=395761 checksum=8154565892716143208 ppm=written ok=1
+12-02 23:09:07.253 I/InsetsController( 9184): cancelAnimation: types=statusBars, animType=1, host=dev.null3d.h2dawnspike/dev.null3d.h2dawnspike.MainActivity, from=android.view.InsetsController.notifyFinished:2006 android.view.InsetsAnimationThreadControlRunner$1.lambda$notifyFinished$0:82 android.view.InsetsAnimationThreadControlRunner$1.$r8$lambda$cDFF0h4Ncq-8EXdGszv69jrUu7c:0 
+12-02 23:09:07.258 W/InteractionJankMonitor( 9184): Initializing without READ_DEVICE_CONFIG permission. enabled=false, interval=1, missedFrameThreshold=3, frameTimeThreshold=64, package=dev.null3d.h2dawnspike
+12-02 23:09:07.456 I/H2DAWN  ( 9184): H2DECODE_START: trace=/data/user/0/dev.null3d.h2dawnspike/files/h2-steady-frame.trace shaders=/data/user/0/dev.null3d.h2dawnspike/files/h2-shaders.json optimize=0 analysis=0 bundles=0
+12-02 23:09:07.459 I/H2DAWN  ( 9184): H2DECODE_GPU_TIMING: supported=1 method=command-encoder-timestamp-query
+12-02 23:09:07.461 I/H2DAWN  ( 9184): H2DECODE_TRACE: setupCalls=7403 frameCalls=1455 expectedFields=0 expectedBytes=54636 expectedDataBytes=171940
+12-02 23:09:07.491 I/GSC     ( 9184): SID[6] : 01e054765396c939, Kind: 1, time : 1.426 ms
+12-02 23:09:07.497 I/GSC     ( 9184): SID[7] : d56930ef89c5f109, Kind: 0, time : 5.653 ms
+12-02 23:09:07.498 I/H2DAWN  ( 9184): H2DECODE_PIPELINE: mipmaps shader=main vertex=vs_main fragment=fs_main bindings=2 layout=auto ok=1
+12-02 23:09:07.503 I/GSC     ( 9184): SID[8] : 8afb25dc88447aab, Kind: 1, time : 0.895 ms
+12-02 23:09:07.506 I/GSC     ( 9184): SID[9] : 3abb914969209ace, Kind: 0, time : 2.292 ms
+12-02 23:09:07.506 I/H2DAWN  ( 9184): H2DECODE_PIPELINE: mip scale shader=scale vertex=vs_scale fragment=fs_scale bindings=2 layout=auto ok=1
+12-02 23:09:07.509 I/H2DAWN  ( 9184): H2DECODE_PIPELINE: mipmaps shader=main vertex=vs_main fragment=fs_main bindings=2 layout=auto ok=1
+12-02 23:09:07.511 I/H2DAWN  ( 9184): H2DECODE_PIPELINE: mip scale shader=scale vertex=vs_scale fragment=fs_scale bindings=2 layout=auto ok=1
+12-02 23:09:07.678 I/GSC     ( 9184): SID[10] : 54bfef239b9f4669, Kind: 1, time : 119.887 ms
+12-02 23:09:07.683 I/GSC     ( 9184): SID[11] : 277c326b7afee674, Kind: 0, time : 4.142 ms
+12-02 23:09:07.686 I/H2DAWN  ( 9184): H2DECODE_PIPELINE: mesh lit shader=main vertex=vs fragment=fs bindings=11 layout=auto ok=1
+12-02 23:09:07.744 I/GSC     ( 9184): SID[12] : 876d55c13612c384, Kind: 1, time : 35.153 ms
+12-02 23:09:07.746 I/H2DAWN  ( 9184): H2DECODE_PIPELINE: mesh lit shader=main vertex=vs fragment=fs bindings=11 layout=auto ok=1
+12-02 23:09:07.779 I/GSC     ( 9184): SID[13] : ea6940228976e1f9, Kind: 1, time : 24.277 ms
+12-02 23:09:07.781 I/GSC     ( 9184): SID[14] : cc477b329866838f, Kind: 0, time : 1.187 ms
+12-02 23:09:07.782 I/H2DAWN  ( 9184): H2DECODE_PIPELINE: final shader=main vertex=vs fragment=fs bindings=7 layout=auto ok=1
+12-02 23:09:07.784 I/GSC     ( 9184): SID[15] : b38bdfe6b9c316d0, Kind: 3, time : 0.492 ms
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_MISS: entries=19
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=0 kind=0 buffer=2 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=1 kind=0 buffer=3 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=2 kind=1 buffer=0 sample=3 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=3 kind=1 buffer=0 sample=2 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=4 kind=1 buffer=0 sample=4 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=5 kind=2 buffer=0 sample=0 sampler=4
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=6 kind=0 buffer=2 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=7 kind=0 buffer=3 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=8 kind=0 buffer=3 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=9 kind=1 buffer=0 sample=4 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=10 kind=1 buffer=0 sample=2 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=11 kind=1 buffer=0 sample=2 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=12 kind=1 buffer=0 sample=2 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=13 kind=2 buffer=0 sample=0 sampler=2
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=14 kind=2 buffer=0 sample=0 sampler=2
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=15 kind=1 buffer=0 sample=2 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=16 kind=1 buffer=0 sample=3 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=17 kind=0 buffer=2 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=18 kind=0 buffer=2 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=0 kind=0 buffer=2 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=1 kind=0 buffer=4 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=2 kind=1 buffer=0 sample=3 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=3 kind=1 buffer=0 sample=2 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=4 kind=1 buffer=0 sample=3 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=5 kind=2 buffer=0 sample=0 sampler=4
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=6 kind=0 buffer=2 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=7 kind=0 buffer=4 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=8 kind=0 buffer=4 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=9 kind=1 buffer=0 sample=4 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=11 kind=1 buffer=0 sample=3 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=12 kind=1 buffer=0 sample=2 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=13 kind=2 buffer=0 sample=0 sampler=2
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=14 kind=2 buffer=0 sample=0 sampler=3
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=15 kind=1 buffer=0 sample=2 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=16 kind=1 buffer=0 sample=3 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=17 kind=0 buffer=2 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=18 kind=0 buffer=2 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=19 binding=10 kind=1 buffer=0 sample=3 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=0 kind=0 buffer=2 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=1 kind=0 buffer=4 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=2 kind=1 buffer=0 sample=3 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=3 kind=1 buffer=0 sample=2 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=4 kind=1 buffer=0 sample=3 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=5 kind=2 buffer=0 sample=0 sampler=4
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=6 kind=0 buffer=2 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=7 kind=0 buffer=4 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=8 kind=0 buffer=4 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=9 kind=1 buffer=0 sample=4 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=10 kind=1 buffer=0 sample=2 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=11 kind=1 buffer=0 sample=3 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=12 kind=1 buffer=0 sample=2 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=13 kind=2 buffer=0 sample=0 sampler=2
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=14 kind=2 buffer=0 sample=0 sampler=3
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=15 kind=1 buffer=0 sample=2 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=16 kind=1 buffer=0 sample=3 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=17 kind=0 buffer=2 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=2 binding=18 kind=0 buffer=2 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_GENERATED_LAYOUT: bindGroup=115 layoutId=1000000 totalBgls=60
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_MISS: entries=12
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=0 kind=0 buffer=3 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=1 kind=0 buffer=3 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=2 kind=0 buffer=3 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=3 kind=0 buffer=3 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=4 kind=0 buffer=3 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=5 kind=0 buffer=3 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=6 kind=0 buffer=3 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=7 kind=0 buffer=3 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=8 kind=0 buffer=2 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=9 kind=1 buffer=0 sample=3 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=10 kind=1 buffer=0 sample=6 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_WANT: binding=11 kind=1 buffer=0 sample=3 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=8 binding=0 kind=0 buffer=2 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=8 binding=1 kind=0 buffer=4 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=8 binding=2 kind=0 buffer=4 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=8 binding=3 kind=0 buffer=4 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=8 binding=4 kind=0 buffer=3 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=8 binding=5 kind=0 buffer=3 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=8 binding=6 kind=0 buffer=4 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=8 binding=7 kind=0 buffer=4 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=8 binding=8 kind=0 buffer=3 sample=0 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=8 binding=9 kind=1 buffer=0 sample=3 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=8 binding=10 kind=1 buffer=0 sample=6 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_LAYOUT_HAVE: id=8 binding=11 kind=1 buffer=0 sample=3 sampler=0
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_GENERATED_LAYOUT: bindGroup=116 layoutId=1000001 totalBgls=61
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_TEXTURE_FIX: op=22 trace=98 found=101 16x16
+12-02 23:09:07.788 I/H2DAWN  ( 9184): H2DECODE_TEXTURE_FIX: op=22 trace=98 found=110 64x1
+12-02 23:09:07.789 I/H2DAWN  ( 9184): H2DECODE_TEXTURE_FIX: op=22 trace=98 found=101 16x16
+12-02 23:09:07.789 I/H2DAWN  ( 9184): H2DECODE_TEXTURE_FIX: op=22 trace=98 found=110 64x1
+12-02 23:09:07.790 I/H2DAWN  ( 9184): H2DECODE_SETUP: ok=1 calls=7403 fields=54581 bytes=307528 dataBytes=466484 uploadCalls=72 uploadedBytes=466484 skippedOversize=0 skippedMultisample=0 decodeMs=2.413 createMs=303.794 totalMs=306.207
+12-02 23:09:07.790 I/H2DAWN  ( 9184): H2DECODE_SETUP_ERRORS: word0=0 payload=0 unknown=0 overflow=0 handle=0 createFailures=0 bindGroupFailures=0 samplerCompareSkips=0
+12-02 23:09:07.790 I/H2DAWN  ( 9184): H2DECODE_RESOURCES: handles=200 native=160 standIn=40 buffers=31 textures=14 samplers=3 layouts=61 pipelineLayouts=9 shaderModules=1 renderPipelines=7 computePipelines=1 bindGroups=33
+12-02 23:09:07.790 I/H2DAWN  ( 9184): H2DECODE_CREATE: layouts=59 pipelineLayouts=9 computePipelines=1 renderPipelines=7 renderStandIns=0 renderFailures=0 shaderModules=3 bindGroups=33 bindGroupFailures=0 generatedLayouts=2
+12-02 23:09:07.793 I/H2DAWN  ( 9184): H2DECODE_WARM: frames=30 coldMs=0.088 medianMs=0.077 p95Ms=0.097 meanMs=0.080 callsPerFrame=1455 fieldsPerFrame=9623 bytesPerFrame=54636 recordBytesPerFrame=247972 dataBytesPerFrame=171940
+12-02 23:09:07.793 I/H2DAWN  ( 9184): H2DECODE_OPS: 4=6 12=1 20=1 21=13 22=2 30=5 31=2 32=10 33=1 36=1 37=1 40=7 41=162 42=604 43=6 44=2 45=2 46=1 47=605 48=8 50=5 60=2 61=2 62=4 63=2
+12-02 23:09:07.795 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:07.904 I/GSC     ( 9184): SID[16] : 0c4fdcb00fd5f94d, Kind: 1, time : 84.338 ms
+12-02 23:09:07.909 I/GSC     ( 9184): SID[17] : 277c326b7afee674, Kind: 0, time : 4.331 ms
+12-02 23:09:07.912 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:07.913 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:07.975 I/GSC     ( 9184): SID[18] : eaf05b97b318e490, Kind: 1, time : 38.078 ms
+12-02 23:09:07.995 I/GSC     ( 9184): SID[19] : ec65a1705ec18f21, Kind: 3, time : 15.332 ms
+12-02 23:09:07.996 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:07.997 I/H2DAWN  ( 9184): H2DECODE_FINAL_TARGET: color=0 format=22 sample=1 load=2 store=1
+12-02 23:09:08.004 I/H2DAWN  ( 9184): H2DECODE_FINAL_REAL: group=76 settings=4368 scene=1280x720 format=22 sample=1 usage=0x15 viewFormat=22 lut=40
+12-02 23:09:08.005 I/H2DAWN  ( 9184): H2DECODE_RECORD_READBACK_TARGET: 1280x720 format=22 bytes=3686400
+12-02 23:09:08.014 I/GSC     ( 9184): SID[20] : f070d716ffbda207, Kind: 3, time : 5.245 ms
+12-02 23:09:08.017 I/GSC     ( 9184): SID[21] : a707a6e013953087, Kind: 3, time : 2.098 ms
+12-02 23:09:08.021 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.021 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.022 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.022 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.023 I/H2DAWN  ( 9184): H2DECODE_FINAL_TARGET: color=0 format=22 sample=1 load=2 store=1
+12-02 23:09:08.023 I/H2DAWN  ( 9184): H2DECODE_RECORD_READBACK_TARGET: 1280x720 format=22 bytes=3686400
+12-02 23:09:08.027 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.028 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.028 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.029 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.029 I/H2DAWN  ( 9184): H2DECODE_FINAL_TARGET: color=0 format=22 sample=1 load=2 store=1
+12-02 23:09:08.029 I/H2DAWN  ( 9184): H2DECODE_RECORD_READBACK_TARGET: 1280x720 format=22 bytes=3686400
+12-02 23:09:08.035 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.035 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.036 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.036 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.036 I/H2DAWN  ( 9184): H2DECODE_FINAL_TARGET: color=0 format=22 sample=1 load=2 store=1
+12-02 23:09:08.036 I/H2DAWN  ( 9184): H2DECODE_RECORD_READBACK_TARGET: 1280x720 format=22 bytes=3686400
+12-02 23:09:08.042 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.043 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.043 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.044 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.044 I/H2DAWN  ( 9184): H2DECODE_FINAL_TARGET: color=0 format=22 sample=1 load=2 store=1
+12-02 23:09:08.044 I/H2DAWN  ( 9184): H2DECODE_RECORD_READBACK_TARGET: 1280x720 format=22 bytes=3686400
+12-02 23:09:08.049 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.049 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.050 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.051 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.051 I/H2DAWN  ( 9184): H2DECODE_FINAL_TARGET: color=0 format=22 sample=1 load=2 store=1
+12-02 23:09:08.051 I/H2DAWN  ( 9184): H2DECODE_RECORD_READBACK_TARGET: 1280x720 format=22 bytes=3686400
+12-02 23:09:08.056 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.056 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.058 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.058 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.058 I/H2DAWN  ( 9184): H2DECODE_FINAL_TARGET: color=0 format=22 sample=1 load=2 store=1
+12-02 23:09:08.058 I/H2DAWN  ( 9184): H2DECODE_RECORD_READBACK_TARGET: 1280x720 format=22 bytes=3686400
+12-02 23:09:08.063 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.064 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.065 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.066 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.066 I/H2DAWN  ( 9184): H2DECODE_FINAL_TARGET: color=0 format=22 sample=1 load=2 store=1
+12-02 23:09:08.066 I/H2DAWN  ( 9184): H2DECODE_RECORD_READBACK_TARGET: 1280x720 format=22 bytes=3686400
+12-02 23:09:08.071 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.072 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.073 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.074 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.074 I/H2DAWN  ( 9184): H2DECODE_FINAL_TARGET: color=0 format=22 sample=1 load=2 store=1
+12-02 23:09:08.074 I/H2DAWN  ( 9184): H2DECODE_RECORD_READBACK_TARGET: 1280x720 format=22 bytes=3686400
+12-02 23:09:08.079 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.080 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.081 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.082 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.082 I/H2DAWN  ( 9184): H2DECODE_FINAL_TARGET: color=0 format=22 sample=1 load=2 store=1
+12-02 23:09:08.082 I/H2DAWN  ( 9184): H2DECODE_RECORD_READBACK_TARGET: 1280x720 format=22 bytes=3686400
+12-02 23:09:08.087 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.087 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.088 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.089 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.089 I/H2DAWN  ( 9184): H2DECODE_FINAL_TARGET: color=0 format=22 sample=1 load=2 store=1
+12-02 23:09:08.089 I/H2DAWN  ( 9184): H2DECODE_RECORD_READBACK_TARGET: 1280x720 format=22 bytes=3686400
+12-02 23:09:08.094 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.094 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.096 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.096 I/H2DAWN  ( 9184): H2DECODE_LIT_RESOLVE: 1280x720 format=22
+12-02 23:09:08.096 I/H2DAWN  ( 9184): H2DECODE_FINAL_TARGET: color=0 format=22 sample=1 load=2 store=1
+12-02 23:09:08.096 I/H2DAWN  ( 9184): H2DECODE_RECORD_READBACK_TARGET: 1280x720 format=22 bytes=3686400
+12-02 23:09:08.104 I/H2DAWN  ( 9184): H2DECODE_RECORD_READBACK: bytes=3686400 nonZero=921600 checksum=45748149181973379 ok=1 ms=4.468
+12-02 23:09:08.105 I/H2DAWN  ( 9184): H2DECODE_RECORD: frames=10 drawsPerFrame=614 dispatchesPerFrame=4 cpuMedianMs=3.964 cpuP95Ms=4.806 cpuMeanMs=3.918 recordOnlyMs=3.887 submitMs=0.310 gpuWaitMs=3.245 readbackMs=4.468 recordErrors=0
+12-02 23:09:08.105 I/H2DAWN  ( 9184): H2DECODE_RECORD_GPU: supported=1 samples=10 medianMs=1.394 p95Ms=1.408 minMs=1.375 maxMs=1.408
+12-02 23:09:08.105 I/H2DAWN  ( 9184): H2DECODE_UPLOADS: calls=150 bytes=1719400 skipped=0 skippedOversize=0 skippedMultisample=0
+12-02 23:09:08.105 I/H2DAWN  ( 9184): H2DECODE_READBACK_NATIVE: bytes=3686400 nonZero=921600 checksum=45748149181973379 ok=1 ms=4.468
+12-02 23:09:08.110 I/H2DAWN  ( 9184): H2DECODE_JS_READBACK: bytes=3686400 nonZero=921600 checksum=45748149181973379 ok=1 ms=5.504
+12-02 23:09:08.111 I/H2DAWN  ( 9184): H2DECODE_JS: ok=1 bytes=3686400 nonZero=921600 checksum=45748149181973379 ms=6.013 match=1
+12-02 23:09:08.111 I/H2DAWN  ( 9184): H2DECODE_SUMMARY: ok=1 callsPerFrame=1455 fieldsPerFrame=9623 drawsPerFrame=614 dispatchesPerFrame=4 setupOk=1 setupErrorsOk=1 recordOk=1 countsOk=1 uploadsOk=1 bytesOk=1 jsOk=1 jsMatch=1 validationErrors=0
+12-02 23:09:11.392 I/H2DAWN  ( 9184): H2DAWN_JS: call=120 result=3 drawn=121
+12-02 23:09:15.392 I/H2DAWN  ( 9184): H2DAWN_JS: call=240 result=3 drawn=241
+12-02 23:09:19.391 I/H2DAWN  ( 9184): H2DAWN_JS: call=360 result=3 drawn=361
+12-02 23:09:23.390 I/H2DAWN  ( 9184): H2DAWN_JS: call=480 result=3 drawn=481
+12-02 23:09:26.259 I/l3d.h2dawnspike( 9184): Explicit concurrent mark compact GC freed 376KB AllocSpace bytes, 1(20KB) LOS objects, 92% free, 2116KB/26MB, paused 156us,2.389ms total 30.528ms
+12-02 23:09:27.388 I/H2DAWN  ( 9184): H2DAWN_JS: call=600 result=3 drawn=601
+12-02 23:09:31.389 I/H2DAWN  ( 9184): H2DAWN_JS: call=720 result=3 drawn=721
+12-02 23:09:35.386 I/H2DAWN  ( 9184): H2DAWN_JS: call=840 result=3 drawn=841
+12-02 23:09:39.388 I/H2DAWN  ( 9184): H2DAWN_JS: call=960 result=3 drawn=961
+12-02 23:09:43.388 I/H2DAWN  ( 9184): H2DAWN_JS: call=1080 result=3 drawn=1081
+12-02 23:09:45.316 I/l3d.h2dawnspike( 9184): Explicit concurrent mark compact GC freed 236KB AllocSpace bytes, 1(20KB) LOS objects, 92% free, 2112KB/26MB, paused 136us,2.405ms total 31.262ms
+12-02 23:09:47.388 I/H2DAWN  ( 9184): H2DAWN_JS: call=1200 result=3 drawn=1201
+12-02 23:09:51.384 I/H2DAWN  ( 9184): H2DAWN_JS: call=1320 result=3 drawn=1321
+12-02 23:09:55.385 I/H2DAWN  ( 9184): H2DAWN_JS: call=1440 result=3 drawn=1441
+12-02 23:09:59.384 I/H2DAWN  ( 9184): H2DAWN_JS: call=1560 result=3 drawn=1561
+12-02 23:10:03.384 I/H2DAWN  ( 9184): H2DAWN_JS: call=1680 result=3 drawn=1681
+12-02 23:10:04.418 I/l3d.h2dawnspike( 9184): Explicit concurrent mark compact GC freed 232KB AllocSpace bytes, 1(20KB) LOS objects, 92% free, 2112KB/26MB, paused 222us,3.172ms total 36.540ms
+12-02 23:10:07.385 I/H2DAWN  ( 9184): H2DAWN_JS: call=1800 result=3 drawn=1801
+12-02 23:10:11.383 I/H2DAWN  ( 9184): H2DAWN_JS: call=1920 result=3 drawn=1921
+12-02 23:10:15.381 I/H2DAWN  ( 9184): H2DAWN_JS: call=2040 result=3 drawn=2041
+12-02 23:10:19.382 I/H2DAWN  ( 9184): H2DAWN_JS: call=2160 result=3 drawn=2161
+12-02 23:10:23.379 I/H2DAWN  ( 9184): H2DAWN_JS: call=2280 result=3 drawn=2281
+12-02 23:10:23.504 I/l3d.h2dawnspike( 9184): Explicit concurrent mark compact GC freed 232KB AllocSpace bytes, 1(20KB) LOS objects, 92% free, 2112KB/26MB, paused 133us,2.491ms total 30.768ms
+12-02 23:10:27.379 I/H2DAWN  ( 9184): H2DAWN_JS: call=2400 result=3 drawn=2401
+12-02 23:10:31.376 I/H2DAWN  ( 9184): H2DAWN_JS: call=2520 result=3 drawn=2521
+12-02 23:10:35.378 I/H2DAWN  ( 9184): H2DAWN_JS: call=2640 result=3 drawn=2641
+12-02 23:10:39.376 I/H2DAWN  ( 9184): H2DAWN_JS: call=2760 result=3 drawn=2761
+12-02 23:10:42.455 I/l3d.h2dawnspike( 9184): Explicit concurrent mark compact GC freed 232KB AllocSpace bytes, 1(20KB) LOS objects, 92% free, 2112KB/26MB, paused 133us,2.200ms total 29.468ms
+12-02 23:10:43.377 I/H2DAWN  ( 9184): H2DAWN_JS: call=2880 result=3 drawn=2881

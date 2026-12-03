@@ -1,0 +1,26 @@
+{
+	"receivedAt": "2026-12-02T23:39:58.936Z",
+	"userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.2 Safari/605.1.15",
+	"brave": false,
+	"browser": { "name": "Safari", "version": "26.6.2" },
+	"gpu": {
+		"webgpu": {
+			"vendor": "apple",
+			"architecture": "apple",
+			"device": "apple",
+			"description": "apple"
+		},
+		"compatibility": true,
+		"webgl2": { "renderer": "Apple GPU" }
+	},
+	"hardwareConcurrency": 8,
+	"deviceMemory": null,
+	"maxTouchPoints": 5,
+	"screen": { "width": 834, "height": 1194 },
+	"devicePixelRatio": 2,
+	"refreshRateHz": 59,
+	"visibility": "visible",
+	"crossOriginIsolated": true,
+	"origin": "https://verde-paintings-instant-theft.trycloudflare.com",
+	"startedAt": "2026-12-02T23:39:58.855Z"
+}
