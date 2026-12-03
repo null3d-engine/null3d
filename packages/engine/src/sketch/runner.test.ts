@@ -15,7 +15,9 @@ import {
 } from '../quality/presets';
 import type { CacheStore } from '../scene/derived-cache';
 import { callValueArguments } from '../scene/fake-call-values';
-import type { Material, MeshGeometry } from '../scene/resources';
+import type { CoreMemory } from '../scene/memory';
+import { boundsOf, Prefab } from '../scene/prefab';
+import { Material, type MeshGeometry } from '../scene/resources';
 import {
 	controlViews,
 	createControlBuffer,
@@ -412,6 +414,16 @@ async function start(
 		stopDrawing,
 		context: context as SketchContext,
 	};
+}
+
+/** The message that `call` throws. */
+function thrownMessage(call: () => unknown): string {
+	try {
+		call();
+	} catch (error) {
+		return (error as Error).message;
+	}
+	throw new Error('the call did not throw');
 }
 
 describe('SketchRunner', () => {
@@ -1626,6 +1638,53 @@ describe('SketchRunner and quality presets', () => {
 			// leave a wait for built pipelines with nothing to end it, since that thread reports them
 			// only while a frame waits.
 			expect(Atomics.load(control.slots, Slot.PipelineHold)).toBe(nextFrame(played));
+		} finally {
+			stopDrawing();
+		}
+	});
+
+	it('frees a tracked model through its swap teardown and keeps a sketch-destroyed material message', async () => {
+		const { runner, context, control, stopDrawing } = await start(() => ({}), undefined, {
+			drawing: { presentedMs: 16, completedMs: 16 },
+		});
+		try {
+			// A material that the sketch destroys itself stays out of the swap's marking.
+			const core = (context.materials as unknown as { core: CoreMemory }).core;
+			const gone = new Material(4, core, 'materials.standard.set');
+			gone.destroy();
+			const live = new Material(5, core, 'materials.standard.set');
+			const prefab = new Prefab(
+				core,
+				'https://example.com/model.glb',
+				[],
+				[],
+				[],
+				boundsOf([0, 0, 0], [0, 0, 0]),
+				[live],
+				[],
+				undefined,
+				{
+					meshes: [],
+					materials: [gone, live],
+					geometry: undefined,
+					error: context.scene.checks.error,
+				},
+			);
+			// The model is one that the setup loaded, which a swap frees before its material sweep.
+			(runner as unknown as { swapPrefabs: Set<Prefab> }).swapPrefabs.add(prefab);
+			const played = runner.step(0);
+			Atomics.store(control.slots, Slot.FramesPublished, played);
+			await runner.swap(
+				defineSketch(() => ({})),
+				undefined,
+				{ stage: () => {} },
+			);
+			// The tracked model's live material names the swap, and its teardown completes.
+			expect(thrownMessage(() => live.id)).toContain('after engine.swapScene() freed it');
+			expect(prefab.live).toBe(false);
+			// A material the sketch destroyed itself keeps the message of destroy().
+			expect(thrownMessage(() => gone.id)).toContain('after its destroy().');
+			expect(thrownMessage(() => gone.id)).not.toContain('engine.swapScene() freed it');
 		} finally {
 			stopDrawing();
 		}
