@@ -3,13 +3,16 @@
 // answer. A request that the worker never answers fails once its wait has taken longer than the
 // limit, so that a thread that stopped taking messages gives the page a named error.
 import { beforeEach, expect, test } from 'bun:test';
+import { otherVersion } from '../../../../tests/lib/other-version.ts';
 import type { EngineError } from '../errors/engine-error';
 import { setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import { refusalText } from '../render/loss';
 import { BUILD_WAIT_LIMIT_MS } from '../render/scene-renderer';
+import { Slot } from '../shared/control';
+import { VERSION } from '../shared/version';
 import type { WorkerReply } from '../workers/protocol';
-import { EngineWorker, RETRY_REPLY_MS, WORKER_REPLY_LIMIT_MS } from './engine';
+import { EngineWorker, RETRY_REPLY_MS, routeJobReady, WORKER_REPLY_LIMIT_MS } from './engine';
 
 beforeEach(() => setErrorFixes(ERROR_FIXES));
 
@@ -97,10 +100,128 @@ async function started(role = 'job 3') {
 		labelSlot: () => {},
 		jobsWanted: () => {},
 	});
-	fake.reply({ type: 'ready', role: 'job', index: 3, threaded: true, version: 'test' });
+	fake.reply({
+		type: 'ready',
+		role: 'job',
+		index: 3,
+		threaded: true,
+		scriptVersion: VERSION,
+		version: VERSION,
+	});
 	await engineWorker.ready();
 	return { ...fake, engineWorker, failures };
 }
+
+/** An engine worker that has not answered its start yet, with the failures that it reports. */
+function unstarted(role = 'render') {
+	const fake = fakeWorker();
+	const failures: [EngineError, boolean | undefined][] = [];
+	const engineWorker = new EngineWorker(fake.worker, role, SCRIPT, {
+		sketchMessage: () => {},
+		sketchError: () => {},
+		failure: (error, endsStart) => failures.push([error, endsStart]),
+		quality: () => {},
+		stats: () => {},
+		labelSlot: () => {},
+		jobsWanted: () => {},
+	});
+	return { ...fake, engineWorker, failures };
+}
+
+test('a worker script of another engine version fails the start with E1438', async () => {
+	const { reply, engineWorker, failures } = unstarted();
+	const other = otherVersion(VERSION);
+	// The core matches the page, and only the worker's own script is old.
+	reply({
+		type: 'ready',
+		role: 'render',
+		threaded: true,
+		scriptVersion: other,
+		version: VERSION,
+	});
+	let error: EngineError | undefined;
+	await engineWorker.ready().catch((caught: EngineError) => {
+		error = caught;
+	});
+	expect(error?.code).toBe('E1438');
+	expect(error?.message).toStartWith(
+		`E1438: the render worker runs null3D ${other}, and this page runs null3D ${VERSION}. `,
+	);
+	expect(error?.message).toContain('node_modules/.vite');
+	expect(error?.message).toContain('node_modules/.cache/null3d-shaders');
+	// The start rejects with the error, so the failure handler does not report it twice.
+	expect(failures).toHaveLength(0);
+});
+
+test('a core of another engine version fails the start with E1438', async () => {
+	const { reply, engineWorker } = unstarted('sketch');
+	const other = otherVersion(VERSION);
+	reply({
+		type: 'ready',
+		role: 'sketch',
+		threaded: true,
+		scriptVersion: VERSION,
+		version: other,
+	});
+	let error: EngineError | undefined;
+	await engineWorker.ready().catch((caught: EngineError) => {
+		error = caught;
+	});
+	expect(error?.code).toBe('E1438');
+	expect(error?.message).toStartWith(
+		`E1438: the sketch worker's core runs null3D ${other}, and this page runs null3D ${VERSION}. `,
+	);
+});
+
+test('a ready reply with no script version fails the start with E1438', async () => {
+	const { reply, engineWorker } = unstarted();
+	// A worker from an older build sends no script version, even beside the page's core.
+	reply({ type: 'ready', role: 'render', threaded: true, version: VERSION });
+	let error: EngineError | undefined;
+	await engineWorker.ready().catch((caught: EngineError) => {
+		error = caught;
+	});
+	expect(error?.code).toBe('E1438');
+	expect(error?.message).toStartWith(
+		`E1438: the render worker runs an older engine build that reports no version, and this page runs null3D ${VERSION}. `,
+	);
+});
+
+test('a job worker of another build ends the start once, through the failure handler', async () => {
+	const fake = fakeWorker();
+	const failures: [EngineError, boolean | undefined, boolean | undefined][] = [];
+	const events = {
+		sketchMessage: () => {},
+		sketchError: () => {},
+		failure: (error: EngineError, endsStart?: boolean, endsHold?: boolean) =>
+			failures.push([error, endsStart, endsHold]),
+		quality: () => {},
+		stats: () => {},
+		labelSlot: () => {},
+		jobsWanted: () => {},
+	};
+	const job = new EngineWorker(fake.worker, 'job 0', SCRIPT, events);
+	const slots = new Int32Array(65);
+	Atomics.store(slots, Slot.Running, 1);
+	let started = 0;
+	routeJobReady(0, job, slots, events, () => started++);
+	const other = otherVersion(VERSION);
+	fake.reply({
+		type: 'ready',
+		role: 'job',
+		index: 0,
+		threaded: true,
+		scriptVersion: other,
+		version: VERSION,
+	});
+	await job.ready().catch(() => {});
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	// The worker is not heard as started, and the page hears its failure once, ending the start.
+	expect(started).toBe(0);
+	expect(failures.map(([error, endsStart, endsHold]) => [error.code, endsStart, endsHold])).toEqual(
+		[['E1438', true, false]],
+	);
+});
 
 test('a job worker that fails after its start reaches the failure handler as E1404', async () => {
 	const { reply, failures, engineWorker } = await started();
@@ -267,7 +388,13 @@ test('a worker whose script did not load gets one more copy, and the messages he
 	// The copy takes the held message once its script has run, and the start goes on.
 	second.reply({ type: 'progress', role: 'render', step: 'loaded' });
 	expect(second.sent).toEqual([{ type: 'init', core: 'core' }]);
-	second.reply({ type: 'ready', role: 'render', threaded: true, version: 'test' });
+	second.reply({
+		type: 'ready',
+		role: 'render',
+		threaded: true,
+		scriptVersion: VERSION,
+		version: VERSION,
+	});
 	await expect(engineWorker.ready()).resolves.toMatchObject({ type: 'ready' });
 });
 

@@ -14,6 +14,7 @@ import { messageOf } from '../errors/message';
 import { controlViews, Slot } from '../shared/control';
 import { type CoreGlue, JOB_LOOP_STOPPED, JOB_LOOP_YIELDED } from '../shared/core';
 import { MemoryViews } from '../shared/memory-views';
+import { VERSION } from '../shared/version';
 import { waitAsync } from '../shared/wake';
 import {
 	type JobWorkerInit,
@@ -40,6 +41,7 @@ startWorker('job', step, async (event: MessageEvent<JobWorkerInit>) => {
 			role: 'job',
 			index,
 			threaded: glue.isThreadedBuild(),
+			scriptVersion: VERSION,
 			version: glue.engineVersion(),
 		});
 		const { slots } = controlViews(message.control);

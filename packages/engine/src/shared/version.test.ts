@@ -4,7 +4,10 @@ import { EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import {
 	checkAddonVersion,
+	checkEngineVersion,
 	checkPluginInterface,
+	checkWorkerVersions,
+	claimEngineBuild,
 	hearAddonsEarly,
 	PLUGIN_INTERFACE_VERSION,
 	VERSION,
@@ -108,6 +111,134 @@ describe('checkPluginInterface', () => {
 			expect(error?.code).toBe('E1433');
 			expect(error?.message).toStartWith('E1433: @acme/splats declares plugin interface versions');
 		}
+	});
+});
+
+describe('claimEngineBuild', () => {
+	it('claims the thread for this build as the module loads', () => {
+		const claimed = (globalThis as Record<symbol, string>)[Symbol.for('null3d.engineBuild')];
+		expect(claimed).toBe(VERSION);
+	});
+
+	it('allows a second copy of the same version in one thread', () => {
+		expect(() => claimEngineBuild(VERSION)).not.toThrow();
+	});
+
+	it('refuses another build in the thread, naming both versions and both caches', () => {
+		const other = otherVersion(VERSION);
+		let error: unknown;
+		try {
+			claimEngineBuild(other);
+		} catch (caught) {
+			error = caught;
+		}
+		expect(error).toBeInstanceOf(EngineError);
+		const { code, message } = error as EngineError;
+		expect(code).toBe('E1438');
+		expect(message).toStartWith(
+			`E1438: another engine build of null3D ${other} loaded in a thread that runs null3D ${VERSION}. `,
+		);
+		expect(message).toContain('node_modules/.vite');
+		expect(message).toContain('node_modules/.cache/null3d-shaders');
+		expect(message).toContain(ERROR_FIXES.E1438);
+		expect(message).toContain('/docs/errors/E1438.md');
+		// A refused build changes nothing, so the thread still runs the version it claimed.
+		expect(() => claimEngineBuild(VERSION)).not.toThrow();
+	});
+});
+
+describe('checkEngineVersion', () => {
+	it('accepts a worker of this engine version', () => {
+		expect(() => checkEngineVersion('the render worker', VERSION)).not.toThrow();
+	});
+
+	it('refuses a worker of another version, naming both versions and both caches', () => {
+		const other = otherVersion(VERSION);
+		let error: unknown;
+		try {
+			checkEngineVersion('the render worker', other);
+		} catch (caught) {
+			error = caught;
+		}
+		expect(error).toBeInstanceOf(EngineError);
+		const { code, message } = error as EngineError;
+		expect(code).toBe('E1438');
+		expect(message).toStartWith(
+			`E1438: the render worker runs null3D ${other}, and this page runs null3D ${VERSION}. `,
+		);
+		expect(message).toContain('node_modules/.vite');
+		expect(message).toContain('node_modules/.cache/null3d-shaders');
+		expect(message).toContain(ERROR_FIXES.E1438);
+	});
+
+	it('refuses a worker that reports no version, as an older parked worker does', () => {
+		let error: unknown;
+		try {
+			checkEngineVersion('the render worker', undefined);
+		} catch (caught) {
+			error = caught;
+		}
+		expect(error).toBeInstanceOf(EngineError);
+		const { code, message } = error as EngineError;
+		expect(code).toBe('E1438');
+		expect(message).toStartWith(
+			'E1438: the render worker runs an older engine build that reports no version',
+		);
+	});
+});
+
+/** The error that `checkWorkerVersions` throws, or undefined when it throws none. */
+function workerThrownBy(
+	scriptVersion: string | undefined,
+	coreVersion: string | undefined,
+): EngineError | undefined {
+	try {
+		checkWorkerVersions('the sketch worker', scriptVersion, coreVersion);
+	} catch (error) {
+		return error as EngineError;
+	}
+	return undefined;
+}
+
+describe('checkWorkerVersions', () => {
+	it('accepts a worker script and a core of this version', () => {
+		expect(workerThrownBy(VERSION, VERSION)).toBeUndefined();
+	});
+
+	it('accepts a worker of this version that runs no core, as the render worker does', () => {
+		expect(workerThrownBy(VERSION, undefined)).toBeUndefined();
+	});
+
+	it('refuses a worker script of another version even when its core matches', () => {
+		// A stale script beside the page's new core is the case the core version alone misses.
+		const other = otherVersion(VERSION);
+		const error = workerThrownBy(other, VERSION);
+		expect(error).toBeInstanceOf(EngineError);
+		expect(error?.code).toBe('E1438');
+		expect(error?.message).toStartWith(
+			`E1438: the sketch worker runs null3D ${other}, and this page runs null3D ${VERSION}. `,
+		);
+		expect(error?.message).toContain('node_modules/.vite');
+		expect(error?.message).toContain('node_modules/.cache/null3d-shaders');
+	});
+
+	it('refuses a core of another version even when the worker script matches', () => {
+		const other = otherVersion(VERSION);
+		const error = workerThrownBy(VERSION, other);
+		expect(error).toBeInstanceOf(EngineError);
+		expect(error?.code).toBe('E1438');
+		expect(error?.message).toStartWith(
+			`E1438: the sketch worker's core runs null3D ${other}, and this page runs null3D ${VERSION}. `,
+		);
+	});
+
+	it('refuses a worker that reports no script version, as an older worker does', () => {
+		const error = workerThrownBy(undefined, VERSION);
+		expect(error).toBeInstanceOf(EngineError);
+		expect(error?.code).toBe('E1438');
+		expect(error?.message).toStartWith(
+			'E1438: the sketch worker runs an older engine build that reports no version',
+		);
 	});
 });
 

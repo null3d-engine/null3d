@@ -90,11 +90,11 @@ const metrics = await engine.measure(5);          // CPU time per thread and pha
 //   metrics.updatedFps: frames per second whose scene update ran to its end; metrics.updateErrors: frames whose update threw
 engine.stats(true);                               // the stats overlay on or off from the page, or options; the sketch's debug.stats shares it
 const frame = await engine.captureFrame();        // the next frame's { width, height, pixels, frame }: RGBA8 rows, top row first; frame is the sketch frame it drew
-engine.onFailure((error) => { /* error.code: E1302 GPU lost for good, E1404 engine thread failed; E1304 GPU out of memory, E1305 GPU rejected work; E1307 GPU driver refused a pipeline twice, its objects are missing */ });
-engine.onStop(() => { /* once: destroy() began, or E1302, E1404 or E1424 ended the frames, after onFailure heard it; end the page's own loop */ });
+engine.onFailure((error) => { /* error.code: E1302 GPU lost for good, E1404 engine thread failed, E1438 two engine builds met; E1304 GPU out of memory, E1305 GPU rejected work; E1307 GPU driver refused a pipeline twice, its objects are missing */ });
+engine.onStop(() => { /* once: destroy() began, or E1302, E1404, E1424 or E1438 ended the frames, after onFailure heard it; end the page's own loop */ });
 engine.onSketchError((error) => { /* the sketch's update threw; the engine keeps drawing, and measure().updateErrors counts the frames */ });
 engine.simulateGpuLoss();                         // acts out a driver reset; the engine recovers
-await engine.destroy();                 // workers stop; wait before this page starts another engine. A new engine can start on the same canvas
+await engine.destroy();                 // workers stop; wait before this page starts another engine. A new engine can start on the same canvas. Retry a failed start once after E1404 only: E1438 and E1424 stay until the caches are purged and the page reloads
 await engine.destroy({ release: true }); // also frees the memory that the page keeps about 30 s for the next engine
 
 const image = await engine.capture();             // PNG Blob of the next frame; E1414 after destroy()

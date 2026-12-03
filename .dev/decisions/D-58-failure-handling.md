@@ -42,6 +42,8 @@ How the data was produced: the specs ran on a Mac's GPU in Chrome. They ran on t
 Failures:
 
 - A thread's loop that throws reports E1404 and ends. Every loop catches its own errors, the pipelined loop included. A worker reports with a `fault` reply, the page with a direct call.
+- A worker, or the page's own core, that runs another engine build reports E1438, and the start or the frames end. One thread runs one build, so the engine cannot carry on with code from two. The message names both versions.
+- A page retries a failed start at most once, and only after E1404, whose cause can pass. E1438 and E1424 are deterministic, so a retry meets them again until the caches are purged and the page reloads. After `destroy()` the canvas takes a new engine, so a retry starts on the same canvas.
 - A job worker marks the chunk it holds. When its loop fails, as after a WebAssembly trap, its own thread calls the core's `jobWorkerFailed`. That counts the held chunk as done and failed, so the caller's wait ends with a panic. The caller's thread then fails too and reports E1404. A wait on the stop flag alone would free the closure that live workers still run. So the count is the only safe end.
 - After E1404 the engine draws no new frames. The page destroys it and starts a new one. Healing a failed thread would mean trusting memory that a trap left half written.
 - WebGPU errors that no scope catches arrive through `onuncapturederror`, set once per device. The first out-of-memory error reports E1304, and the first other error E1305; the engine draws on. No error scopes run per frame. Later errors of a kind are counted, and development builds warn once.
@@ -114,6 +116,6 @@ waits while a recovery runs, where a caller gets an error it can see and act on.
 
 ## Consequences
 
-- The error table holds E1304, E1305, E1419 and E1420 for these paths. `api/engine`, `api/sketch` and `guides/debugging` describe the paths.
+- The error table holds E1304, E1305, E1419, E1420 and E1438 for these paths. `api/engine`, `api/sketch` and `guides/debugging` describe the paths.
 - An idle worker per kept canvas is the cost of reuse. The `canvas-kept-restarts-*` and `frame-destroyed-restarts-*` device checks start engines on kept canvases and in frames removed after the stop, as the runner page runs every page. Without them, iPhones refused the engine's memory after about 10 pages of every checks run.
 - The built-in room, which a frame's list makes whole in one command at load, comes back through the same recovery after a GPU loss. Its texture store fills the room again on the new device.

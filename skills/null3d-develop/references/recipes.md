@@ -456,7 +456,7 @@ const start = async () => {
 };
 ```
 
-- A shader file that a pipeline needs and did not download fails the thread that draws with E1424. A GPU that is lost and not replaced fails with E1302, and a failed engine thread with E1404. `engine.onFailure` hears each. After E1302, E1404 or E1424 the engine draws no new frames, so destroy it before the retry.
+- A shader file that a pipeline needs and did not download fails the thread that draws with E1424. A GPU that is lost and not replaced fails with E1302. A failed engine thread fails with E1404, and a worker of another engine build with E1438. `engine.onFailure` hears each. After E1302, E1404, E1424 or E1438 the engine draws no new frames, so destroy it before a new start. Retry at most once, and only after E1404; E1438 and E1424 need a cache purge and a reload.
 - `createEngine` rejects when the browser cannot run the engine. Examples are Safari before 18 and every iPhone or iPad browser before iOS 18 (E1306), and a browser without WebAssembly SIMD (E1303). Show a message or a still image in place of the canvas.
 - A `firstFrame` rejection means that the engine stopped before its first frame. Destroy the engine, then retry.
 - `warmUp` resolves once every pipeline that the scene needs is built, hidden objects included. For a later loading stage, create its objects hidden, await it, then show them, so nothing appears late or stalls a frame.
