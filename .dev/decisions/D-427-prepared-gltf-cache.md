@@ -23,7 +23,7 @@ A repeat visit skips work that an earlier visit did. A cached value is keyed by 
 
 The file is `tests/pages/assets/models/cluster-terrain.glb`, 1,006,944 bytes, with meshopt-compressed views. The parse decodes them with the meshopt decoder. The machine is an Apple M3 Max with 36 GiB. The 1-minute load was 5.72 at the start and at the end.
 
-The run is `bun target/measure-gltf-cache.ts`. It waits for a quiet computer through `waitForQuietLoad`, then warms up five parses. It takes the median of 21 rounds of `readContainer` and `parseGltf`, of a missed `cachedGltfData` and of a hit. The entry is 2,569,359 bytes, because the parse expands the compressed views into arrays.
+The run reads the file in Bun. It waits for a quiet computer through `waitForQuietLoad` in `tests/lib/cost-runs.ts`, then warms up five parses. It takes the median of 21 rounds of `readContainer` and `parseGltf`, of a missed `cachedGltfData` and of a hit. The entry is 2,569,359 bytes, because the parse expands the compressed views into arrays.
 
 The hit saves 1.31 ms of the 1.98 ms path, 66 per cent. A miss costs 0.74 ms more than the path with the cache off.
 
