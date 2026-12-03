@@ -25,6 +25,7 @@ import { controlViews } from '../shared/control';
 import type { CoreGlue } from '../shared/core';
 import { drawingSenders, ImageTable } from '../shared/images';
 import { clearJobTasks, type JobTaskHost, jobAsker, setJobTasks } from '../shared/task-host';
+import type { TextureProgressFigures } from '../shared/texture-progress';
 import { type EarlyAddons, hearAddonsEarly, onAddonChecked, VERSION } from '../shared/version';
 import { setWakeByMessage, wakeWaiters } from '../shared/wake';
 import { loadSketch, type SketchDefinition } from '../sketch/define-sketch';
@@ -172,8 +173,8 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					wantJobs,
 					sendLabelSlot: (id, table, slot, generation) =>
 						replyToPage({ type: 'label', id, table, slot, generation }),
-					textureProgress: (phase, done, total) =>
-						replyToPage({ type: 'asset-progress', phase, done, total }),
+					textureProgress: (phase, done, total, figures?: TextureProgressFigures) =>
+						replyToPage({ type: 'asset-progress', phase, done, total, ...figures }),
 					texturesResident: () => replyToPage({ type: 'textures-resident' }),
 					textureStall: (error) =>
 						replyToPage({ type: 'texture-stall', message: messageOf(error), code: error.code }),

@@ -17,6 +17,59 @@ export interface Ktx2Result {
 	/** The GPU path's features, with each WebGL2 extension that the engine asked for by name. */
 	features: string[];
 	recorded: { textures: Ktx2Texture[]; memoryBytes: number; codes: Record<string, string> };
+	/** The texture stages that the page's `onProgress` heard while the engine started. */
+	progress?: TextureProgressReport[];
+}
+
+/** One report of a texture stage, as the page's `onProgress` heard it. */
+export interface TextureProgressReport {
+	stage: 'texture-decode' | 'texture-upload';
+	done: number;
+	total: number;
+	perSecond?: number;
+	etaSeconds?: number;
+	texelBytesDone?: number;
+	texelBytesTotal?: number;
+	current?: { address: string; seconds: number; stalled: boolean };
+}
+
+/**
+ * What the texture reports show that the progress figures are wrong: no report, a count that is
+ * not a whole number, a bad figure, or no upload report with the texel bytes that the stage
+ * decoded. A rate and a stalled wait are optional, because a fast start reports neither.
+ */
+export function textureProgressProblems(
+	reports: readonly TextureProgressReport[] | undefined,
+): string[] {
+	if (reports === undefined || reports.length === 0) return ['no texture progress report'];
+	const problems: string[] = [];
+	let uploadWithBytes = 0;
+	for (const report of reports) {
+		if (report.stage !== 'texture-decode' && report.stage !== 'texture-upload')
+			problems.push(`a report names the stage ${String(report.stage)}`);
+		if (!Number.isInteger(report.done) || !Number.isInteger(report.total))
+			problems.push(`a count is not whole: ${report.done} of ${report.total}`);
+		if (
+			report.perSecond !== undefined &&
+			!(Number.isFinite(report.perSecond) && report.perSecond >= 0)
+		)
+			problems.push(`a rate is ${String(report.perSecond)}`);
+		if (
+			report.etaSeconds !== undefined &&
+			!(Number.isFinite(report.etaSeconds) && report.etaSeconds >= 0)
+		)
+			problems.push(`an estimate is ${String(report.etaSeconds)}`);
+		if (report.current !== undefined) {
+			const { address, seconds, stalled } = report.current;
+			if (typeof address !== 'string' || address.length === 0)
+				problems.push('a waiting texture has no name');
+			if (!(seconds >= 0)) problems.push(`a wait is ${String(seconds)} seconds`);
+			if (typeof stalled !== 'boolean') problems.push('a wait has no stall flag');
+		}
+		if (report.stage === 'texture-upload' && (report.texelBytesTotal ?? 0) > 0) uploadWithBytes++;
+	}
+	if (uploadWithBytes === 0) problems.push('no upload report gave the decoded texel bytes');
+	return problems;
 }
 
 /**

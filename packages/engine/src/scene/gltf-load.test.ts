@@ -287,6 +287,54 @@ test('a caught texture failure still settles the progress', async () => {
 	expect(progress.settled).toBe(true);
 });
 
+test('labels each glTF texture by its file or its place in the model', async () => {
+	const calls: string[] = [];
+	const context = {
+		textures: {
+			fromImage: () => ({ live: true, uploaded: true, decodedBytes: 64, destroy: () => {} }),
+		},
+		download: async () => new Blob([new Uint8Array(16)]),
+		decode: async (_blob: Blob, address: URL) => ({ name: address.pathname, close: () => {} }),
+		reloadsFrom: () => {},
+		textureProgress: {
+			expect: (address: string) => calls.push(`expect ${address}`),
+			decodeFinished: (address: string) => calls.push(`decode ${address}`),
+			trackUpload: (_texture: unknown, address: string) => calls.push(`upload ${address}`),
+			failedTexture: (address: string) => calls.push(`fail ${address}`),
+		},
+	} as unknown as GltfContext;
+	const data = {
+		textures: [use(0), use(1), use(2)],
+		images: [
+			{ url: 'https://example.com/images/a.png' },
+			{ url: 'https://example.com/shared/b.png' },
+			{},
+		],
+	} as unknown as GltfData;
+	const bitmaps = [0, 1, 2].map(() => ({ close: () => {} })) as unknown as ImageBitmap[];
+	await makeTextures(
+		context,
+		data,
+		bitmaps,
+		new URL('https://example.com/models/model.gltf'),
+		'assets.loadGltf',
+	);
+	const expected = [
+		'https://example.com/images/a.png',
+		'https://example.com/shared/b.png',
+		'<gltf> image 2',
+	];
+	expect(calls.filter((call) => call.startsWith('expect '))).toEqual(
+		expected.map((address) => `expect ${address}`),
+	);
+	expect(calls.filter((call) => call.startsWith('decode ')).sort()).toEqual(
+		expected.map((address) => `decode ${address}`).sort(),
+	);
+	expect(calls.filter((call) => call.startsWith('upload '))).toEqual(
+		expected.map((address) => `upload ${address}`),
+	);
+});
+
 /** The accessors that a primitive of four vertices names, as the parser reads them. */
 const ACCESSORS: Readonly<Record<string, number>> = {
 	POSITION: 4,

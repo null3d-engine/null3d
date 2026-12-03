@@ -1297,22 +1297,29 @@ export async function makeTextures(
 		return { texels: await ktx2Texels(context, bytes.slice().buffer, source, use, call) };
 	};
 	const progress = context.textureProgress;
+	/** The stable label of a use: its image file's address, or the image's place in the model. */
+	const labelOf = (use: TextureUse): string => {
+		const image = data.images[use.image];
+		return image?.url ? new URL(image.url, address).href : `<gltf> image ${use.image}`;
+	};
 	const uses = data.textures.length;
-	for (let k = 0; k < uses; k++) progress?.expect();
+	const labels = data.textures.map((use) => labelOf(use));
+	for (let k = 0; k < uses; k++) progress?.expect(labels[k]!);
 	const sources = await Promise.allSettled(
-		data.textures.map((use, k) =>
-			sourceOf(use, bitmaps[k]).then(
+		data.textures.map((use, k) => {
+			const label = labels[k]!;
+			return sourceOf(use, bitmaps[k]).then(
 				(source) => {
-					if (source === undefined) progress?.failedTexture();
-					else progress?.decodeFinished();
+					if (source === undefined) progress?.failedTexture(label);
+					else progress?.decodeFinished(label);
 					return source;
 				},
 				(reason) => {
-					progress?.failedTexture();
+					progress?.failedTexture(label);
 					throw reason;
 				},
-			),
-		),
+			);
+		}),
 	);
 	/** Closes the decoded images of the uses from `first` on, and the bitmaps of those that failed. */
 	const closeFrom = (first: number) => {
@@ -1344,7 +1351,7 @@ export async function makeTextures(
 							)
 						: context.textures.fromTexels(source.texels, options, call);
 			textures.push(texture);
-			if (texture) progress?.trackUpload(texture);
+			if (texture) progress?.trackUpload(texture, labels[k]!);
 			// The texture memory budget may drop the levels of a texture whose file the engine can
 			// read again: an image file, or an image inside a buffer of a file.
 			const image = data.images[use.image];

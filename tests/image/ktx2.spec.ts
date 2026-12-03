@@ -9,7 +9,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { CompressionFamily } from '../../packages/engine/src/page/switches.ts';
 import { ENGINE_MODES, modeProblems } from '../lib/engine-checks.ts';
-import { type Ktx2Result, ktx2Problems } from '../lib/ktx2-checks.ts';
+import { type Ktx2Result, ktx2Problems, textureProgressProblems } from '../lib/ktx2-checks.ts';
 import { pageResult } from '../lib/page-result.ts';
 
 /**
@@ -55,6 +55,7 @@ async function checkTextures(
 	expect(result.error).toBeUndefined();
 	const production = test.info().project.name === 'production build';
 	expect(ktx2Problems(result, { allowed, production })).toEqual([]);
+	expect(textureProgressProblems(result.progress)).toEqual([]);
 	return { result, requests };
 }
 

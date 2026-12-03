@@ -15,6 +15,7 @@ import type { DrawingPreload, Tier } from '../render/renderer';
 import { awaitLater } from '../shared/await-later';
 import { type Build, loadGlue, type StartedCore, startCore } from '../shared/core';
 import type { ReplayProgram, ReplayResult } from '../shared/recording';
+import type { TextureProgressCurrent } from '../shared/texture-progress';
 import type { WAKE } from '../shared/wake';
 import type { WgslUpdate } from '../shared/wgsl-updates';
 import type { QualityStart, QualityUpdate } from '../sketch/quality';
@@ -270,9 +271,20 @@ export type WorkerReply =
 	/**
 	 * How many of the setup's texture loads finished decoding or failed, or have reached the GPU,
 	 * out of the loads that started. The counts move as loads start and finish, coalesced to a few
-	 * messages a second.
+	 * messages a second. The other figures give the stage's speed, estimate, texel bytes and the
+	 * texture it waits for.
 	 */
-	| { type: 'asset-progress'; phase: 'decode' | 'upload'; done: number; total: number }
+	| {
+			type: 'asset-progress';
+			phase: 'decode' | 'upload';
+			done: number;
+			total: number;
+			perSecond?: number;
+			etaSeconds?: number;
+			texelBytesDone?: number;
+			texelBytesTotal?: number;
+			current?: TextureProgressCurrent;
+	  }
 	/**
 	 * Every texture of the setup holds its texels on the GPU, so the scene's materials are complete.
 	 * A start with no texture reports it as soon as the setup has returned.
