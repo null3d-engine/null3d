@@ -38,3 +38,29 @@ export async function prefixEngineScripts(page: Page, code: string): Promise<voi
 export function restoreEngineScripts(page: Page): Promise<void> {
 	return page.context().unrouteAll({ behavior: 'ignoreErrors' });
 }
+
+/**
+ * Rewrites a worker's script so that its ready reply reports `value` for `field`. The override
+ * wraps the thread's `postMessage`, which every reply passes through, so the worker's own code
+ * stays as it is.
+ */
+export async function rewriteWorkerReady(
+	page: Page,
+	worker: RegExp,
+	field: 'scriptVersion' | 'version',
+	value: string,
+): Promise<void> {
+	await page.context().route(worker, async (route) => {
+		const response = await route.fetch();
+		const body = await response.text();
+		const override = `{
+			const original = self.postMessage.bind(self);
+			self.postMessage = (message, transfer) => {
+				if (message && message.type === 'ready')
+					message = { ...message, ${field}: ${JSON.stringify(value)} };
+				return original(message, transfer);
+			};
+		}\n`;
+		await route.fulfill({ response, body: override + body });
+	});
+}

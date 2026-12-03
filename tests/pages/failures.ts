@@ -22,6 +22,12 @@
 //   parallel batch after the start, so the worker starts while the page listens. The page must hear
 //   E1438 through its failure handler, and its stop handlers must run once, before it destroys the
 //   engine.
+// - retry-after-e1404: the test rewrites the render worker's script so that it faults once after it
+//   answers a capture. The page starts an engine, calls capture, hears E1404 after the start,
+//   destroys the engine, and retries once on the same canvas. The retry must draw, and the page
+//   must use no second retry when that start fails too.
+// - retry-e1438 and retry-e1424: the same bounded rule hears E1438 or E1424. The page must not
+//   retry them, because both are deterministic, and must report the error and its fix instead.
 // - same-canvas: an engine starts, and is destroyed without a wait while a second one starts on the
 //   same canvas, as React's StrictMode does. A third start follows at once. With &pattern=then, the first start is destroyed once
 //   it resolves; with &pattern=abort, it is cancelled. The second must draw, with no more workers
@@ -182,6 +188,26 @@ function codeOf(call: () => unknown): string {
 	}
 }
 
+/**
+ * True when the page may start a new engine after this failure: once, and only after E1404, whose
+ * cause can pass. E1438 and E1424 are deterministic, so a retry meets them again.
+ */
+function mayRetry(code: string, retried: boolean): boolean {
+	return code === 'E1404' && !retried;
+}
+
+/**
+ * Waits until an engine error carries its fix text, which the thread loads the first time it
+ * reports an error, and which replaces the message then. `fragment` is part of the fix that the
+ * case expects, so the page reports the fix as a reader sees it.
+ */
+async function withFix(error: EngineError, fragment: string): Promise<EngineError> {
+	const deadline = performance.now() + 10_000;
+	while (!error.message.includes(fragment) && performance.now() < deadline)
+		await new Promise((resolve) => setTimeout(resolve, 25));
+	return error;
+}
+
 run('failures', async () => {
 	const which = params.get('case');
 	if (which === 'fault' || which === 'material-fault') {
@@ -250,6 +276,80 @@ run('failures', async () => {
 			(engine) => engine.destroy().then(() => ({ code: 'none' })),
 			(error: EngineError) => ({ code: error.code, message: error.message }),
 		);
+	}
+	if (which === 'retry-after-e1404') {
+		const codes: string[] = [];
+		const messages: string[] = [];
+		let attempts = 0;
+		let retried = false;
+		let retryError: string | undefined;
+		let frames = 0;
+		const first = await started();
+		attempts++;
+		const failure = new Promise<EngineError>((resolve) => first.onFailure(resolve));
+		// The test's render worker faults once, after it answers this capture, so the failure comes
+		// after the start, as a draw-list replay fault does.
+		void first.capture().catch(() => {});
+		const error = await failure;
+		codes.push(error.code);
+		messages.push(error.message.split(' See ')[0] ?? error.message);
+		if (mayRetry(error.code, retried)) {
+			// The retry is bounded to one, and it starts on the canvas the destroyed engine left.
+			retried = true;
+			await first.destroy();
+			attempts++;
+			try {
+				const second = await started();
+				frames = await framesDrawn(second);
+				await second.destroy();
+			} catch (caught) {
+				retryError = (caught as EngineError).code ?? String(caught);
+			}
+		} else {
+			await first.destroy();
+		}
+		return { attempts, retried, codes, messages, frames, retryError };
+	}
+	if (which === 'retry-e1438' || which === 'retry-e1424') {
+		// A custom material's builds are the E1424 fault; the test blocks their download. The
+		// E1438 fault is the test's worker script that reports another engine version.
+		const source = new URL(sketch);
+		if (which === 'retry-e1424') source.searchParams.set('fault', 'material');
+		// The fix that ends each cause, which the page reports with the error.
+		const fix =
+			which === 'retry-e1424' ? 'rather than starting another engine' : 'node_modules/.vite';
+		const codes: string[] = [];
+		const messages: string[] = [];
+		let attempts = 0;
+		let retried = false;
+		let engine: Engine | undefined;
+		const note = (error: EngineError) => {
+			codes.push(error.code);
+			messages.push(error.message.split(' See ')[0] ?? error.message);
+		};
+		try {
+			attempts++;
+			engine = await started(source);
+			const failure = await new Promise<EngineError>((resolve) => engine!.onFailure(resolve));
+			note(await withFix(failure, fix));
+		} catch (error) {
+			note(await withFix(error as EngineError, fix));
+		}
+		// The same bounded rule as the E1404 case. These failures are deterministic, so the retry
+		// stays off and the page reports the error and its fix instead.
+		if (mayRetry(codes[0] ?? '', retried)) {
+			retried = true;
+			await engine?.destroy();
+			engine = undefined;
+			attempts++;
+			try {
+				engine = await started(source);
+			} catch (error) {
+				note(error as EngineError);
+			}
+		}
+		await engine?.destroy();
+		return { attempts, retried, codes, messages };
 	}
 	if (which === 'same-canvas') {
 		const first = await started();

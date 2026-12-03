@@ -212,6 +212,48 @@ An asset, shader or engine failure shows the real error and a retry, and never l
 - A retry is bounded: at most one, and only after E1404, whose cause can pass. E1438 and E1424 are deterministic, so a retry meets them again until the caches are purged and the page reloads. After `destroy()` the canvas is reusable, so a retry starts a new engine on the same canvas.
 - A `firstFrame` rejection means that the engine stopped before its first frame. Destroy the engine, then retry.
 
+A retry covers both the failure of a start and a failure after it. The rule marks the one attempt, so a second E1404 reaches the error message and its fix. The engine's message holds that fix for every failure: E1438 names the two caches to delete, and E1424 says to fix the deploy and reload.
+
+```ts
+// page.ts
+import { createEngine, type Engine, type EngineError } from '@null3d/engine';
+
+let engine: Engine | undefined;
+let retried = false;
+
+/** True when the page may start again: once, and only after E1404, whose cause can pass. */
+const mayRetry = (error: EngineError) => {
+  if (error.code !== 'E1404' || retried) return false;
+  retried = true;
+  return true;
+};
+
+const start = async () => {
+  try {
+    await engine?.destroy();                    // a new scene, tab or model starts clean
+    engine = await createEngine({
+      canvas: document.querySelector('canvas')!,
+      sketch: new URL('./sketch.ts', import.meta.url),
+    });
+    engine.onFailure((error) => {
+      if (!mayRetry(error)) return fail(error);
+      void engine?.destroy().then(start);       // the same canvas takes the new engine
+    });
+    await Promise.all([engine.firstFrame, engine.texturesResident]);
+    showScene();                                // hide the loader here
+  } catch (error) {
+    if (!mayRetry(error as EngineError)) return fail(error as Error);
+    await engine?.destroy();
+    engine = undefined;
+    return start();
+  }
+};
+```
+
+`fail` shows `error.message`, which holds the fix, and `showScene` hides the loader.
+
+[The retry test](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts) proves that a caught E1404 leaves the canvas ready for one retry, and that E1438 and E1424 are not retried.
+
 A new scene, tab or model resets the loader. A change of scene in the same page should call `engine.swapScene` instead of destroying the engine: [Change the scene without a cold start](#change-the-scene-without-a-cold-start) shows its loader. When the page does start a new engine, reset the phase and the bar before the start, and destroy the old engine first. Ignore a failure or a message from the old engine, so the loader never shows the previous scene's progress. The reference page tags each start with a number and checks it in the handlers.
 
 The browser tab itself is different. A hidden tab draws no frames, so `engine.firstFrame` waits until the page shows again. Keep the loader and its phase; do not restart the engine. When the page comes back, the first frame follows ([A fast start](start-time.md) gives the numbers).
@@ -229,6 +271,7 @@ A scene's tests cover the loader as well as the scene. The demos' own tests are 
 - A unit test of the stream routing. A `files` message goes to the files stream, and a `build` message goes to the scene stream. A new phase in a stream replaces the old one. A counted phase at its end leaves no bar.
 - A browser test that the loader appears, advances, and disappears at the first frame. It reads the `progressbar` role and the phase name, not a screenshot. It waits for the app's own first-frame hook, never a fixed sleep.
 - A browser test of a failed asset. Fail one asset's request, then check that the loader shows the error and the retry, and that no bar stays stuck.
+- A browser test of the retry. A caught E1404 destroys the engine, and the new engine on the same canvas draws; E1438 and E1424 are not retried ([e1404-retry.spec.ts](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts)).
 
 ## Pipelines and warm-up
 

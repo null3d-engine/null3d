@@ -65,6 +65,45 @@ try {
 
 `showFallback` stands for your own code, such as a still image and a short message.
 
+A failure that ends the frames after the start reaches `engine.onFailure`. Start again at most once, and only after E1404. E1438 and E1424 are deterministic, so a retry meets them again: show their message, which holds the cache purge or the deploy fix.
+
+```ts
+// page.ts
+import { createEngine, type Engine, type EngineError } from '@null3d/engine';
+
+let engine: Engine | undefined;
+let retried = false;
+
+/** True when the page may start again: once, and only after E1404, whose cause can pass. */
+const mayRetry = (error: EngineError) => {
+  if (error.code !== 'E1404' || retried) return false;
+  retried = true;
+  return true;
+};
+
+const start = async () => {
+  try {
+    await engine?.destroy();
+    engine = await createEngine({
+      canvas: document.querySelector('canvas')!,
+      sketch: new URL('./sketch.ts', import.meta.url),
+    });
+    engine.onFailure((error) => {
+      if (!mayRetry(error)) return showFallback(error.message);
+      // The same canvas takes a new engine once the failed one has stopped.
+      void engine?.destroy().then(start);
+    });
+  } catch (error) {
+    if (!mayRetry(error as EngineError)) return showFallback((error as EngineError).message);
+    await engine?.destroy();
+    engine = undefined;
+    return start();
+  }
+};
+```
+
+`showFallback` shows the message, which holds the fix: E1438 names the caches to purge, and E1424 says to fix the deploy and reload. [The retry test](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts) proves that a caught E1404 leaves the canvas ready for one retry, and that E1438 and E1424 are not retried.
+
 ## Development checks
 
 In the Vite dev server, the engine checks the arguments of each call. A value that is not a finite number throws [E1203](../errors/E1203.md). An object used after `destroy` throws [E1101](../errors/E1101.md). The error comes from the call itself, so its stack points at your line.
