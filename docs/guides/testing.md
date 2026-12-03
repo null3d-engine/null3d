@@ -215,11 +215,15 @@ A suite that drives the game's states can also write the list of shader permutat
 
 ## Run a very large scene on a software renderer
 
-CI's Linux runners have no GPU, so Chromium draws with SwiftShader, a GPU in software ([The browser and the GPU path](#the-browser-and-the-gpu-path)). Every frame runs on the CPU. A scene with thousands of KTX2 files can spend minutes uploading its textures there. A test that waits only for the first frame then times out.
+CI's Linux runners have no GPU, so Chromium draws with SwiftShader, a GPU in software ([The browser and the GPU path](#the-browser-and-the-gpu-path)). Every frame runs on the CPU. A scene with thousands of KTX2 files can spend minutes uploading its textures there.
+
+A test that treats the first frame as ready captures the scene while its textures still upload. A later wait for them can then time out.
 
 ### Name the lowest preset
 
-Pass `preset: 'low'` to `createEngine` ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). The engine chooses a preset from the device's pointer, screen and memory, never from the renderer ([chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts)). A software runner reports the hints of a desktop, so the engine starts it at High, or at Medium where WebGL2 caps the preset. The preset check then spends seconds measuring frames that the CPU cannot draw in time.
+Pass `preset: 'low'` to `createEngine` ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). The engine picks a preset from the device's pointer, screen and memory. It never reads the GPU's name ([chooser.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/chooser.ts)).
+
+The GPU path caps the preset it picks at Medium on WebGL2. A software runner reports the hints of a desktop, so the engine starts it at High. A memory reading under 4 GB lowers the start by one. The preset check then spends seconds measuring frames that the CPU cannot draw in time.
 
 Naming the preset skips the preset check. `presetCheck` takes only `'during-play'` or `'before-play'`, and the API has no value that turns the check off ([check.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/check.ts)). The check runs only when the engine chooses the preset itself, so a named preset skips it ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). Hold mode skips it too.
 
@@ -239,7 +243,9 @@ A higher budget uploads more texel bytes in each frame, so every texture reaches
 
 The KTX2 loader transcodes each image at the size that its file stores, with every mip level ([ktx2.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/ktx2.ts)). It never downsamples a texture at load.
 
-A file larger than the device's maximum texture size fails with [E1412](../errors/E1412.md). A 4096 x 4096 map is 4096 x 4096 at transcode and on the GPU. Give the test fewer maps and smaller ones, and leave out the maps that its check does not need.
+A file larger than the device's maximum texture size fails with [E1412](../errors/E1412.md). The [texture memory budget](../concepts/quality-presets.md#texture-memory) can still drop the largest mip levels of a texture from a file ([budget.rs](https://github.com/null3d-engine/null3d/blob/main/crates/null3d-render/src/textures/budget.rs)). The GPU then samples a smaller size, such as 2048 x 2048 or less for a 4096 x 4096 map.
+
+Low sets that budget to 256 MiB. Keep the scene under it, or raise it with the `textureMemoryMiB` option of `createEngine` or `quality.set({ textureMemoryMiB })` ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). Give the test fewer maps and smaller ones, and leave out the maps that its check does not need.
 
 ### Start the loads together
 
@@ -259,13 +265,15 @@ await Promise.race([
 ]);
 ```
 
+For a capture from a live page, also turn the governor off in the setup with `quality.set({ governor: false })`. It lowers the render scale and settings when frames run long, so the picture can vary ([Quality API](../api/quality.md#the-frame-budget-governor)).
+
 ### Draw once with hold mode
 
 A screenshot test needs one frame rather than a live loop. Open the page with `?hold=<seconds>`, or pass the `hold` option, and wait for `window.__null3dHold` ([Hold mode](#hold-mode)).
 
 Hold mode draws one frame, and that frame uploads every texel that is ready, whatever the per-frame budget ([runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts)). It also waits for the sketch's tasks and level plans before that frame. So a software renderer pays for one slow frame instead of many, and the picture is the same on every run.
 
-Hold mode runs the sketch's load calls one at a time, so a large set of files loads more slowly than a live page. The held frame then uploads all of their textures at once. A test that must load thousands of files can use a live page with the settings above. It then takes its screenshot after `engine.texturesResident`.
+Hold mode runs the sketch's load calls one at a time, so a large set of files loads more slowly than a live page. The held frame then uploads all of their textures at once. A test that must load thousands of files can use a live page with the settings above. It turns the governor off for the capture, then takes its screenshot after `engine.texturesResident`.
 
 Keep these settings in the test page, not in the page that ships, so the shipped preset and pixel ratio stay as you chose them.
 

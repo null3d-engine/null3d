@@ -52,7 +52,7 @@ export default defineSketch(({ quality }) => {
 
 The engine starts from the kind of device. A coarse main pointer, as on a touch screen, marks a phone or a tablet, and the screen's smaller edge tells them apart. That edge stays the same when the device turns and when the browser's address bar hides.
 
-The engine never chooses a preset from the renderer. It uses the device's pointer, screen and memory, and the GPU path's highest preset.
+The engine never picks a preset from the GPU's name or from whether it draws in software. It uses the device's pointer, screen and memory, and the GPU path caps the preset it picks.
 
 A software renderer, such as CI's SwiftShader, reports the hints of a desktop. The engine then starts it at High, or at Medium where WebGL2 caps the preset, unless a low memory reading lowers it. [Testing your sketch](../guides/testing.md#run-a-very-large-scene-on-a-software-renderer) gives the settings for a test page on a software renderer.
 
