@@ -10,27 +10,13 @@
 import { createEngine } from '@null3d/engine';
 import { clearDerivedCache, derivedEntries } from '../../packages/engine/src/scene/derived-cache';
 import { KTX2_CACHE_NAME, KTX2_CACHE_VERSION } from '../../packages/engine/src/scene/ktx2-cache';
-import { SAMPLE_TEXTURES_LIST } from '../../tools/lib/sample-url';
 import { progress, run } from './lib/result';
+import { textureAddresses } from './lib/sample-texture-files';
 
 const params = new URLSearchParams(location.search);
 const files = params.get('files') ?? 'test';
 
-/** The KTX2 test files: ETC1S, UASTC with alpha, and a size that takes no compressed format. */
-const TEST_FILES = ['quarters-etc1s', 'quarters-uastc', 'ramp-uastc'].map(
-	(name) => new URL(`./assets/textures/${name}.ktx2`, import.meta.url).href,
-);
-
-/** The addresses of the files that ?files= names. */
-async function addresses(): Promise<string[]> {
-	if (files === 'test') return TEST_FILES;
-	if (files !== 'city') throw new Error(`?files=${files} names no set of files: use test or city`);
-	const response = await fetch(SAMPLE_TEXTURES_LIST);
-	if (!response.ok)
-		throw new Error(`the server did not list the city's textures: ${response.status}`);
-	const { textures } = (await response.json()) as { textures: string[] };
-	return textures.map((path) => new URL(path, location.href).href);
-}
+const addresses = () => textureAddresses(files);
 
 /** The cache's entries of transcoded textures, or null where the page has no storage for them. */
 const cacheEntries = () => derivedEntries(KTX2_CACHE_NAME, KTX2_CACHE_VERSION);
