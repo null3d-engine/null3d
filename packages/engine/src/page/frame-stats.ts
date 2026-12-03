@@ -249,6 +249,31 @@ export interface MemoryStats {
 }
 
 /**
+ * The places of the material table in `engine.measure`'s figures, as the newest frame left them.
+ * The table has as many places on both GPU paths and on every device, and no option changes it.
+ *
+ * @category api/stats
+ */
+export interface MaterialTableStats {
+	/**
+	 * The places that materials hold: every live material, the engine's own among them. A
+	 * destroyed material that an object, a batch or the scene's override material still uses
+	 * holds its place too.
+	 */
+	used: number;
+	/**
+	 * The places of `used` that destroyed materials hold. Each comes back at the first frame after
+	 * nothing in the scene uses its material.
+	 */
+	waiting: number;
+	/**
+	 * The most places the table has: 1,024, the same as `engine.capabilities.maxMaterials`. A new
+	 * material past it fails with E1501.
+	 */
+	capacity: number;
+}
+
+/**
  * What `engine.measure` returns: the per-frame figures, memory, load time and download size.
  *
  * @category api/stats
@@ -265,6 +290,8 @@ export interface FrameMetrics extends FrameSummary {
 	 * new device. `simulateGpuLoss` counts too.
 	 */
 	gpuLosses: number;
+	/** The material table's places that materials use, and how many it has. */
+	materials: MaterialTableStats;
 	/** Bytes of the engine's WebAssembly file as the page downloaded it. */
 	downloadBytes: { wasm: number | null };
 	/** Frame records the page read too late; nonzero means some frames are missing from the figures. */

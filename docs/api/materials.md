@@ -657,7 +657,21 @@ When a factory or `set` gets a value that the tables above do not allow, develop
 
 ## Limits
 
-One engine holds up to 1,024 materials at once. One more throws [E1501](../errors/E1501.md). A material lasts until `destroy`, or as long as the engine. Create materials once in the setup and share them, and never create one per object or per frame.
+One engine holds up to 1,024 materials at once, on both GPU paths and on every device. No option of `createEngine` changes the number, so the table cannot grow at the engine's start.
+
+One more material throws [E1501](../errors/E1501.md), and its message gives the places taken. A material lasts until `destroy`, or as long as the engine. Create materials once in the setup and share them, and never create one per object or per frame.
+
+- A destroyed material keeps its place until a frame finds nothing in the scene that uses it: no object, batch or override material. So a setup that destroys materials and makes new ones holds both sets until the next frame. Change a material with `set` where you can.
+- A scene swap destroys the old scene's materials before the new setup runs, and their places come back at the new scene's first frame. Until then, the new setup shares the table with them.
+- A loaded model takes a place for each material of its file. A material whose parts differ in vertex colors, flat shading or light maps takes one place for each kind.
+- Some features that the sketch uses make materials of their own and take places too, such as `scene.createVertexDraw` and the draws of add-ons.
+- `engine.capabilities.maxMaterials` gives the number of places. `engine.measure()` reports the places in use as `materials.used`, and of those, the places of destroyed materials as `materials.waiting`.
+- A development build warns once when three quarters of the places are taken, 768 of 1,024. The warning names the address of the sketch module.
+
+```ts
+const { materials } = await engine.measure(1);
+console.log(`${materials.used} of ${materials.capacity} materials`);
+```
 
 ## Related pages
 

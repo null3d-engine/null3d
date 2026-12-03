@@ -23,7 +23,7 @@ import { DebugDraw } from '../debug/draw';
 import { type DebugHost, SketchDebug } from '../debug/sketch-debug';
 import type { StatsRequest } from '../debug/stats-options';
 import { DEV } from '../errors/checks';
-import { coreFailure, QUEUED_CHANGE } from '../errors/core-failure';
+import { coreFailure, materialPlaces, QUEUED_CHANGE } from '../errors/core-failure';
 import { EngineError } from '../errors/engine-error';
 import { messageOf } from '../errors/message';
 import {
@@ -48,7 +48,12 @@ import type {
 	HoldScriptResult,
 	HoldScriptStep,
 } from '../page/hold';
-import { type CoreDevice, cellTableWarning } from '../page/limits';
+import {
+	type CoreDevice,
+	cellTableWarning,
+	MATERIAL_WARNING_PLACES,
+	materialTableWarning,
+} from '../page/limits';
 import { FULL_SCALE, thousandths } from '../quality/budget';
 import type { PresetCheck } from '../quality/check';
 import { Governor, GovernorLoop } from '../quality/governor';
@@ -803,6 +808,13 @@ export class SketchRunner {
 	 * sketch's `engine.firstFrame` on an earlier frame's completion.
 	 */
 	private waitingSwapFirstFrame = false;
+	/** The address of the sketch module whose setup made the current scene. */
+	private sketchAddress: string;
+	/**
+	 * True once a development build warned that the current sketch's materials near the limit of
+	 * the material table.
+	 */
+	private materialsWarned = false;
 	/** The models that this session's loads made, which a teardown destroys. */
 	private readonly swapPrefabs = new Set<Prefab>();
 	/**
@@ -841,6 +853,7 @@ export class SketchRunner {
 	) {
 		this.replayProgram = replay;
 		this.records = record;
+		this.sketchAddress = sketch.sketchUrl;
 		this.dataText = replay === undefined ? sketch.data : replay.data;
 		this.holdsFrames = holdSeconds !== undefined || replay !== undefined;
 		this.record = new FrameRecorder(metrics, Role.Sketch);
@@ -1302,6 +1315,7 @@ export class SketchRunner {
 	 */
 	async swap(
 		sketch: SketchDefinition,
+		address: string,
 		dataText: string | undefined,
 		hooks: { stage(stage: SceneSwapStage): void },
 	): Promise<void> {
@@ -1336,7 +1350,7 @@ export class SketchRunner {
 			hooks.stage('dispose');
 			this.disposeScene();
 			hooks.stage('setup');
-			this.prepareSwap(dataText);
+			this.prepareSwap(address, dataText);
 			await this.runSwapSetup(sketch);
 			hooks.stage('first-frame');
 			if (!(await this.drawSetupFrame()))
@@ -1417,7 +1431,9 @@ export class SketchRunner {
 	}
 
 	/** Starts the new setup's sketch time, first frame and data, before its setup runs. */
-	private prepareSwap(dataText: string | undefined): void {
+	private prepareSwap(address: string, dataText: string | undefined): void {
+		this.sketchAddress = address;
+		this.materialsWarned = false;
 		this.dataText = dataText;
 		this.contextData = dataText === undefined ? undefined : JSON.parse(dataText);
 		this.currentFirstFrame = this.armFirstFrame();
@@ -1907,6 +1923,22 @@ export class SketchRunner {
 				this.core.heap(Float64Array),
 				at / Float64Array.BYTES_PER_ELEMENT,
 			);
+	}
+
+	/**
+	 * Publishes the places of the material table that materials hold after the frame's rebuild, for
+	 * `engine.measure`. A development build warns once for each sketch whose materials pass the
+	 * warning's mark.
+	 */
+	private publishMaterials(glue: CoreGlue): void {
+		const { slots } = this.sketch.control;
+		const taken = glue.materialsTaken();
+		const waiting = glue.materialsWaiting();
+		Atomics.store(slots, Slot.MaterialsTaken, taken);
+		Atomics.store(slots, Slot.MaterialsWaiting, waiting);
+		if (!DEV || this.materialsWarned || taken < MATERIAL_WARNING_PLACES) return;
+		this.materialsWarned = true;
+		console.warn(materialTableWarning(this.sketchAddress, materialPlaces(taken, waiting)));
 	}
 
 	/**
@@ -2870,6 +2902,7 @@ export class SketchRunner {
 			this.report(error);
 		}
 		this.record.count(Counter.Rebuilds, glue.drawTablesRebuilt() ? 1 : 0);
+		this.publishMaterials(glue);
 		this.record.count(Counter.VisibleEntries, glue.visibleEntries(frame));
 		this.record.count(Counter.OccludedEntries, glue.occludedEntries(frame));
 		// The path that the frame's cluster trees took, for a page that reports which one a held

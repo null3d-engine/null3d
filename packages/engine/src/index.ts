@@ -77,6 +77,7 @@ export type {
 	GpuPassStats,
 	LoadFigures,
 	MainThreadStats,
+	MaterialTableStats,
 	MeasureOptions,
 	MemoryStats,
 	SecondRates,

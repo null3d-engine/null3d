@@ -360,7 +360,7 @@ async function runSwap(message: { id: number; url: string; data?: string }): Pro
 			replyToPage({ type: 'swap-cancelled', id });
 			return;
 		}
-		await runner.swap(sketch, message.data, { stage: reply });
+		await runner.swap(sketch, message.url, message.data, { stage: reply });
 		replyToPage({ type: 'swap-done', id });
 	} catch (error) {
 		const reported =

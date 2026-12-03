@@ -1,7 +1,7 @@
 ---
 id: api/engine
 title: "Page API: createEngine"
-summary: "createEngine options and start errors; memory; capabilities and mode; pausing, detaching, failures, measuring, captureFrame, messages, pointer lock, swapping the scene and destroy."
+summary: "createEngine options and start errors; memory; the material table; capabilities and mode; pausing, detaching, failures, measuring, captureFrame, messages, pointer lock, swapping the scene and destroy."
 ---
 
 # Page API: createEngine
@@ -220,9 +220,13 @@ Ask for more only when a scene needs it. A scene that needs more memory than the
 
 The single-threaded build's memory is not shared. It grows as the scene needs, so the option does not change it. The `?memory=<MiB>` switch in the page's address wins over the option, for tests.
 
+## The material table
+
+The engine holds up to 1,024 materials at once, on both GPU paths and on every device. Unlike `memory`, `textureMemoryMiB` and `maxLabels`, the table has no option: `createEngine` cannot size it. `engine.capabilities.maxMaterials` gives the number, and `engine.measure()` reports the places in use as `materials.used`. A material past the limit fails with [E1501](../errors/E1501.md). [Material limits](materials.md#limits) says what takes a place and how long a destroyed material keeps one.
+
 ## What the engine reports
 
-- `engine.capabilities` gives the GPU path that the engine chose and what that path offers: its tier, its features and limits, HDR, depth, and the most objects it draws. [EngineCapabilities](reference/engine.md#enginecapabilities) lists every field. [GPU tiers and backends](../concepts/backends.md) explains each.
+- `engine.capabilities` gives the GPU path that the engine chose and what that path offers: its tier, its features and limits, HDR, depth, the most objects it draws and the most materials it holds. [EngineCapabilities](reference/engine.md#enginecapabilities) lists every field. [GPU tiers and backends](../concepts/backends.md) explains each.
 - `engine.mode` gives how the engine runs on this device: its build, its threads, its quality preset and its memory maximum. [EngineMode](reference/engine.md#enginemode) lists every field. `presetCheck` is null while a check runs during play, and `engine.presetChecked` resolves when the check is done. The job workers start as the work grows ([Architecture](../concepts/architecture.md#when-the-job-workers-start)).
 - `engine.report` holds every result of the start's tests, as plain JSON.
 - `deviceKind(readDeviceHints())` gives `'phone'`, `'tablet'` or `'desktop'` before the engine starts, from the same hints that pick the preset. [device-hints.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/quality/device-hints.ts) reads them.
@@ -262,7 +266,7 @@ These calls are in [engine.ts](https://github.com/null3d-engine/null3d/blob/main
 
 ### Measure and capture
 
-- `measure(seconds)` measures the running engine: CPU time per frame by thread, GPU time, frame intervals, uploads, draw calls, memory and load time. [Performance guide](../guides/performance.md) explains the numbers. It measures whatever build the page runs. In a development build, the development checks add to the CPU times, so time a production build ([Measure fairly](../guides/performance.md#measure-fairly)).
+- `measure(seconds)` measures the running engine: CPU time per frame by thread, GPU time, frame intervals, uploads, draw calls, memory, the material table's places and load time. [Performance guide](../guides/performance.md) explains the numbers. It measures whatever build the page runs. In a development build, the development checks add to the CPU times, so time a production build ([Measure fairly](../guides/performance.md#measure-fairly)).
 - `stats(true)` shows the stats overlay over the canvas, and `stats(false)` hides it: [Stats overlay and frame figures](stats.md#stats-overlay-and-frame-figures). Options in place of `true` set whether the card starts closed and the canvas's corner that the overlay sits in, on a shown overlay too. The sketch's `debug.stats` shows and hides the same overlay, and the last call from either side wins.
 - `capture()` resolves with a PNG image of the next frame that the engine draws: [Screenshots](#screenshots).
 - `captureFrame()` returns the pixels of the next frame that the engine draws, as RGBA8 rows, top row first. Tests use it: [Testing your sketch](../guides/testing.md).
@@ -358,6 +362,10 @@ every one that an earlier setup made, even when the same sketch module runs agai
 makes its own. A setup that reuses a material from an earlier setup gets
 [E1101](../errors/E1101.md), whose message names the swap. Keep options and texture descriptions in
 a page cache, and build new objects from them in each setup.
+
+The old scene's materials keep their
+places in the material table until the new scene's first frame. Until then, the new setup shares the
+table with them ([Material limits](materials.md#limits)).
 
 <details>
 <summary>Technical details: what a swap frees and what it keeps</summary>

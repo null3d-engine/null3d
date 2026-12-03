@@ -39,9 +39,15 @@ describe('failures of calls', () => {
 		);
 	});
 
+	test('count the places of a full material table that destroyed materials still hold', () => {
+		expect(detail(coreFailure(failedCore(1501, 4, 1), 'materials.unlit'))).toBe(
+			'E1501: materials.unlit() failed: the material table is full (1,024 of 1,024 places taken, 1 of them by destroyed materials, which give them back at the first frame after nothing uses them).',
+		);
+	});
+
 	test("give a call's name parentheses, and a name in words none", () => {
 		expect(detail(coreFailure(failedCore(1501, 4), 'materials.standard'))).toBe(
-			'E1501: materials.standard() failed: the material table is full.',
+			'E1501: materials.standard() failed: the material table is full (1,024 of 1,024 places taken).',
 		);
 		expect(detail(coreFailure(failedCore(1501, 1, 4096), 'the frame'))).toBe(
 			"E1501: the frame failed: the frame's commands pass the 4,096 MB that its draw list can hold.",
@@ -106,7 +112,7 @@ test('the error table shows messages as the engine prints them', () => {
 		['E1106', coreFailure(failedCore(1106, 7), QUEUED_CHANGE)],
 		['E1107', coreFailure(failedCore(1107, 7), QUEUED_CHANGE)],
 		['E1108', coreFailure(failedCore(1108, 1200, 1000), 'setActiveCount')],
-		['E1501', coreFailure(failedCore(1501, 4), 'materials.standard')],
+		['E1501', coreFailure(failedCore(1501, 4, 40), 'materials.standard')],
 	];
 	for (const [code, error] of printed) {
 		expect(error).toBeInstanceOf(EngineError);

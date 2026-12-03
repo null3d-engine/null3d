@@ -3798,6 +3798,16 @@ mod tests {
     }
 
     #[test]
+    fn the_material_table_holds_as_many_materials_on_every_webgl2_device() {
+        // The table's texture holds a row for each material and one for its custom values. It fits
+        // the smallest texture that WebGL2 allows, so no device lowers the table's capacity.
+        let config = super::CpuCulledConfig::default();
+        assert_eq!(config.max_materials, super::sizes::MAX_MATERIALS);
+        assert!(config.max_materials * 2 <= config.max_texture_size);
+        assert!(super::MATERIAL_TEXELS + super::dfg::SIZE <= config.max_texture_size);
+    }
+
+    #[test]
     fn the_pick_group_keeps_an_id_of_its_own() {
         // The pick's resolve binds its group at group 0, and each view binds groups of other
         // layouts. Two groups that share an id hand one pass the other's group.

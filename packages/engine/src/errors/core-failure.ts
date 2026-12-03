@@ -9,6 +9,7 @@ import {
 	LEVEL_PROBLEM_MESH,
 	LEVEL_PROBLEM_TOO_MANY,
 } from '../generated/core';
+import { SIZE_MAX_MATERIALS } from '../generated/gpu';
 import { EngineError, isErrorCode } from './engine-error';
 import type { ErrorCode } from './fixes';
 
@@ -43,7 +44,6 @@ const RESOURCES: Record<number, readonly [store: string, unit: string]> = {
 /** What the renderer ran out of, by the first detail of E1501, given its second detail. */
 const RENDER_LIMITS: Record<number, string | ((value: string) => string)> = {
 	1: (megabytes) => `the frame's commands pass the ${megabytes} MB that its draw list can hold`,
-	4: 'the material table is full',
 	7: 'the mesh does not fit the mesh buffers',
 	8: "the frame's uploads do not fit the room the renderer set aside for them",
 	10: 'the texture table is full',
@@ -69,7 +69,21 @@ function renderLimit(limit: number, value: number): string {
 	const text = RENDER_LIMITS[limit] ?? 'a render limit was reached';
 	return typeof text === 'string' ? text : text(value.toLocaleString('en-US'));
 }
+/**
+ * The places of the material table that `taken` materials hold, of which `waiting` belong to
+ * destroyed materials, in words for a message.
+ */
+export function materialPlaces(taken: number, waiting: number): string {
+	const count = (n: number) => n.toLocaleString('en-US');
+	const held =
+		waiting > 0
+			? `, ${count(waiting)} of them by destroyed materials, which give them back at the first frame after nothing uses them`
+			: '';
+	return `${count(taken)} of ${count(SIZE_MAX_MATERIALS)} places taken${held}`;
+}
+
 const TOO_MANY_SOURCES = 3;
+const MATERIALS_FULL = 4;
 const TEXTURE_TOO_LARGE = 9;
 const UNKNOWN_MATERIAL = 5;
 const UNKNOWN_MESH = 6;
@@ -149,6 +163,11 @@ export function coreFailure(core: CoreErrors, call: string, what = 'an object'):
 				return error(
 					'E1501',
 					`${name} failed: the scene has more objects and instance rows than this device can cull and draw (${b.toLocaleString('en-US')} at most).`,
+				);
+			if (a === MATERIALS_FULL)
+				return error(
+					'E1501',
+					`${name} failed: the material table is full (${materialPlaces(SIZE_MAX_MATERIALS, b)}).`,
 				);
 			if (a === TEXTURE_TOO_LARGE)
 				return error(

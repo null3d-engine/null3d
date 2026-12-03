@@ -4742,6 +4742,21 @@ mod tests {
     use crate::view::{MAX_VIEW_IDS, ViewId};
 
     #[test]
+    fn the_material_table_holds_as_many_materials_on_every_webgpu_device() {
+        // The rows sit in a storage buffer and the custom values in a texture, and both fit
+        // WebGPU's default limits and those of its compatibility mode, so no device lowers the
+        // table's capacity.
+        use null3d_gpu::caps::{BUDGET, Limit};
+        let materials = super::RendererConfig::default().max_materials;
+        assert_eq!(materials, super::sizes::MAX_MATERIALS);
+        let row_bytes = super::MATERIAL_FLOATS as u32 * 4;
+        assert!(materials * row_bytes <= super::sizes::PORTABLE_STORAGE_BINDING_BYTES);
+        let texture = BUDGET[Limit::TextureDimension2D as usize];
+        assert!(materials.max(super::dfg::SIZE) <= texture);
+        assert!(super::MATERIAL_TEXELS + super::dfg::SIZE <= texture);
+    }
+
+    #[test]
     fn the_buffers_that_reads_land_in_keep_ids_of_their_own() {
         // A read maps the buffer at its id with the region's bytes, so a view's shorter buffer at
         // that id refuses the map. A frame with many passes makes many views, so the two ranges
