@@ -438,6 +438,13 @@ export const ENGINE_PARTS: readonly EnginePart[] = [
 	{ name: 'page-check.js', module: 'quality/check.ts', loadedBy: 'page.js' },
 	{ name: 'page-core.js', module: 'generated/core.ts', loadedBy: 'page.js' },
 	{ name: 'page-tasks.js', module: 'shared/tasks.ts', loadedBy: 'page-ktx2.js' },
+	{
+		// The worker bootstrap's page copy. The page's start and its file loader both reach the
+		// module, so the bundler keeps a file of its own that every page loads.
+		name: 'page-worker-start.js',
+		module: 'shared/worker-start.ts',
+		loadedBy: 'page-tasks.js',
+	},
 	{ name: 'task-worker.js', module: 'workers/task-worker.ts', loadedBy: 'page-tasks.js' },
 	{ name: 'task-worker-ktx2.js', module: 'scene/ktx2-transcode.ts', loadedBy: 'task-worker.js' },
 	{ name: 'task-worker-grade.js', module: 'scene/grade-task.ts', loadedBy: 'task-worker.js' },
@@ -863,6 +870,7 @@ export const DOWNLOADS: readonly Download[] = THREAD_MODES.flatMap(({ mode, part
 			'page-shader-features.js',
 			'page-control.js',
 			'page-half-float.js',
+			'page-worker-start.js',
 			`${drawing}-${path.part}.js`,
 			`${drawing}-gpu-shared.js`,
 		],

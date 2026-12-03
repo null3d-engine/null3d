@@ -92,6 +92,58 @@ describe('runTask', () => {
 		expect(calls).toEqual([1, 2, 3, 4, 1]);
 	});
 
+	test("sends a software start's tasks to every job worker while the host reserves none for frames", async () => {
+		const calls: number[] = [];
+		const host = {
+			ports: Array.from({ length: 2 }, () => jobPort()),
+			running: [0, 1] as readonly number[],
+			reserveFrameWorker: false,
+			call: (index: number) => calls.push(index),
+			want: jobAsker(2, () => {}),
+		};
+		setJobTasks(host);
+		runTaskWithError({ name: 'ktx2' }, 0, [], error).catch(() => {});
+		runTaskWithError({ name: 'ktx2' }, 1, [], error).catch(() => {});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(calls).toEqual([0, 1]);
+	});
+
+	test('reserves the first job worker again once the host stops taking loads', async () => {
+		const calls: number[] = [];
+		const host = {
+			ports: Array.from({ length: 2 }, () => jobPort()),
+			running: [0, 1] as readonly number[],
+			reserveFrameWorker: false as boolean | undefined,
+			call: (index: number) => calls.push(index),
+			want: jobAsker(2, () => {}),
+		};
+		setJobTasks(host);
+		// Both tasks go to both workers while no frame worker is reserved.
+		runTaskWithError({ name: 'ktx2' }, 0, [], error).catch(() => {});
+		runTaskWithError({ name: 'ktx2' }, 1, [], error).catch(() => {});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(calls).toEqual([0, 1]);
+		// The loads end, so the first worker stays in the job loop for the frames again.
+		host.reserveFrameWorker = true;
+		runTaskWithError({ name: 'ktx2' }, 2, [], error).catch(() => {});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(calls).toEqual([0, 1, 1]);
+	});
+
+	test('keeps the first worker free for frames while the host reserves it', async () => {
+		const calls: number[] = [];
+		setJobTasks({
+			ports: Array.from({ length: 2 }, () => jobPort()),
+			running: [0, 1],
+			call: (index) => calls.push(index),
+			want: jobAsker(2, () => {}),
+		});
+		runTaskWithError({ name: 'ktx2' }, 0, [], error).catch(() => {});
+		runTaskWithError({ name: 'ktx2' }, 1, [], error).catch(() => {});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(calls).toEqual([1, 1]);
+	});
+
 	test('sends no task to a job worker that did not start', async () => {
 		const calls: number[] = [];
 		// Job worker 2 did not start, so the tasks go to workers 1 and 3.

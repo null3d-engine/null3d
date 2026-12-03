@@ -192,6 +192,8 @@ class Runners {
 	private host: JobTaskHost | undefined;
 	/** The page's word on which job workers run that `runners` were made from. */
 	private heard: readonly number[] | undefined;
+	/** The host's frame-worker reservation that `runners` were made from. */
+	private reserved: boolean | undefined;
 	/**
 	 * The runner of each job worker that has taken tasks, by its index, which keeps the worker's
 	 * modules and its count of tasks while the workers that take tasks change.
@@ -315,6 +317,7 @@ class Runners {
 			this.host = host;
 			this.runners = undefined;
 			this.heard = undefined;
+			this.reserved = undefined;
 			this.jobs.length = 0;
 		}
 		if (this.runners || !host) return undefined;
@@ -333,8 +336,13 @@ class Runners {
 	private leastBusy(error: WasmError): Runner {
 		const host = this.host;
 		// The page's word is a new list each time, so a task in every frame compares, and allocates
-		// nothing, until the job workers that run change.
-		if (host && this.runners && host.running !== this.heard) this.retake(host);
+		// nothing, until the job workers that run change or the host stops reserving the first one.
+		if (
+			host &&
+			this.runners &&
+			(host.running !== this.heard || host.reserveFrameWorker !== this.reserved)
+		)
+			this.retake(host);
 		this.runners ??= this.start(error);
 		const runners = this.runners;
 		let best = runners[0] as Runner;
@@ -354,7 +362,11 @@ class Runners {
 	 */
 	private addJobRunners(host: JobTaskHost): Runner | undefined {
 		const runners = this.runners as Runner[];
-		const takers = taskTakers(host.running, host.want(2 * (runners.length + 1)));
+		const takers = taskTakers(
+			host.running,
+			host.want(2 * (runners.length + 1)),
+			host.reserveFrameWorker,
+		);
 		const next = this.jobRunners(host, takers);
 		const added = next.find((runner) => !runners.includes(runner));
 		if (added) this.runners = next;
@@ -369,8 +381,12 @@ class Runners {
 	 */
 	private retake(host: JobTaskHost): void {
 		this.heard = host.running;
+		this.reserved = host.reserveFrameWorker;
 		// Asking for none returns how many the thread has asked for.
-		const runners = this.jobRunners(host, taskTakers(host.running, host.want(0)));
+		const runners = this.jobRunners(
+			host,
+			taskTakers(host.running, host.want(0), host.reserveFrameWorker),
+		);
 		if (runners.length > 0) this.runners = runners;
 	}
 
@@ -405,7 +421,11 @@ class Runners {
 		// The tasks start on the first job workers, and ask for more as they pile up.
 		if (host) {
 			this.heard = host.running;
-			const runners = this.jobRunners(host, taskTakers(host.running, host.want(2)));
+			this.reserved = host.reserveFrameWorker;
+			const runners = this.jobRunners(
+				host,
+				taskTakers(host.running, host.want(2), host.reserveFrameWorker),
+			);
 			// No job worker takes this thread's tasks, because none started: a task worker answers them
 			// instead, as on a thread without job workers. The frames keep the workers they have.
 			if (runners.length > 0) return runners;
@@ -477,6 +497,7 @@ class Runners {
 		this.host = undefined;
 		this.runners = undefined;
 		this.heard = undefined;
+		this.reserved = undefined;
 		this.jobs.length = 0;
 		this.end(new TaskFailure('stopped', 'the engine stopped'));
 	}
