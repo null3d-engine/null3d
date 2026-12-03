@@ -3,6 +3,7 @@
 // and a worker that runs a core reports that too, so a stale script fails even beside a new core.
 import { expect, type Page, test } from '@playwright/test';
 import { VERSION } from '../../packages/engine/src/shared/version.ts';
+import { rewriteWorkerReady } from '../lib/engine-scripts.ts';
 import { otherVersion } from '../lib/other-version.ts';
 import { pageResult } from '../lib/page-result.ts';
 
@@ -13,29 +14,13 @@ const OTHER = otherVersion(VERSION);
 // slowly, so the whole spec takes longer than the config's default timeout.
 test.describe.configure({ timeout: 150_000 });
 
-/**
- * Rewrites a worker's script so that its ready reply reports another version for `field`. The
- * override wraps the thread's `postMessage`, which every reply passes through, so the worker's own
- * code stays as it is.
- */
-async function rewriteReady(
+/** Rewrites a worker's script so that its ready reply reports another version for `field`. */
+function rewriteReady(
 	page: Page,
 	worker: RegExp,
 	field: 'scriptVersion' | 'version',
 ): Promise<void> {
-	await page.context().route(worker, async (route) => {
-		const response = await route.fetch();
-		const body = await response.text();
-		const override = `{
-			const original = self.postMessage.bind(self);
-			self.postMessage = (message, transfer) => {
-				if (message && message.type === 'ready')
-					message = { ...message, ${field}: ${JSON.stringify(OTHER)} };
-				return original(message, transfer);
-			};
-		}\n`;
-		await route.fulfill({ response, body: override + body });
-	});
+	return rewriteWorkerReady(page, worker, field, OTHER);
 }
 
 test('a worker script of another engine version fails the start with E1438', async ({ page }) => {

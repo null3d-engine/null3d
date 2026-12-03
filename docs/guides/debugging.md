@@ -65,6 +65,57 @@ try {
 
 `showFallback` stands for your own code, such as a still image and a short message.
 
+A failure that ends the frames after the start reaches `engine.onFailure`, so start again at most once, and only after E1404. E1438 and E1424 are deterministic, so a retry meets them again. Show `error.docs` at once. Re-read the message for the fix, which the engine adds a moment later.
+
+```ts
+// page.ts
+import { createEngine, type Engine, type EngineError } from '@null3d/engine';
+
+let engine: Engine | undefined;
+let retried = false;
+
+/** True when the page may start again: once, and only after E1404, whose cause can pass. */
+const mayRetry = (error: EngineError) => {
+  if (error.code !== 'E1404' || retried) return false;
+  retried = true;
+  return true;
+};
+
+/** Shows a failure and its fix. A failure after the start gains the fix in the same message later. */
+const showError = (error: EngineError, laterFix = false) => {
+  showFallback(error.message, error.docs);
+  if (!laterFix) return;
+  const detail = error.message;
+  const timer = setInterval(() => {
+    if (error.message === detail) return;
+    clearInterval(timer);                       // the fix arrived in the same message
+    showFallback(error.message, error.docs);
+  }, 100);
+};
+
+const start = async () => {
+  try {
+    await engine?.destroy();
+    engine = await createEngine({
+      canvas: document.querySelector('canvas')!,
+      sketch: new URL('./sketch.ts', import.meta.url),
+    });
+    engine.onFailure((error) => {
+      if (!mayRetry(error)) return showError(error, true);
+      // The same canvas takes a new engine once the failed one has stopped.
+      void engine?.destroy().then(start);
+    });
+  } catch (error) {
+    if (!mayRetry(error as EngineError)) return showError(error as EngineError);
+    await engine?.destroy();
+    engine = undefined;
+    return start();
+  }
+};
+```
+
+`showFallback` shows the message and links its docs page. A start's error arrives with its fix; a failure after the start gains it in the same message later, so the handler re-reads the message. [The retry test](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts) proves that a caught E1404 leaves the canvas ready for one retry, that a retry which fails again starts no third engine, and that E1438 and E1424 are not retried.
+
 ## Development checks
 
 In the Vite dev server, the engine checks the arguments of each call. A value that is not a finite number throws [E1203](../errors/E1203.md). An object used after `destroy` throws [E1101](../errors/E1101.md). The error comes from the call itself, so its stack points at your line.
