@@ -313,12 +313,10 @@ jobs:
   # failed is finished by the workflow as it stands now, not as it stood when the release ran.
   publish-npm:
     runs-on: ubuntu-latest
-    # A cache hit restores the shader modules and compiles nothing, and the job then takes about ten
-    # minutes. A cold cache compiles every shader entry, which measured about 50 minutes, and the
-    # WebAssembly build and the pack add several more. The limit covers a cold run, which happens
-    # when the caches of the released commit are gone, so a rare miss ends as a slow success rather
-    # than a job that GitHub cancels at its limit.
-    timeout-minutes: 90
+    # The job compiles no shader: it takes the modules from the release's shader archive. The
+    # WebAssembly build and the pack take most of its time, about ten minutes in all. The limit
+    # leaves room for a loaded runner, since a publish cut off halfway is worse than a slow one.
+    timeout-minutes: 40
     needs: release
     if: >-
       always() && github.ref == 'refs/heads/main' &&
@@ -342,32 +340,35 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install
       - run: bun install --frozen-lockfile
-      # Git keeps neither the WebAssembly files nor the shader modules. This builds the shader
-      # modules, the engine's two WebAssembly files, the Vite plugin's shader compiler, the
-      # command-line tool's asset formats and the terrain, splats, sound and wind add-ons' modules.
-      # The package ships the shader modules' declarations, not their JavaScript, and its build
-      # reads the modules. The build reads CI's shader caches, as the release job does, because a
-      # full shader build takes longer than this job may run.
-      - name: Build the WebAssembly files and the shader modules with CI's shader caches
-        uses: ./.github/actions/shaders
-        with:
-          run: bun tools/build-wasm.ts --pages-only
-      # The release job measured the archive's hash. A publish-tag run has no release job, so it
-      # hashes the asset that the tag's GitHub Release serves. This job never rebuilds the archive,
-      # so the bytes of the asset and the record in the package cannot disagree.
-      - name: Write the engine's shader artifact record
+      # Git keeps neither the WebAssembly files nor the shader modules. The release job published
+      # the modules as the release's shader archive, and the package's build reads them, so this job
+      # unpacks that archive rather than compiling the set again. The release's version does not
+      # change the shader build's inputs, so the set counts as built from the tag's sources. The
+      # release job measured the archive's hash; a publish-tag run has no release job, and takes the
+      # hash of the asset that the tag's GitHub Release serves. The engine's record names that hash,
+      # so the bytes of the asset, the modules in the package and the record cannot disagree.
+      - name: Take the shader modules from the release's archive
         env:
           SHA256: ${{ needs.release.outputs.shader-sha256 }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ -z "$SHA256" ]; then
-            gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" \
-              --pattern "${VERSION}-shaders.tar.br" --dir "$RUNNER_TEMP/asset"
-            SHA256="$(sha256sum "$RUNNER_TEMP/asset/${VERSION}-shaders.tar.br" | cut -d' ' -f1)"
+          file="${VERSION}-shaders.tar.br"
+          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --pattern "$file" --dir "$RUNNER_TEMP/asset"
+          served="$(sha256sum "$RUNNER_TEMP/asset/$file" | cut -d' ' -f1)"
+          if [ -n "$SHA256" ] && [ "$served" != "$SHA256" ]; then
+            echo "::error::the release serves $file with SHA-256 ${served}, but the release job wrote ${SHA256}."
+            exit 1
           fi
+          bun tools/shaders.ts --from-archive "$RUNNER_TEMP/asset/$file"
           bun tools/shader-artifact.ts write \
-            --tag "$VERSION" --repo "$GITHUB_REPOSITORY" --sha256 "$SHA256"
+            --tag "$VERSION" --repo "$GITHUB_REPOSITORY" --sha256 "$served"
+      # This builds the engine's two WebAssembly files, the Vite plugin's shader compiler, the
+      # command-line tool's asset formats and the terrain, splats, sound and wind add-ons' modules.
+      # Its shader step finds the modules up to date and compiles nothing.
+      - name: Build the WebAssembly files
+        run: bun tools/build-wasm.ts --pages-only
       # The pack tool builds each package's JavaScript and declarations once, and Bun packs it. Bun
       # writes each workspace: version, which npm cannot install, as the version that bun.lock
       # gives the sibling. The check fails unless each tarball holds every file it needs, carries

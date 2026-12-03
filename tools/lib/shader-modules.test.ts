@@ -17,6 +17,7 @@ import { scaledBudget } from '../../tests/lib/run-budget.ts';
 import { hashOf } from './build-cache';
 import { fixture } from './fixture';
 import {
+	adoptModules,
 	buildEntriesShard,
 	compilerStamp,
 	crateFolders,
@@ -395,6 +396,27 @@ version = "0.2.0"
 		const record = { inputs: inputHash(root), modules: moduleHash(root) };
 		writeFileSync(join(root, RECORD), JSON.stringify(record));
 		expect(ensureShaderModules(root)).toBe(false);
+	});
+
+	it('take a whole set made elsewhere as the build of these sources, with no build', () => {
+		withScratchCaches(() => {
+			const root = repository();
+			expect(shaderModulesFresh(root)).toBe(false);
+			adoptModules(root);
+			expect(shaderModulesFresh(root)).toBe(true);
+			// The stub cargo fails, so a build that ran at all would throw.
+			expect(ensureShaderModules(root)).toBe(false);
+		});
+	});
+
+	it('refuse to take an incomplete set as the build of these sources', () => {
+		const root = repository();
+		writeFileSync(
+			join(root, MODULE_DIR, 'shaders.ts'),
+			"const load = () => import('./shaders-wgsl');\n",
+		);
+		expect(() => adoptModules(root)).toThrow('incomplete');
+		expect(existsSync(join(root, RECORD))).toBe(false);
 	});
 
 	it('answer whether a build would change anything, and take no lock to answer', () => {

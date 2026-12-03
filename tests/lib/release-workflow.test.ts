@@ -112,7 +112,7 @@ describe('the Release workflow', () => {
 		expect(order.every((index) => index !== -1)).toBe(true);
 		expect(order).toEqual([...order].sort((a, b) => a - b));
 	});
-	it('publishes an existing tag without a release, and builds the npm job from the shader caches', () => {
+	it('publishes an existing tag without a release, and takes its shaders from the release archive', () => {
 		const parsed = Bun.YAML.parse(readFileSync(RELEASE, 'utf8')) as {
 			on: { workflow_dispatch: { inputs: Record<string, unknown> } };
 			jobs: Record<
@@ -130,9 +130,22 @@ describe('the Release workflow', () => {
 		expect(npm?.if).toContain("needs.release.result == 'skipped' && inputs.publish-tag != ''");
 		expect(npm?.env?.VERSION).toContain('inputs.publish-tag');
 		expect(website?.if).toContain("needs.publish-npm.result == 'success'");
-		const build = npm?.steps?.find((step) => step.uses === './.github/actions/shaders');
-		expect(build?.with?.run).toBe('bun tools/build-wasm.ts --pages-only');
-		expect(npm?.steps?.some((step) => step.run?.includes('gh release download'))).toBe(true);
+		// The release job built the set and published it, so the npm job compiles no shader and reads
+		// no shader cache: it unpacks the archive whose hash the release job wrote.
+		const steps = npm?.steps ?? [];
+		expect(steps.some((step) => step.uses === './.github/actions/shaders')).toBe(false);
+		const take = steps.findIndex((step) =>
+			step.run?.includes('bun tools/shaders.ts --from-archive'),
+		);
+		const taken = steps[take]?.run ?? '';
+		expect(taken).toContain('gh release download');
+		expect(taken).toContain('$SHA256');
+		expect(taken).toContain('bun tools/shader-artifact.ts write');
+		const build = steps.findIndex(
+			(step) => step.run?.trim() === 'bun tools/build-wasm.ts --pages-only',
+		);
+		expect(take).toBeGreaterThan(-1);
+		expect(build).toBeGreaterThan(take);
 	});
 
 	// npm scans each new version before it serves it, so the website's sync, which installs the

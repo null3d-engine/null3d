@@ -1050,6 +1050,21 @@ function restoreFromCache(root: string, inputs: string): boolean {
 }
 
 /**
+ * Records the modules on disk as the build of this checkout's sources, without building them, so
+ * that the next build finds them up to date. It is for a whole set that a build of the same inputs
+ * wrote elsewhere, such as the archive of the release being published: the caller vouches for where
+ * the set came from. An incomplete set is refused.
+ */
+export function adoptModules(root: string): void {
+	const modules = moduleHash(root);
+	if (modules === null)
+		throw new Error(
+			`the shader modules in ${MODULE_DIR} are incomplete: a module that shaders.ts loads is missing`,
+		);
+	writeRecord(root, { inputs: inputHash(root), modules, names: moduleNames(root) });
+}
+
+/**
  * Copies the modules on disk into the shared cache, so another checkout need not build them, with a
  * record of each file's bytes. The record is what makes a half-copied set, or one whose files were
  * truncated, a miss for the next checkout instead of a set that looks complete.

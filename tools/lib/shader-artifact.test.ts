@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brotliDecompressSync } from 'node:zlib';
@@ -10,6 +18,7 @@ import {
 	shaderArtifactFile,
 	shaderArtifactRecord,
 	shaderArtifactUrl,
+	unpackShaderArchive,
 	writeShaderArtifact,
 } from './shader-artifact';
 import { MODULE_DIR } from './shader-modules';
@@ -66,6 +75,36 @@ describe('the shader archive', () => {
 		expect(files.get('shaders.ts')?.toString()).toBe('export const A = 1;\n');
 		expect(files.get('shaders-wgsl.js')?.toString()).toBe('export const B = 2;\n');
 		expect(files.get(LONG)?.toString()).toBe('export const C = 3;\n');
+	});
+
+	it('unpacks into the module folder in place of the shader modules there', async () => {
+		const built = fixture({
+			'shaders.ts': 'export const A = 1;\n',
+			'shaders-wgsl.js': 'export const B = 2;\n',
+			[LONG]: 'export const C = 3;\n',
+		});
+		const archive = join(built, 'set.tar.br');
+		await createShaderArchive(built, archive);
+		const root = fixture({
+			'shaders.ts': 'export const OLD = 1;\n',
+			'shaders-stale.js': 'export {};\n',
+			'core.ts': 'export const CORE = 1;\n',
+		});
+		await unpackShaderArchive(root, archive);
+		const folder = join(root, MODULE_DIR);
+		expect(readFileSync(join(folder, 'shaders.ts'), 'utf8')).toBe('export const A = 1;\n');
+		expect(readFileSync(join(folder, 'shaders-wgsl.js'), 'utf8')).toBe('export const B = 2;\n');
+		expect(readFileSync(join(folder, LONG), 'utf8')).toBe('export const C = 3;\n');
+		// A shader module that the set does not hold goes; a generated file of another kind stays.
+		expect(existsSync(join(folder, 'shaders-stale.js'))).toBe(false);
+		expect(readFileSync(join(folder, 'core.ts'), 'utf8')).toBe('export const CORE = 1;\n');
+	});
+
+	it('stops when the file is not an archive of a set', async () => {
+		const root = fixture({ 'shaders.ts': 'export {};\n' });
+		const archive = join(root, 'broken.tar.br');
+		writeFileSync(archive, 'not brotli');
+		await expect(unpackShaderArchive(root, archive)).rejects.toThrow();
 	});
 
 	it('reports the module data it has taken in, up to the size of the set', async () => {

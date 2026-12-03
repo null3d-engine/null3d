@@ -11,12 +11,13 @@ description: >-
   stamp, and the build reuses every entry whose compiler program has the same bytes; a program
   with other bytes reads a folder of its own. The tools check every entry's key and dependencies
   themselves, so a restored entry is never used for other inputs. Only the entry folder that the
-  build used and the current module set are saved, so the cache does not grow with old ones. A failed or
+  build used, the compiler program in the source stamp's folder and the current module set are
+  saved, so the cache does not grow with old ones. A failed or
   cancelled build still saves the entries it finished, under a key of its own for the run and the
   job, since each entry is written whole. The cache saves only when the workflow's SAVE_CACHES is true.
-  Each run records in its job summary how long the command took, how many entries the shader build
-  compiled and reused, and how many entries and modules the caches hold, so the build's growth shows
-  from run to run.
+  Each run records in its job summary how long the command took, whether the cache kept the
+  compiler program, how many entries the shader build compiled and reused, and how many entries and
+  modules the caches hold, so the build's growth shows from run to run.
 
 inputs:
   run:
@@ -44,6 +45,14 @@ runs:
           ${{ steps.keys.outputs.branch-keys }}
           ${{ steps.keys.outputs.stamp-keys }}
           ${{ steps.keys.outputs.any-stamp-keys }}
+    - id: program
+      shell: bash
+      # A build first looks for the compiler's program in the source stamp's folder, and compiles
+      # the program again when the cache kept none there.
+      env:
+        KEPT: ${{ steps.keys.outputs.entries-dir }}/${{ steps.keys.outputs.stamp }}/program
+      run: |
+        if [ -n "$(ls -A "$KEPT" 2>/dev/null)" ]; then echo "kept=true"; else echo "kept=false"; fi >> "$GITHUB_OUTPUT"
     - id: build
       shell: bash
       # The command may be several lines; the group keeps their output for the record below.
@@ -75,6 +84,7 @@ runs:
         STARTED: ${{ steps.keys.outputs.started }}
         OUTCOME: ${{ steps.build.outcome }}
         RESTORED: ${{ steps.restore.outputs.cache-matched-key }}
+        PROGRAM_KEPT: ${{ steps.program.outputs.kept }}
         ENTRIES: ${{ steps.folder.outputs.folder }}
         MODULES: ${{ steps.set-folder.outputs.folder || steps.keys.outputs.modules-dir }}
       run: |
@@ -88,10 +98,16 @@ runs:
         else
           stats=$(grep -ho 'compiled [0-9]* entries and reused [0-9]*' "$RUNNER_TEMP/shader-build.log" | tail -1 || true)
         fi
+        if [ "$PROGRAM_KEPT" = "true" ]; then
+          program="the cache kept it"
+        else
+          program="built again, since the cache kept none for these compiler sources"
+        fi
         {
           echo "### Shader build"
           echo "- Outcome: $OUTCOME, after $(( ($(date +%s) - STARTED) / 60 )) min"
           echo "- Restored from: ${RESTORED:-nothing}"
+          echo "- Compiler program: $program"
           echo "- Shader build: ${stats:-no summary line, so it did not finish}"
           echo "- Entry cache: $(count "$ENTRIES") entries, $(size "$ENTRIES")"
           echo "- Module set: $(count "$MODULES") modules, $(size "$MODULES")"
@@ -110,11 +126,20 @@ runs:
         # compiler, which is an earlier stamp's when its program has the same bytes. A run that
         # named no set keeps every folder, because a build that stopped early may have read one.
         keep=$(basename "${SET:-/}")
+        used=$(basename "${FOLDER:-$ENTRIES/$STAMP}")
         mkdir -p "$MODULES" "$ENTRIES"
         if [ "$keep" != "/" ]; then
           find "$MODULES" -mindepth 1 -maxdepth 1 ! -name "$keep" -exec rm -rf {} +
         fi
-        find "$ENTRIES" -mindepth 1 -maxdepth 1 ! -name "$(basename "${FOLDER:-$ENTRIES/$STAMP}")" -exec rm -rf {} +
+        find "$ENTRIES" -mindepth 1 -maxdepth 1 ! -name "$used" ! -name "$STAMP" -exec rm -rf {} +
+        # A build looks for the compiler's program in the source stamp's folder before it compiles
+        # one. Without it, every run compiles the program again, and a run whose crate versions
+        # differ, as a release's tag does, makes a program with other bytes, which reads none of
+        # the cached modules or entries. So that folder keeps its program and the compiler it
+        # records, and nothing else when the entries live in another folder.
+        if [ "$used" != "$STAMP" ] && [ -d "$ENTRIES/$STAMP" ]; then
+          find "$ENTRIES/$STAMP" -mindepth 1 -maxdepth 1 ! -name program ! -name compiler -exec rm -rf {} +
+        fi
         du -sh "$MODULES" "$ENTRIES"
     # A workflow whose SAVE_CACHES is true saves the module set and the entries together. A branch
     # run of a workflow that saves only on main still saves its entries alone: they are the
