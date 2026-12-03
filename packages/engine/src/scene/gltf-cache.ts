@@ -77,7 +77,7 @@ export interface GltfKeyFacts {
 	external: ReadonlyMap<number, Uint8Array>;
 	/** The file's absolute address, which its parsed data holds for its images and buffers. */
 	url: string;
-	/** The extensions that the add-ons' handlers read, which the parser reads too. */
+	/** The extensions that the add-ons' handlers read, in the order the parser walks them. */
 	extensions: readonly string[];
 	/** The cap on what the file may decode to, in MiB, which its parse checks against. */
 	decodedMemoryMiB?: number;
@@ -85,7 +85,8 @@ export interface GltfKeyFacts {
 
 /**
  * The cache's key of a parsed file: its hash, each external buffer's hash in buffer order, and a
- * hash of the address, the registered extension names sorted and the decoded memory cap.
+ * hash of the address, the registered extension names in handler order and the decoded memory
+ * cap. The parser keeps each handled extension in the order of its list, so the order is an input.
  */
 export async function gltfCacheKey(facts: GltfKeyFacts, digest: Digest): Promise<string> {
 	const indexes = [...facts.external.keys()].sort((a, b) => a - b);
@@ -95,7 +96,7 @@ export async function gltfCacheKey(facts: GltfKeyFacts, digest: Digest): Promise
 			return `${index}:${hexOf(new Uint8Array(await digest(bytes as Uint8Array<ArrayBuffer>)))}`;
 		}),
 	);
-	const names = [...new Set(facts.extensions)].sort();
+	const names = [...new Set(facts.extensions)];
 	const rules = new TextEncoder().encode(
 		JSON.stringify([facts.url, names, facts.decodedMemoryMiB ?? null]),
 	);

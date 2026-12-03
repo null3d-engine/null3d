@@ -35,15 +35,15 @@ export type GltfRequest =
 			id: number;
 			file: ArrayBuffer;
 			url: string;
-			extensions?: string[];
+			extensions: string[];
 			/** The MiB that one file may decode to, in place of the engine's own cap. */
-			decodedMemoryMiB?: number;
+			cap?: number;
 			/**
 			 * True when the sketch keeps derived data in the engine's own store, so the worker may
 			 * keep the parsed file in its namespace too. A sketch's own store lives in its own
 			 * thread, and the page's switch and `cache: false` keep none, so the flag is false then.
 			 */
-			derivedCache?: boolean;
+			cache?: boolean;
 	  }
 	| {
 			id: number;
@@ -126,13 +126,12 @@ self.onmessage = (event: MessageEvent<GltfRequest>) => {
 	const { id } = request;
 	try {
 		if ('file' in request) {
-			const extensions = request.extensions ?? [];
 			const file = new Uint8Array(request.file);
-			const container = readContainer(file, request.url, extensions);
+			const container = readContainer(file, request.url, request.extensions);
 			const decoders: GltfDecoder[] = [];
 			if (usesMeshopt(container) && !meshopt) decoders.push('meshopt');
 			if (usesDraco(container) && !dracoModule) decoders.push('draco');
-			const cache = request.derivedCache
+			const cache = request.cache
 				? import('../scene/gltf-cache-load').catch(() => undefined)
 				: undefined;
 			if (container.external.size > 0 || decoders.length > 0) {
@@ -157,20 +156,6 @@ self.onmessage = (event: MessageEvent<GltfRequest>) => {
 };
 
 /**
- * A file's parsed data: from the cache of parsed glTF files when it holds the file, else from
- * `parse`. A failed read, a refused entry, a failed write and a failed key all count as a miss.
- */
-async function dataWithCache(
-	cache: CacheModule | undefined,
-	request: FileRequest,
-	container: GltfContainer,
-	buffers: ReadonlyMap<number, Uint8Array>,
-	parse: () => GltfData | Promise<GltfData>,
-): Promise<GltfData> {
-	return (await (await cache)?.cachedGltfFile(request, container, buffers, parse)) ?? parse();
-}
-
-/**
  * Parses a file whose buffers are all here, with the decoders of the compressed data that it holds,
  * decodes its images, and answers with the result or the reason it failed.
  */
@@ -182,7 +167,7 @@ async function finish(
 	cache?: CacheModule,
 ): Promise<void> {
 	try {
-		const data = await dataWithCache(cache, request, container, buffers, async () => {
+		const parse = async (): Promise<GltfData> => {
 			const meshoptDecode = usesMeshopt(container)
 				? await (meshopt ??
 						Promise.reject(new GltfError('E1406', 'the meshopt decoder did not load')))
@@ -193,10 +178,14 @@ async function finish(
 				buffers,
 				request.url,
 				{ meshopt: meshoptDecode, draco: dracoDecode },
-				request.extensions ?? [],
-				fileLimitsWithCap(request.decodedMemoryMiB),
+				request.extensions,
+				fileLimitsWithCap(request.cap),
 			);
-		});
+		};
+		const module = await cache;
+		const data = module
+			? await module.cachedGltfFile(request, container, buffers, parse)
+			: await parse();
 		const bitmaps = await Promise.all(
 			data.textures.map((use) => decode(data, use.image, use.colorSpace)),
 		);

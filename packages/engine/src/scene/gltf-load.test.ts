@@ -9,10 +9,12 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EngineError } from '../errors/engine-error';
+import type { CacheStore } from './derived-cache';
 import {
 	FileMaterials,
 	fileLevelMeasure,
 	type GltfContext,
+	gltfRequest,
 	loadGltf,
 	makeTextures,
 	readStage,
@@ -26,9 +28,10 @@ import {
 	readContainer,
 	type TextureUse,
 } from './gltf-parse';
+import type { CoreMemory } from './memory';
 import type { Material } from './resources';
 import { TextureLoadProgress } from './texture-progress';
-import type { Texture } from './textures';
+import { type Texture, Textures } from './textures';
 
 const use = (image: number): TextureUse => ({
 	image,
@@ -50,6 +53,58 @@ test('a load refuses a decoded memory budget outside its range before it starts 
 			}),
 		).rejects.toThrow('not a whole number of MiB from 64 to 16384');
 	}
+});
+
+test('the default-store flag is true only for the engine store', () => {
+	const store = (name: string): CacheStore => ({
+		namespace: () => ({
+			name,
+			version: '1',
+			get: async () => undefined,
+			put: async () => {},
+		}),
+		clear: async () => {},
+	});
+	const textures = () => new Textures({} as CoreMemory, () => {}, { frame: 0, now: 0 }, 0);
+	const allowed = (made: Textures) =>
+		gltfRequest(
+			{
+				cache: made.usesDefaultCacheStore,
+				extensionHandlers: [],
+			} as unknown as GltfContext,
+			new ArrayBuffer(0),
+			new URL('https://example.com/model.glb'),
+			{},
+			1,
+		).cache;
+
+	const on = textures();
+	on.setCacheStore(undefined);
+	on.useDefaultCacheStore(store('engine'));
+	expect(allowed(on)).toBe(true);
+
+	const custom = textures();
+	custom.setCacheStore(store('custom'));
+	custom.useDefaultCacheStore(store('engine'));
+	expect(allowed(custom)).toBe(false);
+
+	// The page's ?derived-cache=off switch sets the store to false.
+	const off = textures();
+	off.setCacheStore(false);
+	off.useDefaultCacheStore(store('engine'));
+	expect(allowed(off)).toBe(false);
+
+	const request = (cache?: boolean) =>
+		gltfRequest(
+			{ cache, extensionHandlers: [] } as unknown as GltfContext,
+			new ArrayBuffer(1),
+			new URL('https://example.com/model.glb'),
+			{},
+			1,
+		);
+	expect(request(true).cache).toBe(true);
+	expect(request(false).cache).toBe(false);
+	expect(request(undefined).cache).toBe(false);
 });
 
 test("a load makes its textures in the file's order, whatever order its images decode in", async () => {

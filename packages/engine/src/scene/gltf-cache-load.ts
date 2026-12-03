@@ -21,8 +21,8 @@ import type { GltfContainer, GltfData } from './gltf-parse';
 export interface CachedFileRequest {
 	file: ArrayBuffer;
 	url: string;
-	extensions?: readonly string[];
-	decodedMemoryMiB?: number;
+	extensions: readonly string[];
+	cap?: number;
 }
 
 /**
@@ -44,8 +44,8 @@ export async function cachedGltfFile(
 			external: container.external,
 			buffers,
 			url: request.url,
-			extensions: request.extensions ?? [],
-			decodedMemoryMiB: request.decodedMemoryMiB,
+			extensions: request.extensions,
+			decodedMemoryMiB: request.cap,
 		},
 		digest,
 	);

@@ -17,6 +17,7 @@ import {
 	sha256Hex,
 } from './gltf-cache';
 import { cachedGltfFile } from './gltf-cache-load';
+import { meshoptDecoder } from './gltf-meshopt';
 import { type GltfData, parseGltf, readContainer } from './gltf-parse';
 
 const ROOT = join(import.meta.dirname, '../../../..');
@@ -72,8 +73,8 @@ describe('the key of a parsed glTF file', () => {
 		});
 		const key = await gltfCacheKey(facts, digest);
 		expect(key.startsWith(`${await sha256Hex(bytes, digest)}/`)).toBe(true);
-		// The extension names sort, so their registration order never splits the cache.
-		expect(await gltfCacheKey({ ...facts, extensions: ['A', 'B'] }, digest)).toBe(key);
+		// The parser keeps the handler order in the primitives it returns, so it is part of the key.
+		expect(await gltfCacheKey({ ...facts, extensions: ['A', 'B'] }, digest)).not.toBe(key);
 		expect([...facts.external.keys()]).toEqual([0]);
 	});
 
@@ -90,6 +91,44 @@ describe('the key of a parsed glTF file', () => {
 		]);
 		// The first two entries are the same key, and the other four differ from them.
 		expect(keys.size).toBe(5);
+	});
+
+	test('keys each buffer by its index and bytes, not by the map order', async () => {
+		const first = new Uint8Array([1, 2]);
+		const second = new Uint8Array([3, 4]);
+		const facts = { fileHash: 'f'.repeat(64), url: URL_OF, extensions: [] };
+		const inOrder = await gltfCacheKey(
+			{
+				...facts,
+				external: new Map([
+					[0, first],
+					[1, second],
+				]),
+			},
+			digest,
+		);
+		const reversed = await gltfCacheKey(
+			{
+				...facts,
+				external: new Map([
+					[1, second],
+					[0, first],
+				]),
+			},
+			digest,
+		);
+		const swapped = await gltfCacheKey(
+			{
+				...facts,
+				external: new Map([
+					[0, second],
+					[1, first],
+				]),
+			},
+			digest,
+		);
+		expect(reversed).toBe(inOrder);
+		expect(swapped).not.toBe(inOrder);
 	});
 
 	test('names the engine version and the layout in its namespace', () => {
@@ -142,6 +181,22 @@ describe('the parsed data of a glTF file', () => {
 		const data = parse(fixture(FUZZ, 'arm.glb'));
 		expect(data.animation).toBeDefined();
 		expect(decodeGltfData(encodeGltfData(data))).toStrictEqual(data);
+	});
+
+	test('round-trips the measured meshopt model', async () => {
+		const bytes = new Uint8Array(
+			readFileSync(join(ROOT, 'tests/pages/assets/models/cluster-terrain.glb')),
+		);
+		const decoder = await meshoptDecoder(
+			new WebAssembly.Module(
+				readFileSync(join(ROOT, 'packages/engine/vendor/meshopt/meshopt_decoder.wasm')),
+			),
+		);
+		const data = parseGltf(readContainer(bytes, URL_OF), new Map(), URL_OF, { meshopt: decoder });
+		expect(data.meshes).toHaveLength(7);
+		const encoded = encodeGltfData(data);
+		expect(encoded.byteLength).toBe(2_569_359);
+		expect(decodeGltfData(encoded)).toStrictEqual(data);
 	});
 
 	test('round-trips a model whose levels and stages are in its extras', () => {
@@ -208,6 +263,26 @@ describe('the parsed data of a glTF file', () => {
 								groups: new Uint8Array([1]),
 								groupBounds: new Float32Array([1, 2, 3, 4, 5, 6, 7, 8]),
 							},
+						},
+					],
+					extensionPrimitives: [
+						{
+							extensions: [
+								{
+									name: 'EXT_one',
+									json: {
+										nested: { list: [1, 'two', true, null, [], {}] },
+										zero: -0,
+										big: Number.MAX_SAFE_INTEGER,
+										nul: '\u0000',
+									},
+								},
+							],
+							attributes: { POSITION: new Float32Array([0, 0, 0]) },
+							count: 3,
+							indices: new Uint16Array([0, 1, 2]),
+							mode: 4,
+							material: 0,
 						},
 					],
 				},
@@ -335,8 +410,17 @@ describe('the parsed data of a glTF file', () => {
 				f64: new Float64Array([9.5]),
 				big: new BigInt64Array([10n]),
 				ubig: new BigUint64Array([11n]),
+				offsetView: (() => {
+					const backing = new Float32Array([99, 1.5, 2.5, 3.5, 99]);
+					return new Float32Array(backing.buffer, 4, 3);
+				})(),
 				nan: Number.NaN,
 				infinity: Number.POSITIVE_INFINITY,
+				zero: -0,
+				safe: Number.MAX_SAFE_INTEGER,
+				emptyArray: [],
+				emptyObject: {},
+				nul: '\u0000',
 				lone: '\uD800',
 				'\uDC00': 'lone key',
 			},
@@ -391,6 +475,71 @@ describe('the parsed data of a glTF file', () => {
 });
 
 describe('the cached parse of a glTF file', () => {
+	test('keys the handler order, and each hit returns the order it was parsed with', async () => {
+		// One primitive carries two extensions that the handlers read. Its parsed data lists them
+		// in the order the parser walks the handler list.
+		const file = new TextEncoder().encode(
+			JSON.stringify({
+				asset: { version: '2.0' },
+				buffers: [
+					{
+						uri: `data:application/octet-stream;base64,${'A'.repeat(48)}`,
+						byteLength: 36,
+					},
+				],
+				bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 36 }],
+				accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+				materials: [{}],
+				meshes: [
+					{
+						primitives: [
+							{
+								attributes: { POSITION: 0 },
+								material: 0,
+								extensions: { EXT_one: { one: 1 }, EXT_two: { two: 2 } },
+							},
+						],
+					},
+				],
+				nodes: [{ mesh: 0 }],
+				scenes: [{ nodes: [0] }],
+				scene: 0,
+			}),
+		);
+		const orders = [
+			['EXT_one', 'EXT_two'],
+			['EXT_two', 'EXT_one'],
+		];
+		const parseWith = (handled: string[]) =>
+			parseGltf(readContainer(file, URL_OF, handled), new Map(), URL_OF, {}, handled);
+		const orderOf = (data: GltfData) =>
+			data.meshes[0]?.extensionPrimitives?.[0]?.extensions.map(({ name }) => name);
+		const [first, second] = orders.map(parseWith) as [GltfData, GltfData];
+		expect(orderOf(first)).toEqual(orders[0]);
+		expect(orderOf(second)).toEqual(orders[1]);
+
+		const container = readContainer(file, URL_OF);
+		const keys = orders.map(
+			async (extensions) =>
+				await gltfFileCacheKey(
+					{ file, external: container.external, buffers: new Map(), url: URL_OF, extensions },
+					digest,
+				),
+		);
+		const [firstKey, secondKey] = await Promise.all(keys);
+		expect(firstKey).not.toBe(secondKey);
+
+		const cache = memoryNamespace();
+		await cache.put(firstKey as string, encodeGltfData(first));
+		await cache.put(secondKey as string, encodeGltfData(second));
+		const hit = (key: string) =>
+			cachedGltfData(cache, key, () => {
+				throw new Error('the hit parsed the file again');
+			});
+		expect(orderOf(await hit(firstKey as string))).toEqual(orders[0]);
+		expect(orderOf(await hit(secondKey as string))).toEqual(orders[1]);
+	});
+
 	test('writes one entry, then reads it and skips the parse', async () => {
 		const cache = memoryNamespace();
 		const bytes = fixture(FUZZ, 'asset-scene.glb');
@@ -461,7 +610,7 @@ describe('the cached parse of a glTF file', () => {
 		const data = parse(bytes);
 		expect(
 			await cachedGltfFile(
-				{ file: bytes.slice().buffer, url: URL_OF },
+				{ file: bytes.slice().buffer, url: URL_OF, extensions: [] },
 				readContainer(bytes, URL_OF),
 				new Map(),
 				() => data,
