@@ -382,6 +382,10 @@ describe('texture padding', () => {
 		});
 		expect(again.report.unbaked).toEqual([]);
 		expect(again.report.texturePadding.unpadded).toEqual([]);
+		// Without padding the tool keeps every KTX2 map, and still counts the baked one as baked.
+		const unpadded = await optimizeModel(path, { ...DEFAULT_OPTIONS, texturePadding: 0 }, encode);
+		expect(textureFile(unpadded, 'orm').record).toMatchObject({ kind: 'kept', baked: true });
+		expect(unpadded.report.unbaked).toEqual([]);
 	});
 
 	it('keeps its own output of a detailed ETC1S texture byte for byte too', async () => {

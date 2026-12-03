@@ -115,6 +115,17 @@ export function textureKinds(doc, coverage) {
 }
 
 /**
+ * True for a KTX2 metal-rough map whose levels took the roughness bake on an earlier run: it
+ * needs no plan, and no reason why it has none.
+ *
+ * @param {Texture} texture
+ */
+function isBaked(texture) {
+	const image = texture.getImage();
+	return texture.getMimeType() === 'image/ktx2' && !!image && keyValue(image, BAKE_KEY) === '1';
+}
+
+/**
  * The codec of a texture of a kind.
  *
  * @param {TextureKind} kind
@@ -220,7 +231,7 @@ export function planBakes(doc, kinds, { ktx2 = false, coverage } = {}) {
 	const skipped = [];
 	for (const material of doc.getRoot().listMaterials()) {
 		const texture = material.getMetallicRoughnessTexture();
-		if (!texture) continue;
+		if (!texture || isBaked(texture)) continue;
 		const bake = bakeOf(material, ktx2);
 		if (typeof bake === 'string') skipped.push({ material: material.getName(), reason: bake });
 		const plan = typeof bake === 'object' ? bake : undefined;
