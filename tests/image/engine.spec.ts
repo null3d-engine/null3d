@@ -1,4 +1,4 @@
-import { expect, type Page, type Route, test } from '@playwright/test';
+import { expect, type Page, type Response, type Route, test } from '@playwright/test';
 import {
 	SHADER_FEATURES,
 	type ShaderFeature,
@@ -335,6 +335,35 @@ const FIRST_CALL_PATTERNS: readonly RegExp[] = partPatterns(
 /** The address of the frame figures that `measure()` reads. */
 const FRAME_FIGURES = partPatterns(['page/frame-stats.ts']);
 
+/**
+ * The start files that a page's HTML names: its scripts, and the modules that it preloads for them.
+ * These are the files that every page downloads before its first frame.
+ */
+async function pageStartFiles(response: Response | null): Promise<Set<string>> {
+	const paths = new Set<string>();
+	if (!response) return paths;
+	const url = response.url();
+	const html = await response.text();
+	for (const script of html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/gi))
+		paths.add(new URL(script[1] as string, url).pathname);
+	for (const link of html.matchAll(/<link\b[^>]*>/gi)) {
+		if (!/\brel="modulepreload"/i.test(link[0])) continue;
+		const href = /\bhref="([^"]+)"/i.exec(link[0]);
+		if (href) paths.add(new URL(href[1] as string, url).pathname);
+	}
+	return paths;
+}
+
+/**
+ * The built files of the first-use parts that the start also holds. A page downloads a part's start
+ * copy in one of its start files, so that file's request is not a first-use download. The part's
+ * other copy belongs to a thread that loads it on demand, and is no start file.
+ */
+const START_PARTS: readonly RegExp[] = partPatterns(
+	FIRST_USE_PARTS.filter(({ alsoInStart }) => alsoInStart).map(({ module }) => module),
+	{ builtOnly: true },
+);
+
 // A page that uses no feature that loads on first use downloads none of their files, on either GPU
 // path and in every thread mode: neither their code nor their shader builds. Nor does it download
 // the renderers of the GPU path that it does not draw with. The engine test page uses no such
@@ -347,7 +376,10 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		}) => {
 			const requests: string[] = [];
 			page.context().on('request', (request) => requests.push(new URL(request.url()).pathname));
-			await page.goto(`engine.html?gpu=${gpu}&seconds=1&${mode.query}`);
+			const response = await page.goto(`engine.html?gpu=${gpu}&seconds=1&${mode.query}`);
+			const start = await pageStartFiles(response);
+			const isStartCopy = (path: string) =>
+				start.has(path) && START_PARTS.some((file) => file.test(path));
 			const result = await pageResult<EngineResult & { error?: string }>(page, 30_000);
 			expect(result.error).toBeUndefined();
 			expect(engineProblems(result, mode, gpu, notPacing)).toEqual([]);
@@ -355,7 +387,8 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			expect(
 				requests.filter(
 					(path) =>
-						FIRST_USE_PATTERNS.some((file) => file.test(path)) || isFirstUseShaderFile(path),
+						!isStartCopy(path) &&
+						(FIRST_USE_PATTERNS.some((file) => file.test(path)) || isFirstUseShaderFile(path)),
 				),
 			).toEqual([]);
 			const renderers = (path: string) => new RegExp(`/${path}-renderers(\\.ts|-[\\w-]{8}\\.js)$`);
