@@ -1,0 +1,274 @@
+{
+	"platform": "ios-device",
+	"environment": {
+		"platform": "ios-device",
+		"sharedArrayBuffer": "undefined",
+		"sharedArrayBufferWorks": false,
+		"sharedArrayBufferError": null,
+		"atomicsOnPlainBuffer": true,
+		"webAssembly": "object",
+		"uint8ArrayFromExternalBuffer": true
+	},
+	"tests": [
+		{
+			"name": "native memory and JavaScript typed array share one pointer",
+			"ok": true,
+			"detail": {
+				"nativePointer": 4626317312,
+				"bufferPointer": 4626317312,
+				"viewPointer": 4626317312,
+				"blockSize": 1048576
+			}
+		},
+		{
+			"name": "a write from JavaScript is visible in native memory",
+			"ok": true,
+			"detail": {
+				"u32": 3735928559,
+				"f64": 123.456,
+				"u8": 122
+			}
+		},
+		{
+			"name": "a write from native memory is visible in JavaScript",
+			"ok": true,
+			"detail": {
+				"u32": 195948557,
+				"f64": -9.25,
+				"u8": 51
+			}
+		},
+		{
+			"name": "a bulk pattern crosses the bridge whole, both ways",
+			"ok": true,
+			"detail": {
+				"bytesSampled": 257
+			}
+		},
+		{
+			"name": "a wrap of any size stays below the frame cost, though a large wrap may collect",
+			"ok": true,
+			"detail": [
+				{
+					"size": 65536,
+					"medianNs": 3333.34375,
+					"minNs": 875,
+					"maxNs": 468500
+				},
+				{
+					"size": 1048576,
+					"medianNs": 246750,
+					"minNs": 10750,
+					"maxNs": 333583.34375
+				},
+				{
+					"size": 16777216,
+					"medianNs": 248875,
+					"minNs": 10250,
+					"maxNs": 377666.65625
+				}
+			]
+		},
+		{
+			"name": "the deallocator frees native memory when the collector drops a buffer",
+			"ok": true,
+			"detail": {
+				"wrapped": 101,
+				"deallocated": 99,
+				"freed": 0,
+				"deferred": false
+			}
+		},
+		{
+			"name": "the engine memory makes its views each frame and refreshes without growth",
+			"ok": true,
+			"detail": {
+				"perFrameNs": 2245.03125,
+				"refreshNs": 324.0947915625,
+				"byteLengthNs": 90.20291671875,
+				"generation": 0
+			}
+		},
+		{
+			"name": "a native buffer getter costs more per frame than a data property",
+			"ok": true,
+			"detail": {
+				"perFrameNs": 5230.645834375,
+				"byteLengthNs": 454.935625
+			}
+		},
+		{
+			"name": "growth by copy moves the memory and the engine makes its views again",
+			"ok": true,
+			"detail": {
+				"refreshed": true,
+				"dropped": 1,
+				"pointer": 4647288832,
+				"grownPointer": 4647288832,
+				"preserved": true,
+				"oldStillReadable": true,
+				"wrapMedianNs": 257250
+			}
+		},
+		{
+			"name": "growth by committing reserved address space keeps the pointer and copies nothing",
+			"ok": true,
+			"detail": {
+				"reservationPointer": 4651483136,
+				"smallPointer": 4651483136,
+				"largePointer": 4651483136,
+				"commitPerOpNs": 903.95834375,
+				"wrapMedianNs": 254291.65625,
+				"pointerKept": true
+			}
+		},
+		{
+			"name": "a move of the scene arrays within the memory steps the engine without a re-wrap",
+			"ok": true,
+			"detail": {
+				"movedValue": 42.5,
+				"generationBefore": 0,
+				"generationAfter": 1,
+				"dropped": 0,
+				"bufferKept": true
+			}
+		},
+		{
+			"name": "a shared buffer allocated in JavaScript can be written by native code",
+			"ok": true,
+			"detail": {
+				"skipped": "SharedArrayBuffer is absent from this runtime"
+			}
+		},
+		{
+			"name": "the typed array no-copy API exposes the same bytes",
+			"ok": true,
+			"detail": {
+				"medianNs": 1083.34375,
+				"values": [7.5, 2.5]
+			}
+		},
+		{
+			"name": "the engine runs on the native memory with no WebAssembly memory object",
+			"ok": true,
+			"detail": {
+				"generation": 0,
+				"bytes": 1048576
+			}
+		}
+	],
+	"timings": [
+		{
+			"name": "wrap-noop 65536",
+			"iterations": 20,
+			"totalMs": 0.94616665625,
+			"perOpNs": 3333.34375,
+			"samplesNs": [
+				875, 958.34375, 1000, 1041.65625, 1041.65625, 1083.3125, 1166.6875, 1375, 1375, 2333.34375,
+				3333.34375, 3458.34375, 3541.65625, 4125, 5041.65625, 5375, 5541.65625, 17083.34375,
+				417916.65625, 468500
+			]
+		},
+		{
+			"name": "wrap-noop 1048576",
+			"iterations": 20,
+			"totalMs": 4.3334165625,
+			"perOpNs": 246750,
+			"samplesNs": [
+				10750, 12250, 17333.3125, 202916.65625, 221041.65625, 235166.65625, 237083.3125,
+				240791.65625, 244916.65625, 245333.3125, 246750, 247041.6875, 248166.65625, 252583.34375,
+				255958.34375, 256833.3125, 265500, 270416.65625, 289000, 333583.34375
+			]
+		},
+		{
+			"name": "wrap-noop 16777216",
+			"iterations": 20,
+			"totalMs": 4.585291625,
+			"perOpNs": 248875,
+			"samplesNs": [
+				10250, 10791.65625, 10916.65625, 229958.34375, 233208.3125, 235541.65625, 242208.34375,
+				243083.34375, 245958.34375, 246583.3125, 248875, 252791.65625, 253750, 268708.3125,
+				285083.34375, 290125, 293375, 293541.6875, 312875, 377666.65625
+			]
+		},
+		{
+			"name": "engine frame with data-property buffer",
+			"iterations": 20000,
+			"totalMs": 44.900625,
+			"perOpNs": 2245.03125
+		},
+		{
+			"name": "engine refresh only",
+			"iterations": 200000,
+			"totalMs": 64.8189583125,
+			"perOpNs": 324.0947915625
+		},
+		{
+			"name": "memory buffer byteLength",
+			"iterations": 200000,
+			"totalMs": 18.04058334375,
+			"perOpNs": 90.20291671875
+		},
+		{
+			"name": "engine frame with native getter buffer",
+			"iterations": 20000,
+			"totalMs": 104.6129166875,
+			"perOpNs": 5230.645834375
+		},
+		{
+			"name": "memory buffer getter byteLength",
+			"iterations": 200000,
+			"totalMs": 90.987125,
+			"perOpNs": 454.935625
+		},
+		{
+			"name": "grow by copy 1 MiB to 2 MiB",
+			"iterations": 20,
+			"totalMs": 5.7260416875,
+			"perOpNs": 286302.084375
+		},
+		{
+			"name": "wrap grown buffer",
+			"iterations": 20,
+			"totalMs": 4.42145834375,
+			"perOpNs": 257250,
+			"samplesNs": [
+				7125, 7458.34375, 8916.6875, 221291.6875, 232541.65625, 242208.34375, 248375, 249833.34375,
+				251291.65625, 253083.3125, 257250, 260083.34375, 262791.65625, 263625, 268208.3125,
+				269708.3125, 276500, 277291.6875, 279875, 284000
+			]
+		},
+		{
+			"name": "commit 1 MiB more",
+			"iterations": 1000,
+			"totalMs": 0.90395834375,
+			"perOpNs": 903.95834375
+		},
+		{
+			"name": "wrap committed growth",
+			"iterations": 20,
+			"totalMs": 4.413333375,
+			"perOpNs": 254291.65625,
+			"samplesNs": [
+				11166.6875, 11291.6875, 15166.6875, 220666.6875, 227916.65625, 240208.3125, 241041.65625,
+				252250, 252750, 253666.65625, 254291.65625, 255416.65625, 261208.34375, 263041.6875,
+				265541.65625, 266625, 269583.3125, 271958.34375, 280375, 299166.6875
+			]
+		},
+		{
+			"name": "wrap typed array",
+			"iterations": 20,
+			"totalMs": 0.041125,
+			"perOpNs": 1083.34375,
+			"samplesNs": [
+				1041.65625, 1041.65625, 1041.65625, 1041.65625, 1041.65625, 1041.65625, 1041.6875,
+				1041.6875, 1083.3125, 1083.34375, 1083.34375, 1125, 1208.34375, 1250, 1458.34375,
+				3291.65625, 3291.6875, 3625, 3708.3125, 10583.34375
+			]
+		}
+	],
+	"conclusion": {
+		"allTestsPassed": true,
+		"zeroCopyWrap": true
+	}
+}

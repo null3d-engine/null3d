@@ -1,0 +1,20 @@
+{
+	"ios": {
+		"platform": "ios",
+		"appUrl": "bs://5c5d4813ea429dd0a0e4387574ed3cf8635ae6b0",
+		"customId": "h2-final-ios-908f9d7f",
+		"fileName": "H2Bench.ipa",
+		"sizeBytes": 403216,
+		"sha256": "908f9d7f035f5348b4720b76e839ac64046db8fb4a96593107065de23e0d1167",
+		"uploadedAt": "2026-12-02T14:38:15.235Z"
+	},
+	"android": {
+		"platform": "android",
+		"appUrl": "bs://570d2c250ec3f88e533e4db8c2ca33bcbdeff2de",
+		"customId": "h2-final-android-973f9577",
+		"fileName": "app-debug.apk",
+		"sizeBytes": 27060779,
+		"sha256": "973f9577bd11bbc29308e8bb7e2de320925a469c5c77a7596e68d61d182b1139",
+		"uploadedAt": "2026-12-02T14:38:24.696Z"
+	}
+}

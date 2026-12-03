@@ -102,7 +102,7 @@ A light map file is a small metadata file. It names two binary files beside it: 
 | `width`, `height` | The radiance's texels across and down: whole numbers of 1 or more |
 | `encoding` | `rgb8`, three bytes per texel in sRGB, or `rgba16float`, eight bytes per texel as little-endian half floats in linear light |
 | `scale` | Optional. The factor of each radiance channel's linear value, a finite number of 0 or more. The default is 1 |
-| `directionWidth`, `directionHeight` | Optional. The direction payload's texels across and down. The default is the radiance's `width` and `height` |
+| `directionWidth`, `directionHeight` | Optional. The direction payload's texels across and down. The engine samples the payload to half the radiance's sides. The default is the radiance's `width` and `height` |
 | `radianceFile` | The radiance file's name, relative to the metadata file's address |
 | `directionFile` | Optional. The direction file's name, relative to the metadata file's address |
 
@@ -117,6 +117,32 @@ The direction file holds `directionWidth * directionHeight` texels of three sign
 Use `rgba16float` for light above 1, such as a window or a lamp that the bake kept bright. It takes 8 bytes for each texel, against 3 for `rgb8`. A `direction` adds its own payload, which is 3 bytes for each direction texel at the size that the metadata names. A `scale` other than 1 also makes the engine store the radiance as `rgba16float`, after it multiplies each linear value, so values above 1 keep their range.
 
 The direction is a unit vector in world space. The engine stores it in the light map's own texture at level 1, in the same format and color space as the radiance. The shader reads the radiance at level 0 and the direction at level 1 through the one binding. A directional map therefore needs no second texture, no second map binding and no second WebGL2 texture unit. A 1 x 1 light map holds its direction in a second texture instead, because a one-texel texture has no second level on either GPU path.
+
+## Large baked maps
+
+A directional map larger than one texel is one texture of two levels. The radiance fills level 0 at the file's `width` and `height`. The direction fills level 1 at half those sides. A coarser direction file is sampled up to that size, and no option stores the direction coarser while the two levels share the one texture.
+
+| Radiance, 4,096 x 4,096 | Radiance level | Direction level | Together |
+| --- | --- | --- | --- |
+| `rgb8`, `scale: 1` | 64 MiB | 16 MiB | 80 MiB |
+| `rgba16float` | 128 MiB | 32 MiB | 160 MiB |
+
+A `rgb8` file with a `scale` other than 1 takes the `rgba16float` row.
+
+The loader holds the downloaded payloads and one combined level buffer on the page's JavaScript heap. It adds a resampled direction copy only when the file's size differs from the level size. A file already at half size is used in place. It then copies both levels into the engine's shared memory, so the map must fit [the memory maximum](../api/engine.md#memory) and the [texture memory budget](../concepts/quality-presets.md#texture-memory).
+
+The peak also takes those host copies, which the memory maximum does not count.
+
+The engine frees its copy once the upload finishes. [`engine.texturesResident`](../api/engine.md#wait-for-the-first-frame) resolves after the upload, so a large map holds back the scene's ready report.
+
+For a very large venue:
+
+- keep the radiance at 4,096 texels a side or less, and at `textures.maxSize` where a device allows less;
+- prefer `rgb8` with `scale: 1` when its light fits, because it takes half the memory of `rgba16float`;
+- give surfaces that do not need 4,096 texels a smaller map or a tile of their own;
+- raise the memory maximum only after a measurement on the device, up to 4,096 MiB.
+
+For a map larger than one texel, the loader builds one texture and no radiance-sized direction array. The radiance and the direction occupy level 0 and level 1 of that texture. A 1 x 1 radiance has no second level, so its direction takes a separate texture in the light map's array. The [Assets API](../api/assets.md#baked-light) gives the loading calls.
 
 ## Load a file
 

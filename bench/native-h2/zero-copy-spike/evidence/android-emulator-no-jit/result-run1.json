@@ -1,0 +1,271 @@
+{
+	"platform": "android-no-jit",
+	"environment": {
+		"platform": "android-no-jit",
+		"sharedArrayBuffer": "function",
+		"sharedArrayBufferWorks": true,
+		"sharedArrayBufferError": null,
+		"atomicsOnPlainBuffer": true,
+		"webAssembly": "undefined",
+		"uint8ArrayFromExternalBuffer": true
+	},
+	"tests": [
+		{
+			"name": "native memory and JavaScript typed array share one pointer",
+			"ok": true,
+			"detail": {
+				"nativePointer": 480450113536,
+				"bufferPointer": 480450113536,
+				"viewPointer": 480450113536,
+				"blockSize": 1048576
+			}
+		},
+		{
+			"name": "a write from JavaScript is visible in native memory",
+			"ok": true,
+			"detail": {
+				"u32": 3735928559,
+				"f64": 123.456,
+				"u8": 122
+			}
+		},
+		{
+			"name": "a write from native memory is visible in JavaScript",
+			"ok": true,
+			"detail": {
+				"u32": 195948557,
+				"f64": -9.25,
+				"u8": 51
+			}
+		},
+		{
+			"name": "a bulk pattern crosses the bridge whole, both ways",
+			"ok": true,
+			"detail": {
+				"bytesSampled": 257
+			}
+		},
+		{
+			"name": "a wrap of any size stays below the frame cost, though a large wrap may collect",
+			"ok": true,
+			"detail": [
+				{
+					"size": 65536,
+					"medianNs": 958,
+					"minNs": 416,
+					"maxNs": 1267125
+				},
+				{
+					"size": 1048576,
+					"medianNs": 375750,
+					"minNs": 1791,
+					"maxNs": 1782917
+				},
+				{
+					"size": 16777216,
+					"medianNs": 462458,
+					"minNs": 4083,
+					"maxNs": 3212708
+				}
+			]
+		},
+		{
+			"name": "the deallocator frees native memory when the collector drops a buffer",
+			"ok": true,
+			"detail": {
+				"wrapped": 101,
+				"deallocated": 20,
+				"freed": 0,
+				"deferred": false
+			}
+		},
+		{
+			"name": "the engine memory makes its views each frame and refreshes without growth",
+			"ok": true,
+			"detail": {
+				"perFrameNs": 9384,
+				"refreshNs": 507.088125,
+				"byteLengthNs": 163.50104,
+				"generation": 0
+			}
+		},
+		{
+			"name": "a native buffer getter costs more per frame than a data property",
+			"ok": true,
+			"detail": {
+				"perFrameNs": 9032.98955,
+				"byteLengthNs": 271.717295
+			}
+		},
+		{
+			"name": "growth by copy moves the memory and the engine makes its views again",
+			"ok": true,
+			"detail": {
+				"refreshed": true,
+				"dropped": 1,
+				"pointer": 476294537216,
+				"grownPointer": 476294537216,
+				"preserved": true,
+				"oldStillReadable": true,
+				"wrapMedianNs": 558208
+			}
+		},
+		{
+			"name": "growth by committing reserved address space keeps the pointer and copies nothing",
+			"ok": true,
+			"detail": {
+				"reservationPointer": 476227420160,
+				"smallPointer": 476227420160,
+				"largePointer": 476227420160,
+				"commitPerOpNs": 380.833,
+				"wrapMedianNs": 372458,
+				"pointerKept": true
+			}
+		},
+		{
+			"name": "a move of the scene arrays within the memory steps the engine without a re-wrap",
+			"ok": true,
+			"detail": {
+				"movedValue": 42.5,
+				"generationBefore": 0,
+				"generationAfter": 1,
+				"dropped": 0,
+				"bufferKept": true
+			}
+		},
+		{
+			"name": "a shared buffer allocated in JavaScript can be written by native code",
+			"ok": true,
+			"detail": {
+				"pointer": 309439102976,
+				"before": 11,
+				"after": 18,
+				"atomics": true
+			}
+		},
+		{
+			"name": "the typed array no-copy API exposes the same bytes",
+			"ok": true,
+			"detail": {
+				"medianNs": 584,
+				"values": [7.5, 2.5]
+			}
+		},
+		{
+			"name": "the engine runs on the native memory with no WebAssembly memory object",
+			"ok": true,
+			"detail": {
+				"generation": 0,
+				"bytes": 1048576
+			}
+		}
+	],
+	"timings": [
+		{
+			"name": "wrap-noop 65536",
+			"iterations": 20,
+			"totalMs": 1.929413,
+			"perOpNs": 958,
+			"samplesNs": [
+				416, 458, 459, 500, 541, 583, 583, 625, 708, 791, 958, 1000, 1667, 3000, 3250, 3291, 6333,
+				21375, 615750, 1267125
+			]
+		},
+		{
+			"name": "wrap-noop 1048576",
+			"iterations": 20,
+			"totalMs": 10.660293,
+			"perOpNs": 375750,
+			"samplesNs": [
+				1791, 4792, 12125, 136458, 137792, 150458, 192459, 260167, 276292, 310833, 375750, 422250,
+				532250, 852917, 918542, 952042, 1036416, 1151083, 1152959, 1782917
+			]
+		},
+		{
+			"name": "wrap-noop 16777216",
+			"iterations": 20,
+			"totalMs": 14.806586,
+			"perOpNs": 462458,
+			"samplesNs": [
+				4083, 4167, 8375, 194708, 209209, 213167, 248667, 293750, 338625, 425417, 462458, 614792,
+				681959, 937875, 972833, 1072917, 1122959, 1278333, 2509584, 3212708
+			]
+		},
+		{
+			"name": "engine frame with data-property buffer",
+			"iterations": 20000,
+			"totalMs": 187.68,
+			"perOpNs": 9384
+		},
+		{
+			"name": "engine refresh only",
+			"iterations": 200000,
+			"totalMs": 101.417625,
+			"perOpNs": 507.088125
+		},
+		{
+			"name": "memory buffer byteLength",
+			"iterations": 200000,
+			"totalMs": 32.700208,
+			"perOpNs": 163.50104
+		},
+		{
+			"name": "engine frame with native getter buffer",
+			"iterations": 20000,
+			"totalMs": 180.659791,
+			"perOpNs": 9032.98955
+		},
+		{
+			"name": "memory buffer getter byteLength",
+			"iterations": 200000,
+			"totalMs": 54.343459,
+			"perOpNs": 271.717295
+		},
+		{
+			"name": "grow by copy 1 MiB to 2 MiB",
+			"iterations": 20,
+			"totalMs": 5.160583,
+			"perOpNs": 258029.15
+		},
+		{
+			"name": "wrap grown buffer",
+			"iterations": 20,
+			"totalMs": 10.171915,
+			"perOpNs": 558208,
+			"samplesNs": [
+				4875, 4875, 8791, 316875, 346333, 350625, 361458, 388208, 467375, 556458, 558208, 562416,
+				599250, 691417, 725333, 788125, 791834, 793250, 909250, 946959
+			]
+		},
+		{
+			"name": "commit 1 MiB more",
+			"iterations": 1000,
+			"totalMs": 0.380833,
+			"perOpNs": 380.833
+		},
+		{
+			"name": "wrap committed growth",
+			"iterations": 20,
+			"totalMs": 6.031748,
+			"perOpNs": 372458,
+			"samplesNs": [
+				416, 458, 458, 500, 583, 667, 833, 4583, 4916, 5041, 372458, 397125, 411500, 422959, 424042,
+				464250, 639417, 643833, 1048334, 1189375
+			]
+		},
+		{
+			"name": "wrap typed array",
+			"iterations": 20,
+			"totalMs": 0.023461,
+			"perOpNs": 584,
+			"samplesNs": [
+				541, 541, 541, 542, 542, 542, 542, 542, 542, 584, 584, 625, 625, 625, 667, 709, 917, 959,
+				1625, 10666
+			]
+		}
+	],
+	"conclusion": {
+		"allTestsPassed": true,
+		"zeroCopyWrap": true
+	}
+}

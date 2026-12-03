@@ -20,6 +20,7 @@ import null3d, {
 	sameOriginMiddleware,
 	thirdPartyNotices,
 } from './index';
+import { NULL3D_PACKAGE_IDS } from './null3d-packages';
 
 /** The main null3D plugin, which the streamed shader plugin accompanies. */
 function enginePlugin(options: Parameters<typeof null3d>[0] = {}): Plugin {
@@ -55,6 +56,86 @@ describe('missingCoreFiles', () => {
 		expect(missingCoreFiles(project([]))).toEqual([...CORE_FILES]);
 		expect(missingCoreFiles(project(CORE_FILES.slice(1)))).toEqual(CORE_FILES.slice(0, 1));
 		expect(missingCoreFiles(project(CORE_FILES))).toEqual([]);
+	});
+});
+
+describe('the null3D package list', () => {
+	it('names every published package of the scope, and no other', () => {
+		const packages = join(import.meta.dir, '..', '..');
+		const published = readdirSync(packages, { withFileTypes: true })
+			.filter((entry) => entry.isDirectory())
+			.flatMap((entry) => {
+				const manifest = join(packages, entry.name, 'package.json');
+				if (!existsSync(manifest)) return [];
+				const { name, private: unpublished } = JSON.parse(readFileSync(manifest, 'utf8'));
+				return typeof name === 'string' && name.startsWith('@null3d/') && unpublished !== true
+					? [name]
+					: [];
+			})
+			.sort();
+		expect([...NULL3D_PACKAGE_IDS].sort()).toEqual(published);
+	});
+});
+
+describe('the dependency optimizer', () => {
+	it('keeps every null3D package out of the prebundle, and resolves each to one copy', () => {
+		const config = (enginePlugin().config as (c: object, e: object) => UserConfig)(
+			{ root: fixture({ 'package.json': '{}' }) },
+			{ mode: 'development', command: 'serve' },
+		);
+		expect(config.optimizeDeps?.exclude).toEqual([...NULL3D_PACKAGE_IDS]);
+		expect(config.resolve?.dedupe).toEqual([...NULL3D_PACKAGE_IDS]);
+	});
+});
+
+describe('the version check', () => {
+	/** A project that installs the engine at `version`, or with no version when undefined. */
+	const engineAt = (version: string | undefined): string =>
+		fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'node_modules/@null3d/engine/package.json': JSON.stringify({
+				name: '@null3d/engine',
+				...(version === undefined ? {} : { version }),
+			}),
+		});
+	/** The version of this plugin package, as the check reads it. */
+	const pluginVersion = (): string =>
+		JSON.parse(readFileSync(join(import.meta.dir, '..', 'package.json'), 'utf8')).version;
+	/** Resolves a config for a project at `root`, as Vite does before a build or a dev server. */
+	const resolved = (root: string): void => {
+		resolvedPlugin(root, 'build');
+	};
+
+	it('passes through the resolved config when the plugin and the engine share a version', () => {
+		expect(() => resolved(engineAt(pluginVersion()))).not.toThrow();
+	});
+
+	it('skips through the hook a project without the engine, or with a version it cannot read', () => {
+		expect(() => resolved(fixture({ 'package.json': '{}' }))).not.toThrow();
+		expect(() => resolved(engineAt(undefined))).not.toThrow();
+		expect(() => resolved(engineAt(''))).not.toThrow();
+		expect(() => resolved(engineAt('unknown'))).not.toThrow();
+	});
+
+	it('names both versions and the caches to clear through the hook when they differ', () => {
+		const engine = engineAt('9.9.9');
+		expect(() => resolved(engine)).toThrow(
+			`@null3d/vite-plugin is version ${pluginVersion()}, but @null3d/engine is version 9.9.9`,
+		);
+		expect(() => resolved(engine)).toThrow(
+			'delete node_modules/.vite and node_modules/.cache/null3d-shaders',
+		);
+	});
+
+	it('can be turned off with NULL3D_NO_VERSION_CHECK=1 through the hook', () => {
+		const before = process.env.NULL3D_NO_VERSION_CHECK;
+		process.env.NULL3D_NO_VERSION_CHECK = '1';
+		try {
+			expect(() => resolved(engineAt('9.9.9'))).not.toThrow();
+		} finally {
+			if (before === undefined) delete process.env.NULL3D_NO_VERSION_CHECK;
+			else process.env.NULL3D_NO_VERSION_CHECK = before;
+		}
 	});
 });
 

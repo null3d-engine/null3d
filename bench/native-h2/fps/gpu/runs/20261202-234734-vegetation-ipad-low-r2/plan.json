@@ -1,0 +1,18 @@
+{
+	"run": "20261202-234734-vegetation",
+	"createdAt": "2026-12-02T23:47:34.471Z",
+	"items": [
+		{
+			"id": "vegetation-creek-low-webgpu",
+			"path": "/tests/pages/demo-device.html?gpu=webgpu&demo=creek&preset=low&target-fps=1&seconds=5&grown",
+			"timeoutSeconds": 900,
+			"check": {
+				"kind": "probe",
+				"tier": "webgpu"
+			},
+			"gpu": "webgpu"
+		}
+	],
+	"measureRefresh": true,
+	"tabEvery": 6
+}
