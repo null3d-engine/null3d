@@ -1,4 +1,4 @@
-# D-421: Choose the H2 native port for the native build
+# D-429: Choose the H2 native port for the native build
 
 Status: decided by the owner. The native host, the binding and the core memory bridge are built as
 spikes; the production host is pending.
