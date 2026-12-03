@@ -17,6 +17,12 @@ export interface JobTaskHost {
 	 * running. `tasks.ts` decides which of them take tasks.
 	 */
 	running?: readonly number[];
+	/**
+	 * True, or absent, keeps the first job worker in the job loop for the frames, so it takes no
+	 * task while another worker runs. False lets every job worker take tasks, which a software
+	 * renderer's setup asks for while its texture loads run and no frame draws.
+	 */
+	reserveFrameWorker?: boolean;
 	/** Asks job worker `index` to leave the job loop for one more task, once no frame work waits. */
 	call(index: number): void;
 	/**
@@ -29,13 +35,18 @@ export interface JobTaskHost {
 /**
  * The job workers that take this thread's tasks, out of `running` and the `asked` count of workers
  * the thread has asked the page for. With two or more job workers the first stays in the job loop
- * for the frames, so it takes none. Before the page has said which workers run, every worker the
- * thread asked for counts, as a thread with job workers always had.
+ * for the frames, so it takes none, unless `reserveFrameWorker` is false. Before the page has said
+ * which workers run, every worker the thread asked for counts, as a thread with job workers always
+ * had.
  */
-export function taskTakers(running: readonly number[] | undefined, asked: number): number[] {
+export function taskTakers(
+	running: readonly number[] | undefined,
+	asked: number,
+	reserveFrameWorker = true,
+): number[] {
 	const workers = running ?? Array.from({ length: asked }, (_, index) => index);
 	const below = workers.filter((index) => index < asked);
-	return below.length > 1 ? below.slice(1) : below;
+	return reserveFrameWorker && below.length > 1 ? below.slice(1) : below;
 }
 
 /**
