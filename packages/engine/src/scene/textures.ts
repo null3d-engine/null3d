@@ -361,6 +361,24 @@ export interface FileTexels {
 	texels: Uint8Array;
 }
 
+/**
+ * @internal Texels that a data texture brings, level 0 first and then each higher level. The
+ * texture holds every level, and the memory budget keeps them, because its texels come from no
+ * file that could load them again.
+ */
+export interface DataTexels {
+	width: number;
+	height: number;
+	/** Layers: 1, or more for an array texture. */
+	depth: number;
+	/** Mip levels, from level 0. */
+	levels: number;
+	format: TextureFormat;
+	colorSpace: TextureColorSpace;
+	/** Tightly packed rows, level after level. */
+	texels: Uint8Array;
+}
+
 /** Bytes that each texel of an uncompressed format takes. */
 const TEXEL_BYTES: Partial<Record<AnyTextureFormat, number>> = {
 	rgba8unorm: 4,
@@ -444,7 +462,7 @@ export class Texture {
 		readonly fromFile = false,
 		/** @internal The render pass whose texture this is, whose texels come from the pass alone. */
 		readonly pass?: RenderPass,
-		/** @internal The levels that a file holds, or 1. A chain that the GPU makes ignores it. */
+		/** @internal The mip levels that the texels bring, or 1. A GPU-made chain ignores it. */
 		private readonly levelCount = 1,
 		/** @internal True when the GPU makes a full mip chain, as for an image. */
 		private readonly makeMips = false,
@@ -1121,6 +1139,43 @@ export class Textures {
 	}
 
 	/**
+	 * @internal A texture from data that brings every mip level, level 0 first. It is a data
+	 * texture, so the memory budget keeps its levels: its texels come from no file that could load
+	 * one again.
+	 */
+	fromDataLevels(file: DataTexels, options: TextureOptions, call: string): Texture {
+		const { width, height, depth, levels, format, colorSpace, texels } = file;
+		if (DEV) {
+			if (!(Number.isInteger(levels) && levels >= 1))
+				throw invalid(call, `got the levels ${levels}: give a whole number of 1 or more.`);
+			const bytes = textureMemoryBytes(format, width, height, depth, levels);
+			if (texels.length !== bytes)
+				throw invalid(
+					call,
+					`got ${texels.length} bytes for ${width} x ${height} x ${depth} texels of ${levels} levels in ${format}, not ${bytes}.`,
+				);
+		}
+		const made = this.create(
+			width,
+			height,
+			depth,
+			format,
+			{ colorSpace, ...options, mipmaps: false },
+			'data',
+			call,
+			levels,
+		);
+		try {
+			const address = this.texelAddress(made, width, height, call);
+			this.core.view(Uint8Array, address, texels.length).set(texels);
+		} catch (error) {
+			made.destroy();
+			throw error;
+		}
+		return made;
+	}
+
+	/**
 	 * @internal A 3D texture of `size` texels along each side, read with a linear filter and
 	 * clamped at its edges, filled with `texels`: four bytes per texel of linear 8-bit color, red
 	 * fastest, then green, then blue. Color grading tables are such textures.
@@ -1345,7 +1400,7 @@ export class Textures {
 			this,
 			source === 'file',
 			undefined,
-			source === 'file' ? levels : 1,
+			levels,
 			mipmaps === true,
 		);
 		this.counted.add(texture);

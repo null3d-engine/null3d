@@ -2328,9 +2328,10 @@ export interface StandardBaseOptions extends StandardValues, MaterialFeatures {
 	 * The direction of the light that a directional light map stores at each texel, in linear
 	 * color: red, green and blue map the direction's x, y and z from -1 to 1. A normal map then
 	 * bends the light that the bake stored, instead of lighting it evenly. Give the texture that
-	 * `assets.loadLightMap` returns beside the radiance: the engine reads the direction through
-	 * the light map's own texture binding, so both must have one size, format and color space,
-	 * as `loadLightMap` makes them. Needs a `lightMap`.
+	 * `assets.loadLightMap` returns beside the radiance, which is the light map's own texture with
+	 * the direction in its second mip level: the engine reads that level through the light map's
+	 * binding. A distinct texture keeps the layer path, where both share one size, format and
+	 * color space. Needs a `lightMap`.
 	 */
 	lightMapDirection?: Texture;
 	/**
@@ -4690,7 +4691,8 @@ export class Materials {
 			);
 		}
 		// A direction map needs the light map whose binding reads it, and a production build leaves
-		// out both where the layers take the light map's slot.
+		// out both where the layers take the light map's slot. The light map's own handle names the
+		// direction in its second mip level, which the material table's row says with a sentinel.
 		if (options.lightMapDirection && options.lightMap && !layered) {
 			core.checkGrowth(
 				core.glue.setMaterialMap(

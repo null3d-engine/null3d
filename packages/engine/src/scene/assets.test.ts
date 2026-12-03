@@ -13,6 +13,7 @@ import { Environment } from './environment';
 import { LightProbeGridData } from './light-probes';
 import { ShaderPreloads } from './shader-preloads';
 import type {
+	DataTexels,
 	Texture,
 	TextureData,
 	TextureDataArray,
@@ -81,6 +82,7 @@ function fakeTextures() {
 	const reloads: TextureReloader[] = [];
 	const set: [Texture, ImageBitmap, number][] = [];
 	const datas: TextureData[] = [];
+	const dataLevels: (DataTexels & { uvSet: 0 | 1 })[] = [];
 	const volumes: [number, number, number, string, TextureDataArray, string][] = [];
 	const textures = {
 		maxSize: 4096,
@@ -96,6 +98,14 @@ function fakeTextures() {
 				width: texture.width,
 				height: texture.height,
 				uvSet: texture.uvSet ?? 0,
+			} as Texture;
+		},
+		fromDataLevels(texture: DataTexels, options: TextureOptions) {
+			dataLevels.push({ ...texture, uvSet: options.uvSet ?? 0 });
+			return {
+				width: texture.width,
+				height: texture.height,
+				uvSet: options.uvSet ?? 0,
 			} as Texture;
 		},
 		fromVolumeData(
@@ -116,7 +126,7 @@ function fakeTextures() {
 			set.push([texture, image, premultiplied]);
 		},
 	} as unknown as Textures;
-	return { textures, made, reloads, set, datas, volumes };
+	return { textures, made, reloads, set, datas, dataLevels, volumes };
 }
 
 beforeEach(() => {
@@ -717,49 +727,80 @@ describe('baked light files', () => {
 		]);
 	});
 
-	test('loads a split light map that a tool outside the engine baked', async () => {
+	test('loads a split light map into one two-level texture', async () => {
 		serve(served());
-		const { textures, datas } = fakeTextures();
+		const { textures, dataLevels } = fakeTextures();
 		const map = await new Assets(textures, PAGE).loadLightMap('/light/light-map.json');
 		expect([map.width, map.height]).toEqual([2, 2]);
-		// Without options, both textures read the first set of coordinates.
+		// Both maps are the light map's own texture, which reads the first set of coordinates.
+		expect(map.directionTexture).toBe(map.texture);
 		expect([map.texture.uvSet, map.directionTexture?.uvSet]).toEqual([0, 0]);
-		// The radiance goes to the texture as an rgb8 source, so no host expands it to rgba.
-		expect(datas[0]).toMatchObject({
+		expect(dataLevels).toHaveLength(1);
+		const texture = dataLevels[0];
+		if (!texture) throw new Error('the light map made no texture');
+		expect(texture).toMatchObject({
 			width: 2,
 			height: 2,
+			depth: 1,
+			levels: 2,
+			format: 'rgba8unorm',
 			colorSpace: 'srgb',
-			sourceFormat: 'rgb8',
 		});
-		expect(Array.from(datas[0]?.data ?? [])).toEqual([
-			255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255,
+		// Level 0 is the radiance in four sRGB bytes per texel, and level 1 is the 1 x 1 direction
+		// that the file holds. The level's bytes decode closest to the axes' values, +1, 0 and -1.
+		expect(texture.texels.length).toBe(16 + 4);
+		expect(Array.from(texture.texels.subarray(0, 16))).toEqual([
+			255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
 		]);
-		expect(Array.from(map.direction ?? [])).toEqual([0, 127, 0, 0, 127, 0, 0, 127, 0, 0, 127, 0]);
-		// The direction takes a texture of its own, in the radiance's own format: both share one
-		// texture array, so a shader reads the direction through the light map's binding. Its
-		// sRGB bytes are the ones that decode closest to the axes' values, +1, 0 and -1, and so on.
-		expect(datas[1]).toMatchObject({ width: 2, height: 2, colorSpace: 'srgb' });
+		// The two-level texture keeps the file's row order, which its first level proves.
+		const direction = texture.texels.subarray(16);
+		expect(Array.from(direction)).toEqual([188, 255, 188, 255]);
+		expect(hash(direction)).toBe(1789665661);
+		expect(Array.from(map.direction ?? [])).toEqual([0, 127, 0]);
+	});
+
+	test('a 1 x 1 light map keeps its direction in a second texture', async () => {
+		// A one-texel texture has no second mip level on either GPU path, so the direction takes a
+		// texture of its own, in the light map's own array.
+		serve({
+			'https://game.example/light/one.json': `{
+  "format": "null3d.baked-light",
+  "version": 2,
+  "kind": "light-map",
+  "width": 1,
+  "height": 1,
+  "encoding": "rgb8",
+  "scale": 1,
+  "directionWidth": 1,
+  "directionHeight": 1,
+  "radianceFile": "one.bin",
+  "directionFile": "one-direction.bin"
+}
+`,
+			'https://game.example/light/one.bin': new Uint8Array([255, 0, 0]),
+			'https://game.example/light/one-direction.bin': new Uint8Array([0, 127, 0]),
+		});
+		const { textures, datas, dataLevels } = fakeTextures();
+		const map = await new Assets(textures, PAGE).loadLightMap('/light/one.json');
+		expect(dataLevels).toHaveLength(0);
+		expect(datas).toHaveLength(2);
+		expect(map.directionTexture).not.toBe(map.texture);
 		// The loader never asks the texture maker to turn the payload rows.
 		expect(datas[0]?.flipY).not.toBe(true);
 		expect(datas[1]?.flipY).not.toBe(true);
-		const direction = datas[1]?.data as Uint8Array;
-		expect(direction.length).toBe(16);
-		// Each of the four texels is the same axis, up: 0.5, 1 and 0.5 in linear light.
-		expect(Array.from(direction)).toEqual([
-			188, 255, 188, 255, 188, 255, 188, 255, 188, 255, 188, 255, 188, 255, 188, 255,
-		]);
-		expect(hash(direction)).toBe(3323066149);
+		expect(datas[1]).toMatchObject({ width: 1, height: 1, colorSpace: 'srgb' });
+		expect(Array.from(map.direction ?? [])).toEqual([0, 127, 0]);
 	});
 
 	test('reads a light map at the second texture coordinates', async () => {
 		serve(served());
-		const { textures, datas } = fakeTextures();
+		const { textures, dataLevels } = fakeTextures();
 		const map = await new Assets(textures, PAGE).loadLightMap('/light/light-map.json', {
 			uvSet: 1,
 		});
-		// Both textures take the set, so the direction follows the radiance.
+		// The one texture takes the set, so the direction follows the radiance.
 		expect([map.texture.uvSet, map.directionTexture?.uvSet]).toEqual([1, 1]);
-		expect([datas[0]?.uvSet, datas[1]?.uvSet]).toEqual([1, 1]);
+		expect(dataLevels[0]?.uvSet).toBe(1);
 	});
 
 	test('refuses a uvSet other than 0 or 1, before it downloads', async () => {
@@ -798,25 +839,28 @@ describe('baked light files', () => {
 			'https://game.example/light/radiance.bin': bytesOf('radiance.bin'),
 			'https://game.example/light/direction.bin': bytesOf('direction.bin'),
 		});
-		const { textures, datas } = fakeTextures();
+		const { textures, dataLevels } = fakeTextures();
 		await new Assets(textures, PAGE).loadLightMap('/light/scaled.json');
 		// A scale other than 1 stores the linear values as half floats, so values above 1 keep
-		// their range. The first fixture texel is red at 1, which becomes 2.
-		expect(datas[0]).toMatchObject({
+		// their range. The first fixture texel is red at 1, which becomes 2. The direction takes
+		// the same format and color space in the texture's second level.
+		const texture = dataLevels[0];
+		if (!texture) throw new Error('the light map made no texture');
+		expect(texture).toMatchObject({
 			width: 2,
 			height: 2,
+			levels: 2,
 			format: 'rgba16float',
 			colorSpace: 'linear',
 		});
-		const halves = datas[0]?.data as Uint16Array;
+		const halves = new Uint16Array(
+			texture.texels.buffer,
+			texture.texels.byteOffset,
+			texture.texels.length / 2,
+		);
 		expect(halves[0]).toBe(0x4000);
 		expect(halves[1]).toBe(0);
 		expect(halves[3]).toBe(0x3c00);
-		// The direction takes the radiance's new format, half floats in linear light.
-		expect(datas[1]).toMatchObject({ format: 'rgba16float', colorSpace: 'linear' });
-		// The scaled path keeps the file's row order.
-		expect(datas[0]?.flipY).not.toBe(true);
-		expect(datas[1]?.flipY).not.toBe(true);
 	});
 
 	test('loads an rgba16float light map as a linear texture of half floats', async () => {

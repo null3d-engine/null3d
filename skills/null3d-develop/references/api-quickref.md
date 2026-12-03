@@ -417,8 +417,9 @@ const brick = materials.standard({   // maps are fixed at creation; the mesh nee
                                               // parallax occlusion mapping from the same map
   emissiveMap: glow, emissive: '#ffffff',    // sRGB; multiplies emissive times emissiveIntensity
   lightMap: baked, lightMapIntensity: 1,     // baked light; load it with loadLightMap(url, { uvSet: 1 })
-  lightMapDirection: bakedDirection,         // a directional bake's light direction at each
-                                              // texel: bends the baked light with the normal map
+  lightMapDirection: bakedDirection,         // a directional bake: its directionTexture, the light
+                                              // map's own texture with the direction in its level 1;
+                                              // bends the baked light with the normal map
   lightMapOffset: [0, 0], lightMapRepeat: [1, 1],  // a bake's own placement of the light map
   lightMapDecode: 'rgbm',                    // Needle's light maps: color times alpha times 8
   specularIntensityMap: spec, specularColorMap: tint,  // intensity in linear alpha; color in sRGB
@@ -540,7 +541,7 @@ const skyLight = await assets.skyEnvironment();                 // the light of 
 const sky = await assets.loadCubemap([px, nx, py, ny, pz, nz]);  // square faces toward +X, -X, +Y, -Y, +Z, -Z, for scene.setBackground
 const lut = await assets.loadLut('/grade.cube');                // .cube or .3dl; lut.size, lut.title, lut.destroy()
 const baked = await assets.loadLightProbeGrid('/light/grid.json');  // a probe grid baked elsewhere, ready for scene.setLightProbeGrid
-const map = await assets.loadLightMap('/light/wall.json', { uvSet: 1 });  // a split light map: { texture, direction, directionTexture }; texture goes to materials.standard({ lightMap }), and a directional map's directionTexture to its lightMapDirection
+const map = await assets.loadLightMap('/light/wall.json', { uvSet: 1 });  // a split light map: { texture, direction, directionTexture }; texture goes to materials.standard({ lightMap }), and a directional map's directionTexture, which is that same texture with the direction in its second level, to its lightMapDirection
 const file = await assets.lightProbeGridFile(grid);              // the same file format, from a grid that bakeProbes made
 const made = await assets.lutFromData({ size: 17, data });      // 3 or 4 floats (0-1) per texel, red fastest as in .cube; domainMin, domainMax, title
 ship.destroy();   // frees its meshes, materials, textures, skeleton and clips; destroy its copies first, else E1111

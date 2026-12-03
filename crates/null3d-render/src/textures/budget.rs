@@ -771,7 +771,7 @@ fn sphere_pixels(view: &NeedView, world: &WorldArrays, row: usize, cell: CellCoo
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{Harness, astc_desc, fill, layer_bytes, ops};
+    use super::super::tests::{Harness, astc_desc, desc, fill, layer_bytes, ops};
     use super::*;
     use crate::camera::Perspective;
     use null3d_core::frames::FIRST_FRAME;
@@ -874,6 +874,44 @@ mod tests {
         h.frame();
         assert_eq!(h.store.dropped_levels(texture), Ok(0));
         assert_eq!(h.store.memory_bytes(), layer_bytes(512, 512));
+    }
+
+    #[test]
+    fn a_one_texel_texture_holds_no_second_level() {
+        // The GPU allows as many levels as the largest side's chain has, and a one-texel side has
+        // one. A directional light map of that size keeps its direction in a texture of its own.
+        let mut h = Harness::new();
+        let refused = h.store.create(TextureDesc {
+            mipmaps: false,
+            levels: 2,
+            ..desc(1, 1)
+        });
+        assert!(refused.is_err(), "a one-texel texture has one level");
+    }
+
+    #[test]
+    fn a_data_texture_with_two_levels_keeps_both_under_the_budget() {
+        let mut h = Harness::new();
+        // A light map's radiance and direction: the direction lies in the second level, so a
+        // budget that drops a level would draw without it.
+        let texture = h
+            .store
+            .create(TextureDesc {
+                mipmaps: false,
+                levels: 2,
+                ..desc(256, 256)
+            })
+            .unwrap();
+        fill(&mut h.store, texture, 256, 256);
+        h.store.set_memory_budget(1);
+        for _ in 0..4 {
+            h.frame();
+        }
+        assert_eq!(h.store.dropped_levels(texture), Ok(0));
+        assert_eq!(
+            h.store.memory_bytes(),
+            format::layer_bytes(format::RGBA8_UNORM_SRGB, 256, 256, 2)
+        );
     }
 
     #[test]
