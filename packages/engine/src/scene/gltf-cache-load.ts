@@ -17,24 +17,36 @@ import {
 } from './gltf-cache';
 import type { GltfContainer, GltfData } from './gltf-parse';
 
+/** The parts of a worker's file request that the cache reads. */
+export interface CachedFileRequest {
+	file: ArrayBuffer;
+	url: string;
+	extensions?: readonly string[];
+	decodedMemoryMiB?: number;
+}
+
 /**
  * A file's parsed data from the cache of parsed glTF files, or from `parse` on a miss. The
  * namespace's version holds the engine's version and the cache's layout.
  */
 export async function cachedGltfFile(
-	file: Uint8Array,
+	request: CachedFileRequest,
 	container: GltfContainer,
 	buffers: ReadonlyMap<number, Uint8Array>,
-	url: string,
-	extensions: readonly string[],
-	decodedMemoryMiB: number | undefined,
 	parse: () => GltfData | Promise<GltfData>,
 ): Promise<GltfData> {
 	const digest = browserDigest();
 	if (!digest) return parse();
 	const store = derivedCache(GLTF_CACHE_NAME, gltfCacheVersion(VERSION), true);
 	const key = gltfFileCacheKey(
-		{ file, external: container.external, buffers, url, extensions, decodedMemoryMiB },
+		{
+			file: new Uint8Array(request.file),
+			external: container.external,
+			buffers,
+			url: request.url,
+			extensions: request.extensions ?? [],
+			decodedMemoryMiB: request.decodedMemoryMiB,
+		},
 		digest,
 	);
 	return cachedGltfData(store, key, parse);

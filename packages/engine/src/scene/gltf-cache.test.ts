@@ -337,6 +337,8 @@ describe('the parsed data of a glTF file', () => {
 				ubig: new BigUint64Array([11n]),
 				nan: Number.NaN,
 				infinity: Number.POSITIVE_INFINITY,
+				lone: '\uD800',
+				'\uDC00': 'lone key',
 			},
 		} as unknown as GltfData;
 		expect(decodeGltfData(encodeGltfData(data))).toStrictEqual(data);
@@ -459,12 +461,9 @@ describe('the cached parse of a glTF file', () => {
 		const data = parse(bytes);
 		expect(
 			await cachedGltfFile(
-				bytes,
+				{ file: bytes.slice().buffer, url: URL_OF },
 				readContainer(bytes, URL_OF),
 				new Map(),
-				URL_OF,
-				[],
-				undefined,
 				() => data,
 			),
 		).toStrictEqual(data);
@@ -497,15 +496,22 @@ describe('the cached parse of a glTF file', () => {
 		});
 		expect(hit.images[0]?.bytes).toEqual(new Uint8Array([1, 2, 3]));
 		const bitmap = { width: 1, height: 1 } as unknown as ImageBitmap;
+		const thread = globalThis as unknown as { createImageBitmap?: typeof createImageBitmap };
+		const saved = thread.createImageBitmap;
 		let made = 0;
-		const madeBitmap = await decode(hit, 0, 'srgb', async (blob, options) => {
+		thread.createImageBitmap = (async (blob: Blob, options: ImageBitmapOptions) => {
 			made++;
 			expect(blob.type).toBe('image/png');
 			expect(options.colorSpaceConversion).toBe('default');
 			expect(options.premultiplyAlpha).toBe('none');
 			return bitmap;
-		});
-		expect(made).toBe(1);
-		expect(madeBitmap).toBe(bitmap);
+		}) as unknown as typeof createImageBitmap;
+		try {
+			expect(await decode(hit, 0, 'srgb')).toBe(bitmap);
+			expect(made).toBe(1);
+		} finally {
+			if (saved) thread.createImageBitmap = saved;
+			else delete thread.createImageBitmap;
+		}
 	});
 });

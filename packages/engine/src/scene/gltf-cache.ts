@@ -240,8 +240,6 @@ function kindOf(value: object): number {
 	return kind;
 }
 
-const encoder = new TextEncoder();
-
 /** The bytes that `value` takes in an entry. */
 function measure(value: unknown): number {
 	if (value === null || value === undefined) return 1;
@@ -251,7 +249,7 @@ function measure(value: unknown): number {
 		case 'number':
 			return 9;
 		case 'string':
-			return 5 + encoder.encode(value).length;
+			return 5 + value.length * 2;
 		case 'object': {
 			if (Array.isArray(value)) {
 				let size = 5;
@@ -260,8 +258,7 @@ function measure(value: unknown): number {
 			}
 			if (isTypedArray(value)) return 6 + (value as { byteLength: number }).byteLength;
 			let size = 5;
-			for (const [name, item] of Object.entries(value))
-				size += 4 + encoder.encode(name).length + measure(item);
+			for (const [name, item] of Object.entries(value)) size += 4 + name.length * 2 + measure(item);
 			return size;
 		}
 		default:
@@ -297,10 +294,11 @@ class Writer {
 	}
 
 	private text(value: string): void {
-		const bytes = encoder.encode(value);
-		this.u32(bytes.length);
-		this.bytes.set(bytes, this.at);
-		this.at += bytes.length;
+		this.u32(value.length);
+		for (let k = 0; k < value.length; k++) {
+			this.view.setUint16(this.at, value.charCodeAt(k), true);
+			this.at += 2;
+		}
 	}
 
 	value(value: unknown): void {
@@ -397,10 +395,16 @@ class Reader {
 
 	private text(): string {
 		const length = this.u32();
-		if (this.at + length > this.bytes.byteLength)
-			throw new Error('the glTF cache entry is cut short');
-		const text = new TextDecoder().decode(this.bytes.subarray(this.at, this.at + length));
-		this.at += length;
+		const end = this.at + length * 2;
+		if (end > this.bytes.byteLength) throw new Error('the glTF cache entry is cut short');
+		let text = '';
+		for (let at = this.at; at < end; at += 8192) {
+			const stop = Math.min(end, at + 8192);
+			const codes: number[] = [];
+			for (let k = at; k < stop; k += 2) codes.push(this.view.getUint16(k, true));
+			text += String.fromCharCode(...codes);
+		}
+		this.at = end;
 		return text;
 	}
 

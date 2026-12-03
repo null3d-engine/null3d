@@ -23,7 +23,7 @@ A repeat visit skips work that an earlier visit did. A cached value is keyed by 
 
 The file is `tests/pages/assets/models/cluster-terrain.glb`, 1,006,944 bytes, with meshopt-compressed views. The parse decodes them with the meshopt decoder. The machine is an Apple M3 Max with 36 GiB. The 1-minute load was 5.72 at the start and at the end.
 
-The run is `bun target/measure-gltf-cache.ts`. It waits for a quiet computer through `waitForQuietLoad`, then warms up five parses. It takes the median of 21 rounds of `readContainer` and `parseGltf`, of a missed `cachedGltfData` and of a hit. The entry is 2,568,384 bytes, because the parse expands the compressed views into arrays.
+The run is `bun target/measure-gltf-cache.ts`. It waits for a quiet computer through `waitForQuietLoad`, then warms up five parses. It takes the median of 21 rounds of `readContainer` and `parseGltf`, of a missed `cachedGltfData` and of a hit. The entry is 2,569,359 bytes, because the parse expands the compressed views into arrays.
 
 The hit saves 1.31 ms of the 1.98 ms path, 66 per cent. A miss costs 0.74 ms more than the path with the cache off.
 
@@ -37,7 +37,7 @@ The options look the same: a hit returns the same tree that a parse makes, and t
 2. **The key names every input.** It holds the SHA-256 of the file's bytes and the hash of each buffer that the file names by address, in buffer order. It holds the file's address, the registered extension names sorted, and the decoded memory cap. The address matters because the parsed tree holds absolute addresses, and the sorted names keep handler order out of the key.
 3. **The worker uses the engine's default store.** A store that a sketch passes to `defineSketch`'s `cache` option lives in the sketch's thread, so the worker cannot read it. A custom store, `cache: false` and the page's `?derived-cache=off` switch skip the cache, and each load parses as a first visit does.
 4. **The images still decode.** An `ImageBitmap` cannot be stored, so the worker makes the bitmaps from the image bytes on every load, on a hit too. The entry holds the image bytes the file holds.
-5. **The cache loads in a chunk of its own.** The cache code and the store would push `gltf-worker.js` past its 18 KB Brotli budget. The worker imports them with the first file that may use the cache, in `gltf-cache.js` (11.6 KB raw, 3.6 KB Brotli). The worker is 59.0 KB raw and 18.0 KB Brotli, within its budget.
+5. **The cache loads in a chunk of its own.** The cache code and the store would push `gltf-worker.js` past its 18 KB Brotli budget. The worker imports them with the first file that may use the cache, in `gltf-cache.js` (11.7 KB raw, 3.6 KB Brotli). The worker is 58.8 KB raw and 18.0 KB Brotli, within its budget.
 6. **A failed step is a miss.** A read, a decode of the entry, the key and a write are each wrapped, and each failure parses the file and returns the parse. A parse that fails stores nothing.
 
 ## Options rejected
