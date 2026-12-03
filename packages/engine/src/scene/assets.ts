@@ -285,6 +285,11 @@ export class Assets {
 		 * that never swaps leaves it out.
 		 */
 		private readonly prefabs?: Set<Prefab>,
+		/**
+		 * The glTF loader's module, which a test replaces to read the context that a load builds.
+		 * @internal
+		 */
+		private readonly loadGltfModule: typeof loadModule = loadModule,
 	) {
 		// The cache's code loads with the loader's file. A sketch that passes a store of its own,
 		// or turns the cache off, keeps that answer.
@@ -391,7 +396,7 @@ export class Assets {
 		const address = this.resolve(url);
 		const makers = this.makers;
 		if (!makers) throw new Error(`${call}() needs the engine's meshes and materials`);
-		const loader = loadModule(address, call);
+		const loader = this.loadGltfModule(address, call);
 		// The loader's worker starts as soon as its code arrives, while the file still downloads. A
 		// worker that fails reports it to the load that needs it.
 		loader.then(
@@ -420,6 +425,7 @@ export class Assets {
 				},
 				error: engineError,
 				extensionHandlers: this.extensions.all(),
+				cache: this.textures.usesDefaultCacheStore,
 			},
 			file,
 			address,

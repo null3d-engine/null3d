@@ -148,6 +148,12 @@ export interface GltfContext {
 	): EngineError;
 	/** The handlers that add-ons registered for glTF extensions, if the page loaded any. */
 	extensionHandlers: readonly GltfExtensionHandler[];
+	/**
+	 * True when the sketch keeps derived data in the engine's own store, so the glTF worker may keep
+	 * each file's parsed data there too. A store that the sketch named lives in its own thread, and
+	 * the page's switch and `cache: false` keep none, so the worker parses on every load then.
+	 */
+	cache?: boolean;
 }
 
 /**
@@ -243,6 +249,40 @@ export function startGltfWorker(error: WasmError): Parser {
 }
 
 /**
+ * True when the glTF worker may keep parsed files in the engine's default store. A store that the
+ * sketch named lives in its own thread, and the page's switch and `cache: false` keep none, so the
+ * answer is false then.
+ *
+ * @internal
+ */
+export function workerMayCache(context: GltfContext): boolean {
+	return context.cache === true;
+}
+
+/**
+ * The request that starts the worker on a file: its bytes, address, the extensions that the
+ * handlers read and the cache flag. Exported for its tests.
+ *
+ * @internal
+ */
+export function gltfRequest(
+	context: GltfContext,
+	file: ArrayBuffer,
+	address: URL,
+	options: LoadGltfOptions,
+	id: number,
+): Extract<GltfRequest, { file: ArrayBuffer }> {
+	return {
+		id,
+		file,
+		url: address.href,
+		extensions: [...new Set(context.extensionHandlers.flatMap((h) => h.extensions))],
+		cap: options.decodedMemoryMiB,
+		cache: workerMayCache(context),
+	};
+}
+
+/**
  * Parses a file in the glTF worker, downloading the buffers it names by address on the way, and
  * returns its data and the bitmaps of the images it holds, one for each texture use.
  */
@@ -307,16 +347,7 @@ function parse(
 						),
 				),
 		);
-		worker.send(
-			{
-				id,
-				file,
-				url: address.href,
-				extensions: [...new Set(context.extensionHandlers.flatMap((h) => h.extensions))],
-				decodedMemoryMiB: options.decodedMemoryMiB,
-			},
-			[file],
-		);
+		worker.send(gltfRequest(context, file, address, options, id), [file]);
 	});
 }
 

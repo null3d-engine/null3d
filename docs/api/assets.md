@@ -419,7 +419,9 @@ A game that plays with no network caches its files and the engine's in its own s
 
 ### The cache of derived data
 
-The engine keeps the data that it makes from files in the browser's storage. A repeat visit reads the data back instead of making it again. The KTX2 loader keeps each file's transcoded texels there. A page whose KTX2 files are all in the cache never downloads the transcoder. The cache is in [derived-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/derived-cache.ts).
+The engine keeps the data that it makes from files in the browser's storage. A repeat visit reads the data back instead of making it again. The KTX2 loader keeps each file's transcoded texels there, and the glTF worker keeps each file's parsed data, its vertex arrays included.
+
+A repeat load of a model reads that data and skips the parse. Its images still decode, because the browser's `ImageBitmap` cannot be stored. A page whose KTX2 files are all in the cache never downloads the transcoder. The cache is in [derived-cache.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/derived-cache.ts).
 
 `assets.cache(name, version)` gives a sketch or an add-on its own namespace in the same cache, for data that it makes itself, such as a generated terrain:
 
@@ -443,6 +445,8 @@ async function tile(x: number, z: number): Promise<Float32Array> {
 - `put` returns at once, and the write starts after the call. Leave the bytes unchanged until its promise resolves. A write that fails, or that would hold too much memory, is dropped.
 - The cache works in the sketch worker and on the page's thread. In the sketch worker it reads fastest.
 - Every namespace shares one budget, a tenth of the storage that the browser allows the page's origin. Past it, the cache deletes the entries used longest ago.
+- The glTF worker keeps parsed models in the engine's own store only. A store that the sketch passes to `cache`, `cache: false` and the page's `?derived-cache=off` switch keep none, because the worker cannot reach a store of another thread. Each load then parses its file as a first visit does.
+- An entry's version holds the engine's version, so an engine upgrade starts with no entries. A damaged entry, a failed read and a failed write are misses, and the load makes its data again.
 
 <details>
 <summary>Technical details: how much the cache keeps</summary>
