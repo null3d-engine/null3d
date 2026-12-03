@@ -300,7 +300,7 @@ export async function texturePixels(job) {
  * @returns {Promise<ReturnType<typeof textureFrom> | string>}
  */
 async function ktx2Texture(job) {
-	const marked = Number(keyValue(job.bytes, PADDING_KEY) ?? 0);
+	const marked = paddingMark(job.bytes);
 	if (marked > 0 && marked >= (job.padding ?? 0)) return 'the tool padded it before';
 	let decoded;
 	try {
@@ -396,6 +396,7 @@ export async function encodeTexture(job) {
 		ktx2 = encodeImage(basis, pixels, job.kind, (bake && job.unbakedCodec) || job.codec, false);
 	const padded = gutter !== null && gutter > 0;
 	if (padded) ktx2 = withKeyValue(ktx2, PADDING_KEY, String(job.padding));
+	if (bake && normal) ktx2 = withKeyValue(ktx2, BAKE_KEY, '1');
 	return {
 		ktx2,
 		width: pixels.width,
@@ -509,6 +510,23 @@ export function joinLevels(files) {
 export const PADDING_KEY = 'null3d.texturePadding';
 
 /**
+ * The key of the KTX2 key-value entry that marks a metal-rough map whose levels took the
+ * roughness bake, so a later run that keeps the file still counts it as baked.
+ */
+export const BAKE_KEY = 'null3d.roughnessBake';
+
+/**
+ * The ring that a KTX2 file's padding mark gives, or 0 when it has none or its value is not a
+ * whole number from 1 up.
+ *
+ * @param {Uint8Array} ktx2
+ */
+export function paddingMark(ktx2) {
+	const value = keyValue(ktx2, PADDING_KEY);
+	return value && /^[1-9][0-9]*$/.test(value) ? Number(value) : 0;
+}
+
+/**
  * The key-value entries of a KTX2 file, in their order.
  *
  * @param {Uint8Array} ktx2
@@ -546,13 +564,18 @@ export function keyValue(ktx2, key) {
 	return new TextDecoder().decode(text);
 }
 
-/** The alignment that keeps every KTX2 level, and the supercompression data, where it was. */
-const KTX2_ALIGN = 16;
+/** The alignment of KTX2 supercompression data. */
+const KTX2_SGD_ALIGN = 8;
+
+/** The alignment of the levels of a KTX2 file of Basis Universal data with no supercompression. */
+const KTX2_LEVEL_ALIGN = 16;
 
 /**
  * A KTX2 file with one key-value entry set to a text value, the entries sorted by key as the
- * format asks. The format descriptor, supercompression data and levels keep their bytes, moved
- * by a multiple of their alignment.
+ * format asks. The format descriptor, supercompression data and levels keep their bytes. The data
+ * after the entries starts at the first place the format allows: the next multiple of 8 for
+ * supercompression data, the next multiple of 16 for levels with no supercompression, or right
+ * after the entries for supercompressed levels.
  *
  * @param {Uint8Array} ktx2
  * @param {string} key
@@ -574,6 +597,7 @@ export function withKeyValue(ktx2, key, value) {
 	const kvdLength = blocks.reduce((sum, block) => sum + block.byteLength, 0);
 	const view = new DataView(ktx2.buffer, ktx2.byteOffset, ktx2.byteLength);
 	const levels = Math.max(1, view.getUint32(40, true));
+	const supercompressed = view.getUint32(44, true) !== 0;
 	const dfd = view.getUint32(48, true);
 	const dfdLength = view.getUint32(52, true);
 	const sgd = Number(view.getBigUint64(64, true));
@@ -585,7 +609,8 @@ export function withKeyValue(ktx2, key, value) {
 	const tail = sgdLength > 0 ? sgd : Math.min(...offsets);
 	const kvdAt = dfd + dfdLength;
 	const kvdEnd = kvdAt + kvdLength;
-	const shift = Math.ceil((kvdEnd - tail) / KTX2_ALIGN) * KTX2_ALIGN;
+	const align = sgdLength > 0 ? KTX2_SGD_ALIGN : supercompressed ? 1 : KTX2_LEVEL_ALIGN;
+	const shift = Math.ceil(kvdEnd / align) * align - tail;
 	const out = new Uint8Array(ktx2.byteLength + shift);
 	const outView = new DataView(out.buffer);
 	out.set(ktx2.subarray(0, kvdAt));

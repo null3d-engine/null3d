@@ -364,6 +364,26 @@ describe('texture padding', () => {
 		expect(Buffer.from(out.ktx2).equals(Buffer.from(ktx2))).toBe(true);
 	});
 
+	it('keeps its own baked metal-rough map on a second run, still counted as baked', async () => {
+		const model = await padded;
+		const ktx2Of = (name: string) =>
+			({ bytes: textureFile(model, name).ktx2, mimeType: 'image/ktx2' }) as const;
+		expect(textureFile(model, 'orm').record.baked).toBe(true);
+		const path = await writeModel('baked-again', ISLANDS, {
+			base: ktx2Of('base'),
+			normal: ktx2Of('normal'),
+			orm: ktx2Of('orm'),
+		});
+		const again = await optimizeModel(path, DEFAULT_OPTIONS, encode);
+		expect(textureFile(again, 'orm').record).toMatchObject({
+			kind: 'kept',
+			baked: true,
+			padding: 8,
+		});
+		expect(again.report.unbaked).toEqual([]);
+		expect(again.report.texturePadding.unpadded).toEqual([]);
+	});
+
 	it('keeps its own output of a detailed ETC1S texture byte for byte too', async () => {
 		const source = await writeModel('striped', ISLANDS, {
 			base: {

@@ -243,9 +243,9 @@ A KTX2 image of Basis Universal data whose space holds colors far from its islan
 
 The second encode loses a little detail, so the command keeps every other KTX2 image byte for byte. Each texture that the command pads carries its ring in a key-value entry of the file, `null3d.texturePadding`. So a second run keeps the command's own output byte for byte, and its report still gives that ring.
 
-The command also keeps an image that its islands cover whole. It also covers KTX2 data that the transcoder cannot read, such as uncompressed texels. And it covers an image whose color space differs from its slot's.
+The command also keeps an image that its islands cover whole. It also keeps KTX2 data that the transcoder cannot read, such as uncompressed texels. And it keeps an image whose color space differs from its slot's.
 
-A metal-rough map that the command keeps does not take the roughness bake, and the report names its material.
+A metal-rough map that the command baked on an earlier run keeps its bake, and the report still counts it as baked. Any other metal-rough map that the command keeps does not take the roughness bake, and the report names its material.
 
 The report gives each texture's ring and the share of its source image that lay between islands. In the file that `--report` writes, they are each texture's `padding` and `gutter` fields and the model's `texturePadding` field. The report also names each texture that it did not pad. No triangle reads such a texture, or the command keeps its KTX2 file.
 

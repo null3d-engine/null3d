@@ -2,7 +2,7 @@
 // model, encoded for what the materials read from it. The files take their names from their
 // contents, so models that share a texture share its file, and a host may keep them for good.
 import { createHash } from 'node:crypto';
-import { keyValue, ktx2Size, PADDING_KEY } from './encoder.js';
+import { BAKE_KEY, keyValue, ktx2Size, paddingMark } from './encoder.js';
 import { encodeOnce } from './encoder-pool.js';
 import { WRAP } from './padding.js';
 
@@ -301,12 +301,16 @@ export async function encodeTextures(
 			const unbaked = (why) =>
 				why ? (plan?.materials ?? []).map((material) => ({ material, reason: why })) : [];
 			/** @param {string} why */
-			const kept = (why) => ({
-				texture,
-				record: keptRecord(name, image),
-				ktx2: image,
-				unbaked: unbaked(`the tool keeps its KTX2 metal-rough map as it is, since ${why}`),
-			});
+			const kept = (why) => {
+				const record = keptRecord(name, image);
+				const reason = `the tool keeps its KTX2 metal-rough map as it is, since ${why}`;
+				return {
+					texture,
+					record,
+					ktx2: image,
+					unbaked: unbaked(record.baked ? undefined : reason),
+				};
+			};
 			const groups = padding > 0 ? coverage.get(texture) : undefined;
 			const inputCodec = mimeType === 'image/ktx2' ? basisCodec(image) : undefined;
 			if (mimeType === 'image/ktx2' && !(groups && inputCodec))
@@ -423,8 +427,8 @@ function keptRecord(name, ktx2) {
 		sourceWidth: width,
 		sourceHeight: height,
 		alpha: false,
-		baked: false,
-		padding: Number(keyValue(ktx2, PADDING_KEY) ?? 0),
+		baked: keyValue(ktx2, BAKE_KEY) === '1',
+		padding: paddingMark(ktx2),
 		gutter: null,
 		bytes: ktx2.byteLength,
 		ms: 0,

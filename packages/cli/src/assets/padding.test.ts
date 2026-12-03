@@ -3,7 +3,7 @@ import { Document, type Primitive } from '@gltf-transform/core';
 import { KHRMaterialsVariants, KHRTextureTransform } from '@gltf-transform/extensions';
 import { transcodeLevel } from '../../../../tests/lib/basis-transcoder.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
-import { encodePixels, keyValue, withKeyValue } from './encoder.js';
+import { encodePixels, keyValue, PADDING_KEY, paddingMark, withKeyValue } from './encoder.js';
 import { resizeIslands, srgbToLinear } from './images.js';
 import { type CoverageGroup, coverageMask, gutterChanged, padImage, WRAP } from './padding.js';
 import { textureCoverage } from './textures.js';
@@ -341,8 +341,39 @@ describe('the mark of a padded KTX2 file', () => {
 				]);
 				expect(Buffer.from(b.out).equals(Buffer.from(a.out))).toBe(true);
 			}
+			// The data after the entries starts at the first place the format allows.
+			const view = new DataView(marked.buffer, marked.byteOffset, marked.byteLength);
+			const kvdEnd = view.getUint32(56, true) + view.getUint32(60, true);
+			const sgdLength = Number(view.getBigUint64(72, true));
+			const levels = Array.from({ length: view.getUint32(40, true) }, (_, l) =>
+				Number(view.getBigUint64(80 + l * 24, true)),
+			);
+			const align = sgdLength > 0 ? 8 : view.getUint32(44, true) !== 0 ? 1 : 16;
+			const next = sgdLength > 0 ? Number(view.getBigUint64(64, true)) : Math.min(...levels);
+			expect(next).toBe(Math.ceil(kvdEnd / align) * align);
 			expect(
 				keyValue(withKeyValue(marked, 'null3d.texturePadding', '4'), 'null3d.texturePadding'),
 			).toBe('4');
 		});
+});
+
+describe('the ring that a padding mark gives', () => {
+	it('takes whole numbers from 1 up, and nothing else', async () => {
+		const ktx2 = await encodePixels(
+			islandImage(new Uint8Array(16).fill(1), 4, [9, 9, 9, 255]),
+			'data',
+			'etc1s',
+		);
+		expect(paddingMark(ktx2)).toBe(0);
+		for (const [value, ring] of [
+			['8', 8],
+			['12', 12],
+			['0', 0],
+			['08', 0],
+			['eight', 0],
+			['-3', 0],
+			['2.5', 0],
+		] as const)
+			expect(paddingMark(withKeyValue(ktx2, PADDING_KEY, value))).toBe(ring);
+	});
 });
