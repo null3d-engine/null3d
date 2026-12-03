@@ -326,9 +326,9 @@ Those upload-only frames clear the canvas to the background, which the loading s
 
 That wait is about 1.4 s on a Galaxy S25 and about 2.1 s on a Windows software renderer. The switch-off run drew an incomplete picture for that time instead. `?load-frames=off` makes every frame draw, and the maps then arrive over the first frames.
 
-The `?load-frames=on` and `?load-frames=off` switches force the behavior on or off in development. Without a switch the engine keeps the upload-only frames on. A frame still draws when a reflection or bounce pass reads the frame before. It also draws when it holds a probe's first capture or a recapture the page asked for, or when it has temporal anti-aliasing on. A preset with those features therefore uploads only around drawn frames.
+The `?load-frames=on` and `?load-frames=off` switches force the behavior on or off in development. Without a switch the engine keeps the upload-only frames on. A frame still draws when a reflection or bounce pass reads the frame before. It also draws when it holds a probe's first capture or a recapture the page asked for, or when it has temporal anti-aliasing on.
 
-Keep such a scene's first view smaller, or use a preset without them.
+A preset with those features therefore uploads only around drawn frames. Keep such a scene's first view smaller, or use a preset without them.
 
 An `always` probe's own turn does not keep a frame drawing. An upload-only frame can skip that recapture, and its map keeps the last capture until the probe's next turn.
 
