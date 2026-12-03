@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { Plugin, ResolvedConfig, Rollup, UserConfig } from 'vite';
@@ -20,7 +20,11 @@ import null3d, {
 	sameOriginMiddleware,
 	thirdPartyNotices,
 } from './index';
+import { buildSets, loadBuilds, ModuleBuilds } from './material-builds';
 import { NULL3D_PACKAGE_IDS } from './null3d-packages';
+import { ShaderPack } from './pack';
+import { builtWords } from './shader-list';
+import type { CompiledMaterial, ShaderVariant } from './shader-types';
 
 /** The main null3D plugin, which the streamed shader plugin accompanies. */
 function enginePlugin(options: Parameters<typeof null3d>[0] = {}): Plugin {
@@ -822,6 +826,91 @@ export const FILES = {
 			]);
 			const names = [...assetsOf(out).keys()];
 			expect(names.some((name) => name.includes('glsl'))).toBe(false);
+		});
+
+		/**
+		 * The files of an add-on package whose module holds a custom material of the words 0, 4, 16
+		 * and 64, with its sets of builds beside it, as the package build writes them.
+		 */
+		function addonFiles(): Record<string, string> {
+			const stage = (text: string) => ({ source: text, uniformBlocks: [], textures: [] });
+			const variant = (permutation: number): ShaderVariant => ({
+				permutation,
+				wgsl: {
+					source: `@fragment fn fs_${permutation}() {}\n`,
+					pipelines: { main: { vertex: 'vs', fragment: `fs_${permutation}` } },
+				},
+				glsl: {
+					main: {
+						vertex: stage(`#version 300 es\nvoid main() { v${permutation}; }\n`),
+						fragment: stage(`#version 300 es\nvoid main() { f${permutation}; }\n`),
+					},
+				},
+			});
+			const shader: CompiledMaterial = {
+				kind: 'material',
+				functions: ['surface'],
+				uniforms: [],
+				textures: [],
+				variants: Object.fromEntries([0, 4, 16, 64].map((word) => [`lit_${word}`, variant(word)])),
+				locations: [0],
+				attributes: 0,
+				baseColor: false,
+				objectIds: false,
+				sceneDepth: false,
+				alpha: false,
+			};
+			const builds = new ModuleBuilds();
+			const pack = new ShaderPack();
+			const value = builds.value(pack, shader);
+			const sets = buildSets(builds.sources);
+			const lib = 'node_modules/addon/lib';
+			return {
+				[`${lib}/water.wgsl.js`]: `export default ${value};\n${pack.unpacker()}${loadBuilds(sets, (set) => `./water.wgsl-${set}.js`)}`,
+				...Object.fromEntries(
+					sets.map((set) => [`${lib}/water.wgsl-${set.name}.js`, set.code] as const),
+				),
+				'addon.js':
+					"import water from './node_modules/addon/lib/water.wgsl.js';\nconsole.log(water.builds('glsl', 0), water.builds('wgsl', 64));\n",
+			};
+		}
+
+		/** The words of each set of the add-on's builds that the output ships, by the set. */
+		function addonSets(out: string): Map<string, number[]> {
+			const sets = new Map<string, number[]>();
+			for (const [name, text] of assetsOf(out)) {
+				const set = name.match(/^water\.wgsl-(material-\w+-\d+)-/)?.[1];
+				if (set !== undefined)
+					sets.set(
+						set,
+						builtWords(text).sort((a, b) => a - b),
+					);
+			}
+			return sets;
+		}
+
+		it("keeps the listed builds alone of an add-on package's sets", async () => {
+			/** Builds the listed project with the add-on beside it, and gives the add-on's sets. */
+			const addonBuild = async (list: string | null) => {
+				const root = listedProject('0x00000000\n0x00000010\n');
+				for (const [path, text] of Object.entries(addonFiles())) {
+					mkdirSync(dirname(join(root, path)), { recursive: true });
+					writeFileSync(join(root, path), text);
+				}
+				const main = join(root, 'main.js');
+				writeFileSync(main, `${readFileSync(main, 'utf8')}import './addon.js';\n`);
+				return addonSets((await buildListed(root, list)).out);
+			};
+			const whole = await addonBuild(null);
+			const narrowed = await addonBuild('list.txt');
+			expect(whole.get('material-glsl-0')).toEqual([0, 4, 16]);
+			expect(whole.get('material-wgsl-64')).toEqual([64]);
+			// The list keeps the words 0 and 16, and a word with the bits that a device fixes.
+			expect(narrowed.get('material-glsl-0')).toEqual([0, 16]);
+			expect(narrowed.get('material-wgsl-64')).toEqual([]);
+			expect([...narrowed.keys()].sort()).toEqual([...whole.keys()].sort());
+			for (const [set, words] of narrowed)
+				expect(words).toEqual((whole.get(set) ?? []).filter((word) => word === 0 || word === 16));
 		});
 
 		it('holds those words again on a rebuild of the same plugin instance', async () => {

@@ -17,9 +17,11 @@
 // only the builds of the listed words, so a set holds those alone, and a set that is left with no
 // build is not made. A material's value still names the bits of every build it has on both GPU
 // paths, which tell the engine what it can draw. Each set keeps its packed module alone, not the
-// full text of each build.
+// full text of each build. An add-on package ships its shaders' sets beside its modules, built for
+// every word; a production build with a list keeps the listed builds of each such set alone, and
+// packs them again, so the text that only the dropped builds used goes too.
 import { createHash } from 'node:crypto';
-import { LOAD_BUILDS, ShaderPack } from './pack.ts';
+import { LOAD_BUILDS, ShaderPack, unpackShaderModule } from './pack.ts';
 import type { CompiledWgsl, EffectPieces, ShaderPiece, ShaderVariant } from './shader-types.ts';
 
 /** The prefix of the virtual modules that hold sets of custom materials' builds. */
@@ -32,6 +34,12 @@ export const MATERIAL_BUILDS = 'virtual:null3d/builds/';
  */
 export const MATERIAL_BUILDS_ADDRESS =
 	/^\0?virtual:null3d\/builds\/(?:material|effect|curve)-(?:wgsl|glsl)-\d+-[0-9a-f]+$/;
+
+/**
+ * The name of a set's module that a package ships beside the module of its shaders, such as
+ * `water.wgsl-material-glsl-3-<hash>.js`, as the package build writes it.
+ */
+export const BUILD_SET_FILE = /-(?:material|effect|curve)-(?:wgsl|glsl)-\d+-[0-9a-f]{16}\.js$/;
 
 /** The permutation bit of WebGL2 builds that read the draw index of a multi-draw. */
 export const DRAW_INDEX = 1;
@@ -281,6 +289,41 @@ export function buildSets(sources: readonly BuildSource[], glsl = true): BuildSe
 export function setModule(records: readonly Builds[]): string {
 	const pack = new ShaderPack();
 	return `export default ${pack.value(records)};\n${pack.unpacker()}`;
+}
+
+/**
+ * The code of the set's module `text`, from the file `file`, with the builds whose permutation word
+ * `keep` takes alone, packed again as `setModule` writes it. Undefined when the set keeps every
+ * build, or when the module holds a compiled shader rather than a set. Throws when the text is not
+ * in the form that the plugin packs a set in, so a build never ships a set that it misread.
+ */
+export function listedSetModule(
+	text: string,
+	file: string,
+	keep: (permutation: number) => boolean,
+): string | undefined {
+	const what = 'keep the listed builds of';
+	let dropped = false;
+	// The records are narrowed before their text is built, so no dropped build's text is built.
+	const [kept] = unpackShaderModule(text, file, what, (shaders) => {
+		const records = shaders[0];
+		if (shaders.length !== 1 || !Array.isArray(records)) return [];
+		const narrowed = records.map((record: unknown) => {
+			if (record === null || typeof record !== 'object')
+				throw new Error(`null3D cannot ${what} ${file}: a record of the set is not an object.`);
+			const builds: Record<string, unknown> = {};
+			for (const [name, build] of Object.entries(record)) {
+				const permutation = (build as { permutation?: unknown } | null)?.permutation;
+				if (typeof permutation !== 'number')
+					throw new Error(`null3D cannot ${what} ${file}: the build ${name} names no word.`);
+				if (keep(permutation)) builds[name] = build;
+				else dropped = true;
+			}
+			return builds;
+		});
+		return dropped ? [narrowed] : [];
+	});
+	return kept === undefined ? undefined : setModule(kept as Builds[]);
 }
 
 /**
