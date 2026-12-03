@@ -349,6 +349,37 @@ describe('WebGL2Backend', () => {
 		expect(calls).toContain('drawArraysInstanced');
 	});
 
+	it('skips a probe filter on a load-only frame', async () => {
+		const { gl } = fakeContext();
+		const canvas = { width: 4, height: 4 } as OffscreenCanvas;
+		const backend = new WebGL2Backend(gl, canvas, await loadGlslShaders(0), true, 'reversed');
+		// The filter names textures and a generator that do not exist, so running it throws.
+		const words = new Uint32Array([
+			G.OP_PROBE_FILTER | ((10 + 1) << 8),
+			90,
+			91,
+			0,
+			92,
+			93,
+			94,
+			95,
+			96,
+			97,
+			98,
+		]);
+		const replay = (draws: boolean) =>
+			backend.replay(
+				words,
+				new Float32Array(words.buffer),
+				0,
+				words.length,
+				new ArrayBuffer(64),
+				draws,
+			);
+		expect(() => replay(false)).not.toThrow();
+		expect(() => replay(true)).toThrow();
+	});
+
 	it('keeps a running total of the GPU memory that its buffers, textures and renderbuffers take', async () => {
 		const { gl } = fakeContext();
 		const canvas = { width: 4, height: 4 } as OffscreenCanvas;

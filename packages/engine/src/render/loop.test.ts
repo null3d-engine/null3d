@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { controlViews, createControlBuffer, Slot } from '../shared/control';
-import { createMetricsBuffer, MetricsReader, Role } from '../shared/metrics';
+import { Counter, createMetricsBuffer, MetricsReader, Role } from '../shared/metrics';
 import { setWakeByMessage } from '../shared/wake';
 import type { SketchRunner } from '../sketch/runner';
 import { runDirectLoop } from './direct-loop';
@@ -181,6 +181,8 @@ describe('the render loop', () => {
 		// from that drawn frame.
 		expect(render?.intervals[2]).toBe(0);
 		expect(render?.intervals[3]).toBeCloseTo(1000 / DISPLAY_HZ, 4);
+		// The load-only frame carries its counter, which the frame sums read to leave it out.
+		expect(render?.counters[Counter.LoadOnly]).toEqual([0, 1, 0, 0]);
 	});
 
 	it('draws later frames at once while their pipelines build, and reports them built after', () => {

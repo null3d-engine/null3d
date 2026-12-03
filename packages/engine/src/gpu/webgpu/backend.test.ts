@@ -815,6 +815,17 @@ describe('WebGPUBackend', () => {
 		expect(backend.counts.dispatches).toBe(1);
 	});
 
+	it('skips a probe filter on a load-only frame', async () => {
+		const { device } = fakeDevice();
+		const backend = new WebGPUBackend(device, undefined, 'rgba8unorm', SHADERS);
+		await settle();
+		// The filter names textures and a generator that do not exist, so running it throws.
+		const words = drawList([G.OP_PROBE_FILTER, 90, 91, 0, 92, 93, 94, 95, 96, 97, 98]);
+		expect(() => replay(backend, words, false)).not.toThrow();
+		expect(() => replay(backend, words, true)).toThrow();
+		backend.destroy();
+	});
+
 	it('draws straight from the shared buffer of arguments in other browsers', () => {
 		const { usage, log } = drawIndirect(MAC_CHROME);
 		expect(usage).toBe(INDIRECT | G.BUFFER_USAGE_COPY_SRC);
