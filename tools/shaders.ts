@@ -40,9 +40,17 @@
 // under the stamp's folder, where a build looks for it first, so that job runs it without compiling
 // it:
 //   bun tools/shaders.ts --entries-shard 0/8 --entries-out target/shader-entries
+// `--from-archive <file>` compiles nothing. It unpacks a release's shader archive, which
+// tools/shader-artifact.ts writes, in place of the modules, and records them as the build of this
+// checkout's sources, so the next build finds them up to date. The release's version does not enter
+// that record, so the release's tag takes the set that the release job built from the commit before
+// it. The caller checks the archive's hash first:
+//   bun tools/shaders.ts --from-archive "$RUNNER_TEMP/0.1.7-shaders.tar.br"
 import { join } from 'node:path';
 import { refuseInQuietWindow } from './lib/quiet-window';
+import { unpackShaderArchive } from './lib/shader-artifact';
 import {
+	adoptModules,
 	buildEntriesShard,
 	compilerStamp,
 	ensureShaderModules,
@@ -69,7 +77,12 @@ function option(name: string): string | undefined {
 try {
 	const shard = option('--entries-shard');
 	const out = option('--entries-out');
-	if (process.argv.includes('--check')) {
+	const archive = option('--from-archive');
+	if (archive !== undefined) {
+		await unpackShaderArchive(root, archive);
+		adoptModules(root);
+		console.log(`The shader modules in ${MODULE_DIR} came from ${archive}.`);
+	} else if (process.argv.includes('--check')) {
 		const fresh = shaderModulesFresh(root);
 		console.log(
 			fresh

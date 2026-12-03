@@ -6,6 +6,7 @@
 // The tar uses GNU long-name entries for the module names that ustar's 100-byte name field cannot
 // hold. Those names are flat, so a ustar prefix cannot carry them. GNU tar, bsdtar and the tar
 // libraries that plugins use read the long-name entry.
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
 	createReadStream,
@@ -13,13 +14,14 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	rmSync,
 	statSync,
 	writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { constants, createBrotliCompress } from 'node:zlib';
+import { constants, createBrotliCompress, createBrotliDecompress } from 'node:zlib';
 import { isShaderModule, MODULE_DIR } from './shader-modules';
 
 /** A tar block, and the size of each field of its header. */
@@ -206,4 +208,27 @@ export async function createShaderArchive(
 		createWriteStream(out),
 	);
 	return hash.digest('hex');
+}
+
+/**
+ * Unpacks an archive that `createShaderArchive` wrote into the shader module folder of `root`, in
+ * place of the shader modules there. The set is several gigabytes once unpacked, so the archive
+ * streams through the Brotli decoder into the system's tar, and no part of it rests in memory.
+ */
+export async function unpackShaderArchive(root: string, archive: string): Promise<void> {
+	const folder = join(root, MODULE_DIR);
+	mkdirSync(folder, { recursive: true });
+	for (const name of shaderModuleNames(root)) rmSync(join(folder, name), { force: true });
+	const tar = spawn('tar', ['-x', '-f', '-', '-C', folder], {
+		stdio: ['pipe', 'inherit', 'inherit'],
+	});
+	const exited = new Promise<number | null>((resolve, reject) => {
+		tar.on('error', reject);
+		tar.on('close', resolve);
+	});
+	const [, status] = await Promise.all([
+		pipeline(createReadStream(archive), createBrotliDecompress(), tar.stdin),
+		exited,
+	]);
+	if (status !== 0) throw new Error(`tar could not unpack ${archive}; its output is above`);
 }
