@@ -210,9 +210,9 @@ An asset, shader or engine failure shows the real error and a retry, and never l
 - A shader file that a pipeline needs and did not download fails the thread that draws with [E1424](../errors/E1424.md). A GPU that is lost and not replaced fails with [E1302](../errors/E1302.md), and a failed engine thread with [E1404](../errors/E1404.md). `engine.onFailure` hears each of them. After E1302, E1404, E1424 or E1438 the engine draws no new frames, so destroy it before a new start.
 - A page and a worker of two engine builds fail the start with [E1438](../errors/E1438.md), which names both versions. A dependency cache can serve an older build beside a newer one. Install every `@null3d` package at one version, delete `node_modules/.vite` and `node_modules/.cache/null3d-shaders`, and restart. A deployed build needs a new build and a host cache purge.
 - A retry is bounded: at most one, and only after E1404, whose cause can pass. E1438 and E1424 are deterministic, so a retry meets them again until the caches are purged and the page reloads. After `destroy()` the canvas is reusable, so a retry starts a new engine on the same canvas.
-- A `firstFrame` rejection means that the engine stopped before its first frame. Destroy the engine, then retry.
+- A `firstFrame` rejection means that the engine stopped before its first frame. Destroy the engine, then apply the bounded rule: retry only after E1404.
 
-A retry covers both the failure of a start and a failure after it. The rule marks the one attempt, so a second E1404 reaches the error message and its fix. The engine's message holds that fix for every failure: E1438 names the two caches to delete, and E1424 says to fix the deploy and reload.
+A retry covers both a start that rejects and a failure after it. A start's error waits for the fix text, so its message holds the fix. A failure after the start reaches `onFailure` first, and the engine adds the fix to the same message a moment later: show `error.docs` at once, and re-read the message when it changes. E1438 names the two caches to delete, and E1424 says to fix the deploy and reload.
 
 ```ts
 // page.ts
@@ -228,7 +228,21 @@ const mayRetry = (error: EngineError) => {
   return true;
 };
 
+/** Shows a failure and its fix. A failure after the start gains the fix in the same message later. */
+const showError = (error: EngineError, laterFix = false) => {
+  showFallback(error.message, error.docs);
+  if (!laterFix) return;
+  const detail = error.message;
+  const timer = setInterval(() => {
+    if (error.message === detail) return;
+    clearInterval(timer);                       // the fix arrived in the same message
+    showFallback(error.message, error.docs);
+  }, 100);
+};
+
 const start = async () => {
+  // A failure after the start reaches onFailure and rejects firstFrame. One handler must own it.
+  let handled = false;
   try {
     await engine?.destroy();                    // a new scene, tab or model starts clean
     engine = await createEngine({
@@ -236,13 +250,15 @@ const start = async () => {
       sketch: new URL('./sketch.ts', import.meta.url),
     });
     engine.onFailure((error) => {
-      if (!mayRetry(error)) return fail(error);
+      handled = true;                           // the failure handler owns this failure
+      if (!mayRetry(error)) return showError(error, true);
       void engine?.destroy().then(start);       // the same canvas takes the new engine
     });
     await Promise.all([engine.firstFrame, engine.texturesResident]);
     showScene();                                // hide the loader here
   } catch (error) {
-    if (!mayRetry(error as EngineError)) return fail(error as Error);
+    if (handled) return;                        // onFailure already handled it, and may retry
+    if (!mayRetry(error as EngineError)) return showError(error as EngineError);
     await engine?.destroy();
     engine = undefined;
     return start();
@@ -250,9 +266,9 @@ const start = async () => {
 };
 ```
 
-`fail` shows `error.message`, which holds the fix, and `showScene` hides the loader.
+`showFallback` shows the message and links its docs page, and `showScene` hides the loader.
 
-[The retry test](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts) proves that a caught E1404 leaves the canvas ready for one retry, and that E1438 and E1424 are not retried.
+[The retry test](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts) proves that a caught E1404 leaves the canvas ready for one retry, that a retry which fails again starts no third engine, and that E1438 and E1424 are not retried.
 
 A new scene, tab or model resets the loader. A change of scene in the same page should call `engine.swapScene` instead of destroying the engine: [Change the scene without a cold start](#change-the-scene-without-a-cold-start) shows its loader. When the page does start a new engine, reset the phase and the bar before the start, and destroy the old engine first. Ignore a failure or a message from the old engine, so the loader never shows the previous scene's progress. The reference page tags each start with a number and checks it in the handlers.
 

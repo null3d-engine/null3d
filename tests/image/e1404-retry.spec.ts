@@ -28,15 +28,19 @@ interface RetryResult {
 	retryError?: string;
 	/** The frames that the retried engine drew. */
 	frames: number;
+	/** True when the page stopped on the rule, not on the test's guard against an unbounded rule. */
+	stopped?: boolean;
+	/** The thread that drew the engine, which must be the render worker for the injected fault. */
+	renderThread?: string;
 }
 
 /**
- * Rewrites the render worker's script so that it faults once, after it answers a capture. The page
- * starts the engine before it captures, so the failure comes after the start, as the draw-list
- * replay failure does. A worker that serves a later engine has used its one fault, and the prefix
- * does nothing without a capture, so the retry draws normally.
+ * Rewrites the render worker's script so that it faults after it answers a capture. The page starts
+ * the engine before it captures, so the failure comes after the start, as the draw-list replay
+ * failure does. With `every`, each capture faults, so the retry fails too; without it, the worker
+ * faults once and the retry draws normally.
  */
-async function faultOnceAfterCapture(page: Page): Promise<void> {
+async function faultAfterCapture(page: Page, every: boolean): Promise<void> {
 	await page.context().route(/\/render-worker\.ts/, async (route) => {
 		const response = await route.fetch();
 		const body = await response.text();
@@ -45,7 +49,7 @@ async function faultOnceAfterCapture(page: Page): Promise<void> {
 			let faulted = false;
 			self.postMessage = (message, transfer) => {
 				const sent = original(message, transfer);
-				if (!faulted && message && (message.type === 'captured' || message.type === 'captured-image')) {
+				if (${every ? 'true' : '!faulted'} && message && (message.type === 'captured' || message.type === 'captured-image')) {
 					faulted = true;
 					original({
 						type: 'fault',
@@ -61,7 +65,7 @@ async function faultOnceAfterCapture(page: Page): Promise<void> {
 }
 
 test('a caught E1404 leaves the canvas ready for one retry', async ({ page }) => {
-	await faultOnceAfterCapture(page);
+	await faultAfterCapture(page, false);
 	await page.goto('failures.html?case=retry-after-e1404');
 	const result = await pageResult<RetryResult & { error?: string }>(page, 90_000);
 	expect(result.error).toBeUndefined();
@@ -73,6 +77,28 @@ test('a caught E1404 leaves the canvas ready for one retry', async ({ page }) =>
 	expect(result.retried).toBe(true);
 	expect(result.retryError).toBeUndefined();
 	expect(result.frames).toBeGreaterThan(0);
+	expect(result.stopped).toBe(true);
+	// The injected fault lives in the render worker, so a fallback that draws on the page fails here.
+	expect(result.renderThread).toBe('render-worker');
+});
+
+test('a retry that fails too does not start a third engine', async ({ page }) => {
+	// Every capture faults, so the retry's own draw fails with E1404. The page has spent its one
+	// retry and must show that second failure rather than start again.
+	await faultAfterCapture(page, true);
+	await page.goto('failures.html?case=retry-after-e1404&faults=every');
+	const result = await pageResult<RetryResult & { error?: string }>(page, 90_000);
+	expect(result.error).toBeUndefined();
+	expect(result.codes).toEqual(['E1404', 'E1404']);
+	expect(result.messages[1]).toContain('draw list names bound texture 17');
+	expect(result.attempts).toBe(2);
+	expect(result.retried).toBe(true);
+	expect(result.retryError).toBeUndefined();
+	// The rule stopped the page, not the test's guard against an unbounded rule.
+	expect(result.stopped).toBe(true);
+	// The second engine failed before it drew, and the page kept no third engine.
+	expect(result.frames).toBe(0);
+	expect(result.renderThread).toBe('render-worker');
 });
 
 test('E1438 is not retried, and names the caches to purge', async ({ page }) => {

@@ -65,7 +65,7 @@ try {
 
 `showFallback` stands for your own code, such as a still image and a short message.
 
-A failure that ends the frames after the start reaches `engine.onFailure`. Start again at most once, and only after E1404. E1438 and E1424 are deterministic, so a retry meets them again: show their message, which holds the cache purge or the deploy fix.
+A failure that ends the frames after the start reaches `engine.onFailure`. Start again at most once, and only after E1404. E1438 and E1424 are deterministic, so a retry meets them again: show `error.docs` at once, and re-read the message for the fix, which the engine adds a moment later.
 
 ```ts
 // page.ts
@@ -81,6 +81,18 @@ const mayRetry = (error: EngineError) => {
   return true;
 };
 
+/** Shows a failure and its fix. A failure after the start gains the fix in the same message later. */
+const showError = (error: EngineError, laterFix = false) => {
+  showFallback(error.message, error.docs);
+  if (!laterFix) return;
+  const detail = error.message;
+  const timer = setInterval(() => {
+    if (error.message === detail) return;
+    clearInterval(timer);                       // the fix arrived in the same message
+    showFallback(error.message, error.docs);
+  }, 100);
+};
+
 const start = async () => {
   try {
     await engine?.destroy();
@@ -89,12 +101,12 @@ const start = async () => {
       sketch: new URL('./sketch.ts', import.meta.url),
     });
     engine.onFailure((error) => {
-      if (!mayRetry(error)) return showFallback(error.message);
+      if (!mayRetry(error)) return showError(error, true);
       // The same canvas takes a new engine once the failed one has stopped.
       void engine?.destroy().then(start);
     });
   } catch (error) {
-    if (!mayRetry(error as EngineError)) return showFallback((error as EngineError).message);
+    if (!mayRetry(error as EngineError)) return showError(error as EngineError);
     await engine?.destroy();
     engine = undefined;
     return start();
@@ -102,7 +114,7 @@ const start = async () => {
 };
 ```
 
-`showFallback` shows the message, which holds the fix: E1438 names the caches to purge, and E1424 says to fix the deploy and reload. [The retry test](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts) proves that a caught E1404 leaves the canvas ready for one retry, and that E1438 and E1424 are not retried.
+`showFallback` shows the message and links its docs page. A start's error arrives with its fix; a failure after the start gains it in the same message later, so the handler re-reads the message. [The retry test](https://github.com/null3d-engine/null3d/blob/main/tests/image/e1404-retry.spec.ts) proves that a caught E1404 leaves the canvas ready for one retry, that a retry which fails again starts no third engine, and that E1438 and E1424 are not retried.
 
 ## Development checks
 

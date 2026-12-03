@@ -22,10 +22,10 @@
 //   parallel batch after the start, so the worker starts while the page listens. The page must hear
 //   E1438 through its failure handler, and its stop handlers must run once, before it destroys the
 //   engine.
-// - retry-after-e1404: the test rewrites the render worker's script so that it faults once after it
+// - retry-after-e1404: the test rewrites the render worker's script so that it faults after it
 //   answers a capture. The page starts an engine, calls capture, hears E1404 after the start,
-//   destroys the engine, and retries once on the same canvas. The retry must draw, and the page
-//   must use no second retry when that start fails too.
+//   destroys the engine, and retries once on the same canvas. With &faults=every the retry fails
+//   too, and the page must stop after its one retry and report the second failure.
 // - retry-e1438 and retry-e1424: the same bounded rule hears E1438 or E1424. The page must not
 //   retry them, because both are deterministic, and must report the error and its fix instead.
 // - same-canvas: an engine starts, and is destroyed without a wait while a second one starts on the
@@ -52,6 +52,10 @@ const TICK_MS = 50;
  * so on such a machine this can take longer than the wait for the failure itself.
  */
 const JOB_WORKER_WAIT_MS = 60_000;
+/** How long the retry case waits for the injected fault after it captures a frame. */
+const FAULT_WAIT_MS = 20_000;
+/** The attempts that the retry case makes before a test guard stops an unbounded rule. */
+const RETRY_GUARD = 3;
 /** The page's trail entry of a job worker that reported ready, which means the job system runs it. */
 const JOB_WORKER_READY = /null3d-job-\d+: ready$/;
 
@@ -197,9 +201,10 @@ function mayRetry(code: string, retried: boolean): boolean {
 }
 
 /**
- * Waits until an engine error carries its fix text, which the thread loads the first time it
- * reports an error, and which replaces the message then. `fragment` is part of the fix that the
- * case expects, so the page reports the fix as a reader sees it.
+ * Waits until an engine error carries its fix text. A start's error arrives with its fix. A
+ * failure after the start reaches its handler first: the thread loads the fix text at that first
+ * error and replaces the message a moment later. `fragment` is part of the fix that the case
+ * expects, so the page reports the fix as a reader sees it.
  */
 async function withFix(error: EngineError, fragment: string): Promise<EngineError> {
 	const deadline = performance.now() + 10_000;
@@ -278,37 +283,67 @@ run('failures', async () => {
 		);
 	}
 	if (which === 'retry-after-e1404') {
+		// With every fault the retry fails too, so the page must stop after its one retry. Without
+		// it the retry draws, and the page keeps that engine.
+		const every = params.get('faults') === 'every';
 		const codes: string[] = [];
 		const messages: string[] = [];
 		let attempts = 0;
 		let retried = false;
-		let retryError: string | undefined;
 		let frames = 0;
-		const first = await started();
-		attempts++;
-		const failure = new Promise<EngineError>((resolve) => first.onFailure(resolve));
-		// The test's render worker faults once, after it answers this capture, so the failure comes
-		// after the start, as a draw-list replay fault does.
-		void first.capture().catch(() => {});
-		const error = await failure;
-		codes.push(error.code);
-		messages.push(error.message.split(' See ')[0] ?? error.message);
-		if (mayRetry(error.code, retried)) {
-			// The retry is bounded to one, and it starts on the canvas the destroyed engine left.
-			retried = true;
-			await first.destroy();
+		let retryError: string | undefined;
+		let stopped = false;
+		let renderThread: string | undefined;
+		// A test guard stops an unbounded rule, so a missing bound fails the test rather than
+		// looping until the page's result timeout.
+		while (attempts < RETRY_GUARD) {
 			attempts++;
+			let engine: Engine;
 			try {
-				const second = await started();
-				frames = await framesDrawn(second);
-				await second.destroy();
+				engine = await started();
+				renderThread ??= engine.mode.renderThread;
 			} catch (caught) {
 				retryError = (caught as EngineError).code ?? String(caught);
+				break;
 			}
-		} else {
-			await first.destroy();
+			let failure: EngineError | undefined;
+			if (every || attempts === 1) {
+				const heard = new Promise<EngineError>((resolve) => engine.onFailure(resolve));
+				// The test's worker sends its fault after it answers this capture.
+				void engine.capture().catch(() => {});
+				try {
+					failure = await Promise.race([
+						heard,
+						new Promise<never>((_, reject) =>
+							setTimeout(
+								() => reject(new Error('the injected fault did not arrive')),
+								FAULT_WAIT_MS,
+							),
+						),
+					]);
+				} catch (caught) {
+					retryError = (caught as EngineError).code ?? String(caught);
+					await engine.destroy();
+					break;
+				}
+			}
+			if (!failure) {
+				// The retry drew, so the page keeps it.
+				frames = await framesDrawn(engine);
+				await engine.destroy();
+				stopped = true;
+				break;
+			}
+			await engine.destroy();
+			codes.push(failure.code);
+			messages.push(failure.message.split(' See ')[0] ?? failure.message);
+			if (!mayRetry(failure.code, retried)) {
+				stopped = true;
+				break;
+			}
+			retried = true;
 		}
-		return { attempts, retried, codes, messages, frames, retryError };
+		return { attempts, retried, codes, messages, frames, retryError, stopped, renderThread };
 	}
 	if (which === 'retry-e1438' || which === 'retry-e1424') {
 		// A custom material's builds are the E1424 fault; the test blocks their download. The
