@@ -20,7 +20,7 @@ import null3d, {
 	sameOriginMiddleware,
 	thirdPartyNotices,
 } from './index';
-import { checkPackageVersions, NULL3D_PACKAGE_IDS } from './null3d-packages';
+import { NULL3D_PACKAGE_IDS } from './null3d-packages';
 
 /** The main null3D plugin, which the streamed shader plugin accompanies. */
 function enginePlugin(options: Parameters<typeof null3d>[0] = {}): Plugin {
@@ -101,31 +101,41 @@ describe('the version check', () => {
 	/** The version of this plugin package, as the check reads it. */
 	const pluginVersion = (): string =>
 		JSON.parse(readFileSync(join(import.meta.dir, '..', 'package.json'), 'utf8')).version;
+	/** Resolves a config for a project at `root`, as Vite does before a build or a dev server. */
+	const resolved = (root: string): void => {
+		resolvedPlugin(root, 'build');
+	};
 
-	it('passes when the plugin and the engine share a version', () => {
-		expect(() => checkPackageVersions(engineAt(pluginVersion()))).not.toThrow();
+	it('passes through the resolved config when the plugin and the engine share a version', () => {
+		expect(() => resolved(engineAt(pluginVersion()))).not.toThrow();
 	});
 
-	it('skips a project without the engine, or with a version it cannot read', () => {
-		expect(() => checkPackageVersions(fixture({ 'package.json': '{}' }))).not.toThrow();
-		expect(() => checkPackageVersions(engineAt(undefined))).not.toThrow();
-		expect(() => checkPackageVersions(engineAt('unknown'))).not.toThrow();
+	it('skips through the hook a project without the engine, or with a version it cannot read', () => {
+		expect(() => resolved(fixture({ 'package.json': '{}' }))).not.toThrow();
+		expect(() => resolved(engineAt(undefined))).not.toThrow();
+		expect(() => resolved(engineAt(''))).not.toThrow();
+		expect(() => resolved(engineAt('unknown'))).not.toThrow();
 	});
 
-	it('names both versions and the caches to clear when they differ', () => {
+	it('names both versions and the caches to clear through the hook when they differ', () => {
 		const engine = engineAt('9.9.9');
-		expect(() => checkPackageVersions(engine)).toThrow(
+		expect(() => resolved(engine)).toThrow(
 			`@null3d/vite-plugin is version ${pluginVersion()}, but @null3d/engine is version 9.9.9`,
 		);
-		expect(() => checkPackageVersions(engine)).toThrow(
+		expect(() => resolved(engine)).toThrow(
 			'delete node_modules/.vite and node_modules/.cache/null3d-shaders',
 		);
 	});
 
-	it('can be turned off with NULL3D_NO_VERSION_CHECK=1', () => {
-		expect(() =>
-			checkPackageVersions(engineAt('9.9.9'), { NULL3D_NO_VERSION_CHECK: '1' }),
-		).not.toThrow();
+	it('can be turned off with NULL3D_NO_VERSION_CHECK=1 through the hook', () => {
+		const before = process.env.NULL3D_NO_VERSION_CHECK;
+		process.env.NULL3D_NO_VERSION_CHECK = '1';
+		try {
+			expect(() => resolved(engineAt('9.9.9'))).not.toThrow();
+		} finally {
+			if (before === undefined) delete process.env.NULL3D_NO_VERSION_CHECK;
+			else process.env.NULL3D_NO_VERSION_CHECK = before;
+		}
 	});
 });
 

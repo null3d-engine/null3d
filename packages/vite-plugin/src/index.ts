@@ -750,7 +750,6 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		enforce: 'pre',
 		config(config, { mode }) {
 			const root = config.root ?? process.cwd();
-			checkPackageVersions(root);
 			const https = options.https
 				? httpsOptions(readCertificate(root, options.certDir ?? DEV_CERT_DIR), !!options.http2)
 				: undefined;
@@ -802,6 +801,9 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			building = config.command === 'build';
 			buildingPages = building && !config.build.lib && !config.build.ssr;
 			root = config.root;
+			// The resolved root is where the project resolves its packages, whatever the user's
+			// config named before Vite filled it in.
+			checkPackageVersions(root);
 			base = config.base;
 			assetsDir = config.build.assetsDir;
 			if (config.worker.format !== 'es') {

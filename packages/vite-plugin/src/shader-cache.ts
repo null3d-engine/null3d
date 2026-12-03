@@ -77,8 +77,8 @@ export function engineVersion(root: string): string {
 		const manifest = createRequire(join(root, 'package.json')).resolve(
 			'@null3d/engine/package.json',
 		);
-		const { version } = JSON.parse(readFileSync(manifest, 'utf8')) as { version?: string };
-		return version ?? 'unknown';
+		const { version } = JSON.parse(readFileSync(manifest, 'utf8')) as { version?: unknown };
+		return typeof version === 'string' && version !== '' ? version : 'unknown';
 	} catch {
 		return 'unknown';
 	}
