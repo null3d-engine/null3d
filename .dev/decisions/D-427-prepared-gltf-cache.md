@@ -56,7 +56,7 @@ The options look the same: a hit returns the same tree that a parse makes, and t
 - **Sort the extension names in the key.** The parser keeps the handler order in the primitives it returns. The loader draws those parts in that order, so two orders are two outputs. The key keeps the order.
 - **Read a sketch's own store from the worker.** A store belongs to the thread that made it, and the page cannot reach a sketch worker's. The worker skips the cache instead.
 - **Keep the cache code inside the worker.** The build measured 72,142 bytes raw and 21,644 bytes Brotli with it in place. That is over the 64 KB and 18 KB budgets that a first-use file holds. A chunk of its own keeps both within budget.
-- **A separate warm-up call that fills the parsed-model cache before a load.** The cache's measured saving is 1 to 4 ms per model, and the `downloads` option already starts files early. The cache itself is the useful part, so a call that only fills it adds work to a start for no gain.
+- **A separate warm-up call that fills the parsed-model cache before a load.** The table's savings for the 1 MB, 4.3 MB and 12.9 KB models are 1.11 ms, 2.37 ms and 0.01 ms. The `downloads` option already starts files early. The cache itself is the useful part, so a call that only fills it adds work to a start for no gain.
 
 ## Consequences
 

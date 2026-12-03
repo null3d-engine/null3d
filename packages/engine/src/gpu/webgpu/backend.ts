@@ -1710,7 +1710,9 @@ export class WebGPUBackend {
 					this.generateTexture(op, words, floats, a);
 					break;
 				case G.OP_PROBE_FILTER:
-					this.filterProbe(words, a);
+					// A load-only frame skips the capture's draws, so the faces hold the clear color. Filtering
+					// them would replace the probe's map with the background, so the map keeps its last capture.
+					if (draws) this.filterProbe(words, a);
 					break;
 				case G.OP_GENERATE_MIPMAPS:
 					this.generateMipmaps(words[a] as number, words[a + 1] as number);
