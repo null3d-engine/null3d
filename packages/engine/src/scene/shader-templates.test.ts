@@ -156,6 +156,20 @@ describe('the templates of compiled WGSL', () => {
 		expect(templates.of({ key: 'd', hot: 'glow.ts#0' }, () => [shader()])).toBe(material);
 	});
 
+	test('give WGSL of the content that a hot update replaced templates of its own', () => {
+		const { templates, sent } = recording('wgsl');
+		const before = (): CustomShader[] => [{ ...shader(), locations: [0] }];
+		const material = templates.of({ key: 'before', hot: 'glow.wgsl' }, before);
+		templates.update('glow.wgsl', [{ ...shader(), locations: [0, 1] }]);
+		// A module that loads after the update, such as a lazy import, with the WGSL of before.
+		const later = templates.of({ key: 'before', hot: 'later.ts#0' }, before);
+		expect(later).not.toBe(material);
+		const locationsOf = (template: number) =>
+			sent.filter(([sentTo]) => sentTo === template).map(([, sentShader]) => sentShader.locations);
+		expect(locationsOf(material)).toEqual([[0], [0, 1]]);
+		expect(locationsOf(later)).toEqual([[0]]);
+	});
+
 	test('answer an ask for a template without such builds with a reason', () => {
 		const { templates, builds } = recording('wgsl');
 		const template = templates.of({}, () => [shader()]);

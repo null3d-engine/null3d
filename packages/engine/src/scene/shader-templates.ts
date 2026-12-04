@@ -138,13 +138,17 @@ export class ShaderTemplates {
 
 	/**
 	 * In development builds, sends the shaders of a hot update under `key` to its templates, or
-	 * keeps them for the first WGSL under the key that a sketch uses.
+	 * keeps them for the first WGSL under the key that a sketch uses. The templates then no longer
+	 * hold the content that their content keys name, so WGSL of that content that a sketch uses
+	 * later, such as in a module that loads after the update, takes templates of its own.
 	 */
 	update(key: string, shaders: readonly CustomShader[]): void {
 		if (!DEV) return;
 		this.hotShaders.set(key, shaders);
 		const first = this.hotFirsts.get(key);
 		if (first === undefined) return;
+		for (const [content, template] of this.keyed)
+			if (template === first) this.keyed.delete(content);
 		for (let k = 0; k < shaders.length; k++) this.give(first + k, shaders[k] as CustomShader);
 	}
 
