@@ -86,6 +86,7 @@ Options rejected:
 
 - `packages/vite-plugin/src/index.ts` writes the sets in production builds through the copied shader files, holds their words for the list's check, and reports them. The dev server keeps serving the sets from memory.
 - `material-builds.ts` gives each set its words, and `pack.ts` writes a pack's text as a template literal for files that the bundle never minifies.
-- `engine-shaders.ts` streams the archive to a file, checks it, and unpacks it through `TarReader`. A fetch first removes the download files and unpacking folders that a killed build left in the shared cache. Each name holds its process's id, so a fetch keeps the files of a build that still runs.
+- `engine-shaders.ts` streams the archive to a file, checks it, and unpacks it through `TarReader`.
+- A fetch first removes the download files and unpacking folders that a killed build left in the shared cache. Each name holds its host and its process's id. A fetch removes a file of its own host once that process has ended. Another host's processes cannot be seen from here, so it removes another host's file only after a day.
 - `source-map-edits.ts` gives the edits of each rewritten address. The build moves the columns of the chunk's map and of the map file beside each file by them.
 - The guides `guides/shader-builds` and `getting-started/network-use` describe the files and the fetch, and D-400 points here.

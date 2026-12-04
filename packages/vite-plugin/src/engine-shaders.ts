@@ -17,9 +17,10 @@ import {
 	readFileSync,
 	renameSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createBrotliDecompress } from 'node:zlib';
@@ -137,7 +138,7 @@ export async function ensureEngineShaders(
 	const folder = join(root, artifact.sha256);
 	if (existsSync(join(folder, MARKER))) return folder;
 	removeStalePartials(root);
-	const archive = `${folder}.download-${process.pid}`;
+	const archive = partialPath(folder, 'download');
 	try {
 		report(`null3D: fetching the engine's shaders from ${artifact.url}`);
 		const started = performance.now();
@@ -177,8 +178,31 @@ export async function ensureEngineShaders(
 	}
 }
 
-/** A fetch's partial files in the cache, the download and the unpacking folder, each named with the id of its process. */
-const PARTIAL = /\.(?:download|incoming)-(\d+)$/;
+/**
+ * This build's host as the partial files name it: the machine's name, or in a container the
+ * container's own, kept to the characters that every file system takes in a name.
+ */
+const HOST = hostname().replace(/[^A-Za-z0-9.-]/g, '_') || 'host';
+
+/**
+ * The path of a fetch's partial file beside `folder`: its download, or the folder it unpacks into.
+ * Machines and containers can share one cache, and a process id is unique only on its own host, so
+ * the name holds both.
+ */
+export function partialPath(
+	folder: string,
+	kind: 'download' | 'incoming',
+	host = HOST,
+	pid = process.pid,
+): string {
+	return `${folder}.${kind}-${host}-${pid}`;
+}
+
+/** A partial file's name, with its host and its process id. */
+const PARTIAL = /\.(?:download|incoming)-(?:(.+)-)?(\d+)$/;
+
+/** How old another host's partial file must be before a fetch removes it: no fetch takes that long. */
+const FOREIGN_PARTIAL_AGE_MS = 24 * 60 * 60 * 1000;
 
 /** True while the process with `pid` runs, as far as this user can see. */
 function running(pid: number): boolean {
@@ -191,10 +215,20 @@ function running(pid: number): boolean {
 	}
 }
 
+/** True when the file or folder at `path` last changed before `time`, in milliseconds. */
+function changedBefore(path: string, time: number): boolean {
+	try {
+		return statSync(path).mtimeMs < time;
+	} catch {
+		return false;
+	}
+}
+
 /**
- * Removes the partial files in `root` whose process has ended, such as a build that was killed
- * while it fetched: a download of tens of megabytes and a folder of up to a few gigabytes. Builds
- * on this machine share the cache, so the files of a fetch whose process still runs stay.
+ * Removes the partial files in `root` that no fetch still writes, such as those of a build that was
+ * killed while it fetched: a download of tens of megabytes and a folder of up to a few gigabytes.
+ * A file of this host goes once its process has ended. This host cannot see another host's
+ * processes, so another host's file goes only once it is older than any fetch takes.
  */
 export function removeStalePartials(root: string): void {
 	let names: string[];
@@ -203,10 +237,13 @@ export function removeStalePartials(root: string): void {
 	} catch {
 		return;
 	}
+	const cutoff = Date.now() - FOREIGN_PARTIAL_AGE_MS;
 	for (const name of names) {
-		const pid = PARTIAL.exec(name)?.[1];
-		if (pid !== undefined && !running(Number(pid)))
-			rmSync(join(root, name), { recursive: true, force: true });
+		const match = PARTIAL.exec(name);
+		if (match === null) continue;
+		const path = join(root, name);
+		const stale = match[1] === HOST ? !running(Number(match[2])) : changedBefore(path, cutoff);
+		if (stale) rmSync(path, { recursive: true, force: true });
 	}
 }
 
@@ -220,7 +257,7 @@ export async function unpackInto(
 	folder: string,
 	chunks: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
 ): Promise<void> {
-	const staging = `${folder}.incoming-${process.pid}`;
+	const staging = partialPath(folder, 'incoming');
 	rmSync(staging, { recursive: true, force: true });
 	mkdirSync(staging, { recursive: true });
 	try {
