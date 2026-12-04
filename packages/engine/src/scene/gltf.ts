@@ -574,6 +574,10 @@ export function setFileLevels(
 		const coverage = levels.coverage;
 		if (!errors && !coverage) return;
 		const own = primitives[p] as PrimitiveData | undefined;
+		const drawn = own && materials.of(own, lightMap);
+		// A level without a material draws the level before's, so once a level draws a copy of its
+		// own, each later level names the one that it draws.
+		let named = false;
 		try {
 			mesh.setLevels(
 				lower.map((meshes, j) => {
@@ -581,13 +585,13 @@ export function setFileLevels(
 						p
 					] as PrimitiveData;
 					// A level draws its own copy where it names another material, or where it differs from
-					// the base primitive in a way that changes the copy, such as tangents with a normal map.
+					// the base primitive in a way that changes the copy, such as without normals.
 					const material = own && materials.of(level, lightMap);
-					const drawsOwn = own && material !== materials.of(own, lightMap);
+					named ||= material !== drawn;
 					return {
 						mesh: meshes[p] as MeshGeometry,
 						...fileLevelMeasure(errors, coverage, j),
-						...(drawsOwn && { material }),
+						...(named && { material }),
 					};
 				}),
 			);

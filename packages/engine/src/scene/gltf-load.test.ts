@@ -29,6 +29,7 @@ import {
 	parseGltf,
 	readContainer,
 	type TextureUse,
+	type VertexData,
 } from './gltf-parse';
 import type { CoreMemory } from './memory';
 import type { Material, MeshGeometry } from './resources';
@@ -588,43 +589,64 @@ test('a material that no part draws gets its plain material for an animation and
 	expect(made).toHaveLength(data.materials.length);
 });
 
-test("a file level draws its own copy where it draws the base part's material another way", () => {
+/**
+ * The materials that a node's file levels name, for a base primitive of the asset scene's painted
+ * material with tangents and one level for each primitive that `levels` gives, in order.
+ */
+function fileLevelMaterials(levels: (tangents: VertexData, painted: number) => PrimitiveData[]) {
 	const { data, materials } = assetSceneMaterials();
 	const painted = data.materials.findIndex((m) => m.name === 'painted');
 	const tangents = { array: new Float32Array(16), normalized: false };
 	const base = primitive(ACCESSORS, { material: painted, tangents });
-	const kinds: Record<string, PrimitiveData> = {
-		same: primitive(ACCESSORS, { material: painted, tangents }),
-		// Without tangents, the normal map's green turns over.
-		turned: primitive(ACCESSORS, { material: painted }),
-		// Without normals, the level shades flat.
-		flat: primitive(ACCESSORS, { material: painted, tangents, normals: undefined }),
-	};
-	const levelMeshes = Object.keys(kinds).map((_, k) => data.meshes.length + k);
-	data.meshes.push(
-		...Object.values(kinds).map((p) => ({ name: 'level', primitives: [p] }) as MeshData),
-	);
+	const kinds = levels(tangents, painted);
+	const levelMeshes = kinds.map((_, k) => data.meshes.length + k);
+	data.meshes.push(...kinds.map((p) => ({ name: 'level', primitives: [p] }) as MeshData));
 	let given: { material?: Material }[] = [];
 	const mesh = {
-		setLevels: (levels: { material?: Material }[]) => {
-			given = levels;
+		setLevels: (set: { material?: Material }[]) => {
+			given = set;
 		},
 	} as unknown as MeshGeometry;
 	setFileLevels(
 		[mesh],
-		{ meshes: levelMeshes, errors: [0.1, 0.2, 0.3] },
+		{ meshes: levelMeshes, errors: kinds.map((_, k) => 0.1 * (k + 1)) },
 		data,
 		() => [{} as MeshGeometry],
 		materials,
 		[base],
 		undefined,
 	);
-	const drawn = materials.of(base);
-	const [same, turned, flat] = given.map((level) => level.material);
+	return {
+		named: given.map((level) => level.material),
+		of: (p: PrimitiveData) => materials.of(p),
+		base,
+		kinds,
+	};
+}
+
+test("a file level draws its own copy where it draws the base part's material another way", () => {
+	const { named, of, base, kinds } = fileLevelMaterials((tangents, painted) => [
+		primitive(ACCESSORS, { material: painted, tangents }),
+		// Without tangents, the normal map's green turns over.
+		primitive(ACCESSORS, { material: painted }),
+		// Without normals, the level shades flat.
+		primitive(ACCESSORS, { material: painted, tangents, normals: undefined }),
+	]);
+	const [same, turned, flat] = named;
 	expect(same).toBeUndefined();
-	expect(turned).toBe(materials.of(kinds.turned as PrimitiveData));
-	expect(flat).toBe(materials.of(kinds.flat as PrimitiveData));
-	expect(new Set([drawn, turned, flat]).size).toBe(3);
+	expect(turned).toBe(of(kinds[1] as PrimitiveData));
+	expect(flat).toBe(of(kinds[2] as PrimitiveData));
+	expect(new Set([of(base), turned, flat]).size).toBe(3);
+});
+
+test("a file level that matches the base after one with its own copy names the base's copy", () => {
+	const { named, of, base } = fileLevelMaterials((tangents, painted) => [
+		primitive(ACCESSORS, { material: painted, tangents, normals: undefined }),
+		primitive(ACCESSORS, { material: painted, tangents }),
+	]);
+	// A level without a material would draw the flat copy of the level before it.
+	expect(named[0]).not.toBe(of(base));
+	expect(named[1]).toBe(of(base));
 });
 
 test("a file's material gives the textures it samples by slot, and a shared occlusion texture once", () => {
