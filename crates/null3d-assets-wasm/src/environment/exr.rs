@@ -5,10 +5,17 @@
 //! arrives, so the header is checked first: each side within [`MAX_SIDE`], the table of blocks
 //! within the file, and texels that the file's bytes can hold at the most that a compression
 //! expands its data. A small file that names a vast image is refused before it allocates.
+//!
+//! A DWAA or DWAB block starts with counters of its own: the bytes that each of its sections
+//! decodes to. The crate sizes its buffers from them too, so each DWA block's counters are checked
+//! against the block's compressed sections and its texels before the crate decodes any block.
 
 use std::io::Cursor;
 
+use exr::block::chunk::{CompressedBlock, CompressedScanLineBlock, CompressedTileBlock};
+use exr::block::reader::ChunksReader;
 use exr::compression::Compression;
+use exr::meta::header::Header;
 use exr::meta::{BlockDescription, MetaData};
 use exr::prelude::{ReadChannels, ReadLayers, ReadSpecificChannel, read};
 
@@ -30,6 +37,7 @@ pub fn is_exr(bytes: &[u8]) -> bool {
 /// When the file is not one the reader takes, or it has no R, G and B channels.
 pub fn read_exr(bytes: &[u8]) -> Result<Equirect, String> {
     check_header(bytes)?;
+    check_dwa_blocks(bytes)?;
     let image = read()
         .no_deep_data()
         .largest_resolution_level()
@@ -57,7 +65,7 @@ pub fn read_exr(bytes: &[u8]) -> Result<Equirect, String> {
         .all_attributes()
         .non_parallel()
         .from_buffered(Cursor::new(bytes))
-        .map_err(|e| format!("the OpenEXR file could not be read: {e}"))?;
+        .map_err(unreadable)?;
     let (width, height, texels) = image.layer_data.channel_data.pixels;
     if texels.len() != width * height {
         return Equirect::new(width, height, Vec::new());
@@ -68,8 +76,7 @@ pub fn read_exr(bytes: &[u8]) -> Result<Equirect, String> {
 /// Refuses a file whose header names an image or a block larger than the reader takes, more blocks
 /// than its table can list, or more texels than its bytes can hold.
 fn check_header(bytes: &[u8]) -> Result<(), String> {
-    let meta = MetaData::read_from_buffered(Cursor::new(bytes), false)
-        .map_err(|e| format!("the OpenEXR file could not be read: {e}"))?;
+    let meta = MetaData::read_from_buffered(Cursor::new(bytes), false).map_err(unreadable)?;
     for header in &meta.headers {
         let size = header.layer_size;
         let tile = match header.blocks {
@@ -111,6 +118,123 @@ fn check_header(bytes: &[u8]) -> Result<(), String> {
                 bytes.len(),
                 size.width(),
                 size.height()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The refusal of a file that the crate cannot read.
+fn unreadable(error: exr::error::Error) -> String {
+    format!("the OpenEXR file could not be read: {error}")
+}
+
+/// Whether a layer's blocks are DWAA or DWAB data, which start with counters of their own.
+fn is_dwa(header: &Header) -> bool {
+    matches!(
+        header.compression,
+        Compression::DWAA(_) | Compression::DWAB(_)
+    )
+}
+
+/// Refuses a file with a DWA block whose counters ask for more bytes than the block can decode to.
+/// Each block of the file is read once more for its counters, and only when a layer is DWA data.
+fn check_dwa_blocks(bytes: &[u8]) -> Result<(), String> {
+    let reader = exr::block::read(Cursor::new(bytes), false).map_err(unreadable)?;
+    if !reader.headers().iter().any(is_dwa) {
+        return Ok(());
+    }
+    let mut chunks = reader
+        .filter_chunks(false, |_, _, _| true)
+        .map_err(unreadable)?;
+    while let Some(chunk) = chunks.next() {
+        let chunk = chunk.map_err(unreadable)?;
+        let Some(header) = chunks.headers().get(chunk.layer_index) else {
+            continue;
+        };
+        let (CompressedBlock::ScanLine(CompressedScanLineBlock {
+            compressed_pixels_le: data,
+            ..
+        })
+        | CompressedBlock::Tile(CompressedTileBlock {
+            compressed_pixels_le: data,
+            ..
+        })) = &chunk.compressed_block
+        else {
+            continue;
+        };
+        if !is_dwa(header) {
+            continue;
+        }
+        let block = header
+            .get_block_data_indices(&chunk.compressed_block)
+            .and_then(|tile| header.get_absolute_block_pixel_coordinates(tile))
+            .map_err(unreadable)?;
+        let texel_bytes = block
+            .size
+            .area()
+            .saturating_mul(header.channels.bytes_per_pixel);
+        check_dwa_block(data, texel_bytes)?;
+    }
+    Ok(())
+}
+
+/// The counters at the start of a DWA block, as OpenEXR writes them: the version, then the
+/// compressed and decoded bytes of its sections, then the AC and DC value counts, then the AC
+/// section's coder.
+const DWA_COUNTERS: usize = 11;
+
+/// Refuses a DWA block of `data` whose counters give a section more decoded bytes than
+/// [`MOST_EXPANSION`] times its compressed bytes, or more raw bytes than the block's
+/// `texel_bytes`. The RLE section's raw bytes expand twice, by deflate and then by run lengths, so
+/// the block's texels bound them instead.
+fn check_dwa_block(data: &[u8], texel_bytes: usize) -> Result<(), String> {
+    // The crate takes a block of no bytes, or of the texels' own size, as it stands, and refuses a
+    // block too short for its counters before it reads them.
+    if data.is_empty() || data.len() == texel_bytes {
+        return Ok(());
+    }
+    let Some(head) = data.get(..DWA_COUNTERS * 8) else {
+        return Ok(());
+    };
+    let mut counters = [0u64; DWA_COUNTERS];
+    for (counter, word) in counters.iter_mut().zip(head.as_chunks::<8>().0) {
+        *counter = u64::from_le_bytes(*word);
+    }
+    let [
+        _version,
+        unknown_decoded,
+        unknown_compressed,
+        ac_compressed,
+        dc_compressed,
+        rle_compressed,
+        rle_decoded,
+        rle_raw,
+        ac_count,
+        dc_count,
+        _ac_coder,
+    ] = counters;
+    let block_bytes = data.len() as u64;
+    let sections = [
+        ("unknown", unknown_decoded, unknown_compressed),
+        ("AC", ac_count.saturating_mul(2), ac_compressed),
+        ("DC", dc_count.saturating_mul(2), dc_compressed),
+        ("RLE", rle_decoded, rle_compressed),
+    ];
+    for (name, decoded, compressed) in sections {
+        let most = compressed
+            .min(block_bytes)
+            .saturating_mul(MOST_EXPANSION as u64);
+        if decoded > most {
+            return Err(format!(
+                "the OpenEXR file has a DWA block whose {name} section decodes to {decoded} bytes from {compressed}, more than any compression gives"
+            ));
+        }
+    }
+    for (name, raw) in [("unknown", unknown_decoded), ("RLE", rle_raw)] {
+        if raw > texel_bytes as u64 {
+            return Err(format!(
+                "the OpenEXR file has a DWA block whose {name} section holds {raw} bytes, and the block's texels take {texel_bytes}"
             ));
         }
     }
@@ -160,6 +284,60 @@ mod tests {
         );
         let message = read_exr(file).err().expect("a refusal");
         assert!(message.contains("texels on each side"), "{message}");
+    }
+
+    /// A DWAB file of 5 KB that the fuzz harness found, whose block's counters say that its RLE
+    /// section inflates to 520 MB, which the crate asked for before it inflated a byte. The reader
+    /// refuses it from the block's counters.
+    #[test]
+    fn a_dwa_block_whose_counters_pass_its_bytes_is_refused_before_it_allocates() {
+        let file = include_bytes!(
+            "../../../../tests/fixtures/fuzz/environment-source/refused-dwa-counters.exr"
+        );
+        let message = read_exr(file).err().expect("a refusal");
+        assert!(
+            message.contains("DWA block whose RLE section decodes to"),
+            "{message}"
+        );
+    }
+
+    /// A DWA block's counters give each section at most the bytes that its compressed bytes
+    /// decode to, and raw bytes within the block's texels. A block of no bytes, or of the texels'
+    /// own size, holds no counters.
+    #[test]
+    fn a_dwa_block_is_held_to_its_compressed_bytes_and_its_texels() {
+        let block = |counters: [u64; DWA_COUNTERS]| -> Vec<u8> {
+            let mut data: Vec<u8> = counters.iter().flat_map(|c| c.to_le_bytes()).collect();
+            data.resize(data.len() + 64, 0);
+            data
+        };
+        // A DWA block of 64 bytes of sections: 16 of them unknown, 16 AC, 16 DC and 16 RLE.
+        let counters = |unknown: u64, ac: u64, dc: u64, rle: u64, raw: u64| {
+            [2, unknown, 16, 16, 16, 16, rle, raw, ac, dc, 1]
+        };
+        let most = 16 * MOST_EXPANSION as u64;
+        let texels = 1 << 20;
+        assert!(
+            check_dwa_block(
+                &block(counters(most, most / 2, most / 2, most, 4096)),
+                texels
+            )
+            .is_ok()
+        );
+        for (counters, words) in [
+            (counters(most + 1, 0, 0, 0, 0), "unknown section decodes to"),
+            (counters(0, most / 2 + 1, 0, 0, 0), "AC section decodes to"),
+            (counters(0, 0, u64::MAX, 0, 0), "DC section decodes to"),
+            (counters(0, 0, 0, most + 1, 0), "RLE section decodes to"),
+            (counters(0, 0, 0, 0, texels as u64 + 1), "RLE section holds"),
+        ] {
+            let message = check_dwa_block(&block(counters), texels).expect_err(words);
+            assert!(message.contains(words), "{message}");
+        }
+        let raw = block(counters(u64::MAX, 0, 0, 0, 0));
+        assert!(check_dwa_block(&raw, raw.len()).is_ok());
+        assert!(check_dwa_block(&[], texels).is_ok());
+        assert!(check_dwa_block(&[0; DWA_COUNTERS * 8 - 1], texels).is_ok());
     }
 
     /// The fuzz harness's DWA seeds hold DWAA and DWAB data, as the asset tool's reader takes,
