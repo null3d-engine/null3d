@@ -899,11 +899,13 @@ A scene that loads before its first frame holds its texture data, its meshes and
 | Whole scene, phones and tablets (`astc` and `etc2`) | Fails, because phones keep the texture data as copies, so no order of loading frees it |
 | Whole scene, desktops and laptops (`bc7`, `astc` and `rgba8`) | Warns. A page can load the later models after the first view's data is on the GPU, and the engine reuses the memory that the data leaves |
 
-A Mac on WebGPU takes the `astc` path and keeps no copies, so the report checks `astc` twice. Under the maximum, the report prints what is left.
+A Mac on WebGPU takes the `astc` path and keeps no copies, so the report checks `astc` twice. Under the maximum, the report prints the margin, before what it does not count.
 
-The sum leaves out what no model file holds: the page's own meshes, textures and buffers, and the scene's tables of objects and instance rows. It also leaves out the buffers that loading takes for a moment, and the gaps between what the engine holds. So a page's measured peak is higher.
+The sum leaves out what no model file holds: the page's own meshes, textures and buffers, and the scene's tables of objects and instance rows. It also leaves out the buffers that loading takes for a moment, and the gaps between what the engine holds. So a page's measured peak is higher, and a margin is not free room. The report prints what it leaves out, with the measured figure below, after its engine memory lines.
 
 A game's scene of 466.9 MiB, loaded at once, peaked at 1,080 MiB of engine memory on WebGPU and at 1,188 MiB on WebGL2. The command's sums were 861.7 MiB on `astc` and 984.1 MiB on `bc7`. Loaded one class at a time, the scene peaked at 508 MiB on WebGPU and 522 MiB on WebGL2. Each class's data was on the GPU before the next class loaded.
+
+Loaded alone on WebGPU, the classes of that scene took 5 to 138 MiB above their sums. Larger model files took more, but by no fixed ratio. The figure also changes from one load to the next, so the command does not count it. When a margin is small, measure the page's peak with `engine.measure().memory.wasmBytes` ([Memory figures](../api/stats.md#memory-figures)).
 
 #### Pipelines
 

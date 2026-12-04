@@ -187,7 +187,8 @@ device on each GPU path that it takes, against the page's maximum: the budget fi
 load.memoryMaximumMiB, or the preset's value. A first view over it fails, as the engine stops with
 E1109. So does a whole scene on phones and tablets, which keep the data as copies. A whole scene
 over it on desktops and laptops warns, as a page can load the later models after the first view's
-data is on the GPU.
+data is on the GPU. The sum leaves out the buffers of loading and the page's own data, which took
+140 to 220 MiB more in a measured game scene, so a margin under the maximum is not free room.
 
 Pipelines: it counts the pipelines that the models' draws need in the main pass, the shadow pass
 and the depth prepass, by the engine's own keys, at the preset on WebGPU and on WebGL2. The
@@ -1417,6 +1418,15 @@ const verdictOf = (entry) => (entry.pass ? 'pass' : fails(entry) ? 'FAIL' : 'ove
  */
 const leftOut = (entry) => (entry.supported ? '' : `; the budget file leaves ${entry.path} out`);
 
+/**
+ * What the engine memory sum leaves out, with the figure that pages measured: a game's scene of
+ * 466.9 MiB, loaded at once, peaked 140 to 220 MiB above the command's sum on WebGPU and WebGL2
+ * (D-442). It grows with the model files' bytes but follows no rule that the command could count,
+ * so the report prints it beside the margins, which are not free room.
+ */
+const NOT_COUNTED =
+	"the buffers of loading, the page's own data and the gaps between what the engine holds. A game's scene of 466.9 MiB, loaded at once, peaked 140 to 220 MiB above its sum.";
+
 /** The name of a part of the load in the report. */
 const PART_NAMES = { firstView: 'first view', scene: 'whole scene' };
 
@@ -1510,8 +1520,9 @@ export function budgetLines(report) {
 	);
 	for (const entry of report.engineChecks)
 		lines.push(
-			`  ${verdictOf(entry)}  ${PART_NAMES[entry.part]}, ${DEVICE_CLASSES[entry.devices].name} on ${entry.path}: ${shownMiB(entry.textures)} + ${shownMiB(entry.meshes)} + ${shownMiB(entry.base)} = ${shownMiB(entry.value)}, ${entry.pass ? `${shownMiB(entry.max - entry.value)} left` : `${shownExcess(entry.value - entry.max)} over`}${leftOut(entry)}`,
+			`  ${verdictOf(entry)}  ${PART_NAMES[entry.part]}, ${DEVICE_CLASSES[entry.devices].name} on ${entry.path}: ${shownMiB(entry.textures)} + ${shownMiB(entry.meshes)} + ${shownMiB(entry.base)} = ${shownMiB(entry.value)}, ${entry.pass ? `${shownMiB(entry.max - entry.value)} below the maximum, before what is not counted` : `${shownExcess(entry.value - entry.max)} over`}${leftOut(entry)}`,
 		);
+	lines.push(`  not counted: ${NOT_COUNTED}`);
 	if (report.checks.length > 0) {
 		lines.push('', 'limits');
 		for (const entry of report.checks) {

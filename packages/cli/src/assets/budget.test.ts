@@ -909,7 +909,17 @@ describe('a scene', () => {
 		const within = await budgetOfMaximum(12, true);
 		expect(within.pass).toBe(true);
 		expect(budgetLines(within)).toContain(
-			`  pass  first view, phones and tablets on astc: ${sum}, ${MiB(12 * 2 ** 20 - load)} left`,
+			`  pass  first view, phones and tablets on astc: ${sum}, ${MiB(12 * 2 ** 20 - load)} below the maximum, before what is not counted`,
+		);
+		// The margin is not free room: the report names what the sum leaves out, with the measured
+		// figure, after the engine memory lines.
+		const engineLines = budgetLines(within);
+		const notCounted = engineLines.findIndex((line) => line.startsWith('  not counted:'));
+		expect(engineLines[notCounted]).toBe(
+			"  not counted: the buffers of loading, the page's own data and the gaps between what the engine holds. A game's scene of 466.9 MiB, loaded at once, peaked 140 to 220 MiB above its sum.",
+		);
+		expect(engineLines[notCounted - 1]).toStartWith(
+			'  pass  whole scene, desktops and laptops on rgba8',
 		);
 		expect(budgetLines(within).some((line) => line.startsWith('warning:'))).toBe(false);
 	});

@@ -47,6 +47,8 @@ On a phone the engine makes it 8-bit ETC2, 349,552 bytes with its ten levels. Th
 
 The game's task that measured its first frame on WebGPU at the Low preset decoded 63 render pipelines. That list came from the branch that fixed the pipeline lists, at a base four commits before this branch's base. Those commits change CI, WebGL2 cluster memory, custom material values and `assets audit`, and none changes pipelines. All 33 of the command's keys for the whole scene are among the 63.
 
+The engine on main now counts every distinct pipeline up to the first frame that draws. With it, at commit 9ecad1ab4, two cold starts of the game again counted 68 pipelines, 63 render and 5 compute. Their lists hold the same 68 rows as the earlier list.
+
 The 17 other rows of a template that a model can take come from the page's own code. They are the cue, the balls, the markers, the probe's stand-ins of the table and lamp, the village lights, and the table rail's coated material.
 
 In the list from the engine 0.1.8 that the game ships, the stove glass's two rows write no depth. A material that a page builds writes depth unless the page turns that off, in 0.1.8 as now. So the likely cause is that under 0.1.8 the glass drew with the file's own blended material, which writes no depth.
@@ -76,6 +78,21 @@ The command's base is the larger of the two empty pages. Against the pages that 
 The sum leaves out what no model file holds: the scene's tables of objects and instance rows. It also leaves out the buffers that loading takes for a moment, and the gaps between what the allocator holds. WebAssembly memory never shrinks, so the buffers of loading stay in the peak.
 
 Loaded one class at a time, each class's data leaves engine memory after its upload. The next class reuses it, so the peak falls to about half.
+
+A probe then loaded each class alone on a fresh WebGPU page, at commit 9ecad1ab4. It read how far engine memory grew above the class's sum:
+
+| Class | Model files | KTX2 files | Above the sum |
+| --- | --- | --- | --- |
+| Light maps | none, and 75.0 MiB of light map files | none | 0.1 MiB |
+| Room | 17.5 MiB | 98.8 MiB | 45.6 MiB |
+| Table | 1.1 MiB | 18.4 MiB | 5.1 MiB |
+| Hero props | 13.5 MiB | 14.1 MiB | 32.1 MiB |
+| Props | 88.2 MiB | 101.5 MiB | 137.7 MiB |
+| Outdoor | 5.3 MiB | 33.5 MiB | 17.9 MiB |
+
+The part grows with the model files' bytes. A fit gives about 1.46 times them plus 11 MiB, and misses the five classes by up to 9 MiB. The classes alone sum to 238.5 MiB, more than the gap of the whole scene at once, as loads at once share some memory. That gap also moved by 65 MiB between two WebGL2 pages of the same scene.
+
+So the command does not count the part. Its report prints the measured 140 to 220 MiB after its engine memory lines. It gives a margin as "below the maximum, before what is not counted", so that the margin does not read as free room.
 
 The sum fits the default maximum of 1,024 MiB on both paths. The measured peaks pass it, and fit the 1,280 MiB that the game's page asks for with the `memory` option.
 
@@ -119,6 +136,7 @@ Options rejected:
 - Only the paths that a project supports by default. A project would then miss a kind of device without saying so.
 - One switch in the scene file for the depth prepass. WebGPU draws it at High for ambient occlusion, so one switch cannot describe both APIs at a preset.
 - The memory maximum in the scene file. It is a limit that the page chooses, so the budget file holds it with the other limits.
+- A count of the part not counted, from the model files' bytes. The fit holds for one scene on one GPU path, and the figure of a whole scene changes between loads.
 - The preset table from the engine's built library. Node cannot run the table's TypeScript as it stands in the asset tool, and the built library exists only in a package.
 - Material signatures for pipelines, as the game's tool counts. The engine's key does not change with a material's map roles, emissive color or most extensions. It does change with the vertex format, received shadows and the probe grid. In the section 3 state the signatures give 15 and 8 for the first view, where the keys give 17 and 6.
 - Every level of detail as the budget figure. The engine draws one level of a model at a time, so that sum is not what a frame draws.
