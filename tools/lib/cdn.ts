@@ -42,10 +42,18 @@ import { buildPackageLibraries, PACKAGES } from './packages.ts';
 const ENGINE = 'packages/engine';
 
 /**
- * The folders of the engine package that a page loads files from: the level planner that the
- * engine shares with the asset tool sits in `levels`.
+ * The folders of the engine package that a page loads files from. The modules that the engine
+ * shares with the asset tool sit beside its code: the level planner in `levels`, the texture
+ * memory rules in `textures`, and the preset table's shared rows in `quality`.
  */
-export const CDN_FOLDERS: readonly string[] = ['lib', 'dist/wasm', 'vendor', 'levels'];
+export const CDN_FOLDERS: readonly string[] = [
+	'lib',
+	'dist/wasm',
+	'vendor',
+	'levels',
+	'textures',
+	'quality',
+];
 
 /** The default folder that the build writes. */
 export const CDN_OUT = 'target/cdn';
@@ -147,10 +155,9 @@ export function cdnSourcesHash(root: string): string {
 		for (const path of walkFiles(root, folder)) addFile(path);
 	};
 	addFile('tools/lib/cdn.ts');
+	// The build compiles `lib` from the source, and copies the other folders as they are.
 	addFolder(`${ENGINE}/src`);
-	addFolder(`${ENGINE}/dist/wasm`);
-	addFolder(`${ENGINE}/vendor`);
-	addFolder(`${ENGINE}/levels`);
+	for (const folder of CDN_FOLDERS) if (folder !== 'lib') addFolder(`${ENGINE}/${folder}`);
 	addFile(`${ENGINE}/THIRD-PARTY-NOTICES.txt`);
 	for (const name of CDN_ADDONS) {
 		addFolder(`packages/${name}/src`);

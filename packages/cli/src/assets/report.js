@@ -1,5 +1,6 @@
 // The budget report of an optimized model: what it draws, what it downloads and what its textures
 // take in GPU memory on each family of devices.
+import { fullChain, ktx2Format, textureBytes } from '@null3d/engine/texture-memory';
 import { counted } from '../text.js';
 import { BLOCK } from './images.js';
 
@@ -111,44 +112,29 @@ const MIB = 1024 * 1024;
 export const PRESET_TEXTURE_MEMORY_MIB = [256, 512, 1024, 2048];
 
 /**
- * The bytes of a texture's mip levels, from its size down to 1 x 1, in blocks of 4 x 4 texels of
- * `blockBytes` each, or in 4 bytes per texel when `blockBytes` is 0.
- *
- * @param {number} width
- * @param {number} height
- * @param {number} blockBytes
- */
-export function mipBytes(width, height, blockBytes) {
-	let total = 0;
-	for (let w = width, h = height; ; w = Math.max(1, w >> 1), h = Math.max(1, h >> 1)) {
-		total += blockBytes === 0 ? w * h * 4 : Math.ceil(w / 4) * Math.ceil(h / 4) * blockBytes;
-		if (w === 1 && h === 1) return total;
-	}
-}
-
-/**
  * True when a texture's sides are whole blocks, which the engine needs to keep it compressed.
  *
  * @param {Pick<TextureRecord, 'width' | 'height'>} texture
  */
 export const wholeBlocks = ({ width, height }) => width % BLOCK === 0 && height % BLOCK === 0;
 
+/** The compressed formats of phones and Apple GPUs, and of desktop GPUs. */
+const PHONE = { astc: true, etc2: true };
+const DESKTOP = { bc: true };
+
 /**
- * One texture's GPU memory on each family of devices, with every mip level. The engine transcodes
- * ETC1S data to ETC2, at 8 bytes a block without alpha, where the GPU has it, and UASTC data to
- * ASTC or BC7, at 16. It loads a texture whose sides are not whole blocks uncompressed.
+ * One texture's GPU memory on each family of devices, with every mip level, in the format that the
+ * engine's KTX2 loader picks there: ETC2 or ASTC on a phone, BC7 on a desktop GPU, and RGBA8 on a
+ * device with neither, or for a texture whose sides are not whole blocks.
  *
  * @param {Pick<TextureRecord, 'width' | 'height' | 'codec' | 'alpha'>} texture
  */
 export function textureBytesOf(texture) {
-	const { width, height, codec, alpha } = texture;
-	const blocks = wholeBlocks(texture);
-	const rgba8 = mipBytes(width, height, 0);
-	return {
-		etc2: blocks ? mipBytes(width, height, codec === 'etc1s' && !alpha ? 8 : 16) : rgba8,
-		bc7: blocks ? mipBytes(width, height, 16) : rgba8,
-		rgba8,
-	};
+	const { width, height } = texture;
+	const levels = fullChain(width, height);
+	/** @param {import('@null3d/engine/texture-memory').FormatFamilies} families */
+	const on = (families) => textureBytes(ktx2Format(families, texture), width, height, 1, levels);
+	return { etc2: on(PHONE), bc7: on(DESKTOP), rgba8: on({}) };
 }
 
 /**

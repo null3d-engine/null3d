@@ -6,6 +6,7 @@
 // file (ktx2.ts) go into engine memory with every mip level, often in a compressed format. Until
 // its texels are on the GPU, a material draws as without the map.
 
+import { fullChain, textureBytes } from '../../textures/memory.js';
 import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import {
@@ -388,52 +389,6 @@ export interface DataTexels {
 	texels: Uint8Array;
 }
 
-/** Bytes that each texel of an uncompressed format takes. */
-const TEXEL_BYTES: Partial<Record<AnyTextureFormat, number>> = {
-	rgba8unorm: 4,
-	rgba16float: 8,
-	rgb9e5ufloat: 4,
-};
-
-/** Bytes that each 4 x 4 block of a compressed format takes. */
-const BLOCK_BYTES: Partial<Record<AnyTextureFormat, number>> = {
-	'astc-4x4-unorm': 16,
-	'bc6h-rgb-ufloat': 16,
-	'bc7-rgba-unorm': 16,
-	'etc2-rgb8unorm': 8,
-	'etc2-rgba8unorm': 16,
-};
-
-/** The mip levels of a full chain down to one texel. */
-function mipLevels(width: number, height: number): number {
-	return Math.floor(Math.log2(Math.max(1, width, height))) + 1;
-}
-
-/**
- * The bytes that a texture's texels take when the GPU holds every level: each level in whole
- * blocks of a compressed format, or in texels of an uncompressed one, times its layers.
- */
-function textureMemoryBytes(
-	format: AnyTextureFormat,
-	width: number,
-	height: number,
-	depth: number,
-	levels: number,
-): number {
-	const texel = TEXEL_BYTES[format];
-	const block = BLOCK_BYTES[format] ?? 16;
-	let bytes = 0;
-	for (let level = 0; level < levels; level++) {
-		const across = Math.max(1, width >> level);
-		const down = Math.max(1, height >> level);
-		bytes +=
-			texel === undefined
-				? Math.ceil(across / 4) * Math.ceil(down / 4) * block * depth
-				: across * down * depth * texel;
-	}
-	return bytes;
-}
-
 /**
  * A texture: an image or data on the GPU, which materials sample. Its texels upload in the
  * frames after the call that makes it, a band of rows per frame. A material draws with its color
@@ -511,8 +466,8 @@ export class Texture {
 	 * levels, so `bytes` can be less. For a texture with no drops, the two are equal.
 	 */
 	get decodedBytes(): number {
-		const levels = this.makeMips ? mipLevels(this.width, this.height) : this.levelCount;
-		return textureMemoryBytes(this.format, this.width, this.height, this.depth, levels);
+		const levels = this.makeMips ? fullChain(this.width, this.height) : this.levelCount;
+		return textureBytes(this.format, this.width, this.height, this.depth, levels);
 	}
 
 	/**
@@ -1343,7 +1298,7 @@ export class Textures {
 		if (DEV) {
 			if (!(Number.isInteger(levels) && levels >= 1))
 				throw invalid(call, `got the levels ${levels}: give a whole number of 1 or more.`);
-			const bytes = textureMemoryBytes(format, width, height, depth, levels);
+			const bytes = textureBytes(format, width, height, depth, levels);
 			if (texels.length !== bytes)
 				throw invalid(
 					call,

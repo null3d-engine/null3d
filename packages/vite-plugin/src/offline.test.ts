@@ -64,7 +64,7 @@ describe('featuresOf', () => {
 			for (const module of modules) {
 				const path = module.endsWith('.wasm')
 					? module
-					: module.startsWith('vendor/')
+					: /^(?:vendor|textures)\//.test(module)
 						? `${module}.js`
 						: `src/${module}.ts`;
 				expect(`${module}: ${existsSync(join(engine, path))}`).toBe(`${module}: true`);

@@ -8,14 +8,16 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	statSync,
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import {
 	CDN_ADDONS,
 	CDN_DEV_ENTRY,
 	CDN_ENTRY,
+	CDN_FOLDERS,
 	cdnSourcesHash,
 	constantsDefined,
 	filesNamingConstants,
@@ -24,6 +26,7 @@ import {
 	shownSize,
 	splitEntries,
 } from './cdn';
+import { walkFiles } from './files.ts';
 
 /** A checkout with the folders that the hash reads, and one source file. */
 function checkout(source: string): string {
@@ -83,6 +86,49 @@ describe('the CDN build', () => {
 
 	it('names both entry points inside the folder', () => {
 		expect(CDN_DEV_ENTRY).toBe('lib-dev/index.js');
+	});
+
+	it("carries each folder of the engine package that the engine's code imports from", () => {
+		// The engine's code imports modules that it shares with the asset tool from folders beside
+		// its source, such as the texture memory rules and the preset rows. A page of the build loads
+		// them by the same relative address, so the build must carry each such folder.
+		const engine = join(import.meta.dirname, '../../packages/engine');
+		const imported = new Set<string>();
+		for (const path of walkFiles(engine, 'src', (file) => /(?<!\.test)\.ts$/.test(file))) {
+			const text = readFileSync(join(engine, path), 'utf8');
+			for (const [, address] of text.matchAll(/(?:from|import\()\s*'(\.\.?\/[^']+)'/g)) {
+				const target = posix.normalize(posix.join(posix.dirname(path), address as string));
+				const folder = target.split('/')[0] as string;
+				if (folder !== 'src') imported.add(folder);
+			}
+		}
+		expect([...imported].sort()).toEqual(['levels', 'quality', 'textures', 'vendor']);
+		for (const folder of imported) expect(CDN_FOLDERS).toContain(folder);
+	});
+
+	it('carries each folder that the engine package ships, but its docs', () => {
+		// The package's files name each folder that a page of an installed engine can load, so the
+		// CDN build carries the same folders. The docs are for readers, and no page loads them. An
+		// entry that only a build or a pack writes, such as lib or the licence copies, is not in a
+		// fresh checkout, so the check reads the entries that are there.
+		const engine = join(import.meta.dirname, '../../packages/engine');
+		const { files } = JSON.parse(readFileSync(join(engine, 'package.json'), 'utf8')) as {
+			files: string[];
+		};
+		const folders = files.filter(
+			(entry) =>
+				!/[!*]/.test(entry) &&
+				entry !== 'docs' &&
+				statSync(join(engine, entry), { throwIfNoEntry: false })?.isDirectory() === true,
+		);
+		expect(folders).toContain('quality');
+		for (const folder of folders) expect(CDN_FOLDERS).toContain(folder);
+		// The WebAssembly builds ship by pattern, from the one folder that the build copies.
+		expect(files.filter((entry) => entry.startsWith('dist/'))).toEqual([
+			'dist/wasm/*/*.js',
+			'dist/wasm/*/*.wasm',
+		]);
+		expect(CDN_FOLDERS).toContain('dist/wasm');
 	});
 });
 
