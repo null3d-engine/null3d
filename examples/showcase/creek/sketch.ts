@@ -13,8 +13,9 @@
 // sketch's address takes the mood too: `?mood=Night&dslr`.
 //
 // A live page draws the garden first, then downloads every model file at once and stands the models
-// as they land. A held frame, a replay and `?grown` start the downloads with the setup and wait for
-// them, so their first frame shows the finished garden.
+// as they land. The models load in a later residency group, so their textures upload after the
+// land's, and the bar under the demo's title counts them. A held frame, a replay and `?grown` start
+// the downloads with the setup and wait for them, so their first frame shows the finished garden.
 import {
 	type Camera,
 	defineSketch,
@@ -151,6 +152,11 @@ const WITHOUT = new Set((params.get('without') ?? '').split(',').filter(Boolean)
  * slow link measures the finished garden.
  */
 const GROWN = params.has('grown');
+/**
+ * The load options of a live page's models: a later residency group, whose textures upload after
+ * those of the land and the cliff, and whose counts the bar under the demo's title shows.
+ */
+const LATER = { group: 'detail' } as const;
 /**
  * True holds the route at its opening shot and draws every cascade in every frame, so a probe can
  * time each cascade's pass on one view.
@@ -416,7 +422,7 @@ export default defineSketch(async (ctx) => {
 	const failed = (error: unknown): void =>
 		console.error('creek: a model file did not load, so its part of the garden stays bare', error);
 	if (!grownFirst) page.post('growing', { done: 0, total: groups });
-	const garden = grownFirst ? loadGarden(ctx) : firstFrame.then(() => loadGarden(ctx));
+	const garden = grownFirst ? loadGarden(ctx) : firstFrame.then(() => loadGarden(ctx, LATER));
 	const gardenModels = grownFirst ? await garden : undefined;
 	if (gardenModels) createGarden(ctx, gardenModels, detail.rock, detail.texture);
 	else
@@ -438,7 +444,7 @@ export default defineSketch(async (ctx) => {
 			plants = createPlants(ctx, wind, placeValley(), await loadPlants(ctx));
 		} else
 			void firstFrame
-				.then(() => loadPlants(ctx))
+				.then(() => loadPlants(ctx, LATER))
 				.then((models) => {
 					plants = createPlants(ctx, wind, placeValley(), models);
 					stood();
