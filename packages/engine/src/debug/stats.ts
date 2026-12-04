@@ -231,7 +231,7 @@ const OBJECTS = 7;
 const UPLOAD_BYTES = 8;
 const RENDER_SCALE = 9;
 const WASM_BYTES = 10;
-/** The published memory figures, in the order of `MemoryFigure`. */
+/** The published memory figures that the overlay shows, the first ones of `MemoryFigure`. */
 const MEMORY = 11;
 /** GPU time per frame, or -1 before the first timed frame, which the property reads as null. */
 const GPU_MS = FIGURES.length;
@@ -331,7 +331,7 @@ export class FrameStatsWindow {
 	private readonly completion: RingSums;
 	/** The GPU's timed frames, which the windows share until one holds a timed frame. */
 	private readonly gpu: RingSums;
-	/** The memory figures that the engine's threads publish. */
+	/** The memory figures that the engine's threads publish and the overlay shows. */
 	private readonly memory: Float64Array;
 	/** The memory register's figures as of the last window's end. */
 	private readonly areas: number[] = new Array<number>(MEMORY_AREA_COUNT * MEMORY_AREA_VALUES).fill(
@@ -358,7 +358,9 @@ export class FrameStatsWindow {
 		this.values[GPU_STEP_MS] = -1;
 		// The sums keep each pass's time, which the overlay lists as the frame's steps.
 		this.gpu = new RingSums(buffer, Role.Gpu, true, GpuCounter.Tick, true);
-		this.memory = memoryFigures(buffer);
+		// The overlay shows the memory figures up to the failed updates' slot; the texture kinds after
+		// them are for `engine.measure` alone.
+		this.memory = memoryFigures(buffer).subarray(0, UPDATE_ERRORS - MEMORY);
 		this.publishedAreas = memoryAreaFigures(buffer);
 		const ring = (role: number): RingSums => {
 			let sums = this.rings[role];

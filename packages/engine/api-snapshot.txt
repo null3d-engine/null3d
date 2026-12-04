@@ -899,6 +899,7 @@ export interface FrameMetrics extends FrameSummary {
 	refreshHz: null | number;
 	seconds: number;
 	slow?: SlowFrame[];
+	textures: TextureMemoryStats | null;
 }
 
 export interface FrameStats {
@@ -2818,6 +2819,18 @@ export interface TextureMemory {
 	readonly bytes: number;
 	readonly droppedLevels: number;
 	readonly droppedTextures: number;
+}
+
+export interface TextureMemoryStats {
+	budgetBytes: number;
+	gpuBytes: null | number;
+	kinds: {
+		environment: number;
+		maps: number;
+		volumes: number;
+	};
+	residentBytes: number;
+	usedBytes: number;
 }
 
 export interface TextureOptions {

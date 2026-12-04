@@ -103,9 +103,10 @@ async function serveJobs(
 
 /**
  * The longest that a job worker that left the job system for the page's measurement waits for the
- * next frame job before it looks again. A frame job wakes it sooner: while the page measures, the
- * core wakes the wake word's waiters for every frame job. The sketch thread runs every chunk that
- * no worker takes, so no frame waits for it.
+ * next frame job or background task before it looks again. New work wakes it sooner: while the
+ * page measures, the core wakes the wake word's waiters for every frame job and background task.
+ * The sketch thread runs every chunk that no worker takes, so no frame waits for it. Each return
+ * to the job system runs at most one background task, so tasks already queued run one per wait.
  */
 const YIELD_WAIT_MS = 4;
 

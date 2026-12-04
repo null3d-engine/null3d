@@ -5,6 +5,7 @@ import { messageOf } from '../errors/message';
 import { CORE_NOT_COUNTED } from '../generated/core';
 import { PASS_ROLE_NAMES, PASS_ROLE_PLACE_SHIFT, PASS_ROLE_PLACES } from '../generated/gpu';
 import { commonStep, stepMs } from '../shared/gpu-clock';
+import * as MemoryFigure from '../shared/memory-figure';
 import {
 	COUNTER_NAMES,
 	Counter,
@@ -12,6 +13,7 @@ import {
 	GPU_TIMED_PASSES,
 	GpuCounter,
 	type MetricsReader,
+	memoryFigures,
 	PHASE_NAMES,
 	type PhaseName,
 	type RingRecords,
@@ -274,6 +276,72 @@ export interface MaterialTableStats {
 }
 
 /**
+ * The GPU memory of textures in `engine.measure`'s figures, in bytes, as the newest frame of the
+ * measurement left it. The texture memory budget compares `residentBytes` with `budgetBytes`.
+ *
+ * @category api/stats
+ */
+export interface TextureMemoryStats {
+	/**
+	 * The bytes of the textures that the scene holds, with every mip level that the GPU holds. They
+	 * are images, data, files, light maps, environment maps and grading tables. A texture whose
+	 * largest levels the budget dropped counts at its smaller size, and at both sizes while it loads
+	 * levels again. A texture counts once a frame gives it room on the GPU, which can be before its
+	 * texels upload.
+	 */
+	usedBytes: number;
+	/**
+	 * `usedBytes` with the free layers of the texture arrays, which wait for more textures of their
+	 * size, and the old GPU texture of an array that grew or shrank, until the next frame frees it.
+	 * The texture memory budget counts this figure, and `quality.textureMemory.bytes` gives it too.
+	 */
+	residentBytes: number;
+	/** The bytes that textures may take: the quality setting `textureMemoryMiB` in bytes. */
+	budgetBytes: number;
+	/**
+	 * `usedBytes` split by the kind of GPU texture: 2D maps, which images, data, files and light maps
+	 * make; cube textures, which environment maps and cube backgrounds make; and 3D textures, which
+	 * grading tables make. A map's material slot is not known, because one texture can fill several
+	 * slots, so no split by slot exists.
+	 */
+	kinds: {
+		/** The 2D maps: images, data, KTX2 files and light maps. */
+		maps: number;
+		/** The cube textures: environment maps, cube backgrounds and the sky's light. */
+		environment: number;
+		/** The 3D textures, such as color grading tables. */
+		volumes: number;
+	};
+	/**
+	 * Every texture that the thread that draws holds on the GPU: the textures above, and the
+	 * render targets, shadow maps and textures of render passes, which no budget counts. It also
+	 * counts the engine's short-lived textures, and on WebGL2 the spare texture through which the
+	 * GPU makes mip levels, which stays after the textures that used it go. The browser makes the
+	 * canvas's own drawing buffer, so this figure leaves it out. It is null when the thread that
+	 * draws drew no frame during the measurement, which a short one on a slow GPU can see.
+	 */
+	gpuBytes: number | null;
+}
+
+/** The texture memory figures that the engine's threads published last, for `engine.measure`. */
+export function textureMemoryStats(
+	metrics: ArrayBufferLike,
+	gpuPublished: boolean,
+): TextureMemoryStats {
+	const figures = memoryFigures(metrics);
+	const maps = figures[MemoryFigure.MapBytes] as number;
+	const environment = figures[MemoryFigure.CubeBytes] as number;
+	const volumes = figures[MemoryFigure.VolumeBytes] as number;
+	return {
+		usedBytes: maps + environment + volumes,
+		residentBytes: figures[MemoryFigure.TextureBytes] as number,
+		budgetBytes: figures[MemoryFigure.TextureBudgetBytes] as number,
+		kinds: { maps, environment, volumes },
+		gpuBytes: gpuPublished ? (figures[MemoryFigure.GpuTextureBytes] as number) : null,
+	};
+}
+
+/**
  * What `engine.measure` returns: the per-frame figures, memory, load time and download size.
  *
  * @category api/stats
@@ -292,6 +360,11 @@ export interface FrameMetrics extends FrameSummary {
 	gpuLosses: number;
 	/** The material table's places that materials use, and how many it has. */
 	materials: MaterialTableStats;
+	/**
+	 * The GPU memory of textures, against the texture memory budget, or null when no frame ran
+	 * during the measurement, as in a hidden tab.
+	 */
+	textures: TextureMemoryStats | null;
 	/** Bytes of the engine's WebAssembly file as the page downloaded it. */
 	downloadBytes: { wasm: number | null };
 	/** Frame records the page read too late; nonzero means some frames are missing from the figures. */

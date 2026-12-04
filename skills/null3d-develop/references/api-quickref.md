@@ -86,7 +86,7 @@ engine.setPaused(true);                  // the first step after resuming counts
 await engine.swapScene({ sketch, sketchData, onProgress, signal }); // replace the scene in place: workers, core, GPU device and canvas stay; resolves at the new scene's first frame. Stages: prepare, dispose, setup, texture-decode/upload, first-frame. A module that fails or an abort before dispose keeps the old scene; a setup that throws leaves an empty scene (E1427 while paused, checking the preset, in hold/replay/record, or during another swap)
 engine.capabilities;  // { tier: 'webgpu' | 'webgpu-compat' | 'webgl2', threaded, features, limits, hdr, halfPrecision, maxInstances, maxMaterials, maxCanvasSize, depth, directDraws, drawPath }
 engine.mode;          // { build, latency, sketchThread, renderThread, jobWorkers, hold, preset, presetCheck, crashedStarts, memoryMaximumMiB, renderFallback, keepTextureCopies }
-const metrics = await engine.measure(5);          // CPU time per thread and phase, GPU time, frame rates, memory, materials.used of materials.capacity
+const metrics = await engine.measure(5);          // CPU time per thread and phase, GPU time, frame rates, memory, materials.used of materials.capacity, textures.residentBytes of textures.budgetBytes
 //   metrics.updatedFps: frames per second whose scene update ran to its end; metrics.updateErrors: frames whose update threw
 engine.stats(true);                               // the stats overlay on or off from the page, or options; the sketch's debug.stats shares it
 const frame = await engine.captureFrame();        // the next frame's { width, height, pixels, frame }: RGBA8 rows, top row first; frame is the sketch frame it drew
