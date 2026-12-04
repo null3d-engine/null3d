@@ -7,9 +7,11 @@
 // The texture figures follow the engine's own rules (`@null3d/engine/texture-memory`): the GPU
 // format that each KTX2 file becomes on each path, its stored mip levels, the full chain that the
 // engine makes for an image, and the copy that a phone keeps. The pipeline keys follow the
-// engine's core, as `shaders.js` builds them.
+// engine's core, as `shaders.js` builds them, with the depth prepass that the engine's preset
+// table (`@null3d/engine/quality-presets`) draws on each graphics API.
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { QUALITY_PRESETS, SHARED_SETTINGS, settingValue } from '@null3d/engine/quality-presets';
 import { fullChain, ktx2Format, readKtx2Header, textureBytes } from '@null3d/engine/texture-memory';
 import { readArguments, UsageError } from '../args.js';
 import { counted, shownPath } from '../text.js';
@@ -17,7 +19,9 @@ import { lightMapOf } from './audit.js';
 import { headerSize } from './audit-image.js';
 import {
 	classOf,
+	DEVICE_CLASSES,
 	GPU_PATHS,
+	keepsCopies,
 	LOAD_LIMITS,
 	LOAD_PARTS,
 	PATH_LIMITS,
@@ -29,26 +33,134 @@ import { glTFIO } from './pipeline.js';
 import { budgetWarnings } from './report.js';
 import { drawsOf, pipelineKeysOf } from './shaders.js';
 
-/** @import { Budget, GpuPath, LoadLimit, LoadLimits, LoadLimitSet } from './budget-file.js' */
+/** @import { Budget, DeviceClass, GpuPath, LoadLimit, LoadLimits, LoadLimitSet } from './budget-file.js' */
+/** @import { OnPresets, QualityPreset } from '@null3d/engine/quality-presets' */
 
 const OPTIONS = /** @type {const} */ ({
 	budget: { type: 'string' },
+	preset: { type: 'string' },
 	report: { type: 'string' },
 	root: { type: 'string' },
 	help: { type: 'boolean', short: 'h', default: false },
 });
+
+/** The graphics APIs that the pipeline estimate counts, with the depth prepass that each draws. */
+export const APIS = /** @type {const} */ ({
+	webgpu: { name: 'WebGPU', prepass: 'depth-template', webgl2: false },
+	webgl2: { name: 'WebGL2', prepass: 'own-vertex-shader', webgl2: true },
+});
+
+/** @typedef {keyof typeof APIS} Api */
+
+/** The graphics APIs by name, in the order that reports list them. */
+const API_NAMES = /** @type {Api[]} */ (Object.keys(APIS));
+
+/**
+ * What makes a frame draw a depth prepass, in the engine's order (`depth_prepass` and
+ * `screen_steps` of `FrameGraph` in `crates/null3d-render/src/frame_graph.rs`): the preset's own
+ * prepass; ambient occlusion, which the page turns on; the sun's contact shadows; the bounce light,
+ * which a probe grid turns off (`bounce` in `frame.rs`); and screen-space reflections, which the
+ * page turns on. Each draws where its row of the preset table is above 0 or true, and where the
+ * scene's fact holds.
+ */
+const PREPASS_CAUSES = /** @type {const} */ ([
+	{ name: "the preset's own prepass", row: 'depthPrepass', when: '', needs: () => true },
+	{
+		name: 'ambient occlusion',
+		row: 'aoScale',
+		when: 'with "ao" in post',
+		needs: (/** @type {PrepassFacts} */ scene) => scene.post.includes('ao'),
+	},
+	{
+		name: 'contact shadows',
+		row: 'contactShadowSteps',
+		when: 'with sunShadows',
+		needs: (/** @type {PrepassFacts} */ scene) => scene.sunShadows,
+	},
+	{
+		name: 'bounce light',
+		row: 'bounceRays',
+		when: 'without probeGrid',
+		needs: (/** @type {PrepassFacts} */ scene) => !scene.probeGrid,
+	},
+	{
+		name: 'screen-space reflections',
+		row: 'ssrScale',
+		when: 'with "ssr" in post',
+		needs: (/** @type {PrepassFacts} */ scene) => scene.post.includes('ssr'),
+	},
+]);
+
+/** @typedef {Pick<Scene, 'probeGrid' | 'sunShadows' | 'post'>} PrepassFacts */
+
+/**
+ * True where a row of the preset table turns its cause on: above 0, or true.
+ *
+ * @param {(typeof PREPASS_CAUSES)[number]['row']} row
+ * @param {QualityPreset} preset
+ * @param {Api} api
+ */
+function rowDraws(row, preset, api) {
+	/** @type {{ readonly presets: OnPresets<unknown>, readonly webgl2?: OnPresets<unknown> }} */
+	const setting = SHARED_SETTINGS[row];
+	return Boolean(settingValue(setting, preset, APIS[api].webgl2));
+}
+
+/**
+ * The causes of the depth prepass that a scene draws on an API at a preset, by their names: none
+ * where it draws none.
+ *
+ * @param {PrepassFacts} scene
+ * @param {QualityPreset} preset
+ * @param {Api} api
+ * @returns {string[]}
+ */
+export function prepassCauses(scene, preset, api) {
+	return PREPASS_CAUSES.filter(
+		(cause) => rowDraws(cause.row, preset, api) && cause.needs(scene),
+	).map((cause) => cause.name);
+}
+
+/** A preset's name as the report shows it. */
+const presetName = (/** @type {QualityPreset} */ preset) =>
+	preset[0]?.toUpperCase() + preset.slice(1);
+
+/**
+ * The lines that say on which presets each API draws a depth prepass, and what it needs there, from
+ * the engine's preset table.
+ *
+ * @returns {string[]}
+ */
+export function prepassRuleLines() {
+	return API_NAMES.flatMap((api) => {
+		const rules = PREPASS_CAUSES.flatMap((cause) => {
+			const presets = QUALITY_PRESETS.filter((preset) => rowDraws(cause.row, preset, api));
+			if (presets.length === 0) return [];
+			const where =
+				presets.length === QUALITY_PRESETS.length
+					? 'every preset'
+					: presets.map(presetName).join(', ');
+			return [`${where}${cause.when ? `, ${cause.when}` : ''} (${cause.name})`];
+		});
+		// Where the preset's own prepass draws on every preset, the other causes change nothing.
+		const always = rules[0]?.startsWith('every preset (') ? rules.slice(0, 1) : rules;
+		return always.map((rule, k) => `${k === 0 ? APIS[api].name.padEnd(9) : ' '.repeat(9)}${rule}`);
+	});
+}
 
 export const HELP = `Usage: bunx @null3d/cli assets budget <scene.json> [options]
 
 Reports what a scene costs to load, for each class of its models and for the whole scene, in its
 first view and in all. The scene file is JSON:
 
+  preset         the quality preset that the page runs: "low", "medium", "high" or "ultra";
+                 "medium" by default, and --preset wins over it
   probeGrid      true when a light probe grid lights the scene
-  shadowLights   true when a light of the scene casts shadows
-  depthPrepass   true when the scene draws a depth prepass, as WebGL2 does on every preset
-  memoryMaximumMiB
-                 the engine memory that the page asks for with createEngine's memory option,
-                 1024 by default
+  sunShadows     true when the sun, the scene's first directional light, casts shadows; false by
+                 default, as for the engine's lights
+  shadowLights   true when a light of the scene casts shadows; sunShadows by default
+  post           the effects that the page turns on and that read the depth prepass: "ao" for
+                 ambient occlusion and "ssr" for screen-space reflections; none by default
   models         each model file, with the copies that the scene places, whether the first view
                  draws it, whether it casts and receives shadows, the materials it draws with,
                  and its class when the budget file's globs do not give it:
@@ -64,21 +176,39 @@ first view and in all. The scene file is JSON:
 
 For each class it gives the files that the scene downloads, each once, and their bytes. It gives
 the GPU memory of the textures on each GPU path, the format sets of devices: bc7 for desktop GPUs,
-astc for phones and tablets with ASTC and ETC2, etc2 for those with ETC2 alone, and rgba8 for
-devices without compressed formats. That counts each texture's mip levels. It gives the texture
-data that waits in engine memory until it reaches the GPU, and the copies of the textures' texels
-that phones and tablets keep after the upload. It checks the scene's texture data and the copies
-in engine memory against the page's maximum, which warns and does not fail. It counts the
-pipelines that the models' draws need in the main pass, the shadow pass and the depth prepass, by
-the engine's own keys; the engine's other pipelines, such as compute, post effects and the sky,
-are not counted. It counts the triangles and draws of each file's placed scene, and of every
-level of detail in each file.
+astc for phones and tablets with ASTC and for Macs on WebGPU, etc2 for phones with ETC2 alone, and
+rgba8 for devices without compressed formats. That counts each texture's mip levels. It gives the texture
+data that waits in engine memory until it reaches the GPU, the copies of the textures' texels
+that phones and tablets keep after the upload, and the meshes' vertex and index data.
 
-A budget file's load limits are checked for each class and for the scene. The command exits with
-1 when a limit fails or a file cannot be read.
+Engine memory: the scene loads its files before its first frame, so its peak holds the texture
+data, the meshes and the engine's own base at once. The command checks that sum for each kind of
+device on each GPU path that it takes, against the page's maximum: the budget file's
+load.memoryMaximumMiB, or the preset's value. A first view over it fails, as the engine stops with
+E1109. So does a whole scene on phones and tablets, which keep the data as copies. A whole scene
+over it on desktops and laptops warns, as a page can load the later models after the first view's
+data is on the GPU.
+
+Pipelines: it counts the pipelines that the models' draws need in the main pass, the shadow pass
+and the depth prepass, by the engine's own keys, at the preset on WebGPU and on WebGL2. The
+engine's other pipelines, such as compute, post effects and the sky, are not counted. Each API
+draws a depth prepass where the engine's preset table and the scene's facts turn one on:
+
+${prepassRuleLines()
+	.map((line) => `  ${line}`)
+	.join('\n')}
+
+It counts the triangles and draws of each file's placed scene, and of every level of detail in
+each file.
+
+A budget file's load limits are checked for each class and for the scene, a pipelines limit on
+each API. Its load.gpuPaths names the GPU paths that the project supports: a check on another
+path is reported, and cannot fail. Without it, every path counts. The command exits with 1 when a
+limit or a load's engine memory fails on a supported path, or when a file cannot be read.
 
 Options:
   --budget <file.json>   The classes and load limits to check
+  --preset <name>        The quality preset: low, medium, high or ultra
   --report <file.json>   Also write the report as a JSON file
   --root <folder>        The folder that the scene file's paths start from. Without it, the
                          scene file's folder`;
@@ -87,6 +217,7 @@ Options:
  * @typedef {object} BudgetArgs
  * @property {string} scene
  * @property {string} [budget]
+ * @property {QualityPreset} [preset]
  * @property {string} [report]
  * @property {string} [root]
  * @property {boolean} help
@@ -111,9 +242,13 @@ export function parseBudgetArgs(args) {
 	]))
 		if (value !== undefined && !/\.json$/i.test(value))
 			throw new UsageError(`its ${option} must be a .json file, not "${value}"`);
+	const preset = values.preset;
+	if (preset !== undefined && !QUALITY_PRESETS.includes(/** @type {any} */ (preset)))
+		throw new UsageError(`its --preset takes ${QUALITY_PRESETS.join(', ')}, not "${preset}"`);
 	return {
 		scene: resolve(scene),
 		...(values.budget !== undefined && { budget: resolve(values.budget) }),
+		...(preset !== undefined && { preset: /** @type {QualityPreset} */ (preset) }),
 		...(values.report !== undefined && { report: resolve(values.report) }),
 		...(values.root !== undefined && { root: resolve(values.root) }),
 		help: false,
@@ -161,10 +296,11 @@ export function parseBudgetArgs(args) {
  * A scene file as the command reads it.
  *
  * @typedef {object} Scene
+ * @property {QualityPreset} preset
  * @property {boolean} probeGrid
+ * @property {boolean} sunShadows True when the sun, the first directional light, casts shadows.
  * @property {boolean} shadowLights
- * @property {boolean} depthPrepass
- * @property {number} memoryMaximumMiB The most memory that the page gives the engine.
+ * @property {SceneEffect[]} post The effects that the page turns on and that read the prepass.
  * @property {SceneModel[]} models
  * @property {SceneLightMap[]} lightMaps
  * @property {SceneTexture[]} generated
@@ -174,11 +310,22 @@ export function parseBudgetArgs(args) {
 const SCENE_MATERIALS = /** @type {const} */ (['file', 'light-mapped', 'unlit']);
 
 /**
- * The engine memory in MiB that a page gets without the `memory` option of `createEngine()`: each
- * quality preset's `memoryMaximumMiB` (`packages/engine/src/quality/presets.ts`). A test keeps the
- * two equal.
+ * The effects that a page turns on, of those that read the depth prepass: ambient occlusion and
+ * screen-space reflections.
  */
-export const DEFAULT_MEMORY_MAXIMUM_MIB = 1024;
+const SCENE_EFFECTS = /** @type {const} */ (['ao', 'ssr']);
+
+/** @typedef {(typeof SCENE_EFFECTS)[number]} SceneEffect */
+
+/** The preset of a scene file that names none and a command that is given none. */
+export const DEFAULT_PRESET = 'medium';
+
+/**
+ * The engine memory that a page takes before it loads a model: the size of its WebAssembly memory
+ * after the first frame of a page with no models. The figure is the larger of the two that D-442
+ * records, on WebGPU and on WebGL2.
+ */
+export const ENGINE_BASE_BYTES = 10_682_368;
 
 /** The class of a texture that the scene makes, when its entry names none. */
 export const GENERATED_CLASS = 'generated';
@@ -260,10 +407,11 @@ export function sceneOf(json, path) {
 	const classIn = (where, entry) =>
 		entry.class === undefined ? {} : { class: text(`${where}.class`, entry.class) };
 	const top = object('the file', json, [
+		'preset',
 		'probeGrid',
+		'sunShadows',
 		'shadowLights',
-		'depthPrepass',
-		'memoryMaximumMiB',
+		'post',
 		'models',
 		'lightMaps',
 		'generated',
@@ -313,14 +461,28 @@ export function sceneOf(json, path) {
 			class: entry.class === undefined ? GENERATED_CLASS : text(`${where}.class`, entry.class),
 		};
 	});
+	/** @template {string} T @param {string} where @param {unknown} value @param {readonly T[]} names */
+	const oneOf = (where, value, names) => {
+		if (!names.includes(/** @type {T} */ (value)))
+			fail(where, names.map((name) => `"${name}"`).join(', or '), value);
+		return /** @type {T} */ (value);
+	};
+	const sunShadows = flag('sunShadows', top.sunShadows);
+	const shadowLights =
+		top.shadowLights === undefined ? sunShadows : flag('shadowLights', top.shadowLights);
+	if (sunShadows && !shadowLights)
+		throw new UsageError(
+			`${file}: sunShadows is true, so a light casts shadows, and shadowLights cannot be false`,
+		);
 	return {
+		preset:
+			top.preset === undefined ? DEFAULT_PRESET : oneOf('preset', top.preset, QUALITY_PRESETS),
 		probeGrid: flag('probeGrid', top.probeGrid),
-		shadowLights: flag('shadowLights', top.shadowLights),
-		depthPrepass: flag('depthPrepass', top.depthPrepass),
-		memoryMaximumMiB:
-			top.memoryMaximumMiB === undefined
-				? DEFAULT_MEMORY_MAXIMUM_MIB
-				: whole('memoryMaximumMiB', top.memoryMaximumMiB),
+		sunShadows,
+		shadowLights,
+		post: [
+			...new Set(list('post', top.post).map((name, k) => oneOf(`post[${k}]`, name, SCENE_EFFECTS))),
+		],
 		models,
 		lightMaps,
 		generated,
@@ -333,6 +495,9 @@ export const NO_CLASS = '(no class)';
 /** The GPU paths by name, in the order that reports list them. */
 const PATHS = /** @type {GpuPath[]} */ (Object.keys(GPU_PATHS));
 
+/** The kinds of device, phones and tablets first. */
+const DEVICE_KINDS = /** @type {DeviceClass[]} */ (Object.keys(DEVICE_CLASSES));
+
 /** @typedef {Record<GpuPath, number>} PathBytes Bytes on each GPU path. */
 
 /**
@@ -344,6 +509,16 @@ const PATHS = /** @type {GpuPath[]} */ (Object.keys(GPU_PATHS));
  */
 const perPath = (of) =>
 	/** @type {Record<GpuPath, T>} */ (Object.fromEntries(PATHS.map((path) => [path, of(path)])));
+
+/**
+ * An object with a value for each graphics API.
+ *
+ * @template T
+ * @param {(api: Api) => T} of
+ * @returns {Record<Api, T>}
+ */
+const perApi = (of) =>
+	/** @type {Record<Api, T>} */ (Object.fromEntries(API_NAMES.map((api) => [api, of(api)])));
 
 /**
  * One texture that the engine makes for the scene.
@@ -361,8 +536,8 @@ const perPath = (of) =>
  * @property {PathBytes} engineBytes The bytes that wait in engine memory until the upload: a KTX2
  *   file's levels in the path's format, and a light map's texels. An image waits as the browser's
  *   decoded image, outside engine memory.
- * @property {PathBytes} copyBytes The bytes that the devices of each path keep after the upload:
- *   none where they keep no copies. A copy stays where the texels waited.
+ * @property {PathBytes} copyBytes The bytes that the phones and tablets of each path keep after
+ *   the upload: none on a path that they do not take. A copy stays where the texels waited.
  */
 
 /** @typedef {Omit<TextureRecord, 'name' | 'class' | 'firstView'>} TextureSize */
@@ -392,7 +567,7 @@ function sized(width, height, layers, levels, formatOf, imageBytes) {
 		formats,
 		gpuBytes,
 		engineBytes: perPath((path) => (imageBytes === null ? gpuBytes[path] : 0)),
-		copyBytes: perPath((path) => (GPU_PATHS[path].copies ? (imageBytes ?? gpuBytes[path]) : 0)),
+		copyBytes: perPath((path) => (keepsCopies(path) ? (imageBytes ?? gpuBytes[path]) : 0)),
 	};
 }
 
@@ -404,6 +579,8 @@ function sized(width, height, layers, levels, formatOf, imageBytes) {
  * @property {number} bytes
  * @property {string} class The class of the first entry that names it.
  * @property {boolean} firstView True when an entry of the first view names it.
+ * @property {number} meshBytes The vertex and index data of its meshes in engine memory: 0 for a
+ *   file that is not a model.
  */
 
 /**
@@ -428,8 +605,13 @@ function sized(width, height, layers, levels, formatOf, imageBytes) {
  *   each node that its scene places, at full detail, and each instance of an instancing node.
  * @property {Geometry} allLevels The triangles and draws of every mesh in the file, each once,
  *   lower levels of detail included.
- * @property {{ main: string[], shadow: string[], prepass: string[] }} pipelines Its pipeline keys
- *   in each pass.
+ * @property {Record<Api, PassKeys>} pipelines Its pipeline keys in each pass, on each API.
+ */
+
+/**
+ * The pipeline keys of each pass.
+ *
+ * @typedef {{ main: string[], shadow: string[], prepass: string[] }} PassKeys
  */
 
 /**
@@ -442,10 +624,12 @@ function sized(width, height, layers, levels, formatOf, imageBytes) {
  * @property {{ upload: PathBytes, copies: PathBytes }} engineBytes The engine memory that the
  *   textures take on each path: their data that waits for the upload, and the copies that stay there
  *   after it on the paths whose devices keep copies.
- * @property {PathBytes} copyBytes The copies that the devices of each path keep, in engine memory and
- *   as the browser's decoded images.
- * @property {{ main: number, shadow: number, prepass: number, total: number }} pipelines The
- *   distinct keys of each pass. The total counts the prepass only where the scene draws one.
+ * @property {PathBytes} copyBytes The copies that the phones and tablets of each path keep, in
+ *   engine memory and as the browser's decoded images.
+ * @property {number} meshBytes The vertex and index data of the meshes in engine memory.
+ * @property {Record<Api, { main: number, shadow: number, prepass: number, total: number }>} pipelines
+ *   The distinct keys of each pass, on each API. The total counts the prepass only where the API
+ *   draws one.
  * @property {number} triangles The placed triangles, at full detail.
  * @property {number} draws The placed draws.
  * @property {Geometry} allLevels Every level of detail of each file, times its placements.
@@ -458,21 +642,30 @@ function sized(width, height, layers, levels, formatOf, imageBytes) {
  * @property {string} scope `scene`, or a class's name.
  * @property {'firstView' | 'scene'} part
  * @property {LoadLimit} limit
- * @property {GpuPath} [path] The GPU path of a limit of bytes on each path.
+ * @property {GpuPath | Api} [path] The GPU path of a limit of bytes on each path, or the API of a
+ *   limit of pipelines.
+ * @property {boolean} supported False on a GPU path that the budget file leaves out, where the
+ *   check cannot fail the run.
  * @property {number} value
  * @property {number} max
  * @property {boolean} pass
  */
 
 /**
- * A figure of engine memory as checked against the page's maximum.
+ * The engine memory of a part of the scene's load on a kind of device and a GPU path that it
+ * takes, as checked against the page's maximum: its texture data, its meshes and the engine's
+ * base, which its load holds at once.
  *
  * @typedef {object} EngineCheck
  * @property {'firstView' | 'scene'} part
- * @property {'upload' | 'copies'} figure The texture data that waits for the upload, or the copies
- *   that stay after it.
+ * @property {DeviceClass} devices
  * @property {GpuPath} path
- * @property {number} value
+ * @property {boolean} supported False on a GPU path that the budget file leaves out, where the
+ *   check cannot fail the run.
+ * @property {number} textures
+ * @property {number} meshes
+ * @property {number} base
+ * @property {number} value The sum.
  * @property {number} max
  * @property {boolean} pass
  */
@@ -484,16 +677,21 @@ function sized(width, height, layers, levels, formatOf, imageBytes) {
  * @property {string} scene
  * @property {string | null} budget
  * @property {string} root
- * @property {{ probeGrid: boolean, shadowLights: boolean, depthPrepass: boolean, memoryMaximumMiB: number }} choices
- * @property {Record<GpuPath, { devices: string, copies: boolean }>} paths
+ * @property {{ preset: QualityPreset, probeGrid: boolean, sunShadows: boolean, shadowLights: boolean, post: SceneEffect[], memoryMaximumMiB: number, memoryFrom: 'budget' | 'preset' }} choices
+ *   The facts that the figures take, and the engine memory's maximum with where it comes from.
+ * @property {Record<Api, { prepass: import('./shaders.js').Prepass, causes: string[] }>} apis The
+ *   depth prepass that each API draws, with its causes.
+ * @property {Record<GpuPath, { devices: string, copies: boolean, supported: boolean }>} paths
+ *   Each GPU path's devices, whether some keep copies, and whether the budget file supports it.
  * @property {{ name: string, firstView: Figures, scene: Figures }[]} classes
  * @property {{ firstView: Figures, scene: Figures }} total
  * @property {ModelRecord[]} models
  * @property {FileRecord[]} files
  * @property {TextureRecord[]} textures
  * @property {Check[]} checks
- * @property {EngineCheck[]} engineChecks The scene's engine memory against the page's maximum,
- *   which warns and does not fail the command.
+ * @property {EngineCheck[]} engineChecks The scene's engine memory against the page's maximum: a
+ *   first view over it fails, and so does a whole scene on phones and tablets, which keep copies; a
+ *   whole scene over it on other devices warns.
  * @property {string[]} warnings
  * @property {string[]} errors
  * @property {boolean} pass
@@ -754,6 +952,28 @@ function trianglesOf(prim) {
 	return prim.getMode() === 4 ? Math.floor(count / 3) : Math.max(0, count - 2);
 }
 
+/**
+ * The bytes of a file's meshes in engine memory: each vertex attribute, morph target and index list
+ * that its meshes read, once, as the engine holds it after decompression.
+ *
+ * @param {import('@gltf-transform/core').Document} doc
+ */
+function meshBytesOf(doc) {
+	/** @type {Set<import('@gltf-transform/core').Accessor>} */
+	const accessors = new Set();
+	for (const mesh of doc.getRoot().listMeshes())
+		for (const prim of mesh.listPrimitives()) {
+			for (const attribute of prim.listAttributes()) accessors.add(attribute);
+			const indices = prim.getIndices();
+			if (indices) accessors.add(indices);
+			for (const target of prim.listTargets())
+				for (const attribute of target.listAttributes()) accessors.add(attribute);
+		}
+	let bytes = 0;
+	for (const accessor of accessors) bytes += accessor.getByteLength();
+	return bytes;
+}
+
 /** The primitive modes that draw triangles: lists, strips and fans. */
 const TRIANGLE_MODES = new Set([4, 5, 6]);
 
@@ -813,7 +1033,7 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 			} catch {
 				errors.push(`${path} cannot be read`);
 			}
-			files.set(path, { path, bytes, class: className, firstView });
+			files.set(path, { path, bytes, class: className, firstView, meshBytes: 0 });
 		}
 		return path;
 	};
@@ -831,6 +1051,10 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 		if (known) claim(known, className, firstView);
 		else textures.set(key, { name, class: className, firstView, ...make() });
 	};
+	const apis = perApi((api) => ({
+		prepass: APIS[api].prepass,
+		causes: prepassCauses(scene, scene.preset, api),
+	}));
 	const io = await glTFIO();
 	for (const entry of scene.models) {
 		const at = pathOf(entry.file);
@@ -847,7 +1071,7 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 			textures: 0,
 			placed: { triangles: 0, draws: 0 },
 			allLevels: { triangles: 0, draws: 0 },
-			pipelines: { main: [], shadow: [], prepass: [] },
+			pipelines: perApi(() => ({ main: [], shadow: [], prepass: [] })),
 		};
 		models.push(record);
 		let gltf;
@@ -893,22 +1117,26 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 			errors.push(`${path} cannot be read: ${reasonOf(error)}`);
 			continue;
 		}
+		/** @type {FileRecord} */ (files.get(path)).meshBytes = meshBytesOf(doc);
 		const receiveShadows = scene.shadowLights && entry.receiveShadows;
 		const kept = new Set(entry.fileMaterials);
-		const keys = { main: new Set(), shadow: new Set(), prepass: new Set() };
+		const keys = perApi(() => ({ main: new Set(), shadow: new Set(), prepass: new Set() }));
 		for (const draw of drawsOf(doc, { lodOf })) {
 			record.placed.triangles += trianglesOf(draw.prim) * draw.objects;
 			record.placed.draws += draw.objects;
-			const own = pipelineKeysOf(draw, {
-				receiveShadows,
-				probeGrid: scene.probeGrid,
-				depthPrepass: scene.depthPrepass,
-				materials: kept.has(draw.material?.getName() ?? '') ? 'file' : entry.materials,
-			});
-			for (const key of own.main) keys.main.add(key);
-			if (scene.shadowLights && entry.castShadows)
-				for (const key of own.shadow) keys.shadow.add(key);
-			for (const key of own.prepass) keys.prepass.add(key);
+			for (const api of API_NAMES) {
+				const own = pipelineKeysOf(draw, {
+					receiveShadows,
+					probeGrid: scene.probeGrid,
+					materials: kept.has(draw.material?.getName() ?? '') ? 'file' : entry.materials,
+					prepass: apis[api].causes.length > 0 ? apis[api].prepass : 'off',
+					surfaceMask: apis[api].causes.includes('bounce light'),
+				});
+				for (const key of own.main) keys[api].main.add(key);
+				if (scene.shadowLights && entry.castShadows)
+					for (const key of own.shadow) keys[api].shadow.add(key);
+				for (const key of own.prepass) keys[api].prepass.add(key);
+			}
 		}
 		for (const mesh of doc.getRoot().listMeshes())
 			for (const prim of mesh.listPrimitives())
@@ -916,11 +1144,11 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 					record.allLevels.triangles += trianglesOf(prim);
 					record.allLevels.draws++;
 				}
-		record.pipelines = {
-			main: [...keys.main].sort(),
-			shadow: [...keys.shadow].sort(),
-			prepass: [...keys.prepass].sort(),
-		};
+		record.pipelines = perApi((api) => ({
+			main: [...keys[api].main].sort(),
+			shadow: [...keys[api].shadow].sort(),
+			prepass: [...keys[api].prepass].sort(),
+		}));
 	}
 	for (const entry of scene.lightMaps) {
 		const at = pathOf(entry.file);
@@ -967,11 +1195,8 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 			perPath((path) => made.reduce((total, one) => total + one[field][path], 0));
 		const upload = sum('engineBytes');
 		const placed = models.filter((model) => take(model) && model.placements > 0);
-		/** @param {'main' | 'shadow' | 'prepass'} pass */
-		const keys = (pass) => new Set(placed.flatMap((model) => model.pipelines[pass])).size;
-		const main = keys('main');
-		const shadow = keys('shadow');
-		const prepass = keys('prepass');
+		/** @param {Api} api @param {'main' | 'shadow' | 'prepass'} pass */
+		const keys = (api, pass) => new Set(placed.flatMap((model) => model.pipelines[api][pass])).size;
 		/** @param {(model: ModelRecord) => number} of */
 		const placedSum = (of) =>
 			placed.reduce((total, model) => total + of(model) * model.placements, 0);
@@ -981,15 +1206,17 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 			residentBytes: sum('gpuBytes'),
 			engineBytes: {
 				upload,
-				copies: perPath((path) => (GPU_PATHS[path].copies ? upload[path] : 0)),
+				copies: perPath((path) => (keepsCopies(path) ? upload[path] : 0)),
 			},
 			copyBytes: sum('copyBytes'),
-			pipelines: {
-				main,
-				shadow,
-				prepass,
-				total: main + shadow + (scene.depthPrepass ? prepass : 0),
-			},
+			meshBytes: taken.reduce((total, file) => total + file.meshBytes, 0),
+			pipelines: perApi((api) => {
+				const main = keys(api, 'main');
+				const shadow = keys(api, 'shadow');
+				const prepass = keys(api, 'prepass');
+				const drawn = apis[api].causes.length > 0;
+				return { main, shadow, prepass, total: main + shadow + (drawn ? prepass : 0) };
+			}),
 			triangles: placedSum((model) => model.placed.triangles),
 			draws: placedSum((model) => model.placed.draws),
 			allLevels: {
@@ -1011,6 +1238,7 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 		firstView: figuresOf((item) => item.firstView),
 		scene: figuresOf(() => true),
 	};
+	const supported = new Set(budget?.load.gpuPaths ?? PATHS);
 	/** @type {Check[]} */
 	const checks = [];
 	/**
@@ -1032,15 +1260,37 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 						const most = max[path];
 						if (most === undefined) continue;
 						const value = values[path];
-						checks.push({ scope, part, limit, path, value, max: most, pass: value <= most });
+						checks.push({
+							scope,
+							part,
+							limit,
+							path,
+							supported: supported.has(path),
+							value,
+							max: most,
+							pass: value <= most,
+						});
 					}
 					continue;
 				}
-				const value =
-					limit === 'pipelines'
-						? own.pipelines.total
-						: /** @type {number} */ (own[/** @type {'downloadBytes'} */ (limit)]);
-				checks.push({ scope, part, limit, value, max, pass: value <= max });
+				if (limit === 'pipelines') {
+					for (const api of API_NAMES) {
+						const value = own.pipelines[api].total;
+						checks.push({
+							scope,
+							part,
+							limit,
+							path: api,
+							supported: true,
+							value,
+							max,
+							pass: value <= max,
+						});
+					}
+					continue;
+				}
+				const value = /** @type {number} */ (own[/** @type {'downloadBytes'} */ (limit)]);
+				checks.push({ scope, part, limit, supported: true, value, max, pass: value <= max });
 			}
 		}
 	};
@@ -1056,34 +1306,56 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 		({ preset, limitMiB, bytes, figure }) =>
 			`the scene's textures take ${shownMiB(bytes)} of GPU memory on ${figure === 'etc2' ? 'a phone' : 'a desktop GPU'}, past the ${limitMiB} MiB that the ${preset} preset gives textures, so the engine drops their top mip levels there`,
 	);
-	const maxEngineBytes = scene.memoryMaximumMiB * 2 ** 20;
+	const memoryFrom = budget?.load.memoryMaximumMiB === undefined ? 'preset' : 'budget';
+	const memoryMaximumMiB =
+		budget?.load.memoryMaximumMiB ??
+		settingValue(SHARED_SETTINGS.memoryMaximumMiB, scene.preset, false);
+	const max = memoryMaximumMiB * 2 ** 20;
 	/** @type {EngineCheck[]} */
 	const engineChecks = LOAD_PARTS.flatMap((part) =>
-		ENGINE_FIGURES.flatMap((figure) =>
-			PATHS.filter((path) => figure === 'upload' || GPU_PATHS[path].copies).map((path) => {
-				const value = total[part].engineBytes[figure][path];
-				return { part, figure, path, value, max: maxEngineBytes, pass: value <= maxEngineBytes };
-			}),
-		),
+		PATHS.flatMap((path) => {
+			const textures = total[part].engineBytes.upload[path];
+			const meshes = total[part].meshBytes;
+			const value = textures + meshes + ENGINE_BASE_BYTES;
+			return DEVICE_KINDS.filter((devices) => DEVICE_CLASSES[devices].paths.includes(path)).map(
+				(devices) => ({
+					part,
+					devices,
+					path,
+					supported: supported.has(path),
+					textures,
+					meshes,
+					base: ENGINE_BASE_BYTES,
+					value,
+					max,
+					pass: value <= max,
+				}),
+			);
+		}),
 	);
 	for (const entry of engineChecks)
-		if (!entry.pass)
+		if (!entry.pass && entry.supported && !failsLoad(entry))
 			warnings.push(
-				`${entry.figure === 'upload' ? `the ${PART_NAMES[entry.part]}'s texture data takes` : `the copies that phones keep of the ${PART_NAMES[entry.part]}'s textures take`} ${shownMiB(entry.value)} of engine memory on ${entry.path}, ${shownExcess(entry.value - entry.max)} past the page's maximum of ${scene.memoryMaximumMiB} MiB, where the engine stops with E1109`,
+				`the whole scene takes ${shownMiB(entry.value)} of engine memory for ${DEVICE_CLASSES[entry.devices].name} on ${entry.path} if it loads at once, ${shownExcess(entry.value - entry.max)} past the page's maximum of ${memoryMaximumMiB} MiB, where the engine stops with E1109; load it in steps, after the first view's data is on the GPU`,
 			);
 	return {
 		scene: shownPath(scenePath),
 		budget: budget ? shownPath(budget.path) : null,
 		root: shownPath(root),
 		choices: {
+			preset: scene.preset,
 			probeGrid: scene.probeGrid,
+			sunShadows: scene.sunShadows,
 			shadowLights: scene.shadowLights,
-			depthPrepass: scene.depthPrepass,
-			memoryMaximumMiB: scene.memoryMaximumMiB,
+			post: scene.post,
+			memoryMaximumMiB,
+			memoryFrom,
 		},
+		apis,
 		paths: perPath((path) => ({
 			devices: GPU_PATHS[path].devices,
-			copies: GPU_PATHS[path].copies,
+			copies: keepsCopies(path),
+			supported: supported.has(path),
 		})),
 		classes,
 		total,
@@ -1094,7 +1366,10 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 		engineChecks,
 		warnings,
 		errors,
-		pass: errors.length === 0 && checks.every((entry) => entry.pass),
+		pass:
+			errors.length === 0 &&
+			checks.every((entry) => !fails(entry)) &&
+			engineChecks.every((entry) => !fails(entry)),
 	};
 }
 
@@ -1108,17 +1383,42 @@ const LIMIT_NAMES = /** @type {Record<LoadLimit, string>} */ ({
 	draws: 'placed draws',
 });
 
+/**
+ * True for engine memory past the maximum that no order of loading avoids: the first view, which
+ * loads before the first frame, and the whole scene on devices that keep copies, where the texture
+ * data stays after the upload. A whole scene elsewhere can load in steps, as the engine frees each
+ * step's data once it reaches the GPU.
+ *
+ * @param {EngineCheck} entry
+ */
+const failsLoad = (entry) => entry.part === 'firstView' || DEVICE_CLASSES[entry.devices].copies;
+
+/**
+ * True for a check that fails the run: one that does not pass on a GPU path that the budget file
+ * supports, and for engine memory, one that no order of loading avoids.
+ *
+ * @param {Check | EngineCheck} entry
+ */
+const fails = (entry) =>
+	!entry.pass && entry.supported && (!('devices' in entry) || failsLoad(entry));
+
+/**
+ * The word of a check's line: `pass`, `FAIL` when it fails the run, or `over` when it does not
+ * pass and the run does not fail for it.
+ *
+ * @param {Check | EngineCheck} entry
+ */
+const verdictOf = (entry) => (entry.pass ? 'pass' : fails(entry) ? 'FAIL' : 'over');
+
+/**
+ * The end of the line of a check on a GPU path that the budget file leaves out.
+ *
+ * @param {Check | EngineCheck} entry
+ */
+const leftOut = (entry) => (entry.supported ? '' : `; the budget file leaves ${entry.path} out`);
+
 /** The name of a part of the load in the report. */
 const PART_NAMES = { firstView: 'first view', scene: 'whole scene' };
-
-/** The figures of engine memory that the report checks against the page's maximum. */
-const ENGINE_FIGURES = /** @type {const} */ (['upload', 'copies']);
-
-/** The name of each figure of engine memory in the report. */
-const ENGINE_FIGURE_NAMES = {
-	upload: 'the texture data that waits for the upload',
-	copies: 'the copies that phones keep',
-};
 
 /** A count with its thousands marked. */
 const shownCount = (/** @type {number} */ count) => count.toLocaleString('en-US');
@@ -1141,16 +1441,20 @@ const shownExcess = (/** @type {number} */ bytes) =>
 function figureLines(label, figures) {
 	/** @param {PathBytes} bytes @param {boolean} [copying] */
 	const byPath = (bytes, copying = false) =>
-		PATHS.filter((path) => !copying || GPU_PATHS[path].copies)
+		PATHS.filter((path) => !copying || keepsCopies(path))
 			.map((path) => `${path} ${shownMiB(bytes[path])}`)
 			.join(', ');
-	const { main, shadow, prepass, total } = figures.pipelines;
+	const pipelines = API_NAMES.map((api) => {
+		const { main, shadow, prepass, total } = figures.pipelines[api];
+		return `${APIS[api].name} ${total} (${main} main, ${shadow} shadow, ${prepass} prepass)`;
+	});
 	return [
 		`  ${label}: ${counted(figures.files, 'file')}, ${shownMiB(figures.downloadBytes)} to download`,
 		`    textures in GPU memory: ${byPath(figures.residentBytes)}`,
 		`    texture data in engine memory until the upload: ${byPath(figures.engineBytes.upload)}`,
 		`    copies kept after the upload: ${byPath(figures.copyBytes, true)}; in engine memory: ${byPath(figures.engineBytes.copies, true)}`,
-		`    pipelines: ${total} (${main} main, ${shadow} shadow, ${prepass} prepass)`,
+		`    meshes in engine memory: ${shownMiB(figures.meshBytes)}`,
+		`    pipelines: ${pipelines.join('; ')}`,
 		`    placed: ${shownCount(figures.triangles)} triangles in ${shownCount(figures.draws)} draws; every level: ${shownCount(figures.allLevels.triangles)} triangles in ${shownCount(figures.allLevels.draws)} draws`,
 	];
 }
@@ -1177,27 +1481,37 @@ export function budgetLines(report) {
 		...figureLines('first view', report.total.firstView),
 		...figureLines('whole scene', report.total.scene),
 	);
-	const { probeGrid, shadowLights, depthPrepass } = report.choices;
+	const { preset, probeGrid, sunShadows, shadowLights, post } = report.choices;
+	const facts = [
+		probeGrid ? 'a probe grid' : 'no probe grid',
+		sunShadows ? 'the sun casts shadows' : 'the sun casts no shadows',
+		shadowLights ? 'shadow lights' : 'no shadow lights',
+		post.length > 0
+			? `the page turns on ${post.join(' and ')}`
+			: 'no effect that the page turns on',
+	];
 	lines.push(
 		'',
 		`GPU paths: ${PATHS.map((path) => `${path} for ${report.paths[path].devices}`).join('; ')}.`,
-		`Pipelines count the keys of the models' own draws: the main pass${probeGrid ? ' with the probe grid' : ''}, the shadow pass${shadowLights ? '' : ', which no light draws here'}, and the depth prepass, ${depthPrepass ? "which counts in the total: WebGL2's, with each draw's own build, and the main pass's keys after it" : "which counts in the total only where the scene draws it: the depth template's keys, as a WebGPU prepass draws them"}. Compute, post effects, the sky, lines, particles, copies and custom materials are not counted.`,
+		...(PATHS.every((path) => report.paths[path].supported)
+			? []
+			: [
+					`GPU paths that the budget file supports: ${PATHS.filter((path) => report.paths[path].supported).join(', ')}. A check on another path is reported, and cannot fail the run.`,
+				]),
+		`Pipelines at the ${presetName(preset)} preset, with ${facts.join(', ')}. They count the keys of the models' own draws: the main pass, the shadow pass${shadowLights ? '' : ', which no light draws here'}, and the depth prepass where the API draws one. Compute, post effects, the sky, lines, particles, copies and custom materials are not counted.`,
+		...API_NAMES.map((api) => {
+			const { causes } = report.apis[api];
+			return `  ${APIS[api].name} ${presetName(preset)}: ${causes.length > 0 ? `a depth prepass for ${causes.join(', ')}` : 'no depth prepass'}`;
+		}),
 	);
 	lines.push(
 		'',
-		`engine memory of the textures, against the page's maximum of ${report.choices.memoryMaximumMiB} MiB, which the meshes and the engine's own data share`,
+		`engine memory as the scene loads: texture data, meshes and the engine's base of ${shownMiB(ENGINE_BASE_BYTES)}, against the page's maximum of ${report.choices.memoryMaximumMiB} MiB${report.choices.memoryFrom === 'budget' ? ', from the budget file' : `, the ${presetName(preset)} preset's`}`,
 	);
-	for (const part of LOAD_PARTS)
-		for (const figure of ENGINE_FIGURES) {
-			const own = report.engineChecks.filter(
-				(entry) => entry.part === part && entry.figure === figure,
-			);
-			const shown = own.map(
-				(entry) =>
-					`${entry.path} ${shownMiB(entry.value)} (${entry.pass ? `${shownMiB(entry.max - entry.value)} left for the rest` : `${shownExcess(entry.value - entry.max)} over`})`,
-			);
-			lines.push(`  ${PART_NAMES[part]}, ${ENGINE_FIGURE_NAMES[figure]}: ${shown.join(', ')}`);
-		}
+	for (const entry of report.engineChecks)
+		lines.push(
+			`  ${verdictOf(entry)}  ${PART_NAMES[entry.part]}, ${DEVICE_CLASSES[entry.devices].name} on ${entry.path}: ${shownMiB(entry.textures)} + ${shownMiB(entry.meshes)} + ${shownMiB(entry.base)} = ${shownMiB(entry.value)}, ${entry.pass ? `${shownMiB(entry.max - entry.value)} left` : `${shownExcess(entry.value - entry.max)} over`}${leftOut(entry)}`,
+		);
 	if (report.checks.length > 0) {
 		lines.push('', 'limits');
 		for (const entry of report.checks) {
@@ -1209,7 +1523,7 @@ export function budgetLines(report) {
 				? `${shown(entry.value)} within ${shown(entry.max)}`
 				: `${shown(entry.value)} over ${shown(entry.max)} by ${bytes ? shownExcess(excess) : shownCount(excess)}`;
 			lines.push(
-				`  ${entry.pass ? 'pass' : 'FAIL'}  ${entry.scope}, ${PART_NAMES[entry.part]}, ${LIMIT_NAMES[entry.limit]}${entry.path ? ` on ${entry.path}` : ''}: ${result}`,
+				`  ${verdictOf(entry)}  ${entry.scope}, ${PART_NAMES[entry.part]}, ${LIMIT_NAMES[entry.limit]}${entry.path ? ` on ${entry.path}` : ''}: ${result}${leftOut(entry)}`,
 			);
 		}
 	}
@@ -1225,14 +1539,15 @@ export function budgetLines(report) {
  * @returns {Promise<number>} The exit code.
  */
 export async function run(args) {
-	const { scene, budget, report, root, help } = parseBudgetArgs(args);
+	const { scene, budget, preset, report, root, help } = parseBudgetArgs(args);
 	if (help) {
 		console.log(HELP);
 		return 0;
 	}
+	const read = readSceneFile(scene);
 	const result = await sceneBudget(
 		scene,
-		readSceneFile(scene),
+		preset === undefined ? read : { ...read, preset },
 		budget === undefined ? undefined : readBudgetFile(budget),
 		root,
 	);

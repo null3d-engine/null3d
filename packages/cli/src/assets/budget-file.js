@@ -40,8 +40,9 @@ import { shownPath } from '../text.js';
  * @property {Partial<Record<GpuPath, number>>} [residentBytes] The bytes that its textures hold
  *   in GPU memory on each GPU path, by the path's name.
  * @property {Partial<Record<GpuPath, number>>} [copyBytes] The bytes of the copies of its
- *   textures' texels that the devices of each path keep after the upload.
- * @property {number} [pipelines] The render pipelines that its draws need.
+ *   textures' texels that the phones and tablets of each path keep after the upload.
+ * @property {number} [pipelines] The render pipelines that its draws need, on WebGPU and on WebGL2
+ *   each.
  * @property {number} [triangles] The triangles of its placed models.
  * @property {number} [draws] The draws of its placed models, one for each primitive of each
  *   placed node.
@@ -54,6 +55,11 @@ import { shownPath } from '../text.js';
  * @typedef {object} LoadLimits
  * @property {LoadLimitSet} [firstView]
  * @property {LoadLimitSet} [scene]
+ * @property {number} [memoryMaximumMiB] The most memory that the page gives the engine, in MiB,
+ *   which the scene's engine memory is checked against. Only the file's top `load` takes it.
+ * @property {GpuPath[]} [gpuPaths] The GPU paths that the project supports. A check on another
+ *   path is reported, and cannot fail. Every path when it is not set. Only the file's top `load`
+ *   takes it.
  */
 
 /**
@@ -106,22 +112,48 @@ export const CLASS_RULES = /** @type {const} */ (['maxImageBytes']);
 
 /**
  * The GPU paths that a scene's texture memory is counted for, by the compressed formats that a
- * device of each has, in the order that reports list them. A phone or a tablet keeps a copy of each
- * texture's texels after their upload, so its textures come back after the GPU is lost
- * (`keepTextureCopies`): the paths of such devices have copy bytes beside their GPU bytes.
+ * device of each has, in the order that reports list them.
  */
 export const GPU_PATHS = /** @type {const} */ ({
-	bc7: { families: { bc: true }, copies: false, devices: 'desktop GPUs' },
+	bc7: { families: { bc: true }, devices: 'desktop GPUs' },
 	astc: {
 		families: { astc: true, etc2: true },
-		copies: true,
-		devices: 'phones and tablets with ASTC',
+		devices: 'phones and tablets with ASTC, and Macs on WebGPU',
 	},
-	etc2: { families: { etc2: true }, copies: true, devices: 'phones without ASTC' },
-	rgba8: { families: {}, copies: false, devices: 'devices without compressed formats' },
+	etc2: { families: { etc2: true }, devices: 'phones without ASTC' },
+	rgba8: { families: {}, devices: 'devices without compressed formats' },
 });
 
 /** @typedef {keyof typeof GPU_PATHS} GpuPath */
+
+/**
+ * The kinds of device, each with the GPU paths that it takes. A phone or a tablet keeps a copy of
+ * each texture's texels after their upload, so its textures come back after the GPU is lost
+ * (`keepTextureCopies`). Other devices free the texels, a Mac on the astc path among them.
+ */
+export const DEVICE_CLASSES = /** @type {const} */ ({
+	phones: {
+		name: 'phones and tablets',
+		paths: /** @type {readonly GpuPath[]} */ (['astc', 'etc2']),
+		copies: true,
+	},
+	desktops: {
+		name: 'desktops and laptops',
+		paths: /** @type {readonly GpuPath[]} */ (['bc7', 'astc', 'rgba8']),
+		copies: false,
+	},
+});
+
+/** @typedef {keyof typeof DEVICE_CLASSES} DeviceClass */
+
+/**
+ * True for a GPU path that devices which keep copies take: its copy bytes stand beside its GPU
+ * bytes.
+ *
+ * @param {GpuPath} path
+ */
+export const keepsCopies = (path) =>
+	Object.values(DEVICE_CLASSES).some((devices) => devices.copies && devices.paths.includes(path));
 
 /** The limits that a part of a scene's load may set. */
 export const LOAD_LIMITS = /** @type {const} */ ([
@@ -274,6 +306,23 @@ function checker(file) {
 			return /** @type {number} */ (value);
 		},
 		/** @param {string} where @param {unknown} value */
+		mebibytes(where, value) {
+			if (!Number.isSafeInteger(value) || /** @type {number} */ (value) < 1)
+				fail(where, 'a whole number of MiB from 1, such as 1280', value);
+			return /** @type {number} */ (value);
+		},
+		/** @param {string} where @param {unknown} value @returns {GpuPath[]} */
+		gpuPaths(where, value) {
+			const names = Object.keys(GPU_PATHS);
+			if (
+				!Array.isArray(value) ||
+				value.length === 0 ||
+				value.some((path, k) => !names.includes(path) || value.indexOf(path) !== k)
+			)
+				fail(where, `a list of GPU paths from ${names.join(', ')}, each once`, value);
+			return /** @type {GpuPath[]} */ (value);
+		},
+		/** @param {string} where @param {unknown} value */
 		share(where, value) {
 			if (typeof value !== 'number' || !(value >= 0 && value <= 1))
 				fail(where, 'a share from 0 to 1, such as 0.005', value);
@@ -370,18 +419,28 @@ function pathBytes(check, where, value) {
 
 /**
  * The load limits that a `load` object sets: for each part, a byte total, a byte total for each
- * GPU path, or a count.
+ * GPU path, or a count. The file's top `load` also takes the page's engine memory maximum and the
+ * GPU paths that the project supports.
  *
  * @param {ReturnType<typeof checker>} check
  * @param {string} where
  * @param {unknown} value
+ * @param {boolean} [top] True for the file's top `load`.
  * @returns {LoadLimits}
  */
-function readLoad(check, where, value) {
+function readLoad(check, where, value, top = false) {
 	/** @type {LoadLimits} */
 	const load = {};
 	if (value === undefined) return load;
-	const parts = check.object(where, value, new Set(LOAD_PARTS));
+	const parts = check.object(
+		where,
+		value,
+		new Set(top ? [...LOAD_PARTS, 'memoryMaximumMiB', 'gpuPaths'] : LOAD_PARTS),
+	);
+	if (parts.memoryMaximumMiB !== undefined)
+		load.memoryMaximumMiB = check.mebibytes(`${where}.memoryMaximumMiB`, parts.memoryMaximumMiB);
+	if (parts.gpuPaths !== undefined)
+		load.gpuPaths = check.gpuPaths(`${where}.gpuPaths`, parts.gpuPaths);
 	for (const part of LOAD_PARTS) {
 		if (parts[part] === undefined) continue;
 		const at = `${where}.${part}`;
@@ -498,7 +557,13 @@ export function budgetOf(json, path) {
 			reason: check.text(`${where}.reason`, fields.reason),
 		};
 	});
-	return { path, classes, rules: defaults, exceptions, load: readLoad(check, 'load', top.load) };
+	return {
+		path,
+		classes,
+		rules: defaults,
+		exceptions,
+		load: readLoad(check, 'load', top.load, true),
+	};
 }
 
 /**

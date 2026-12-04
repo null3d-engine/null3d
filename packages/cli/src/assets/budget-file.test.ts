@@ -262,6 +262,31 @@ describe('load limits', () => {
 		expect(budgetOf({}, 'budget.json').load).toEqual({});
 	});
 
+	it("takes the page's engine memory maximum at the top alone, in whole MiB", () => {
+		expect(budgetOf({ load: { memoryMaximumMiB: 1280 } }, 'budget.json').load).toEqual({
+			memoryMaximumMiB: 1280,
+		});
+		expect(
+			mistake({ classes: [{ name: 'a', models: '**', load: { memoryMaximumMiB: 1280 } }] }),
+		).toContain('classes[0].load has "memoryMaximumMiB"');
+		expect(mistake({ load: { memoryMaximumMiB: 0 } })).toContain(
+			'load.memoryMaximumMiB takes a whole number of MiB from 1, such as 1280, not 0',
+		);
+	});
+
+	it('takes the GPU paths that a project supports at the top alone, each path once', () => {
+		expect(budgetOf({ load: { gpuPaths: ['bc7', 'astc'] } }, 'budget.json').load).toEqual({
+			gpuPaths: ['bc7', 'astc'],
+		});
+		expect(
+			mistake({ classes: [{ name: 'a', models: '**', load: { gpuPaths: ['bc7'] } }] }),
+		).toContain('classes[0].load has "gpuPaths"');
+		for (const paths of [[], ['bc6'], ['bc7', 'bc7'], 'bc7'])
+			expect(mistake({ load: { gpuPaths: paths } })).toContain(
+				`load.gpuPaths takes a list of GPU paths from bc7, astc, etc2, rgba8, each once, not ${JSON.stringify(paths)}`,
+			);
+	});
+
 	it('names a part, a limit or a GPU path that the format does not have', () => {
 		expect(mistake({ load: { all: {} } })).toContain('load has "all"');
 		expect(mistake({ load: { scene: { textures: 1 } } })).toContain('load.scene has "textures"');

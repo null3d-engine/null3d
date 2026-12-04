@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { Document, NodeIO, type Primitive } from '@gltf-transform/core';
 import { EXTMeshGPUInstancing, KHRTextureBasisu } from '@gltf-transform/extensions';
+import { SHARED_SETTINGS } from '@null3d/engine/quality-presets';
 import { ktx2Format, readKtx2Header, textureBytes } from '@null3d/engine/texture-memory';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import * as gpu from '../../../engine/src/generated/gpu.ts';
@@ -27,9 +28,12 @@ import { encodePng } from '../png.js';
 import {
 	type BudgetReport,
 	budgetLines,
-	DEFAULT_MEMORY_MAXIMUM_MIB,
+	ENGINE_BASE_BYTES,
+	HELP,
 	lightMapTexture,
 	parseBudgetArgs,
+	prepassCauses,
+	prepassRuleLines,
 	sceneBudget,
 	sceneOf,
 	textureOf,
@@ -88,6 +92,10 @@ describe('the arguments and the scene file', () => {
 			'its --budget must be a .json file',
 		);
 		expect(parseBudgetArgs(['--help']).help).toBe(true);
+		expect(parseBudgetArgs(['scene.json', '--preset', 'high']).preset).toBe('high');
+		expect(() => parseBudgetArgs(['scene.json', '--preset', 'max'])).toThrow(
+			'its --preset takes low, medium, high, ultra, not "max"',
+		);
 	});
 
 	it('reads the defaults of a model, and gives a made texture its own class', () => {
@@ -96,10 +104,11 @@ describe('the arguments and the scene file', () => {
 			'scene.json',
 		);
 		expect(scene).toEqual({
+			preset: 'medium',
 			probeGrid: false,
+			sunShadows: false,
 			shadowLights: false,
-			depthPrepass: false,
-			memoryMaximumMiB: 1024,
+			post: [],
 			models: [
 				{
 					file: 'a.glb',
@@ -133,20 +142,68 @@ describe('the arguments and the scene file', () => {
 		expect(mistake({ models: [{ file: 'a.glb', materials: 'baked' }] })).toContain(
 			'models[0].materials takes "file", or "light-mapped", or "unlit", not "baked"',
 		);
-		expect(mistake({ memoryMaximumMiB: '1 GiB' })).toContain(
-			'memoryMaximumMiB takes a whole number from 0, not "1 GiB"',
+		expect(mistake({ memoryMaximumMiB: 1280 })).toContain('the file has "memoryMaximumMiB"');
+		expect(mistake({ depthPrepass: true })).toContain('the file has "depthPrepass"');
+		expect(mistake({ preset: 'max' })).toContain(
+			'preset takes "low", or "medium", or "high", or "ultra", not "max"',
+		);
+		expect(mistake({ post: ['bloom'] })).toContain('post[0] takes "ao", or "ssr", not "bloom"');
+		expect(mistake({ sunShadows: true, shadowLights: false })).toContain(
+			'sunShadows is true, so a light casts shadows, and shadowLights cannot be false',
 		);
 	});
 
-	it("takes the engine's memory maximum by default, as every quality preset gives it", () => {
-		const presets = /memoryMaximumMiB:\s*\{\s*presets:\s*\[([^\]]+)\]/.exec(
-			readFileSync(new URL('../../../engine/src/quality/presets.ts', import.meta.url), 'utf8'),
-		);
-		const values = String(presets?.[1])
-			.split(',')
-			.map((value) => Number(value.trim()));
-		expect(values.length).toBe(4);
-		for (const value of values) expect(value).toBe(DEFAULT_MEMORY_MAXIMUM_MIB);
+	it("takes the sun's shadows as a shadow light, and each effect once", () => {
+		const scene = sceneOf({ preset: 'high', sunShadows: true, post: ['ssr', 'ao', 'ssr'] }, 's');
+		expect([scene.preset, scene.sunShadows, scene.shadowLights, scene.post]).toEqual([
+			'high',
+			true,
+			true,
+			['ssr', 'ao'],
+		]);
+	});
+});
+
+describe("the depth prepass, from the engine's preset table", () => {
+	const facts = { probeGrid: true, sunShadows: false, post: [] as ('ao' | 'ssr')[] };
+
+	it('draws one on WebGL2 on every preset, for its own sake', () => {
+		for (const preset of ['low', 'medium', 'high', 'ultra'] as const)
+			expect(prepassCauses(facts, preset, 'webgl2')[0]).toBe("the preset's own prepass");
+	});
+
+	it("draws one on WebGPU only for an effect that reads the prepass's depth", () => {
+		expect(prepassCauses(facts, 'high', 'webgpu')).toEqual([]);
+		expect(prepassCauses({ ...facts, sunShadows: true }, 'medium', 'webgpu')).toEqual([]);
+		expect(prepassCauses({ ...facts, sunShadows: true }, 'high', 'webgpu')).toEqual([
+			'contact shadows',
+		]);
+		expect(prepassCauses({ ...facts, probeGrid: false }, 'ultra', 'webgpu')).toEqual([
+			'bounce light',
+		]);
+		expect(prepassCauses({ ...facts, post: ['ao'] }, 'medium', 'webgpu')).toEqual([]);
+		expect(prepassCauses({ ...facts, post: ['ao', 'ssr'] }, 'high', 'webgpu')).toEqual([
+			'ambient occlusion',
+			'screen-space reflections',
+		]);
+		expect(prepassCauses({ ...facts, post: ['ssr'] }, 'low', 'webgpu')).toEqual([]);
+		expect(prepassCauses({ ...facts, post: ['ssr'] }, 'medium', 'webgpu')).toEqual([
+			'screen-space reflections',
+		]);
+	});
+
+	it('lists the rules in the help and in the docs', () => {
+		const lines = prepassRuleLines();
+		expect(lines).toEqual([
+			'WebGPU   High, Ultra, with "ao" in post (ambient occlusion)',
+			'         High, Ultra, with sunShadows (contact shadows)',
+			'         High, Ultra, without probeGrid (bounce light)',
+			'         Medium, High, Ultra, with "ssr" in post (screen-space reflections)',
+			"WebGL2   every preset (the preset's own prepass)",
+		]);
+		for (const line of lines) expect(HELP).toContain(line);
+		const docs = readFileSync(new URL('../../../../docs/cli/null3d.md', import.meta.url), 'utf8');
+		for (const line of lines) expect(docs).toContain(line);
 	});
 });
 
@@ -445,13 +502,13 @@ describe('the pipeline keys of a draw', () => {
 		expect(masked?.shadow).toEqual(['shadow_cutout_map 0x00004010 0x00000004 1']);
 	});
 
-	it('shades a draw after the prepass where its depth equals, and draws its prepass with its own build', () => {
+	it("shades a draw after WebGL2's prepass where its depth equals, and draws its prepass with its own build", () => {
 		const [plain, both, blended, masked] = scene([
 			{},
 			{ doubleSided: true },
 			{ blend: true },
 			{ mask: true },
-		]).map((draw) => pipelineKeysOf(draw, { depthPrepass: true }));
+		]).map((draw) => pipelineKeysOf(draw, { prepass: 'own-vertex-shader' }));
 		// Depth equal and no depth write; the prepass bit on the draw's own template.
 		expect(plain?.main).toEqual(['instanced_lit 0x00000000 0x00000088 1']);
 		expect(plain?.prepass).toEqual(['instanced_lit 0x00001000 0x00000100 1']);
@@ -464,17 +521,35 @@ describe('the pipeline keys of a draw', () => {
 		expect(masked?.prepass).toEqual([]);
 	});
 
-	it('keys the prepass of an opaque draw only', () => {
+	it("draws WebGPU's prepass with the depth template, and the draw after it where its depth equals", () => {
 		const [plain, both, blended, masked] = scene([
 			{},
 			{ doubleSided: true },
 			{ blend: true },
 			{ mask: true },
-		]).map((draw) => pipelineKeysOf(draw));
+		]).map((draw) => pipelineKeysOf(draw, { prepass: 'depth-template' }));
+		expect(plain?.main).toEqual(['instanced_lit 0x00000000 0x00000088 1']);
 		expect(plain?.prepass).toEqual(['shadow_depth 0x00001000 0x00000100 1']);
+		expect(both?.main).toEqual(['instanced_lit 0x00000000 0x00000089 1']);
 		expect(both?.prepass).toEqual(['shadow_depth 0x00001000 0x00000101 1']);
+		expect(blended?.main).toEqual(['instanced_lit 0x00000000 0x00000028 1']);
 		expect(blended?.prepass).toEqual([]);
+		expect(masked?.main).toEqual(['instanced_lit 0x00000010 0x00000200 1']);
 		expect(masked?.prepass).toEqual([]);
+	});
+
+	it("keys the depth template's prepass of an opaque draw where no prepass draws, and leaves the main pass as it is", () => {
+		const [plain] = scene([{}]).map((draw) => pipelineKeysOf(draw));
+		expect(plain?.main).toEqual(['instanced_lit 0x00000000 0x00000000 1']);
+		expect(plain?.prepass).toEqual(['shadow_depth 0x00001000 0x00000100 1']);
+	});
+
+	it("writes the bounce light's surface term in either prepass", () => {
+		const [draw] = scene([{}]) as Parameters<typeof pipelineKeysOf>[0][];
+		for (const prepass of ['depth-template', 'own-vertex-shader'] as const)
+			expect(pipelineKeysOf(draw!, { prepass, surfaceMask: true }).prepass[0]).toMatch(
+				/ 0x00001000 0x00000000 1$/,
+			);
 	});
 });
 
@@ -705,26 +780,50 @@ describe('a scene', () => {
 		});
 		// The phone keeps the cup's decoded image as the browser's.
 		expect(result.total.scene.copyBytes.astc).toBe(upload.astc + 32 * 4);
-		expect(result.engineChecks.every((entry) => entry.pass)).toBe(true);
-		expect(
-			result.engineChecks.map((entry) => `${entry.part} ${entry.figure} ${entry.path}`),
-		).toEqual([
-			'firstView upload bc7',
-			'firstView upload astc',
-			'firstView upload etc2',
-			'firstView upload rgba8',
-			'firstView copies astc',
-			'firstView copies etc2',
-			'scene upload bc7',
-			'scene upload astc',
-			'scene upload etc2',
-			'scene upload rgba8',
-			'scene copies astc',
-			'scene copies etc2',
-		]);
 	});
 
-	it("warns of engine memory past the page's maximum, with the bytes over it", async () => {
+	it("counts each model file's mesh data once, and checks the load's engine memory against the preset's maximum", async () => {
+		const result = await report();
+		// Each file's triangle: three positions of 12 bytes and three coordinates of 8 bytes. The
+		// room's lower levels read the same accessors.
+		expect(result.files.map((file) => [file.path, file.meshBytes])).toEqual([
+			['room/room.gltf', 60],
+			['room/room.bin', 0],
+			['shared/wood.ktx2', 0],
+			['props/lamp.gltf', 60],
+			['props/lamp.bin', 0],
+			['props/cup.glb', 60],
+			['light/room-lm.json', 0],
+			['light/room-lm.bin', 0],
+			['light/room-dir.bin', 0],
+		]);
+		expect([result.total.firstView.meshBytes, result.total.scene.meshBytes]).toEqual([60, 180]);
+		expect([result.choices.memoryMaximumMiB, result.choices.memoryFrom]).toEqual([
+			SHARED_SETTINGS.memoryMaximumMiB.presets[1],
+			'preset',
+		]);
+		const upload = result.total.scene.engineBytes.upload;
+		// Each kind of device on each GPU path that it takes, in the order of the paths: a Mac takes
+		// the astc path on WebGPU.
+		expect(
+			result.engineChecks
+				.filter((entry) => entry.part === 'scene')
+				.map((entry) => [entry.devices, entry.path, entry.value]),
+		).toEqual(
+			(
+				[
+					['desktops', 'bc7'],
+					['phones', 'astc'],
+					['desktops', 'astc'],
+					['phones', 'etc2'],
+					['desktops', 'rgba8'],
+				] as const
+			).map(([devices, path]) => [devices, path, upload[path] + 180 + ENGINE_BASE_BYTES]),
+		);
+		expect(result.engineChecks.every((entry) => entry.pass && entry.supported)).toBe(true);
+	});
+
+	it("fails a first view whose engine memory passes the page's maximum, and warns of a whole scene", async () => {
 		// A light map of 512 x 512 texels with its direction: 1.25 MiB of data on every path.
 		const light = join(folder, 'big-light');
 		mkdirSync(light, { recursive: true });
@@ -743,34 +842,76 @@ describe('a scene', () => {
 		);
 		writeFileSync(join(light, 'big.bin'), new Uint8Array(512 * 512 * 3));
 		writeFileSync(join(light, 'big-dir.bin'), new Uint8Array(512 * 512 * 3));
-		const budgetOfMaximum = (memoryMaximumMiB: number) =>
+		const budgetOfMaximum = (
+			memoryMaximumMiB: number,
+			firstView: boolean,
+			gpuPaths?: readonly string[],
+		) =>
 			sceneBudget(
 				join(folder, 'scene.json'),
-				sceneOf(
-					{ memoryMaximumMiB, lightMaps: [{ file: 'big-light/big.json', firstView: true }] },
-					'scene.json',
-				),
-				undefined,
+				sceneOf({ lightMaps: [{ file: 'big-light/big.json', firstView }] }, 'scene.json'),
+				budgetOf({ load: { memoryMaximumMiB, gpuPaths } }, join(folder, 'budget.json')),
 			);
-		const over = await budgetOfMaximum(1);
+		const MiB = (bytes: number) => `${(bytes / 2 ** 20).toFixed(1)} MiB`;
+		const load = 1310720 + ENGINE_BASE_BYTES;
+		const excess = load - 11 * 2 ** 20;
+		const over = await budgetOfMaximum(11, true);
 		expect(over.errors).toEqual([]);
-		expect(over.engineChecks.filter((entry) => !entry.pass)).toHaveLength(12);
-		expect(over.pass).toBe(true);
+		expect(over.engineChecks.filter((entry) => !entry.pass)).toHaveLength(10);
+		expect(over.pass).toBe(false);
 		const lines = budgetLines(over);
 		expect(lines).toContain(
-			"engine memory of the textures, against the page's maximum of 1 MiB, which the meshes and the engine's own data share",
+			`engine memory as the scene loads: texture data, meshes and the engine's base of ${MiB(ENGINE_BASE_BYTES)}, against the page's maximum of 11 MiB, from the budget file`,
 		);
+		const sum = `1.3 MiB + 0.0 MiB + ${MiB(ENGINE_BASE_BYTES)} = ${MiB(load)}`;
+		const overBy = `${excess.toLocaleString('en-US')} bytes over`;
+		expect(lines).toContain(`  FAIL  first view, desktops and laptops on bc7: ${sum}, ${overBy}`);
 		expect(lines).toContain(
-			'  whole scene, the copies that phones keep: astc 1.3 MiB (262,144 bytes over), etc2 1.3 MiB (262,144 bytes over)',
+			`warning: the whole scene takes ${MiB(load)} of engine memory for desktops and laptops on bc7 if it loads at once, ${excess.toLocaleString('en-US')} bytes past the page's maximum of 11 MiB, where the engine stops with E1109; load it in steps, after the first view's data is on the GPU`,
 		);
-		expect(lines).toContain(
-			"warning: the first view's texture data takes 1.3 MiB of engine memory on bc7, 262,144 bytes past the page's maximum of 1 MiB, where the engine stops with E1109",
+		// The same light map outside the first view fails on phones and tablets, which keep it as a
+		// copy, and warns on other devices, where the scene can load in steps. A Mac takes the astc
+		// path and keeps no copies.
+		const later = await budgetOfMaximum(11, false);
+		expect(later.pass).toBe(false);
+		const failing = (result: BudgetReport) =>
+			result.engineChecks
+				.filter((entry) => !entry.pass)
+				.map((entry) => `${entry.devices} ${entry.path}`);
+		expect(failing(later)).toEqual([
+			'desktops bc7',
+			'phones astc',
+			'desktops astc',
+			'phones etc2',
+			'desktops rgba8',
+		]);
+		expect(later.warnings.filter((line) => line.includes('engine memory'))).toHaveLength(3);
+		expect(budgetLines(later)).toContain(
+			`  FAIL  whole scene, phones and tablets on astc: ${sum}, ${overBy}`,
 		);
-		const within = budgetLines(await budgetOfMaximum(2));
-		expect(within).toContain(
-			'  first view, the texture data that waits for the upload: bc7 1.3 MiB (0.8 MiB left for the rest), astc 1.3 MiB (0.8 MiB left for the rest), etc2 1.3 MiB (0.8 MiB left for the rest), rgba8 1.3 MiB (0.8 MiB left for the rest)',
+		expect(budgetLines(later)).toContain(
+			`  over  whole scene, desktops and laptops on astc: ${sum}, ${overBy}`,
 		);
-		expect(within.some((line) => line.startsWith('warning:'))).toBe(false);
+		// A GPU path that the budget file leaves out is still reported, and cannot fail the run.
+		const phonesLeftOut = await budgetOfMaximum(11, false, ['bc7', 'rgba8']);
+		expect(phonesLeftOut.pass).toBe(true);
+		expect(failing(phonesLeftOut)).toEqual(failing(later));
+		expect(phonesLeftOut.paths.etc2.supported).toBe(false);
+		expect(budgetLines(phonesLeftOut)).toContain(
+			`  over  whole scene, phones and tablets on etc2: ${sum}, ${overBy}; the budget file leaves etc2 out`,
+		);
+		expect(budgetLines(phonesLeftOut)).toContain(
+			'GPU paths that the budget file supports: bc7, rgba8. A check on another path is reported, and cannot fail the run.',
+		);
+		expect(phonesLeftOut.warnings.filter((line) => line.includes('engine memory'))).toHaveLength(2);
+		const firstViewLeftOut = await budgetOfMaximum(11, true, ['bc7']);
+		expect(firstViewLeftOut.pass).toBe(false);
+		const within = await budgetOfMaximum(12, true);
+		expect(within.pass).toBe(true);
+		expect(budgetLines(within)).toContain(
+			`  pass  first view, phones and tablets on astc: ${sum}, ${MiB(12 * 2 ** 20 - load)} left`,
+		);
+		expect(budgetLines(within).some((line) => line.startsWith('warning:'))).toBe(false);
 	});
 
 	it('counts the placed triangles and draws, and every level apart', async () => {
@@ -783,11 +924,56 @@ describe('a scene', () => {
 		expect(result.total.firstView.triangles).toBe(1);
 	});
 
-	it("counts each pass's distinct keys, and the shadows of the casters alone", async () => {
+	it("counts each pass's distinct keys on each API, and the shadows of the casters alone", async () => {
 		const result = await report();
-		expect(result.total.scene.pipelines).toEqual({ main: 2, shadow: 1, prepass: 1, total: 3 });
-		expect(result.models[0]?.pipelines.main).toEqual([
+		// At Medium, WebGPU draws no prepass here; WebGL2 draws its own, and its bounce light.
+		expect(result.apis).toEqual({
+			webgpu: { prepass: 'depth-template', causes: [] },
+			webgl2: {
+				prepass: 'own-vertex-shader',
+				causes: ["the preset's own prepass", 'bounce light'],
+			},
+		});
+		expect(result.total.scene.pipelines).toEqual({
+			webgpu: { main: 2, shadow: 1, prepass: 1, total: 3 },
+			webgl2: { main: 2, shadow: 1, prepass: 2, total: 5 },
+		});
+		expect(result.models[0]?.pipelines.webgpu.main).toEqual([
 			'instanced_standard_maps 0x00000020 0x00000000 1',
+		]);
+		expect(result.models[0]?.pipelines.webgl2).toEqual({
+			main: ['instanced_standard_maps 0x00000020 0x00000088 1'],
+			shadow: ['shadow_depth 0x00004000 0x00000004 1'],
+			prepass: ['instanced_standard_maps 0x00001020 0x00000000 1'],
+		});
+		const lines = budgetLines(result);
+		expect(lines).toContain(
+			'    pipelines: WebGPU 3 (2 main, 1 shadow, 1 prepass); WebGL2 5 (2 main, 1 shadow, 2 prepass)',
+		);
+		expect(lines).toContain('  WebGPU Medium: no depth prepass');
+		expect(lines).toContain(
+			"  WebGL2 Medium: a depth prepass for the preset's own prepass, bounce light",
+		);
+	});
+
+	it("takes the preset of the command over the scene file's, and counts its prepass", async () => {
+		const scene = sceneOf(
+			{ ...JSON.parse(readFileSync(join(folder, 'scene.json'), 'utf8')), sunShadows: true },
+			'scene.json',
+		);
+		const high = await sceneBudget(
+			join(folder, 'scene.json'),
+			{ ...scene, preset: 'high' },
+			undefined,
+		);
+		expect(high.apis.webgpu.causes).toEqual(['contact shadows', 'bounce light']);
+		expect(high.total.scene.pipelines.webgpu.total).toBe(
+			high.total.scene.pipelines.webgpu.main +
+				high.total.scene.pipelines.webgpu.shadow +
+				high.total.scene.pipelines.webgpu.prepass,
+		);
+		expect(high.models[0]?.pipelines.webgpu.main).toEqual([
+			'instanced_standard_maps 0x00000020 0x00000088 1',
 		]);
 	});
 
@@ -798,7 +984,7 @@ describe('a scene', () => {
 				'scene.json',
 			);
 			const result = await sceneBudget(join(folder, 'scene.json'), scene, undefined);
-			return result.models[0]?.pipelines.main;
+			return result.models[0]?.pipelines.webgpu.main;
 		};
 		expect(await keysOf([])).toEqual(['instanced_unlit_map 0x00000000 0x00000000 1']);
 		expect(await keysOf(['cup'])).toEqual(['instanced_standard_maps 0x00000000 0x00000000 1']);
@@ -861,6 +1047,30 @@ describe('a scene', () => {
 		);
 		expect(budgetLines(result)).toContain(
 			`  pass  scene, first view, textures in GPU memory on bc7: ${(figures.total.firstView.residentBytes.bc7 / 2 ** 20).toFixed(1)} MiB within ${shown}`,
+		);
+		expect(result.pass).toBe(false);
+		// A GPU path that the budget file leaves out is still checked, and cannot fail the run.
+		const bc7Only = await sceneBudget(
+			join(folder, 'scene.json'),
+			scene,
+			budgetOf(
+				{
+					classes: [{ name: 'room', models: 'room/**' }],
+					load: {
+						gpuPaths: ['bc7'],
+						firstView: { residentBytes: { astc: astc - 3, default: astc } },
+					},
+				},
+				join(folder, 'budget.json'),
+			),
+		);
+		expect(bc7Only.pass).toBe(true);
+		expect(bc7Only.checks.find((entry) => entry.path === 'astc')).toMatchObject({
+			pass: false,
+			supported: false,
+		});
+		expect(budgetLines(bc7Only)).toContain(
+			`  over  scene, first view, textures in GPU memory on astc: ${shown} over ${shown} by 3 bytes; the budget file leaves astc out`,
 		);
 	});
 

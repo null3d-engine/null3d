@@ -487,10 +487,20 @@ const keyText = (template, permutation, state, format) =>
  *   builds with the file's base color map. The page's materials take the engine's defaults for
  *   what it does not give, so they read no vertex colors, have no layers and write depth where
  *   they blend. An unlit one is opaque and shows its front faces alone.
- * @property {boolean} [depthPrepass] The scene draws a depth prepass, as WebGL2 does. A draw whose
- *   depth the prepass draws then shades only where its depth equals the prepass's, and writes none,
- *   and its prepass draws with its own build and the prepass bit (`Prepass::OwnVertexShader`).
- *   Without it, the prepass keys are the depth template's, which a WebGPU prepass draws.
+ * @property {Prepass} [prepass] The depth prepass that the frame draws: none; WebGPU's, which
+ *   draws each draw's depth with the depth template; or WebGL2's, which draws it with the draw's
+ *   own build and the prepass bit. A draw whose depth the prepass draws then shades only where its
+ *   depth equals the prepass's, and writes none. With no prepass, the prepass keys are the ones
+ *   that WebGPU's would draw.
+ * @property {boolean} [surfaceMask] The depth prepass also writes the bounce light's surface term,
+ *   so its pipelines write color.
+ */
+
+/**
+ * The depth prepass of a frame, as the engine's core names it (`Prepass` in `pipelines.rs`): `off`,
+ * `depth-template` on WebGPU, or `own-vertex-shader` on WebGL2.
+ *
+ * @typedef {'off' | 'depth-template' | 'own-vertex-shader'} Prepass
  */
 
 /** The bits that the page's materials keep of the file's: the mask, and the mesh's own. */
@@ -516,7 +526,13 @@ const BUILT_BITS =
  */
 export function pipelineKeysOf(
 	{ prim, material, skinned, fades },
-	{ receiveShadows = false, probeGrid = false, materials = 'file', depthPrepass = false } = {},
+	{
+		receiveShadows = false,
+		probeGrid = false,
+		materials = 'file',
+		prepass: drawnPrepass = 'off',
+		surfaceMask = false,
+	} = {},
 ) {
 	const uv0 = prim.getAttribute('TEXCOORD_0') !== null;
 	const baseMap = hasMap(material, 'getBaseColorTexture');
@@ -577,7 +593,7 @@ export function pipelineKeysOf(
 			keyText(
 				drawnTemplate(bitsOf),
 				bitsOf,
-				depthPrepass && prepassFits(bitsOf) ? own | afterPrepass : own,
+				drawnPrepass !== 'off' && prepassFits(bitsOf) ? own | afterPrepass : own,
 				format,
 			),
 		),
@@ -592,10 +608,12 @@ export function pipelineKeysOf(
 			format,
 		),
 	];
-	const prepassState = (state & STATE_BITS.CULL_NONE) | STATE_BITS.NO_COLOR_WRITE;
+	// While the bounce light draws, the prepass writes its surface term, so it writes color.
+	const prepassState =
+		(state & STATE_BITS.CULL_NONE) | (surfaceMask ? 0 : STATE_BITS.NO_COLOR_WRITE);
 	const prepass = !prepassFits(permutation)
 		? []
-		: depthPrepass
+		: drawnPrepass === 'own-vertex-shader'
 			? [
 					keyText(
 						drawnTemplate(permutation),
