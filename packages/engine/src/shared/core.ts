@@ -613,11 +613,15 @@ export interface CoreGlue extends CoreErrors {
 	 */
 	moveMaterialUser(from: number, to: number): number;
 	/**
-	 * The places of the material table that materials hold: the live ones, and the destroyed ones
-	 * that objects, batches, levels or the override material still use.
+	 * The places of the material table that materials hold: the live ones, the destroyed ones that
+	 * objects, batches, levels or the override material still use, and the ones that the frame
+	 * being recorded may still draw.
 	 */
 	materialsTaken(): number;
-	/** The destroyed materials that still hold their places, because something still uses them. */
+	/**
+	 * The destroyed materials that still hold their places, because something still uses them or
+	 * the frame being recorded may still draw them.
+	 */
 	materialsWaiting(): number;
 	/**
 	 * A texture with no texels yet, in `depth` layers of a texture array. `format` is a `FORMAT_*` code.

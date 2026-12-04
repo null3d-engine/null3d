@@ -72,13 +72,14 @@ function renderLimit(limit: number, value: number): string {
 }
 /**
  * The places of the material table that `taken` materials hold, of which `waiting` belong to
- * destroyed materials that something still uses, in words for a message.
+ * destroyed materials that something still uses or that the frame being recorded may still draw,
+ * in words for a message.
  */
 export function materialPlaces(taken: number, waiting: number): string {
 	const count = (n: number) => n.toLocaleString('en-US');
 	const held =
 		waiting > 0
-			? `, ${count(waiting)} of them by destroyed materials that objects, batches, levels or the override material still use`
+			? `, ${count(waiting)} of them by destroyed materials that objects, batches, levels or the override material still use, or that the frame being recorded may still draw`
 			: '';
 	return `${count(taken)} of ${count(SIZE_MAX_MATERIALS)} places taken${held}`;
 }

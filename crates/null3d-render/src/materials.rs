@@ -1212,7 +1212,8 @@ fn keeps_display_color(features: u32) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MaterialError {
     /// The table holds its capacity already. `waiting` of its ids belong to destroyed materials
-    /// that objects, batches, levels or the override material still use.
+    /// that objects, batches, levels or the override material still use, or that the frame being
+    /// recorded may still draw.
     Full { waiting: u32 },
     /// No material has this id.
     Unknown(u32),

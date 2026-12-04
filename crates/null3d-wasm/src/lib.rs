@@ -3180,16 +3180,17 @@ pub fn move_material_user(from: u32, to: u32) -> u32 {
     )
 }
 
-/// The places of the material table that materials hold: the live ones, and the destroyed ones that
-/// objects, batches, levels or the override material still use. A new material fails with E1501
-/// once every place is held.
+/// The places of the material table that materials hold: the live ones, the destroyed ones that
+/// objects, batches, levels or the override material still use, and the ones that the frame being
+/// recorded may still draw. A new material fails with E1501 once every place is held.
 #[wasm_bindgen(js_name = materialsTaken)]
 pub fn materials_taken() -> u32 {
     value_with_engine(|e| Ok(e.renderer.settings().materials().taken()))
 }
 
 /// The destroyed materials that still hold their places in the material table, because objects,
-/// batches, levels or the override material still use them.
+/// batches, levels or the override material still use them, or the frame being recorded may still
+/// draw them.
 #[wasm_bindgen(js_name = materialsWaiting)]
 pub fn materials_waiting() -> u32 {
     value_with_engine(|e| Ok(e.renderer.settings().materials().waiting()))

@@ -83,7 +83,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		expect(filled.count).toBe(CAPACITY - destroyed.used);
 		expect(filled.code).toBe('E1501');
 		expect(filled.message).toContain(
-			'the material table is full (1,024 of 1,024 places taken, 1 of them by destroyed materials that objects, batches, levels or the override material still use).',
+			'the material table is full (1,024 of 1,024 places taken, 1 of them by destroyed materials that objects, batches, levels or the override material still use, or that the frame being recorded may still draw).',
 		);
 		expect(full).toEqual({ used: CAPACITY, waiting: 1, capacity: CAPACITY });
 
