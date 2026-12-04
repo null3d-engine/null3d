@@ -346,3 +346,23 @@ fn random_trees_match_the_reference_with_four_workers() {
     // Large enough that several levels pass the parallel threshold.
     random_frames(7, 4000, 25, &[0, 4]);
 }
+
+#[test]
+fn a_transform_update_hands_out_each_object_as_3_rows() {
+    // One level of dynamic roots, past the parallel threshold, as a large scene's level is.
+    const OBJECTS: u32 = 4 * PARALLEL_LEVEL_THRESHOLD;
+    let pool = Workers::start(2);
+    let jobs = pool.jobs();
+    let mut scene = SceneStorage::with_capacity(OBJECTS);
+    let commands: Vec<Command> = (0..OBJECTS)
+        .map(|i| {
+            let h = scene.reserve().unwrap();
+            scene.set_position(h, [i as f32, 0.0, 0.0]).unwrap();
+            Command::create(h, Handle::NONE, 0, flags::VISIBLE | flags::DYNAMIC)
+        })
+        .collect();
+    scene.apply_commands(&commands, 1).unwrap();
+    jobs.take_handed_work();
+    scene.update_transforms(jobs);
+    assert_eq!(jobs.take_handed_work(), OBJECTS * 3);
+}

@@ -75,22 +75,24 @@ By the owner's choice, the loops stay untimed until a frame hands out 2,048 or m
 | The spatial tree's tasks (`bvh/morton.rs`, `bvh/build.rs`) | Primitives |
 | The occlusion bands (`occlusion.rs`) | Pixels |
 | The light grid's slices (`light_grid.rs`) | The grid's own work figure, which also decides whether its loop runs in parallel |
+| The scene's transform update (`scene.rs`) | 3 rows for each object |
 | The skinned-animation update (`animation/system.rs`) | 6 rows for each joint |
 | A batch of rays (`bvh/query.rs`) | 370 rows for each ray |
 | The occlusion blockers (`occlusion.rs`) | 8 rows for each blocker triangle |
 
-A joint, a ray and a blocker triangle each cost more than a row, so these three loops count rows that take the same time. On one thread of a Mac with an Apple GPU, the core's benchmarks (`crates/null3d-core/tests/bench.rs`) give these costs, natively and as WebAssembly:
+A scene object, a joint, a ray and a blocker triangle each cost more than a row. So these four loops count rows that take the same time. On one thread of a Mac with an Apple GPU, the core's benchmarks (`crates/null3d-core/tests/bench.rs`) give these costs, natively and as WebAssembly:
 
 | Unit | Native | Rows, native | WebAssembly | Rows, WebAssembly | Weight |
 | --- | --- | --- | --- | --- | --- |
 | A row of the batch update, S1's 100,000 rows | 2.6 ns | 1 | 5.7 ns | 1 | 1 |
+| An object of S2's transform update, 5,096 objects in 6 levels | 8.0 ns | 3.3 | 15 ns | 2.9 | 3 |
 | A joint of a character of 48 joints that blends two clips | 14 ns | 5.7 | 22 ns | 3.9 | 6 |
 | A blocker triangle of the occlusion city, between 64 and 256 buildings | 20 ns | 7.7 | 34 ns | 6.0 | 8 |
 | A ray of a batch of 10,000, in a scene of 32,000 objects | 1.08 µs | 423 | 1.18 µs | 208 | 370 |
 
 Each weight is within 15% of its native ratio, and at or above its WebAssembly ratio. So in the engine's WebAssembly, a weighted loop reaches the cut-off no later than a loop of rows that takes as long.
 
-How the data was produced: the four benchmarks ran on one thread, twice natively and twice as WebAssembly, one after the other. The WebAssembly build used the `wasm32-wasip1` target with SIMD (`+simd128`), as the engine's single-thread build does, and ran in Node 22, which has Chrome's script engine. Each figure is the mean of the two runs' medians.
+How the data was produced: the benchmarks ran on one thread, twice natively and twice as WebAssembly, one after the other. The object's row came from a second such run with the batch update, whose rows took 2.4 ns natively and 5.4 ns as WebAssembly. The WebAssembly build used the `wasm32-wasip1` target with SIMD (`+simd128`), as the engine's single-thread build does, and ran in Node 22, which has Chrome's script engine. Each figure is the mean of the two runs' medians.
 
 From the next frame on, the sketch thread times every frame, and each window judges 30 timed frames. S1 with the check's 1,000 boxes hands out 1,088 rows a frame, in the batches' row update. So it reads no clock, and CI's middle-tier step finds no allocation at the wrapper on either path.
 
@@ -111,18 +113,18 @@ On a Mac with an Apple GPU, these runs recorded their windows of 30 frames with 
 | S1 with wind, WebGPU | 10 | 100,032 | 146 to 236 | 1 |
 | S1-cells, WebGPU | 10 | 0 to 100,032 | 0 to 9 | 0 |
 | S1-cells, WebGL2 | 10 | 0 to 100,032 | 0 to 8 | 0 |
-| S3, WebGPU | 10 | 260 to 20,292 | 5 to 11 | 0 |
-| S3, WebGL2 | 10 | 260 to 20,292 | 5 to 14 | 0 |
-| S4, WebGPU | 10 | 5,219 | 16 to 30 | 0 |
-| S4, WebGL2 | 10 | 5,219 | 18 to 34 | 0 |
-| S5, WebGPU | 14 | 158,504 | 184 to 250 | 12 |
-| S5, WebGL2 | 8 | 158,504 | 144 to 221 | 1 |
-| S6, WebGPU | 10 | 19,089 | 48 to 83 | 0 |
-| S6, WebGL2 | 10 | 75,559 to 76,359 | 115 to 147 | 0 |
+| S3, WebGPU | 10 | 780 to 20,812 | 5 to 11 | 0 |
+| S3, WebGL2 | 10 | 780 to 20,812 | 5 to 14 | 0 |
+| S4, WebGPU | 10 | 15,657 | 16 to 30 | 0 |
+| S4, WebGL2 | 10 | 15,657 | 18 to 34 | 0 |
+| S5, WebGPU | 14 | 169,512 | 184 to 250 | 12 |
+| S5, WebGL2 | 8 | 169,512 | 144 to 221 | 1 |
+| S6, WebGPU | 10 | 57,267 | 48 to 83 | 0 |
+| S6, WebGL2 | 10 | 113,737 to 114,537 | 115 to 147 | 0 |
 | Creek, WebGPU | 12 | 0 to 383,530 | 0 to 2,275 | 1 |
 | Creek, WebGL2 | 12 | 0 to 317,798 | 0 to 3,039 | 1 |
-| Island, WebGPU | 10 | 28,081 to 680,998 | 219 to 3,840 | 10 |
-| Island, WebGL2 | 10 | 442,479 to 954,971 | 670 to 2,764 | 10 |
+| Island, WebGPU | 28 | 159,089 to 680,998 | 332 to 3,022 | 28 |
+| Island, WebGL2 | 15 | 96,932 to 812,147 | 422 to 2,022 | 15 |
 | Skyway, WebGPU | 13 | 0 to 49,811 | 0 to 397 | 1 |
 | Skyway, WebGL2 | 12 | 0 to 43,983 | 0 to 391 | 1 |
 | Character, one knight, WebGPU | 8 | 0 | 0 | 0 |
@@ -132,21 +134,25 @@ On a Mac with an Apple GPU, these runs recorded their windows of 30 frames with 
 
 How the data was produced: a build counts each frame's handed-out work in the core and times every frame. It logs each window, and each loop call by the place that calls it. Each benchmark scene ran once at its own size, and each example once from the examples build. The runs used an 18-core Mac with an Apple GPU in Chrome for Testing.
 
-Island's rows come from a second run of that build that counts each joint as 6 rows. S5 and the look-at demo hand out all their joints in every frame, so their work adds the same weight to the first run's figures.
+The work counts each joint as 6 rows and each scene object as 3. Island's rows come from a second run of that build with these weights.
+
+S3 to S6 and the look-at demo hand out the same joints and objects in every frame. So their work adds the weights to the first run's figures. A second run of S3 to S6 with the weights gave the same work.
 
 The two CI-mode runs used `CI=1 --setters --middle-tier`. A run goes on after every job worker has been asked for. The showcase apps ask for job workers at load. The one knight runs its loop on the sketch thread alone, so it hands out nothing.
 
-- 46 of the 278 windows asked for job workers. Each of them holds a frame with 28,081 units of work or more, on island with WebGPU. S5 hands out 158,504 units in every frame, 153,000 of them for its 25,500 joints.
-- Any cut-off from 1,089 to 28,081 keeps every recorded decision. The check's 1,088 rows a frame sit below the engine's 2,048, by 1.9 times.
+- 69 of the 301 windows asked for job workers. Each of them holds a frame with 43,983 units of work or more, on skyway with WebGL2. S5 hands out 169,512 units in every frame: 153,000 for its 25,500 joints and 16,512 for its 5,504 scene objects.
+- Any cut-off from 1,089 to 43,983 keeps every recorded decision. The check's 1,088 rows a frame sit below the engine's 2,048, by 1.9 times.
 - Every bucket cull sits above the cut-off. The cull hands out its runs only for 8,192 rows or more while the job workers are awake. While they sleep, it needs 16,384 or more. On S6 with WebGL2, its calls of 3 to 5 runs hand out 10,417 to 19,090 rows.
 - Skinned characters sit above it once they have 342 joints or more. Island's 12 skinned objects hand out 2,844 joints, which count as 17,064 rows. Crowds of 42 and 400 characters of 48 joints in one instanced batch count as 12,096 and 115,200 rows.
 - The seven knights of the look-at demo hand out 357 joints, which count as 2,142 rows. So the demo times its loops, but at 12 to 30 µs a frame it does not ask.
 
 ### The limit of a slow device
 
-On a device slower than a Mac, a frame just under the cut-off must stay under the 200 µs that asks for job workers. The engine runs as WebAssembly, and there the unit that costs most for each row it counts is the row itself, at 5.7 ns. A weighted unit costs less: a joint's 6 rows take 22 ns, 3.7 ns each.
+On a device slower than a Mac, a frame just under the cut-off must stay under the 200 µs that asks for job workers. The engine runs as WebAssembly. There the unit that costs most for each row it counts is the row itself, at 5.7 ns.
 
-So a frame of 2,047 rows spends about 12 µs on its loops' work, on one thread of a Mac with an Apple GPU. A device about 17 times slower still stays under 200 µs. The 341 joints that fit under the cut-off take about 8 µs, so for joints the device can be about 26 times slower.
+A weighted unit costs no more. A scene object's 3 rows take 15 ns, 5.2 ns each, and a joint's 6 rows take 22 ns, 3.7 ns each.
+
+So a frame of 2,047 rows spends about 12 µs on its loops' work, on one thread of a Mac with an Apple GPU. A device about 17 times slower still stays under 200 µs. The 682 objects that fit under the cut-off take about 10 µs, so for them the device can be about 19 times slower. The 341 joints take about 8 µs, about 26 times.
 
 The handing out and waking add their own time, which more job workers do not shorten (see the next sections). The mesh trees' triangles cost more than a row. But the trees build at load, not in each frame.
 
@@ -166,11 +172,11 @@ This time comes from the handing out, so more job workers do not shorten it. Lea
 
 - `asks for the job workers that timing every frame asked for, in the windows recorded on the benchmark scenes` replays each scene's and each example's windows through the frame loop. It stops at the window that asks for the most job workers.
   - It checks that the loop asks for the same job workers, and that the check's frames stay under the cut-off. Runs whose frames stay under it must never time a loop.
-  - With the cut-off at 1,088 it fails on the check's frames.
+  - With the cut-off at 1,088 it fails on the check's frames, and at 43,984 on skyway's.
 - `times the loops of a static scene whose frames hand out two heavy runs to cull` checks that 2 runs of 4,096 rows start the timing.
-  - `times the loops of skinned characters, whose work is 6 rows for each joint` checks the same for island's 2,844 joints, and for crowds of 42 and 400 characters of 48 joints. With the cut-off at 28,081 both tests fail.
+  - `times the loops of skinned characters, whose work is 6 rows for each joint` checks the same for island's 2,844 joints, and for crowds of 42 and 400 characters of 48 joints. With the cut-off at 43,983 both tests fail.
   - The core's test `a_parallel_cull_of_two_runs_hands_out_their_rows_as_its_work` checks the work of such a cull.
-  - `a_frame_step_hands_out_each_joint_as_6_rows`, `a_ray_batch_hands_out_each_ray_as_370_rows` and `the_blockers_hand_out_each_triangle_as_8_rows` check the three row weights. Each fails without its weight.
+  - `a_transform_update_hands_out_each_object_as_3_rows`, `a_frame_step_hands_out_each_joint_as_6_rows`, `a_ray_batch_hands_out_each_ray_as_370_rows` and `the_blockers_hand_out_each_triangle_as_8_rows` check the four row weights. Each fails without its weight.
 - `asks for job workers in the same window as timing every frame did, when heavy frames alternate with empty ones` replays heavy frames every other frame. They take 420, 400 and 380 µs, heavy first and empty first, and 400 µs is the threshold's edge. Both rules ask in their first window at 420 and 400 µs, and neither asks at 380.
 - `times no parallel loops, and so reads no clock, while each frame hands out too little work` checks that frames under the cut-off never start the timing. The core's test checks that untimed loops read no clock, and that a loop's work counts in place of its items.
 
