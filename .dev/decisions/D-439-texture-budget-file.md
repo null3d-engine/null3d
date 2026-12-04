@@ -2,7 +2,7 @@
 
 Status: decided and built. `bunx @null3d/cli assets audit` reads the file and checks every image of a model or a folder against it. The scene load-budget report reads the same file.
 
-Summary: A budget file is JSON. Its classes match models by path globs, and the first class that matches takes the model. Each class sets limits over the file's defaults. Exceptions waive one limit for named images, each with a reason. The command ran on four states of a game's venue of 92 models. It gave the game's own audit's findings, up to 355, with no finding missing or added and no value changed.
+Summary: A budget file is JSON. Its classes match models by path globs, and the first match sets a model's limits over the file's defaults. Exceptions waive one limit for named images, each with a reason. On four states of a game's venue, the command gave every finding of the game's own audit, up to 355, and no other.
 
 ## Question
 

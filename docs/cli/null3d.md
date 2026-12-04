@@ -753,7 +753,9 @@ A budget file is JSON. This one gives the tables 2,048 texels a side, and the ro
 }
 ```
 
-A model takes the first class whose `models` globs match its path from the input folder. A model file given alone matches by its file name. `*` matches inside a folder, and `?` matches one character. `**/` matches no folder or any number of them, and `**` at the end matches everything below. A model that no class takes is checked against `rules` alone.
+A model takes the first class whose `models` globs match its path from the input folder. A model file given alone matches by its file name. A model that no class takes is checked against `rules` alone.
+
+In a glob, `*` matches inside a folder, and `?` matches one character. A `**/` matches no folder or any number of them, and a `**` at the end matches everything below.
 
 `rules` sets the limits of every class, and a class may set its own in their place. These are the limits:
 
