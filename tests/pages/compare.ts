@@ -3,8 +3,9 @@
 // held frame at its hold count, or at `?count=`, and the page publishes the frame, as the image
 // tests read it. Without
 // it, the engine runs live, and the page runs a short ramp and publishes its steps; `?ramp=full`
-// runs the device class's whole ramp instead, and `?renderer=webgpu` or `?renderer=webgl` puts
-// three.js on that renderer in place of the one that the GPU path names. `?measure=<count>`
+// runs the device class's whole ramp instead, and `?pipeline=standard`, `meshlets` or
+// `visibility` draws three.js's WebGPU path through that drawing pipeline in place of the
+// comparison's own. `?measure=<count>`
 // runs at that count in place of a ramp, and measures the frames over `?seconds=` (5 by default)
 // and then the whole page's memory, which `?memory=off` leaves out, as the browser can take a
 // minute or more to measure it. `?size=` sets the canvas's size in CSS pixels. `?max=` sets the
@@ -60,9 +61,10 @@ run('compare', async () => {
 	const full = params.get('ramp') === 'full';
 	const fixed = params.has('measure') ? Number(params.get('measure')) : undefined;
 	const warmup = params.has('warmup') ? Number(params.get('warmup')) : undefined;
-	// three.js draws on the renderer of the GPU path unless the address names one.
-	const named = params.get('renderer');
-	const threeRenderer = named === 'webgpu' || named === 'webgl' ? named : undefined;
+	// three.js draws through the comparison's drawing pipeline unless the address names one.
+	const named = params.get('pipeline');
+	const threePipeline =
+		named === 'standard' || named === 'meshlets' || named === 'visibility' ? named : undefined;
 	const started = await startComparison({
 		canvas,
 		comparison,
@@ -74,7 +76,7 @@ run('compare', async () => {
 				? (fixed ?? SHORT_RAMP.start)
 				: Number(params.get('count') ?? comparison.hold.count),
 		hold,
-		threeRenderer,
+		threePipeline,
 		stats: hold === undefined,
 		maxCount: params.has('max') ? Number(params.get('max')) : undefined,
 	});
@@ -82,7 +84,6 @@ run('compare', async () => {
 		engine,
 		label: started.label,
 		tier: started.gpu,
-		limit: started.limit ?? null,
 		mode: { hold: hold ?? null },
 	};
 	if (started.held) {
@@ -113,8 +114,7 @@ run('compare', async () => {
 		full
 			? { warmupSeconds: warmup, onStep }
 			: {
-					// A run with a limit below the short ramp's top, such as three.js's light limit on
-					// WebGLRenderer, stops there.
+					// A run whose device class tops out below the short ramp's top stops there.
 					plan: { ...SHORT_RAMP, max: Math.min(SHORT_RAMP.max, started.plan.max) },
 					warmupSeconds: warmup ?? 1,
 					stepSeconds: step,

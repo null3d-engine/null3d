@@ -39,37 +39,13 @@ fn environment_irradiance(env: EnvironmentLight, normal: vec3f) -> vec3f {
     return sh_irradiance(map_direction(env, normal), sh) * env.params.y;
 }
 
-/// The roughness of the GGX filter that the environment's reflection takes at each material
-/// roughness from 0 to 1 in steps of 0.05 (D-19), four steps to a vector, then a spare. The filter
-/// blurs less than the materials' own GGX distribution. It is vectors rather than an array,
-/// because Mali drivers refuse the GLSL of a constant array.
-const THREE_ROUGHNESS_0: vec4f = vec4f(0.0, 0.0, 0.07, 0.12);
-const THREE_ROUGHNESS_1: vec4f = vec4f(0.19, 0.23, 0.255, 0.3);
-const THREE_ROUGHNESS_2: vec4f = vec4f(0.345, 0.375, 0.41, 0.45);
-const THREE_ROUGHNESS_3: vec4f = vec4f(0.5, 0.54, 0.61, 0.695);
-const THREE_ROUGHNESS_4: vec4f = vec4f(0.775, 0.825, 0.875, 0.93);
-const THREE_ROUGHNESS_5: vec4f = vec4f(0.98, 1.0, 1.0, 1.0);
-
-/// Step `k` of the table, from 0 to 20.
-fn three_roughness_step(k: u32) -> f32 {
-    let block = k / 4u;
-    var steps = select(THREE_ROUGHNESS_0, THREE_ROUGHNESS_1, block == 1u);
-    steps = select(steps, THREE_ROUGHNESS_2, block == 2u);
-    steps = select(steps, THREE_ROUGHNESS_3, block == 3u);
-    steps = select(steps, THREE_ROUGHNESS_4, block == 4u);
-    steps = select(steps, THREE_ROUGHNESS_5, block == 5u);
-    return steps[k % 4u];
-}
-
 /// The mip level that holds the light that a standard material reflects at perceptual
-/// `roughness`: the table's filter roughness g, between its steps. Level i of n + 1 holds filter
-/// roughness 1 - sqrt(1 - i / n), so level g (2 - g) n holds g. More levels go to smooth surfaces,
+/// `roughness`. Level i of n + 1 holds GGX roughness 1 - sqrt(1 - i / n), so level r (2 - r) n
+/// holds r, as three.js's `roughnessToMip` reads its PMREM. More levels go to smooth surfaces,
 /// whose reflections change fastest.
 fn roughness_level(roughness: f32, last_level: f32) -> f32 {
-    let at = saturate(roughness) * 20.0;
-    let low = min(u32(at), 19u);
-    let g = mix(three_roughness_step(low), three_roughness_step(low + 1u), at - f32(low));
-    return last_level * g * (2.0 - g);
+    let r = saturate(roughness);
+    return last_level * r * (2.0 - r);
 }
 
 /// The direction whose light a surface of perceptual `roughness` reflects toward the camera. It is

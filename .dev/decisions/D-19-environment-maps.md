@@ -18,7 +18,7 @@ Last: how does the built-in room reach a page? As a file in the engine's package
 - Parity with three.js's PMREM within a tolerance that this record sets from measured data.
 - At most 4 MiB of GPU memory for an environment at the default size.
 - The tool's output has the same bytes on every machine, as [D-18](D-18-asset-tool.md) requires.
-- A material's roughness means one GGX distribution ([D-52](D-52-intent-parity.md)). three.js's PMREM blurs less than that distribution, as a trait of its technique. So a three.js port's look is no reason on its own to read the table's matching roughness.
+- A material's roughness means one GGX distribution ([D-52](D-52-intent-parity.md)). The engine reads each material's environment light at that roughness, as three.js 0.187.0 does.
 - Built-in assets are made at run time and never ship as files in the engine's package, by the owner's rule ([D-52](D-52-intent-parity.md#built-in-assets)).
 
 ## The options
@@ -75,13 +75,15 @@ three.js's PMREM blurs less than the GGX distribution of its own materials. At e
 | Mean / p99 at its own roughness, Venice | 0.95 / 8.6 | 1.13 / 6.2 | 2.22 / 9.5 | 2.86 / 11.5 | 3.91 / 14.1 | 3.64 / 12.4 | 2.25 / 9.0 | 1.14 / 5.7 | 1.83 / 6.9 | 2.66 / 8.7 |
 | Mean / p99 at the matching roughness, Venice | 0.73 / 6.6 | 1.06 / 6.5 | 1.10 / 6.6 | 0.95 / 4.4 | 0.77 / 3.5 | 0.59 / 2.8 | 0.60 / 2.1 | 1.04 / 3.5 | 1.72 / 6.0 | 2.52 / 8.6 |
 
-The full table, in steps of 0.05, is `THREE_PMREM_ROUGHNESS` in `tests/lib/environment-maps.ts`. Both files gave the same best roughness within 0.02 at every step. The total light of the tool's levels lay within 1.2% of three.js's at every roughness from 0.1 up.
+The table above comes from three.js 0.186.1, in steps of 0.05. Both files gave the same best roughness within 0.02 at every step. The total light of the tool's levels lay within 1.2% of three.js's at every roughness from 0.1 up.
+
+three.js 0.187.0 filters its PMREM into a cube map with one level per roughness. Its standard material reads the level of its own roughness with `textureLod`, by the tool's lookup. Against it, on a Mac's GPU and on SwiftShader, the tool's map at the material's own roughness lay within 2.8 / 8.3 steps on both files. The room lay within 3.1 / 13.7, and the total light within 0.6% from roughness 0.1 up. Read at the table's roughness instead, the files lay within 4.9 / 15.1 and the room within 7.6 / 27.6, so the engine reads each material's own roughness.
 
 Diffuse light: three.js lights diffuse surfaces with pi times its PMREM at roughness 1. The nine coefficients' irradiance over pi lay 2.74 / 11.3 steps from that on Venice, and 2.31 / 8.8 on the street. The total light matched within 0.2%. The GGX filter at roughness 1 gives the cosine-weighted average of the hemisphere. Against the tool's own level of roughness 1, the coefficients lay 1.55 / 6.2.
 
 Where three.js and the tool differ on purpose:
 
-- three.js samples the HDR file at one point per CubeUV texel. The tool averages 2 to 8 directions per side of each texel, so a sun keeps its light at every size.
+- three.js samples the HDR file at one point per texel of its map. The tool averages 2 to 8 directions per side of each texel, so a sun keeps its light at every size.
 - three.js's PMREM keeps 16-bit floats, so light above 65,504 becomes infinite or clamps. The tool filters in 32-bit floats and clamps only the stored texels, at 65,408. Poly Haven's Kloofendal sky peaks at 73,216. There the two differed by 2 to 5% in total light, against at most 1.2% on the other files.
 - No environment texel reaches the scene color above its HDR limit, 65,472 (`limit_hdr` in the shader library). The tool stores at most 65,408 in `rgb9e5ufloat` and 65,504 in `rgba16float`, never infinity. The room's generator stores at most 65,408. A file from another tool can hold infinite texels. Every shader that reads the cube still writes the scene color through `finish`, which applies the limit, so the color stays finite.
 
@@ -89,7 +91,7 @@ How the data was produced: `NULL3D_ENV_PARITY_FIT=1 NULL3D_PORT=<port> bun run -
 
 ### The lookup in lit scenes
 
-Two lookups were built and drawn against three.js's `scene.environment`, through `PMREMGenerator`, on the standard material's grid of 15 spheres (`tests/pages/sketches/standard-sketch.ts?scene=grid&env=...`, `bench/pages/threejs/environment.ts`). One reads each material's own roughness from the levels. The other reads the GGX roughness of the table above, `THREE_PMREM_ROUGHNESS`, blended between its steps. The scenes light the grid with the environment alone, with no tone mapping, on a Mac's GPU in Chrome. The figures are steps of 1/255 between the two engines' pixels, mean / p99, over the pixels that either image covers with a sphere. "Rule" is the share of pixels that three.js's image rule counts as different. It allows under 0.1%, or under the share by which three.js's own two renderers differ.
+Two lookups were built and drawn against three.js 0.186.1's `scene.environment`, through `PMREMGenerator`, on the standard material's grid of 15 spheres (`tests/pages/sketches/standard-sketch.ts?scene=grid&env=...`, `bench/pages/threejs/environment.ts`). One reads each material's own roughness from the levels. The other reads the GGX roughness of the table above, blended between its steps. The scenes light the grid with the environment alone, with no tone mapping, on a Mac's GPU in Chrome. The figures are steps of 1/255 between the two engines' pixels, mean / p99, over the pixels that either image covers with a sphere. "Rule" is the share of pixels that three.js's image rule counts as different. It allows under 0.1%, or under the share by which three.js's own two renderers differ.
 
 | Scene and tier | Own roughness | Table | Rule, own / table | three.js's renderers differ by |
 | --- | --- | --- | --- | --- |
@@ -101,7 +103,7 @@ Two lookups were built and drawn against three.js's `scene.environment`, through
 | Room, WebGL2 | 5.21 / 24.3 | 4.21 / 14.3 | 0.191% / 0.060% | |
 | Room, compatibility mode | 6.02 / 28.3 | 5.07 / 26.3 | 0.428% / 0.301% | |
 
-Take the columns of roughness 0, 0.25, 0.5, 0.75 and 1, on Venice and WebGPU. With the material's roughness, their mean steps were 1.70, 2.28, 3.08, 2.89 and 2.30. With the table, they were 1.57, 1.65, 1.67, 2.67 and 2.27. The room's went from 4.03, 6.42, 5.96, 4.39 and 4.27 to 4.04, 4.37, 3.43, 4.09 and 4.14. The table helps most at roughness 0.25 to 0.5, where three.js's PMREM is sharpest against its own materials. Compatibility mode differs more on both lookups, at the spheres' edges. With MSAA it takes the 8-bit path, which encodes each sample's color before it averages them.
+Take the columns of roughness 0, 0.25, 0.5, 0.75 and 1, on Venice and WebGPU. With the material's roughness, their mean steps were 1.70, 2.28, 3.08, 2.89 and 2.30. With the table, they were 1.57, 1.65, 1.67, 2.67 and 2.27. The room's went from 4.03, 6.42, 5.96, 4.39 and 4.27 to 4.04, 4.37, 3.43, 4.09 and 4.14. The table helps most at roughness 0.25 to 0.5, where three.js 0.186.1's PMREM was sharpest against its own materials. Compatibility mode differs more on both lookups, at the spheres' edges. With MSAA it takes the 8-bit path, which encodes each sample's color before it averages them.
 
 The turned scene sets `scene.environmentRotation` in three.js and `rotation` in the engine. It matches as closely as the scene that is not turned, so both engines turn the map the same way.
 
@@ -319,7 +321,7 @@ A KTX2 map from the tool is not always the smaller download. After Brotli, Venic
 
 The engine builds a shader for each combination of its permutation bits. A bit for the environment would double the variants of the standard material and of its maps build. Every device module would then nearly double in size. Instead, the frame's group always binds a cube: the environment's, or a blank cube of one texel. The frame uniform says whether to read it. Without an environment, each pixel pays one branch on a uniform, which every pixel takes the same way. Color grading tables work the same way (D-33).
 
-The lookup's code adds 0.7 to 2.2 KB after Brotli to each device module, 2.9% to 9.2%. It holds the table, the nine coefficients and the split-sum terms of image light. The frame uniform grows from 288 to 512 bytes per view. Bytes 304 to 511 hold the nine coefficients, the turn's three rows, and the map's last level, intensity and switch. Bytes 288 to 303 and binding 11 belong to ambient occlusion (M2-F2).
+The lookup's code adds 0.7 to 2.2 KB after Brotli to each device module, 2.9% to 9.2%. It holds the nine coefficients and the split-sum terms of image light. The frame uniform grows from 288 to 512 bytes per view. Bytes 304 to 511 hold the nine coefficients, the turn's three rows, and the map's last level, intensity and switch. Bytes 288 to 303 and binding 11 belong to ambient occlusion (M2-F2).
 
 ## Decision
 
@@ -328,8 +330,7 @@ The lookup's code adds 0.7 to 2.2 KB after Brotli to each device module, 2.9% to
 - Each level holds the GGX-filtered light of one perceptual roughness, with the lookup `lod = (n - 1) * r * (2 - r)`.
 - The file's key-value data holds `null3d.environment`: JSON with `version` 1, `sh`, the nine coefficients' red, green and blue values in three.js's order, and `roughness`, each level's roughness.
 - Tolerances against three.js's PMREM, in steps of 1/255 after tone mapping, as mean / p99. The test `tests/image/environment-parity.spec.ts` checks them:
-  - 6 / 24 at the material's own roughness;
-  - 3.5 / 14 at the matching roughness of the table;
+  - 3.5 / 14 at the material's own roughness;
   - 4 / 14 for diffuse light;
   - the total light within 2% from roughness 0.1 up.
 - The built-in room repeats three.js's `RoomEnvironment` scene. The tool traces it from the center. It shades it as `MeshStandardMaterial` does with its defaults, with no shadows, as three.js draws it. It then blurs it by 0.04 radians, as three.js's examples prefilter it.
@@ -337,11 +338,11 @@ The lookup's code adds 0.7 to 2.2 KB after Brotli to each device module, 2.9% to
 - The engine makes the built-in room on the GPU when a sketch first asks for it, with the tool's steps, on every tier. It makes the whole map in one submit, before the first frame that uses it (D-66); `tests/image/room-light.spec.ts` checks that no frame with the room lacks its light. Its package ships no file for it. Its map lies within 0.25 / 1 step of the tool's at every level, and its total light within 0.5% (`tests/image/environment-generator.spec.ts`). The tool's `--builtin room` stays: it is the reference of that test and of the parity test.
 - Built-in assets are made at run time, never shipped as files in the engine's package: the owner's rule, which [D-52](D-52-intent-parity.md#built-in-assets) records. A built-in asset's code and shaders load on first use, within the budgets for such files.
 - The built-in environment is named `room`, after three.js's `RoomEnvironment`, which porters know. A sketch calls `assets.builtinEnvironment('room')` for it. The tool, the docs, the skills and the mapping all use that name. The studio preset of drei is an HDR file of its own, which ports through the tool.
-- The lit template reads each material's roughness from the level of the table's GGX roughness, `THREE_PMREM_ROUGHNESS`, blended between its steps of 0.05: `lod = (n - 1) * g * (2 - g)`. The table brings the lit spheres within three.js's image rule on both environments and every tier, which the material's own roughness misses on the room. Under [D-52](D-52-intent-parity.md) that match is no reason on its own. A material's roughness means one GGX distribution, and its own roughness reads exactly that. The table stays until the lookup that [D-53](D-53-technique-defaults.md) decided, each material's own roughness, is built. It lives in `crates/null3d-shaders/wgsl/lib/ibl.wgsl`, so a switch changes one function.
+- The lit template reads each material's environment light at its own roughness: `lod = (n - 1) * r * (2 - r)`, as three.js 0.187.0's `roughnessToMip` reads its PMREM. A material's roughness means one GGX distribution ([D-52](D-52-intent-parity.md)), and that level holds exactly it. The blurred background, the light probes and refraction read their levels the same way. The lookup lives in `crates/null3d-shaders/wgsl/lib/ibl.wgsl`.
 - Diffuse light comes from the nine coefficients. Specular light comes from the cube map along the reflection, bent toward the normal by roughness to the fourth power, as three.js's `getIBLRadiance` bends it. Both go through three.js's `RE_IndirectSpecular_Physical`, and the occlusion map darkens the specular light by `computeSpecularOcclusion`.
 - `scene.setEnvironment(env, { intensity, rotation })` sets the scene's environment from the next frame, with three.js's `environmentIntensity` and `environmentRotation` (Euler angles in the order X, Y, Z). A material's `envIntensity` multiplies the intensity. three.js uses `environmentIntensity` in place of a material's `envMapIntensity` under a scene environment. The engine multiplies them, so the material's value keeps its meaning.
 - The environment is a value of each frame, not a permutation bit. The frame's group binds the environment's cube, or a blank one, at bindings 12 and 13. A frame builder reads the environment after the frame's texture uploads, so a held frame, which uploads everything, draws with it.
-- Tolerances for lit scenes: three.js's image rule, as for every feature scene (`FEATURE_SCENES` in `bench/lib/parity.ts`). The CPU test of the room's file compares it with three.js's room blurred by 0.04 radians. Its own limits are 9 / 40 at the material's roughness and 4.5 / 25 at the table's. The panels' edges set them.
+- Tolerances for lit scenes: three.js's image rule, as for every feature scene (`FEATURE_SCENES` in `bench/lib/parity.ts`). The CPU test of the room's file compares it with three.js's room blurred by 0.04 radians. Its own limit is 4.5 / 25 at the material's roughness. The panels' edges set them.
 
 ## Consequences
 

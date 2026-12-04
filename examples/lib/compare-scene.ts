@@ -1019,6 +1019,12 @@ export const EFFECT_NAMES = [
 export type EffectName = (typeof EFFECT_NAMES)[number];
 export type Effects = Record<EffectName, boolean>;
 
+/**
+ * three.js's drawing pipeline on WebGPU: the standard one, the meshlet pipeline, or the meshlet
+ * pipeline with the visibility buffer. WebGPURenderer's WebGL 2 backend draws with the standard one.
+ */
+export type ThreePipeline = 'standard' | 'meshlets' | 'visibility';
+
 /** Every effect on. */
 export function allEffects(): Effects {
 	return Object.fromEntries(EFFECT_NAMES.map((name) => [name, true])) as Effects;

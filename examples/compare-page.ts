@@ -193,8 +193,9 @@ export async function runComparison(stage: HTMLElement, comparison: Comparison):
 	const params = new URLSearchParams(location.search);
 	const engine: EngineName = params.get('engine') === 'threejs' ? 'threejs' : 'null3d';
 	const effects = effectsFromText(params.get('effects'));
-	const named = params.get('renderer');
-	const threeRenderer = named === 'webgpu' || named === 'webgl' ? named : undefined;
+	const named = params.get('pipeline');
+	const threePipeline =
+		named === 'standard' || named === 'meshlets' || named === 'visibility' ? named : undefined;
 	// A developer's page: no intro, and the controls start the engine at once.
 	const manual = params.get('walkthrough') === 'off' || params.has('ramp');
 	// A device run measures the running engine for this many seconds and publishes the figures.
@@ -420,7 +421,7 @@ export async function runComparison(stage: HTMLElement, comparison: Comparison):
 				count: startCount(params.get('count'), devicePlan),
 				effects,
 				gpu: (params.get('gpu') as GpuChoice | null) ?? 'auto',
-				threeRenderer,
+				threePipeline,
 				stats:
 					params.get('stats') === 'off' ? false : params.get('stats') === 'open' ? 'open' : true,
 				// The card shows the null3D engine's own start and the scene's files as they arrive.

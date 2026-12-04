@@ -52,10 +52,12 @@ for (const engine of ['null3d', 'threejs'] as const)
 			}>(page, 100_000);
 			expect(result.error).toBeUndefined();
 			expect(result.tier).toBe(gpu);
-			expect(result.label).toContain(engine === 'null3d' ? 'null3D' : 'three.js 0.186.1');
-			// three.js draws on the renderer of the GPU path.
+			expect(result.label).toContain(engine === 'null3d' ? 'null3D' : 'three.js 0.187.0');
+			// three.js draws with WebGPURenderer on the backend of the GPU path.
 			if (engine === 'threejs')
-				expect(result.label).toContain(gpu === 'webgpu' ? 'WebGPURenderer' : 'WebGLRenderer');
+				expect(result.label).toContain(
+					gpu === 'webgpu' ? 'WebGPURenderer, WebGPU' : 'WebGPURenderer, WebGL 2',
+				);
 			const { ramp } = result;
 			expect(ramp.floorFps).toBe(FLOOR_FPS);
 			expect(ramp.steps.length).toBeGreaterThanOrEqual(2);
@@ -120,29 +122,23 @@ for (const engine of ['null3d', 'threejs'] as const)
 				error?: string;
 				label: string;
 				tier: string;
-				limit: { count: number; reason: string } | null;
 				ramp: RampResult;
 			}>(page, 100_000);
 			expect(result.error).toBeUndefined();
 			expect(result.tier).toBe(gpu);
 			if (engine === 'threejs')
-				expect(result.label).toContain(gpu === 'webgpu' ? 'WebGPURenderer' : 'WebGLRenderer');
+				expect(result.label).toContain(
+					gpu === 'webgpu' ? 'WebGPURenderer, WebGPU' : 'WebGPURenderer, WebGL 2',
+				);
 			const { ramp } = result;
 			expect(ramp.steps.length).toBeGreaterThanOrEqual(1);
-			// The ramp counts lights, and stops at three.js's limit where WebGLRenderer finds one.
-			const top = Math.min(400, result.limit?.count ?? 400);
-			for (const step of ramp.steps) expect(step.count).toBeLessThanOrEqual(top);
+			// The ramp counts lights.
+			for (const step of ramp.steps) expect(step.count).toBeLessThanOrEqual(400);
 			// three.js builds new shaders when lights join the scene, and WebGPURenderer can show no
 			// frame for a whole step while it does. The first step's lights were built at the start.
 			if (!softwareGpu())
 				for (const step of engine === 'null3d' ? ramp.steps : ramp.steps.slice(0, 1))
 					expect(step.fps).toBeGreaterThan(0);
-			if (result.limit) {
-				expect(engine).toBe('threejs');
-				expect(gpu).toBe('webgl2');
-				expect(result.limit.count % 12).toBe(0);
-				expect(result.limit.reason).toContain('WebGLRenderer');
-			}
 			expect(errors).toEqual([]);
 		});
 
@@ -177,10 +173,12 @@ for (const engine of ['null3d', 'threejs'] as const)
 			}>(page, limit);
 			expect(result.error).toBeUndefined();
 			expect(result.tier).toBe(gpu);
-			expect(result.label).toContain(engine === 'null3d' ? 'null3D' : 'three.js 0.186.1');
-			// three.js draws on the renderer of the GPU path.
+			expect(result.label).toContain(engine === 'null3d' ? 'null3D' : 'three.js 0.187.0');
+			// three.js draws with WebGPURenderer on the backend of the GPU path.
 			if (engine === 'threejs')
-				expect(result.label).toContain(gpu === 'webgpu' ? 'WebGPURenderer' : 'WebGLRenderer');
+				expect(result.label).toContain(
+					gpu === 'webgpu' ? 'WebGPURenderer, WebGPU' : 'WebGPURenderer, WebGL 2',
+				);
 			const { ramp } = result;
 			expect(ramp.steps.length).toBeGreaterThanOrEqual(2);
 			expect(ramp.steps.map((step) => step.count)).toEqual(

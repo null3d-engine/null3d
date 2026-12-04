@@ -5,7 +5,7 @@
 // comparison with `startComparison` from examples/lib/compare.ts. Each entry's name and title come
 // from listing.ts, which a page lists the comparisons from without loading their scenes.
 
-import type { EffectName } from '../lib/compare-scene';
+import type { EffectName, ThreePipeline } from '../lib/compare-scene';
 import type { DeviceClass, RampPlan } from '../lib/ramp';
 import { BATTLE_HOLD, BATTLE_RAMPS, battleObjects } from './battle/scene';
 import { FACTORY_HOLD, FACTORY_RAMPS, factoryObjects, SPOT_COUNT } from './factory/scene';
@@ -71,7 +71,11 @@ export interface Comparison extends ComparisonListing {
 	effects: readonly EffectName[];
 	/** Why the comparison loads files, when it does: the same files in both engines. */
 	assets?: string;
-	/** three.js's renderer in a mode that only it can draw, on both GPU paths. */
+	/**
+	 * three.js's drawing pipeline on WebGPU: the one that draws this scene fastest with the same
+	 * work. The page's `?pipeline=` switch picks another, to compare them.
+	 */
+	threePipeline: ThreePipeline;
 }
 
 /** The effects of a scene with no reflections, particles, lens grade or decals. */
@@ -81,7 +85,7 @@ const LENS_EFFECTS: readonly EffectName[] = [...PLAIN_EFFECTS, 'lens'];
 /**
  * Night town's effects: every one it draws. The comparison leaves out box-projected reflection
  * probes, which three.js has no form of: the town shows the engine's reflection pass instead, as
- * the three.js half draws a Reflector, and the reflection-probes example demonstrates the probes.
+ * the three.js half draws the reflector node, and the reflection-probes example demonstrates the probes.
  */
 const NIGHT_EFFECTS: readonly EffectName[] = [...PLAIN_EFFECTS, 'lens', 'reflections', 'particles'];
 
@@ -106,6 +110,7 @@ export const COMPARISONS: readonly Comparison[] = [
 				type: 'module',
 				name: 'three.js',
 			}),
+		threePipeline: 'meshlets',
 		ramps: BATTLE_RAMPS,
 		hold: BATTLE_HOLD,
 		swiftShaderHoldCount: 120,
@@ -116,9 +121,10 @@ export const COMPARISONS: readonly Comparison[] = [
 			"The scene graph route measures characters built the usual way: each soldier and mech is its own copy of the model, with its own skeleton and animation, as each engine's examples load characters. null3D animates the copies on its job workers and draws those of one model together. three.js gives each copy its own AnimationMixer, poses its bones on the worker's thread and draws each copy on its own. Each tank is a tree of three parts.",
 		notes: [
 			"Both engines load the same soldier and mech files. The rifle is a mesh of its own on the soldier's right hand, and follows its joint in both engines.",
-			"Each engine draws each effect its own way: null3D's generated sky and its environment light, cascaded sun shadows, height fog, bloom chain, ambient occlusion and grading table; three.js's Sky with its light through PMREMGenerator, the CSM add-on or the CSM shadow node, the same fog formula in a shader, UnrealBloomPass or the bloom node, GTAOPass or the GTAO node, and LUTPass or the 3D LUT node.",
+			"Each engine draws each effect its own way: null3D's generated sky and its environment light, cascaded sun shadows, height fog, bloom chain, ambient occlusion and grading table; three.js's Sky with its light through PMREMGenerator, the CSM shadow node, the same fog formula in a fog node, the bloom node, the GTAO node and the 3D LUT node.",
+			'On WebGPU, three.js draws the rocks, trunks, walls, traps, poles, shells and tanks through its meshlet pipeline, at full detail with occlusion culling. The pipeline takes no skinned, double-sided or vertex-colored part, so the soldiers and mechs, the ground, the foliage, the grass, the flags and the tracers draw the standard way. On WebGL2 every part draws the standard way.',
 			'Smoke, fire, sparks and muzzle flashes are sprites: a sprite batch in null3D, which sorts the smoke from back to front, and an instanced quad that faces the camera in three.js, which does not sort it.',
-			"Grass and flags sway, and the wrecks' embers glow, through custom materials: WGSL surface and vertex functions in null3D, GLSL added to MeshStandardMaterial on WebGLRenderer, and node materials on WebGPURenderer.",
+			"Grass and flags sway, and the wrecks' embers glow, through custom materials: WGSL surface and vertex functions in null3D, and node materials in three.js.",
 			'Smoke takes the firelight at its base, and each tracer carries a bright glint, in the shared sprite rows that both engines draw.',
 			'A lens grade splays the colors at the edges, streaks the brightest light sideways and adds film grain. It runs on the light before bloom and tone mapping in both engines.',
 			'Scorch marks lie over the craters and the burnt wrecks: null3D projects them with its decal material, and three.js with DecalGeometry, over the same terrain and the same maps.',
@@ -139,12 +145,12 @@ export const COMPARISONS: readonly Comparison[] = [
 			{
 				topic: 'Sun shadows',
 				null3d: 'Cascaded sun shadows.',
-				threejs: 'The CSM add-on, or the CSM shadow node.',
+				threejs: 'The CSM shadow node.',
 			},
 			{
 				topic: 'Fog, bloom, AO',
 				null3d: 'Height fog, a bloom chain, GTAO and a grading table.',
-				threejs: 'The same fog in a shader, UnrealBloomPass, GTAOPass and LUTPass.',
+				threejs: 'The same fog in a fog node, the bloom node, the GTAO node and the 3D LUT node.',
 			},
 			{
 				topic: 'Smoke and fire',
@@ -154,7 +160,7 @@ export const COMPARISONS: readonly Comparison[] = [
 			{
 				topic: 'Materials',
 				null3d: 'WGSL surface and vertex functions.',
-				threejs: 'GLSL on MeshStandardMaterial, node materials on WebGPURenderer.',
+				threejs: 'Node materials.',
 			},
 			{
 				topic: 'Decals',
@@ -176,6 +182,7 @@ export const COMPARISONS: readonly Comparison[] = [
 				type: 'module',
 				name: 'three.js',
 			}),
+		threePipeline: 'meshlets',
 		ramps: FACTORY_RAMPS,
 		hold: FACTORY_HOLD,
 		holdTimeoutSeconds: 600,
@@ -184,9 +191,10 @@ export const COMPARISONS: readonly Comparison[] = [
 		route:
 			"The scene graph route measures a scene built the usual way: each arm is a tree of objects, one per part, as each engine's own examples build jointed models. The code writes each joint that moved, and each engine works out the world transforms of the trees. null3D does it on its job workers and draws parts that share a mesh and a material together. three.js walks its scene graph and draws each part on its own.",
 		notes: [
-			"Each engine draws each effect its own way: null3D's shadow atlas, height fog, bloom chain, ambient occlusion and grading table, and three.js's spot light shadow maps, the same fog formula in a shader, UnrealBloomPass or the bloom node, GTAOPass or the GTAO node, and LUTPass or the 3D LUT node.",
+			"Each engine draws each effect its own way: null3D's shadow atlas, height fog, bloom chain, ambient occlusion and grading table, and three.js's spot light shadow maps, the same fog formula in a fog node, the bloom node, the GTAO node and the 3D LUT node.",
+			'On WebGPU, three.js draws every part but the haze cones through its meshlet pipeline, at full detail with occlusion culling. The pipeline takes no blended material, so the additive cones draw the standard way. On WebGL2 every part draws the standard way.',
 			"Bloom is set once, as UnrealBloomPass's settings. The bloom node takes three times the strength, and null3D's bloom chain takes the mapped settings for the same glow.",
-			'Ambient occlusion darkens only the ambient light in null3D and with the GTAO node. GTAOPass on WebGLRenderer darkens the whole image, so that path looks a little darker where parts meet.',
+			'Ambient occlusion darkens only the ambient light in both engines.',
 			'A lens grade splays the colors at the edges, streaks the brightest light sideways and adds film grain. It runs on the light before bloom and tone mapping in both engines.',
 			'The hall powers up in a wave from its middle. The spot lights, lenses, cones of haze, floor lines, warning lamps and status screens follow one shared function in both engines.',
 			'The status screens under the spot lights show one texture drawn in code, as an emissive map in both engines.',
@@ -212,17 +220,17 @@ export const COMPARISONS: readonly Comparison[] = [
 			{
 				topic: 'Bloom',
 				null3d: 'Its bloom chain, with the mapped settings.',
-				threejs: 'UnrealBloomPass, or the bloom node at three times the strength.',
+				threejs: 'The bloom node at three times the strength.',
 			},
 			{
 				topic: 'Ambient occlusion',
 				null3d: 'Darkens only the ambient light.',
-				threejs: 'The GTAO node darkens ambient; GTAOPass darkens the whole image.',
+				threejs: 'The GTAO node darkens only the ambient light.',
 			},
 			{
 				topic: 'Grade',
 				null3d: 'Grading table on the light before bloom.',
-				threejs: 'LUTPass on the light before bloom.',
+				threejs: 'The 3D LUT node on the light before bloom.',
 			},
 			{
 				topic: 'Screens',
@@ -244,6 +252,7 @@ export const COMPARISONS: readonly Comparison[] = [
 				type: 'module',
 				name: 'three.js',
 			}),
+		threePipeline: 'standard',
 		ramps: NIGHT_RAMPS,
 		hold: NIGHT_HOLD,
 		swiftShaderHoldCount: NIGHT_HOLD.softwareCount,
@@ -256,9 +265,10 @@ export const COMPARISONS: readonly Comparison[] = [
 		route:
 			"The scene graph route measures a town built the usual way: each building, lamp, sign and car is an object of its own, and each moving car is a tree whose cabin, lamps and lights follow its body. The code moves each car's body, and each engine moves the rest.",
 		notes: [
-			"null3D lists the point and spot lights near each part of the view in clusters, on WebGPU and WebGL2. three.js's WebGPURenderer does the same for point lights with its ClusteredLighting add-on, and shades every spot light in every pixel. three.js's WebGLRenderer shades every light in every pixel, in one shader, which holds only so many lights.",
-			"Each engine draws each effect its own way: null3D's shadow cascades, height fog, reflection pass, bloom chain, ambient occlusion, grading table and sprite batches, and three.js's CSM, the same fog formula in a shader, a Reflector, UnrealBloomPass or the bloom node, GTAOPass or the GTAO node, LUTPass or the 3D LUT node, and an instanced quad that faces the camera.",
-			"Both mirrors draw the town with its lights. null3D's reflection pass lists the lights that it sees in clusters of its own, and three.js's Reflector draws the scene again with every light.",
+			'Both engines list the point and spot lights near each part of the view in clusters, on WebGPU and WebGL2: null3D in its own clusters, and three.js through its ClusteredLighting add-on.',
+			"three.js draws the town the standard way on both paths. On a Mac, its meshlet pipeline held the same 1,020 lights at fewer frames a second, so the comparison leaves it off; the page's ?pipeline=meshlets turns it on.",
+			"Each engine draws each effect its own way: null3D's shadow cascades, height fog, reflection pass, bloom chain, ambient occlusion, grading table and sprite batches, and three.js's CSM shadow node, the same fog formula in a fog node, the reflector node, the bloom node, the GTAO node, the 3D LUT node and an instanced quad that faces the camera.",
+			"Both mirrors draw the town with its lights. null3D's reflection pass lists the lights that it sees in clusters of its own, and three.js's reflector node draws the scene again, with the lights in clusters of the mirrored view.",
 			'A lens grade splays the colors at the edges, streaks the brightest light sideways and adds film grain. It runs on the light before bloom and tone mapping in both engines.',
 			"Every lit window shows a room behind its glass. The view ray reaches the room's back wall and side walls, so a window shows more of its room from the side of the street. null3D draws each window as a pane through the facades example add-on, and three.js in the shader of its wall material. Both take the window boxes and the room depth from the same scene description.",
 			'Flying cars cross the sky above the streets, on four lanes at two heights, as batches in both engines. Their lights are emissive strips, so they add no lights to the count.',
@@ -267,23 +277,22 @@ export const COMPARISONS: readonly Comparison[] = [
 			{
 				topic: 'Lights',
 				null3d: 'Clusters the point and spot lights near each part of the view.',
-				threejs:
-					'WebGPURenderer clusters point lights; WebGLRenderer shades every light in every pixel.',
+				threejs: 'ClusteredLighting clusters the point and spot lights.',
 			},
 			{
 				topic: 'Mirrors',
 				null3d: 'The reflection pass lists only the lights it sees.',
-				threejs: 'Reflector draws the scene again with every light.',
+				threejs: 'The reflector node draws the scene again, with its lights in clusters.',
 			},
 			{
 				topic: 'Shadows',
 				null3d: 'Shadow cascades.',
-				threejs: 'CSM, or the CSM shadow node.',
+				threejs: 'The CSM shadow node.',
 			},
 			{
 				topic: 'Fog, bloom, AO',
 				null3d: 'Height fog, a bloom chain, GTAO and a grading table.',
-				threejs: 'The same fog in a shader, UnrealBloomPass, GTAOPass and LUTPass.',
+				threejs: 'The same fog in a fog node, the bloom node, the GTAO node and the 3D LUT node.',
 			},
 			{
 				topic: 'Sprites',

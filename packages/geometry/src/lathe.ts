@@ -73,10 +73,11 @@ export function lathe(options: LatheOptions = {}): GeneratedArrays {
 			prevY = curY;
 			prevZ = curZ;
 		} else {
-			// The last point takes the last edge's normal as it is, not made unit length.
-			initNormals[j * 3] = prevX;
-			initNormals[j * 3 + 1] = prevY;
-			initNormals[j * 3 + 2] = prevZ;
+			// The last point takes the last edge's normal, at unit length.
+			const s = 1 / (Math.sqrt(prevX * prevX + prevY * prevY + prevZ * prevZ) || 1);
+			initNormals[j * 3] = prevX * s;
+			initNormals[j * 3 + 1] = prevY * s;
+			initNormals[j * 3 + 2] = prevZ * s;
 		}
 	}
 

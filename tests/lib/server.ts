@@ -54,6 +54,7 @@ export const PRODUCTION_BUILD_TESTS = [
 	'gltf.spec.ts',
 	'stats.spec.ts',
 	'runtime-levels.spec.ts',
+	'readiness-marks.spec.ts',
 	'pipeline-parity.spec.ts',
 ] as const;
 /**
