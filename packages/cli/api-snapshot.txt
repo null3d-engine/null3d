@@ -151,6 +151,7 @@ null3d assets audit <arguments>
 	--budget: string
 	--help, -h: boolean = false
 	--report: string
+	--root: string
 null3d assets convert <arguments>
 	--compression: string
 	--help, -h: boolean = false

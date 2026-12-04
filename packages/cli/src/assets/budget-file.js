@@ -104,6 +104,8 @@ export const MAP_ROLES = new Set([
 	'diffuseTransmissionColor',
 	'diffuse',
 	'specularGlossiness',
+	'lightMap',
+	'lightMapDirection',
 ]);
 
 /** The image types that `imageTypes` may list. */
@@ -114,8 +116,9 @@ const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/avi
  * a slash none or more of them, and `?` one character. Every other character matches itself.
  *
  * @param {string} glob
+ * @param {boolean} [ignoreCase] True to match letters of either case.
  */
-export function globPattern(glob) {
+export function globPattern(glob, ignoreCase = false) {
 	let source = '';
 	for (let i = 0; i < glob.length; i++) {
 		const c = /** @type {string} */ (glob[i]);
@@ -129,17 +132,18 @@ export function globPattern(glob) {
 		else if (c === '?') source += '[^/]';
 		else source += c.replace(/[\\^$.|+()[\]{}]/g, '\\$&');
 	}
-	return new RegExp(`^${source}$`);
+	return new RegExp(`^${source}$`, ignoreCase ? 'i' : '');
 }
 
 /**
  * A test that passes a text that any of the globs matches.
  *
  * @param {readonly string[]} globs
+ * @param {boolean} [ignoreCase] True to match letters of either case.
  * @returns {(text: string) => boolean}
  */
-export function globsMatch(globs) {
-	const patterns = globs.map(globPattern);
+export function globsMatch(globs, ignoreCase = false) {
+	const patterns = globs.map((glob) => globPattern(glob, ignoreCase));
 	return (text) => patterns.some((pattern) => pattern.test(text));
 }
 
@@ -330,7 +334,7 @@ export function budgetOf(json, path) {
 				const at = `${where}.materials[${m}]`;
 				const fields = check.object(at, material, new Set(['names', ...MATERIAL_RULES]));
 				return {
-					matches: globsMatch(check.globs(`${at}.names`, fields.names)),
+					matches: globsMatch(check.globs(`${at}.names`, fields.names), true),
 					rules: readRules(check, at, fields),
 				};
 			}),
@@ -364,11 +368,11 @@ export function budgetOf(json, path) {
 }
 
 /**
- * The first class whose globs match a model's path, or undefined when none does.
+ * The first class whose globs match a path, or undefined when none does.
  *
  * @param {Budget} budget
- * @param {string} path The model's path from the folder that the command reads, with `/` between
- *   folders.
+ * @param {string} path The path of a model or a loose file from the folder that paths start from,
+ *   with `/` between folders.
  */
 export const classOf = (budget, path) =>
 	budget.classes.find((budgetClass) => budgetClass.matches(path));
@@ -385,22 +389,27 @@ function sizeFor(maxSize, role) {
 }
 
 /**
- * The largest side that an image may have: the largest limit among the roles that read it, each
- * from the first of the class's material entries that names a material that reads it, or else from
- * the class. An image that no material reads takes the class's default. Undefined when no limit
- * applies.
+ * The largest side that an image may have: the largest limit among the uses that read it. A use
+ * takes its limit from the first of the class's material entries that names its material and
+ * gives a limit for its role, by name or by `default`, or else from the class. An image that
+ * nothing reads takes the class's default. Undefined when no limit applies.
  *
  * @param {Rules} rules The class's limits.
  * @param {readonly MaterialRules[]} materials The class's material entries.
- * @param {readonly { role: string, material: string }[]} uses What reads the image.
+ * @param {readonly { role: string, material: string | null }[]} uses What reads the image: a
+ *   material's slot, or a use of no material, such as a light map that the file lists.
  */
 export function maxSizeOf(rules, materials, uses) {
 	if (uses.length === 0) return sizeFor(rules.maxSize, 'default');
 	let most;
 	for (const { role, material } of uses) {
-		const entry = materials.find(
-			(candidate) => candidate.rules.maxSize !== undefined && candidate.matches(material),
-		);
+		const entry =
+			material === null
+				? undefined
+				: materials.find(
+						(candidate) =>
+							candidate.matches(material) && sizeFor(candidate.rules.maxSize, role) !== undefined,
+					);
 		const side = sizeFor(entry ? entry.rules.maxSize : rules.maxSize, role);
 		if (side === undefined) return undefined;
 		most = Math.max(most ?? 0, side);

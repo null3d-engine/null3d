@@ -480,18 +480,18 @@ The warning is a guide: a scene that loads several models adds their texture mem
 
 `assets audit` reads the models that you publish and lists each image: its type, size, bytes and place. For a KTX2 file it gives the mip levels and the format, ETC1S or UASTC.
 
-It names each image that no material reads. For each base color map it gives the share of texels between UV islands and the share of pure black.
+It names each image that nothing reads. For each base color map it gives the share of texels between UV islands and the share of pure black. In a folder, it also lists the loose images that no model names, and the engine's light maps with their pages.
 
 ```sh
 bunx @null3d/cli assets audit public/models/ --budget texture-budget.json
 ```
 
-A budget file sorts your models into classes by globs of their paths, such as tables, a room and small props. It gives each class its limits:
+A budget file sorts your models into classes by globs of their paths, such as tables, a room and small props. Paths start from the budget file's folder, so a run on one model gives it the same class as a run on its folder. The file gives each class its limits:
 
-- the largest side of an image, by map role and by material if needed;
+- the largest side of an image, by map role and by material if needed, light maps included;
 - the bytes of the class's images;
 - the image types it takes, such as KTX2 alone;
-- no images inside a model, and no image that no material reads;
+- no images inside a model, and no image that nothing reads;
 - the largest share of pure black in a base color map.
 
 The command exits with 1 when a limit fails, so a script or a CI job can run it after `assets optimize`. Its `--report` JSON holds every image and failure for your own tools.

@@ -64,6 +64,8 @@ describe('classes', () => {
 		expect(classOf(budget, 'venue/room/room.glb')?.name).toBe('room');
 		expect(classOf(budget, 'light/chair-1.glb')?.name).toBe('hero');
 		expect(classOf(budget, 'props/bucket.glb')).toBeUndefined();
+		// Paths keep their case, as the files of a web server do.
+		expect(classOf(budget, 'venue/Room/room.glb')).toBeUndefined();
 	});
 
 	it("sets each class's limits over the file's defaults", () => {
@@ -118,6 +120,59 @@ describe('the largest side of an image', () => {
 		expect(sizeOf(['normal', 'oak_floor'])).toBe(2048);
 		// An entry without a size leaves the class's.
 		expect(sizeOf(['baseColor', 'glass'])).toBe(1024);
+		// Material names match in either case.
+		expect(sizeOf(['baseColor', 'Stone_Rubble'])).toBe(2048);
+		expect(sizeOf(['normal', 'OAK_FLOOR'])).toBe(2048);
+	});
+
+	it("keeps the class's limit for the roles that a material entry does not name", () => {
+		const floors = budgetOf(
+			{
+				classes: [
+					{
+						name: 'room',
+						models: '**',
+						maxSize: 1024,
+						materials: [
+							{ names: '*floor*', maxSize: { baseColor: 2048 } },
+							{ names: '*stone*', maxSize: { normal: 4096 } },
+						],
+					},
+				],
+			},
+			'budget.json',
+		).classes[0]!;
+		const side = (...uses: [string, string][]) =>
+			maxSizeOf(
+				floors.rules,
+				floors.materials,
+				uses.map(([role, material]) => ({ role, material })),
+			);
+		expect(side(['baseColor', 'oak_floor'])).toBe(2048);
+		expect(side(['normal', 'oak_floor'])).toBe(1024);
+		expect(side(['normal', 'plaster_wall'])).toBe(1024);
+		// A normal map that a wall and the floor share.
+		expect(side(['normal', 'plaster_wall'], ['normal', 'oak_floor'])).toBe(1024);
+		// A later entry that names the role gives its limit.
+		expect(side(['normal', 'stone_floor'])).toBe(4096);
+	});
+
+	it('takes the class limit of its role for a use of no material, such as a light map', () => {
+		const lit = budgetOf(
+			{
+				classes: [
+					{
+						name: 'room',
+						models: '**',
+						maxSize: { default: 1024, lightMap: 4096 },
+						materials: [{ names: '*', maxSize: 512 }],
+					},
+				],
+			},
+			'budget.json',
+		).classes[0]!;
+		expect(maxSizeOf(lit.rules, lit.materials, [{ role: 'lightMap', material: null }])).toBe(4096);
+		expect(maxSizeOf(lit.rules, lit.materials, [{ role: 'normal', material: 'oak' }])).toBe(512);
 	});
 
 	it('takes the largest limit among the uses of a shared image', () => {

@@ -199,9 +199,9 @@ beforeAll(async () => {
 	);
 });
 
-/** The report of the folder against a budget file's JSON, or with no budget. */
+/** The report of the folder against the JSON of a budget file in it, or with no budget. */
 const audit = (json?: unknown) =>
-	auditModels(folder, json === undefined ? undefined : budgetOf(json, 'budget.json'));
+	auditModels(folder, json === undefined ? undefined : budgetOf(json, join(folder, 'budget.json')));
 
 /** The image of a model in a report. */
 function imageIn(report: AuditReport, model: string, name: string) {
@@ -212,9 +212,9 @@ function imageIn(report: AuditReport, model: string, name: string) {
 	return image;
 }
 
-/** The failures of a report, each as `rule model image`. */
+/** The failures of a report, each as `rule path image`. */
 const failures = (report: AuditReport, list = report.failures) =>
-	list.map((failure) => `${failure.rule} ${failure.model ?? failure.class} ${failure.image ?? ''}`);
+	list.map((failure) => `${failure.rule} ${failure.path ?? failure.class} ${failure.image ?? ''}`);
 
 describe('the images of a model', () => {
 	it('gives each image its type, size, levels, format, bytes, place and the slots that read it', async () => {
@@ -327,6 +327,44 @@ describe('the images of a model', () => {
 		expect(auditLines(report)).toContain(
 			`  stored images by map role: baseColor 1 (${shownBytes(imageIn(report, 'lacquer.glb', 'base').bytes)}), normal 1 (${shownBytes(imageIn(report, 'lacquer.glb', 'normal').bytes)}), clearcoat 1 (${shownBytes(coat.bytes)})`,
 		);
+	});
+
+	it('counts a light map that the file lists for its nodes as a use of the image', async () => {
+		const needle = join(scratch, 'needle');
+		const path = join(needle, 'lit.gltf');
+		await writeModel(path, {
+			base: png(plainPixels(32, 32, BASE)),
+			spare: png(plainPixels(64, 64, [90, 90, 90, 255])),
+		});
+		const json = JSON.parse(readFileSync(path, 'utf8'));
+		const spare = json.images.findIndex((image: { name: string }) => image.name === 'spare');
+		json.textures.push({ source: spare });
+		json.extensions = {
+			NEEDLE_lightmaps: {
+				textures: [{ pointer: `/textures/${json.textures.length - 1}`, type: 0, index: 0 }],
+			},
+		};
+		writeFileSync(path, JSON.stringify(json));
+		const json2 = {
+			classes: [
+				{
+					name: 'all',
+					models: '**',
+					unreferencedImages: false,
+					maxSize: { default: 1024, lightMap: 32 },
+				},
+			],
+		};
+		const report = await auditModels(needle, budgetOf(json2, join(needle, 'budget.json')));
+		expect(imageIn(report, 'lit.gltf', 'spare').uses).toEqual([
+			{ role: 'lightMap', material: null },
+		]);
+		expect(report.totals).toMatchObject({
+			unreferenced: { count: 0 },
+			roles: { lightMap: { count: 1 } },
+		});
+		expect(failures(report)).toEqual(['maxSize lit.gltf spare']);
+		expect(report.failures[0]).toMatchObject({ value: 64, limit: 32 });
 	});
 
 	it('does not count fully transparent texels as black', async () => {
@@ -492,6 +530,160 @@ describe('the limits of a budget file', () => {
 	});
 });
 
+describe('the paths that classes match', () => {
+	const json = {
+		classes: [
+			{ name: 'room', models: 'room/**', maxSize: 512 },
+			{ name: 'prop', models: '**', maxSize: 256 },
+		],
+	};
+
+	it("start from the budget file's folder, so a model given alone takes its folder run's class", async () => {
+		expect((await audit(json)).models.map((model) => [model.path, model.class])).toEqual([
+			['props/chair.glb', 'prop'],
+			['room/room.gltf', 'room'],
+		]);
+		const alone = await auditModels(
+			join(folder, 'room/room.gltf'),
+			budgetOf(json, join(folder, 'budget.json')),
+		);
+		expect(alone.root).toBe(folder);
+		expect(alone.models.map((model) => [model.path, model.class])).toEqual([
+			['room/room.gltf', 'room'],
+		]);
+		expect(imageIn(alone, 'room/room.gltf', 'base').file).toBe('room/base.ktx2');
+		expect(alone.pass).toBe(true);
+	});
+
+	it('start from a stated root, which must hold the input', async () => {
+		const elsewhere = budgetOf(json, join(scratch, 'elsewhere/budget.json'));
+		const rooted = await auditModels(join(folder, 'room/room.gltf'), elsewhere, folder);
+		expect(rooted.models[0]?.class).toBe('room');
+		expect(auditModels(folder, elsewhere)).rejects.toThrow(
+			'the folder that paths start from; name a folder that holds it with --root',
+		);
+	});
+});
+
+/** Writes a light map's metadata, with pages of the sizes that it states unless told others. */
+function writeLightMap(
+	path: string,
+	side: number,
+	direction: number,
+	pageBytes = [side * side * 3, direction * direction * 3],
+) {
+	const name = path.replace(/^.*\//, '').replace(/\.json$/, '');
+	mkdirSync(join(path, '..'), { recursive: true });
+	writeFileSync(
+		path,
+		JSON.stringify({
+			format: 'null3d.baked-light',
+			version: 2,
+			kind: 'light-map',
+			width: side,
+			height: side,
+			encoding: 'rgb8',
+			radianceFile: `${name}-radiance.bin`,
+			directionFile: `${name}-direction.bin`,
+			directionWidth: direction,
+			directionHeight: direction,
+		}),
+	);
+	writeFileSync(join(path, `../${name}-radiance.bin`), new Uint8Array(pageBytes[0] ?? 0));
+	writeFileSync(join(path, `../${name}-direction.bin`), new Uint8Array(pageBytes[1] ?? 0));
+}
+
+describe('the loose files of a folder', () => {
+	const site = join(scratch, 'site');
+	const json = {
+		classes: [
+			{
+				name: 'light',
+				models: 'light/**',
+				imageTypes: ['image/png'],
+				embeddedImages: false,
+				unreferencedImages: false,
+				maxSize: { default: 128, lightMap: 32, lightMapDirection: 32 },
+			},
+			{ name: 'prop', models: '**', maxSize: 512 },
+		],
+	};
+	beforeAll(async () => {
+		await writeModel(join(site, 'props/lamp.gltf'), { base: png(plainPixels(32, 32, BASE)) });
+		writeFileSync(join(site, 'props/unused.png'), encodePng(plainPixels(16, 16, BASE)));
+		writeLightMap(join(site, 'light/room-light.json'), 64, 32);
+		writeFileSync(join(site, 'light/spare.png'), encodePng(plainPixels(128, 128, BASE)));
+		writeFileSync(join(site, 'light/notes.json'), JSON.stringify({ format: 'notes' }));
+	});
+
+	it('lists the images and light maps that no model names, and checks them against their class', async () => {
+		const report = await auditModels(site, budgetOf(json, join(site, 'budget.json')));
+		expect(report.loose.map((record) => [record.path, record.kind, record.class])).toEqual([
+			['light/room-light.json', 'light map', 'light'],
+			['light/spare.png', 'image', 'light'],
+			['props/unused.png', 'image', 'prop'],
+		]);
+		const [lightMap] = report.loose;
+		expect(lightMap?.images).toEqual([
+			expect.objectContaining({
+				name: 'room-light-radiance.bin',
+				format: 'rgb8',
+				file: 'light/room-light-radiance.bin',
+				width: 64,
+				height: 64,
+				bytes: 64 * 64 * 3,
+				uses: [{ role: 'lightMap', material: null }],
+			}),
+			expect.objectContaining({
+				name: 'room-light-direction.bin',
+				format: 'direction',
+				width: 32,
+				height: 32,
+				bytes: 32 * 32 * 3,
+				uses: [{ role: 'lightMapDirection', material: null }],
+			}),
+		]);
+		expect(lightMap?.errors).toEqual([]);
+		// The light page is larger than its class allows; the rules of a model's images alone, and
+		// the type rule on a light map's pages, pass over loose files.
+		expect(failures(report)).toEqual(['maxSize light/room-light.json room-light-radiance.bin']);
+		const looseBytes = report.loose
+			.flatMap((record) => record.images)
+			.reduce((sum, image) => sum + image.bytes, 0);
+		expect(report.totals).toMatchObject({
+			models: 1,
+			images: 1,
+			loose: { count: 4, bytes: looseBytes },
+		});
+		expect(report.classes.find((entry) => entry.name === 'light')).toMatchObject({
+			models: 0,
+			loose: { count: 3 },
+		});
+		const lines = auditLines(report);
+		expect(lines).toContain('Loose files, which no model names:');
+		expect(lines.join('\n')).toMatch(
+			/\nlight\/room-light\.json \(class light\): light map, 2 pages, [0-9.]+ KB\n {2}room-light-radiance\.bin \(lightMap; rgb8 64 x 64; [0-9.]+ KB in light\/room-light-radiance\.bin\)\n {4}fails maxSize: /,
+		);
+	});
+
+	it('names a light map whose pages do not hold the texels that it states', async () => {
+		const broken = join(scratch, 'broken-light');
+		writeLightMap(join(broken, 'room.json'), 8, 4, [8 * 8 * 3 - 1, 4 * 4 * 3]);
+		rmSync(join(broken, 'room-direction.bin'));
+		const report = await auditModels(broken);
+		expect(report.pass).toBe(false);
+		expect(report.loose[0]?.errors).toEqual([
+			'its room-radiance.bin holds 191 bytes, and 8 x 8 texels of 3 bytes need 192',
+			expect.stringMatching(/^its directionFile room-direction\.bin cannot be read: /),
+		]);
+	});
+
+	it('leaves out the loose files of a model given alone', async () => {
+		const alone = await auditModels(join(site, 'props/lamp.gltf'));
+		expect(alone.loose).toEqual([]);
+	});
+});
+
 describe('the command', () => {
 	/** Runs `assets audit` with the arguments, and returns its exit code and what it printed. */
 	async function auditCommand(...args: string[]) {
@@ -516,10 +708,10 @@ describe('the command', () => {
 			/\n {2}base \(baseColor; PNG 512 x 512; [0-9.]+ KB inside the model\): 6\.6% of its texels between UV islands, 6\.55% pure black\n/,
 		);
 		expect(out).toMatch(
-			/\n {2}base \(baseColor; KTX2 UASTC 512 x 512 10 levels; [0-9.]+ KB in room\/base\.ktx2\): 6\.6% of its texels between UV islands/,
+			/\n {2}base \(baseColor; KTX2 UASTC 512 x 512 10 levels; [0-9.]+ KB in venue\/room\/base\.ktx2\): 6\.6% of its texels between UV islands/,
 		);
 		expect(out).toMatch(
-			/\n {2}spare \(no material reads it; JPEG 64 x 32; [0-9]+ bytes inside the model\)\n/,
+			/\n {2}spare \(nothing reads it; JPEG 64 x 32; [0-9]+ bytes inside the model\)\n/,
 		);
 		expect(out).toContain(
 			'    fails maxSize: base is 512 x 512 texels, larger than the 256 a side that class all allows',
@@ -530,6 +722,21 @@ describe('the command', () => {
 		const written = JSON.parse(readFileSync(report, 'utf8'));
 		expect(written.failures).toHaveLength(2);
 		expect(written.budget).toBe(budget);
+	});
+
+	it('classes a model given alone from a stated root', async () => {
+		const budget = join(scratch, 'rooms.json');
+		writeFileSync(
+			budget,
+			JSON.stringify({ classes: [{ name: 'room', models: 'room/**', maxSize: 512 }] }),
+		);
+		const model = join(folder, 'room/room.gltf');
+		const { code, out } = await auditCommand(model, '--budget', budget, '--root', folder);
+		expect(code).toBe(0);
+		expect(out).toContain('room/room.gltf (class room): 2 images');
+		const outside = await auditCommand(model, '--budget', budget, '--root', join(folder, 'props'));
+		expect(outside.code).toBe(1);
+		expect(outside.err).toContain('name a folder that holds it with --root');
 	});
 
 	it('exits with 0 when every limit passes, and with no budget file', async () => {
