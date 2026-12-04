@@ -239,6 +239,44 @@ describe('exceptions', () => {
 	});
 });
 
+describe('load limits', () => {
+	it('reads the limits of a class and of the scene, for the first view and the whole scene', () => {
+		const budget = budgetOf(
+			{
+				classes: [{ name: 'room', models: 'room/**', load: { firstView: { draws: 40 } } }],
+				load: {
+					firstView: { downloadBytes: 100, pipelines: 23, triangles: 5 },
+					scene: { residentBytes: 7, copyBytes: { astc: 3, default: 9 } },
+				},
+			},
+			'budget.json',
+		);
+		expect(budget.classes[0]?.load).toEqual({ firstView: { draws: 40 } });
+		expect(budget.load).toEqual({
+			firstView: { downloadBytes: 100, pipelines: 23, triangles: 5 },
+			scene: {
+				residentBytes: { bc7: 7, astc: 7, etc2: 7, rgba8: 7 },
+				copyBytes: { bc7: 9, astc: 3, etc2: 9, rgba8: 9 },
+			},
+		});
+		expect(budgetOf({}, 'budget.json').load).toEqual({});
+	});
+
+	it('names a part, a limit or a GPU path that the format does not have', () => {
+		expect(mistake({ load: { all: {} } })).toContain('load has "all"');
+		expect(mistake({ load: { scene: { textures: 1 } } })).toContain('load.scene has "textures"');
+		expect(mistake({ load: { scene: { residentBytes: { bc6: 1 } } } })).toContain(
+			'load.scene.residentBytes has "bc6"',
+		);
+		expect(mistake({ load: { scene: { pipelines: 1.5 } } })).toContain(
+			'load.scene.pipelines takes a whole number from 0, such as 40, not 1.5',
+		);
+		expect(mistake({ load: { firstView: { copyBytes: { default: -1 } } } })).toContain(
+			'load.firstView.copyBytes.default takes a whole number of bytes',
+		);
+	});
+});
+
 describe('mistakes in a budget file', () => {
 	it('names an unknown key, and the keys that the object takes', () => {
 		expect(mistake({ classes: [{ name: 'a', models: '**', maxsize: 4 }] })).toContain(

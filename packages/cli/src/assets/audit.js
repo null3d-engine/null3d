@@ -504,7 +504,7 @@ function looseImage(path, root) {
  * @param {string} root
  * @returns {LooseRecord | undefined}
  */
-function lightMapOf(path, root) {
+export function lightMapOf(path, root) {
 	/** @type {any} */
 	let file;
 	let bytes;

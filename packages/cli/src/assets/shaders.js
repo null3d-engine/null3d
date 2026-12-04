@@ -214,7 +214,12 @@ function needsOf({ prim, material, skinned, fades }) {
 	const masked = material?.getAlphaMode() === 'MASK';
 	if (prim.getAttribute('COLOR_0') !== null) bits.push('VERTEX_COLOR');
 	if (masked) bits.push('ALPHA_MASK');
-	if (hasMap(material, 'getNormalTexture') && prim.getAttribute('TANGENT') !== null)
+	// The core reads the mesh's tangents in the maps template alone, where a normal map draws.
+	if (
+		templateOf(prim, material) === 'standard_maps' &&
+		hasMap(material, 'getNormalTexture') &&
+		prim.getAttribute('TANGENT') !== null
+	)
 		bits.push('VERTEX_TANGENT');
 	if (skinned) bits.push('SKIN');
 	if (morph) bits.push('MORPH');
@@ -262,24 +267,32 @@ function levelsFade(lod) {
 }
 
 /**
- * The shader list of a document, after every step that changes what it draws: the permutation
- * bits, the first-use shader files and the pipeline keys of its draws.
+ * One primitive that a node draws: its material, whether its node is skinned and whether its levels
+ * fade, and the objects that draw it, instances included.
+ *
+ * @typedef {object} Draw
+ * @property {import('@gltf-transform/core').Node} node
+ * @property {import('@gltf-transform/core').Primitive} prim
+ * @property {import('@gltf-transform/core').Material | null} material
+ * @property {boolean} skinned
+ * @property {boolean} fades
+ * @property {number} objects
+ */
+
+/**
+ * Every triangle primitive that the document's scenes draw, once per node, with the objects that
+ * draw it: the instances of an instancing node, or one. The engine draws points and lines from no
+ * glTF file, and a node's lower levels of detail take its place only at a distance.
  *
  * @param {import('@gltf-transform/core').Document} doc
  * @param {{ lodOf: (node: import('@gltf-transform/core').Node) => unknown }} levels `lodOf` of
  *   `lod-extension.js`, which gives a node's levels of detail.
- * @returns {ShaderList}
+ * @returns {Draw[]}
  */
-export function shaderList(doc, { lodOf }) {
-	const bits = new Set();
-	const files = new Set();
-	/** @type {Map<string, DrawBucket>} */
-	const buckets = new Map();
-	/**
-	 * Counts one node's draws, once per object, with each instance of an instancing node.
-	 *
-	 * @param {import('@gltf-transform/core').Node} node
-	 */
+export function drawsOf(doc, { lodOf }) {
+	/** @type {Draw[]} */
+	const draws = [];
+	/** @param {import('@gltf-transform/core').Node} node */
 	const visit = (node) => {
 		const mesh = node.getMesh();
 		if (mesh) {
@@ -288,26 +301,47 @@ export function shaderList(doc, { lodOf }) {
 			const fades = lod !== null && levelsFade(lod);
 			const instancing = /** @type {any} */ (node.getExtension('EXT_mesh_gpu_instancing'));
 			const objects = instancing ? (instancing.listAttributes()[0]?.getCount() ?? 0) : 1;
-			for (const prim of mesh.listPrimitives()) {
-				if (prim.getMode() !== 4) continue;
-				const material = prim.getMaterial();
-				const { bits: own, files: needed } = needsOf({ prim, material, skinned, fades });
-				const template = templateOf(prim, material);
-				const format = formatOf(prim, prim.listTargets().length > 0);
-				const key = `${template} ${format || 'position'} ${
-					ASSET_PERMUTATIONS.filter((bit) => own.includes(bit)).join('+') || 'plain'
-				}`;
-				const bucket = buckets.get(key) ?? { template, format, permutations: own, key, objects: 0 };
-				bucket.objects += objects;
-				buckets.set(key, bucket);
-				for (const bit of own) bits.add(bit);
-				for (const file of needed) files.add(file);
-			}
+			for (const prim of mesh.listPrimitives())
+				if (TRIANGLE_MODES.has(prim.getMode()))
+					draws.push({ node, prim, material: prim.getMaterial(), skinned, fades, objects });
 		}
 		for (const child of node.listChildren()) visit(child);
 	};
 	for (const scene of doc.getRoot().listScenes())
 		for (const node of scene.listChildren()) visit(node);
+	return draws;
+}
+
+/** The primitive modes that draw triangles: lists, strips and fans. */
+const TRIANGLE_MODES = new Set([4, 5, 6]);
+
+/**
+ * The shader list of a document, after every step that changes what it draws: the permutation
+ * bits, the first-use shader files and the pipeline keys of its draws.
+ *
+ * @param {import('@gltf-transform/core').Document} doc
+ * @param {{ lodOf: (node: import('@gltf-transform/core').Node) => unknown }} levels `lodOf` of
+ *   `lod-extension.js`, which gives a node's levels of detail.
+ * @returns {ShaderList}
+ */
+export function shaderList(doc, levels) {
+	const bits = new Set();
+	const files = new Set();
+	/** @type {Map<string, DrawBucket>} */
+	const buckets = new Map();
+	for (const { prim, material, skinned, fades, objects } of drawsOf(doc, levels)) {
+		const { bits: own, files: needed } = needsOf({ prim, material, skinned, fades });
+		const template = templateOf(prim, material);
+		const format = formatOf(prim, prim.listTargets().length > 0);
+		const key = `${template} ${format || 'position'} ${
+			ASSET_PERMUTATIONS.filter((bit) => own.includes(bit)).join('+') || 'plain'
+		}`;
+		const bucket = buckets.get(key) ?? { template, format, permutations: own, key, objects: 0 };
+		bucket.objects += objects;
+		buckets.set(key, bucket);
+		for (const bit of own) bits.add(bit);
+		for (const file of needed) files.add(file);
+	}
 	return {
 		permutations: ASSET_PERMUTATIONS.filter((bit) => bits.has(bit)),
 		features: ASSET_SHADER_FILES.filter((file) => files.has(file)),
@@ -315,6 +349,242 @@ export function shaderList(doc, { lodOf }) {
 			(a, b) => b.objects - a.objects || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
 		),
 	};
+}
+
+/**
+ * The value of each permutation bit that an asset turns on, as `permutation` of
+ * `crates/null3d-gpu/src/drawlist.rs` gives it, with the bits that the passes add. A test keeps
+ * each value the engine's.
+ */
+export const PERMUTATION_BITS = /** @type {const} */ ({
+	VERTEX_COLOR: 4,
+	ALPHA_MASK: 16,
+	RECEIVE_SHADOWS: 32,
+	SKIN: 64,
+	MORPH: 128,
+	VERTEX_TANGENT: 512,
+	PREPASS: 4096,
+	CASTER_OFFSET: 16384,
+	LOD_FADE: 1 << 19,
+	TRANSMISSION: 1 << 23,
+	COAT_SHEEN: 1 << 30,
+});
+
+/**
+ * The draw state bits that a material from a glTF file sets, as `state_flags` of
+ * `crates/null3d-gpu/src/drawlist.rs` gives them. A test keeps each value the engine's.
+ */
+export const STATE_BITS = /** @type {const} */ ({
+	CULL_NONE: 1,
+	CULL_FRONT: 4,
+	NO_DEPTH_WRITE: 8,
+	BLEND_NORMAL: 32,
+	NO_COLOR_WRITE: 256,
+	ALPHA_TO_COVERAGE: 512,
+});
+
+/**
+ * Each vertex attribute in vertex order, as `vertex::ATTRIBUTES` of
+ * `crates/null3d-gpu/src/drawlist.rs` gives it: its glTF name, its format bit (0 for one that
+ * every format has), the first bit of its type field, and its types by the field's value. A test
+ * keeps each the engine's.
+ */
+export const VERTEX_ATTRIBUTES = /** @type {const} */ ([
+	['POSITION', 0, 6, [0, 1, 2, 3, 4, 5, 6, 7, 8]],
+	['NORMAL', 0, 10, [0, 2, 4]],
+	['TEXCOORD_0', 1, 12, [0, 1, 2, 3, 4, 5, 6, 7, 8]],
+	['TEXCOORD_1', 2, 16, [0, 1, 2, 3, 4, 5, 6, 7, 8]],
+	['TANGENT', 4, 20, [0, 2, 4]],
+	['COLOR_0', 8, 22, [0, 1, 3]],
+	['JOINTS_0', 16, 24, [5, 7]],
+	['WEIGHTS_0', 32, 25, [0, 1, 3]],
+]);
+
+/** The format bit of a mesh with morph targets, whose values are floats alone. */
+export const MORPH_FORMAT_BIT = 1 << 27;
+
+/**
+ * The vertex type of each glTF component type, as `vertex::Type` of
+ * `crates/null3d-gpu/src/drawlist.rs` codes it: read as fractions, and read as whole numbers. A
+ * test keeps each the engine's.
+ */
+export const VERTEX_TYPES = /** @type {const} */ ({
+	5126: { fraction: 0, whole: 0 },
+	5121: { fraction: 1, whole: 5 },
+	5120: { fraction: 2, whole: 6 },
+	5123: { fraction: 3, whole: 7 },
+	5122: { fraction: 4, whole: 8 },
+});
+
+/**
+ * A primitive's vertex format as the engine's core builds it: the bit of each attribute it holds,
+ * and the type field of each attribute's stored type. The engine keeps a glTF file's component
+ * types, so a quantized mesh draws with another pipeline than a float one. An integer attribute
+ * reads as fractions where its accessor is normalized, which glTF demands of the attributes that
+ * the engine always reads so: the normals, tangents, colors and weights.
+ *
+ * @param {import('@gltf-transform/core').Primitive} prim
+ */
+export function vertexFormatOf(prim) {
+	let format = prim.listTargets().length > 0 ? MORPH_FORMAT_BIT : 0;
+	for (const [name, bit, shift, types] of VERTEX_ATTRIBUTES) {
+		const accessor = prim.getAttribute(name);
+		if (accessor === null) continue;
+		format |= bit;
+		const type =
+			VERTEX_TYPES[/** @type {keyof typeof VERTEX_TYPES} */ (accessor.getComponentType())];
+		if (!type) continue;
+		const field = /** @type {readonly number[]} */ (types).indexOf(
+			accessor.getNormalized() ? type.fraction : type.whole,
+		);
+		if (field > 0) format |= field << shift;
+	}
+	return format;
+}
+
+/** The permutation bits whose builds have no fading level: their levels switch at once. */
+const NO_FADE = PERMUTATION_BITS.SKIN | PERMUTATION_BITS.MORPH | PERMUTATION_BITS.TRANSMISSION;
+
+/**
+ * The permutation bits that the probe grid's templates have no builds of: a draw with one keeps
+ * its plain template while a grid lights the scene.
+ */
+const NO_PROBE_BUILD =
+	PERMUTATION_BITS.TRANSMISSION | PERMUTATION_BITS.LOD_FADE | PERMUTATION_BITS.COAT_SHEEN;
+
+/** The probe grid's template of each lit template. */
+const PROBE_TEMPLATES = /** @type {Record<string, string>} */ ({
+	lit: 'probe_grid',
+	standard_maps: 'probe_grid_maps',
+});
+
+/**
+ * A pipeline key as the engine's pipeline list prints it: the template's name, then the
+ * permutation and the draw state as eight hex digits each, then the vertex format.
+ *
+ * @param {string} template
+ * @param {number} permutation
+ * @param {number} state
+ * @param {number} format
+ */
+const keyText = (template, permutation, state, format) =>
+	`${template} 0x${(permutation >>> 0).toString(16).padStart(8, '0')} 0x${state
+		.toString(16)
+		.padStart(8, '0')} ${format}`;
+
+/** @typedef {'file' | 'light-mapped' | 'unlit'} SceneMaterials */
+
+/**
+ * The scene's choices that change a draw's pipelines and that no model file decides.
+ *
+ * @typedef {object} DrawScene
+ * @property {boolean} [receiveShadows] The scene's shadow lights cast onto the draw.
+ * @property {boolean} [probeGrid] A light probe grid lights the scene.
+ * @property {SceneMaterials} [materials] The materials that the draw takes: the
+ *   file's own, as the engine's glTF loader makes them; standard materials that the page builds
+ *   with the file's maps and values and a baked light map; or plain unlit materials that the page
+ *   builds with the file's base color map. The page's materials take the engine's defaults for
+ *   what it does not give, so they read no vertex colors, have no layers and write depth where
+ *   they blend. An unlit one is opaque and shows its front faces alone.
+ */
+
+/** The bits that the page's materials keep of the file's: the mask, and the mesh's own. */
+const BUILT_BITS =
+	PERMUTATION_BITS.ALPHA_MASK |
+	PERMUTATION_BITS.VERTEX_TANGENT |
+	PERMUTATION_BITS.SKIN |
+	PERMUTATION_BITS.MORPH;
+
+/**
+ * The pipelines that a draw needs, as the engine's core keys them, in each pass: the camera's
+ * main pass (`rows_pipeline_of` and `receiving` in `crates/null3d-render/src/frame.rs`, with
+ * `probe_template` in `probe_shading.rs`), the shadow pass of a caster (`caster_of`) and the depth
+ * prepass (`DrawKey::prepass` in `pipelines.rs`). A material that blends and shows both faces
+ * draws its back faces and then its front faces, with a pipeline each. A level that fades draws
+ * with a second key in the band where it hands over (`fade_key` in `levels.rs`). The bits that a
+ * device decides, such as the builds that index draws or halve floats, are not here.
+ *
+ * @param {Draw} draw
+ * @param {DrawScene} [scene]
+ * @returns {{ main: string[], shadow: string[], prepass: string[] }}
+ */
+export function pipelineKeysOf(
+	{ prim, material, skinned, fades },
+	{ receiveShadows = false, probeGrid = false, materials = 'file' } = {},
+) {
+	const uv0 = prim.getAttribute('TEXCOORD_0') !== null;
+	const baseMap = hasMap(material, 'getBaseColorTexture');
+	const { bits } = needsOf({ prim, material, skinned, fades: false });
+	let permutation = bits.reduce(
+		(sum, bit) => sum | PERMUTATION_BITS[/** @type {keyof typeof PERMUTATION_BITS} */ (bit)],
+		0,
+	);
+	let template = templateOf(prim, material);
+	let blends = material?.getAlphaMode() === 'BLEND';
+	let doubleSided = material?.getDoubleSided() ?? false;
+	// A glTF material that blends writes no depth, as three.js's loader makes it.
+	let depthWrite = !blends;
+	if (materials === 'unlit') {
+		template = uv0 && baseMap ? 'unlit_map' : 'unlit';
+		permutation &= PERMUTATION_BITS.SKIN | PERMUTATION_BITS.MORPH;
+		blends = false;
+		doubleSided = false;
+		depthWrite = true;
+	} else if (materials === 'light-mapped') {
+		// The light map is a live map, so a lit material takes the maps template where the mesh has
+		// texture coordinates.
+		if (uv0) template = 'standard_maps';
+		permutation &= BUILT_BITS;
+		depthWrite = true;
+	}
+	const lights = template in PROBE_TEMPLATES;
+	if (receiveShadows && lights) permutation |= PERMUTATION_BITS.RECEIVE_SHADOWS;
+	const format = vertexFormatOf(prim);
+	const masked = permutation & PERMUTATION_BITS.ALPHA_MASK;
+	// A masked material fades its edges by alpha to coverage, as the engine's materials do unless
+	// told otherwise.
+	const state =
+		(doubleSided ? STATE_BITS.CULL_NONE : 0) |
+		(blends ? STATE_BITS.BLEND_NORMAL : 0) |
+		(depthWrite ? 0 : STATE_BITS.NO_DEPTH_WRITE) |
+		(masked ? STATE_BITS.ALPHA_TO_COVERAGE : 0);
+	const faces =
+		blends && doubleSided
+			? [(state & ~STATE_BITS.CULL_NONE) | STATE_BITS.CULL_FRONT, state & ~STATE_BITS.CULL_NONE]
+			: [state];
+	/** @param {number} bitsOf */
+	const drawnTemplate = (bitsOf) =>
+		probeGrid && lights && (bitsOf & NO_PROBE_BUILD) === 0
+			? /** @type {string} */ (PROBE_TEMPLATES[template])
+			: `instanced_${template}`;
+	const fading = fades && (permutation & NO_FADE) === 0;
+	const variants = fading ? [permutation, permutation | PERMUTATION_BITS.LOD_FADE] : [permutation];
+	const main = faces.flatMap((own) =>
+		variants.map((bitsOf) => keyText(drawnTemplate(bitsOf), bitsOf, own, format)),
+	);
+	const cutout = masked ? (uv0 && baseMap ? 'shadow_cutout_map' : 'shadow_cutout') : 'shadow_depth';
+	const shadow = [
+		keyText(
+			cutout,
+			(doubleSided ? 0 : PERMUTATION_BITS.CASTER_OFFSET) |
+				(masked ? masked | (permutation & PERMUTATION_BITS.VERTEX_COLOR) : 0),
+			doubleSided ? STATE_BITS.CULL_NONE : STATE_BITS.CULL_FRONT,
+			format,
+		),
+	];
+	const unfit = PERMUTATION_BITS.ALPHA_MASK | PERMUTATION_BITS.TRANSMISSION;
+	const prepass =
+		blends || !depthWrite || permutation & unfit
+			? []
+			: [
+					keyText(
+						'shadow_depth',
+						PERMUTATION_BITS.PREPASS | (permutation & PERMUTATION_BITS.SKIN),
+						(state & STATE_BITS.CULL_NONE) | STATE_BITS.NO_COLOR_WRITE,
+						format,
+					),
+				];
+	return { main, shadow, prepass };
 }
 
 /**
