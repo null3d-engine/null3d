@@ -62,9 +62,9 @@ How the data was produced: `NULL3D_PORT=17473 bun run --cwd tests test hot-reloa
 
 ## Data: quick saves
 
-Two saves of a `.wgsl` file on a dev server with the plugin, 6 bursts for each gap. A burst is lost when the last update that the server sends holds the first save. A script saves and reads the server's updates. It ran on Linux in a container, where the watcher reports file events at once, as in CI:
+Two saves of a `.wgsl` file on a dev server with the plugin, 6 bursts for each gap. A burst is lost when the last update that the server sends holds the first save. A script saves and reads the server's updates. It runs on Linux in a container, where the watcher reports file events at once, as in CI:
 
-| Gap | Lost before the fix | Lost with the fix |
+| Gap | Lost without the check | Lost with the check |
 | --- | --- | --- |
 | 0 to 30 ms after the watcher reports the first save | 24 of 24 | 0 of 24 |
 | 40 ms after that report | 4 of 6 | 0 of 6 |
@@ -73,14 +73,21 @@ Two saves of a `.wgsl` file on a dev server with the plugin, 6 bursts for each g
 | 10 to 40 ms after the first save | 24 of 24 | 0 of 24 |
 | 50 to 100 ms after the first save | 0 of 24 | 0 of 24 |
 
-On a Mac without fsevents, Vite's watcher polls every 100 ms and reads the later save. With the watcher on file events, Node's events on a Mac arrive about 100 ms late. So 0 of 216 bursts were lost on a Mac before the fix, over both watchers and both ways of timing the gap. The browser test's failure in CI saved the fix 40 ms after the watcher reported the broken save.
+On a Mac without fsevents, Vite's watcher polls every 100 ms and reads the later save. With the watcher on file events, Node's events on a Mac arrive about 100 ms late. So the watcher drops no save on a Mac: 0 of 216 bursts, over both watchers and both ways of timing the gap.
 
-The unit test `sends the last of two quick saves of a WGSL file to the pages` in `wgsl.test.ts` plays both faults with no timing. One save comes with no event of its own, and a slow update finishes after a fast later one. Both fail without the fix.
+The overtaking update does show on a Mac. A burst script saves a new shader, then 60 to 250 ms later a shader that the cache holds. Without the numbering, 5 of 5 such bursts end on the first save: 3 in `.wgsl` files and 2 in tagged literals.
+
+The shader-edit browser test saves its fix about 40 ms after the watcher reports the broken save, inside the watcher's window. So on CI's Linux machines it reaches the dropped save, and only the check sends the fix.
+
+The check adds no wait before an update. In the shader-edit test on a Mac, a file edit reaches the page in 1,203 ms at the median of 60 runs. Without the check, the median of 15 runs is 1,240 ms.
+
+Two unit tests in `wgsl.test.ts` play both faults with no timing: `sends the last of two quick saves of a WGSL file to the pages`, and the same for a script's tagged WGSL. One save comes with no event of its own, and a slow update finishes after a fast later one. Each fails on a plugin without the numbering and the check.
 
 ## Consequences
 
 - The plugin has `compile-pool.ts`, `compile-worker.js`, `compiler-calls.js` and `hot.ts`. The worker and the calls are plain JavaScript, so Node runs them without type stripping. The compile functions in `wgsl.ts` are async.
 - A save whose event the watcher drops reaches the page through the check. That check comes 200 ms after the update before it read the file, and the compile follows.
+- Only the newest update of a file sends. An editor that autosaves more often than a compile takes shows nothing until the person pauses.
 - The engine has `shared/wgsl-updates.ts`, `Materials.updateShaders`, `ImageTable.setShader` and its list of replaced templates, and the backends' swaps.
 - Cached spot and point light shadows of a still scene keep the old shape of a vertex offset until something in their view moves. A uniform change through `set()` behaves the same way.
 - Custom effects and tone curves (M2-F5) take the same keys but have no contract. So an edit to their WGSL reloads the page (decision 8). A hot swap needs their own contract in `hot.ts` and a consumer of `updateShaders`.
