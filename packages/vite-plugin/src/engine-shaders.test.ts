@@ -349,6 +349,42 @@ describe('ensureEngineShaders', () => {
 		scaledBudget(3000),
 	);
 
+	it(
+		'keeps a slow download that sends a byte within each wait, however long it takes in all',
+		async () => {
+			const archive = brotliCompressSync(tarOf({ 'shaders.ts': 'main', 'b.js': 'b'.repeat(4000) }));
+			const sha256 = createHash('sha256').update(archive).digest('hex');
+			const artifact = served(archive, sha256);
+			// Eight pieces, each a quarter of the wait apart, take twice the wait in all.
+			const idle = scaledBudget(300);
+			const pieces = 8;
+			const size = Math.ceil(archive.length / pieces);
+			globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+				let at = 0;
+				return new Response(
+					new ReadableStream({
+						start(controller) {
+							init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+						},
+						async pull(controller) {
+							await new Promise((done) => setTimeout(done, idle / 4));
+							if (at >= archive.length) return controller.close();
+							controller.enqueue(archive.subarray(at, at + size));
+							at += size;
+						},
+					}),
+				);
+			}) as unknown as typeof fetch;
+			const reports: string[] = [];
+			const started = performance.now();
+			const folder = await ensureEngineShaders(artifact, (message) => reports.push(message), idle);
+			expect(performance.now() - started).toBeGreaterThan(idle);
+			expect(reports.at(-1)).toMatch(/downloaded the engine's shaders/);
+			expect(folder).toBe(join(engineShadersRoot(), sha256));
+		},
+		scaledBudget(10_000),
+	);
+
 	it('gives two builds with the same host name and process id their own partial files', () => {
 		const folder = join(scratch(), 'a'.repeat(64));
 		for (const kind of ['download', 'incoming'] as const)
