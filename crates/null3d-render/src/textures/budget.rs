@@ -246,6 +246,8 @@ impl TextureStore {
                 Ok(incoming) => {
                     if let Ok(hidden) = self.slot_mut(incoming) {
                         hidden.owner = texture;
+                        // The texels of the load again upload with the texture's own group.
+                        hidden.residency = slot.residency;
                     }
                     if let Ok(slot) = self.slot_mut(texture) {
                         slot.incoming = incoming;

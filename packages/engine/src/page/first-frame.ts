@@ -1,6 +1,6 @@
-// `engine.firstFrame` and `engine.texturesResident`: each resolves once the start reaches it, and
-// rejects when the engine stops drawing first, so a page that waits only for one hears why it never
-// came. The engine starts its frames once the setup has run, and the preset check measures them
+// `engine.firstFrame`, `engine.texturesResident` and `engine.resident`: each resolves once the start
+// reaches it, and rejects when the engine stops drawing first, so a page that waits only for one
+// hears why it never came. The engine starts its frames once the setup has run, and the preset check measures them
 // during play, so a failure of the thread that draws at its start comes after `createEngine` has
 // resolved.
 
@@ -87,5 +87,43 @@ export class TexturesResident extends StartSignal {
 				// the stop's own reason downloads no fixes.
 				new EngineError('E1420', 'the engine stopped before its textures were on the GPU.', false),
 		);
+	}
+}
+
+/**
+ * The signals of the residency groups, by group name: each resolves once every texture of its
+ * group holds its texels on the GPU. A group's signal exists from the first time that the page asks
+ * for it or the sketch thread reports it.
+ */
+export class ResidentGroups {
+	private readonly signals = new Map<string, TexturesResident>();
+	/** The stop that ended the frames, once one has: a signal made after it fails at once. */
+	private ended: { failure?: EngineError } | undefined;
+
+	/** The signal of `group`. */
+	of(group: string): TexturesResident {
+		let signal = this.signals.get(group);
+		if (!signal) {
+			signal = new TexturesResident();
+			if (this.ended) signal.stopped(this.ended.failure);
+			this.signals.set(group, signal);
+		}
+		return signal;
+	}
+
+	/** Every texture of `group` holds its texels on the GPU. */
+	reached(group: string): void {
+		this.of(group).reached();
+	}
+
+	/** A texture stayed waiting to upload while the engine memory was full: every waiting signal fails. */
+	stalled(error: EngineError): void {
+		for (const signal of this.signals.values()) signal.stalled(error);
+	}
+
+	/** The engine draws no more frames: every waiting signal fails, as `TexturesResident` does. */
+	stopped(failure?: EngineError): void {
+		this.ended = { failure };
+		for (const signal of this.signals.values()) signal.stopped(failure);
 	}
 }

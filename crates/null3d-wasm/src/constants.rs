@@ -25,7 +25,9 @@ use null3d_render::meshes::MAX_BUFFER_BYTES;
 use null3d_render::output::{Antialias, ToneMapping};
 use null3d_render::particles;
 use null3d_render::skinning::SkinningMode;
-use null3d_render::textures::{DEFAULT_MAX_ANISOTROPY, DEFAULT_UPLOAD_BUDGET, MAX_LAYERS};
+use null3d_render::textures::{
+    DEFAULT_MAX_ANISOTROPY, DEFAULT_UPLOAD_BUDGET, MAX_LAYERS, RESIDENCY_GROUPS,
+};
 use null3d_render::vertex_draws;
 use null3d_render::{debug_view, fog};
 
@@ -435,6 +437,9 @@ pub mod texture_stat {
     pub const USED_CUBE_BYTES: u32 = 18;
     /// The GPU bytes of the 3D textures.
     pub const USED_VOLUME_BYTES: u32 = 19;
+    /// The residency groups that hold a texture whose texels are not on the GPU yet, as a mask
+    /// with bit `n` for group `n`.
+    pub const WAITING_GROUPS: u32 = 20;
 }
 
 /// The parts of the number that `shadowCasters` returns.
@@ -1496,6 +1501,7 @@ pub fn typescript() -> String {
                 ("USED_MAP_BYTES", texture_stat::USED_MAP_BYTES),
                 ("USED_CUBE_BYTES", texture_stat::USED_CUBE_BYTES),
                 ("USED_VOLUME_BYTES", texture_stat::USED_VOLUME_BYTES),
+                ("WAITING_GROUPS", texture_stat::WAITING_GROUPS),
             ],
         ),
         (
@@ -1604,6 +1610,7 @@ pub fn typescript() -> String {
                 ("FORMAT_ETC2_RGBA_SRGB", format::ETC2_RGBA8_UNORM_SRGB),
                 ("PREMULTIPLIED_ALPHA", upload_flags::PREMULTIPLIED_ALPHA),
                 ("MAX_DEPTH", MAX_LAYERS),
+                ("RESIDENCY_GROUPS", RESIDENCY_GROUPS),
                 ("WRAP_CLAMP", address::CLAMP_TO_EDGE),
                 ("WRAP_REPEAT", address::REPEAT),
                 ("WRAP_MIRROR", address::MIRROR_REPEAT),

@@ -32,6 +32,7 @@ import {
 	type VertexData,
 } from './gltf-parse';
 import type { CoreMemory } from './memory';
+import { ResidencyGroups, TextureLoad } from './residency';
 import type { Material, MeshGeometry } from './resources';
 import { TextureLoadProgress } from './texture-progress';
 import { type Texture, TextureShare, Textures } from './textures';
@@ -44,6 +45,12 @@ const use = (image: number): TextureUse => ({
 	filter: 'linear',
 	mipmaps: true,
 });
+
+/** A first view's load of a model that counts in `progress`. */
+function loadOf(progress: TextureLoadProgress): TextureLoad {
+	const groups = new ResidencyGroups();
+	return new TextureLoad(groups, 0, 'first-view', progress, groups.scene, 'assets.loadGltf');
+}
 
 test('a load refuses a decoded memory budget outside its range before it starts a worker', async () => {
 	const context = {
@@ -169,7 +176,7 @@ test('counts each texture decode as its image finishes, before any texture is ma
 		},
 		reloadsFrom: () => {},
 		rewrite: (at: URL) => at,
-		textureProgress: {
+		textureLoad: {
 			expect: () => {},
 			decodeFinished: () => decodes.push({ resolved, made: made.length }),
 			trackUpload: (texture: { name: string }) => uploads.push(texture.name),
@@ -245,7 +252,7 @@ test('a caught download failure still settles the progress', async () => {
 		decode: async (_blob: Blob, address: URL) => ({ name: address.pathname, close: () => {} }),
 		reloadsFrom: () => {},
 		rewrite: (at: URL) => at,
-		textureProgress: progress,
+		textureLoad: loadOf(progress),
 	} as unknown as GltfContext;
 	const data = {
 		textures: [use(0), use(1), use(2)],
@@ -280,7 +287,7 @@ test('a caught texture failure still settles the progress', async () => {
 		decode: async (_blob: Blob, address: URL) => ({ name: address.pathname, close: () => {} }),
 		reloadsFrom: () => {},
 		rewrite: (at: URL) => at,
-		textureProgress: progress,
+		textureLoad: loadOf(progress),
 	} as unknown as GltfContext;
 	const data = {
 		textures: [use(0), use(1), use(2)],
@@ -310,7 +317,7 @@ test('labels each glTF texture by its file or its place in the model', async () 
 		decode: async (_blob: Blob, address: URL) => ({ name: address.pathname, close: () => {} }),
 		reloadsFrom: () => {},
 		rewrite: (at: URL) => at,
-		textureProgress: {
+		textureLoad: {
 			expect: (address: string) => calls.push(`expect ${address}`),
 			decodeFinished: (address: string) => calls.push(`decode ${address}`),
 			trackUpload: (_texture: unknown, address: string) => calls.push(`upload ${address}`),

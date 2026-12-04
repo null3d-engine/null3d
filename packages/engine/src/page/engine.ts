@@ -70,7 +70,11 @@ import { GPU_PATH_EVENT, PERMUTATION_WORD_EVENT } from '../shared/permutation-wo
 import type { ReplayProgram, ReplayResult } from '../shared/recording';
 import { sketchDataText } from '../shared/sketch-data';
 import { clearJobTasks, type JobTaskHost, jobAsker, setJobTasks } from '../shared/task-host';
-import type { TextureProgressCurrent, TextureProgressFigures } from '../shared/texture-progress';
+import {
+	groupName,
+	type TextureProgressCurrent,
+	type TextureProgressFigures,
+} from '../shared/texture-progress';
 import { type GpuPath, pathOfTier } from '../shared/tier';
 import {
 	checkEngineVersion,
@@ -112,7 +116,7 @@ import {
 } from './capabilities';
 import { CheckStore, checkConditions, checkEnded, checkedPreset } from './check-store';
 import { watchDisplay } from './display';
-import { FirstFrame, TexturesResident } from './first-frame';
+import { FirstFrame, ResidentGroups, TexturesResident } from './first-frame';
 import type { FrameMetrics, MeasureOptions } from './frame-stats';
 import {
 	type HoldScript,
@@ -581,6 +585,12 @@ export interface StartupProgress {
 	texelBytesTotal?: number;
 	/** The texture that a texture stage waits for now. Absent when the stage waits for none. */
 	current?: TextureProgressCurrent;
+	/**
+	 * The residency group whose textures a texture stage counts: `'first-view'` for the textures
+	 * that the setup loaded with no group, which the first frame waits for, or the name that a load
+	 * gave. Each group counts its own loads. Absent on other stages.
+	 */
+	group?: string;
 }
 
 export type { TextureProgressCurrent };
@@ -884,9 +894,22 @@ export interface Engine {
 	 * E1109 when a texture waits to upload while every frame fails for engine memory for 10 seconds:
 	 * the engine keeps running, and the uploads finish when memory frees. Await it together
 	 * with `firstFrame` before a page reports the scene ready or removes its loading screen: a
-	 * scene whose first frames still upload would otherwise appear with plain materials.
+	 * scene whose first frames still upload would otherwise appear with plain materials. It covers
+	 * every residency group that the scene named, so it waits for the later groups too.
 	 */
 	readonly texturesResident: Promise<void>;
+	/**
+	 * Resolves once every texture of a residency group holds its texels on the GPU: no load that
+	 * names the group runs, and none of its textures waits to upload. `group` defaults to
+	 * `'first-view'`, the group of every load that names none, which the first frame and its
+	 * upload-only frames wait for. A later group's downloads start behind the first view's, and its
+	 * textures upload after the first view's, over frames that draw. A group that no load has named
+	 * yet waits until one does and its textures arrive. Each group resolves once, the first time it
+	 * is resident. It rejects as `texturesResident` does: when the engine stops drawing first, and
+	 * with E1109 when a texture waits to upload while every frame fails for engine memory. Throws
+	 * E1208 for a name that is not a non-empty string.
+	 */
+	resident(group?: string): Promise<void>;
 	/**
 	 * Resolves once the preset check has ended, so `mode.preset` holds the preset that the check
 	 * chose and `mode.presetCheck` what it measured. It has resolved when `createEngine` resolves
@@ -1315,13 +1338,16 @@ interface WorkerEvents {
 	holdScript?(result: HoldScriptResult | undefined): void;
 	/** The recording of the session so far, which the page saves as a file. */
 	recording?(bytes: Uint8Array): void;
-	/** How many of the setup's texture loads have decoded, or reached the GPU. */
+	/** How many of a residency group's texture loads have decoded, or reached the GPU. */
 	assetProgress?(
 		phase: 'decode' | 'upload',
 		done: number,
 		total: number,
-		figures?: TextureProgressFigures,
+		figures: TextureProgressFigures | undefined,
+		group: string,
 	): void;
+	/** Every texture of one residency group holds its texels on the GPU. */
+	resident?(group: string): void;
 	/** Every texture of the setup holds its texels on the GPU, so the scene's materials are complete. */
 	texturesResident?(): void;
 	/**
@@ -1504,13 +1530,22 @@ export class EngineWorker {
 						events.recording?.(reply.bytes);
 						return;
 					case 'asset-progress':
-						events.assetProgress?.(reply.phase, reply.done, reply.total, {
-							perSecond: reply.perSecond,
-							etaSeconds: reply.etaSeconds,
-							texelBytesDone: reply.texelBytesDone,
-							texelBytesTotal: reply.texelBytesTotal,
-							current: reply.current,
-						});
+						events.assetProgress?.(
+							reply.phase,
+							reply.done,
+							reply.total,
+							{
+								perSecond: reply.perSecond,
+								etaSeconds: reply.etaSeconds,
+								texelBytesDone: reply.texelBytesDone,
+								texelBytesTotal: reply.texelBytesTotal,
+								current: reply.current,
+							},
+							reply.group,
+						);
+						return;
+					case 'resident':
+						events.resident?.(reply.group);
 						return;
 					case 'textures-resident':
 						events.texturesResident?.();
@@ -2504,6 +2539,8 @@ async function startEngine(
 	const firstFrame = new FirstFrame();
 	/** Resolves `engine.texturesResident`, once the scene's textures are on the GPU. */
 	const texturesResident = new TexturesResident();
+	/** Resolves `engine.resident`, once each residency group's textures are on the GPU. */
+	const residentGroups = new ResidentGroups();
 	/**
 	 * Warns when a setup's texture reports stop arriving: the sketch thread then misses the message
 	 * that a load is stalled, and the page still waits on a texture bar. A start or a swap arms it,
@@ -2557,6 +2594,7 @@ async function startEngine(
 		endCheck();
 		firstFrame.stopped(firstFrameDone(), failure);
 		texturesResident.stopped(failure);
+		residentGroups.stopped(failure);
 		textureWatch.destroy();
 		const handlers = [...stopHandlers];
 		stopHandlers.clear();
@@ -2626,13 +2664,14 @@ async function startEngine(
 		sketchMessage: onSketchMessage,
 		sketchError: onSketchError,
 		failure: onFailure,
-		assetProgress: (phase, done, total, figures) => {
+		assetProgress: (phase, done, total, figures, group) => {
 			const stage = phase === 'decode' ? 'texture-decode' : 'texture-upload';
-			const progress: StartupProgress = { done, total, unit: 'textures', ...figures };
+			const progress: StartupProgress = { done, total, unit: 'textures', ...figures, group };
 			textureWatch.report(figures?.current);
 			if (swapProgress) swapProgress(stage, progress);
 			else onProgress(stage, progress);
 		},
+		resident: (group) => residentGroups.reached(group),
 		texturesResident: () => {
 			textureWatch.resident();
 			texturesResident.reached();
@@ -2640,6 +2679,7 @@ async function startEngine(
 		textureStall: (error) => {
 			console.error(error);
 			texturesResident.stalled(error);
+			residentGroups.stalled(error);
 		},
 		swapStage: (id, stage) => {
 			if (swapWaiter?.id === id) swapWaiter.stage(stage);
@@ -3563,8 +3603,14 @@ async function startEngine(
 					showStats: events.stats,
 					wantJobs,
 					sendLabelSlot: events.labelSlot,
-					textureProgress: (phase, done, total, figures?: TextureProgressFigures) =>
-						events.assetProgress?.(phase, done, total, figures),
+					textureProgress: (
+						phase,
+						done,
+						total,
+						figures: TextureProgressFigures | undefined,
+						group,
+					) => events.assetProgress?.(phase, done, total, figures, group),
+					resident: (group) => events.resident?.(group),
 					texturesResident: () => events.texturesResident?.(),
 					textureStall: (error) => events.textureStall?.(error),
 					reportSketchError: (message) => events.sketchError(new Error(message)),
@@ -3859,6 +3905,7 @@ async function startEngine(
 			mode,
 			firstFrame: firstFrame.promise,
 			texturesResident: texturesResident.promise,
+			resident: (group?: string) => residentGroups.of(groupName(group, 'engine.resident')).promise,
 			presetChecked,
 			swapScene,
 			labels,

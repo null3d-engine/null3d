@@ -40,7 +40,7 @@ const loadGltfModule = (contexts: GltfContext[]) =>
 			contexts.push(context);
 			return {};
 		},
-	})) as unknown as ConstructorParameters<typeof Assets>[7];
+	})) as unknown as ConstructorParameters<typeof Assets>[6];
 
 /** The four ways a sketch may answer the cache question, and the flag each sends. */
 const cases: {
@@ -83,7 +83,6 @@ describe("the assets loader's glTF cache flag", () => {
 				{} as ModelMakers,
 				new GltfExtensions(),
 				downloads(),
-				undefined,
 				undefined,
 				loadGltfModule(contexts),
 			);

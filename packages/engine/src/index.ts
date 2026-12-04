@@ -123,6 +123,7 @@ export type {
 	GltfExtensionPart,
 	GltfExtensionPrimitive,
 	LoadGltfOptions,
+	LoadGroupOptions,
 	LoadImageOptions,
 	LoadLightMapOptions,
 	LoadTextureOptions,

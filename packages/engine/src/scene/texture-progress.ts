@@ -1,6 +1,6 @@
-// The progress of a setup's texture loads: how many have started, how many have decoded or failed,
-// and how many of those the GPU holds. A host draws a finer bar than the setup's own stage with
-// these counts, such as "Decoding textures 37 of 69". The counts cover the loads of files, which
+// The progress of one residency group's texture loads: how many have started, how many have decoded
+// or failed, and how many of those the GPU holds. A host draws a finer bar than the setup's own
+// stage with these counts, such as "Decoding textures 37 of 69". The counts cover the loads of files, which
 // `assets.loadTexture`, an environment, a color grading table, a baked light map or grid, a glTF
 // model's images and a cube map's faces start. A texture that a sketch makes from data or an image
 // it holds is not a load: it needs no bar of its own.
@@ -101,10 +101,13 @@ interface SentCounts {
 }
 
 /**
- * The texture loads of one setup. The runner begins it as a setup starts and polls it once each
- * frame; the loading calls report each load that starts, and each decode or failure as it lands.
- * A decode is counted when it lands, and an upload when the engine makes the texture. Totals grow
- * as loads start, because a sketch can start loads while others run; a host shows the counts it has.
+ * The texture loads of one residency group. The runner begins it with the group and polls it once
+ * each frame while it waits for an upload; the loading calls report each load that starts, and each
+ * decode or failure as it lands. A decode is counted when it lands, and an upload when the engine
+ * makes the texture. Totals grow as loads start, because a sketch can start loads while others run;
+ * a host shows the counts it has. Which loads it counts is its caller's choice: it counts each one
+ * that reaches it until it is begun again or abandoned, so a load that lands after its setup ended
+ * still finishes its count.
  */
 export class TextureLoadProgress {
 	private started = 0;
@@ -141,11 +144,13 @@ export class TextureLoadProgress {
 	private heartbeat: ReturnType<typeof setTimeout> | undefined;
 	/** True when the next report sends its figures even though the counts hold still. */
 	private force = false;
-	private active = false;
 	private readonly report: TextureProgressReporter;
+	/** Hears that a texture began to wait for its upload, so the frames poll this progress. */
+	private readonly waits: () => void;
 
-	constructor(report: TextureProgressReporter) {
+	constructor(report: TextureProgressReporter, waits: () => void = () => {}) {
 		this.report = report;
+		this.waits = waits;
 	}
 
 	/** Starts a setup's counts again. */
@@ -170,15 +175,14 @@ export class TextureLoadProgress {
 		this.force = false;
 		this.lastDecodeProgressAt = this.now();
 		this.lastUploadProgressAt = undefined;
-		this.active = true;
 	}
 
 	/**
-	 * Stops counting the setup, after one last report of each phase that moved. A texture that is
-	 * still uploading keeps its place in the upload count until the GPU has it.
+	 * Ends the setup's part, after one last report of each phase that moved. Every load that it
+	 * counted keeps counting until it lands, and a texture that is still uploading keeps its place
+	 * in the upload count until the GPU has it.
 	 */
 	end(): void {
-		this.active = false;
 		this.poll();
 		this.queue('decode');
 		this.queue('upload');
@@ -193,16 +197,10 @@ export class TextureLoadProgress {
 	abandon(): void {
 		this.cancel();
 		this.stopHeartbeat();
-		this.active = false;
 		this.latest.decode.queued = false;
 		this.latest.upload.queued = false;
 		this.pending.length = 0;
 		this.inflight.length = 0;
-	}
-
-	/** True while this setup's loads count. */
-	get counting(): boolean {
-		return this.active;
 	}
 
 	/** True while the upload phase waits for a texture. */
@@ -212,10 +210,9 @@ export class TextureLoadProgress {
 
 	/**
 	 * True once every load that started has decoded or failed and the GPU holds every texture that
-	 * decoded. A start with no texture load is settled from the first frame. An upload place is not
-	 * required: the creation loop records one in the same microtask turn as the last decode, and
-	 * the resident gate reads this only after the setup returns, so it never sees the gap. A batch
-	 * that fails leaves some decoded loads without a texture, and the setup is settled too.
+	 * decoded, which ends the heartbeat. A batch that fails leaves some decoded loads without a
+	 * texture, and the progress is settled too. Residency reads the loads and the core's waiting
+	 * textures instead (residency.ts), since a load counts from its call, before its textures.
 	 */
 	get settled(): boolean {
 		return this.started === this.decoded + this.failed && this.pending.length === 0;
@@ -223,7 +220,6 @@ export class TextureLoadProgress {
 
 	/** Counts one texture load that started, which `address` names. */
 	expect(address = ''): void {
-		if (!this.active) return;
 		// The first load after an idle stage starts the decode stage's clock. A further start while
 		// loads wait is no progress, so it leaves the clock alone.
 		if (this.inflight.length === 0) this.lastDecodeProgressAt = this.now();
@@ -235,7 +231,6 @@ export class TextureLoadProgress {
 
 	/** Counts one texture load that decoded, as soon as it lands. */
 	decodeFinished(address = ''): void {
-		if (!this.active) return;
 		this.removeInflight(address);
 		this.decoded++;
 		this.lastDecodeProgressAt = this.now();
@@ -247,7 +242,6 @@ export class TextureLoadProgress {
 	 * decoded and measures it in texel bytes.
 	 */
 	trackUpload(texture: UploadTracked, address = ''): void {
-		if (!this.active) return;
 		const bytes = texture.decodedBytes ?? 0;
 		// The first texture after an idle upload stage starts its clock. A texture that decodes
 		// while another waits is no upload progress, so it leaves the clock alone.
@@ -255,6 +249,7 @@ export class TextureLoadProgress {
 		this.uploadTotal++;
 		this.decodedBytes += bytes;
 		this.pending.push({ texture, address, bytes, at: this.now() });
+		this.waits();
 		this.queue('upload');
 		this.ensureHeartbeat();
 	}
@@ -270,7 +265,6 @@ export class TextureLoadProgress {
 
 	/** Counts one texture load that failed, so a host's bar fills rather than stalls. */
 	failedTexture(address = ''): void {
-		if (!this.active) return;
 		this.removeInflight(address);
 		this.failed++;
 		this.lastDecodeProgressAt = this.now();

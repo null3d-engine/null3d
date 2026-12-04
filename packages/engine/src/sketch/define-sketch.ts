@@ -130,6 +130,16 @@ export interface SketchEngine {
 	 * frames that those modes show. It never resolves when the engine stops first.
 	 */
 	readonly firstFrame: Promise<void>;
+	/**
+	 * Resolves once every texture of a residency group holds its texels on the GPU, as
+	 * `engine.resident(group)` does on the page. A group is resident when no load that names it
+	 * runs and none of its textures waits to upload. `group` defaults to `'first-view'`, the group
+	 * of every load that names none, whose textures the first frame waits for. A group that no load
+	 * has named yet waits until one does and its textures arrive. The check runs at each frame after
+	 * the setup returns, so never await it in the setup. It resolves once for each group, and never
+	 * when the engine stops first. Throws E1208 for a name that is not a non-empty string.
+	 */
+	resident(group?: string): Promise<void>;
 }
 
 /**

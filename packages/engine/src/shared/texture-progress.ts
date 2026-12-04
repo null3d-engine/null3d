@@ -1,6 +1,27 @@
 // Figures that a setup's texture loads share between the thread that loads and the page that draws
 // the loading screen: how long a load may wait without progress before it is a stall, how often a
-// running load reports, and the shape of the figures a report carries.
+// running load reports, the shape of the figures a report carries, and the residency groups' names.
+
+import { EngineError } from '../errors/engine-error';
+
+/**
+ * The residency group of every texture and load that names none: the textures that the first
+ * frame waits for.
+ */
+export const FIRST_VIEW_GROUP = 'first-view';
+
+/**
+ * The name of a residency group that `call` got: the first view's for none. Throws E1208 for a
+ * name that is not a non-empty string.
+ */
+export function groupName(group: unknown, call: string): string {
+	if (group === undefined) return FIRST_VIEW_GROUP;
+	if (typeof group === 'string' && group !== '') return group;
+	throw new EngineError(
+		'E1208',
+		`${call}() got the group ${typeof group === 'string' ? "''" : String(group)}. Name a group with a non-empty string, or leave it out for '${FIRST_VIEW_GROUP}'.`,
+	);
+}
 
 /** The seconds without a change of counts after which a texture load is stalled. */
 export const TEXTURE_STALL_SECONDS = 30;

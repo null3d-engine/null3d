@@ -47,6 +47,7 @@ import {
 	TEXTURE_STAT_UPLOAD_BUDGET,
 	TEXTURE_STAT_UPLOADING,
 	TEXTURE_STAT_WAITING,
+	TEXTURE_STAT_WAITING_GROUPS,
 	TEXTURE_WRAP_CLAMP,
 	TEXTURE_WRAP_MIRROR,
 	TEXTURE_WRAP_REPEAT,
@@ -59,7 +60,7 @@ import type { EnvironmentFormat } from './environment';
 import { toHalfFloats } from './half-float';
 import type { CoreMemory } from './memory';
 import { checkPass, type RenderPass } from './render';
-import type { TextureLoadProgress } from './texture-progress';
+import { type GroupSetter, ResidencyGroups } from './residency';
 
 /**
  * What texture coordinates outside 0 to 1 read. `clamp` reads the texel at the edge, `repeat`
@@ -152,6 +153,14 @@ export interface TextureOptions {
 	 * the second. The default is 0.
 	 */
 	uvSet?: 0 | 1;
+	/**
+	 * The residency group that the texture belongs to, a name of your choice. The first frame waits
+	 * only for the textures of `'first-view'`, the default. A later group's textures upload after
+	 * those of each group that the scene named before it, and `engine.resident(group)` resolves once
+	 * they are on the GPU. A scene names at most 32 groups, the first view among them. Throws E1208
+	 * for a name that is not a non-empty string, and for a 33rd group.
+	 */
+	group?: string;
 }
 
 /**
@@ -445,6 +454,8 @@ export class Texture {
 	 * map's repeat, which stretches its texture coordinates.
 	 */
 	bakeScale = 1;
+	/** @internal The id of the residency group that the texture belongs to: 0 for the first view. */
+	residency = 0;
 
 	/** @internal */
 	constructor(
@@ -737,7 +748,7 @@ export class TextureShare {
  *
  * @category api/textures
  */
-export class Textures {
+export class Textures implements GroupSetter {
 	/** The function that loads each texture from a file again, by the texture's handle. */
 	private readonly reloaders = new Map<number, { texture: Texture; reload: TextureReloader }>();
 	/** The budget's number of changes when this thread last looked. */
@@ -786,9 +797,13 @@ export class Textures {
 		private readonly ownMemory: () => void = () => {},
 		/** @internal Sends a message from the sketch to the page, as `ctx.page.post` does. */
 		private readonly page: PageSender = () => {},
-		/** @internal The setup's texture loads, whose uploads it counts each frame. */
-		private readonly progress?: TextureLoadProgress,
+		/**
+		 * @internal The scene's residency groups: their names, their loads and their texture
+		 * progress, whose uploads it counts each frame.
+		 */
+		readonly residency = new ResidencyGroups(),
 	) {
+		this.residency.textures = this;
 		this.cacheStore = derivedCache ? undefined : false;
 		const stat = (field: number) => this.stat(field);
 		this.memory = {
@@ -856,11 +871,34 @@ export class Textures {
 	}
 
 	/**
-	 * @internal Counts the uploads of the setup's textures that finished since the last call, and
-	 * reports them. A frame calls it while the load has textures to wait for.
+	 * @internal Counts the uploads of each group's textures that finished since the last call, and
+	 * reports them. A frame calls it.
 	 */
 	pollProgress(): void {
-		this.progress?.poll();
+		this.residency.poll();
+	}
+
+	/** @internal Puts a texture into residency group `id`. */
+	setGroup(texture: Texture, id: number, call: string): void {
+		if (texture.residency === id || !texture.live) return;
+		this.core.check(this.core.glue.setTextureGroup(texture.handle, id), call, 'a texture', true);
+		texture.residency = id;
+	}
+
+	/**
+	 * @internal Puts a texture into residency group `id` when that group comes before its own, as a
+	 * load that shares a texture with a load of a later group does.
+	 */
+	joinGroup(texture: Texture, id: number, call: string): void {
+		if (id < texture.residency) this.setGroup(texture, id, call);
+	}
+
+	/**
+	 * @internal The residency groups that hold a texture whose texels are not on the GPU yet, with
+	 * bit `n` for group `n`.
+	 */
+	get waitingGroups(): number {
+		return this.stat(TEXTURE_STAT_WAITING_GROUPS);
 	}
 
 	/**
@@ -1504,7 +1542,9 @@ export class Textures {
 			mipmaps = image,
 			anisotropy = 1,
 			uvSet = 0,
+			group,
 		} = options;
+		const residency = this.residency.id(group, call);
 		const [wrapU, wrapV] = typeof wrap === 'string' ? [wrap, wrap] : wrap;
 		if (DEV) {
 			if (!COLOR_SPACES[colorSpace as TextureColorSpace])
@@ -1562,6 +1602,7 @@ export class Textures {
 		this.counted.add(texture);
 		this.decodedTotal += texture.decodedBytes;
 		this.made.add(texture);
+		if (residency !== 0) this.setGroup(texture, residency, call);
 		return texture;
 	}
 

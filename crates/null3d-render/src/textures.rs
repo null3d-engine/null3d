@@ -26,14 +26,20 @@
 //! on its own, and gets the next image id. Ids step and compare as frame numbers do (see
 //! [`null3d_core::frames`]), so they go round after about 4 billion images. That thread notes the
 //! newest id it received, and ids arrive in the order they were sent, so every id up to that one
-//! has arrived. Data lives in
-//! engine memory, in a slot of the store, and is ready at once. Uploads take turns in the order
-//! the textures got their texels. Each frame uploads at most its byte budget: a large texture goes
-//! up a band of rows per frame, or of rows of blocks in a compressed format. Texels that bring
-//! their own mip levels, as a KTX2 file's do, upload each level in turn. After a frame's uploads,
-//! each texture that finished and asked for mip levels makes them on the GPU. A material draws
-//! without its map until the map's texels are on the GPU, so a texture on its way looks like no
-//! texture.
+//! has arrived. Data lives in engine memory, in a slot of the store, and is ready at once. Uploads
+//! take turns in the queue's order, which the next paragraph gives. Each frame uploads at most its
+//! byte budget: a large texture goes up a band of rows per frame, or of rows of blocks in a
+//! compressed format. Texels that bring their own mip levels, as a KTX2 file's do, upload each
+//! level in turn. After a frame's uploads, each texture that finished and asked for mip levels
+//! makes them on the GPU. A material draws without its map until the map's texels are on the GPU,
+//! so a texture on its way looks like no texture.
+//!
+//! Each texture belongs to a residency group, which a load names: group 0, the first view, unless
+//! the texture is set to another. The queue keeps the waiting textures in group order, the first
+//! view first, then each later group, then in the order they got their texels, and the store counts
+//! the textures that wait in each group. The first frame waits only for the first view's textures,
+//! so later groups upload behind them. A texture's group moves it in the queue at once, so no frame
+//! sorts it.
 //!
 //! A capture replays a frame's list a second time. A list therefore never releases what it uses
 //! itself, and replaying it again gives the same textures. An image is released by a later
@@ -118,6 +124,9 @@ const NO_GROUP: u32 = u32::MAX;
 pub const DEFAULT_UPLOAD_BUDGET: u32 = 4 * 1024 * 1024;
 /// The largest anisotropy that samplers use, until the quality preset caps it lower.
 pub const DEFAULT_MAX_ANISOTROPY: u32 = 16;
+/// The residency groups that textures may belong to, the first view's group 0 among them: the bits
+/// of a `u32` mask, one per group.
+pub const RESIDENCY_GROUPS: u32 = 32;
 
 /// The GPU ids that the store gives its objects, which the frame builder keeps free for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -323,6 +332,9 @@ struct TextureSlot {
     unneeded: u32,
     /// The most pixels that an object which maps the texture covers, in the estimate under way.
     pixels: f32,
+    /// The residency group that the texture belongs to: 0, the first view, or a later group, which
+    /// uploads after every texture of the groups before it.
+    residency: u8,
 }
 
 impl TextureSlot {
@@ -347,6 +359,7 @@ impl TextureSlot {
             shown: None,
             unneeded: 0,
             pixels: 0.0,
+            residency: 0,
         }
     }
 
@@ -738,8 +751,10 @@ pub struct TextureStore {
     groups: Vec<GroupSlot>,
     /// Texels in engine memory, by data slot; a free slot holds no memory.
     data: Vec<Vec<u32>>,
-    /// The textures with texels to upload, in the order they got them.
+    /// The textures with texels to upload, by residency group, then in the order they got them.
     queue: Vec<Handle>,
+    /// The textures in the queue, by residency group.
+    waiting_in: [u32; RESIDENCY_GROUPS as usize],
     /// Texels to release once no list that reads them can run again.
     releases: Vec<Release>,
     /// Array textures that an array outgrew or shrank from, which the next frame's list destroys,
@@ -789,6 +804,7 @@ impl TextureStore {
             groups: Vec::new(),
             data: Vec::new(),
             queue: Vec::new(),
+            waiting_in: [0; RESIDENCY_GROUPS as usize],
             releases: Vec::new(),
             retired: Vec::new(),
             moves: Vec::new(),
@@ -1491,11 +1507,89 @@ impl TextureStore {
                 if relayer {
                     self.layers_changed = true;
                 }
-                self.queue.push(texture);
+                self.enqueue(texture);
             }
-            State::Empty => self.queue.push(texture),
+            State::Empty => self.enqueue(texture),
         }
         Ok(())
+    }
+
+    /// Puts a texture into the upload queue after every texture of its residency group and of the
+    /// groups before it, and counts it in its group. Loads add textures roughly in group order, so
+    /// the walk back from the end is short.
+    fn enqueue(&mut self, texture: Handle) {
+        let Ok(index) = self.handles.resolve(texture) else {
+            return;
+        };
+        let residency = self.textures[index as usize].residency;
+        let mut at = self.queue.len();
+        while at > 0 && self.residency_of(self.queue[at - 1]) > residency {
+            at -= 1;
+        }
+        self.queue.insert(at, texture);
+        self.waiting_in[usize::from(residency)] += 1;
+    }
+
+    /// The residency group of a live texture, or 0.
+    fn residency_of(&self, texture: Handle) -> u8 {
+        self.handles
+            .resolve(texture)
+            .map_or(0, |index| self.textures[index as usize].residency)
+    }
+
+    /// Counts the waiting textures of each residency group again, after textures left the queue.
+    fn count_waiting(&mut self) {
+        self.waiting_in = [0; RESIDENCY_GROUPS as usize];
+        for &texture in &self.queue {
+            if let Ok(index) = self.handles.resolve(texture) {
+                self.waiting_in[usize::from(self.textures[index as usize].residency)] += 1;
+            }
+        }
+    }
+
+    /// Puts a texture into residency group `group`, below [`RESIDENCY_GROUPS`]. A waiting texture
+    /// moves to its new group's place in the queue, and the hidden texture that loads its texels
+    /// again follows it.
+    pub fn set_residency(&mut self, texture: Handle, group: u32) -> Result<(), TextureError> {
+        let Ok(residency) = u8::try_from(group) else {
+            return Err(TextureError::Unsupported);
+        };
+        if group >= RESIDENCY_GROUPS {
+            return Err(TextureError::Unsupported);
+        }
+        let slot = self.slot_mut(texture)?;
+        if slot.residency == residency {
+            return Ok(());
+        }
+        let old = slot.residency;
+        slot.residency = residency;
+        let (queued, incoming) = (matches!(slot.state, State::Queued { .. }), slot.incoming);
+        if queued {
+            self.queue.retain(|&waiting| waiting != texture);
+            self.waiting_in[usize::from(old)] -= 1;
+            self.enqueue(texture);
+        }
+        if self.is_live(incoming) {
+            self.set_residency(incoming, group)?;
+        }
+        Ok(())
+    }
+
+    /// The textures of residency group `group` whose texels are not on the GPU yet.
+    pub fn waiting_in(&self, group: u32) -> u32 {
+        self.waiting_in.get(group as usize).copied().unwrap_or(0)
+    }
+
+    /// The residency groups that hold a texture whose texels are not on the GPU yet, as a mask
+    /// with bit `n` for group `n`.
+    pub fn waiting_groups(&self) -> u32 {
+        let mut mask = 0;
+        for (group, &waiting) in self.waiting_in.iter().enumerate() {
+            if waiting > 0 {
+                mask |= 1 << group;
+            }
+        }
+        mask
     }
 
     /// Destroys a texture in frame `frame`: its layer is free for the next texture of its key,
@@ -1514,6 +1608,7 @@ impl TextureStore {
             State::Queued { source, .. } => {
                 self.release_unused(source);
                 self.queue.retain(|&queued| queued != texture);
+                self.waiting_in[usize::from(slot.residency)] -= 1;
             }
             State::Uploaded { source, .. } => {
                 if self.holds_after_upload(source) {
@@ -2130,9 +2225,10 @@ impl TextureStore {
         }
     }
 
-    /// Uploads waiting texels in the order the textures got them, until the frame's budget is
-    /// spent: a band of rows of blocks of one layer of one mip level at a time. Each frame uploads
-    /// at least one row, so a budget below a row still makes progress. Notes each layer of a
+    /// Uploads waiting texels in the queue's order, by residency group and then in the order the
+    /// textures got them, until the frame's budget is spent: a band of rows of blocks of one layer
+    /// of one mip level at a time. Each frame uploads at least one row, so a budget below a row
+    /// still makes progress. Notes each layer of a
     /// texture whose last rows went up, and whose GPU makes its mip levels, in [`Self::finished`].
     fn upload(&mut self, list: &mut DrawList, frame: u32) -> Result<(), RecordError> {
         self.finished.clear();
@@ -2300,11 +2396,15 @@ impl TextureStore {
         }
         let handles = &self.handles;
         let textures = &self.textures;
+        let before = self.queue.len();
         self.queue.retain(|&handle| {
             handles
                 .resolve(handle)
                 .is_ok_and(|index| matches!(textures[index as usize].state, State::Queued { .. }))
         });
+        if self.queue.len() != before {
+            self.count_waiting();
+        }
         let spent = spent.min(u64::from(u32::MAX)) as u32;
         self.stats.last_frame_bytes = spent;
         self.stats.largest_frame_bytes = self.stats.largest_frame_bytes.max(spent);
@@ -2486,6 +2586,18 @@ impl TextureStore {
                 State::Uploaded { .. } | State::Empty => State::Empty,
             };
         }
+        // The textures that upload again join the queue in slot order: a stable sort in place puts
+        // them back in group order.
+        for k in 1..self.queue.len() {
+            let mut at = k;
+            while at > 0
+                && self.residency_of(self.queue[at - 1]) > self.residency_of(self.queue[at])
+            {
+                self.queue.swap(at - 1, at);
+                at -= 1;
+            }
+        }
+        self.count_waiting();
         self.layers_changed = true;
         self.reset_budget();
     }
@@ -2962,6 +3074,76 @@ mod tests {
         // The next frame's list releases the image, after every list that uploads it.
         let (commands, _) = h.frame();
         assert_eq!(ops(&commands, Op::ReleaseImage), [vec![1]]);
+    }
+
+    #[test]
+    fn a_later_residency_group_uploads_after_the_first_view_and_counts_its_own_waiting() {
+        let mut h = Harness::new();
+        // Rows of 64 texels take 256 bytes: one texture of 16 rows a frame.
+        h.store.set_budget(64 * 4 * 16);
+        let first = h.texture(64, 16);
+        let later = h.texture(64, 16);
+        h.store.set_residency(later, 1).unwrap();
+        let last = h.texture(64, 16);
+        let images: Vec<u32> = [first, later, last]
+            .into_iter()
+            .map(|texture| h.image(texture, 64, 16))
+            .collect();
+        assert_eq!((h.store.waiting_in(0), h.store.waiting_in(1)), (2, 1));
+        assert_eq!(h.store.waiting_groups(), 0b11);
+        h.arrive(3);
+        let mut order = Vec::new();
+        for _ in 0..3 {
+            let (commands, _) = h.frame();
+            order.extend(ops(&commands, Op::UploadImage).iter().map(|u| u[7]));
+            order.dedup();
+            if order.len() == 2 {
+                assert_eq!(
+                    (h.store.waiting_in(0), h.store.waiting_in(1)),
+                    (0, 1),
+                    "the first view is up while the later group waits"
+                );
+                assert_eq!(h.store.waiting_groups(), 0b10);
+            }
+        }
+        assert_eq!(
+            order,
+            [images[0], images[2], images[1]],
+            "the first view's textures go first, then the later group's"
+        );
+        assert_eq!(h.store.waiting_groups(), 0);
+        assert_eq!(h.store.stats().waiting, 0);
+    }
+
+    #[test]
+    fn a_texture_that_changes_group_moves_in_the_queue_and_a_destroy_frees_its_count() {
+        let mut h = Harness::new();
+        let textures: Vec<Handle> = (0..3).map(|_| h.texture(8, 8)).collect();
+        for &texture in &textures {
+            h.image(texture, 8, 8);
+        }
+        assert_eq!(h.store.waiting_in(0), 3);
+        h.store.set_residency(textures[0], 2).unwrap();
+        assert_eq!(h.store.queue, [textures[1], textures[2], textures[0]]);
+        assert_eq!((h.store.waiting_in(0), h.store.waiting_in(2)), (2, 1));
+        h.store.set_residency(textures[0], 0).unwrap();
+        assert_eq!(
+            h.store.queue,
+            [textures[1], textures[2], textures[0]],
+            "a texture that joins an earlier group goes after the group's own"
+        );
+        assert_eq!(h.store.waiting_groups(), 0b1);
+        h.store.set_residency(textures[1], 5).unwrap();
+        h.store.destroy(textures[1], 1).unwrap();
+        assert_eq!((h.store.waiting_in(0), h.store.waiting_in(5)), (2, 0));
+        assert_eq!(
+            h.store.set_residency(textures[2], RESIDENCY_GROUPS),
+            Err(TextureError::Unsupported)
+        );
+        assert!(matches!(
+            h.store.set_residency(textures[1], 1),
+            Err(TextureError::Core(CoreError::StaleHandle { .. }))
+        ));
     }
 
     #[test]

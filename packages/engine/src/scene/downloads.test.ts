@@ -254,3 +254,70 @@ describe('the warning for loads one after another', () => {
 		}
 	});
 });
+
+describe('the downloads of later residency groups', () => {
+	/** The page's fetch, held until the test answers each address, with each request's priority. */
+	function heldPage() {
+		const held = heldFetches();
+		const priorities = new Map<string, string | undefined>();
+		globalThis.fetch = ((input: URL, init?: RequestInit) => {
+			priorities.set(input.pathname, init?.priority);
+			return held.fetchFile(input);
+		}) as unknown as typeof fetch;
+		return { ...held, priorities };
+	}
+
+	/** Lets the scheduler's next-task check run. */
+	const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+	test('a later file waits while a first view’s file downloads, then starts at low priority', async () => {
+		const page = heldPage();
+		const downloads = new Downloads(PAGE);
+		// The later load comes first in the code, and still starts after the first view's file.
+		const detail = downloads.load(at('/detail.glb'), 'assets.loadGltf', true);
+		const first = downloads.load(at('/first.glb'), 'assets.loadGltf');
+		await nextTask();
+		expect(page.asked).toEqual(['/first.glb']);
+		await page.answer('/first.glb');
+		expect(await (await first).text()).toBe('/first.glb');
+		await nextTask();
+		expect(page.asked).toEqual(['/first.glb', '/detail.glb']);
+		expect(page.priorities.get('/first.glb')).toBeUndefined();
+		expect(page.priorities.get('/detail.glb')).toBe('low');
+		await page.answer('/detail.glb');
+		expect(await (await detail).text()).toBe('/detail.glb');
+	});
+
+	test('downloads two later files at once until the first frame, then every one', async () => {
+		const page = heldPage();
+		const downloads = new Downloads(PAGE);
+		const paths = ['/a.png', '/b.png', '/c.png', '/d.png', '/e.png'];
+		const loads = paths.map((path) => downloads.load(at(path), 'assets.loadTexture', true));
+		await nextTask();
+		expect(page.asked).toEqual(['/a.png', '/b.png']);
+		await page.answer('/a.png');
+		expect(page.asked).toEqual(['/a.png', '/b.png', '/c.png']);
+		downloads.openLater();
+		expect(page.asked).toEqual(paths);
+		for (const path of paths.slice(1)) await page.answer(path);
+		expect(await Promise.all(loads.map(async (load) => (await load).text()))).toEqual(paths);
+	});
+
+	test('a first view’s load of a waiting later file starts it at once, and both take one download', async () => {
+		const page = heldPage();
+		const downloads = new Downloads(PAGE);
+		const busy = downloads.load(at('/busy.glb'), 'assets.loadGltf');
+		const later = downloads.load(at('/shared.png'), 'assets.loadTexture', true);
+		await nextTask();
+		expect(page.asked).toEqual(['/busy.glb']);
+		const first = downloads.load(at('/shared.png'), 'assets.loadTexture');
+		expect(page.asked).toEqual(['/busy.glb', '/shared.png']);
+		expect(page.priorities.get('/shared.png')).toBeUndefined();
+		await page.answer('/shared.png');
+		expect(await (await first).text()).toBe('/shared.png');
+		expect(await (await later).text()).toBe('/shared.png');
+		await page.answer('/busy.glb');
+		await busy;
+		expect(page.asked).toEqual(['/busy.glb', '/shared.png']);
+	});
+});

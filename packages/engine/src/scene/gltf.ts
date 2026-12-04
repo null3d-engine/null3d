@@ -119,8 +119,11 @@ export interface GltfContext {
 	 * gives it. Throws when the option refuses the address.
 	 */
 	rewrite(address: URL, call: string): URL;
-	/** The setup's texture loads: each image reports its decode as it lands, and each made texture its upload. */
-	textureProgress?: import('./texture-progress').TextureLoadProgress;
+	/**
+	 * The load that this model is: each image reports its decode as it lands, each texture its
+	 * upload, and each texture joins the load's residency group.
+	 */
+	textureLoad?: import('./residency').TextureLoad;
 	/** Decodes an image file, as `assets.loadImageBitmap` does. */
 	decode(
 		blob: Blob,
@@ -1373,7 +1376,7 @@ export async function makeTextures(
 		}
 		return sourceOf(use, bitmaps[k]);
 	};
-	const progress = context.textureProgress;
+	const progress = context.textureLoad;
 	/** The stable label of a use: its image file's address, or the image's place in the model. */
 	const labelOf = (use: TextureUse): string => {
 		const image = data.images[use.image];
@@ -1384,7 +1387,7 @@ export async function makeTextures(
 	for (let k = 0; k < uses; k++) progress?.expect(labels[k]!);
 	/** The texture of one use, from its decoded image or its transcoded texels. */
 	const make = (use: TextureUse, source: { image: ImageBitmap } | { texels: Ktx2Texels }) => {
-		const options = textureOptions(use);
+		const options = { ...textureOptions(use), group: progress?.groupName };
 		return 'image' in source
 			? context.textures.fromImage(source.image, { ...options, mipmaps: use.mipmaps }, 0, call)
 			: context.textures.fromTexels(source.texels, options, call);
@@ -1481,7 +1484,9 @@ export async function makeTextures(
 			if (source && ('same' in source || 'shared' in source)) {
 				const held = 'same' in source ? textures[source.same] : source.shared;
 				textures.push(held);
-				if (held) progress?.trackUpload(held, labels[k]!);
+				// A texture that another load made joins this load's group when that comes first.
+				if (held && 'same' in source) progress?.trackUpload(held, labels[k]!);
+				else if (held) progress?.trackShared(held, labels[k]!);
 				continue;
 			}
 			const before = early.get(k);
