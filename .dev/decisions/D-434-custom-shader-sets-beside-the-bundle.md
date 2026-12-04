@@ -88,6 +88,6 @@ Options rejected:
 - `material-builds.ts` gives each set its words, and `pack.ts` writes a pack's text as a template literal for files that the bundle never minifies.
 - `engine-shaders.ts` streams the archive to a file, checks it, and unpacks it through `TarReader`.
 - A fetch first removes the download files and unpacking folders that a killed build left in the shared cache. Each name holds a random part, so two builds never share one, even with the same host name and process id.
-- A fetch removes any such file that has not changed for an hour. No build can see the builds in other containers, but a fetch takes seconds. A long unpack also marks its files as changed every minute, so a live build's files never look an hour old.
+- A fetch removes any such file that has not changed for an hour. No build can see the builds in other containers, but a fetch takes seconds. A long unpack also marks its files as changed every minute, so a live build's files never look an hour old. A download that gets no byte for five minutes fails and falls back, so a stalled one never looks an hour old either.
 - `source-map-edits.ts` gives the edits of each rewritten address. The build moves the columns of the chunk's map and of the map file beside each file by them.
 - The guides `guides/shader-builds` and `getting-started/network-use` describe the files and the fetch, and D-400 points here.

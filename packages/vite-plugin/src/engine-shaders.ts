@@ -127,23 +127,41 @@ export function readArtifact(libFolder: string): ShaderArtifact | undefined {
 }
 
 /**
+ * How long a download may go without a byte before it fails, well under the age at which another
+ * build removes its file as a killed build's.
+ */
+const DOWNLOAD_IDLE_MS = 5 * 60 * 1000;
+
+/**
  * The folder that holds the modules of `artifact`, downloading and unpacking them when the cache
- * has none. It returns nothing when the download fails or the bytes do not match the hash, and the
- * caller then builds the modules itself.
+ * has none. It returns nothing when the download fails, stalls for `idleMs` without a byte, or
+ * brings bytes that do not match the hash, and the caller then builds the modules itself.
  */
 export async function ensureEngineShaders(
 	artifact: ShaderArtifact,
 	report: (message: string) => void,
+	idleMs = DOWNLOAD_IDLE_MS,
 ): Promise<string | undefined> {
 	const root = engineShadersRoot();
 	const folder = join(root, artifact.sha256);
 	if (existsSync(join(folder, MARKER))) return folder;
 	removeStalePartials(root);
 	const archive = partialPath(folder, 'download');
+	const stall = new AbortController();
+	let idle: ReturnType<typeof setTimeout> | undefined;
+	/** Starts the wait for the next byte again. */
+	const waitForBytes = () => {
+		clearTimeout(idle);
+		idle = setTimeout(
+			() => stall.abort(new Error(`no bytes arrived for ${Math.round(idleMs / 1000)} s`)),
+			idleMs,
+		);
+	};
 	try {
 		report(`null3D: fetching the engine's shaders from ${artifact.url}`);
 		const started = performance.now();
-		const response = await fetch(artifact.url, { redirect: 'follow' });
+		waitForBytes();
+		const response = await fetch(artifact.url, { redirect: 'follow', signal: stall.signal });
 		if (!response.ok || response.body === null)
 			throw new Error(`the server answered ${response.status}`);
 		const body = response.body;
@@ -151,10 +169,12 @@ export async function ensureEngineShaders(
 		mkdirSync(join(folder, '..'), { recursive: true });
 		await pipeline(async function* () {
 			for await (const chunk of body) {
+				waitForBytes();
 				hash.update(chunk);
 				yield chunk;
 			}
 		}, createWriteStream(archive));
+		clearTimeout(idle);
 		const digest = hash.digest('hex');
 		if (digest !== artifact.sha256)
 			throw new Error(`the bytes hash to ${digest}, not ${artifact.sha256}`);
@@ -175,6 +195,7 @@ export async function ensureEngineShaders(
 		);
 		return undefined;
 	} finally {
+		clearTimeout(idle);
 		rmSync(archive, { force: true });
 	}
 }

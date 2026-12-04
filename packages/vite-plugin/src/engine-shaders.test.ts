@@ -301,6 +301,29 @@ describe('ensureEngineShaders', () => {
 		for (const path of old) expect(existsSync(path)).toBe(false);
 	});
 
+	it('fails a download that stalls without a byte, and keeps no download file', async () => {
+		const archive = brotliCompressSync(tarOf({ 'shaders.ts': 'main' }));
+		const sha256 = createHash('sha256').update(archive).digest('hex');
+		const artifact = served(archive, sha256);
+		// The server sends a first piece and then nothing, until the fetch gives up.
+		globalThis.fetch = (async (_url: string, init?: RequestInit) =>
+			new Response(
+				new ReadableStream({
+					start(controller) {
+						controller.enqueue(archive.subarray(0, 10));
+						init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+					},
+				}),
+			)) as unknown as typeof fetch;
+		const reports: string[] = [];
+		const started = performance.now();
+		const folder = await ensureEngineShaders(artifact, (message) => reports.push(message), 100);
+		expect(folder).toBeUndefined();
+		expect(performance.now() - started).toBeLessThan(1000);
+		expect(reports.at(-1)).toContain('no bytes arrived');
+		expect(readdirSync(engineShadersRoot())).toEqual([]);
+	}, 3000);
+
 	it('gives two builds with the same host name and process id their own partial files', () => {
 		const folder = join(scratch(), 'a'.repeat(64));
 		for (const kind of ['download', 'incoming'] as const)
