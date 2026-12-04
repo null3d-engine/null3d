@@ -214,7 +214,9 @@ describe("CI's workflow", () => {
 		const step = jobNamed('ci-passed').steps?.find(({ name }) => name === 'Every job passed');
 		// A merge into main squashes a pull request whose run checked each of its commits, so the
 		// commit check runs on every other event, and ci-passed accepts its skip on a push alone.
-		expect(jobNamed('commits').if).toBe("github.event_name != 'push'");
+		expect(jobNamed('commits').if).toBe(
+			"github.event_name != 'push' && !github.event.pull_request.draft",
+		);
 		expect(step?.env?.PUSH).toBe(expression("github.event_name == 'push'"));
 		expect(step?.run).toContain('$push and .key == "commits"');
 		// A pass-keyed job skips when the passes job found every part passed, and ci-passed knows it.
@@ -238,19 +240,45 @@ describe("CI's workflow", () => {
 		for (const name of needsOf(jobs['ci-passed']))
 			if (name !== 'commits' && !(name in PASS_KEYED))
 				expect(jobNamed(name).if, name).toBe(
-					name === SHARD_CHECK
-						? expression("!cancelled() && needs.changes.outputs.docs_only != 'true'")
-						: DOCS_SKIP_ROOTS.includes(name)
-							? expression("needs.changes.outputs.docs_only != 'true'")
-							: name === 'docs-checks'
-								? expression("needs.changes.outputs.docs_only == 'true'")
-								: undefined,
+					name === 'changes'
+						? expression('!github.event.pull_request.draft')
+						: name === SHARD_CHECK
+							? expression(
+									"!cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true'",
+								)
+							: DOCS_SKIP_ROOTS.includes(name)
+								? expression("needs.changes.outputs.docs_only != 'true'")
+								: name === 'docs-checks'
+									? expression("needs.changes.outputs.docs_only == 'true'")
+									: undefined,
 				);
+	});
+
+	it('runs no job on a draft pull request, and the full run once it is marked ready', () => {
+		// Marking a draft ready starts a run, and so do the events of a pull request that is ready.
+		expect(workflow.on.pull_request?.types).toEqual([
+			'opened',
+			'synchronize',
+			'reopened',
+			'ready_for_review',
+		]);
+		// The two jobs that need no other skip on a draft, and every other job but ci-passed needs one
+		// of them, directly or through others, so a draft starts no work.
+		const draft = '!github.event.pull_request.draft';
+		expect(jobNamed('changes').if).toBe(expression(draft));
+		expect(String(jobNamed('commits').if)).toContain(draft);
+		const roots = Object.keys(jobs).filter((name) => needsOf(jobs[name]).length === 0);
+		expect(roots.sort()).toEqual(['changes', 'commits']);
+		// ci-passed still runs, and fails on a draft before it reads any job's result, so a draft
+		// cannot merge on a run that tested nothing.
+		const first = jobNamed('ci-passed').steps?.[0];
+		expect(first?.if).toBe('github.event.pull_request.draft');
+		expect(first?.run).toContain('exit 1');
 	});
 
 	it('runs only the docs and commit checks when every changed file is documentation', () => {
 		expect(jobNamed('changes').outputs?.docs_only).toBe(expression('steps.docs.outputs.docs_only'));
-		expect(jobNamed('changes').if).toBeUndefined();
+		expect(jobNamed('changes').if).toBe(expression('!github.event.pull_request.draft'));
 		for (const name of DOCS_SKIP_ROOTS) expect(needsOf(jobNamed(name)), name).toContain('changes');
 		expect(needsOf(jobNamed('docs-checks'))).toEqual(['changes']);
 		expect(jobNamed('docs-checks').if).toBe(
@@ -771,12 +799,16 @@ describe("CI's workflow", () => {
 	});
 
 	it('answers each pull request to main and each push to main', () => {
-		// A pull request's run judges the work before it merges, so it takes GitHub's default events:
-		// opened, every new push, and reopened. No path filter, since ci-passed must answer each one;
-		// a documentation-only pull request skips the heavy jobs inside the run instead (D-413).
+		// A pull request's run judges the work before it merges, so it takes GitHub's default events,
+		// opened, every new push and reopened, and the marking of a draft as ready, whose draft runs
+		// skipped every job (D-446). No path filter, since ci-passed must answer each one; a
+		// documentation-only pull request skips the heavy jobs inside the run instead (D-413).
 		expect(Object.keys(workflow.on).sort()).toEqual(['pull_request', 'push', 'workflow_dispatch']);
 		expect(workflow.on.push?.branches).toEqual(['main']);
-		expect(workflow.on.pull_request).toEqual({ branches: ['main'] });
+		expect(workflow.on.pull_request).toEqual({
+			branches: ['main'],
+			types: ['opened', 'synchronize', 'reopened', 'ready_for_review'],
+		});
 		// Each pull request has one group and main has one, and a run started by hand a group of its
 		// own, so no push cancels or replaces it.
 		expect(workflow.concurrency.group).toBe(

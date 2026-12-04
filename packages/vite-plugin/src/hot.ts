@@ -192,6 +192,91 @@ export class HotState {
 }
 
 /**
+ * The window after Vite's file watcher reports a change of a file in which it drops the next change
+ * of the same file. The watcher drops such a change rather than delaying it, so no event follows.
+ */
+export const WATCHER_DROP_MS = 50;
+
+/**
+ * How long after a hot update reads its file the plugin reads the file again: past the watcher's
+ * window, with room for a save that is still being written.
+ */
+export const SAVE_CHECK_MS = 4 * WATCHER_DROP_MS;
+
+/**
+ * The hot updates of each file on the dev server. Vite starts an update for each change that its
+ * watcher reports, with no queue, and the watcher drops a change that comes soon after the last one
+ * it reported. An editor that formats on save writes such a change, and so does a fix saved as
+ * soon as the overlay shows an error. So each update takes a number, and an update that a newer one
+ * of its file overtook sends nothing. And the file is read again once the watcher's window has
+ * passed: when it no longer holds what the newest update read, its change goes through again.
+ */
+export class FileUpdates {
+	/** The number of the last update that started. */
+	private count = 0;
+	/** The number of each file's newest update. */
+	private readonly newestOf = new Map<string, number>();
+	/** Each file's check that waits. */
+	private readonly checks = new Map<string, ReturnType<typeof setTimeout>>();
+	/** The wait before a file is read again. */
+	private readonly checkMs: number;
+	/** True once the dev server has closed. */
+	private closed = false;
+
+	/** `checkMs` is the wait before a file is read again. */
+	constructor(checkMs = SAVE_CHECK_MS) {
+		this.checkMs = checkMs;
+	}
+
+	/** Starts an update of `file`, and returns its number. */
+	start(file: string): number {
+		this.count++;
+		this.newestOf.set(file, this.count);
+		return this.count;
+	}
+
+	/** True while `update` is the newest update of `file`. A newer one sends what the file holds. */
+	newest(file: string, update: number): boolean {
+		return this.newestOf.get(file) === update;
+	}
+
+	/**
+	 * Notes that update `update` of `file` read `text`. After the wait, `read` reads the file again,
+	 * and `changed` runs when the file holds other text and no newer update has started. A file that
+	 * cannot be read is left to the watcher, which reports its removal.
+	 */
+	check(
+		file: string,
+		update: number,
+		text: string,
+		read: () => Promise<string>,
+		changed: () => void,
+	): void {
+		if (!this.newest(file, update)) return;
+		clearTimeout(this.checks.get(file));
+		const timer = setTimeout(() => {
+			this.checks.delete(file);
+			read().then(
+				(now) => {
+					if (now !== text && this.newest(file, update) && !this.closed) changed();
+				},
+				() => {},
+			);
+		}, this.checkMs);
+		// A check never keeps the dev server's process alive.
+		timer.unref?.();
+		this.checks.set(file, timer);
+	}
+
+	/** Stops the checks that wait, as the dev server closes. */
+	close(): void {
+		this.closed = true;
+		for (const timer of this.checks.values()) clearTimeout(timer);
+		this.checks.clear();
+	}
+}
+
+/**
  * The dev server's warning when a page draws a GPU path that a production build does not ship, or
  * undefined when the page draws a path that the build ships. Only the WebGL2 path can be left out:
  * the shader compiler builds every shader for WebGPU.

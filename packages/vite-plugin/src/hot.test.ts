@@ -7,6 +7,7 @@ import { WGSL_UPDATE_EVENT as ENGINE_EVENT } from '../../engine/src/shared/wgsl-
 import {
 	changedLiterals,
 	contractOf,
+	FileUpdates,
 	GPU_PATH_EVENT,
 	HotState,
 	hotClientCode,
@@ -171,5 +172,77 @@ describe("the dev server's GPU path warning", () => {
 	it('says nothing for a path that the build ships', () => {
 		expect(unshippedPathWarning('webgl2', '/', true)).toBeUndefined();
 		expect(unshippedPathWarning('webgpu', '/', false)).toBeUndefined();
+	});
+});
+
+describe('the hot updates of each file', () => {
+	/** Waits past a check of the tests' updates, which read again after a few milliseconds. */
+	const pastCheck = () => Bun.sleep(40);
+
+	it('names only the newest update of a file as current', () => {
+		const updates = new FileUpdates(5);
+		const first = updates.start('a.wgsl');
+		const other = updates.start('b.wgsl');
+		expect(updates.newest('a.wgsl', first)).toBe(true);
+		const second = updates.start('a.wgsl');
+		expect(updates.newest('a.wgsl', first)).toBe(false);
+		expect(updates.newest('a.wgsl', second)).toBe(true);
+		expect(updates.newest('b.wgsl', other)).toBe(true);
+		updates.close();
+	});
+
+	it('reports a file that holds other text once the check comes', async () => {
+		const updates = new FileUpdates(5);
+		const changed: string[] = [];
+		const update = updates.start('a.wgsl');
+		updates.check(
+			'a.wgsl',
+			update,
+			'first',
+			async () => 'second',
+			() => changed.push('a.wgsl'),
+		);
+		await pastCheck();
+		expect(changed).toEqual(['a.wgsl']);
+		updates.close();
+	});
+
+	it('reports nothing when the file holds what the newest update read', async () => {
+		const updates = new FileUpdates(5);
+		const changed: string[] = [];
+		const report = () => changed.push('a.wgsl');
+		updates.check('a.wgsl', updates.start('a.wgsl'), 'same', async () => 'same', report);
+		// An update that a newer one overtook leaves the check to the newer one.
+		const older = updates.start('a.wgsl');
+		updates.start('a.wgsl');
+		updates.check('a.wgsl', older, 'old', async () => 'new', report);
+		// A file that went away is the watcher's to report.
+		updates.check(
+			'b.wgsl',
+			updates.start('b.wgsl'),
+			'text',
+			async () => {
+				throw new Error('gone');
+			},
+			report,
+		);
+		await pastCheck();
+		expect(changed).toEqual([]);
+		updates.close();
+	});
+
+	it('stops its checks when the dev server closes', async () => {
+		const updates = new FileUpdates(5);
+		const changed: string[] = [];
+		updates.check(
+			'a.wgsl',
+			updates.start('a.wgsl'),
+			'first',
+			async () => 'second',
+			() => changed.push('a.wgsl'),
+		);
+		updates.close();
+		await pastCheck();
+		expect(changed).toEqual([]);
 	});
 });

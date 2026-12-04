@@ -793,6 +793,116 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 		scaledBudget(60_000),
 	);
 
+	/** The two places that hold WGSL that the dev server updates: a file, and a script's literal. */
+	const quickSaveSources = [
+		{ name: 'a WGSL file', path: 'src/tint.wgsl', text: (wgsl: string) => wgsl },
+		{
+			name: "a script's tagged WGSL",
+			path: 'src/tint.ts',
+			text: (wgsl: string) => `const tint = /* wgsl */ \`${wgsl}\`;\nexport default tint;\n`,
+		},
+	];
+
+	for (const source of quickSaveSources)
+		it(
+			`sends the last of two quick saves of ${source.name} to the pages`,
+			async () => {
+				const surface = (green: string) =>
+					source.text(
+						`fn surface(input: SurfaceInput) -> Surface {\n    var s = defaultSurface(input);\n    s.emissive = vec3f(1.0, ${green}, 0.0);\n    return s;\n}\n`,
+					);
+				const root = project({ [source.path]: surface('0.100001') });
+				const file = join(root, source.path);
+				let finished = 0;
+				/** A save that the next hot update makes just after the null3D plugin reads the file. */
+				let saveAfterRead: string | undefined;
+				const server = await createServer({
+					root,
+					configFile: false,
+					logLevel: 'silent',
+					plugins: [
+						{
+							name: 'save-after-read',
+							enforce: 'pre',
+							hotUpdate(options) {
+								const text = saveAfterRead;
+								if (this.environment.name !== 'client' || text === undefined) return;
+								saveAfterRead = undefined;
+								const { read } = options;
+								options.read = async () => {
+									const first = await read();
+									writeFileSync(file, text);
+									return first;
+								};
+							},
+						},
+						null3d({ wgslDeclarations: false }),
+						// Runs after the null3D plugin's step of each hot update, so it counts the finished
+						// ones.
+						{
+							name: 'finished-updates',
+							hotUpdate() {
+								if (this.environment.name === 'client') finished++;
+							},
+						},
+					],
+					// The test reports each save that the watcher reports, so the timing of this machine's
+					// file events cannot hide a dropped one.
+					server: { middlewareMode: true, watch: null },
+				});
+				const sent: string[] = [];
+				server.environments.client.hot.send = (payload: unknown) => {
+					sent.push(JSON.stringify(payload));
+				};
+				let changes = 0;
+				server.watcher.on('change', () => changes++);
+				/**
+				 * The green value of the WGSL that the pages run: the last that the dev server sent, or
+				 * the one that they loaded.
+				 */
+				const shown = () =>
+					sent
+						.findLast((payload) => payload.includes(WGSL_UPDATE_EVENT))
+						?.match(/vec3f?\(1\.0f?, (0\.\d{6})/)?.[1] ?? '0.100001';
+				/** Saves the file, and reports the save as the watcher does. */
+				const save = (green: string) => {
+					writeFileSync(file, surface(green));
+					server.watcher.emit('change', file);
+				};
+				/** Waits until every hot update has finished and no change has come for a while. */
+				const settled = async () => {
+					let quiet = 0;
+					for (let k = 0; k < 2400 && quiet < 20; k++) {
+						const before = changes;
+						await Bun.sleep(25);
+						quiet = changes === before && finished === changes ? quiet + 1 : 0;
+					}
+					return shown();
+				};
+				try {
+					await server.transformRequest(`/${source.path}`);
+					// A new WGSL compiles slowly and a WGSL compiled before returns from the cache, so the
+					// update of a later save can finish first. The earlier one must not follow it. Here the
+					// later save puts back the WGSL that the pages loaded.
+					save('0.400001');
+					await Bun.sleep(100);
+					save('0.100001');
+					expect(await settled()).toBe('0.100001');
+					// Vite's watcher drops a change of a file within a short window after the last one it
+					// reported, so a second save soon after the first gives no event of its own. An editor
+					// that formats on save makes such a save, and so does a fix saved as soon as the
+					// overlay shows. Here the second save comes once the plugin has read the first, with no
+					// event.
+					saveAfterRead = surface('0.300001');
+					save('0.200001');
+					expect(await settled()).toBe('0.300001');
+				} finally {
+					await server.close();
+				}
+			},
+			scaledBudget(120_000),
+		);
+
 	it(
 		"puts a custom material's builds in files by device, which the offline list starts with",
 		async () => {
