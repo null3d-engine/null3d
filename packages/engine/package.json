@@ -79,6 +79,10 @@
 			"types": "./levels/pieces.d.ts",
 			"default": "./levels/pieces.js"
 		},
+		"./texture-memory": {
+			"types": "./textures/index.d.ts",
+			"default": "./textures/index.js"
+		},
 		"./wasm/*": "./dist/wasm/*",
 		"./package.json": "./package.json"
 	},
@@ -91,6 +95,7 @@
 		"dist/wasm/*/*.wasm",
 		"vendor",
 		"levels",
+		"textures",
 		"docs",
 		"LICENSE-MIT",
 		"LICENSE-APACHE",
