@@ -466,8 +466,71 @@ function within(value: number | undefined, min: number, max: number): number | u
 	return value !== undefined && value >= min && value <= max ? value : undefined;
 }
 
+/** The values of a page address's query, as the switch reader asks for them by name. */
+interface SwitchValues {
+	get(name: string): string | null;
+	has(name: string): boolean;
+}
+
+/** The engine's switches in `search`, the query of a page's address. */
 export function parseSwitches(search: string): Switches {
+	return readSwitches(new URLSearchParams(search));
+}
+
+/**
+ * The names of the engine switches that `search` holds, in the order that the switch reader reads
+ * them. The reader names them as it reads, so the list never names a word that it ignores.
+ */
+export function switchNames(search: string): string[] {
 	const params = new URLSearchParams(search);
+	const names: string[] = [];
+	const note = (name: string) => {
+		if (params.has(name) && !names.includes(name)) names.push(name);
+	};
+	readSwitches({
+		get: (name) => {
+			note(name);
+			return params.get(name);
+		},
+		has: (name) => {
+			note(name);
+			return params.has(name);
+		},
+	});
+	return names;
+}
+
+/**
+ * The console line for a build that ignores the address's switches when `search` holds some, or
+ * undefined when it holds none. A page's own setting can share a switch's name, so the line only
+ * names them.
+ */
+export function ignoredSwitchesWarning(search: string): string | undefined {
+	const names = switchNames(search);
+	if (names.length === 0) return undefined;
+	return `null3D: this build ignores the engine switches in the page's address (${names.join(', ')}). The Vite plugin's urlSwitches option set to true makes a production build read them; set to false, the build ignores them without this line.`;
+}
+
+/**
+ * The switches that a start reads from `search`, and the console line that it writes, if any.
+ * `urlSwitches` is the Vite plugin's option as the build gave it, undefined when the build left it
+ * unset, and `dev` is true on the dev server. Without the option, a development build reads the
+ * switches and a production build ignores them, and says so when the address holds some. An
+ * explicit false ignores them in every build without the line, and true reads them.
+ */
+export function startSwitches(
+	search: string,
+	urlSwitches: boolean | undefined,
+	dev: boolean,
+): { switches: Switches; warning: string | undefined } {
+	const reads = urlSwitches ?? dev;
+	return {
+		switches: parseSwitches(reads ? search : ''),
+		warning: reads || urlSwitches === false ? undefined : ignoredSwitchesWarning(search),
+	};
+}
+
+function readSwitches(params: SwitchValues): Switches {
 	return {
 		gpu: oneOf(params.get('gpu'), ['webgpu', 'compat', 'webgl2'] as const) ?? 'auto',
 		threads: params.get('threads') !== 'off',

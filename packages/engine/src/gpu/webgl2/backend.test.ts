@@ -600,7 +600,7 @@ describe('WebGL2Backend', () => {
 		expect(backend.building).toBe(true);
 		linked = true;
 		expect(backend.building).toBe(false);
-		expect(Array.from(backend.takeListing() ?? [])).toEqual([
+		expect(Array.from(backend.takeListing()?.list ?? [])).toEqual([
 			G.OP_CREATE_RENDER_PIPELINE,
 			...operands,
 		]);

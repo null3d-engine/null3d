@@ -39,6 +39,9 @@ function refresh(hz: number, count: number, before: (call: number) => void = () 
 	}
 }
 
+/** The pipelines that the test renderer built up to its first drawn frame. */
+const FIRST_FRAME_PIPELINES = 5;
+
 /**
  * The control block, the metrics and a renderer that lists the frames it draws and the frames it
  * was asked to prepare. Its pipelines build while `builds.left` is above 0: each check of a frame
@@ -62,6 +65,9 @@ function setup(shared = false) {
 		drawFrame: (input: FrameInput) => {
 			drawn.push(input.frame);
 			if (builds.left === 0) builds.drawn = true;
+		},
+		get firstFramePipelines() {
+			return builds.drawn ? FIRST_FRAME_PIPELINES : 0;
 		},
 		finished: () => Promise.resolve(),
 		resize() {},
@@ -134,7 +140,7 @@ describe('the render loop', () => {
 		expect(Atomics.load(slots, Slot.FramesTaken)).toBe(1);
 		expect(Atomics.load(slots, Slot.PipelinesBuilt)).toBe(1);
 		expect(reader.warmUpMs).toBeGreaterThanOrEqual(0);
-		expect(reader.firstFramePipelines).toBe(0);
+		expect(reader.firstFramePipelines).toBe(FIRST_FRAME_PIPELINES);
 	});
 
 	it('presents no load-only frame, and leaves the first-frame signal for a frame that draws', () => {

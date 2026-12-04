@@ -506,7 +506,7 @@ export class Presenter {
 	 * variables on every frame until the browser optimizes it.
 	 */
 	private markFirstFrame(drawMs: number): void {
-		this.record.markFirstFrame(drawMs);
+		this.record.markFirstFrame(drawMs, this.renderer.firstFramePipelines);
 		void this.renderer.finished().then(() => this.record.markFirstFrameDone());
 	}
 }

@@ -403,6 +403,8 @@ A check that the viewer leaves early is not lost. The check stores its rounds at
 
 A repeat visit builds the last visit's first-frame pipelines from the engine's stored list as soon as each shader arrives. On a Galaxy S25 that brought the island's repeat visit from 3.81 s to 1.56 s, from the setup's end to the first frame. Add `?builds=fresh` to time a first visit's builds (`guides/loading-screens`, "Repeat visits").
 
+The list holds every pipeline that the GPU built up to and including the first frame that draws, and `load.firstFramePipelines` counts the same pipelines. The dev server and a production build store the same list for one scene and preset. To compare them, set the preset in both: a production build ignores `?preset=` without the plugin's `urlSwitches` option, and says so in the console. `urlSwitches: false` keeps the switches off without the warning, for a game whose own address settings share a switch's name, such as `?fps=` (`guides/start-time`, "Pipelines on phones"; `guides/testing`).
+
 Inside the null3D repository, `bun run bench:startup` times the engine's own start on Slow 4G, with the drawing thread's device, shader file and renderer. It shares its networks with `bench start`.
 
 ## 12. Caching across visits

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'bun:test';
 import {
-	Counter,
 	createMetricsBuffer,
 	FrameRecorder,
 	MetricsReader,
@@ -56,8 +55,7 @@ describe('the start timings line', () => {
 		render.markWarmUp(true);
 		render.markWarmUp(false);
 		render.begin(1);
-		render.count(Counter.Pipelines, 9);
-		render.markFirstFrame(2100);
+		render.markFirstFrame(2100, 9);
 		render.commit(2100);
 		expect(timingsLine(reader, 0, machine(0.5))).toMatch(
 			/^grew 1200 ms, built 9 pipelines in \d+ ms, first frame 2100 ms, calibration 0.5 ms at the start, up to 1.0x slower later$/,

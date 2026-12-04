@@ -35,6 +35,7 @@ export interface CompiledEffect<Uniforms extends Readonly<Record<string, Uniform
 	readonly builds?: (target: 'glsl' | 'wgsl', set: number) => Promise<Readonly<Record<string, ShaderVariant>>>;
 	readonly depth: boolean;
 	readonly joins: boolean;
+	readonly key?: string;
 	readonly kind: 'effect';
 	readonly pieces: EffectPieces;
 	readonly textures: readonly CompiledTexture<Textures>[];
@@ -51,6 +52,7 @@ export interface CompiledMaterial<Uniforms extends Readonly<Record<string, Unifo
 	readonly builds?: (target: 'glsl' | 'wgsl', set: number) => Promise<Readonly<Record<string, ShaderVariant>>>;
 	readonly functions: readonly string[];
 	readonly hot?: string;
+	readonly key?: string;
 	readonly kind: 'material';
 	readonly locations: readonly number[];
 	readonly meshless?: boolean;
@@ -66,12 +68,14 @@ export interface CompiledMaterial<Uniforms extends Readonly<Record<string, Unifo
 
 export interface CompiledShader {
 	readonly hot?: string;
+	readonly key?: string;
 	readonly kind: 'shader';
 	readonly webgl2: ShaderVariant | null;
 	readonly webgpu: ShaderVariant;
 }
 
 export interface CompiledSkyLayer {
+	readonly key?: string;
 	readonly kind: 'skyLayer';
 	readonly map: Readonly<Record<string, ShaderVariant>>;
 	readonly variants: Readonly<Record<string, ShaderVariant>>;
@@ -85,6 +89,7 @@ export interface CompiledTexture<Name extends string = string> {
 
 export interface CompiledToneCurve {
 	readonly builds?: (target: 'glsl' | 'wgsl', set: number) => Promise<Readonly<Record<string, ShaderVariant>>>;
+	readonly key?: string;
 	readonly kind: 'toneCurve';
 	readonly pieces: EffectPieces;
 	readonly variants: Readonly<Record<string, ShaderVariant>>;

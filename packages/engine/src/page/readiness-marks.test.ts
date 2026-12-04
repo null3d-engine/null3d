@@ -1,11 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import {
-	Counter,
-	createMetricsBuffer,
-	FrameRecorder,
-	MetricsReader,
-	Role,
-} from '../shared/metrics';
+import { createMetricsBuffer, FrameRecorder, MetricsReader, Role } from '../shared/metrics';
 import { PIPELINES_COUNT_ATTRIBUTE, READINESS_MARKS, ReadinessMarks } from './readiness-marks';
 
 /** A canvas that keeps its attributes in a map, in the order that they were set. */
@@ -99,8 +93,7 @@ describe('readiness marks', () => {
 		render.markWarmUp(true);
 		render.markWarmUp(false);
 		render.begin(1);
-		render.count(Counter.Pipelines, 4);
-		render.markFirstFrame(2);
+		render.markFirstFrame(2, 4);
 		render.markFirstFrameDone();
 		sketch.markUploadDone(performance.now());
 		sketch.markTexturesResident(performance.now());
@@ -141,8 +134,7 @@ describe('readiness marks', () => {
 		const render = new FrameRecorder(buffer, Role.Render);
 		const header = new MetricsReader(buffer);
 		render.begin(1);
-		render.count(Counter.Pipelines, 3);
-		render.markFirstFrame(2);
+		render.markFirstFrame(2, 3);
 		// The thread that draws records the GPU's finish of the first frame right after the check
 		// first reads that time, as it can between two reads of the page.
 		let reads = 0;
