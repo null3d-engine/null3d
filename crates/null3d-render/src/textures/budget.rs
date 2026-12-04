@@ -246,6 +246,8 @@ impl TextureStore {
                 Ok(incoming) => {
                     if let Ok(hidden) = self.slot_mut(incoming) {
                         hidden.owner = texture;
+                        // The texels of the load again upload with the texture's own group.
+                        hidden.residency = slot.residency;
                     }
                     if let Ok(slot) = self.slot_mut(texture) {
                         slot.incoming = incoming;
@@ -1086,6 +1088,57 @@ mod tests {
         assert_eq!(h.store.dropped(), (0, 0));
         h.frame();
         assert_eq!(h.store.memory_bytes(), 2 * layer_bytes(256, 256));
+    }
+
+    #[test]
+    fn a_load_again_waits_in_its_owners_residency_group_and_the_swap_keeps_both_groups() {
+        let mut h = Harness::new();
+        let textures = loaded(&mut h, 4, 256);
+        h.store.set_residency(textures[0], 3).unwrap();
+        h.store.set_memory_budget(1_000_000);
+        h.frame();
+        h.frame();
+        h.store.destroy(textures[2], h.frame).unwrap();
+        h.store.destroy(textures[3], h.frame).unwrap();
+        h.frame();
+        let first = h.store.take_reload().unwrap();
+        assert_eq!(first, textures[0]);
+        let (_, hidden) = h.store.reload_of(first).unwrap();
+        let second = h.store.take_reload().unwrap();
+        let (_, other) = h.store.reload_of(second).unwrap();
+        let bind_groups = (
+            h.store.slot(first).unwrap().group,
+            h.store.slot(hidden).unwrap().group,
+        );
+        h.image(hidden, 256, 256);
+        h.image(other, 256, 256);
+        assert_eq!(
+            (h.store.waiting_in(0), h.store.waiting_in(3)),
+            (1, 1),
+            "each load again waits in its owner's group"
+        );
+        assert_eq!(h.store.waiting_groups(), 0b1001);
+        h.store.set_residency(first, 1).unwrap();
+        assert_eq!(
+            (h.store.waiting_in(1), h.store.waiting_in(3)),
+            (1, 0),
+            "a group change moves the load again with its owner"
+        );
+        h.arrive(h.images.len() as u32);
+        h.frame();
+        h.frame();
+        assert_eq!(dropped(&h, &textures[..2]), [0, 0]);
+        assert_eq!(h.store.waiting_groups(), 0);
+        let slot = h.store.slot(first).unwrap();
+        assert_eq!(
+            slot.residency, 1,
+            "the swap keeps the owner's residency group"
+        );
+        assert_eq!(
+            slot.group, bind_groups.1,
+            "the swap takes the hidden texture's bind group, as before"
+        );
+        assert_ne!(bind_groups.0, bind_groups.1);
     }
 
     #[test]

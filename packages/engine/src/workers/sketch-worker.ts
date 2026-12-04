@@ -174,8 +174,14 @@ startWorker('sketch', step, async (event: MessageEvent<SketchWorkerMessage>) => 
 					wantJobs,
 					sendLabelSlot: (id, table, slot, generation) =>
 						replyToPage({ type: 'label', id, table, slot, generation }),
-					textureProgress: (phase, done, total, figures?: TextureProgressFigures) =>
-						replyToPage({ type: 'asset-progress', phase, done, total, ...figures }),
+					textureProgress: (
+						phase,
+						done,
+						total,
+						figures: TextureProgressFigures | undefined,
+						group,
+					) => replyToPage({ type: 'asset-progress', group, phase, done, total, ...figures }),
+					resident: (group) => replyToPage({ type: 'resident', group }),
 					texturesResident: () => replyToPage({ type: 'textures-resident' }),
 					textureStall: (error) =>
 						replyToPage({ type: 'texture-stall', message: messageOf(error), code: error.code }),

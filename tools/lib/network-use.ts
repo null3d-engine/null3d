@@ -47,8 +47,8 @@ export const NETWORK_USES: Readonly<Record<string, NetworkUse>> = {
 		why: "reads a file that the sketch asked for again from the browser's cache",
 	},
 	'packages/engine/src/scene/downloads.ts': {
-		fetch: 2,
-		why: 'downloads the addresses that the sketch asks for, and those of its download list',
+		fetch: 3,
+		why: "downloads the addresses that the sketch asks for, a later residency group's at a low priority, and those of its download list",
 	},
 	'packages/engine/src/shared/wasm.ts': {
 		fetch: 1,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { EngineError } from '../errors/engine-error';
-import { FirstFrame, TexturesResident } from './first-frame';
+import { FirstFrame, ResidentGroups, TexturesResident } from './first-frame';
 
 describe('FirstFrame', () => {
 	it('resolves once the GPU has finished the first frame, and a later stop changes nothing', async () => {
@@ -72,5 +72,36 @@ describe('TexturesResident', () => {
 		]);
 		resident.reached();
 		await expect(resident.promise).resolves.toBeUndefined();
+	});
+});
+
+describe('ResidentGroups', () => {
+	it('resolves each group once the sketch thread reports it, before or after the page asks', async () => {
+		const groups = new ResidentGroups();
+		const detail = groups.of('detail').promise;
+		groups.reached('first-view');
+		groups.reached('detail');
+		await expect(detail).resolves.toBeUndefined();
+		await expect(groups.of('first-view').promise).resolves.toBeUndefined();
+	});
+
+	it('tells the sketch thread of each group that the page waits for before the thread reports it', () => {
+		const told: string[] = [];
+		const groups = new ResidentGroups((group) => told.push(group));
+		void groups.of('detail');
+		void groups.of('detail');
+		groups.reached('first-view');
+		void groups.of('first-view');
+		void groups.of('far');
+		expect(told).toEqual(['detail', 'far']);
+	});
+
+	it('fails every waiting group at a stop, and a group asked for after it at once', async () => {
+		const groups = new ResidentGroups();
+		const waiting = groups.of('detail').promise;
+		const failure = new EngineError('E1404', 'the render worker failed.');
+		groups.stopped(failure);
+		await expect(waiting).rejects.toBe(failure);
+		await expect(groups.of('after').promise).rejects.toBe(failure);
 	});
 });

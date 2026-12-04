@@ -163,7 +163,9 @@ A scene's engine memory peaks in its first frame, which copies every mesh. E1109
 
 A texture that waits to upload holds the scene's materials back while the frames fail for memory. If that lasts for 10 seconds of the scene's time, `engine.texturesResident` rejects with E1109. The engine keeps running, and the uploads finish when memory frees. A page that waits for the signal shows the failure instead of waiting for ever.
 
-The engine uploads the scene's textures in frames that draw nothing, until they are on the GPU. The engine resolves `engine.firstFrame` at the first drawn frame, so the first frame holds every map. This holds on a GPU and on a software renderer.
+The engine uploads the first view's textures in frames that draw nothing, until they are on the GPU. The engine resolves `engine.firstFrame` at the first drawn frame, so the first frame holds every map of the first view. This holds on a GPU and on a software renderer.
+
+Put the textures that the first view does not need in a later residency group, with `{ group: 'detail' }` on their loads. The first frame does not wait for them, and they upload after it, over frames that draw (`api/engine`, "Residency groups").
 
 A frame still draws when a reflection or bounce pass reads the frame before. It also draws when it holds a probe's first capture or a recapture the page asked for, or when it has temporal anti-aliasing on. A preset with those features uploads around drawn frames.
 

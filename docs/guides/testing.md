@@ -224,10 +224,10 @@ Each value is the step's time in milliseconds from the page's navigation, on the
 | `data-null3d-engine-start` | `createEngine` began the start. A start on the canvas of an engine that is still stopping begins once that engine has stopped |
 | `data-null3d-core-ready` | The WebAssembly core has downloaded and compiled |
 | `data-null3d-setup-start` | The sketch's setup function started |
-| `data-null3d-decode-done` | Every texture load that the setup started has decoded, or failed. A setup that loads no texture marks it when it returns |
+| `data-null3d-decode-done` | Every texture load of the first view's [residency group](../api/engine.md#residency-groups) that the setup started has decoded, or failed. A setup that loads no such texture marks it when it returns |
 | `data-null3d-setup-end` | The setup function returned, so the scene is built |
 | `data-null3d-pipelines-ready` | The first frame's pipelines are built |
-| `data-null3d-upload-done` | The GPU holds the textures that the first frame waits for. These are every texture that the setup loads, so this mark has the same time as `data-null3d-textures-resident` |
+| `data-null3d-upload-done` | The GPU holds the textures that the first frame waits for, those of the first view's residency group. In a scene with no later group, these are every texture that the setup loads, so this mark has the same time as `data-null3d-textures-resident` |
 | `data-null3d-textures-resident` | Every texture of the scene holds its texels on the GPU, when `engine.texturesResident` resolves |
 | `data-null3d-first-frame` | The GPU finished the first frame, when `engine.firstFrame` resolves |
 | `data-null3d-pipelines-count` | How many distinct pipelines the GPU built up to and including the first frame: the figure that `engine.measure()` gives as `load.firstFramePipelines`, and the pipelines of the start's [stored list](start-time.md#pipelines-on-phones). It is a whole number, not a time, and has no performance mark |
@@ -244,7 +244,7 @@ const marks = await canvas.evaluate((element) => ({ ...(element as HTMLElement).
 // { null3dEngineStart: '212.4', null3dCoreReady: '640.1', ..., null3dPipelinesCount: '23' }
 ```
 
-The table lists the marks in the order of a start whose first frame waits for its textures. Its setup awaits its texture loads and runs no warm-up, and its preset is fixed. In such a start:
+The table lists the marks in the order of a start whose first frame waits for its textures. Its setup awaits its texture loads, names no later residency group and runs no warm-up, and its preset is fixed. In such a start:
 
 - `engine-start`, `core-ready`, `setup-start`, `decode-done` and `setup-end` come in that order.
 - `pipelines-ready` and `upload-done` both come after `setup-end`, in either order.
@@ -259,6 +259,7 @@ These orders hold for every start:
 
 Some starts change the rest of the order:
 
+- A scene with a later residency group marks `upload-done` once the first view's textures are on the GPU. Its `textures-resident` waits for the later groups too, so it can come after `upload-done` and after `first-frame`.
 - A setup that starts a texture load and does not await it can return first. The first frame does not wait for a texture that is still decoding, so `decode-done`, `upload-done` and `textures-resident` can come after `setup-end` and after `first-frame`.
 - A setup that awaits `scene.warmUp()` builds the pipelines and draws the first frame while it runs, so `pipelines-ready` and `first-frame` come before `setup-end`.
 - Some frames draw while textures upload. The first frame then does not wait for them, so `upload-done` and `textures-resident` can come after `first-frame`. A scene draws such frames when it reads the frame before, with temporal anti-aliasing, screen-space reflections or bounce light.
@@ -284,7 +285,7 @@ The page writes `engine-start` and `core-ready` itself. The sketch thread and th
 
 CI's Linux runners have no GPU, so Chromium draws with SwiftShader, a GPU in software ([The browser and the GPU path](#the-browser-and-the-gpu-path)). Every frame runs on the CPU. A scene with thousands of KTX2 files can spend minutes decoding them there, and its textures then upload within the preset's budget.
 
-The engine uploads the textures in frames that draw nothing, so the first drawn frame holds every map. Those frames clear the canvas to the background, which a loading screen covers. A page that turns that off with `?load-frames=off` can capture the scene before its maps are resident. So can a frame that a pass, a pick or a waiting probe keeps drawing.
+The engine uploads the first view's textures in frames that draw nothing, so the first drawn frame holds every map of the first view. Those frames clear the canvas to the background, which a loading screen covers. A page that turns that off with `?load-frames=off` can capture the scene before its maps are resident. So can a frame that a pass, a pick or a waiting probe keeps drawing.
 
 ### Name the lowest preset
 
@@ -320,7 +321,9 @@ In a live page, the setup's `assets` calls run side by side, and each KTX2 trans
 
 ### Wait for the textures
 
-`engine.firstFrame` resolves when the GPU finishes the first frame that draws. By default that frame holds every map, because the uploads ran in frames that drew nothing. With `?load-frames=off` a large texture can still be uploading in the frames after it. So can a frame that a pass, a pick or a waiting probe keeps drawing ([Wait for the first frame](../api/engine.md#wait-for-the-first-frame)).
+`engine.firstFrame` resolves when the GPU finishes the first frame that draws. By default that frame holds every map of the first view, because the uploads ran in frames that drew nothing. The textures of a later [residency group](../api/engine.md#residency-groups) upload after it.
+
+With `?load-frames=off` a large texture can still be uploading in the frames after it. So can a frame that a pass, a pick or a waiting probe keeps drawing ([Wait for the first frame](../api/engine.md#wait-for-the-first-frame)).
 
 `engine.texturesResident` resolves only when every load has decoded or failed and no texture waits to upload ([engine.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/engine.ts)). Await it before a screenshot on either kind of device, and give the test a timeout of minutes:
 
@@ -331,6 +334,8 @@ await Promise.race([
   new Promise((_, fail) => setTimeout(() => fail(new Error('textures not resident')), 10 * 60_000)),
 ]);
 ```
+
+A scene that starts the loads of a later residency group at the first frame resolves `engine.texturesResident` before those loads start. A capture of the whole scene then also awaits `engine.resident(group)` for that group.
 
 For a capture from a live page, also turn the governor off in the setup with `quality.set({ governor: false })`. It lowers the render scale and settings when frames run long, so the picture can vary ([Quality API](../api/quality.md#the-frame-budget-governor)).
 

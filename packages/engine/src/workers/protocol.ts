@@ -274,13 +274,14 @@ export type WorkerReply =
 	/** The recording of the session so far, which the page saves as a file. */
 	| { type: 'recording'; bytes: Uint8Array }
 	/**
-	 * How many of the setup's texture loads finished decoding or failed, or have reached the GPU,
-	 * out of the loads that started. The counts move as loads start and finish, coalesced to a few
-	 * messages a second. The other figures give the stage's speed, estimate, texel bytes and the
-	 * texture it waits for.
+	 * How many of a residency group's texture loads finished decoding or failed, or have reached
+	 * the GPU, out of the loads that started. The counts move as loads start and finish, coalesced
+	 * to a few messages a second. The other figures give the stage's speed, estimate, texel bytes
+	 * and the texture it waits for.
 	 */
 	| {
 			type: 'asset-progress';
+			group: string;
 			phase: 'decode' | 'upload';
 			done: number;
 			total: number;
@@ -295,6 +296,8 @@ export type WorkerReply =
 	 * A start with no texture reports it as soon as the setup has returned.
 	 */
 	| { type: 'textures-resident' }
+	/** Every texture of one residency group holds its texels on the GPU. */
+	| { type: 'resident'; group: string }
 	/**
 	 * A texture stayed waiting to upload while every frame failed for engine memory. The engine keeps
 	 * running, so the uploads resume when memory frees. The page reports the error and fails its
