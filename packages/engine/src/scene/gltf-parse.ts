@@ -1371,7 +1371,7 @@ export function parseGltf(
 	 */
 	const dracoOf: DracoReader = (primitive, what) => {
 		const name = `${what}'s Draco data`;
-		const data = extensionOf(extensionsOf(primitive, what), DRACO, what);
+		const data = extensionOf(primitive, DRACO, what);
 		if (data === undefined) return undefined;
 		draco = true;
 		if (!decoders.draco) broken(`${what} holds Draco data, and the parser has no decoder`);
@@ -1471,10 +1471,9 @@ export function parseGltf(
 		const slot = entry(info, what);
 		const t = index(slot.index, textureDefs.length, `${what}'s texture`);
 		const texture = textureDefs[t] as Entry;
-		const extensions = extensionsOf(texture, `texture ${t}`);
 		let source = texture.source;
 		for (const name of IMAGE_EXTENSIONS) {
-			const given = extensionOf(extensions, name, `texture ${t}`)?.source;
+			const given = extensionOf(texture, name, `texture ${t}`)?.source;
 			if (given !== undefined) {
 				source = given;
 				break;
@@ -1482,7 +1481,7 @@ export function parseGltf(
 		}
 		if (source === undefined) broken(`texture ${t} has no image`);
 		const image = index(source, imageCount, `texture ${t}'s image`);
-		const transform = extensionOf(extensionsOf(slot, what), 'KHR_texture_transform', what);
+		const transform = extensionOf(slot, 'KHR_texture_transform', what);
 		const coordinates = Number(transform?.texCoord ?? slot.texCoord ?? 0);
 		if (coordinates !== 0 && coordinates !== 1)
 			broken(`${what} reads texture coordinates ${coordinates}, and the engine reads sets 0 and 1`);
@@ -1513,8 +1512,7 @@ export function parseGltf(
 		const material = entry(value, what);
 		const pbr =
 			optionalEntry(material.pbrMetallicRoughness, `${what}'s pbrMetallicRoughness`) ?? {};
-		const extensions = extensionsOf(material, what);
-		const extension = (name: string) => extensionOf(extensions, name, what);
+		const extension = (name: string) => extensionOf(material, name, what);
 		const base = numbers(pbr.baseColorFactor, 4, [1, 1, 1, 1], `${what}'s baseColorFactor`);
 		const emissive = numbers(material.emissiveFactor, 3, [0, 0, 0], `${what}'s emissiveFactor`);
 		const strength = extension('KHR_materials_emissive_strength')?.emissiveStrength;
@@ -1769,10 +1767,7 @@ export function parseGltf(
 	const lightMaps = parseNeedleLightMaps(json, useTexture);
 	checkImages(images, textureUses, limits);
 
-	const lightDefs = list(
-		extensionOf(extensionsOf(json, 'the file'), 'KHR_lights_punctual', 'the file')?.lights,
-		'lights',
-	);
+	const lightDefs = list(extensionOf(json, 'KHR_lights_punctual', 'the file')?.lights, 'lights');
 	const lights = lightDefs.map((value, k): LightData => {
 		const what = `light ${k}`;
 		const light = entry(value, what);
@@ -2026,10 +2021,9 @@ function parseExtensionPrimitive(
 	budget: FileBudget,
 	handled: readonly string[],
 ): ExtensionPrimitiveData | undefined {
-	const extensions = extensionsOf(primitive, what);
 	const held: ExtensionPrimitiveData['extensions'] = [];
 	for (const name of handled) {
-		const json = extensionOf(extensions, name, what);
+		const json = extensionOf(primitive, name, what);
 		if (json !== undefined) held.push({ name, json });
 	}
 	if (held.length === 0) return undefined;
@@ -2160,14 +2154,13 @@ function parsePrimitive(
 		// Draco names its attributes by its own ids, which no other primitive shares.
 		...(draco ? {} : { accessors }),
 	};
-	const extensions = extensionsOf(primitive, what);
-	const bvh = extensionOf(extensions, MESH_BVH, what);
+	const bvh = extensionOf(primitive, MESH_BVH, what);
 	if (bvh) data.bvh = storedTree(bvh, what, read);
-	const occluder = extensionOf(extensions, OCCLUDER, what);
+	const occluder = extensionOf(primitive, OCCLUDER, what);
 	if (occluder) data.occluder = blockerOf(occluder, what, read, budget);
-	const clusters = extensionOf(extensions, CLUSTERS, what);
+	const clusters = extensionOf(primitive, CLUSTERS, what);
 	if (clusters) data.patches = patchesOf(clusters, what, read, vertices);
-	const held = extensionOf(extensions, PIECES, what);
+	const held = extensionOf(primitive, PIECES, what);
 	if (held) {
 		const pieces = piecesOf(held, corners / 3, what, read);
 		if (pieces) data.pieces = pieces;
@@ -2542,8 +2535,7 @@ function parseNodes(
 	const nodes = order.map((k): NodeData => {
 		const node = defs[k] as Entry;
 		const what = `node ${k}`;
-		const extensions = extensionsOf(node, what);
-		const extension = (name: string) => extensionOf(extensions, name, what);
+		const extension = (name: string) => extensionOf(node, name, what);
 		const lightRef = extension('KHR_lights_punctual')?.light;
 		const data: NodeData = {
 			name: text(node.name),
@@ -2566,7 +2558,7 @@ function parseNodes(
 		if (lod && data.mesh >= 0) data.levels = parseLevels(lod, node, defs, meshes.length, what);
 		if (data.mesh >= 0) {
 			data.stages = parseStages((node.extras as Entry | undefined)?.NULL3D_stages);
-			const lightMap = needleLightMap(extensions);
+			const lightMap = needleLightMap(extensionsOf(node, what));
 			if (lightMap) data.lightMap = lightMap;
 		}
 		return data;

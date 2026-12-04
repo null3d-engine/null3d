@@ -109,9 +109,13 @@ export function extensionsOf(owner: { extensions?: unknown }, what: string): Ent
 	return optionalEntry(owner.extensions, `${what}'s extensions`) ?? {};
 }
 
-/** One extension from the extensions of `what`, or undefined when it does not have it. */
-export function extensionOf(extensions: Entry, name: string, what: string): Entry | undefined {
-	return optionalEntry(extensions[name], `${what}'s ${name}`);
+/** One extension of an object of the JSON `what`, or undefined when it does not have it. */
+export function extensionOf(
+	owner: { extensions?: unknown },
+	name: string,
+	what: string,
+): Entry | undefined {
+	return optionalEntry(extensionsOf(owner, what)[name], `${what}'s ${name}`);
 }
 
 export function list(value: unknown, what: string): unknown[] {
