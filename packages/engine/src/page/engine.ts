@@ -2693,7 +2693,11 @@ async function startEngine(
 			if (swapProgress) swapProgress(stage, progress);
 			else onProgress(stage, progress);
 		},
-		resident: (group) => residentGroups.reached(group),
+		resident: (group) => {
+			// The first view's residency ends the uploads that the first frame waits for.
+			if (header) marks.update(header);
+			residentGroups.reached(group);
+		},
 		texturesResident: () => {
 			textureWatch.resident();
 			if (header) marks.update(header);

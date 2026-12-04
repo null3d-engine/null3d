@@ -568,9 +568,9 @@ export class FrameRecorder {
 	}
 
 	/**
-	 * Records, once per engine, when every texture load of the setup had decoded or failed. `at` is
-	 * that moment on this thread's `performance.now()` clock; the header keeps it as epoch
-	 * milliseconds, as it keeps its other times.
+	 * Records, once per engine, when every texture load of the first view's residency group that the
+	 * setup started had decoded or failed. `at` is that moment on this thread's `performance.now()`
+	 * clock; the header keeps it as epoch milliseconds, as it keeps its other times.
 	 */
 	markTexturesDecoded(at: number): void {
 		const { times } = this.views;
@@ -578,8 +578,8 @@ export class FrameRecorder {
 	}
 
 	/**
-	 * Records, once per engine, when the GPU held every texture that the first frame waits for. `at`
-	 * is that moment on this thread's `performance.now()` clock.
+	 * Records, once per engine, when the GPU held every texture that the first frame waits for: the
+	 * first view's residency group. `at` is that moment on this thread's `performance.now()` clock.
 	 */
 	markUploadDone(at: number): void {
 		const { times } = this.views;

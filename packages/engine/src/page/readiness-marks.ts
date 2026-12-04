@@ -3,8 +3,8 @@
 // timeline, so a timing tool reads the start from the page alone, without knowing the app's UI.
 // Each holds milliseconds from the page's navigation. The page writes each mark once per start:
 // the steps of the threads come from the metrics header, which keeps their epoch times once per
-// engine, and the page reads them in its check for the first frame and when the textures are
-// resident. A scene swap therefore leaves the start's marks, and a new engine on the same canvas
+// engine, and the page reads them in its check for the first frame and as each residency group's
+// textures are resident. A scene swap therefore leaves the start's marks, and a new engine on the same canvas
 // removes the marks of the engine before it.
 
 import type { MetricsReader } from '../shared/metrics';

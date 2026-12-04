@@ -12,8 +12,9 @@
 // file arrived, from the browser's resource timing. ?sketch=busy runs a scene whose instance
 // batch gives the job workers work in every frame, ?sketch=lit a small lit scene whose first
 // frame builds the pipelines of a plain page, and ?sketch=textured a small lit scene whose setup
-// awaits two texture loads. ?nomeasure skips the measurement, so the page reads none of the frame
-// figures.
+// awaits two texture loads. With ?later, that scene's setup also starts a load in a later residency
+// group, and the page waits for every texture before it measures. ?nomeasure skips the
+// measurement, so the page reads none of the frame figures.
 import { createEngine, type Engine, type FrameMetrics } from '@null3d/engine';
 import type { FrameCounts } from '../lib/engine-checks';
 import { measureDrawing, measureUntil } from './lib/measure';
@@ -44,7 +45,11 @@ const memoryOption = params.has('memory-option') ? Number(params.get('memory-opt
 function sketchUrl(name: string | null): URL {
 	if (name === 'busy') return new URL('./sketches/busy-sketch.ts', import.meta.url);
 	if (name === 'lit') return new URL('./sketches/lit-sketch.ts', import.meta.url);
-	if (name === 'textured') return new URL('./sketches/textured-sketch.ts', import.meta.url);
+	if (name === 'textured') {
+		const textured = new URL('./sketches/textured-sketch.ts', import.meta.url);
+		if (params.has('later')) textured.searchParams.set('later', '');
+		return textured;
+	}
 	return new URL('./sketches/empty-sketch.ts', import.meta.url);
 }
 
@@ -113,6 +118,7 @@ run('engine', async () => {
 		memory: memoryOption === undefined ? undefined : { maximumMiB: memoryOption },
 	});
 	await engine.firstFrame;
+	if (params.has('later')) await engine.texturesResident;
 	await engine.presetChecked;
 	const stats = params.has('nomeasure') ? undefined : await measureDrawing(engine, seconds);
 	const pause = params.has('pause') ? await pauseAndCount(engine) : undefined;

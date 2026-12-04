@@ -1738,8 +1738,11 @@ export class SketchRunner {
 	 * load of it running and none of its textures waiting to upload. It resolves the sketch's waits
 	 * for those groups. It tells the host of each group the first time that the group is resident,
 	 * then, once every group that the scene named is, that all are. A scene whose sketch loads no
-	 * texture reports at its first frame, so a host that waits for it adds no delay there. A frame
-	 * calls it; once every named group is resident and no wait remains, it reads two numbers.
+	 * texture reports at its first frame, so a host that waits for it adds no delay there. It keeps
+	 * the start's times for the readiness marks in the metrics header, once per engine: when the
+	 * first view's loads of the setup decoded, when the first view's group was resident, which ends
+	 * the uploads that the first frame waits for, and when every group was. A frame calls it; once
+	 * every named group is resident and no wait remains, it reads two numbers.
 	 */
 	private checkResidency(): void {
 		if (!this.setUp) return;
@@ -1751,7 +1754,8 @@ export class SketchRunner {
 			const decodedAt = groups.setupDecodedAt();
 			if (decodedAt !== undefined) {
 				this.decodesMarked = true;
-				// The first frame waits for every texture of the setup, so its decodes end with the setup's.
+				// A setup that started no texture load of the first view had nothing to decode once it
+				// returned.
 				this.record.markTexturesDecoded(decodedAt >= 0 ? decodedAt : this.setupEndedAt);
 			}
 		}
@@ -1770,6 +1774,10 @@ export class SketchRunner {
 		let fresh = idle & ~this.residentGroups;
 		if (fresh === 0) return;
 		this.residentGroups = (this.residentGroups | fresh) >>> 0;
+		const now = performance.now();
+		// The first frame waits for the first view's textures alone, so its uploads end with that
+		// group's residency, which the header holds before the host hears of the group.
+		if ((fresh & 1) !== 0) this.record.markUploadDone(now);
 		// The host hears of the groups in their order, the first view's first.
 		while (fresh !== 0) {
 			const bit = fresh & -fresh;
@@ -1778,9 +1786,6 @@ export class SketchRunner {
 		}
 		if (!this.allResident && this.residentGroups === named) {
 			this.allResident = true;
-			// The first frame waits for every texture of the setup, so its uploads end with residency.
-			const now = performance.now();
-			this.record.markUploadDone(now);
 			this.record.markTexturesResident(now);
 			this.sketch.texturesResident?.();
 		}

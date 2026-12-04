@@ -835,13 +835,35 @@ describe('SketchRunner', () => {
 		runner.step(16);
 		const resident = reader.texturesResidentTime;
 		expect(resident).toBeGreaterThanOrEqual(reader.setupEnd);
-		// The first frame waits for every texture of the setup, so its uploads end with residency.
+		// With no later group, the first view's residency is the whole scene's, so the uploads that
+		// the first frame waits for end with residency.
 		expect(reader.uploadDoneTime).toBe(resident);
 		waiting = 2;
 		runner.step(32);
 		waiting = 0;
 		runner.step(48);
 		expect(reader.texturesResidentTime).toBe(resident);
+	});
+
+	it('keeps the end of the first frame’s uploads at the first view’s residency, before a later group’s', async () => {
+		let later: { end(): void } | undefined;
+		const { runner, metrics } = await start(
+			(context) => {
+				later = context.textures.residency.begin('detail', 'assets.loadTexture');
+				return {};
+			},
+			undefined,
+			{ answers: { textureStat: waitingTextures(() => 0) } },
+		);
+		const reader = new MetricsReader(metrics);
+		runner.step(0);
+		// The first view is resident while the later group's load runs.
+		expect(reader.uploadDoneTime).toBeGreaterThan(0);
+		expect(reader.texturesResidentTime).toBe(0);
+		later?.end();
+		runner.step(16);
+		expect(reader.texturesResidentTime).toBeGreaterThanOrEqual(reader.uploadDoneTime);
+		expect(reader.texturesDecodedTime).toBeLessThanOrEqual(reader.uploadDoneTime);
 	});
 
 	it('writes the decodes’ time once while a texture uploads in every frame, as a canvas texture does', async () => {
