@@ -40,8 +40,8 @@ describe('readiness marks', () => {
 			'setup-end',
 			'pipelines-ready',
 			'upload-done',
-			'first-frame',
 			'textures-resident',
+			'first-frame',
 		]);
 		expect(PIPELINES_COUNT_ATTRIBUTE).toBe('data-null3d-pipelines-count');
 	});
@@ -113,8 +113,8 @@ describe('readiness marks', () => {
 			'data-null3d-pipelines-ready',
 			PIPELINES_COUNT_ATTRIBUTE,
 			'data-null3d-upload-done',
-			'data-null3d-first-frame',
 			'data-null3d-textures-resident',
+			'data-null3d-first-frame',
 		]);
 		expect(canvas.attributes.get(PIPELINES_COUNT_ATTRIBUTE)).toBe('4');
 		expect(timeOf(canvas, 'first-frame')).toBeCloseTo(
@@ -134,5 +134,36 @@ describe('readiness marks', () => {
 		marks.update(header);
 		expect([...canvas.attributes]).toEqual(before);
 		expect(performance.getEntriesByName('null3d-first-frame')).toHaveLength(1);
+	});
+
+	it('write the first frame’s mark before the check reports that frame, when it lands during the check', () => {
+		const buffer = createMetricsBuffer(true, 0);
+		const render = new FrameRecorder(buffer, Role.Render);
+		const header = new MetricsReader(buffer);
+		render.begin(1);
+		render.count(Counter.Pipelines, 3);
+		render.markFirstFrame(2);
+		// The thread that draws records the GPU's finish of the first frame right after the check
+		// first reads that time, as it can between two reads of the page.
+		let reads = 0;
+		const racing = Object.create(header, {
+			firstFrameDoneTime: {
+				get() {
+					const time = header.firstFrameDoneTime;
+					if (reads++ === 0) render.markFirstFrameDone();
+					return time;
+				},
+			},
+		}) as MetricsReader;
+		const canvas = fakeCanvas();
+		const marks = new ReadinessMarks(canvas, 0);
+		let checks = 0;
+		while (!marks.firstFrameDone(racing)) checks++;
+		expect(checks).toBeLessThan(2);
+		expect(timeOf(canvas, 'first-frame')).toBeCloseTo(
+			header.firstFrameDoneTime - performance.timeOrigin,
+			0,
+		);
+		expect(canvas.attributes.get(PIPELINES_COUNT_ATTRIBUTE)).toBe('3');
 	});
 });

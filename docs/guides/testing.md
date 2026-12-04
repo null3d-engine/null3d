@@ -224,13 +224,13 @@ Each value is the step's time in milliseconds from the page's navigation, on the
 | `data-null3d-engine-start` | `createEngine` began the start. A start on the canvas of an engine that is still stopping begins once that engine has stopped |
 | `data-null3d-core-ready` | The WebAssembly core has downloaded and compiled |
 | `data-null3d-setup-start` | The sketch's setup function started |
-| `data-null3d-decode-done` | The textures that the first frame waits for have decoded, or failed to load. These are every texture that the setup loads. A setup that loads no texture marks it when it returns |
+| `data-null3d-decode-done` | Every texture load that the setup started has decoded, or failed. A setup that loads no texture marks it when it returns |
 | `data-null3d-setup-end` | The setup function returned, so the scene is built |
 | `data-null3d-pipelines-ready` | The first frame's pipelines are built |
-| `data-null3d-pipelines-count` | How many pipelines the first frame built, as a whole number. It is a count, not a time, and has no performance mark |
-| `data-null3d-upload-done` | The GPU holds the textures that the first frame waits for. While these are every texture that the setup loads, it has the same time as `data-null3d-textures-resident` |
-| `data-null3d-first-frame` | The GPU finished the first frame, when `engine.firstFrame` resolves |
+| `data-null3d-upload-done` | The GPU holds the textures that the first frame waits for. These are every texture that the setup loads, so this mark has the same time as `data-null3d-textures-resident` |
 | `data-null3d-textures-resident` | Every texture of the scene holds its texels on the GPU, when `engine.texturesResident` resolves |
+| `data-null3d-first-frame` | The GPU finished the first frame, when `engine.firstFrame` resolves |
+| `data-null3d-pipelines-count` | The first frame's pipeline count: the figure that `engine.measure()` gives as `load.firstFramePipelines`. It is a whole number, not a time, and has no performance mark |
 
 A tool waits for `data-null3d-first-frame` and `data-null3d-textures-resident`. Once both are on the canvas, the other marks are too. A step that a start never reaches, such as a first frame after a failed setup, has no mark.
 
@@ -244,7 +244,14 @@ const marks = await canvas.evaluate((element) => ({ ...(element as HTMLElement).
 // { null3dEngineStart: '212.4', null3dCoreReady: '640.1', ..., null3dPipelinesCount: '23' }
 ```
 
-The table gives the order of a start whose setup awaits its texture loads and runs no warm-up, with a fixed preset. These orders hold for every start:
+The table lists the marks in the order of a start whose first frame waits for its textures. Its setup awaits its texture loads and runs no warm-up, and its preset is fixed. In such a start:
+
+- `engine-start`, `core-ready`, `setup-start`, `decode-done` and `setup-end` come in that order.
+- `pipelines-ready` and `upload-done` both come after `setup-end`, in either order.
+- `upload-done` and `textures-resident` have one time.
+- `first-frame` comes last.
+
+These orders hold for every start:
 
 - `engine-start`, `core-ready` and `setup-start` come in that order, and every other mark comes after `setup-start`.
 - `pipelines-ready` comes no later than `first-frame`.
@@ -252,9 +259,10 @@ The table gives the order of a start whose setup awaits its texture loads and ru
 
 Some starts change the rest of the order:
 
-- A setup that starts a texture load and does not await it can return first, so `decode-done` comes after `setup-end`.
+- A setup that starts a texture load and does not await it can return first. The first frame does not wait for a texture that is still decoding, so `decode-done`, `upload-done` and `textures-resident` can come after `setup-end` and after `first-frame`.
 - A setup that awaits `scene.warmUp()` builds the pipelines and draws the first frame while it runs, so `pipelines-ready` and `first-frame` come before `setup-end`.
-- Some frames draw while textures upload, so the first frame does not wait for them, and `upload-done` and `textures-resident` can come after `first-frame`. Such frames come from a warm-up in the setup, from hold mode, from the [preset check](../concepts/quality-presets.md#the-preset-check) while it runs, and from `?load-frames=off`. The engine runs that check on a preset that it chose itself, when a lighter one exists and no earlier start stored a result.
+- Some frames draw while textures upload. The first frame then does not wait for them, so `upload-done` and `textures-resident` can come after `first-frame`. A scene draws such frames when it reads the frame before, with temporal anti-aliasing, screen-space reflections or bounce light.
+- A warm-up in the setup, a probe that captures a frame's draws and a GPU pick that waits for a frame also draw such frames. So do hold mode, `?load-frames=off` and the [preset check](../concepts/quality-presets.md#the-preset-check) while it runs. The engine runs that check on a preset that it chose itself, when a lighter one exists and no earlier start stored a result.
 - Where a browser compiles WebGL2 programs without `KHR_parallel_shader_compile`, the first frame's draw compiles them after `pipelines-ready`, and `first-frame` holds that time. `engine.measure()`'s `load.warmUpMs` and `load.firstDrawMs` say the same.
 
 The marks describe one start. A scene swap with `engine.swapScene` leaves them as they are: time a swap with its promise and its `onProgress` stages. A destroyed engine leaves its marks on the canvas.

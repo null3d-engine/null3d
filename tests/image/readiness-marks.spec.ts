@@ -1,8 +1,10 @@
 // The readiness marks: a timing tool reads a start's steps from the canvas's data attributes alone,
 // without the app's code, and finds each in the order of the start. The engine test page's textured
 // sketch awaits two texture loads in its setup, so its start takes every step that a mark names.
-// The preset is fixed, so no preset check draws frames while the textures upload, and the first
-// frame waits for them. The production build project runs this file too, against the built page.
+// The preset is fixed, so no preset check runs, and the sketch draws no effect that reads the
+// frame before. No frame then draws while the textures upload, and the first frame waits for them.
+// The test compares the marks with the engine's own measurement of the start, as well as their
+// order. The production build project runs this file too, against the built page.
 import { writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { ENGINE_MODES } from '../lib/engine-checks.ts';
@@ -19,15 +21,16 @@ const MARKS = [
 	'setup-end',
 	'pipelines-ready',
 	'upload-done',
-	'first-frame',
 	'textures-resident',
+	'first-frame',
 ] as const;
 
 type Mark = (typeof MARKS)[number];
 
 /**
- * The orders that a start whose setup awaits its texture loads keeps: each pair's first mark comes
- * no later than its second.
+ * The order of a start whose first frame waits for its textures, as the testing guide gives it:
+ * each pair's first mark comes no later than its second. The pipelines and the uploads end after
+ * the setup, in either order, and the uploads end with residency.
  */
 const ORDER: readonly (readonly [Mark, Mark])[] = [
 	['engine-start', 'core-ready'],
@@ -35,11 +38,23 @@ const ORDER: readonly (readonly [Mark, Mark])[] = [
 	['setup-start', 'decode-done'],
 	['decode-done', 'setup-end'],
 	['setup-end', 'pipelines-ready'],
-	['pipelines-ready', 'first-frame'],
 	['setup-end', 'upload-done'],
-	['upload-done', 'first-frame'],
-	['upload-done', 'textures-resident'],
+	['pipelines-ready', 'first-frame'],
+	['textures-resident', 'first-frame'],
 ];
+
+/** The figures of the engine's own measurement that the marks repeat. */
+interface LoadFigures {
+	coreMs: number;
+	firstFrameDoneMs: number | null;
+	firstFramePipelines: number | null;
+}
+
+/**
+ * The most that a mark may differ from the engine's figure, in milliseconds: the attribute rounds
+ * its time to a tenth, and a span between two marks holds two roundings.
+ */
+const ROUNDING_MS = 0.05;
 
 const modes = ENGINE_MODES.filter(({ name }) => name === 'pipelined' || name === 'single-threaded');
 
@@ -49,7 +64,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			page,
 		}, testInfo) => {
 			await page.goto(
-				`engine.html?gpu=${gpu}&preset=medium&sketch=textured&nomeasure&${mode.query}`,
+				`engine.html?gpu=${gpu}&preset=medium&sketch=textured&seconds=0.5&${mode.query}`,
 			);
 			const canvas = page.locator('canvas');
 			// The last two marks come once the GPU has finished the first frame and holds every
@@ -79,6 +94,9 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			}
 			for (const [before, after] of ORDER)
 				expect(marks[before], `${before} by ${after}`).toBeLessThanOrEqual(marks[after]);
+			expect(marks['upload-done'], 'upload-done with textures-resident').toBe(
+				marks['textures-resident'],
+			);
 			// The count of the first frame's pipelines is a whole number of its own.
 			expect(attributes['data-null3d-pipelines-count']).toMatch(/^\d+$/);
 			expect(Number(attributes['data-null3d-pipelines-count'])).toBeGreaterThan(0);
@@ -96,6 +114,19 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			for (const [name, startTime] of entries)
 				expect(startTime.toFixed(1), name).toBe(attributes[`data-${name}`]);
 
-			const result = await pageResult<{ error?: string }>(page, 60_000);
+			// The marks hold the engine's own figures, not only an order.
+			const result = await pageResult<{ error?: string; stats?: { load: LoadFigures } }>(
+				page,
+				60_000,
+			);
 			expect(result.error).toBeUndefined();
+			const load = result.stats?.load;
+			expect(load?.firstFrameDoneMs).toEqual(expect.any(Number));
+			expect(
+				Math.abs(marks['first-frame'] - (load?.firstFrameDoneMs as number)),
+			).toBeLessThanOrEqual(ROUNDING_MS + 1e-9);
+			expect(
+				Math.abs(marks['core-ready'] - marks['engine-start'] - (load?.coreMs as number)),
+			).toBeLessThanOrEqual(2 * ROUNDING_MS + 1e-9);
+			expect(attributes['data-null3d-pipelines-count']).toBe(String(load?.firstFramePipelines));
 		});

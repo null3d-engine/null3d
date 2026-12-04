@@ -3680,8 +3680,7 @@ async function startEngine(
 		// also writes the readiness marks whose times the threads have recorded since.
 		const check = () => {
 			if (Atomics.load(slots, Slot.Running) === 0) return;
-			if (header) marks.update(header);
-			if (firstFrameDone()) {
+			if (header && marks.firstFrameDone(header)) {
 				onProgress('first-frame');
 				firstFrame.drawn();
 				return;

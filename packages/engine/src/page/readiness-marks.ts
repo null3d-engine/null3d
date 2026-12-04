@@ -10,8 +10,8 @@
 import type { MetricsReader } from '../shared/metrics';
 
 /**
- * The steps of a start that the page marks, in the order of a start whose setup awaits its texture
- * loads and does not warm up its pipelines itself.
+ * The steps of a start that the page marks, in the order of a start whose first frame waits for
+ * its textures. Its pipelines and its uploads end after the setup, in either order.
  */
 export const READINESS_MARKS = [
 	'engine-start',
@@ -21,8 +21,8 @@ export const READINESS_MARKS = [
 	'setup-end',
 	'pipelines-ready',
 	'upload-done',
-	'first-frame',
 	'textures-resident',
+	'first-frame',
 ] as const;
 
 /** One step of a start that the page marks. */
@@ -96,8 +96,20 @@ export class ReadinessMarks {
 			}
 		}
 		this.epoch('upload-done', header.uploadDoneTime);
-		this.epoch('first-frame', header.firstFrameDoneTime);
 		this.epoch('textures-resident', header.texturesResidentTime);
+		this.epoch('first-frame', header.firstFrameDoneTime);
+	}
+
+	/**
+	 * The page's check for the first frame: writes the marks whose times the header holds, and
+	 * tells whether the GPU has finished the first frame. It reads the first frame's time before it
+	 * writes, so when it answers true, the first frame's mark is on the canvas, also when the thread
+	 * that draws records that frame during the call.
+	 */
+	firstFrameDone(header: MetricsReader): boolean {
+		const done = header.firstFrameDoneTime > 0;
+		this.update(header);
+		return done;
 	}
 
 	/** Writes a mark from an epoch time in milliseconds, which 0 leaves unset. */
