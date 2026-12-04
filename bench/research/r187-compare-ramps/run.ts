@@ -11,8 +11,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RampResult } from '../../../examples/lib/ramp.ts';
-import { browserOptions, readyChromeForTesting } from '../../../packages/cli/src/browser.js';
 import { launchInWindow, newParkedPage } from '../../../tests/lib/app-window.ts';
+import { repoBrowserOptions } from '../../../tests/lib/chrome-for-testing.ts';
 import { pageResult, watchPageProblems } from '../../../tests/lib/page-result.ts';
 import { REPO_ROOT, startServerAt } from '../../../tests/lib/server.ts';
 
@@ -54,8 +54,7 @@ const filter = process.argv[2];
 const runs = RUNS.filter((run) => !filter || name(run).includes(filter));
 mkdirSync(RESULTS, { recursive: true });
 const server = await startServerAt(REPO_ROOT, PORT);
-const chrome = await readyChromeForTesting({ fallback: false });
-const browser = await launchInWindow(browserOptions('chrome-real-gpu', chrome));
+const browser = await launchInWindow(repoBrowserOptions('chrome-real-gpu'));
 const rows: string[] = [];
 try {
 	for (const run of runs) {
