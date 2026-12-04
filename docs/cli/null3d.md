@@ -447,7 +447,7 @@ flowchart LR
 
 `bench start` times the start of your page, from its navigation to the engine's first frame ([start.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/bench/start.js)). It builds your project for production with your Vite config, as `bench frames` does, and serves the build with Vite's preview. The build has no URL switches, as it ships.
 
-Each run loads the page cold, in a new headless browser with an empty profile. No cache, stored pipeline list or compiled code helps the start. Before the page loads, the run applies a named profile of a device, its network and a CPU slowdown. It then reads the engine's [readiness marks](../guides/testing.md#readiness-marks) from the canvas, until the canvas holds `first-frame` and `textures-resident`. It records every request of the page and its workers. Your page needs no timing code.
+Each run loads the page cold, in a new headless browser with an empty profile. No browser cache, stored pipeline list or compiled script helps the start. Your computer's GPU driver can still keep compiled shaders between runs ([Time a start fairly](#time-a-start-fairly)). Before the page loads, the run applies a named profile of a device, its network and a CPU slowdown. It then reads the engine's [readiness marks](../guides/testing.md#readiness-marks) from the canvas, until the canvas holds `first-frame` and `textures-resident`. It records every request of the page and its workers. Your page needs no timing code.
 
 ```sh
 bunx @null3d/cli bench start --profile phone-20,desktop
@@ -481,8 +481,8 @@ The phone is 412 by 915 CSS pixels, at a pixel ratio of 2.625, with touch for it
 A profile changes what the page sees and how fast it downloads. Your computer's CPU and GPU still do the work:
 
 - Chrome slows the page's own thread alone. It refuses the slowdown in a worker, so the engine's setup, texture decodes and draws run at your computer's full speed. In a probe in Chrome for Testing, a fixed loop took 4.1 times as long on the page's thread under the 4x slowdown, and the same time in a worker. Each run's JSON gives the workers that refused it.
-- The network limits reach every download. Chrome does not apply a page's limits to its workers by itself, so each worker waits at its start until `bench start` has set the limits in it. That includes the workers that a worker starts, such as the engine's glTF worker.
-- The GPU is your computer's. A phone's driver can take far longer to build the first frame's pipelines.
+- The page and the workers that it starts share one link at the profile's rate, as on a phone. Chrome does not apply a page's limits to its workers by itself, so each worker waits at its start until `bench start` has set the limits in it. A worker that a worker starts is limited too, but on a second link of its own at the same rate. In a probe that downloaded 10 MiB on the page, its worker and a worker's worker at once under `phone-20`, the page and its worker took 9.86 Mbit/s each and the worker's worker 19.45 Mbit/s: 29.6 Mbit/s in all. The engine's own workers of workers download only their scripts: in the engine's demos, the glTF worker's is 18.4 KB after Brotli, the task worker's 0.6 KB and the panorama worker's 6.0 KB. If your app's workers start workers that download files, those downloads come faster than on the phone.
+- The GPU is your computer's. A phone's driver can take far longer to build the first frame's pipelines. The engine picks each texture's format from the compressed families that the GPU offers, and each run records them in `device.textureCompression`. A Mac with Apple silicon offers ASTC, BC and ETC2, so the engine picks the formats that it picks on a phone with ASTC. A PC's GPU offers BC alone, so the engine picks BC7 there, with other bytes on the GPU. Either way, the upload times are your computer's.
 
 So time the setup's work and the pipeline builds on a real phone as well ([Time a start on an Android phone](../guides/start-time.md#time-a-start-on-an-android-phone)).
 
@@ -492,34 +492,35 @@ For each profile, `bench start` prints the median of the runs that drew a first 
 
 ```text
 /?demo=gltf-model under phone-20, a phone at 20 Mbit/s with its page thread 4x slower: 3 starts.
-Median time of each mark from navigation:
-  engine-start        287.1 ms
-  core-ready          801.8 ms
-  setup-start         920.0 ms
-  decode-done        6049.7 ms
-  setup-end          6062.1 ms
-  pipelines-ready    6221.2 ms
-  upload-done        6770.2 ms
-  textures-resident  6770.2 ms
-  first-frame        6791.6 ms
-Pipelines of the first frame: 0 on the canvas; the stored list holds 11 render and 1 compute, on webgpu at low.
+Median time of each mark from navigation, over 2 starts after the first:
+  engine-start        296.9 ms
+  core-ready          766.0 ms
+  setup-start         928.4 ms
+  decode-done        5911.6 ms
+  setup-end          5921.7 ms
+  pipelines-ready    6091.9 ms
+  upload-done        6650.4 ms
+  textures-resident  6650.4 ms
+  first-frame        6669.5 ms
+The first start, which can build its shaders cold: first frame at 6555.9 ms, 173.4 ms from the setup's end to its pipelines.
+Pipelines of the first frame: 23 on the canvas and 23 in the stored list: 14 render and 9 compute, on webgpu at low.
 Requests: 52, 11.8 MB over the network and 14.9 MB after decompression; 11.8 MB over the network before the first frame.
 Protocols: http/1.1 52. Compression: br 42, none 9, gzip 1.
 
 Budget start-budget.json:
-PASS  maxMs.core-ready under phone-20: 801.8 ms, at most 1000.0 ms
-FAIL  maxMs.first-frame under phone-20: 6791.6 ms, at most 5000.0 ms
-PASS  maxPipelines under phone-20: 0, at most 40
+PASS  maxMs.core-ready under phone-20: 766.0 ms, at most 1000.0 ms
+FAIL  maxMs.first-frame under phone-20: 6669.5 ms, at most 5000.0 ms
+PASS  maxPipelines under phone-20: 23 (23 on the canvas, 23 in the stored list), at most 40
 PASS  maxFirstFrameBytes under phone-20: 11.8 MB, at most 15.0 MB
 
 Saved every start's marks and requests in bench-start.json.
 The page logged no errors or warnings.
 ```
 
-- The marks are in the order of the last run that drew, and each time is the median from the page's navigation. A mark that no run reached says so.
-- The pipelines are the first frame's count, from the canvas's `data-null3d-pipelines-count`, beside the pipeline list that the engine stored in the page's `localStorage` for the next start, with its GPU path and preset. The canvas counts the pipelines that the first frame's own work built. When the first frame waits for its textures, the engine builds its pipelines in the frames before, so the canvas can count fewer than the list holds.
+- The marks are in the order of the last run that drew, and each time is the median from the page's navigation. The median leaves out the profile's first run when a later run drew, and the first run gets a line of its own ([Time a start fairly](#time-a-start-fairly)). A mark that no run reached says so.
+- The pipelines are the first frame's count, from the canvas's `data-null3d-pipelines-count`, beside the pipeline list that the engine stored in the page's `localStorage` for the next start, with its GPU path and preset. Both hold every pipeline that the GPU built up to and including the first frame that draws, so they are equal. When a run's two counts differ, `bench start` prints a `FAULT` line for it, since the engine counts them wrong. Report it to null3D.
 - The requests count every request of the page and its workers. A request before the first frame ended no later than the `first-frame` mark.
-- The protocols and the compression come from the last run that drew. They count each answer's HTTP protocol, such as `h2` or `http/1.1`, and its `Content-Encoding`, such as `br` or `none`.
+- The protocols and the compression come from the last run that drew. They count each answer's HTTP protocol, such as `h2` or `http/1.1`, and its `Content-Encoding`, such as `br` or `none`. The plugin's preview serves HTTPS over HTTP/1.1 unless your Vite config sets the plugin's `http2: true` option ([During development](../getting-started/hosting.md#during-development)).
 
 When a run fails, `bench start` says why after the figures of its profile, and exits with 1.
 
@@ -529,8 +530,8 @@ When a run fails, `bench start` says why after the figures of its profile, and e
 | --- | --- |
 | `ok` | `true` when every run drew its first frame and every limit passed |
 | `page`, `environment`, `browser` | As for `bench frames` |
-| `profiles` | One entry for each profile: its `name`, the `profile` itself, its `network` limits, the `medians` of its runs, and the `runs` |
-| `budget` | With `--budget`: the `file`, `ok`, and the `checks`, each with its `profile`, `limit`, median `value`, `max` and `ok` |
+| `profiles` | One entry for each profile: its `name`, the `profile` itself, its `network` limits, the `medians` of its runs, and the `runs`. The `medians` give how many `runs` they take, and `withoutFirst` is `true` when they leave out the first run |
+| `budget` | With `--budget`: the `file`, `ok`, and the `checks`, each with its `profile`, `limit`, median `value`, `max` and `ok`. The `maxPipelines` check also gives both counts in `pipelines` |
 | `error` | What stopped `bench start` before its runs, such as a production build that failed |
 | `errors`, `warnings` | What the pages and the server logged, each entry once |
 
@@ -544,11 +545,13 @@ Each run holds these fields:
 | `performanceMarks` | The same marks from the page's performance timeline, at full precision |
 | `pipelines` | The first frame's pipeline count from the canvas |
 | `pipelineLists` | Each pipeline list that the engine stored: its `key`, its `conditions` as the engine stores them, its length in `words`, and its `render` and `compute` pipelines |
+| `listedPipelines`, `pipelinesAgree` | The stored list's pipelines, and `true` when they equal the canvas's count. `false` is a fault in the engine |
+| `mayReuseShaders` | `true` for each run after the first under its profile, which can take its compiled shaders from your GPU driver's cache |
 | `navigation` | When the page's HTML arrived, and its `DOMContentLoaded` and `load` events ended |
-| `device` | What the page saw: a coarse pointer, the screen, the pixel ratio, the processors and the memory |
+| `device` | What the page saw: a coarse pointer, the screen, the pixel ratio, the processors, the memory, and the compressed texture families that the GPU offers in `textureCompression` |
 | `workers` | The workers that the run attached to: how many took the CPU slowdown and the network limits, and why a worker refused one |
 | `totals` | The bytes of every request, of the requests before the first frame, and of each file extension, with the counts of each protocol and compression |
-| `requests` | Each request: its address, `thread` (`page` or `worker`), status, `protocol`, `encoding`, `contentRange`, whether it came from the cache, `transferBytes` over the network, `decodedBytes` after decompression, and its `startMs` and `endMs` from navigation |
+| `requests` | Each request: its address, `thread` (`page` or `worker`), status, HTTP `protocol`, `encoding`, `contentRange`, whether it came from the cache, `transferBytes` over the network, `decodedBytes` after decompression, and its `startMs` and `endMs` from navigation |
 | `wallMs` | The run's time on your computer's clock |
 
 ### Limits of a start
@@ -571,17 +574,18 @@ A budget file's `start` section limits what `bench start` measures. It sits besi
 | Limit | Fails when |
 | --- | --- |
 | `maxMs` | A mark's median time from navigation is over its limit, in milliseconds. The keys are the marks' names, such as `first-frame` |
-| `maxPipelines` | The median pipeline count of the first frame is over the limit |
-| `maxFirstFrameBytes` | The median bytes over the network of the requests before the first frame are over the limit |
+| `maxPipelines` | The larger of the median counts on the canvas and in the stored list is over the limit. It counts the pipelines that the page built, not an estimate from your model files |
+| `maxFirstFrameBytes` | The median bytes over the network of the requests that ended before the first frame are over the limit. A request still running at the first frame does not count |
 
 `profiles` sets limits for one profile. Its `maxMs` adds marks to the section's `maxMs` and replaces the same marks. Its other limits replace the section's. A limit takes the median of the runs that drew a first frame, so one slow run does not fail it. A mark that no run reached fails its limit.
 
 ### Time a start fairly
 
 - Close other busy programs, as for `bench frames`. The CPU slowdown divides your computer's own speed, so compare runs on one computer.
-- Take three runs or more, and read the first run apart from the others in the JSON file. Two things make the first run of a series slower than the runs after it:
+- Take three runs or more. `bench start` leaves the first run of each profile out of its medians and prints it apart, because two things make it slower than the runs after it:
   - The preview compresses the build's files with Brotli as it answers, first at a fast quality. While no request waits, it compresses each answered file again at Brotli's best quality, as a host that compresses its files ahead of time does ([Hosting](../getting-started/hosting.md)). So the first run can download more bytes than the later ones.
-  - Your computer's GPU driver keeps the shaders that it compiled in a cache of its own, outside the browser's profile. The first run of each profile can compile them, and the runs right after it take them from that cache, so their `pipelines-ready` comes sooner. A visitor's first visit compiles every shader, as your first run does.
+  - Your computer's GPU driver keeps the shaders that it compiled in a cache of its own, outside the browser's profile. On a Mac it is the system's Metal cache for Chrome for Testing, which every run and every other tool that uses that browser shares. The first run of each profile can compile its shaders, and the later runs take them from that cache. On the engine's glTF demo under `phone-20`, the step from the setup's end to `pipelines-ready` took 1,562 ms in a first run, and 159 and 173 ms in the next two. Under `desktop` it took 566 ms, then 173 and 150 ms. Chrome's own switch, `--disable-gpu-shader-disk-cache`, does not reach that cache: with the shaders in it, the step took 158 to 166 ms with the switch and 159 to 162 ms without, in turns. So `bench start` does not pass it, and it leaves the cache alone, since other programs use it at the same time. A visitor's first visit compiles every shader, as your first run does, so read the first run's line, and its run in the JSON file, as well as the medians.
+- A phone keeps compiled shaders between visits too: in Chrome's own cache and in its GPU driver's. Clearing the site's data does not clear them.
 - A profile's figures describe a simulated phone. Time the same build on a real phone before you trust a limit ([A fast start](../guides/start-time.md#measure-a-start)).
 
 ## mcp
