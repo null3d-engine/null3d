@@ -5,49 +5,16 @@
 // The page gives how far the in-place frame lies from the new materials' frame, and from the
 // frames before it, so the test can require a match that is not of two unlit frames.
 import { createEngine } from '@null3d/engine';
+import { changedShare, difference, type Frame } from './lib/frame-difference';
 import { run } from './lib/result';
 
-/** A channel that differs from another frame's by more than this counts the pixel as changed. */
-const CHANNEL_STEP = 4;
 /** The largest step, in 8-bit values, by which two reads of one still scene differ. */
 const NOISE_STEP = 1;
-/** A frame that the page reads back, as the engine gives it. */
-interface Frame {
-	width: number;
-	height: number;
-	pixels: Uint8Array;
-}
 /** The sketch's first message. */
 interface Ready {
 	files: number;
 	made: number;
 	scale: number;
-}
-
-/** The share of the pixels of `frame` that differ from `other`'s by more than a step. */
-function changed(frame: Frame, other: Frame): number {
-	let count = 0;
-	for (let at = 0; at < frame.pixels.length; at += 4)
-		for (let c = 0; c < 3; c++)
-			if (
-				Math.abs((frame.pixels[at + c] as number) - (other.pixels[at + c] as number)) > CHANNEL_STEP
-			) {
-				count++;
-				break;
-			}
-	return count / (frame.width * frame.height);
-}
-
-/** The largest difference of a color channel between two frames, in 8-bit steps. */
-function largestStep(frame: Frame, other: Frame): number {
-	let max = 0;
-	for (let at = 0; at < frame.pixels.length; at += 4)
-		for (let c = 0; c < 3; c++)
-			max = Math.max(
-				max,
-				Math.abs((frame.pixels[at + c] as number) - (other.pixels[at + c] as number)),
-			);
-	return max;
 }
 
 run('lightmap-swap', async () => {
@@ -89,7 +56,7 @@ run('lightmap-swap', async () => {
 		while (performance.now() < until) {
 			const next = await engine.captureFrame();
 			const same = next.width === anchor.width && next.height === anchor.height;
-			if (same && largestStep(next, anchor) <= NOISE_STEP) {
+			if (same && difference(next, anchor).max <= NOISE_STEP) {
 				quiet++;
 				if (quiet === 2) return next;
 			} else {
@@ -124,18 +91,18 @@ run('lightmap-swap', async () => {
 		scale: ready?.scale,
 		used: [loaded.used, lightA.used, bright.used, lightB.used, fresh.used],
 		/** The in-place frame against the new materials' frame. */
-		freshShare: changed(lightB.frame, fresh.frame),
-		freshStep: largestStep(lightB.frame, fresh.frame),
+		freshShare: changedShare(lightB.frame, fresh.frame),
+		freshStep: difference(lightB.frame, fresh.frame).max,
 		/** The same scene read twice, with no change between: the frames' own noise. */
-		againShare: changed(lightB.frame, again),
-		againStep: largestStep(lightB.frame, again),
+		againShare: changedShare(lightB.frame, again),
+		againStep: difference(lightB.frame, again).max,
 		/**
 		 * How far each light map moves the frame: from the loaded frame, and from the frame before it,
 		 * and how far the brightness moves the first one.
 		 */
-		lightShare: changed(lightA.frame, loaded.frame),
-		brightShare: changed(bright.frame, lightA.frame),
-		swapShare: changed(lightB.frame, bright.frame),
+		lightShare: changedShare(lightA.frame, loaded.frame),
+		brightShare: changedShare(bright.frame, lightA.frame),
+		swapShare: changedShare(lightB.frame, bright.frame),
 		failures,
 	};
 });
