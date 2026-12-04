@@ -235,6 +235,8 @@ Faces that read one color of a palette often have all three corners on one point
 
 An island is the texels whose centers the triangles cover, and the report counts the rest as space between islands. The fill copies outward every texel that a triangle touches, except a pure black one that the triangles cover only in part. Quantized texture coordinates and edges that fall inside a texel touch such texels, and their black would spread into the space.
 
+A lossy encode renders black a little above 0. So in a JPEG or KTX2 source, a texel counts as black when each channel is at most 32 of 255, the encode noise.
+
 A ring of `--texture-padding` texels around each island, 8 by default, copies the island's edge. Every texel past the ring takes the averages of the islands nearby. A ring alone does not remove the seams: each mip level halves it, so 8 texels last only four levels.
 
 Base color, normal, metal-rough and every other map take the same fill. Color maps, such as base color and emissive maps, average in linear light, as their mip levels do. So two far colors do not mix into a darker one.

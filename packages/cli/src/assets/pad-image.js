@@ -23,7 +23,14 @@ import {
 	withKeyValue,
 } from './encoder.js';
 import { decodeImage, MAX_TEXTURE_SIDE, pngPixels, textureSize } from './images.js';
-import { gutterChanged, gutterShare, islandMasks, padImage, pureBlackShare } from './padding.js';
+import {
+	gutterChanged,
+	gutterShare,
+	islandMasks,
+	NEAR_BLACK,
+	padImage,
+	pureBlackShare,
+} from './padding.js';
 import { basisCodec } from './textures.js';
 
 /** @import { TextureKind } from './encoder.js' */
@@ -62,6 +69,8 @@ import { basisCodec } from './textures.js';
  * @property {BlackShares | null} black The share of pure black texels in the whole image, or null
  *   when the tool could not read its pixels.
  * @property {BlackShares | null} gutterBlack The same share among the gutter's texels alone.
+ * @property {BlackShares | null} gutterNearBlack The share of the gutter's texels whose red,
+ *   green and blue all lie at or below the near-black value.
  * @property {{ mean: number, max: number } | null} islandChange For a JPEG that encodes again, the
  *   mean and the largest change of a red, green or blue value of the island texels, out of 255.
  */
@@ -87,6 +96,7 @@ function keptImage(pixels, mask, kept) {
 		gutter: mask && gutterShare(mask),
 		black: shares?.black ?? null,
 		gutterBlack: shares?.gutterBlack ?? null,
+		gutterNearBlack: shares?.gutterNearBlack ?? null,
 		islandChange: null,
 	};
 }
@@ -100,9 +110,11 @@ function keptImage(pixels, mask, kept) {
 function sameShares(pixels, mask) {
 	const all = pureBlackShare(pixels);
 	const gutter = mask ? pureBlackShare(pixels, mask) : all;
+	const near = pureBlackShare(pixels, mask ?? undefined, NEAR_BLACK);
 	return {
 		black: { before: all, after: all },
 		gutterBlack: { before: gutter, after: gutter },
+		gutterNearBlack: { before: near, after: near },
 	};
 }
 
@@ -167,6 +179,10 @@ function shares(before, after, mask) {
 	return {
 		black: { before: pureBlackShare(before), after: pureBlackShare(after) },
 		gutterBlack: { before: pureBlackShare(before, mask), after: pureBlackShare(after, mask) },
+		gutterNearBlack: {
+			before: pureBlackShare(before, mask, NEAR_BLACK),
+			after: pureBlackShare(after, mask, NEAR_BLACK),
+		},
 	};
 }
 
@@ -317,7 +333,7 @@ function padPng(job) {
 function padJpeg(job) {
 	const pixels = decodeImage(job.bytes, 'image/jpeg');
 	const source = { ...pixels, data: pixels.data.slice() };
-	const masks = islandMasks(job.coverage, source);
+	const masks = islandMasks(job.coverage, source, true);
 	const { islands } = masks;
 	const kept = fill(pixels, source, masks, job.padding, job.kind, true);
 	if (kept) return keptImage(source, islands, kept);
@@ -386,7 +402,7 @@ async function padKtx2(job) {
 	const { width, height, srgb } = decoded;
 	const pixels = { width, height, data: decoded.data };
 	const source = { width, height, data: decoded.data.slice() };
-	const masks = islandMasks(job.coverage, source);
+	const masks = islandMasks(job.coverage, source, true);
 	const { islands } = masks;
 	const marked = paddingMark(job.bytes);
 	if (marked > 0 && marked >= job.padding)

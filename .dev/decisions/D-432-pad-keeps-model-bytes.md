@@ -52,7 +52,11 @@ The command reads the model with glTF-Transform only to find each image's UV isl
 
 An island is the texels whose centers the triangles cover. The fill copies outward every texel that a triangle touches, except a pure black one that the triangles cover only in part. Such a texel is the black space at an island's edge. Quantized texture coordinates put an edge a little inside it, and so does an edge that falls inside a texel.
 
-Copied outward, that black kept the gutter of a quantized model 16% black. The report counts pure black over the texels whose centers no triangle covers.
+Copied outward, that black kept the gutter of a quantized model 16% black. The report counts pure black, and near black at 16 of 255 or below, over the texels whose centers no triangle covers.
+
+A lossy encode renders black a little above 0. So in a JPEG or KTX2 source, a texel counts as black when every channel lies within encode noise of 0. That is the step of 32 that the write rule uses.
+
+A test for exact black left 1% of the 60 x 60 KTX2 fixture's gutter near black. Its encode then turned one such texel pure black.
 
 The rule lives in `islandMasks` in `padding.js`. The optimize command uses it too, so both commands find the same islands. Its output changes on such edges, whose gutter no longer turns black.
 

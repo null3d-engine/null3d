@@ -257,7 +257,7 @@ function paddedPixels(image, job, kind, width, height) {
 	const srgb = kind === 'color';
 	if (!job.padding || !job.coverage || job.coverage.length === 0)
 		return { pixels: resizeImage(image, width, height, srgb), gutter: null };
-	const { islands, mask } = islandMasks(job.coverage, image);
+	const { islands, mask } = islandMasks(job.coverage, image, job.mimeType !== 'image/png');
 	if (!mask.includes(1)) return { pixels: resizeImage(image, width, height, srgb), gutter: null };
 	const shrunk = resizeIslands(image, mask, width, height, srgb);
 	padImage(shrunk.image, shrunk.mask, job.padding, kind);

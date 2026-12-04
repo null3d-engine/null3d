@@ -665,6 +665,8 @@ The command reads the triangles only to find the islands. Positions, normals, te
 
 An island is the texels whose centers the triangles cover, and the rest of the image is the space between islands. The fill copies each island's edge outward, together with a colored texel that a triangle covers only in part. It does not copy a pure black texel that the triangles cover only in part. Such texels lie at an island's edge, where quantized texture coordinates or an edge inside a texel mark the black space.
 
+A lossy encode renders black a little above 0. So in a JPEG or KTX2 source, a texel counts as black when each channel is at most 32 of 255, the encode noise.
+
 It writes an image again at its own size, and only when the fill changes its space between islands:
 
 - A PNG stays a lossless PNG, with its color type, bit depth and transparency key. It keeps its ancillary chunks, such as text, gamma or a color profile. Its island texels keep their values. It is written again when the fill changes any texel between its islands.
@@ -677,9 +679,9 @@ Every other image keeps its bytes. That covers an image that no triangle reads, 
 
 A model whose images all keep their bytes is copied byte for byte.
 
-The report has one line for each image. It gives the image's kind and size and the share of its texels between islands. It also gives the share of pure black texels before and after, over the whole image and over the space between islands.
+The report has one line for each image. It gives the image's kind and size and the share of its texels between islands. It also gives the share of pure black texels before and after, over the whole image and over the space between islands. It then gives the share of near-black texels between islands, before and after.
 
-Pure black means red, green and blue all 0. The JSON file holds the same figures for each image.
+Pure black means red, green and blue all 0. Near black means each of them at most 16 of 255. The JSON file holds the same figures for each image.
 
 The command copies the buffers and images that a `.gltf` or `.glb` file names, beside the output. An image file that several models of a folder name takes the islands of every model that reads it.
 
@@ -687,7 +689,7 @@ It has these limits:
 
 - A palette PNG, or a PNG of fewer than 8 bits a sample, becomes an 8-bit PNG. The fill makes colors that the source's palette or depth cannot hold. Its transparency goes into an alpha channel, and it loses the chunks that depend on its layout, such as its transparency key and background color.
 - In a PNG with a transparency key, the fill may give a texel between islands the key's color. That texel moves one step off it, so it stays opaque.
-- A KTX2 encode can put back a few pure black texels between islands, in a 4 x 4 block that also holds black island texels. The report counts them.
+- In a PNG, only exact black at an island's edge stops the fill. A lossless image keeps its values, so a dark texel there that is not 0 is island color, and the fill copies it outward. The near-black share shows such texels.
 - A KTX2 file keeps its bytes when it holds some but not all of its mip levels. It also keeps them when its levels carry the roughness bake, or when its sides are not whole 4 x 4 blocks.
 - The stage files that `assets optimize --stages` writes are not files that the model names, so copy them yourself.
 - The command writes only inside the output. An image outside the input folder keeps its bytes, as an image file there or inside a buffer file there. A buffer or image file outside the input folder is not copied, and the report names it.

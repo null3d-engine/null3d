@@ -15,7 +15,7 @@ import { decodeKtx2, encodePixels, paddingMark } from './encoder.js';
 import { glbBytes, readGltfFile } from './glb-patch.js';
 import { decodeImage, pngPixels } from './images.js';
 import type { PadImageRecord } from './pad.js';
-import { type CoverageGroup, coverageMask, pureBlackShare, WRAP } from './padding.js';
+import { type CoverageGroup, coverageMask, NEAR_BLACK, pureBlackShare, WRAP } from './padding.js';
 import { glTFIO } from './pipeline.js';
 import { basisCodec } from './textures.js';
 
@@ -644,6 +644,31 @@ describe('assets pad', () => {
 			expect(black).toBe(0);
 			expect(reportImage(report, 'base').gutterBlack).toEqual({ before: 1, after: 0 });
 		}
+	});
+
+	it("pads the near-black texels that a lossy encode leaves at a JPEG's island edge", async () => {
+		const mask = coverageMask([islandTriangles()], SIDE, SIDE);
+		// The black space as a lossy encode renders it: a little above 0.
+		const pixels = islandPixels(BASE);
+		for (let t = 0; t < mask.length; t++)
+			if (mask[t] !== 1) pixels.data.set([10, 0, 0, 255], t * 4);
+		const bytes = new Uint8Array(jpeg.encode(pixels, 95).data);
+		const input = await writeGlb(
+			'near-black',
+			{ base: { bytes, mimeType: 'image/jpeg' } },
+			{ islands: [[0, 0, 1, 478.4 / SIDE], ISLANDS[1]!] },
+		);
+		const output = join(scratch, 'near-black-out.glb');
+		const report = join(scratch, 'near-black.json');
+		expect((await pad(input, output, '--report', report)).code).toBe(0);
+		const { data } = imagePixels(output, 'base').pixels;
+		let dark = 0;
+		for (let t = 0; t < mask.length; t++)
+			if (mask[t] !== 1 && [0, 1, 2].every((c) => data[t * 4 + c]! <= NEAR_BLACK)) dark++;
+		expect(dark).toBe(0);
+		const record = reportImage(report, 'base');
+		expect(record.gutterNearBlack?.before).toBeGreaterThan(0.9);
+		expect(record.gutterNearBlack?.after).toBe(0);
 	});
 
 	it('keeps the transparency key, color type, depth and ancillary chunks of a PNG', async () => {

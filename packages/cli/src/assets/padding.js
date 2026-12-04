@@ -408,16 +408,19 @@ function renormalize(pixels, mask) {
  * The masks of an image's islands, the one rule that every padding of the tool uses. The first
  * holds the texels whose centers the triangles cover, which the report counts as island. The
  * second holds the texels that the fill copies outward: every texel that a triangle touches,
- * except a pure black one with a corner that no triangle covers. Such a texel is the black space
- * at an island's edge, which quantized texture coordinates and edges inside texels touch, and the
- * fill would carry its black into the gutter.
+ * except a black one with a corner that no triangle covers. Such a texel is the black space at an
+ * island's edge, which quantized texture coordinates and edges inside texels touch, and the fill
+ * would carry its black into the gutter. In a lossy source, whose encode turns black into
+ * near-black values, a texel counts as black when every channel lies within encode noise of 0.
  *
  * @param {readonly CoverageGroup[]} coverage
  * @param {Pixels} source
+ * @param {boolean} [lossy] True for a source that a lossy encode made, such as a JPEG or KTX2.
  * @returns {{ islands: Uint8Array, mask: Uint8Array }}
  */
-export function islandMasks(coverage, source) {
+export function islandMasks(coverage, source, lossy = false) {
 	const { width, height, data } = source;
+	const darkest = lossy ? CHANGE_STEP : 0;
 	const mask = coverageMask(coverage, width, height);
 	const islands = coverageMask(coverage, width, height, 0.5);
 	const corners = coverageMask(coverage, width, height, 0);
@@ -427,7 +430,8 @@ export function islandMasks(coverage, source) {
 		for (let x = 0; x < width; x++) {
 			const t = row + x;
 			const i = t * 4;
-			if (mask[t] !== 1 || data[i] !== 0 || data[i + 1] !== 0 || data[i + 2] !== 0) continue;
+			if (mask[t] !== 1 || at(data, i) > darkest || at(data, i + 1) > darkest) continue;
+			if (at(data, i + 2) > darkest) continue;
 			const right = (x + 1) % width;
 			if (!(corners[t] && corners[row + right] && corners[next + x] && corners[next + right]))
 				mask[t] = 0;
@@ -478,20 +482,25 @@ export function padImage(pixels, mask, ring, kind) {
 	return gutter;
 }
 
+/** The largest value of a channel, out of 255, of a near-black texel. */
+export const NEAR_BLACK = 16;
+
 /**
- * The share of an image's texels whose red, green and blue are all 0, whatever their alpha. With
- * a mask, only the gutter's texels count: those whose mask value is 0. A set with no texel gives 0.
+ * The share of an image's texels whose red, green and blue are all 0, whatever their alpha, or
+ * all at most `most`. With a mask, only the gutter's texels count: those whose mask value is 0.
+ * A set with no texel gives 0.
  *
  * @param {Pixels} pixels
  * @param {Uint8Array} [mask] 1 for each island texel, as `coverageMask` gives it.
+ * @param {number} [most] The largest channel value that counts, such as `NEAR_BLACK`.
  */
-export function pureBlackShare({ data }, mask) {
+export function pureBlackShare({ data }, mask, most = 0) {
 	let counted = 0;
 	let black = 0;
 	for (let t = 0, i = 0; i < data.length; t++, i += 4) {
 		if (mask && mask[t] === 1) continue;
 		counted++;
-		if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 0) black++;
+		if (at(data, i) <= most && at(data, i + 1) <= most && at(data, i + 2) <= most) black++;
 	}
 	return counted === 0 ? 0 : black / counted;
 }

@@ -299,6 +299,8 @@ const TYPE_NAMES = new Map([
  * @property {{ before: number, after: number } | null} black The share of pure black texels.
  * @property {{ before: number, after: number } | null} gutterBlack The same share among the
  *   texels outside every UV island.
+ * @property {{ before: number, after: number } | null} gutterNearBlack The share of near-black
+ *   texels outside every UV island: red, green and blue all at most 16 of 255.
  * @property {{ mean: number, max: number } | null} islandChange A JPEG's change of the island
  *   texels' red, green and blue values, out of 255.
  * @property {{ before: number, after: number }} bytes
@@ -325,6 +327,7 @@ function imageRecord(entry, result) {
 		gutter: result?.gutter ?? null,
 		black: result?.black ?? null,
 		gutterBlack: result?.gutterBlack ?? null,
+		gutterNearBlack: result?.gutterNearBlack ?? null,
 		islandChange: result?.islandChange ?? null,
 		bytes: { before: entry.bytes, after: result?.bytes?.byteLength ?? entry.bytes },
 	};
@@ -344,6 +347,10 @@ function imageLine(record) {
 	if (record.black && record.gutterBlack)
 		facts.push(
 			`pure black ${percent(record.black.before)} to ${percent(record.black.after)} of the image, ${percent(record.gutterBlack.before)} to ${percent(record.gutterBlack.after)} of the space between islands`,
+		);
+	if (record.gutterNearBlack)
+		facts.push(
+			`near black ${percent(record.gutterNearBlack.before)} to ${percent(record.gutterNearBlack.after)} of the space between islands`,
 		);
 	if (record.islandChange)
 		facts.push(
