@@ -3920,6 +3920,7 @@ async function startEngine(
 					secondRates,
 					slowFrames,
 					summarizeFrames,
+					textureMemoryStats,
 					wasmDownloadBytes,
 				} = await loadFrameStats();
 				const mainThread = new MainThreadWatch();
@@ -3956,6 +3957,7 @@ async function startEngine(
 						waiting: Atomics.load(slots, Slot.MaterialsWaiting),
 						capacity: SIZE_MAX_MATERIALS,
 					},
+					textures: textureMemoryStats(metrics),
 					downloadBytes: { wasm: wasmDownloadBytes() },
 					lostRecords: reader.lost,
 					completionSignal: tier === 'webgl2' ? 'fence' : 'queue',

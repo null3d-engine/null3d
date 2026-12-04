@@ -131,8 +131,8 @@ const RINGS = 1;
 const MEASURING = 2;
 /**
  * Int32 word of the readers of the frame figures, the stats overlay and a sketch's frame figures,
- * which also want what only they show: the counts of the draws that the GPU culls and the memory
- * figures. A measurement samples without them.
+ * which also want what only they show: the counts of the draws that the GPU culls. Each such reader
+ * counts in `MEASURING` too, so `MEASURING` above this word means that a measurement runs.
  */
 const FIGURES = 3;
 /** Float64 index of the epoch time, in ms, at which the first frame was presented. */
@@ -150,8 +150,8 @@ const FIRST_FRAME_PIPELINES = 7;
 /** Float64 index of the time, in ms, that the thread that draws spent on the first frame's draw. */
 const FIRST_DRAW = 8;
 /**
- * Float64 index of the first of the memory figures that the engine's threads publish while the page
- * samples, in the order of `MemoryFigure`.
+ * Float64 index of the first of the memory figures that the engine's threads publish while any
+ * reader samples, in the order of `MemoryFigure`.
  */
 const MEMORY = 9;
 /**
@@ -251,8 +251,8 @@ class MetricsViews {
 /**
  * Turns the costly figures on or off for one reader of the frame figures, the stats overlay or a
  * sketch's frame figures: GPU time from timer queries, the counts of the draws that the GPU culls,
- * and the memory figures that the sketch thread publishes. Readers count, so the engine samples
- * while any reader wants it. A measurement samples GPU time alone.
+ * and the memory figures that the engine's threads publish. Readers count, so the engine samples
+ * while any reader wants it. A measurement samples GPU time and the memory figures alone.
  */
 export function sampleFrames(buffer: ArrayBufferLike, on: boolean): void {
 	const header = new Int32Array(buffer, 0, HEADER_WORDS);
@@ -339,10 +339,20 @@ export class FrameRecorder {
 
 	/**
 	 * True while the stats overlay or a sketch's frame figures read the figures that only they show:
-	 * the counts of the draws that the GPU culls and the memory figures.
+	 * the counts of the draws that the GPU culls.
 	 */
 	get figures(): boolean {
 		return Atomics.load(this.views.header, FIGURES) !== 0;
+	}
+
+	/**
+	 * True while `engine.measure` runs: more readers sample than the stats overlay and a sketch's
+	 * frame figures. The measurement reads the memory figures at its end, so they must be the
+	 * newest frame's.
+	 */
+	get measurement(): boolean {
+		const { header } = this.views;
+		return Atomics.load(header, MEASURING) > Atomics.load(header, FIGURES);
 	}
 
 	/** Starts the record of a frame, with every time and counter at zero. */

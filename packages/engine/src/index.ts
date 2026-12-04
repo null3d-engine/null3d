@@ -83,6 +83,7 @@ export type {
 	SecondRates,
 	SlowFrame,
 	SlowFrameThread,
+	TextureMemoryStats,
 	ThreadStats,
 } from './page/frame-stats';
 export type {

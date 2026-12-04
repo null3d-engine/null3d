@@ -36,6 +36,7 @@ import {
 	createMetricsBuffer,
 	FrameRecorder,
 	MemoryFigure,
+	MetricsReader,
 	memoryFigures,
 	Role,
 	sampleFrames,
@@ -2180,6 +2181,55 @@ describe('SketchRunner and quality presets', () => {
 		sampleFrames(metrics, true);
 		step();
 		expect(meshBytes()).toBe(MESH_BYTES);
+	});
+
+	it('publishes the texture figures in every frame while a measurement runs, with the overlay closed', async () => {
+		// Each kind's bytes as the core reports them. The volumes pass 4 GiB, which the figures keep.
+		const used: Record<number, number> = {
+			[C.TEXTURE_STAT_USED_MAP_BYTES]: 5_592_404,
+			[C.TEXTURE_STAT_USED_CUBE_BYTES]: 98_304,
+			[C.TEXTURE_STAT_USED_VOLUME_BYTES]: 5 * 2 ** 30,
+			[C.TEXTURE_STAT_MEMORY_BYTES]: 6 * 2 ** 30,
+		};
+		const { runner, metrics } = await start(() => ({}), undefined, {
+			answers: { textureStat: (field) => used[field] ?? 0 },
+		});
+		const figures = memoryFigures(metrics);
+		let time = 0;
+		const step = () => {
+			time += 16;
+			return runner.step(time);
+		};
+		step();
+		expect(figures[MemoryFigure.MapBytes]).toBe(0);
+		const measurement = new MetricsReader(metrics);
+		measurement.begin();
+		for (let k = 0; k < 10; k++) {
+			figures.fill(0);
+			step();
+			expect([
+				figures[MemoryFigure.MapBytes],
+				figures[MemoryFigure.CubeBytes],
+				figures[MemoryFigure.VolumeBytes],
+				figures[MemoryFigure.TextureBytes],
+				figures[MemoryFigure.MeshBytes],
+			]).toEqual([5_592_404, 98_304, 5 * 2 ** 30, 6 * 2 ** 30, MESH_BYTES]);
+		}
+		// The overlay's readers keep their own pace once the measurement ends.
+		sampleFrames(metrics, true);
+		measurement.end();
+		const published: number[] = [];
+		for (let k = 1; k <= 16; k++) {
+			figures.fill(0);
+			step();
+			if (figures[MemoryFigure.MapBytes] !== 0) published.push(k);
+		}
+		expect(published).toHaveLength(2);
+		// Nobody samples: no frame publishes.
+		sampleFrames(metrics, false);
+		figures.fill(0);
+		for (let k = 0; k < 8; k++) step();
+		expect(figures[MemoryFigure.MapBytes]).toBe(0);
 	});
 
 	it('checks the preset before play, and keeps a preset that holds the target', async () => {

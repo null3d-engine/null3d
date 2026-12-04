@@ -37,6 +37,9 @@ import {
 	TEXTURE_OPTION_KEEP_COPIES,
 	TEXTURE_OPTION_UPLOAD_ALL,
 	TEXTURE_STAT_IMAGES_SENT,
+	TEXTURE_STAT_USED_CUBE_BYTES,
+	TEXTURE_STAT_USED_MAP_BYTES,
+	TEXTURE_STAT_USED_VOLUME_BYTES,
 	TEXTURE_STAT_WAITING,
 } from '../generated/core';
 import { FORMAT_CANVAS, PERMUTATION_DRAW_INDEX, PERMUTATION_TONE_MAP } from '../generated/gpu';
@@ -378,7 +381,8 @@ const EXPOSURE_METERS = { downsample: 0, histogram: 1 } as const;
 
 /**
  * While a reader shows the frame figures, the first frame that samples publishes the memory
- * figures, and then one frame in every this many.
+ * figures, and then one frame in every this many. While a measurement runs, every frame publishes
+ * them.
  */
 const MEMORY_EVERY = 8;
 /**
@@ -1899,16 +1903,26 @@ export class SketchRunner {
 		glue.timeHandedLoops(on);
 	}
 
-	/** Publishes the textures' and meshes' GPU memory for the frame figures on every thread. */
+	/**
+	 * Publishes the textures' and meshes' GPU memory for the frame figures on every thread and for
+	 * `engine.measure`. A development build also publishes the memory register's areas while a
+	 * reader shows the frame figures, which alone show them.
+	 */
 	private publishMemory(): void {
 		const { record } = this;
+		const glue = this.sketch.glue;
 		const textures = this.textures.memory;
 		record.publishMemory(MemoryFigure.TextureBytes, textures.bytes);
 		record.publishMemory(MemoryFigure.TextureBudgetBytes, textures.budgetBytes);
 		record.publishMemory(MemoryFigure.DroppedLevels, textures.droppedLevels);
 		record.publishMemory(MemoryFigure.MeshBytes, this.context.geometry.memoryBytes);
-		if (!DEV) return;
-		const glue = this.sketch.glue;
+		record.publishMemory(MemoryFigure.MapBytes, glue.textureStat(TEXTURE_STAT_USED_MAP_BYTES, 0));
+		record.publishMemory(MemoryFigure.CubeBytes, glue.textureStat(TEXTURE_STAT_USED_CUBE_BYTES, 0));
+		record.publishMemory(
+			MemoryFigure.VolumeBytes,
+			glue.textureStat(TEXTURE_STAT_USED_VOLUME_BYTES, 0),
+		);
+		if (!DEV || !record.figures) return;
 		const at = glue.updateMemoryRegister();
 		if (!this.areasChecked) {
 			this.areasChecked = true;
@@ -2913,11 +2927,12 @@ export class SketchRunner {
 		// A frame whose update threw still presents, so its record marks it: the figure that counts
 		// completed updates leaves it out.
 		this.record.count(Counter.UpdateErrors, this.updateFailed ? 1 : 0);
-		// The memory figures change slowly, so a few times a window is enough. They start with the
-		// first frame that samples, so the figures never show 0 for memory the engine holds, nor the
-		// memory of the last time a reader sampled.
-		if (this.record.figures) {
-			if (this.memoryWait === 0) {
+		// The memory figures change slowly, so a few times a window is enough for the frame figures.
+		// They start with the first frame that samples, so the figures never show 0 for memory the
+		// engine holds, nor the memory of the last time a reader sampled. A measurement reads them
+		// once, at its end, so while one runs every frame publishes them.
+		if (this.record.measuring) {
+			if (this.memoryWait === 0 || this.record.measurement) {
 				this.publishMemory();
 				this.memoryWait = MEMORY_EVERY;
 			}

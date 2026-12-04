@@ -2,7 +2,16 @@ import { describe, expect, it } from 'bun:test';
 import { JoinedBuilds } from '../gpu/effect-join';
 import { GpuMemory } from '../gpu/memory';
 import { controlViews, createControlBuffer, Slot } from '../shared/control';
-import { BUILD_WAIT_LIMIT_MS, FrameReplay, figuresUncounted } from './scene-renderer';
+import {
+	createMetricsBuffer,
+	FrameRecorder,
+	MemoryFigure,
+	MetricsReader,
+	memoryFigures,
+	Role,
+	sampleFrames,
+} from '../shared/metrics';
+import { BUILD_WAIT_LIMIT_MS, FrameReplay, figuresUncounted, recordCounts } from './scene-renderer';
 
 /**
  * A backend whose pipelines build while `building` is true. Each list it prepares is seen with one
@@ -324,5 +333,46 @@ describe('figuresUncounted', () => {
 		expect(figuresUncounted(true, false, true)).toBe(false);
 		// A page that reads no figures marks nothing.
 		expect(figuresUncounted(false, true, false)).toBe(false);
+	});
+});
+
+describe('recordCounts', () => {
+	it('publishes the GPU memory while a measurement or the overlay samples, and not otherwise', () => {
+		const metrics = createMetricsBuffer(false, 0);
+		const record = new FrameRecorder(metrics, Role.Render);
+		const gpuMemory = new GpuMemory();
+		gpuMemory.addTextures(3 * 2 ** 31);
+		gpuMemory.addBuffers(1024);
+		const backend = {
+			counts: {
+				uploadBytes: 0,
+				drawCalls: 0,
+				pipelines: 0,
+				skippedDraws: 0,
+				objects: 0,
+				triangles: 0,
+				instances: 0,
+			},
+			gpuMemory,
+			resetCounts() {},
+		} as unknown as Parameters<typeof recordCounts>[1];
+		const figures = memoryFigures(metrics);
+		const frame = (n: number) => {
+			record.begin(n);
+			recordCounts(record, backend);
+			record.commit(1);
+			return [figures[MemoryFigure.GpuTextureBytes], figures[MemoryFigure.GpuBufferBytes]];
+		};
+		expect(frame(1)).toEqual([0, 0]);
+		const measurement = new MetricsReader(metrics);
+		measurement.begin();
+		expect(frame(2)).toEqual([3 * 2 ** 31, 1024]);
+		measurement.end();
+		figures.fill(0);
+		sampleFrames(metrics, true);
+		expect(frame(3)).toEqual([3 * 2 ** 31, 1024]);
+		sampleFrames(metrics, false);
+		figures.fill(0);
+		expect(frame(4)).toEqual([0, 0]);
 	});
 });
