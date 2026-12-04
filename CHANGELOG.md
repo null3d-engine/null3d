@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.1.8 - 2026-12-04
+
+### Features
+
+#### @null3d/engine
+
+- Report the material table's places and their limit ([#736](https://github.com/null3d-engine/null3d/pull/736), [916a4a20c](https://github.com/null3d-engine/null3d/commit/916a4a20ca2053af77812cf821bda5e7149f9e6a))
+
+#### @null3d/cli
+
+- Pad texture islands before the mip levels ([#737](https://github.com/null3d-engine/null3d/pull/737), [5db5b8ded](https://github.com/null3d-engine/null3d/commit/5db5b8ded3d09749bc62b11b441b768382bd889d))
+
+### Bug fixes
+
+#### Repository and tooling
+
+- Publish npm packages from the release's shader archive ([#734](https://github.com/null3d-engine/null3d/pull/734), [df105855a](https://github.com/null3d-engine/null3d/commit/df105855adfe7783b35b63336cda03c4174384f8))
+
+### Performance
+
+#### @null3d/vite-plugin
+
+- Keep only the listed builds of add-on packages' shader sets ([#738](https://github.com/null3d-engine/null3d/pull/738), [acc67ef32](https://github.com/null3d-engine/null3d/commit/acc67ef325ceeb40f3a7e2b4d6705dcf014939b3))
+- Compile custom shaders only for the shader list's words ([#735](https://github.com/null3d-engine/null3d/pull/735), [432388a90](https://github.com/null3d-engine/null3d/commit/432388a90a5ab2a4545cf7fc9c36fb276f847ecf))
+
+**Full changelog**: https://github.com/null3d-engine/null3d/compare/0.1.7...0.1.8
+
 ## 0.1.7 - 2026-12-03
 
 ### Features
