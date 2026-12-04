@@ -43,7 +43,7 @@ Other parts of the key can split a set too. A picture that one model reads as a 
 How the data was produced:
 
 - The tool's figures come from `bunx @null3d/cli assets optimize` on each input folder, with main's asset tool (commit 5f6147a1b) and with this change.
-- The GPU figures are `textures.memoryBytes` in `tests/image/shared-textures.spec.ts`. The figures without the share come from the same test, with the share's key made unique for each load.
+- The GPU figures are `residentBytes` of `engine.measure()`, in `tests/image/shared-textures.spec.ts`. The figures without the share come from the same test, with the share's key made unique for each load.
 - The pixel key decodes each PNG once. A 2048 x 2048 PNG of random texels, which compresses worst, took 0.34 to 0.58 s to decode. That was three runs of `decodeImage` on a Mac at a load of about 40, with other builds running beside it.
 - The first pass ran on 12 models that each hold their own 2048 x 2048 PNG of random texels (166 MB). The pass (`readRunImages`) ran three times each way, in turn, at a load of 20 to 21. With the decodes on this thread, one after another, it took 9.34, 8.66 and 6.01 s. With the decodes on the encoder's 18 threads, it took 2.78, 0.71 and 0.79 s.
 - A whole run of `bunx @null3d/cli assets optimize` with the decodes on one thread took 64.0 s, at a load of 22 to 24.
