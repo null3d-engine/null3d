@@ -240,6 +240,10 @@ pub const NO_PARENT: u32 = u32::MAX;
 pub const PARALLEL_LEVEL_THRESHOLD: u32 = 256;
 /// Objects per chunk when a level updates in parallel.
 pub const LEVEL_CHUNK: u32 = 128;
+/// The work of one object's transform update, counted as the rows of an instance batch's update
+/// that take as long on one thread, in the core's benchmarks. The host counts handed-out work in
+/// rows.
+const NODE_WORK: u32 = 3;
 /// The bytes of engine memory that each object's row takes across the storage's arrays, the slot
 /// allocator and both world buffers, outside large-world mode, which adds 12.
 pub const ROW_BYTES: u32 = 275;
@@ -1783,7 +1787,9 @@ impl SceneStorage {
             {
                 let ctx = update_context!(self, parity);
                 if count >= PARALLEL_LEVEL_THRESHOLD {
-                    jobs.parallel_for(count, LEVEL_CHUNK, &|range, _| {
+                    // The work is the objects, each of which composes and multiplies matrices.
+                    let work = count.saturating_mul(NODE_WORK);
+                    jobs.parallel_for_work(count, LEVEL_CHUNK, work, &|range, _| {
                         ctx.update_range(&level, root, range);
                     });
                 } else {

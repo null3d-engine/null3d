@@ -1,0 +1,453 @@
+// A budget file of the asset commands: classes of models, matched by globs of their paths, each
+// with the limits that its images must meet, and exceptions that waive a limit for named images
+// with a reason. `assets audit` checks a folder of models against one. The file is JSON, so a
+// project's own tools can write it from their registry of models.
+import { readFileSync } from 'node:fs';
+import { UsageError } from '../args.js';
+import { shownPath } from '../text.js';
+
+/**
+ * The limits of a class, or the defaults of every class. A limit that is not set is not checked.
+ *
+ * @typedef {object} Rules
+ * @property {number | Readonly<Record<string, number>>} [maxSize] The largest side of each image
+ *   in texels: one figure, or one for each map role with `default` for the others.
+ * @property {number} [maxBlackShare] The largest share of pure black texels, from 0 to 1, in each
+ *   base color map.
+ * @property {readonly string[]} [imageTypes] The MIME types that an image may have.
+ * @property {boolean} [embeddedImages] False when no image may be stored inside a model.
+ * @property {boolean} [unreferencedImages] False when every image must be read by a material.
+ * @property {number} [maxImageBytes] The most bytes that a class's images may take, each stored
+ *   image once.
+ */
+
+/**
+ * A rule of a class whose limits apply to the images that some materials read.
+ *
+ * @typedef {object} MaterialRules
+ * @property {(name: string) => boolean} matches True for a material name that the entry names.
+ * @property {Pick<Rules, 'maxSize' | 'maxBlackShare'>} rules
+ */
+
+/**
+ * A class of models.
+ *
+ * @typedef {object} BudgetClass
+ * @property {string} name
+ * @property {(path: string) => boolean} matches True for a model path that the class takes.
+ * @property {Rules} rules The class's limits, the file's defaults included.
+ * @property {MaterialRules[]} materials
+ */
+
+/**
+ * A waived limit: the images of some models that do not fail one rule, and why.
+ *
+ * @typedef {object} BudgetException
+ * @property {ImageRule} rule
+ * @property {(path: string) => boolean} models
+ * @property {(name: string) => boolean} images
+ * @property {string} reason
+ */
+
+/**
+ * A budget file as the commands use it.
+ *
+ * @typedef {object} Budget
+ * @property {string} path
+ * @property {BudgetClass[]} classes In the file's order, which is the order of matching.
+ * @property {Rules} rules The defaults, which a model that no class takes meets.
+ * @property {BudgetException[]} exceptions
+ */
+
+/** The rules that each image meets on its own. */
+export const IMAGE_RULES = /** @type {const} */ ([
+	'maxSize',
+	'maxBlackShare',
+	'imageTypes',
+	'embeddedImages',
+	'unreferencedImages',
+]);
+
+/** @typedef {(typeof IMAGE_RULES)[number]} ImageRule */
+
+/** The rules that a class's images meet together. */
+export const CLASS_RULES = /** @type {const} */ (['maxImageBytes']);
+
+/** @typedef {(typeof CLASS_RULES)[number]} ClassRule */
+
+/** The rules that an entry of a class's materials may set. */
+const MATERIAL_RULES = new Set(['maxSize', 'maxBlackShare']);
+
+/**
+ * The map roles: the texture slots of glTF's materials and of the Khronos material extensions,
+ * each named without its `Texture` ending.
+ */
+export const MAP_ROLES = new Set([
+	'baseColor',
+	'metallicRoughness',
+	'normal',
+	'occlusion',
+	'emissive',
+	'clearcoat',
+	'clearcoatRoughness',
+	'clearcoatNormal',
+	'sheenColor',
+	'sheenRoughness',
+	'transmission',
+	'thickness',
+	'specular',
+	'specularColor',
+	'iridescence',
+	'iridescenceThickness',
+	'anisotropy',
+	'diffuseTransmission',
+	'diffuseTransmissionColor',
+	'diffuse',
+	'specularGlossiness',
+	'lightMap',
+	'lightMapDirection',
+]);
+
+/** The image types that `imageTypes` may list. */
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/avif', 'image/ktx2']);
+
+/**
+ * A pattern for a glob: `*` matches any text within one folder, `**` any folders, `**` followed by
+ * a slash none or more of them, and `?` one character. Every other character matches itself.
+ *
+ * @param {string} glob
+ * @param {boolean} [ignoreCase] True to match letters of either case.
+ */
+export function globPattern(glob, ignoreCase = false) {
+	let source = '';
+	for (let i = 0; i < glob.length; i++) {
+		const c = /** @type {string} */ (glob[i]);
+		if (c === '*' && glob[i + 1] === '*') {
+			i++;
+			if (glob[i + 1] === '/') {
+				i++;
+				source += '(?:.*/)?';
+			} else source += '.*';
+		} else if (c === '*') source += '[^/]*';
+		else if (c === '?') source += '[^/]';
+		else source += c.replace(/[\\^$.|+()[\]{}]/g, '\\$&');
+	}
+	return new RegExp(`^${source}$`, ignoreCase ? 'i' : '');
+}
+
+/**
+ * A test that passes a text that any of the globs matches.
+ *
+ * @param {readonly string[]} globs
+ * @param {boolean} [ignoreCase] True to match letters of either case.
+ * @returns {(text: string) => boolean}
+ */
+export function globsMatch(globs, ignoreCase = false) {
+	const patterns = globs.map((glob) => globPattern(glob, ignoreCase));
+	return (text) => patterns.some((pattern) => pattern.test(text));
+}
+
+/**
+ * Reads the parts of a budget file, and names its file in each mistake.
+ *
+ * @param {string} file The file, for messages.
+ */
+function checker(file) {
+	/** @param {string} where @param {string} what @param {unknown} value */
+	const fail = (where, what, value) => {
+		throw new UsageError(
+			`its budget file ${shownPath(file)}: ${where} takes ${what}, not ${JSON.stringify(value)}`,
+		);
+	};
+	const check = {
+		fail,
+		/**
+		 * An object, with only the keys that `known` holds.
+		 *
+		 * @param {string} where
+		 * @param {unknown} value
+		 * @param {ReadonlySet<string>} known
+		 * @returns {Record<string, unknown>}
+		 */
+		object(where, value, known) {
+			if (typeof value !== 'object' || value === null || Array.isArray(value))
+				fail(where, 'an object', value);
+			const entries = /** @type {Record<string, unknown>} */ (value);
+			for (const key of Object.keys(entries))
+				if (!known.has(key))
+					throw new UsageError(
+						`its budget file ${shownPath(file)}: ${where} has "${key}", which is not one of its keys: ${[...known].join(', ')}`,
+					);
+			return entries;
+		},
+		/** @param {string} where @param {unknown} value */
+		text(where, value) {
+			if (typeof value !== 'string' || value.trim() === '') fail(where, 'some text', value);
+			return /** @type {string} */ (value);
+		},
+		/** @param {string} where @param {unknown} value @returns {string[]} */
+		globs(where, value) {
+			const list = typeof value === 'string' ? [value] : value;
+			if (!Array.isArray(list) || list.length === 0 || list.some((g) => typeof g !== 'string'))
+				fail(where, 'a glob or a list of globs, such as "models/props/**"', value);
+			return /** @type {string[]} */ (list);
+		},
+		/** @param {string} where @param {unknown} value */
+		side(where, value) {
+			if (!Number.isSafeInteger(value) || /** @type {number} */ (value) < 1)
+				fail(where, 'a whole number of texels from 1, such as 1024', value);
+			return /** @type {number} */ (value);
+		},
+		/** @param {string} where @param {unknown} value */
+		bytes(where, value) {
+			if (!Number.isSafeInteger(value) || /** @type {number} */ (value) < 0)
+				fail(where, 'a whole number of bytes from 0, such as 52428800', value);
+			return /** @type {number} */ (value);
+		},
+		/** @param {string} where @param {unknown} value */
+		share(where, value) {
+			if (typeof value !== 'number' || !(value >= 0 && value <= 1))
+				fail(where, 'a share from 0 to 1, such as 0.005', value);
+			return /** @type {number} */ (value);
+		},
+		/** @param {string} where @param {unknown} value */
+		flag(where, value) {
+			if (typeof value !== 'boolean') fail(where, 'true or false', value);
+			return /** @type {boolean} */ (value);
+		},
+	};
+	return check;
+}
+
+/**
+ * The limits that an object of a budget file sets.
+ *
+ * @param {ReturnType<typeof checker>} check
+ * @param {string} where
+ * @param {Record<string, unknown>} entries
+ * @returns {Rules}
+ */
+function readRules(check, where, entries) {
+	/** @type {Rules} */
+	const rules = {};
+	if (entries.maxSize !== undefined) {
+		const value = entries.maxSize;
+		if (typeof value !== 'object' || value === null || Array.isArray(value))
+			rules.maxSize = check.side(`${where}.maxSize`, value);
+		else {
+			const roles = check.object(`${where}.maxSize`, value, new Set(['default', ...MAP_ROLES]));
+			/** @type {Record<string, number>} */
+			const sizes = {};
+			for (const [role, side] of Object.entries(roles))
+				sizes[role] = check.side(`${where}.maxSize.${role}`, side);
+			rules.maxSize = sizes;
+		}
+	}
+	if (entries.maxBlackShare !== undefined)
+		rules.maxBlackShare = check.share(`${where}.maxBlackShare`, entries.maxBlackShare);
+	if (entries.imageTypes !== undefined) {
+		const types = entries.imageTypes;
+		if (!Array.isArray(types) || types.length === 0 || types.some((type) => !IMAGE_TYPES.has(type)))
+			check.fail(
+				`${where}.imageTypes`,
+				`a list of image types from ${[...IMAGE_TYPES].join(', ')}`,
+				types,
+			);
+		rules.imageTypes = /** @type {string[]} */ (types);
+	}
+	if (entries.embeddedImages !== undefined)
+		rules.embeddedImages = check.flag(`${where}.embeddedImages`, entries.embeddedImages);
+	if (entries.unreferencedImages !== undefined)
+		rules.unreferencedImages = check.flag(
+			`${where}.unreferencedImages`,
+			entries.unreferencedImages,
+		);
+	if (entries.maxImageBytes !== undefined)
+		rules.maxImageBytes = check.bytes(`${where}.maxImageBytes`, entries.maxImageBytes);
+	return rules;
+}
+
+/** The keys of an object of limits. */
+const RULE_KEYS = [...IMAGE_RULES, ...CLASS_RULES];
+
+/**
+ * Reads a budget file. Throws a UsageError that names the file and the key for a file that cannot
+ * be read, is not JSON, or holds a key or a value that the format does not have.
+ *
+ * @param {string} path
+ * @returns {Budget}
+ */
+export function readBudgetFile(path) {
+	let text;
+	try {
+		text = readFileSync(path, 'utf8');
+	} catch {
+		throw new UsageError(`its budget file ${shownPath(path)} cannot be read`);
+	}
+	let json;
+	try {
+		json = JSON.parse(text);
+	} catch (error) {
+		throw new UsageError(
+			`its budget file ${shownPath(path)} is not JSON (${error instanceof Error ? error.message : String(error)})`,
+		);
+	}
+	return budgetOf(json, path);
+}
+
+/**
+ * A budget from the parsed JSON of a budget file.
+ *
+ * @param {unknown} json
+ * @param {string} path The file, for messages.
+ * @returns {Budget}
+ */
+export function budgetOf(json, path) {
+	const check = checker(path);
+	const top = check.object('the file', json, new Set(['rules', 'classes', 'exceptions']));
+	const defaults =
+		top.rules === undefined
+			? {}
+			: readRules(check, 'rules', check.object('rules', top.rules, new Set(RULE_KEYS)));
+	const classList = top.classes ?? [];
+	if (!Array.isArray(classList)) check.fail('classes', 'a list of classes', classList);
+	/** @type {Set<string>} */
+	const names = new Set();
+	const classes = /** @type {unknown[]} */ (classList).map((entry, k) => {
+		const where = `classes[${k}]`;
+		const own = check.object(where, entry, new Set(['name', 'models', 'materials', ...RULE_KEYS]));
+		const name = check.text(`${where}.name`, own.name);
+		if (names.has(name))
+			throw new UsageError(
+				`its budget file ${shownPath(path)}: two classes are named "${name}"; give each its own name`,
+			);
+		names.add(name);
+		const materialList = own.materials ?? [];
+		if (!Array.isArray(materialList))
+			check.fail(`${where}.materials`, 'a list of material entries', materialList);
+		/** @type {BudgetClass} */
+		const budgetClass = {
+			name,
+			matches: globsMatch(check.globs(`${where}.models`, own.models)),
+			rules: { ...defaults, ...readRules(check, where, own) },
+			materials: /** @type {unknown[]} */ (materialList).map((material, m) => {
+				const at = `${where}.materials[${m}]`;
+				const fields = check.object(at, material, new Set(['names', ...MATERIAL_RULES]));
+				return {
+					matches: globsMatch(check.globs(`${at}.names`, fields.names), true),
+					rules: readRules(check, at, fields),
+				};
+			}),
+		};
+		return budgetClass;
+	});
+	const exceptionList = top.exceptions ?? [];
+	if (!Array.isArray(exceptionList))
+		check.fail('exceptions', 'a list of exceptions', exceptionList);
+	const exceptions = /** @type {unknown[]} */ (exceptionList).map((entry, k) => {
+		const where = `exceptions[${k}]`;
+		const fields = check.object(where, entry, new Set(['rule', 'models', 'images', 'reason']));
+		const rule = fields.rule;
+		if (!IMAGE_RULES.includes(/** @type {ImageRule} */ (rule)))
+			check.fail(
+				`${where}.rule`,
+				`one of the rules that images meet one by one, ${IMAGE_RULES.join(', ')}; raise a class's ${CLASS_RULES.join(', ')} instead`,
+				rule,
+			);
+		return {
+			rule: /** @type {ImageRule} */ (rule),
+			models: globsMatch(check.globs(`${where}.models`, fields.models)),
+			images:
+				fields.images === undefined
+					? () => true
+					: globsMatch(check.globs(`${where}.images`, fields.images)),
+			reason: check.text(`${where}.reason`, fields.reason),
+		};
+	});
+	return { path, classes, rules: defaults, exceptions };
+}
+
+/**
+ * The first class whose globs match a path, or undefined when none does.
+ *
+ * @param {Budget} budget
+ * @param {string} path The path of a model or a loose file from the folder that paths start from,
+ *   with `/` between folders.
+ */
+export const classOf = (budget, path) =>
+	budget.classes.find((budgetClass) => budgetClass.matches(path));
+
+/**
+ * The limit of a role from a `maxSize` setting, or undefined when it sets none for the role.
+ *
+ * @param {Rules['maxSize']} maxSize
+ * @param {string} role
+ */
+function sizeFor(maxSize, role) {
+	if (maxSize === undefined || typeof maxSize === 'number') return maxSize;
+	return maxSize[role] ?? maxSize.default;
+}
+
+/**
+ * The largest side that an image may have: the largest limit among the uses that read it. A use
+ * takes its limit from the first of the class's material entries that names its material and
+ * gives a limit for its role, by name or by `default`, or else from the class. An image that
+ * nothing reads takes the class's default. Undefined when no limit applies.
+ *
+ * @param {Rules} rules The class's limits.
+ * @param {readonly MaterialRules[]} materials The class's material entries.
+ * @param {readonly { role: string, material: string | null }[]} uses What reads the image: a
+ *   material's slot, or a use of no material, such as a light map that the file lists.
+ */
+export function maxSizeOf(rules, materials, uses) {
+	if (uses.length === 0) return sizeFor(rules.maxSize, 'default');
+	let most;
+	for (const { role, material } of uses) {
+		const entry =
+			material === null
+				? undefined
+				: materials.find(
+						(candidate) =>
+							candidate.matches(material) && sizeFor(candidate.rules.maxSize, role) !== undefined,
+					);
+		const side = sizeFor(entry ? entry.rules.maxSize : rules.maxSize, role);
+		if (side === undefined) return undefined;
+		most = Math.max(most ?? 0, side);
+	}
+	return most;
+}
+
+/**
+ * The largest black share that a base color map may hold: the largest among the materials that
+ * read it as base color, each from the first of the class's material entries that names it, or
+ * else from the class. Undefined when no limit applies.
+ *
+ * @param {Rules} rules
+ * @param {readonly MaterialRules[]} materials
+ * @param {readonly string[]} readers The materials that read the image as base color.
+ */
+export function maxBlackShareOf(rules, materials, readers) {
+	let most;
+	for (const material of readers) {
+		const entry = materials.find(
+			(candidate) => candidate.rules.maxBlackShare !== undefined && candidate.matches(material),
+		);
+		const share = entry ? entry.rules.maxBlackShare : rules.maxBlackShare;
+		if (share === undefined) return undefined;
+		most = Math.max(most ?? 0, share);
+	}
+	return most;
+}
+
+/**
+ * The exception that waives a rule for an image of a model, or undefined.
+ *
+ * @param {Budget} budget
+ * @param {ImageRule} rule
+ * @param {string} model The model's path, as classes match it.
+ * @param {string} image The image's name.
+ */
+export const exceptionFor = (budget, rule, model, image) =>
+	budget.exceptions.find(
+		(exception) => exception.rule === rule && exception.models(model) && exception.images(image),
+	);

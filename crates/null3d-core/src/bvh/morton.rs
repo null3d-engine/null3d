@@ -150,7 +150,8 @@ pub fn build_morton(
 
     let shared = SharedMut::new(&mut nodes[..]);
     let tasks = &scratch.tasks;
-    jobs.parallel_for(tasks.len() as u32, 1, &|range, _| {
+    let primitives = tasks.iter().map(|task| task.end - task.start).sum();
+    jobs.parallel_for_work(tasks.len() as u32, 1, primitives, &|range, _| {
         for task in &tasks[range.start as usize..range.end as usize] {
             // SAFETY: each task writes only its own slots, `base..base + len - 1`, and reads only
             // nodes it wrote.
