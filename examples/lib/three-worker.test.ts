@@ -1,11 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import * as three from 'three';
-import * as csmShader from 'three/addons/csm/CSMShader.js';
-import { DrawnFrames, measuredFigures, type Three, withCsmLightFix } from './three-worker';
-
-// The add-on's type declarations name the shader as a type only, though the module exports it.
-const { CSMShader } = csmShader as unknown as { CSMShader: csmShader.CSMShader };
+import { DrawnFrames, measuredFigures } from './three-worker';
 
 describe('the three.js worker', () => {
 	test('frames that draw nothing are not drawn frames', () => {
@@ -55,23 +50,5 @@ describe('the three.js worker', () => {
 		expect(started).toContain("case 'drawn':");
 		expect(started.split("case 'drawn':")[0]).not.toContain('started({');
 		expect(started.split("case 'drawn':")[1]).toContain('if (!held) started({ label });');
-	});
-
-	test("CSM's lights get three.js's own setup lines, with the standard material's energy terms", () => {
-		const standard = three.ShaderChunk.lights_fragment_begin;
-		const chunks = { lights_fragment_begin: standard };
-		const fake = { ShaderChunk: chunks } as unknown as Three;
-		// three.js 0.186.1's CSM add-on swaps in a copy of the chunk that lacks the terms. When an
-		// update of three.js adds them, this fails: then remove the fix and check the WebGL frames.
-		expect(CSMShader.lights_fragment_begin).not.toContain('material.dfg');
-		withCsmLightFix(fake, () => {
-			chunks.lights_fragment_begin = CSMShader.lights_fragment_begin;
-		});
-		const fixed = chunks.lights_fragment_begin;
-		expect(fixed).toContain('material.dfg');
-		expect(fixed).toContain('multiScatteringCompensation');
-		// The add-on's own lights, with their cascades, stay.
-		const lights = CSMShader.lights_fragment_begin.indexOf('IncidentLight directLight;');
-		expect(fixed.endsWith(CSMShader.lights_fragment_begin.slice(lights))).toBe(true);
 	});
 });

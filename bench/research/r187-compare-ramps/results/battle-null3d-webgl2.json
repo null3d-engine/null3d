@@ -1,0 +1,172 @@
+{
+	"run": {
+		"compare": "battle",
+		"engine": "null3d",
+		"gpu": "webgl2"
+	},
+	"seconds": 39.541,
+	"problems": [
+		"failed to load http://localhost:6271/__null3d/report?name=compare: net::ERR_ABORTED"
+	],
+	"report": {
+		"page": "compare",
+		"userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+		"url": "http://localhost:6271/tests/pages/compare.html?compare=battle&engine=null3d&gpu=webgl2&ramp=full&size=1280x720&still-camera=off",
+		"calibrationMs": 0.8450000286102295,
+		"ok": true,
+		"engine": "null3d",
+		"label": "null3D, webgl2, medium",
+		"tier": "webgl2",
+		"mode": {
+			"hold": null
+		},
+		"ramp": {
+			"floorFps": 20,
+			"held": 10000,
+			"drew": 10000,
+			"skipped": [],
+			"stopReason": "maximum",
+			"steps": [
+				{
+					"step": 0,
+					"count": 200,
+					"fps": 119.99112684967456,
+					"cpuMs": 0.8407142918650844
+				},
+				{
+					"step": 1,
+					"count": 240,
+					"fps": 119.99112667659625,
+					"cpuMs": 0.9181932806968689
+				},
+				{
+					"step": 2,
+					"count": 288,
+					"fps": 120.0014120444392,
+					"cpuMs": 0.9890336188949457
+				},
+				{
+					"step": 3,
+					"count": 346,
+					"fps": 117.00000027894974,
+					"cpuMs": 1.0177777689746303
+				},
+				{
+					"step": 4,
+					"count": 415,
+					"fps": 119.9844724153749,
+					"cpuMs": 1.2823529348653906
+				},
+				{
+					"step": 5,
+					"count": 498,
+					"fps": 119.99959616917182,
+					"cpuMs": 1.2490336193757898
+				},
+				{
+					"step": 6,
+					"count": 597,
+					"fps": 109.91670496932959,
+					"cpuMs": 1.0216513702628809
+				},
+				{
+					"step": 7,
+					"count": 717,
+					"fps": 93.60771243427733,
+					"cpuMs": 1.190000002798827
+				},
+				{
+					"step": 8,
+					"count": 860,
+					"fps": 75.6353364365571,
+					"cpuMs": 1.4887999963760377
+				},
+				{
+					"step": 9,
+					"count": 1032,
+					"fps": 88.00132013393946,
+					"cpuMs": 1.6400568187236786
+				},
+				{
+					"step": 10,
+					"count": 1238,
+					"fps": 85.42488747502307,
+					"cpuMs": 1.885952380441484
+				},
+				{
+					"step": 11,
+					"count": 1486,
+					"fps": 81.35786293094507,
+					"cpuMs": 2.14362500756979
+				},
+				{
+					"step": 12,
+					"count": 1783,
+					"fps": 79.3775985652659,
+					"cpuMs": 2.596602568259606
+				},
+				{
+					"step": 13,
+					"count": 2140,
+					"fps": 75.24913575398458,
+					"cpuMs": 3.0824324279218107
+				},
+				{
+					"step": 14,
+					"count": 2568,
+					"fps": 73.61431159028623,
+					"cpuMs": 3.6889726103168643
+				},
+				{
+					"step": 15,
+					"count": 3081,
+					"fps": 73.26641013251397,
+					"cpuMs": 4.328680561648475
+				},
+				{
+					"step": 16,
+					"count": 3698,
+					"fps": 72.61138796142261,
+					"cpuMs": 5.429861128330231
+				},
+				{
+					"step": 17,
+					"count": 4437,
+					"fps": 68.55357006520094,
+					"cpuMs": 6.405588241184459
+				},
+				{
+					"step": 18,
+					"count": 5325,
+					"fps": 67.16600105057904,
+					"cpuMs": 7.912121216456096
+				},
+				{
+					"step": 19,
+					"count": 6390,
+					"fps": 59.43775839677688,
+					"cpuMs": 10.267881409596589
+				},
+				{
+					"step": 20,
+					"count": 7668,
+					"fps": 58.00058046158921,
+					"cpuMs": 12.425775840364654
+				},
+				{
+					"step": 21,
+					"count": 9201,
+					"fps": 56.54285094014506,
+					"cpuMs": 14.446315849036502
+				},
+				{
+					"step": 22,
+					"count": 10000,
+					"fps": 45.73728511810661,
+					"cpuMs": 16.81366661919488
+				}
+			],
+			"seconds": 36.58033499997854
+		}
+	}
+}
