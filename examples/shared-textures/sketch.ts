@@ -1,5 +1,6 @@
 // Shared textures: one painted pot at three levels of detail, each level a GLB file of its own that
-// names one picture file, as the asset tool writes levels. assets.loadGltf loads the three files,
+// names one PNG picture file. The asset tool's levels name KTX2 files, which share the same way.
+// assets.loadGltf loads the three files,
 // and the engine makes one texture for the picture, which the three models hold together: three
 // levels cost the texture memory of one. The Textures button gives each level its own address for
 // the same picture, so each model makes its own texture, and the figures triple. The labels give

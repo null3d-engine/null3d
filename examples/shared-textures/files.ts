@@ -1,6 +1,7 @@
 // The demo's files, made in code: a painted pot's picture as a PNG file, and the pot at three levels
-// of detail as GLB files that name the picture by its address. The asset tool writes levels in the
-// same form, one GLB file per level beside the texture files that every level names.
+// of detail as GLB files that name the picture by its address. The asset tool writes one GLB file
+// per level beside KTX2 texture files that every level names, and those share the same way.
+import { hash01 } from '../lib/compare-scene';
 
 /** The picture's side, in pixels. */
 const SIDE = 1024;
@@ -39,7 +40,7 @@ export async function picture(): Promise<Blob> {
 		for (let x = 0; x < SIDE; x++) {
 			const color = paint((x + 0.5) / SIDE, (y + 0.5) / SIDE);
 			// A fine grain, the same in every run, keeps the fired clay from looking flat.
-			const grain = 0.94 + 0.06 * Math.abs((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1);
+			const grain = 0.94 + 0.06 * hash01(x, y);
 			const at = (y * SIDE + x) * 4;
 			for (let c = 0; c < 3; c++) pixels[at + c] = 255 * (color[c] as number) * grain;
 			pixels[at + 3] = 255;

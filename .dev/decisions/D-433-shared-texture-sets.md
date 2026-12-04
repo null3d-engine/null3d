@@ -74,7 +74,7 @@ In hold mode the sketch's loads run one at a time, so no load waits, and a held 
 
 Each load holds a texture once. `prefab.destroy()` gives the hold back, and the texture frees with its last holder. The texture keeps one handle, so the memory budget and its reloads see one texture. An image that a file holds, as a data address or in a buffer, is not shared.
 
-If the load that was to make a texture fails, a waiting load makes its own and shares it. The failed load gives back each claim and forgets it, so an early texture that it had queued is never made. Before this rule, such a KTX2 texture went to a share entry that no longer existed. It stayed on the GPU until the scene's teardown.
+If the load that was to make a texture fails, a waiting load makes its own and shares it. The failed load gives back each claim and forgets it, so an early texture that it had queued is never made. Without this, an early KTX2 texture would go to a share entry that no longer exists and stay on the GPU until the scene's teardown.
 
 `texture.update()` throws E1208 for a texture that several models hold, since it would change them all. A texture that one model holds alone takes the update and leaves the share. The next load of the file then makes the file's texture again.
 
@@ -95,7 +95,7 @@ Options rejected:
 
 ## Demo
 
-The shared textures demo (`examples/shared-textures/`) shows the share. One painted pot stands at three levels of detail, of 9,216, 1,024 and 144 triangles, each a GLB file that names one PNG file. The sketch makes the four files in code and loads them from addresses in memory. So the demo needs no change to the pinned sample set.
+The shared textures demo (`examples/shared-textures/`) shows the share. One painted pot stands at three levels of detail, of 9,216, 1,024 and 144 triangles, each a GLB file that names one PNG file. The asset tool's levels name KTX2 files instead, which share the same way. The sketch makes the four files in code and loads them from addresses in memory, so the pinned sample set does not change.
 
 The labels give the textures that the three models hold, and the engine's texture memory. That is the figure that `engine.measure()` reports as `residentBytes`. With the share, the three pots hold one texture of 5.3 MiB, and the engine reports 5.3 MiB. The Textures button gives each level its own address for the same picture, so each model makes its own texture: 3 textures, 16.0 MiB.
 

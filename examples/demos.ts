@@ -924,7 +924,7 @@ export const DEMOS: readonly Demo[] = [
 		title: 'Shared textures',
 		scene: "Potter's three pots",
 		summary:
-			'One painted pot at three levels of detail, each level a GLB file that names one picture file, as the asset tool writes levels. The three models hold one texture, so three levels cost the texture memory of one, and the labels give the figures. The Textures button gives each level its own address for the same picture, and the texture memory triples.',
+			'One painted pot at three levels of detail, each level a GLB file that names one PNG picture file. Levels from the asset tool name KTX2 files, which share the same way. The three models hold one texture, so three levels cost the texture memory of one, and the labels give the figures. The Textures button gives each level its own address for the same picture, and the texture memory triples.',
 		assets:
 			'Shows how models that name one image file share one texture. The sketch makes the files in code and loads them from addresses in memory.',
 		choices: [{ name: 'textures', label: 'Textures', options: ['Shared', 'One per pot'] }],
