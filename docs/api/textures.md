@@ -62,6 +62,7 @@ Every call that makes a texture takes these options:
 | `mipmaps` | True to make mip levels on the GPU | True for images, false for data |
 | `anisotropy` | A whole number from 1 to 16 | 1, which is off |
 | `uvSet` | 0 or 1: the set of texture coordinates that materials read the texture at | 0 |
+| `group` | The name of the texture's [residency group](engine.md#residency-groups). The first frame waits only for `'first-view'` | `'first-view'` |
 
 `loadTexture` also takes `flipY` and `premultipliedAlpha`, which say how the image decodes:
 
@@ -231,7 +232,9 @@ An `rgb8` source helps most with a large payload in the texture's row order, suc
 
 A texture with `depth` above 1 holds that many layers, up to 256, one after another in `data`. Its layers are a texture array of their own, and `flipY` turns each layer's rows on its own. Materials read its first layer.
 
-In development builds, data of the wrong length or type for the size and format throws [E1208](../errors/E1208.md). A production build copies a shorter array and leaves the rest of the texture as it was. A longer `Uint8Array`, `Uint8ClampedArray` or `Uint16Array` throws a `RangeError`, and a longer `Float32Array` writes the values that fit. Data textures have no mip levels unless `mipmaps` is true. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) makes its ground maps with `textures.fromData`.
+Data of the wrong length for the size and format throws [E1208](../errors/E1208.md) in every build, whether it is shorter or longer. Data of the wrong type throws E1208 in development builds only. A production build copies its numbers into the texels as they are, so the texture holds wrong values. It writes nothing past the texels.
+
+Data textures have no mip levels unless `mipmaps` is true. The [security camera demo](https://github.com/null3d-engine/null3d/tree/main/examples/security-camera) makes its ground maps with `textures.fromData`.
 
 ## Textures of render passes
 
@@ -298,14 +301,18 @@ An image file larger than the limit throws [E1412](../errors/E1412.md) from `ass
 
 ## From texels to GPU
 
-The engine spreads uploads over frames, so loading many textures does not make one frame slow. Each frame uploads no more texel bytes than the upload budget, the `uploadBytesPerFrame` setting of the [quality preset](../concepts/quality-presets.md#the-settings-of-each-preset). Textures upload in the order that they got their texels.
+The engine spreads uploads over frames, so loading many textures does not make one frame slow. Each frame uploads no more texel bytes than the upload budget, the `uploadBytesPerFrame` setting of the [quality preset](../concepts/quality-presets.md#the-settings-of-each-preset).
 
-Until its texels are on the GPU, a texture draws as if the material had no map. A material then shows its base color alone. `texture.uploaded` is true once its texels are on the GPU. A page that reports the scene ready waits for `engine.texturesResident`, which resolves once no texture waits, so its first frame holds every map.
+The first view's textures upload first. Each later [residency group](engine.md#residency-groups) follows, in the order that the scene first named the groups. In a group, textures upload in the order that they got their texels.
+
+Until its texels are on the GPU, a texture draws as if the material had no map. A material then shows its base color alone. `texture.uploaded` is true once its texels are on the GPU.
+
+A page that reports the scene ready waits for `engine.texturesResident`, which resolves once no texture of the setup's loads waits. So its first frame holds every map. A scene with a later group waits for `engine.resident()` instead, which covers the first view alone.
 
 When the engine memory is full, a frame can stop before it uploads the textures that wait. If that lasts for 10 seconds of the scene's time, `engine.texturesResident` rejects with [E1109](../errors/E1109.md). A page that waits for its maps then reports the stall. The engine keeps running, and the uploads finish when memory frees.
 
 - `textures.pendingUploads` counts the textures that still wait, for a page that shows an upload phase.
-- `createEngine`'s `onProgress` reports the counts without any code in the sketch. `texture-decode` counts the setup's texture loads that decoded or failed. `texture-upload` counts those that the GPU holds. Both count textures, and the upload stage also gives `texelBytesDone`, the bytes that the GPU holds now, out of `texelBytesTotal`, the full-level bytes that decoded. A dropped level or a texture destroyed before its upload keeps the done bytes below the total.
+- `createEngine`'s `onProgress` reports the counts without any code in the sketch. `texture-decode` counts the setup's texture loads that decoded or failed. `texture-upload` counts those that the GPU holds. Each report names its residency group in `group`, and each group counts its own loads. Both count textures, and the upload stage also gives `texelBytesDone`, the bytes that the GPU holds now, out of `texelBytesTotal`, the full-level bytes that decoded. A dropped level or a texture destroyed before its upload keeps the done bytes below the total.
 - A texture stage also gives its rate (`perSecond`), its estimate (`etaSeconds`) and the texture that it waits for (`current`). `current` gives the texture's `address`, its wait in `seconds`, and `stalled`, which is true after that stage's finished count has not moved for 30 seconds. A page then shows which texture holds the load, rather than a bar that never moves. A running stage reports once a second while work remains.
 - The engine warns in the console when the page hears no texture report for 30 seconds, which names a thread that stopped rather than a texture that uploads slowly. The warning ignores a hidden document, where the browser gives the page no frames.
 
@@ -335,6 +342,8 @@ The mip levels add a third to the image: a texture of 1024 x 1024 texels, at 4 b
 Each texture's `decodedBytes` estimates the GPU bytes of all its levels. It takes the level count from its format, size and file. `textures.decodedBytes` adds those estimates up. `bytes` is the allocation that the GPU holds, and the two are equal when the budget dropped no level.
 
 The asset tool's report gives the cost of each texture that it writes. An array also holds its free layers. The count in `textures.memoryBytes` holds them too. It also holds an array's old GPU texture after the array grows or shrinks, until the next frame frees it.
+
+The asset tool counts texture bytes with the engine's own rules, which the package exports as `@null3d/engine/texture-memory`. They give the GPU format of a KTX2 file on each device, and a texture's bytes with its levels. [`assets budget`](../cli/null3d.md#assets-budget) counts a whole scene's textures with them.
 
 On the page, `engine.measure()` gives the same counts as `textures`: the bytes that textures use, the bytes that they hold with the free layers, and the budget. It splits the used bytes into 2D maps, cube textures and 3D textures ([Texture memory](stats.md#texture-memory)).
 

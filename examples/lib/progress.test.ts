@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'bun:test';
-import { LoadMeter, LoadPhases, reportLoading, StartMeter } from './progress';
+import {
+	LaterTextures,
+	LoadMeter,
+	LoadPhases,
+	percentOf,
+	reportLoading,
+	StartMeter,
+} from './progress';
 
 describe('reportLoading', () => {
 	/** The messages that a scene posts, driven by the assets progress that it registers. */
@@ -206,5 +213,44 @@ describe('LoadMeter', () => {
 		).toBeUndefined();
 		expect(new LoadMeter().show({ key: 'build', text: 'Building', value: 2 }).value).toBe(1);
 		expect(new LoadMeter().show({ key: 'build', text: 'Building', value: -1 }).value).toBe(0);
+	});
+});
+
+describe('LaterTextures', () => {
+	const textures = (done: number, total: number, group?: string) =>
+		({ done, total, unit: 'textures', group }) as const;
+
+	it("counts every later group's uploads against its counted textures, and leaves the first view to the overlay", () => {
+		const later = new LaterTextures();
+		expect(later.note('texture-decode', textures(10, 10, 'first-view'))).toBe(false);
+		expect(later.note('core-download', { done: 5, total: 10, unit: 'bytes' })).toBe(false);
+		expect(later.share()).toBeUndefined();
+		expect(later.note('texture-decode', textures(2, 8, 'detail'))).toBe(true);
+		expect(later.note('texture-upload', textures(1, 2, 'detail'))).toBe(true);
+		expect(later.note('texture-decode', textures(0, 2, 'far'))).toBe(true);
+		// 1 of the 10 textures that the two groups counted is on the GPU.
+		expect(later.share()).toBe(10);
+		later.note('texture-upload', textures(7, 8, 'detail'));
+		later.note('texture-upload', textures(2, 2, 'far'));
+		expect(later.share()).toBe(90);
+		later.note('texture-upload', textures(8, 8, 'detail'));
+		expect(later.share()).toBe(100);
+	});
+
+	it('holds its share while a model that arrives raises the total', () => {
+		const later = new LaterTextures();
+		later.note('texture-decode', textures(4, 4, 'detail'));
+		later.note('texture-upload', textures(2, 4, 'detail'));
+		expect(later.share()).toBe(50);
+		later.note('texture-decode', textures(4, 12, 'detail'));
+		expect(later.share()).toBe(50);
+		later.note('texture-upload', textures(9, 12, 'detail'));
+		expect(later.share()).toBe(75);
+	});
+
+	it('reads 100 only for a finished count', () => {
+		expect(percentOf(417, 418)).toBe(99);
+		expect(percentOf(418, 418)).toBe(100);
+		expect(percentOf(3, 0)).toBe(0);
 	});
 });

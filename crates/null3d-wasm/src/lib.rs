@@ -3573,6 +3573,21 @@ pub fn sync_textures(images_arrived: u32, frames_taken: u32) {
     });
 }
 
+// Puts a texture into a residency group, which a load names: 0 for the first view, or a later group
+// below `RESIDENCY_GROUPS`. Its uploads wait behind those of every earlier group, and the store
+// counts its group's waiting textures. A texture whose texels wait moves to its group's place.
+/// Puts a texture into a residency group.
+#[wasm_bindgen(js_name = setTextureGroup)]
+pub fn set_texture_group(texture: u32, group: u32) -> u32 {
+    with_engine(|e| {
+        let textures = e.renderer.settings_mut().textures_mut();
+        match textures.set_residency(Handle::from_raw(texture), group) {
+            Ok(()) => 0,
+            Err(error) => texture_failure(error),
+        }
+    })
+}
+
 // Notes that the page can load a texture's texels again, at any mip level, as it can a file's.
 // Only such a texture drops levels under the memory budget. New texels from the page undo it.
 /// Notes that the page can load a texture's texels again.
@@ -3627,6 +3642,7 @@ pub fn texture_stat(field: u32, texture: u32) -> f64 {
             texture_stat::USED_MAP_BYTES => bytes(textures.used_bytes().maps),
             texture_stat::USED_CUBE_BYTES => bytes(textures.used_bytes().cubes),
             texture_stat::USED_VOLUME_BYTES => bytes(textures.used_bytes().volumes),
+            texture_stat::WAITING_GROUPS => f64::from(textures.waiting_groups()),
             texture_stat::TEXTURE_BYTES => match textures.bytes(Handle::from_raw(texture)) {
                 Ok(b) => bytes(b),
                 Err(error) => return texture_failure(error),

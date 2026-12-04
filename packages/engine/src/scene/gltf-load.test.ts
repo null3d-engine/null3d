@@ -33,6 +33,7 @@ import {
 } from './gltf-parse';
 import type { CoreMemory } from './memory';
 import type { PrefabMaterialValues } from './prefab';
+import { ResidencyGroups, TextureLoad } from './residency';
 import type { Material, MeshGeometry } from './resources';
 import { TextureLoadProgress } from './texture-progress';
 import { type Texture, TextureShare, Textures } from './textures';
@@ -45,6 +46,12 @@ const use = (image: number): TextureUse => ({
 	filter: 'linear',
 	mipmaps: true,
 });
+
+/** A first view's load of a model that counts in `progress`. */
+function loadOf(progress: TextureLoadProgress): TextureLoad {
+	const groups = new ResidencyGroups();
+	return new TextureLoad(groups, 0, 'first-view', progress, groups.scene, 'assets.loadGltf');
+}
 
 test('a load refuses a decoded memory budget outside its range before it starts a worker', async () => {
 	const context = {
@@ -170,7 +177,7 @@ test('counts each texture decode as its image finishes, before any texture is ma
 		},
 		reloadsFrom: () => {},
 		rewrite: (at: URL) => at,
-		textureProgress: {
+		textureLoad: {
 			expect: () => {},
 			decodeFinished: () => decodes.push({ resolved, made: made.length }),
 			trackUpload: (texture: { name: string }) => uploads.push(texture.name),
@@ -246,7 +253,7 @@ test('a caught download failure still settles the progress', async () => {
 		decode: async (_blob: Blob, address: URL) => ({ name: address.pathname, close: () => {} }),
 		reloadsFrom: () => {},
 		rewrite: (at: URL) => at,
-		textureProgress: progress,
+		textureLoad: loadOf(progress),
 	} as unknown as GltfContext;
 	const data = {
 		textures: [use(0), use(1), use(2)],
@@ -281,7 +288,7 @@ test('a caught texture failure still settles the progress', async () => {
 		decode: async (_blob: Blob, address: URL) => ({ name: address.pathname, close: () => {} }),
 		reloadsFrom: () => {},
 		rewrite: (at: URL) => at,
-		textureProgress: progress,
+		textureLoad: loadOf(progress),
 	} as unknown as GltfContext;
 	const data = {
 		textures: [use(0), use(1), use(2)],
@@ -311,7 +318,7 @@ test('labels each glTF texture by its file or its place in the model', async () 
 		decode: async (_blob: Blob, address: URL) => ({ name: address.pathname, close: () => {} }),
 		reloadsFrom: () => {},
 		rewrite: (at: URL) => at,
-		textureProgress: {
+		textureLoad: {
 			expect: (address: string) => calls.push(`expect ${address}`),
 			decodeFinished: (address: string) => calls.push(`decode ${address}`),
 			trackUpload: (_texture: unknown, address: string) => calls.push(`upload ${address}`),
@@ -419,15 +426,17 @@ function sharingContext({ holdDecodes = false } = {}) {
 		uses = urls.map((_, k) => use(k)),
 		bitmaps: ImageBitmap[] = [],
 		rewrite?: (at: URL) => URL,
+		more: Partial<GltfContext> = {},
 	) =>
 		makeTextures(
 			rewrite
 				? {
 						...context,
+						...more,
 						rewrite,
 						download: (at: URL, call: string) => context.download(rewrite(at), call),
 					}
-				: context,
+				: { ...context, ...more },
 			{
 				textures: uses,
 				images: urls.map((url) => (url ? { url: `https://example.com/${url}` } : {})),
@@ -463,6 +472,45 @@ test('models that name one image file share one texture, which frees with the la
 	const [again] = await load(['atlas.ktx2']);
 	expect(again).not.toBe(made[0] as unknown as Texture);
 	expect(made).toHaveLength(3);
+});
+
+test('a first view’s model that waits for a later group’s shared image hurries its file, joins the texture to the first view and keeps it there after it lets go', async () => {
+	const { share, made, load } = sharingContext();
+	const groups = new ResidencyGroups();
+	const residency = new Map<unknown, number>();
+	groups.textures = {
+		setGroup: (texture, id) => residency.set(texture, id),
+		joinGroup: (texture, id) => {
+			if (id < (residency.get(texture) ?? 0)) residency.set(texture, id);
+		},
+	};
+	const hurried: string[] = [];
+	const hurry = (at: URL) => hurried.push(at.pathname);
+	// The later group's model claims the atlas first, and the first view's model waits for it.
+	const later = load(['atlas.png'], undefined, [], undefined, {
+		textureLoad: groups.begin('detail', 'assets.loadGltf'),
+		hurry,
+	});
+	const first = load(['atlas.png', 'own.png'], undefined, [], undefined, {
+		textureLoad: groups.begin(undefined, 'assets.loadGltf'),
+		hurry,
+	});
+	expect(hurried).toEqual(['/atlas.png']);
+	const [[atlas], [shared, own]] = (await Promise.all([later, first])) as [Texture[], Texture[]];
+	expect(shared).toBe(atlas);
+	expect(made.map((t) => t.name)).toEqual(['/atlas.png srgb', '/own.png srgb']);
+	expect([residency.get(atlas), residency.get(own)]).toEqual([0, 0]);
+	// The first view's model lets go. The atlas stays in the first view's group: it uploads first,
+	// so the first view waits for no texture behind the later group's.
+	share.release(shared!);
+	expect(made[0]!.live).toBe(true);
+	expect(residency.get(atlas)).toBe(0);
+	// A later group's model that waits for a first view's texture hurries nothing.
+	await load(['atlas.png'], undefined, [], undefined, {
+		textureLoad: groups.begin('detail', 'assets.loadGltf'),
+		hurry,
+	});
+	expect(hurried).toEqual(['/atlas.png']);
 });
 
 test('a file that a load reads with other options, and an image that a file holds, make their own textures', async () => {

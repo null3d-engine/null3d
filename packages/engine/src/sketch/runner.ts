@@ -78,11 +78,11 @@ import { CoreMemory } from '../scene/memory';
 import { Post } from '../scene/post';
 import type { Prefab } from '../scene/prefab';
 import { Render } from '../scene/render';
+import { ResidencyGroups } from '../scene/residency';
 import { Geometry, Materials } from '../scene/resources';
 import { Camera, Light, type Object3D, Scene } from '../scene/scene';
 import { ShaderPreloads } from '../scene/shader-preloads';
 import { ShaderTemplates } from '../scene/shader-templates';
-import { TextureLoadProgress } from '../scene/texture-progress';
 import { Textures } from '../scene/textures';
 import { awaitLater } from '../shared/await-later';
 import {
@@ -134,11 +134,24 @@ import {
 	releasePlans,
 	tasksPending,
 } from '../shared/task-pending';
+import {
+	checkResidentOptions,
+	groupName,
+	RESIDENT_WAIT,
+	TEXTURE_STALL_SECONDS,
+	type TextureProgressFigures,
+	unnamedGroupWarning,
+} from '../shared/texture-progress';
 import { VIDEO_FRAME, type VideoFrameMessage } from '../shared/videos';
 import { slotChange, slotChangeOrRecheck } from '../shared/wake';
 import type { WgslUpdate } from '../shared/wgsl-updates';
 import { FixedClock, FrameClock, holdSteps } from './clock';
-import type { SketchCallbacks, SketchContext, SketchDefinition } from './define-sketch';
+import type {
+	ResidentOptions,
+	SketchCallbacks,
+	SketchContext,
+	SketchDefinition,
+} from './define-sketch';
 import { InputReader } from './input';
 import { InputOffNotes, noteInputReads } from './input-off';
 import { type QualityStart, type QualityUpdate, RESTART_CHANGE, SketchQuality } from './quality';
@@ -180,6 +193,11 @@ const PLAN_SETTLE_LIMIT_MS = 300_000;
 /** How often a held frame that waits for level plans says which meshes still plan. */
 const PLAN_PROGRESS_MS = 10_000;
 const COMMAND_CAPACITY = 1 << 16;
+/** A wait for a residency group, from `ctx.engine.resident`. */
+interface ResidentWait {
+	promise: Promise<void>;
+	resolve(): void;
+}
 /** The id of the pointer that a timed script drives, and the bit of its main button. */
 const MAIN_POINTER = 1;
 const MAIN_BUTTON = 1;
@@ -250,13 +268,27 @@ export interface SketchCore {
 	/** Tells the page the slot in the label table of each label's id. */
 	sendLabelSlot: LabelSlotSender;
 	/**
-	 * Reports the setup's texture loads to the page as they decode and reach the GPU, coalesced, so
-	 * a host can show a finer bar than the setup's stage.
+	 * Reports each residency group's texture loads to the page as they decode and reach the GPU,
+	 * coalesced, so a host can show a finer bar than the setup's stage. The first view's counts
+	 * cover the loads that the setup started; a later group's cover its loads at any time.
 	 */
-	textureProgress?(phase: 'decode' | 'upload', done: number, total: number): void;
+	textureProgress?(
+		phase: 'decode' | 'upload',
+		done: number,
+		total: number,
+		figures: TextureProgressFigures | undefined,
+		group: string,
+	): void;
 	/**
-	 * Tells the page that every texture of the setup holds its texels on the GPU, so a host can wait
-	 * for the scene's materials before it reports the scene ready. It reports once for each setup.
+	 * Tells the page that every texture of a residency group holds its texels on the GPU: no load of
+	 * the group runs, and none of its textures waits to upload. It reports once for each group of
+	 * each setup, from the first frame after the setup on.
+	 */
+	resident?(group: string): void;
+	/**
+	 * Tells the page that every texture of every residency group holds its texels on the GPU, so a
+	 * host can wait for the scene's materials before it reports the scene ready. It reports once for
+	 * each setup.
 	 */
 	texturesResident?(): void;
 	/**
@@ -443,6 +475,10 @@ export const JOB_TIMED_WORK = 2048;
  * textures, meshes and materials when its files arrive, and files arrive in an order that changes
  * from run to run, so loads that ran together would make the scene's content in another order on
  * each run, and the held frame would draw its objects in another order and with other ids.
+ *
+ * A call that waits for the loader, or for the call before it, may load textures of any residency
+ * group, so it keeps every group of `residency` busy until the loader's own call begins and counts
+ * its load. The later groups' downloads open up once `firstFrame` resolves.
  */
 function lazyAssets(
 	textures: Textures,
@@ -451,7 +487,8 @@ function lazyAssets(
 	listed: () => Promise<Downloads> | undefined,
 	watching: () => boolean,
 	inOrder: boolean,
-	progress?: TextureLoadProgress,
+	residency: ResidencyGroups,
+	firstFrame: () => Promise<void>,
 	prefabs?: Set<Prefab>,
 ): Assets {
 	const extensions = new GltfExtensions();
@@ -465,7 +502,8 @@ function lazyAssets(
 			import('../scene/assets').then(({ Assets, Downloads }) => {
 				const make = (downloads: Downloads) => {
 					if (DEV) downloads.watch(watching);
-					return new Assets(textures, base, makers, extensions, downloads, progress, prefabs);
+					void firstFrame().then(() => downloads.openLater());
+					return new Assets(textures, base, makers, extensions, downloads, prefabs);
 				};
 				// Without a list the loader is ready within the import's own promise steps, so its
 				// calls keep their place among the setup's other promises, as hold mode, a replay
@@ -492,9 +530,22 @@ function lazyAssets(
 				};
 			}
 			return (...args: unknown[]) => {
+				const release = residency.holdCall();
 				const call = () =>
-					load().then((assets) =>
-						(assets[name as keyof Assets] as unknown as (...a: unknown[]) => unknown)(...args),
+					load().then(
+						(assets) => {
+							try {
+								return (assets[name as keyof Assets] as unknown as (...a: unknown[]) => unknown)(
+									...args,
+								);
+							} finally {
+								release();
+							}
+						},
+						(error: unknown) => {
+							release();
+							throw error;
+						},
 					);
 				if (!inOrder) return call();
 				const answer = answered.then(call, call);
@@ -592,10 +643,37 @@ export class SketchRunner {
 	/** The motion preference as the sketch last saw it. */
 	private reducedMotion: number;
 	private callbacks: SketchCallbacks = {};
-	/** The setup's texture loads, while a host reads their counts. */
-	private readonly textureLoads: TextureLoadProgress | undefined;
-	/** True once the setup's textures all reached the GPU and the host heard of it. */
-	private residentSignalled = false;
+	/** The scene's residency groups: their names, their loads and their texture progress. */
+	private readonly residency: ResidencyGroups;
+	/** The residency groups whose textures all reached the GPU, which the host heard of. */
+	private residentGroups = 0;
+	/** True once every group's textures reached the GPU and the host heard of it. */
+	private allResident = false;
+	/**
+	 * The residency groups that held a texture waiting to upload at the last check, with bit `n`
+	 * for group `n`.
+	 */
+	private waitingGroups = 0;
+	/** The promises of `ctx.engine.resident` that wait, by group id. */
+	private readonly residentWaits: (ResidentWait | undefined)[] = [];
+	/**
+	 * The promises of `ctx.engine.resident` that wait for a group that no load or texture has named,
+	 * by name. The group's first name moves its promise to `residentWaits`.
+	 */
+	private readonly unnamedWaits = new Map<string, ResidentWait>();
+	/** The groups that a promise of `ctx.engine.resident` waits for, with bit `n` for group `n`. */
+	private waitedGroups = 0;
+	/**
+	 * In a development build, the groups that a wait in the sketch names and that no load or texture
+	 * has named, which a warning has not called out yet, with the scene time when the wait began.
+	 */
+	private readonly sketchUnnamed = new Map<string, number>();
+	/** The same for the waits of the page's `engine.resident`, which the page names to the thread. */
+	private readonly pageUnnamed = new Map<string, number>();
+	/** In a development build, the scene time of the first frame. */
+	private firstFrameAt = 0;
+	/** In a development build, the scene time at which the next unnamed wait is due for a warning. */
+	private unnamedDue = 0;
 	/** True once the metrics header holds when the setup's texture loads decoded, once per engine. */
 	private decodesMarked = false;
 	/** When the latest setup function returned, on the `performance.now()` clock. */
@@ -952,7 +1030,13 @@ export class SketchRunner {
 		}
 		this.reducedMotion = Atomics.load(slots, Slot.ReducedMotion);
 		this.input = new InputReader(sketch.control, sketch.keyCodes);
-		if (sketch.textureProgress) this.textureLoads = new TextureLoadProgress(sketch.textureProgress);
+		const report = sketch.textureProgress;
+		this.residency = new ResidencyGroups(
+			report &&
+				((phase, done, total, figures, group) =>
+					report.call(sketch, phase, done, total, figures, group)),
+		);
+		this.residency.onNamed = (name, id) => this.groupNamed(name, id);
 		const textures = new Textures(
 			this.core,
 			sketch.sendImage,
@@ -964,7 +1048,7 @@ export class SketchRunner {
 			device.derivedCache,
 			() => this.quality.own('textureMemoryMiB'),
 			post,
-			this.textureLoads,
+			this.residency,
 		);
 		// The core takes every texture setting of the preset before the setup runs, so a sketch's own
 		// budget wins until the setting changes. The page applies the settings it owns.
@@ -1168,6 +1252,7 @@ export class SketchRunner {
 				get firstFrame() {
 					return runner.currentFirstFrame;
 				},
+				resident: (group?: string, options?: ResidentOptions) => runner.residentOf(group, options),
 			},
 			scene,
 			materials,
@@ -1180,7 +1265,8 @@ export class SketchRunner {
 				() => this.listed,
 				() => this.watchesLoads,
 				this.holdsFrames,
-				this.textureLoads,
+				this.residency,
+				() => this.currentFirstFrame,
 				this.swapPrefabs,
 			),
 			input: this.input,
@@ -1261,8 +1347,7 @@ export class SketchRunner {
 	async setup(sketch: SketchDefinition): Promise<void> {
 		const { options } = sketch;
 		this.beginLoads();
-		this.textureLoads?.begin();
-		this.residentSignalled = false;
+		this.beginResidency();
 		try {
 			// The page's switch keeps no data, whatever store the sketch names. A store set here is
 			// ready before the setup's first load.
@@ -1319,7 +1404,7 @@ export class SketchRunner {
 		} finally {
 			// The reservation comes back before the progress flush, which runs the page's reporter.
 			this.endLoads();
-			this.textureLoads?.end();
+			this.residency.endSetup();
 		}
 	}
 
@@ -1437,7 +1522,8 @@ export class SketchRunner {
 			this.stopAddonNotes = undefined;
 		}
 		this.watchesLoads = false;
-		this.textureLoads?.abandon();
+		this.residency.abandon();
+		this.dropResidentWaits();
 		this.ui.clear();
 		this.render.removeAll();
 		this.context.scene.destroyContents();
@@ -1491,8 +1577,7 @@ export class SketchRunner {
 	private async runSwapSetup(sketch: SketchDefinition): Promise<void> {
 		const { options } = sketch;
 		this.beginLoads();
-		this.textureLoads?.begin();
-		this.residentSignalled = false;
+		this.beginResidency();
 		try {
 			this.fixed = new FixedClock(options.fixedRate, options.maxFixedSteps);
 			this.governor.setLowestTier(options.lowestTier !== false);
@@ -1514,7 +1599,7 @@ export class SketchRunner {
 		} finally {
 			// The reservation comes back before the progress flush, which runs the page's reporter.
 			this.endLoads();
-			this.textureLoads?.end();
+			this.residency.endSetup();
 		}
 	}
 
@@ -1613,43 +1698,167 @@ export class SketchRunner {
 	private reachFirstFrame(): void {
 		if (!this.firstFramePending) return;
 		this.firstFramePending = false;
+		if (DEV) this.firstFrameAt = this.clock.now;
 		this.firstFrameResolve();
 	}
 
-	/**
-	 * Tells the host once every texture of the setup holds its texels on the GPU: every load that
-	 * started has decoded or failed, and no texture waits to upload. A scene whose sketch loads no
-	 * texture reports at its first frame, so a host that waits for it adds no delay there. The
-	 * metrics header keeps when the decodes and the uploads ended, for the page's readiness marks; a
-	 * setup with no texture load counts its decodes as done when it returned. A texture that uploads
-	 * in every frame, such as a canvas texture that refreshes, keeps this check running in every
-	 * frame, so the decodes' time is written once and later frames do no number work here.
-	 */
-	private checkTexturesResident(): void {
-		if (this.residentSignalled || !this.setUp) return;
-		const loads = this.textureLoads;
-		if (loads !== undefined && !loads.decodesSettled) return;
-		if (!this.decodesMarked) {
-			this.decodesMarked = true;
-			const decodedAt = loads?.decodesSettledAt ?? -1;
-			// The first frame waits for every texture of the setup, so its decodes end with the setup's.
-			this.record.markTexturesDecoded(decodedAt >= 0 ? decodedAt : this.setupEndedAt);
+	/** Starts a setup's residency groups, with none resident and no wait. */
+	private beginResidency(): void {
+		this.residency.beginSetup();
+		this.residentGroups = 0;
+		this.allResident = false;
+		this.waitingGroups = 0;
+		this.dropResidentWaits();
+	}
+
+	/** Forgets the waits of `ctx.engine.resident`, whose scene ended: they never resolve. */
+	private dropResidentWaits(): void {
+		this.residentWaits.length = 0;
+		this.unnamedWaits.clear();
+		this.waitedGroups = 0;
+		this.sketchUnnamed.clear();
+		this.pageUnnamed.clear();
+	}
+
+	/** Moves the waits for a group that a load or a texture first named to the group's id. */
+	private groupNamed(name: string, id: number): void {
+		const wait = this.unnamedWaits.get(name);
+		if (wait) {
+			this.unnamedWaits.delete(name);
+			this.residentWaits[id] = wait;
+			this.waitedGroups |= 1 << id;
 		}
-		if (loads !== undefined && !loads.settled) return;
-		if (this.textures.pendingUploads > 0) return;
-		this.residentSignalled = true;
-		// The first frame waits for every texture of the setup, so its uploads end with residency.
-		const now = performance.now();
-		this.record.markUploadDone(now);
-		this.record.markTexturesResident(now);
-		this.sketch.texturesResident?.();
+		if (DEV) {
+			this.sketchUnnamed.delete(name);
+			this.pageUnnamed.delete(name);
+		}
 	}
 
 	/**
-	 * True when this frame may run its resource commands without drawing, so the setup's texture
-	 * uploads reach the GPU at the budget's pace. Only a frame of play qualifies: a setup frame, a
-	 * warm-up, hold mode and a replay draw the frames they show, and so does a preset check. A frame
-	 * with no upload waiting gains nothing, and a frame whose draws a probe captures, a GPU pick
+	 * Reads which residency groups are resident: a group that a load or a texture named, with no
+	 * load of it running and none of its textures waiting to upload. It resolves the sketch's waits
+	 * for those groups. It tells the host of each group the first time that the group is resident,
+	 * then, once every group that the scene named is, that all are. A scene whose sketch loads no
+	 * texture reports at its first frame, so a host that waits for it adds no delay there. It keeps
+	 * the start's times for the readiness marks in the metrics header, once per engine: when the
+	 * first view's loads of the setup decoded, when the first view's group was resident, which ends
+	 * the uploads that the first frame waits for, and when every group was. A frame calls it; once
+	 * every named group is resident and no wait remains, it reads two numbers.
+	 */
+	private checkResidency(): void {
+		if (!this.setUp) return;
+		const groups = this.residency;
+		const named = groups.named;
+		if (DEV && (this.sketchUnnamed.size > 0 || this.pageUnnamed.size > 0)) this.watchUnnamed();
+		if (this.residentGroups === named && this.waitedGroups === 0) return;
+		if (!this.decodesMarked) {
+			const decodedAt = groups.setupDecodedAt();
+			if (decodedAt !== undefined) {
+				this.decodesMarked = true;
+				// A setup that started no texture load of the first view had nothing to decode once it
+				// returned.
+				this.record.markTexturesDecoded(decodedAt >= 0 ? decodedAt : this.setupEndedAt);
+			}
+		}
+		this.waitingGroups = this.textures.waitingGroups;
+		const idle = named & ~(groups.loads | this.waitingGroups);
+		let ready = this.waitedGroups & idle;
+		this.waitedGroups &= ~ready;
+		while (ready !== 0) {
+			const bit = ready & -ready;
+			ready ^= bit;
+			const id = 31 - Math.clz32(bit);
+			const wait = this.residentWaits[id];
+			this.residentWaits[id] = undefined;
+			wait?.resolve();
+		}
+		let fresh = idle & ~this.residentGroups;
+		if (fresh === 0) return;
+		this.residentGroups = (this.residentGroups | fresh) >>> 0;
+		const now = performance.now();
+		// The first frame waits for the first view's textures alone, so its uploads end with that
+		// group's residency, which the header holds before the host hears of the group.
+		if ((fresh & 1) !== 0) this.record.markUploadDone(now);
+		// The host hears of the groups in their order, the first view's first.
+		while (fresh !== 0) {
+			const bit = fresh & -fresh;
+			fresh ^= bit;
+			this.sketch.resident?.(groups.nameOf(31 - Math.clz32(bit)));
+		}
+		if (!this.allResident && this.residentGroups === named) {
+			this.allResident = true;
+			this.record.markTexturesResident(now);
+			this.sketch.texturesResident?.();
+		}
+	}
+
+	/**
+	 * In a development build, warns once of each wait, in the sketch or on the page, for a group that
+	 * no load or texture has named for `TEXTURE_STALL_SECONDS` of the scene's time, counted from the
+	 * later of the wait and the first frame. A misspelled name would otherwise wait for ever in
+	 * silence, while a group whose loads start at the first frame is named within a frame. Until a
+	 * wait is due, a frame compares two numbers.
+	 */
+	private watchUnnamed(): void {
+		const now = this.clock.now;
+		if (this.firstFramePending || now < this.unnamedDue) return;
+		let due = Number.POSITIVE_INFINITY;
+		const look = (waits: Map<string, number>, call: string): void => {
+			for (const [name, since] of waits) {
+				const at = Math.max(since, this.firstFrameAt) + TEXTURE_STALL_SECONDS;
+				if (at > now) due = Math.min(due, at);
+				else {
+					waits.delete(name);
+					console.warn(unnamedGroupWarning(call, name));
+				}
+			}
+		};
+		look(this.sketchUnnamed, 'ctx.engine.resident');
+		look(this.pageUnnamed, 'engine.resident');
+		this.unnamedDue = due;
+	}
+
+	/** In a development build, starts the watch of a wait for a group that no load named. */
+	private watchWait(waits: Map<string, number>, name: string): void {
+		if (waits.has(name)) return;
+		waits.set(name, this.clock.now);
+		this.unnamedDue = 0;
+	}
+
+	/**
+	 * The promise of `ctx.engine.resident`: it resolves at the first frame after the call, from the
+	 * first frame after the setup on, where the residency group that `group` names is resident, as
+	 * `checkResidency` reads it then. A wait after a group was resident therefore waits for the
+	 * loads that run at its call, and a wait for a group that no load has named waits until one
+	 * does. Throws E1226 for a name that is not a non-empty string.
+	 */
+	residentOf(group?: string, options?: ResidentOptions): Promise<void> {
+		const name = groupName(group, 'engine.resident');
+		if (DEV) checkResidentOptions(options, 'engine.resident');
+		const id = this.residency.known(name);
+		let wait = id === undefined ? this.unnamedWaits.get(name) : this.residentWaits[id];
+		if (wait) return wait.promise;
+		let resolve = () => {};
+		const promise = new Promise<void>((done) => {
+			resolve = done;
+		});
+		wait = { promise, resolve };
+		if (id === undefined) {
+			this.unnamedWaits.set(name, wait);
+			if (DEV) this.watchWait(this.sketchUnnamed, name);
+		} else {
+			this.residentWaits[id] = wait;
+			this.waitedGroups |= 1 << id;
+		}
+		return promise;
+	}
+
+	/**
+	 * True when this frame may run its resource commands without drawing, so the first view's
+	 * texture uploads reach the GPU at the budget's pace. Only a frame of play qualifies: a setup
+	 * frame, a warm-up, hold mode and a replay draw the frames they show, and so does a preset
+	 * check. A frame with no upload of the first view waiting gains nothing, since a later group's
+	 * textures upload behind frames that draw, and a frame whose draws a probe captures, a GPU pick
 	 * waits for, or whose pass reads the frame before must draw, because the work that it records
 	 * is lost otherwise.
 	 */
@@ -1657,13 +1866,13 @@ export class SketchRunner {
 		if (
 			!play ||
 			!this.loadFrames ||
-			this.residentSignalled ||
+			(this.residentGroups & 1) !== 0 ||
 			!this.setUp ||
 			this.holdsFrames ||
 			this.checking
 		)
 			return false;
-		if (this.textures.pendingUploads <= 0) return false;
+		if ((this.waitingGroups & 1) === 0) return false;
 		const { glue } = this.sketch;
 		return glue.readsLastFrame() === 0 && glue.probesWaiting() === 0 && glue.pickWaiting() === 0;
 	}
@@ -1770,6 +1979,11 @@ export class SketchRunner {
 	receive(type: string, data: unknown): void {
 		if (type === VIDEO_FRAME) {
 			this.context.textures.receiveVideoFrame(data as VideoFrameMessage);
+			return;
+		}
+		if (type === RESIDENT_WAIT) {
+			if (DEV && typeof data === 'string' && this.residency.known(data) === undefined)
+				this.watchWait(this.pageUnnamed, data);
 			return;
 		}
 		for (const handler of this.messageHandlers) handler(type, data);
@@ -2927,8 +3141,8 @@ export class SketchRunner {
 		// The texture memory budget dropped levels or asks for some again: the loads again start
 		// now, and the quality change handlers hear of it in the next frame.
 		if (this.textures.pollBudget()) this.quality.governed();
-		if (this.textureLoads?.uploading) this.textures.pollProgress();
-		this.checkTexturesResident();
+		this.textures.pollProgress();
+		this.checkResidency();
 		const loadsOnly = this.loadsOnlyFrame(play);
 		const built = Atomics.load(slots, Slot.PipelinesBuilt);
 		const joinFailed = Atomics.exchange(slots, Slot.JoinFailed, 0);

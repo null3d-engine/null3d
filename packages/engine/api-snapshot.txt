@@ -18,7 +18,9 @@
 //   @null3d/engine/math/quat
 //   @null3d/engine/math/vec3
 //   @null3d/engine/pieces-planner
+//   @null3d/engine/quality-presets
 //   @null3d/engine/stats
+//   @null3d/engine/texture-memory
 //   @null3d/engine/wasm/*
 // Plugin interface version: 1
 
@@ -100,14 +102,14 @@ declare class Assets {
 	cache(name: string, version: number | string): DerivedCache;
 	lightProbeGridFile(grid: LightProbeGridData): Promise<Uint8Array>;
 	loadBinary(url: URL | string): Promise<ArrayBuffer>;
-	loadCubemap(urls: readonly (URL | string)[]): Promise<Cubemap>;
-	loadEnvironment(url: URL | string): Promise<Environment>;
+	loadCubemap(urls: readonly (URL | string)[], options?: LoadGroupOptions): Promise<Cubemap>;
+	loadEnvironment(url: URL | string, options?: LoadGroupOptions): Promise<Environment>;
 	loadGltf(url: URL | string, options?: LoadGltfOptions): Promise<Prefab>;
 	loadImageBitmap(url: URL | string, options?: LoadImageOptions): Promise<ImageBitmap>;
 	loadJson<T = unknown>(url: URL | string): Promise<T>;
 	loadLightMap(url: URL | string, options?: LoadLightMapOptions): Promise<LightMapData>;
-	loadLightProbeGrid(url: URL | string): Promise<LightProbeGridOptions>;
-	loadLut(url: URL | string): Promise<Lut>;
+	loadLightProbeGrid(url: URL | string, options?: LoadGroupOptions): Promise<LightProbeGridOptions>;
+	loadLut(url: URL | string, options?: LoadGroupOptions): Promise<Lut>;
 	loadTexture(url: URL | string, options?: LoadTextureOptions): Promise<Texture>;
 	lutFromData(table: LutData): Promise<Lut>;
 	onProgress(handler: ProgressHandler): () => void;
@@ -536,6 +538,7 @@ export interface Engine {
 	registerVideo(video: HTMLVideoElement, options: VideoOptions): () => void;
 	readonly report: CapabilityReport;
 	requestPointerLock(options?: PointerLockOptions): Promise<void>;
+	resident(group?: string, options?: ResidentOptions): Promise<void>;
 	saveRecording(): Promise<Uint8Array | undefined>;
 	setPaused(paused: boolean): void;
 	simulateGpuLoss(): void;
@@ -1379,10 +1382,14 @@ export interface LoadFigures {
 	warmUpMs: null | number;
 }
 
-export interface LoadGltfOptions {
+export interface LoadGltfOptions extends LoadGroupOptions {
 	decodedMemoryMiB?: number;
 	maxLevels?: number;
 	rewriteUrl?: (address: URL) => URL | null | string;
+}
+
+export interface LoadGroupOptions {
+	group?: string;
 }
 
 export interface LoadImageOptions {
@@ -1391,7 +1398,7 @@ export interface LoadImageOptions {
 	premultipliedAlpha?: boolean;
 }
 
-export interface LoadLightMapOptions {
+export interface LoadLightMapOptions extends LoadGroupOptions {
 	uvSet?: 0 | 1;
 }
 
@@ -2328,6 +2335,9 @@ export interface ReplayResult {
 	stopped: boolean;
 }
 
+export interface ResidentOptions {
+}
+
 export interface RingOptions extends ShapeLevels {
 	innerRadius?: number;
 	outerRadius?: number;
@@ -2503,6 +2513,7 @@ export interface SketchEngine {
 	readonly capabilities: EngineCapabilities;
 	readonly firstFrame: Promise<void>;
 	readonly held: boolean;
+	resident(group?: string, options?: ResidentOptions): Promise<void>;
 	readonly viewport: SketchViewport;
 }
 
@@ -2761,6 +2772,7 @@ export interface StartupProgress {
 	current?: TextureProgressCurrent;
 	done: number;
 	etaSeconds?: number;
+	group?: string;
 	perSecond?: number;
 	texelBytesDone?: number;
 	texelBytesTotal?: number;
@@ -2877,6 +2889,7 @@ export interface TextureOptions {
 	anisotropy?: number;
 	colorSpace?: TextureColorSpace;
 	filter?: TextureFilter;
+	group?: string;
 	mipmaps?: boolean;
 	uvSet?: 0 | 1;
 	wrap?: TextureWrap | readonly [TextureWrap, TextureWrap];
@@ -3504,6 +3517,57 @@ export function planGroups(positions: ArrayLike<number>, indices: Uint32Array, p
 export function planPieces(positions: ArrayLike<number>, indices: ArrayLike<number>, count: number, facings?: number): PiecePlan | undefined;
 export function shareOut(sizes: number[], count: number): number[];
 
+// Entry point @null3d/engine/quality-presets
+
+export interface ListRow<C extends readonly number[]> {
+	readonly changes: 'live';
+	readonly presets: OnPresets<C[number]>;
+	readonly values: C;
+	readonly webgl2?: OnPresets<C[number]>;
+}
+
+export type OnPresets<V> = readonly [V, V, V, V];
+export declare const QUALITY_PRESETS: QualityPresets;
+export type QualityPreset = 'high' | 'low' | 'medium' | 'ultra';
+export type QualityPresets = readonly ['low', 'medium', 'high', 'ultra'];
+export declare const SHARED_SETTINGS: SharedSettings;
+
+export interface SharedSettings {
+	readonly aoScale: ListRow<readonly [0, 0.25, 0.5]>;
+	readonly bounceRays: ListRow<readonly [0, 4, 8, 16]> & {
+		readonly webgl2: OnPresets<0 | 16 | 4 | 8>;
+	};
+	readonly contactShadowSteps: ListRow<readonly [0, 4, 8, 16]> & {
+		readonly webgl2: OnPresets<0 | 16 | 4 | 8>;
+	};
+	readonly depthPrepass: {
+		readonly changes: 'live';
+		readonly presets: OnPresets<boolean>;
+		readonly values: 'flag';
+		readonly webgl2: OnPresets<boolean>;
+	};
+	readonly gpuOcclusion: {
+		readonly changes: 'start';
+		readonly presets: OnPresets<boolean>;
+		readonly values: 'flag';
+	};
+	readonly memoryMaximumMiB: {
+		readonly changes: 'load';
+		readonly presets: OnPresets<number>;
+		readonly values: {
+			readonly max: number;
+			readonly min: number;
+			readonly whole: true;
+		};
+	};
+	readonly ssrScale: ListRow<readonly [0, 0.25, 0.5]>;
+}
+
+export declare function settingValue<V>(setting: {
+	readonly presets: OnPresets<V>;
+	readonly webgl2?: OnPresets<V>;
+}, preset: QualityPreset, webgl2: boolean): V;
+
 // Entry point @null3d/engine/stats
 
 export declare class MainThreadWindow {
@@ -3629,6 +3693,43 @@ export declare function percentiles(samples: ArrayLike<number>): Percentiles;
 export declare function ratePerSecond(intervalsMs: ArrayLike<number>): null | number;
 export declare function statsText(figures: StatsFigures): string;
 
+// Entry point @null3d/engine/texture-memory
+
+export declare const BLOCK: 4;
+export declare const BLOCK_BYTES: Readonly<Record<CompressedFormat, number>>;
+export type CompressedFormat = 'astc-4x4-unorm' | 'bc6h-rgb-ufloat' | 'bc7-rgba-unorm' | 'etc2-rgb8unorm' | 'etc2-rgba8unorm';
+
+export interface FormatFamilies {
+	astc?: boolean;
+	bc?: boolean;
+	etc2?: boolean;
+}
+
+export type Ktx2Codec = 'etc1s' | 'uastc' | 'uastc-hdr';
+export type Ktx2Data = Pick<Ktx2Header, 'alpha' | 'codec' | 'height' | 'width'>;
+export type Ktx2Format = 'rgb9e5ufloat' | 'rgba8unorm' | CompressedFormat;
+
+export interface Ktx2Header {
+	alpha: boolean;
+	codec: Ktx2Codec;
+	colorSpace: 'linear' | 'srgb';
+	height: number;
+	layers: number;
+	levels: number;
+	width: number;
+}
+
+export declare class Ktx2Refusal extends Error {
+}
+
+export declare const TEXEL_BYTES: Readonly<Record<UncompressedFormat, number>>;
+export type TextureMemoryFormat = CompressedFormat | UncompressedFormat;
+export type UncompressedFormat = 'rgb9e5ufloat' | 'rgba16float' | 'rgba8unorm';
+export declare function fullChain(width: number, height: number): number;
+export declare function ktx2Format(families: FormatFamilies, data: Ktx2Data, webgl2?: boolean): Ktx2Format;
+export declare function readKtx2Header(file: Uint8Array, itemBytes: number): Ktx2Header;
+export declare function textureBytes(format: TextureMemoryFormat, width: number, height: number, layers: number, levels: number): number;
+
 // Entry point @null3d/engine/wasm/*
 
 // Files only, with no module.
@@ -3704,6 +3805,7 @@ declare const ERROR_FIXES: {
 	E1223: string;
 	E1224: string;
 	E1225: string;
+	E1226: string;
 	E1301: string;
 	E1302: string;
 	E1303: string;

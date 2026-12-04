@@ -119,12 +119,20 @@ export interface GltfContext {
 	/** Downloads a file through `assets`, which counts it and gives failures their codes. */
 	download(address: URL, call: string): Promise<Blob>;
 	/**
+	 * Downloads a later residency group's file as the first view's, at once or when its load asks,
+	 * for a first view's load that waits for the texture that another load makes from it.
+	 */
+	hurry?(address: URL): void;
+	/**
 	 * The address that `download` reads for one that the file names, as the load's `rewriteUrl`
 	 * gives it. Throws when the option refuses the address.
 	 */
 	rewrite(address: URL, call: string): URL;
-	/** The setup's texture loads: each image reports its decode as it lands, and each made texture its upload. */
-	textureProgress?: import('./texture-progress').TextureLoadProgress;
+	/**
+	 * The load that this model is: each image reports its decode as it lands, each texture its
+	 * upload, and each texture joins the load's residency group.
+	 */
+	textureLoad?: import('./residency').TextureLoad;
 	/** Decodes an image file, as `assets.loadImageBitmap` does. */
 	decode(
 		blob: Blob,
@@ -1355,14 +1363,19 @@ export async function makeTextures(
 			return undefined;
 		}
 	};
+	const firstView = context.textureLoad?.group === 0;
 	for (const [k, use] of data.textures.entries()) {
 		const url = sharedUrl(use, k);
 		const key = url === undefined ? undefined : sharedKey(url, use);
 		const first = key === undefined ? undefined : firstUses.get(key);
 		keys.push(key);
 		repeats.push(first);
-		claims.push(key === undefined || first !== undefined ? undefined : share.claim(key));
+		const claim = key === undefined || first !== undefined ? undefined : share.claim(key);
+		claims.push(claim);
 		if (key !== undefined && first === undefined) firstUses.set(key, k);
+		// A first view's load that waits for a texture that another load makes asks for its file
+		// at the first view's priority, since that load may be a later group's that waits its turn.
+		if (claim?.made && firstView && url !== undefined) context.hurry?.(new URL(url));
 	}
 	/** Where one use's texture comes from. */
 	const useSource = async (use: TextureUse, k: number): Promise<UseSource> => {
@@ -1378,7 +1391,7 @@ export async function makeTextures(
 		}
 		return sourceOf(use, bitmaps[k]);
 	};
-	const progress = context.textureProgress;
+	const progress = context.textureLoad;
 	/** The stable label of a use: its image file's address, or the image's place in the model. */
 	const labelOf = (use: TextureUse): string => {
 		const image = data.images[use.image];
@@ -1389,7 +1402,7 @@ export async function makeTextures(
 	for (let k = 0; k < uses; k++) progress?.expect(labels[k]!);
 	/** The texture of one use, from its decoded image or its transcoded texels. */
 	const make = (use: TextureUse, source: { image: ImageBitmap } | { texels: Ktx2Texels }) => {
-		const options = textureOptions(use);
+		const options = { ...textureOptions(use), group: progress?.groupName };
 		return 'image' in source
 			? context.textures.fromImage(source.image, { ...options, mipmaps: use.mipmaps }, 0, call)
 			: context.textures.fromTexels(source.texels, options, call);
@@ -1486,7 +1499,9 @@ export async function makeTextures(
 			if (source && ('same' in source || 'shared' in source)) {
 				const held = 'same' in source ? textures[source.same] : source.shared;
 				textures.push(held);
-				if (held) progress?.trackUpload(held, labels[k]!);
+				// A texture that another load made joins this load's group when that comes first.
+				if (held && 'same' in source) progress?.trackUpload(held, labels[k]!);
+				else if (held) progress?.trackShared(held, labels[k]!);
 				continue;
 			}
 			const before = early.get(k);

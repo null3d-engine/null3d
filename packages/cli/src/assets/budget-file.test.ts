@@ -239,6 +239,69 @@ describe('exceptions', () => {
 	});
 });
 
+describe('load limits', () => {
+	it('reads the limits of a class and of the scene, for the first view and the whole scene', () => {
+		const budget = budgetOf(
+			{
+				classes: [{ name: 'room', models: 'room/**', load: { firstView: { draws: 40 } } }],
+				load: {
+					firstView: { downloadBytes: 100, pipelines: 23, triangles: 5 },
+					scene: { residentBytes: 7, copyBytes: { astc: 3, default: 9 } },
+				},
+			},
+			'budget.json',
+		);
+		expect(budget.classes[0]?.load).toEqual({ firstView: { draws: 40 } });
+		expect(budget.load).toEqual({
+			firstView: { downloadBytes: 100, pipelines: 23, triangles: 5 },
+			scene: {
+				residentBytes: { bc7: 7, astc: 7, etc2: 7, rgba8: 7 },
+				copyBytes: { bc7: 9, astc: 3, etc2: 9, rgba8: 9 },
+			},
+		});
+		expect(budgetOf({}, 'budget.json').load).toEqual({});
+	});
+
+	it("takes the page's engine memory maximum at the top alone, in whole MiB", () => {
+		expect(budgetOf({ load: { memoryMaximumMiB: 1280 } }, 'budget.json').load).toEqual({
+			memoryMaximumMiB: 1280,
+		});
+		expect(
+			mistake({ classes: [{ name: 'a', models: '**', load: { memoryMaximumMiB: 1280 } }] }),
+		).toContain('classes[0].load has "memoryMaximumMiB"');
+		expect(mistake({ load: { memoryMaximumMiB: 0 } })).toContain(
+			'load.memoryMaximumMiB takes a whole number of MiB from 1, such as 1280, not 0',
+		);
+	});
+
+	it('takes the GPU paths that a project supports at the top alone, each path once', () => {
+		expect(budgetOf({ load: { gpuPaths: ['bc7', 'astc'] } }, 'budget.json').load).toEqual({
+			gpuPaths: ['bc7', 'astc'],
+		});
+		expect(
+			mistake({ classes: [{ name: 'a', models: '**', load: { gpuPaths: ['bc7'] } }] }),
+		).toContain('classes[0].load has "gpuPaths"');
+		for (const paths of [[], ['bc6'], ['bc7', 'bc7'], 'bc7'])
+			expect(mistake({ load: { gpuPaths: paths } })).toContain(
+				`load.gpuPaths takes a list of GPU paths from bc7, astc, etc2, rgba8, each once, not ${JSON.stringify(paths)}`,
+			);
+	});
+
+	it('names a part, a limit or a GPU path that the format does not have', () => {
+		expect(mistake({ load: { all: {} } })).toContain('load has "all"');
+		expect(mistake({ load: { scene: { textures: 1 } } })).toContain('load.scene has "textures"');
+		expect(mistake({ load: { scene: { residentBytes: { bc6: 1 } } } })).toContain(
+			'load.scene.residentBytes has "bc6"',
+		);
+		expect(mistake({ load: { scene: { pipelines: 1.5 } } })).toContain(
+			'load.scene.pipelines takes a whole number from 0, such as 40, not 1.5',
+		);
+		expect(mistake({ load: { firstView: { copyBytes: { default: -1 } } } })).toContain(
+			'load.firstView.copyBytes.default takes a whole number of bytes',
+		);
+	});
+});
+
 describe('mistakes in a budget file', () => {
 	it('names an unknown key, and the keys that the object takes', () => {
 		expect(mistake({ classes: [{ name: 'a', models: '**', maxsize: 4 }] })).toContain(

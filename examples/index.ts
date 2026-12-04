@@ -80,45 +80,67 @@ function rememberNavScroll(): void {
 	);
 }
 
-/** A demo's title, then its scene as a smaller sub-title under it, on its own line, and a bar that
- * shows the progress of work the scene does after its start, such as regrowing a meadow. */
-function heading(demo: Demo, growthBar = false): (string | HTMLElement)[] {
-	const name = element('span', demo.title);
-	name.className = 'name';
-	const scene = element('span', demo.scene);
-	scene.className = 'scene';
-	const growth = element('span');
-	growth.className = 'growth';
-	growth.id = 'demo-growth';
-	growth.hidden = true;
-	growth.style.cssText = ['display:flex', 'align-items:center', 'gap:8px', 'margin-top:6px'].join(
-		';',
-	);
+/**
+ * A thin bar under a demo's title, with its percentage beside it and a name before it when `label`
+ * gives one. It stays hidden until the demo fills it: `startDemo` finds its parts by `id`.
+ */
+function titleBar(id: string, color: string, label?: string): HTMLElement {
+	const bar = element('span');
+	bar.id = id;
+	bar.className = 'title-bar';
+	bar.hidden = true;
+	bar.style.cssText = ['display:flex', 'align-items:center', 'gap:8px', 'margin-top:6px'].join(';');
+	const small = 'font-variant-numeric:tabular-nums;font-size:11px;opacity:0.8';
+	if (label) {
+		const name = element('span', label);
+		name.style.cssText = small;
+		bar.append(name);
+	}
+	// The chip that holds the bars sizes itself to its content, so the track takes a width of its own.
 	const track = element('span');
 	track.style.cssText = [
-		'flex:1',
+		'flex:0 0 56px',
 		'height:4px',
 		'border-radius:2px',
 		'background:rgba(255,255,255,0.18)',
 		'overflow:hidden',
 	].join(';');
 	const fill = element('span');
-	fill.id = 'demo-growth-fill';
+	fill.id = `${id}-fill`;
 	fill.style.cssText = [
 		'display:block',
 		'width:0%',
 		'height:100%',
 		'border-radius:2px',
-		'background:#8fbf8e',
+		`background:${color}`,
 		'transition:width 120ms linear',
 	].join(';');
 	track.append(fill);
 	const percent = element('span');
-	percent.id = 'demo-growth-percent';
+	percent.id = `${id}-percent`;
 	percent.textContent = '0%';
-	percent.style.cssText = 'font-variant-numeric:tabular-nums;font-size:11px;opacity:0.8';
-	growth.append(track, percent);
-	return growthBar ? [name, scene, growth] : [name, scene];
+	percent.style.cssText = small;
+	bar.append(track, percent);
+	return bar;
+}
+
+/**
+ * A demo's title, then its scene as a smaller sub-title under it, on its own line. With `bars`, two
+ * bars follow: one shows the progress of work the scene does after its start, such as regrowing a
+ * meadow, and one the textures of the scene's later residency groups as they reach the GPU.
+ */
+function heading(demo: Demo, bars = false): (string | HTMLElement)[] {
+	const name = element('span', demo.title);
+	name.className = 'name';
+	const scene = element('span', demo.scene);
+	scene.className = 'scene';
+	if (!bars) return [name, scene];
+	return [
+		name,
+		scene,
+		titleBar('demo-growth', '#8fbf8e'),
+		titleBar('demo-detail', '#8fb4df', 'Textures'),
+	];
 }
 
 /** Lists the demos in the sidebar, group by group, and marks the one that runs. */

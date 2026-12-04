@@ -532,7 +532,7 @@ On the software GPU, the page's animation frames outrun the engine's drawn frame
 
 ## assets
 
-The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js) and [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js).
+The commands are in [assets.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets.js), with each step in [optimize.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/optimize.js), [env.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/env.js), [convert.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/convert.js), [pack-orm.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pack-orm.js), [normal-from-bump.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/normal-from-bump.js), [impostor.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/impostor.js), [pad.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/pad.js), [audit.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/audit.js) and [budget.js](https://github.com/null3d-engine/null3d/blob/main/packages/cli/src/assets/budget.js).
 
 `assets optimize` makes glTF models smaller and faster to load and draw. It merges equal meshes, materials and textures into one copy. It stores each mesh's vertices as 8-bit and 16-bit integers, in the order that the GPU reads them fastest. It stores each animation clip at the rate of keys that the engine keeps, so the engine copies the keys at load.
 
@@ -784,9 +784,205 @@ An image that several slots read takes the largest limit of those slots. An imag
 
 Each exception waives one limit of an image for the models that its globs match. Its `images` globs match image names, and without them it waives every image of the models. It needs a `reason`, which the report prints. An exception cannot waive `maxImageBytes`: raise the class's limit instead.
 
+The same file can hold the load limits that [`assets budget`](#assets-budget) checks. This command passes over them.
+
 The report prints one line for each file and each image, with each failure under its image: models first, then loose files. It then prints each class's totals and how each limit fared. It ends with the rule of the black share. The JSON file holds the same records, with every failure and waived failure, for a script to read.
 
 The command exits with 1 when a limit fails, or a model, image or light map cannot be read. A mistake in the budget file names its key and what the key takes.
+
+### assets budget
+
+`assets budget` reports what a scene costs to load, for each class of its models and for the whole scene. It gives each figure twice: for the models of the first view, and for every model. It writes nothing but its report.
+
+```sh
+bunx @null3d/cli assets budget scene.json --budget texture-budget.json --report budget.json
+```
+
+| Option | Effect | Without it |
+| --- | --- | --- |
+| `--budget <file.json>` | Sorts the models into the classes of the file, and checks the file's load limits | Each model takes the class that the scene file gives it. The command only reports: it prints the engine memory lines, `rgba8` included, and nothing fails |
+| `--preset <name>` | The quality preset that the pipelines and the engine memory follow: `low`, `medium`, `high` or `ultra` | The scene file's `preset`, or else `medium` |
+| `--report <file.json>` | Also writes the report as a JSON file | No file |
+| `--root <folder>` | The folder that the scene file's paths start from | The scene file's folder |
+
+The tool cannot see what the page does, so the scene file says it. It is JSON:
+
+```json
+{
+  "preset": "high",
+  "probeGrid": true,
+  "shadowLights": true,
+  "post": ["ao"],
+  "models": [
+    { "file": "room/room.glb", "firstView": true, "castShadows": true, "receiveShadows": true, "materials": "light-mapped", "fileMaterials": ["light_strip"] },
+    { "file": "props/chair.glb", "placements": 4, "castShadows": true, "receiveShadows": true },
+    { "file": "outdoor/far-shore.glb", "materials": "unlit", "class": "outdoor" }
+  ],
+  "lightMaps": [{ "file": "light/room-light.json", "firstView": true }],
+  "generated": [{ "name": "cloth and ball maps", "bytes": 73400320, "firstView": true }]
+}
+```
+
+| Key | What it says |
+| --- | --- |
+| `preset` | The quality preset that the page runs. `--preset` wins over it. Without either, `medium` |
+| `probeGrid` | A light probe grid lights the scene |
+| `sunShadows` | The sun, the scene's first directional light, casts shadows. Without it, `false`, as a light that the engine makes casts none by default. Its contact shadows also need its `contactDistance` above 0, which it is by default |
+| `shadowLights` | A light of the scene casts shadows. Without it, the value of `sunShadows` |
+| `post` | The effects that the page turns on with `post.set` and that read the depth prepass: `"ao"` for ambient occlusion and `"ssr"` for screen-space reflections. Without it, none, as both are off by default |
+| `models` | Each model file that the page places |
+| `lightMaps` | Each light map in the engine's [baked-light format](../guides/baked-light-data.md) |
+| `generated` | Each texture that the page makes as it runs, with its GPU bytes. Its class is `generated` unless it names one |
+
+A model entry takes these keys:
+
+| Key | What it says | Without it |
+| --- | --- | --- |
+| `file` | The model's path | Needed |
+| `placements` | The copies of the model that the page places | 1 |
+| `firstView` | The first view draws the model | `false` |
+| `castShadows`, `receiveShadows` | Its copies cast the lights' shadows, and the shadows fall on them | `false` |
+| `materials` | The materials that its draws take. `file` is the file's own. `light-mapped` is a standard material that the page builds of the file's maps and values, with a baked light map. `unlit` is a plain unlit material that the page builds of the base color map | `file` |
+| `fileMaterials` | The names of the file's materials that the page leaves as they are, whatever `materials` says | None |
+| `class` | Its class | The class of the budget file whose globs match its path |
+
+For each class and for the scene, the report gives the figures below.
+
+#### Downloads
+
+The report counts each file that the page downloads once, with its bytes. These are the model files, their buffer files, and the image files that a material slot reads. A light map counts its metadata file and its pages. An image that no slot reads is not counted, because the engine never fetches it.
+
+A file that several models name counts in the first view when any model of the first view names it. It goes to the class of the first such model, or else of the first model in the scene file that names it.
+
+#### GPU memory
+
+The report gives the bytes that the scene's textures hold on the GPU, for each GPU path. A GPU path is the set of compressed formats that a device has:
+
+| Path | Devices | A KTX2 file becomes |
+| --- | --- | --- |
+| `bc7` | Desktop GPUs, and WebGL2 on a Mac | BC7, from UASTC and from ETC1S |
+| `astc` | Phones and tablets with ASTC, and Macs on WebGPU | ASTC from UASTC, ETC2 from ETC1S |
+| `etc2` | Phones without ASTC | ETC2 |
+| `rgba8` | Devices without compressed formats | RGBA8 |
+
+The command counts the textures that the engine makes, with the engine's own rules. A model makes one texture for each image and each way that its slots sample it: color space, texture coordinates, wrapping, filtering and mip levels. Models that load the same image file the same way share one texture. An image inside a model file is never shared.
+
+A KTX2 file keeps its own mip levels. ETC2 takes 8 bytes a 4 x 4 block for an ETC1S file without alpha, and 16 bytes with alpha. A KTX2 file whose sides are not whole 4 x 4 blocks becomes RGBA8.
+
+A PNG, JPEG, WebP or AVIF image becomes RGBA8 with every mip level. A slot that samples without mip levels takes the largest level alone. A light map is one texture of two levels: its light at the first level and its direction at the second.
+
+This figure is the GPU bytes of each texture with every mip level, as `engine.measure().textures.usedBytes` gives them with no level dropped. The texture memory budget counts `residentBytes`, which adds the free layers of the engine's texture arrays ([Stats](../api/stats.md)). The command cannot know those, so a page's `residentBytes` can be higher. A page's `usedBytes` also counts one white texel of 4 bytes, which the engine makes the first time a material with maps leaves a slot empty.
+
+#### Engine memory
+
+The engine has its own memory, apart from the GPU's. Its maximum is 1,024 MiB by default, the value that every quality preset gives. A page raises it with the `memory` option of `createEngine()`, or with the `?memory=<MiB>` switch in its address, up to 4,096 MiB ([Page API](../api/engine.md#memory)). A page that fills it stops with [E1109](../errors/E1109.md).
+
+The budget file's `load.memoryMaximumMiB` gives the page's own maximum, such as 1,280. Without it, the command takes the preset's value.
+
+Three parts of a scene's load live in engine memory:
+
+- Texture data waits there until it reaches the GPU. A KTX2 file waits as its levels in the path's format, and a light map as its texels. A PNG, JPEG, WebP or AVIF image waits as the browser's decoded image, outside engine memory.
+- The meshes: the vertex attributes, morph targets and index lists of each model file's meshes, each once, at their size after decompression.
+- The engine's own base: what a page with no models takes, about 10 MiB.
+
+Phones and tablets keep a copy of each texture's texels after the upload (`keepTextureCopies`, [Page API](../api/engine.md#options)). The maps then come back after the browser takes the GPU away. A KTX2 file's and a light map's copy stays in engine memory, with every level. A PNG's or JPEG's copy is the browser's decoded image, at its largest level.
+
+Phones also keep a copy of a texture that the page makes from its own texels, such as a map that it draws in code. The command cannot see how the page makes the textures in `generated`, so it leaves them out of engine memory and out of the copies.
+
+The report gives the copies for the `astc` and `etc2` paths: all of them, and the part in engine memory. They are not part of the GPU figure.
+
+A scene that loads before its first frame holds its texture data, its meshes and the base at once. Engine memory never shrinks, so that peak stays. The report adds the three for the first view and for the whole scene. It checks the sum against the maximum for each kind of device, on each GPU path that the kind takes:
+
+| Part and devices | Over the maximum |
+| --- | --- |
+| First view, every device | Fails, because the engine would stop with E1109 before the first frame |
+| Whole scene, phones and tablets (`astc` and `etc2`) | Fails, because phones keep the texture data as copies, so no order of loading frees it |
+| Whole scene, desktops and laptops (`bc7`, `astc` and `rgba8`) | Warns. A page can load the later models after the first view's data is on the GPU, and the engine reuses the memory that the data leaves |
+
+A Mac on WebGPU takes the `astc` path and keeps no copies, so the report checks `astc` twice. Without a budget file nothing fails, and a sum over the maximum shows as `over`.
+
+Under the maximum, the report prints the margin, before what it does not count. A margin smaller than 218 MiB, the uncounted allowance below, shows as `warn`, "within the uncounted allowance". It is never a pass, and it does not fail the run.
+
+The sum leaves out what no model file holds: the page's own meshes, textures and buffers, and the scene's tables of objects and instance rows. It also leaves out the buffers that loading takes for a moment, and the gaps between what the engine holds. So a page's measured peak is higher, and a margin is not free room. The report prints what it leaves out, with the measured figure below, after its engine memory lines.
+
+A game's scene of 466.9 MiB, loaded at once, peaked at 1,080 MiB of engine memory on WebGPU and at 1,188 MiB on WebGL2. The command's sums were 861.7 MiB on `astc` and 984.1 MiB on `bc7`, so the peaks were 218 and 204 MiB above them. Other loads of the scene measured 139 to 192 MiB above. The largest gap, 218 MiB, is the command's uncounted allowance.
+
+Loaded one class at a time, the scene peaked at 508 MiB on WebGPU and 522 MiB on WebGL2. Each class's data was on the GPU before the next class loaded.
+
+Loaded alone on WebGPU, the model classes of that scene took 5 to 138 MiB above their sums, and the light maps 0.1 MiB. Larger model files took more, but by no fixed ratio. The figure also changes from one load to the next, so the command does not count it. When a margin is small, measure the page's peak with `engine.measure().memory.wasmBytes` ([Memory figures](../api/stats.md#memory-figures)).
+
+#### Pipelines
+
+The report counts the render pipelines that the models' draws need, by the engine's own keys, at the preset on WebGPU and on WebGL2. A key is the shading template, the permutation bits, the vertex format and the draw state. The vertex format holds each attribute's number type. The report counts four passes apart:
+
+- The main pass, with the probe grid and the received shadows that the scene file states.
+- The shadow pass, for the models that cast shadows, when a light casts them.
+- The depth prepass. The total counts it only on an API that draws one.
+- The occluders of occlusion culling, on WebGPU. The total counts them only at a preset that runs it.
+
+The engine's preset table decides where each API draws a depth prepass, with the scene file's facts. The command reads the table from `@null3d/engine/quality-presets` ([The depth prepass](../concepts/quality-presets.md#the-depth-prepass)), and its help prints the same rules:
+
+```text
+WebGPU   High, Ultra, with "ao" in post (ambient occlusion)
+         High, Ultra, with sunShadows (contact shadows)
+         High, Ultra, without probeGrid (bounce light)
+         Medium, High, Ultra, with "ssr" in post (screen-space reflections)
+WebGL2   every preset (the preset's own prepass)
+```
+
+The bounce light also needs HDR color, which the engine draws where the device renders floating-point targets.
+
+On desktops and laptops, WebGPU also runs occlusion culling on High and Ultra. It draws the occluders' depth with the keys of the depth template's prepass, in pipelines of its own. The WebGPU total holds them there. Phones and tablets keep occlusion culling off, so they draw that many fewer pipelines.
+
+The report names the preset and the cause of each API's prepass, such as `WebGPU High: a depth prepass for ambient occlusion; occlusion culling on desktops and laptops`.
+
+A draw whose depth the prepass draws shades only where its depth equals the prepass's, and writes no depth. WebGPU draws its prepass with the depth template. WebGL2 draws it with each draw's own build.
+
+While the bounce light draws, the prepass also writes its surface term. Where an API draws no prepass, the report still lists the depth template's keys apart, and leaves them out of the total.
+
+The report says which pipelines it leaves out. They are the compute passes, post effects, the sky, lines, particles, copies and custom materials. They also include the pipelines of the meshes and materials that the page makes itself.
+
+#### Triangles and draws
+
+The placed figure walks each file's scene, as the engine draws it at full detail. Each triangle primitive of each node is one draw, times the node's instances and the model's placements. A second figure counts every level of detail: each mesh of the file once, every level included, times the placements. A mesh that a file places at several nodes counts at each node in the placed figure, and once in the second figure.
+
+#### Load limits
+
+The budget file of `assets audit` takes the load limits, in a `load` object at the top for the whole scene and in a class for that class. Each has `firstView` for the models of the first view, and `scene` for every model:
+
+```json
+{
+  "classes": [
+    { "name": "room", "models": ["room/**", "light/**"], "load": { "firstView": { "downloadBytes": 20971520 } } },
+    { "name": "prop", "models": "props/**" }
+  ],
+  "load": {
+    "memoryMaximumMiB": 1280,
+    "gpuPaths": ["bc7", "astc", "etc2"],
+    "firstView": { "residentBytes": { "default": 83886080, "rgba8": 335544320 }, "pipelines": 24, "draws": 200 },
+    "scene": { "copyBytes": 268435456, "triangles": 800000 }
+  }
+}
+```
+
+| Limit | Fails when |
+| --- | --- |
+| `downloadBytes` | The files to download take more bytes |
+| `residentBytes` | The textures take more GPU memory on a path. It takes a number for every path, or an object by path with `default` for the other paths |
+| `copyBytes` | The copies that phones keep take more bytes on a path. It takes the same forms as `residentBytes` |
+| `pipelines` | The total of pipelines on WebGPU or on WebGL2 is higher. The WebGPU total holds the occluders where desktops run occlusion culling |
+| `triangles`, `draws` | The placed triangles or draws are more |
+
+The top `load` object also takes two more keys:
+
+- `memoryMaximumMiB`: the page's engine memory maximum, which the engine memory check takes in place of the preset's.
+- `gpuPaths`: the GPU paths that the project supports. The report still checks the other paths, and marks a result over its limit there `over`, which does not fail the run.
+
+A budget file without `gpuPaths` supports every path. That default is strict on purpose: a project leaves a kind of device out only by naming the paths that it keeps. Without a budget file, no path fails.
+
+The report prints each class and then the scene, each limit with its result. A failed limit also prints how far over it is: in bytes below 1 MiB, and in MiB above.
+
+The JSON file holds the same figures, with each file, texture and model. The command exits with 1 when a limit or a load's engine memory fails on a supported path, or when a file cannot be read. Without a budget file, it exits with 0 unless a file cannot be read. A mistake in the scene file names its key and what the key takes.
 
 ## shaders record
 

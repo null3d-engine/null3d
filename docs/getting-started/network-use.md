@@ -38,7 +38,7 @@ The vendored decoders hold a download path of their own, and the engine never us
 
 The engine downloads only the addresses that you give it ([downloads.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/downloads.ts), [assets.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/assets.ts)):
 
-- Every `assets.load*` call and `assets.preload` downloads the addresses that you pass.
+- Every `assets.load*` call and `assets.preload` downloads the addresses that you pass. A load of a later [residency group](../api/engine.md#residency-groups) asks the browser for a low priority.
 - A glTF file names more addresses inside it, for its buffers, images and extensions. The engine downloads those too. They may be on another origin, which must allow the page to read them.
 - A page that replays a recording ([Record a session that went wrong](../guides/testing.md#record-a-session-that-went-wrong)) downloads that file from the address that the page gives. It uses no other address for it.
 - The `downloads` option of `defineSketch` downloads the files that it names, as soon as the sketch's module has loaded. In [hold mode](../guides/testing.md#hold-mode), and while the engine records or replays a session, each file downloads only when the setup loads it. So every run stays the same.

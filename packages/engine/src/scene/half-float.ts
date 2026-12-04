@@ -48,6 +48,6 @@ export function halfToFloat(half: number): number {
 }
 
 /** Writes each value of `from` into `to` as a half float. */
-export function toHalfFloats(from: Float32Array, to: Uint16Array): void {
-	for (let k = 0; k < from.length; k++) to[k] = toHalfFloat(from[k] as number);
+export function toHalfFloats(from: Float32Array, to: Uint16Array, at = 0): void {
+	for (let k = 0; k < from.length; k++) to[at + k] = toHalfFloat(from[k] as number);
 }

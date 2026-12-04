@@ -5,7 +5,7 @@
 // each fern and hosta takes a tint of its own. They sway in the scene's one wind field through the
 // shared wind material, which reads each vertex's bend weight from the models' second texture
 // coordinates and draws the file's own textures.
-import type { Material, SketchContext } from '@null3d/engine';
+import type { LoadGltfOptions, Material, SketchContext } from '@null3d/engine';
 import type { Wind } from '@null3d/wind';
 import { type Part, partsOf, placed, standPart, swayingPart } from '../../lib/blender-models';
 import { random } from '../../lib/procedural';
@@ -83,14 +83,19 @@ export const PLANT_FILES = {
 	plants: sampleUrl('sources/showcase/creek/plants.glb'),
 } as const;
 
-/** Loads the pines', the maples', the garden plants' and the ferns' and hostas' files at once. */
-export async function loadPlants({ assets }: SketchContext): Promise<PlantModels> {
-	const [pines, maples, garden, plantsFile] = await Promise.all([
-		assets.loadGltf(PLANT_FILES.pines),
-		assets.loadGltf(PLANT_FILES.maples),
-		assets.loadGltf(PLANT_FILES.garden),
-		assets.loadGltf(PLANT_FILES.plants),
-	]);
+/**
+ * Loads the pines', the maples', the garden plants' and the ferns' and hostas' files at once, with
+ * the load options that `options` gives, such as a residency group.
+ */
+export async function loadPlants(
+	{ assets }: SketchContext,
+	options: LoadGltfOptions = {},
+): Promise<PlantModels> {
+	const [pines, maples, garden, plantsFile] = await Promise.all(
+		[PLANT_FILES.pines, PLANT_FILES.maples, PLANT_FILES.garden, PLANT_FILES.plants].map((file) =>
+			assets.loadGltf(file, options),
+		),
+	);
 	const pine = partsOf(pines);
 	const maple = partsOf(maples);
 	const ground = partsOf(garden);

@@ -6,6 +6,7 @@
 // file (ktx2.ts) go into engine memory with every mip level, often in a compressed format. Until
 // its texels are on the GPU, a material draws as without the map.
 
+import { fullChain, textureBytes } from '../../textures/memory.js';
 import { DEV } from '../errors/checks';
 import { EngineError } from '../errors/engine-error';
 import {
@@ -47,6 +48,7 @@ import {
 	TEXTURE_STAT_UPLOAD_BUDGET,
 	TEXTURE_STAT_UPLOADING,
 	TEXTURE_STAT_WAITING,
+	TEXTURE_STAT_WAITING_GROUPS,
 	TEXTURE_WRAP_CLAMP,
 	TEXTURE_WRAP_MIRROR,
 	TEXTURE_WRAP_REPEAT,
@@ -59,7 +61,7 @@ import type { EnvironmentFormat } from './environment';
 import { toHalfFloats } from './half-float';
 import type { CoreMemory } from './memory';
 import { checkPass, type RenderPass } from './render';
-import type { TextureLoadProgress } from './texture-progress';
+import { ResidencyGroups } from './residency';
 
 /**
  * What texture coordinates outside 0 to 1 read. `clamp` reads the texel at the edge, `repeat`
@@ -152,6 +154,14 @@ export interface TextureOptions {
 	 * the second. The default is 0.
 	 */
 	uvSet?: 0 | 1;
+	/**
+	 * The residency group that the texture belongs to, a name of your choice. The first frame waits
+	 * only for the textures of `'first-view'`, the default. A later group's textures upload after
+	 * those of each group that the scene named before it, and `engine.resident(group)` resolves once
+	 * they are on the GPU. A scene names at most 30 groups, the first view among them. Throws E1226
+	 * for a name that is not a non-empty string, and for a 31st group.
+	 */
+	group?: string;
 }
 
 /**
@@ -379,52 +389,6 @@ export interface DataTexels {
 	texels: Uint8Array;
 }
 
-/** Bytes that each texel of an uncompressed format takes. */
-const TEXEL_BYTES: Partial<Record<AnyTextureFormat, number>> = {
-	rgba8unorm: 4,
-	rgba16float: 8,
-	rgb9e5ufloat: 4,
-};
-
-/** Bytes that each 4 x 4 block of a compressed format takes. */
-const BLOCK_BYTES: Partial<Record<AnyTextureFormat, number>> = {
-	'astc-4x4-unorm': 16,
-	'bc6h-rgb-ufloat': 16,
-	'bc7-rgba-unorm': 16,
-	'etc2-rgb8unorm': 8,
-	'etc2-rgba8unorm': 16,
-};
-
-/** The mip levels of a full chain down to one texel. */
-function mipLevels(width: number, height: number): number {
-	return Math.floor(Math.log2(Math.max(1, width, height))) + 1;
-}
-
-/**
- * The bytes that a texture's texels take when the GPU holds every level: each level in whole
- * blocks of a compressed format, or in texels of an uncompressed one, times its layers.
- */
-function textureMemoryBytes(
-	format: AnyTextureFormat,
-	width: number,
-	height: number,
-	depth: number,
-	levels: number,
-): number {
-	const texel = TEXEL_BYTES[format];
-	const block = BLOCK_BYTES[format] ?? 16;
-	let bytes = 0;
-	for (let level = 0; level < levels; level++) {
-		const across = Math.max(1, width >> level);
-		const down = Math.max(1, height >> level);
-		bytes +=
-			texel === undefined
-				? Math.ceil(across / 4) * Math.ceil(down / 4) * block * depth
-				: across * down * depth * texel;
-	}
-	return bytes;
-}
-
 /**
  * A texture: an image or data on the GPU, which materials sample. Its texels upload in the
  * frames after the call that makes it, a band of rows per frame. A material draws with its color
@@ -445,6 +409,8 @@ export class Texture {
 	 * map's repeat, which stretches its texture coordinates.
 	 */
 	bakeScale = 1;
+	/** @internal The id of the residency group that the texture belongs to: 0 for the first view. */
+	residency = 0;
 
 	/** @internal */
 	constructor(
@@ -500,8 +466,8 @@ export class Texture {
 	 * levels, so `bytes` can be less. For a texture with no drops, the two are equal.
 	 */
 	get decodedBytes(): number {
-		const levels = this.makeMips ? mipLevels(this.width, this.height) : this.levelCount;
-		return textureMemoryBytes(this.format, this.width, this.height, this.depth, levels);
+		const levels = this.makeMips ? fullChain(this.width, this.height) : this.levelCount;
+		return textureBytes(this.format, this.width, this.height, this.depth, levels);
 	}
 
 	/**
@@ -786,9 +752,13 @@ export class Textures {
 		private readonly ownMemory: () => void = () => {},
 		/** @internal Sends a message from the sketch to the page, as `ctx.page.post` does. */
 		private readonly page: PageSender = () => {},
-		/** @internal The setup's texture loads, whose uploads it counts each frame. */
-		private readonly progress?: TextureLoadProgress,
+		/**
+		 * @internal The scene's residency groups: their names, their loads and their texture
+		 * progress, whose uploads it counts each frame.
+		 */
+		readonly residency = new ResidencyGroups(),
 	) {
+		this.residency.textures = this;
 		this.cacheStore = derivedCache ? undefined : false;
 		const stat = (field: number) => this.stat(field);
 		this.memory = {
@@ -856,11 +826,34 @@ export class Textures {
 	}
 
 	/**
-	 * @internal Counts the uploads of the setup's textures that finished since the last call, and
-	 * reports them. A frame calls it while the load has textures to wait for.
+	 * @internal Counts the uploads of each group's textures that finished since the last call, and
+	 * reports them. A frame calls it.
 	 */
 	pollProgress(): void {
-		this.progress?.poll();
+		this.residency.poll();
+	}
+
+	/** @internal Puts a texture into residency group `id`. */
+	setGroup(texture: Texture, id: number, call: string): void {
+		if (texture.residency === id || !texture.live) return;
+		this.core.check(this.core.glue.setTextureGroup(texture.handle, id), call, 'a texture', true);
+		texture.residency = id;
+	}
+
+	/**
+	 * @internal Puts a texture into residency group `id` when that group comes before its own, as a
+	 * load that shares a texture with a load of a later group does.
+	 */
+	joinGroup(texture: Texture, id: number, call: string): void {
+		if (id < texture.residency) this.setGroup(texture, id, call);
+	}
+
+	/**
+	 * @internal The residency groups that hold a texture whose texels are not on the GPU yet, with
+	 * bit `n` for group `n`.
+	 */
+	get waitingGroups(): number {
+		return this.stat(TEXTURE_STAT_WAITING_GROUPS);
 	}
 
 	/**
@@ -1255,8 +1248,9 @@ export class Textures {
 	/**
 	 * A texture from data: four numbers per texel, or three for an `rgb8` source, in rows from v = 0
 	 * unless `flipY` is true, layer after layer. A texture of several layers is a texture
-	 * array of its own. In development builds, throws E1208 when the data does not fit the size and
-	 * format, and for options the engine does not know.
+	 * array of its own. Throws E1208 in every build when the data holds the wrong number of values
+	 * for the size and format. In development builds, also throws E1208 for data of the wrong type,
+	 * and for options the engine does not know.
 	 */
 	fromData(texture: TextureData): Texture {
 		const call = 'textures.fromData';
@@ -1304,7 +1298,7 @@ export class Textures {
 		if (DEV) {
 			if (!(Number.isInteger(levels) && levels >= 1))
 				throw invalid(call, `got the levels ${levels}: give a whole number of 1 or more.`);
-			const bytes = textureMemoryBytes(format, width, height, depth, levels);
+			const bytes = textureBytes(format, width, height, depth, levels);
 			if (texels.length !== bytes)
 				throw invalid(
 					call,
@@ -1504,7 +1498,9 @@ export class Textures {
 			mipmaps = image,
 			anisotropy = 1,
 			uvSet = 0,
+			group,
 		} = options;
+		const residency = this.residency.id(group, call);
 		const [wrapU, wrapV] = typeof wrap === 'string' ? [wrap, wrap] : wrap;
 		if (DEV) {
 			if (!COLOR_SPACES[colorSpace as TextureColorSpace])
@@ -1562,6 +1558,7 @@ export class Textures {
 		this.counted.add(texture);
 		this.decodedTotal += texture.decodedBytes;
 		this.made.add(texture);
+		if (residency !== 0) this.setGroup(texture, residency, call);
 		return texture;
 	}
 
@@ -1612,8 +1609,8 @@ export class Textures {
 		const texels = width * height * depth;
 		const values = texels * 4;
 		const sourceValues = sourceFormat === 'rgb8' ? texels * 3 : values;
+		const half = format === 'rgba16float';
 		if (DEV) {
-			const half = format === 'rgba16float';
 			const fits = half
 				? data instanceof Uint16Array || data instanceof Float32Array
 				: data instanceof Uint8Array || data instanceof Uint8ClampedArray;
@@ -1622,26 +1619,32 @@ export class Textures {
 					call,
 					`got a ${data?.constructor?.name ?? typeof data} for ${format} data. Give ${half ? 'a Uint16Array of half floats or a Float32Array' : 'a Uint8Array or a Uint8ClampedArray'}.`,
 				);
-			if (data.length !== sourceValues)
-				throw invalid(
-					call,
-					`got ${data.length} numbers for ${width} x ${height} x ${depth} texels, not ${sourceValues}: give ${sourceFormat === 'rgb8' ? 'three' : 'four'} per texel.`,
-				);
 		}
+		// Every build checks the count, because the copy below writes into the core's memory with
+		// no bound of its own: data that is too long would overwrite whatever follows the texels.
+		if (data.length !== sourceValues)
+			throw invalid(
+				call,
+				`got ${data.length} numbers for ${width} x ${height} x ${depth} texels, not ${sourceValues}: give ${sourceFormat === 'rgb8' ? 'three' : 'four'} per texel.`,
+			);
 		const address = this.texelAddress(texture, width, height, call);
 		const { core } = this;
-		if (sourceFormat === 'rgb8') {
-			const out = core.view(Uint8Array, address, values);
-			for (let texel = 0, from = 0, at = 0; texel < texels; texel++, from += 3, at += 4) {
+		// The whole memory's views take the texels, so a texture that changes in every frame
+		// allocates nothing for its copy. The texture's format picks the view, so data of another
+		// type, which only a development build refuses, still writes no more than the texels' bytes.
+		if (half) {
+			const out = core.heap(Uint16Array);
+			if (data instanceof Float32Array) toHalfFloats(data, out, address / 2);
+			else out.set(data, address / 2);
+		} else if (sourceFormat === 'rgb8') {
+			const out = core.heap(Uint8Array);
+			for (let texel = 0, from = 0, at = address; texel < texels; texel++, from += 3, at += 4) {
 				out[at] = data[from] as number;
 				out[at + 1] = data[from + 1] as number;
 				out[at + 2] = data[from + 2] as number;
 				out[at + 3] = 255;
 			}
-		} else if (data instanceof Float32Array)
-			toHalfFloats(data, core.view(Uint16Array, address, values));
-		else if (data instanceof Uint16Array) core.view(Uint16Array, address, values).set(data);
-		else core.view(Uint8Array, address, values).set(data);
+		} else core.heap(Uint8Array).set(data, address);
 		if (fromCanvas || flipY) {
 			// Each layer turns over on its own, so a texture array keeps its layers in order.
 			const row = width * (format === 'rgba16float' ? 8 : 4);
