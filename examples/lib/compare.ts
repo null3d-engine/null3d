@@ -8,7 +8,7 @@
 // - the same pixel ratio, the device class's cap, and 4x MSAA;
 // - the same effects, each drawn by each engine's own technique;
 // - null3D with its quality governor off and a fixed preset, and every pixel drawn;
-// - three.js on the renderer that the GPU path names, in one worker with an OffscreenCanvas.
+// - three.js's WebGPURenderer on the backend of the GPU path, in one worker with an OffscreenCanvas.
 
 import { createEngine, type Engine, type StartupProgress, type StartupStage } from '@null3d/engine';
 import {
@@ -20,7 +20,7 @@ import {
 import type { Comparison } from '../compare/comparisons';
 import { type SceneSignature, SIGNATURE_MESSAGE } from '../compare/scene-signature';
 import { threeBuildOf } from '../compare/three-builds';
-import { allEffects, type Effects, effectsToText } from './compare-scene';
+import { allEffects, type Effects, effectsToText, type ThreePipeline } from './compare-scene';
 import {
 	type DeviceClass,
 	deviceClass,
@@ -31,7 +31,7 @@ import {
 	runRamp,
 } from './ramp';
 import { ThreeStatsMeter } from './stats-three';
-import type { FromThree, ThreeRenderer, ThreeStart, ToThree } from './three-protocol';
+import type { FromThree, ThreeStart, ToThree } from './three-protocol';
 import { threeHandler } from './three-worker';
 
 export type EngineName = 'null3d' | 'threejs';
@@ -48,7 +48,7 @@ export const FAIRNESS_RULES: readonly string[] = [
 	'Both engines build the scene the same way: one object per part, in the same tree of parents and children.',
 	"Both draw at the same pixel ratio, the device class's cap, with 4x MSAA, the same effects and the high-performance GPU.",
 	"null3D runs with its quality governor off and a fixed preset, High or WebGL2's Medium, and draws every pixel. Ambient occlusion draws at half the size in each direction in both engines.",
-	'three.js 0.186.1 runs on the renderer of the GPU path, WebGPURenderer on WebGPU and WebGLRenderer on WebGL2, in one worker with an OffscreenCanvas, with its add-ons and the methods of its official examples.',
+	"three.js 0.187.0 runs WebGPURenderer on the backend of the GPU path, WebGPU or WebGL2, in one worker with an OffscreenCanvas, with its add-ons and the methods of its official examples. On WebGPU it draws through the comparison's drawing pipeline, at full detail.",
 	'One engine runs at a time: the page loads again for the other one.',
 	"Memory has one definition: the browser's measurement of the whole page and its workers, with null3D's shared memory counted once.",
 	"The ramp runs with the stats panel collapsed in both engines, so the figures carry none of the panel's cost.",
@@ -66,10 +66,10 @@ export interface ComparisonOptions {
 	count?: number;
 	/** The effects to draw; every one by default. */
 	effects?: Effects;
-	/** The GPU path, which picks three.js's renderer too; auto by default. */
+	/** The GPU path, which picks three.js's backend too; auto by default. */
 	gpu?: GpuChoice;
-	/** three.js's renderer on a WebGPU device, in place of the faster one for the GPU path. */
-	threeRenderer?: ThreeRenderer;
+	/** three.js's drawing pipeline on WebGPU, in place of the comparison's own. */
+	threePipeline?: ThreePipeline;
 	/** Draw one frame at this simulation time and keep it, for image tests. */
 	hold?: number;
 	/**
@@ -124,7 +124,7 @@ export interface ComparisonMeasurement {
 /** A comparison that runs, with one engine. */
 export interface ComparisonRun {
 	engine: EngineName;
-	/** The engine, its version and its renderer, such as `three.js 0.186.1, WebGLRenderer`. */
+	/** The engine, its version and its renderer, such as `three.js 0.187.0, WebGPURenderer, WebGL 2`. */
 	label: string;
 	/** The GPU path that the engine draws with. */
 	gpu: 'webgpu' | 'webgl2';
@@ -144,12 +144,6 @@ export interface ComparisonRun {
 	measureMemory(): Promise<PageMemory | null>;
 	/** Opens or closes the stats panel's card; the ramp runs with it closed. */
 	collapseStats(collapsed: boolean): void;
-	/**
-	 * The most of the count that this engine can draw on this device, and why, where it finds a
-	 * limit below the ramp's maximum: three.js's WebGLRenderer holds only so many lights in a
-	 * shader. The ramp and `setCount` stop there.
-	 */
-	limit?: { count: number; reason: string };
 	/** The last reason the engine gave for drawing nothing, such as a shader that failed to link. */
 	readonly failure: string | null;
 	/** The held frame, RGBA8 rows from the top, for a run started with `hold`. */
@@ -229,16 +223,6 @@ async function gpuPath(choice: GpuChoice): Promise<'webgpu' | 'webgl2'> {
 	return adapter ? 'webgpu' : 'webgl2';
 }
 
-/**
- * three.js's renderer on a GPU path: WebGLRenderer on WebGL2 and WebGPURenderer on WebGPU, so an
- * engine on a path meets the other engine on the same path. `?renderer=webgl` puts the WebGPU path
- * on WebGLRenderer, to compare the two renderers.
- */
-function threeRendererFor(gpu: 'webgpu' | 'webgl2', asked?: ThreeRenderer): ThreeRenderer {
-	if (gpu === 'webgl2') return 'webgl';
-	return asked ?? 'webgpu';
-}
-
 /** Starts a comparison with one engine, and resolves once it draws. */
 export async function startComparison(options: ComparisonOptions): Promise<ComparisonRun> {
 	const { canvas, comparison } = options;
@@ -253,7 +237,7 @@ export async function startComparison(options: ComparisonOptions): Promise<Compa
 	canvas.addEventListener('wheel', (event) => event.preventDefault(), { passive: false });
 	const common = { comparison, count, effects, plan, pixelRatio, cls, gpu };
 	if (options.engine === 'null3d') return startNull3d(canvas, options, common);
-	return startThree(canvas, options, common, threeRendererFor(gpu, options.threeRenderer));
+	return startThree(canvas, options, common);
 }
 
 interface Common {
@@ -453,7 +437,6 @@ async function startThree(
 	canvas: HTMLCanvasElement,
 	options: ComparisonOptions,
 	{ comparison, count, effects, plan, pixelRatio, cls, gpu }: Common,
-	renderer: ThreeRenderer,
 ): Promise<ComparisonRun> {
 	const worker = await threeThread(comparison);
 	const send = (message: ToThree, transfer: Transferable[] = []) =>
@@ -475,7 +458,8 @@ async function startThree(
 		capacity: held ? count : plan.max,
 		count,
 		effects,
-		renderer,
+		gpu,
+		pipeline: options.threePipeline ?? comparison.threePipeline,
 		width,
 		height,
 		pixelRatio: held ? 1 : pixelRatio,
@@ -492,7 +476,6 @@ async function startThree(
 	let nextMeasurement = 0;
 	let started: (value: { label: string; held?: ComparisonRun['held'] }) => void;
 	let failed: (error: Error) => void;
-	let limit: ComparisonRun['limit'];
 	const ready = new Promise<{ label: string; held?: ComparisonRun['held'] }>((resolve, reject) => {
 		started = resolve;
 		failed = reject;
@@ -503,7 +486,6 @@ async function startThree(
 		switch (data.type) {
 			case 'started':
 				label = `${data.version}, ${data.renderer}`;
-				limit = data.limit && data.limit.count < plan.max ? data.limit : undefined;
 				meter?.started(data.renderer, data.version, data.gpuTimer);
 				return;
 			case 'failure':
@@ -550,15 +532,13 @@ async function startThree(
 		worker.terminate();
 		throw error;
 	});
-	const runPlan = limit ? { ...plan, max: limit.count } : plan;
-	let shown = Math.min(count, runPlan.max);
+	let shown = Math.min(count, plan.max);
 	return {
 		engine: 'threejs',
 		label: result.label,
 		gpu,
 		deviceClass: cls,
-		plan: runPlan,
-		limit,
+		plan,
 		pixelRatio,
 		held: result.held,
 		get failure() {
@@ -568,7 +548,7 @@ async function startThree(
 			return shown;
 		},
 		setCount(next) {
-			shown = Math.min(runPlan.max, next);
+			shown = Math.min(plan.max, next);
 			send({ type: 'count', count: shown });
 		},
 		measure(seconds) {

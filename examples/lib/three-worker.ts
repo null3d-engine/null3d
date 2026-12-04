@@ -1,31 +1,31 @@
 // The three.js half of every comparison, as it runs in its one worker with an OffscreenCanvas. A
 // comparison's three.ts builds its scene and calls `runThreeWorker`, which does the rest:
 //
-// - It starts the renderer that the page names: WebGLRenderer from `three`, or WebGPURenderer from
-//   `three/webgpu` on WebGPU. Both ask for the high-performance GPU and 4x MSAA.
-// - It draws each effect with three.js's own technique for the look that the scene describes. On
-//   WebGLRenderer, EffectComposer runs RenderPass, GTAOPass, UnrealBloomPass, OutputPass (the AgX
-//   curve and sRGB) and LUTPass. On WebGPURenderer, the render pipeline runs the same as nodes:
-//   the GTAO node, the bloom node, the output transform and the 3D LUT node. The environment is
-//   three.js's RoomEnvironment through PMREMGenerator. Height fog has no class in three.js, so the
-//   worker gives the scene the formula of null3D's fog: GLSL in place of FogExp2's chunks on
-//   WebGLRenderer, and a fog node on WebGPURenderer. A comparison that sets a lens grade gets a
-//   shader pass, or a node, on the linear color before the bloom, as null3D's custom effects run.
+// - It starts WebGPURenderer from `three/webgpu` on the backend of the page's GPU path: WebGPU, or
+//   WebGL 2 through `forceWebGL`. It asks for the high-performance GPU and 4x MSAA. On WebGPU it
+//   draws through the drawing pipeline that the page names: the standard one, the meshlet
+//   pipeline, or the meshlet pipeline with the visibility buffer.
+// - It draws each effect with three.js's own technique for the look that the scene describes: the
+//   render pipeline runs the GTAO node, the bloom node, the output transform and the 3D LUT node.
+//   The environment is three.js's RoomEnvironment or its sky through PMREMGenerator. Height fog
+//   has no class in three.js, so the worker gives the scene the formula of null3D's fog as a fog
+//   node. A comparison that sets a lens grade gets a node on the linear color before the bloom, as
+//   null3D's custom effects run.
 // - Each frame runs the simulation steps that fell due, as null3D's fixed steps do, poses the
 //   scene and draws it, and records the frame's interval and CPU time in rings that allocate
 //   nothing. The page asks for measurements and, while its stats panel is open, for the figures
 //   that the panel shows, which three.js's `renderer.info` counts.
 
-import type * as ThreeModule from 'three';
-import { FixedClock, type GradeTable, type Hex } from './compare-scene';
+import type * as ThreeModule from 'three/webgpu';
+import { FixedClock, type GradeTable, type Hex, type ThreePipeline } from './compare-scene';
 import type { LensSettings } from './lens';
-import { type LensPass, makeLensNode, makeLensPass } from './lens-three';
+import { makeLensNode } from './lens-three';
 import type { FromThree, ThreeFigures, ThreeStart, ToThree } from './three-protocol';
 
 /** The three.js version that the comparisons pin. */
-export const THREE_VERSION = '0.186.1';
+export const THREE_VERSION = '0.187.0';
 
-/** The build of three.js that a scene's objects come from: `three` or `three/webgpu`. */
+/** The build of three.js that a scene's objects come from. */
 export type Three = typeof ThreeModule;
 
 /** The settings of three.js's `Sky`, which null3D's generated sky takes by the same names. */
@@ -60,48 +60,16 @@ export interface ThreeSun {
 	mapSize: number;
 }
 
-/** three.js's own chunk that starts the lighting, before CSM puts its copy in its place. */
-let standardLightsBegin: string | undefined;
-const LIGHTS_FROM = 'IncidentLight directLight;';
-
-/**
- * CSM's copy of the chunk that starts the lighting, with the lines before its lights taken from
- * three.js's own chunk. In three.js 0.186.1 the copy lacks the standard material's energy terms,
- * which every direct light's specular and the environment's reflection multiply by. Without them,
- * a material that CSM sets up shows no highlights and no reflections on WebGLRenderer.
- */
-function withCurrentLightSetup(csmChunk: string, standard: string): string {
-	const csmAt = csmChunk.indexOf(LIGHTS_FROM);
-	const standardAt = standard.indexOf(LIGHTS_FROM);
-	if (csmAt < 0 || standardAt < 0 || standard.slice(0, standardAt) === csmChunk.slice(0, csmAt))
-		return csmChunk;
-	return standard.slice(0, standardAt) + csmChunk.slice(csmAt);
-}
-
-/**
- * Makes the CSM add-on with `make`, and then puts three.js's own setup lines back in front of the
- * add-on's lights, so that materials set up for it keep their highlights and reflections.
- */
-export function withCsmLightFix<T>(three: Three, make: () => T): T {
-	standardLightsBegin ??= three.ShaderChunk.lights_fragment_begin;
-	const csm = make();
-	three.ShaderChunk.lights_fragment_begin = withCurrentLightSetup(
-		three.ShaderChunk.lights_fragment_begin,
-		standardLightsBegin,
-	);
-	return csm;
-}
-
 /** The look that the worker draws around a scene, from the scene's shared description. */
 export interface ThreeLook {
 	exposure: number;
 	environmentIntensity: number;
 	/**
 	 * The background and the environment light: three.js's `RoomEnvironment` by default, or its
-	 * `Sky` as the background with the sky's light through PMREMGenerator.
+	 * `SkyMesh` as the background with the sky's light through PMREMGenerator.
 	 */
 	sky?: ThreeSky;
-	/** A sun with cascaded shadows: the CSM add-on, or the CSM shadow node on WebGPURenderer. */
+	/** A sun with cascaded shadows through three.js's CSM shadow node. */
 	sun?: ThreeSun;
 	/**
 	 * Height fog. It also scatters a light toward the camera, as null3D's fog does: brightest
@@ -126,7 +94,7 @@ export interface ThreeLook {
 			color: readonly [number, number, number];
 		};
 	};
-	/** UnrealBloomPass's settings. */
+	/** UnrealBloomPass's settings, which the bloom node takes as its port does. */
 	bloom: { threshold: number; strength: number; radius: number };
 	/** Ambient occlusion's search radius in meters, and its targets' share of the render size. */
 	ao: { radius: number; scale: number };
@@ -143,8 +111,6 @@ export interface ThreeSceneBuild {
 	scene: ThreeModule.Scene;
 	camera: ThreeModule.PerspectiveCamera;
 	look: ThreeLook;
-	/** The most of the count that three.js can draw here, and why, where the scene finds a limit. */
-	limit?: { count: number; reason: string };
 	/** Shows `count` of the scene, in the scene's own unit. */
 	setCount(count: number): void;
 	/** Runs one simulation step. */
@@ -153,19 +119,14 @@ export interface ThreeSceneBuild {
 	pose(seconds: number): void;
 }
 
-/** What the worker updates before each draw, such as the sun's cascades. */
-interface BeforeDraw {
-	update(): void;
-}
-
 /** What a scene's build gets. */
 export interface ThreeBuildContext {
 	three: Three;
 	options: ThreeStart;
 	/** The texture anisotropy that the renderer offers, at most 8, as null3D's preset caps it. */
 	anisotropy: number;
-	/** The renderer, for scenes that set up its lighting or shadows, or test what it can build. */
-	renderer: ThreeModule.WebGLRenderer;
+	/** The renderer, for scenes that set up its lighting or shadows. */
+	renderer: ThreeModule.WebGPURenderer;
 }
 
 export type ThreeBuilder = (
@@ -185,29 +146,75 @@ const RING = 8192;
 const REPORT_MS = 250;
 /** The window of frames that each report means over. */
 const WINDOW_MS = 500;
-/** The GPU timer times one frame in this many, as null3D's does. */
-const GPU_EVERY = 11;
+/**
+ * The meshlet pipelines' settings. Occlusion culling stays on, as null3D culls by occlusion at its
+ * fixed preset. No copy drops out for its size on the screen. A threshold of no error keeps every
+ * mesh at its full detail, since the null3D half draws the comparison's meshes whole.
+ */
+const MESHLET_SETTINGS = {
+	occlusionCulling: true,
+	minScreenRadius: 0,
+	coarseScreenRadius: 0,
+	lodThreshold: 0,
+	shadowLodThreshold: 0,
+} as const;
 
-type AnyRenderer = ThreeModule.WebGLRenderer & {
-	init?: () => Promise<unknown>;
-	backend?: { isWebGPUBackend?: boolean };
-	info: ThreeModule.WebGLInfo & {
-		render: { calls?: number; drawCalls?: number; triangles: number };
-		update: (...args: unknown[]) => void;
+/** The renderer as the page names it: the backend, and the drawing pipeline where it is not the standard one. */
+function rendererName(options: ThreeStart): string {
+	if (options.gpu === 'webgl2') return 'WebGPURenderer, WebGL 2';
+	const pipelines: Record<ThreePipeline, string> = {
+		standard: '',
+		meshlets: ', meshlets',
+		visibility: ', visibility buffer',
 	};
-	resolveTimestampsAsync?: (type?: string) => Promise<number | undefined>;
-	readRenderTargetPixelsAsync?: (
-		target: unknown,
-		x: number,
-		y: number,
-		width: number,
-		height: number,
-	) => Promise<ArrayBufferView>;
-};
+	return `WebGPURenderer, WebGPU${pipelines[options.pipeline]}`;
+}
 
-/** Times the GPU's work of the frames that it samples, around each frame's render calls. */
+/**
+ * Makes sky objects with the look's settings: the background, with the sun's disc, or the sky
+ * that lights the scene, without it.
+ */
+async function skyMaker(sky: ThreeSky): Promise<(background: boolean) => ThreeModule.Object3D> {
+	const [sx, sy, sz] = sky.sunPosition;
+	const given = {
+		turbidity: sky.turbidity,
+		rayleigh: sky.rayleigh,
+		mieCoefficient: sky.mieCoefficient,
+		mieDirectionalG: sky.mieDirectionalG,
+		cloudCoverage: sky.cloudCoverage,
+		cloudDensity: sky.cloudDensity,
+		cloudElevation: sky.cloudElevation,
+		cloudScale: sky.cloudScale ?? 0.0002,
+	};
+	const settings = Object.entries(given).filter(
+		(entry): entry is [keyof typeof given, number] => entry[1] !== undefined,
+	);
+	const shown = sky.shown ?? 1;
+	const { SkyMesh } = await import('three/addons/objects/SkyMesh.js');
+	return (background) => {
+		const mesh = new SkyMesh();
+		mesh.scale.setScalar(10_000);
+		const uniforms = mesh as unknown as Record<keyof typeof given, { value: number }>;
+		for (const [name, value] of settings) uniforms[name].value = value;
+		mesh.sunPosition.value.set(sx, sy, sz);
+		mesh.showSunDisc.value = background ? 1 : 0;
+		if (background && shown !== 1) {
+			const material = mesh.material as unknown as { colorNode: { mul(k: number): unknown } };
+			material.colorNode = material.colorNode.mul(shown) as typeof material.colorNode;
+		}
+		return mesh;
+	};
+}
+
+type Renderer = ThreeModule.WebGPURenderer;
+
+/** A drawing pipeline that counts what it draws itself, since its indirect draws skip `info`. */
+interface CountingPipeline {
+	readonly info: { clusters: number; triangles: number };
+}
+
+/** Times the GPU's work of the frames that it samples, after each frame's render calls. */
 interface GpuTimer {
-	before(): void;
 	after(): void;
 }
 
@@ -322,21 +329,21 @@ export function measuredFigures(means: Float64Array, drew: boolean) {
 }
 
 class ThreeRuntime {
-	private renderer: AnyRenderer | null = null;
+	private renderer: Renderer | null = null;
 	private build: ThreeSceneBuild | null = null;
 	private drawer: Drawer | null = null;
 	private readonly clock = new FixedClock();
 	private readonly rings = new FrameRings();
 	private readonly means = new Float64Array(6);
 	private lastTime = -1;
-	private frame = 0;
 	private sampling = false;
 	private reportTimer: ReturnType<typeof setInterval> | null = null;
 	/** Instances drawn in the frame, from three.js's own count of each draw. */
 	private objects = 0;
 	private readonly drawn = new DrawnFrames();
 	private gpuTimer: GpuTimer | null = null;
-	private beforeDraw: BeforeDraw | null = null;
+	/** The meshlet pipeline that draws the scene, whose indirect draws `info` does not count. */
+	private meshlets: CountingPipeline | null = null;
 
 	constructor(
 		private readonly canvas: OffscreenCanvas,
@@ -347,20 +354,16 @@ class ThreeRuntime {
 
 	async start(): Promise<void> {
 		const { options } = this;
-		const { three, renderer, name } = await this.makeRenderer();
+		const three = await import('three/webgpu');
+		const renderer = await this.makeRenderer(three);
 		this.renderer = renderer;
 		renderer.setPixelRatio(options.pixelRatio);
 		renderer.setSize(options.width, options.height, false);
 		renderer.outputColorSpace = three.SRGBColorSpace;
 		renderer.shadowMap.enabled = options.effects.shadows;
 		renderer.shadowMap.type = three.PCFShadowMap;
-		const anisotropy = Math.min(8, renderer.capabilities?.getMaxAnisotropy?.() ?? 8);
-		const build = await this.builder({
-			three,
-			options,
-			anisotropy,
-			renderer: renderer as ThreeModule.WebGLRenderer,
-		});
+		const anisotropy = Math.min(8, renderer.getMaxAnisotropy());
+		const build = await this.builder({ three, options, anisotropy, renderer });
 		this.build = build;
 		const { look, scene, camera } = build;
 		renderer.toneMapping = three.AgXToneMapping;
@@ -368,40 +371,30 @@ class ThreeRuntime {
 		camera.aspect = options.width / options.height;
 		camera.updateProjectionMatrix();
 		await this.addEnvironment(three, scene, look);
-		if (look.sun) this.beforeDraw = await this.addSun(three, scene, camera, look.sun);
+		if (look.sun) await this.addSun(three, scene, look.sun);
 		if (options.effects.fog) await this.addFog(three, scene, look);
 		// Post-processing draws count too, so the counts reset once a frame, not once a draw.
 		renderer.info.autoReset = false;
-		const update = renderer.info.update.bind(renderer.info);
-		renderer.info.update = (...args: unknown[]) => {
-			const instances = args[args.length - 1];
-			this.objects += typeof instances === 'number' && instances > 0 ? instances : 1;
-			update(...args);
+		const info = renderer.info;
+		const update = info.update.bind(info);
+		info.update = (object, count, instanceCount) => {
+			this.objects += instanceCount > 0 ? instanceCount : 1;
+			update(object, count, instanceCount);
 		};
 		this.drawer = await makeDrawer(three, renderer, build, options);
-		const before = this.beforeDraw;
-		if (before) {
-			const draw = this.drawer.render;
-			this.drawer.render = () => {
-				before.update();
-				draw();
-			};
-		}
 		const skipped = this.clock.skipTo(options.hold ?? 0);
 		for (let i = 0; i < skipped; i++) build.step();
 		build.pose(this.clock.time);
 		this.drawer.setTime?.(this.clock.time);
-		// Build every GPU program before the first frame, so none builds during a measurement.
-		await (
-			renderer as unknown as { compileAsync(s: unknown, c: unknown): Promise<void> }
-		).compileAsync(scene, camera);
+		// Build every GPU program before the first frame, so none builds during a measurement. A
+		// meshlet pipeline builds its meshlets here too.
+		await renderer.compileAsync(scene, camera);
 		this.gpuTimer = options.gpuTimer ? this.makeGpuTimer(renderer) : null;
 		this.post({
 			type: 'started',
-			renderer: name,
+			renderer: rendererName(options),
 			version: `three.js ${THREE_VERSION}`,
 			gpuTimer: this.gpuTimer !== null,
-			limit: build.limit ?? null,
 		});
 		if (options.hold !== null) {
 			await this.hold(three, renderer);
@@ -412,55 +405,80 @@ class ThreeRuntime {
 		renderer.setAnimationLoop(this.onFrame);
 	}
 
-	private async makeRenderer(): Promise<{ three: Three; renderer: AnyRenderer; name: string }> {
+	/**
+	 * WebGPURenderer on the page's GPU path, with the drawing pipeline that the page names. The
+	 * page measures one path, so a renderer that falls back to the other path is an error.
+	 */
+	private async makeRenderer(three: Three): Promise<Renderer> {
 		const { canvas, options } = this;
-		if (options.renderer === 'webgpu') {
-			const webgpu = await import('three/webgpu');
-			const renderer = new webgpu.WebGPURenderer({
-				canvas: canvas as unknown as HTMLCanvasElement,
-				antialias: true,
-				powerPreference: 'high-performance',
-				trackTimestamp: options.gpuTimer,
-			}) as unknown as AnyRenderer;
-			await renderer.init?.();
-			// WebGPURenderer falls back to WebGL 2 when WebGPU fails to start. A WebGPU run must never
-			// measure WebGL by mistake, so that counts as an error.
-			if (!renderer.backend?.isWebGPUBackend)
-				throw new Error('three.js could not start WebGPU here. Add ?gpu=webgl2 to the address.');
-			return { three: webgpu as unknown as Three, renderer, name: 'WebGPURenderer' };
-		}
-		const three = await import('three');
-		const renderer = new three.WebGLRenderer({
+		const webgpu = options.gpu === 'webgpu';
+		const pipeline = webgpu ? options.pipeline : 'standard';
+		// The meshlet pipeline sizes its culling buffers up to the largest storage binding, so a
+		// meshlet run asks for the adapter's own limits.
+		const adapter =
+			pipeline === 'standard'
+				? null
+				: await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+		const renderer = new three.WebGPURenderer({
 			canvas: canvas as unknown as HTMLCanvasElement,
 			antialias: true,
 			powerPreference: 'high-performance',
-			// A held frame is read back from the drawing buffer after the draw. A browser may present
-			// that buffer, and clear it for reuse, before the read: the read then returns an empty
-			// frame. Keeping the buffer keeps the drawn frame for the read. Only a held frame reads
-			// the buffer, so a live comparison keeps the browser's faster path.
-			preserveDrawingBuffer: options.hold !== null,
-		}) as AnyRenderer;
-		// A program that fails to link draws nothing. The page hears why, and the console still does.
-		renderer.debug.onShaderError = (gl, program) => {
+			forceWebGL: !webgpu,
+			trackTimestamp: options.gpuTimer,
+			...(adapter && {
+				requiredLimits: {
+					maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
+					maxBufferSize: adapter.limits.maxBufferSize,
+				},
+			}),
+		});
+		await renderer.init();
+		const onWebGPU = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend === true;
+		if (webgpu && !onWebGPU)
+			throw new Error('three.js could not start WebGPU here. Add ?gpu=webgl2 to the address.');
+		// A program that fails to build draws nothing, and so does a pipeline that the GPU refuses.
+		// The page hears why, and the console still does.
+		renderer.debug.onShaderError = (gl: WebGL2RenderingContext, program: WebGLProgram) => {
 			const message = `three.js could not link a shader program (WebGL error ${gl.getError()}): ${
 				gl.getProgramInfoLog(program)?.trim() || 'the driver gave no log'
 			}`;
 			console.error(message);
 			this.post({ type: 'failure', message });
 		};
-		return { three, renderer, name: 'WebGLRenderer' };
+		// The backend reports an uncaptured GPU error as an object of its API, type and message,
+		// though the type declarations give the hook a string.
+		renderer.onError = ((error: { api: string; type: string; message?: string }) => {
+			const message = `three.js met a ${error.api} ${error.type} error${error.message ? `: ${error.message}` : ''}`;
+			console.error(message);
+			this.post({ type: 'failure', message });
+		}) as unknown as Renderer['onError'];
+		if (pipeline !== 'standard') {
+			const { MeshletDrawingPipeline } = await import(
+				'three/addons/pipelines/MeshletDrawingPipeline.js'
+			);
+			const { VisibilityBufferDrawingPipeline } = await import(
+				'three/addons/pipelines/VisibilityBufferDrawingPipeline.js'
+			);
+			const drawing =
+				pipeline === 'meshlets'
+					? new MeshletDrawingPipeline(MESHLET_SETTINGS)
+					: new VisibilityBufferDrawingPipeline(MESHLET_SETTINGS);
+			renderer.drawingPipeline = drawing;
+			this.meshlets = drawing;
+		}
+		return renderer;
 	}
 
 	/**
-	 * The environment, prefiltered by the PMREMGenerator of the renderer's build: the room, or the
-	 * sky. A sky is the background too: `Sky` on WebGLRenderer and `SkyMesh` on WebGPURenderer, as
-	 * three.js's sky examples draw it. The sky's light leaves out the sun's disc, whose light the
-	 * sun gives.
+	 * The environment, prefiltered by PMREMGenerator: the room, or the sky. A sky is the background
+	 * too, as three.js's sky examples draw it with `SkyMesh`. The sky's light leaves out the sun's
+	 * disc, whose light the sun gives.
 	 */
 	private async addEnvironment(three: Three, scene: ThreeModule.Scene, look: ThreeLook) {
-		const pmrem = new three.PMREMGenerator(this.renderer as ThreeModule.WebGLRenderer);
+		const renderer = this.renderer as Renderer;
+		const pmrem = new three.PMREMGenerator(renderer);
 		if (look.sky) {
-			const makeSky = await this.skyMaker(look.sky);
+			const makeSky = await skyMaker(look.sky);
 			scene.add(makeSky(true));
 			const lightScene = new three.Scene();
 			lightScene.add(makeSky(false));
@@ -473,150 +491,25 @@ class ThreeRuntime {
 		pmrem.dispose();
 	}
 
-	/**
-	 * Makes sky objects with the look's settings: the background, with the sun's disc, or the sky
-	 * that lights the scene, without it.
-	 */
-	private async skyMaker(sky: ThreeSky): Promise<(background: boolean) => ThreeModule.Object3D> {
-		const [sx, sy, sz] = sky.sunPosition;
-		const given = {
-			turbidity: sky.turbidity,
-			rayleigh: sky.rayleigh,
-			mieCoefficient: sky.mieCoefficient,
-			mieDirectionalG: sky.mieDirectionalG,
-			cloudCoverage: sky.cloudCoverage,
-			cloudDensity: sky.cloudDensity,
-			cloudElevation: sky.cloudElevation,
-			cloudScale: sky.cloudScale ?? 0.0002,
-		};
-		const settings = Object.entries(given).filter(
-			(entry): entry is [keyof typeof given, number] => entry[1] !== undefined,
-		);
-		const shown = sky.shown ?? 1;
-		if (this.options.renderer === 'webgpu') {
-			const { SkyMesh } = await import('three/addons/objects/SkyMesh.js');
-			return (background) => {
-				const mesh = new SkyMesh();
-				mesh.scale.setScalar(10_000);
-				const uniforms = mesh as unknown as Record<keyof typeof given, { value: number }>;
-				for (const [name, value] of settings) uniforms[name].value = value;
-				mesh.sunPosition.value.set(sx, sy, sz);
-				mesh.showSunDisc.value = background ? 1 : 0;
-				if (background && shown !== 1) {
-					const material = mesh.material as unknown as { colorNode: { mul(k: number): unknown } };
-					material.colorNode = material.colorNode.mul(shown) as typeof material.colorNode;
-				}
-				return mesh as unknown as ThreeModule.Object3D;
-			};
-		}
-		const { Sky } = await import('three/addons/objects/Sky.js');
-		return (background) => {
-			const mesh = new Sky();
-			mesh.scale.setScalar(10_000);
-			const material = mesh.material as ThreeModule.ShaderMaterial;
-			const uniforms = material.uniforms;
-			for (const [name, value] of settings) (uniforms[name] as { value: number }).value = value;
-			(uniforms.sunPosition as { value: ThreeModule.Vector3 }).value.set(sx, sy, sz);
-			(uniforms.showSunDisc as { value: number }).value = background ? 1 : 0;
-			if (background && shown !== 1) {
-				uniforms.skyShown = { value: shown };
-				material.fragmentShader = material.fragmentShader
-					.replace('uniform float time;', 'uniform float time;\nuniform float skyShown;')
-					.replace(
-						'gl_FragColor = vec4( texColor, 1.0 );',
-						'gl_FragColor = vec4( texColor * skyShown, 1.0 );',
-					);
-			}
-			return mesh;
-		};
-	}
-
-	/**
-	 * The sun and its cascaded shadows, as three.js's examples cast them: the CSM add-on on
-	 * WebGLRenderer, with a light per cascade and every lit material set up for it, and the CSM
-	 * shadow node on WebGPURenderer. A material's own shader hook runs after the add-on's.
-	 */
-	private async addSun(
-		three: Three,
-		scene: ThreeModule.Scene,
-		camera: ThreeModule.PerspectiveCamera,
-		sun: ThreeSun,
-	): Promise<BeforeDraw | null> {
-		const shadows = this.options.effects.shadows;
+	/** The sun, and its cascaded shadows through the CSM shadow node, as three.js's examples cast them. */
+	private async addSun(three: Three, scene: ThreeModule.Scene, sun: ThreeSun): Promise<void> {
 		const direction = new three.Vector3(...sun.direction).normalize();
-		if (this.options.renderer === 'webgpu') {
-			const light = new three.DirectionalLight(sun.color, sun.intensity);
-			light.position.copy(direction).multiplyScalar(-100);
-			light.target.position.set(0, 0, 0);
-			scene.add(light, light.target);
-			if (!shadows) return null;
-			light.castShadow = true;
-			light.shadow.mapSize.set(sun.mapSize, sun.mapSize);
-			light.shadow.bias = -0.0003;
-			light.shadow.normalBias = 0.03;
-			const { CSMShadowNode } = await import('three/addons/csm/CSMShadowNode.js');
-			const csm = new CSMShadowNode(light as never, {
-				cascades: sun.cascades,
-				maxFar: sun.distance,
-				mode: 'practical',
-				lightMargin: 120,
-			});
-			(light.shadow as unknown as { shadowNode: unknown }).shadowNode = csm;
-			return null;
-		}
-		if (!shadows) {
-			const light = new three.DirectionalLight(sun.color, sun.intensity);
-			light.position.copy(direction).multiplyScalar(-100);
-			scene.add(light, light.target);
-			return null;
-		}
-		const { CSM } = await import('three/addons/csm/CSM.js');
-		const csm = withCsmLightFix(
-			three,
-			() =>
-				new CSM({
-					camera,
-					parent: scene,
-					cascades: sun.cascades,
-					maxFar: sun.distance,
-					mode: 'practical',
-					shadowMapSize: sun.mapSize,
-					shadowBias: -0.0003,
-					lightDirection: direction,
-					lightIntensity: sun.intensity,
-					lightMargin: 120,
-				}),
-		);
-		for (const light of csm.lights) {
-			light.color.set(sun.color);
-			light.shadow.normalBias = 0.03;
-		}
-		scene.traverse((object) => {
-			const mesh = object as ThreeModule.Mesh;
-			const list = Array.isArray(mesh.material)
-				? mesh.material
-				: mesh.material
-					? [mesh.material]
-					: [];
-			for (const material of list as ThreeModule.Material[]) {
-				if (!(material as ThreeModule.MeshStandardMaterial).isMeshStandardMaterial) continue;
-				if (material.userData.csm) continue;
-				material.userData.csm = true;
-				const own = material.onBeforeCompile;
-				csm.setupMaterial(material);
-				const added = material.onBeforeCompile;
-				material.onBeforeCompile = (shader, renderer) => {
-					added.call(material, shader, renderer);
-					own.call(material, shader, renderer);
-				};
-			}
+		const light = new three.DirectionalLight(sun.color, sun.intensity);
+		light.position.copy(direction).multiplyScalar(-100);
+		light.target.position.set(0, 0, 0);
+		scene.add(light, light.target);
+		if (!this.options.effects.shadows) return;
+		light.castShadow = true;
+		light.shadow.mapSize.set(sun.mapSize, sun.mapSize);
+		light.shadow.bias = -0.0003;
+		light.shadow.normalBias = 0.03;
+		const { CSMShadowNode } = await import('three/addons/csm/CSMShadowNode.js');
+		light.shadow.shadowNode = new CSMShadowNode(light, {
+			cascades: sun.cascades,
+			maxFar: sun.distance,
+			mode: 'practical',
+			lightMargin: 120,
 		});
-		return {
-			update() {
-				camera.updateMatrixWorld();
-				csm.update();
-			},
-		};
 	}
 
 	/**
@@ -637,59 +530,27 @@ class ThreeRuntime {
 		const sunLight = own
 			? new three.Color(...own.color)
 			: new three.Color(look.sun?.color ?? '#ffffff').multiplyScalar(look.sun?.intensity ?? 0);
-		if (this.options.renderer === 'webgpu') {
-			const tsl = await import('three/tsl');
-			const ray = tsl.positionWorld.sub(tsl.cameraPosition);
-			const climb = ray.y.mul(heightFalloff);
-			const ratio = tsl.select(
-				climb.abs().lessThan(0.01),
-				climb.mul(climb.div(6).sub(0.5)).add(1),
-				tsl
-					.float(1)
-					.sub(tsl.exp(tsl.min(climb.negate(), 40)))
-					.div(climb),
-			);
-			const atCamera = tsl.exp(tsl.cameraPosition.y.sub(height).mul(-heightFalloff));
-			const path = ray.length().mul(atCamera).mul(ratio);
-			const factor = tsl.float(1).sub(tsl.exp(path.mul(-density)));
-			const facing = tsl.max(tsl.dot(ray.normalize(), tsl.vec3(toSun.x, toSun.y, toSun.z)), 0);
-			const shine = tsl.pow(facing, glowPower).mul(glow);
-			const base = new three.Color(color);
-			const tint = tsl
-				.vec3(base.r, base.g, base.b)
-				.add(tsl.vec3(sunLight.r, sunLight.g, sunLight.b).mul(shine));
-			(scene as unknown as { fogNode: unknown }).fogNode = tsl.fog(tint, factor);
-			return;
-		}
-		const chunks = three.ShaderChunk as unknown as Record<string, string>;
-		chunks.fog_pars_vertex = '#ifdef USE_FOG\n\tvarying vec3 vFogWorld;\n#endif';
-		chunks.fog_vertex = `#ifdef USE_FOG
-	vec4 fogWorld = vec4( transformed, 1.0 );
-	#ifdef USE_BATCHING
-		fogWorld = batchingMatrix * fogWorld;
-	#endif
-	#ifdef USE_INSTANCING
-		fogWorld = instanceMatrix * fogWorld;
-	#endif
-	vFogWorld = ( modelMatrix * fogWorld ).xyz;
-#endif`;
-		const f = heightFalloff.toFixed(6);
-		const v = (value: number) => value.toFixed(6);
-		chunks.fog_pars_fragment = `#ifdef USE_FOG
-	uniform vec3 fogColor;
-	varying vec3 vFogWorld;
-	uniform float fogDensity;
-#endif`;
-		chunks.fog_fragment = `#ifdef USE_FOG
-	vec3 fogRay = vFogWorld - cameraPosition;
-	float fogClimb = ${f} * fogRay.y;
-	float fogRatio = abs( fogClimb ) < 0.01 ? 1.0 + fogClimb * ( fogClimb / 6.0 - 0.5 ) : ( 1.0 - exp( min( - fogClimb, 40.0 ) ) ) / fogClimb;
-	float fogPath = length( fogRay ) * exp( - ${f} * ( cameraPosition.y - ${height.toFixed(6)} ) ) * fogRatio;
-	float fogFacing = max( dot( normalize( fogRay ), vec3( ${v(toSun.x)}, ${v(toSun.y)}, ${v(toSun.z)} ) ), 0.0 );
-	vec3 fogTint = fogColor + vec3( ${v(sunLight.r)}, ${v(sunLight.g)}, ${v(sunLight.b)} ) * ( ${v(glow)} * pow( fogFacing, ${v(glowPower)} ) );
-	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogTint, 1.0 - exp( - fogDensity * fogPath ) );
-#endif`;
-		scene.fog = new three.FogExp2(color, density);
+		const tsl = await import('three/tsl');
+		const ray = tsl.positionWorld.sub(tsl.cameraPosition);
+		const climb = ray.y.mul(heightFalloff);
+		const ratio = tsl.select(
+			climb.abs().lessThan(0.01),
+			climb.mul(climb.div(6).sub(0.5)).add(1),
+			tsl
+				.float(1)
+				.sub(tsl.exp(tsl.min(climb.negate(), 40)))
+				.div(climb),
+		);
+		const atCamera = tsl.exp(tsl.cameraPosition.y.sub(height).mul(-heightFalloff));
+		const path = ray.length().mul(atCamera).mul(ratio);
+		const factor = tsl.float(1).sub(tsl.exp(path.mul(-density)));
+		const facing = tsl.max(tsl.dot(ray.normalize(), tsl.vec3(toSun.x, toSun.y, toSun.z)), 0);
+		const shine = tsl.pow(facing, glowPower).mul(glow);
+		const base = new three.Color(color);
+		const tint = tsl
+			.vec3(base.r, base.g, base.b)
+			.add(tsl.vec3(sunLight.r, sunLight.g, sunLight.b).mul(shine));
+		scene.fogNode = tsl.fog(tint, factor);
 	}
 
 	private readonly onFrame = (time: number): void => {
@@ -707,107 +568,61 @@ class ThreeRuntime {
 		const posed = performance.now();
 		renderer.info.reset();
 		this.objects = 0;
-		this.frame++;
-		this.gpuTimer?.before();
 		drawer.render();
 		this.gpuTimer?.after();
 		const end = performance.now();
 		const drawnBefore = this.drawn.count;
-		this.drawn.note(renderer.info.render.drawCalls ?? renderer.info.render.calls ?? 0, end);
+		this.drawn.note(renderer.info.render.drawCalls, end);
 		if (drawnBefore === 0 && this.drawn.count > 0) this.post({ type: 'drawn' });
 		if (interval > 0) this.rings.add(time, interval, end - start, posed - start, end - posed);
 	};
 
 	/**
-	 * A GPU timer that times the frames that the panel samples: WebGL2's timer queries around one
-	 * frame in eleven, or WebGPURenderer's own timestamps. Null where the renderer has neither.
+	 * A GPU timer from WebGPURenderer's own timestamps: WebGPU's timestamp queries, or WebGL 2's
+	 * timer queries. Null where the backend offers neither.
 	 */
-	private makeGpuTimer(renderer: AnyRenderer): GpuTimer | null {
-		if (this.options.renderer === 'webgpu') {
-			if (!renderer.resolveTimestampsAsync) return null;
-			let asking = false;
-			let frames = 0;
-			const after = () => {
-				frames++;
-				if (asking) return;
-				asking = true;
-				const counted = frames;
-				frames = 0;
-				renderer
-					.resolveTimestampsAsync?.('render')
-					.then((ms) => {
-						if (this.sampling && typeof ms === 'number' && ms > 0)
-							this.rings.addGpu(performance.now(), ms / counted);
-					})
-					.catch(() => {})
-					.finally(() => {
-						asking = false;
-					});
-			};
-			return { before: () => {}, after };
-		}
-		const gl = renderer.getContext() as WebGL2RenderingContext;
-		const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2') as {
-			TIME_ELAPSED_EXT: number;
-			GPU_DISJOINT_EXT: number;
-		} | null;
-		if (!timer) return null;
-		let query: WebGLQuery | null = null;
-		let running = false;
-		const before = () => {
-			if (query) {
-				if (!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) return;
-				if (!gl.getParameter(timer.GPU_DISJOINT_EXT))
-					this.rings.addGpu(performance.now(), gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6);
-				gl.deleteQuery(query);
-				query = null;
-			}
-			if (!this.sampling || this.frame % GPU_EVERY !== 0) return;
-			query = gl.createQuery();
-			if (!query) return;
-			gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
-			running = true;
-		};
+	private makeGpuTimer(renderer: Renderer): GpuTimer | null {
+		if (!renderer.hasFeature('timestamp-query')) return null;
+		let asking = false;
+		let frames = 0;
 		const after = () => {
-			if (!running) return;
-			gl.endQuery(timer.TIME_ELAPSED_EXT);
-			running = false;
+			frames++;
+			if (asking) return;
+			asking = true;
+			const counted = frames;
+			frames = 0;
+			renderer
+				.resolveTimestampsAsync('render')
+				.then((ms) => {
+					if (this.sampling && typeof ms === 'number' && ms > 0)
+						this.rings.addGpu(performance.now(), ms / counted);
+				})
+				.catch(() => {})
+				.finally(() => {
+					asking = false;
+				});
 		};
-		return { before, after };
+		return { after };
 	}
 
 	/** Draws the held frame and reads it back as RGBA8 rows, top row first. */
-	private async hold(three: Three, renderer: AnyRenderer): Promise<void> {
+	private async hold(three: Three, renderer: Renderer): Promise<void> {
 		const { width, height } = this.options;
 		const drawer = this.drawer as Drawer;
-		let pixels: Uint8Array;
-		if (this.options.renderer === 'webgpu') {
-			// The render pipeline encodes its output to sRGB itself, so the target keeps its bytes.
-			const target = new (
-				three as unknown as { RenderTarget: typeof ThreeModule.RenderTarget }
-			).RenderTarget(width, height, { samples: MSAA_SAMPLES, colorSpace: three.NoColorSpace });
-			renderer.setRenderTarget(target as unknown as ThreeModule.WebGLRenderTarget);
-			drawer.render();
-			renderer.setRenderTarget(null);
-			const data = (await renderer.readRenderTargetPixelsAsync?.(
-				target,
-				0,
-				0,
-				width,
-				height,
-			)) as ArrayBufferView;
-			const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-			// The WebGL2 backend reads a target's rows from the bottom, as WebGL keeps them.
-			const bottomFirst = renderer.backend?.isWebGPUBackend !== true;
-			pixels = packRows(bytes, width, height, bytes.length / height, bottomFirst);
-			target.dispose();
-		} else {
-			drawer.render();
-			const gl = renderer.getContext() as WebGL2RenderingContext;
-			const bottomFirst = new Uint8Array(width * height * 4);
-			gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, bottomFirst);
-			pixels = packRows(bottomFirst, width, height, width * 4, true);
-		}
+		// The render pipeline encodes its output to sRGB itself, so the target keeps its bytes.
+		const target = new three.RenderTarget(width, height, {
+			samples: MSAA_SAMPLES,
+			colorSpace: three.NoColorSpace,
+		});
+		renderer.setRenderTarget(target);
+		drawer.render();
+		renderer.setRenderTarget(null);
+		const data = await renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height);
+		const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+		// The WebGL 2 backend reads a target's rows from the bottom, as WebGL keeps them.
+		const bottomFirst = this.options.gpu !== 'webgpu';
+		const pixels = packRows(bytes, width, height, bytes.length / height, bottomFirst);
+		target.dispose();
 		this.post({ type: 'held', width, height, pixels }, [pixels.buffer]);
 	}
 
@@ -833,8 +648,10 @@ class ThreeRuntime {
 			codeMs: means[3] as number,
 			renderMs: means[4] as number,
 			gpuMs: gpu < 0 ? null : gpu,
-			drawCalls: info.render.drawCalls ?? info.render.calls ?? 0,
-			triangles: info.render.triangles,
+			drawCalls: info.render.drawCalls,
+			// The meshlet pipeline draws its meshlets in indirect draws that `info` does not see, and
+			// counts their triangles itself, padding included.
+			triangles: info.render.triangles + (this.meshlets?.info.triangles ?? 0),
 			objects: this.objects,
 			geometries: info.memory.geometries,
 			textures: info.memory.textures,
@@ -928,121 +745,67 @@ function gradeTexture(three: Three, grade: GradeTable): ThreeModule.Data3DTextur
 }
 
 /**
- * The effects of the renderer's build. Every frame draws through them, so the fog and every color
- * stay linear until the output pass applies the curve, as in null3D.
+ * The effects. Every frame draws through them, so the fog and every color stay linear until the
+ * output transform applies the curve, as in null3D.
  */
 async function makeDrawer(
 	three: Three,
-	renderer: AnyRenderer,
+	renderer: Renderer,
 	build: ThreeSceneBuild,
 	options: ThreeStart,
 ): Promise<Drawer> {
 	const { scene, camera, look } = build;
 	const { effects } = options;
-	if (options.renderer === 'webgpu') {
-		const webgpu = three as unknown as typeof import('three/webgpu');
-		const tsl = await import('three/tsl');
-		// The scene pass keeps the renderer's MSAA. The GTAO node cannot read a multisampled depth
-		// buffer, so ambient occlusion reads a depth and normal pass of its own without MSAA, and
-		// its denoised result darkens the ambient light inside the scene pass, as three.js's own
-		// ambient occlusion example does. GTAOPass on WebGLRenderer also draws such a pass.
-		const scenePass = tsl.pass(scene, camera);
-		let color = scenePass.getTextureNode('output') as unknown as ReturnType<typeof tsl.vec4>;
-		if (effects.ao) {
-			const { ao } = await import('three/addons/tsl/display/GTAONode.js');
-			const { denoise } = await import('three/addons/tsl/display/DenoiseNode.js');
-			const prePass = tsl.pass(scene, camera, { samples: 0 });
-			prePass.transparent = false;
-			prePass.setMRT(tsl.mrt({ output: tsl.packNormalToRGB(tsl.normalView) }));
-			prePass.getTexture('output').type = three.UnsignedByteType;
-			const depth = prePass.getTextureNode('depth');
-			const normal = tsl.sample((uv) => tsl.unpackRGBToNormal(prePass.getTextureNode().sample(uv)));
-			const occlusion = ao(depth, normal, camera);
-			occlusion.resolutionScale = look.ao.scale;
-			occlusion.radius.value = look.ao.radius;
-			const smooth = tsl.convertToTexture(
-				denoise(occlusion.getTextureNode(), depth, normal, camera),
-			);
-			scenePass.contextNode = tsl.builtinAOContext(smooth.sample(tsl.screenUV).r);
-		}
-		let lens: { setTime(seconds: number): void } | null = null;
-		if (effects.lens && look.lens) {
-			const made = makeLensNode(tsl, color, look.lens);
-			color = made.node as typeof color;
-			lens = made;
-		}
-		if (effects.bloom) {
-			const { bloom } = await import('three/addons/tsl/display/BloomNode.js');
-			const { strength, radius, threshold } = look.bloom;
-			color = color.add(
-				bloom(color, strength * BLOOM_NODE_STRENGTH, radius, threshold),
-			) as typeof color;
-		}
-		const pipeline = new webgpu.RenderPipeline(renderer as never);
-		if (effects.grade) {
-			const { lut3D } = await import('three/addons/tsl/display/Lut3DNode.js');
-			pipeline.outputColorTransform = false;
-			pipeline.outputNode = lut3D(
-				tsl.renderOutput(color),
-				tsl.texture3D(gradeTexture(three, look.grade)),
-				look.grade.size,
-				tsl.float(1),
-			);
-		} else pipeline.outputNode = color;
-		// The pipeline's pass follows the renderer's size by itself.
-		return {
-			render: () => pipeline.render(),
-			setSize: () => {},
-			...(lens && { setTime: (seconds: number) => lens.setTime(seconds) }),
-		};
-	}
-	const { EffectComposer } = await import('three/addons/postprocessing/EffectComposer.js');
-	const { RenderPass } = await import('three/addons/postprocessing/RenderPass.js');
-	const { OutputPass } = await import('three/addons/postprocessing/OutputPass.js');
-	const gl = renderer as ThreeModule.WebGLRenderer;
-	const { width, height, pixelRatio } = options;
-	const target = new three.WebGLRenderTarget(width * pixelRatio, height * pixelRatio, {
-		type: three.HalfFloatType,
-		samples: MSAA_SAMPLES,
-	});
-	const composer = new EffectComposer(gl, target);
-	composer.addPass(new RenderPass(scene, camera));
+	const tsl = await import('three/tsl');
+	// The scene pass keeps the renderer's MSAA. The GTAO node cannot read a multisampled depth
+	// buffer, so ambient occlusion reads a depth and normal pass of its own without MSAA, and its
+	// denoised result darkens the ambient light inside the scene pass, as three.js's own ambient
+	// occlusion example does.
+	const scenePass = tsl.pass(scene, camera);
+	let color = scenePass.getTextureNode('output') as unknown as ReturnType<typeof tsl.vec4>;
 	if (effects.ao) {
-		const { GTAOPass } = await import('three/addons/postprocessing/GTAOPass.js');
-		const scale = look.ao.scale;
-		const gtao = new GTAOPass(scene, camera, width * scale, height * scale);
-		gtao.updateGtaoMaterial({ radius: look.ao.radius });
-		// The pass draws its occlusion at the scene's share of the canvas, as null3D does.
-		const resize = gtao.setSize.bind(gtao);
-		gtao.setSize = (w: number, h: number) => resize(w * scale, h * scale);
-		composer.addPass(gtao);
+		const { ao } = await import('three/addons/tsl/display/GTAONode.js');
+		const { denoise } = await import('three/addons/tsl/display/DenoiseNode.js');
+		const prePass = tsl.pass(scene, camera, { samples: 0 });
+		prePass.transparent = false;
+		prePass.setMRT(tsl.mrt({ output: tsl.packNormalToRGB(tsl.normalView) }));
+		prePass.getTexture('output').type = three.UnsignedByteType;
+		const depth = prePass.getTextureNode('depth');
+		const normal = tsl.sample((uv) => tsl.unpackRGBToNormal(prePass.getTextureNode().sample(uv)));
+		const occlusion = ao(depth, normal, camera);
+		occlusion.resolutionScale = look.ao.scale;
+		occlusion.radius.value = look.ao.radius;
+		const smooth = tsl.convertToTexture(denoise(occlusion.getTextureNode(), depth, normal, camera));
+		scenePass.contextNode = tsl.builtinAOContext(smooth.sample(tsl.screenUV).r);
 	}
-	let lens: LensPass | null = null;
+	let lens: { setTime(seconds: number): void } | null = null;
 	if (effects.lens && look.lens) {
-		const { ShaderPass } = await import('three/addons/postprocessing/ShaderPass.js');
-		lens = makeLensPass(three, ShaderPass, look.lens, width * pixelRatio, height * pixelRatio);
-		composer.addPass(lens.pass as never);
+		const made = makeLensNode(tsl, color, look.lens);
+		color = made.node as typeof color;
+		lens = made;
 	}
 	if (effects.bloom) {
-		const { UnrealBloomPass } = await import('three/addons/postprocessing/UnrealBloomPass.js');
+		const { bloom } = await import('three/addons/tsl/display/BloomNode.js');
 		const { strength, radius, threshold } = look.bloom;
-		composer.addPass(
-			new UnrealBloomPass(new three.Vector2(width, height), strength, radius, threshold),
-		);
+		color = color.add(
+			bloom(color, strength * BLOOM_NODE_STRENGTH, radius, threshold),
+		) as typeof color;
 	}
-	composer.addPass(new OutputPass());
+	const pipeline = new three.RenderPipeline(renderer);
 	if (effects.grade) {
-		const { LUTPass } = await import('three/addons/postprocessing/LUTPass.js');
-		composer.addPass(new LUTPass({ lut: gradeTexture(three, look.grade), intensity: 1 }));
-	}
-	const setSize = (w: number, h: number, ratio: number) => {
-		composer.setPixelRatio(ratio);
-		composer.setSize(w, h);
-	};
-	setSize(width, height, pixelRatio);
+		const { lut3D } = await import('three/addons/tsl/display/Lut3DNode.js');
+		pipeline.outputColorTransform = false;
+		pipeline.outputNode = lut3D(
+			tsl.renderOutput(color),
+			tsl.texture3D(gradeTexture(three, look.grade)),
+			look.grade.size,
+			tsl.float(1),
+		);
+	} else pipeline.outputNode = color;
+	// The pipeline's pass follows the renderer's size by itself.
 	return {
-		render: () => composer.render(),
-		setSize,
+		render: () => pipeline.render(),
+		setSize: () => {},
 		...(lens && { setTime: (seconds: number) => lens.setTime(seconds) }),
 	};
 }

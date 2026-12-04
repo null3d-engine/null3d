@@ -1,21 +1,18 @@
 // Battle, the three.js half, which runs in its worker. Both armies' soldiers and mechs are the same
-// two model files that null3D loads, read by GLTFLoader. The page's mode picks how they are built:
+// two model files that null3D loads, read by GLTFLoader. Each unit is its own copy of the model
+// (SkeletonUtils.clone), with its own bones and AnimationMixer, as three.js's animation examples
+// build characters. Each frame the unit's mixer takes the clips' times and weights from the shared
+// simulation and poses its bones, and the renderer skins the unit as it draws it. Each tank is a
+// tree of three meshes: the hull, the turret on it and the barrel on the turret.
 //
-// - The scene graph, the default: each unit is its own copy of the model (SkeletonUtils.clone),
-//   with its own bones and AnimationMixer, as three.js's animation examples build characters. Each
-//   frame the unit's mixer takes the clips' times and weights from the shared simulation and
-//   poses its bones, and the renderer skins the unit as it draws it. Each tank is a tree of three
-//   meshes: the hull, the turret on it and the barrel on the turret.
-// - Instanced: three.js's documented crowd route (battle-crowd.ts): one mixer per model poses each
-//   unit in turn, and one draw per model skins every unit from a table of bone matrices. Each tank
-//   part is one InstancedMesh, posed in closed form.
-//
-// Tracers, shells and particles are batches in both modes. The worker
-// (examples/lib/three-worker.ts) draws the sky, the sun's cascaded shadows, the fog and the effects.
+// Tracers, shells and particles are batches. The worker (examples/lib/three-worker.ts) draws the
+// sky, the sun's cascaded shadows, the fog and the effects, through the comparison's drawing
+// pipeline: the meshlet pipeline takes the still scenery and the tanks, and the skinned units,
+// the cut-out foliage and the swaying grass and flags draw the standard way.
 
-import type * as ThreeModule from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneModel } from 'three/addons/utils/SkeletonUtils.js';
+import type * as ThreeModule from 'three/webgpu';
 import {
 	gradeTable,
 	type MeshData,
@@ -114,7 +111,6 @@ runThreeWorker(async ({ three, options, anisotropy }) => {
 	const data = battleMeshes();
 	const { effects } = options;
 	const look = BATTLE_LOOK;
-	const renderer = options.renderer;
 	const scene = new three.Scene();
 	scene.add(
 		new three.HemisphereLight(
@@ -123,7 +119,7 @@ runThreeWorker(async ({ three, options, anisotropy }) => {
 			look.hemisphere.intensity,
 		),
 	);
-	const shaders = await battleShaders(three, renderer);
+	const shaders = await battleShaders(three);
 	const M = BATTLE_MATERIALS;
 
 	// Surfaces: each kind's maps are made once; a material with another repeat takes copies of the
@@ -557,13 +553,13 @@ runThreeWorker(async ({ three, options, anisotropy }) => {
 	const fireRows = createSpriteRows(pools.fire);
 	const smokeRows = createSpriteRows(pools.smoke);
 	const [fire, smoke] = await Promise.all([
-		threeSprites(three, renderer, {
+		threeSprites(three, {
 			capacity: pools.fire,
 			blending: 'additive',
 			atlas: fireAtlas(),
 			fog: false,
 		}),
-		threeSprites(three, renderer, {
+		threeSprites(three, {
 			capacity: pools.smoke,
 			blending: 'normal',
 			atlas: smokeAtlas(),

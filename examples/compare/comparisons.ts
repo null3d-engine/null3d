@@ -5,7 +5,7 @@
 // comparison with `startComparison` from examples/lib/compare.ts. Each entry's name and title come
 // from listing.ts, which a page lists the comparisons from without loading their scenes.
 
-import type { EffectName } from '../lib/compare-scene';
+import type { EffectName, ThreePipeline } from '../lib/compare-scene';
 import type { DeviceClass, RampPlan } from '../lib/ramp';
 import { BATTLE_HOLD, BATTLE_RAMPS, battleObjects } from './battle/scene';
 import { FACTORY_HOLD, FACTORY_RAMPS, factoryObjects, SPOT_COUNT } from './factory/scene';
@@ -71,7 +71,11 @@ export interface Comparison extends ComparisonListing {
 	effects: readonly EffectName[];
 	/** Why the comparison loads files, when it does: the same files in both engines. */
 	assets?: string;
-	/** three.js's renderer in a mode that only it can draw, on both GPU paths. */
+	/**
+	 * three.js's drawing pipeline on WebGPU: the one that draws this scene fastest with the same
+	 * work. The page's `?pipeline=` switch picks another, to compare them.
+	 */
+	threePipeline: ThreePipeline;
 }
 
 /** The effects of a scene with no reflections, particles, lens grade or decals. */
@@ -106,6 +110,7 @@ export const COMPARISONS: readonly Comparison[] = [
 				type: 'module',
 				name: 'three.js',
 			}),
+		threePipeline: 'meshlets',
 		ramps: BATTLE_RAMPS,
 		hold: BATTLE_HOLD,
 		swiftShaderHoldCount: 120,
@@ -176,6 +181,7 @@ export const COMPARISONS: readonly Comparison[] = [
 				type: 'module',
 				name: 'three.js',
 			}),
+		threePipeline: 'meshlets',
 		ramps: FACTORY_RAMPS,
 		hold: FACTORY_HOLD,
 		holdTimeoutSeconds: 600,
@@ -244,6 +250,7 @@ export const COMPARISONS: readonly Comparison[] = [
 				type: 'module',
 				name: 'three.js',
 			}),
+		threePipeline: 'meshlets',
 		ramps: NIGHT_RAMPS,
 		hold: NIGHT_HOLD,
 		swiftShaderHoldCount: NIGHT_HOLD.softwareCount,

@@ -1,27 +1,18 @@
 // Night town, the three.js half: the scene's build, which runs in the comparison's worker
-// (three.ts) or on the page's own thread. It builds the town one of two ways, which the page's
-// mode picks, as the null3D half does:
+// (three.ts) or on the page's own thread. Each part is a Mesh of its own, as three.js's docs build
+// a scene. Each moving car is a Mesh whose cabin, lamps, two SpotLights and tail PointLight hang
+// under it, so the code writes one position and one rotation per car. Every node keeps its local
+// matrix until a write changes it (matrixAutoUpdate off, then updateMatrix), the method three.js's
+// docs advise for objects that do not move in every frame. The scene holds only the blocks that
+// show.
 //
-// - The scene graph, the default. Each part is a Mesh of its own, as three.js's docs build a
-//   scene. Each moving car is a Mesh whose cabin, lamps, two SpotLights and tail PointLight hang
-//   under it, so the code writes one position and one rotation per car. Every node keeps its local
-//   matrix until a write changes it (matrixAutoUpdate off, then updateMatrix), the method three.js's
-//   docs advise for objects that do not move in every frame. The scene holds only the blocks that
-//   show.
-// - Instanced: each kind of part is one InstancedMesh, the batch of copies that three.js's docs
-//   advise for many copies of a mesh, with its copies in block order, so its count shows the blocks
-//   in use. The cars' copies and lights take their places from the same closed form every frame.
-//
-// three.js's own techniques draw the look. On WebGPURenderer, ClusteredLighting shades the point
-// lights through clusters of the view, and every spot light shades every pixel. WebGLRenderer
-// shades every light in every pixel, in one shader per material, and a GPU holds only so many
-// lights in one shader: the build finds the most blocks whose lights it can build here, and the
-// page shows that limit. The moon casts shadows through three.js's cascaded shadows (CSM, or
-// CSMShadowNode), a Reflector (or the reflector node) mirrors the town in the puddles, and an
-// instanced quad that faces the camera draws each layer of particles. The worker (examples/lib/three-worker.ts) draws the sky, the fog and the post
-// effects.
+// three.js's own techniques draw the look. ClusteredLighting shades the point and spot lights
+// through clusters of the view, on both of WebGPURenderer's backends. The moon casts shadows
+// through the CSM shadow node, the reflector node mirrors the town in the puddles, and an instanced
+// quad that faces the camera draws each layer of particles. The worker
+// (examples/lib/three-worker.ts) draws the sky, the fog and the post effects.
 
-import type * as ThreeModule from 'three';
+import type * as ThreeModule from 'three/webgpu';
 import {
 	gradeTable,
 	type MeshData,
@@ -29,12 +20,7 @@ import {
 	type TextureData,
 } from '../../lib/compare-scene';
 import { threeSprites } from '../../lib/particles-three';
-import {
-	type Three,
-	type ThreeBuildContext,
-	type ThreeSceneBuild,
-	withCsmLightFix,
-} from '../../lib/three-worker';
+import type { Three, ThreeBuildContext, ThreeSceneBuild } from '../../lib/three-worker';
 import {
 	awningPlace,
 	CAR_PAINTS,
@@ -48,16 +34,13 @@ import {
 	FLYER_COUNT,
 	facadeMaps,
 	flyerPose,
-	groundSide,
 	HEADLAMPS,
 	HEADLIGHT_AIM,
 	LAMP_LIGHT,
 	LAMPS_PER_BLOCK,
-	LIGHTS_PER_BLOCK,
 	LOTS_PER_BLOCK,
 	lampLight,
 	lampPlace,
-	lightsOf,
 	lotPlace,
 	makeNightSprites,
 	NEON_COLORS,
@@ -130,61 +113,6 @@ function linear(three: Three, rgb: readonly [number, number, number]): ThreeModu
 	return new three.Color().setRGB(rgb[0], rgb[1], rgb[2], three.LinearSRGBColorSpace);
 }
 
-/**
- * The most blocks whose lights WebGLRenderer can build into one shader on this GPU, up to `most`:
- * it builds a standard material with each count of the block's lights and the moon's cascades, in
- * a binary search, and counts a shader that fails to build as too many.
- */
-function webglBlockLimit(three: Three, renderer: ThreeModule.WebGLRenderer, most: number): number {
-	const scene = new three.Scene();
-	const camera = new three.PerspectiveCamera();
-	const material = new three.MeshStandardMaterial();
-	scene.add(new three.Mesh(new three.PlaneGeometry(), material));
-	for (let k = 0; k < CASCADES; k++) {
-		const moon = new three.DirectionalLight();
-		moon.castShadow = true;
-		moon.shadow.mapSize.set(4, 4);
-		scene.add(moon);
-	}
-	const target = new three.WebGLRenderTarget(4, 4);
-	let failed = false;
-	const debug = renderer.debug as { onShaderError: unknown };
-	const before = debug.onShaderError;
-	debug.onShaderError = () => {
-		failed = true;
-	};
-	const lights: ThreeModule.Light[] = [];
-	const fits = (blocks: number) => {
-		for (const light of lights) scene.remove(light);
-		lights.length = 0;
-		for (let b = 0; b < blocks; b++) {
-			for (let k = 0; k < LIGHTS_PER_BLOCK - CARS_PER_BLOCK * 2; k++)
-				lights.push(new three.PointLight('#ffffff', 1, 10));
-			for (let k = 0; k < CARS_PER_BLOCK * 2; k++)
-				lights.push(new three.SpotLight('#ffffff', 1, 10));
-		}
-		if (lights.length > 0) scene.add(...lights);
-		failed = false;
-		material.needsUpdate = true;
-		renderer.setRenderTarget(target);
-		renderer.render(scene, camera);
-		renderer.setRenderTarget(null);
-		return !failed;
-	};
-	let fit = 0;
-	let over = most + 1;
-	while (over - fit > 1) {
-		const mid = Math.floor((fit + over) / 2);
-		if (fits(mid)) fit = mid;
-		else over = mid;
-	}
-	debug.onShaderError = before;
-	target.dispose();
-	material.dispose();
-	renderer.renderLists.dispose();
-	return fit;
-}
-
 /** Builds Night town's three.js half. */
 export async function buildNightTown({
 	three,
@@ -192,18 +120,11 @@ export async function buildNightTown({
 	anisotropy,
 	renderer,
 }: ThreeBuildContext): Promise<ThreeSceneBuild> {
-	const kind = options.renderer;
 	const { effects } = options;
 	const look = NIGHT_LOOK;
 	const capacity = nightBlocks(options.capacity);
-	// WebGLRenderer holds only so many lights in a shader: the town stops at that many blocks.
-	const limitBlocks = kind === 'webgl' ? webglBlockLimit(three, renderer, capacity) : capacity;
-	if (limitBlocks < 1)
-		throw new Error(
-			"three.js's WebGLRenderer cannot build a shader with one block's lights on this GPU.",
-		);
 	const town = createNightTown(capacity);
-	setActiveBlocks(town, Math.min(limitBlocks, nightBlocks(options.count)));
+	setActiveBlocks(town, nightBlocks(options.count));
 	const startBlocks = town.activeBlocks;
 
 	const scene = new three.Scene();
@@ -215,73 +136,36 @@ export async function buildNightTown({
 		look.camera.far,
 	);
 	scene.add(camera);
-	if (kind === 'webgpu') {
-		const { ClusteredLighting } = await import('three/addons/lighting/ClusteredLighting.js');
-		(renderer as unknown as { lighting: unknown }).lighting = new ClusteredLighting();
-	}
+	const { ClusteredLighting } = await import('three/addons/lighting/ClusteredLighting.js');
+	renderer.lighting = new ClusteredLighting();
 
 	// The moon and its cascaded shadows.
 	const moon = new three.DirectionalLight(linear(three, look.moon.color), look.moon.intensity);
 	const [dx, dy, dz] = look.moon.direction;
 	moon.position.set(-dx * 100, -dy * 100, -dz * 100);
 	scene.add(moon, moon.target);
-	let setup: (material: ThreeModule.Material) => void = () => {};
-	let updateShadows = () => {};
 	if (effects.shadows) {
-		if (kind === 'webgl') {
-			const { CSM } = await import('three/addons/csm/CSM.js');
-			const csm = withCsmLightFix(
-				three,
-				() =>
-					new CSM({
-						camera,
-						parent: scene,
-						cascades: CASCADES,
-						maxFar: look.moon.shadowDistance,
-						mode: 'practical',
-						shadowMapSize: SHADOW_MAP,
-						lightDirection: new three.Vector3(dx, dy, dz).normalize(),
-						lightIntensity: look.moon.intensity,
-					}),
-			);
-			for (const light of csm.lights) {
-				light.color.copy(moon.color);
-				light.shadow.normalBias = NORMAL_BIAS;
-			}
-			scene.remove(moon);
-			setup = (material) => csm.setupMaterial(material);
-			updateShadows = () => {
-				camera.updateMatrixWorld();
-				csm.update();
-			};
-		} else {
-			const { CSMShadowNode } = await import('three/addons/csm/CSMShadowNode.js');
-			moon.castShadow = true;
-			moon.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
-			moon.shadow.normalBias = NORMAL_BIAS;
-			const csm = new CSMShadowNode(moon as never, {
-				cascades: CASCADES,
-				maxFar: look.moon.shadowDistance,
-				mode: 'practical',
-			});
-			(moon.shadow as { shadowNode?: unknown }).shadowNode = csm;
-		}
+		const { CSMShadowNode } = await import('three/addons/csm/CSMShadowNode.js');
+		moon.castShadow = true;
+		moon.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
+		moon.shadow.normalBias = NORMAL_BIAS;
+		moon.shadow.shadowNode = new CSMShadowNode(moon, {
+			cascades: CASCADES,
+			maxFar: look.moon.shadowDistance,
+			mode: 'practical',
+		});
 	}
 
 	// Materials.
 	const timed: Timed[] = [];
-	const standard = (parameters: ThreeModule.MeshStandardMaterialParameters) => {
-		const made = new three.MeshStandardMaterial(parameters);
-		setup(made);
-		return made;
-	};
+	const standard = (parameters: ThreeModule.MeshStandardMaterialParameters) =>
+		new three.MeshStandardMaterial(parameters);
 	const texture = (data: TextureData) => toTexture(three, data, anisotropy);
 	const facades: ThreeModule.Material[] = [];
 	for (const facade of FACADE_KINDS) {
 		const maps = facadeMaps(facade);
 		const made = await facadeMaterial(
 			three,
-			kind,
 			{ color: texture(maps.color), orm: texture(maps.orm), normal: texture(maps.normal) },
 			{
 				litShare: FACADE_LIT_SHARE[facade],
@@ -291,49 +175,21 @@ export async function buildNightTown({
 				window: FACADE_WINDOW[facade],
 				roomDepth: ROOM_DEPTH,
 			},
-			setup,
 		);
 		timed.push(made);
 		facades.push(made.material);
 	}
 	const streetData = streetMaps();
-	const side = groundSide(capacity);
 	let reflection: StreetReflection | null = null;
-	let updateReflection: (street: ThreeModule.Mesh) => void = () => {};
 	if (effects.reflections) {
-		if (kind === 'webgpu') {
-			const tsl = await import('three/tsl');
-			const node = tsl.reflector({ resolutionScale: 0.5 });
-			node.target.rotateX(-Math.PI / 2);
-			scene.add(node.target);
-			reflection = { node };
-		} else {
-			const { Reflector } = await import('three/addons/objects/Reflector.js');
-			const mirror = new Reflector(new three.PlaneGeometry(side, side), {
-				textureWidth: Math.round(options.width * options.pixelRatio * 0.5),
-				textureHeight: Math.round(options.height * options.pixelRatio * 0.5),
-				clipBias: 0.003,
-			});
-			mirror.rotateX(-Math.PI / 2);
-			mirror.updateMatrixWorld();
-			const toLocal = mirror.matrixWorld.clone().invert();
-			const reflectorMatrix = (mirror.material as ThreeModule.ShaderMaterial).uniforms.textureMatrix
-				?.value as ThreeModule.Matrix4;
-			const matrix = new three.Matrix4();
-			reflection = { texture: mirror.getRenderTarget().texture, matrix };
-			// The Reflector draws the mirrored view before each frame, with the street hidden so its
-			// material never reads the texture it draws into.
-			updateReflection = (street) => {
-				street.visible = false;
-				mirror.onBeforeRender(renderer, scene, camera, null as never, null as never, null as never);
-				street.visible = true;
-				matrix.multiplyMatrices(reflectorMatrix, toLocal);
-			};
-		}
+		const tsl = await import('three/tsl');
+		const node = tsl.reflector({ resolutionScale: 0.5 });
+		node.target.rotateX(-Math.PI / 2);
+		scene.add(node.target);
+		reflection = { node };
 	}
 	const streetLook = await streetMaterial(
 		three,
-		kind,
 		{
 			color: texture(streetData.color),
 			orm: texture(streetData.orm),
@@ -342,18 +198,17 @@ export async function buildNightTown({
 		},
 		look.street,
 		reflection,
-		setup,
 	);
 	timed.push(streetLook);
 	const neon: ThreeModule.Material[] = [];
 	for (const color of NEON_COLORS) {
-		const made = await neonMaterial(three, kind, color.linear, look.sign.tubes, setup);
+		const made = await neonMaterial(three, color.linear, look.sign.tubes);
 		timed.push(made);
 		neon.push(made.material);
 	}
 	const awnings: ThreeModule.Material[] = [];
 	for (const stripe of look.awning.colors) {
-		const made = await awningMaterial(three, kind, stripe, '#d9d2c3', setup);
+		const made = await awningMaterial(three, stripe, '#d9d2c3');
 		timed.push(made);
 		awnings.push(made.material);
 	}
@@ -427,10 +282,10 @@ export async function buildNightTown({
 		return mesh;
 	};
 
-	const street = still('ground', streetLook.material, scene, 0, 0, 0, 0, false);
+	still('ground', streetLook.material, scene, 0, 0, 0, 0, false);
 	// The sky's dome, which the camera carries. It draws after the town, so the town's pixels
 	// hide it before its shader runs.
-	const skyLook = await skyMaterial(three, kind, {
+	const skyLook = await skyMaterial(three, {
 		moon: [-look.moon.direction[0], -look.moon.direction[1], -look.moon.direction[2]],
 		cover: look.dome.cover,
 		brightness: look.dome.brightness,
@@ -553,7 +408,7 @@ export async function buildNightTown({
 		pose(seconds: number): void;
 	}
 
-	/** The scene-graph mode: a group per block, added and removed with the count. */
+	/** A group per block, added and removed with the count. */
 	const sceneGraph = (): Blocks => {
 		const groups: ThreeModule.Group[] = [];
 		const cars: ThreeModule.Mesh[][] = [];
@@ -669,8 +524,8 @@ export async function buildNightTown({
 
 	const blocks = sceneGraph();
 
-	// The flying cars cross the town's sky in both modes, as scenery of its own: their batches keep
-	// the measured scene graph to the town's blocks.
+	// The flying cars cross the town's sky as scenery of its own: their batches keep the measured
+	// scene graph to the town's blocks.
 	const flyerPaint = standard({ color: '#363c46', roughness: 0.3, metalness: 0.7 });
 	const flyers = (
 		[
@@ -711,7 +566,7 @@ export async function buildNightTown({
 	// Particles: an instanced quad for each layer of the town's sprite rows.
 	const sprites = effects.particles
 		? await makeNightSprites(capacity, async (layer) => {
-				const made = await threeSprites(three, kind, layer);
+				const made = await threeSprites(three, layer);
 				scene.add(made.object);
 				return made;
 			})
@@ -749,15 +604,8 @@ export async function buildNightTown({
 			grade: gradeTable(look.grade),
 			lens: look.lens,
 		},
-		limit:
-			limitBlocks < capacity
-				? {
-						count: lightsOf(limitBlocks),
-						reason: `three.js's WebGLRenderer builds every light into each material's shader, and this GPU builds such a shader with at most ${lightsOf(limitBlocks).toLocaleString('en-US')} of the town's lights.`,
-					}
-				: undefined,
 		setCount(count) {
-			const next = Math.min(limitBlocks, nightBlocks(count));
+			const next = nightBlocks(count);
 			setActiveBlocks(town, next);
 			blocks.show(next);
 		},
@@ -780,8 +628,6 @@ export async function buildNightTown({
 			);
 			dome.position.copy(camera.position);
 			if (sprites) drawNightSprites(town, seconds, cameraPosition, sprites);
-			updateShadows();
-			updateReflection(street);
 		},
 	};
 }

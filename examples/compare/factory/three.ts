@@ -9,7 +9,7 @@
 // The meshes, surfaces, lights and simulation come from the shared scene description, and the
 // worker (examples/lib/three-worker.ts) draws the effects.
 
-import type * as ThreeModule from 'three';
+import type * as ThreeModule from 'three/webgpu';
 import {
 	gradeTable,
 	type MeshData,
@@ -18,7 +18,7 @@ import {
 	surfaceMaps,
 } from '../../lib/compare-scene';
 import { runThreeWorker, type Three } from '../../lib/three-worker';
-import { CONE_FRAGMENT, CONE_STRENGTH, CONE_VERTEX } from './cone';
+import { CONE_STRENGTH } from './cone';
 import { panelTexture } from './panels';
 import {
 	ARM_PARENT,
@@ -122,9 +122,7 @@ interface ConeLight {
 }
 
 runThreeWorker(async ({ three, options, anisotropy }) => {
-	// WebGPURenderer draws its own node materials, not GLSL shader materials, so the cone of haze
-	// takes a TSL twin there.
-	const tsl = options.renderer === 'webgpu' ? await import('three/tsl') : null;
+	const tsl = await import('three/tsl');
 	const capacity = factoryCells(options.capacity);
 	const state = createFactory(capacity);
 	const meshes = factoryMeshes(capacity);
@@ -261,49 +259,27 @@ runThreeWorker(async ({ three, options, anisotropy }) => {
 	// the power-on wave raises them one place at a time.
 	const lensMaterials: ThreeModule.MeshStandardMaterial[] = [];
 	const coneLights: ConeLight[] = [];
-	/** The cone's material on the renderer at hand, with the call that sets its light. */
+	/**
+	 * The cone's material, with the call that sets its light: the cone's surface function as nodes,
+	 * which fades the shell where it turns away from the camera.
+	 */
 	const makeConeMaterial = (): { material: ThreeModule.Material; light: ConeLight } => {
-		if (tsl) {
-			const strength = tsl.uniform(0);
-			const facing = tsl.abs(
-				tsl.dot(tsl.normalize(tsl.normalView), tsl.normalize(tsl.positionViewDirection)),
-			);
-			const nodeMaterial = new (
-				three as unknown as typeof import('three/webgpu')
-			).MeshBasicNodeMaterial({
-				transparent: true,
-				blending: three.AdditiveBlending,
-				depthWrite: false,
-				side: three.DoubleSide,
-			});
-			nodeMaterial.colorNode = tsl
-				.vertexColor()
-				.rgb.mul(facing.mul(facing).mul(facing))
-				.mul(strength);
-			return {
-				material: nodeMaterial as unknown as ThreeModule.Material,
-				light: {
-					setStrength: (value) => {
-						strength.value = value;
-					},
-				},
-			};
-		}
-		const cone = new three.ShaderMaterial({
-			uniforms: { strength: { value: 0 } },
-			vertexShader: CONE_VERTEX,
-			fragmentShader: CONE_FRAGMENT,
-			vertexColors: true,
+		const strength = tsl.uniform(0);
+		const facing = tsl.abs(
+			tsl.dot(tsl.normalize(tsl.normalView), tsl.normalize(tsl.positionViewDirection)),
+		);
+		const material = new three.MeshBasicNodeMaterial({
 			transparent: true,
 			blending: three.AdditiveBlending,
 			depthWrite: false,
 			side: three.DoubleSide,
 		});
+		material.colorNode = tsl.vertexColor().rgb.mul(facing.mul(facing).mul(facing)).mul(strength);
 		return {
-			material: cone,
+			material,
 			light: {
 				setStrength: (value) => {
-					cone.uniforms.strength.value = value;
+					strength.value = value;
 				},
 			},
 		};
