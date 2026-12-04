@@ -86,6 +86,8 @@ function writeFrame(recorders: FrameRecorder[], frame: number, scale = 1, counte
 
 /** A WebAssembly memory of 64 MiB, as the figures read it. */
 const WASM_BYTES = 64 * 1024 * 1024;
+/** The places of the table of materials that the sources report. */
+const MATERIALS = 37;
 
 function setUp() {
 	const buffer = createMetricsBuffer(false, 2);
@@ -99,6 +101,7 @@ function setUp() {
 		preset: () => preset,
 		renderScaleThousandths: () => scale,
 		wasmBytes: () => WASM_BYTES,
+		materials: () => MATERIALS,
 	});
 	return {
 		buffer,
@@ -132,6 +135,7 @@ describe('FrameStatsWindow', () => {
 		expect(stats.objects).toBe(40);
 		expect(stats.uploadBytes).toBe(3072);
 		expect(stats.wasmBytes).toBe(WASM_BYTES);
+		expect(stats.materials).toBe(MATERIALS);
 		// No GPU timer wrote a record, so the GPU time and its step are unknown.
 		expect(stats.gpuMs).toBeNull();
 		expect(stats.gpuStepMs).toBeNull();
@@ -174,6 +178,7 @@ describe('FrameStatsWindow', () => {
 			preset: () => 'low',
 			renderScaleThousandths: () => 1000,
 			wasmBytes: () => WASM_BYTES,
+			materials: () => MATERIALS,
 		});
 		expect(window.update()).toBe(false);
 		for (let frame = 31; frame <= 60; frame++) writeFrame(recorders, frame);
@@ -207,6 +212,7 @@ describe('FrameStatsWindow', () => {
 			preset: () => 'medium',
 			renderScaleThousandths: () => 1000,
 			wasmBytes: () => WASM_BYTES,
+			materials: () => MATERIALS,
 		});
 		for (let frame = 1; frame <= 30; frame++) {
 			sketch.begin(frame);
@@ -313,6 +319,7 @@ describe('the overlay’s figures of a feature’s GPU scope', () => {
 			preset: 'high',
 			renderScale: 1,
 			wasmBytes: 0,
+			materials: 0,
 			textureBytes: 0,
 			textureBudgetBytes: 0,
 			droppedLevels: 0,

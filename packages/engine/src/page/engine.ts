@@ -2735,6 +2735,7 @@ async function startEngine(
 			preset: () => mode.preset,
 			renderScaleThousandths: () => Atomics.load(slots, Slot.RenderScale),
 			wasmBytes: () => memoryBytes(wasmMemory) ?? 0,
+			materials: () => Atomics.load(slots, Slot.MaterialsTaken),
 		},
 		sharedMemory: threaded,
 		maxTargetFps: maxTarget,

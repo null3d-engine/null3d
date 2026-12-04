@@ -1,6 +1,6 @@
 # D-438: A material's maps change in place, and a prefab gives its file's material values
 
-Status: decided and built: `material.setMaps`, the light map values that `set` takes, `prefab.materialValues` and `prefab.mapsOf`. The browser check of the picture and the material count, and the demo, are pending. Task: Velvet Pool first frame, item 4.
+Status: decided and built: `material.setMaps`, the light map values that `set` takes, `prefab.materialValues` and `prefab.mapsOf`, with a browser test and a demo. Task: Velvet Pool first frame, item 4.
 
 Summary: A standard material's or a decal's maps change in place with `material.setMaps({...})`. A game that adds baked light to a loaded model then takes no new material places. The call `set` also takes `probeReflections`, `lightMapOffset`, `lightMapRepeat` and `lightMapDecode`. A prefab gives each file material's name, values and maps in file order, so a game needs no second download to read them.
 
@@ -17,13 +17,25 @@ A game that bakes light for its venue rebuilds the venue's materials with light 
 
 ## Data
 
-Pending: the browser check of the picture and the material count on both GPU paths.
+A venue of 152 seats, each with its own material, got a light map in place, then a second light map at a bake scale of 0.5. Then the same scene was built as a game did before `setMaps`, with a new material for each file material. The results on Chrome with the Mac's GPU and on Chromium's software GPU:
 
-How the data was produced: the unit tests in `packages/engine/src/scene/materials.test.ts` compare a swapped material with a material created with the same maps. They compare the rows, the maps and the flags. The loader test in `packages/engine/src/scene/gltf-load.test.ts` makes a file's material from `prefab.materialValues` and compares it with the loader's.
+| GPU path | Materials in use: loaded, first map, second map, new materials | Pixels that the in-place frame changes from the new materials' frame | Largest step | Pixels that each light map moves |
+| --- | --- | --- | --- | --- |
+| WebGPU | 152, 152, 152, 304 | 0.000% | 0 | 26.3% and 32.1% |
+| WebGPU compatibility mode | 152, 152, 152, 304 | 0.000% | 0 | 24.1% and 31.2% |
+| WebGL2 | 152, 152, 152, 304 | 0.000% | 0 | 26.4% and 32.1% |
+
+Both browsers give the same figures. On WebGL2, two reads of the scene with nothing changed between them can differ by one step, and the in-place frame then differs by the same step. The test allows that one step and no changed pixel.
+
+On the software GPU, the frame-budget governor moves the render scale between 1 and 0.85 while the slow frames run, as a log of the scale shows. Two frames of one scene can then come at different scales. They differ along every seat's edge and every edge of the light map's squares, on 7% to 9% of the pixels. So the test's scene turns the governor off.
+
+The demo "Baked light" swaps three light maps on a room's 6 file materials, and its label shows 6 materials in use with each. Its bake takes about 0.42 seconds in Bun. Its first frame came 0.83 to 0.86 seconds after the page opened on WebGPU and 0.78 to 0.79 seconds on WebGL2. That was three loads each, with a fresh browser profile for each load, on this copy's dev server, at a load average of 4.5 to 5.1.
+
+How the data was produced: `tests/image/lightmap-swap.spec.ts` reads each frame back through the engine and takes the count from `engine.measure`. A run with `CI=1` uses the software GPU. The unit tests in `packages/engine/src/scene/materials.test.ts` compare a swapped material with a material created with the same maps. They compare the rows, the maps and the flags. The loader test in `packages/engine/src/scene/gltf-load.test.ts` makes a file's material from `prefab.materialValues` and compares it with the loader's.
 
 ## Look
 
-The options look the same: a swapped material and a new material with the same maps draw the same picture.
+The options look the same: a swapped material and a new material with the same maps draw the same picture. The demo shows a room by day, in the evening and with no baked light. The day bake throws the window's cross onto the floor, so the baked light clearly differs from the room without it. The sun is sampled 16 times across each texel of the light map, so the shadows' edges blend rather than step from texel to texel.
 
 ## Decision
 
@@ -63,3 +75,6 @@ Options rejected:
 - The core drops the RGBM feature bit from `materials.rs`, and `constants.rs` exports the RGBM row flag that `set` changes.
 - `packages/engine/src/scene/prefab.ts` adds `materialValues`, `mapsOf` and `PrefabMaterialValues`, and `PrefabMaps` covers every texture slot. `gltf.ts` makes its materials from that record.
 - The materials page, the assets page, the baked light guide and the materials concept page describe the swap. So do the develop skill's quick reference and the three.js mapping. D-63 and D-412 point here.
+- `debug.frameStats()` gains `materials`, the places of the table in use, so a sketch can show that a swap made no new material.
+- `tests/image/lightmap-swap.spec.ts` and its page check the swap on each GPU path. `tests/pages/lib/light-map-files.ts` makes light map files in memory for it and for two older test scenes.
+- The demo `examples/baked-light/` bakes its light in code and builds its room as a glTF file in memory, with `examples/lib/glb.ts`, which the shared textures demo also uses.

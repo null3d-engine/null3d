@@ -180,7 +180,7 @@ One engine holds up to 1,024 materials, on both GPU paths and on every device, a
 
 A destroyed material holds its place only while an object, a batch, a mesh's level or the override uses it. The place comes back when the last user lets go, with no frame between. So a setup that replaces materials and destroys the old ones never holds both sets. A place freed in `onLateUpdate` comes back when the engine has recorded that frame's draws. `engine.swapScene()` frees the old scene's places before the new setup runs.
 
-A loaded model takes a place for each of its file's materials. A material takes more when its parts differ in vertex colors, flat shading or light maps. With a normal map or a coat normal map, tangents count too. Give objects that look alike one material. `engine.measure()` reports `materials.used` of `materials.capacity`, and development builds warn once at 768.
+A loaded model takes a place for each of its file's materials. A material takes more when its parts differ in vertex colors, flat shading or light maps. With a normal map or a coat normal map, tangents count too. Give objects that look alike one material. `engine.measure()` reports `materials.used` of `materials.capacity`, `debug.frameStats().materials` gives the places in use to the sketch, and development builds warn once at 768.
 
 ## 7. Quality presets, the governor and your own systems
 

@@ -694,7 +694,7 @@ One more material throws [E1501](../errors/E1501.md), and its message gives the 
 - A scene swap destroys the old scene's objects before its materials, so their places come back before the new setup runs.
 - A loaded model takes a place for each material of its file. A material whose parts differ in vertex colors, flat shading or light maps takes one place for each kind. A material with a normal map or a coat normal map takes two places when some of its parts have tangents and some lack them.
 - Some features that the sketch uses make materials of their own and take places too, such as `scene.createVertexDraw` and the draws of add-ons.
-- `engine.capabilities.maxMaterials` gives the number of places. `engine.measure()` reports the places in use as `materials.used`, and of those, the places of destroyed materials that something still uses as `materials.waiting`.
+- `engine.capabilities.maxMaterials` gives the number of places. `engine.measure()` reports the places in use as `materials.used`, and of those, the places of destroyed materials that something still uses as `materials.waiting`. In the sketch, `debug.frameStats().materials` gives the places in use.
 - A development build warns once when three quarters of the places are taken, 768 of 1,024. The warning names the address of the sketch module.
 
 ```ts

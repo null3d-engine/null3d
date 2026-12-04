@@ -1047,6 +1047,7 @@ export class SketchRunner {
 				preset: () => this.quality.preset,
 				renderScaleThousandths: () => this.renderScale(),
 				wasmBytes: () => this.core.bytes,
+				materials: () => Atomics.load(slots, Slot.MaterialsTaken),
 			},
 		};
 		const templates = new ShaderTemplates(

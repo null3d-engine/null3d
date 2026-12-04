@@ -913,6 +913,7 @@ export interface FrameStats {
 	readonly gpuStepMs: null | number;
 	readonly gpuSteps: readonly FrameStatsStep[];
 	readonly gpuTextureBytes: number;
+	readonly materials: number;
 	readonly memoryAreas: readonly number[];
 	readonly meshBytes: number;
 	readonly objects: number;

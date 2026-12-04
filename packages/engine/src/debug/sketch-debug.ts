@@ -49,6 +49,7 @@ function noFigures(tier: Tier, preset: QualityPreset): FrameStats {
 		preset,
 		renderScale: 0,
 		wasmBytes: 0,
+		materials: 0,
 		textureBytes: 0,
 		textureBudgetBytes: 0,
 		droppedLevels: 0,

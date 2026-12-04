@@ -839,7 +839,7 @@ debug.light(sun, { position, size, color });    // a directional light's directi
 debug.skeleton(hero, color);                    // skin joints: blue at the joint, green at its parent
 
 debug.stats(true);                       // overlay at the canvas's top right: fps, CPU ms per thread and phase, tier, preset, render scale; options { collapsed, corner: 'top-right' | 'bottom-right' }, a card of work bars against the target, GPU ms, memory, triangles, objects
-const s = debug.frameStats();            // the same figures: s.presentedFps, s.completedFps, s.cpuMs, s.threads, s.drawCalls; s.gpuMs, s.gpuStepMs, s.triangles, s.objects, s.wasmBytes, s.meshBytes, s.gpuTextureBytes, s.gpuBufferBytes
+const s = debug.frameStats();            // the same figures: s.presentedFps, s.completedFps, s.cpuMs, s.threads, s.drawCalls; s.gpuMs, s.gpuStepMs, s.triangles, s.objects, s.wasmBytes, s.meshBytes, s.gpuTextureBytes, s.gpuBufferBytes, s.materials (places in the material table)
 debug.view('normals');                   // 'lit' | 'normals' | 'depth' | 'wireframe' | 'overdraw' | 'shadows' | 'motion' | 'levels', or a view that an add-on feature registers; 'lit' draws the materials again
 debug.shadowCamera(player);              // place the sun's shadow cascades from another camera; no argument goes back
 debug.cullingSpheres(true);              // the culling sphere of each of the first 128 objects whose mesh has levels, until false
