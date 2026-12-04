@@ -520,9 +520,7 @@ The desert times null3D against three.js r187's meshlet renderer, `MeshletDrawin
 
 ### three.js r187
 
-- The bench's `three-r187` package is `npm:three@0.187.0`, and only the desert's page imports it. Every other twin stays on r186 with its patch, and their parity baselines stay as they are.
-- three.js's add-ons import `three` by name. The isolated install gives r187's own folder for that name inside the r187 package, so its add-ons load r187.
-- three.js ships no types, so `bench/pages/threejs/three-r187.d.ts` gives each module r186's types, and the meshlet pipeline's types of its own.
+- The repository pins three.js 0.187.0, and the desert's page imports the meshlet pipeline from it as every twin imports three.js. `@types/three` 0.187.0 gives the pipeline's types.
 
 ### The rules that keep it fair
 

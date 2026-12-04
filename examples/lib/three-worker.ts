@@ -213,6 +213,15 @@ interface CountingPipeline {
 	readonly info: { clusters: number; triangles: number };
 }
 
+/** The part of WebGPURenderer's backend that draws one render object, and its stored data. */
+interface IndirectBackend {
+	draw(
+		renderObject: { object: ThreeModule.Object3D; pipeline: object; getIndirect(): unknown },
+		info: unknown,
+	): void;
+	get(key: object): { error?: boolean };
+}
+
 /** Times the GPU's work of the frames that it samples, after each frame's render calls. */
 interface GpuTimer {
 	after(): void;
@@ -381,6 +390,21 @@ class ThreeRuntime {
 			this.objects += instanceCount > 0 ? instanceCount : 1;
 			update(object, count, instanceCount);
 		};
+		// The backend leaves indirect draws out of the counts, and the meshlet pipelines draw only
+		// through them: each one that draws counts as a draw call here, and the pipeline counts the
+		// triangles itself.
+		if (this.meshlets) {
+			const backend = renderer.backend as unknown as IndirectBackend;
+			const draw = backend.draw.bind(backend);
+			backend.draw = (renderObject, drawInfo) => {
+				draw(renderObject, drawInfo);
+				if (
+					renderObject.getIndirect() !== null &&
+					backend.get(renderObject.pipeline).error !== true
+				)
+					update(renderObject.object, 0, 0);
+			};
+		}
 		this.drawer = await makeDrawer(three, renderer, build, options);
 		const skipped = this.clock.skipTo(options.hold ?? 0);
 		for (let i = 0; i < skipped; i++) build.step();
@@ -453,16 +477,14 @@ class ThreeRuntime {
 			this.post({ type: 'failure', message });
 		}) as unknown as Renderer['onError'];
 		if (pipeline !== 'standard') {
-			const { MeshletDrawingPipeline } = await import(
-				'three/addons/pipelines/MeshletDrawingPipeline.js'
-			);
-			const { VisibilityBufferDrawingPipeline } = await import(
-				'three/addons/pipelines/VisibilityBufferDrawingPipeline.js'
-			);
 			const drawing =
 				pipeline === 'meshlets'
-					? new MeshletDrawingPipeline(MESHLET_SETTINGS)
-					: new VisibilityBufferDrawingPipeline(MESHLET_SETTINGS);
+					? new (
+							await import('three/addons/pipelines/MeshletDrawingPipeline.js')
+						).MeshletDrawingPipeline(MESHLET_SETTINGS)
+					: new (
+							await import('three/addons/pipelines/VisibilityBufferDrawingPipeline.js')
+						).VisibilityBufferDrawingPipeline(MESHLET_SETTINGS);
 			renderer.drawingPipeline = drawing;
 			this.meshlets = drawing;
 		}

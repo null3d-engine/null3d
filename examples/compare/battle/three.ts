@@ -7,8 +7,9 @@
 //
 // Tracers, shells and particles are batches. The worker (examples/lib/three-worker.ts) draws the
 // sky, the sun's cascaded shadows, the fog and the effects, through the comparison's drawing
-// pipeline: the meshlet pipeline takes the still scenery and the tanks, and the skinned units,
-// the cut-out foliage and the swaying grass and flags draw the standard way.
+// pipeline: the meshlet pipeline takes the still scenery and the tanks. It takes no skinned,
+// double-sided or vertex-colored part, so the units, the ground, the foliage, the grass, the flags
+// and the tracers draw the standard way.
 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneModel } from 'three/addons/utils/SkeletonUtils.js';

@@ -145,7 +145,7 @@ renderer.setAnimationLoop(() => {
 
 With `WebGLRenderer`, place a fence with `gl.fenceSync` after each render, and count it as finished when a later frame finds it signaled. A GPU timer figure from three.js may sum several frames: check how many frames it covers before you compare it with a frame time.
 
-If the original was not optimized, part of the gain comes from idiomatic rewrites rather than from the engine. Say so in the report. A faster start can come from the engine. three.js r186 builds each `InstancedMesh`'s shaders on its own, in every pass. null3D builds a pipeline once per shading model and vertex format. Also check the WebGL2 path with `?gpu=webgl2`: phones without WebGPU use it.
+If the original was not optimized, part of the gain comes from idiomatic rewrites rather than from the engine. Say so in the report. A faster start can come from the engine. three.js up to r186 builds each `InstancedMesh`'s shaders on its own, in every pass. null3D builds a pipeline once per shading model and vertex format. Also check the WebGL2 path with `?gpu=webgl2`: phones without WebGPU use it.
 
 ## 6. The porting report
 
