@@ -1464,6 +1464,25 @@ describe('Material.set', () => {
 		expect(table).toHaveLength(0);
 	});
 
+	test('setUniform changes one number or one color', () => {
+		const { table, materials } = fakeCore();
+		const paint = materials.standard();
+		const row = () => table[0] as number[];
+		paint.setUniform('roughness', 0.375);
+		expect(row()[MATERIAL_PARAM_ROUGHNESS]).toBe(0.375);
+		paint.setUniform('color', 0x336699);
+		expect(row().slice(MATERIAL_PARAM_COLOR, MATERIAL_PARAM_COLOR + 3)).toEqual(linear(0x336699));
+		paint.setUniform('color', [0.1, 0.2, 0.3]);
+		expect(row().slice(MATERIAL_PARAM_COLOR, MATERIAL_PARAM_COLOR + 3)).toEqual([0.1, 0.2, 0.3]);
+		for (const [name, value, code] of [
+			['ior', 1.5, 'E1216'],
+			['roughness', Number.NaN, 'E1203'],
+			['roughness', 'rough', 'E1203'],
+		] as const)
+			expect(thrown(() => paint.setUniform(name as never, value as never)).code).toBe(code);
+		expect(row()[MATERIAL_PARAM_ROUGHNESS]).toBe(0.375);
+	});
+
 	test('throws the error that the engine core reports', () => {
 		const { table, materials } = fakeCore();
 		const paint = materials.unlit({ color: 0xe8554e });
@@ -1853,6 +1872,67 @@ describe('uniforms of materials.shader', () => {
 		water.set({ speed: 2, tint: [0.1, 0.2, 0.3], count: 8, roughness: 0.25 });
 		expect(row().slice(0, 12)).toEqual([2, 0, 0, 0, 0.1, 0.2, 0.3, 0, 2, 3, 8, 0]);
 		expect((table[0] as number[])[MATERIAL_PARAM_ROUGHNESS]).toBe(0.25);
+	});
+
+	test('set takes a hex number for a vec3f uniform as a color', () => {
+		const { custom, materials } = fakeCore();
+		const water = materials.shader({ wgsl: compiledMaterial(UNIFORMS) });
+		water.set({ tint: 0x336699 });
+		expect((custom[0] as number[]).slice(4, 7)).toEqual(linear(0x336699));
+	});
+
+	test('setUniform changes one uniform, or one standard value', () => {
+		const { table, custom, materials } = fakeCore();
+		const water = materials.shader({ wgsl: compiledMaterial(UNIFORMS) });
+		water.setUniform('speed', 2.5);
+		water.setUniform('tint', 0xff8000);
+		water.setUniform('scale', [4, 5]);
+		water.setUniform('count', 3);
+		water.setUniform('roughness', 0.25);
+		const row = () => custom[0] as number[];
+		expect(row().slice(0, 12)).toEqual([2.5, 0, 0, 0, ...linear(0xff8000), 0, 4, 5, 3, 0]);
+		expect((table[0] as number[])[MATERIAL_PARAM_ROUGHNESS]).toBe(0.25);
+		water.setUniform('tint', '#336699');
+		expect(row().slice(4, 7)).toEqual(linear(0x336699));
+		water.setUniform('tint', [0.1, 0.2, 0.3]);
+		expect(row().slice(4, 7)).toEqual([0.1, 0.2, 0.3]);
+	});
+
+	test('setUniform refuses a value of another kind than the uniform takes', () => {
+		const { custom, materials } = fakeCore();
+		const water = materials.shader({ wgsl: compiledMaterial(UNIFORMS), uniforms: { speed: 1 } });
+		const before = [...(custom[0] as number[])];
+		for (const [name, value, message] of [
+			['count', 2.5, 'got 2.5 for the u32 uniform count; it takes a whole number.'],
+			['speed', Number.NaN, 'got null for the f32 uniform speed; it takes a number.'],
+			['scale', 1, 'got 1 for the vec2f uniform scale; it takes an array of 2 numbers.'],
+			[
+				'scale',
+				[1, 2, 3],
+				'got [1,2,3] for the vec2f uniform scale; it takes an array of 2 numbers.',
+			],
+			[
+				'scale',
+				[1, Number.NaN],
+				'got [1,null] for the vec2f uniform scale; it takes an array of 2 numbers.',
+			],
+			[
+				'scale',
+				['0.5', 1],
+				'got ["0.5",1] for the vec2f uniform scale; it takes an array of 2 numbers.',
+			],
+			[
+				'scale',
+				[null, 1],
+				'got [null,1] for the vec2f uniform scale; it takes an array of 2 numbers.',
+			],
+			['speeed', 2, 'got speeed, which it does not take'],
+		] as const) {
+			const error = thrown(() => water.setUniform(name as never, value as never));
+			expect(error.code).toBe('E1216');
+			expect(error.message).toStartWith(`E1216: materials.shader.setUniform() ${message}`);
+		}
+		expect(custom[0]).toEqual(before);
 	});
 
 	test('checks every value before it changes any', () => {

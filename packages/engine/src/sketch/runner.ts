@@ -454,6 +454,13 @@ const JOB_GROW_US = 200;
  * a fast one does.
  */
 const JOB_PAUSE_SECONDS = 4.5;
+/**
+ * The least work that a frame hands out to parallel loops, in the loops' base units such as rows,
+ * keys or triangles, for the sketch thread to start timing its loops: it reads the loops' time
+ * only once a frame hands out enough work for the timing to matter. Counting the work reads no
+ * clock, so a scene whose frames hand out less reads none.
+ */
+export const JOB_TIMED_WORK = 2048;
 
 /**
  * The assets API, whose loader loads with the first call that reads a file: a sketch that loads no
@@ -751,8 +758,8 @@ export class SketchRunner {
 	private jobWindowStart = 0;
 	/** The sketch time at which the sketch thread times its parallel loops again, while they pause. */
 	private jobPauseUntil = -1;
-	/** Whether the core times the parallel loops that the sketch thread hands out. */
-	private timingHanded = true;
+	/** Whether the core times the parallel loops that the sketch thread hands out. It starts untimed. */
+	private timingHanded = false;
 	private readonly core: CoreMemory;
 	private readonly reported = new Set<string>();
 	/** The frame steps' failures since the frames last recovered, which report once each. */
@@ -763,8 +770,19 @@ export class SketchRunner {
 	private updateFailed = false;
 	/** True while a frame is open, so an error outside one does not mark the next frame. */
 	private frameOpen = false;
-	/** When the current phase of the frame started. */
-	private phaseStart = 0;
+	/**
+	 * When the current phase of the frame started, in a typed array: the frame stores it at each
+	 * phase, and a fraction stored in a field of a class instance becomes a new object at each store
+	 * where the browser's middle tier runs the frame.
+	 */
+	private readonly phaseStart = new Float64Array(1);
+	/**
+	 * True while the frame in progress times its phases: only while a reader collects the frame
+	 * figures, such as `engine.measure` or the stats overlay, and in hold mode, whose report gives
+	 * the frames' figures. Each phase's time costs a reading of the browser's clock, which makes a
+	 * number object wherever the browser's middle tier runs the code that reads it.
+	 */
+	private timingPhases = false;
 	/** The last phase that the frame in progress ended, which names where a hold stopped. */
 	private lastPhase: string | undefined;
 	/** True while hold mode steps the sketch: the first failure then stops it. */
@@ -1967,17 +1985,19 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Records the time since the previous phase ended as a phase of the frame. The time is added
-	 * here rather than passed to the recorder: a double handed to a call costs an allocation that
-	 * the allocation check counts, and a frame ends eight phases.
+	 * Ends a phase of the frame, and while the frame times its phases, records the time since the
+	 * previous phase ended. The time is added here rather than passed to the recorder: a double
+	 * handed to a call costs an allocation that the allocation check counts, and a frame ends eight
+	 * phases.
 	 */
 	private endPhase(phase: number): void {
+		this.lastPhase = PHASE_NAMES[phase];
+		if (!this.timingPhases) return;
 		const now = performance.now();
 		const floats = this.record.phaseFloats();
 		const at = this.record.phaseIndex(phase);
-		floats[at] = (floats[at] as number) + (now - this.phaseStart);
-		this.phaseStart = now;
-		this.lastPhase = PHASE_NAMES[phase];
+		floats[at] = (floats[at] as number) + (now - (this.phaseStart[0] as number));
+		this.phaseStart[0] = now;
 	}
 
 	/**
@@ -2076,18 +2096,25 @@ export class SketchRunner {
 	 * Adds a frame's parallel work to the window, and at the window's end asks the page for twice
 	 * the `asked` job workers, and at least 2, when the frames handed out enough work to share.
 	 * The window ends at its frame count, or at its deadline once it holds enough frames, so a
-	 * slow GPU asks as a fast one does. After a window with less, the loops go untimed for a
-	 * while; once every job worker has been asked for, for good.
+	 * slow GPU asks as a fast one does. The loops stay untimed until a frame hands out
+	 * `JOB_TIMED_WORK` or more work, so a scene with less reads no clock. From the next frame on,
+	 * every frame is timed and the window runs, so it judges the same frames, all timed, whatever
+	 * the work of each. After a window with too little work, the loops go untimed for a while, then
+	 * wait for such a frame again; once every job worker has been asked for, for good.
 	 */
 	private growJobs(glue: CoreGlue, asked: number): void {
 		if (asked >= this.jobRecords.length) {
 			this.timeHandedLoops(glue, false);
 			return;
 		}
+		// Read in every frame, so that the count covers one frame.
+		const enoughWork = glue.takeHandedWork() >= JOB_TIMED_WORK;
 		if (this.jobPauseUntil >= 0) {
 			if (this.clock.now < this.jobPauseUntil) return;
 			this.jobPauseUntil = -1;
-			this.timeHandedLoops(glue, true);
+		}
+		if (!this.timingHanded) {
+			if (enoughWork) this.timeHandedLoops(glue, true);
 			return;
 		}
 		if (this.jobWindowFrames === 0) this.jobWindowStart = this.clock.now;
@@ -2963,7 +2990,8 @@ export class SketchRunner {
 		this.record.begin(frame);
 		this.updateFailed = false;
 		this.frameOpen = true;
-		this.phaseStart = start;
+		this.timingPhases = this.holding || this.record.measuring;
+		this.phaseStart[0] = start;
 		this.lastPhase = undefined;
 		this.readViewport();
 		// The governor judges the frames so far before the sketch's update, which then sees the

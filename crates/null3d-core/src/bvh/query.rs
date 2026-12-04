@@ -47,6 +47,10 @@ use crate::shared::SharedMut;
 /// Rays per chunk of [`SceneQueries::raycast_batch`] on the job workers.
 pub const RAY_CHUNK: u32 = 64;
 
+/// The work of one ray of a batch, counted as the rows of an instance batch's update that take
+/// as long on one thread, in the core's benchmarks. The host counts handed-out work in rows.
+const RAY_WORK: u32 = 370;
+
 /// The triangle of a hit on a row of a sprite, point or line batch, which has none.
 pub const NO_TRIANGLE: u32 = u32::MAX;
 
@@ -475,7 +479,14 @@ impl SceneQueries {
         let failed = AtomicBool::new(false);
         let out = SharedMut::new(&mut self.trees[..]);
         let (ids, built) = (&ids, &built);
-        jobs.parallel_for(ids.len() as u32, 1, &|range, _| {
+        let triangles = ids
+            .iter()
+            .zip(built)
+            .filter(|&(_, &done)| !done)
+            .filter_map(|(&id, _)| meshes.mesh(id).map(|mesh| u64::from(mesh.count())))
+            .sum::<u64>();
+        let triangles = u32::try_from(triangles).unwrap_or(u32::MAX);
+        jobs.parallel_for_work(ids.len() as u32, 1, triangles, &|range, _| {
             for k in range {
                 if built[k as usize] {
                     continue;
@@ -830,14 +841,19 @@ impl SceneQueries {
             let shared = SharedMut::new(&mut out);
             let queries = &*self;
             let reach = self.bvh.reach(view.batches, &view.rows, layers);
-            jobs.parallel_for(count, RAY_CHUNK, &|range, _| {
-                for i in range {
-                    let hit =
-                        ray(i).and_then(|ray| queries.raycast_reaching(view, &ray, layers, &reach));
-                    // SAFETY: each chunk writes only the results of its own rays.
-                    unsafe { shared.write(i as usize, hit) };
-                }
-            });
+            jobs.parallel_for_work(
+                count,
+                RAY_CHUNK,
+                count.saturating_mul(RAY_WORK),
+                &|range, _| {
+                    for i in range {
+                        let hit = ray(i)
+                            .and_then(|ray| queries.raycast_reaching(view, &ray, layers, &reach));
+                        // SAFETY: each chunk writes only the results of its own rays.
+                        unsafe { shared.write(i as usize, hit) };
+                    }
+                },
+            );
         }
         self.batch = out;
         Ok(&self.batch)

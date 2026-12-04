@@ -386,7 +386,8 @@ pub fn build_sah_parallel(
     let shared_boxes = SharedMut::new(boxes);
     let shared_ids = SharedMut::new(order);
     let subtasks = &scratch.subtasks;
-    jobs.parallel_for(subtasks.len() as u32, 1, &|range, _| {
+    let primitives = subtasks.iter().map(|sub| sub.part.len()).sum();
+    jobs.parallel_for_work(subtasks.len() as u32, 1, primitives, &|range, _| {
         for sub in &subtasks[range.start as usize..range.end as usize] {
             let (s, len) = (sub.part.start as usize, sub.part.len() as usize);
             // SAFETY: each part owns its run of the boxes and ids and its node slots, which no

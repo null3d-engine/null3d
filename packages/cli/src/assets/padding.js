@@ -848,20 +848,23 @@ export function padImage(pixels, mask, ring, kind) {
 export const NEAR_BLACK = 16;
 
 /**
- * The share of an image's texels whose red, green and blue are all 0, whatever their alpha, or
- * all at most `most`. With a mask, only the gutter's texels count: those whose mask value is 0.
- * A set with no texel gives 0.
+ * The share of an image's texels whose red, green and blue are all 0, or all at most `most`. By
+ * default a texel counts whatever its alpha; with `seen`, a fully transparent texel never counts
+ * as black, though it stays in the share's total. With a mask, only the gutter's texels count:
+ * those whose mask value is 0. A set with no texel gives 0.
  *
  * @param {Pixels} pixels
  * @param {Uint8Array} [mask] 1 for each island texel, as `coverageMask` gives it.
  * @param {number} [most] The largest channel value that counts, such as `NEAR_BLACK`.
+ * @param {boolean} [seen] True to leave fully transparent texels out of the black ones.
  */
-export function pureBlackShare({ data }, mask, most = 0) {
+export function pureBlackShare({ data }, mask, most = 0, seen = false) {
 	let counted = 0;
 	let black = 0;
 	for (let t = 0, i = 0; i < data.length; t++, i += 4) {
 		if (mask && mask[t] === 1) continue;
 		counted++;
+		if (seen && at(data, i + 3) === 0) continue;
 		if (at(data, i) <= most && at(data, i + 1) <= most && at(data, i + 2) <= most) black++;
 	}
 	return counted === 0 ? 0 : black / counted;

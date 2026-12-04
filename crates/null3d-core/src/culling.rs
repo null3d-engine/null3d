@@ -541,7 +541,7 @@ pub fn cull_parallel(
         unsafe { indices.slice(at, end - at) }.copy_from_slice(&scratch[from..from + end - at]);
     };
     if total as usize >= PARALLEL_PACK_THRESHOLD {
-        jobs.parallel_for(chunks as u32, 1, &|range, _| {
+        jobs.parallel_for_work(chunks as u32, 1, total, &|range, _| {
             for chunk in range {
                 pack(chunk as usize);
             }
@@ -1241,7 +1241,7 @@ pub fn cull_into_buckets<'a>(
         }
     };
     if cull_in_parallel(jobs, rows) {
-        jobs.parallel_for(runs.len() as u32, 1, &|range, _| {
+        jobs.parallel_for_work(runs.len() as u32, 1, rows as u32, &|range, _| {
             for index in range {
                 cull(index as usize);
             }
@@ -1389,7 +1389,7 @@ pub fn cull_into_buckets<'a>(
         }
     };
     if total as usize >= PARALLEL_PACK_THRESHOLD {
-        jobs.parallel_for(runs.len() as u32, 1, &|range, _| {
+        jobs.parallel_for_work(runs.len() as u32, 1, total, &|range, _| {
             for index in range {
                 place(index as usize);
             }

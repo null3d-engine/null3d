@@ -61,7 +61,7 @@ The first decoders, such as the KTX2 transcoder, ask for 2 job workers while the
 
 The page downloads the job worker script while the core downloads. So a setup that loads a model starts its job workers from the browser's cache. Work that only job workers run between frames also asks for 2 when none has started, such as the resampling of a model's clips.
 
-After a window with too little parallel work, the sketch thread stops timing its loops. The pause lasts 4.5 seconds of sketch time, because each reading of the browser's clock allocates memory. The pause is a time, not a frame count, so a slow frame rate does not make it longer. Once it has asked for the most, it stops for good.
+The sketch thread starts to time its loops only after a frame that hands out enough parallel work, counted in rows, keys or triangles, so a scene with less reads no clock. After a window with too little parallel work, the sketch thread stops timing its loops. The pause lasts 4.5 seconds of sketch time, because each reading of the browser's clock allocates memory. The pause is a time, not a frame count, so a slow frame rate does not make it longer. Once it has asked for the most, it stops for good.
 
 On an 18-core Mac, a scene with 100,000 moving boxes started 4 to 16 job workers on WebGPU. It started more when the computer was busy. On WebGL2, where the job workers also cull, it started all 16 within 1 second.
 
