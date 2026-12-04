@@ -682,6 +682,7 @@ The command copies the buffers and images that a `.gltf` or `.glb` file names, b
 It has these limits:
 
 - A palette PNG, or a PNG of fewer than 8 bits a sample, becomes an 8-bit PNG. The fill makes colors that the source's palette or depth cannot hold.
+- A PNG that the command writes again keeps no ancillary chunks, such as text, gamma or a color profile.
 - A KTX2 file keeps its bytes when it holds some but not all of its mip levels. It also keeps them when its levels carry the roughness bake, or when its sides are not whole 4 x 4 blocks.
 - The stage files that `assets optimize --stages` writes are not files that the model names, so copy them yourself.
 

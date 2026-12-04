@@ -50,7 +50,7 @@ The command reads the model with glTF-Transform only to find each image's UV isl
 - A `.gltf` file whose images are files of their own keeps its JSON and its `.bin` byte for byte. The new images replace their files beside the copy.
 - An image in a data address takes a new address, and nothing else in the JSON changes.
 
-A PNG stays a lossless PNG with its bit depth and channels. Its island texels keep their values, at 16 bits too. A palette PNG becomes 8-bit, since the fill makes colors that its palette lacks.
+A PNG stays a lossless PNG with its bit depth and channels. Its island texels keep their values, at 16 bits too. A palette PNG becomes 8-bit, since the fill makes colors that its palette lacks. The new PNG keeps no ancillary chunks, such as text, gamma or a color profile.
 
 A JPEG stays a JPEG at quality 95, and the report gives the change on its islands. A KTX2 file of Basis Universal data encodes again in its own format and with its own level count. It takes the padding mark, so a later run keeps it.
 
