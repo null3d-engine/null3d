@@ -28,7 +28,7 @@ import {
 	gutterShare,
 	islandMasks,
 	NEAR_BLACK,
-	padImage,
+	padIslands,
 	pureBlackShare,
 } from './padding.js';
 import { basisCodec } from './textures.js';
@@ -154,12 +154,9 @@ function gutterDiffers(before, after, mask) {
  * @returns {string | undefined} Why the image keeps its bytes, or undefined when it changed.
  */
 function fill(pixels, source, { islands, mask }, padding, kind, lossy) {
-	const gutter = padImage(pixels, mask, padding, kind);
+	const gutter = padIslands(pixels, { islands, mask }, padding, kind);
 	if (gutter === null) return 'no island texel lies in it';
 	if (gutter === 0) return 'its UV islands cover every texel';
-	for (let t = 0; t < mask.length; t++)
-		if (islands[t] === 1 && mask[t] === 0)
-			pixels.data.set(source.data.subarray(t * 4, t * 4 + 4), t * 4);
 	if (!lossy)
 		return gutterDiffers(source.data, pixels.data, mask) ? undefined : 'padding changes none of it';
 	const changed =

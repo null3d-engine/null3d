@@ -671,6 +671,47 @@ describe('assets pad', () => {
 		expect(record.gutterNearBlack?.after).toBe(0);
 	});
 
+	it('fills the gutter beside a thin dark island from the island, not from its neighbors', async () => {
+		// A dark stripe 1.4 texels wide between white islands, in a JPEG: no texel of the stripe
+		// has all four corners covered, and the white islands lie a few texels away.
+		const WHITE = [230, 230, 230, 255];
+		const DARK = [24, 24, 24, 255];
+		const islands: typeof ISLANDS = [
+			[8.3 / SIDE, 8.3 / SIDE, 100.7 / SIDE, 500.7 / SIDE],
+			[110.3 / SIDE, 8.3 / SIDE, 111.7 / SIDE, 500.7 / SIDE],
+			[120.3 / SIDE, 8.3 / SIDE, 500.7 / SIDE, 500.7 / SIDE],
+		];
+		const data = new Uint8Array(SIDE * SIDE * 4);
+		for (let y = 0; y < SIDE; y++)
+			for (let x = 0; x < SIDE; x++) {
+				const k = islands.findIndex(
+					([u0, v0, u1, v1]) =>
+						x + 0.5 > u0 * SIDE &&
+						x + 0.5 < u1 * SIDE &&
+						y + 0.5 > v0 * SIDE &&
+						y + 0.5 < v1 * SIDE,
+				);
+				data.set(k === 1 ? DARK : k >= 0 ? WHITE : [0, 0, 0, 255], (y * SIDE + x) * 4);
+			}
+		const bytes = new Uint8Array(jpeg.encode({ width: SIDE, height: SIDE, data }, 95).data);
+		const input = await writeGlb(
+			'stripe',
+			{ base: { bytes, mimeType: 'image/jpeg' } },
+			{ islands },
+		);
+		const output = join(scratch, 'stripe-out.glb');
+		expect((await pad(input, output)).code).toBe(0);
+		const written = imagePixels(output, 'base').pixels.data;
+		/** The mean red, green and blue value of a column's texels beside the stripe. */
+		const column = (x: number) => {
+			let sum = 0;
+			for (let y = 9; y < 500; y++)
+				for (let c = 0; c < 3; c++) sum += written[(y * SIDE + x) * 4 + c]!;
+			return sum / (491 * 3);
+		};
+		for (const x of [109, 110, 111, 112]) expect(column(x)).toBeLessThan(60);
+	});
+
 	it('keeps the transparency key, color type, depth and ancillary chunks of a PNG', async () => {
 		const mask = coverageMask([islandTriangles()], SIDE, SIDE);
 		const count = SIDE * SIDE;

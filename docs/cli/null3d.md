@@ -663,7 +663,9 @@ The input is a `.glb` or `.gltf` file, or a folder of them. With a file, the out
 
 The command reads the triangles only to find the islands. Positions, normals, texture coordinates, indices, node names and vertex order stay bit for bit, with or without meshopt's compression. Extensions that the tool does not know stay too. The JSON keeps its text, number for number, except for the offsets, lengths and image addresses that change.
 
-An island is the texels whose centers the triangles cover, and the rest of the image is the space between islands. The fill copies each island's edge outward, together with a colored texel that a triangle covers only in part. It does not copy a pure black texel that the triangles cover only in part. Such texels lie at an island's edge, where quantized texture coordinates or an edge inside a texel mark the black space.
+An island is the texels whose centers the triangles cover, and they keep their values. The rest of the image is the space between islands. The fill copies outward every texel that a triangle touches, except a black texel at an island's edge beside a bright inside texel. An edge texel has a corner that no triangle covers, and an inside texel has all four covered.
+
+Quantized texture coordinates or an edge inside a texel mark such black space past an island's edge. A thin dark stripe has no bright inside texel, since all its texels lie on its edge. So the fill copies its color.
 
 A lossy encode renders black a little above 0. So in a JPEG or KTX2 source, a texel counts as black when each channel is at most 32 of 255, the encode noise.
 
@@ -689,7 +691,8 @@ It has these limits:
 
 - A palette PNG, or a PNG of fewer than 8 bits a sample, becomes an 8-bit PNG. The fill makes colors that the source's palette or depth cannot hold. Its transparency goes into an alpha channel, and it loses the chunks that depend on its layout, such as its transparency key and background color.
 - In a PNG with a transparency key, the fill may give a texel between islands the key's color. That texel moves one step off it, so it stays opaque.
-- In a PNG, only exact black at an island's edge stops the fill. A lossless image keeps its values, so a dark texel there that is not 0 is island color, and the fill copies it outward. The near-black share shows such texels.
+- In a PNG, only exact black at an island's edge stops the fill. The fill cannot tell a dark texel there that is not 0 from island color, so it copies it outward. The near-black share shows such texels.
+- A dark outline painted on an island's edge texels keeps its color, but the space beside it takes the color of the island's inside.
 - A KTX2 file keeps its bytes when it holds some but not all of its mip levels. It also keeps them when its levels carry the roughness bake, or when its sides are not whole 4 x 4 blocks.
 - The stage files that `assets optimize --stages` writes are not files that the model names, so copy them yourself.
 - The command writes only inside the output. An image outside the input folder keeps its bytes, as an image file there or inside a buffer file there. A buffer or image file outside the input folder is not copied, and the report names it.

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { KHRTextureBasisu, KHRTextureTransform } from '@gltf-transform/extensions';
+import jpeg from 'jpeg-js';
 import { ktx2Header, transcodeLevel } from '../../../../tests/lib/basis-transcoder.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import { encodePng } from '../png.js';
@@ -27,11 +28,15 @@ afterAll(async () => {
 /** The side of the test's textures. */
 const SIDE = 256;
 
-/** A UV island: a square from `[u, v]`, `size` wide, with its color in each map. */
+/**
+ * A UV island: a square from `[u, v]`, `size` wide, with its color in each map. With `wide`, a
+ * rectangle `wide` across and `size` tall.
+ */
 interface Island {
 	u: number;
 	v: number;
 	size: number;
+	wide?: number;
 	color: number[];
 }
 
@@ -136,10 +141,10 @@ async function writeModel(
 	const positions: number[] = [];
 	const uvs: number[] = [];
 	const indices: number[] = [];
-	islands.forEach(({ u, v, size }, k) => {
+	islands.forEach(({ u, v, size, wide = size }, k) => {
 		const x = k * 2;
 		positions.push(x, 0, 0, x + 1, 0, 0, x, 1, 0, x + 1, 1, 0);
-		const corners = [u, v + size, u + size, v + size, u, v, u + size, v];
+		const corners = [u, v + size, u + wide, v + size, u, v, u + wide, v];
 		for (let c = 0; c < 8; c += 2)
 			uvs.push(
 				...(transform
@@ -267,6 +272,46 @@ const unpadded = pngModel.then((path) =>
 	optimizeModel(path, { ...DEFAULT_OPTIONS, texturePadding: 0 }, encode),
 );
 
+/** An island over texels `[x0, y0]` to `[x1, y1]`, with edges inside texels. */
+const rect = (x0: number, y0: number, x1: number, y1: number, color: number[]): Island => ({
+	u: x0 / SIDE,
+	v: y0 / SIDE,
+	wide: (x1 - x0) / SIDE,
+	size: (y1 - y0) / SIDE,
+	color,
+});
+
+/** The texels whose centers an island covers, each in its island's color, on black. */
+function centered(islands: Island[], paint = (_x: number, _y: number, c: number[]) => c) {
+	const data = new Uint8Array(SIDE * SIDE * 4);
+	for (let y = 0; y < SIDE; y++)
+		for (let x = 0; x < SIDE; x++) {
+			const island = islands.find(
+				({ u, v, size, wide = size }) =>
+					x + 0.5 > u * SIDE &&
+					x + 0.5 < (u + wide) * SIDE &&
+					y + 0.5 > v * SIDE &&
+					y + 0.5 < (v + size) * SIDE,
+			);
+			data.set(island ? [...paint(x, y, island.color), 255] : [0, 0, 0, 255], (y * SIDE + x) * 4);
+		}
+	return { width: SIDE, height: SIDE, data };
+}
+
+/** The mean red, green and blue value of the top level's texels that `select` picks. */
+async function meanOver(ktx2: Uint8Array, select: (x: number, y: number) => boolean) {
+	const { out } = await transcodeLevel(ktx2, 0);
+	let sum = 0;
+	let count = 0;
+	for (let y = 0; y < SIDE; y++)
+		for (let x = 0; x < SIDE; x++)
+			if (select(x, y)) {
+				for (let c = 0; c < 3; c++) sum += out[(y * SIDE + x) * 4 + c]!;
+				count += 3;
+			}
+	return sum / count;
+}
+
 describe('texture padding', () => {
 	it('leaves no dark texel over an island at any mip level, in every map', async () => {
 		const model = await padded;
@@ -304,6 +349,36 @@ describe('texture padding', () => {
 			if (out[i] === 0 && out[i + 1] === 0 && out[i + 2] === 0) black++;
 		expect(black).toBe(0);
 		expect(record.gutter).toBeCloseTo(GUTTER, 6);
+	});
+
+	it('keeps the color of a thin dark island, whose texels all lie on its edge', async () => {
+		// A dark stripe 1.4 texels wide between white islands, in a JPEG: no texel of the stripe has
+		// all four corners covered.
+		const WHITE = [230, 230, 230];
+		const stripe = [
+			rect(8.3, 8.3, 100.7, 240.7, WHITE),
+			rect(110.3, 8.3, 111.7, 240.7, [24, 24, 24]),
+			rect(120.3, 8.3, 240.7, 240.7, WHITE),
+		];
+		const bytes = new Uint8Array(jpeg.encode(centered(stripe), 95).data);
+		const path = await writeModel('dark-stripe', stripe, {
+			base: { bytes, mimeType: 'image/jpeg' },
+		});
+		const { ktx2 } = textureFile(await optimizeModel(path, DEFAULT_OPTIONS, encode), 'base');
+		const inStripe = (x: number, y: number) => (x === 110 || x === 111) && y >= 9 && y <= 239;
+		expect(await meanOver(ktx2, inStripe)).toBeLessThan(60);
+	});
+
+	it('keeps a black outline that paints the edge texels of a bright island', async () => {
+		const grey = [rect(10.3, 10.3, 40.7, 50.7, [150, 150, 150])];
+		const onOutline = (x: number, y: number) =>
+			(x === 10 || x === 40 || y === 10 || y === 50) && x >= 10 && x <= 40 && y >= 10 && y <= 50;
+		const outlined = centered(grey, (x, y, c) => (onOutline(x, y) ? [0, 0, 0] : c));
+		const path = await writeModel('black-outline', grey, {
+			base: { bytes: encodePng(outlined), mimeType: 'image/png' },
+		});
+		const { ktx2 } = textureFile(await optimizeModel(path, DEFAULT_OPTIONS, encode), 'base');
+		expect(await meanOver(ktx2, onOutline)).toBeLessThan(40);
 	});
 
 	it('reports the padding and the share of the texture that is gutter', async () => {

@@ -50,15 +50,17 @@ The command reads the model with glTF-Transform only to find each image's UV isl
 - A `.gltf` file whose images are files of their own keeps its JSON and its `.bin` byte for byte. The new images replace their files beside the copy.
 - An image in a data address takes a new address, and nothing else in the JSON changes.
 
-An island is the texels whose centers the triangles cover. The fill copies outward every texel that a triangle touches, except a pure black one that the triangles cover only in part. Such a texel is the black space at an island's edge. Quantized texture coordinates put an edge a little inside it, and so does an edge that falls inside a texel.
+An island is the texels whose centers the triangles cover, and both commands keep their colors. The fill copies outward every texel that a triangle touches, except a black edge texel beside a bright inside texel. An edge texel has a corner that no triangle covers, and an inside texel has all four covered. Such a black texel is the black space at an island's edge.
 
-Copied outward, that black kept the gutter of a quantized model 16% black. The report counts pure black, and near black at 16 of 255 or below, over the texels whose centers no triangle covers.
+Quantized texture coordinates put an edge a little inside it, and so does an edge that falls inside a texel. Copied outward, that black kept the gutter of a quantized model 16% black. The report counts pure black, and near black at 16 of 255 or below, over the texels whose centers no triangle covers.
 
 A lossy encode renders black a little above 0. So in a JPEG or KTX2 source, a texel counts as black when every channel lies within encode noise of 0. That is the step of 32 that the write rule uses.
 
 A test for exact black left 1% of the 60 x 60 KTX2 fixture's gutter near black. Its encode then turned one such texel pure black.
 
-The rule lives in `islandMasks` in `padding.js`. The optimize command uses it too, so both commands find the same islands. Its output changes on such edges, whose gutter no longer turns black.
+The bright inside neighbor keeps a dark island's own edge as a source. A dark stripe 1.4 texels wide has no inside texel. Without that test, the fill took the stripe out, and the gutter beside it took the white of the islands nearby. Bilinear sampling and mip levels then mix that white into the stripe.
+
+The rule lives in `islandMasks` in `padding.js`, and `padIslands` puts back each island texel that the fill does not copy. The optimize command uses both, so both commands find the same islands and keep their colors. Its output changes on such edges, whose gutter no longer turns black.
 
 A PNG stays a lossless PNG with its color type, bit depth, transparency key and ancillary chunks. Its island texels keep their values, at 16 bits too. A texel between islands that the fill gives the key's color moves one step off it. A palette PNG, or one of fewer than 8 bits a sample, becomes 8-bit, since the fill makes colors that its palette or depth lacks.
 

@@ -406,12 +406,16 @@ function renormalize(pixels, mask) {
 
 /**
  * The masks of an image's islands, the one rule that every padding of the tool uses. The first
- * holds the texels whose centers the triangles cover, which the report counts as island. The
- * second holds the texels that the fill copies outward: every texel that a triangle touches,
- * except a black one with a corner that no triangle covers. Such a texel is the black space at an
- * island's edge, which quantized texture coordinates and edges inside texels touch, and the fill
- * would carry its black into the gutter. In a lossy source, whose encode turns black into
- * near-black values, a texel counts as black when every channel lies within encode noise of 0.
+ * holds the texels whose centers the triangles cover, which the report counts as island and the
+ * fill keeps. The second holds the texels that the fill copies outward: every texel that a
+ * triangle touches, except a dark one at an island's edge beside a bright inside texel.
+ *
+ * An edge texel has a corner that no triangle covers, and an inside texel has all four covered.
+ * Quantized texture coordinates and edges inside texels touch the black space past an island's
+ * edge, and the fill would carry its black into the gutter. A dark edge texel with no bright
+ * inside texel beside it, as in a thin dark stripe, belongs to a dark island and stays a source.
+ * Dark means pure black, or in a lossy source, whose encode turns black into near-black values,
+ * every channel within encode noise of 0.
  *
  * @param {readonly CoverageGroup[]} coverage
  * @param {Pixels} source
@@ -423,21 +427,66 @@ export function islandMasks(coverage, source, lossy = false) {
 	const darkest = lossy ? CHANGE_STEP : 0;
 	const mask = coverageMask(coverage, width, height);
 	const islands = coverageMask(coverage, width, height, 0.5);
+	/** @param {number} t */
+	const dark = (t) =>
+		at(data, t * 4) <= darkest && at(data, t * 4 + 1) <= darkest && at(data, t * 4 + 2) <= darkest;
+	const darkTouched = [];
+	for (let t = 0; t < mask.length; t++) if (mask[t] === 1 && dark(t)) darkTouched.push(t);
+	if (darkTouched.length === 0) return { islands, mask };
 	const corners = coverageMask(coverage, width, height, 0);
-	for (let y = 0; y < height; y++) {
+	/** True when the triangles cover all four corners of the texel at a column and row. */
+	const inside = (/** @type {number} */ x, /** @type {number} */ y) => {
 		const row = y * width;
 		const next = ((y + 1) % height) * width;
-		for (let x = 0; x < width; x++) {
-			const t = row + x;
-			const i = t * 4;
-			if (mask[t] !== 1 || at(data, i) > darkest || at(data, i + 1) > darkest) continue;
-			if (at(data, i + 2) > darkest) continue;
-			const right = (x + 1) % width;
-			if (!(corners[t] && corners[row + right] && corners[next + x] && corners[next + right]))
-				mask[t] = 0;
-		}
-	}
+		const right = (x + 1) % width;
+		return Boolean(
+			corners[row + x] && corners[row + right] && corners[next + x] && corners[next + right],
+		);
+	};
+	const edges = darkTouched.filter((t) => {
+		const x = t % width;
+		const y = (t - x) / width;
+		if (inside(x, y)) return false;
+		for (let dy = -1; dy <= 1; dy++)
+			for (let dx = -1; dx <= 1; dx++) {
+				const nx = x + dx;
+				const ny = y + dy;
+				if ((dx === 0 && dy === 0) || nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+				if (inside(nx, ny) && !dark(ny * width + nx)) return true;
+			}
+		return false;
+	});
+	for (const t of edges) mask[t] = 0;
 	return { islands, mask };
+}
+
+/**
+ * Fills an image's gutter from the fill's mask, as `padImage` does, and keeps the values of every
+ * island texel that the mask leaves out. Those values come from `from`, an image at the same size
+ * whose island texels the fill does not reach, or from the image itself before the fill.
+ *
+ * @param {Pixels} pixels
+ * @param {{ islands: Uint8Array, mask: Uint8Array }} masks As `islandMasks` gives them, at the
+ *   image's size.
+ * @param {number} ring
+ * @param {TextureKind} kind
+ * @param {Pixels} [from]
+ * @returns {number | null} The share of the fill mask's texels that are gutter, or null when no
+ *   texel is island.
+ */
+export function padIslands(pixels, { islands, mask }, ring, kind, from = pixels) {
+	/** @type {number[]} */
+	const kept = [];
+	for (let t = 0; t < mask.length; t++) if (islands[t] === 1 && mask[t] === 0) kept.push(t);
+	const values = new Uint8Array(kept.length * 4);
+	kept.forEach((t, k) => {
+		values.set(from.data.subarray(t * 4, t * 4 + 4), k * 4);
+	});
+	const gutter = padImage(pixels, mask, ring, kind);
+	kept.forEach((t, k) => {
+		pixels.data.set(values.subarray(k * 4, k * 4 + 4), t * 4);
+	});
+	return gutter;
 }
 
 /**
