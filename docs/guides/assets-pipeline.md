@@ -233,6 +233,12 @@ Before the encoder makes the mip levels, the command fills that space. It reads 
 
 Faces that read one color of a palette often have all three corners on one point. Such a face keeps the texels it reads too, and so does a face whose corners lie on a line.
 
+An island is the texels whose centers the triangles cover, and the report counts the rest as space between islands.
+
+The fill copies outward every texel that a triangle touches, with two exceptions. It skips a black texel whose center no triangle covers, and a black edge texel beside a bright inside texel. Quantized texture coordinates and edges that fall inside a texel touch such texels, and their black would spread into the space. The island texels keep their colors, and a thin dark island stays a source of the fill.
+
+A lossy encode renders black a little above 0. So in a JPEG or KTX2 source, a texel counts as black when each channel is at most 32 of 255, the encode noise.
+
 A ring of `--texture-padding` texels around each island, 8 by default, copies the island's edge. Every texel past the ring takes the averages of the islands nearby. A ring alone does not remove the seams: each mip level halves it, so 8 texels last only four levels.
 
 Base color, normal, metal-rough and every other map take the same fill. Color maps, such as base color and emissive maps, average in linear light, as their mip levels do. So two far colors do not mix into a darker one.
@@ -252,6 +258,10 @@ The report gives each texture's ring and the share of its source image that lay 
 The command reads islands from every kind of primitive: triangle lists, strips and fans, and the texels under points and lines. It also reads the primitives that draw a material only as one of their variants. A texture that two models read with different islands becomes one file for each model.
 
 The command places the islands as the engine samples them. For a map with a texture transform, the engine rotates the coordinates, then scales them, then offsets them, as three.js does. The glTF extension scales before it rotates. The two orders differ only for a rotated map whose scale differs between its two axes.
+
+`assets optimize` pads each texture as it encodes the texture to KTX2, and it rewrites the meshes too. For a model whose geometry must stay as another tool made it, run `bunx @null3d/cli assets pad <input> <output>` instead.
+
+It runs the same fill on the same islands. It writes only the images that change, each in its own format. Its report gives each image's share of pure black texels before and after. [assets pad](../cli/null3d.md#assets-pad) gives its options and limits.
 
 ### The roughness bake
 

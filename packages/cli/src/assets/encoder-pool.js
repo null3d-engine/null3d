@@ -1,5 +1,6 @@
 // Worker threads that encode textures, one texture on each thread at a time. The encoder is
-// single-threaded, so a texture's bytes do not depend on how many threads run.
+// single-threaded, so a texture's bytes do not depend on how many threads run. The same pool runs
+// other image work on worker threads of its own, such as the gutter fill of the pad command.
 import { createHash } from 'node:crypto';
 import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
@@ -10,9 +11,10 @@ import { Worker } from 'node:worker_threads';
 export const defaultJobs = () => availableParallelism();
 
 /**
+ * @template J, R
  * @typedef {object} Task
- * @property {TextureJob} job
- * @property {(texture: EncodedTexture) => void} resolve
+ * @property {J} job
+ * @property {(texture: R) => void} resolve
  * @property {(error: Error) => void} reject
  */
 
@@ -21,18 +23,35 @@ export const defaultJobs = () => availableParallelism();
  * with `close`. A thread that fails fails its texture, and a new thread takes its place.
  *
  * @param {number} size The most threads.
+ * @returns {{ encode(job: TextureJob): Promise<EncodedTexture>, close(): Promise<void> }}
  */
 export function encoderPool(size) {
+	return workerPool(size, new URL('./encode-worker.js', import.meta.url));
+}
+
+/**
+ * A pool of worker threads that run one module's jobs. A job carries the bytes of its file, which
+ * move to the thread, and the thread answers with its result. Threads start as jobs wait for one,
+ * up to `size`, and all stop with `close`. A thread that fails fails its job, and a new thread
+ * takes its place.
+ *
+ * @template {{ bytes: Uint8Array }} J
+ * @template R
+ * @param {number} size The most threads.
+ * @param {URL} file The worker's module, which answers each `{ id, job }` with `{ id, texture }`
+ *   or `{ id, error }`.
+ */
+export function workerPool(size, file) {
 	/** @type {Worker[]} */
 	const idle = [];
 	/** @type {Set<Worker>} */
 	const all = new Set();
-	/** @type {Task[]} */
+	/** @type {Task<J, R>[]} */
 	const queue = [];
 	let next = 0;
 
 	function start() {
-		const worker = new Worker(new URL('./encode-worker.js', import.meta.url));
+		const worker = new Worker(file);
 		all.add(worker);
 		serve(worker);
 	}
@@ -45,7 +64,7 @@ export function encoderPool(size) {
 			return;
 		}
 		const id = next++;
-		/** @param {{ id: number, texture?: EncodedTexture, error?: string }} message */
+		/** @param {{ id: number, texture?: R, error?: string }} message */
 		const done = (message) => {
 			if (message.id !== id) return;
 			worker.off('message', done);
@@ -69,10 +88,10 @@ export function encoderPool(size) {
 
 	return {
 		/**
-		 * Encodes a texture on the first free thread.
+		 * Runs a job on the first free thread.
 		 *
-		 * @param {TextureJob} job
-		 * @returns {Promise<EncodedTexture>}
+		 * @param {J} job
+		 * @returns {Promise<R>}
 		 */
 		encode(job) {
 			return new Promise((resolve, reject) => {

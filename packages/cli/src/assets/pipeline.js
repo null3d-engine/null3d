@@ -125,6 +125,20 @@ export async function glTFIO() {
 }
 
 /**
+ * The files that a model's JSON names by address, its buffers and images, by their paths from
+ * the model's folder.
+ *
+ * @param {{ buffers?: { uri?: unknown }[], images?: { uri?: unknown }[] }} json
+ * @returns {string[]}
+ */
+export function namedUris(json) {
+	return [...(json.buffers ?? []), ...(json.images ?? [])]
+		.map((entry) => entry.uri)
+		.filter((uri) => typeof uri === 'string' && !uri.startsWith('data:'))
+		.map((uri) => decodeURIComponent(/** @type {string} */ (uri)));
+}
+
+/**
  * The files that a `.gltf` file names by address: its buffers and images. A binary file names
  * none that it needs.
  *
@@ -133,11 +147,9 @@ export async function glTFIO() {
  */
 export function namedFiles(path) {
 	if (extname(path).toLowerCase() !== '.gltf') return [];
-	const json = JSON.parse(readFileSync(path, 'utf8'));
-	return [...(json.buffers ?? []), ...(json.images ?? [])]
-		.map((entry) => entry.uri)
-		.filter((uri) => typeof uri === 'string' && !uri.startsWith('data:'))
-		.map((uri) => resolve(dirname(path), decodeURIComponent(uri)));
+	return namedUris(JSON.parse(readFileSync(path, 'utf8'))).map((uri) =>
+		resolve(dirname(path), uri),
+	);
 }
 
 /** The name of Draco's extension, which a file that holds Draco data names in its JSON. */
@@ -155,16 +167,23 @@ let dracoDecoder;
  */
 export async function readModel(io, path) {
 	const json = extname(path).toLowerCase() === '.gltf' ? readFileSync(path) : glbJson(path);
-	if (json.includes(DRACO)) {
-		dracoDecoder ??= createRequire(import.meta.url)('draco3d').createDecoderModule();
-		io.registerDependencies({ 'draco3d.decoder': await dracoDecoder });
-	}
+	if (json.includes(DRACO)) await useDraco(io);
 	try {
 		return await io.read(path);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		throw new Error(`${basename(path)} is not a glTF file the tool can read: ${message}`);
 	}
+}
+
+/**
+ * Gives a reader Draco's decoder, which loads for the first file that holds Draco data.
+ *
+ * @param {NodeIO} io
+ */
+export async function useDraco(io) {
+	dracoDecoder ??= createRequire(import.meta.url)('draco3d').createDecoderModule();
+	io.registerDependencies({ 'draco3d.decoder': await dracoDecoder });
 }
 
 /**

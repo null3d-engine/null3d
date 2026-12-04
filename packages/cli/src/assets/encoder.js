@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decodeImage, hasAlpha, resizeImage, resizeIslands, textureSize } from './images.js';
-import { coverageMask, gutterChanged, padImage } from './padding.js';
+import { centerMask, gutterChanged, gutterShare, islandMasks, padIslands } from './padding.js';
 import { bakeLevels } from './roughness.js';
 
 /** @import { Pixels } from './images.js' */
@@ -123,8 +123,9 @@ const BAKED_RDO_QUALITY = 1;
  * @param {TextureKind} kind
  * @param {Codec} codec
  * @param {boolean} baked
+ * @param {boolean} mips True to make every mip level from the image.
  */
-function configure(basis, encoder, kind, codec, baked) {
+function configure(basis, encoder, kind, codec, baked, mips) {
 	encoder.setCreateKTX2File(true);
 	encoder.setDebug(false);
 	if (codec === 'uastc') {
@@ -145,7 +146,7 @@ function configure(basis, encoder, kind, codec, baked) {
 	} else {
 		encoder.setSRGBOptions(kind === 'color');
 	}
-	encoder.setMipGen(!baked);
+	encoder.setMipGen(mips);
 	encoder.setCheckForAlpha(true);
 }
 
@@ -238,9 +239,10 @@ async function sourcePixels(bytes, mimeType) {
 }
 
 /**
- * A source image at a texture's size with its gutter filled. The shrink mixes only the island
- * texels under each texel, so no gutter texel darkens an island's edge, and the fill then works
- * at the texture's size, which costs far less memory than at a large source's.
+ * A source image at a texture's size with its gutter filled. The shrink mixes only the texels
+ * that the fill copies outward, so no gutter texel darkens an island's edge, and the fill then
+ * works at the texture's size, which costs far less memory than at a large source's. The share of
+ * gutter counts the texels whose centers no triangle covers.
  *
  * @param {Pixels} image The source image, which the fill may change.
  * @param {TextureJob} job
@@ -255,13 +257,22 @@ function paddedPixels(image, job, kind, width, height) {
 	const srgb = kind === 'color';
 	if (!job.padding || !job.coverage || job.coverage.length === 0)
 		return { pixels: resizeImage(image, width, height, srgb), gutter: null };
-	const mask = coverageMask(job.coverage, image.width, image.height);
-	let island = 0;
-	for (let i = 0; i < mask.length; i++) island += /** @type {number} */ (mask[i]);
-	if (island === 0) return { pixels: resizeImage(image, width, height, srgb), gutter: null };
+	const { islands, mask } = islandMasks(job.coverage, image, job.mimeType !== 'image/png');
+	if (!mask.includes(1)) return { pixels: resizeImage(image, width, height, srgb), gutter: null };
 	const shrunk = resizeIslands(image, mask, width, height, srgb);
-	padImage(shrunk.image, shrunk.mask, job.padding, kind);
-	return { pixels: shrunk.image, gutter: 1 - island / mask.length, mask: shrunk.mask };
+	// Island texels that the fill does not copy keep their colors: at the source's size from the
+	// source, and at another size from the island texels under them. At another size, only the
+	// texels whose centers the triangles cover there count as island.
+	let keep = shrunk.image === image ? islands : shrunk.mask;
+	let from = shrunk.image;
+	if (shrunk.image !== image && islands.some((island, t) => island === 1 && mask[t] === 0)) {
+		const whole = resizeIslands(image, islands, width, height, srgb);
+		const centers = centerMask(job.coverage, width, height);
+		keep = whole.mask.map((island, t) => island & /** @type {number} */ (centers[t]));
+		from = whole.image;
+	}
+	padIslands(shrunk.image, { islands: keep, mask: shrunk.mask }, job.padding, kind, from);
+	return { pixels: shrunk.image, gutter: gutterShare(islands) ?? 1, mask: shrunk.mask };
 }
 
 /**
@@ -324,18 +335,19 @@ async function ktx2Texture(job) {
 
 /**
  * One image as a KTX2 file: with every mip level that the encoder makes from it, or, for a level
- * of a baked map, with the image alone as its only level.
+ * of a baked map or with `mips` false, with the image alone as its only level.
  *
  * @param {any} basis The encoder's module.
  * @param {Pixels} pixels
  * @param {TextureKind} kind
  * @param {Codec} codec
  * @param {boolean} baked
+ * @param {boolean} [mips]
  */
-function encodeImage(basis, pixels, kind, codec, baked) {
+function encodeImage(basis, pixels, kind, codec, baked, mips = !baked) {
 	const encoder = new basis.BasisEncoder();
 	try {
-		configure(basis, encoder, kind, codec, baked);
+		configure(basis, encoder, kind, codec, baked, mips);
 		encoder.setSliceSourceImage(
 			0,
 			pixels.data,
@@ -428,14 +440,16 @@ async function bakeNormal(bake) {
 }
 
 /**
- * Encodes pixels as a KTX2 file with every mip level, on this thread.
+ * Encodes pixels as a KTX2 file, on this thread: with every mip level, or with the image alone as
+ * its only level.
  *
  * @param {Pixels} pixels
  * @param {TextureKind} kind
  * @param {Codec} codec
+ * @param {boolean} [mips] True to make every mip level from the image.
  */
-export async function encodePixels(pixels, kind, codec) {
-	return encodeImage(await loadEncoder(), pixels, kind, codec, false);
+export async function encodePixels(pixels, kind, codec, mips = true) {
+	return encodeImage(await loadEncoder(), pixels, kind, codec, false, mips);
 }
 
 /** The bytes of a KTX2 file before its level index: its identifier, header and data index. */
