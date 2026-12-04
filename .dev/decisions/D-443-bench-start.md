@@ -102,7 +102,7 @@ The page saw a coarse pointer, a 412 by 915 screen, a pixel ratio of 2.625 and 8
 - Every worker took the network rule. The CPU slowdown took in none of the phone's 4 workers, and each run's record holds Chrome's refusal.
 - The phone's canvas counted 0 pipelines, and the stored list held 12. The engine's count then held the pipelines that the first frame's own work built, and on the phone the frames that waited for the textures built all 12 before it. The reviewer found that `maxPipelines` passed any scene on that 0.
 - Every request had an answer: 52 on the phone and 57 or 58 on the desktop, all over HTTP/1.1. The core and the scripts came with Brotli, and the 10.6 MB model came as it is.
-- The first run of each profile spent longer between the setup's end and the pipelines: 1,562 ms on the phone against 159 and 173 ms, and 566 ms on the desktop against 173 and 150 ms. Its downloads in that span were the same files at the same sizes as the later runs'. The likely cause is the GPU driver's shader cache: Chrome for Testing's GPU process keeps compiled shaders in a Metal cache in the user's cache folder, which a new browser profile does not clear. A command run 20 minutes earlier showed the same pattern, so on this busy computer the cache did not keep those shaders from one command to the next.
+- The first run of each profile spent longer between the setup's end and the pipelines: 1,562 ms on the phone against 159 and 173 ms, and 566 ms on the desktop against 173 and 150 ms. Its downloads in that span were the same files at the same sizes as the later runs'. The cause is the GPU driver's shader cache: Chrome for Testing's GPU process keeps compiled shaders in a Metal cache in the user's cache folder, which a new browser profile does not clear. A command run 20 minutes earlier showed the same pattern, so on this busy computer the cache did not keep all of those shaders from one command to the next. The cache still held other shaders: with it emptied, the step took four times as long ([The driver's shader cache, emptied](#the-drivers-shader-cache-emptied)).
 - The preview answered the 2.0 MB core with 726,884 bytes of fast Brotli until the sixth run, which got the 621,933 bytes of the best quality.
 
 A run with a budget file, 8 minutes later, timed three phone starts against a first frame limit of 5,000 ms. The median first frame was 6,791.6 ms, so the command printed `FAIL  maxMs.first-frame under phone-20: 6791.6 ms, at most 5000.0 ms` beside three passed limits, and exited with 1. Its first run's pipeline step took 159 ms, as its later runs' did, so the driver's cache still held the shaders. Its second run downloaded the model in 5.7 s against 4.7 and 4.6 s, and drew its first frame 1.3 s after the others.
@@ -123,6 +123,22 @@ After #753 merged into the branch, the same command ran again:
 - The medians leave out each first run. They put the phone's first frame at 6,487.9 ms and the desktop's at 449.7 ms.
 
 A budget run of three phone starts at the same head printed `PASS  maxPipelines under phone-20: 23 (23 on the canvas, 23 in the stored list), at most 40`. Its median first frame of 6,669.5 ms failed the 5,000 ms limit, and the command exited with 1. The docs show its summary.
+
+### The driver's shader cache, emptied
+
+The reviewer then emptied Chrome for Testing's Metal caches by hand on the glTF demo under `desktop`, after checking that no other Chrome for Testing ran, and ran three starts after each emptying:
+
+| Run | The cache | Its size before and after | Setup end to pipelines | First frame |
+| ---: | --- | --- | ---: | ---: |
+| 1 | Emptied, from 730.6 MB | 0 to 3.2 MB | 2,079.2 ms | 5,438.4 ms |
+| 2 | Warm | 3.2 to 3.3 MB | 151.2 ms | 747.2 ms |
+| 3 | Warm | 3.3 MB | 173.9 ms | 440.0 ms |
+| 4 | Emptied, from 3.3 MB | 0 to 3.2 MB | 2,144.4 ms | 5,261.5 ms |
+| 5 | Warm | 3.2 MB | 238.2 ms | 518.9 ms |
+| 6 | Warm | 3.2 MB | 164.6 ms | 442.5 ms |
+
+- An emptied cache costs four times the 566 ms of the first desktop run above. That run, and the 1,562 ms phone run beside it, found a cache that held other shaders.
+- An emptied cache also loses Chrome's own shaders, which a visitor's Chrome has compiled before. So a first visit's step lies between the emptied cache's figure and a first run's, and this measurement does not say where.
 
 ### The game against its own harness
 
@@ -177,8 +193,8 @@ The choices, each with its reason and the options it rejects:
 - A request belongs to the session that reports it first, so a request that two sessions report counts once. Its first answer counts from whichever session reports it, and its later events from that session, because the answer to a worker's own script reaches the worker's session. When Chrome's count of bytes over the network is below the answer's `Content-Length`, as for a worker's script, the body's length is added to it.
 - The summary prints the stored list's pipelines beside the canvas's count. Since the engine's fix in #753, both count every pipeline that the GPU built up to and including the first frame that draws. A run whose counts differ gets a `FAULT` line, and `pipelinesAgree: false` in the JSON. The fault does not fail the command, since the project's budget did not fail.
 - `maxPipelines` judges the larger of the canvas's median and the stored list's, and prints both. Before the engine's fix, the canvas read 0 on a phone whose first frame waited for its textures, which passed any limit.
-- The command does not clear the GPU driver's shader cache, because other tools' browsers use it at the same time. Chrome's `--disable-gpu-shader-disk-cache` switch does not reach it. Instead, the medians leave out each profile's first run when a later run drew, the summary prints the first run apart, and each run's `mayReuseShaders` says whether an earlier run under its profile built the same shaders.
-- No untimed run warms the preview or the driver first. The first run pays the fast Brotli. It pays the driver's shader compiles, as a visitor's first visit does, only when the driver's cache lacks the build's shaders: any earlier run of the same shaders on the computer, by this command or another tool, fills that cache. After #753, the glTF demo's first runs took 187 and 157 ms from the setup's end to the pipelines, within the later runs' 160 to 175 ms. So the docs say when a first run is cold, and that a false `mayReuseShaders` does not make it cold.
+- The command does not empty the GPU driver's shader cache, because other tools' browsers use it at the same time. Chrome's `--disable-gpu-shader-disk-cache` switch does not reach it. Instead, the medians leave out each profile's first run when a later run drew, the summary prints the first run apart, and each run's `mayReuseShaders` says whether an earlier run under its profile built the same shaders.
+- No untimed run warms the preview or the driver first. The first run pays the fast Brotli, and compiles only the shaders that the driver's cache lacks. Any earlier run of the same shaders on the computer, by this command or another tool, fills that cache: after #753, the glTF demo's first runs took 187 and 157 ms from the setup's end to the pipelines, within the later runs' 160 to 175 ms. An emptied cache took 2,079 and 2,144 ms. So the docs give both figures, call the first run's step a lower bound on a first visit's, and say that a false `mayReuseShaders` does not make a run cold.
 - Medians of the runs that drew a first frame, for the summary and for the limits. One slow run then does not fail a limit, and a mark that no run reached fails it.
 - The limits go in the budget file's `start` section: `maxMs` by mark, `maxPipelines`, `maxFirstFrameBytes`, and `profiles` for the limits of one profile. One file then holds a project's texture and start budgets, and each command reads its own section.
 - The networks moved from `bench/startup.ts` and `bench/staged-load.ts` to `packages/cli/src/bench/profiles.js`, beside the profiles. All three tools take `--profile`, and apply it through `applyProfile`, so one name gives the same window, slowdown and network in each. `--network` is gone from both repository tools. The gate's startup step asks for `slow-4g,desktop`, whose networks are the old `slow-4g,full`. Older records name `--network`, and their figures had no window set. On a phone, `bench:startup` applies a profile's network alone.
