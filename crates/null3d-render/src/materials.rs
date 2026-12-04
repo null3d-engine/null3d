@@ -466,7 +466,9 @@ pub const fn blend_state(features: u32) -> u32 {
     }
 }
 
-/// Bits of a row's flags, which shaders test with no cost worth a shader variant.
+/// Bits of a row's flags, which shaders test with no cost worth a shader variant. The row keeps
+/// them in one float, which holds whole numbers exactly only up to [`EXACT_IN_ROW`], so every bit
+/// lies below it.
 pub mod flag {
     /// The shader lights each triangle with its face's normal.
     pub const FLAT_SHADING: u32 = 1;
@@ -491,14 +493,13 @@ pub mod flag {
     pub const SECOND_UV: u32 = 256;
     /// The shader draws only the shadows that fall on the surface, as three.js's `ShadowMaterial`.
     pub const SHADOW_CATCHER: u32 = 128;
-    /// In a layered material, the red of the coat map multiplies the clear coat.
-    pub const COAT_MAP: u32 = 1 << 16;
-    /// In a layered material, the green of the coat map multiplies the coat's roughness.
-    pub const COAT_ROUGHNESS_MAP: u32 = 1 << 17;
-    /// In a layered material, the color of the sheen map multiplies the sheen color.
-    pub const SHEEN_COLOR_MAP: u32 = 1 << 18;
-    /// In a layered material, the alpha of the sheen map multiplies the sheen's roughness.
-    pub const SHEEN_ROUGHNESS_MAP: u32 = 1 << 19;
+    /// The light map holds RGBM texels, as Needle's viewer reads its light maps: the color of each
+    /// texel is multiplied by its alpha times 8 before the sRGB transfer turns it linear. The
+    /// texture is uploaded as linear texels, so the build makes that decode itself.
+    pub const LIGHT_MAP_RGBM: u32 = 1 << 16;
+    /// The surface takes no light from the scene's reflection probes. It reads the environment's
+    /// light alone where it lies inside a probe's box.
+    pub const NO_PROBES: u32 = 1 << 17;
     /// The shader takes none of the main directional light's contact shadows.
     pub const NO_CONTACT_SHADOWS: u32 = 1 << 20;
     /// The shader encodes its color without the tone curve on the 8-bit path, where it applies the
@@ -513,14 +514,18 @@ pub mod flag {
     /// color map's slot then holds its anisotropy map, the direction in red and green and the
     /// strength in blue, where the row's layer maps are its family's.
     pub const ANISOTROPY: u32 = 1 << 23;
-    /// The light map holds RGBM texels, as Needle's viewer reads its light maps: the color of each
-    /// texel is multiplied by its alpha times 8 before the sRGB transfer turns it linear. The
-    /// texture is uploaded as linear texels, so the build makes that decode itself.
-    pub const LIGHT_MAP_RGBM: u32 = 1 << 24;
-    /// The surface takes no light from the scene's reflection probes. It reads the environment's
-    /// light alone where it lies inside a probe's box.
-    pub const NO_PROBES: u32 = 1 << 25;
 }
+
+/// The whole numbers up to this one keep every bit in a float of the row, so each bit of the
+/// row's flags and of its layer map kinds lies below it. The highest of each joins the check.
+pub const EXACT_IN_ROW: u32 = 1 << f32::MANTISSA_DIGITS;
+const _: () = {
+    assert!(flag::ANISOTROPY < EXACT_IN_ROW && SHEEN_ROUGHNESS_MAP < EXACT_IN_ROW);
+    // The second texture coordinates' bits of the slots that have a binding of their own end below
+    // the flags after them. A volume map's row slot comes after those slots, and its bit sits in
+    // the layer map kinds instead.
+    assert!(flag::SECOND_UV << (MAP_SLOTS - 1) < flag::LIGHT_MAP_RGBM);
+};
 
 /// The row flags (`flag::*` bits) of a material with `features` (`feature::*` bits). The base
 /// color map's flag comes later, from its texels.
@@ -665,7 +670,9 @@ pub mod param {
     /// map's, and bits 4 and 5 for the specular color map's. 0 is a clear coat's and a sheen's, and 1
     /// is iridescence's and the anisotropy's. The core sets each group's bits as it sets a layer map
     /// that fills that group's slot, so a shader reads the maps that the material gave. Bits 6 and 7
-    /// say that the transmission and the thickness map read the second texture coordinates.
+    /// say that the transmission and the thickness map read the second texture coordinates. Bits 8
+    /// to 11 say which channels of the coat and sheen maps apply, from [`super::COAT_MAP`] to
+    /// [`super::SHEEN_ROUGHNESS_MAP`].
     pub const LAYER_MAPS_KIND: usize = 66;
     /// The strength of the volume's dispersion, 0 or more, in materials that let light through:
     /// 20 divided by the Abbe number, as glTF's `KHR_materials_dispersion` gives it. Each color
@@ -941,15 +948,15 @@ impl LayerMap {
         }
     }
 
-    /// The row flag (`flag::*`) that says the map's channel applies, or 0 for a map whose slot
-    /// holds nothing else.
+    /// The bit of the row's layer map kinds ([`param::LAYER_MAPS_KIND`]) that says the map's
+    /// channel applies, or 0 for a map whose slot holds nothing else.
     pub const fn flag(self) -> u32 {
         match self {
-            LayerMap::Coat => flag::COAT_MAP,
-            LayerMap::CoatRoughness => flag::COAT_ROUGHNESS_MAP,
+            LayerMap::Coat => COAT_MAP,
+            LayerMap::CoatRoughness => COAT_ROUGHNESS_MAP,
             LayerMap::CoatNormal => 0,
-            LayerMap::SheenColor => flag::SHEEN_COLOR_MAP,
-            LayerMap::SheenRoughness => flag::SHEEN_ROUGHNESS_MAP,
+            LayerMap::SheenColor => SHEEN_COLOR_MAP,
+            LayerMap::SheenRoughness => SHEEN_ROUGHNESS_MAP,
             LayerMap::Iridescence
             | LayerMap::IridescenceThickness
             | LayerMap::Anisotropy
@@ -964,6 +971,17 @@ impl LayerMap {
 pub const TRANSMISSION_SECOND_UV: u32 = 1 << 6;
 /// The bit of a row's layer map kinds that says the thickness map reads the second coordinates.
 pub const THICKNESS_SECOND_UV: u32 = 1 << 7;
+/// The bit of a row's layer map kinds that says the red of the coat map multiplies the clear coat.
+pub const COAT_MAP: u32 = 1 << 8;
+/// The bit of a row's layer map kinds that says the green of the coat map multiplies the coat's
+/// roughness.
+pub const COAT_ROUGHNESS_MAP: u32 = 1 << 9;
+/// The bit of a row's layer map kinds that says the color of the sheen map multiplies the sheen
+/// color.
+pub const SHEEN_COLOR_MAP: u32 = 1 << 10;
+/// The bit of a row's layer map kinds that says the alpha of the sheen map multiplies the sheen's
+/// roughness.
+pub const SHEEN_ROUGHNESS_MAP: u32 = 1 << 11;
 
 /// The number of map slots in a row: the texture bindings that a material's maps sample.
 pub const MAP_SLOTS: usize = sizes::MAP_SLOTS as usize;
@@ -1804,10 +1822,16 @@ impl MaterialTable {
 
     /// Sets the row flags of `mask` to `bits` and keeps the others.
     fn set_flags(&mut self, id: u32, mask: u32, bits: u32) {
-        let flags = &mut self.rows[id as usize * MATERIAL_FLOATS + param::FLAGS];
-        let next = (*flags as u32 & !mask | bits) as f32;
-        if *flags != next {
-            *flags = next;
+        self.set_bits(id, param::FLAGS, mask, bits);
+    }
+
+    /// Sets the bits of `mask` in the row's float `at`, which holds bits as a whole number, to
+    /// `bits`, and keeps the others.
+    fn set_bits(&mut self, id: u32, at: usize, mask: u32, bits: u32) {
+        let value = &mut self.rows[id as usize * MATERIAL_FLOATS + at];
+        let next = (*value as u32 & !mask | bits) as f32;
+        if *value != next {
+            *value = next;
             self.mark_row(id);
         }
     }
@@ -1876,28 +1900,27 @@ impl MaterialTable {
                     THICKNESS_SECOND_UV
                 };
                 let bit = if second_uv { mask } else { 0 };
-                let at = id as usize * MATERIAL_FLOATS + param::LAYER_MAPS_KIND;
-                let kinds = self.rows[at] as u32;
-                self.rows[at] = ((kinds & !mask) | bit) as f32;
+                self.set_bits(id, param::LAYER_MAPS_KIND, mask, bit);
                 self.maps_changed = true;
             }
             return Ok(());
         }
         self.set_map(id, map.slot(), texture, second_uv)?;
-        let flags = &mut self.rows[id as usize * MATERIAL_FLOATS + param::FLAGS];
-        let bit = map.flag();
-        let on = if texture.is_none() { 0 } else { bit };
-        *flags = ((*flags as u32 & !bit) | on) as f32;
-        // A live map names the family whose slot it fills, so the shader reads the maps that the
+        // The map's channel bit says that its channel applies while it has a texture. A live map
+        // also names the family whose slot it fills, so the shader reads the maps that the
         // material gave: the coat's and the sheen's, or iridescence's and the anisotropy's. Each
         // group of slots names its family apart, since a material with layers may keep a layer map
         // in one specular slot and a layer map of the other family in the other.
-        if !texture.is_none() {
-            let at = id as usize * MATERIAL_FLOATS + param::LAYER_MAPS_KIND;
-            let shift = map.kind_shift();
-            let kinds = self.rows[at] as u32;
-            self.rows[at] = ((kinds & !(3 << shift)) | (map.kind() << shift)) as f32;
-        }
+        let (mask, bits) = if texture.is_none() {
+            (map.flag(), 0)
+        } else {
+            let family = 3 << map.kind_shift();
+            (
+                map.flag() | family,
+                map.flag() | map.kind() << map.kind_shift(),
+            )
+        };
+        self.set_bits(id, param::LAYER_MAPS_KIND, mask, bits);
         Ok(())
     }
 
@@ -2700,6 +2723,48 @@ mod tests {
     }
 
     #[test]
+    fn row_flags_keep_each_other_with_the_high_flags_on() {
+        let mut table = MaterialTable::with_capacity(2);
+        let features = feature::BLEND | feature::FLAT_SHADING;
+        table.create(Shading::Lit, features, [1.0; 4]).unwrap();
+        // A blended, flat-shaded material that opts out of the probes and decodes RGBM light maps.
+        table.set_flag(0, flag::NO_PROBES, true);
+        table.set_flag(0, flag::LIGHT_MAP_RGBM, true);
+        let set = flag::BLEND | flag::FLAT_SHADING | flag::NO_PROBES | flag::LIGHT_MAP_RGBM;
+        assert_eq!(table.flags(0), set);
+        table.set_flag(0, flag::NO_PROBES, false);
+        assert_eq!(table.flags(0), set & !flag::NO_PROBES);
+        // Every flag at once, then each one off and on again while the others stay.
+        let second_uv = (0..MAP_SLOTS).fold(0, |bits, slot| bits | flag::SECOND_UV << slot);
+        let every = [
+            flag::FLAT_SHADING,
+            flag::BLEND,
+            flag::NO_FOG,
+            flag::MAP_PREMULTIPLIED,
+            flag::MAP_LINEAR,
+            flag::BUMP,
+            flag::HEIGHT_NORMALS,
+            flag::SHADOW_CATCHER,
+            second_uv,
+            flag::LIGHT_MAP_RGBM,
+            flag::NO_PROBES,
+            flag::NO_CONTACT_SHADOWS,
+            flag::NO_TONE_MAP,
+            flag::IRIDESCENCE,
+            flag::ANISOTROPY,
+        ];
+        let all = every.iter().fold(0, |bits, bit| bits | bit);
+        table.set_flag(0, all, true);
+        assert_eq!(table.flags(0), all);
+        for bit in every {
+            table.set_flag(0, bit, false);
+            assert_eq!(table.flags(0), all & !bit);
+            table.set_flag(0, bit, true);
+            assert_eq!(table.flags(0), all);
+        }
+    }
+
+    #[test]
     fn a_material_without_the_tone_curve_flags_its_row_and_keeps_its_builds() {
         let mut table = MaterialTable::with_capacity(2);
         let plain = table.create(Shading::Lit, 0, [1.0; 4]).unwrap();
@@ -2712,8 +2777,8 @@ mod tests {
             flag::NO_TONE_MAP as f32
         );
         // The flag stays exact in the row's float, and clear of the map slots' bits.
-        const { assert!(flag::NO_TONE_MAP < 1 << 24) };
-        const { assert!(flag::NO_TONE_MAP > flag::SHEEN_ROUGHNESS_MAP) };
+        const { assert!(flag::NO_TONE_MAP < EXACT_IN_ROW) };
+        const { assert!(flag::NO_TONE_MAP > flag::SECOND_UV << (MAP_SLOTS - 1)) };
         // The table counts the live materials that keep their display color, so the HDR path's
         // mask is built only while one lives.
         assert!(table.any_keeps_display_color());
@@ -2759,8 +2824,8 @@ mod tests {
             flag::NO_CONTACT_SHADOWS as f32
         );
         // The flag must stay exact in the row's float, and clear of the map slots' bits.
-        const { assert!(flag::NO_CONTACT_SHADOWS < 1 << 24) };
-        const { assert!(flag::NO_CONTACT_SHADOWS > flag::SHEEN_ROUGHNESS_MAP) };
+        const { assert!(flag::NO_CONTACT_SHADOWS < EXACT_IN_ROW) };
+        const { assert!(flag::NO_CONTACT_SHADOWS > flag::SECOND_UV << (MAP_SLOTS - 1)) };
     }
 
     #[test]
@@ -2790,9 +2855,15 @@ mod tests {
             table.map(id, MapSlot::SpecularIntensity),
             Handle::from_raw(6)
         );
+        let kinds = row(&table, id)[param::LAYER_MAPS_KIND] as u32;
+        let channels = COAT_MAP | COAT_ROUGHNESS_MAP | SHEEN_ROUGHNESS_MAP;
+        assert_eq!(kinds & 0xf00, channels);
         let flags = row(&table, id)[param::FLAGS] as u32;
-        let channels = flag::COAT_MAP | flag::COAT_ROUGHNESS_MAP | flag::SHEEN_ROUGHNESS_MAP;
-        assert_eq!(flags & !(flag::SECOND_UV * 0xff), channels);
+        assert_eq!(
+            flags & !(flag::SECOND_UV * 0xff),
+            0,
+            "the channels stay out of the flags"
+        );
         assert_ne!(
             flags & (flag::SECOND_UV << MapSlot::SpecularColor as u32),
             0,
@@ -2802,12 +2873,11 @@ mod tests {
         table
             .set_layer_map(id, LayerMap::CoatRoughness, Handle::NONE, false)
             .unwrap();
-        let flags = row(&table, id)[param::FLAGS] as u32;
-        assert_eq!(flags & flag::COAT_ROUGHNESS_MAP, 0);
-        assert_eq!(flags & flag::COAT_MAP, flag::COAT_MAP);
-        // The flags fit the float of the row exactly, above the second coordinates' bits.
-        const { assert!(flag::SHEEN_ROUGHNESS_MAP < 1 << 24) };
-        const { assert!(flag::COAT_MAP > flag::SECOND_UV << (MAP_SLOTS - 1)) };
+        let kinds = row(&table, id)[param::LAYER_MAPS_KIND] as u32;
+        assert_eq!(kinds & COAT_ROUGHNESS_MAP, 0);
+        assert_eq!(kinds & COAT_MAP, COAT_MAP);
+        // The channel bits lie above the volume maps' bits, apart from the families' bits.
+        const { assert!(COAT_MAP > THICKNESS_SECOND_UV) };
     }
 
     #[test]
@@ -2992,7 +3062,7 @@ mod tests {
             .set_layer_map(id, LayerMap::Thickness, Handle::from_raw(7), false)
             .unwrap();
         let kinds = row(&table, id)[param::LAYER_MAPS_KIND] as u32;
-        assert_eq!(kinds, LayerMap::Coat.kind());
+        assert_eq!(kinds, LayerMap::Coat.kind() | COAT_MAP);
         assert_eq!(table.map(id, MapSlot::Light), Handle::from_raw(5));
         assert_eq!(table.map(id, MapSlot::SpecularIntensity), Handle::NONE);
         assert_eq!(table.map(id, MapSlot::SpecularColor), Handle::NONE);
@@ -3288,6 +3358,61 @@ mod tests {
             table.set_map(9, MapSlot::BaseColor, ready, false),
             Err(MaterialError::Unknown(9))
         );
+    }
+
+    #[test]
+    fn the_shaders_read_each_row_flag_at_the_cores_bit() {
+        let mesh = include_str!("../../null3d-shaders/wgsl/lib/mesh.wgsl");
+        let lit = include_str!("../../null3d-shaders/wgsl/lit.wgsl");
+        let flags = [
+            (lit, "FLAT_SHADING", flag::FLAT_SHADING),
+            (mesh, "BLEND_FLAG", flag::BLEND),
+            (mesh, "NO_FOG", flag::NO_FOG),
+            (mesh, "MAP_PREMULTIPLIED_FLAG", flag::MAP_PREMULTIPLIED),
+            (mesh, "MAP_LINEAR_FLAG", flag::MAP_LINEAR),
+            (lit, "BUMP_MAP", flag::BUMP),
+            (lit, "HEIGHT_NORMALS", flag::HEIGHT_NORMALS),
+            (lit, "SHADOW_CATCHER_FLAG", flag::SHADOW_CATCHER),
+            (lit, "LIGHT_MAP_RGBM", flag::LIGHT_MAP_RGBM),
+            (mesh, "NO_PROBES_FLAG", flag::NO_PROBES),
+            (lit, "NO_CONTACT_SHADOWS_FLAG", flag::NO_CONTACT_SHADOWS),
+            (mesh, "NO_TONE_MAP", flag::NO_TONE_MAP),
+            (lit, "IRIDESCENCE_FLAG", flag::IRIDESCENCE),
+            (lit, "ANISOTROPY_FLAG", flag::ANISOTROPY),
+            (lit, "TRANSMISSION_SECOND_UV", TRANSMISSION_SECOND_UV),
+            (lit, "THICKNESS_SECOND_UV", THICKNESS_SECOND_UV),
+            (lit, "COAT_MAP", COAT_MAP),
+            (lit, "COAT_ROUGHNESS_MAP", COAT_ROUGHNESS_MAP),
+            (lit, "SHEEN_COLOR_MAP", SHEEN_COLOR_MAP),
+            (lit, "SHEEN_ROUGHNESS_MAP", SHEEN_ROUGHNESS_MAP),
+            (lit, "SECOND_UV", flag::SECOND_UV),
+            (
+                include_str!("../../null3d-shaders/wgsl/shadow_depth.wgsl"),
+                "SECOND_UV",
+                flag::SECOND_UV,
+            ),
+            (
+                include_str!("../../null3d-shaders/wgsl/pick.wgsl"),
+                "SECOND_UV",
+                flag::SECOND_UV,
+            ),
+            (
+                include_str!("../../null3d-shaders/wgsl/motion.wgsl"),
+                "SECOND_UV",
+                flag::SECOND_UV,
+            ),
+            (
+                include_str!("../../null3d-shaders/wgsl/unlit_map.wgsl"),
+                "SECOND_UV",
+                flag::SECOND_UV,
+            ),
+        ];
+        for (shader, name, bit) in flags {
+            let line = format!("const {name}: u32 = {bit}u;");
+            assert!(shader.contains(&line), "a shader lacks {line}");
+            let count = shader.matches(&format!("const {name}: u32 =")).count();
+            assert_eq!(count, 1, "a shader gives {name} {count} values");
+        }
     }
 
     #[test]

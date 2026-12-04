@@ -321,7 +321,7 @@ const HEIGHT_NORMALS: u32 = 64u;
 #endif
 
 /// The bit of a material's flags that says its light map holds RGBM texels.
-const LIGHT_MAP_RGBM: u32 = 16777216u;
+const LIGHT_MAP_RGBM: u32 = 65536u;
 
 /// The base of the row's light map direction that shares the light map's own texture: add the mip
 /// level. A map's layer value stays below it, because it is a shared unit times the layer count
@@ -465,12 +465,12 @@ const THICKNESS_SECOND_UV: u32 = 128u;
 #endif
 
 #ifdef COAT_SHEEN
-/// The bits of a layered material's flags that say which channels of its coat and sheen maps
-/// apply: the coat map's red and green, and the sheen map's color and alpha.
-const COAT_MAP: u32 = 65536u;
-const COAT_ROUGHNESS_MAP: u32 = 131072u;
-const SHEEN_COLOR_MAP: u32 = 262144u;
-const SHEEN_ROUGHNESS_MAP: u32 = 524288u;
+/// The bits of a layered material's layer map kinds that say which channels of its coat and
+/// sheen maps apply: the coat map's red and green, and the sheen map's color and alpha.
+const COAT_MAP: u32 = 256u;
+const COAT_ROUGHNESS_MAP: u32 = 512u;
+const SHEEN_COLOR_MAP: u32 = 1024u;
+const SHEEN_ROUGHNESS_MAP: u32 = 2048u;
 #endif
 
 /// The specular maps' factors at the pixel: the specular color map's color, and the specular
@@ -574,7 +574,9 @@ fn transform_uv(rows: MapUvRows, uv: vec2f, dx: vec2f, dy: vec2f) -> MapUv {
 }
 
 /// True when the map of `slot` reads the second texture coordinates. A slot below the volume maps'
-/// names its bit in the flags; a volume map's bit sits in the layer maps' kinds.
+/// names its bit in the flags; a volume map's bit sits in the layer maps' kinds. Only a build with
+/// transmission has the volume maps' slots, and it returns for them before the flags, whose bits
+/// past the last slot below them belong to other flags.
 fn reads_second_uv(flags: u32, slot: u32) -> bool {
 #ifdef TRANSMISSION
     if (slot == TRANSMISSION_SLOT) {
@@ -1427,8 +1429,8 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
         if layer_kind == 1u {
             s.iridescence *= texel.r;
         } else {
-            s.clearcoat *= select(1.0, texel.r, (flags & COAT_MAP) != 0u);
-            s.clearcoatRoughness *= select(1.0, texel.g, (flags & COAT_ROUGHNESS_MAP) != 0u);
+            s.clearcoat *= select(1.0, texel.r, (kinds & COAT_MAP) != 0u);
+            s.clearcoatRoughness *= select(1.0, texel.g, (kinds & COAT_ROUGHNESS_MAP) != 0u);
         }
     }
     if map_ready(m.more_maps.z) {
@@ -1444,8 +1446,8 @@ fn with_maps(surface: Surface, input: SurfaceInput) -> Surface {
     if map_ready(m.more_maps.w) {
         let texel = specular_color_texel(m.more_maps.w, map_uv(flags, 7u, raw));
         if color_kind == 0u {
-            s.sheenColor *= select(vec3f(1.0), texel.rgb, (flags & SHEEN_COLOR_MAP) != 0u);
-            s.sheenRoughness *= select(1.0, texel.a, (flags & SHEEN_ROUGHNESS_MAP) != 0u);
+            s.sheenColor *= select(vec3f(1.0), texel.rgb, (kinds & SHEEN_COLOR_MAP) != 0u);
+            s.sheenRoughness *= select(1.0, texel.a, (kinds & SHEEN_ROUGHNESS_MAP) != 0u);
         }
     }
 #else

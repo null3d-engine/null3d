@@ -2,13 +2,19 @@
 // chrome ball hangs in the middle and a chrome floor lies under it. The room has no environment, so
 // a metal surface that the probe lights reflects the walls, and one that it does not stays black.
 // The page's start data says whether the ball takes the probe's light; the floor always does, so a
-// frame proves the probe works and the ball's option in the same picture.
-import { defineSketch, type Vec3 } from '@null3d/engine';
+// frame proves the probe works and the ball's option in the same picture. Two panes of dark glass
+// at half opacity stand beside the ball, a meter in front of the far wall. They opt out of the
+// probes and decode RGBM light maps, the flags that sit highest in a material's row: the left pane
+// from its options, the right one through `set`. Each still blends, shades flat and takes the fog.
+// White fog starts past the ball and the floor under it, covers part of each pane and hides the
+// far wall. With `panes: 'plain'`, the panes keep the default flags instead; with `'fogless'`, they
+// skip the fog, as a pane that gained the no-fog flag draws.
+import { defineSketch, type StandardOptions, type Vec3 } from '@null3d/engine';
 
 const HALF = 4;
 const HEIGHT = 4;
 
-export default defineSketch<{ probes: boolean; none?: boolean }>(
+export default defineSketch<{ probes: boolean; none?: boolean; panes?: 'plain' | 'fogless' }>(
 	({ scene, materials, geometry, data }) => {
 		scene.setBackground('#000000');
 		const camera = scene.createPerspectiveCamera({
@@ -45,6 +51,24 @@ export default defineSketch<{ probes: boolean; none?: boolean }>(
 			}),
 			position: [0, 1.4, 0],
 		});
+		scene.setFog({ color: '#ffffff', curve: 'linear', near: 3.8, far: 6 });
+		const highFlags = data?.panes
+			? {}
+			: ({ probeReflections: false, lightMapDecode: 'rgbm' } as const);
+		const glass = (options: StandardOptions) =>
+			materials.standard({
+				color: '#000000',
+				alphaMode: 'blend',
+				opacity: 0.5,
+				flatShading: true,
+				fog: data?.panes !== 'fogless',
+				...options,
+			});
+		const changed = glass({});
+		changed.set(highFlags);
+		const pane = geometry.plane({ width: 0.8, height: 0.8 });
+		scene.createMesh({ mesh: pane, material: glass(highFlags), position: [-2, 1.4, -1] });
+		scene.createMesh({ mesh: pane, material: changed, position: [2, 1.4, -1] });
 		if (!data?.none)
 			scene.createReflectionProbe({
 				box: { min: [-HALF, 0, -HALF], max: [HALF, HEIGHT, HALF] },

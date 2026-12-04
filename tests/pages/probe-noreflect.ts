@@ -1,5 +1,7 @@
-// Starts the bright probe room twice, once with the ball taking the probe's light and once with the
-// material's opt-out, and reports the mean color of the ball and of the chrome floor under it.
+// Starts the bright probe room five times: with the ball taking the probe's light, with the
+// material's opt-out, with no probe, and twice more with no probe: with panes that keep the default
+// flags, and with panes that skip the fog. It reports the mean color of the ball, of the chrome
+// floor under it, of each glass pane, and of the fogged wall just above each pane.
 import { createEngine } from '@null3d/engine';
 import { run } from './lib/result';
 
@@ -16,8 +18,16 @@ function block(pixels: Uint8Array, width: number, height: number, x: number, y: 
 	return sum / count;
 }
 
-/** Draws the room with the ball's probe option, and returns what the ball and the floor show. */
-async function draw(probes: boolean, none = false): Promise<{ ball: number; floor: number }> {
+/** What a frame of the room shows at the places that the test reads. */
+interface Room {
+	ball: number;
+	floor: number;
+	panes: [number, number];
+	walls: [number, number];
+}
+
+/** Draws the room with the ball's probe option, and returns what its surfaces show. */
+async function draw(probes: boolean, none = false, panes?: 'plain' | 'fogless'): Promise<Room> {
 	const canvas = document.createElement('canvas');
 	canvas.width = 320;
 	canvas.height = 180;
@@ -25,7 +35,7 @@ async function draw(probes: boolean, none = false): Promise<{ ball: number; floo
 	const engine = await createEngine({
 		canvas,
 		sketch: new URL('./sketches/probe-noreflect-sketch.ts', import.meta.url),
-		sketchData: { probes, none },
+		sketchData: { probes, none, panes },
 		maxPixelRatio: 1,
 		preset: 'high',
 	});
@@ -35,9 +45,13 @@ async function draw(probes: boolean, none = false): Promise<{ ball: number; floo
 	const frame = await engine.captureFrame();
 	await engine.destroy();
 	canvas.remove();
+	const at = (x: number, y: number) => block(frame.pixels, frame.width, frame.height, x, y);
+	// The panes stand a meter in front of the far wall, two meters to each side of the ball.
 	return {
-		ball: block(frame.pixels, frame.width, frame.height, 0.5, 0.5),
-		floor: block(frame.pixels, frame.width, frame.height, 0.5, 0.9),
+		ball: at(0.5, 0.5),
+		floor: at(0.5, 0.9),
+		panes: [at(0.268, 0.5), at(0.732, 0.5)],
+		walls: [at(0.268, 0.33), at(0.732, 0.33)],
 	};
 }
 
@@ -45,4 +59,6 @@ run('probe-noreflect', async () => ({
 	withProbe: await draw(true),
 	without: await draw(false),
 	disabled: await draw(true, true),
+	plain: await draw(true, true, 'plain'),
+	fogless: await draw(true, true, 'fogless'),
 }));

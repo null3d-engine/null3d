@@ -3277,7 +3277,7 @@ function writeValues(
 	if ('lightMapIntensity' in values) {
 		const value = values.lightMapIntensity;
 		if (value !== undefined) {
-			scaled.lightMapIntensity = value;
+			scaled.lightMapIntensity[0] = value;
 			const strength = value * scaled.bakeScale;
 			if (DEV) warnLightMapStrength(strength, id, call);
 			numbers[0] = strength;
@@ -3653,7 +3653,7 @@ function sendOneNumber(
 	}
 	if (param === MATERIAL_PARAM_LIGHT_MAP_INTENSITY) {
 		const numbers = core.callValues();
-		scaled.lightMapIntensity = numbers[0] as number;
+		scaled.lightMapIntensity[0] = numbers[0] as number;
 		numbers[0] = (numbers[0] as number) * scaled.bakeScale;
 		if (DEV) warnLightMapStrength(numbers[0] as number, id, call);
 	}
@@ -3696,13 +3696,14 @@ function writeOneValue(
 
 /**
  * Something that holds the bake's scale of a material's light map, the factor of its radiance,
- * and the light map intensity that a sketch last gave, before the scale: the material, or a
- * record of both while the material is created. The scale is not the light map's repeat, which
- * stretches its texture coordinates. `setMaps` writes the intensity again with a new map's scale.
+ * and the light map intensity that a sketch last gave, before the scale, in a one-slot array: the
+ * material, or a record of both while the material is created. The scale is not the light map's
+ * repeat, which stretches its texture coordinates. `setMaps` writes the intensity again with a new
+ * map's scale.
  */
 interface BakeScaled {
 	readonly bakeScale: number;
-	lightMapIntensity: number;
+	readonly lightMapIntensity: Float64Array;
 }
 
 /**
@@ -4471,9 +4472,11 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 
 	/**
 	 * @internal The light map intensity that a sketch last gave, before the bake's scale, so a light
-	 * map of another scale writes the row's strength again.
+	 * map of another scale writes the row's strength again. It sits in a typed array: a sketch may
+	 * set it in every frame, and a fraction stored in a field of a class instance becomes a new
+	 * object at each store.
 	 */
-	lightMapIntensity = 1;
+	readonly lightMapIntensity = new Float64Array(1).fill(1);
 
 	/**
 	 * @internal What `setMaps` reads of a standard material or a decal: its options as created, with
@@ -4752,7 +4755,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		const bakeScale = next.lightMap?.bakeScale ?? 1;
 		if (bakeScale !== this.bakeScale) {
 			this.bakeScale = bakeScale;
-			const strength = this.lightMapIntensity * bakeScale;
+			const strength = (this.lightMapIntensity[0] as number) * bakeScale;
 			if (DEV) warnLightMapStrength(strength, id, call);
 			core.callValues()[0] = strength;
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_INTENSITY, call);
@@ -5099,7 +5102,7 @@ export class Materials {
 		const material = new Material<Values>(id, this.core, `${call}.set`, shading, owners, this);
 		this.made.add(material);
 		material.bakeScale = made.bakeScale;
-		material.lightMapIntensity = made.lightMapIntensity;
+		material.lightMapIntensity[0] = made.lightMapIntensity;
 		// Standard materials and decals change their maps in place; the other kinds keep theirs.
 		if (shading === SHADING_LIT && (made.features & MATERIAL_FEATURE_SHADOW_CATCHER) === 0)
 			material.mapState = new MapState({ ...options }, made.features, layered);
@@ -5189,7 +5192,10 @@ export class Materials {
 			call,
 		);
 		// A light map with a bake's scale writes the intensity's default times the scale.
-		const scaled = { bakeScale: options.lightMap?.bakeScale ?? 1, lightMapIntensity: 1 };
+		const scaled = {
+			bakeScale: options.lightMap?.bakeScale ?? 1,
+			lightMapIntensity: new Float64Array(1).fill(1),
+		};
 		const values = {
 			...options,
 			color: undefined,
@@ -5212,7 +5218,16 @@ export class Materials {
 		// Blended surfaces and surfaces that let light through draw their base level alone.
 		const wholeOnly = (features & (MATERIAL_FEATURE_BLEND | MATERIAL_FEATURE_TRANSMISSION)) !== 0;
 		const facesBoth = (features & MATERIAL_FEATURE_DOUBLE_SIDED) !== 0;
-		return { id, owners, wholeOnly, facesBoth, features, ...scaled };
+		const lightMapIntensity = scaled.lightMapIntensity[0] as number;
+		return {
+			id,
+			owners,
+			wholeOnly,
+			facesBoth,
+			features,
+			bakeScale: scaled.bakeScale,
+			lightMapIntensity,
+		};
 	}
 
 	/**
@@ -5408,7 +5423,7 @@ export class Materials {
 		material.wholeOnly = wholeOnly || lets(compiled);
 		material.facesBoth = facesBoth;
 		material.bakeScale = bakeScale;
-		material.lightMapIntensity = lightMapIntensity;
+		material.lightMapIntensity[0] = lightMapIntensity;
 		if (options.uvTransform !== undefined) material.recordUv(options.uvTransform);
 		const { core } = this;
 		writeUniforms(core, id, uniforms, uniformValues, call);

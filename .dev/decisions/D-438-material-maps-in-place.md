@@ -59,6 +59,8 @@ The Needle RGBM decode of a light map is a flag in the material's row, which the
 
 The light map's placement and the probe setting are row values or row flags too, so `set` takes `probeReflections`, `lightMapOffset` and `lightMapRepeat`. A new material takes the placement and the decode without a light map too, so one rule holds for creation and `set`. The values wait in the row for a light map that `setMaps` gives.
 
+The row keeps its flags as a whole number in one float, which keeps whole numbers exact only below 2^24, so D-215 keeps every flag below that bit. A flag at bit 24 or 25 would round the float's lowest bits to the nearest number that it holds. A blended material would lose its blend flag and its flat shading, and could gain the no-fog flag, so a light-mapped glass would draw opaque. So the four flags that say which channels of a layered material's coat and sheen maps apply sit in the row's layer map kinds, at bits 8 to 11, which the layered shaders read already. The RGBM flag and the probe flag take bits 16 and 17. A compile-time check keeps the highest flag of each float below 2^24, and a core test compares each flag number in the shaders with the core's. The probe opt-out browser test draws two blended, flat-shaded panes of glass in fog with both flags on, one from its options and one through `set`, on each GPU path: each blends, takes the fog, and draws as a pane without the two flags.
+
 The prefab keeps the record that the loader makes each file material from: its name, whether it is unlit, its values and its maps. The values leave out what depends on the part that draws the material. That is vertex colors, flat shading, the node's light map, and the normal map's green turned over for a part without tangents. The call `prefab.mapsOf(material)` replaces the private field that the game read, and its maps cover every texture slot.
 
 Each entry also lists the materials that draw it. A part draws a copy of the material where it has vertex colors, shades flat, has a node's light map or lacks tangents. One loop over the list reaches every copy.
@@ -72,7 +74,7 @@ Options rejected:
 ## Consequences
 
 - `packages/engine/src/scene/resources.ts` adds `setMaps` and `MapChanges`. `set` takes `probeReflections`, `lightMapOffset`, `lightMapRepeat` and `lightMapDecode`.
-- The core drops the RGBM feature bit from `materials.rs`, and `constants.rs` exports the RGBM row flag that `set` changes.
+- The core drops the RGBM feature bit from `materials.rs`, and `constants.rs` exports the RGBM row flag that `set` changes. The coat and sheen maps' channel bits sit in the layer map kinds, in `materials.rs` and `lit.wgsl`, so every row flag stays below 2^24; `probe-noreflect.spec.ts` draws the flags' panes.
 - `packages/engine/src/scene/prefab.ts` adds `materialValues`, `mapsOf` and `PrefabMaterialValues`, and `PrefabMaps` covers every texture slot. `gltf.ts` makes its materials from that record.
 - The materials page, the assets page, the baked light guide and the materials concept page describe the swap. So do the develop skill's quick reference and the three.js mapping. D-63 and D-412 point here.
 - `debug.frameStats()` gains `materials`, the places of the table in use, so a sketch can show that a swap made no new material.
