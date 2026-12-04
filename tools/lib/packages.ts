@@ -108,6 +108,8 @@ export const PACKAGES: Readonly<Record<string, PackageBuild>> = {
 			'textures/ktx2.d.ts',
 			'textures/memory.js',
 			'textures/memory.d.ts',
+			'quality/settings.js',
+			'quality/settings.d.ts',
 			'THIRD-PARTY-NOTICES.txt',
 			'docs/index.md',
 		],

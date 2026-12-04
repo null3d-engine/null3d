@@ -18,6 +18,7 @@
 //   @null3d/engine/math/quat
 //   @null3d/engine/math/vec3
 //   @null3d/engine/pieces-planner
+//   @null3d/engine/quality-presets
 //   @null3d/engine/stats
 //   @null3d/engine/texture-memory
 //   @null3d/engine/wasm/*
@@ -3464,6 +3465,52 @@ export function piecesInOrder(indices: ArrayLike<number>, plan: PiecePlan, cache
 export function planGroups(positions: ArrayLike<number>, indices: Uint32Array, pieces: ArrayLike<number>, clusterize: Clusterize): GroupPlan | undefined;
 export function planPieces(positions: ArrayLike<number>, indices: ArrayLike<number>, count: number, facings?: number): PiecePlan | undefined;
 export function shareOut(sizes: number[], count: number): number[];
+
+// Entry point @null3d/engine/quality-presets
+
+export interface ListRow<C extends readonly number[]> {
+	readonly changes: 'live';
+	readonly presets: OnPresets<C[number]>;
+	readonly values: C;
+	readonly webgl2?: OnPresets<C[number]>;
+}
+
+export type OnPresets<V> = readonly [V, V, V, V];
+export declare const QUALITY_PRESETS: QualityPresets;
+export type QualityPreset = 'high' | 'low' | 'medium' | 'ultra';
+export type QualityPresets = readonly ['low', 'medium', 'high', 'ultra'];
+export declare const SHARED_SETTINGS: SharedSettings;
+
+export interface SharedSettings {
+	readonly aoScale: ListRow<readonly [0, 0.25, 0.5]>;
+	readonly bounceRays: ListRow<readonly [0, 4, 8, 16]> & {
+		readonly webgl2: OnPresets<0 | 16 | 4 | 8>;
+	};
+	readonly contactShadowSteps: ListRow<readonly [0, 4, 8, 16]> & {
+		readonly webgl2: OnPresets<0 | 16 | 4 | 8>;
+	};
+	readonly depthPrepass: {
+		readonly changes: 'live';
+		readonly presets: OnPresets<boolean>;
+		readonly values: 'flag';
+		readonly webgl2: OnPresets<boolean>;
+	};
+	readonly memoryMaximumMiB: {
+		readonly changes: 'load';
+		readonly presets: OnPresets<number>;
+		readonly values: {
+			readonly max: number;
+			readonly min: number;
+			readonly whole: true;
+		};
+	};
+	readonly ssrScale: ListRow<readonly [0, 0.25, 0.5]>;
+}
+
+export declare function settingValue<V>(setting: {
+	readonly presets: OnPresets<V>;
+	readonly webgl2?: OnPresets<V>;
+}, preset: QualityPreset, webgl2: boolean): V;
 
 // Entry point @null3d/engine/stats
 
