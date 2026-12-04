@@ -165,7 +165,7 @@ The null3D Vite plugin compiles each `.wgsl` file that the add-on imports, for W
 
 The engine's start stays small, and so does an add-on's. The files that the add-on loads after the first frame hold to a budget in each of three columns: raw bytes, gzip and Brotli.
 
-A file of code holds to 64 KiB raw, 24 KiB gzip and 18 KiB Brotli. A file of compiled shader builds holds to 8 MiB raw, 1.5 MiB gzip and 128 KiB Brotli. The check warns about each file that goes over its budget, with each column and its figure. An add-on is a choice, so an over-budget file does not fail the check.
+A file of code holds to 64 KiB raw, 24 KiB gzip and 18.5 KiB Brotli. A file of compiled shader builds holds to 8 MiB raw, 1.5 MiB gzip and 128 KiB Brotli. The check warns about each file that goes over its budget, with each column and its figure. An add-on is a choice, so an over-budget file does not fail the check.
 
 A custom material's, a custom effect's and a custom tone curve's compiled builds load on first use in files of their own. Those files take the budget for shader builds, which is larger than the budget for code ([Custom shaders](custom-shaders.md#where-the-builds-go)).
 

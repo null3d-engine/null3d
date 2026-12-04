@@ -512,7 +512,7 @@ It checks the add-on in the folder that you name, or in the current folder witho
 | cost | the page's cost per frame, measured on each quality preset |
 | allocation | the bytes per frame that the add-on's own code allocates, on each quality preset |
 
-A file of the add-on's own code holds to 64 KiB as it is, 24 KiB after gzip and 18 KiB after Brotli. A built file of its compiled shaders holds to 8 MiB as it is. It holds to 1.5 MiB after gzip and 128 KiB after Brotli.
+A file of the add-on's own code holds to 64 KiB as it is, 24 KiB after gzip and 18.5 KiB after Brotli. A built file of its compiled shaders holds to 8 MiB as it is. It holds to 1.5 MiB after gzip and 128 KiB after Brotli.
 
 The shader and size gates build the add-on with the Vite and the null3D plugin that it installs. The page gates take the page of the first test in `null3d.json`, or the page that `--page` names. The page gates are skipped when there is no page.
 
