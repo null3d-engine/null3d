@@ -47,7 +47,7 @@ Pixel and threshold tests on a software renderer are the slowest and most brittl
 | The scene looks right: framing, materials, light | Visual | `bunx @null3d/cli test` with `null3d.json`, or a Playwright test tagged `@visual` |
 | Your own WGSL on each GPU path | Visual | A `null3d.json` test with both tiers |
 | The shipped GPU path starts on real hardware | Real-GPU smoke test | `bunx @null3d/cli shot` on a machine with a GPU (section 5) |
-| Frame rate and frame time | Not in CI | `bunx @null3d/cli bench` on a real machine (`references/performance.md`) |
+| Frame rate and frame time | Not in CI | `bunx @null3d/cli bench frames` on a real machine (`references/performance.md`) |
 
 ## 3. The push suite
 

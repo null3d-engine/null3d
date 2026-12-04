@@ -6,8 +6,9 @@
 // seen, so every file downloads and the browser compiles the core and the scripts from scratch. On
 // this computer each cold load also gets a fresh Chrome profile, whose caches start empty. A warm
 // load repeats the addresses of an earlier load in the same browser, as a repeat visit does. Each
-// load runs on Chrome's Slow 4G profile or at the link's full speed. The tool prints each load's
-// times and a table of the medians.
+// load runs on a named network of the table that `null3d bench start` shares
+// (packages/cli/src/bench/profiles.js). The tool prints each load's times and a table of the
+// medians.
 // From the repository root:
 //   bun run bench:startup                 (3 cold loads, pipelined, on WebGPU and Slow 4G)
 //   bun run bench:startup --runs 5 --gpu webgl2 --loads cold,warm --network slow-4g,full
@@ -21,9 +22,15 @@
 //   --modes <list>      thread modes: pipelined, low-latency, single-threaded,
 //                       drawing-on-the-main-thread, or all: pipelined on this computer, all on a phone
 //   --loads <list>      cold, warm: cold on this computer, both on a phone
-//   --network <list>    slow-4g, full: slow-4g on this computer, both on a phone
+//   --network <list>    slow-4g, mobile-20, mobile-10, full: slow-4g on this computer, and
+//                       slow-4g and full on a phone
 //   --switches <query>  more page switches for every load, such as jobs=4
 //   --android           Chrome on the Android phone connected by USB
+import {
+	NETWORK_NAMES,
+	NETWORKS,
+	type NetworkName as Network,
+} from '../packages/cli/src/bench/profiles.js';
 import { launchChromium } from '../packages/cli/src/browser.js';
 import { forwardPort, phoneModel } from '../tests/lib/adb.ts';
 import { refuseBackgroundPriority } from '../tests/lib/app-window.ts';
@@ -58,24 +65,8 @@ import {
 	startupTable,
 } from './lib/startup';
 
-/** The networks a load can run on: Chrome's Slow 4G profile, at 90% of its rates, or no limit. */
-const NETWORKS = {
-	'slow-4g': {
-		label: 'Slow 4G',
-		conditions: {
-			offline: false,
-			latency: 562.5,
-			downloadThroughput: ((1.4 * 1_000_000) / 8) * 0.9,
-			uploadThroughput: ((675 * 1000) / 8) * 0.9,
-		},
-	},
-	full: {
-		label: 'full speed',
-		conditions: { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 },
-	},
-} as const;
-export type Network = keyof typeof NETWORKS;
-const NETWORK_NAMES = Object.keys(NETWORKS) as Network[];
+/** The networks of a phone's loads without --network: Slow 4G and full speed. */
+const PHONE_NETWORKS: readonly Network[] = ['slow-4g', 'full'];
 
 const GPUS = ['auto', 'webgpu', 'webgl2'] as const;
 type Gpu = (typeof GPUS)[number];
@@ -155,7 +146,7 @@ export function parseArgs(args: readonly string[]): Options {
 		gpu: gpu as Gpu,
 		modes,
 		loads: list('--loads', LOAD_KINDS, android ? LOAD_KINDS : ['cold']),
-		networks: list('--network', NETWORK_NAMES, android ? NETWORK_NAMES : ['slow-4g']),
+		networks: list('--network', NETWORK_NAMES, android ? PHONE_NETWORKS : ['slow-4g']),
 		switches: values.has('--switches') ? readSwitches(values.get('--switches'), '--switches') : '',
 		android,
 	};
@@ -272,7 +263,8 @@ async function measure(devtools: DevTools, url: string, network: Network): Promi
 			NETWORKS[network].conditions,
 			sessionId,
 		);
-		if (network !== 'full') stopWatching = await limitWorkerNetworks(devtools, sessionId);
+		if (network !== 'full')
+			stopWatching = await limitWorkerNetworks(devtools, sessionId, NETWORKS[network].conditions);
 		await devtools.send('Page.navigate', { url }, sessionId);
 		return await pageResultOf<StartupResult>(devtools, sessionId, LOAD_TIMEOUT_MS, POLL_MS);
 	} finally {

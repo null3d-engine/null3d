@@ -13,10 +13,12 @@
 // Options:
 //   --runs <n>        loads of each kind: 3
 //   --gpu <path>      webgpu or webgl2: webgpu
-//   --network <name>  slow-4g or full: slow-4g
+//   --network <name>  a network of the table that `null3d bench start` shares
+//                     (packages/cli/src/bench/profiles.js): slow-4g
 //   --clusters        load the staged model of a cluster tree instead of a mesh's levels
 import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { NETWORKS, type NetworkName as Network } from '../packages/cli/src/bench/profiles.js';
 import { launchChromium } from '../packages/cli/src/browser.js';
 import { refuseBackgroundPriority } from '../tests/lib/app-window.ts';
 import { chromeForTesting } from '../tests/lib/chrome-for-testing.ts';
@@ -33,24 +35,6 @@ const PAGE = 'tests/pages/staged-start.html';
 /** How long a load may take before the tool gives up on it. */
 const LOAD_TIMEOUT_MS = 180_000;
 const POLL_MS = 200;
-
-/** The networks a load can run on: Chrome's Slow 4G profile, at 90% of its rates, or no limit. */
-const NETWORKS = {
-	'slow-4g': {
-		label: 'Slow 4G',
-		conditions: {
-			offline: false,
-			latency: 562.5,
-			downloadThroughput: ((1.4 * 1_000_000) / 8) * 0.9,
-			uploadThroughput: ((675 * 1000) / 8) * 0.9,
-		},
-	},
-	full: {
-		label: 'full speed',
-		conditions: { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 },
-	},
-} as const;
-type Network = keyof typeof NETWORKS;
 
 /** A load's kinds: every stage, or the file's own level alone. */
 const KINDS = ['all', 'limited'] as const;
@@ -103,7 +87,7 @@ function parseArgs(args: readonly string[]): Options {
 		else if (arg === '--clusters') options.clusters = true;
 		else if (arg === '--help' || arg === '-h') {
 			console.log(
-				'usage: bun bench/staged-load.ts [--runs n] [--gpu webgpu|webgl2] [--network slow-4g|full] [--clusters]',
+				'usage: bun bench/staged-load.ts [--runs n] [--gpu webgpu|webgl2] [--network slow-4g|mobile-20|mobile-10|full] [--clusters]',
 			);
 			process.exit(0);
 		} else throw new Error(`unknown option ${arg}`);
@@ -114,7 +98,7 @@ function parseArgs(args: readonly string[]): Options {
 		throw new Error(`--gpu takes webgpu or webgl2, not ${options.gpu}`);
 	if (!(options.network in NETWORKS))
 		throw new Error(
-			`--network takes ${Object.keys(NETWORKS).join(' or ')}, not ${options.network}`,
+			`--network takes one of ${Object.keys(NETWORKS).join(', ')}, not ${options.network}`,
 		);
 	return options;
 }
@@ -217,10 +201,12 @@ async function measure(
 					NETWORKS[options.network].conditions,
 					sessionId,
 				);
-				// Chrome applies a page's network limit to a worker's own requests only once the
-				// Network domain is on in that worker. The sketch worker downloads the stages.
+				// The sketch worker downloads the stages, and the page's limit reaches no worker's own
+				// requests by itself.
 				const stopWatching =
-					options.network === 'full' ? undefined : await limitWorkerNetworks(devtools, sessionId);
+					options.network === 'full'
+						? undefined
+						: await limitWorkerNetworks(devtools, sessionId, NETWORKS[options.network].conditions);
 				let result: StagedStart;
 				try {
 					await devtools.send(

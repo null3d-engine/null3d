@@ -54,7 +54,7 @@ Time a production build, never a development build. Development builds run check
 
 | The page comes from | Build |
 | --- | --- |
-| `bunx vite build` with the null3D plugin, served by `bunx vite preview`; `bunx @null3d/cli bench` | Production |
+| `bunx vite build` with the null3D plugin, served by `bunx vite preview`; `bunx @null3d/cli bench frames` | Production |
 | The CDN build's `lib/index.js` | Production |
 | `bunx vite`, the dev server; `bunx @null3d/cli shot` and `test` | Development |
 | The CDN build's `lib-dev/index.js` | Development |
@@ -69,7 +69,7 @@ To check a page you did not build, call a setter on an object after its `destroy
    In the sketch, `debug.stats(true)` shows the frame rates and CPU time per thread and phase on the canvas. A click on its frame rate opens a card. It shows each thread's time and the GPU's time against the target frame rate, split into your code and the engine's work.
 
    A line names what holds the frame rate back. It also shows memory and the triangles and objects drawn. `?stats` in the page's address shows it too.
-2. Run the repeatable benchmark: `bunx @null3d/cli bench --gpu webgpu,webgl2`. It builds the project for production and runs the page 5 times for 30 seconds, each after a warm-up. It prints the median and the spread of CPU time per frame by thread, GPU time and frame rates, and saves each run's phases in `bench.json`. Use it before and after a change, on the same computer.
+2. Run the repeatable benchmark: `bunx @null3d/cli bench frames --gpu webgpu,webgl2`. It builds the project for production and runs the page 5 times for 30 seconds, each after a warm-up. It prints the median and the spread of CPU time per frame by thread, GPU time and frame rates, and saves each run's phases in `bench.json`. Use it before and after a change, on the same computer.
 3. Read numbers in the sketch: `debug.frameStats()` returns the overlay's figures, as means over the last half second. It allocates nothing, so a sketch can read it every frame, for example to log slow frames. A day cycle moves the time with `timeOfDay(hour, {}, day)`, which fills the `day` object of the first call instead of making one.
 4. Profile JavaScript in the browser's performance panel. Sketch code runs in the worker named `null3d-sketch`; look there, not on the main thread. With `sketchThread: 'main'` it runs on the main thread.
 5. Check the WebGL2 path: add `?gpu=webgl2` to the URL. Phones without WebGPU use this path, and it does more CPU work (culling on job workers).
@@ -362,7 +362,7 @@ Keep the network clear for the engine. Profile the whole page first, because the
 
 ### A slow first load
 
-For "the app is slow to load" or "make it start faster on phones", measure first. Time a production build, served as the user's host serves it, cold and then warm, on Chrome's Slow 4G profile. Never time a start on the Vite dev server. On a simulated phone link it took 27 to 85 s, where the production build took 4.6 to 25.7 s. Never time one in Chrome on a device that accepted the page's certificate after a warning: Chrome then keeps no file in its cache. Then read the network panel and `engine.measure()`'s `load` against this table (`guides/start-time`):
+For "the app is slow to load" or "make it start faster on phones", measure first. Time a production build, served as the user's host serves it, cold and then warm, on Chrome's Slow 4G profile. `bunx @null3d/cli bench start --profile phone-20,desktop` times cold starts of the project's production build by itself: it prints the median of each readiness mark, the first frame's pipelines, and every request's bytes, protocol and compression, and `--budget` fails a mark that comes too late (`cli/null3d`, "bench start"). Its CPU slowdown reaches the page's thread alone, never the engine's workers, and the GPU stays the computer's, so time the setup and the pipeline builds on a real phone too (`guides/start-time`, "Time a start on an Android phone"). Never time a start on the Vite dev server. On a simulated phone link it took 27 to 85 s, where the production build took 4.6 to 25.7 s. Never time one in Chrome on a device that accepted the page's certificate after a warning: Chrome then keeps no file in its cache. Then read the network panel and `engine.measure()`'s `load` against this table (`guides/start-time`):
 
 | What you see | Cause | Fix |
 | --- | --- | --- |
@@ -403,7 +403,7 @@ A check that the viewer leaves early is not lost. The check stores its rounds at
 
 A repeat visit builds the last visit's first-frame pipelines from the engine's stored list as soon as each shader arrives. On a Galaxy S25 that brought the island's repeat visit from 3.81 s to 1.56 s, from the setup's end to the first frame. Add `?builds=fresh` to time a first visit's builds (`guides/loading-screens`, "Repeat visits").
 
-Inside the null3D repository, `bun run bench:startup` times the engine's own start on Slow 4G, with the drawing thread's device, shader file and renderer.
+Inside the null3D repository, `bun run bench:startup` times the engine's own start on Slow 4G, with the drawing thread's device, shader file and renderer. It shares its networks with `bench start`.
 
 ## 12. Caching across visits
 
@@ -475,7 +475,7 @@ What browsers keep, and for how long (MDN, "Storage quotas and eviction criteria
 
 Ask these in order, because each answer changes what the next one means.
 
-1. How was the frame rate measured? Trust `engine.measure` or `bunx @null3d/cli bench`, which take the lower of the presented and completed rates. A count of frame callbacks can show 60 while the GPU finishes far fewer. Do this on a real phone, at the preset phones get.
+1. How was the frame rate measured? Trust `engine.measure` or `bunx @null3d/cli bench frames`, which take the lower of the presented and completed rates. A count of frame callbacks can show 60 while the GPU finishes far fewer. Do this on a real phone, at the preset phones get.
 2. Which preset ran, and what did the governor lower? Read `engine.mode.preset`, `quality.renderScale` and `quality.governor.steps`. Measure with `quality.set({ governor: false })` to see the scene's own cost.
 3. How many passes walk the scene in a frame? Count the shadow cascades and tiles that draw, scene passes, the depth prepass, outlines and custom effects before you count triangles (`guides/performance`).
 4. What builds or rebuilds during play? `rebuilds`, `pipelines` or `skippedDraws` above zero points to section 9. A skipped draw is a pipeline still building.

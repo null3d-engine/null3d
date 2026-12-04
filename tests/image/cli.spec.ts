@@ -2,12 +2,17 @@
 // project's own Vite dev server and a headless browser in the environment of this Playwright
 // project. On each GPU tier, the shot command's image must match the image test manifest's
 // references of the project's sketch. A page that fails must say why at once, and leave no image.
-// The bench command must report figures of the project's production build on both GPU paths. The
-// test checks the figures' presence, not their values, which depend on the machine and its load.
+// The bench frames command must report figures of the project's production build on both GPU
+// paths. The test checks the figures' presence, not their values, which depend on the machine and
+// its load. The bench start command must read every readiness mark of a cold start under a phone
+// profile and a desktop one, with the requests and the stored pipeline list, and fail a budget's
+// limit with exit code 1.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { BenchReport } from '../../packages/cli/src/bench.js';
+import type { BenchReport } from '../../packages/cli/src/bench/frames.js';
+import { START_MARKS } from '../../packages/cli/src/bench/marks.js';
+import type { StartReport } from '../../packages/cli/src/bench/start.js';
 import { TIERS } from '../../packages/cli/src/page.js';
 import { readPng } from '../../packages/cli/src/png.js';
 import type { ShotReport } from '../../packages/cli/src/shot.js';
@@ -37,11 +42,11 @@ const BENCH_FAILURE_MS = 120_000;
  * Returns the exit code, what it printed, and the JSON report it saved.
  */
 async function run<T>(
-	command: 'shot' | 'bench',
+	command: 'shot' | 'bench frames' | 'bench start',
 	args: string[],
 ): Promise<{ code: number | null; output: string; report: T }> {
 	const out = test.info().outputPath(command === 'shot' ? 'shot.png' : 'bench.json');
-	const { code, output } = await runCli(PROJECT, [command, '--out', out, ...args]);
+	const { code, output } = await runCli(PROJECT, [...command.split(' '), '--out', out, ...args]);
 	const report = JSON.parse(readFileSync(out.replace(/\.png$/, '.json'), 'utf8'));
 	return { code, output, report };
 }
@@ -129,10 +134,10 @@ test('null3d shot refuses a page that the project does not have', async () => {
 /** A bench run short enough for a test: two runs on each path, for a spread. */
 const SHORT_BENCH = ['--runs', '2', '--seconds', '1', '--warmup', '1', '--size', '320x180'];
 
-test("null3d bench reports the figures of the project's production build on both GPU paths", async () => {
+test("null3d bench frames reports the figures of the project's production build on both GPU paths", async () => {
 	test.setTimeout(180_000);
 	const gpus = ['webgpu', 'webgl2'] as const;
-	const { code, output, report } = await run<BenchReport>('bench', [
+	const { code, output, report } = await run<BenchReport>('bench frames', [
 		...SHORT_BENCH,
 		'--gpu',
 		gpus.join(','),
@@ -163,11 +168,11 @@ test("null3d bench reports the figures of the project's production build on both
 	expect(output).toContain('Frames per second: ');
 });
 
-test('null3d bench stops a run at once when the page throws before it starts the engine', async () => {
+test('null3d bench frames stops a run at once when the page throws before it starts the engine', async () => {
 	// The command builds the project for production before it opens the page.
 	test.setTimeout(180_000);
 	const started = Date.now();
-	const { code, output, report } = await run<BenchReport>('bench', [
+	const { code, output, report } = await run<BenchReport>('bench frames', [
 		...SHORT_BENCH,
 		'--runs',
 		'1',
@@ -186,4 +191,105 @@ test('null3d bench stops a run at once when the page throws before it starts the
 	expect(output).toContain(
 		'Run 1 failed: the page threw before the engine started: the broken page threw on purpose',
 	);
+});
+
+test('null3d bench start reads every mark of a cold start under a phone and a desktop, and fails a limit', async () => {
+	// The command builds the project for production, then starts a fresh browser for each run.
+	test.setTimeout(240_000);
+	const budget = test.info().outputPath('budget.json');
+	mkdirSync(dirname(budget), { recursive: true });
+	writeFileSync(
+		budget,
+		JSON.stringify({
+			start: {
+				maxMs: { 'first-frame': 120_000 },
+				profiles: { desktop: { maxMs: { 'first-frame': 0.1 } } },
+			},
+		}),
+	);
+	const { code, output, report } = await run<StartReport>('bench start', [
+		'--profile',
+		'phone-20,desktop',
+		'--runs',
+		'1',
+		'--budget',
+		budget,
+	]);
+	expect(code, output).toBe(1);
+	expect(report).toMatchObject({
+		ok: false,
+		page: '/',
+		environment: environmentNamed(test.info().project.name),
+		errors: [],
+	});
+	const [phone, desktop] = report.profiles;
+	expect([phone?.name, desktop?.name]).toEqual(['phone-20', 'desktop']);
+	for (const profile of [phone, desktop]) {
+		const [start] = profile?.runs ?? [];
+		expect(start?.ok, start?.error).toBe(true);
+		if (!start) continue;
+		expect(start.missing).toEqual([]);
+		// The JSON holds the canvas's times, which the page's performance marks hold to a tenth of a
+		// millisecond.
+		for (const mark of START_MARKS)
+			expect(
+				Math.abs((start.marks[mark] ?? 0) - (start.performanceMarks[mark] ?? -1)),
+			).toBeLessThan(0.051);
+		// The orders that hold for every start, as the testing guide gives them.
+		const at = (mark: (typeof START_MARKS)[number]) => start.marks[mark] ?? Number.NaN;
+		expect(at('engine-start')).toBeLessThan(at('core-ready'));
+		expect(at('core-ready')).toBeLessThan(at('setup-start'));
+		for (const mark of START_MARKS.slice(3))
+			expect(at(mark)).toBeGreaterThanOrEqual(at('setup-start'));
+		expect(at('pipelines-ready')).toBeLessThanOrEqual(at('first-frame'));
+		expect(at('decode-done')).toBeLessThanOrEqual(at('upload-done'));
+		expect(at('upload-done')).toBeLessThanOrEqual(at('textures-resident'));
+		expect(start.pipelines).toBeGreaterThan(0);
+		expect(start.pipelineLists).toHaveLength(1);
+		const [, tier, , preset] = JSON.parse(start.pipelineLists[0]?.conditions ?? '[]');
+		expect(Object.values(REPORTED_TIERS)).toContain(tier);
+		// A phone starts at the Low preset, and a desktop above it.
+		expect(preset === 'low').toBe(profile === phone);
+		expect(start.totals.all.requests).toBeGreaterThan(0);
+		expect(start.totals.beforeFirstFrame?.transferBytes).toBeGreaterThan(0);
+		expect(start.requests.some((request) => request.thread === 'worker')).toBe(true);
+		// The answer to each worker's own script reaches the worker's session, and the log reads it.
+		const unanswered = start.requests.filter(
+			(request) => request.protocol === null && request.failed === undefined,
+		);
+		expect(unanswered.map((request) => request.url)).toEqual([]);
+		// The plugin's preview compresses the engine's scripts and core.
+		expect(start.totals.encodings.br).toBeGreaterThan(0);
+	}
+	expect(phone?.runs[0]?.device).toEqual({
+		coarsePointer: true,
+		screen: [412, 915],
+		devicePixelRatio: 2.625,
+		processors: 8,
+		memoryGB: expect.any(Number),
+	});
+	// Chrome slows the page's thread alone, and refuses the slowdown in a worker. The docs state it,
+	// so a browser that slows workers fails here until they change. Every worker takes the network
+	// limits.
+	const workers = phone?.runs[0]?.workers;
+	expect(workers).toMatchObject({
+		cpuSlowed: 0,
+		cpuRefused: expect.stringContaining('only supported for pages'),
+		networkLimited: workers?.attached,
+	});
+	expect(workers?.attached).toBeGreaterThan(0);
+	expect(desktop?.runs[0]?.workers).toMatchObject({ cpuSlowed: 0, networkLimited: 0 });
+	expect(desktop?.runs[0]?.device).toMatchObject({
+		coarsePointer: false,
+		screen: [1280, 720],
+		devicePixelRatio: 1,
+	});
+	expect(report.budget?.checks.map(({ profile, limit, ok }) => [profile, limit, ok])).toEqual([
+		['phone-20', 'maxMs.first-frame', true],
+		['desktop', 'maxMs.first-frame', false],
+	]);
+	expect(output).toContain(
+		'/ under phone-20, a phone at 20 Mbit/s with its page thread 4x slower: 1 start.',
+	);
+	expect(output).toMatch(/FAIL {2}maxMs\.first-frame under desktop: [\d.]+ ms, at most 0\.1 ms/);
 });

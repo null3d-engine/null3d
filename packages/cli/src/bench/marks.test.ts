@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'bun:test';
+import {
+	OP_CREATE_COMPUTE_PIPELINE,
+	OP_CREATE_RENDER_PIPELINE,
+} from '../../../engine/src/generated/gpu.ts';
+import { operandsAfterId } from '../../../engine/src/gpu/early-builds.ts';
+import { markAttribute, PIPELINES_COUNT_ATTRIBUTE, START_MARKS } from './marks.js';
+import { countPipelines, PIPELINE_COMMANDS, readMarks } from './start-run.js';
+
+// The engine's page module names the DOM's types, which the tool's type check lacks, so the test
+// loads it by a path that the check does not follow.
+const READINESS_MODULE = '../../../engine/src/page/readiness-marks.ts';
+const engineMarks: { READINESS_MARKS: readonly string[]; PIPELINES_COUNT_ATTRIBUTE: string } =
+	await import(READINESS_MODULE);
+
+describe('the readiness marks that bench start reads', () => {
+	it("are the engine's own marks, in its order, on its attributes", () => {
+		const marks: readonly string[] = START_MARKS;
+		expect(marks).toEqual(engineMarks.READINESS_MARKS);
+		expect(PIPELINES_COUNT_ATTRIBUTE).toBe(engineMarks.PIPELINES_COUNT_ATTRIBUTE);
+		expect(markAttribute('first-frame')).toBe('data-null3d-first-frame');
+	});
+
+	it('reads the times and the count of the canvas as the canvas gives them, and orders the marks by time', () => {
+		const read = readMarks({
+			'engine-start': '212.4',
+			'core-ready': '640.1',
+			'setup-start': '702.0',
+			'decode-done': '1834.6',
+			'setup-end': '1900.2',
+			'upload-done': '2210.0',
+			'textures-resident': '2210.0',
+			'pipelines-ready': '2300.5',
+			'first-frame': '2410.9',
+			'pipelines-count': '23',
+		});
+		expect(read.marks).toEqual({
+			'engine-start': 212.4,
+			'core-ready': 640.1,
+			'setup-start': 702,
+			'decode-done': 1834.6,
+			'setup-end': 1900.2,
+			'pipelines-ready': 2300.5,
+			'upload-done': 2210,
+			'textures-resident': 2210,
+			'first-frame': 2410.9,
+		});
+		// Two marks of one time keep the engine's order.
+		expect(read.order).toEqual([
+			'engine-start',
+			'core-ready',
+			'setup-start',
+			'decode-done',
+			'setup-end',
+			'upload-done',
+			'textures-resident',
+			'pipelines-ready',
+			'first-frame',
+		]);
+		expect(read.missing).toEqual([]);
+		expect(read.pipelines).toBe(23);
+	});
+
+	it('lists the marks that a start did not reach, and gives no count without one', () => {
+		const read = readMarks({ 'engine-start': '10.0', 'core-ready': 'soon' });
+		expect(read.marks).toEqual({ 'engine-start': 10 });
+		expect(read.missing).toEqual(START_MARKS.slice(1));
+		expect(read.pipelines).toBeNull();
+		expect(readMarks({ 'pipelines-count': '' }).pipelines).toBeNull();
+	});
+});
+
+describe("the engine's stored pipeline list", () => {
+	it("takes the engine's ops and its numbers for each command", () => {
+		const commands: Record<'render' | 'compute', { op: number; words: number }> = PIPELINE_COMMANDS;
+		expect(commands.render).toEqual({
+			op: OP_CREATE_RENDER_PIPELINE,
+			words: 1 + operandsAfterId(OP_CREATE_RENDER_PIPELINE),
+		});
+		expect(commands.compute).toEqual({
+			op: OP_CREATE_COMPUTE_PIPELINE,
+			words: 1 + operandsAfterId(OP_CREATE_COMPUTE_PIPELINE),
+		});
+	});
+
+	it('counts render and compute pipelines, up to a command it does not know', () => {
+		const render = [7, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+		const compute = [8, 1, 2];
+		expect(countPipelines([...render, ...compute, ...render])).toEqual({ render: 2, compute: 1 });
+		expect(countPipelines([...render, 99, ...compute])).toEqual({ render: 1, compute: 0 });
+		expect(countPipelines([...render, 7, 1])).toEqual({ render: 1, compute: 0 });
+		expect(countPipelines([])).toEqual({ render: 0, compute: 0 });
+	});
+});

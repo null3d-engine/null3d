@@ -201,7 +201,10 @@ describe('bench:startup', () => {
 		expect(() => parseArgs(['--runs', '0'])).toThrow('--runs: use a whole number of at least 1');
 		expect(() => parseArgs(['--gpu', 'metal'])).toThrow('--gpu: use auto, webgpu, webgl2');
 		expect(() => parseArgs(['--loads', 'hot'])).toThrow('--loads: use some of cold, warm');
-		expect(() => parseArgs(['--network', '3g'])).toThrow('--network: use some of slow-4g, full');
+		expect(() => parseArgs(['--network', '3g'])).toThrow(
+			'--network: use some of slow-4g, mobile-20, mobile-10, full',
+		);
+		expect(parseArgs(['--network', 'mobile-20']).networks).toEqual(['mobile-20']);
 		expect(() => parseArgs(['--modes', 'fast'])).toThrow('--modes: use some of pipelined');
 		expect(parseArgs(['--switches', 'display-check=off']).switches).toBe('display-check=off');
 		expect(() => parseArgs(['--switches', '?jobs=4'])).toThrow(

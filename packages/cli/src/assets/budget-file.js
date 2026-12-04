@@ -1,9 +1,12 @@
-// A budget file of the asset commands: classes of models, matched by globs of their paths, each
-// with the limits that its images must meet, and exceptions that waive a limit for named images
-// with a reason. `assets audit` checks a folder of models against one. The file is JSON, so a
-// project's own tools can write it from their registry of models.
+// A budget file: classes of models, matched by globs of their paths, each with the limits that its
+// images must meet, and exceptions that waive a limit for named images with a reason. Its `start`
+// section limits a page's start, for every timing profile or for one. `assets audit` checks a
+// folder of models against the classes, and `bench start` checks a page's start against the start
+// section. The file is JSON, so a project's own tools can write it from their registry of models.
 import { readFileSync } from 'node:fs';
 import { UsageError } from '../args.js';
+import { START_MARKS } from '../bench/marks.js';
+import { PROFILE_NAMES } from '../bench/profiles.js';
 import { shownPath } from '../text.js';
 
 /**
@@ -50,6 +53,26 @@ import { shownPath } from '../text.js';
  */
 
 /**
+ * The limits of a page's start. A limit that is not set is not checked.
+ *
+ * @typedef {object} StartLimits
+ * @property {Partial<Record<StartMark, number>>} maxMs The latest time of each named readiness
+ *   mark, in milliseconds from the page's navigation.
+ * @property {number} [maxPipelines] The most pipelines that the first frame may build.
+ * @property {number} [maxFirstFrameBytes] The most bytes that the requests which ended before the
+ *   first frame may transfer.
+ */
+
+/**
+ * The `start` section of a budget file.
+ *
+ * @typedef {object} StartBudget
+ * @property {StartLimits} limits The limits under every profile.
+ * @property {Partial<Record<ProfileName, StartLimits>>} profiles The limits under one profile, each
+ *   in place of the same limit under every profile.
+ */
+
+/**
  * A budget file as the commands use it.
  *
  * @typedef {object} Budget
@@ -57,7 +80,11 @@ import { shownPath } from '../text.js';
  * @property {BudgetClass[]} classes In the file's order, which is the order of matching.
  * @property {Rules} rules The defaults, which a model that no class takes meets.
  * @property {BudgetException[]} exceptions
+ * @property {StartBudget | undefined} start The limits of a page's start, when the file sets them.
  */
+
+/** @import { StartMark } from '../bench/marks.js' */
+/** @import { ProfileName } from '../bench/profiles.js' */
 
 /** The rules that each image meets on its own. */
 export const IMAGE_RULES = /** @type {const} */ ([
@@ -205,6 +232,18 @@ function checker(file) {
 			return /** @type {number} */ (value);
 		},
 		/** @param {string} where @param {unknown} value */
+		count(where, value) {
+			if (!Number.isSafeInteger(value) || /** @type {number} */ (value) < 0)
+				fail(where, 'a whole number from 0, such as 24', value);
+			return /** @type {number} */ (value);
+		},
+		/** @param {string} where @param {unknown} value */
+		ms(where, value) {
+			if (typeof value !== 'number' || !(value >= 0 && Number.isFinite(value)))
+				fail(where, 'a number of milliseconds from 0, such as 20000', value);
+			return /** @type {number} */ (value);
+		},
+		/** @param {string} where @param {unknown} value */
 		share(where, value) {
 			if (typeof value !== 'number' || !(value >= 0 && value <= 1))
 				fail(where, 'a share from 0 to 1, such as 0.005', value);
@@ -270,6 +309,79 @@ function readRules(check, where, entries) {
 /** The keys of an object of limits. */
 const RULE_KEYS = [...IMAGE_RULES, ...CLASS_RULES];
 
+/** The limits that the start section sets, under every profile and under one. */
+const START_LIMIT_KEYS = ['maxMs', 'maxPipelines', 'maxFirstFrameBytes'];
+
+/**
+ * The limits of a start that an object of the start section sets.
+ *
+ * @param {ReturnType<typeof checker>} check
+ * @param {string} where
+ * @param {Record<string, unknown>} entries
+ * @returns {StartLimits}
+ */
+function readStartLimits(check, where, entries) {
+	/** @type {StartLimits} */
+	const limits = { maxMs: {} };
+	if (entries.maxMs !== undefined) {
+		const marks = check.object(`${where}.maxMs`, entries.maxMs, new Set(START_MARKS));
+		for (const [mark, ms] of Object.entries(marks))
+			limits.maxMs[/** @type {StartMark} */ (mark)] = check.ms(`${where}.maxMs.${mark}`, ms);
+	}
+	if (entries.maxPipelines !== undefined)
+		limits.maxPipelines = check.count(`${where}.maxPipelines`, entries.maxPipelines);
+	if (entries.maxFirstFrameBytes !== undefined)
+		limits.maxFirstFrameBytes = check.bytes(
+			`${where}.maxFirstFrameBytes`,
+			entries.maxFirstFrameBytes,
+		);
+	return limits;
+}
+
+/**
+ * The start section of a budget file: its limits under every profile, and its limits under each
+ * profile that it names.
+ *
+ * @param {ReturnType<typeof checker>} check
+ * @param {unknown} section
+ * @returns {StartBudget}
+ */
+function readStartBudget(check, section) {
+	const entries = check.object('start', section, new Set([...START_LIMIT_KEYS, 'profiles']));
+	/** @type {StartBudget} */
+	const start = { limits: readStartLimits(check, 'start', entries), profiles: {} };
+	if (entries.profiles !== undefined) {
+		const profiles = check.object('start.profiles', entries.profiles, new Set(PROFILE_NAMES));
+		for (const [name, limits] of Object.entries(profiles)) {
+			const where = `start.profiles.${name}`;
+			start.profiles[/** @type {ProfileName} */ (name)] = readStartLimits(
+				check,
+				where,
+				check.object(where, limits, new Set(START_LIMIT_KEYS)),
+			);
+		}
+	}
+	return start;
+}
+
+/**
+ * The limits of a start under `profile`: the profile's own limits, and the limits under every
+ * profile that it does not set.
+ *
+ * @param {StartBudget} start
+ * @param {ProfileName} profile
+ * @returns {StartLimits}
+ */
+export function startLimits({ limits, profiles }, profile) {
+	const own = profiles[profile];
+	if (!own) return limits;
+	return {
+		maxMs: { ...limits.maxMs, ...own.maxMs },
+		maxPipelines: own.maxPipelines ?? limits.maxPipelines,
+		maxFirstFrameBytes: own.maxFirstFrameBytes ?? limits.maxFirstFrameBytes,
+	};
+}
+
 /**
  * Reads a budget file. Throws a UsageError that names the file and the key for a file that cannot
  * be read, is not JSON, or holds a key or a value that the format does not have.
@@ -304,7 +416,7 @@ export function readBudgetFile(path) {
  */
 export function budgetOf(json, path) {
 	const check = checker(path);
-	const top = check.object('the file', json, new Set(['rules', 'classes', 'exceptions']));
+	const top = check.object('the file', json, new Set(['rules', 'classes', 'exceptions', 'start']));
 	const defaults =
 		top.rules === undefined
 			? {}
@@ -364,7 +476,8 @@ export function budgetOf(json, path) {
 			reason: check.text(`${where}.reason`, fields.reason),
 		};
 	});
-	return { path, classes, rules: defaults, exceptions };
+	const start = top.start === undefined ? undefined : readStartBudget(check, top.start);
+	return { path, classes, rules: defaults, exceptions, start };
 }
 
 /**
