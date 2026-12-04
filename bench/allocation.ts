@@ -115,10 +115,11 @@
 // the build's functions through its source maps; `--dev` samples the dev server's pages, with the
 // engine's development checks. `--no-inline` turns the browser's inlining off, so each function's
 // objects count in its own place, not in its caller's; budgets then do not hold, so read the places,
-// not the verdict. `--middle-tier` keeps code that runs once a frame off the browser's top tier,
-// as a Mac's run keeps it. The middle tier inlines only small functions, so a fraction passed to
-// a larger one becomes an object. CI's lower compile counts take that code to the top tier and
-// hide such faults, so CI runs `--setters` with this switch. `--warmup-frames
+// not the verdict. `--middle-tier`, with CI set, keeps code that runs once a frame off the
+// browser's top tier, as a Mac's run keeps it with the browser's own counts. The middle tier
+// inlines only small functions, so a fraction passed to a larger one becomes an object. CI's lower
+// compile counts take that code to the top tier and hide such faults, so CI runs `--setters` with
+// this switch. Without CI set the switch changes nothing. `--warmup-frames
 // 1200` sets the warm-up's frames, for a quick look whose code the browser may not have optimized
 // yet. With CI set, as on CI's machines, it runs Playwright's
 // Chromium without a window, on SwiftShader, and samples S1 with fewer boxes, a smaller splat cloud
@@ -238,9 +239,11 @@ const SWIFTSHADER_JS_FLAGS =
 	'--invocation-count-for-maglev=100 --invocation-count-for-turbofan=500 --minimum-invocations-after-ic-update=100';
 /**
  * The count of calls after which the browser takes a function to its top tier with
- * `--middle-tier`: more than a run's frames, so code that runs once a frame stays on the middle
- * tier, as a Mac's run keeps it, while code that runs several times a frame still reaches the top
- * tier. Kept off the top tier for the whole run, the frame loop's phase timer allocates about 80
+ * `--middle-tier` on SwiftShader: more than a run's frames, so code that runs once a frame stays on
+ * the middle tier, as a Mac's run keeps it, while code that runs several times a frame still
+ * reaches the top tier. With a Mac's own counts, the same count makes functions reach the top tier
+ * during the samples, whose compiles then count in the frame loop's resumption, so the switch
+ * changes only CI's mode. Kept off the top tier for the whole run, the frame loop's phase timer allocates about 80
  * bytes per frame, from its eight readings of the browser's clock, which on a Mac reach the top tier
  * and allocate nothing.
  */
@@ -1058,7 +1061,7 @@ async function main(): Promise<void> {
 	const jsFlags = [
 		...(noInline ? ['--no-turbo-inlining --no-maglev-inlining'] : []),
 		...(swiftShader ? [SWIFTSHADER_JS_FLAGS] : []),
-		...(middleTier ? [MIDDLE_TIER_JS_FLAGS] : []),
+		...(middleTier && swiftShader ? [MIDDLE_TIER_JS_FLAGS] : []),
 	];
 	const browserArgs = [
 		`--remote-debugging-port=${DEBUG_PORT}`,
