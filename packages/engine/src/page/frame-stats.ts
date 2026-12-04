@@ -416,7 +416,12 @@ export interface LoadFigures {
 	 * Where a browser cannot build WebGL2 programs in the background, it holds their compiles.
 	 */
 	firstDrawMs: number | null;
-	/** GPU pipelines that the first frame built, or null before the first frame. */
+	/**
+	 * GPU pipelines that the first frame built, or null before the first frame: every distinct
+	 * pipeline that the engine built up to and including the first frame that drew, the frames that
+	 * only uploaded included. The list of pipelines that the engine keeps for the next start holds
+	 * these pipelines, up to 512.
+	 */
 	firstFramePipelines: number | null;
 	/**
 	 * When the thread that draws reached each step of its start, in milliseconds from the start

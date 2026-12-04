@@ -178,7 +178,7 @@ import {
 	valuesOf,
 } from './mesh-arrays';
 import { ShaderPreloads } from './shader-preloads';
-import { type BuildsLoader, ShaderTemplates } from './shader-templates';
+import { type BuildsLoader, ShaderTemplates, type TemplateKeys } from './shader-templates';
 import { Texture } from './textures';
 import type { TextureValues, UniformType, UniformValue, UniformValues } from './wgsl-uniforms';
 
@@ -2607,7 +2607,7 @@ interface CompiledUniform {
  * A custom material's WGSL as the plugin compiles it: the standard material's variants with it, or
  * a full shader's, with the vertex attributes that its vertex stage reads.
  */
-interface CompiledMaterial extends CompiledWgsl {
+interface CompiledMaterial extends CompiledWgsl, TemplateKeys {
 	readonly kind: 'material';
 	/** The builds, which a module's value leaves out: they load on first use through `builds`. */
 	readonly variants: ShaderVariants;
@@ -2635,8 +2635,6 @@ interface CompiledMaterial extends CompiledWgsl {
 		/** True for a declaration of a texture array, whose layers the WGSL picks. */
 		readonly array?: boolean;
 	}[];
-	/** On the dev server, the key of the WGSL's hot updates. */
-	readonly hot?: string;
 }
 
 /**
@@ -5456,16 +5454,12 @@ export class Materials {
 	}
 
 	/**
-	 * The template of a custom material's WGSL, which goes to the thread that draws once. On the
-	 * dev server, WGSL under one hot update key shares one template, which takes the newest WGSL.
+	 * The template of a custom material's WGSL, which goes to the thread that draws once. WGSL of
+	 * the same content shares one template. On the dev server, a template takes the newest WGSL
+	 * under its hot update key.
 	 */
 	private templateOf(compiled: CompiledMaterial): number {
-		return this.templates.of(
-			compiled,
-			() => [customShader(compiled)],
-			compiled.hot,
-			compiled.builds,
-		);
+		return this.templates.of(compiled, () => [customShader(compiled)], compiled.builds);
 	}
 
 	/**

@@ -58,7 +58,7 @@ import type { FeatureStats } from '../scene/features';
 import { awaitLater } from '../shared/await-later';
 import { controlViews, createControlBuffer, Slot } from '../shared/control';
 import { type Build, type CoreGlue, loadGlue, startCore } from '../shared/core';
-import { URL_SWITCHES } from '../shared/dev';
+import { URL_SWITCHES_OPTION } from '../shared/dev';
 import { FEATURE_STATS_MESSAGE, mergeFeatureStats } from '../shared/feature-stats';
 import { encodeFrame } from '../shared/frame-image';
 import { drawingSenders, ImageTable } from '../shared/images';
@@ -162,9 +162,9 @@ import {
 	type GpuSwitch,
 	jobWorkerCount,
 	type LatencyMode,
-	parseSwitches,
 	type SketchThread,
 	type Switches,
+	startSwitches,
 } from './switches';
 import { TextureLoadWatch } from './texture-watch';
 // The video support loads at the first call that needs it, so a page that shows no video downloads
@@ -430,7 +430,7 @@ export interface EngineOptions {
 	 * and `memory-wait` comes when the browser has refused the engine's memory for 10 seconds. The
 	 * engine then tries for about 35 seconds more before it fails with E1109. `progress` gives a
 	 * stage's figures while it has some: the bytes of a download, measured against the length that
-	 * the server announced.
+	 * the server announced, and for `first-frame` the GPU pipelines that the first frame built.
 	 *
 	 * While the sketch's setup loads textures, `texture-decode` reports how many of its loads have
 	 * decoded or failed, and `texture-upload` how many of those textures the GPU holds. Both count
@@ -563,8 +563,11 @@ export interface StartupProgress {
 	 * announced no length, or a stage whose work is not counted. A page shows no fraction for it.
 	 */
 	total: number;
-	/** What `done` and `total` count. */
-	unit: 'bytes' | 'textures';
+	/**
+	 * What `done` and `total` count. `first-frame` counts the pipelines that the first frame built,
+	 * as `load.firstFramePipelines` gives them, with `done` equal to `total`.
+	 */
+	unit: 'bytes' | 'textures' | 'pipelines';
 	/**
 	 * Textures that a texture stage finished each second, measured over its recent reports. Absent
 	 * while the stage has too few reports to measure a rate.
@@ -801,6 +804,9 @@ let warnedFallback = false;
 
 /** True once an engine on the page has warned that a service worker's page lost its isolation. */
 let warnedIsolation = false;
+
+/** True once an engine on the page has warned that the build ignores the address's switches. */
+let warnedSwitches = false;
 
 /** The words that the loaded shader set lacks on this page, for a production build's check. */
 const missingWords = new Set<number>();
@@ -2194,7 +2200,15 @@ function prefetch(url: string): void {
  * @category api/engine
  */
 export async function createEngine(options: EngineOptions): Promise<Engine> {
-	const switches = parseSwitches(URL_SWITCHES ? (globalThis.location?.search ?? '') : '');
+	const { switches, warning } = startSwitches(
+		globalThis.location?.search ?? '',
+		URL_SWITCHES_OPTION,
+		DEV,
+	);
+	if (warning && !warnedSwitches) {
+		warnedSwitches = true;
+		console.warn(warning);
+	}
 	resetMissingWords();
 	const holding =
 		options.hold !== undefined || switches.hold !== undefined || switches.replay !== undefined;
@@ -3682,7 +3696,8 @@ async function startEngine(
 		const check = () => {
 			if (Atomics.load(slots, Slot.Running) === 0) return;
 			if (header && marks.firstFrameDone(header)) {
-				onProgress('first-frame');
+				const pipelines = header.firstFramePipelines ?? 0;
+				onProgress('first-frame', { done: pipelines, total: pipelines, unit: 'pipelines' });
 				firstFrame.drawn();
 				return;
 			}

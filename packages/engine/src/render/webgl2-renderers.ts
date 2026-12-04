@@ -94,6 +94,8 @@ class WebGL2Renderer implements Renderer {
 	}
 
 	readonly building = false;
+	/** A renderer without a scene builds no pipeline of its own. */
+	readonly firstFramePipelines = 0;
 
 	drawFrame(input: FrameInput, record: FrameRecorder): void {
 		const start = performance.now();
@@ -218,6 +220,10 @@ class WebGL2SceneRenderer implements Renderer {
 			this.lostDuring(error);
 			return false;
 		}
+	}
+
+	get firstFramePipelines(): number {
+		return this.frames.firstFramePipelines;
 	}
 
 	/** True while a pipeline is building, and while the context is lost, which builds nothing. */

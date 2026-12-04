@@ -29,7 +29,9 @@ describe('the pipeline listing', () => {
 		const listing = new PipelineListing();
 		listing.add(RENDER, command(7, ...renderOperands(3, 5)), 0);
 		listing.add(COMPUTE, command(9, 4, 6), 0);
-		expect(Array.from(listing.take() ?? [])).toEqual([
+		const listed = listing.take();
+		expect(listed?.pipelines).toBe(2);
+		expect(Array.from(listed?.list ?? [])).toEqual([
 			RENDER,
 			...renderOperands(3, 5),
 			COMPUTE,
@@ -42,30 +44,32 @@ describe('the pipeline listing', () => {
 		const listing = new PipelineListing();
 		const words = Uint32Array.of(0xff, 0xff, 12, ...renderOperands(8, 1));
 		listing.add(RENDER, words, 2);
-		expect(Array.from(listing.take() ?? [])).toEqual([RENDER, ...renderOperands(8, 1)]);
+		expect(Array.from(listing.take()?.list ?? [])).toEqual([RENDER, ...renderOperands(8, 1)]);
 	});
 
-	it('gives its list once, and none for a frame that created no pipeline', () => {
+	it('gives its list once, and no list for frames that created no pipeline', () => {
 		const listing = new PipelineListing();
-		expect(listing.take()).toBeUndefined();
+		expect(listing.take()).toEqual({ pipelines: 0, list: undefined });
 		const after = new PipelineListing();
 		after.add(COMPUTE, command(1, 2, 3), 0);
-		expect(after.take()).toBeDefined();
+		expect(after.take()?.list).toBeDefined();
 		after.add(COMPUTE, command(1, 2, 3), 0);
 		expect(after.take()).toBeUndefined();
 	});
 
-	it('lists commands of equal operands once', () => {
+	it('lists and counts commands of equal operands once', () => {
 		const listing = new PipelineListing();
 		listing.add(COMPUTE, command(1, 4, 6), 0);
 		listing.add(COMPUTE, command(2, 4, 6), 0);
-		expect(Array.from(listing.take() ?? [])).toEqual([COMPUTE, 4, 6]);
+		expect(listing.take()).toEqual({ pipelines: 1, list: Uint32Array.of(COMPUTE, 4, 6) });
 	});
 
-	it('stops at its limit', () => {
+	it('stops its list at its limit, and counts the pipelines past it', () => {
 		const listing = new PipelineListing();
 		for (let k = 0; k < PIPELINE_LIST_LIMIT + 10; k++) listing.add(COMPUTE, command(k, k, 0), 0);
-		expect(listing.take()?.length).toBe(PIPELINE_LIST_LIMIT * (1 + operandsAfterId(COMPUTE)));
+		const listed = listing.take();
+		expect(listed?.list?.length).toBe(PIPELINE_LIST_LIMIT * (1 + operandsAfterId(COMPUTE)));
+		expect(listed?.pipelines).toBe(PIPELINE_LIST_LIMIT + 10);
 	});
 });
 
