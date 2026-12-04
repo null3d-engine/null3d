@@ -712,7 +712,8 @@ impl OcclusionBuffer {
             segments: &self.segments,
         };
         let width = self.width;
-        jobs.parallel_for(bands, 1, &|range, _| {
+        // A band's work is its pixels, whatever the blockers that reach it.
+        jobs.parallel_for_work(bands, 1, self.height * width, &|range, _| {
             for band in range {
                 let b = band as usize;
                 // SAFETY: each band writes only its own rows of subtiles, its own row of blocks,

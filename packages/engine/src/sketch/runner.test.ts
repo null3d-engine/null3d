@@ -57,7 +57,7 @@ import { INPUT_OFF_NOTES } from './input-off';
 import type { QualityStart, QualityUpdate } from './quality';
 import {
 	FRAMES_TO_RECOVER,
-	JOB_TIMED_ITEMS,
+	JOB_TIMED_WORK,
 	type ListedFiles,
 	runPipelined,
 	SketchRunner,
@@ -130,7 +130,7 @@ function fakeGlue(
 	calls: unknown[][] = [],
 	grows = false,
 	cellsRefused = () => 0,
-	handed: { handedMs: number; items?: number; timing?: boolean[] } = { handedMs: 0 },
+	handed: { handedMs: number; work?: number; timing?: boolean[] } = { handedMs: 0 },
 	readsLastFrame = () => 0,
 	answers: GlueAnswers = {},
 ): CoreGlue {
@@ -157,7 +157,7 @@ function fakeGlue(
 		cellsRefused,
 		readsLastFrame,
 		meshMemoryBytes: () => MESH_BYTES,
-		takeHandedItems: () => handed.items ?? JOB_TIMED_ITEMS,
+		takeHandedWork: () => handed.work ?? JOB_TIMED_WORK,
 		takeHandedUs: () => (handed.timing?.at(-1) ? Math.round(handed.handedMs * 1000) : 0),
 		// The fake takes numbers, so the flag arrives as one.
 		timeHandedLoops: (on) => handed.timing?.push(Boolean(on)) ?? 0,
@@ -186,96 +186,238 @@ function fakeGlue(
 
 /**
  * A window of 30 frames recorded with every frame's parallel loops timed: the job workers asked for
- * so far, the items that each frame handed out, the microseconds that each frame spent in its
- * loops, and 1 when the window asked for more job workers.
+ * so far, the most work that one of its frames handed out in the loops' base units, the mean
+ * microseconds that a frame spent in its loops, and 1 when the window asked for more job workers.
  */
-type RecordedWindow = [asked: number, items: number, us: number, asked: 0 | 1];
+type RecordedWindow = [asked: number, work: number, us: number, asked: 0 | 1];
 
 /**
- * The windows that the benchmark scenes recorded on a Mac, in order, with each window's work spread
- * evenly over its frames: S1 to S6 at their own sizes, and S1 at the allocation check's size in
- * CI's mode. A window that did not ask is followed by a pause, which the recording leaves out.
+ * The windows that the benchmark scenes and the showcase apps recorded on a Mac with an Apple GPU,
+ * in order, up to the window that asks for the most job workers: S1 to S6 at their own sizes, S1 at
+ * the allocation check's size in CI's mode, and the apps that start with fewer job workers than the
+ * most. A window that did not ask is followed by a pause, which the recording leaves out.
  */
 const RECORDED_WINDOWS: Record<string, RecordedWindow[]> = {
+	'S1, 1,000 boxes, WebGPU': [
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+	],
+	'S1, 1,000 boxes, WebGL2': [
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+	],
 	'S1, WebGPU': [
-		[0, 98, 943, 1],
-		[2, 98, 393, 1],
-		[4, 98, 244, 1],
-		[8, 98, 174, 0],
-		[8, 98, 148, 0],
-		[8, 98, 159, 0],
-		[8, 98, 156, 0],
-		[8, 98, 131, 0],
-		[8, 98, 148, 0],
-		[8, 98, 154, 0],
-		[8, 98, 144, 0],
-		[8, 98, 147, 0],
+		[0, 100032, 538, 1],
+		[2, 100032, 202, 1],
+		[4, 100032, 161, 0],
+		[4, 100032, 136, 0],
+		[4, 100032, 140, 0],
+		[4, 100032, 156, 0],
+		[4, 100032, 163, 0],
+		[4, 100032, 179, 0],
+		[4, 100032, 163, 0],
+		[4, 100032, 160, 0],
 	],
 	'S1, WebGL2': [
-		[0, 150, 1102, 1],
-		[2, 150, 423, 1],
-		[4, 150, 297, 1],
-		[8, 150, 254, 1],
+		[0, 299132, 762, 1],
+		[2, 299114, 284, 1],
+		[4, 299101, 232, 1],
+		[8, 299091, 206, 1],
 	],
 	'S1 with wind': [
-		[2, 98, 241, 1],
-		[4, 98, 135, 0],
-		[4, 98, 134, 0],
-		[4, 98, 135, 0],
-		[4, 98, 264, 1],
-		[8, 98, 258, 1],
+		[2, 100032, 236, 1],
+		[4, 100032, 170, 0],
+		[4, 100032, 163, 0],
+		[4, 100032, 164, 0],
+		[4, 100032, 157, 0],
+		[4, 100032, 176, 0],
+		[4, 100032, 146, 0],
+		[4, 100032, 150, 0],
+		[4, 100032, 163, 0],
+		[4, 100032, 170, 0],
 	],
-	'S1-cells': [
-		[0, 7, 71, 0],
+	'S1-cells, WebGPU': [
+		[0, 100032, 9, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
 		[0, 0, 0, 0],
 		[0, 0, 0, 0],
 		[0, 0, 0, 0],
 		[0, 0, 0, 0],
 	],
-	S3: [
-		[0, 261, 31, 0],
-		[0, 260, 4, 0],
-		[0, 260, 3, 0],
+	'S1-cells, WebGL2': [
+		[0, 100032, 8, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+		[0, 0, 0, 0],
+	],
+	'S3, WebGPU': [
+		[0, 20292, 11, 0],
+		[0, 260, 6, 0],
+		[0, 260, 5, 0],
+		[0, 260, 6, 0],
+		[0, 260, 8, 0],
+		[0, 260, 7, 0],
+		[0, 260, 6, 0],
+		[0, 260, 6, 0],
+		[0, 260, 5, 0],
 		[0, 260, 5, 0],
 	],
-	S4: [
+	'S3, WebGL2': [
+		[0, 20292, 8, 0],
+		[0, 260, 7, 0],
+		[0, 260, 7, 0],
+		[0, 260, 5, 0],
+		[0, 260, 14, 0],
+		[0, 260, 6, 0],
+		[0, 260, 13, 0],
+		[0, 260, 8, 0],
+		[0, 260, 7, 0],
+		[0, 260, 10, 0],
+	],
+	'S4, WebGPU': [
+		[2, 5219, 30, 0],
+		[2, 5219, 19, 0],
+		[2, 5219, 23, 0],
+		[2, 5219, 22, 0],
+		[2, 5219, 23, 0],
+		[2, 5219, 24, 0],
+		[2, 5219, 16, 0],
+		[2, 5219, 22, 0],
+		[2, 5219, 22, 0],
+		[2, 5219, 23, 0],
+	],
+	'S4, WebGL2': [
+		[2, 5219, 34, 0],
+		[2, 5219, 23, 0],
+		[2, 5219, 23, 0],
+		[2, 5219, 25, 0],
+		[2, 5219, 24, 0],
+		[2, 5219, 24, 0],
+		[2, 5219, 28, 0],
+		[2, 5219, 18, 0],
 		[2, 5219, 21, 0],
-		[2, 5219, 10, 0],
-		[2, 5219, 11, 0],
+		[2, 5219, 28, 0],
 	],
 	'S5, WebGPU': [
-		[2, 6004, 404, 1],
-		[4, 6004, 252, 1],
-		[8, 6004, 232, 1],
+		[2, 6004, 264, 1],
+		[4, 6004, 231, 1],
+		[8, 6004, 219, 1],
 	],
 	'S5, WebGL2': [
-		[2, 6004, 237, 1],
-		[4, 6004, 162, 0],
-		[4, 6004, 169, 0],
-		[4, 6004, 183, 0],
-		[4, 6004, 129, 0],
-		[4, 6004, 165, 0],
-		[4, 6004, 151, 0],
-		[4, 6004, 241, 1],
-		[8, 6004, 228, 1],
+		[2, 6004, 255, 1],
+		[4, 6004, 210, 1],
+		[8, 6004, 184, 0],
+		[8, 6004, 232, 1],
 	],
-	S6: [
-		[4, 18148, 626, 1],
-		[8, 19089, 55, 0],
-		[8, 19089, 47, 0],
-		[8, 19089, 45, 0],
+	'S6, WebGPU': [
+		[4, 19089, 83, 0],
+		[4, 19089, 48, 0],
+		[4, 19089, 58, 0],
+		[4, 19089, 52, 0],
+		[4, 19089, 50, 0],
+		[4, 19089, 58, 0],
+		[4, 19089, 48, 0],
+		[4, 19089, 51, 0],
+		[4, 19089, 51, 0],
+		[4, 19089, 57, 0],
+	],
+	'S6, WebGL2': [
+		[4, 75559, 147, 0],
+		[4, 76359, 127, 0],
+		[4, 76359, 127, 0],
+		[4, 76359, 124, 0],
+		[4, 76359, 115, 0],
+		[4, 76359, 119, 0],
+		[4, 76359, 123, 0],
+		[4, 76359, 119, 0],
+		[4, 76359, 146, 0],
+		[4, 76359, 129, 0],
+	],
+	'Creek, WebGPU': [[8, 383530, 2275, 1]],
+	'Creek, WebGL2': [[8, 317798, 3039, 1]],
+	'Skyway, WebGPU': [
+		[2, 49811, 397, 1],
+		[4, 0, 0, 0],
+		[4, 0, 0, 0],
+		[4, 0, 0, 0],
+		[4, 13960, 30, 0],
+		[4, 13960, 18, 0],
+		[4, 13960, 16, 0],
+		[4, 0, 0, 0],
+		[4, 0, 0, 0],
+		[4, 0, 0, 0],
+		[4, 13960, 29, 0],
+		[4, 0, 0, 0],
+		[4, 13960, 17, 0],
+	],
+	'Skyway, WebGL2': [
+		[2, 43983, 391, 1],
+		[4, 0, 0, 0],
+		[4, 0, 0, 0],
+		[4, 0, 0, 0],
+		[4, 10948, 24, 0],
+		[4, 0, 0, 0],
+		[4, 0, 0, 0],
+		[4, 0, 0, 0],
+		[4, 0, 0, 0],
+		[4, 0, 0, 0],
+		[4, 10948, 14, 0],
+		[4, 0, 0, 0],
 	],
 	"S1 in CI's mode, WebGPU": [
-		[0, 2, 25, 0],
-		[0, 2, 7, 0],
-		[0, 2, 7, 0],
-		[0, 2, 7, 0],
+		[0, 1088, 16, 0],
+		[0, 1088, 137, 0],
+		[0, 1088, 12, 0],
+		[0, 1088, 12, 0],
+		[0, 1088, 13, 0],
+		[0, 1088, 12, 0],
+		[0, 1088, 12, 0],
+		[0, 1088, 14, 0],
+		[0, 1088, 18, 0],
+		[0, 1088, 16, 0],
 	],
 	"S1 in CI's mode, WebGL2": [
-		[0, 2, 22, 0],
-		[0, 2, 7, 0],
-		[0, 2, 9, 0],
-		[0, 2, 10, 0],
+		[0, 1088, 14, 0],
+		[0, 1088, 13, 0],
+		[0, 1088, 13, 0],
+		[0, 1088, 12, 0],
+		[0, 1088, 14, 0],
+		[0, 1088, 14, 0],
+		[0, 1088, 13, 0],
+		[0, 1088, 13, 0],
+		[0, 1088, 20, 0],
+		[0, 1088, 15, 0],
+		[0, 1088, 14, 0],
+		[0, 1088, 14, 0],
+		[0, 1088, 12, 0],
+		[0, 1088, 14, 0],
+		[0, 1088, 16, 0],
 	],
 };
 
@@ -413,8 +555,8 @@ async function start(
 			handedMs: number;
 			asked: number[];
 			timing?: boolean[];
-			/** The items of parallel work that each frame hands out. */
-			items?: number;
+			/** The parallel work that each frame hands out, in the loops' base units. */
+			work?: number;
 			/** The job workers asked for before the first frame, as the loader's first task asks. */
 			start?: number;
 		};
@@ -767,11 +909,11 @@ describe('SketchRunner', () => {
 		expect(slow.asked).toEqual([2]);
 	});
 
-	it('times no parallel loops, and so reads no clock, while each frame hands out too few items', async () => {
+	it('times no parallel loops, and so reads no clock, while each frame hands out too little work', async () => {
 		const few = {
 			most: 6,
 			handedMs: 5,
-			items: JOB_TIMED_ITEMS - 1,
+			work: JOB_TIMED_WORK - 1,
 			asked: [] as number[],
 			timing: [] as boolean[],
 		};
@@ -780,9 +922,9 @@ describe('SketchRunner', () => {
 		expect(few.timing).toEqual([]);
 		expect(few.asked).toEqual([]);
 
-		// Once frames hand out enough items, the frame after the pause times the next frame's loops,
+		// Once frames hand out enough work, the frame after the pause times the next frame's loops,
 		// and the windows decide as before.
-		few.items = JOB_TIMED_ITEMS;
+		few.work = JOB_TIMED_WORK;
 		for (let frame = 400; frame < 1000; frame++) runner.step(frame * 16);
 		expect(few.timing).toEqual([true, false]);
 		expect(few.asked).toEqual([2, 4, 6]);
@@ -802,7 +944,12 @@ describe('SketchRunner', () => {
 			const recorded = () =>
 				windows[Math.min(Math.floor(windowFrames / 30), windows.length - 1)] as RecordedWindow;
 			const answers: GlueAnswers = {
-				takeHandedItems: () => recorded()[1],
+				// A window whose frames stay under the cut-off passes untimed, a frame at a time.
+				takeHandedWork: () => {
+					const [, work] = recorded();
+					if (!jobs.timing.at(-1) && work < JOB_TIMED_WORK) windowFrames++;
+					return work;
+				},
 				takeHandedUs: () => {
 					const us = jobs.timing.at(-1) ? recorded()[2] : 0;
 					windowFrames++;
@@ -821,9 +968,33 @@ describe('SketchRunner', () => {
 				.filter((window) => window[3] === 1)
 				.map(([asked]) => Math.min(jobs.most, Math.max(2, asked * 2)));
 			expect(jobs.asked, scene).toEqual(jobs.start ? [jobs.start, ...asks] : asks);
-			if (windows.every(([, items]) => items < JOB_TIMED_ITEMS))
+			// The allocation check's frames must stay untimed, because each timed loop reads the clock.
+			const check = scene.startsWith("S1 in CI's mode");
+			if (check)
+				expect(
+					windows.every(([, work]) => work < JOB_TIMED_WORK),
+					scene,
+				).toBe(true);
+			if (windows.every(([, work]) => work < JOB_TIMED_WORK))
 				expect(jobs.timing, scene).not.toContain(true);
 		}
+	});
+
+	it('times the loops of a static scene whose frames hand out two heavy runs to cull', async () => {
+		// The CPU culling path hands out its runs of rows only once the job workers are awake, so its
+		// least handed-out loop is two full runs: few items, but each is a whole run of rows.
+		const runs = {
+			most: 6,
+			handedMs: 3,
+			work: 2 * 4096,
+			asked: [] as number[],
+			timing: [] as boolean[],
+			start: 2,
+		};
+		const { runner } = await start(() => ({}), undefined, { jobs: runs });
+		for (let frame = 0; frame < 40; frame++) runner.step(frame * 16);
+		expect(runs.timing).toEqual([true]);
+		expect(runs.asked).toEqual([2, 4]);
 	});
 
 	it('asks for job workers in the same window as timing every frame did, when heavy frames alternate with empty ones', async () => {
@@ -834,13 +1005,14 @@ describe('SketchRunner', () => {
 				if (frame % 2 === (heavyFirst ? 0 : 1)) us += heavyUs;
 			return us >= 200 * 30;
 		};
-		for (const heavyUs of [420, 400])
+		// 400 µs is the threshold's edge, and 380 µs falls just short of it.
+		for (const heavyUs of [420, 400, 380])
 			for (const heavyFirst of [true, false]) {
 				const jobs = { most: 6, handedMs: 0, asked: [] as number[], timing: [] as boolean[] };
 				let frame = 0;
 				const heavy = () => frame % 2 === (heavyFirst ? 0 : 1);
 				const answers: GlueAnswers = {
-					takeHandedItems: () => (heavy() ? JOB_TIMED_ITEMS : 0),
+					takeHandedWork: () => (heavy() ? JOB_TIMED_WORK : 0),
 					takeHandedUs: () => (jobs.timing.at(-1) && heavy() ? heavyUs : 0),
 				};
 				const { runner } = await start(() => ({}), undefined, { jobs, answers });
@@ -848,8 +1020,8 @@ describe('SketchRunner', () => {
 				// first 30.
 				for (; frame < 32; frame++) runner.step(frame * 16);
 				const label = `${heavyUs} µs, ${heavyFirst ? 'heavy' : 'empty'} frame first`;
-				expect(everyFrameAsks(heavyUs, heavyFirst), label).toBe(true);
-				expect(jobs.asked, label).toEqual([2]);
+				expect(everyFrameAsks(heavyUs, heavyFirst), label).toBe(heavyUs >= 400);
+				expect(jobs.asked, label).toEqual(heavyUs >= 400 ? [2] : []);
 			}
 	});
 

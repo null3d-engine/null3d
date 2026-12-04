@@ -423,11 +423,12 @@ const JOB_GROW_US = 200;
  */
 const JOB_PAUSE_SECONDS = 4.5;
 /**
- * The fewest items that a frame hands out to parallel loops for the sketch thread to start timing
- * its loops: it reads the loops' time only once a frame hands out enough items for the timing to
- * matter. Counting the items reads no clock, so a scene whose frames hand out fewer reads none.
+ * The least work that a frame hands out to parallel loops, in the loops' base units such as rows,
+ * keys or triangles, for the sketch thread to start timing its loops: it reads the loops' time
+ * only once a frame hands out enough work for the timing to matter. Counting the work reads no
+ * clock, so a scene whose frames hand out less reads none.
  */
-export const JOB_TIMED_ITEMS = 8;
+export const JOB_TIMED_WORK = 4096;
 
 /**
  * The assets API, whose loader loads with the first call that reads a file: a sketch that loads no
@@ -1883,7 +1884,7 @@ export class SketchRunner {
 	 * the `asked` job workers, and at least 2, when the frames handed out enough work to share.
 	 * The window ends at its frame count, or at its deadline once it holds enough frames, so a
 	 * slow GPU asks as a fast one does. The loops stay untimed until a frame hands out
-	 * `JOB_TIMED_ITEMS` or more items, so a scene with less reads no clock. From the next frame on,
+	 * `JOB_TIMED_WORK` or more work, so a scene with less reads no clock. From the next frame on,
 	 * every frame is timed and the window runs, so it judges the same frames, all timed, whatever
 	 * the work of each. After a window with too little work, the loops go untimed for a while, then
 	 * wait for such a frame again; once every job worker has been asked for, for good.
@@ -1894,13 +1895,13 @@ export class SketchRunner {
 			return;
 		}
 		// Read in every frame, so that the count covers one frame.
-		const enoughItems = glue.takeHandedItems() >= JOB_TIMED_ITEMS;
+		const enoughWork = glue.takeHandedWork() >= JOB_TIMED_WORK;
 		if (this.jobPauseUntil >= 0) {
 			if (this.clock.now < this.jobPauseUntil) return;
 			this.jobPauseUntil = -1;
 		}
 		if (!this.timingHanded) {
-			if (enoughItems) this.timeHandedLoops(glue, true);
+			if (enoughWork) this.timeHandedLoops(glue, true);
 			return;
 		}
 		if (this.jobWindowFrames === 0) this.jobWindowStart = this.clock.now;

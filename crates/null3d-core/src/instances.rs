@@ -2012,7 +2012,11 @@ impl BatchTable {
         }
         self.changed = !self.work.is_empty();
         let (work, kernels) = (&self.work, &self.kernels);
-        jobs.parallel_for(work.len() as u32, 1, &|range, _| {
+        let rows = work
+            .iter()
+            .map(|item| (item.words.1 - item.words.0) * 64)
+            .sum();
+        jobs.parallel_for_work(work.len() as u32, 1, rows, &|range, _| {
             for item in &work[range.start as usize..range.end as usize] {
                 let kernel = kernels[item.batch as usize].as_ref().expect("prepared");
                 // SAFETY: work items of one batch cover disjoint word ranges.

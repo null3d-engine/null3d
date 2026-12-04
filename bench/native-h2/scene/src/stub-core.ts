@@ -91,7 +91,7 @@ const NOOP = [
 	'syncTextures',
 	'gpuFrameTime',
 	'takeJobBusyUs',
-	'takeHandedItems',
+	'takeHandedWork',
 	'takeHandedUs',
 	'timeHandedLoops',
 	'resetGpu',

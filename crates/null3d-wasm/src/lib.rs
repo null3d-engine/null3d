@@ -991,11 +991,11 @@ pub fn job_worker_failed(index: u32) {
     }
 }
 
-/// The items of the parallel loops that the sketch thread handed out since the last call, which
-/// starts the total again from zero. Reading it reads no clock.
-#[wasm_bindgen(js_name = takeHandedItems)]
-pub fn take_handed_items() -> u32 {
-    JOBS.get().map_or(0, JobSystem::take_handed_items)
+/// The work of the parallel loops that the sketch thread handed out since the last call, in the
+/// loops' base units, which starts the total again from zero. Reading it reads no clock.
+#[wasm_bindgen(js_name = takeHandedWork)]
+pub fn take_handed_work() -> u32 {
+    JOBS.get().map_or(0, JobSystem::take_handed_work)
 }
 
 /// The whole microseconds that the sketch thread spent in parallel loops that it handed out since

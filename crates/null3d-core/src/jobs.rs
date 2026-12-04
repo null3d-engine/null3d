@@ -256,10 +256,10 @@ pub struct JobSystem {
     /// Nanoseconds that the calling thread spent in loops that it handed out, since the host last
     /// took the total: how much parallel work the frames have, whatever the job workers that run.
     handed_ns: AtomicU64,
-    /// Items of the loops that the calling thread handed out, since the host last took the total.
-    /// Counting them reads no clock, so the host can see whether a frame has enough parallel work
-    /// to time.
-    handed_items: AtomicU64,
+    /// The work of the loops that the calling thread handed out, in each loop's base units, since
+    /// the host last took the total. Counting it reads no clock, so the host can see whether a
+    /// frame has enough parallel work to time.
+    handed_work: AtomicU64,
     /// True while the calling thread times the loops that it hands out. Each reading of the
     /// browser's clock allocates a number, so the host times them only while it may want more
     /// job workers, and only for frames with enough parallel work.
@@ -323,7 +323,7 @@ impl JobSystem {
             panicked: AtomicBool::new(false),
             dispatched: AtomicBool::new(false),
             handed_ns: AtomicU64::new(0),
-            handed_items: AtomicU64::new(0),
+            handed_work: AtomicU64::new(0),
             time_handed: AtomicBool::new(false),
             sleepers: AtomicU32::new(0),
             shutdown: AtomicBool::new(false),
@@ -371,7 +371,15 @@ impl JobSystem {
     ///
     /// # Panics
     /// When a chunk panics, after every chunk has finished.
+    #[inline]
     pub fn parallel_for(&self, count: u32, chunk_size: u32, f: &ChunkFn<'_>) {
+        self.parallel_for_work(count, chunk_size, count, f);
+    }
+
+    /// [`JobSystem::parallel_for`] for a loop whose items differ in size, such as runs of rows or
+    /// whole meshes: `work` is the loop's work in its base units, such as its rows, keys or
+    /// triangles, which the host's count of handed-out work takes in place of the item count.
+    pub fn parallel_for_work(&self, count: u32, chunk_size: u32, work: u32, f: &ChunkFn<'_>) {
         if count == 0 {
             return;
         }
@@ -407,8 +415,8 @@ impl JobSystem {
         self.ticket
             .0
             .store(u64::from(chunks) << 32, Ordering::SeqCst);
-        self.handed_items
-            .fetch_add(u64::from(count), Ordering::Relaxed);
+        self.handed_work
+            .fetch_add(u64::from(work), Ordering::Relaxed);
         let handed_at = self
             .clock
             .filter(|_| self.time_handed.load(Ordering::Relaxed))
@@ -501,10 +509,11 @@ impl JobSystem {
         u32::try_from(self.handed_ns.swap(0, Ordering::Relaxed) / 1000).unwrap_or(u32::MAX)
     }
 
-    /// The items of the loops that the calling thread handed out to the job workers since the last
-    /// call, which starts the total again from zero. A loop that runs inline hands out nothing.
-    pub fn take_handed_items(&self) -> u32 {
-        u32::try_from(self.handed_items.swap(0, Ordering::Relaxed)).unwrap_or(u32::MAX)
+    /// The work of the loops that the calling thread handed out to the job workers since the last
+    /// call, in the loops' base units, which starts the total again from zero. A loop that runs
+    /// inline hands out nothing.
+    pub fn take_handed_work(&self) -> u32 {
+        u32::try_from(self.handed_work.swap(0, Ordering::Relaxed)).unwrap_or(u32::MAX)
     }
 
     /// Starts or stops the timing of the loops that the calling thread hands out. It starts off.

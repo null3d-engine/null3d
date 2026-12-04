@@ -145,7 +145,7 @@ fn counting_clock() -> f64 {
 }
 
 #[test]
-fn the_caller_counts_the_items_it_hands_out_and_reads_no_clock_until_the_host_times_its_loops() {
+fn the_caller_counts_the_work_it_hands_out_and_reads_no_clock_until_the_host_times_its_loops() {
     // Room for four job workers, none of which has joined: the caller runs every chunk, and only
     // the timing of its handed-out loops reads the clock.
     let jobs = JobSystem::with_config(JobConfig {
@@ -153,20 +153,23 @@ fn the_caller_counts_the_items_it_hands_out_and_reads_no_clock_until_the_host_ti
         clock: Some(counting_clock),
         ..JobConfig::default()
     });
+    // A plain loop's work is its items. A loop of 3 runs of rows gives its rows.
     jobs.parallel_for(20, 1, &|_, _| {});
     jobs.parallel_for(7, 2, &|_, _| {});
+    jobs.parallel_for_work(3, 1, 9000, &|_, _| {});
     assert_eq!(
         CLOCK_READS.load(Ordering::Relaxed),
         0,
         "the timing starts off"
     );
     assert_eq!(jobs.take_handed_us(), 0);
-    assert_eq!(jobs.take_handed_items(), 27, "both loops' items");
-    assert_eq!(jobs.take_handed_items(), 0, "the total starts again");
+    assert_eq!(jobs.take_handed_work(), 9027, "the three loops' work");
+    assert_eq!(jobs.take_handed_work(), 0, "the total starts again");
 
     // A loop of one chunk runs inline, and hands nothing out.
     jobs.parallel_for(4, 4, &|_, _| {});
-    assert_eq!(jobs.take_handed_items(), 0, "an inline loop");
+    jobs.parallel_for_work(1, 1, 5000, &|_, _| {});
+    assert_eq!(jobs.take_handed_work(), 0, "an inline loop");
 
     jobs.time_handed_loops(true);
     jobs.parallel_for(20, 1, &|_, _| {});
@@ -176,9 +179,9 @@ fn the_caller_counts_the_items_it_hands_out_and_reads_no_clock_until_the_host_ti
         "a timed loop reads the clock twice"
     );
     assert_eq!(
-        jobs.take_handed_items(),
+        jobs.take_handed_work(),
         20,
-        "a timed loop counts its items too"
+        "a timed loop counts its work too"
     );
 }
 

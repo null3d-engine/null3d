@@ -475,7 +475,14 @@ impl SceneQueries {
         let failed = AtomicBool::new(false);
         let out = SharedMut::new(&mut self.trees[..]);
         let (ids, built) = (&ids, &built);
-        jobs.parallel_for(ids.len() as u32, 1, &|range, _| {
+        let triangles = ids
+            .iter()
+            .zip(built)
+            .filter(|&(_, &done)| !done)
+            .filter_map(|(&id, _)| meshes.mesh(id).map(|mesh| u64::from(mesh.count())))
+            .sum::<u64>();
+        let triangles = u32::try_from(triangles).unwrap_or(u32::MAX);
+        jobs.parallel_for_work(ids.len() as u32, 1, triangles, &|range, _| {
             for k in range {
                 if built[k as usize] {
                     continue;
