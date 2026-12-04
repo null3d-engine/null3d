@@ -2,7 +2,7 @@
 
 Status: decided and built. Task: none.
 
-Summary: The stored pipeline list and `load.firstFramePipelines` now hold the same pipelines, up to and including the first frame that draws. Equal WGSL shares one template in every build, and a restarted drawing thread stores no second list. A game's 645 words on the dev server against 926 in production came from a preset switch that its production build ignored, and such a build now says so at start.
+Summary: The stored pipeline list and `load.firstFramePipelines` now hold the same pipelines, up to and including the first frame that draws. Equal WGSL shares one template in every build, and a start stores one list, even when its GPU is lost. A game's 645 words on the dev server against 926 in production came from a preset switch that its production build ignored, and such a build now says so at start.
 
 ## Question
 
@@ -12,7 +12,7 @@ A game on release 0.1.8 stored 645 words of first-frame pipelines on the dev ser
 
 - For one scene, preset and GPU path, the dev server and a production build store equal decoded lists.
 - `load.firstFramePipelines` equals the number of pipelines in the stored list, up to the list's limit of 512, and the first-frame progress report carries it.
-- A GPU loss or a restored page after the start leaves the stored list as the start wrote it.
+- A start stores one list. A GPU loss or a restored page after the list is stored leaves it as the start wrote it, and a GPU loss before the first frame leaves the list to the new device.
 
 ## Data
 
@@ -37,7 +37,7 @@ A copy of the game, at Low through the game's own start option, which every buil
 
 The dev and production lists of each start pair match row for row. After the GPU loss, the new device stored 6 pipelines that the start did not build: four compute passes of the lights' depth and two render pipelines.
 
-The parity test page of this change: five meshes, two of them with materials that one function makes from one WGSL literal, two textures, a point light, and no warm-up:
+The parity test page: five meshes, two of them with materials that one function makes from one WGSL literal, two textures, a point light, and no warm-up:
 
 | GPU path | This change: pipelines in both builds | This change: the count | The count and list end as they were |
 | --- | --- | --- | --- |
@@ -63,10 +63,11 @@ So a production build now writes one console warning at start when the page's ad
 Four faults in the engine could also make the two builds, or the list and the count, disagree. This change fixes each:
 
 - A function that makes a material from tagged WGSL unpacks a new compiled value at each call. The dev server shared one template between such values through its hot update key, which names the file and the literal. A production build has no hot update key, so it took a template for each call, and each template builds its own pipelines. The plugin now gives each compiled value a content key in every build: the first 22 characters of the base64url SHA-256 of the value. Equal WGSL shares a template through it, wherever it comes from.
-- On the dev server the hot update key still carries edits. A module that runs again after an edit holds WGSL with a new content key, and it takes its hot update key's templates. A hot update whose WGSL another hot update key also holds reloads the page, because a swap would change the other key's materials too.
+- Compute passes and custom effects share templates by the content key too. Before, each compiled value of theirs took its own template in every build.
+- On the dev server the hot update key still carries edits. Only a custom material's WGSL takes a hot update; an edit of a compute pass or an effect reloads the page. A module that runs again after a hot update holds WGSL with a new content key, and it takes its hot update key's templates. New WGSL under a key that no hot update reached takes a template of its own. A hot update whose WGSL another hot update key also holds reloads the page, because a swap would change the other key's materials too.
 - The list ended at the first frame that the thread that draws replayed. That can be a frame that only uploads the setup's textures, before the frame that draws has built its pipelines. On the test page the list held 10 of the 14 pipelines on WebGPU. The list now ends at the first frame that draws, and holds the pipelines that the upload frames built before it.
 - `load.firstFramePipelines` counted only the builds of the first frame that the page showed. WebGL2 links its programs in the earlier frames, so the count read 0 or 1 where the list held 9. The count now comes from the same listing as the list, with the same rule for repeats. It counts past the list's limit of 512, where the list stops.
-- The renderer that replaces a lost GPU device, or a renderer started again after a page restore, listed its own first frame and stored the list over the start's. That list holds pipelines that the play built, which the next start then builds before its first frame. A renderer that replaces another now lists nothing.
+- The renderer that replaces a lost GPU device, or a renderer started again after a page restore, listed its own first frame and stored the list over the start's. That list holds pipelines that the play built, which the next start then builds before its first frame. A start now stores one list. A renderer that replaces another lists only while the start has stored none, as after a GPU loss during the setup's warm-up.
 
 The `first-frame` progress report carries the count: `{ done, total, unit: 'pipelines' }`, with both figures equal to the count.
 
@@ -75,14 +76,15 @@ Options rejected:
 - Read the preset switch in production builds by default. A link would then change how a shipped game runs, which the `urlSwitches` option exists to prevent.
 - Share templates through the hot update key in production builds too. The key would put source paths in the bundle, and equal WGSL in two files would still take two templates.
 - Keep counting the shown frame's own builds and add a second figure for the list. A page would then have two counts for one start, and the WebGL2 count would stay wrong.
-- Let a restarted thread store its list. Its pipelines answer the state of the play at the loss, not the start's first frame.
+- Let a restarted thread store its list after the start stored one. Its pipelines answer the state of the play at the loss, not the start's first frame.
+- Never let a restarted thread store a list. A start whose GPU was lost before its first frame would then store none, and the next visit would build every pipeline after its setup.
 
 ## Consequences
 
 - `packages/vite-plugin/src/material-builds.ts` adds the content key to every packed WGSL value, and `hot.ts` reloads the page for a hot update whose WGSL another key shares. The plugin's types carry the optional `key`.
-- `packages/engine/src/scene/shader-templates.ts` shares templates by the content key, and falls back to the hot update key on the dev server.
+- `packages/engine/src/scene/shader-templates.ts` shares templates by the content key for materials, compute passes and effects. On the dev server it falls back to the hot update key once a hot update reached that key.
 - `gpu/early-builds.ts` returns the distinct count with the list. `render/scene-renderer.ts` ends the list at the first frame that draws, and the renderers report the count, which `shared/metrics.ts` records.
-- `render/draw.ts` gives a restarted renderer no listing.
+- `render/draw.ts` gives a restarted renderer the listing only while the start has stored no list.
 - `page/switches.ts` names the switches that an address holds, and `page/engine.ts` warns once when the build ignores them.
 - `tests/image/pipeline-parity.spec.ts` runs in the production build project and in CI's first production part.
 - The docs pages `guides/start-time`, `api/engine` and `guides/testing`, and the skill's quick reference, describe the count, the list's end and the warning.

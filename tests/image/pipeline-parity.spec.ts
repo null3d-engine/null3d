@@ -3,7 +3,8 @@
 // share one template in both builds. The engine keeps the list of the pipelines built up to the
 // first frame that draws, past the frames that only uploaded the scene's maps, and its count of the
 // first frame's pipelines is that list's length, which the first-frame progress report carries too.
-// A GPU loss after the start leaves the stored list as the start wrote it. The test runs in the
+// A GPU loss after the start leaves the stored list as the start wrote it. Both builds store the
+// same start conditions with the list. The test runs in the
 // production build project, which serves the built page, and loads the same page from the dev
 // server, which every run starts.
 import { expect, test } from '@playwright/test';
@@ -18,6 +19,7 @@ import { HTTP_PORT } from '../lib/server.ts';
 interface ParityResult {
 	error?: string;
 	tier: string;
+	conditions: unknown;
 	list: number[] | null;
 	firstFramePipelines: number | null;
 	firstFrameProgress?: { done: number; total: number; unit: string };
@@ -93,7 +95,7 @@ async function startAt(page: import('@playwright/test').Page, url: string, tier:
 	expect(result.framesAfterLoss, url).toBeGreaterThan(0);
 	expect(result.writes, url).toEqual([result.list?.length]);
 	expect(result.listAfterLoss, url).toEqual(result.list);
-	return { pipelines, count: result.firstFramePipelines };
+	return { pipelines, count: result.firstFramePipelines, conditions: result.conditions };
 }
 
 for (const { gpu, tier } of [
@@ -116,6 +118,9 @@ for (const { gpu, tier } of [
 		console.log(
 			`${gpu}: the dev server's first frame built ${dev.count} pipelines (${kinds(dev)}), the production build's ${production.count} (${kinds(production)})`,
 		);
+		// Both starts ran under the same conditions: engine version, GPU path, the device's shader
+		// bits, preset and screen format. A build that ignored a switch fails here.
+		expect(production.conditions).toEqual(dev.conditions);
 		expect(production.pipelines).toEqual(dev.pipelines);
 		expect(production.count).toBe(dev.count);
 	});

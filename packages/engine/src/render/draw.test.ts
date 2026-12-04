@@ -72,9 +72,11 @@ function lostRenderer(): Renderer & { lose(reason: string): void } {
 }
 
 describe('startDrawing', () => {
-	it("gives the first renderer the start's list listener, and a renderer after a loss none", async () => {
+	/** Starts drawing with renderers that the test loses, and the lists that the start hears. */
+	async function lossyStart() {
 		const made: RendererOptions[] = [];
 		const renderers: ReturnType<typeof lostRenderer>[] = [];
+		const heard: number[][] = [];
 		const make = async (_canvas: unknown, options: RendererOptions) => {
 			made.push(options);
 			const renderer = lostRenderer();
@@ -89,17 +91,38 @@ describe('startDrawing', () => {
 				tier: 'webgpu',
 				device: {} as RendererOptions['device'],
 				fail: () => {},
-				listBuilds: () => {},
+				listBuilds: (list) => heard.push([...list]),
 			},
 			make as Parameters<typeof startDrawing>[1],
 		);
-		renderers[0]?.lose('driver reset');
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		const lose = async (k: number) => {
+			renderers[k]?.lose('driver reset');
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		};
+		return { made, heard, drawing, lose };
+	}
+
+	it('gives a renderer after a loss no list listener once the start has its list', async () => {
+		const { made, heard, drawing, lose } = await lossyStart();
+		made[0]?.listBuilds?.(new Uint32Array([7, 1]));
+		await lose(0);
 		// The new device draws the scene as it is after the loss, which is not the start's first
 		// frame, so its list would replace the stored one with another scene's.
 		expect(made).toHaveLength(2);
-		expect(made[0]?.listBuilds).toBeDefined();
 		expect(made[1]?.listBuilds).toBeUndefined();
+		expect(heard).toEqual([[7, 1]]);
+		await drawing.stop();
+	});
+
+	it('lets the renderer after a loss give the list when the lost one gave none', async () => {
+		const { made, heard, drawing, lose } = await lossyStart();
+		// The GPU was lost before the first frame drew, so the start has no list yet.
+		await lose(0);
+		made[1]?.listBuilds?.(new Uint32Array([8, 2]));
+		await lose(1);
+		expect(made).toHaveLength(3);
+		expect(made[2]?.listBuilds).toBeUndefined();
+		expect(heard).toEqual([[8, 2]]);
 		await drawing.stop();
 	});
 });

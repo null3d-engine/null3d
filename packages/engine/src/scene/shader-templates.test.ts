@@ -145,6 +145,17 @@ describe('the templates of compiled WGSL', () => {
 		expect(templates.of({}, () => [shader()])).toBe(first + 1);
 	});
 
+	test("give new WGSL under a hot update key the key's templates only once a hot update reached it", () => {
+		const { templates } = recording('wgsl');
+		// A compute pass's or effect's WGSL never takes a hot update: an edit of it reloads the page.
+		const pass = templates.of({ key: 'a', hot: 'pass.ts#0' }, () => [shader()]);
+		expect(templates.of({ key: 'b', hot: 'pass.ts#0' }, () => [shader()])).toBe(pass + 1);
+		// A material's WGSL takes one, and the module that runs again keeps the key's template.
+		const material = templates.of({ key: 'c', hot: 'glow.ts#0' }, () => [shader()]);
+		templates.update('glow.ts#0', [shader()]);
+		expect(templates.of({ key: 'd', hot: 'glow.ts#0' }, () => [shader()])).toBe(material);
+	});
+
 	test('answer an ask for a template without such builds with a reason', () => {
 		const { templates, builds } = recording('wgsl');
 		const template = templates.of({}, () => [shader()]);

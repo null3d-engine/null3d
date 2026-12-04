@@ -1,5 +1,5 @@
 // Starts the pipeline parity sketch in a fresh browser profile and reports the pipeline list that
-// the engine stores once the first frame has drawn, with the engine's own count of the first
+// the engine stores once the first frame has drawn, with the start's conditions stored beside it, with the engine's own count of the first
 // frame's pipelines and the count that the first-frame progress report carries. It then acts out a
 // GPU loss, waits until the new device draws, and reports the stored list again with every write of
 // it, so the test sees that the new device stores no list of its own. The test loads it on the dev
@@ -23,12 +23,17 @@ const MAX_RECOVERY_DOUBLINGS = 4;
 /** How long a list that the new device sent has to arrive, once that device draws, in ms. */
 const LATE_SAVE_MS = 1000;
 
-/** The stored pipeline list of the page's sketch, or null while there is none. */
-function storedList(): number[] | null {
+/** What the engine stores for a sketch: the start's conditions and its pipeline list. */
+interface Stored {
+	conditions: unknown;
+	list: number[];
+}
+
+/** The stored pipelines of the page's sketch, or null while there are none. */
+function stored(): Stored | null {
 	for (let k = 0; k < localStorage.length; k++) {
 		const key = localStorage.key(k);
-		if (key?.startsWith(KEY_PREFIX))
-			return (JSON.parse(localStorage.getItem(key) as string) as { list: number[] }).list;
+		if (key?.startsWith(KEY_PREFIX)) return JSON.parse(localStorage.getItem(key) as string);
 	}
 	return null;
 }
@@ -65,9 +70,9 @@ run('pipeline-parity', async () => {
 	await engine.firstFrame;
 	// The thread that draws sends its list once the first frame has drawn, which can reach the
 	// page after the GPU finished that frame.
-	for (let waited = 0; storedList() === null && waited < SAVE_WAIT_MS; waited += SAVE_POLL_MS)
+	for (let waited = 0; stored() === null && waited < SAVE_WAIT_MS; waited += SAVE_POLL_MS)
 		await wait(SAVE_POLL_MS);
-	const list = storedList();
+	const first = stored();
 	const { load } = await engine.measure(0.25);
 	const writesBeforeLoss = writes.length;
 
@@ -86,11 +91,12 @@ run('pipeline-parity', async () => {
 		() => framesAfterLoss > 0,
 	);
 	await wait(LATE_SAVE_MS);
-	const listAfterLoss = storedList();
+	const listAfterLoss = stored()?.list ?? null;
 	await engine.destroy();
 	return {
 		tier: engine.capabilities.tier,
-		list,
+		conditions: first?.conditions ?? null,
+		list: first?.list ?? null,
 		firstFramePipelines: load.firstFramePipelines,
 		firstFrameProgress,
 		writesBeforeLoss,

@@ -65,10 +65,11 @@ export interface DrawingSetup extends RendererOptions, FramePacing {
  * Starts drawing on this thread's canvas, with a new renderer after each GPU loss. The images for
  * texture uploads come through the setup's port, or into its table from the sketch that this thread
  * runs, and every renderer reads them. The first renderer takes the device that the setup's early
- * start asked for, and the start destroys that device when the renderer does not take it. Only the
- * first renderer gives its list of pipelines to `listBuilds`: a renderer that replaces a lost one,
- * or one that comes back from the back/forward cache, draws the scene as it is by then. `make`
- * makes each renderer.
+ * start asked for, and the start destroys that device when the renderer does not take it. A start
+ * gives `listBuilds` one list of pipelines: the first renderer's, or the list of a renderer that
+ * replaces a lost one before any list was given. Once a list is given, a new renderer, after a loss
+ * or a return from the back/forward cache, draws the scene as it is by then and lists nothing.
+ * `make` makes each renderer.
  */
 export async function startDrawing(
 	setup: DrawingSetup,
@@ -82,8 +83,14 @@ export async function startDrawing(
 	const imageTable = setup.imageTable ?? new ImageTable();
 	imageTable.loadGeneratorsWith(generatorLoader(setup.tier, (setup.cloudSteps ?? 0) > 0));
 	const receiving = setup.imagePort && receiveImages(setup.imagePort, imageTable, slots);
-	const options = { ...setup, imageTable, early };
-	const restarted = { ...options, listBuilds: undefined };
+	let listed = false;
+	const listBuilds =
+		setup.listBuilds &&
+		((list: Uint32Array) => {
+			listed = true;
+			setup.listBuilds?.(list);
+		});
+	const options = { ...setup, imageTable, early, listBuilds };
 	const run = (renderer: Renderer) =>
 		hold
 			? new HoldLoop(slots, renderer, metrics, presented)
@@ -99,7 +106,7 @@ export async function startDrawing(
 	// Firefox can fail to read an image that reached this thread while it made its first renderer,
 	// so the sketch thread sends its images only once the renderer exists.
 	receiving?.();
-	const create = () => make(canvas, restarted);
+	const create = () => make(canvas, listed ? { ...options, listBuilds: undefined } : options);
 	return new Drawing(renderer, create, run, slots, setup.fail, !hold, () => imageTable.clear());
 }
 

@@ -84,8 +84,8 @@ export class ShaderTemplates {
 	 * each shader that `shaders` gives, in order, and sends each one to the thread that draws;
 	 * compiled WGSL of the same key shares them. Compiled WGSL without a key, which a version of the
 	 * plugin before content keys made, shares only with itself. On the dev server, WGSL of a new
-	 * content under a hot update key that has templates shares them, and the newest shaders under
-	 * the key go first. `later` imports the sets of the builds of the shaders that load on first
+	 * content under a hot update key that a hot update reached shares the key's templates, and the
+	 * newest shaders under the key go first. `later` imports the sets of the builds of the shaders that load on first
 	 * use: the first set of each starts to load at once.
 	 */
 	of(
@@ -98,9 +98,10 @@ export class ShaderTemplates {
 		const { key } = compiled;
 		const hot = DEV ? compiled.hot : undefined;
 		first = key === undefined ? undefined : this.keyed.get(key);
-		// After an edit, a module that runs again holds new WGSL under the same hot update key, and
-		// its materials take the key's templates, which hold the newest shaders.
-		if (first === undefined && hot !== undefined) first = this.hotFirsts.get(hot);
+		// After a hot update, a module that runs again holds the new WGSL under the same hot update
+		// key, and its materials take the key's templates, which hold the newest shaders.
+		if (first === undefined && hot !== undefined && this.hotShaders.has(hot))
+			first = this.hotFirsts.get(hot);
 		if (first === undefined) {
 			first = this.next;
 			const made = (hot === undefined ? undefined : this.hotShaders.get(hot)) ?? shaders();
