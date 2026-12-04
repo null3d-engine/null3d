@@ -317,13 +317,17 @@ export interface TextureMemoryStats {
 	 * render targets, shadow maps and textures of render passes, which no budget counts. It also
 	 * counts the engine's short-lived textures, and on WebGL2 the spare texture through which the
 	 * GPU makes mip levels, which stays after the textures that used it go. The browser makes the
-	 * canvas's own drawing buffer, so this figure leaves it out.
+	 * canvas's own drawing buffer, so this figure leaves it out. It is null when the thread that
+	 * draws drew no frame during the measurement, which a short one on a slow GPU can see.
 	 */
-	gpuBytes: number;
+	gpuBytes: number | null;
 }
 
 /** The texture memory figures that the engine's threads published last, for `engine.measure`. */
-export function textureMemoryStats(metrics: ArrayBufferLike): TextureMemoryStats {
+export function textureMemoryStats(
+	metrics: ArrayBufferLike,
+	gpuPublished: boolean,
+): TextureMemoryStats {
 	const figures = memoryFigures(metrics);
 	const maps = figures[MemoryFigure.MapBytes] as number;
 	const environment = figures[MemoryFigure.CubeBytes] as number;
@@ -333,7 +337,7 @@ export function textureMemoryStats(metrics: ArrayBufferLike): TextureMemoryStats
 		residentBytes: figures[MemoryFigure.TextureBytes] as number,
 		budgetBytes: figures[MemoryFigure.TextureBudgetBytes] as number,
 		kinds: { maps, environment, volumes },
-		gpuBytes: figures[MemoryFigure.GpuTextureBytes] as number,
+		gpuBytes: gpuPublished ? (figures[MemoryFigure.GpuTextureBytes] as number) : null,
 	};
 }
 

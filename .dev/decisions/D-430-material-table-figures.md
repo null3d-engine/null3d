@@ -77,21 +77,23 @@ The options look the same, because they change only what the engine reports.
 
 ### Texture memory
 
-- `engine.measure()` returns `textures`: the bytes that textures use, the bytes that they hold with
-  the free layers of their arrays, the budget, the used bytes by kind, and every GPU texture that
-  the thread that draws holds. The resident figure is the one that the texture memory budget
-  compares, so a test that asserts it under a budget asserts what the engine enforces.
-- The memory figures publish while any reader samples, a measurement among them, rather than only
-  while the overlay or `debug.frameStats()` reads. A second path for the measurement alone would
-  duplicate the figures. While a measurement runs, the sketch thread publishes them in every frame,
-  so the figures that it reads at its end are the newest frame's. The overlay alone keeps one frame
-  in eight. A frame then costs a few more calls into the core, and only during a measurement. The
-  development build's memory register still runs only for the overlay, which alone shows it.
+- `engine.measure()` returns `textures`. It gives the bytes that textures use, and the bytes that
+  they hold with the free layers of their arrays. It also gives the budget, the used bytes by kind,
+  and every GPU texture that the thread that draws holds. The budget compares the resident figure,
+  so a test that asserts it under a budget asserts what the engine enforces.
+- The memory figures publish while any reader samples, a measurement among them. A second path for
+  the measurement alone would duplicate the figures. While a measurement runs, the sketch thread
+  publishes them in every frame, so the measurement ends with the newest frame's figures.
+- The overlay alone keeps one frame in eight. A frame costs a few more core calls only during a
+  measurement. The development build's memory register still runs only for the overlay, which
+  alone shows it.
 - The figures take the Float64 region of the metrics header, not Int32 control slots, so a total
   above 2 GiB keeps its value.
 - The sketch thread counts its publishes in one more figure, which it writes last. A measurement
   notes the count when it begins. When the count has not moved at its end, no frame ran, as in a
   hidden tab, and `textures` is null. The figures would otherwise be zero or an earlier reader's.
+- The thread that draws counts its publishes of the GPU memory the same way. When its count has
+  not moved, `gpuBytes` alone is null, because that thread drew no frame of the measurement.
 - The used bytes come from the texture store's existing figure call with three new fields, one per
   kind, rather than new core functions. Each field walks the store's arrays, which number in the
   tens.

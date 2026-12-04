@@ -23,9 +23,11 @@ export const CubeBytes = 7;
 /** The GPU bytes of the 3D textures, such as color grading tables. */
 export const VolumeBytes = 8;
 /**
- * How many times the sketch thread has published the figures. It changes after the figures that it
+ * How many times the sketch thread has published its figures. It changes after the figures that it
  * counts, so a reader that sees it unchanged over a measurement knows that no frame published them.
  */
 export const Publishes = 9;
+/** How many times the thread that draws has published its GPU memory, as `Publishes` counts. */
+export const GpuPublishes = 10;
 /** The number of figures. */
-export const Count = 10;
+export const Count = 11;

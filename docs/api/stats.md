@@ -314,6 +314,7 @@ The figures have these limits:
 - A texture whose largest levels the budget dropped counts at its smaller size ([GPU memory](textures.md#gpu-memory)).
 - While a texture loads levels again at another size, the GPU holds it at both sizes, and every figure counts both. The old size stops counting when the new levels take its place, a frame after they arrive. The budget sees the same bytes, so the figure that a test checks is the one that the budget compares.
 - `gpuBytes` comes from the thread that draws, a frame or two apart from the other figures. Compare it with them only while the scene's textures stay still.
+- That thread draws each frame after the sketch thread computes it. So a short measurement on a slow GPU can get the other figures and no frame drawn, and `gpuBytes` is then null.
 - `gpuBytes` also counts the engine's own short-lived textures, so it can move by a few tens of kilobytes between measurements of a still scene. On WebGL2 it also counts the spare texture through which the GPU makes mip levels. That texture is as large as the largest image of its format, and it stays after the textures that used it go.
 
 The figures are 64-bit numbers, so a total above 4 GiB keeps its value.

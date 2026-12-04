@@ -29,14 +29,22 @@ run('texture-memory', async () => {
 			replies.set(reply, resolve);
 			engine.postToSketch(name);
 		});
-	// A software GPU under load can draw no frame in a short measurement, which then gives null, so
-	// the page measures again until a frame has published the figures.
-	const figures = async (): Promise<TextureMemoryStats> => {
+	// A software GPU under load can draw no frame in a short measurement, and its figures are then
+	// null, so the page measures again until frames have published them. A measurement that saw
+	// frames and still no figure is a fault, which the page reports.
+	const figures = async (minFrames = 0): Promise<TextureMemoryStats> => {
 		let frames = 0;
+		let newest: TextureMemoryStats | null = null;
 		for (let attempt = 0; attempt < MEASURE_ATTEMPTS; attempt++) {
 			const measurement = await engine.measure(MEASURE_SECONDS);
-			if (measurement.textures) return measurement.textures;
+			const { textures } = measurement;
 			frames += measurement.frames;
+			if (textures?.gpuBytes != null) newest = textures;
+			else if (measurement.frames >= 2)
+				throw new Error(
+					`a measurement saw ${measurement.frames} frames and ${textures ? 'no GPU figure' : 'no figures'}`,
+				);
+			if (newest && frames >= minFrames) return newest;
 		}
 		throw new Error(`no frame published the texture figures in ${frames} frames`);
 	};
@@ -54,13 +62,7 @@ run('texture-memory', async () => {
 	const paused = { frames: pausedMeasurement.frames, textures: pausedMeasurement.textures };
 	engine.setPaused(false);
 	await ask('destroy', 'destroyed');
-	let destroyed: TextureMemoryStats | null = null;
-	for (let frames = 0; frames < FRAMES_AFTER_DESTROY; ) {
-		const measurement = await engine.measure(MEASURE_SECONDS);
-		frames += measurement.frames;
-		destroyed = measurement.textures ?? destroyed;
-	}
-	if (!destroyed) throw new Error('no frame published the texture figures after the destroy');
+	const destroyed = await figures(FRAMES_AFTER_DESTROY);
 	const { tier } = engine.capabilities;
 	await engine.destroy();
 	return { tier, made, before, after, paused, destroyed };

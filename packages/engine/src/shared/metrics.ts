@@ -319,6 +319,10 @@ export class FrameRecorder {
 	private readonly views: MetricsViews;
 	private sequence: number;
 	private at = -1;
+	/** This recorder's publishes of the scene's memory figures. */
+	private memoryPublishes = 0;
+	/** This recorder's publishes of the GPU backend's memory. */
+	private gpuPublishes = 0;
 
 	constructor(
 		buffer: ArrayBufferLike,
@@ -482,7 +486,17 @@ export class FrameRecorder {
 	 * `GpuMemory.bytes` keeps them. A copy between typed arrays boxes no fraction.
 	 */
 	publishGpuMemory(bytes: Float64Array): void {
-		this.views.times.set(bytes, MEMORY + MemoryFigure.GpuTextureBytes);
+		const { times } = this.views;
+		times.set(bytes, MEMORY + MemoryFigure.GpuTextureBytes);
+		times[MEMORY + MemoryFigure.GpuPublishes] = ++this.gpuPublishes;
+	}
+
+	/**
+	 * Counts a publish of the scene's memory figures, once they are all written, so that a reader
+	 * can tell that a frame published them.
+	 */
+	countMemoryPublish(): void {
+		this.views.times[MEMORY + MemoryFigure.Publishes] = ++this.memoryPublishes;
 	}
 
 	/**
@@ -573,6 +587,8 @@ export class MetricsReader {
 	lost = 0;
 	/** The sketch thread's count of memory figure publishes when the measurement began. */
 	private publishesAtBegin = 0;
+	/** The count of the GPU memory's publishes by the thread that draws when it began. */
+	private gpuPublishesAtBegin = 0;
 
 	constructor(buffer: ArrayBufferLike) {
 		this.views = new MetricsViews(buffer);
@@ -660,7 +676,9 @@ export class MetricsReader {
 	/** Forgets older records, then keeps every record written from now on. */
 	begin(): void {
 		const { header } = this.views;
-		this.publishesAtBegin = this.views.times[MEMORY + MemoryFigure.Publishes] as number;
+		const { times } = this.views;
+		this.publishesAtBegin = times[MEMORY + MemoryFigure.Publishes] as number;
+		this.gpuPublishesAtBegin = times[MEMORY + MemoryFigure.GpuPublishes] as number;
 		for (let ring = 0; ring < this.views.rings; ring++)
 			this.read[ring] = Atomics.load(header, WRITTEN + ring);
 		this.records = Array.from({ length: this.views.rings }, emptyRecords);
@@ -713,6 +731,15 @@ export class MetricsReader {
 	 */
 	get memoryPublished(): boolean {
 		return this.views.times[MEMORY + MemoryFigure.Publishes] !== this.publishesAtBegin;
+	}
+
+	/**
+	 * True when the thread that draws published its GPU memory since `begin`. It draws a frame
+	 * after the sketch thread computes it, so a short measurement can see the one publish and not
+	 * the other.
+	 */
+	get gpuMemoryPublished(): boolean {
+		return this.views.times[MEMORY + MemoryFigure.GpuPublishes] !== this.gpuPublishesAtBegin;
 	}
 }
 

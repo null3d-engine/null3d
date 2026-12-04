@@ -366,8 +366,15 @@ describe('recordCounts', () => {
 		expect(frame(1)).toEqual([0, 0]);
 		const measurement = new MetricsReader(metrics);
 		measurement.begin();
+		expect(measurement.gpuMemoryPublished).toBe(false);
 		expect(frame(2)).toEqual([3 * 2 ** 31, 1024]);
+		expect(measurement.gpuMemoryPublished).toBe(true);
 		measurement.end();
+		// A measurement that the thread that draws draws no frame for sees no publish of its own.
+		const short = new MetricsReader(metrics);
+		short.begin();
+		expect(short.gpuMemoryPublished).toBe(false);
+		short.end();
 		figures.fill(0);
 		sampleFrames(metrics, true);
 		expect(frame(3)).toEqual([3 * 2 ** 31, 1024]);

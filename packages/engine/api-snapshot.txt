@@ -2822,7 +2822,7 @@ export interface TextureMemory {
 
 export interface TextureMemoryStats {
 	budgetBytes: number;
-	gpuBytes: number;
+	gpuBytes: null | number;
 	kinds: {
 		environment: number;
 		maps: number;
