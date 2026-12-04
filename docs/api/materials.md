@@ -68,7 +68,7 @@ Roughness and metalness.
 | `displacementScale` | A finite number | 1 | How far the displacement map's white moves a vertex, in the mesh's units |
 | `displacementBias` | A finite number | 0 | How far the displacement map moves every vertex, added to its height's share |
 | `aoMapIntensity` | 0 or more | 1 | How much the occlusion map darkens ambient light |
-| `lightMapIntensity` | 0 or more | 1 | The factor of the light map's light. A baked light map's `scale` multiplies it where the shader reads it, and reading it back gives the value you set |
+| `lightMapIntensity` | 0 or more | 1 | The factor of the light map's light. A baked light map's `scale` multiplies it where the shader reads it |
 | `lightMapOffset` | Two numbers | `[0, 0]` | Where the light map's texture coordinates start. Needs a `lightMap`. It is fixed when the material is created |
 | `lightMapRepeat` | Two numbers | `[1, 1]` | How the light map's texture coordinates stretch. Needs a `lightMap`. It is fixed when the material is created |
 | `lightMapDecode` | `srgb` or `rgbm` | `srgb` | How the engine reads the light map's texels. `rgbm` decodes Needle's light maps; load that texture with `colorSpace: 'linear'`. Needs a `lightMap`. It is fixed when the material is created |

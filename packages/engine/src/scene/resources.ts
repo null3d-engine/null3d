@@ -1920,7 +1920,7 @@ export interface StandardValues extends MaterialOptions {
 	aoMapIntensity?: number;
 	/**
 	 * The factor of the light map's light: 0 or more. The default is 1. A baked light map's scale
-	 * multiplies it where the shader reads it, and reading it back gives the value set here.
+	 * multiplies it where the shader reads it.
 	 */
 	lightMapIntensity?: number;
 	/**
