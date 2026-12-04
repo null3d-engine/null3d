@@ -35,13 +35,15 @@ The loader reports these phases, in this order:
 | Upload the textures | `onProgress` reports `texture-upload` with counts and texel bytes | The textures the GPU holds, out of those that decoded, and the uploaded texel bytes out of those that decoded |
 | Build the scene | The sketch posts a phase before it creates the objects | Indeterminate, or a count of steps that the sketch knows |
 | Prepare the GPU | The sketch posts a phase before `await scene.warmUp()` | Indeterminate: the call reports no count |
-| Ready | The sketch posts its last message | The loader still waits for `engine.firstFrame` and `engine.texturesResident` |
+| Ready | The sketch posts its last message | The loader still waits for `engine.firstFrame` and `engine.texturesResident`, or `engine.resident()` for a scene with a later texture group |
 
 A determinate phase has a total, so its bar fills by the share done. An indeterminate phase has no total, so its bar moves and the phase name carries the meaning. Never make a number from a timer or from the phase's place in the start.
 
 The download phase covers every file that the loading calls fetch, whatever its type: images, models, environments, JSON, binary files, and each part of a split asset such as a baked light map. A parse or a build that has no count of its own is an indeterminate stage, which the sketch posts before it starts and which names the work.
 
 The loader hides once `engine.firstFrame` and `engine.texturesResident` resolve, not at the last message. The last message says that the scene is built. The promises say that the GPU has finished the first frame and that every map is in place. A loader that hides at the message shows a blank canvas; [the first frame](#the-first-frame) gives the promises' failures.
+
+A scene that loads a [later group of textures](#textures-that-the-first-view-does-not-need) hides the loader at `engine.resident()` instead, because `engine.texturesResident` also waits for that group.
 
 `onProgress` also reports `sketch` after the setup and `first-frame` when the GPU finishes the first frame. The page uses the promises to hide the loader, so a handler for those stages is optional. The `texture-decode` and `texture-upload` stages count textures ([texture-progress.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/scene/texture-progress.ts)), so a page can show a finer bar, such as "Decoding textures 37 of 69", without counting the sketch's loads itself.
 
@@ -160,6 +162,8 @@ A single bar cannot show work that runs at the same time. The engine downloads i
 The main bar moves through fixed shares of the start. A counted stream fills its share, and an uncounted stream eases toward its share over time. The ease is a summary, not a measurement: the sub-bar for an uncounted phase stays indeterminate.
 
 The main bar never reaches 100% before the first frame. Hold it just below full, then fill it when `engine.firstFrame` and `engine.texturesResident` resolve.
+
+A later group's textures reach the GPU after the loader has gone. The demos count them in a small bar under the demo's title. The bar reads the `texture-upload` reports whose `group` is not `'first-view'`. It holds its figure while a model that lands raises the total, and it hides once the later groups' textures are all on the GPU.
 
 Each stream holds one sub-bar at a time. A new phase in a stream replaces the old one, so a finished bar never stays on the card. A phase carries a key, the text, an optional detail line such as the bytes, and an optional value. A new key starts a new measure.
 
@@ -320,9 +324,9 @@ It also rejects when a texture waits to upload while every frame fails for engin
 
 A texture returns at once, and its texels go to the GPU over the frames that follow. Each frame uploads no more texel bytes than the preset's upload budget, so a scene with many large textures does not stall a frame. A large texture of the first view still makes `engine.texturesResident`, and with it the loading screen, wait longer, so keep the first view's textures small. [Textures](../api/textures.md) says how uploads work.
 
-A drawn frame carries a texture upload at the preset's pace, so a texture uploaded only inside a drawn frame arrives slowly. After the setup, the engine records frames that run the scene's uploads and creations without drawing, until its textures are on the GPU. The engine resolves `engine.firstFrame` at the first frame that draws, so the first frame a visitor sees holds every map. This holds on a GPU and on a software renderer.
+A drawn frame carries a texture upload at the preset's pace, so a texture uploaded only inside a drawn frame arrives slowly. After the setup, the engine records frames that run the scene's uploads and creations without drawing, until the first view's textures are on the GPU. The engine resolves `engine.firstFrame` at the first frame that draws, so the first frame a visitor sees holds every map of the first view. This holds on a GPU and on a software renderer.
 
-Those upload-only frames clear the canvas to the background, which the loading screen covers. A GPU can upload between draws. The engine still holds the first drawn frame until every map is resident, so that picture is complete. A visitor sees that background behind the loading screen until the upload span ends.
+Those upload-only frames clear the canvas to the background, which the loading screen covers. A GPU can upload between draws. The engine still holds the first drawn frame until every map of the first view is resident, so that picture is complete. A visitor sees that background behind the loading screen until the upload span ends.
 
 That wait is about 1.4 s on a Galaxy S25 and about 2.1 s on a Windows software renderer. The switch-off run drew an incomplete picture for that time instead. `?load-frames=off` makes every frame draw, and the maps then arrive over the first frames.
 
@@ -335,6 +339,21 @@ An `always` probe's own turn does not keep a frame drawing. An upload-only frame
 The promise of `createEngine` resolves once the sketch's setup has run. Either can come first. So remove the loading screen only once both have resolved, as the page above does. Neither waits for the preset check, unless the page asks for the check before play, as the next section says.
 
 A setup function that awaits `scene.warmUp()` after it creates the scene, as the sketch above does, lets the engine build the pipelines while the setup runs ([runner.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/sketch/runner.ts)). The engine then draws the first frame as soon as they are built.
+
+### Textures that the first view does not need
+
+A scene can put the textures that its first view does not show in a later [residency group](../api/engine.md#residency-groups), with the `group` option of its loads. The first frame and its upload-only frames then wait for the first view's textures alone. The later group uploads over the frames that follow. Hide the loader at `engine.firstFrame` and `engine.resident()`, which waits for the first view's group:
+
+```ts
+// page.ts
+await Promise.all([engine.firstFrame, engine.resident()]);
+hideLoader(); // the first view is complete
+void engine.resident('detail').then(hideDetailBar); // the later textures are on the GPU too
+```
+
+`engine.texturesResident` covers every load that the setup calls, in every group. So a loader that waits for it also waits for the later group. When the later loads start at the first frame, the promise resolves with the first view, before they start.
+
+Each page promise resolves once, for the start. For a scene that loads more during play, the sketch's `ctx.engine.resident(group)` reads the group as it is at the call.
 
 ## The preset check
 

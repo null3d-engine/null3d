@@ -189,7 +189,7 @@ const DOCS = {
 			'A call received a setting that it does not have, or a value that the setting does not take. A tone mapping that the engine does not know, or a grading control outside its range, are examples.',
 		example: `E1213: post.set() got the tone mapping "filmic", which is not 'agx', 'agx-punchy', 'neutral', 'aces' or 'none'.`,
 		details:
-			'`post.set()` refuses a tone mapping that the engine does not know, a negative exposure, and a grading control outside its range.\n\n`assets.builtinEnvironment()` refuses a name that no built-in environment has.\n\n`assets.registerGltfExtension()` refuses a handler that names no extension, that another handler reads, or that returns a part without a mesh or a material.\n\n`createEngine()` refuses sketch data that is not plain JSON data, or that takes more than 64 KiB as JSON.\n\n`post.addEffect()` refuses a ninth effect, since at most 8 run at once, and a `bloomLevel` outside 0 to 9, or a level on WGSL that never calls `effectBloom`.\n\n`engine.registerVideo()` refuses a name that is empty or that another video holds, and a value that is not a video element. It refuses a `maxSize` outside 1 to 4,096, and a negative `frameRate`.\n\n`createDirectionalLight()` and the other light calls refuse an `intensityUnit` that their kind of light does not take, and `setHeroShadow()` refuses a value that is not an object.',
+			'`post.set()` refuses a tone mapping that the engine does not know, a negative exposure, and a grading control outside its range.\n\n`assets.builtinEnvironment()` refuses a name that no built-in environment has.\n\n`assets.registerGltfExtension()` refuses a handler that names no extension, that another handler reads, or that returns a part without a mesh or a material.\n\n`createEngine()` refuses sketch data that is not plain JSON data, or that takes more than 64 KiB as JSON.\n\n`post.addEffect()` refuses a ninth effect, since at most 8 run at once, and a `bloomLevel` outside 0 to 9, or a level on WGSL that never calls `effectBloom`.\n\n`engine.registerVideo()` refuses a name that is empty or that another video holds, and a value that is not a video element. It refuses a `maxSize` outside 1 to 4,096, and a negative `frameRate`.\n\n`createDirectionalLight()` and the other light calls refuse an `intensityUnit` that their kind of light does not take, and `setHeroShadow()` refuses a value that is not an object.\n\n`engine.resident()`, on the page and in the sketch, refuses options that are not an object, and any option, since a wait for a residency group takes none.',
 		detailsSummary: 'some of the calls and settings that raise it',
 		see: ['api/materials', 'guides/video-textures'],
 	},
@@ -315,7 +315,7 @@ const DOCS = {
 			"E1226: assets.loadTexture() got the group '', which names no group. Name a group with a non-empty string, or leave it out for 'first-view'.",
 		cases: [
 			'The `group` option, or the name that `resident()` waits for, is not a non-empty string.',
-			"The scene already names 32 groups, the first view's among them, and the call names another.",
+			"The scene already names 32 groups, the first view's among them, and a load or a texture names another. A wait names no group: it waits until a load names it.",
 		],
 		see: ['guides/loading-screens', 'api/assets'],
 	},

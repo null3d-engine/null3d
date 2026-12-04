@@ -1,7 +1,7 @@
 ---
 id: guides/start-time
 title: A fast start
-summary: "Where a page's start goes, on a simulated phone link and on real phones; compression, cache headers, the compiled core and HTTP/2 on the host; the early core script; what the engine does while the core downloads; downloads of the first view and of the rest; the preset check; pipelines on phones; testing and measuring a start."
+summary: "Where a page's start goes, on a simulated phone link and on real phones; compression, cache headers, the compiled core and HTTP/2 on the host; the early core script; what the engine does while the core downloads; downloads of the first view and of the rest, and residency groups for the textures that the first view does not need; the preset check; pipelines on phones; testing and measuring a start."
 ---
 
 # A fast start
@@ -232,13 +232,18 @@ export default defineSketch(async ({ assets, engine, scene }) => {
   // Build the first view here.
 
   const addForest = async () => {
-    scene.instantiate(await assets.loadGltf(FOREST));
+    // A later residency group: its textures upload after the first view's.
+    scene.instantiate(await assets.loadGltf(FOREST, { group: 'detail' }));
   };
   // A held frame or a replay waits for the forest, so it shows the finished scene.
   if (engine.held) await addForest();
   else void engine.firstFrame.then(addForest).catch((error) => console.error(error)); // the forest appears as it lands
 });
 ```
+
+Give those loads a later [residency group](../api/engine.md#residency-groups) with the `group` option, as the Creek does. Their textures then upload after the first view's textures. The `texture-upload` reports that name the group let the page show their progress after the loading screen has gone. On the page, `engine.resident()` waits for the first view's textures alone, and `engine.resident('detail')` waits for the later group.
+
+On a host that serves HTTP/2, the setup can also start a later group's loads. The first frame does not wait for their textures. Until it draws, their downloads wait for the first view's downloads, two at a time and at a low priority. Over HTTP/1.1 they still share the six connections with the first frame's shader files, so start them at the first frame there.
 
 Never await `engine.firstFrame` in the setup, because the first frame waits for the setup. A frame number is no such signal. The thread that draws can still be drawing the first frame while the sketch runs the second ([The engine field](../api/sketch.md#the-engine-field)).
 
