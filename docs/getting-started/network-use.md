@@ -56,7 +56,7 @@ The Vite plugin needs the engine's compiled shader modules to build a page. It l
 
 1. The folder that the `NULL3D_ENGINE_SHADERS` setting names. It must hold the engine's generated shader modules, including `shaders.ts`. With it set, the build makes no request.
 2. The cache at `~/.cache/null3d/engine-shaders`, one folder for each release, which every project on the computer shares. The `NULL3D_BUILD_CACHE` setting names another root folder.
-3. A release file of the engine's GitHub repository. The plugin checks its SHA-256 hash against the value in the engine package ([engine-shaders.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/engine-shaders.ts)).
+3. A release file of the engine's GitHub repository. The plugin saves it to a file beside the cache and checks its SHA-256 hash against the value in the engine package. Only then does it unpack it into the cache, one file at a time ([engine-shaders.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/engine-shaders.ts)). The release file is tens of megabytes and the unpacked set is gigabytes, so the build never holds either in memory.
 4. The engine's own sources, built on the spot ([engine-shaders-local.ts](https://github.com/null3d-engine/null3d/blob/main/packages/vite-plugin/src/engine-shaders-local.ts)). This happens once for each engine version on the computer. It takes many minutes, up to about an hour on one core, and needs no network.
 
 So a build contacts GitHub only when `NULL3D_ENGINE_SHADERS` is unset and the cache holds no copy. The build machine makes that request, and a page never makes it. A CI job that keeps that folder between runs downloads nothing.

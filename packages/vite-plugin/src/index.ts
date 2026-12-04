@@ -60,7 +60,9 @@ import {
 } from './hot.ts';
 import {
 	BUILD_SET_FILE,
+	buildSets,
 	listedSetModule,
+	loadBuilds,
 	MATERIAL_BUILDS_ADDRESS,
 	MaterialBuilds,
 	ModuleBuilds,
@@ -76,7 +78,7 @@ import {
 	type WorkerFile,
 	workerFilesPlugin,
 } from './offline.ts';
-import { narrowShaderPack, ShaderPack, UNPACK } from './pack.ts';
+import { narrowShaderPack, ShaderPack, templateLiteral, UNPACK } from './pack.ts';
 import { null3dPackages } from './package-files.ts';
 import {
 	emitParagraphTables,
@@ -239,6 +241,15 @@ const SCRIPT_URL =
  * replaces it with the address from that module's own place in the output.
  */
 const SHADER_URL_MARK = '__null3d_shader__';
+
+/**
+ * The expression of a copied file's address, as a `URL`, in a transformed module. The address
+ * passes through a function, so the bundler's own step for `new URL(..., import.meta.url)` leaves
+ * the mark for `generateBundle`.
+ */
+function copiedFileUrl(name: string): string {
+	return `((u) => new URL(u, import.meta.url))(${JSON.stringify(SHADER_URL_MARK + name)})`;
+}
 
 /** Text just before a script address that a worker constructor takes; Vite builds those itself. */
 const WORKER_BEFORE = /new\s+(?:Shared)?Worker\(\s*$/;
@@ -497,6 +508,8 @@ interface ShaderCopy {
 	readonly bytes: string;
 	/** The set's file that it comes from, beside which its tables of paragraphs sit. */
 	readonly source: string;
+	/** True for a set of the project's own custom shader builds, which the build wrote itself. */
+	readonly custom?: boolean;
 }
 
 /** A number of bytes in megabytes, as the build's report gives it. */
@@ -703,8 +716,32 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 		new ShaderCache(() => root, compiler, { disabled: () => noShaderCache }),
 		() => shaderList?.sorted,
 	);
-	/** Custom materials' builds, which load on first use from modules of their own by device. */
-	const materialBuilds = new MaterialBuilds(() => !building || shipped.glsl);
+	/** Custom materials' builds on the dev server, which load on first use from virtual modules. */
+	const materialBuilds = new MaterialBuilds();
+	/**
+	 * The code that ends a module whose custom shaders `builds` holds. The dev server serves their
+	 * sets as virtual modules. A build writes each set to a file and copies it beside the bundle, as
+	 * it copies the engine's shader files, so the bundler never parses, minifies or holds the text.
+	 * The set's builds answer the project's list.
+	 */
+	const finishBuilds = (file: string, builds: ModuleBuilds): string => {
+		if (!building) return materialBuilds.finish(file, builds);
+		const sets = buildSets(builds.sources, shipped.glsl, templateLiteral);
+		for (const set of sets) {
+			const name = `${set.name}.js`;
+			if (!copiedShaders.has(name)) {
+				narrowedFolder ??= mkdtempSync(join(tmpdir(), 'null3d-shaders-'));
+				const bytes = join(narrowedFolder, name);
+				writeFileSync(bytes, set.code);
+				copiedShaders.set(name, { name, stem: set.name, bytes, source: bytes, custom: true });
+			}
+			if (shaderList !== undefined) for (const word of set.words) holdWord(heldWords, word);
+		}
+		return loadBuilds(
+			sets,
+			(name) => `import(/* @vite-ignore */ ${copiedFileUrl(`${name}.js`)}.href)`,
+		);
+	};
 	/** What the dev server's pages run, to judge each change of WGSL. */
 	const hot = new HotState();
 	/** The key of a project module's WGSL on the dev server, which builds and packages lack. */
@@ -758,6 +795,19 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			logger?.warn(
 				`${copied}: every build of every permutation word in the engine's shader set. A page downloads only the few that its device needs, but the host stores them all. Record the words that your pages draw with in a list, and name it in the plugin's shaders.list option, to copy only their builds: ${SHADER_LIST_DOCS}`,
 			);
+	};
+	/**
+	 * Reports the files of the project's custom shader builds that the build wrote, and the words
+	 * that they hold builds of.
+	 */
+	const reportCustomBuilds = (files: number, bytes: number) => {
+		const words =
+			shaderList === undefined
+				? 'every permutation word'
+				: `the ${shaderList.words.size} permutation words of ${shaderList.file}`;
+		logger?.info(
+			`null3D: wrote ${files.toLocaleString('en-US')} files of custom shader builds, ${megabytes(bytes)}: the builds of ${words}.`,
+		);
 	};
 	const plugin: Plugin = {
 		name: 'null3d',
@@ -993,7 +1043,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				const builds = new ModuleBuilds(!building || shipped.glsl);
 				const value = builds.value(pack, compiled.shader, key);
 				return {
-					code: `export default ${value};\n${pack.unpacker()}${materialBuilds.finish(id, builds)}`,
+					code: `export default ${value};\n${pack.unpacker()}${finishBuilds(id, builds)}`,
 					map: { mappings: '' },
 					moduleType: 'js',
 				};
@@ -1026,8 +1076,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						out ??= new MagicString(code);
 						out.overwrite(start, end, builds.value(pack, shader, key));
 					}
-					if (out && !pack.empty)
-						out.append(`${pack.unpacker()}${materialBuilds.finish(file, builds)}`);
+					if (out && !pack.empty) out.append(`${pack.unpacker()}${finishBuilds(file, builds)}`);
 					if (keyOf(file, path) !== undefined && tagged.shaders.length > 0)
 						hot.scripts.set(file, code);
 				}
@@ -1137,7 +1186,8 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 						[...workerChunks].map((ref) => this.getFileName(ref)),
 					);
 				/** True for a build with a list that reached the engine's shader set. */
-				const listing = shaderList !== undefined && copiedShaders.size > 0;
+				const listing =
+					shaderList !== undefined && [...copiedShaders.values()].some((copy) => !copy.custom);
 				// Each table takes its final content and name first, from every module that imports
 				// one: the copies that the streamed shader step made, and the bundle's own assets.
 				// Its name hashes that content, so a changed paragraph always has a new address.
@@ -1177,7 +1227,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				const copies = new Map<string, ShaderCopy>();
 				const loads = new Map<string, string[]>();
 				for (const [name, copy] of copiedShaders) {
-					const imports = tableImportsOfFile(copy.bytes);
+					const imports = copy.custom ? [] : tableImportsOfFile(copy.bytes);
 					if (imports.length === 0) {
 						copies.set(name, copy);
 						continue;
@@ -1274,12 +1324,16 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 				if (copiedShaders.size > 0) {
 					const folder = join(outDir, assetsDir);
 					mkdirSync(folder, { recursive: true });
-					let bytes = copiedTables.bytes;
+					const engine = { files: copiedTables.files, bytes: copiedTables.bytes };
+					const custom = { files: 0, bytes: 0 };
 					for (const [name, copy] of copiedShaders) {
 						copyFileSync(copy.bytes, join(folder, name));
-						bytes += statSync(copy.bytes).size;
+						const counts = copy.custom ? custom : engine;
+						counts.files++;
+						counts.bytes += statSync(copy.bytes).size;
 					}
-					reportShaderCopies(copiedShaders.size + copiedTables.files, bytes);
+					if (engine.files > 0) reportShaderCopies(engine.files, engine.bytes);
+					if (custom.files > 0) reportCustomBuilds(custom.files, custom.bytes);
 				}
 				const recovered = missingWorkerAssets(bundle, workerFiles).filter(
 					({ fileName, source }) => !existsSync(join(outDir, fileName)) && existsSync(source),
@@ -1487,11 +1541,7 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 			for (const { match, copy } of copies) {
 				copiedShaders.set(copy.name, copy);
 				out ??= new MagicString(text);
-				out.overwrite(
-					match.index,
-					match.index + match[0].length,
-					`((u) => new URL(u, import.meta.url))(${JSON.stringify(SHADER_URL_MARK + copy.name)})`,
-				);
+				out.overwrite(match.index, match.index + match[0].length, copiedFileUrl(copy.name));
 			}
 			if (out === undefined) return changed ? { code: text, map: null } : undefined;
 			return { code: out.toString(), map: out.generateMap({ hires: 'boundary' }) };

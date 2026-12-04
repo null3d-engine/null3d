@@ -11,9 +11,12 @@
 // a function that imports one set, which the engine calls when the shader is first used: for a
 // material the set of its device at once, and the others when a pipeline needs one, such as the
 // builds without tone mapping once bloom turns on, or those that skin for the first skinned mesh.
-// A build of the project puts each set in a file of its own, which pages of other devices never
-// download. Custom shaders build without half precision, so the half bit, which splits the engine's
-// own WebGPU modules, does not split these sets. A production build with a shader list compiles
+// A build of the project writes each set as a file of its own, which pages of other devices never
+// download. The bundler never reads such a file: a set is data that no other module imports by
+// name, and parsing, minifying and holding hundreds of megabytes of it cost the bundler gigabytes
+// of memory. So the file holds the form that a minifier would give it. Custom shaders build without
+// half precision, so the half bit, which splits the engine's own WebGPU modules, does not split
+// these sets. A production build with a shader list compiles
 // only the builds of the listed words, so a set holds those alone, and a set that is left with no
 // build is not made. A material's value still names the bits of every build it has on both GPU
 // paths, which tell the engine what it can draw. Each set keeps its packed module alone, not the
@@ -21,7 +24,7 @@
 // every word; a production build with a list keeps the listed builds of each such set alone, and
 // packs them again, so the text that only the dropped builds used goes too.
 import { createHash } from 'node:crypto';
-import { LOAD_BUILDS, ShaderPack, unpackShaderModule } from './pack.ts';
+import { LOAD_BUILDS, ShaderPack, type TextLiteral, unpackShaderModule } from './pack.ts';
 import type { CompiledWgsl, EffectPieces, ShaderPiece, ShaderVariant } from './shader-types.ts';
 
 /** The prefix of the virtual modules that hold sets of custom materials' builds. */
@@ -185,6 +188,8 @@ export interface BuildSet {
 	 * packed with the text that they share once.
 	 */
 	readonly code: string;
+	/** The permutation word of each build that the set holds. */
+	readonly words: readonly number[];
 }
 
 /** The builds of `variants` that the GPU path `target` draws, and no output for the other path. */
@@ -252,19 +257,31 @@ function variantsOf(sources: readonly BuildSource[], kind: BuildKind): Builds[] 
  * The set of `records`, named after its bits and a hash of its module. The set keeps the packed
  * module alone, so the full text of each build goes once the set is made.
  */
-function setOf(bits: string, key: string, records: readonly Builds[]): BuildSet {
-	const code = setModule(records);
+function setOf(
+	bits: string,
+	key: string,
+	records: readonly Builds[],
+	literal: TextLiteral | undefined,
+): BuildSet {
+	const code = setModule(records, literal);
 	const digest = createHash('sha256').update(code).digest('hex').slice(0, 16);
-	return { name: `${bits}-${digest}`, key, code };
+	const words = records.flatMap((record) =>
+		Object.values(record).map((build) => build.permutation),
+	);
+	return { name: `${bits}-${digest}`, key, code, words };
 }
 
 /**
  * The sets that hold `sources`' builds: for a material one for each GPU path and value of its fixed
  * bits, and for an effect or a tone curve one for each GPU path. Each set holds the builds of every
  * shader of its kind that the set serves. With `glsl` false, the sets of the WebGL2 path are left
- * out, for a build that ships WebGPU alone.
+ * out, for a build that ships WebGPU alone. `literal` gives the sets' JSON text its form.
  */
-export function buildSets(sources: readonly BuildSource[], glsl = true): BuildSet[] {
+export function buildSets(
+	sources: readonly BuildSource[],
+	glsl = true,
+	literal?: TextLiteral,
+): BuildSet[] {
 	const sets: BuildSet[] = [];
 	for (const target of glsl ? TARGETS : (['wgsl'] as const)) {
 		const materials = variantsOf(sources, 'material');
@@ -272,22 +289,24 @@ export function buildSets(sources: readonly BuildSource[], glsl = true): BuildSe
 			for (const set of setsOf(target)) {
 				const records = materials.map((variants) => buildsOfSet(variants, target, set));
 				if (records.every((record) => Object.keys(record).length === 0)) continue;
-				sets.push(setOf(`material-${target}-${set}`, `material ${target} ${set}`, records));
+				sets.push(
+					setOf(`material-${target}-${set}`, `material ${target} ${set}`, records, literal),
+				);
 			}
 		for (const [kind, prefix] of LATER_KINDS) {
 			const shaders = variantsOf(sources, kind);
 			if (shaders.length === 0) continue;
 			const records = shaders.map((variants) => onlyTarget(variants, target));
 			if (records.every((record) => Object.keys(record).length === 0)) continue;
-			sets.push(setOf(`${prefix}-${target}-0`, `${kind} ${target} 0`, records));
+			sets.push(setOf(`${prefix}-${target}-0`, `${kind} ${target} 0`, records, literal));
 		}
 	}
 	return sets;
 }
 
-/** The code of the module that holds one set of builds. */
-export function setModule(records: readonly Builds[]): string {
-	const pack = new ShaderPack();
+/** The code of the module that holds one set of builds, with its JSON text in `literal`'s form. */
+export function setModule(records: readonly Builds[], literal?: TextLiteral): string {
+	const pack = new ShaderPack(literal);
 	return `export default ${pack.value(records)};\n${pack.unpacker()}`;
 }
 
@@ -326,16 +345,20 @@ export function listedSetModule(
 	return kept === undefined ? undefined : setModule(kept as Builds[]);
 }
 
+/** The expression that imports the module at `address`. */
+export function importOf(address: string): string {
+	return `import(${JSON.stringify(address)})`;
+}
+
 /**
  * The function that imports the set of builds that a shader needs when the engine first needs it,
- * or nothing for a module without sets. `address` gives the module of each set, which is a virtual
- * module on the dev server and a file beside the module in a packed package.
+ * or nothing for a module without sets. `load` gives the expression that imports each set: of a
+ * virtual module on the dev server, of a file beside the module in a packed package, and of the
+ * file that a build writes.
  */
-export function loadBuilds(sets: readonly BuildSet[], address: (name: string) => string): string {
+export function loadBuilds(sets: readonly BuildSet[], load: (name: string) => string): string {
 	if (sets.length === 0) return '';
-	const loaders = sets.map(
-		({ name, key }) => `${JSON.stringify(key)}: () => import(${JSON.stringify(address(name))})`,
-	);
+	const loaders = sets.map(({ name, key }) => `${JSON.stringify(key)}: () => ${load(name)}`);
 	return `
 function ${LOAD_BUILDS}(kind, target, set) {
 	const load = {
@@ -346,15 +369,12 @@ function ${LOAD_BUILDS}(kind, target, set) {
 `;
 }
 
-/** The sets of builds that the plugin wrote, by the name of each set's virtual module. */
+/** The sets of custom shaders' builds that the dev server serves, by each set's virtual module. */
 export class MaterialBuilds {
 	/** The code of each set's module, by its name. */
 	private readonly sets = new Map<string, string>();
 	/** The names of the sets of each module, so a module's new compile drops its old sets. */
 	private readonly owners = new Map<string, Set<string>>();
-
-	/** `glsl` says whether the WebGL2 sets are made; a build that ships WebGPU alone says false. */
-	constructor(private readonly glsl: () => boolean = () => true) {}
 
 	/**
 	 * The code that ends module `file`, whose shaders `builds` holds: the function that imports
@@ -362,7 +382,7 @@ export class MaterialBuilds {
 	 * compile go, unless another module has the same.
 	 */
 	finish(file: string, builds: ModuleBuilds): string {
-		const sets = buildSets(builds.sources, this.glsl());
+		const sets = buildSets(builds.sources);
 		const names = new Set(sets.map((set) => set.name));
 		for (const set of sets) this.sets.set(set.name, set.code);
 		const before = this.owners.get(file);
@@ -370,7 +390,7 @@ export class MaterialBuilds {
 		else this.owners.delete(file);
 		for (const name of before ?? [])
 			if (!names.has(name) && !this.owned(name)) this.sets.delete(name);
-		return loadBuilds(sets, (name) => `${MATERIAL_BUILDS}${name}`);
+		return loadBuilds(sets, (name) => importOf(`${MATERIAL_BUILDS}${name}`));
 	}
 
 	/** The code of the virtual module `id`, or undefined for a module that this plugin did not name. */

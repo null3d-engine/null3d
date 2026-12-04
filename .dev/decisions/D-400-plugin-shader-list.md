@@ -86,6 +86,8 @@ So a production build with a list passes the list's words with each custom mater
 
 A material's value names the bits of every build that it has, and the engine reads them to decide what the material can draw: light through it, a thin translucent surface, a coat or a sheen, row values, a shadow caster and moving vertices. The compiler gives those bits from every variant of the material, whatever the list keeps. A page that draws a skipped word then gets the engine's message that names the word, as for the engine's own shaders, and never a material that lost a feature in silence. An effect's pieces, which join the engine's hosts, keep every build. The dev server compiles every build, and it warns about a custom shader's unlisted word as about the engine's, since the engine reports each word that a pipeline finds, whatever its template.
 
+A production build writes each set as a file beside the bundle, which the bundler never reads, and holds the set's words for the list's check (D-434).
+
 The list joins each compile request before the shader cache keys it. So an entry of every build never stands for a narrowed one, and a new list compiles the custom shaders again. Each set keeps its packed module, which holds the text that its builds share once. It keeps no full text of each build.
 
 The compiler pool splits a material into one share of its builds for each worker. The first share also makes the WebGPU builds without any bit, which give the material's vertex inputs, and the pool takes the material's fields from it. The other shares make none of those builds again, so a short list's few builds are not swamped by copies.

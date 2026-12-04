@@ -20,7 +20,7 @@ import null3d, {
 	sameOriginMiddleware,
 	thirdPartyNotices,
 } from './index';
-import { buildSets, loadBuilds, ModuleBuilds } from './material-builds';
+import { buildSets, importOf, loadBuilds, ModuleBuilds } from './material-builds';
 import { NULL3D_PACKAGE_IDS } from './null3d-packages';
 import { ShaderPack } from './pack';
 import { builtWords } from './shader-list';
@@ -866,7 +866,7 @@ export const FILES = {
 			const sets = buildSets(builds.sources);
 			const lib = 'node_modules/addon/lib';
 			return {
-				[`${lib}/water.wgsl.js`]: `export default ${value};\n${pack.unpacker()}${loadBuilds(sets, (set) => `./water.wgsl-${set}.js`)}`,
+				[`${lib}/water.wgsl.js`]: `export default ${value};\n${pack.unpacker()}${loadBuilds(sets, (set) => importOf(`./water.wgsl-${set}.js`))}`,
 				...Object.fromEntries(
 					sets.map((set) => [`${lib}/water.wgsl-${set.name}.js`, set.code] as const),
 				),

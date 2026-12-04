@@ -1,14 +1,27 @@
 // The engine's shader modules come from the release's asset, not from the package: the built set is
 // hundreds of megabytes, which no npm package can carry. A project downloads one Brotli-compressed
 // tar, checks it against the hash the installed package names, and unpacks it into a cache that the
-// whole machine shares. A failed download falls back to building the modules locally, so this is an
-// accelerator and never a dependency.
+// whole machine shares. The archive streams to a file while it is hashed, and once the hash matches
+// it streams from that file through the decompressor to the modules' files. So the build never holds
+// the archive, which unpacked is gigabytes that a build machine's memory cannot spare beside the
+// bundle, and it decompresses nothing that failed the check. A failed download falls back to
+// building the modules locally, so this is an accelerator and never a dependency.
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	createReadStream,
+	createWriteStream,
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { brotliDecompressSync } from 'node:zlib';
+import { pipeline } from 'node:stream/promises';
+import { createBrotliDecompress } from 'node:zlib';
 
 /** What a release asset holds, and what the installed package says about it. */
 export interface ShaderArtifact {
@@ -45,6 +58,12 @@ export const ENGINE_SHADERS_ENV = 'NULL3D_ENGINE_SHADERS';
  * so a set that another version of the reader unpacked is downloaded and unpacked again.
  */
 const MARKER = '.complete-2';
+
+/**
+ * The size of the pieces that the archive's file and the decompressor hand on. Larger pieces than a
+ * stream's default take fewer steps through the reader, and the build holds one piece at a time.
+ */
+const UNPACK_CHUNK = 1 << 20;
 
 /** How the folder of an engine's modules is found: fetched from the release, or built here. */
 export interface ShaderSources {
@@ -115,45 +134,74 @@ export async function ensureEngineShaders(
 ): Promise<string | undefined> {
 	const folder = join(engineShadersRoot(), artifact.sha256);
 	if (existsSync(join(folder, MARKER))) return folder;
+	const archive = `${folder}.download-${process.pid}`;
 	try {
 		report(`null3D: fetching the engine's shaders from ${artifact.url}`);
+		const started = performance.now();
 		const response = await fetch(artifact.url, { redirect: 'follow' });
-		if (!response.ok) throw new Error(`the server answered ${response.status}`);
-		const compressed = Buffer.from(await response.arrayBuffer());
-		const digest = createHash('sha256').update(compressed).digest('hex');
+		if (!response.ok || response.body === null)
+			throw new Error(`the server answered ${response.status}`);
+		const body = response.body;
+		const hash = createHash('sha256');
+		mkdirSync(join(folder, '..'), { recursive: true });
+		await pipeline(async function* () {
+			for await (const chunk of body) {
+				hash.update(chunk);
+				yield chunk;
+			}
+		}, createWriteStream(archive));
+		const digest = hash.digest('hex');
 		if (digest !== artifact.sha256)
 			throw new Error(`the bytes hash to ${digest}, not ${artifact.sha256}`);
-		unpackInto(folder, brotliDecompressSync(compressed));
+		const fetched = performance.now();
+		await pipeline(
+			createReadStream(archive, { highWaterMark: UNPACK_CHUNK }),
+			createBrotliDecompress({ chunkSize: UNPACK_CHUNK }),
+			(tar: AsyncIterable<Uint8Array>) => unpackInto(folder, tar),
+		);
+		const seconds = (from: number, to: number) => ((to - from) / 1000).toFixed(1);
+		report(
+			`null3D: downloaded the engine's shaders in ${seconds(started, fetched)} s and unpacked them in ${seconds(fetched, performance.now())} s, into ${folder}.`,
+		);
 		return folder;
 	} catch (error) {
 		report(
 			`null3D: could not fetch the engine's shaders (${(error as Error).message}). Building them from the engine's sources instead, which takes longer.`,
 		);
 		return undefined;
+	} finally {
+		rmSync(archive, { force: true });
 	}
 }
 
 /**
- * Writes the files of a tar's bytes into `folder`, which appears whole or not at all: the files go
- * to a folder beside it first, and one rename puts them in place. A file whose name leaves the
- * folder is refused, so an archive can never write outside it.
+ * Writes the files of a tar, whose bytes arrive in `chunks`, into `folder`, which appears whole or
+ * not at all: the files go to a folder beside it first, and one rename puts them in place after the
+ * last chunk. A file whose name leaves the folder is refused, so an archive can never write outside
+ * it. Only the file being read is held in memory.
  */
-export function unpackInto(folder: string, tar: Buffer): void {
+export async function unpackInto(
+	folder: string,
+	chunks: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+): Promise<void> {
 	const staging = `${folder}.incoming-${process.pid}`;
 	rmSync(staging, { recursive: true, force: true });
 	mkdirSync(staging, { recursive: true });
 	try {
-		for (const entry of tarEntries(tar)) {
+		const reader = new TarReader();
+		const write = (entry: TarEntry) => {
 			const target = join(staging, entry.name);
 			if (!target.startsWith(`${staging}/`) && target !== staging)
 				throw new Error(`the archive holds ${entry.name}, which leaves its folder`);
 			if (entry.directory) {
 				mkdirSync(target, { recursive: true });
-				continue;
+				return;
 			}
 			mkdirSync(join(target, '..'), { recursive: true });
 			writeFileSync(target, entry.bytes);
-		}
+		};
+		for await (const chunk of chunks) for (const entry of reader.push(chunk)) write(entry);
+		reader.end();
 		writeFileSync(join(staging, MARKER), '');
 		rmSync(folder, { recursive: true, force: true });
 		mkdirSync(join(folder, '..'), { recursive: true });
@@ -193,44 +241,116 @@ function text(header: Buffer, offset: number, length: number): string {
 	return field.subarray(0, end < 0 ? field.length : end).toString('utf8');
 }
 
+/** A header that a reader has read, whose data it waits for. */
+interface PendingEntry {
+	readonly name: string;
+	readonly size: number;
+	readonly type: string;
+}
+
 /**
- * The entries of a tar archive, in its order. The reader takes the ustar form, with a long path in
- * the prefix field. A name over 100 bytes comes in an entry of its own before its file's header:
- * GNU's long-name entry, which the release's archive writes, or a pax header's `path`. Without
- * them, every file whose name passes 100 bytes would take its name cut short.
+ * Reads a tar archive from its bytes as they arrive, in pieces of any size. The reader takes the
+ * ustar form, with a long path in the prefix field. A name over 100 bytes comes in an entry of its
+ * own before its file's header: GNU's long-name entry, which the release's archive writes, or a pax
+ * header's `path`. Without them, every file whose name passes 100 bytes would take its name cut
+ * short. It keeps the bytes that no entry has taken yet, so a piece that ends inside a file holds
+ * that file alone, and an entry's bytes are a view of the piece that holds them when one does.
  */
-export function* tarEntries(tar: Buffer): Generator<TarEntry> {
-	let at = 0;
+export class TarReader {
+	/** The bytes that no entry has taken yet, in their order, and their length. */
+	private readonly waiting: Buffer[] = [];
+	private length = 0;
+	/** The entry whose data the reader waits for, after its header. */
+	private entry: PendingEntry | undefined;
 	/** The name that a long-name entry gives the entry after it. */
-	let longName: string | undefined;
-	while (at + BLOCK <= tar.length) {
-		const header = tar.subarray(at, at + BLOCK);
-		// Two zero blocks end an archive; a block that cannot hold a name ends it too.
-		if (header.every((byte) => byte === 0)) return;
-		const name = text(header, 0, 100);
-		if (name === '') return;
-		const size = octal(header, 124, 12);
-		const type = String.fromCharCode(header[156] ?? 0);
-		const prefix = text(header, 345, 155);
-		const full = prefix === '' ? name : `${prefix}/${name}`;
-		const start = at + BLOCK;
-		const end = start + size;
-		if (end > tar.length) throw new Error(`the archive ends inside ${full}`);
-		const next = end + ((BLOCK - (size % BLOCK)) % BLOCK);
-		if (type === 'L' || type === 'x') {
-			const data = tar.subarray(start, end).toString('utf8');
-			const path = type === 'L' ? data.replace(/\0.*$/s, '') : paxPath(data);
-			if (path !== undefined) longName = path;
-			at = next;
-			continue;
+	private longName: string | undefined;
+	/** True once the archive has ended: the bytes after its end are not read. */
+	private ended = false;
+
+	/** The entries that the bytes so far complete, in the archive's order. */
+	push(chunk: Uint8Array): TarEntry[] {
+		const entries: TarEntry[] = [];
+		if (this.ended) return entries;
+		this.waiting.push(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+		this.length += chunk.byteLength;
+		for (;;) {
+			const entry = this.entry;
+			if (entry === undefined) {
+				if (this.length < BLOCK) return entries;
+				const header = this.take(BLOCK);
+				// Two zero blocks end an archive; a block that cannot hold a name ends it too.
+				const name = text(header, 0, 100);
+				if (name === '' || header.every((byte) => byte === 0)) {
+					this.ended = true;
+					this.waiting.length = 0;
+					this.length = 0;
+					return entries;
+				}
+				const prefix = text(header, 345, 155);
+				this.entry = {
+					name: prefix === '' ? name : `${prefix}/${name}`,
+					size: octal(header, 124, 12),
+					type: String.fromCharCode(header[156] ?? 0),
+				};
+				continue;
+			}
+			const padded = entry.size + ((BLOCK - (entry.size % BLOCK)) % BLOCK);
+			if (this.length < padded) return entries;
+			const data = this.take(padded).subarray(0, entry.size);
+			this.entry = undefined;
+			if (entry.type === 'L' || entry.type === 'x') {
+				const body = data.toString('utf8');
+				const path = entry.type === 'L' ? body.replace(/\0.*$/s, '') : paxPath(body);
+				if (path !== undefined) this.longName = path;
+				continue;
+			}
+			const named = this.longName ?? entry.name;
+			this.longName = undefined;
+			const directory = entry.type === '5' || named.endsWith('/');
+			entries.push({
+				name: named.replace(/^\.\//, '').replace(/\/$/, ''),
+				bytes: directory ? Buffer.alloc(0) : data,
+				directory,
+			});
 		}
-		const named = longName ?? full;
-		longName = undefined;
-		const directory = type === '5' || named.endsWith('/');
-		const bytes = directory ? Buffer.alloc(0) : tar.subarray(start, end);
-		yield { name: named.replace(/^\.\//, '').replace(/\/$/, ''), bytes, directory };
-		at = next;
 	}
+
+	/** Throws when the bytes stopped inside an entry, which a cut download gives. */
+	end(): void {
+		if (this.entry !== undefined) throw new Error(`the archive ends inside ${this.entry.name}`);
+	}
+
+	/** The next `count` bytes, which the caller has checked are waiting. */
+	private take(count: number): Buffer {
+		const first = this.waiting[0] as Buffer;
+		let taken: Buffer;
+		if (first.length >= count) {
+			taken = first.subarray(0, count);
+			if (first.length === count) this.waiting.shift();
+			else this.waiting[0] = first.subarray(count);
+		} else {
+			taken = Buffer.allocUnsafe(count);
+			let at = 0;
+			while (at < count) {
+				const piece = this.waiting[0] as Buffer;
+				const used = Math.min(piece.length, count - at);
+				piece.copy(taken, at, 0, used);
+				at += used;
+				if (used === piece.length) this.waiting.shift();
+				else this.waiting[0] = piece.subarray(used);
+			}
+		}
+		this.length -= count;
+		return taken;
+	}
+}
+
+/** The entries of a whole tar archive, in its order, as `TarReader` reads them. */
+export function tarEntries(tar: Buffer): TarEntry[] {
+	const reader = new TarReader();
+	const entries = reader.push(tar);
+	reader.end();
+	return entries;
 }
 
 /** The `path` record of a pax header's data, whose records each read `<length> <key>=<value>\n`. */

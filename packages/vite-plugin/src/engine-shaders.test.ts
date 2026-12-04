@@ -1,10 +1,20 @@
 // The release asset's tar: the plugin reads it itself, so a header it misreads would leave a
 // project with the wrong shaders or none. These tests build archives by hand and read them back.
 import { afterEach, describe, expect, it } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readArtifact, tarEntries, unpackInto } from './engine-shaders.ts';
+import { brotliCompressSync } from 'node:zlib';
+import {
+	engineShadersRoot,
+	ensureEngineShaders,
+	readArtifact,
+	type ShaderArtifact,
+	TarReader,
+	tarEntries,
+	unpackInto,
+} from './engine-shaders.ts';
 
 const folders: string[] = [];
 
@@ -100,27 +110,120 @@ describe('tarEntries', () => {
 		const withJunk = Buffer.concat([tar, Buffer.from('not a header')]);
 		expect([...tarEntries(withJunk)].map((entry) => entry.name)).toEqual(['a.ts']);
 	});
+
+	it('refuses an archive that stops inside a file', () => {
+		const tar = tarOf({ 'a.ts': 'x'.repeat(2000) });
+		expect(() => tarEntries(tar.subarray(0, 1024))).toThrow(/ends inside a\.ts/);
+	});
 });
 
+describe('TarReader', () => {
+	it('reads the same entries from pieces of any size as from the whole archive', () => {
+		const long = `shaders-${'area-lights-and-'.repeat(8)}glsl.js`;
+		const tar = tarOf({ [long]: 'y'.repeat(1300), 'a.ts': 'one', 'b.js': 'z'.repeat(511) });
+		const whole = tarEntries(tar).map((entry) => [entry.name, entry.bytes.toString('utf8')]);
+		for (const size of [1, 7, 512, 513, 4096]) {
+			const reader = new TarReader();
+			const read: string[][] = [];
+			for (let at = 0; at < tar.length; at += size)
+				for (const entry of reader.push(tar.subarray(at, at + size)))
+					read.push([entry.name, entry.bytes.toString('utf8')]);
+			reader.end();
+			expect(read).toEqual(whole);
+		}
+	});
+});
+
+/** The bytes of `tar` in pieces of `size` bytes, as a download hands them over. */
+async function* pieces(tar: Buffer, size = 700): AsyncGenerator<Uint8Array> {
+	for (let at = 0; at < tar.length; at += size) yield tar.subarray(at, at + size);
+}
+
 describe('unpackInto', () => {
-	it('writes every file of the archive', () => {
+	it('writes every file of the archive', async () => {
 		const folder = join(scratch(), 'set');
-		unpackInto(folder, tarOf({ 'shaders.ts': 'main', 'shaders-wgsl.js': 'device' }));
+		await unpackInto(folder, pieces(tarOf({ 'shaders.ts': 'main', 'shaders-wgsl.js': 'device' })));
 		expect(readFileSync(join(folder, 'shaders.ts'), 'utf8')).toBe('main');
 		expect(readFileSync(join(folder, 'shaders-wgsl.js'), 'utf8')).toBe('device');
 	});
 
-	it('writes each file with a long name under its whole name, and no long-name entry', () => {
+	it('writes each file with a long name under its whole name, and no long-name entry', async () => {
 		const folder = join(scratch(), 'set');
 		const long = `shaders-${'coverage-and-'.repeat(9)}wgsl.js`;
-		unpackInto(folder, tarOf({ [long]: 'device', 'shaders.ts': 'main' }));
+		await unpackInto(folder, [tarOf({ [long]: 'device', 'shaders.ts': 'main' })]);
 		expect(readFileSync(join(folder, long), 'utf8')).toBe('device');
 		expect(existsSync(join(folder, '@LongLink'))).toBe(false);
 	});
 
-	it('refuses a name that leaves the folder', () => {
+	it('refuses a name that leaves the folder', async () => {
 		const folder = join(scratch(), 'set');
-		expect(() => unpackInto(folder, tarOf({ '../escape.ts': 'no' }))).toThrow(/leaves its folder/);
+		await expect(unpackInto(folder, [tarOf({ '../escape.ts': 'no' })])).rejects.toThrow(
+			/leaves its folder/,
+		);
+	});
+
+	it('puts no file in place when the archive stops inside a file', async () => {
+		const folder = join(scratch(), 'set');
+		const tar = tarOf({ 'shaders.ts': 'main', 'shaders-wgsl.js': 'd'.repeat(3000) });
+		await expect(unpackInto(folder, pieces(tar.subarray(0, 2048)))).rejects.toThrow(/ends inside/);
+		expect(existsSync(folder)).toBe(false);
+		expect(existsSync(`${folder}.incoming-${process.pid}`)).toBe(false);
+	});
+});
+
+describe('ensureEngineShaders', () => {
+	const fetched = globalThis.fetch;
+	const cache = process.env.NULL3D_BUILD_CACHE;
+
+	afterEach(() => {
+		globalThis.fetch = fetched;
+		if (cache === undefined) delete process.env.NULL3D_BUILD_CACHE;
+		else process.env.NULL3D_BUILD_CACHE = cache;
+	});
+
+	/** An artifact whose server answers `bytes`, in pieces, and whose record names `sha256`. */
+	function served(bytes: Buffer, sha256: string): ShaderArtifact {
+		process.env.NULL3D_BUILD_CACHE = scratch();
+		globalThis.fetch = (async () =>
+			new Response(
+				new ReadableStream({
+					start(controller) {
+						for (let at = 0; at < bytes.length; at += 100)
+							controller.enqueue(bytes.subarray(at, at + 100));
+						controller.close();
+					},
+				}),
+			)) as unknown as typeof fetch;
+		return { tag: 'v0', file: 'v0-shaders.tar.br', url: 'https://example.test/v0', sha256 };
+	}
+
+	it('unpacks the archive into the cache once its hash matches, and keeps no download', async () => {
+		const archive = brotliCompressSync(
+			tarOf({ 'shaders.ts': 'main', 'shaders-wgsl.js': 'device' }),
+		);
+		const sha256 = createHash('sha256').update(archive).digest('hex');
+		const reports: string[] = [];
+		const folder = await ensureEngineShaders(served(archive, sha256), (message) =>
+			reports.push(message),
+		);
+		expect(folder).toBe(join(engineShadersRoot(), sha256));
+		// The build says how long the download and the unpack each took, so a slow one shows which.
+		expect(reports.at(-1)).toMatch(
+			/downloaded the engine's shaders in [\d.]+ s and unpacked them in [\d.]+ s/,
+		);
+		expect(readFileSync(join(folder ?? '', 'shaders-wgsl.js'), 'utf8')).toBe('device');
+		expect(readdirSync(engineShadersRoot())).toEqual([sha256]);
+	});
+
+	it('unpacks nothing from an archive with another hash, and says which hash it got', async () => {
+		const archive = brotliCompressSync(tarOf({ 'shaders.ts': 'main' }));
+		const reports: string[] = [];
+		const folder = await ensureEngineShaders(served(archive, 'a'.repeat(64)), (message) =>
+			reports.push(message),
+		);
+		expect(folder).toBeUndefined();
+		expect(reports.at(-1)).toContain(createHash('sha256').update(archive).digest('hex'));
+		expect(readdirSync(engineShadersRoot())).toEqual([]);
 	});
 });
 

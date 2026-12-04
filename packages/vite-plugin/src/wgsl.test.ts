@@ -1,6 +1,6 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { build, createServer, type Rollup } from 'vite';
 import { scaledBudget } from '../../../tests/lib/run-budget.ts';
 import { fixture } from '../../../tools/lib/fixture';
@@ -10,7 +10,7 @@ import { SKIN } from './material-builds';
 import { UNPACK } from './pack';
 import type { ShaderProblem } from './shader-compiler';
 import { builtWords, DEVICE_BITS, ShaderList } from './shader-list';
-import type { CompiledMaterial, CompiledShader } from './shader-types';
+import type { CompiledMaterial, CompiledShader, ShaderVariant } from './shader-types';
 import {
 	codeFrame,
 	compileTaggedWgsl,
@@ -638,6 +638,32 @@ async function buildProject(
 	);
 }
 
+/** The name of a file of custom shader builds that a build writes, with its kind, path and bits. */
+const BUILD_SET = /^((?:material|effect|curve)-(?:wgsl|glsl)-\d+)-[0-9a-f]{16}\.js$/;
+
+/**
+ * Builds a project with the plugin into its `dist` folder. Returns the folder, the files of the
+ * bundle, and the files of custom shader builds that the build wrote beside the bundle, by name.
+ */
+async function buildToDisk(
+	root: string,
+	options: Null3dPluginOptions = {},
+): Promise<{ outDir: string; files: (Rollup.OutputChunk | Rollup.OutputAsset)[]; sets: string[] }> {
+	const outDir = join(root, 'dist');
+	const result = await build({
+		root,
+		configFile: false,
+		logLevel: 'silent',
+		plugins: [null3d(options)],
+		build: { outDir },
+	});
+	const files = (Array.isArray(result) ? result : [result]).flatMap((output) =>
+		'output' in output ? output.output : [],
+	);
+	const sets = readdirSync(join(outDir, 'assets')).filter((name) => BUILD_SET.test(name));
+	return { outDir, files, sets };
+}
+
 /** The error that a build of a project throws, with the plugin's fields. */
 async function buildError(root: string): Promise<{ message: string; loc?: unknown }> {
 	try {
@@ -773,19 +799,11 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 			const surface =
 				'fn surface(input: SurfaceInput) -> Surface {\n    return defaultSurface(input);\n}\n';
 			const sketch = `${PROJECT['src/sketch.ts']}export const tint = /* wgsl */ \`${surface}\`;\n`;
-			const result = await build({
-				root: project({ 'src/sketch.ts': sketch }),
-				configFile: false,
-				logLevel: 'silent',
-				plugins: [null3d({ wgslDeclarations: false })],
-				build: { write: false },
+			const { outDir, files, sets } = await buildToDisk(project({ 'src/sketch.ts': sketch }), {
+				wgslDeclarations: false,
 			});
-			const files = (Array.isArray(result) ? result : [result]).flatMap((output) =>
-				'output' in output ? output.output : [],
-			);
-			const sets = files.filter((file) => /\/material-(wgsl|glsl)-\d+-/.test(file.fileName));
 			// 4 sets for WebGPU and 8 for WebGL2: each value of the bits a device fixes, with skinning or not.
-			expect(sets.map((file) => file.fileName.match(/material-(\w+-\d+)-/)?.[1]).sort()).toEqual(
+			expect(sets.map((name) => name.match(/material-(\w+-\d+)-/)?.[1]).sort()).toEqual(
 				[
 					'glsl-0',
 					'glsl-1',
@@ -801,15 +819,31 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 					'wgsl-66',
 				].sort(),
 			);
+			// The bundler never takes a set in: the build writes each one beside the bundle.
+			expect(files.some((file) => /material-(?:wgsl|glsl)-\d+-/.test(file.fileName))).toBe(false);
 			const sketchChunk = files.find(
 				(file): file is Rollup.OutputChunk =>
 					file.type === 'chunk' && (file.facadeModuleId?.endsWith('src/sketch.ts') ?? false),
 			);
 			// The sketch keeps the whole shader's builds, and none of the material's.
 			expect(sketchChunk?.code).not.toContain('fn surface(input: SurfaceInput)');
-			const list = files.find((file) => file.fileName === FILES_LIST);
-			const { start } = JSON.parse(list?.type === 'asset' ? String(list.source) : '{}');
-			for (const set of sets) expect(start).toContain(set.fileName);
+			// It imports each set from the set's place in the output, as seen from its own.
+			const from = dirname(join(outDir, sketchChunk?.fileName ?? ''));
+			const addresses = [
+				...(sketchChunk?.code ?? '').matchAll(/["'`](\.{1,2}\/[^"'`]*material-[^"'`]+\.js)["'`]/g),
+			].map((match) => join(from, match[1] ?? ''));
+			expect(addresses.sort()).toEqual(sets.map((name) => join(outDir, 'assets', name)).sort());
+			// A set is a module of its own, whose records give each build's text back.
+			const webgpu = sets.find((name) => name.startsWith('material-wgsl-0-')) ?? '';
+			const records = (await import(join(outDir, 'assets', webgpu))).default as Record<
+				string,
+				ShaderVariant
+			>[];
+			const builds = Object.values(records[0] ?? {});
+			expect(builds.length).toBeGreaterThan(0);
+			for (const variant of builds) expect(variant.wgsl?.source).toContain('fn surface(');
+			const { start } = JSON.parse(readFileSync(join(outDir, FILES_LIST), 'utf8'));
+			for (const name of sets) expect(start).toContain(`assets/${name}`);
 		},
 		scaledBudget(60_000),
 	);
@@ -829,26 +863,16 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 			const setsOf = async (list?: string) => {
 				const changes: Record<string, string> = { 'src/sketch.ts': sketch };
 				if (list !== undefined) changes['list.txt'] = list;
-				const result = await build({
-					root: project(changes),
-					configFile: false,
-					logLevel: 'silent',
-					plugins: [
-						null3d({
-							wgslDeclarations: false,
-							...(list !== undefined && { shaders: { list: 'list.txt' } }),
-						}),
-					],
-					build: { write: false },
+				const { outDir, sets } = await buildToDisk(project(changes), {
+					wgslDeclarations: false,
+					...(list !== undefined && { shaders: { list: 'list.txt' } }),
 				});
-				const sets = new Map<string, number[]>();
-				for (const output of Array.isArray(result) ? result : [result])
-					if ('output' in output)
-						for (const file of output.output) {
-							const set = file.fileName.match(/\/((?:material|effect|curve)-\w+-\d+)-/)?.[1];
-							if (set !== undefined && file.type === 'chunk') sets.set(set, builtWords(file.code));
-						}
-				return sets;
+				return new Map(
+					sets.map((name) => [
+						name.match(BUILD_SET)?.[1] ?? '',
+						builtWords(readFileSync(join(outDir, 'assets', name), 'utf8')),
+					]),
+				);
 			};
 			const whole = await setsOf();
 			const listed = new ShaderList('list.txt', [0, SKIN]);
@@ -874,6 +898,36 @@ describe.skipIf(!ENABLED)('the plugin with WGSL in a project', () => {
 			expect([...base.values()].flat().every((word) => (word & ~DEVICE_BITS) === 0)).toBe(true);
 		},
 		scaledBudget(180_000),
+	);
+
+	it(
+		"answers a listed word that only a custom material's builds hold, outside the bundle",
+		async () => {
+			const surface =
+				'fn surface(input: SurfaceInput) -> Surface {\n    return defaultSurface(input);\n}\n';
+			/** The project with a shader set whose one device file holds a build of word 0 alone. */
+			const listed = (list: string) =>
+				project({
+					'src/page.ts': `${PROJECT['src/page.ts']}import { start } from '../engine/shaders.ts';\nconsole.log(start());\n`,
+					'src/sketch.ts': `${PROJECT['src/sketch.ts']}export const tint = /* wgsl */ \`${surface}\`;\n`,
+					'engine/shader-permutations.ts':
+						"export const LISTED_PERMUTATIONS: readonly number[] | null = null;\nexport const SHIPPED_GPU_PATHS: readonly ('webgpu' | 'webgl2')[] | null = null;\n",
+					'engine/shaders.ts':
+						"export const start = () => new URL('./shaders-glsl.js', import.meta.url);\n",
+					'engine/shaders-glsl.js':
+						'export const SHADERS = { lit: { build_0: { permutation: 0, wgsl: null, glsl: null } } };\n',
+					'list.txt': list,
+				});
+			const options = { wgslDeclarations: false, shaders: { list: 'list.txt' } };
+			// Only the custom material holds the skinned builds, and the build counts them.
+			const { sets } = await buildToDisk(listed('0x00000000\n0x00000040\n'), options);
+			expect(sets.some((name) => name.startsWith('material-wgsl-64-'))).toBe(true);
+			// A word that no build holds still fails the build, so the check ran.
+			await expect(
+				buildToDisk(listed('0x00000000\n0x00000040\n0x40000000\n'), options),
+			).rejects.toThrow(/list\.txt names 0x40000000, which no shader build of this project holds/);
+		},
+		scaledBudget(120_000),
 	);
 
 	it('compiles WGSL in the dev server, and gives Vite the place of a problem', async () => {
