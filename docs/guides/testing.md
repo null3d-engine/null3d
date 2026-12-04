@@ -1,7 +1,7 @@
 ---
 id: guides/testing
 title: Testing your sketch
-summary: "Hold mode; image tests; reading results; frames that stay the same on every run; browser tests of a whole app; a very large scene on a software renderer."
+summary: "Hold mode; image tests; reading results; frames that stay the same on every run; browser tests of a whole app; readiness marks for timing tools; a very large scene on a software renderer."
 ---
 
 # Testing your sketch
@@ -212,6 +212,65 @@ The null3d-develop agent skill's [`references/e2e-testing.md`](https://github.co
 ### Record the shader words that a test reaches
 
 A suite that drives the game's states can also write the list of shader permutation words that a production build copies. Open the page with `withRecordingSwitch(address)` from `@null3d/cli/shaders`, drive it, then call `saveRecordedWords(page, 'shader-permutations.txt')`. It ends the page's recording and adds the words to the list. [Record from your browser tests](shader-builds.md#record-from-your-browser-tests) shows a spec.
+
+## Readiness marks
+
+At each step of its start, the engine writes a data attribute on its canvas. It also writes a performance mark with the same name on the page's timeline ([readiness-marks.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/page/readiness-marks.ts)). A timing tool then reads the start from the page alone, with no hook in the app and no knowledge of its UI. The names are fixed.
+
+Each value is the step's time in milliseconds from the page's navigation, on the clock of `performance.now()`, with one decimal, such as `1834.6`. The mark's name is the attribute's name without `data-`.
+
+| Attribute | The step |
+| --- | --- |
+| `data-null3d-engine-start` | `createEngine` began the start. A start on the canvas of an engine that is still stopping begins once that engine has stopped |
+| `data-null3d-core-ready` | The WebAssembly core has downloaded and compiled |
+| `data-null3d-setup-start` | The sketch's setup function started |
+| `data-null3d-decode-done` | Every texture load that the setup started has decoded or failed. A setup that loads no texture marks it when it returns |
+| `data-null3d-setup-end` | The setup function returned, so the scene is built |
+| `data-null3d-pipelines-ready` | The first frame's pipelines are built |
+| `data-null3d-pipeline-count` | How many pipelines the first frame built, as a whole number. It is a count, not a time, and has no performance mark |
+| `data-null3d-upload-done` | The GPU holds the textures that the first frame waits for, which are every texture that the setup loads. It has the same time as `data-null3d-textures-resident` |
+| `data-null3d-first-frame` | The GPU finished the first frame, when `engine.firstFrame` resolves |
+| `data-null3d-textures-resident` | Every texture of the scene holds its texels on the GPU, when `engine.texturesResident` resolves |
+
+A tool waits for `data-null3d-first-frame` and `data-null3d-textures-resident`. Once both are on the canvas, the other marks are too. A step that a start never reaches, such as a first frame after a failed setup, has no mark.
+
+```ts
+// tests/start.spec.ts
+await page.goto('/');
+const canvas = page.locator('canvas');
+for (const step of ['first-frame', 'textures-resident'])
+  await expect(canvas).toHaveAttribute(`data-null3d-${step}`, /\d/, { timeout: 60_000 });
+const marks = await canvas.evaluate((element) => ({ ...(element as HTMLElement).dataset }));
+// { null3dEngineStart: '212.4', null3dCoreReady: '640.1', ..., null3dPipelineCount: '23' }
+```
+
+The table gives the order of a start whose setup awaits its texture loads and runs no warm-up, with a fixed preset. These orders hold for every start:
+
+- `engine-start`, `core-ready` and `setup-start` come in that order, and every other mark comes after `setup-start`.
+- `pipelines-ready` comes no later than `first-frame`.
+- `decode-done` comes no later than `upload-done`, and `upload-done` no later than `textures-resident`.
+
+Some starts change the rest of the order:
+
+- A setup that starts a texture load and does not await it can return first, so `decode-done` comes after `setup-end`.
+- A setup that awaits `scene.warmUp()` builds the pipelines and draws the first frame while it runs, so `pipelines-ready` and `first-frame` come before `setup-end`.
+- Some frames draw while textures upload, so the first frame does not wait for them, and `upload-done` and `textures-resident` can come after `first-frame`. Such frames come from a warm-up in the setup, from hold mode, from the [preset check](../concepts/quality-presets.md#the-preset-check) while it runs, and from `?load-frames=off`. The engine runs that check on a preset that it chose itself, when a lighter one exists and no earlier start stored a result.
+- Where a browser compiles WebGL2 programs without `KHR_parallel_shader_compile`, the first frame's draw compiles them after `pipelines-ready`, and `first-frame` holds that time. `engine.measure()`'s `load.warmUpMs` and `load.firstDrawMs` say the same.
+
+The marks describe one start. A scene swap with `engine.swapScene` leaves them as they are: time a swap with its promise and its `onProgress` stages. A destroyed engine leaves its marks on the canvas.
+
+A new engine on the same canvas removes them when its start begins, and writes its own. The page's timeline keeps the old performance marks beside the new ones, so read the newest entry of each name. A GPU loss after the first frame changes no mark.
+
+With several engines on one page, each canvas holds its own start's attributes. The performance marks of every engine share the page's timeline.
+
+<details>
+<summary>Technical details: where the marks come from</summary>
+
+The page writes `engine-start` and `core-ready` itself. The sketch thread and the thread that draws keep the times of the other steps in the shared metrics header, once per engine ([metrics.ts](https://github.com/null3d-engine/null3d/blob/main/packages/engine/src/shared/metrics.ts)). The page reads them in its check for the first frame, once per animation frame until that frame, and again when the textures are resident. Each mark is written once per start, so the page's thread does no work for the marks in the frames after the first.
+
+`pipelines-ready` is the end of the warm-up that `load.warmUpMs` measures, and `data-null3d-pipeline-count` is `load.firstFramePipelines`.
+
+</details>
 
 ## Run a very large scene on a software renderer
 

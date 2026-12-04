@@ -167,6 +167,21 @@ const AREA_VALUES = MEMORY_AREA_COUNT * MEMORY_AREA_VALUES;
 const SETUP_START = MEMORY_AREAS + AREA_VALUES;
 /** Float64 index of the time, in ms, that the sketch's setup function took, or 0 until it ends. */
 const SETUP_MS = SETUP_START + 1;
+/**
+ * Float64 index of the epoch time, in ms, at which every texture load of the setup had decoded or
+ * failed, or 0 before that.
+ */
+const TEXTURES_DECODED = SETUP_MS + 1;
+/**
+ * Float64 index of the epoch time, in ms, at which the GPU held every texture that the first frame
+ * waits for, or 0 before that.
+ */
+const UPLOAD_DONE = TEXTURES_DECODED + 1;
+/**
+ * Float64 index of the epoch time, in ms, at which every texture of the scene held its texels on
+ * the GPU, or 0 before that.
+ */
+const TEXTURES_RESIDENT = UPLOAD_DONE + 1;
 
 /**
  * The steps of the start of the thread that draws, in the order that the header keeps their epoch
@@ -192,7 +207,7 @@ export const DRAWING_STEPS = [
 export type DrawingStep = (typeof DRAWING_STEPS)[number];
 
 /** Float64 index of the epoch time of the first step of the start of the thread that draws. */
-const DRAWING_START = SETUP_MS + 1;
+const DRAWING_START = TEXTURES_RESIDENT + 1;
 const HEADER_WORDS = 2 * (DRAWING_START + DRAWING_STEPS.length);
 const WRITTEN = HEADER_WORDS;
 
@@ -551,6 +566,34 @@ export class FrameRecorder {
 		if (times[WARM_UP_START] === 0) times[WARM_UP_START] = now;
 		if (!building && times[WARM_UP_END] === 0) times[WARM_UP_END] = now;
 	}
+
+	/**
+	 * Records, once per engine, when every texture load of the setup had decoded or failed. `at` is
+	 * that moment on this thread's `performance.now()` clock; the header keeps it as epoch
+	 * milliseconds, as it keeps its other times.
+	 */
+	markTexturesDecoded(at: number): void {
+		const { times } = this.views;
+		if (times[TEXTURES_DECODED] === 0) times[TEXTURES_DECODED] = performance.timeOrigin + at;
+	}
+
+	/**
+	 * Records, once per engine, when the GPU held every texture that the first frame waits for. `at`
+	 * is that moment on this thread's `performance.now()` clock.
+	 */
+	markUploadDone(at: number): void {
+		const { times } = this.views;
+		if (times[UPLOAD_DONE] === 0) times[UPLOAD_DONE] = performance.timeOrigin + at;
+	}
+
+	/**
+	 * Records, once per engine, when every texture of the scene held its texels on the GPU. `at` is
+	 * that moment on this thread's `performance.now()` clock.
+	 */
+	markTexturesResident(at: number): void {
+		const { times } = this.views;
+		if (times[TEXTURES_RESIDENT] === 0) times[TEXTURES_RESIDENT] = performance.timeOrigin + at;
+	}
 }
 
 /** The records of one ring, collected by a reader. Per-phase and per-counter arrays share the frame order. */
@@ -640,6 +683,37 @@ export class MetricsReader {
 	get setupMs(): number | null {
 		const ms = this.views.times[SETUP_MS] as number;
 		return ms > 0 ? ms : null;
+	}
+
+	/** Epoch milliseconds at which the sketch's setup function returned, or 0 while it runs. */
+	get setupEnd(): number {
+		const { times } = this.views;
+		const ms = times[SETUP_MS] as number;
+		return ms > 0 ? (times[SETUP_START] as number) + ms : 0;
+	}
+
+	/**
+	 * Epoch milliseconds at which the first frame's pipelines were all built, or 0 before then. Where
+	 * a browser cannot build WebGL2 programs in the background, the first frame's draw builds them
+	 * after this time.
+	 */
+	get warmUpEnd(): number {
+		return this.views.times[WARM_UP_END] as number;
+	}
+
+	/** Epoch milliseconds at which every texture load of the setup had decoded or failed, or 0. */
+	get texturesDecodedTime(): number {
+		return this.views.times[TEXTURES_DECODED] as number;
+	}
+
+	/** Epoch milliseconds at which the GPU held every texture that the first frame waits for, or 0. */
+	get uploadDoneTime(): number {
+		return this.views.times[UPLOAD_DONE] as number;
+	}
+
+	/** Epoch milliseconds at which every texture of the scene held its texels on the GPU, or 0. */
+	get texturesResidentTime(): number {
+		return this.views.times[TEXTURES_RESIDENT] as number;
 	}
 
 	/**

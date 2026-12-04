@@ -165,7 +165,7 @@ describe('a start in Safari 17', () => {
 			return new Response();
 		}) as unknown as typeof fetch;
 		const start = createEngine({
-			canvas: {} as HTMLCanvasElement,
+			canvas: { setAttribute() {}, removeAttribute() {} } as unknown as HTMLCanvasElement,
 			sketch: 'https://example.com/sketch.js',
 		});
 		const error = await start.then(
