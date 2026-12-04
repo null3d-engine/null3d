@@ -11,14 +11,16 @@ const port = /** @type {import('node:worker_threads').MessagePort} */ (parentPor
 
 port.on(
 	'message',
-	async (/** @type {{ id: number, job?: TextureJob, png?: Uint8Array }} */ message) => {
-		const { id, job, png } = message;
+	async (
+		/** @type {{ id: number, job: TextureJob | import('./encoder-pool.js').KeyJob }} */ message,
+	) => {
+		const { id, job } = message;
 		try {
-			if (png) {
-				port.postMessage({ id, key: pixelsKey(png) });
+			if ('key' in job) {
+				port.postMessage({ id, texture: pixelsKey(job.bytes) });
 				return;
 			}
-			const texture = await encodeTexture(/** @type {TextureJob} */ (job));
+			const texture = await encodeTexture(job);
 			port.postMessage({ id, texture }, [/** @type {ArrayBuffer} */ (texture.ktx2.buffer)]);
 		} catch (error) {
 			port.postMessage({ id, error: error instanceof Error ? error.message : String(error) });

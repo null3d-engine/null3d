@@ -56,6 +56,31 @@ const TILED_SPAN = 4;
 const at = (array, i) => /** @type {number} */ (array[i]);
 
 /**
+ * The value at an index that the caller knows lies inside a byte array. Each kind of array has
+ * its own reader, so that the engine reads every kind as fast as a plain index.
+ *
+ * @param {Uint8Array} array
+ * @param {number} i
+ */
+const u8 = (array, i) => /** @type {number} */ (array[i]);
+
+/**
+ * The value at an index that the caller knows lies inside an array of 32-bit floats.
+ *
+ * @param {Float32Array} array
+ * @param {number} i
+ */
+const f32 = (array, i) => /** @type {number} */ (array[i]);
+
+/**
+ * The value at an index that the caller knows lies inside an array of 64-bit floats.
+ *
+ * @param {Float64Array} array
+ * @param {number} i
+ */
+const f64 = (array, i) => /** @type {number} */ (array[i]);
+
+/**
  * The texel that an index past the image's side reads, by the sampler's wrap mode.
  *
  * @param {number} i
@@ -71,9 +96,37 @@ function wrapped(i, side, wrap) {
 	return ((i % side) + side) % side;
 }
 
+/** A texel's flag in a coverage mask: a triangle overlaps the inside of its square. */
+const TOUCHED = 1;
+
+/** A texel's flag in a coverage mask: a triangle covers its center, edges included. */
+const CENTER = 2;
+
+/** A texel's flag in a coverage mask: a triangle covers its top left corner, edges included. */
+const CORNER = 4;
+
+/** The run of texels below which a loop marks them faster than a call to `fill`. */
+const SHORT_RUN = 64;
+
 /**
- * Marks the texels from column `c0` to column `c1` of one row, as the sampler's wrap mode reads
- * them.
+ * Gives the texels of a mask from one index to before another a set of flags. When the set is
+ * every flag that the mask holds, the texels take it whole, which a fill does fast.
+ *
+ * @param {Uint8Array} mask
+ * @param {number} from
+ * @param {number} to
+ * @param {number} flags
+ * @param {number} all Every flag that the mask holds.
+ */
+function mark(mask, from, to, flags, all) {
+	if (flags !== all) addFlag(mask, from, to, flags);
+	else if (to - from >= SHORT_RUN) mask.fill(flags, from, to);
+	else for (let i = from; i < to; i++) mask[i] = flags;
+}
+
+/**
+ * Gives the texels from column `c0` to column `c1` of one row a set of flags, as the sampler's
+ * wrap mode reads them.
  *
  * @param {Uint8Array} mask
  * @param {number} row The index of the row's first texel.
@@ -81,106 +134,369 @@ function wrapped(i, side, wrap) {
  * @param {number} c0
  * @param {number} c1
  * @param {WrapCode} wrap
+ * @param {number} flags
+ * @param {number} all Every flag that the mask holds.
  */
-function markRow(mask, row, width, c0, c1, wrap) {
+function markRow(mask, row, width, c0, c1, wrap, flags, all) {
 	const length = c1 - c0 + 1;
 	if (wrap === WRAP.clamp) {
-		mask.fill(1, row + wrapped(c0, width, wrap), row + wrapped(c1, width, wrap) + 1);
+		mark(mask, row + wrapped(c0, width, wrap), row + wrapped(c1, width, wrap) + 1, flags, all);
 	} else if (wrap === WRAP.repeat) {
 		if (length >= width) {
-			mask.fill(1, row, row + width);
+			mark(mask, row, row + width, flags, all);
 			return;
 		}
-		const start = wrapped(c0, width, wrap);
+		const start = c0 >= 0 && c0 < width ? c0 : wrapped(c0, width, wrap);
 		const end = start + length;
-		mask.fill(1, row + start, row + Math.min(end, width));
-		if (end > width) mask.fill(1, row, row + end - width);
-	} else if (length >= 2 * width) mask.fill(1, row, row + width);
-	else for (let c = c0; c <= c1; c++) mask[row + wrapped(c, width, wrap)] = 1;
+		mark(mask, row + start, row + Math.min(end, width), flags, all);
+		if (end > width) mark(mask, row, row + end - width, flags, all);
+	} else if (length >= 2 * width) mark(mask, row, row + width, flags, all);
+	else
+		for (let c = c0; c <= c1; c++) {
+			const i = row + wrapped(c, width, wrap);
+			mask[i] = u8(mask, i) | flags;
+		}
 }
 
 /**
- * The span of x that a triangle covers between two rows' heights, `lo` and `hi`, either of which
- * may be infinite, or undefined when the triangle does not reach that band.
+ * Adds a flag to the texels of a mask from one index to before another.
  *
- * @param {number[]} xs
- * @param {number[]} ys
+ * @param {Uint8Array} mask
+ * @param {number} from
+ * @param {number} to
+ * @param {number} flag
+ */
+function addFlag(mask, from, to, flag) {
+	for (let i = from; i < to; i++) mask[i] = u8(mask, i) | flag;
+}
+
+/**
+ * Gives one row its touched, center and corner flags, each over its own columns: from `t0` to
+ * `t1`, `m0` to `m1` and `p0` to `p1`, where a last column before its first marks none. The
+ * columns that every flag of the mask marks take the whole set at once.
+ *
+ * @param {Uint8Array} mask
+ * @param {number} row The index of the row's first texel.
+ * @param {number} width
+ * @param {WrapCode} wrap
+ * @param {number} all Every flag that the mask holds.
+ * @param {number} t0
+ * @param {number} t1
+ * @param {number} m0
+ * @param {number} m1
+ * @param {number} p0
+ * @param {number} p1
+ */
+function markColumns(mask, row, width, wrap, all, t0, t1, m0, m1, p0, p1) {
+	const lo = Math.min(t1 >= t0 ? t0 : width, m1 >= m0 ? m0 : width, p1 >= p0 ? p0 : width);
+	const hi = Math.max(t1 >= t0 ? t1 : -1, m1 >= m0 ? m1 : -1, p1 >= p0 ? p1 : -1);
+	if (hi < lo) return;
+	if (lo < 0 || hi >= width) {
+		if (t1 >= t0) markRow(mask, row, width, t0, t1, wrap, TOUCHED, all);
+		if (m1 >= m0) markRow(mask, row, width, m0, m1, wrap, CENTER, all);
+		if (p1 >= p0) markRow(mask, row, width, p0, p1, wrap, CORNER, all);
+		return;
+	}
+	// The columns that every flag marks: none when a flag of the mask marks no column here.
+	let inner0 = 0;
+	let inner1 = width - 1;
+	if ((all & TOUCHED) !== 0) {
+		inner0 = Math.max(inner0, t0);
+		inner1 = Math.min(inner1, t1);
+	}
+	if ((all & CENTER) !== 0) {
+		inner0 = Math.max(inner0, m0);
+		inner1 = Math.min(inner1, m1);
+	}
+	if ((all & CORNER) !== 0) {
+		inner0 = Math.max(inner0, p0);
+		inner1 = Math.min(inner1, p1);
+	}
+	if (inner1 >= inner0) mark(mask, row + inner0, row + inner1 + 1, all, all);
+	else {
+		inner0 = width;
+		inner1 = width;
+	}
+	// Each flag's columns on either side of the shared ones, which are few.
+	if ((all & TOUCHED) !== 0) {
+		for (let i = row + t0, end = row + Math.min(t1 + 1, inner0); i < end; i++)
+			mask[i] = u8(mask, i) | TOUCHED;
+		for (let i = row + Math.max(t0, inner1 + 1), end = row + t1 + 1; i < end; i++)
+			mask[i] = u8(mask, i) | TOUCHED;
+	}
+	if ((all & CENTER) !== 0) {
+		for (let i = row + m0, end = row + Math.min(m1 + 1, inner0); i < end; i++)
+			mask[i] = u8(mask, i) | CENTER;
+		for (let i = row + Math.max(m0, inner1 + 1), end = row + m1 + 1; i < end; i++)
+			mask[i] = u8(mask, i) | CENTER;
+	}
+	if ((all & CORNER) !== 0) {
+		for (let i = row + p0, end = row + Math.min(p1 + 1, inner0); i < end; i++)
+			mask[i] = u8(mask, i) | CORNER;
+		for (let i = row + Math.max(p0, inner1 + 1), end = row + p1 + 1; i < end; i++)
+			mask[i] = u8(mask, i) | CORNER;
+	}
+}
+
+/** The span of x that `bandSpan` finds, kept here so the search makes no new array. */
+const SPAN = new Float64Array(2);
+
+/**
+ * Finds the span of x that a triangle covers between two heights, `lo` and `hi`, either of which
+ * may be infinite, and keeps it in `SPAN`.
+ *
+ * @param {Float64Array} xs
+ * @param {Float64Array} ys
  * @param {number} lo
  * @param {number} hi
- * @returns {[number, number] | undefined}
+ * @returns {boolean} False when the triangle does not reach that band.
  */
 function bandSpan(xs, ys, lo, hi) {
 	let min = Number.POSITIVE_INFINITY;
 	let max = Number.NEGATIVE_INFINITY;
 	for (let k = 0; k < 3; k++) {
-		const x0 = at(xs, k);
-		const y0 = at(ys, k);
-		const x1 = at(xs, (k + 1) % 3);
-		const y1 = at(ys, (k + 1) % 3);
+		const next = k === 2 ? 0 : k + 1;
+		const x0 = f64(xs, k);
+		const y0 = f64(ys, k);
+		const x1 = f64(xs, next);
+		const y1 = f64(ys, next);
 		if (y0 >= lo && y0 <= hi) {
-			min = Math.min(min, x0);
-			max = Math.max(max, x0);
+			if (x0 < min) min = x0;
+			if (x0 > max) max = x0;
 		}
-		for (const y of [lo, hi])
-			if (Number.isFinite(y) && (y0 - y) * (y1 - y) < 0) {
-				const x = x0 + ((x1 - x0) * (y - y0)) / (y1 - y0);
-				min = Math.min(min, x);
-				max = Math.max(max, x);
-			}
+		for (let side = 0; side < 2; side++) {
+			const y = side === 0 ? lo : hi;
+			if ((side === 1 && hi === lo) || !Number.isFinite(y) || (y0 - y) * (y1 - y) >= 0) continue;
+			const x = x0 + ((x1 - x0) * (y - y0)) / (y1 - y0);
+			if (x < min) min = x;
+			if (x > max) max = x;
+		}
 	}
-	return min <= max ? [min, max] : undefined;
+	SPAN[0] = min;
+	SPAN[1] = max;
+	return min <= max;
 }
 
 /**
- * Marks the texels that a triangle touches, row by row. A texel of a triangle with area counts
- * when the triangle overlaps the inside of its square, so a sliver thinner than a texel still
- * marks the texels under it, and a texel that only shares an edge with the triangle does not. A
- * triangle whose corners meet in a point or lie on a line, as faces that read one color of a
- * palette do, marks every texel whose square it touches, edges included, since bilinear filtering
- * reads them. A texel past the image's edge marks the edge texel that a clamping sampler reads.
+ * Rounds down to a whole number. Adding zero turns negative zero into zero, which the engine then
+ * keeps as a small integer, so the drawing stays on its fast path.
+ *
+ * @param {number} x
+ */
+const floor = (x) => Math.floor(x) + 0;
+
+/**
+ * Rounds up to a whole number, never negative zero, as `floor` does.
+ *
+ * @param {number} x
+ */
+const ceil = (x) => Math.ceil(x) + 0;
+
+/** A triangle's corners in texels, kept here so the drawing makes no new array. */
+const XS = new Float64Array(3);
+const YS = new Float64Array(3);
+
+/**
+ * The spans of x where a triangle meets three heights of a row: its top, its middle and its
+ * bottom, each as a pair of the least and the greatest x. An empty span holds an infinite pair
+ * the wrong way round.
+ */
+const LINES = new Float64Array(6);
+
+/**
+ * Finds where a triangle meets the line at a height, edges and corners included, and keeps the
+ * span in `LINES` at an offset.
+ *
+ * @param {number} y
+ * @param {number} o 0 for the top of a row, 2 for its middle, 4 for its bottom.
+ */
+function lineSpan(y, o) {
+	let min = Number.POSITIVE_INFINITY;
+	let max = Number.NEGATIVE_INFINITY;
+	for (let k = 0; k < 3; k++) {
+		const next = k === 2 ? 0 : k + 1;
+		const y0 = f64(YS, k);
+		const y1 = f64(YS, next);
+		// A corner on the line counts at its own place, and an edge counts where it crosses.
+		let x;
+		if (y0 === y) x = f64(XS, k);
+		else if ((y0 - y) * (y1 - y) < 0) {
+			const x0 = f64(XS, k);
+			x = x0 + ((f64(XS, next) - x0) * (y - y0)) / (y1 - y0);
+		} else continue;
+		if (x < min) min = x;
+		if (x > max) max = x;
+	}
+	LINES[o] = min;
+	LINES[o + 1] = max;
+}
+
+/**
+ * Gives the texels that a triangle reaches their flags, row by row. A texel of a triangle with
+ * area counts as touched when the triangle overlaps the inside of its square, so a sliver thinner
+ * than a texel still marks the texels under it, and a texel that only shares an edge with the
+ * triangle does not. A triangle whose corners meet in a point or lie on a line, as faces that
+ * read one color of a palette do, gives every flag to every texel whose square it touches, edges
+ * included, since bilinear filtering reads them. A texel past the image's edge marks the edge
+ * texel that a clamping sampler reads.
  *
  * @param {Uint8Array} mask
+ * @param {number} all The flags that the mask holds.
  * @param {number} width
  * @param {number} height
  * @param {CoverageGroup} group
  * @param {number} t The triangle's index in the group.
  */
-function drawTriangle(mask, width, height, group, t) {
+function drawTriangle(mask, all, width, height, group, t) {
 	const { uvs, wrapS, wrapT } = group;
-	const xs = [at(uvs, t * 6) * width, at(uvs, t * 6 + 2) * width, at(uvs, t * 6 + 4) * width];
-	const ys = [
-		at(uvs, t * 6 + 1) * height,
-		at(uvs, t * 6 + 3) * height,
-		at(uvs, t * 6 + 5) * height,
-	];
-	if (![...xs, ...ys].every(Number.isFinite)) return;
-	const [ax, bx, cx] = /** @type {[number, number, number]} */ (xs);
-	const [ay, by, cy] = /** @type {[number, number, number]} */ (ys);
+	for (let k = 0; k < 3; k++) {
+		XS[k] = f32(uvs, t * 6 + k * 2) * width;
+		YS[k] = f32(uvs, t * 6 + k * 2 + 1) * height;
+		if (!Number.isFinite(f64(XS, k)) || !Number.isFinite(f64(YS, k))) return;
+	}
+	const ax = f64(XS, 0);
+	const bx = f64(XS, 1);
+	const cx = f64(XS, 2);
+	const ay = f64(YS, 0);
+	const by = f64(YS, 1);
+	const cy = f64(YS, 2);
 	const closed = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) === 0;
 	const minY = Math.min(ay, by, cy);
 	const maxY = Math.max(ay, by, cy);
-	let r0 = closed ? Math.ceil(minY) - 1 : Math.floor(minY);
-	let r1 = closed ? Math.floor(maxY) : Math.ceil(maxY) - 1;
+	// The rows of each flag: a center lies half a texel down its row, a corner on its top line.
+	const t0 = closed ? ceil(minY) - 1 : floor(minY);
+	const t1 = closed ? floor(maxY) : ceil(maxY) - 1;
 	const clampT = wrapT === WRAP.clamp;
-	if (clampT) [r0, r1] = [wrapped(r0, height, wrapT), wrapped(r1, height, wrapT)];
-	else if (r1 - r0 + 1 > TILED_SPAN * height) {
-		const minX = Math.min(ax, bx, cx);
-		const maxX = Math.max(ax, bx, cx);
-		const c0 = closed ? Math.ceil(minX) - 1 : Math.floor(minX);
-		const c1 = closed ? Math.floor(maxX) : Math.ceil(maxX) - 1;
-		for (let r = 0; r < height; r++) markRow(mask, r * width, width, c0, c1, wrapS);
-		return;
+	/** @param {number} r */
+	const row = (r) => (clampT ? wrapped(r, height, wrapT) : r);
+	// A flag whose rows span the image many times over marks the triangle's whole span across in
+	// every row, and the rows draw the other flags.
+	let draw = all;
+	if (!clampT) {
+		const most = TILED_SPAN * height;
+		const tiled = closed
+			? t1 - t0 + 1 > most
+				? all
+				: 0
+			: all &
+				((t1 - t0 + 1 > most ? TOUCHED : 0) |
+					(floor(maxY - 0.5) - ceil(minY - 0.5) + 1 > most ? CENTER : 0) |
+					(floor(maxY) - ceil(minY) + 1 > most ? CORNER : 0));
+		if (tiled !== 0) {
+			const minX = Math.min(ax, bx, cx);
+			const maxX = Math.max(ax, bx, cx);
+			const c0 = closed ? ceil(minX) - 1 : floor(minX);
+			const c1 = closed ? floor(maxX) : ceil(maxX) - 1;
+			for (let r = 0; r < height; r++) markRow(mask, r * width, width, c0, c1, wrapS, tiled, all);
+			draw = all & ~tiled;
+			if (draw === 0) return;
+		}
 	}
+	const centers = (draw & CENTER) !== 0;
+	const corners = (draw & CORNER) !== 0;
+	const r0 = row(t0);
+	const r1 = row(closed || !corners ? t1 : Math.max(t1, floor(maxY)));
+	const tFirst = (draw & TOUCHED) !== 0 ? row(t0) : Number.POSITIVE_INFINITY;
+	const tLast = row(t1);
+	const mFirst = centers ? row(ceil(minY - 0.5)) : Number.POSITIVE_INFINITY;
+	const mLast = row(floor(maxY - 0.5));
+	const pFirst = corners ? row(ceil(minY)) : Number.POSITIVE_INFINITY;
+	const pLast = row(floor(maxY));
+	// The top line of the next row is the bottom line of this one.
+	let topAt = Number.NaN;
 	for (let r = r0; r <= r1; r++) {
-		// A clamped edge row also stands for every height past it.
-		const lo = clampT && r === 0 ? Number.NEGATIVE_INFINITY : r;
-		const hi = clampT && r === height - 1 ? Number.POSITIVE_INFINITY : r + 1;
-		const span = bandSpan(xs, ys, lo, hi);
-		if (!span) continue;
-		const c0 = closed ? Math.ceil(span[0]) - 1 : Math.floor(span[0]);
-		const c1 = closed ? Math.floor(span[1]) : Math.ceil(span[1]) - 1;
-		if (c1 >= c0) markRow(mask, wrapped(r, height, wrapT) * width, width, c0, c1, wrapS);
+		const start = (r >= 0 && r < height ? r : wrapped(r, height, wrapT)) * width;
+		if (closed || (clampT && (r === 0 || r === height - 1))) {
+			// A clamped edge row also stands for every height past it, and a triangle with no area
+			// gives every flag to the texels it touches.
+			topAt = Number.NaN;
+			const lo = clampT && r === 0 ? Number.NEGATIVE_INFINITY : r;
+			const hi = clampT && r === height - 1 ? Number.POSITIVE_INFINITY : r + 1;
+			if (r >= (closed ? r0 : tFirst) && r <= tLast && bandSpan(XS, YS, lo, hi)) {
+				const c0 = closed ? ceil(f64(SPAN, 0)) - 1 : floor(f64(SPAN, 0));
+				const c1 = closed ? floor(f64(SPAN, 1)) : ceil(f64(SPAN, 1)) - 1;
+				if (c1 >= c0) markRow(mask, start, width, c0, c1, wrapS, closed ? draw : TOUCHED, all);
+			}
+			if (closed) continue;
+			for (const [flag, offset, first, last] of /** @type {const} */ ([
+				[CENTER, 0.5, mFirst, mLast],
+				[CORNER, 0, pFirst, pLast],
+			])) {
+				if (r < first || r > last) continue;
+				const slo = clampT && r === 0 ? Number.NEGATIVE_INFINITY : r + offset;
+				const shi = clampT && r === height - 1 ? Number.POSITIVE_INFINITY : r + offset;
+				if (!bandSpan(XS, YS, slo, shi)) continue;
+				const c0 = ceil(f64(SPAN, 0) - offset);
+				const c1 = floor(f64(SPAN, 1) - offset);
+				if (c1 >= c0) markRow(mask, start, width, c0, c1, wrapS, flag, all);
+			}
+			continue;
+		}
+		if (topAt === r) {
+			LINES[0] = f64(LINES, 4);
+			LINES[1] = f64(LINES, 5);
+		} else lineSpan(r, 0);
+		lineSpan(r + 1, 4);
+		topAt = r + 1;
+		// The band of the row: its top and bottom lines, and any corner of the triangle between.
+		let min = Math.min(f64(LINES, 0), f64(LINES, 4));
+		let max = Math.max(f64(LINES, 1), f64(LINES, 5));
+		for (let k = 0; k < 3; k++) {
+			const y = f64(YS, k);
+			if (y <= r || y >= r + 1) continue;
+			min = Math.min(min, f64(XS, k));
+			max = Math.max(max, f64(XS, k));
+		}
+		const touchedRow = r >= tFirst && r <= tLast && min <= max;
+		let m0 = 0;
+		let m1 = -1;
+		if (r >= mFirst && r <= mLast) {
+			lineSpan(r + 0.5, 2);
+			if (f64(LINES, 2) <= f64(LINES, 3)) {
+				m0 = ceil(f64(LINES, 2) - 0.5);
+				m1 = floor(f64(LINES, 3) - 0.5);
+			}
+		}
+		const cornerRow = r >= pFirst && r <= pLast && f64(LINES, 0) <= f64(LINES, 1);
+		markColumns(
+			mask,
+			start,
+			width,
+			wrapS,
+			all,
+			touchedRow ? floor(min) : 0,
+			touchedRow ? ceil(max) - 1 : -1,
+			m0,
+			m1,
+			cornerRow ? ceil(f64(LINES, 0)) : 0,
+			cornerRow ? floor(f64(LINES, 1)) : -1,
+		);
 	}
+}
+
+/**
+ * The flags that the triangles give each texel of an image: `TOUCHED`, `CENTER` and `CORNER`,
+ * of those that `all` asks for. It stops as soon as every texel holds every flag asked for.
+ *
+ * @param {readonly CoverageGroup[]} groups
+ * @param {number} width
+ * @param {number} height
+ * @param {number} [all] The flags to find, `TOUCHED` alone when not given.
+ * @returns {Uint8Array}
+ */
+function coverageFlags(groups, width, height, all = TOUCHED) {
+	const size = width * height;
+	const mask = new Uint8Array(size);
+	// The first texel that still lacks a flag only moves forward, so the search for it costs one
+	// pass over the image in all.
+	let first = 0;
+	for (const group of groups)
+		for (let t = 0; t < group.uvs.length / 6; t++) {
+			drawTriangle(mask, all, width, height, group, t);
+			while (first < size && mask[first] === all) first++;
+			if (first === size) return mask;
+		}
+	return mask;
 }
 
 /**
@@ -193,17 +509,22 @@ function drawTriangle(mask, width, height, group, t) {
  * @returns {Uint8Array}
  */
 export function coverageMask(groups, width, height) {
-	const mask = new Uint8Array(width * height);
-	// The first texel that is still gutter only moves forward, so the search for it costs one pass
-	// over the image in all.
-	let gutter = 0;
-	for (const group of groups)
-		for (let t = 0; t < group.uvs.length / 6; t++) {
-			drawTriangle(mask, width, height, group, t);
-			gutter = mask.indexOf(0, gutter);
-			if (gutter < 0) return mask;
-		}
-	return mask;
+	return coverageFlags(groups, width, height);
+}
+
+/**
+ * The texels of an image whose centers the triangles cover: 1 for an island texel, 0 for the
+ * gutter.
+ *
+ * @param {readonly CoverageGroup[]} groups
+ * @param {number} width
+ * @param {number} height
+ * @returns {Uint8Array}
+ */
+export function centerMask(groups, width, height) {
+	const flags = coverageFlags(groups, width, height, CENTER);
+	for (let i = 0; i < flags.length; i++) flags[i] = at(flags, i) >> 1;
+	return flags;
 }
 
 /**
@@ -389,6 +710,110 @@ function renormalize(pixels, mask) {
 }
 
 /**
+ * The masks of an image's islands, the one rule that every padding of the tool uses. The first
+ * holds the texels whose centers the triangles cover, which the report counts as island and the
+ * fill keeps. The second holds the texels that the fill copies outward: every texel that a
+ * triangle touches, except a dark one whose center no triangle covers, and a dark edge texel
+ * beside a bright inside texel.
+ *
+ * Quantized texture coordinates and edges inside texels touch the black space past an island's
+ * edge, and the fill would carry its black into the gutter. An edge texel has a corner that no
+ * triangle covers, and an inside texel has all four covered. A dark edge texel with no bright
+ * inside texel beside it, as in a thin dark stripe, belongs to a dark island and stays a source.
+ * Dark means pure black, or in a lossy source, whose encode turns black into near-black values,
+ * every channel within encode noise of 0.
+ *
+ * @param {readonly CoverageGroup[]} coverage
+ * @param {Pixels} source
+ * @param {boolean} [lossy] True for a source that a lossy encode made, such as a JPEG or KTX2.
+ * @returns {{ islands: Uint8Array, mask: Uint8Array }}
+ */
+export function islandMasks(coverage, source, lossy = false) {
+	const { width, height, data } = source;
+	const darkest = lossy ? CHANGE_STEP : 0;
+	const flags = coverageFlags(coverage, width, height, TOUCHED | CENTER | CORNER);
+	/** @param {number} t */
+	const dark = (t) =>
+		u8(data, t * 4) <= darkest && u8(data, t * 4 + 1) <= darkest && u8(data, t * 4 + 2) <= darkest;
+	/** True when the triangles cover all four corners of the texel at a column and row. */
+	const inside = (/** @type {number} */ x, /** @type {number} */ y) => {
+		const row = y * width;
+		const next = y + 1 === height ? 0 : row + width;
+		const right = x + 1 === width ? 0 : x + 1;
+		return (
+			(u8(flags, row + x) &
+				u8(flags, row + right) &
+				u8(flags, next + x) &
+				u8(flags, next + right) &
+				CORNER) !==
+			0
+		);
+	};
+	/** True when a texel beside the one at a column and row is an inside texel and not dark. */
+	const brightInside = (/** @type {number} */ x, /** @type {number} */ y) => {
+		for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny++)
+			for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx++)
+				if ((nx !== x || ny !== y) && inside(nx, ny) && !dark(ny * width + nx)) return true;
+		return false;
+	};
+	// One pass decides each dark texel that a triangle touches, and clears its touched flag when
+	// it leaves the fill's sources. The test reads only the corner flags and the source, so a
+	// cleared flag changes no later decision.
+	for (let y = 0, t = 0; y < height; y++)
+		for (let x = 0; x < width; x++, t++) {
+			const f = u8(flags, t);
+			if ((f & TOUCHED) === 0 || !dark(t)) continue;
+			if ((f & CENTER) === 0 || (!inside(x, y) && brightInside(x, y))) flags[t] = f & ~TOUCHED;
+		}
+	const islands = new Uint8Array(flags.length);
+	for (let t = 0; t < flags.length; t++) {
+		islands[t] = (u8(flags, t) & CENTER) >> 1;
+		flags[t] = u8(flags, t) & TOUCHED;
+	}
+	return { islands, mask: flags };
+}
+
+/**
+ * Fills an image's gutter from the fill's mask, as `padImage` does, and keeps the values of every
+ * island texel that the mask leaves out. Those values come from `from`, an image at the same size
+ * whose island texels the fill does not reach, or from the image itself before the fill.
+ *
+ * @param {Pixels} pixels
+ * @param {{ islands: Uint8Array, mask: Uint8Array }} masks As `islandMasks` gives them, at the
+ *   image's size.
+ * @param {number} ring
+ * @param {TextureKind} kind
+ * @param {Pixels} [from]
+ * @returns {number | null} The share of the fill mask's texels that are gutter, or null when no
+ *   texel is island.
+ */
+export function padIslands(pixels, { islands, mask }, ring, kind, from = pixels) {
+	/** @type {number[]} */
+	const kept = [];
+	for (let t = 0; t < mask.length; t++) if (islands[t] === 1 && mask[t] === 0) kept.push(t);
+	const values = new Uint8Array(kept.length * 4);
+	kept.forEach((t, k) => {
+		values.set(from.data.subarray(t * 4, t * 4 + 4), k * 4);
+	});
+	const gutter = padImage(pixels, mask, ring, kind);
+	kept.forEach((t, k) => {
+		pixels.data.set(values.subarray(k * 4, k * 4 + 4), t * 4);
+	});
+	return gutter;
+}
+
+/**
+ * The share of a mask's texels that are gutter, or null when none is island.
+ *
+ * @param {Uint8Array} mask
+ */
+export function gutterShare(mask) {
+	let island = 0;
+	for (let i = 0; i < mask.length; i++) island += at(mask, i);
+	return island === 0 ? null : 1 - island / mask.length;
+}
+
+/**
  * Fills an image's gutter in place: `ring` texels around each island copy the island's edge, and
  * every texel past them takes the averages of the islands nearby, so no texel of the gutter keeps
  * its own color. A color map averages in linear light, and a normal map's filled texels take unit
@@ -417,6 +842,29 @@ export function padImage(pixels, mask, ring, kind) {
 	else fill(pixels);
 	if (kind === 'normal') renormalize(pixels, mask);
 	return gutter;
+}
+
+/** The largest value of a channel, out of 255, of a near-black texel. */
+export const NEAR_BLACK = 16;
+
+/**
+ * The share of an image's texels whose red, green and blue are all 0, whatever their alpha, or
+ * all at most `most`. With a mask, only the gutter's texels count: those whose mask value is 0.
+ * A set with no texel gives 0.
+ *
+ * @param {Pixels} pixels
+ * @param {Uint8Array} [mask] 1 for each island texel, as `coverageMask` gives it.
+ * @param {number} [most] The largest channel value that counts, such as `NEAR_BLACK`.
+ */
+export function pureBlackShare({ data }, mask, most = 0) {
+	let counted = 0;
+	let black = 0;
+	for (let t = 0, i = 0; i < data.length; t++, i += 4) {
+		if (mask && mask[t] === 1) continue;
+		counted++;
+		if (at(data, i) <= most && at(data, i + 1) <= most && at(data, i + 2) <= most) black++;
+	}
+	return counted === 0 ? 0 : black / counted;
 }
 
 /** The change of a channel, out of 255, past which a gutter texel counts as changed by the fill. */

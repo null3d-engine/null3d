@@ -211,7 +211,7 @@ export function decodeImage(bytes, mimeType) {
  * @param {import('fast-png').DecodedPng} png
  * @returns {Pixels}
  */
-function pngPixels(png) {
+export function pngPixels(png) {
 	const { width, height } = png;
 	const count = width * height;
 	const out = new Uint8Array(count * 4);

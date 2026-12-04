@@ -190,7 +190,7 @@ export function parseOptimizeArgs(args) {
 const outputPlace = (place) => `${place.slice(0, -extname(place).length)}.glb`;
 
 /** True for a glTF file's name. */
-const MODEL_FILE = /\.(glb|gltf)$/i;
+export const MODEL_FILE = /\.(glb|gltf)$/i;
 
 /**
  * The models to optimize: the input file, or every model file in the input folder and its

@@ -5,7 +5,14 @@ import { transcodeLevel } from '../../../../tests/lib/basis-transcoder.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import { encodePixels, keyValue, PADDING_KEY, paddingMark, withKeyValue } from './encoder.js';
 import { resizeIslands, srgbToLinear } from './images.js';
-import { type CoverageGroup, coverageMask, gutterChanged, padImage, WRAP } from './padding.js';
+import {
+	type CoverageGroup,
+	coverageMask,
+	gutterChanged,
+	padImage,
+	pureBlackShare,
+	WRAP,
+} from './padding.js';
 import { textureCoverage } from './textures.js';
 
 /** One group of triangles, read with the same wrap mode on both axes. */
@@ -135,10 +142,27 @@ describe('the gutter fill', () => {
 		expect([...image.data.subarray((4 * width + 10) * 4, (4 * width + 10) * 4 + 4)]).toEqual([
 			200, 40, 40, 255,
 		]);
+		expect(pureBlackShare(image)).toBe(0);
 		for (let i = 0; i < width * width; i++)
 			expect(image.data[i * 4]! + image.data[i * 4 + 1]! + image.data[i * 4 + 2]!).toBeGreaterThan(
 				200,
 			);
+	});
+
+	it('measures the share of pure black texels, over the image or over its gutter', () => {
+		const image = islandImage(mask, width, [200, 40, 40, 255]);
+		const islands = 128;
+		expect(pureBlackShare(image)).toBe(1 - islands / (width * width));
+		expect(pureBlackShare(image, mask)).toBe(1);
+		// A see-through black texel still counts, and a texel one step from black does not.
+		image.data.set([0, 0, 0, 0], 0);
+		image.data.set([0, 0, 1, 255], 4);
+		expect(pureBlackShare(image, mask)).toBe(1 - 1 / (width * width - islands));
+		padImage(image, mask, 2, 'data');
+		expect(pureBlackShare(image, mask)).toBe(0);
+		expect(
+			pureBlackShare({ width: 1, height: 1, data: new Uint8Array(4) }, new Uint8Array([1])),
+		).toBe(0);
 	});
 
 	it('averages a color map in linear light, so far colors do not mix darker', () => {
