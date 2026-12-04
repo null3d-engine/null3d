@@ -18,3 +18,10 @@ declare const __NULL3D_URL_SWITCHES__: boolean | undefined;
  */
 export const URL_SWITCHES: boolean =
 	typeof __NULL3D_URL_SWITCHES__ === 'undefined' ? DEV : __NULL3D_URL_SWITCHES__;
+
+/**
+ * The Vite plugin's `urlSwitches` option as the build gave it, or undefined when the build left it
+ * unset. A production build without the option says so when the address holds switches.
+ */
+export const URL_SWITCHES_OPTION: boolean | undefined =
+	typeof __NULL3D_URL_SWITCHES__ === 'undefined' ? undefined : __NULL3D_URL_SWITCHES__;

@@ -85,8 +85,8 @@ export class ShaderTemplates {
 	 * compiled WGSL of the same key shares them. Compiled WGSL without a key, which a version of the
 	 * plugin before content keys made, shares only with itself. On the dev server, WGSL of a new
 	 * content under a hot update key that a hot update reached shares the key's templates, and the
-	 * newest shaders under the key go first. `later` imports the sets of the builds of the shaders that load on first
-	 * use: the first set of each starts to load at once.
+	 * newest shaders under the key go first. `later` imports the sets of the builds of the shaders
+	 * that load on first use: the first set of each starts to load at once.
 	 */
 	of(
 		compiled: TemplateKeys & object,

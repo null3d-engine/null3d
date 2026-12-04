@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { ignoredSwitchesWarning, jobWorkerCount, parseSwitches, switchNames } from './switches';
+import {
+	ignoredSwitchesWarning,
+	jobWorkerCount,
+	parseSwitches,
+	startSwitches,
+	switchNames,
+} from './switches';
 
 describe('parseSwitches', () => {
 	it('leaves every choice to the engine when the address has no switch', () => {
@@ -399,5 +405,37 @@ describe('ignoredSwitchesWarning', () => {
 		expect(warning).toContain('(builds, preset)');
 		expect(warning).toContain('urlSwitches');
 		expect(warning).not.toContain('mode');
+	});
+});
+
+describe('startSwitches', () => {
+	const address = '?preset=low&fps=60';
+	const none = parseSwitches('');
+
+	it('ignores the switches of a production build without the option, and says so', () => {
+		const { switches, warning } = startSwitches(address, undefined, false);
+		expect(switches).toEqual(none);
+		expect(warning).toContain('(fps, preset)');
+		// A game's own setting that shares a switch's name counts as that switch.
+		expect(startSwitches('?fps=60', undefined, false).warning).toContain('(fps)');
+	});
+
+	it('ignores the switches without a word when the option is false, in every build', () => {
+		for (const dev of [false, true])
+			expect(startSwitches(address, false, dev)).toEqual({ switches: none, warning: undefined });
+	});
+
+	it('reads the switches without a word when the option is true, in every build', () => {
+		for (const dev of [false, true]) {
+			const { switches, warning } = startSwitches(address, true, dev);
+			expect(switches).toEqual({ ...none, preset: 'low', fps: 60 });
+			expect(warning).toBeUndefined();
+		}
+	});
+
+	it('reads the switches of a development build without the option, without a word', () => {
+		const { switches, warning } = startSwitches(address, undefined, true);
+		expect(switches.preset).toBe('low');
+		expect(warning).toBeUndefined();
 	});
 });

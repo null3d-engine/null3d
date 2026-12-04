@@ -68,7 +68,7 @@ The options look the same: the change alters only which pipelines the engine lis
 
 The game's 926 words came from its timing tool. It opened the production page with `?preset=low`. A production build reads the engine's address switches only when the Vite plugin's `urlSwitches` option is on, so that start drew at High. Its stored list says `high`. On the copy, with the preset set through a start option, both builds stored 645 words.
 
-So a production build now writes one console warning at start when the page's address holds engine switches that the build ignores. The warning names them and the option that reads them. The switch reader itself names the switches it reads, so the warning never names a game's own setting such as `?mode=`. A game's own setting can share a name with a switch, such as `?view=`, so the warning only names the switches and does not call the address wrong.
+So a production build now writes one console warning at start when the page's address holds engine switches that the build ignores, while the Vite plugin's `urlSwitches` option is unset. The warning names them and the option that reads them. An explicit `urlSwitches: false` ignores the switches without the warning, as the CDN build's production entry does. The switch reader itself names the switches it reads, so the warning never names a game's own setting such as `?mode=`. A game's own setting can share a name with a switch, such as `?view=` or `?fps=`, so the warning only names the switches and does not call the address wrong, and such a game sets the option to false.
 
 Four faults in the engine could also make the two builds, or the list and the count, disagree. This change fixes each:
 
@@ -97,7 +97,7 @@ Options rejected:
 - `packages/engine/src/scene/shader-templates.ts` shares templates by the content key for materials, compute passes and effects. On the dev server it falls back to the hot update key once a hot update reached that key, and a hot update unlinks the key's templates from their content keys.
 - `gpu/early-builds.ts` returns the distinct count with the list. `render/scene-renderer.ts` ends the list at the first frame that draws, and the renderers report the count, which `shared/metrics.ts` records.
 - `render/draw.ts` gives a restarted renderer the listing only while the start has stored no list.
-- `page/switches.ts` names the switches that an address holds, and `page/engine.ts` warns once when the build ignores them.
+- `page/switches.ts` names the switches that an address holds and decides a start's switches and warning from the option; `shared/dev.ts` gives the option as the build set it, and `page/engine.ts` warns once.
 - `tests/image/pipeline-parity.spec.ts` runs in the production build project and in CI's first production part.
 - The readiness marks (D-436) write `load.firstFramePipelines` as the canvas's `data-null3d-pipelines-count`, so that attribute carries the same count.
 - The docs pages `guides/start-time`, `api/engine` and `guides/testing`, and the skill's quick reference, describe the count, the list's end and the warning. The testing guide's table of readiness marks gives the count's meaning.

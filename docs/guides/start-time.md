@@ -306,7 +306,7 @@ On a repeat visit, Safari reused its compiled shaders, and the iPhone 17 built e
 
 Chrome on Android keeps about 2 MB of a site's compiled WebGPU pipelines between visits, and 128 KB on a low-end phone. A computer keeps 6 MB. A scene with many large shaders overflows it, so the engine keeps a list of its own.
 
-The list is kept for each engine version, GPU path, set of the device's shader bits, preset and canvas format. The dev server and a production build store the same list for the same scene and preset. A production build ignores the `?preset=` switch unless the Vite plugin's `urlSwitches` option is on, and it says so in the console. So compare two lists only when their conditions name the same preset.
+The list is kept for each engine version, GPU path, set of the device's shader bits, preset and canvas format. The dev server and a production build store the same list for the same scene and preset. A production build ignores the `?preset=` switch unless the Vite plugin's `urlSwitches` option is on. Without the option, it says so in the console. So compare two lists only when their conditions name the same preset.
 
 A scene that changed since the last start builds some pipelines that no frame takes, and its first frame stores a new list. Before the first frame, the engine also builds in the background the pipelines that the frame's list asks for partway through. Identical pipelines share one build.
 

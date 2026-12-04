@@ -508,7 +508,26 @@ export function switchNames(search: string): string[] {
 export function ignoredSwitchesWarning(search: string): string | undefined {
 	const names = switchNames(search);
 	if (names.length === 0) return undefined;
-	return `null3D: this build ignores the engine switches in the page's address (${names.join(', ')}). The Vite plugin's urlSwitches option makes a production build read them.`;
+	return `null3D: this build ignores the engine switches in the page's address (${names.join(', ')}). The Vite plugin's urlSwitches option set to true makes a production build read them; set to false, the build ignores them without this line.`;
+}
+
+/**
+ * The switches that a start reads from `search`, and the console line that it writes, if any.
+ * `urlSwitches` is the Vite plugin's option as the build gave it, undefined when the build left it
+ * unset, and `dev` is true on the dev server. Without the option, a development build reads the
+ * switches and a production build ignores them, and says so when the address holds some. An
+ * explicit false ignores them in every build without the line, and true reads them.
+ */
+export function startSwitches(
+	search: string,
+	urlSwitches: boolean | undefined,
+	dev: boolean,
+): { switches: Switches; warning: string | undefined } {
+	const reads = urlSwitches ?? dev;
+	return {
+		switches: parseSwitches(reads ? search : ''),
+		warning: reads || urlSwitches === false ? undefined : ignoredSwitchesWarning(search),
+	};
 }
 
 function readSwitches(params: SwitchValues): Switches {

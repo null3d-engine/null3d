@@ -146,9 +146,9 @@ const contentKeys = new WeakMap<CompiledWgsl, string>();
 /**
  * The key of a compiled shader's content: a hash of its records and every build's text. WGSL that
  * compiles to the same shader gets the same key, on the dev server and in a production build
- * alike, and the engine shares templates by it. It hashes each shader once. A material's builds hold
- * tens of megabytes, mostly the same few texts again and again, so the hash takes each text as it
- * is, without joining them, and each long text once.
+ * alike, and the engine shares templates by it. It hashes each shader once. A material's builds
+ * hold tens of megabytes, mostly the same few texts again and again, so the hash takes each text
+ * as it is, without joining them, and each long text once.
  */
 export function shaderKey(shader: CompiledWgsl): string {
 	let key = contentKeys.get(shader);

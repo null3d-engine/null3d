@@ -58,7 +58,7 @@ import type { FeatureStats } from '../scene/features';
 import { awaitLater } from '../shared/await-later';
 import { controlViews, createControlBuffer, Slot } from '../shared/control';
 import { type Build, type CoreGlue, loadGlue, startCore } from '../shared/core';
-import { URL_SWITCHES } from '../shared/dev';
+import { URL_SWITCHES_OPTION } from '../shared/dev';
 import { FEATURE_STATS_MESSAGE, mergeFeatureStats } from '../shared/feature-stats';
 import { encodeFrame } from '../shared/frame-image';
 import { drawingSenders, ImageTable } from '../shared/images';
@@ -160,12 +160,11 @@ import {
 import {
 	type DepthMode,
 	type GpuSwitch,
-	ignoredSwitchesWarning,
 	jobWorkerCount,
 	type LatencyMode,
-	parseSwitches,
 	type SketchThread,
 	type Switches,
+	startSwitches,
 } from './switches';
 import { TextureLoadWatch } from './texture-watch';
 // The video support loads at the first call that needs it, so a page that shows no video downloads
@@ -2201,14 +2200,14 @@ function prefetch(url: string): void {
  * @category api/engine
  */
 export async function createEngine(options: EngineOptions): Promise<Engine> {
-	const search = globalThis.location?.search ?? '';
-	const switches = parseSwitches(URL_SWITCHES ? search : '');
-	if (!URL_SWITCHES && !warnedSwitches) {
-		const warning = ignoredSwitchesWarning(search);
-		if (warning) {
-			warnedSwitches = true;
-			console.warn(warning);
-		}
+	const { switches, warning } = startSwitches(
+		globalThis.location?.search ?? '',
+		URL_SWITCHES_OPTION,
+		DEV,
+	);
+	if (warning && !warnedSwitches) {
+		warnedSwitches = true;
+		console.warn(warning);
 	}
 	resetMissingWords();
 	const holding =

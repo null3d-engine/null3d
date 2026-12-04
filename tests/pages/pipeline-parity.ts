@@ -1,9 +1,10 @@
 // Starts the pipeline parity sketch in a fresh browser profile and reports the pipeline list that
-// the engine stores once the first frame has drawn, with the start's conditions stored beside it, with the engine's own count of the first
-// frame's pipelines and the count that the first-frame progress report carries. It then acts out a
-// GPU loss, waits until the new device draws, and reports the stored list again with every write of
-// it, so the test sees that the new device stores no list of its own. The test loads it on the dev
-// server and in the production build, and compares the two.
+// the engine stores once the first frame has drawn, with the start's conditions stored beside it.
+// It also reports the engine's own count of the first frame's pipelines and the count that the
+// first-frame progress report carries. It then acts out a GPU loss, waits until the new device
+// draws, and reports the stored list again with every write of it, so the test sees that the new
+// device stores no list of its own. The test loads it on the dev server and in the production
+// build, and compares the two.
 import { createEngine, type StartupProgress } from '@null3d/engine';
 import { measureUntil } from './lib/measure';
 import { run } from './lib/result';
