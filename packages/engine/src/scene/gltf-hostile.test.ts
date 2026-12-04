@@ -18,6 +18,7 @@ import {
 	GltfError,
 	MAX_PATCH_DEPTH,
 	parseGltf,
+	READ_EXTENSIONS,
 	readContainer,
 } from './gltf-parse';
 
@@ -317,5 +318,89 @@ describe('images that claim more pixels than a texture holds', () => {
 			fileLimitsWithCap(2048),
 		);
 		expect(data.textures).toHaveLength(20);
+	});
+});
+
+describe('extensions that are not objects', () => {
+	/** A triangle with one material that holds `material`, and one texture for its maps. */
+	function withMaterial(material: GltfJson): GltfBuilder {
+		const b = new GltfBuilder();
+		const positions = b.positions(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]));
+		b.json.images = [{ bufferView: b.view(pngHeader(1, 1)), mimeType: 'image/png' }];
+		b.json.textures = [{ source: 0 }];
+		b.node({
+			mesh: b.mesh([{ attributes: { POSITION: positions }, material: b.material(material) }]),
+		});
+		return b;
+	}
+
+	const MATERIAL_EXTENSIONS = READ_EXTENSIONS.filter((name) => name.startsWith('KHR_materials_'));
+
+	for (const name of MATERIAL_EXTENSIONS)
+		test(`a material's ${name} that is null, a number, text or a list is E1416`, () => {
+			for (const value of [null, 5, 'text', []]) {
+				const [code, message] = refusal(withMaterial({ extensions: { [name]: value } }).glb());
+				expect(code).toBe('E1416');
+				expect(message).toBe(`material 0's ${name} is not an object`);
+			}
+		});
+
+	test("a material's extensions that are null are E1416", () => {
+		expect(refusal(withMaterial({ extensions: null }).glb())).toEqual([
+			'E1416',
+			"material 0's extensions is not an object",
+		]);
+	});
+
+	test("a texture info's and a texture's extensions that are null are E1416", () => {
+		const transform = withMaterial({
+			pbrMetallicRoughness: {
+				baseColorTexture: { index: 0, extensions: { KHR_texture_transform: null } },
+			},
+		});
+		expect(refusal(transform.glb())).toEqual([
+			'E1416',
+			"material 0's baseColorTexture's KHR_texture_transform is not an object",
+		]);
+		const image = withMaterial({ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } });
+		image.json.textures[0].extensions = { EXT_texture_webp: null };
+		expect(refusal(image.glb())).toEqual([
+			'E1416',
+			"texture 0's EXT_texture_webp is not an object",
+		]);
+	});
+
+	test("a node's, a primitive's, an animation's and the file's extensions that are null are E1416", () => {
+		const node = withMaterial({});
+		node.json.nodes[0].extensions = { KHR_lights_punctual: null };
+		expect(refusal(node.glb())).toEqual(['E1416', "node 0's KHR_lights_punctual is not an object"]);
+		const primitive = withMaterial({});
+		primitive.json.meshes[0].primitives[0].extensions = { NULL3D_mesh_bvh: null };
+		expect(refusal(primitive.glb())).toEqual([
+			'E1416',
+			"mesh 0's primitive 0's NULL3D_mesh_bvh is not an object",
+		]);
+		const lights = withMaterial({});
+		lights.json.extensions = { KHR_lights_punctual: null };
+		expect(refusal(lights.glb())).toEqual([
+			'E1416',
+			"the file's KHR_lights_punctual is not an object",
+		]);
+		const pointer = armBuilder();
+		pointer.json.animations[0].channels[0].target.extensions = { KHR_animation_pointer: null };
+		expect(refusal(pointer.glb())[1]).toContain("target's KHR_animation_pointer is not an object");
+	});
+
+	test('a Needle light map whose index is past its count of entries is left out at once', () => {
+		const b = withMaterial({});
+		b.json.extensions = {
+			NEEDLE_lightmaps: {
+				textures: [
+					{ pointer: '/textures/0', type: 0, index: 2 ** 31 },
+					{ pointer: '/textures/0', type: 0, index: 0 },
+				],
+			},
+		};
+		expect(parse(b.glb()).lightMaps).toHaveLength(1);
 	});
 });

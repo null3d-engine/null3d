@@ -29,12 +29,15 @@ import {
 	count,
 	type Entry,
 	entry,
+	extensionOf,
+	extensionsOf,
 	finite,
 	GltfError,
 	index,
 	list,
 	normalizedScale,
 	numbers,
+	optionalEntry,
 	type Reader,
 	text,
 	toFloats,
@@ -422,11 +425,13 @@ function layersOf(
  * extensions, or none for a transmission factor of 0. A masked material keeps its transmission:
  * its cut-out leaves the pixels that let light through, as three.js draws one.
  */
-function transmissionOf(extensions: Entry, what: string): TransmissionData | undefined {
-	const transmission = extensions.KHR_materials_transmission as Entry | undefined;
+function transmissionOf(
+	transmission: Entry | undefined,
+	volume: Entry,
+	what: string,
+): TransmissionData | undefined {
 	const factor = unit(transmission?.transmissionFactor ?? 0, `${what}'s transmissionFactor`);
 	if (factor === 0) return undefined;
-	const volume = (extensions.KHR_materials_volume ?? {}) as Entry;
 	return { factor, ...volumeOf(volume, what) };
 }
 
@@ -466,13 +471,13 @@ function dispersionOf(extension: Entry | undefined, what: string): number {
  * and a clear coat or a sheen wins where the material is `layered`; `notes` says so.
  */
 function diffuseTransmissionOf(
-	extensions: Entry,
+	diffuse: Entry | undefined,
+	volume: Entry,
 	what: string,
 	transmits: boolean,
 	layered: boolean,
 	notes: string[],
 ): DiffuseTransmissionData | undefined {
-	const diffuse = extensions.KHR_materials_diffuse_transmission as Entry | undefined;
 	if (diffuse === undefined) return undefined;
 	if (transmits) {
 		notes.push(`${what}'s diffuse transmission, which its transmission replaces in the engine`);
@@ -492,7 +497,6 @@ function diffuseTransmissionOf(
 	);
 	if (color.some((c) => c < 0 || c > 1))
 		broken(`${what}'s diffuseTransmissionColorFactor has a component outside 0 to 1`);
-	const volume = (extensions.KHR_materials_volume ?? {}) as Entry;
 	if (volume.thicknessTexture !== undefined)
 		notes.push(
 			`${what}'s thickness texture, which the engine does not draw for a material that lets light through to its other side`,
@@ -510,15 +514,19 @@ function diffuseTransmissionOf(
  * extension is missing, its multiscatter color is black, or the volume absorbs nothing, which
  * would spread the light without end. `notes` says what the engine leaves out.
  */
-function scatterOf(extensions: Entry, what: string, notes: string[]): ScatterData | undefined {
-	const scatter = extensions.KHR_materials_volume_scatter as Entry | undefined;
+function scatterOf(
+	scatter: Entry | undefined,
+	volume: Entry,
+	what: string,
+	notes: string[],
+): ScatterData | undefined {
 	if (scatter === undefined) return undefined;
 	const color = numbers(scatter.multiscatterColor, 3, [0, 0, 0], `${what}'s multiscatterColor`);
 	if (color.some((c) => c < 0 || c > 1))
 		broken(`${what}'s multiscatterColor has a component outside 0 to 1`);
 	if ((scatter.scatterAnisotropy ?? 0) !== 0)
 		notes.push(`${what}'s scatterAnisotropy, which the engine does not draw`);
-	const { attenuationDistance } = volumeOf((extensions.KHR_materials_volume ?? {}) as Entry, what);
+	const { attenuationDistance } = volumeOf(volume, what);
 	const widest = Math.max(...color);
 	if (widest === 0) return undefined;
 	if (!Number.isFinite(attenuationDistance)) {
@@ -1362,11 +1370,10 @@ export function parseGltf(
 	 * primitive without Draco data.
 	 */
 	const dracoOf: DracoReader = (primitive, what) => {
-		const extension = (primitive.extensions as Entry | undefined)?.[DRACO];
-		if (extension === undefined) return undefined;
-		draco = true;
 		const name = `${what}'s Draco data`;
-		const data = entry(extension, name);
+		const data = extensionOf(extensionsOf(primitive, what), DRACO, what);
+		if (data === undefined) return undefined;
+		draco = true;
 		if (!decoders.draco) broken(`${what} holds Draco data, and the parser has no decoder`);
 		const attributes = entry(primitive.attributes, `${what}'s attributes`);
 		const source = viewOf(index(data.bufferView, views.length, `${name}'s bufferView`)).bytes;
@@ -1464,10 +1471,10 @@ export function parseGltf(
 		const slot = entry(info, what);
 		const t = index(slot.index, textureDefs.length, `${what}'s texture`);
 		const texture = textureDefs[t] as Entry;
-		const extensions = texture.extensions as Entry | undefined;
+		const extensions = extensionsOf(texture, `texture ${t}`);
 		let source = texture.source;
 		for (const name of IMAGE_EXTENSIONS) {
-			const given = (extensions?.[name] as Entry | undefined)?.source;
+			const given = extensionOf(extensions, name, `texture ${t}`)?.source;
 			if (given !== undefined) {
 				source = given;
 				break;
@@ -1475,9 +1482,7 @@ export function parseGltf(
 		}
 		if (source === undefined) broken(`texture ${t} has no image`);
 		const image = index(source, imageCount, `texture ${t}'s image`);
-		const transform = (slot.extensions as Entry | undefined)?.KHR_texture_transform as
-			| Entry
-			| undefined;
+		const transform = extensionOf(extensionsOf(slot, what), 'KHR_texture_transform', what);
 		const coordinates = Number(transform?.texCoord ?? slot.texCoord ?? 0);
 		if (coordinates !== 0 && coordinates !== 1)
 			broken(`${what} reads texture coordinates ${coordinates}, and the engine reads sets 0 and 1`);
@@ -1506,13 +1511,14 @@ export function parseGltf(
 	const materials = list(json.materials, 'materials').map((value, k): MaterialData => {
 		const what = `material ${k}`;
 		const material = entry(value, what);
-		const pbr = (material.pbrMetallicRoughness ?? {}) as Entry;
-		const extensions = (material.extensions ?? {}) as Entry;
+		const pbr =
+			optionalEntry(material.pbrMetallicRoughness, `${what}'s pbrMetallicRoughness`) ?? {};
+		const extensions = extensionsOf(material, what);
+		const extension = (name: string) => extensionOf(extensions, name, what);
 		const base = numbers(pbr.baseColorFactor, 4, [1, 1, 1, 1], `${what}'s baseColorFactor`);
 		const emissive = numbers(material.emissiveFactor, 3, [0, 0, 0], `${what}'s emissiveFactor`);
-		const strength = (extensions.KHR_materials_emissive_strength as Entry | undefined)
-			?.emissiveStrength;
-		const specular = (extensions.KHR_materials_specular ?? {}) as Entry;
+		const strength = extension('KHR_materials_emissive_strength')?.emissiveStrength;
+		const specular = extension('KHR_materials_specular') ?? {};
 		const specularColor = numbers(
 			specular.specularColorFactor,
 			3,
@@ -1521,11 +1527,11 @@ export function parseGltf(
 		);
 		if (specularColor.some((c) => c < 0))
 			broken(`${what}'s specularColorFactor has a component below 0`);
-		const diffuse = (extensions.KHR_materials_diffuse_transmission ?? {}) as Entry;
-		const coat = extensions.KHR_materials_clearcoat as Entry | undefined;
-		const sheen = extensions.KHR_materials_sheen as Entry | undefined;
-		const film = extensions.KHR_materials_iridescence as Entry | undefined;
-		const anisotropy = extensions.KHR_materials_anisotropy as Entry | undefined;
+		const diffuse = extension('KHR_materials_diffuse_transmission');
+		const coat = extension('KHR_materials_clearcoat');
+		const sheen = extension('KHR_materials_sheen');
+		const film = extension('KHR_materials_iridescence');
+		const anisotropy = extension('KHR_materials_anisotropy');
 		const layered =
 			coat !== undefined || sheen !== undefined || film !== undefined || anisotropy !== undefined;
 		// A layered material's maps take the slots of the specular maps and of the diffuse
@@ -1537,18 +1543,18 @@ export function parseGltf(
 		const layerMaps = layered
 			? layerTextures(coat ?? {}, sheen ?? {}, film ?? {}, anisotropy ?? {}, what, notes)
 			: {};
-		const unlit = extensions.KHR_materials_unlit !== undefined;
+		const unlit = extension('KHR_materials_unlit') !== undefined;
 		const alphaMode = String(material.alphaMode ?? 'OPAQUE');
 		if (alphaMode !== 'OPAQUE' && alphaMode !== 'MASK' && alphaMode !== 'BLEND')
 			broken(`${what} has the alpha mode ${alphaMode}`);
-		const transmission = transmissionOf(extensions, what);
+		const transmissionExtension = extension('KHR_materials_transmission');
+		const volume = extension('KHR_materials_volume') ?? {};
+		const transmission = transmissionOf(transmissionExtension, volume, what);
 		// The transmission and thickness textures keep row slots of their own beside the specular
 		// textures, each sampling the specular slot's texture array at its own layer. A layered
 		// material's specular textures stay out, since its layer maps fill those slots: its
 		// transmission and thickness textures fit beside the one layer map of the light slot, but
 		// not beside a layer map that fills their slot.
-		const transmissionExtension = extensions.KHR_materials_transmission as Entry | undefined;
-		const volume = (extensions.KHR_materials_volume ?? {}) as Entry;
 		const intensityTaken =
 			layered && (layerMaps.coatNormal ?? layerMaps.iridescenceThickness) !== undefined;
 		const colorTaken =
@@ -1649,14 +1655,14 @@ export function parseGltf(
 			diffuseTransmissionMap: layered
 				? undefined
 				: useTexture(
-						diffuse.diffuseTransmissionTexture,
+						diffuse?.diffuseTransmissionTexture,
 						'linear',
 						`${what}'s diffuseTransmissionTexture`,
 					),
 			diffuseTransmissionColorMap: layered
 				? undefined
 				: useTexture(
-						diffuse.diffuseTransmissionColorTexture,
+						diffuse?.diffuseTransmissionColorTexture,
 						'srgb',
 						`${what}'s diffuseTransmissionColorTexture`,
 					),
@@ -1671,7 +1677,8 @@ export function parseGltf(
 			if (slot.transform) uvTransforms[key] = textureTransform(slot.transform, what);
 		}
 		const diffuseTransmission = diffuseTransmissionOf(
-			extensions,
+			diffuse,
+			volume,
 			what,
 			transmission !== undefined,
 			layered,
@@ -1712,19 +1719,19 @@ export function parseGltf(
 				`${what}'s occlusion strength`,
 				Number.POSITIVE_INFINITY,
 			),
-			ior: indexOfRefraction(extensions.KHR_materials_ior as Entry | undefined, what),
+			ior: indexOfRefraction(extension('KHR_materials_ior'), what),
 			specularIntensity: unit(specular.specularFactor ?? 1, `${what}'s specularFactor`),
 			specularColor: [
 				specularColor[0] as number,
 				specularColor[1] as number,
 				specularColor[2] as number,
 			],
-			dispersion: dispersionOf(extensions.KHR_materials_dispersion as Entry | undefined, what),
+			dispersion: dispersionOf(extension('KHR_materials_dispersion'), what),
 			maps,
 		};
 		if (transmission) data.transmission = transmission;
 		if (diffuseTransmission) data.diffuseTransmission = diffuseTransmission;
-		const scatter = scatterOf(extensions, what, notes);
+		const scatter = scatterOf(extension('KHR_materials_volume_scatter'), volume, what, notes);
 		if (scatter) data.scatter = scatter;
 		if (layered) data.layers = layersOf(coat, sheen, film, anisotropy, what);
 		if (Object.keys(uvTransforms).length > 0) data.uvTransforms = uvTransforms;
@@ -1762,7 +1769,10 @@ export function parseGltf(
 	const lightMaps = parseNeedleLightMaps(json, useTexture);
 	checkImages(images, textureUses, limits);
 
-	const lightDefs = list(json.extensions?.KHR_lights_punctual?.lights, 'lights');
+	const lightDefs = list(
+		extensionOf(extensionsOf(json, 'the file'), 'KHR_lights_punctual', 'the file')?.lights,
+		'lights',
+	);
 	const lights = lightDefs.map((value, k): LightData => {
 		const what = `light ${k}`;
 		const light = entry(value, what);
@@ -2016,13 +2026,11 @@ function parseExtensionPrimitive(
 	budget: FileBudget,
 	handled: readonly string[],
 ): ExtensionPrimitiveData | undefined {
-	const extensions = primitive.extensions as Entry | undefined;
-	if (!extensions) return undefined;
+	const extensions = extensionsOf(primitive, what);
 	const held: ExtensionPrimitiveData['extensions'] = [];
 	for (const name of handled) {
-		const json = extensions[name];
-		if (json === undefined) continue;
-		held.push({ name, json: entry(json, `${what}'s ${name}`) });
+		const json = extensionOf(extensions, name, what);
+		if (json !== undefined) held.push({ name, json });
 	}
 	if (held.length === 0) return undefined;
 	const attributes = (primitive.attributes ?? {}) as Entry;
@@ -2152,30 +2160,16 @@ function parsePrimitive(
 		// Draco names its attributes by its own ids, which no other primitive shares.
 		...(draco ? {} : { accessors }),
 	};
-	const extensions = primitive.extensions as Entry | undefined;
-	if (extensions?.[MESH_BVH] !== undefined)
-		data.bvh = storedTree(entry(extensions[MESH_BVH], `${what}'s ${MESH_BVH}`), what, read);
-	if (extensions?.[OCCLUDER] !== undefined)
-		data.occluder = blockerOf(
-			entry(extensions[OCCLUDER], `${what}'s ${OCCLUDER}`),
-			what,
-			read,
-			budget,
-		);
-	if (extensions?.[CLUSTERS] !== undefined)
-		data.patches = patchesOf(
-			entry(extensions[CLUSTERS], `${what}'s ${CLUSTERS}`),
-			what,
-			read,
-			vertices,
-		);
-	if (extensions?.[PIECES] !== undefined) {
-		const pieces = piecesOf(
-			entry(extensions[PIECES], `${what}'s ${PIECES}`),
-			corners / 3,
-			what,
-			read,
-		);
+	const extensions = extensionsOf(primitive, what);
+	const bvh = extensionOf(extensions, MESH_BVH, what);
+	if (bvh) data.bvh = storedTree(bvh, what, read);
+	const occluder = extensionOf(extensions, OCCLUDER, what);
+	if (occluder) data.occluder = blockerOf(occluder, what, read, budget);
+	const clusters = extensionOf(extensions, CLUSTERS, what);
+	if (clusters) data.patches = patchesOf(clusters, what, read, vertices);
+	const held = extensionOf(extensions, PIECES, what);
+	if (held) {
+		const pieces = piecesOf(held, corners / 3, what, read);
 		if (pieces) data.pieces = pieces;
 	}
 	return data;
@@ -2405,7 +2399,8 @@ function toTriangles(
  * names: each entry of the light map kind points at a texture of the file, which the engine reads
  * in linear color, as Needle's viewer does before it decodes the RGBM texels. Entries of the
  * other kinds, the skybox's and a reflection's, pointers to a file rather than to a texture, and
- * indices that are not whole numbers are left out.
+ * indices that are not whole numbers below the count of entries are left out. Each light map has
+ * an entry of its own, so the count bounds the list that the indices make.
  *
  * @internal
  */
@@ -2427,7 +2422,13 @@ export function parseNeedleLightMaps(
 		// 0 is a light map; 1 is a skybox and 2 a reflection map, which a material does not take.
 		if ((lightMap.type ?? 0) !== 0) continue;
 		const index = lightMap.index;
-		if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) continue;
+		if (
+			typeof index !== 'number' ||
+			!Number.isInteger(index) ||
+			index < 0 ||
+			index >= entries.length
+		)
+			continue;
 		const pointer = lightMap.pointer;
 		const match = typeof pointer === 'string' ? /^\/?textures\/(\d+)$/.exec(pointer) : null;
 		if (!match) continue;
@@ -2541,8 +2542,9 @@ function parseNodes(
 	const nodes = order.map((k): NodeData => {
 		const node = defs[k] as Entry;
 		const what = `node ${k}`;
-		const extensions = (node.extensions ?? {}) as Entry;
-		const lightRef = (extensions.KHR_lights_punctual as Entry | undefined)?.light;
+		const extensions = extensionsOf(node, what);
+		const extension = (name: string) => extensionOf(extensions, name, what);
+		const lightRef = extension('KHR_lights_punctual')?.light;
 		const data: NodeData = {
 			name: text(node.name),
 			parent: parents[k] === -1 ? -1 : (place[parents[k] as number] as number),
@@ -2551,16 +2553,16 @@ function parseNodes(
 			light: lightRef === undefined ? -1 : index(lightRef, lights, `${what}'s light`),
 			skin: node.skin === undefined ? -1 : index(node.skin, skins, `${what}'s skin`),
 		};
-		const visibility = (extensions.KHR_node_visibility as Entry | undefined)?.visible;
+		const visibility = extension('KHR_node_visibility')?.visible;
 		if (visibility === false) data.visible = false;
-		const instancing = extensions.EXT_mesh_gpu_instancing as Entry | undefined;
+		const instancing = extension('EXT_mesh_gpu_instancing');
 		if (instancing && data.mesh >= 0)
 			data.instancing = parseInstancing(instancing, what, read, budget);
 		if (node.weights !== undefined && data.mesh >= 0) {
 			const targets = (meshes[data.mesh] as MeshData).weights?.length ?? 0;
 			data.weights = numbers(node.weights, targets, undefined, `${what}'s weights`);
 		}
-		const lod = extensions.MSFT_lod as Entry | undefined;
+		const lod = extension('MSFT_lod');
 		if (lod && data.mesh >= 0) data.levels = parseLevels(lod, node, defs, meshes.length, what);
 		if (data.mesh >= 0) {
 			data.stages = parseStages((node.extras as Entry | undefined)?.NULL3D_stages);

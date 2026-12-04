@@ -96,6 +96,24 @@ export function entry(value: unknown, what: string): Entry {
 	return value as Entry;
 }
 
+/** An object that the JSON may leave out: undefined when it is missing, and E1416 when it is not an object. */
+export function optionalEntry(value: unknown, what: string): Entry | undefined {
+	return value === undefined ? undefined : entry(value, what);
+}
+
+// glTF gives every extension, and the object that holds an object's extensions, as a JSON object,
+// so any other value, null included, is E1416.
+
+/** The extensions of an object of the JSON `what`, or an empty object when it has none. */
+export function extensionsOf(owner: { extensions?: unknown }, what: string): Entry {
+	return optionalEntry(owner.extensions, `${what}'s extensions`) ?? {};
+}
+
+/** One extension from the extensions of `what`, or undefined when it does not have it. */
+export function extensionOf(extensions: Entry, name: string, what: string): Entry | undefined {
+	return optionalEntry(extensions[name], `${what}'s ${name}`);
+}
+
 export function list(value: unknown, what: string): unknown[] {
 	if (value === undefined) return [];
 	if (!Array.isArray(value)) broken(`${what} is not a list`);

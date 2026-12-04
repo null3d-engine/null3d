@@ -31,6 +31,8 @@ import {
 	broken,
 	type Entry,
 	entry,
+	extensionOf,
+	extensionsOf,
 	index,
 	list,
 	normalizedScale,
@@ -781,9 +783,11 @@ function parseClip(
 		const channel = entry(value, `${what}'s channel ${c}`);
 		const target = entry(channel.target, `${what}'s channel ${c}'s target`);
 		const path = text(target.path);
-		const extension = (target.extensions as Entry | undefined)?.KHR_animation_pointer as
-			| Entry
-			| undefined;
+		const extension = extensionOf(
+			extensionsOf(target, `${what}'s channel ${c}'s target`),
+			'KHR_animation_pointer',
+			`${what}'s channel ${c}'s target`,
+		);
 		const pointer = path === 'pointer' ? text(extension?.pointer) : '';
 		if (path === 'pointer' && pointer === '') {
 			notes.push(`${what}'s channel ${c} names a pointer that is not text, so it moves nothing`);
