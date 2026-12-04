@@ -394,7 +394,7 @@ The Performance panel shows the same marks on its Timings track, as `null3d-firs
 
 With `adb reverse`, every download crosses the USB cable from your computer's preview, not the phone's Wi-Fi or mobile network. These steps time the phone's CPU and GPU on a fast link. To time a phone network as well, do one of these:
 
-- In the inspector's Network panel, add a custom throttling profile of 20 Mbit/s down, 5 Mbit/s up and 100 ms of latency, and select it. Chrome applies it to the page and to every worker, as `bench start` applies its profiles ([bench start](../cli/null3d.md#bench-start)).
+- In the inspector's Network panel, add a custom throttling profile of 20 Mbit/s down, 5 Mbit/s up and 100 ms of latency, and select it. Chrome applies it to the page and to every worker, as `bench start` applies its profiles, and a worker that a worker starts gets a link of its own at the same rate ([bench start](../cli/null3d.md#bench-start)).
 - Serve the build from a host that the phone reaches over its own network, such as a test deploy, and open that address on the phone.
 
 <details>
