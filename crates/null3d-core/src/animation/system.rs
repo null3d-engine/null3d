@@ -31,6 +31,11 @@ pub const MAX_LAYERS: usize = 4;
 /// few microseconds, so a few of them make a chunk worth handing to another thread.
 pub const INSTANCE_CHUNK: u32 = 4;
 
+/// The work of one joint of the frame step, counted as the rows of an instance batch's update
+/// that take as long on one thread, in the core's benchmarks. The host counts handed-out work in
+/// rows.
+const JOINT_WORK: u32 = 6;
+
 /// The events that one frame step reports at most. Later ones are counted, not kept.
 pub const EVENT_CAPACITY: usize = 1024;
 
@@ -1486,7 +1491,7 @@ impl Animations {
             jobs.parallel_for_work(
                 this.instances,
                 INSTANCE_CHUNK,
-                this.joints,
+                this.joints.saturating_mul(JOINT_WORK),
                 &|range, worker: WorkerId| {
                     // SAFETY: see `ThreadScratch`: only this thread's chunks use this scratch.
                     let scratch = unsafe { &mut *this.scratch[worker.index()].0.get() };

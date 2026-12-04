@@ -326,20 +326,20 @@ const RECORDED_WINDOWS: Record<string, RecordedWindow[]> = {
 		[2, 5219, 28, 0],
 	],
 	'S5, WebGPU': [
-		[2, 31004, 232, 1],
-		[4, 31004, 199, 0],
-		[4, 31004, 222, 1],
-		[8, 31004, 250, 1],
+		[2, 158504, 232, 1],
+		[4, 158504, 199, 0],
+		[4, 158504, 222, 1],
+		[8, 158504, 250, 1],
 	],
 	'S5, WebGL2': [
-		[2, 31004, 180, 0],
-		[2, 31004, 165, 0],
-		[2, 31004, 160, 0],
-		[2, 31004, 221, 1],
-		[4, 31004, 186, 0],
-		[4, 31004, 184, 0],
-		[4, 31004, 149, 0],
-		[4, 31004, 144, 0],
+		[2, 158504, 180, 0],
+		[2, 158504, 165, 0],
+		[2, 158504, 160, 0],
+		[2, 158504, 221, 1],
+		[4, 158504, 186, 0],
+		[4, 158504, 184, 0],
+		[4, 158504, 149, 0],
+		[4, 158504, 144, 0],
 	],
 	'S6, WebGPU': [
 		[4, 19089, 83, 0],
@@ -417,24 +417,24 @@ const RECORDED_WINDOWS: Record<string, RecordedWindow[]> = {
 		[2, 0, 0, 0],
 	],
 	'Look-at, WebGPU': [
-		[2, 357, 30, 0],
-		[2, 357, 13, 0],
-		[2, 357, 14, 0],
-		[2, 357, 14, 0],
-		[2, 357, 12, 0],
-		[2, 357, 13, 0],
-		[2, 357, 14, 0],
-		[2, 357, 14, 0],
+		[2, 2142, 30, 0],
+		[2, 2142, 13, 0],
+		[2, 2142, 14, 0],
+		[2, 2142, 14, 0],
+		[2, 2142, 12, 0],
+		[2, 2142, 13, 0],
+		[2, 2142, 14, 0],
+		[2, 2142, 14, 0],
 	],
 	'Look-at, WebGL2': [
-		[2, 357, 29, 0],
-		[2, 357, 15, 0],
-		[2, 357, 15, 0],
-		[2, 357, 14, 0],
-		[2, 357, 14, 0],
-		[2, 357, 14, 0],
-		[2, 357, 15, 0],
-		[2, 357, 18, 0],
+		[2, 2142, 29, 0],
+		[2, 2142, 15, 0],
+		[2, 2142, 15, 0],
+		[2, 2142, 14, 0],
+		[2, 2142, 14, 0],
+		[2, 2142, 14, 0],
+		[2, 2142, 15, 0],
+		[2, 2142, 18, 0],
 	],
 	"S1 in CI's mode, WebGPU": [
 		[0, 1088, 16, 0],
@@ -1043,10 +1043,10 @@ describe('SketchRunner', () => {
 		expect(runs.asked).toEqual([2, 4]);
 	});
 
-	it('times the loops of skinned characters, whose work is their joints', async () => {
-		// Island's 12 skinned objects of 237 joints alone, and a crowd of 400 characters of 48 joints
-		// in one instanced batch: few items, many joints.
-		for (const work of [12 * 237, 400 * 48]) {
+	it('times the loops of skinned characters, whose work is 6 rows for each joint', async () => {
+		// Island's 12 skinned objects of 237 joints alone, and crowds of 42 and 400 characters of 48
+		// joints in one instanced batch: few items, many joints.
+		for (const work of [12 * 237 * 6, 42 * 48 * 6, 400 * 48 * 6]) {
 			const crowd = {
 				most: 6,
 				handedMs: 0.28,
@@ -1056,8 +1056,8 @@ describe('SketchRunner', () => {
 			};
 			const { runner } = await start(() => ({}), undefined, { jobs: crowd });
 			for (let frame = 0; frame < 40; frame++) runner.step(frame * 16);
-			expect(crowd.timing, `${work} joints`).toEqual([true]);
-			expect(crowd.asked, `${work} joints`).toEqual([2]);
+			expect(crowd.timing, `${work} units`).toEqual([true]);
+			expect(crowd.asked, `${work} units`).toEqual([2]);
 		}
 	});
 

@@ -2777,7 +2777,7 @@ fn more_dead_blends_than_the_pool_holds_grow_it() {
 }
 
 #[test]
-fn a_frame_step_hands_out_its_joints_as_its_work() {
+fn a_frame_step_hands_out_each_joint_as_6_rows() {
     // A crowd of 400 characters of 48 joints: 400 instances, but each poses all its joints.
     const JOINTS: u32 = 48;
     const CHARACTERS: u32 = 400;
@@ -2793,5 +2793,5 @@ fn a_frame_step_hands_out_its_joints_as_its_work() {
     }
     jobs.take_handed_work();
     animations.update(jobs, 1.0 / 60.0);
-    assert_eq!(jobs.take_handed_work(), CHARACTERS * JOINTS);
+    assert_eq!(jobs.take_handed_work(), CHARACTERS * JOINTS * 6);
 }
