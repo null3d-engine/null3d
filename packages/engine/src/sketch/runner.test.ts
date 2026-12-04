@@ -516,6 +516,23 @@ describe('SketchRunner', () => {
 		expect(reader.texturesResidentTime).toBe(resident);
 	});
 
+	it('writes the decodes’ time once while a texture uploads in every frame, as a canvas texture does', async () => {
+		const { runner, metrics } = await start(() => ({}), undefined, {
+			answers: { textureStat: (field) => (field === C.TEXTURE_STAT_WAITING ? 1 : 0) },
+		});
+		const reader = new MetricsReader(metrics);
+		const decoded = spyOn(
+			(runner as unknown as { record: FrameRecorder }).record,
+			'markTexturesDecoded',
+		);
+		// An upload waits in every frame, so the residency check runs in every frame; only its first
+		// run writes the time, and the later ones do no number work that could allocate.
+		for (let frame = 0; frame < 4; frame++) runner.step(frame * 16);
+		expect(decoded).toHaveBeenCalledTimes(1);
+		expect(reader.texturesDecodedTime).toBeGreaterThan(0);
+		expect(reader.texturesResidentTime).toBe(0);
+	});
+
 	it('keeps the time of the setup’s last decode once every load has decoded', async () => {
 		const { runner, metrics } = await start(() => ({}), undefined, {
 			answers: { textureStat: () => 0 },

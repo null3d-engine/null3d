@@ -589,6 +589,8 @@ export class SketchRunner {
 	private readonly textureLoads: TextureLoadProgress | undefined;
 	/** True once the setup's textures all reached the GPU and the host heard of it. */
 	private residentSignalled = false;
+	/** True once the metrics header holds when the setup's texture loads decoded, once per engine. */
+	private decodesMarked = false;
 	/** When the latest setup function returned, on the `performance.now()` clock. */
 	private setupEndedAt = 0;
 	/**
@@ -1600,15 +1602,20 @@ export class SketchRunner {
 	 * started has decoded or failed, and no texture waits to upload. A scene whose sketch loads no
 	 * texture reports at its first frame, so a host that waits for it adds no delay there. The
 	 * metrics header keeps when the decodes and the uploads ended, for the page's readiness marks; a
-	 * setup with no texture load counts its decodes as done when it returned.
+	 * setup with no texture load counts its decodes as done when it returned. A texture that uploads
+	 * in every frame, such as a canvas texture that refreshes, keeps this check running in every
+	 * frame, so the decodes' time is written once and later frames do no number work here.
 	 */
 	private checkTexturesResident(): void {
 		if (this.residentSignalled || !this.setUp) return;
 		const loads = this.textureLoads;
 		if (loads !== undefined && !loads.decodesSettled) return;
-		const decodedAt = loads?.decodesSettledAt ?? -1;
-		// The first frame waits for every texture of the setup, so its decodes end with the setup's.
-		this.record.markTexturesDecoded(decodedAt >= 0 ? decodedAt : this.setupEndedAt);
+		if (!this.decodesMarked) {
+			this.decodesMarked = true;
+			const decodedAt = loads?.decodesSettledAt ?? -1;
+			// The first frame waits for every texture of the setup, so its decodes end with the setup's.
+			this.record.markTexturesDecoded(decodedAt >= 0 ? decodedAt : this.setupEndedAt);
+		}
 		if (loads !== undefined && !loads.settled) return;
 		if (this.textures.pendingUploads > 0) return;
 		this.residentSignalled = true;
