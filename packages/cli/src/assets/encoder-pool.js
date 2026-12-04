@@ -147,7 +147,7 @@ export function encodeOnce(encode) {
 	const started = new Map();
 	return (job) => {
 		const { bake } = job;
-		const baked = bake ? ` ${hash(bake.bytes)} ${bake.scale} ${bake.factor}` : '';
+		const baked = bake ? ` ${bake.imageKey ?? hash(bake.bytes)} ${bake.scale} ${bake.factor}` : '';
 		const padded =
 			job.padding && job.coverage ? ` ${job.padding} ${coverageHash(job.coverage)}` : '';
 		const key = `${job.imageKey ?? hash(job.bytes)} ${job.kind} ${job.codec} ${job.maxSide}${baked}${padded}`;

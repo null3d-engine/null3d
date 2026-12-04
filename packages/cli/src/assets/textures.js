@@ -346,6 +346,9 @@ export async function encodeTextures(
 				mimeType: plan.normal.getMimeType(),
 				scale: plan.scale,
 				factor: plan.factor,
+				...(images && {
+					imageKey: images.keyOf(/** @type {Uint8Array} */ (plan.normal.getImage())),
+				}),
 			};
 			const encoded = await encodeImage({
 				bytes: image,

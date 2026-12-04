@@ -17,15 +17,22 @@ The levels of detail of one model often come as files of their own that read one
 
 ## Data
 
-The asset tool's shared encode ran once for each key: the image file's hash, the kind, the codec, the largest side and the bake. With padding, the key also holds the hash of the triangles that read the texture. Each part of the key was logged for every model of three test inputs. Each input was three levels of one 1024 x 1024 atlas:
+The asset tool's shared encode ran once for each key: the image file's hash, the kind, the codec, the largest side and the bake. With padding, the key also holds the hash of the triangles that read the texture. Each part of the key was logged for every model of the test inputs. The first five inputs are three levels of one 1024 x 1024 atlas, and the last is the test model:
 
-| Input | Key part that differed | Texture files |
-| --- | --- | --- |
-| Same triangles, each level with its own PNG file of the picture | The image file's hash | 1, of 70,641 bytes: the encodes gave equal bytes |
-| One PNG, the levels' indices differ over one vertex array | The triangles' hash (144, 72 and 36 triangles) | 3, of 210,153 bytes |
-| Both | Both | 3, of 210,153 bytes |
+| Input | Key part that differed | Texture files, main | Texture files, this change |
+| --- | --- | --- | --- |
+| Same triangles, one PNG file in all three levels | None | 1, 70,641 bytes | 1, 70,641 bytes |
+| Same triangles, each level with its own PNG file of the picture | The image file's hash | 1, 70,641 bytes: the encodes gave equal bytes | 1, 70,641 bytes |
+| One PNG, the levels' indices differ over one vertex array | The triangles' hash (144, 72 and 36 triangles) | 3, 210,153 bytes | 1, 70,641 bytes |
+| Both | Both | 3, 210,153 bytes | 1, 70,641 bytes |
+| `.gltf` levels that name one PNG file, the indices differ | The triangles' hash | 3, 210,153 bytes | 1, 70,641 bytes |
+| The test model: three maps, the indices differ | The triangles' hash | 5, 52,657 bytes | 3, 18,520 bytes |
+
+So levels with the same triangles already shared one set on main. The encoder gives equal bytes for equal pixels, and files are named by their bytes. The split came from levels whose triangles differ.
 
 An index-only simplifier keeps each level's vertices and texture coordinates and changes its indices, so the levels' triangles differ. Each level padded the picture around its own islands. The padded gutters differed, and so did the files and their names.
+
+Other parts of the key can split a set too. A picture that one model reads as a color map and another as a normal map rightly encodes twice, once for each kind. A metal-rough map's bake holds its normal map, so levels whose materials differ in normal scale or roughness factor get a file each. A wrap mode is part of a triangle group, so the union holds each model's wrap and the levels still share one file.
 
 | Measure | Each level alone | One run with shared islands |
 | --- | --- | --- |
@@ -35,7 +42,7 @@ An index-only simplifier keeps each level's vertices and texture coordinates and
 
 How the data was produced:
 
-- The tool's figures come from `bunx @null3d/cli assets optimize` on the test model, and from `optimizeModel` on each level alone. Both ran at commit 5f6147a1b with this change.
+- The tool's figures come from `bunx @null3d/cli assets optimize` on each input folder, with main's asset tool (commit 5f6147a1b) and with this change.
 - The GPU figures are `textures.memoryBytes` in `tests/image/shared-textures.spec.ts`. The figures without the share come from the same test, with the share's key made unique for each load.
 - The pixel key decodes each PNG once. A 2048 x 2048 PNG of random texels, which compresses worst, took 0.34 to 0.58 s to decode. That was three runs of `decodeImage` on a Mac at a load of about 40, with other builds running beside it.
 
@@ -49,11 +56,19 @@ The finest level reads every texel that the coarser levels read, so the shared s
 
 **The asset tool.** A run of several models with padding reads each model once before any texture encodes (`readRunImages`). For each picture, it keeps the triangle groups of every model that reads it, each group once. Each model then pads the picture around all of them, so the encode keys match and the run writes one file.
 
-A PNG's key is the hash of its decoded pixels, so models that each hold their own PNG file of one picture share it too. A JPEG's or a KTX2 image's key is its file's hash, since two encodes of one lossy picture rarely give equal pixels. After the models, the report prints `texture <file> shared by N models: ...` for each file that several models read. The JSON report lists them in `sharedTextures`.
+A PNG's key is the hash of its decoded pixels, so models that each hold their own PNG file of one picture share it too. A JPEG's or a KTX2 image's key is its file's hash, since two encodes of one lossy picture rarely give equal pixels. A bake keys its normal map the same way, so the levels' metal-rough maps encode once.
 
-**The engine.** `Textures.share` keys a texture by its image file's address and its options: color space, texture coordinate set, wrap modes, filter and mip levels. Each load claims the keys of all its uses before it waits for any. The first claim makes the texture in the load's file order and gives it to the loads that wait. A load waits only on loads that claimed before it, so no two loads wait on each other.
+After the models, the report prints `texture <file> shared by N models: ...` for each file that several models read. The JSON report lists them in `sharedTextures`.
+
+**The engine.** `Textures.share` keys a texture by the address that its image file downloads from, after the load's `rewriteUrl`. The key also holds the options: color space, texture coordinate set, wrap modes, filter and mip levels.
+
+Each load claims the keys of all its uses before it waits for any. The first claim makes the texture in the load's file order and gives it to the loads that wait. A load waits only on loads that claimed before it, so no two loads wait on each other.
 
 Each load holds a texture once. `prefab.destroy()` gives the hold back, and the texture frees with its last holder. The texture keeps one handle, so the memory budget and its reloads see one texture. If the load that was to make a texture fails, a waiting load makes its own and shares it. An image that a file holds, as a data address or in a buffer, is not shared.
+
+A texture that a sketch destroys leaves the share at once, and so does every texture of a scene's teardown. The models that held it then free nothing more.
+
+The budget's reload belongs to the texture, not to the load that made it. So it works while any model holds the texture. A GPU loss makes the GPU objects again under the same handles, so the share needs nothing there.
 
 Options rejected:
 

@@ -194,6 +194,20 @@ describe('the baked file', () => {
 		]);
 		expect(calls.length).toBe(3);
 	});
+
+	it('is one encode for two files of one normal map that share a content key', async () => {
+		const calls: unknown[] = [];
+		const encode = encodeOnce(async (j) => {
+			calls.push(j);
+			return encodeTexture(j);
+		});
+		const other = new Uint8Array([...job.bake.bytes, 0]);
+		await Promise.all([
+			encode({ ...job, bake: { ...job.bake, imageKey: 'normal' } }),
+			encode({ ...job, bake: { ...job.bake, bytes: other, imageKey: 'normal' } }),
+		]);
+		expect(calls.length).toBe(1);
+	});
 });
 
 /** One level of a KTX2 file as a file of its own, laid out as the encoder writes one. */

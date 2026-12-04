@@ -21,6 +21,8 @@ export const BAKE_LIMIT = 0.4;
  * @property {string} mimeType `image/png`, `image/jpeg` or `image/ktx2`.
  * @property {number} scale The material's normal scale, which glTF applies to x and y.
  * @property {number} factor The material's roughness factor, which multiplies the texture's value.
+ * @property {string} [imageKey] The normal map's content key, which the shared encode reads in
+ *   place of the file's hash, as it does the map's own.
  */
 
 /**

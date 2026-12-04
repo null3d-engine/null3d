@@ -114,6 +114,11 @@ export interface GltfContext {
 	scene: Scene;
 	/** Downloads a file through `assets`, which counts it and gives failures their codes. */
 	download(address: URL, call: string): Promise<Blob>;
+	/**
+	 * The address that `download` reads for one that the file names, as the load's `rewriteUrl`
+	 * gives it. Throws when the option refuses the address.
+	 */
+	rewrite(address: URL, call: string): URL;
 	/** The setup's texture loads: each image reports its decode as it lands, and each made texture its upload. */
 	textureProgress?: import('./texture-progress').TextureLoadProgress;
 	/** Decodes an image file, as `assets.loadImageBitmap` does. */
@@ -1265,8 +1270,8 @@ type UseSource = TextureSource | { shared: Texture } | { same: number };
 type Ktx2Texels = Awaited<ReturnType<typeof import('./ktx2')['transcodeKtx2']>>;
 
 /**
- * The key under which models share the texture of an image file: the file's address and every
- * option that shapes the texture.
+ * The key under which models share the texture of an image file: the address that it downloads
+ * from, after the load's address rewrite, and every option that shapes the texture.
  */
 const sharedKey = (url: string, use: TextureUse): string =>
 	`${use.colorSpace} ${use.uvSet} ${use.wrap[0]} ${use.wrap[1]} ${use.filter} ${use.mipmaps} ${url}`;
@@ -1324,8 +1329,19 @@ export async function makeTextures(
 	/** The uses that make their own texture of a key whose maker failed, and share it after. */
 	const adopts = new Set<number>();
 	const firstUses = new Map<string, number>();
-	for (const [k, use] of data.textures.entries()) {
+	/** The address that a use's image file downloads from, or undefined when it is not shared. */
+	const sharedUrl = (use: TextureUse, k: number): string | undefined => {
 		const url = bitmaps[k] ? undefined : data.images[use.image]?.url;
+		if (url === undefined) return undefined;
+		try {
+			return context.rewrite(new URL(url), call).href;
+		} catch {
+			// The download refuses the address too, and its failure fails the load.
+			return undefined;
+		}
+	};
+	for (const [k, use] of data.textures.entries()) {
+		const url = sharedUrl(use, k);
 		const key = url === undefined ? undefined : sharedKey(url, use);
 		const first = key === undefined ? undefined : firstUses.get(key);
 		keys.push(key);

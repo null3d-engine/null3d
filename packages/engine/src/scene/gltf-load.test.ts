@@ -126,6 +126,7 @@ test("a load makes its textures in the file's order, whatever order its images d
 			return { name: `image ${k}`, close: () => {} };
 		},
 		reloadsFrom: () => {},
+		rewrite: (at: URL) => at,
 	} as unknown as GltfContext;
 	const data = {
 		textures: [use(0), use(1), use(2)],
@@ -164,6 +165,7 @@ test('counts each texture decode as its image finishes, before any texture is ma
 			return { name: `image ${k}`, close: () => {} };
 		},
 		reloadsFrom: () => {},
+		rewrite: (at: URL) => at,
 		textureProgress: {
 			expect: () => {},
 			decodeFinished: () => decodes.push({ resolved, made: made.length }),
@@ -239,6 +241,7 @@ test('a caught download failure still settles the progress', async () => {
 		},
 		decode: async (_blob: Blob, address: URL) => ({ name: address.pathname, close: () => {} }),
 		reloadsFrom: () => {},
+		rewrite: (at: URL) => at,
 		textureProgress: progress,
 	} as unknown as GltfContext;
 	const data = {
@@ -273,6 +276,7 @@ test('a caught texture failure still settles the progress', async () => {
 		download: async () => new Blob([new Uint8Array(16)]),
 		decode: async (_blob: Blob, address: URL) => ({ name: address.pathname, close: () => {} }),
 		reloadsFrom: () => {},
+		rewrite: (at: URL) => at,
 		textureProgress: progress,
 	} as unknown as GltfContext;
 	const data = {
@@ -302,6 +306,7 @@ test('labels each glTF texture by its file or its place in the model', async () 
 		download: async () => new Blob([new Uint8Array(16)]),
 		decode: async (_blob: Blob, address: URL) => ({ name: address.pathname, close: () => {} }),
 		reloadsFrom: () => {},
+		rewrite: (at: URL) => at,
 		textureProgress: {
 			expect: (address: string) => calls.push(`expect ${address}`),
 			decodeFinished: (address: string) => calls.push(`decode ${address}`),
@@ -366,6 +371,7 @@ function sharingContext() {
 			},
 		},
 		download: async (address: URL) => {
+			if (address.pathname.includes('refused')) throw new Error('E1416: the rewrite refused it');
 			downloads.push(address.pathname);
 			return new Blob([new Uint8Array(16)]);
 		},
@@ -374,11 +380,26 @@ function sharingContext() {
 			return { name: address.pathname, close: () => {} };
 		},
 		reloadsFrom: () => {},
+		rewrite: (at: URL) => at,
 	} as unknown as GltfContext;
-	/** Loads a model whose texture uses read the given image files, as `makeTextures` does. */
-	const load = (urls: string[], uses = urls.map((_, k) => use(k)), bitmaps: ImageBitmap[] = []) =>
+	/**
+	 * Loads a model whose texture uses read the given image files, as `makeTextures` does, with the
+	 * load's own address rewrite when one is given.
+	 */
+	const load = (
+		urls: string[],
+		uses = urls.map((_, k) => use(k)),
+		bitmaps: ImageBitmap[] = [],
+		rewrite?: (at: URL) => URL,
+	) =>
 		makeTextures(
-			context,
+			rewrite
+				? {
+						...context,
+						rewrite,
+						download: (at: URL, call: string) => context.download(rewrite(at), call),
+					}
+				: context,
 			{
 				textures: uses,
 				images: urls.map((url) => (url ? { url: `https://example.com/${url}` } : {})),
@@ -451,12 +472,46 @@ test('a load that waits for a shared texture whose maker fails makes its own, an
 });
 
 test('a texture that a destroy freed leaves the share, and the next load makes it again', async () => {
-	const { made, load } = sharingContext();
+	const { share, made, freed, load } = sharingContext();
 	const [first] = (await load(['atlas.png'])) as Texture[];
+	const [other] = (await load(['atlas.png'])) as Texture[];
+	expect(other).toBe(first);
+	// A sketch destroys the shared texture while two models hold it. The models' own destroys then
+	// give back holds on a texture that is gone, which frees nothing again.
 	first!.destroy();
+	share.release(first!);
+	share.release(other!);
+	expect(freed).toEqual(['/atlas.png srgb']);
 	const [second] = (await load(['atlas.png'])) as Texture[];
 	expect(second).not.toBe(first);
 	expect(made).toHaveLength(2);
+});
+
+test('loads share by the address that they download, after their address rewrites', async () => {
+	const { made, downloads, load } = sharingContext();
+	const to = (folder: string) => (at: URL) => new URL(`/${folder}${at.pathname}`, at);
+	// One address that two loads rewrite to two places is two files, so each load makes its own.
+	const [a] = (await load(['atlas.png'], undefined, [], to('red'))) as Texture[];
+	const [b] = (await load(['atlas.png'], undefined, [], to('blue'))) as Texture[];
+	expect(b).not.toBe(a);
+	// Two addresses that rewrite to one place are one file, which the loads share.
+	const [c] = (await load(['blue/atlas.png'])) as Texture[];
+	expect(c).toBe(b);
+	expect(made).toHaveLength(2);
+	expect(downloads).toEqual(['/red/atlas.png', '/blue/atlas.png']);
+});
+
+test('an address that the rewrite refuses is not shared, and its failed load leaves no claim behind', async () => {
+	const { made, load } = sharingContext();
+	const refuse = (at: URL) => {
+		if (at.pathname.includes('refused')) throw new Error('E1416: the rewrite refused it');
+		return at;
+	};
+	await expect(load(['atlas.png', 'refused.png'], undefined, [], refuse)).rejects.toThrow('E1416');
+	// The failed load claimed the atlas and gave the claim back, so this load makes it.
+	const [atlas] = (await load(['atlas.png'])) as Texture[];
+	expect(atlas).toBe(made[0] as unknown as Texture);
+	expect(made).toHaveLength(1);
 });
 
 /** The accessors that a primitive of four vertices names, as the parser reads them. */

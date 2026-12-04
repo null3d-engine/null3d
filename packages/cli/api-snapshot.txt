@@ -452,6 +452,7 @@ type QualityPresetName = (typeof PRESET_NAMES)[number];
 type RoughnessBake = {
 	bytes: Uint8Array;
 	factor: number;
+	imageKey?: string | undefined;
 	mimeType: string;
 	scale: number;
 };

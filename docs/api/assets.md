@@ -140,7 +140,9 @@ A mesh with vertex colors turns them on, and a mesh without normals shades flat.
 
 Models that name one texture file share one texture. The levels of detail of one model are the usual case, when [the asset tool](../guides/assets-pipeline.md#models-that-share-a-picture) optimized them in one run. Three such levels then take the GPU memory of one texture set.
 
-The texture is shared when the address and the texture's options match: color space, texture coordinate set, wrap modes, filter and mip levels. The first load makes it. A load that starts meanwhile waits for it, so the file downloads once.
+The texture is shared when the address that the file downloads from and the texture's options match. The address is the one after `rewriteUrl`. The options are color space, texture coordinate set, wrap modes, filter and mip levels.
+
+The first load makes the texture. A load that starts meanwhile waits for it, so the file downloads once.
 
 Each model holds the texture once. `prefab.destroy()` gives the hold back, and the texture frees with the last model that holds it.
 
