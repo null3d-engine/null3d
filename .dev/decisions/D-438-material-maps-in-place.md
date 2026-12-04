@@ -17,15 +17,15 @@ A game that bakes light for its venue rebuilds the venue's materials with light 
 
 ## Data
 
-A venue of 152 seats, each with its own material, got a light map in place, then a second light map at a bake scale of 0.5. Then the same scene was built as a game did before `setMaps`, with a new material for each file material. The results on Chrome with the Mac's GPU and on Chromium's software GPU:
+A venue of 152 seats, each with its own material, got a light map in place, then a light map brightness of 3, then a second light map at a bake scale of 0.5, whose strength is then 1.5. Then the same scene was built as a game did before `setMaps`, with a new material for each file material, made with the second light map and the brightness. The results on Chrome with the Mac's GPU and on Chromium's software GPU:
 
-| GPU path | Materials in use: loaded, first map, second map, new materials | Pixels that the in-place frame changes from the new materials' frame | Largest step | Pixels that each light map moves |
+| GPU path | Materials in use: loaded, first map, brightness, second map, new materials | Share of pixels where the in-place frame differs from the new materials' frame by more than 4 steps in a channel | Largest step in any channel | Pixels that the first map, the brightness and the second map move |
 | --- | --- | --- | --- | --- |
-| WebGPU | 152, 152, 152, 304 | 0.000% | 0 | 26.3% and 32.1% |
-| WebGPU compatibility mode | 152, 152, 152, 304 | 0.000% | 0 | 24.1% and 31.2% |
-| WebGL2 | 152, 152, 152, 304 | 0.000% | 0 | 26.4% and 32.1% |
+| WebGPU | 152, 152, 152, 152, 304 | 0.000% | 0 | 26.3%, 31.0% and 36.2% |
+| WebGPU compatibility mode | 152, 152, 152, 152, 304 | 0.000% | 0 | 24.1%, 29.8% and 36.1% |
+| WebGL2 | 152, 152, 152, 152, 304 | 0.000% | 0 | 26.4%, 30.8% and 36.2% |
 
-Both browsers give the same figures. On WebGL2, two reads of the scene with nothing changed between them can differ by one step, and the in-place frame then differs by the same step. The test allows that one step and no changed pixel.
+The software GPU gives the same figures, within a tenth of a percent. A light map that starts to draw can move pixels by a step or two over the frames after its texture is resident, so the test reads a frame only once two frames in a row lie within one step of a frame before them. On WebGL2, two reads of a scene with nothing changed between them can differ by one step, and the test allows that one step and no changed pixel.
 
 On the software GPU, the frame-budget governor moves the render scale between 1 and 0.85 while the slow frames run, as a log of the scale shows. Two frames of one scene can then come at different scales. They differ along every seat's edge and every edge of the light map's squares, on 7% to 9% of the pixels. So the test's scene turns the governor off.
 

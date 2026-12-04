@@ -5,13 +5,22 @@
 //
 // - `lightA` gives a light map to every material that the file made, by the loop over
 //   `prefab.materialValues` and `material.setMaps`.
-// - `lightB` gives a second light map in place, a light map file at a bake's scale.
+// - `bright` sets every material's light map brightness, with the first light map in place.
+// - `lightB` gives a second light map in place, a light map file at a bake's scale, which the
+//   material's light map strength takes with the brightness.
 // - `fresh` builds the same scene as a game did before `setMaps`: a new material for each file
-//   material, from its values and maps in `prefab.materialValues`, with the second light map.
+//   material, from its values and maps in `prefab.materialValues`, with the second light map and
+//   the brightness.
 //
 // The page requires the in-place frame to match the new materials' frame, and the in-place steps to
 // keep the count of materials in use.
-import { defineSketch, type Material, type Mesh, type Texture } from '@null3d/engine';
+import {
+	defineSketch,
+	type Material,
+	type Mesh,
+	type StandardValues,
+	type Texture,
+} from '@null3d/engine';
 import { boxPrimitive, GltfBuilder, pngBytes } from '../lib/gltf-files';
 import { blobUrl, lightMapUrl } from '../lib/light-map-files';
 
@@ -22,6 +31,11 @@ const ROW = 19;
 const SIZE = 32;
 /** The second light map's bake scale, which the material's light map strength takes. */
 const BAKE_SCALE = 0.5;
+/**
+ * The light map brightness that the materials take before the second light map. The second map's
+ * strength is the two multiplied; the first map's scale or the default brightness would differ.
+ */
+const BRIGHTNESS = 3;
 
 /** The venue: a box per seat, each with its own material, and both texture coordinate sets. */
 function venueUrl(): string {
@@ -108,6 +122,12 @@ export default defineSketch(async ({ scene, assets, materials, page, quality }) 
 		for (const file of venue.materialValues)
 			for (const material of file.materials) material.setMaps({ lightMap });
 	};
+	// The file's materials are standard ones, as no seat is unlit.
+	const brighten = () => {
+		for (const file of venue.materialValues)
+			for (const material of file.materials)
+				(material as Material<StandardValues>).set({ lightMapIntensity: BRIGHTNESS });
+	};
 	// The scene as a game built it before setMaps: a material of its own for each seat.
 	const fresh = () => {
 		const made = new Map<Material, Material>();
@@ -116,6 +136,7 @@ export default defineSketch(async ({ scene, assets, materials, page, quality }) 
 				...file.values,
 				...file.maps,
 				lightMap: squares.texture,
+				lightMapIntensity: BRIGHTNESS,
 			});
 			for (const old of file.materials) made.set(old, material);
 		}
@@ -127,6 +148,7 @@ export default defineSketch(async ({ scene, assets, materials, page, quality }) 
 	};
 	page.onMessage((name) => {
 		if (name === 'lightA') swap(rings.texture);
+		else if (name === 'bright') brighten();
 		else if (name === 'lightB') swap(squares.texture);
 		else if (name === 'fresh') fresh();
 		page.post('settled', name);
