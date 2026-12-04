@@ -275,6 +275,7 @@ describe('the images of a model', () => {
 		await writeModel(join(shared, 'real/c.gltf'), {
 			base: { bytes: ktx2, mimeType: 'image/ktx2' },
 		});
+		writeFileSync(join(shared, 'real/extra.png'), encodePng(plainPixels(8, 8, BASE)));
 		symlinkSync('real', join(shared, 'linked'));
 		const report = await auditModels(shared);
 		expect(report.models.map((model) => model.path)).toEqual([
@@ -290,7 +291,9 @@ describe('the images of a model', () => {
 			bytes: 2 * ktx2.byteLength,
 			types: { 'image/ktx2': { count: 2, bytes: 2 * ktx2.byteLength } },
 			codecs: { uastc: { count: 2, bytes: 2 * ktx2.byteLength } },
+			loose: { count: 1 },
 		});
+		expect(report.loose.map((record) => record.path)).toEqual(['linked/extra.png']);
 		expect(imageIn(report, 'b.gltf', 'base').gutter).toBe(GUTTER);
 		const all = await audit();
 		const chair = statSync(join(folder, 'props/chair.glb'));

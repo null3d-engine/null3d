@@ -609,7 +609,8 @@ function lightMapOf(path, root) {
 /**
  * The loose files of a folder, in path order: each image file that no model of the run names,
  * and each light map in the engine's baked-light format. A light map's pages are not images, so
- * they are never loose images.
+ * they are never loose images. A file that links reach by several paths comes once, under its
+ * first path.
  *
  * @param {string} folder
  * @param {readonly string[]} names The paths of the folder's files from it, in order.
@@ -620,21 +621,22 @@ function lightMapOf(path, root) {
 function looseFiles(folder, names, root, named) {
 	/** @type {LooseRecord[]} */
 	const records = [];
+	const seen = new Set(named);
 	for (const name of names) {
+		const image = IMAGE_FILE.test(name);
+		if (!image && !/\.json$/i.test(name)) continue;
 		const path = join(folder, name);
-		if (IMAGE_FILE.test(name)) {
-			let real;
-			try {
-				if (!statSync(path).isFile()) continue;
-				real = realpathSync(path);
-			} catch {
-				continue;
-			}
-			if (!named.has(real)) records.push(looseImage(path, root));
-		} else if (/\.json$/i.test(name)) {
-			const record = lightMapOf(path, root);
-			if (record) records.push(record);
+		let real;
+		try {
+			if (!statSync(path).isFile()) continue;
+			real = realpathSync(path);
+		} catch {
+			continue;
 		}
+		if (seen.has(real)) continue;
+		seen.add(real);
+		const record = image ? looseImage(path, root) : lightMapOf(path, root);
+		if (record) records.push(record);
 	}
 	return records;
 }
