@@ -55,8 +55,6 @@ export const ENCODER_FILES = {
  *   0, or with no coverage, the gutter keeps its texels.
  * @property {CoverageGroup[]} [coverage] The triangles that read the texture, which mark its UV
  *   islands. A bake's normal map reads the same triangles.
- * @property {boolean} [topLevelOnly] True to encode the top level alone, with no mip levels, as a
- *   KTX2 input of one level holds.
  */
 
 /**
@@ -397,14 +395,7 @@ export async function encodeTexture(job) {
 		const levels = bakeLevels(pixels, normals, bake.scale, bake.factor);
 		ktx2 = joinLevels(levels.map((level) => encodeImage(basis, level, job.kind, job.codec, true)));
 	} else
-		ktx2 = encodeImage(
-			basis,
-			pixels,
-			job.kind,
-			(bake && job.unbakedCodec) || job.codec,
-			false,
-			!job.topLevelOnly,
-		);
+		ktx2 = encodeImage(basis, pixels, job.kind, (bake && job.unbakedCodec) || job.codec, false);
 	const padded = gutter !== null && gutter > 0;
 	if (padded) ktx2 = withKeyValue(ktx2, PADDING_KEY, String(job.padding));
 	if (bake && normal) ktx2 = withKeyValue(ktx2, BAKE_KEY, '1');
@@ -439,14 +430,16 @@ async function bakeNormal(bake) {
 }
 
 /**
- * Encodes pixels as a KTX2 file with every mip level, on this thread.
+ * Encodes pixels as a KTX2 file, on this thread: with every mip level, or with the image alone as
+ * its only level.
  *
  * @param {Pixels} pixels
  * @param {TextureKind} kind
  * @param {Codec} codec
+ * @param {boolean} [mips] True to make every mip level from the image.
  */
-export async function encodePixels(pixels, kind, codec) {
-	return encodeImage(await loadEncoder(), pixels, kind, codec, false);
+export async function encodePixels(pixels, kind, codec, mips = true) {
+	return encodeImage(await loadEncoder(), pixels, kind, codec, false, mips);
 }
 
 /** The bytes of a KTX2 file before its level index: its identifier, header and data index. */

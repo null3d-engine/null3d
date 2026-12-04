@@ -1,12 +1,22 @@
 // One image of a model with the gutter between its UV islands filled, kept in its own format and
 // at its own size: a PNG stays a lossless PNG with its bit depth and channels, a JPEG stays a JPEG,
 // and a KTX2 file of Basis Universal data encodes again in its own format with its own level
-// count. An image whose gutter the fill would barely change keeps its bytes. The island texels of
-// a PNG keep their values exactly, so only the gutter's texels change.
+// count. The island texels of a PNG keep their values exactly, so a PNG is written again when the
+// fill changes any texel of its gutter. A JPEG or KTX2 file loses a little detail on its islands
+// in a second encode, so it is written again only when the fill changes its gutter by more than
+// encode noise, or leaves fewer pure black texels there.
 import { encode as encodePng } from 'fast-png';
 import jpeg from 'jpeg-js';
 import { decodePngFile } from '../png.js';
-import { BAKE_KEY, decodeKtx2, encodeTexture, keyValue, paddingMark } from './encoder.js';
+import {
+	BAKE_KEY,
+	decodeKtx2,
+	encodePixels,
+	keyValue,
+	PADDING_KEY,
+	paddingMark,
+	withKeyValue,
+} from './encoder.js';
 import { decodeImage, MAX_TEXTURE_SIDE, pngPixels, textureSize } from './images.js';
 import { coverageMask, gutterChanged, padImage, pureBlackShare } from './padding.js';
 import { basisCodec } from './textures.js';
@@ -103,22 +113,49 @@ function gutterShare(mask) {
 }
 
 /**
- * Fills the gutter of an image in place and says whether the fill changed enough of it to write
- * the image again.
+ * True when any texel outside the UV islands differs between two images of one size.
  *
- * @param {Pixels} pixels
+ * @param {Uint8Array} before
+ * @param {Uint8Array} after
  * @param {Uint8Array} mask
- * @param {PadJob} job
+ */
+function gutterDiffers(before, after, mask) {
+	for (let t = 0, i = 0; t < mask.length; t++, i += 4)
+		if (
+			mask[t] !== 1 &&
+			(before[i] !== after[i] ||
+				before[i + 1] !== after[i + 1] ||
+				before[i + 2] !== after[i + 2] ||
+				before[i + 3] !== after[i + 3])
+		)
+			return true;
+	return false;
+}
+
+/**
+ * Fills the gutter of an image in place and says whether the image should be written again. A
+ * lossless image is written for any change of its gutter. A lossy one is written when its gutter
+ * changes by more than encode noise, or holds fewer pure black texels, as a dark island over a
+ * black gutter does.
+ *
+ * @param {Pixels} pixels The image, which the fill changes.
+ * @param {Pixels} source A copy of the image before the fill.
+ * @param {Uint8Array} mask
+ * @param {number} padding
+ * @param {TextureKind} kind
+ * @param {boolean} lossy True when a second encode loses detail.
  * @returns {string | undefined} Why the image keeps its bytes, or undefined when it changed.
  */
-function fill(pixels, mask, job) {
-	const before = pixels.data.slice();
-	const gutter = padImage(pixels, mask, job.padding, job.kind);
+function fill(pixels, source, mask, padding, kind, lossy) {
+	const gutter = padImage(pixels, mask, padding, kind);
 	if (gutter === null) return 'no island texel lies in it';
 	if (gutter === 0) return 'its UV islands cover every texel';
-	if (!gutterChanged(before, pixels.data, mask, pixels.width))
-		return 'padding changes too little of it';
-	return undefined;
+	if (!lossy)
+		return gutterDiffers(source.data, pixels.data, mask) ? undefined : 'padding changes none of it';
+	const changed =
+		gutterChanged(source.data, pixels.data, mask, pixels.width) ||
+		pureBlackShare(pixels, mask) < pureBlackShare(source, mask);
+	return changed ? undefined : 'padding changes too little of it to pay for a second encode';
 }
 
 /**
@@ -149,7 +186,7 @@ function padPng(job) {
 	const pixels = pngPixels(png);
 	const source = { ...pixels, data: pixels.data.slice() };
 	const mask = coverageMask(job.coverage, pixels.width, pixels.height);
-	const kept = fill(pixels, mask, job);
+	const kept = fill(pixels, source, mask, job.padding, job.kind, false);
 	if (kept) return keptImage(source, mask, kept);
 	const keyed = !png.palette && png.transparency !== undefined && png.transparency.length > 0;
 	const alpha = png.palette
@@ -202,7 +239,7 @@ function padJpeg(job) {
 	const pixels = decodeImage(job.bytes, 'image/jpeg');
 	const source = { ...pixels, data: pixels.data.slice() };
 	const mask = coverageMask(job.coverage, pixels.width, pixels.height);
-	const kept = fill(pixels, mask, job);
+	const kept = fill(pixels, source, mask, job.padding, job.kind, true);
 	if (kept) return keptImage(source, mask, kept);
 	const encoded = jpeg.encode(
 		{ width: pixels.width, height: pixels.height, data: pixels.data },
@@ -250,8 +287,9 @@ function ktx2Levels(ktx2) {
 
 /**
  * A KTX2 file of Basis Universal data with its gutter filled, encoded again from its top level in
- * its own format, at its own size and with its own level count: one level, or every level down to
- * one texel.
+ * its own format, color space and size, with its own level count: one level, or every level down
+ * to one texel. The fill averages as the file stores its values, so an sRGB file fills as color
+ * and a linear one as the data or normals that its slots read.
  *
  * @param {PadJob} job
  * @returns {Promise<PaddedImage>}
@@ -259,13 +297,15 @@ function ktx2Levels(ktx2) {
 async function padKtx2(job) {
 	const codec = basisCodec(job.bytes);
 	if (!codec) return keptImage(null, null, 'it holds no Basis Universal data');
-	let source;
+	let decoded;
 	try {
-		source = await decodeKtx2(job.bytes);
+		decoded = await decodeKtx2(job.bytes);
 	} catch {
 		return keptImage(null, null, 'the transcoder cannot read it');
 	}
-	const { width, height } = source;
+	const { width, height, srgb } = decoded;
+	const pixels = { width, height, data: decoded.data };
+	const source = { width, height, data: decoded.data.slice() };
 	const mask = coverageMask(job.coverage, width, height);
 	const marked = paddingMark(job.bytes);
 	if (marked > 0 && marked >= job.padding)
@@ -291,23 +331,20 @@ async function padKtx2(job) {
 			mask,
 			`it holds ${levels} of its ${full} mip levels, and the encoder makes one level or all of them`,
 		);
-	const encoded = await encodeTexture({
-		bytes: job.bytes,
-		mimeType: 'image/ktx2',
-		kind: job.kind,
-		codec,
-		maxSide: MAX_TEXTURE_SIDE,
-		padding: job.padding,
-		coverage: job.coverage,
-		topLevelOnly: levels === 1,
-	});
-	if (encoded.kept) return keptImage(source, mask, encoded.kept);
-	const written = await decodeKtx2(encoded.ktx2);
+	const kind = srgb ? 'color' : job.kind === 'normal' ? 'normal' : 'data';
+	const kept = fill(pixels, source, mask, job.padding, kind, true);
+	if (kept) return keptImage(source, mask, kept);
+	const bytes = withKeyValue(
+		await encodePixels(pixels, kind, codec, levels !== 1),
+		PADDING_KEY,
+		String(job.padding),
+	);
+	const written = await decodeKtx2(bytes);
 	return {
-		bytes: encoded.ktx2,
+		bytes,
 		width,
 		height,
-		gutter: encoded.gutter,
+		gutter: gutterShare(mask),
 		...shares(source, written, mask),
 		islandChange: null,
 	};

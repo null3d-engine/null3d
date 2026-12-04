@@ -1,16 +1,18 @@
 import { afterAll, afterEach, describe, expect, it, setDefaultTimeout, spyOn } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { EXTMeshoptCompression, KHRTextureBasisu } from '@gltf-transform/extensions';
+import { encode as encodePngData } from 'fast-png';
+import jpeg from 'jpeg-js';
 import { ktx2Header } from '../../../../tests/lib/basis-transcoder.ts';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import { run as assets } from '../assets.js';
-import { encodePng } from '../png.js';
-import { decodeKtx2, encodeTexture, paddingMark } from './encoder.js';
+import { decodePngFile, encodePng } from '../png.js';
+import { decodeKtx2, encodePixels, paddingMark } from './encoder.js';
 import { glbBytes, readGltfFile } from './glb-patch.js';
-import { decodeImage } from './images.js';
+import { decodeImage, pngPixels } from './images.js';
 import type { PadImageRecord } from './pad.js';
 import { type CoverageGroup, coverageMask, pureBlackShare, WRAP } from './padding.js';
 import { glTFIO } from './pipeline.js';
@@ -289,7 +291,9 @@ function imagePixels(path: string, name: string) {
 }
 
 /** The JSON report of a run. */
-const readReport = (path: string): { models: { images: PadImageRecord[] }[] } =>
+const readReport = (
+	path: string,
+): { models: { images: PadImageRecord[]; notCopied: string[] }[] } =>
 	JSON.parse(readFileSync(path, 'utf8'));
 
 /** The record of an image in a JSON report, by its name. */
@@ -398,7 +402,7 @@ describe('assets pad', () => {
 		expect((await pad(first, second, '--report', report)).code).toBe(0);
 		expect(readFileSync(second)).toEqual(readFileSync(first));
 		for (const image of readReport(report).models[0]?.images ?? [])
-			expect(image).toMatchObject({ padded: false, kept: 'padding changes too little of it' });
+			expect(image).toMatchObject({ padded: false, kept: 'padding changes none of it' });
 	});
 
 	it('writes the padded images of a .gltf file and copies its .bin byte for byte', async () => {
@@ -441,7 +445,6 @@ describe('assets pad', () => {
 	});
 
 	it('writes a JPEG again as a JPEG and reports the change on its islands', async () => {
-		const jpeg = (await import('jpeg-js')).default;
 		const bytes = new Uint8Array(jpeg.encode(islandPixels(BASE), 95).data);
 		const input = await writeGlb('photo', { base: { bytes, mimeType: 'image/jpeg' } });
 		const report = join(scratch, 'photo.json');
@@ -458,32 +461,19 @@ describe('assets pad', () => {
 
 	it('encodes a KTX2 map again in its own format, with its own level count', async () => {
 		const side = 128;
-		const full = await encodeTexture({
-			bytes: encodePng(islandPixels(BASE, { side })),
-			mimeType: 'image/png',
-			kind: 'color',
-			codec: 'uastc',
-			maxSide: side,
-		});
-		const single = await encodeTexture({
-			bytes: encodePng(islandPixels(ORM, { side })),
-			mimeType: 'image/png',
-			kind: 'data',
-			codec: 'etc1s',
-			maxSide: side,
-			topLevelOnly: true,
-		});
-		expect(ktx2Header(single.ktx2).levels).toBe(1);
+		const full = await encodePixels(islandPixels(BASE, { side }), 'color', 'uastc');
+		const single = await encodePixels(islandPixels(ORM, { side }), 'data', 'etc1s', false);
+		expect(ktx2Header(single).levels).toBe(1);
 		const input = await writeGlb('ktx2', {
-			base: { bytes: full.ktx2, mimeType: 'image/ktx2' },
-			orm: { bytes: single.ktx2, mimeType: 'image/ktx2' },
+			base: { bytes: full, mimeType: 'image/ktx2' },
+			orm: { bytes: single, mimeType: 'image/ktx2' },
 		});
 		const output = join(scratch, 'ktx2-out.glb');
 		const report = join(scratch, 'ktx2.json');
 		expect((await pad(input, output, '--report', report)).code).toBe(0);
 		for (const [name, source, codec] of [
-			['base', full.ktx2, 'uastc'],
-			['orm', single.ktx2, 'etc1s'],
+			['base', full, 'uastc'],
+			['orm', single, 'etc1s'],
 		] as const) {
 			const record = reportImage(report, name);
 			expect(record).toMatchObject({ padded: true, width: side, height: side });
@@ -494,6 +484,108 @@ describe('assets pad', () => {
 			expect(paddingMark(ktx2)).toBe(8);
 			expect(pureBlackShare(await decodeKtx2(ktx2))).toBe(0);
 		}
+	});
+
+	it('pads a dark island over a black gutter, whose change is smaller than encode noise', async () => {
+		// Each channel of the island lies below the change that marks a lossy gutter as changed, so
+		// only the drop in pure black texels shows that the JPEG's fill matters.
+		const dark = [20, 12, 6, 255];
+		const files: [string, ImageFile][] = [
+			['dark-png', png(dark)],
+			[
+				'dark-jpeg',
+				{ bytes: new Uint8Array(jpeg.encode(islandPixels(dark), 95).data), mimeType: 'image/jpeg' },
+			],
+		];
+		for (const [name, file] of files) {
+			const input = await writeGlb(name, { base: file });
+			const report = join(scratch, `${name}.json`);
+			expect((await pad(input, join(scratch, `${name}-out.glb`), '--report', report)).code).toBe(0);
+			const base = reportImage(report, 'base');
+			expect(base.padded).toBe(true);
+			expect(base.gutterBlack?.before).toBeGreaterThan(0.9);
+			expect(base.gutterBlack?.after).toBeLessThan(0.01);
+		}
+	});
+
+	it("keeps the depth, channels and island values of 16-bit and grey PNGs, and a palette PNG's colors", async () => {
+		const mask = coverageMask([islandTriangles()], SIDE, SIDE);
+		const count = SIDE * SIDE;
+		const wide = new Uint16Array(count * 3);
+		const grey = new Uint8Array(count);
+		const indices = new Uint8Array(count);
+		// Island values that no 8-bit value times 257 gives, so a pass through 8 bits would show.
+		const WIDE = [46261, 30841, 15421];
+		for (let t = 0; t < count; t++)
+			if (mask[t] === 1) {
+				wide.set(WIDE, t * 3);
+				grey[t] = 97;
+				indices[t] = 1;
+			}
+		const size = { width: SIDE, height: SIDE };
+		const files = {
+			wide: encodePngData({ ...size, data: wide, depth: 16, channels: 3 }),
+			grey: encodePngData({ ...size, data: grey, depth: 8, channels: 1 }),
+			palette: encodePngData({
+				...size,
+				data: indices,
+				depth: 8,
+				channels: 1,
+				palette: [
+					[0, 0, 0],
+					[20, 140, 200],
+				],
+			}),
+		};
+		for (const [name, bytes] of Object.entries(files)) {
+			const input = await writeGlb(`depth-${name}`, { base: { bytes, mimeType: 'image/png' } });
+			const output = join(scratch, `depth-${name}-out.glb`);
+			expect((await pad(input, output)).code).toBe(0);
+			const written = decodePngFile(imageBytes(output, 'base').bytes);
+			expect(written.palette).toBeUndefined();
+			expect([written.depth, written.channels]).toEqual(
+				name === 'wide' ? [16, 3] : name === 'grey' ? [8, 1] : [8, 3],
+			);
+			const rgba = pngPixels(written);
+			expect(pureBlackShare(rgba)).toBe(0);
+			for (let t = 0; t < count; t++) {
+				if (mask[t] !== 1) continue;
+				const island =
+					name === 'wide'
+						? [...written.data.subarray(t * 3, t * 3 + 3)]
+						: name === 'grey'
+							? [written.data[t]]
+							: [...rgba.data.subarray(t * 4, t * 4 + 4)];
+				expect(island).toEqual(
+					name === 'wide' ? WIDE : name === 'grey' ? [97] : [20, 140, 200, 255],
+				);
+			}
+		}
+	});
+
+	it('leaves a file outside the input folder as it is, and writes nothing outside the output', async () => {
+		const root = join(scratch, 'outside');
+		const folder = join(root, 'models');
+		mkdirSync(join(root, 'textures'), { recursive: true });
+		mkdirSync(folder, { recursive: true });
+		const doc = model({ base: png(BASE), normal: png(NORMAL) });
+		doc.getRoot().listTextures()[0]?.setURI('../textures/base.png');
+		doc.getRoot().listTextures()[1]?.setURI('normal.png');
+		doc.getRoot().listBuffers()[0]?.setURI('chair.bin');
+		await new NodeIO().write(join(folder, 'chair.gltf'), doc);
+		const source = readFileSync(join(root, 'textures', 'base.png'));
+		const outFolder = join(scratch, 'outside-out');
+		const report = join(scratch, 'outside.json');
+		const { code, out } = await pad(join(folder, 'chair.gltf'), outFolder, '--report', report);
+		expect(code).toBe(0);
+		expect(reportImage(report, 'base')).toMatchObject({ padded: false });
+		expect(reportImage(report, 'base').kept).toContain('outside the input folder');
+		expect(reportImage(report, 'normal').padded).toBe(true);
+		expect(readReport(report).models[0]?.notCopied).toEqual(['../textures/base.png']);
+		expect(out).toContain('../textures/base.png: not copied');
+		expect(readFileSync(join(root, 'textures', 'base.png'))).toEqual(source);
+		expect(existsSync(join(scratch, 'textures'))).toBe(false);
+		expect(existsSync(join(outFolder, 'chair.bin'))).toBe(true);
 	});
 
 	it('goes through the assets command, which names its options on a mistake', async () => {

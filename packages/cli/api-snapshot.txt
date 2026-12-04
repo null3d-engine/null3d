@@ -505,7 +505,6 @@ type TextureJob = {
 	maxSide: number;
 	mimeType: string;
 	padding?: number | undefined;
-	topLevelOnly?: boolean | undefined;
 	unbakedCodec?: Codec | undefined;
 };
 

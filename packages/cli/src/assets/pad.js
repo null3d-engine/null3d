@@ -3,7 +3,7 @@
 // each in its own format and at its own size. The meshes, node names, texture coordinate sets and
 // vertex order stay as they are, so a model that another tool made keeps its geometry bit for bit.
 import { copyFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, extname, join, relative, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { readArguments, UsageError } from '../args.js';
 import { counted, shownPath } from '../text.js';
 import { defaultJobs, workerPool } from './encoder-pool.js';
@@ -89,12 +89,14 @@ export function parsePadArgs(args) {
 }
 
 /**
- * The models to pad, each with the file to write. A file goes to the output file, or into the
- * output folder; each model of a folder goes to its place in the output folder.
+ * The models to pad, each with the file to write and the folder that its files must lie in. A file
+ * goes to the output file, or into the output folder, and its files must lie in its own folder.
+ * Each model of a folder goes to its place in the output folder, and its files must lie in the
+ * input folder. So every file written lies in the output folder.
  *
  * @param {string} input
  * @param {string} output
- * @returns {{ path: string, out: string }[]}
+ * @returns {{ path: string, out: string, root: string }[]}
  */
 export function padTargets(input, output) {
 	const models = findModels(input, output);
@@ -105,11 +107,26 @@ export function padTargets(input, output) {
 			throw new UsageError(`its output ${shownPath(out)} must be a ${kind} file, as its input is`);
 		if (out === input)
 			throw new UsageError('its output must differ from its input, which it reads as it writes');
-		return [{ path: input, out }];
+		return [{ path: input, out, root: dirname(input) }];
 	}
 	if (output === input) throw new UsageError('its output folder must differ from its input folder');
-	return models.map(({ path, place }) => ({ path, out: join(output, place) }));
+	return models.map(({ path, place }) => ({ path, out: join(output, place), root: input }));
 }
+
+/**
+ * True when a path lies inside a folder.
+ *
+ * @param {string} folder
+ * @param {string} path
+ */
+function inside(folder, path) {
+	const rest = relative(folder, path);
+	return rest !== '' && rest !== '..' && !rest.startsWith(`..${sep}`) && !isAbsolute(rest);
+}
+
+/** Why the command neither writes nor copies a file that a model names outside its folder. */
+const OUTSIDE =
+	'its file lies outside the input folder, and the command writes only inside the output';
 
 /** The kinds in the order that wins when slots of several kinds read one image. */
 const KIND_ORDER = /** @type {TextureKind[]} */ (['normal', 'color', 'data']);
@@ -198,10 +215,11 @@ async function readIslands(io, file) {
  *
  * @param {NodeIO} io
  * @param {string} path
+ * @param {string} root The folder that the model's files must lie in.
  * @param {Map<string, Work>} works The work of every image so far, by where its bytes live.
  * @returns {Promise<ImageEntry[]>}
  */
-async function planImages(io, path, works) {
+async function planImages(io, path, root, works) {
 	const file = readGltfFile(path);
 	const { coverage, kinds } = await readIslands(io, file);
 	return (file.json.images ?? []).map((/** @type {any} */ image, /** @type {number} */ index) => {
@@ -216,18 +234,20 @@ async function planImages(io, path, works) {
 			kind,
 			bytes: bytes.byteLength,
 		};
-		const kept = !READ_TYPES.has(mimeType)
-			? `the tool reads PNG, JPEG and Basis Universal KTX2 images, not ${mimeType || 'an image of no type'}`
-			: !groups
-				? 'no triangle reads it'
-				: fixed;
-		if (kept) return { ...entry, kept };
 		const key =
 			place.in === 'file'
 				? resolve(dirname(path), place.uri)
 				: place.in === 'view'
 					? `${path} view ${place.view}`
 					: `${path} image ${index}`;
+		const kept = !READ_TYPES.has(mimeType)
+			? `the tool reads PNG, JPEG and Basis Universal KTX2 images, not ${mimeType || 'an image of no type'}`
+			: !groups
+				? 'no triangle reads it'
+				: place.in === 'file' && !inside(root, key)
+					? OUTSIDE
+					: fixed;
+		if (kept) return { ...entry, kept };
 		const known = works.get(key);
 		const work = known ?? { bytes, mimeType, kind, coverage: [] };
 		if (KIND_ORDER.indexOf(kind) < KIND_ORDER.indexOf(work.kind)) work.kind = kind;
@@ -328,16 +348,18 @@ function imageLine(record) {
 
 /**
  * Writes a model with its padded images, and the files it names beside it. A file that the
- * model names and that changes may not land on its own source.
+ * model names and that changes may not land on its own source. A file that lies outside the
+ * model's folder is not copied, since its copy would land outside the output.
  *
  * @param {string} path
  * @param {string} out
+ * @param {string} root The folder that the model's files must lie in.
  * @param {Map<number, Uint8Array>} images The new bytes of the images that the fill changed.
  * @param {Set<string>} written The files written so far, which a second model that names them
  *   does not write again.
- * @returns {number} The bytes written.
+ * @returns {{ bytes: number, outside: string[] }} The bytes written, and the files not copied.
  */
-function writeModel(path, out, images, written) {
+function writeModel(path, out, root, images, written) {
 	const from = dirname(path);
 	const to = dirname(out);
 	const { model, files } = patchGltf(readGltfFile(path), images);
@@ -364,13 +386,19 @@ function writeModel(path, out, images, written) {
 		const target = resolve(to, name);
 		once(target, () => writeFileSync(target, data), data.byteLength);
 	}
+	/** @type {string[]} */
+	const outside = [];
 	for (const source of namedFiles(path)) {
 		const name = relative(from, source);
+		if (!inside(root, source)) {
+			outside.push(name);
+			continue;
+		}
 		const target = resolve(to, name);
 		if (target === source || files.has(name.split('\\').join('/'))) continue;
 		once(target, () => copyFileSync(source, target), statSync(source).size);
 	}
-	return bytes;
+	return { bytes, outside };
 }
 
 /**
@@ -391,7 +419,7 @@ export async function run(args) {
 	const io = await glTFIO();
 	/** @type {Map<string, Work>} */
 	const works = new Map();
-	/** @type {{ path: string, out: string, images: ImageEntry[] }[]} */
+	/** @type {{ path: string, out: string, root: string, images: ImageEntry[] }[]} */
 	const planned = [];
 	let failed = 0;
 	/** @param {string} path @param {unknown} error */
@@ -399,9 +427,9 @@ export async function run(args) {
 		failed++;
 		console.error(`${shownPath(path)}: ${error instanceof Error ? error.message : String(error)}`);
 	};
-	for (const { path, out } of targets) {
+	for (const { path, out, root } of targets) {
 		try {
-			planned.push({ path, out, images: await planImages(io, path, works) });
+			planned.push({ path, out, root, images: await planImages(io, path, root, works) });
 		} catch (error) {
 			fail(path, error);
 		}
@@ -425,7 +453,7 @@ export async function run(args) {
 	/** @type {Set<string>} */
 	const written = new Set();
 	const models = [];
-	for (const { path, out, images } of planned) {
+	for (const { path, out, root, images } of planned) {
 		try {
 			/** @type {Map<number, Uint8Array>} */
 			const changed = new Map();
@@ -435,15 +463,19 @@ export async function run(args) {
 				if (result?.bytes) changed.set(entry.index, result.bytes);
 				records.push(imageRecord(entry, result));
 			}
-			const bytes = writeModel(path, out, changed, written);
+			const { bytes, outside } = writeModel(path, out, root, changed, written);
 			const padded = records.filter((record) => record.padded).length;
 			console.log(
 				[
 					`${shownPath(path)} to ${shownPath(out)}: ${padded} of ${counted(records.length, 'image')} padded, ${counted(padding, 'texel')} of ring, ${shownBytes(bytes)} written`,
 					...records.map(imageLine),
+					...outside.map(
+						(name) =>
+							`  ${name}: not copied, since it lies outside the input folder; place it beside the output yourself`,
+					),
 				].join('\n'),
 			);
-			models.push({ model: path, output: out, images: records });
+			models.push({ model: path, output: out, images: records, notCopied: outside });
 		} catch (error) {
 			fail(path, error);
 		}

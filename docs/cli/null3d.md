@@ -663,13 +663,15 @@ The input is a `.glb` or `.gltf` file, or a folder of them. With a file, the out
 
 The command reads the triangles only to find the islands. Positions, normals, texture coordinates, indices, node names and vertex order stay bit for bit, with or without meshopt's compression. Extensions that the tool does not know stay too.
 
-It writes an image again only when the fill changes its space between islands, and at its own size:
+It writes an image again at its own size, and only when the fill changes its space between islands:
 
-- A PNG stays a lossless PNG, with its bit depth and channels. Its island texels keep their values.
+- A PNG stays a lossless PNG, with its bit depth and channels. Its island texels keep their values. It is written again when the fill changes any texel between its islands.
 - A JPEG stays a JPEG, at quality 95. The encode moves the island texels a little, and the report gives the mean and the largest change.
-- A KTX2 file of Basis Universal data encodes again in its own format, ETC1S or UASTC, with its own level count. It takes the padding mark, so a later run keeps it.
+- A KTX2 file of Basis Universal data encodes again in its own format, ETC1S or UASTC, with its own color space and level count. It takes the padding mark, so a later run keeps it.
 
-Every other image keeps its bytes. That covers an image that no triangle reads and one that the fill barely changes. It also covers a WebP image, or another type that the tool cannot read. The report names each one and the reason.
+A second encode of a JPEG or KTX2 file loses a little detail. Such a file is written again when the fill changes its space by more than encode noise. It is also written when the fill leaves fewer pure black texels there, as for a dark island over a black space.
+
+Every other image keeps its bytes. That covers an image that no triangle reads, and one that the fill barely changes. It also covers a WebP image, or another type that the tool cannot read. The report names each one and the reason.
 
 A model whose images all keep their bytes is copied byte for byte.
 
@@ -685,6 +687,7 @@ It has these limits:
 - A PNG that the command writes again keeps no ancillary chunks, such as text, gamma or a color profile.
 - A KTX2 file keeps its bytes when it holds some but not all of its mip levels. It also keeps them when its levels carry the roughness bake, or when its sides are not whole 4 x 4 blocks.
 - The stage files that `assets optimize --stages` writes are not files that the model names, so copy them yourself.
+- The command writes only inside the output. An image file outside the input folder keeps its bytes, and a buffer or image file there is not copied. The input folder is the folder that the command reads, or the model's own folder for a model file. The report names each such file.
 
 It exits with 1 when a model fails, after it writes the others. [Padding between UV islands](../guides/assets-pipeline.md#padding-between-uv-islands) says how the fill works.
 

@@ -52,7 +52,11 @@ The command reads the model with glTF-Transform only to find each image's UV isl
 
 A PNG stays a lossless PNG with its bit depth and channels. Its island texels keep their values, at 16 bits too. A palette PNG becomes 8-bit, since the fill makes colors that its palette lacks. The new PNG keeps no ancillary chunks, such as text, gamma or a color profile.
 
-A JPEG stays a JPEG at quality 95, and the report gives the change on its islands. A KTX2 file of Basis Universal data encodes again in its own format and with its own level count. It takes the padding mark, so a later run keeps it.
+A JPEG stays a JPEG at quality 95, and the report gives the change on its islands. A KTX2 file of Basis Universal data encodes again in its own format, color space and level count. It takes the padding mark, so a later run keeps it.
+
+A PNG is written again when the fill changes any texel between its islands, since its islands lose nothing. A JPEG or KTX2 file loses a little detail in each encode. So it is written again when the fill changes its gutter by more than encode noise, or leaves fewer pure black texels there. The noise rule alone misses a dark island over a black gutter, whose channels all lie below it.
+
+The command writes only inside the output. A file that a model names outside the input folder keeps its bytes and is not copied, and the report names it.
 
 Options rejected:
 
