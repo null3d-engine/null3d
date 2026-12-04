@@ -252,7 +252,7 @@ export const COMPARISONS: readonly Comparison[] = [
 				type: 'module',
 				name: 'three.js',
 			}),
-		threePipeline: 'meshlets',
+		threePipeline: 'standard',
 		ramps: NIGHT_RAMPS,
 		hold: NIGHT_HOLD,
 		swiftShaderHoldCount: NIGHT_HOLD.softwareCount,
@@ -266,7 +266,7 @@ export const COMPARISONS: readonly Comparison[] = [
 			"The scene graph route measures a town built the usual way: each building, lamp, sign and car is an object of its own, and each moving car is a tree whose cabin, lamps and lights follow its body. The code moves each car's body, and each engine moves the rest.",
 		notes: [
 			'Both engines list the point and spot lights near each part of the view in clusters, on WebGPU and WebGL2: null3D in its own clusters, and three.js through its ClusteredLighting add-on.',
-			"On WebGPU, three.js draws the town's meshes through its meshlet pipeline, at full detail with occlusion culling. The pipeline takes no double-sided material, so the awnings draw the standard way. On WebGL2 every part draws the standard way.",
+			"three.js draws the town the standard way on both paths. On a Mac, its meshlet pipeline held the same 1,020 lights at fewer frames a second, so the comparison leaves it off; the page's ?pipeline=meshlets turns it on.",
 			"Each engine draws each effect its own way: null3D's shadow cascades, height fog, reflection pass, bloom chain, ambient occlusion, grading table and sprite batches, and three.js's CSM shadow node, the same fog formula in a fog node, the reflector node, the bloom node, the GTAO node, the 3D LUT node and an instanced quad that faces the camera.",
 			"Both mirrors draw the town with its lights. null3D's reflection pass lists the lights that it sees in clusters of its own, and three.js's reflector node draws the scene again, with the lights in clusters of the mirrored view.",
 			'A lens grade splays the colors at the edges, streaks the brightest light sideways and adds film grain. It runs on the light before bloom and tone mapping in both engines.',
