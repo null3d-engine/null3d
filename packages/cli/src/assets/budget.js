@@ -902,6 +902,7 @@ export async function sceneBudget(scenePath, scene, budget, rootFolder) {
 			const own = pipelineKeysOf(draw, {
 				receiveShadows,
 				probeGrid: scene.probeGrid,
+				depthPrepass: scene.depthPrepass,
 				materials: kept.has(draw.material?.getName() ?? '') ? 'file' : entry.materials,
 			});
 			for (const key of own.main) keys.main.add(key);
@@ -1180,7 +1181,7 @@ export function budgetLines(report) {
 	lines.push(
 		'',
 		`GPU paths: ${PATHS.map((path) => `${path} for ${report.paths[path].devices}`).join('; ')}.`,
-		`Pipelines count the keys of the models' own draws: the main pass${probeGrid ? ' with the probe grid' : ''}, the shadow pass${shadowLights ? '' : ', which no light draws here'}, and the depth prepass, which counts in the total ${depthPrepass ? 'since the scene draws it' : 'only where the scene draws it'}. Compute, post effects, the sky, lines, particles, copies and custom materials are not counted.`,
+		`Pipelines count the keys of the models' own draws: the main pass${probeGrid ? ' with the probe grid' : ''}, the shadow pass${shadowLights ? '' : ', which no light draws here'}, and the depth prepass, ${depthPrepass ? "which counts in the total: WebGL2's, with each draw's own build, and the main pass's keys after it" : "which counts in the total only where the scene draws it: the depth template's keys, as a WebGPU prepass draws them"}. Compute, post effects, the sky, lines, particles, copies and custom materials are not counted.`,
 	);
 	lines.push(
 		'',

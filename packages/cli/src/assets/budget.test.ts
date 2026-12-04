@@ -445,6 +445,25 @@ describe('the pipeline keys of a draw', () => {
 		expect(masked?.shadow).toEqual(['shadow_cutout_map 0x00004010 0x00000004 1']);
 	});
 
+	it('shades a draw after the prepass where its depth equals, and draws its prepass with its own build', () => {
+		const [plain, both, blended, masked] = scene([
+			{},
+			{ doubleSided: true },
+			{ blend: true },
+			{ mask: true },
+		]).map((draw) => pipelineKeysOf(draw, { depthPrepass: true }));
+		// Depth equal and no depth write; the prepass bit on the draw's own template.
+		expect(plain?.main).toEqual(['instanced_lit 0x00000000 0x00000088 1']);
+		expect(plain?.prepass).toEqual(['instanced_lit 0x00001000 0x00000100 1']);
+		expect(both?.main).toEqual(['instanced_lit 0x00000000 0x00000089 1']);
+		expect(both?.prepass).toEqual(['instanced_lit 0x00001000 0x00000101 1']);
+		// A draw that the prepass leaves out keeps its own state.
+		expect(blended?.main).toEqual(['instanced_lit 0x00000000 0x00000028 1']);
+		expect(blended?.prepass).toEqual([]);
+		expect(masked?.main).toEqual(['instanced_lit 0x00000010 0x00000200 1']);
+		expect(masked?.prepass).toEqual([]);
+	});
+
 	it('keys the prepass of an opaque draw only', () => {
 		const [plain, both, blended, masked] = scene([
 			{},

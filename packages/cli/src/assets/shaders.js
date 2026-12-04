@@ -379,6 +379,7 @@ export const STATE_BITS = /** @type {const} */ ({
 	CULL_FRONT: 4,
 	NO_DEPTH_WRITE: 8,
 	BLEND_NORMAL: 32,
+	DEPTH_EQUAL: 128,
 	NO_COLOR_WRITE: 256,
 	ALPHA_TO_COVERAGE: 512,
 });
@@ -486,6 +487,10 @@ const keyText = (template, permutation, state, format) =>
  *   builds with the file's base color map. The page's materials take the engine's defaults for
  *   what it does not give, so they read no vertex colors, have no layers and write depth where
  *   they blend. An unlit one is opaque and shows its front faces alone.
+ * @property {boolean} [depthPrepass] The scene draws a depth prepass, as WebGL2 does. A draw whose
+ *   depth the prepass draws then shades only where its depth equals the prepass's, and writes none,
+ *   and its prepass draws with its own build and the prepass bit (`Prepass::OwnVertexShader`).
+ *   Without it, the prepass keys are the depth template's, which a WebGPU prepass draws.
  */
 
 /** The bits that the page's materials keep of the file's: the mask, and the mesh's own. */
@@ -499,10 +504,11 @@ const BUILT_BITS =
  * The pipelines that a draw needs, as the engine's core keys them, in each pass: the camera's
  * main pass (`rows_pipeline_of` and `receiving` in `crates/null3d-render/src/frame.rs`, with
  * `probe_template` in `probe_shading.rs`), the shadow pass of a caster (`caster_of`) and the depth
- * prepass (`DrawKey::prepass` in `pipelines.rs`). A material that blends and shows both faces
- * draws its back faces and then its front faces, with a pipeline each. A level that fades draws
- * with a second key in the band where it hands over (`fade_key` in `levels.rs`). The bits that a
- * device decides, such as the builds that index draws or halve floats, are not here.
+ * prepass (`DrawKey::prepass` and `opaque_with` in `pipelines.rs`). A material that blends and
+ * shows both faces draws its back faces and then its front faces, with a pipeline each. A level
+ * that fades draws with a second key in the band where it hands over (`fade_key` in `levels.rs`).
+ * The bits that a device decides, such as the builds that index draws or halve floats, are not
+ * here.
  *
  * @param {Draw} draw
  * @param {DrawScene} [scene]
@@ -510,7 +516,7 @@ const BUILT_BITS =
  */
 export function pipelineKeysOf(
 	{ prim, material, skinned, fades },
-	{ receiveShadows = false, probeGrid = false, materials = 'file' } = {},
+	{ receiveShadows = false, probeGrid = false, materials = 'file', depthPrepass = false } = {},
 ) {
 	const uv0 = prim.getAttribute('TEXCOORD_0') !== null;
 	const baseMap = hasMap(material, 'getBaseColorTexture');
@@ -559,8 +565,22 @@ export function pipelineKeysOf(
 			: `instanced_${template}`;
 	const fading = fades && (permutation & NO_FADE) === 0;
 	const variants = fading ? [permutation, permutation | PERMUTATION_BITS.LOD_FADE] : [permutation];
+	// The prepass draws the depth of an opaque draw that writes it, without a mask, transmission
+	// or a fade between levels.
+	const unfit =
+		PERMUTATION_BITS.ALPHA_MASK | PERMUTATION_BITS.TRANSMISSION | PERMUTATION_BITS.LOD_FADE;
+	/** @param {number} bitsOf */
+	const prepassFits = (bitsOf) => !blends && depthWrite && (bitsOf & unfit) === 0;
+	const afterPrepass = STATE_BITS.DEPTH_EQUAL | STATE_BITS.NO_DEPTH_WRITE;
 	const main = faces.flatMap((own) =>
-		variants.map((bitsOf) => keyText(drawnTemplate(bitsOf), bitsOf, own, format)),
+		variants.map((bitsOf) =>
+			keyText(
+				drawnTemplate(bitsOf),
+				bitsOf,
+				depthPrepass && prepassFits(bitsOf) ? own | afterPrepass : own,
+				format,
+			),
+		),
 	);
 	const cutout = masked ? (uv0 && baseMap ? 'shadow_cutout_map' : 'shadow_cutout') : 'shadow_depth';
 	const shadow = [
@@ -572,15 +592,23 @@ export function pipelineKeysOf(
 			format,
 		),
 	];
-	const unfit = PERMUTATION_BITS.ALPHA_MASK | PERMUTATION_BITS.TRANSMISSION;
-	const prepass =
-		blends || !depthWrite || permutation & unfit
-			? []
+	const prepassState = (state & STATE_BITS.CULL_NONE) | STATE_BITS.NO_COLOR_WRITE;
+	const prepass = !prepassFits(permutation)
+		? []
+		: depthPrepass
+			? [
+					keyText(
+						drawnTemplate(permutation),
+						permutation | PERMUTATION_BITS.PREPASS,
+						prepassState,
+						format,
+					),
+				]
 			: [
 					keyText(
 						'shadow_depth',
 						PERMUTATION_BITS.PREPASS | (permutation & PERMUTATION_BITS.SKIN),
-						(state & STATE_BITS.CULL_NONE) | STATE_BITS.NO_COLOR_WRITE,
+						prepassState,
 						format,
 					),
 				];
