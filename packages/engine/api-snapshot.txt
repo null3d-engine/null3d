@@ -1281,6 +1281,7 @@ export interface LightMapData {
 	readonly direction: Int8Array | undefined;
 	readonly directionTexture: Texture | undefined;
 	readonly height: number;
+	readonly scale: number;
 	readonly texture: Texture;
 	readonly width: number;
 }

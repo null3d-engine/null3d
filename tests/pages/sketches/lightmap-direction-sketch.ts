@@ -3,13 +3,22 @@
 // the directional material reads the direction in the light map texture's second mip level and
 // weights the baked light by the normal. The page builds the light map in code as the baked light
 // format's two binary payloads and a metadata file, so no reference image is kept. The page swaps
-// the two materials and compares the frames that the engine reads back.
-import { defineSketch, type Material, type Mesh } from '@null3d/engine';
+// the materials and compares the frames that the engine reads back. The same payloads also load at
+// a bake's scale, which an 8-bit map applies where materials sample it, beside the map at scale 1
+// with the scale in the material's intensity: the two must draw the same frame. The scaled map
+// without its direction also draws beside the same radiance stored as scaled half floats, which is
+// how a light map at a scale loads without an 8-bit texture. A large map at the same scale reports
+// the bytes that its texture takes.
+import { type Assets, defineSketch, type Material, type Mesh } from '@null3d/engine';
 
 /** The radiance's texels along each side. The direction level is half of it. */
 const SIZE = 64;
 /** The direction's texels along each side: the radiance's second mip level. */
 const LEVEL = SIZE / 2;
+/** A calibrated bake's scale of its radiance's linear values. */
+const BAKE_SCALE = 0.261;
+/** The texels along each side of the large light map, whose texture's bytes the page reports. */
+const LARGE_SIZE = 4096;
 
 /** A blob URL for some bytes, which the asset loader downloads. */
 function blobUrl(bytes: Uint8Array, type: string): string {
@@ -77,6 +86,81 @@ function normalBytes(): Uint8Array {
 	return bytes;
 }
 
+/** The half float closest to `value`, for a value of 0 to 1 that needs no subnormal. */
+function toHalf(value: number): number {
+	if (value < 2 ** -14) return Math.round(value * 2 ** 24);
+	const exponent = Math.floor(Math.log2(value));
+	let mantissa = Math.round((value / 2 ** exponent - 1) * 1024);
+	let biased = exponent + 15;
+	if (mantissa === 1024) {
+		mantissa = 0;
+		biased++;
+	}
+	return (biased << 10) | mantissa;
+}
+
+/** The linear value of an sRGB byte. */
+function linearOf(byte: number): number {
+	const c = byte / 255;
+	return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+/**
+ * The radiance as an `rgba16float` payload of its linear values times `scale`, in half floats: the
+ * texels that an 8-bit map at that scale holds when its load stores the scaled values.
+ */
+function scaledHalfBytes(scale: number): Uint8Array {
+	const source = radianceBytes();
+	const halves = new Uint16Array(SIZE * SIZE * 4);
+	for (let from = 0, at = 0; at < halves.length; at += 4, from += 3) {
+		for (let c = 0; c < 3; c++)
+			halves[at + c] = toHalf(linearOf(source[from + c] as number) * scale);
+		halves[at + 3] = toHalf(1);
+	}
+	return new Uint8Array(halves.buffer);
+}
+
+/**
+ * The metadata file of a split 8-bit light map of `size` texels a side at `scale`, whose payloads
+ * lie at the blob addresses `radiance` and `direction`, as a blob address of its own.
+ */
+function metadataUrl(size: number, scale: number, radiance: string, direction: string): string {
+	return blobUrl(
+		new TextEncoder().encode(
+			JSON.stringify({
+				format: 'null3d.baked-light',
+				version: 2,
+				kind: 'light-map',
+				width: size,
+				height: size,
+				encoding: 'rgb8',
+				scale,
+				directionWidth: size / 2,
+				directionHeight: size / 2,
+				radianceFile: radiance,
+				directionFile: direction,
+			}),
+		),
+		'application/json',
+	);
+}
+
+/**
+ * Loads a 4096 x 4096 8-bit light map at the bake's scale, with its direction, and gives the bytes
+ * that its texture takes, as the engine core counts them, and destroys the texture.
+ */
+async function largeLightMapBytes(assets: Assets): Promise<number> {
+	const radiance = blobUrl(
+		new Uint8Array(LARGE_SIZE * LARGE_SIZE * 3).fill(128),
+		'application/octet-stream',
+	);
+	const direction = blobUrl(new Uint8Array((LARGE_SIZE / 2) ** 2 * 3), 'application/octet-stream');
+	const map = await assets.loadLightMap(metadataUrl(LARGE_SIZE, BAKE_SCALE, radiance, direction));
+	const bytes = map.texture.bytes;
+	map.texture.destroy();
+	return bytes;
+}
+
 /** A quad of the view: positions, normals and texture coordinates, and its two triangles. */
 function quad() {
 	const positions = new Float32Array([-1.2, -0.7, 0, 1.2, -0.7, 0, -1.2, 0.7, 0, 1.2, 0.7, 0]);
@@ -126,7 +210,9 @@ export default defineSketch(
 		// which lies at its blob address. The direction payload's side is the second mip level's.
 		const radiance = blobUrl(radianceBytes(), 'application/octet-stream');
 		const direction = blobUrl(directionBytes(), 'application/octet-stream');
-		const metadata = blobUrl(
+		// The same payloads also load at the bake's scale, which the texture keeps in its 8-bit bytes,
+		// and the radiance loads as the scaled half floats of a map without an 8-bit texture.
+		const halfMetadata = blobUrl(
 			new TextEncoder().encode(
 				JSON.stringify({
 					format: 'null3d.baked-light',
@@ -134,17 +220,17 @@ export default defineSketch(
 					kind: 'light-map',
 					width: SIZE,
 					height: SIZE,
-					encoding: 'rgb8',
-					scale: 1,
-					directionWidth: LEVEL,
-					directionHeight: LEVEL,
-					radianceFile: radiance,
-					directionFile: direction,
+					encoding: 'rgba16float',
+					radianceFile: blobUrl(scaledHalfBytes(BAKE_SCALE), 'application/octet-stream'),
 				}),
 			),
 			'application/json',
 		);
-		const map = await assets.loadLightMap(metadata);
+		const [map, scaledMap, halfMap] = await Promise.all([
+			assets.loadLightMap(metadataUrl(SIZE, 1, radiance, direction)),
+			assets.loadLightMap(metadataUrl(SIZE, BAKE_SCALE, radiance, direction)),
+			assets.loadLightMap(halfMetadata),
+		]);
 		const normalMap = textures.fromData({
 			width: SIZE,
 			height: SIZE,
@@ -172,6 +258,20 @@ export default defineSketch(
 		const plain = materials.standard(look);
 		const directional = materials.standard({ ...look, lightMapDirection: map.directionTexture });
 		const wrong = materials.standard({ ...look, lightMapDirection: wrongDirection });
+		// The scaled map at its own intensity, and the map at scale 1 with the scale in the material.
+		const scaled = materials.standard({
+			...look,
+			lightMap: scaledMap.texture,
+			lightMapDirection: scaledMap.directionTexture,
+		});
+		const reference = materials.standard({
+			...look,
+			lightMapDirection: map.directionTexture,
+			lightMapIntensity: BAKE_SCALE,
+		});
+		// The scaled map's radiance alone, and the same light in scaled half floats.
+		const scaledPlain = materials.standard({ ...look, lightMap: scaledMap.texture });
+		const halfPlain = materials.standard({ ...look, lightMap: halfMap.texture });
 		const quads: Mesh[] = [
 			scene.createMesh({ mesh: geometry.fromArrays(quad()), material: plain }),
 		];
@@ -181,11 +281,26 @@ export default defineSketch(
 			width: map.width,
 			height: map.height,
 			direction: map.direction?.length ?? 0,
+			scale: scaledMap.scale,
+			scaledFormat: `${scaledMap.texture.format} ${scaledMap.texture.colorSpace}`,
+			scaledBytes: scaledMap.texture.bytes,
 		});
+		const byMessage: Record<string, Material> = {
+			direction: directional,
+			wrong,
+			plain,
+			scaled,
+			reference,
+			scaledPlain,
+			halfPlain,
+		};
 		page.onMessage((message) => {
-			if (message !== 'direction' && message !== 'wrong' && message !== 'plain') return;
-			const material: Material =
-				message === 'direction' ? directional : message === 'wrong' ? wrong : plain;
+			if (message === 'large') {
+				void largeLightMapBytes(assets).then((bytes) => page.post('large', bytes));
+				return;
+			}
+			const material = typeof message === 'string' ? byMessage[message] : undefined;
+			if (!material) return;
 			for (const mesh of quads) mesh.setMaterial(material);
 			void scene.warmUp().then(() => page.post('settled'));
 		});
