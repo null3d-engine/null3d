@@ -2,7 +2,15 @@
 
 Status: decided and built. Task: memory parity study, set by the owner.
 
-Summary: The engine starts no job workers at first. The sketch thread times the parallel loops that it hands out, and asks for 2 job workers once those loops take 0.2 ms or more per frame over 30 frames, then for twice as many after each such window, up to the most that [D-07](D-07-job-workers.md) sets. Started job workers stay. The sketch thread stops timing its loops for 4.5 seconds of sketch time after a window with too little work, and for good once it has asked for the most, because each reading of the clock allocates. It starts to time them only after a frame that hands out 2,048 or more units of parallel work, such as rows, keys or triangles, so a scene with less reads no clock ([D-125](D-125-allocation-check-in-ci.md#the-job-systems-clock)). The render worker runs no copy of the core. On an 18-core Mac, S1 with 1,000 boxes takes 77 MiB of real memory, against 128 MiB with every job worker started at once and 40 to 48 MiB for its three.js twin. A scene that needs job workers runs its first quarter second about 0.3 ms per frame slower, and then as fast as with every job worker started at once.
+Summary: The engine starts no job workers at first. The sketch thread times the parallel loops that it hands out. It asks for 2 job workers once those loops take 0.2 ms or more per frame over 30 frames. After each such window it asks for twice as many, up to the most that [D-07](D-07-job-workers.md) sets.
+
+Started job workers stay. Each reading of the clock allocates. So after a window with too little work, the sketch thread stops timing its loops for 4.5 seconds of sketch time. It stops for good once it has asked for the most.
+
+The sketch thread starts to time its loops only after a frame with enough parallel work. That is 2,048 or more units, such as rows, keys or triangles. So a scene with less reads no clock ([D-125](D-125-allocation-check-in-ci.md#the-job-systems-clock)).
+
+The render worker runs no copy of the core.
+
+On an 18-core Mac, S1 with 1,000 boxes takes 77 MiB of real memory. With every job worker started at once it takes 128 MiB, and its three.js twin takes 40 to 48 MiB. A scene that needs job workers runs its first quarter second about 0.3 ms per frame slower. Then it runs as fast as with every job worker started at once.
 
 ## Question
 

@@ -38,18 +38,31 @@ The browser's optimizing compiler takes a function after 3,000 calls by default,
 - On SwiftShader the browser's compilers take a function after 100 and 500 calls, and the warm-up is 1,200 frames. That is a third more than the 900 that passed, against the 600 that failed. With the full counts, 1,200 frames were too few.
 - `targetView` gets the budget of `colorView`, 48 bytes, on every machine, since the same view counts in one or the other.
 - Three budgets change on SwiftShader only: the render worker's `(IDLE)` to 512 bytes, its `(JS)` to 256, and the completion tracker's `giveUpStalled` to 256. All other budgets are a Mac's.
-- A place over its budget in both samples takes a third sample and is judged by the least of the three; budgets stay the same. When the browser installs optimized code during a sample, a burst of its compiler's objects counts in the sketch worker's unnamed root place. In a logged CI-mode run, the one sample in which 4 optimized functions were installed held 35 KB there, and the 3 samples in which none were installed held nothing. On a slow machine such bursts landed in both samples and failed the wind check of #745, at 13.2 and 84.4 bytes per frame against 4.
+- A place over its budget in both samples takes a third sample, and the check judges it by the least of the three. The budgets stay the same.
+- When the browser installs optimized code during a sample, a burst of its compiler's objects counts in the sketch worker's unnamed root place. In a logged CI-mode run, one sample installed 4 optimized functions and held 35 KB there. The 3 samples that installed none held nothing. On a slow machine such bursts can land in both samples: the wind check then reads 13.2 and 84.4 bytes per frame there, against 4.
 - The check reads its counts outside the samples: each reading runs a script in a worker, whose objects would count in the unnamed root place.
 - The page runs as a demo, which runs until the page closes, so no timer of the page stops the engine.
 - Each call to the browser after the warm-up has a time limit of one minute, and names its step when it runs out. A stalled run fails fast and says where.
 - A mouse or key press that never returns gives a warning, not a failure. It stopped 3 of 12 trial jobs after their samples, while S1 went on stepping. The summary line counts the input steps in the samples.
-- The plain job also runs `--setters --middle-tier`. `--setters` calls each setter that a sketch may call in every frame, with fractions and colors, and changes the background color in every frame. CI's lower compile counts take the setter step to the browser's top tier, where a setter step that makes a number object for each value passes, with 26.3 and 29.1 bytes per frame. `--middle-tier` raises the top tier's call count to 4,000, above the run's frames, so code that runs once a frame stays on the middle tier, as a Mac's run keeps it. There, such a setter step reads 69.4 bytes per frame on WebGPU and 66.5 on WebGL2, and its uniform check 22.5 and 15.4, all over budget. The engine's setter step reads within its budgets. Holding the whole run off the top tier instead flags the frame loop's phase timer, about 80 bytes per frame from its clock readings. In `--middle-tier`, a phase timer that reads the clock in every frame puts 9.5 bytes per frame against 4 in the transform update, which runs once a frame: the middle tier copies the timer into it, with its clock reading. So the frame reads the clock for its phases only while a reader collects them, and in hold mode. A full CI run ends about 19 minutes after the allocation jobs, so the step adds no time to a run.
-- By the owner's ruling, the WebGPU clear color has a budget with `--setters` of 36 bytes per frame: three number objects of 12 bytes, for frames where the background color changes. WebGPU takes the clear color as a dictionary of numbers, so a fraction that changes must exist as a number object. Parts that start as `null` make it when the engine stores them, and parts that start as numbers make it when the browser reads them. A color given as an array of four numbers costs more, because the browser reads the array as a sequence: the WebGPU replay read 495.6 bytes per frame, against 331.9 and 22.2 for the color's parts with the dictionary. In CI's mode the place reads 6.9 to 21.2 bytes per frame, and the check judges the sample where a place allocated least. A run whose background stays the same, `--hemisphere` among them, keeps the budget of 4: the clear color's budget sits in a table that only `--setters` reads.
+- The plain job also runs `--setters --middle-tier`. `--setters` calls each setter that a sketch may call in every frame, with fractions and colors. It also changes the background color in every frame.
+  - CI's lower compile counts take the setter step to the browser's top tier. There, a setter step that makes a number object for each value passes, with 26.3 and 29.1 bytes per frame.
+  - `--middle-tier` raises the top tier's call count to 4,000, above the run's frames. So code that runs once a frame stays on the middle tier, as in a Mac's run. There, such a setter step reads 69.4 bytes per frame on WebGPU and 66.5 on WebGL2, over budget. Its uniform check reads 22.5 and 15.4, also over budget.
+  - The engine's setter step reads within its budgets.
+  - Holding the whole run off the top tier instead flags the frame loop's phase timer, about 80 bytes per frame from its clock readings.
+  - In `--middle-tier`, a phase timer that reads the clock in every frame puts 9.5 bytes per frame against 4 in the transform update. The middle tier copies the timer, with its clock reading, into that once-a-frame step. So the frame reads the clock for its phases only while a reader collects them, and in hold mode.
+  - A full CI run ends about 19 minutes after the allocation jobs, so the step adds no time to a run.
+- By the owner's ruling, the WebGPU clear color has a budget of 36 bytes per frame with `--setters`. That is three number objects of 12 bytes, for frames where the background color changes.
+  - WebGPU takes the clear color as a dictionary of numbers, so a fraction that changes must exist as a number object. Parts that start as `null` make it when the engine stores them. Parts that start as numbers make it when the browser reads them.
+  - A color given as an array of four numbers costs more, because the browser reads the array as a sequence. The WebGPU replay then reads 495.6 bytes per frame, against 331.9 and 22.2 for the color's parts with the dictionary.
+  - In CI's mode the place reads 6.9 to 21.2 bytes per frame, and the check judges the sample where a place allocated least.
+  - A run whose background stays the same, `--hemisphere` among them, keeps the budget of 4. The clear color's budget sits in a table that only `--setters` reads.
 - The job runs in every full CI run: each pull request that is not documentation-only, each push to main and each run started by hand ([D-379](D-379-one-pull-request-per-piece-of-work.md), [D-413](D-413-docs-only-pull-request-run.md)). A documentation-only pull request skips it.
 
 ## The job system's clock
 
-The sketch thread times the parallel loops that it hands out, to decide when to ask for job workers ([D-126](D-126-lazy-job-workers.md)). Each timed loop reads the browser's clock twice through the wasm glue's clock wrapper (`__wbg_now`), which makes a number object below the top tier. A build that times every frame's loops reads 7.5 and 10.7 bytes per frame at the wrapper in CI's `--middle-tier` step on WebGPU, against a budget of 4.
+The sketch thread times the parallel loops that it hands out, to decide when to ask for job workers ([D-126](D-126-lazy-job-workers.md)). Each timed loop reads the browser's clock twice through the wasm glue's clock wrapper (`__wbg_now`). Below the top tier, the wrapper makes a number object.
+
+In CI's `--middle-tier` step on WebGPU, a build that times every frame's loops reads 7.5 and 10.7 bytes per frame there. The budget is 4.
 
 By the owner's choice, the loops stay untimed until a frame hands out 2,048 or more units of parallel work (`JOB_TIMED_WORK` in `packages/engine/src/sketch/runner.ts`). The core counts the work with no clock, through one loop call that takes it (`JobSystem::parallel_for_work` in `crates/null3d-core/src/jobs.rs`). A loop of fixed-size chunks of rows, objects or words gives its items. A loop whose items differ in size gives the work inside them:
 
@@ -75,11 +88,13 @@ A ray and a blocker triangle each cost far more than a row, so these two loops c
 | A blocker triangle of the occlusion city, between 64 and 256 buildings | 36 ns | 8 |
 | A ray of a batch of 10,000, in a scene of 32,000 objects | 1.63 µs | 370 |
 
-From the next frame on, the sketch thread times every frame, and each window judges 30 timed frames. S1 with the check's 1,000 boxes hands out 1,088 rows a frame, in the batches' row update, so it reads no clock, and CI's middle-tier step finds no allocation at the wrapper on either path. On a Mac with an Apple GPU, S1 with 100,000 boxes hands out 100,032 rows a frame and times its loops, where the top tier makes no object.
+From the next frame on, the sketch thread times every frame, and each window judges 30 timed frames. S1 with the check's 1,000 boxes hands out 1,088 rows a frame, in the batches' row update. So it reads no clock, and CI's middle-tier step finds no allocation at the wrapper on either path.
+
+On a Mac with an Apple GPU, S1 with 100,000 boxes hands out 100,032 rows a frame and times its loops. There the top tier makes no object.
 
 ### The cut-off keeps the decisions
 
-On a Mac with an Apple GPU, with every frame timed, each benchmark scene, each showcase app, the skinned-character demos and the check's S1 in CI's mode recorded its windows of 30 frames. For each window the record has the most work that one frame handed out, the mean time that a frame spent in its loops, and whether the window asked for job workers.
+On a Mac with an Apple GPU, these runs recorded their windows of 30 frames with every frame timed. They are each benchmark scene, each showcase app, the skinned-character demos and the check's S1 in CI's mode. For each window the record has the most work that one frame handed out. It also has the mean time that a frame spent in its loops, and whether the window asked for job workers.
 
 | Scene | Windows | Most work in one frame | Loop time a frame (µs) | Windows that asked |
 | --- | --- | --- | --- | --- |
@@ -111,30 +126,43 @@ On a Mac with an Apple GPU, with every frame timed, each benchmark scene, each s
 | Look-at, seven knights, WebGPU | 8 | 357 | 12 to 30 | 0 |
 | Look-at, seven knights, WebGL2 | 8 | 357 | 14 to 29 | 0 |
 
-How the data was produced: a build that counts each frame's handed-out work in the core, times every frame, and logs each window and each loop call by the place that calls it. Each benchmark scene ran once at its own size, and each example once from the examples build, on an 18-core Mac with an Apple GPU in Chrome for Testing. The two CI-mode runs used `CI=1 --setters --middle-tier`. A run goes on after every job worker has been asked for. The showcase apps ask for job workers at load. The one knight runs its loop on the sketch thread alone, so it hands out nothing.
+How the data was produced: a build counts each frame's handed-out work in the core and times every frame. It logs each window, and each loop call by the place that calls it. Each benchmark scene ran once at its own size, and each example once from the examples build. The runs used an 18-core Mac with an Apple GPU in Chrome for Testing.
+
+The two CI-mode runs used `CI=1 --setters --middle-tier`. A run goes on after every job worker has been asked for. The showcase apps ask for job workers at load. The one knight runs its loop on the sketch thread alone, so it hands out nothing.
 
 - 46 of the 279 windows asked for job workers. Each of them holds a frame with 22,242 units of work or more, on island with WebGL2. S5 hands out 31,004 units in every frame, 25,500 of them joints.
 - Any cut-off from 1,089 to 22,242 keeps every recorded decision. The check's 1,088 rows a frame sit below the engine's 2,048, by 1.9 times.
-- Every bucket cull sits above the cut-off. The cull hands out its runs only for 8,192 rows or more while the job workers are awake, and for 16,384 or more while they sleep. On S6 with WebGL2, its calls of 3 to 5 runs hand out 10,417 to 19,090 rows.
-- Skinned characters sit above it once they have enough joints: island's 12 skinned objects hand out 2,844 joints, and a crowd of 400 characters of 48 joints in one instanced batch hands out 19,200.
+- Every bucket cull sits above the cut-off. The cull hands out its runs only for 8,192 rows or more while the job workers are awake. While they sleep, it needs 16,384 or more. On S6 with WebGL2, its calls of 3 to 5 runs hand out 10,417 to 19,090 rows.
+- Skinned characters sit above it once they have enough joints. Island's 12 skinned objects hand out 2,844 joints. A crowd of 400 characters of 48 joints in one instanced batch hands out 19,200.
 
 ### The limit of a slow device
 
-A frame just under the cut-off must stay under the 200 µs a frame that asks for job workers, on a device slower than a Mac. The unit that costs most in a loop that runs every frame is the joint. 2,047 joints take about 55 µs on one thread of a Mac with an Apple GPU, so a device about 3.6 times slower reaches 200 µs under the cut-off. 2,047 rows take about 9 µs, so for rows the device is about 22 times slower. The mesh trees' triangles cost more, about 86 ns each in creek's build, but the trees build at load, not in each frame.
+On a device slower than a Mac, a frame just under the cut-off must stay under the 200 µs that asks for job workers. The unit that costs most in a loop that runs every frame is the joint. 2,047 joints take about 55 µs on one thread of a Mac with an Apple GPU. So a device about 3.6 times slower reaches 200 µs under the cut-off.
+
+2,047 rows take about 9 µs, so for rows the device is about 22 times slower. The mesh trees' triangles cost more, about 86 ns each in creek's build. But the trees build at load, not in each frame.
 
 ### Frames that alternate
 
-A scene whose heavy loops run every other frame must be judged on its heavy frames too. So once a frame reaches the cut-off, every later frame is timed, and the window starts on the next frame: it always holds 30 consecutive timed frames. A rule that counts untimed light frames as no work and leaves out the untimed heavy frame reads 16 light frames for every 14 heavy ones when a light frame comes first. With heavy frames of 420 µs, that rule reads 196 µs a frame against the 210 that timing every frame reads, so it does not ask for job workers.
+A scene whose heavy loops run every other frame must be judged on its heavy frames too. So once a frame reaches the cut-off, every later frame is timed, and the window starts on the next frame. The window then always holds 30 consecutive timed frames.
+
+Another rule could count untimed light frames as no work and leave out the untimed heavy frame. When a light frame comes first, it reads 16 light frames for every 14 heavy ones. With heavy frames of 420 µs, that rule reads 196 µs a frame, against the 210 that timing every frame reads. So it does not ask for job workers.
 
 ### Loops below the cut-off
 
-A loop with little work can still take time to hand out the work and wake the job workers. On island, the batches' row update handed out 448 rows in 94 µs with WebGL2 and 2,112 rows in 85 µs with WebGPU, and the spatial tree's tasks handed out 185 primitives in 189 µs. The check's S1 hands out 1,088 rows of the same row update in 9 to 40 µs. This time comes from the handing out, so more job workers do not shorten it, and leaving such frames untimed loses nothing. In the same way, the seven knights of the look-at demo hand out 357 joints, with a median of 14 µs a call.
+A loop with little work can still take time to hand out the work and wake the job workers. On island, the batches' row update handed out 448 rows in 94 µs with WebGL2, and 2,112 rows in 85 µs with WebGPU. The spatial tree's tasks handed out 185 primitives in 189 µs. The check's S1 hands out 1,088 rows of the same row update in 9 to 40 µs.
+
+This time comes from the handing out, so more job workers do not shorten it. Leaving such frames untimed loses nothing. In the same way, the seven knights of the look-at demo hand out 357 joints, with a median of 14 µs a call.
 
 ### Tests
 
-- `asks for the job workers that timing every frame asked for, in the windows recorded on the benchmark scenes` replays the recorded windows of each scene and each example through the frame loop, up to the window that asks for the most job workers. It checks that the loop asks for the same job workers, that the check's frames stay under the cut-off, and that runs whose frames stay under it never time a loop. With the cut-off at 1,088 it fails on the check's frames.
-- `times the loops of a static scene whose frames hand out two heavy runs to cull` checks that 2 runs of 4,096 rows start the timing, and `times the loops of skinned characters, whose work is their joints` checks the same for island's 2,844 joints and for 400 characters of 48 joints. With the cut-off at 22,242 both fail. The core's tests `a_parallel_cull_of_two_runs_hands_out_their_rows_as_its_work` and `a_frame_step_hands_out_its_joints_as_its_work` check that such a cull counts its rows and such a crowd its joints. `a_ray_batch_hands_out_each_ray_as_370_rows` and `the_blockers_hand_out_each_triangle_as_8_rows` check the two row weights, and each fails without its weight.
-- `asks for job workers in the same window as timing every frame did, when heavy frames alternate with empty ones` replays heavy frames of 420, 400 and 380 µs every other frame, heavy first and empty first. 400 µs is the threshold's edge. Both rules ask in their first window at 420 and 400 µs, and neither asks at 380.
+- `asks for the job workers that timing every frame asked for, in the windows recorded on the benchmark scenes` replays each scene's and each example's windows through the frame loop. It stops at the window that asks for the most job workers.
+  - It checks that the loop asks for the same job workers, and that the check's frames stay under the cut-off. Runs whose frames stay under it must never time a loop.
+  - With the cut-off at 1,088 it fails on the check's frames.
+- `times the loops of a static scene whose frames hand out two heavy runs to cull` checks that 2 runs of 4,096 rows start the timing.
+  - `times the loops of skinned characters, whose work is their joints` checks the same for island's 2,844 joints, and for 400 characters of 48 joints. With the cut-off at 22,242 both fail.
+  - The core's tests `a_parallel_cull_of_two_runs_hands_out_their_rows_as_its_work` and `a_frame_step_hands_out_its_joints_as_its_work` check the work of such a cull and such a crowd.
+  - `a_ray_batch_hands_out_each_ray_as_370_rows` and `the_blockers_hand_out_each_triangle_as_8_rows` check the two row weights. Each fails without its weight.
+- `asks for job workers in the same window as timing every frame did, when heavy frames alternate with empty ones` replays heavy frames every other frame. They take 420, 400 and 380 µs, heavy first and empty first, and 400 µs is the threshold's edge. Both rules ask in their first window at 420 and 400 µs, and neither asks at 380.
 - `times no parallel loops, and so reads no clock, while each frame hands out too little work` checks that frames under the cut-off never start the timing. The core's test checks that untimed loops read no clock, and that a loop's work counts in place of its items.
 
 ## Consequences
