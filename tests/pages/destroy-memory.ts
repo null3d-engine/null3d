@@ -10,8 +10,22 @@
 // comes, and the memory then reads larger at the last one. This page measures what loading and
 // destroying models costs, so it takes the engine that does not reconfigure itself partway through.
 // For the same reason the sketch keeps the whole render scale with the governor off.
+//
+// On WebGPU the thread that draws frees a texture, and takes its bytes off its count, only once the
+// GPU has finished the frames that named it. A slow software GPU can still be on those frames when
+// the measurement ends, so the count then holds the round's textures twice. So while the count
+// stands above the last checkpoint's, the page measures again, until the frees land or a time
+// limit passes. It waits only from the end of the test's warm-up, which `?warm=` gives, since the
+// figures may still grow before it. A leak never frees, so after a few waits that run out the page
+// stops waiting, and the test fails on the figures it has.
 import { createEngine } from '@null3d/engine';
 import { progress, run } from './lib/result';
+
+/** How long a checkpoint waits for the thread that draws to free what the round destroyed. */
+const FREE_WAIT_MS = 2000;
+
+/** The waits that may run out before the page stops waiting. */
+const MISSED_WAITS = 3;
 
 interface Checkpoint {
 	round: number;
@@ -33,13 +47,30 @@ run('destroy-memory', async () => {
 	const failures: string[] = [];
 	engine.onFailure((error) => failures.push(`${error.code}: ${error.message}`));
 	const checkpoints: Checkpoint[] = [];
+	/** Each checkpoint that waited for frees: its round, the wait in ms and whether they landed. */
+	const waits: { round: number; ms: number; freed: boolean }[] = [];
+	let missed = 0;
+	const warmRounds = Number(new URLSearchParams(location.search).get('warm') ?? 0);
 	const done = await new Promise<{ hits?: number; error?: string }>((resolve) =>
 		engine.onSketchMessage(async (name, data) => {
 			if (name === 'done') resolve(data as { hits?: number; error?: string });
 			if (name !== 'checkpoint') return;
 			const checkpoint = data as Checkpoint;
 			progress(`checkpoint after round ${checkpoint.round}`);
-			const stats = await engine.measure(0.1);
+			let stats = await engine.measure(0.1);
+			const last = checkpoints.at(-1)?.gpuTextureBytes;
+			const above = () => {
+				const bytes = stats.textures?.gpuBytes ?? null;
+				return last != null && (bytes === null || bytes > last);
+			};
+			if (checkpoint.round >= warmRounds && above() && missed < MISSED_WAITS) {
+				const start = performance.now();
+				while (above() && performance.now() - start < FREE_WAIT_MS)
+					stats = await engine.measure(0.1);
+				const freed = !above();
+				if (!freed) missed++;
+				waits.push({ round: checkpoint.round, ms: Math.round(performance.now() - start), freed });
+			}
 			checkpoints.push({
 				...checkpoint,
 				wasmBytes: stats.memory.wasmBytes,
@@ -50,5 +81,5 @@ run('destroy-memory', async () => {
 	);
 	const mode = engine.mode;
 	await engine.destroy();
-	return { mode, done, checkpoints, failures };
+	return { mode, done, checkpoints, waits, failures };
 });

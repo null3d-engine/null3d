@@ -34,6 +34,8 @@ interface MemoryResult {
 	error?: string;
 	done: { hits?: number; error?: string };
 	checkpoints: Checkpoint[];
+	/** The checkpoints that waited for the thread that draws to free a round's textures. */
+	waits: { round: number; ms: number; freed: boolean }[];
 	failures: string[];
 }
 
@@ -128,7 +130,7 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		page,
 	}) => {
 		test.setTimeout(330_000);
-		await page.goto(`destroy-memory.html?gpu=${gpu}`);
+		await page.goto(`destroy-memory.html?gpu=${gpu}&warm=${WARM_ROUNDS}`);
 		// The wait allows a machine twice as slow as the slowest of CI's runs at the whole render
 		// scale (.dev/image-tests.md, "Tests on slow machines"), and the test's limit clears the wait.
 		// Where the run's time went: the page's trail notes when each round's checkpoint came, in ms
@@ -162,6 +164,13 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 		expect(last.round).toBe(ROUNDS);
 		for (const [field, kind] of GPU_KINDS)
 			console.log(`${gpu}: ${kind} bytes by round, ${steps(checkpoints, field)}`);
+		const waits = result.waits;
+		const shown = waits
+			.slice(0, LOGGED_STEPS)
+			.map(({ round, ms, freed }) => `${round}: ${ms} ms${freed ? '' : ', not freed'}`);
+		console.log(
+			`${gpu}: ${waits.length} checkpoints waited for the drawing thread's frees${shown.length > 0 ? `, ${shown.join('; ')}` : ''}${waits.length > LOGGED_STEPS ? ', and more' : ''}`,
+		);
 		expect(first.meshBytes).toBeGreaterThan(0);
 		expect(first.textureBytes).toBeGreaterThan(0);
 		// Soft, so a run that also breaks the heap bound reports both.
