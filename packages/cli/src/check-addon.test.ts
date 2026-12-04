@@ -441,7 +441,7 @@ describe('sizeProblems', () => {
 
 	it('accepts a file at its budget in every column', () => {
 		expect(
-			sizeProblems([{ name: 'addon.js', raw: 64 * KB, gzip: 24 * KB, brotli: 18 * KB }]),
+			sizeProblems([{ name: 'addon.js', raw: 64 * KB, gzip: 24 * KB, brotli: 18.5 * KB }]),
 		).toEqual([]);
 	});
 
@@ -451,7 +451,7 @@ describe('sizeProblems', () => {
 		).toEqual([
 			'addon.js is 65.0 KB raw, over its 64.0 KB budget',
 			'addon.js is 25.0 KB gzip, over its 24.0 KB budget',
-			'addon.js is 19.0 KB brotli, over its 18.0 KB budget',
+			'addon.js is 19.0 KB brotli, over its 18.5 KB budget',
 		]);
 	});
 
