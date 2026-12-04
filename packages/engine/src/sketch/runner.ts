@@ -134,12 +134,17 @@ import {
 	releasePlans,
 	tasksPending,
 } from '../shared/task-pending';
-import { groupName, type TextureProgressFigures } from '../shared/texture-progress';
+import { type TextureProgressFigures, unnamedGroupWarning } from '../shared/texture-progress';
 import { VIDEO_FRAME, type VideoFrameMessage } from '../shared/videos';
 import { slotChange, slotChangeOrRecheck } from '../shared/wake';
 import type { WgslUpdate } from '../shared/wgsl-updates';
 import { FixedClock, FrameClock, holdSteps } from './clock';
-import type { SketchCallbacks, SketchContext, SketchDefinition } from './define-sketch';
+import type {
+	ResidentOptions,
+	SketchCallbacks,
+	SketchContext,
+	SketchDefinition,
+} from './define-sketch';
 import { InputReader } from './input';
 import { InputOffNotes, noteInputReads } from './input-off';
 import { type QualityStart, type QualityUpdate, RESTART_CHANGE, SketchQuality } from './quality';
@@ -630,8 +635,15 @@ export class SketchRunner {
 	 * for group `n`.
 	 */
 	private waitingGroups = 0;
-	/** The promises of `ctx.engine.resident` that wait, by group name. */
-	private readonly residentWaits = new Map<string, { promise: Promise<void>; resolve(): void }>();
+	/** The promises of `ctx.engine.resident` that wait, by group id. */
+	private readonly residentWaits: ({ promise: Promise<void>; resolve(): void } | undefined)[] = [];
+	/** The groups that a promise of `ctx.engine.resident` waits for, with bit `n` for group `n`. */
+	private waitedGroups = 0;
+	/**
+	 * The groups that no load named, which a wait named and a development warning has called out,
+	 * with bit `n` for group `n`.
+	 */
+	private unnamedWarned = 0;
 	/**
 	 * True when a frame with a texture upload pending may run its resource commands without drawing.
 	 * The page's switch gives it, and without the switch the engine keeps it on for every device, so
@@ -1193,7 +1205,7 @@ export class SketchRunner {
 				get firstFrame() {
 					return runner.currentFirstFrame;
 				},
-				resident: (group?: string) => runner.residentOf(group),
+				resident: (group?: string, options?: ResidentOptions) => runner.residentOf(group, options),
 			},
 			scene,
 			materials,
@@ -1463,7 +1475,7 @@ export class SketchRunner {
 		}
 		this.watchesLoads = false;
 		this.residency.abandon();
-		this.residentWaits.clear();
+		this.dropResidentWaits();
 		this.ui.clear();
 		this.render.removeAll();
 		this.context.scene.destroyContents();
@@ -1640,40 +1652,56 @@ export class SketchRunner {
 		this.firstFrameResolve();
 	}
 
-	/** Starts a setup's residency groups, with none resident. */
+	/** Starts a setup's residency groups, with none resident and no wait. */
 	private beginResidency(): void {
 		this.residency.beginSetup();
 		this.residentGroups = 0;
 		this.allResident = false;
 		this.waitingGroups = 0;
+		this.dropResidentWaits();
+	}
+
+	/** Forgets the waits of `ctx.engine.resident`, whose scene ended: they never resolve. */
+	private dropResidentWaits(): void {
+		this.residentWaits.length = 0;
+		this.waitedGroups = 0;
+		this.unnamedWarned = 0;
 	}
 
 	/**
-	 * Tells the host of each residency group whose textures all hold their texels on the GPU, once
-	 * per group: no load of the group runs, and none of its textures waits to upload. Then, once
-	 * every group that the scene named is resident, it tells the host that all are. A scene whose
-	 * sketch loads no texture reports at its first frame, so a host that waits for it adds no delay
-	 * there. A frame calls it; once every named group is resident it reads two numbers and returns.
+	 * Reads which residency groups are resident: a group that a load or a texture named, with no
+	 * load of it running and none of its textures waiting to upload. It resolves the sketch's waits
+	 * for those groups. It tells the host of each group the first time that the group is resident,
+	 * then, once every group that the scene named is, that all are. A scene whose sketch loads no
+	 * texture reports at its first frame, so a host that waits for it adds no delay there. A frame
+	 * calls it; once every named group is resident and no wait remains, it reads two numbers.
 	 */
 	private checkResidency(): void {
 		if (!this.setUp) return;
 		const groups = this.residency;
 		const named = groups.named;
-		if (this.residentGroups === named) return;
+		if (this.residentGroups === named && this.waitedGroups === 0) return;
 		this.waitingGroups = this.textures.waitingGroups;
-		let fresh = named & ~(groups.loads | this.waitingGroups | this.residentGroups);
+		const idle = named & ~(groups.loads | this.waitingGroups);
+		let ready = this.waitedGroups & idle;
+		this.waitedGroups &= ~ready;
+		while (ready !== 0) {
+			const bit = ready & -ready;
+			ready ^= bit;
+			const id = 31 - Math.clz32(bit);
+			const wait = this.residentWaits[id];
+			this.residentWaits[id] = undefined;
+			wait?.resolve();
+		}
+		if (DEV && idle >>> 0 === named) this.warnUnnamed(this.waitedGroups & ~named);
+		let fresh = idle & ~this.residentGroups;
 		if (fresh === 0) return;
 		this.residentGroups = (this.residentGroups | fresh) >>> 0;
+		// The host hears of the groups in their order, the first view's first.
 		while (fresh !== 0) {
-			const id = 31 - Math.clz32(fresh);
-			fresh &= ~(1 << id);
-			const name = groups.nameOf(id);
-			this.sketch.resident?.(name);
-			const wait = this.residentWaits.get(name);
-			if (wait) {
-				this.residentWaits.delete(name);
-				wait.resolve();
-			}
+			const bit = fresh & -fresh;
+			fresh ^= bit;
+			this.sketch.resident?.(groups.nameOf(31 - Math.clz32(bit)));
 		}
 		if (!this.allResident && this.residentGroups === named) {
 			this.allResident = true;
@@ -1682,22 +1710,40 @@ export class SketchRunner {
 	}
 
 	/**
-	 * The promise of `ctx.engine.resident`: it resolves once the residency group that `group` names
-	 * is resident, as `checkResidency` finds, from the first frame after the setup on. Throws E1208
-	 * for a name that is not a non-empty string.
+	 * In a development build, warns once of each group in `unnamed` that a wait names while no load
+	 * or texture names it and every group that one names is resident: a misspelled name would
+	 * otherwise wait for ever in silence.
 	 */
-	residentOf(given?: string): Promise<void> {
-		const group = groupName(given, 'engine.resident');
-		const id = this.residency.known(group);
-		if (id !== undefined && (this.residentGroups & (1 << id)) !== 0) return Promise.resolve();
-		let wait = this.residentWaits.get(group);
+	private warnUnnamed(unnamed: number): void {
+		let fresh = unnamed & ~this.unnamedWarned;
+		this.unnamedWarned |= fresh;
+		while (fresh !== 0) {
+			const bit = fresh & -fresh;
+			fresh ^= bit;
+			console.warn(
+				unnamedGroupWarning('ctx.engine.resident', this.residency.nameOf(31 - Math.clz32(bit))),
+			);
+		}
+	}
+
+	/**
+	 * The promise of `ctx.engine.resident`: it resolves at the first frame after the call, from the
+	 * first frame after the setup on, where the residency group that `group` names is resident, as
+	 * `checkResidency` reads it then. A wait after a group was resident therefore waits for the
+	 * loads that run at its call. Throws E1226 for a name that is not a non-empty string, or one
+	 * past the most groups that a scene takes.
+	 */
+	residentOf(group?: string, _options?: ResidentOptions): Promise<void> {
+		const id = this.residency.reserve(group, 'engine.resident');
+		let wait = this.residentWaits[id];
 		if (!wait) {
 			let resolve = () => {};
 			const promise = new Promise<void>((done) => {
 				resolve = done;
 			});
 			wait = { promise, resolve };
-			this.residentWaits.set(group, wait);
+			this.residentWaits[id] = wait;
+			this.waitedGroups |= 1 << id;
 		}
 		return wait.promise;
 	}

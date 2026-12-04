@@ -60,7 +60,7 @@ import type { EnvironmentFormat } from './environment';
 import { toHalfFloats } from './half-float';
 import type { CoreMemory } from './memory';
 import { checkPass, type RenderPass } from './render';
-import { type GroupSetter, ResidencyGroups } from './residency';
+import { ResidencyGroups } from './residency';
 
 /**
  * What texture coordinates outside 0 to 1 read. `clamp` reads the texel at the edge, `repeat`
@@ -157,7 +157,7 @@ export interface TextureOptions {
 	 * The residency group that the texture belongs to, a name of your choice. The first frame waits
 	 * only for the textures of `'first-view'`, the default. A later group's textures upload after
 	 * those of each group that the scene named before it, and `engine.resident(group)` resolves once
-	 * they are on the GPU. A scene names at most 32 groups, the first view among them. Throws E1208
+	 * they are on the GPU. A scene names at most 32 groups, the first view among them. Throws E1226
 	 * for a name that is not a non-empty string, and for a 33rd group.
 	 */
 	group?: string;
@@ -748,7 +748,7 @@ export class TextureShare {
  *
  * @category api/textures
  */
-export class Textures implements GroupSetter {
+export class Textures {
 	/** The function that loads each texture from a file again, by the texture's handle. */
 	private readonly reloaders = new Map<number, { texture: Texture; reload: TextureReloader }>();
 	/** The budget's number of changes when this thread last looked. */

@@ -686,13 +686,14 @@ describe('SketchRunner', () => {
 		groups = 0b11;
 		const first = runner.step(0);
 		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (first & 1))).toBe(first);
+		const firstView = ctx?.engine.resident();
 		// Only the later group waits: the first view is resident, and the frame draws.
 		waiting = 2;
 		groups = 0b10;
 		const drawn = runner.step(16);
 		expect(Atomics.load(control.slots, Slot.LoadFrame0 + (drawn & 1))).toBe(0);
 		expect(heard).toEqual(['first-view']);
-		await ctx?.engine.resident();
+		await firstView;
 		// The later group's load ends, but its textures still wait.
 		detail?.end();
 		runner.step(32);
@@ -703,7 +704,110 @@ describe('SketchRunner', () => {
 		expect(heard).toEqual(['first-view', 'detail', 'all']);
 		await detailResident;
 		expect(detailHeard).toBe(true);
-		expect(() => ctx?.engine.resident('')).toThrow('E1208');
+		expect(() => ctx?.engine.resident('')).toThrow('E1226');
+	});
+
+	it('resolves a wait in the sketch from the state at its call: a new wave of loads into a resident group waits again', async () => {
+		let waiting = 0;
+		let groups = 0;
+		const heard: string[] = [];
+		let ctx: SketchContext | undefined;
+		const { runner } = await start(
+			(context) => {
+				ctx = context;
+				context.textures.residency.begin('detail', 'assets.loadTexture').end();
+				return {};
+			},
+			undefined,
+			{
+				answers: {
+					textureStat: waitingTextures(
+						() => waiting,
+						() => groups,
+					),
+				},
+				resident: () => heard.push('all'),
+				groupResident: (group) => heard.push(group),
+			},
+		);
+		runner.step(0);
+		expect(heard).toEqual(['first-view', 'detail', 'all']);
+		const residency = ctx!.textures.residency;
+		const settled: string[] = [];
+		const wait = (group?: string) =>
+			void ctx!.engine.resident(group).then(() => settled.push(group ?? 'first-view'));
+		// A second wave into each group, after both were resident once.
+		const wave = residency.begin('detail', 'assets.loadTexture');
+		const firstWave = residency.begin(undefined, 'assets.loadTexture');
+		wait('detail');
+		wait();
+		runner.step(16);
+		await Promise.resolve();
+		expect(settled).toEqual([]);
+		firstWave.end();
+		wave.end();
+		// The wave's textures wait to upload.
+		waiting = 2;
+		groups = 0b11;
+		runner.step(32);
+		await Promise.resolve();
+		expect(settled).toEqual([]);
+		groups = 0b10;
+		waiting = 1;
+		runner.step(48);
+		await Promise.resolve();
+		expect(settled).toEqual(['first-view']);
+		groups = 0;
+		waiting = 0;
+		runner.step(64);
+		await Promise.resolve();
+		expect(settled).toEqual(['first-view', 'detail']);
+		// The host's signals stay as they were: each group reported once.
+		expect(heard).toEqual(['first-view', 'detail', 'all']);
+		// A wait for a group that is resident resolves at the next frame.
+		wait('detail');
+		await Promise.resolve();
+		expect(settled).toEqual(['first-view', 'detail']);
+		runner.step(80);
+		await Promise.resolve();
+		expect(settled).toEqual(['first-view', 'detail', 'detail']);
+	});
+
+	it('warns once in development of a wait for a group that no load names while every named group is resident', async () => {
+		const warnings: string[] = [];
+		const warn = console.warn;
+		console.warn = (text: string) => warnings.push(text);
+		try {
+			let ctx: SketchContext | undefined;
+			let late: Promise<void> | undefined;
+			const { runner } = await start(
+				(context) => {
+					ctx = context;
+					late = context.engine.resident('later');
+					return {};
+				},
+				undefined,
+				{ answers: { textureStat: waitingTextures(() => 0) } },
+			);
+			let lateHeard = false;
+			void late?.then(() => {
+				lateHeard = true;
+			});
+			void ctx!.engine.resident('detial');
+			runner.step(0);
+			runner.step(16);
+			const named = (name: string) =>
+				warnings.filter((text) => text.includes(`ctx.engine.resident('${name}')`)).length;
+			expect([named('detial'), named('later')]).toEqual([1, 1]);
+			// A load that names the group later still resolves the wait.
+			ctx!.textures.residency.begin('later', 'assets.loadTexture').end();
+			runner.step(32);
+			await Promise.resolve();
+			expect(lateHeard).toBe(true);
+			expect(named('detial')).toBe(1);
+		} finally {
+			console.warn = warn;
+		}
 	});
 
 	it('draws every frame of hold mode, even while textures upload', async () => {
@@ -1905,6 +2009,86 @@ describe("SketchRunner and the sketch's first frame", () => {
 		await settle();
 		expect(reached).toBe(true);
 		await context.engine.firstFrame;
+	});
+});
+
+describe('the texture loads that a setup starts and does not await', () => {
+	/** Holds every fetch of a path in `held` until `release`; answers the rest at once. */
+	function holdFetches(held: string[]) {
+		let release = () => {};
+		const released = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const real = globalThis.fetch;
+		globalThis.fetch = (async (input: URL) => {
+			const path = new URL(String(input)).pathname;
+			if (held.includes(path)) await released;
+			return new Response('not an image', { status: 200 });
+		}) as unknown as typeof fetch;
+		return { release, restore: () => (globalThis.fetch = real) };
+	}
+
+	it('signals no residency while a load that counts its texture only after its download still downloads', async () => {
+		const fetches = holdFetches(['/table.cube']);
+		try {
+			const heard: string[] = [];
+			let pending: Promise<unknown> | undefined;
+			const { runner } = await start(
+				(ctx) => {
+					pending = ctx.assets.loadLut('table.cube').catch(() => 'failed');
+					return {};
+				},
+				undefined,
+				{
+					answers: { textureStat: () => 0 },
+					resident: () => heard.push('all'),
+					textureProgress: () => {},
+				},
+			);
+			for (let k = 0; k < 4; k++) {
+				runner.step(k * 16);
+				await new Promise((resolve) => setTimeout(resolve, 5));
+			}
+			expect(heard).toEqual([]);
+			fetches.release();
+			await pending;
+			runner.step(80);
+			runner.step(96);
+			expect(heard).toEqual(['all']);
+		} finally {
+			fetches.restore();
+		}
+	});
+
+	it('signals residency once a load that the setup counted ends after the setup', async () => {
+		const fetches = holdFetches(['/late.png']);
+		try {
+			const heard: string[] = [];
+			let pending: Promise<unknown> | undefined;
+			const { runner } = await start(
+				(ctx) => {
+					pending = ctx.assets.loadTexture('late.png').catch(() => 'failed');
+					return {};
+				},
+				undefined,
+				{
+					answers: { textureStat: () => 0 },
+					resident: () => heard.push('all'),
+					textureProgress: () => {},
+				},
+			);
+			runner.step(0);
+			expect(heard).toEqual([]);
+			fetches.release();
+			await pending;
+			for (let k = 1; k < 5; k++) {
+				runner.step(k * 16);
+				await new Promise((resolve) => setTimeout(resolve, 5));
+			}
+			expect(heard).toEqual(['all']);
+		} finally {
+			fetches.restore();
+		}
 	});
 });
 

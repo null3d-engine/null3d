@@ -115,6 +115,11 @@ export interface GltfContext {
 	/** Downloads a file through `assets`, which counts it and gives failures their codes. */
 	download(address: URL, call: string): Promise<Blob>;
 	/**
+	 * Downloads a later residency group's file as the first view's, at once or when its load asks,
+	 * for a first view's load that waits for the texture that another load makes from it.
+	 */
+	hurry?(address: URL): void;
+	/**
 	 * The address that `download` reads for one that the file names, as the load's `rewriteUrl`
 	 * gives it. Throws when the option refuses the address.
 	 */
@@ -1353,14 +1358,19 @@ export async function makeTextures(
 			return undefined;
 		}
 	};
+	const firstView = context.textureLoad?.group === 0;
 	for (const [k, use] of data.textures.entries()) {
 		const url = sharedUrl(use, k);
 		const key = url === undefined ? undefined : sharedKey(url, use);
 		const first = key === undefined ? undefined : firstUses.get(key);
 		keys.push(key);
 		repeats.push(first);
-		claims.push(key === undefined || first !== undefined ? undefined : share.claim(key));
+		const claim = key === undefined || first !== undefined ? undefined : share.claim(key);
+		claims.push(claim);
 		if (key !== undefined && first === undefined) firstUses.set(key, k);
+		// A first view's load that waits for a texture that another load makes asks for its file
+		// at the first view's priority, since that load may be a later group's that waits its turn.
+		if (claim?.made && firstView && url !== undefined) context.hurry?.(new URL(url));
 	}
 	/** Where one use's texture comes from. */
 	const useSource = async (use: TextureUse, k: number): Promise<UseSource> => {

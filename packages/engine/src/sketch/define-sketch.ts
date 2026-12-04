@@ -131,16 +131,30 @@ export interface SketchEngine {
 	 */
 	readonly firstFrame: Promise<void>;
 	/**
-	 * Resolves once every texture of a residency group holds its texels on the GPU, as
-	 * `engine.resident(group)` does on the page. A group is resident when no load that names it
-	 * runs and none of its textures waits to upload. `group` defaults to `'first-view'`, the group
-	 * of every load that names none, whose textures the first frame waits for. A group that no load
-	 * has named yet waits until one does and its textures arrive. The check runs at each frame after
-	 * the setup returns, so never await it in the setup. It resolves once for each group, and never
-	 * when the engine stops first. Throws E1208 for a name that is not a non-empty string.
+	 * Resolves once every texture of a residency group holds its texels on the GPU. A group is
+	 * resident when no load that names it runs and none of its textures waits to upload. `group`
+	 * defaults to `'first-view'`, the group of every load that names none, whose textures the first
+	 * frame waits for. Each call reads the group as it is then: the promise resolves at the first
+	 * frame after the call where the group is resident, so a call after a new load of a group waits
+	 * for that load too, as a scene that streams its content in waves needs. A group that no load
+	 * has named yet waits until one does and its textures arrive; a development build warns of such
+	 * a name once every named group is resident, since a misspelled name would wait for ever. The
+	 * check runs at each frame after the setup returns, so never await it in the setup. It never
+	 * resolves when the engine stops first, or for a scene that `engine.swapScene` replaced. The
+	 * page's `engine.resident(group)` resolves only once, for the start. Throws E1226 for a name
+	 * that is not a non-empty string, or for a 33rd group of the scene.
 	 */
-	resident(group?: string): Promise<void>;
+	resident(group?: string, options?: ResidentOptions): Promise<void>;
 }
+
+/**
+ * The options of a wait for a residency group, `engine.resident(group, options)` on the page and
+ * in the sketch. It has no option yet.
+ *
+ * @category api/sketch
+ */
+// biome-ignore lint/suspicious/noEmptyInterface: the options of a wait keep their place in the call.
+export interface ResidentOptions {}
 
 /**
  * The user's display preferences, which the page reads from the system and passes on.

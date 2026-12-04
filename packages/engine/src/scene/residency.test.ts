@@ -45,12 +45,21 @@ describe('residency groups', () => {
 		expect(groups.id('far', 'assets.loadTexture')).toBe(2);
 		expect(groups.id('detail', 'assets.loadTexture')).toBe(1);
 		expect(groups.named).toBe(0b111);
-		expect(() => groups.id('', 'assets.loadTexture')).toThrow('E1208');
-		expect(() => groups.id(3, 'assets.loadTexture')).toThrow('E1208');
+		expect(() => groups.id('', 'assets.loadTexture')).toThrow('E1226');
+		expect(() => groups.id(3, 'assets.loadTexture')).toThrow('E1226');
+		// A wait takes an id for its name, which counts as named only once a load names it.
+		expect(groups.reserve('waited', 'engine.resident')).toBe(3);
+		expect(groups.named).toBe(0b111);
+		expect(groups.id('waited', 'assets.loadTexture')).toBe(3);
+		expect(groups.named).toBe(0b1111);
 		for (let k = groups.named.toString(2).length; k < TEXTURE_RESIDENCY_GROUPS; k++)
 			groups.id(`group ${k}`, 'assets.loadTexture');
 		expect(groups.named).toBe(0xffffffff);
-		expect(() => groups.id('one too many', 'assets.loadTexture')).toThrow('E1208');
+		expect(() => groups.id('one too many', 'assets.loadTexture')).toThrow('E1226');
+		expect(() => groups.reserve('one too many', 'engine.resident')).toThrow('E1226');
+		groups.beginSetup();
+		expect(groups.named).toBe(0b1);
+		expect(groups.reserve('waited', 'engine.resident')).toBe(1);
 	});
 
 	test('keeps a group busy from a load’s start to its end, and a call that waits keeps every group busy', () => {

@@ -5,8 +5,9 @@
 // starts as soon as its module loads, before the engine's core has arrived, so this part of the
 // loader needs no core. The list keeps few of its files downloading at once, so the engine's own
 // start files find a free connection on a server that gives a page few. A load of a later residency
-// group (residency.ts) waits while any other download runs, then fetches at low priority, a few at
-// a time until the first frame, so the first view's files keep the connections. A development build
+// group (residency.ts) fetches at low priority. Until the first frame it also waits while any other
+// download runs, and a few download at a time, so the first view's files keep the connections; from
+// the first frame on, each starts at once. A development build
 // also watches the sketch's own loads during the setup, and says when one waited for another
 // (serial-loads.ts).
 
@@ -79,8 +80,16 @@ export class Downloads {
 	private firstActive = 0;
 	/** The later groups' downloads under way. */
 	private laterActive = 0;
-	/** The most later groups' files that download at once. */
-	private laterAtOnce = LATER_AT_ONCE;
+	/**
+	 * True from the first frame on, when the later groups' files no longer wait for other downloads
+	 * or for each other.
+	 */
+	private opened = false;
+	/**
+	 * The files that a first view's load waits for through a later group's load that has not asked
+	 * for them yet, which then download as the first view's.
+	 */
+	private readonly urgent = new Set<string>();
 	/** True while a check of the later groups' files waits for the next task. */
 	private laterCheck = false;
 	/** The listed files that download now, whether the list or a load started them. */
@@ -147,12 +156,26 @@ export class Downloads {
 	}
 
 	/**
-	 * Lets every waiting file of a later residency group start once no other download runs, rather
-	 * than a few at a time. The runner calls it at the first frame.
+	 * Starts every waiting file of a later residency group, and each later one as its load asks,
+	 * without waiting for other downloads. The runner calls it at the first frame.
 	 */
 	openLater(): void {
-		this.laterAtOnce = Number.POSITIVE_INFINITY;
+		this.opened = true;
 		this.startLater();
+	}
+
+	/**
+	 * Downloads a later group's file as the first view's: at once, if it waits for its turn, or when
+	 * its load asks for it. A first view's load that waits for a texture that a later group's load
+	 * makes from the file calls it.
+	 */
+	hurry(address: URL): void {
+		const key = address.href;
+		const deferred = this.later.get(key);
+		if (deferred) {
+			this.later.delete(key);
+			deferred.start(true);
+		} else if (!this.pending.has(key)) this.urgent.add(key);
 	}
 
 	/** In a development build, notes the text of a JSON file that a load read. */
@@ -178,6 +201,7 @@ export class Downloads {
 	 */
 	file(address: URL, call: string, later = false): Promise<Blob> {
 		const key = address.href;
+		const urgent = this.urgent.delete(key);
 		const preloaded = this.preloaded.get(key);
 		if (preloaded) {
 			this.preloaded.delete(key);
@@ -194,7 +218,7 @@ export class Downloads {
 			return deferred.download;
 		}
 		if (this.queued.delete(key)) return this.ask(address, call);
-		if (later && !this.pending.has(key)) return this.defer(address, call);
+		if (later && !urgent && !this.pending.has(key)) return this.defer(address, call);
 		return this.share(address, call, fetchFile);
 	}
 
@@ -270,10 +294,10 @@ export class Downloads {
 	}
 
 	/**
-	 * The download of a later residency group's file, which starts in its turn: once no other
-	 * download runs, in the order of the loads, while fewer than the most later files download.
-	 * The check waits for the next task, so the first view's loads that the same code starts after
-	 * it begin first.
+	 * The download of a later residency group's file, which starts in its turn, in the order of the
+	 * loads: before the first frame, once no other download runs and while fewer than the most later
+	 * files download. The check waits for the next task, so the first view's loads that the same
+	 * code starts after it begin first.
 	 */
 	private defer(address: URL, call: string): Promise<Blob> {
 		let start: (first: boolean) => void = () => {};
@@ -312,12 +336,13 @@ export class Downloads {
 	}
 
 	/**
-	 * Starts the later groups' waiting files in the order of their loads, while no other download
-	 * runs and fewer than the most later files download.
+	 * Starts the later groups' waiting files in the order of their loads: all of them from the first
+	 * frame on, and before it while no other download runs and fewer than the most later files
+	 * download.
 	 */
 	private startLater(): void {
 		for (const [key, waiting] of this.later) {
-			if (this.firstActive > 0 || this.laterActive >= this.laterAtOnce) return;
+			if (!this.opened && (this.firstActive > 0 || this.laterActive >= LATER_AT_ONCE)) return;
 			this.later.delete(key);
 			waiting.start(false);
 		}

@@ -91,7 +91,7 @@ import {
 	watchWorkerError,
 	workerScriptOf,
 } from '../shared/worker-start';
-import { loadSketch } from '../sketch/define-sketch';
+import { loadSketch, type ResidentOptions } from '../sketch/define-sketch';
 import type { QualityStart, QualityUpdate } from '../sketch/quality';
 import type { ListedFiles, SceneSwapStage, SketchRunner } from '../sketch/runner';
 import type { LabelSlotSender } from '../sketch/ui';
@@ -895,21 +895,29 @@ export interface Engine {
 	 * the engine keeps running, and the uploads finish when memory frees. Await it together
 	 * with `firstFrame` before a page reports the scene ready or removes its loading screen: a
 	 * scene whose first frames still upload would otherwise appear with plain materials. It covers
-	 * every residency group that the scene named, so it waits for the later groups too.
+	 * every texture load that the setup calls, in every residency group, whether the setup awaits
+	 * it or not, so it waits for the later groups too. A load that starts after the setup counts if
+	 * it starts before the promise resolves; a later one does not reopen it. It describes the start:
+	 * a scene that `swapScene` brings in waits in its sketch, with `ctx.engine.resident`.
 	 */
 	readonly texturesResident: Promise<void>;
 	/**
-	 * Resolves once every texture of a residency group holds its texels on the GPU: no load that
-	 * names the group runs, and none of its textures waits to upload. `group` defaults to
-	 * `'first-view'`, the group of every load that names none, which the first frame and its
+	 * Resolves the first time that every texture of a residency group holds its texels on the GPU:
+	 * no load that names the group runs, and none of its textures waits to upload. `group` defaults
+	 * to `'first-view'`, the group of every load that names none, which the first frame and its
 	 * upload-only frames wait for. A later group's downloads start behind the first view's, and its
-	 * textures upload after the first view's, over frames that draw. A group that no load has named
-	 * yet waits until one does and its textures arrive. Each group resolves once, the first time it
-	 * is resident. It rejects as `texturesResident` does: when the engine stops drawing first, and
-	 * with E1109 when a texture waits to upload while every frame fails for engine memory. Throws
-	 * E1208 for a name that is not a non-empty string.
+	 * textures upload after the first view's, over frames that draw. The promise covers every load
+	 * of the group that the setup calls, awaited or not. A group that no load has named yet waits
+	 * until a load names it and its textures arrive, so a group whose loads start after the first
+	 * frame resolves too. A development build warns of a wait for a group that no load named while
+	 * every named group is resident, since a misspelled name would wait for ever. Each group
+	 * resolves once, and a load of the group after that does not reopen it: the sketch's
+	 * `ctx.engine.resident(group)` waits for such loads. It describes the start, as
+	 * `texturesResident` does. It rejects as `texturesResident` does: when the engine stops drawing
+	 * first, and with E1109 when a texture waits to upload while every frame fails for engine
+	 * memory. Throws E1226 for a name that is not a non-empty string.
 	 */
-	resident(group?: string): Promise<void>;
+	resident(group?: string, options?: ResidentOptions): Promise<void>;
 	/**
 	 * Resolves once the preset check has ended, so `mode.preset` holds the preset that the check
 	 * chose and `mode.presetCheck` what it measured. It has resolved when `createEngine` resolves
@@ -2675,6 +2683,7 @@ async function startEngine(
 		texturesResident: () => {
 			textureWatch.resident();
 			texturesResident.reached();
+			residentGroups.everyReached();
 		},
 		textureStall: (error) => {
 			console.error(error);
@@ -3905,7 +3914,8 @@ async function startEngine(
 			mode,
 			firstFrame: firstFrame.promise,
 			texturesResident: texturesResident.promise,
-			resident: (group?: string) => residentGroups.of(groupName(group, 'engine.resident')).promise,
+			resident: (group?: string, _options?: ResidentOptions) =>
+				residentGroups.of(groupName(group, 'engine.resident')).promise,
 			presetChecked,
 			swapScene,
 			labels,

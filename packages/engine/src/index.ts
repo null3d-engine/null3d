@@ -447,6 +447,7 @@ export {
 	VERSION,
 } from './shared/version';
 export type {
+	ResidentOptions,
 	SketchCallbacks,
 	SketchContext,
 	SketchDefinition,

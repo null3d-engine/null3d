@@ -11,16 +11,24 @@ import { EngineError } from '../errors/engine-error';
 export const FIRST_VIEW_GROUP = 'first-view';
 
 /**
- * The name of a residency group that `call` got: the first view's for none. Throws E1208 for a
+ * The name of a residency group that `call` got: the first view's for none. Throws E1226 for a
  * name that is not a non-empty string.
  */
 export function groupName(group: unknown, call: string): string {
 	if (group === undefined) return FIRST_VIEW_GROUP;
 	if (typeof group === 'string' && group !== '') return group;
 	throw new EngineError(
-		'E1208',
-		`${call}() got the group ${typeof group === 'string' ? "''" : String(group)}. Name a group with a non-empty string, or leave it out for '${FIRST_VIEW_GROUP}'.`,
+		'E1226',
+		`${call}() got the group ${typeof group === 'string' ? "''" : String(group)}, which names no group. Name a group with a non-empty string, or leave it out for '${FIRST_VIEW_GROUP}'.`,
 	);
+}
+
+/**
+ * The development warning of a wait, by `call`, for the residency group `group` that no load or
+ * texture has named while every group that one named is resident.
+ */
+export function unnamedGroupWarning(call: string, group: string): string {
+	return `null3D: ${call}('${group}') waits for a residency group that no load or texture has named, while every group that one named is resident. Check the name against the group option of the loads: the wait resolves only once a load of that group has run and its textures are on the GPU.`;
 }
 
 /** The seconds without a change of counts after which a texture load is stalled. */

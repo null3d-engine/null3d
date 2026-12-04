@@ -64,10 +64,11 @@ export interface LoadTextureOptions extends TextureOptions {
 export interface LoadGroupOptions {
 	/**
 	 * The residency group of the textures that the load makes, a name of your choice. The first
-	 * frame waits only for the group `'first-view'`, the default. A later group's downloads start
-	 * once no download of the first view runs, and its textures upload after the first view's.
+	 * frame waits only for the group `'first-view'`, the default. Until the first frame, a later
+	 * group's downloads start once no other download runs, a few at a time; from it on, at once.
+	 * They fetch at low priority, and their textures upload after the first view's.
 	 * `engine.resident(group)` resolves once the group's textures are on the GPU. A scene names at
-	 * most 32 groups, the first view among them. Throws E1208 for a name that is not a non-empty
+	 * most 32 groups, the first view among them. Throws E1226 for a name that is not a non-empty
 	 * string, and for a 33rd group.
 	 */
 	group?: string;
@@ -451,6 +452,7 @@ export class Assets {
 				textureLoad: load,
 				download: (at, during) =>
 					this.downloads.file(rewritten(at, address, options, during), during, later),
+				hurry: (at) => this.downloads.hurry(at),
 				rewrite: (at, during) => rewritten(at, address, options, during),
 				decode: (blob, at, colorSpace, during) =>
 					decode(blob, at, { colorSpace, flipY: false }, during, this.textures.maxSize),

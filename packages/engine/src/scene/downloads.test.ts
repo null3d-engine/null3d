@@ -320,4 +320,48 @@ describe('the downloads of later residency groups', () => {
 		await busy;
 		expect(page.asked).toEqual(['/busy.glb', '/shared.png']);
 	});
+
+	test('from the first frame on, a later file starts while another download runs', async () => {
+		const page = heldPage();
+		const downloads = new Downloads(PAGE);
+		const music = downloads.load(at('/music.ogg'), 'assets.loadBinary');
+		const waiting = downloads.load(at('/waiting.png'), 'assets.loadTexture', true);
+		await nextTask();
+		expect(page.asked).toEqual(['/music.ogg']);
+		downloads.openLater();
+		expect(page.asked).toEqual(['/music.ogg', '/waiting.png']);
+		const after = downloads.load(at('/after.png'), 'assets.loadTexture', true);
+		await nextTask();
+		expect(page.asked).toEqual(['/music.ogg', '/waiting.png', '/after.png']);
+		expect(page.priorities.get('/after.png')).toBe('low');
+		for (const path of ['/waiting.png', '/after.png', '/music.ogg']) await page.answer(path);
+		await Promise.all([music, waiting, after]);
+	});
+
+	test('a first view’s wait for a later file starts it at once, or makes its load the first view’s', async () => {
+		const page = heldPage();
+		const downloads = new Downloads(PAGE);
+		const busy = downloads.load(at('/busy.glb'), 'assets.loadGltf');
+		const waiting = downloads.file(at('/atlas.png'), 'assets.loadGltf', true);
+		await nextTask();
+		expect(page.asked).toEqual(['/busy.glb']);
+		downloads.hurry(at('/atlas.png'));
+		expect(page.asked).toEqual(['/busy.glb', '/atlas.png']);
+		expect(page.priorities.get('/atlas.png')).toBeUndefined();
+		// A file that no load has asked for yet downloads as the first view's when its load asks.
+		downloads.hurry(at('/detail.png'));
+		const asked = downloads.file(at('/detail.png'), 'assets.loadGltf', true);
+		expect(page.asked).toEqual(['/busy.glb', '/atlas.png', '/detail.png']);
+		expect(page.priorities.get('/detail.png')).toBeUndefined();
+		for (const path of ['/atlas.png', '/detail.png', '/busy.glb']) await page.answer(path);
+		await Promise.all([busy, waiting, asked]);
+		// The next later load of the file waits its turn again, and goes at low priority.
+		const again = downloads.file(at('/detail.png'), 'assets.loadGltf', true);
+		expect(page.asked).toHaveLength(3);
+		await nextTask();
+		expect(page.asked).toEqual(['/busy.glb', '/atlas.png', '/detail.png', '/detail.png']);
+		expect(page.priorities.get('/detail.png')).toBe('low');
+		await page.answer('/detail.png');
+		await again;
+	});
 });
