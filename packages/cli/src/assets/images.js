@@ -81,7 +81,7 @@ export function linearToSrgb(linear) {
 export const srgbToLinear = (srgb) => /** @type {number} */ (SRGB_TO_LINEAR[srgb]);
 
 /** The JPEG markers of a frame header (SOF0 to SOF15, less DHT, JPG and DAC), which give the size. */
-const JPEG_FRAMES = new Set([
+export const JPEG_FRAMES = new Set([
 	0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf,
 ]);
 

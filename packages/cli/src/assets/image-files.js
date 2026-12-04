@@ -8,7 +8,8 @@ import { decodeImage } from './images.js';
 
 /**
  * The type of an image file by its first bytes: `image/png`, `image/jpeg`, `image/webp`,
- * `image/ktx2`, or, for a name that ends in `.tga`, `image/x-tga`. Undefined for any other file.
+ * `image/avif`, `image/ktx2`, or, for a name that ends in `.tga`, `image/x-tga`. Undefined for any
+ * other file. An AVIF file is an ISO file whose major brand is `avif` or `avis`.
  *
  * @param {Uint8Array} bytes
  * @param {string} name The file's name, which TGA files need, since they have no signature.
@@ -19,6 +20,11 @@ export function imageType(bytes, name) {
 	if (starts([0x89, 0x50, 0x4e, 0x47])) return 'image/png';
 	if (starts([0xff, 0xd8, 0xff])) return 'image/jpeg';
 	if (starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8)) return 'image/webp';
+	if (
+		starts([0x66, 0x74, 0x79, 0x70], 4) &&
+		(starts([0x61, 0x76, 0x69, 0x66], 8) || starts([0x61, 0x76, 0x69, 0x73], 8))
+	)
+		return 'image/avif';
 	if (starts([0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb])) return 'image/ktx2';
 	if (/\.tga$/i.test(name)) return 'image/x-tga';
 	return undefined;
