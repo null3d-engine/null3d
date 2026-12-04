@@ -4,6 +4,14 @@
 // a slow machine, and the heap never gives a page back, so the test finds the round from which the
 // WebAssembly memory holds one figure — within a bounded warm-up — and requires it and the GPU
 // memory of meshes and textures to stay there to the last round.
+//
+// Each checkpoint's measurement also asks Chrome for the page's memory, which Chrome answers at its
+// next garbage collection, many seconds later. The job workers leave their loop for it meanwhile,
+// and they still run the background tasks, such as the fox's clip resampling that its load waits
+// for. A worker that took no tasks while it left would hold each round's fox load until Chrome
+// answered, and the run would end long before its last round. Chrome for Testing on a Mac measures
+// the page's memory; CI's software GPU browser does not, so only a run on a Mac reaches that path
+// (.dev/implementation-notes.md, "Measuring the page's memory").
 import { expect, test } from '@playwright/test';
 import { pageResult } from '../lib/page-result.ts';
 
