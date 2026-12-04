@@ -557,6 +557,8 @@ pub mod level_problem {
     pub const MESH: u32 = 3;
     /// A level whose vertices have other attributes than the base mesh's.
     pub const FORMAT: u32 = 4;
+    /// A level that names a material that is destroyed.
+    pub const MATERIAL: u32 = 5;
 
     /// The problem of a refused set of levels.
     pub fn of(error: LevelError) -> u32 {
@@ -565,6 +567,7 @@ pub mod level_problem {
             LevelError::Errors => ERRORS,
             LevelError::Mesh => MESH,
             LevelError::Format => FORMAT,
+            LevelError::Material => MATERIAL,
         }
     }
 }
@@ -1804,6 +1807,7 @@ pub fn typescript() -> String {
                 ("ERRORS", level_problem::ERRORS),
                 ("MESH", level_problem::MESH),
                 ("FORMAT", level_problem::FORMAT),
+                ("MATERIAL", level_problem::MATERIAL),
             ],
         ),
         (

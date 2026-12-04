@@ -134,6 +134,8 @@ The lower of `presentedFps` and `completedFps` is the rate users see. The engine
 - The loader also holds back a level that the camera never draws. A phone then saves the downloads that its preset would not show, and fetches the level once the camera comes close.
 - `assets.loadGltf(url, { maxLevels })` stops after that many levels, so a page whose camera never shows the finest level downloads none of it (`concepts/lod`).
 - Memory is tight: a 4 GB iPad reports a 256 MB largest buffer and closes tabs that use too much. Share materials, destroy textures you no longer need, and load large textures from KTX2 files, which stay compressed on the GPU. Between levels, destroy the old level's copies, then `prefab.destroy()`: the next level reuses the memory (`api/assets`).
+- Levels of detail that come as separate files of one texture atlas: optimize them in one run of `bunx @null3d/cli assets optimize`. The run pads the atlas once, around the islands of every level, and writes one texture set. The engine then holds one texture for every model that names a file, and frees it with the last of them. Each level optimized alone gets its own set, and the GPU holds them all (`guides/assets-pipeline` "Models that share a picture", `api/assets` "Textures that models share").
+- The examples' shared textures demo (`examples/shared-textures/`) shows the texture memory of three levels with one shared texture, and with one texture per level.
 - To hold a scene to a texture budget, a test waits for `engine.texturesResident`. Then it checks `textures.residentBytes` of `engine.measure(1)` against the budget. The field is null when no frame ran during the measurement, as in a hidden tab. Its `kinds` split the used bytes into 2D maps, cube textures and 3D textures, never by material slot (`api/stats`).
 - 4096 x 4096 textures cost sixteen times the texels of 2048. Give them only to the hero surfaces that the camera comes close to, and keep the set within the preset's `textureMemoryMiB` budget.
 - A 4096 texture takes about 21.3 MiB with BC7 or ASTC, so four material sets of three maps take about 256 MiB. Raise the page's budget only for a scene that needs it.
@@ -176,7 +178,9 @@ The number of objects and instance rows one scene can draw depends on the GPU pa
 
 One engine holds up to 1,024 materials, on both GPU paths and on every device, and no option changes it (`api/materials`). A material past it fails with E1501.
 
-A destroyed material keeps its place until a frame finds nothing that uses it. So a setup that destroys and remakes materials holds both sets until then, and so does the setup after `engine.swapScene()`. A loaded model takes a place for each of its file's materials. Give objects that look alike one material. `engine.measure()` reports `materials.used` of `materials.capacity`, and development builds warn once at 768.
+A destroyed material holds its place only while an object, a batch, a mesh's level or the override uses it. The place comes back when the last user lets go, with no frame between. So a setup that replaces materials and destroys the old ones never holds both sets. A place freed in `onLateUpdate` comes back when the engine has recorded that frame's draws. `engine.swapScene()` frees the old scene's places before the new setup runs.
+
+A loaded model takes a place for each of its file's materials. A material takes more when its parts differ in vertex colors, flat shading or light maps. With a normal map or a coat normal map, tangents count too. Give objects that look alike one material. `engine.measure()` reports `materials.used` of `materials.capacity`, and development builds warn once at 768.
 
 ## 7. Quality presets, the governor and your own systems
 

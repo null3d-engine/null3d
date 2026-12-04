@@ -95,6 +95,12 @@
 		"date": "2026-11-17",
 		"reason": "A new demo's first pictures, drawn by Playwright's Chromium on SwiftShader on an x86 Linux machine; replace them with a CI run's drawing"
 	},
+	"chromium-swiftshader/compat/demo-shared-textures.png": {
+		"test": "demo-shared-textures",
+		"tier": "compat",
+		"date": "2026-12-04",
+		"reason": "A new demo: its software pictures are a Mac's SwiftShader drawings, because a push to a feature branch runs no image job. CI's own drawing replaces them if it differs."
+	},
 	"chromium-swiftshader/compat/demo-splats.png": {
 		"test": "demo-splats",
 		"tier": "compat",
@@ -358,6 +364,12 @@
 		"tier": "webgl2",
 		"date": "2026-11-17",
 		"reason": "A new demo's first pictures, drawn by Playwright's Chromium on SwiftShader on an x86 Linux machine; replace them with a CI run's drawing"
+	},
+	"chromium-swiftshader/webgl2/demo-shared-textures.png": {
+		"test": "demo-shared-textures",
+		"tier": "webgl2",
+		"date": "2026-12-04",
+		"reason": "A new demo: its software pictures are a Mac's SwiftShader drawings, because a push to a feature branch runs no image job. CI's own drawing replaces them if it differs."
 	},
 	"chromium-swiftshader/webgl2/demo-spot-cookies.png": {
 		"test": "demo-spot-cookies",
@@ -646,6 +658,12 @@
 		"tier": "webgpu",
 		"date": "2026-11-17",
 		"reason": "A new demo's first pictures, drawn by Playwright's Chromium on SwiftShader on an x86 Linux machine; replace them with a CI run's drawing"
+	},
+	"chromium-swiftshader/webgpu/demo-shared-textures.png": {
+		"test": "demo-shared-textures",
+		"tier": "webgpu",
+		"date": "2026-12-04",
+		"reason": "A new demo: its software pictures are a Mac's SwiftShader drawings, because a push to a feature branch runs no image job. CI's own drawing replaces them if it differs."
 	},
 	"chromium-swiftshader/webgpu/demo-splats.png": {
 		"test": "demo-splats",

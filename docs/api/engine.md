@@ -222,7 +222,7 @@ The single-threaded build's memory is not shared. It grows as the scene needs, s
 
 ## The material table
 
-The engine holds up to 1,024 materials at once, on both GPU paths and on every device. Unlike `memory`, `textureMemoryMiB` and `maxLabels`, the table has no option: `createEngine` cannot size it. `engine.capabilities.maxMaterials` gives the number, and `engine.measure()` reports the places in use as `materials.used`. A material past the limit fails with [E1501](../errors/E1501.md). [Material limits](materials.md#limits) says what takes a place and how long a destroyed material keeps one.
+The engine holds up to 1,024 materials at once, on both GPU paths and on every device. Unlike `memory`, `textureMemoryMiB` and `maxLabels`, the table has no option: `createEngine` cannot size it. `engine.capabilities.maxMaterials` gives the number, and `engine.measure()` reports the places in use as `materials.used`. A material past the limit fails with [E1501](../errors/E1501.md). [Material limits](materials.md#limits) says what takes a place and when a destroyed material gives its place back.
 
 ## What the engine reports
 
@@ -363,9 +363,8 @@ makes its own. A setup that reuses a material from an earlier setup gets
 [E1101](../errors/E1101.md), whose message names the swap. Keep options and texture descriptions in
 a page cache, and build new objects from them in each setup.
 
-The old scene's materials keep their
-places in the material table until the new scene's first frame. Until then, the new setup shares the
-table with them ([Material limits](materials.md#limits)).
+The swap destroys the old scene's objects before its materials. So the old materials' places in
+the material table are free before the new setup runs ([Material limits](materials.md#limits)).
 
 <details>
 <summary>Technical details: what a swap frees and what it keeps</summary>

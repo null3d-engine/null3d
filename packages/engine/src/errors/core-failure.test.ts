@@ -41,7 +41,7 @@ describe('failures of calls', () => {
 
 	test('count the places of a full material table that destroyed materials still hold', () => {
 		expect(detail(coreFailure(failedCore(1501, 4, 1), 'materials.unlit'))).toBe(
-			'E1501: materials.unlit() failed: the material table is full (1,024 of 1,024 places taken, 1 of them by destroyed materials, which give them back at the first frame after nothing uses them).',
+			'E1501: materials.unlit() failed: the material table is full (1,024 of 1,024 places taken, 1 of them by destroyed materials that objects, batches, levels or the override material still use, or that the frame being recorded may still draw).',
 		);
 	});
 

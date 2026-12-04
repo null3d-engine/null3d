@@ -139,6 +139,7 @@ function fakeContext(handlers: readonly GltfExtensionHandler[]): {
 		download: async () => new Blob(),
 		decode: async () => ({}) as ImageBitmap,
 		reloadsFrom: () => {},
+		rewrite: (at: URL) => at,
 		error,
 		extensionHandlers: handlers,
 	};

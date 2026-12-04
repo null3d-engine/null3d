@@ -7,8 +7,8 @@ import { readArguments, UsageError } from '../args.js';
 import { counted, shownPath } from '../text.js';
 import { defaultJobs, encodeOnce, encoderPool } from './encoder-pool.js';
 import { DEFAULT_TEXTURE_SIDE, MAX_TEXTURE_SIDE } from './images.js';
-import { DEFAULT_OPTIONS, optimizeModel } from './pipeline.js';
-import { reportLines, shownBytes } from './report.js';
+import { DEFAULT_OPTIONS, optimizeModel, readRunImages } from './pipeline.js';
+import { reportLines, sharedTextureLine, sharedTextures, shownBytes } from './report.js';
 import { TEXTURE_FOLDER } from './textures.js';
 
 /** @import { OptimizeOptions } from './pipeline.js' */
@@ -53,8 +53,10 @@ Before a texture's mip levels are made, the space between its UV islands takes t
 colors, so distant surfaces show no dark seams: a ring next to each island copies its edge, and
 the rest takes the averages of the islands nearby. A KTX2 texture of the input whose space the
 fill changes encodes again from its top level, in its own format; any other stays as it is.
-Every texture encodes on its own worker thread, and the same input gives the same bytes on
-every machine.
+Models of one run that read one picture pad it around the islands of them all, so they share
+one file, even when their triangles differ, as levels of detail do; a PNG counts as one picture
+when its pixels match. The report names each file that several models share. Every texture
+encodes on its own worker thread, and the same input gives the same bytes on every machine.
 
 Options:
   --lod                        Add up to 15 levels of detail to meshes of 64 triangles or
@@ -180,6 +182,13 @@ export function parseOptimizeArgs(args) {
 	};
 }
 
+/**
+ * The output model's path from the output folder: the input's place, as a binary glTF file.
+ *
+ * @param {string} place
+ */
+const outputPlace = (place) => `${place.slice(0, -extname(place).length)}.glb`;
+
 /** True for a glTF file's name. */
 export const MODEL_FILE = /\.(glb|gltf)$/i;
 
@@ -231,7 +240,18 @@ export async function run(args) {
 	}
 	const models = findModels(input, output);
 	const textures = join(output, TEXTURE_FOLDER);
+	// With padding, every model's islands are known before any texture encodes, so models that
+	// read one picture pad it once, around the islands of them all.
+	// The encoder's threads decode the PNG files for their picture keys, while this thread reads
+	// the next models.
 	const pool = encoderPool(jobs);
+	const images =
+		options.texturePadding > 0 && models.length > 1
+			? await readRunImages(
+					models.map((model) => model.path),
+					(png) => pool.pixelsKey(png),
+				)
+			: undefined;
 	const encode = encodeOnce((job) => pool.encode(job));
 	/** @type {(ModelReport | undefined)[]} */
 	const reports = [];
@@ -242,10 +262,15 @@ export async function run(args) {
 	const worker = async () => {
 		for (let k = next++; k < models.length; k = next++) {
 			const { path, place } = /** @type {{ path: string, place: string }} */ (models[k]);
-			const out = join(output, `${place.slice(0, -extname(place).length)}.glb`);
+			const out = join(output, outputPlace(place));
 			const folder = relative(dirname(out), textures).split(sep).join('/');
 			try {
-				const model = await optimizeModel(path, { ...options, textureFolder: folder }, encode);
+				const model = await optimizeModel(
+					path,
+					{ ...options, textureFolder: folder },
+					encode,
+					images,
+				);
 				mkdirSync(dirname(out), { recursive: true });
 				writeFileSync(out, model.glb);
 				written.set(out, model.glb.byteLength);
@@ -273,6 +298,16 @@ export async function run(args) {
 		await pool.close();
 	}
 	const done = /** @type {ModelReport[]} */ (reports.filter((r) => r !== undefined));
+	const shared = sharedTextures(
+		models.flatMap(({ place }, k) => {
+			const model = reports[k];
+			return model
+				? [{ model: outputPlace(place).split(sep).join('/'), textures: model.textures }]
+				: [];
+		}),
+		TEXTURE_FOLDER,
+	);
+	for (const texture of shared) console.log(sharedTextureLine(texture));
 	if (models.length > 1) {
 		const inputBytes = done.reduce((sum, r) => sum + r.inputBytes, 0);
 		const outputBytes = [...written.values()].reduce((sum, bytes) => sum + bytes, 0);
@@ -282,7 +317,10 @@ export async function run(args) {
 	}
 	if (report) {
 		mkdirSync(dirname(report), { recursive: true });
-		writeFileSync(report, `${JSON.stringify({ options, models: done }, null, '\t')}\n`);
+		writeFileSync(
+			report,
+			`${JSON.stringify({ options, models: done, sharedTextures: shared }, null, '\t')}\n`,
+		);
 	}
 	const failed = models.length - done.length;
 	if (failed > 0) console.error(`${counted(failed, 'model')} failed`);

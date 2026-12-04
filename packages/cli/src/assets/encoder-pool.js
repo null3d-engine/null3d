@@ -1,6 +1,7 @@
-// Worker threads that encode textures, one texture on each thread at a time. The encoder is
-// single-threaded, so a texture's bytes do not depend on how many threads run. The same pool runs
-// other image work on worker threads of its own, such as the gutter fill of the pad command.
+// Worker threads that encode textures, one texture on each thread at a time, and that give the
+// picture keys of PNG files. The encoder is single-threaded, so a texture's bytes do not depend on
+// how many threads run. The same pool runs other image work on worker threads of its own, such as
+// the gutter fill of the pad command.
 import { createHash } from 'node:crypto';
 import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
@@ -19,14 +20,31 @@ export const defaultJobs = () => availableParallelism();
  */
 
 /**
+ * A PNG file whose picture key the encoder's thread gives, as `pixelsKey` does.
+ *
+ * @typedef {{ key: 'pixels', bytes: Uint8Array }} KeyJob
+ */
+
+/**
  * A pool of encoder threads. Threads start as textures wait for one, up to `size`, and all stop
- * with `close`. A thread that fails fails its texture, and a new thread takes its place.
+ * with `close`. A thread that fails fails its texture, and a new thread takes its place. The same
+ * threads give the picture keys of PNG files.
  *
  * @param {number} size The most threads.
- * @returns {{ encode(job: TextureJob): Promise<EncodedTexture>, close(): Promise<void> }}
+ * @returns {{
+ *   encode(job: TextureJob): Promise<EncodedTexture>,
+ *   pixelsKey(png: Uint8Array): Promise<string>,
+ *   close(): Promise<void>,
+ * }}
  */
 export function encoderPool(size) {
-	return workerPool(size, new URL('./encode-worker.js', import.meta.url));
+	/** @type {{ encode(job: TextureJob | KeyJob): Promise<EncodedTexture | string>, close(): Promise<void> }} */
+	const pool = workerPool(size, new URL('./encode-worker.js', import.meta.url));
+	return {
+		encode: (job) => /** @type {Promise<EncodedTexture>} */ (pool.encode(job)),
+		pixelsKey: (png) => /** @type {Promise<string>} */ (pool.encode({ key: 'pixels', bytes: png })),
+		close: () => pool.close(),
+	};
 }
 
 /**
@@ -121,10 +139,16 @@ const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
  */
 function coverageHash(groups) {
 	const digest = createHash('sha256');
-	for (const { wrapS, wrapT, uvs } of groups)
-		digest.update(`${wrapS} ${wrapT} ${trianglesHash(uvs)}\n`);
+	for (const group of groups) digest.update(`${groupHash(group)}\n`);
 	return digest.digest('hex');
 }
+
+/**
+ * A hash of one group of triangles that read a texture: its wrap modes and its triangles.
+ *
+ * @param {import('./padding.js').CoverageGroup} group
+ */
+export const groupHash = ({ wrapS, wrapT, uvs }) => `${wrapS} ${wrapT} ${trianglesHash(uvs)}`;
 
 /** The hash of each triangle array, which the maps of one material share. */
 const triangleHashes = new WeakMap();
@@ -149,7 +173,8 @@ function trianglesHash(uvs) {
 /**
  * An encode that runs once for each image and setting: a second texture with the same image,
  * kind, format, largest side, bake and padding of the same UV islands, in this model or another,
- * takes the first one's result.
+ * takes the first one's result. A job's image key, where it has one, names its image in place of
+ * the file's bytes, so two files of one picture encode once.
  *
  * @param {(job: TextureJob) => Promise<EncodedTexture>} encode
  * @returns {(job: TextureJob) => Promise<EncodedTexture>}
@@ -159,10 +184,10 @@ export function encodeOnce(encode) {
 	const started = new Map();
 	return (job) => {
 		const { bake } = job;
-		const baked = bake ? ` ${hash(bake.bytes)} ${bake.scale} ${bake.factor}` : '';
+		const baked = bake ? ` ${bake.imageKey ?? hash(bake.bytes)} ${bake.scale} ${bake.factor}` : '';
 		const padded =
 			job.padding && job.coverage ? ` ${job.padding} ${coverageHash(job.coverage)}` : '';
-		const key = `${hash(job.bytes)} ${job.kind} ${job.codec} ${job.maxSide}${baked}${padded}`;
+		const key = `${job.imageKey ?? hash(job.bytes)} ${job.kind} ${job.codec} ${job.maxSide}${baked}${padded}`;
 		let pending = started.get(key);
 		if (!pending) {
 			pending = encode(job);

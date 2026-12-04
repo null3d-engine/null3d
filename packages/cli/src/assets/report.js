@@ -88,6 +88,13 @@ import { BLOCK } from './images.js';
  *   tablets, or BC7 on computers.
  */
 
+/**
+ * @typedef {object} SharedTexture A texture file that several models of one run read.
+ * @property {string} file The file's path from the output folder, such as
+ *   `textures/<name>.ktx2`.
+ * @property {string[]} models The models that read it, by their paths from the output folder.
+ */
+
 /** The quality presets from the lightest to the heaviest, as the engine names them. */
 export const PRESET_NAMES = /** @type {const} */ (['low', 'medium', 'high', 'ultra']);
 
@@ -732,3 +739,34 @@ export function reportLines(report) {
 	lines.push(...shaderLines(report));
 	return lines;
 }
+
+/**
+ * The texture files that two or more models of a run read, in the order of the models.
+ *
+ * @param {readonly { model: string, textures: readonly { uri: string }[] }[]} models Each model's
+ *   path from the output folder, with its textures.
+ * @param {string} folder The texture folder's path from the output folder.
+ * @returns {SharedTexture[]}
+ */
+export function sharedTextures(models, folder) {
+	/** @type {Map<string, string[]>} */
+	const readers = new Map();
+	for (const { model, textures } of models)
+		for (const { uri } of textures) {
+			const file = `${folder}/${uri.slice(uri.lastIndexOf('/') + 1)}`;
+			const list = readers.get(file) ?? [];
+			readers.set(file, list);
+			if (!list.includes(model)) list.push(model);
+		}
+	return [...readers]
+		.filter(([, list]) => list.length > 1)
+		.map(([file, list]) => ({ file, models: list }));
+}
+
+/**
+ * The report's line of a texture file that several models read.
+ *
+ * @param {SharedTexture} shared
+ */
+export const sharedTextureLine = ({ file, models }) =>
+	`texture ${file} shared by ${models.length} models: ${models.join(', ')}`;

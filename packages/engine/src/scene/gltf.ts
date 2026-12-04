@@ -95,7 +95,7 @@ import type {
 	UnlitOptions,
 } from './resources';
 import type { Scene } from './scene';
-import type { Texture, Textures } from './textures';
+import type { SharedTextureClaim, Texture, Textures } from './textures';
 
 /**
  * The illuminance, in lux, below which a point or spot light without a range in its file adds
@@ -114,6 +114,11 @@ export interface GltfContext {
 	scene: Scene;
 	/** Downloads a file through `assets`, which counts it and gives failures their codes. */
 	download(address: URL, call: string): Promise<Blob>;
+	/**
+	 * The address that `download` reads for one that the file names, as the load's `rewriteUrl`
+	 * gives it. Throws when the option refuses the address.
+	 */
+	rewrite(address: URL, call: string): URL;
 	/** The setup's texture loads: each image reports its decode as it lands, and each made texture its upload. */
 	textureProgress?: import('./texture-progress').TextureLoadProgress;
 	/** Decodes an image file, as `assets.loadImageBitmap` does. */
@@ -396,7 +401,6 @@ export async function makePrefab(
 	const materials = new FileMaterials(context, data, textures);
 	const made: Made = { meshes: [] };
 	try {
-		materials.makeBase();
 		const parts = await makeExtensionParts(context, data, materials, made, call);
 		const staged = new Map<number, StagedNode>();
 		const prefab = await buildPrefab(
@@ -418,7 +422,7 @@ export async function makePrefab(
 	} catch (error) {
 		// A load that fails frees everything it made. No object uses any of it yet.
 		materials.destroy();
-		for (const texture of textures) texture?.destroy();
+		for (const texture of new Set(textures)) texture?.release();
 		context.geometry.destroyMeshes(made.meshes, call);
 		if (made.rig) destroyRig(context.core, made.rig);
 		throw error;
@@ -552,17 +556,20 @@ export function sharesVertices(
  * `NULL3D_lod_error`, or its share of the screen's height from `MSFT_screencoverage`. A measured
  * error changes the picture by under a pixel at its switch, so the level switches at once; a
  * hand-set error or a coverage keeps a fading band. A level that names another material than the
- * node's primitive draws with it. Levels whose meshes have other primitives are left out, and so
- * are levels that a mesh cannot take, with a note. A node that gives neither an error nor a coverage
- * gives the mesh no levels.
+ * node's primitive, or draws it another way, such as without normals, draws with its own copy.
+ * Levels whose meshes have other primitives are left out, and so are levels that a mesh cannot
+ * take, with a note. A node that gives neither an error nor a coverage gives the mesh no levels.
+ *
+ * @internal
  */
-function setFileLevels(
+export function setFileLevels(
 	base: readonly MeshGeometry[],
 	levels: NodeLevels,
 	data: GltfData,
 	levelOf: (k: number) => MeshGeometry[],
 	materials: FileMaterials,
 	primitives: readonly PrimitiveData[],
+	lightMap: NodeLightMap | undefined,
 ): void {
 	const count = base.length;
 	if (levels.meshes.some((k) => (data.meshes[k] as MeshData).primitives.length !== count)) return;
@@ -572,17 +579,24 @@ function setFileLevels(
 		const coverage = levels.coverage;
 		if (!errors && !coverage) return;
 		const own = primitives[p] as PrimitiveData | undefined;
+		const drawn = own && materials.of(own, lightMap);
+		// A level without a material draws the level before's, so once a level draws a copy of its
+		// own, each later level names the one that it draws.
+		let named = false;
 		try {
 			mesh.setLevels(
 				lower.map((meshes, j) => {
 					const level = (data.meshes[levels.meshes[j] as number] as MeshData).primitives[
 						p
 					] as PrimitiveData;
-					const material = own && level.material !== own.material ? materials.of(level) : undefined;
+					// A level draws its own copy where it names another material, or where it differs from
+					// the base primitive in a way that changes the copy, such as without normals.
+					const material = own && materials.of(level, lightMap);
+					named ||= material !== drawn;
 					return {
 						mesh: meshes[p] as MeshGeometry,
 						...fileLevelMeasure(errors, coverage, j),
-						...(material && { material }),
+						...(named && { material }),
 					};
 				}),
 			);
@@ -1081,6 +1095,7 @@ async function buildPrefab(
 		const visible = n.visible !== false;
 		const mesh = n.mesh < 0 ? undefined : (data.meshes[n.mesh] as MeshData);
 		const made = n.mesh < 0 ? [] : meshOf(n.mesh);
+		const lightMap = nodeLightMap(n.lightMap, lightMaps);
 		if (n.levels)
 			setFileLevels(
 				made,
@@ -1089,6 +1104,7 @@ async function buildPrefab(
 				(k) => levelOf(n.mesh, k),
 				materials,
 				mesh?.primitives ?? [],
+				lightMap,
 			);
 		// A staged mesh draws the level that the file holds, and takes the finer ones as they
 		// download. Only a mesh whose primitives all name their triangles can take another list.
@@ -1107,7 +1123,6 @@ async function buildPrefab(
 				stages: n.stages.levels,
 				bands: n.stages.bands ?? [],
 			});
-		const lightMap = nodeLightMap(n.lightMap, lightMaps);
 		const parts = [
 			...(mesh?.primitives ?? []).map((p, k) => ({
 				mesh: made[k] as MeshGeometry,
@@ -1195,7 +1210,7 @@ async function buildPrefab(
 		instancing,
 		bounds,
 		materials.list(),
-		textures.filter((t): t is Texture => t !== undefined),
+		[...new Set(textures)].filter((t): t is Texture => t !== undefined),
 		rig,
 		{
 			meshes: made.meshes,
@@ -1255,16 +1270,34 @@ async function makeRig(
 /** What one texture use's texture is made from: a decoded image, or a KTX2 file's texels. */
 type TextureSource = { image: ImageBitmap } | { texels: Ktx2Texels } | undefined;
 
+/**
+ * Where one texture use's texture comes from: its own source, a texture that another load made
+ * of the same file, or an earlier use of this load with the same key.
+ */
+type UseSource = TextureSource | { shared: Texture } | { same: number };
+
 /** The texels that the KTX2 loader transcodes a file into. */
 type Ktx2Texels = Awaited<ReturnType<typeof import('./ktx2')['transcodeKtx2']>>;
+
+/**
+ * The key under which models share the texture of an image file: the address that it downloads
+ * from, after the load's address rewrite, and every option that shapes the texture.
+ */
+const sharedKey = (url: string, use: TextureUse): string =>
+	`${use.colorSpace} ${use.uvSet} ${use.wrap[0]} ${use.wrap[1]} ${use.filter} ${use.mipmaps} ${url}`;
 
 /**
  * One texture for each texture use: from a bitmap the worker decoded, an image file, or KTX2 data.
  * Every use decodes at once, and the textures are made in the order the file lists them once all
  * have decoded, so their order never follows the order in which the images finish decoding: a
  * texture's id, and so the order of the draws that use it, is the same on every run. Each use
- * counts its decode as it lands, and each made texture counts for upload. When one fails, it
- * closes the images and destroys the textures it made, and throws the first failure. Exported for
+ * counts its decode as it lands, and each made texture counts for upload.
+ *
+ * Models that name one image file with the same options share one texture through the engine's
+ * texture share: the first load to claim it makes it, and a later load waits for that texture.
+ * Each load holds it once, and the model's destroy gives the hold back. An image that a file
+ * holds, as a data address or in a buffer, is the file's own. When a load fails, it closes the
+ * images, gives back the textures it made or took, and throws the first failure. Exported for
  * its tests.
  */
 export async function makeTextures(
@@ -1296,6 +1329,50 @@ export async function makeTextures(
 		if (!bytes) return undefined;
 		return { texels: await ktx2Texels(context, bytes.slice().buffer, source, use, call) };
 	};
+	const share = context.textures.share;
+	// Each use of an image file claims its texture from the share once, before any use waits, so
+	// a load waits only on loads that claimed before it. A use whose key an earlier use of this
+	// load holds takes that use's texture.
+	const keys: (string | undefined)[] = [];
+	const claims: (SharedTextureClaim | undefined)[] = [];
+	const repeats: (number | undefined)[] = [];
+	/** The uses that make their own texture of a key whose maker failed, and share it after. */
+	const adopts = new Set<number>();
+	const firstUses = new Map<string, number>();
+	/** The address that a use's image file downloads from, or undefined when it is not shared. */
+	const sharedUrl = (use: TextureUse, k: number): string | undefined => {
+		const url = bitmaps[k] ? undefined : data.images[use.image]?.url;
+		if (url === undefined) return undefined;
+		try {
+			return context.rewrite(new URL(url), call).href;
+		} catch {
+			// The download refuses the address too, and its failure fails the load.
+			return undefined;
+		}
+	};
+	for (const [k, use] of data.textures.entries()) {
+		const url = sharedUrl(use, k);
+		const key = url === undefined ? undefined : sharedKey(url, use);
+		const first = key === undefined ? undefined : firstUses.get(key);
+		keys.push(key);
+		repeats.push(first);
+		claims.push(key === undefined || first !== undefined ? undefined : share.claim(key));
+		if (key !== undefined && first === undefined) firstUses.set(key, k);
+	}
+	/** Where one use's texture comes from. */
+	const useSource = async (use: TextureUse, k: number): Promise<UseSource> => {
+		const repeat = repeats[k];
+		if (repeat !== undefined) return { same: repeat };
+		const made = claims[k]?.made;
+		if (made) {
+			const shared = await made;
+			if (shared?.live) return { shared };
+			// The load that was to make it failed, or a destroy freed it: this load makes its own.
+			claims[k] = undefined;
+			adopts.add(k);
+		}
+		return sourceOf(use, bitmaps[k]);
+	};
 	const progress = context.textureProgress;
 	/** The stable label of a use: its image file's address, or the image's place in the model. */
 	const labelOf = (use: TextureUse): string => {
@@ -1305,52 +1382,116 @@ export async function makeTextures(
 	const uses = data.textures.length;
 	const labels = data.textures.map((use) => labelOf(use));
 	for (let k = 0; k < uses; k++) progress?.expect(labels[k]!);
+	/** The texture of one use, from its decoded image or its transcoded texels. */
+	const make = (use: TextureUse, source: { image: ImageBitmap } | { texels: Ktx2Texels }) => {
+		const options = textureOptions(use);
+		return 'image' in source
+			? context.textures.fromImage(source.image, { ...options, mipmaps: use.mipmaps }, 0, call)
+			: context.textures.fromTexels(source.texels, options, call);
+	};
+	/** The textures that this load made before its other uses settled, for loads that wait. */
+	const early = new Map<number, Texture | { failed: unknown }>();
+	/**
+	 * Settles the claim of a use whose source is ready. A use without a texture gives the waiting
+	 * loads nothing at once, so they make their own. A use with one makes it as soon as another
+	 * load waits for it, so that load does not wait for this load's other files. Otherwise the
+	 * texture comes in the file's order, with the rest.
+	 */
+	const publish = (use: TextureUse, k: number, source: UseSource | undefined) => {
+		const claim = claims[k];
+		const key = keys[k];
+		if (!claim?.give || key === undefined) return;
+		if (!source || 'same' in source || 'shared' in source) {
+			claim.give(undefined);
+			claims[k] = undefined;
+			return;
+		}
+		share.whenWaited(key, () => {
+			if (claims[k] !== claim) return;
+			claims[k] = undefined;
+			try {
+				const texture = make(use, source);
+				early.set(k, texture);
+				claim.give(texture);
+			} catch (error) {
+				early.set(k, { failed: error });
+				claim.give(undefined);
+			}
+		});
+	};
 	const sources = await Promise.allSettled(
 		data.textures.map((use, k) => {
 			const label = labels[k]!;
-			return sourceOf(use, bitmaps[k]).then(
+			return useSource(use, k).then(
 				(source) => {
 					if (source === undefined) progress?.failedTexture(label);
 					else progress?.decodeFinished(label);
+					publish(use, k, source);
 					return source;
 				},
 				(reason) => {
 					progress?.failedTexture(label);
+					publish(use, k, undefined);
 					throw reason;
 				},
 			);
 		}),
 	);
-	/** Closes the decoded images of the uses from `first` on, and the bitmaps of those that failed. */
+	/** The textures that this load made early, which a failed load gives back with the rest. */
+	const madeEarly = () =>
+		[...early.values()].filter((made): made is Texture => !('failed' in made));
+	/**
+	 * Closes the decoded images of the uses from `first` on that no texture took, and the bitmaps
+	 * of those that failed.
+	 */
 	const closeFrom = (first: number) => {
 		for (let k = first; k < sources.length; k++) {
-			const result = sources[k] as PromiseSettledResult<TextureSource>;
+			const result = sources[k] as PromiseSettledResult<UseSource>;
 			if (result.status === 'rejected') bitmaps[k]?.close();
-			else if (result.value && 'image' in result.value) result.value.image.close();
+			else if (result.value && 'image' in result.value) {
+				const made = early.get(k);
+				if (!made || 'failed' in made) result.value.image.close();
+			}
 		}
+	};
+	/**
+	 * Gives back what a failed load holds: each texture it made or took from the share, once, and
+	 * each claim that it was still to make, so the loads that wait for it make their own.
+	 */
+	const giveBack = (made: (Texture | undefined)[]) => {
+		const held = new Set(made);
+		for (const [k, result] of sources.entries()) {
+			claims[k]?.give?.(undefined);
+			claims[k] = undefined;
+			if (result.status === 'fulfilled' && result.value && 'shared' in result.value)
+				held.add(result.value.shared);
+		}
+		for (const texture of held) if (texture) share.release(texture);
 	};
 	const failed = sources.find((r): r is PromiseRejectedResult => r.status === 'rejected');
 	if (failed) {
 		closeFrom(0);
+		giveBack(madeEarly());
 		throw failed.reason;
 	}
 	const textures: (Texture | undefined)[] = [];
 	try {
 		for (const [k, use] of data.textures.entries()) {
-			const source = (sources[k] as PromiseFulfilledResult<TextureSource>).value;
-			const options = textureOptions(use);
-			const texture =
-				source === undefined
-					? undefined
-					: 'image' in source
-						? context.textures.fromImage(
-								source.image,
-								{ ...options, mipmaps: use.mipmaps },
-								0,
-								call,
-							)
-						: context.textures.fromTexels(source.texels, options, call);
+			const source = (sources[k] as PromiseFulfilledResult<UseSource>).value;
+			if (source && ('same' in source || 'shared' in source)) {
+				const held = 'same' in source ? textures[source.same] : source.shared;
+				textures.push(held);
+				if (held) progress?.trackUpload(held, labels[k]!);
+				continue;
+			}
+			const before = early.get(k);
+			if (before && 'failed' in before) throw before.failed;
+			const texture = before ?? (source === undefined ? undefined : make(use, source));
 			textures.push(texture);
+			claims[k]?.give?.(texture);
+			claims[k] = undefined;
+			const key = keys[k];
+			if (texture && key !== undefined && adopts.has(k)) share.adopt(key, texture);
 			if (texture) progress?.trackUpload(texture, labels[k]!);
 			// The texture memory budget may drop the levels of a texture whose file the engine can
 			// read again: an image file, or an image inside a buffer of a file.
@@ -1361,7 +1502,7 @@ export async function makeTextures(
 			if (texture && file) context.reloadsFrom(texture, file, use.colorSpace, call);
 		}
 	} catch (error) {
-		for (const texture of textures) texture?.destroy();
+		giveBack([...textures, ...madeEarly()]);
 		closeFrom(textures.length);
 		throw error;
 	}
@@ -1595,11 +1736,32 @@ function nodeLightMap(
 	};
 }
 
+/** The key of one way that primitives draw the file's material `k`. */
+function variantKey(
+	k: number,
+	vertexColors: boolean,
+	flat: boolean,
+	tangents: boolean,
+	lightMap?: NodeLightMap,
+): string {
+	return `${k} ${vertexColors} ${flat} ${tangents}${lightMap ? ` ${lightMap.key}` : ''}`;
+}
+
 /**
- * The engine's materials of a file: one for each of its materials, and one for each other way a
- * primitive draws it, as three.js's GLTFLoader makes them. A primitive with vertex colors turns
- * them on, one without normals shades flat, and one without tangents turns its normal map's
- * green channel over, as three.js does where it finds tangents from screen derivatives.
+ * True when a material draws otherwise on a primitive without tangents: it has a normal map or a
+ * coat normal map.
+ */
+function turnsNormals(m: MaterialData | undefined): boolean {
+	return m?.maps.normalMap !== undefined || m?.maps.clearcoatNormalMap !== undefined;
+}
+
+/**
+ * The engine's materials of a file: one for each way that its primitives draw each of its
+ * materials, as three.js's GLTFLoader makes them, each made when a primitive first draws it. A
+ * primitive with vertex colors turns them on, one without normals shades flat, and one without
+ * tangents turns its normal map's green channel over, as three.js does where it finds tangents from
+ * screen derivatives. A material with neither a normal map nor a coat normal map draws the same
+ * either way, so it takes no copy for primitives without tangents.
  */
 export class FileMaterials {
 	private readonly made = new Map<string, Material>();
@@ -1608,31 +1770,34 @@ export class FileMaterials {
 	/** The materials that the extension handlers made, which the model frees too. */
 	private readonly extra: Material[] = [];
 
-	private base: Material[] = [];
-
 	constructor(
 		private readonly context: GltfContext,
 		private readonly data: GltfData,
 		private readonly textures: readonly (Texture | undefined)[],
 	) {}
 
-	/** Makes a material for each of the file's materials, in its order. */
-	makeBase(): void {
-		this.base = this.data.materials.map((_, k) => this.variant(k, false, false, true));
-	}
-
-	/** The materials in the file's order. */
+	/**
+	 * One material for each of the file's materials, in its order: the plain one where a primitive
+	 * draws the material without vertex colors, flat shading, a light map or a turned-over normal
+	 * map, or else the first other one that a primitive drew, with that kind's change.
+	 */
 	list(): Material[] {
-		return this.base;
+		return this.data.materials.map(
+			(_, k) =>
+				this.made.get(variantKey(k, false, false, true)) ?? (this.variants(k)[0] as Material),
+		);
 	}
 
 	/**
-	 * Every material that draws the file's material `k`: the material itself, and each variant of
-	 * it that a primitive asked for. A property animation writes them all.
+	 * Every material that draws the file's material `k`, one for each way that a primitive draws
+	 * it, or none when the file has no such material. A material that no primitive draws gets its
+	 * plain one here, so a property animation, which writes them all, and the model's list both
+	 * reach it.
 	 */
 	variants(k: number): Material[] {
 		const out: Material[] = [];
 		for (const [key, material] of this.made) if (key.startsWith(`${k} `)) out.push(material);
+		if (out.length === 0 && this.data.materials[k]) out.push(this.variant(k, false, false, true));
 		return out;
 	}
 
@@ -1681,11 +1846,14 @@ export class FileMaterials {
 		tangents: boolean,
 		lightMap?: NodeLightMap,
 	): Material {
-		const key = `${k} ${vertexColors} ${flat} ${tangents}${lightMap ? ` ${lightMap.key}` : ''}`;
+		const m = this.data.materials[k];
+		// Without tangents, only a normal map or a coat normal map draws otherwise, so a material
+		// without either shares.
+		const withTangents = tangents || !turnsNormals(m);
+		const key = variantKey(k, vertexColors, flat, withTangents, lightMap);
 		let material = this.made.get(key);
 		if (!material) {
-			const m = this.data.materials[k];
-			material = this.create(m, vertexColors, flat, tangents, lightMap);
+			material = this.create(m, vertexColors, flat, withTangents, lightMap);
 			this.made.set(key, material);
 			this.maps.set(material, this.texturesOf(m));
 		}

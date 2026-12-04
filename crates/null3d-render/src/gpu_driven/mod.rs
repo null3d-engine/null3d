@@ -1915,8 +1915,7 @@ impl GpuDrivenRenderer {
             } else {
                 self.config.storage_binding_bytes
             };
-            self.settings
-                .prepare_rebuild(input.scene, input.batches, &mut self.pipelines);
+            self.settings.prepare_rebuild(&mut self.pipelines);
             self.skinning.rebuild(
                 input.scene,
                 input.animations,

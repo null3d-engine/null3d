@@ -6,6 +6,7 @@ import {
 	ANIMATION_PROBLEM_KEYS,
 	LEVEL_PROBLEM_ERRORS,
 	LEVEL_PROBLEM_FORMAT,
+	LEVEL_PROBLEM_MATERIAL,
 	LEVEL_PROBLEM_MESH,
 	LEVEL_PROBLEM_TOO_MANY,
 } from '../generated/core';
@@ -71,13 +72,14 @@ function renderLimit(limit: number, value: number): string {
 }
 /**
  * The places of the material table that `taken` materials hold, of which `waiting` belong to
- * destroyed materials, in words for a message.
+ * destroyed materials that something still uses or that the frame being recorded may still draw,
+ * in words for a message.
  */
 export function materialPlaces(taken: number, waiting: number): string {
 	const count = (n: number) => n.toLocaleString('en-US');
 	const held =
 		waiting > 0
-			? `, ${count(waiting)} of them by destroyed materials, which give them back at the first frame after nothing uses them`
+			? `, ${count(waiting)} of them by destroyed materials that objects, batches, levels or the override material still use, or that the frame being recorded may still draw`
 			: '';
 	return `${count(taken)} of ${count(SIZE_MAX_MATERIALS)} places taken${held}`;
 }
@@ -97,6 +99,7 @@ const LEVEL_PROBLEMS: Record<number, string> = {
 	[LEVEL_PROBLEM_MESH]: 'a level is not a live mesh of this engine, or is the base mesh itself',
 	[LEVEL_PROBLEM_FORMAT]:
 		"a level's vertices have other attributes than the base mesh's, such as texture coordinates or tangents that the base mesh has and the level lacks",
+	[LEVEL_PROBLEM_MATERIAL]: 'a level names a material that is destroyed',
 };
 
 /**

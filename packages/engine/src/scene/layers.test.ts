@@ -27,6 +27,7 @@ function fakeCore() {
 		sceneCapacity: () => CAPACITY,
 		sceneArrays: (field: number) => AT.fields + field * 256,
 		commandRing: (field: number) => [AT.records, RING, AT.write, AT.read][field] as number,
+		moveMaterialUser: () => 0,
 		reserveObject: () => ++slot,
 		// Each camera call is kept as its handle, its lens's numbers, its layers and its target.
 		setPerspectiveCamera: (camera: number, layers: number, target: number, ...lens: number[]) => {

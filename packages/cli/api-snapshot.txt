@@ -96,10 +96,12 @@ export function encodeOnce(encode: (job: TextureJob) => Promise<EncodedTexture>)
 export function encoderPool(size: number): {
 	close(): Promise<void>;
 	encode(job: TextureJob): Promise<EncodedTexture>;
+	pixelsKey(png: Uint8Array): Promise<string>;
 };
 
 export function namedFiles(path: string): string[];
-export function optimizeModel(path: string, options: OptimizeOptions, encode: (job: TextureJob) => Promise<EncodedTexture>): Promise<OptimizedModel>;
+export function optimizeModel(path: string, options: OptimizeOptions, encode: (job: TextureJob) => Promise<EncodedTexture>, images?: RunImages): Promise<OptimizedModel>;
+export function readRunImages(paths: readonly string[], pngKey?: (png: Uint8Array) => Promise<string>): Promise<RunImages>;
 export function reportLines(report: ModelReport): string[];
 
 export function shaderList(doc: Document, { lodOf }: {
@@ -455,8 +457,16 @@ type QualityPresetName = (typeof PRESET_NAMES)[number];
 type RoughnessBake = {
 	bytes: Uint8Array;
 	factor: number;
+	imageKey?: string | undefined;
 	mimeType: string;
 	scale: number;
+};
+
+type RunImages = {
+	add: (doc: Document) => void;
+	coverageOf: (image: Uint8Array) => CoverageGroup[] | undefined;
+	keyOf: (image: Uint8Array) => string;
+	ready: () => Promise<void>;
 };
 
 const SIMPLIFY_MAX_ERROR: 0.01;
@@ -501,6 +511,7 @@ type TextureJob = {
 	bytes: Uint8Array;
 	codec: Codec;
 	coverage?: CoverageGroup[] | undefined;
+	imageKey?: string | undefined;
 	kind: TextureKind;
 	maxSide: number;
 	mimeType: string;

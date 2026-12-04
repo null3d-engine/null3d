@@ -136,6 +136,7 @@ function fakeCore() {
 		sceneCapacity: () => CAPACITY,
 		sceneArrays: (field: number) => fields[field],
 		commandRing: (field: number) => ring[field],
+		moveMaterialUser: () => 0,
 		reserveObject: () => next++,
 		createBatch: () => batchIds.shift() ?? 0,
 		batchArrays: () => AT.batch,

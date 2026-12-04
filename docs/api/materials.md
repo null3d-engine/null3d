@@ -201,7 +201,9 @@ Give a color in an array that you change in place. Every other value goes throug
 
 ## Destroying a material
 
-`material.destroy()` frees a material that the sketch no longer needs. From the next frame, objects and instance batches that still use it draw nothing, until `setMaterial` gives them another material. Once no object or batch uses it, its place in the engine's table of materials goes to the next material that you create. When the last material of a custom material's WGSL goes, the engine also frees that WGSL's pipelines.
+`material.destroy()` frees a material that the sketch no longer needs. From the next frame, objects and instance batches that still use it draw nothing, until `setMaterial` gives them another material. When the last material of a custom material's WGSL goes, the engine also frees that WGSL's pipelines.
+
+The material's place in the engine's table of materials goes to the next material that you create. That happens at once when nothing uses the material. Otherwise it happens when the last object, batch, mesh level or override material that uses it lets it go.
 
 `destroy` leaves the material's textures, which other materials may share. Destroy them apart with `texture.destroy()`. Calls on a destroyed material, and calls that pass it, such as `createMesh`, throw [E1101](../errors/E1101.md). Destroying a material changes which objects draw, so the next frame rebuilds the engine's draw tables, as creating one does.
 
@@ -661,11 +663,13 @@ One engine holds up to 1,024 materials at once, on both GPU paths and on every d
 
 One more material throws [E1501](../errors/E1501.md), and its message gives the places taken. A material lasts until `destroy`, or as long as the engine. Create materials once in the setup and share them, and never create one per object or per frame.
 
-- A destroyed material keeps its place until a frame finds nothing in the scene that uses it: no object, batch or override material. So a setup that destroys materials and makes new ones holds both sets until the next frame. Change a material with `set` where you can.
-- A scene swap destroys the old scene's materials before the new setup runs, and their places come back at the new scene's first frame. Until then, the new setup shares the table with them.
-- A loaded model takes a place for each material of its file. A material whose parts differ in vertex colors, flat shading or light maps takes one place for each kind.
+- A destroyed material keeps its place only while something uses it: an object, an instance batch, a mesh's level or the override material. The place comes back when the last of them lets the material go, with no frame between. A user lets go through `setMaterial`, its own `destroy`, or a change of the levels or the override.
+- So a setup can give each object of a model a new material and destroy the old one as it goes. It never holds both sets. Change a material with `set` where you can.
+- A place that comes free in `onLateUpdate` comes back when the engine has recorded that frame's draws. Until then, the frame may still draw an object with it.
+- A scene swap destroys the old scene's objects before its materials, so their places come back before the new setup runs.
+- A loaded model takes a place for each material of its file. A material whose parts differ in vertex colors, flat shading or light maps takes one place for each kind. A material with a normal map or a coat normal map takes two places when some of its parts have tangents and some lack them.
 - Some features that the sketch uses make materials of their own and take places too, such as `scene.createVertexDraw` and the draws of add-ons.
-- `engine.capabilities.maxMaterials` gives the number of places. `engine.measure()` reports the places in use as `materials.used`, and of those, the places of destroyed materials as `materials.waiting`.
+- `engine.capabilities.maxMaterials` gives the number of places. `engine.measure()` reports the places in use as `materials.used`, and of those, the places of destroyed materials that something still uses as `materials.waiting`.
 - A development build warns once when three quarters of the places are taken, 768 of 1,024. The warning names the address of the sketch module.
 
 ```ts

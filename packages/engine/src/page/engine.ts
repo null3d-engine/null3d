@@ -675,9 +675,9 @@ export interface EngineCapabilities {
 	maxInstances: number;
 	/**
 	 * The most materials that the engine holds at once: 1,024 on both GPU paths and on every device.
-	 * No option changes it. A destroyed material holds its place until a frame finds nothing in the
-	 * scene that uses it. A new material past the limit fails with E1501, and `engine.measure()`
-	 * reports the places in use as `materials.used`.
+	 * No option changes it. A destroyed material holds its place only while an object, a batch, a
+	 * mesh's level or the override material still uses it. A new material past the limit fails with
+	 * E1501, and `engine.measure()` reports the places in use as `materials.used`.
 	 */
 	maxMaterials: number;
 	/**

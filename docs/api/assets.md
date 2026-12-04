@@ -136,6 +136,20 @@ A mesh with vertex colors turns them on, and a mesh without normals shades flat.
 
 `prefab.find(name)` reaches one node and its textures, and `prefab.bounds` frames the model. A custom shader of your own, such as one that bends leaves in the wind, can sample the node's textures through `maps`, by the standard material's option names such as `map`, `normalMap` and `emissiveMap`. [Prefab](reference/assets.md#prefab) lists every member.
 
+### Textures that models share
+
+Models that name one texture file share one texture. The levels of detail of one model are the usual case, when [the asset tool](../guides/assets-pipeline.md#models-that-share-a-picture) optimized them in one run. Three such levels then take the GPU memory of one texture set. The [shared textures demo](../../examples/shared-textures/sketch.ts) loads three levels of one pot and shows the texture memory with one shared texture and with one texture per level.
+
+The texture is shared when the address that the file downloads from and the texture's options match. The address is the one after `rewriteUrl`. The options are color space, texture coordinate set, wrap modes, filter and mip levels.
+
+The first load makes the texture. A load that starts meanwhile waits for that texture alone, so the file downloads once. It does not wait for the first load's other files. The first load then makes the shared texture as soon as its image is ready, before its other textures.
+
+Each model holds the texture once. `prefab.destroy()` gives the hold back, and the texture frees with the last model that holds it.
+
+An image that the file holds, in its buffer or as a data address, belongs to that model alone. A call to `texture.destroy()` frees a shared texture for every model that holds it. The next load of the file makes it again.
+
+A texture that several models hold takes no `texture.update()`: the call throws E1208. To change one model's look, make a texture of your own with `textures.fromImageBitmap` or `textures.fromData`, and set it on that model's material. A texture that one model holds alone takes the update and leaves the share. The next load of the file then makes the file's texture again.
+
 ### Material extensions
 
 | Extension | What it sets | See |
@@ -169,7 +183,7 @@ The coat's and the sheen's textures keep their places ahead of the iridescence's
 
 ### Freeing a model
 
-`prefab.destroy()` frees a model that the scene no longer needs. It frees every mesh, material and texture that the load made, and the model's skeleton and clips. First destroy the copies that `scene.instantiate` made and the batches of `scene.createInstances`. They can go in the same frame, just before the model:
+`prefab.destroy()` frees every mesh, material and texture that the load made, and the model's skeleton and clips. A texture that another live model shares stays until that model goes too ([Textures that models share](#textures-that-models-share)). First destroy the copies that `scene.instantiate` made and the batches of `scene.createInstances`. They can go in the same frame, just before the model:
 
 ```ts
 for (const copy of levelCopies) copy.destroy();

@@ -19,19 +19,22 @@ import {
 	makeTextures,
 	readStage,
 	readStageBand,
+	setFileLevels,
 	sharesVertices,
 } from './gltf';
 import {
 	type GltfData,
+	type MeshData,
 	type PrimitiveData,
 	parseGltf,
 	readContainer,
 	type TextureUse,
+	type VertexData,
 } from './gltf-parse';
 import type { CoreMemory } from './memory';
-import type { Material } from './resources';
+import type { Material, MeshGeometry } from './resources';
 import { TextureLoadProgress } from './texture-progress';
-import { type Texture, Textures } from './textures';
+import { type Texture, TextureShare, Textures } from './textures';
 
 const use = (image: number): TextureUse => ({
 	image,
@@ -113,9 +116,10 @@ test("a load makes its textures in the file's order, whatever order its images d
 	const decoded = [30, 20, 10];
 	const context = {
 		textures: {
+			share: new TextureShare(),
 			fromImage: (bitmap: { name: string }) => {
 				made.push(bitmap.name);
-				return { destroy: () => {} };
+				return { live: true, destroy: () => {} };
 			},
 		},
 		download: async () => new Blob([new Uint8Array(16)]),
@@ -125,6 +129,7 @@ test("a load makes its textures in the file's order, whatever order its images d
 			return { name: `image ${k}`, close: () => {} };
 		},
 		reloadsFrom: () => {},
+		rewrite: (at: URL) => at,
 	} as unknown as GltfContext;
 	const data = {
 		textures: [use(0), use(1), use(2)],
@@ -149,9 +154,10 @@ test('counts each texture decode as its image finishes, before any texture is ma
 	const decoded = [30, 20, 10];
 	const context = {
 		textures: {
+			share: new TextureShare(),
 			fromImage: (bitmap: { name: string }) => {
 				made.push(bitmap.name);
-				return { name: bitmap.name, destroy: () => {} };
+				return { name: bitmap.name, live: true, destroy: () => {} };
 			},
 		},
 		download: async () => new Blob([new Uint8Array(16)]),
@@ -162,6 +168,7 @@ test('counts each texture decode as its image finishes, before any texture is ma
 			return { name: `image ${k}`, close: () => {} };
 		},
 		reloadsFrom: () => {},
+		rewrite: (at: URL) => at,
 		textureProgress: {
 			expect: () => {},
 			decodeFinished: () => decodes.push({ resolved, made: made.length }),
@@ -200,10 +207,11 @@ test('a texture that fails destroys the textures made before it and closes the u
 	let made = 0;
 	const context = {
 		textures: {
+			share: new TextureShare(),
 			fromImage: (bitmap: { id: number }) => {
 				if (bitmap.id === 2) throw new Error('E1208: the image is too large');
 				const id = ++made;
-				return { id, destroy: () => destroyed.push(id) };
+				return { id, live: true, destroy: () => destroyed.push(id) };
 			},
 		},
 	} as unknown as GltfContext;
@@ -227,6 +235,7 @@ test('a caught download failure still settles the progress', async () => {
 	progress.begin();
 	const context = {
 		textures: {
+			share: new TextureShare(),
 			fromImage: () => ({ live: true, uploaded: true, destroy: () => {} }),
 		},
 		download: async (address: URL) => {
@@ -235,6 +244,7 @@ test('a caught download failure still settles the progress', async () => {
 		},
 		decode: async (_blob: Blob, address: URL) => ({ name: address.pathname, close: () => {} }),
 		reloadsFrom: () => {},
+		rewrite: (at: URL) => at,
 		textureProgress: progress,
 	} as unknown as GltfContext;
 	const data = {
@@ -260,6 +270,7 @@ test('a caught texture failure still settles the progress', async () => {
 	let made = 0;
 	const context = {
 		textures: {
+			share: new TextureShare(),
 			fromImage: () => {
 				if (++made === 2) throw new Error('E1208: the image is too large');
 				return { live: true, uploaded: true, destroy: () => {} };
@@ -268,6 +279,7 @@ test('a caught texture failure still settles the progress', async () => {
 		download: async () => new Blob([new Uint8Array(16)]),
 		decode: async (_blob: Blob, address: URL) => ({ name: address.pathname, close: () => {} }),
 		reloadsFrom: () => {},
+		rewrite: (at: URL) => at,
 		textureProgress: progress,
 	} as unknown as GltfContext;
 	const data = {
@@ -291,11 +303,13 @@ test('labels each glTF texture by its file or its place in the model', async () 
 	const calls: string[] = [];
 	const context = {
 		textures: {
+			share: new TextureShare(),
 			fromImage: () => ({ live: true, uploaded: true, decodedBytes: 64, destroy: () => {} }),
 		},
 		download: async () => new Blob([new Uint8Array(16)]),
 		decode: async (_blob: Blob, address: URL) => ({ name: address.pathname, close: () => {} }),
 		reloadsFrom: () => {},
+		rewrite: (at: URL) => at,
 		textureProgress: {
 			expect: (address: string) => calls.push(`expect ${address}`),
 			decodeFinished: (address: string) => calls.push(`decode ${address}`),
@@ -333,6 +347,254 @@ test('labels each glTF texture by its file or its place in the model', async () 
 	expect(calls.filter((call) => call.startsWith('upload '))).toEqual(
 		expected.map((address) => `upload ${address}`),
 	);
+});
+
+/**
+ * A fake engine whose textures count what the share makes and frees. With decodes held, each
+ * decode waits until the test settles it with `settle`.
+ */
+function sharingContext({ holdDecodes = false } = {}) {
+	const made: { name: string; live: boolean }[] = [];
+	const downloads: string[] = [];
+	const freed: string[] = [];
+	const share = new TextureShare();
+	/** Holds every download of a file named `gate` until `open` runs. */
+	let open: () => void = () => {};
+	const gate = new Promise<void>((done) => {
+		open = done;
+	});
+	/** The held decodes of each file path, oldest first. */
+	const held = new Map<string, ((ok: boolean) => void)[]>();
+	/** Settles the oldest held decode of a file once it starts, as a success or a failure. */
+	const settle = async (path: string, ok: boolean) => {
+		for (let k = 0; k < 50 && !held.get(path)?.length; k++) await Promise.resolve();
+		held.get(path)?.shift()?.(ok);
+	};
+	const context = {
+		textures: {
+			share,
+			fromImage: (bitmap: { name: string }, options: { colorSpace: string }) => {
+				if (bitmap.name.includes('broken')) throw new Error('E1208: the image is too large');
+				const texture = {
+					name: `${bitmap.name} ${options.colorSpace}`,
+					live: true,
+					destroy() {
+						texture.live = false;
+						freed.push(texture.name);
+						share.forget(texture as unknown as Texture);
+					},
+				};
+				made.push(texture);
+				return texture;
+			},
+		},
+		download: async (address: URL) => {
+			if (address.pathname.includes('refused')) throw new Error('E1416: the rewrite refused it');
+			if (address.pathname.includes('gate')) await gate;
+			downloads.push(address.pathname);
+			return new Blob([new Uint8Array(16)]);
+		},
+		decode: async (_blob: Blob, address: URL) => {
+			const bitmap = { name: address.pathname, close: () => {} };
+			if (!holdDecodes) {
+				await new Promise((resolve) => setTimeout(resolve, 5));
+				return bitmap;
+			}
+			return new Promise((resolve, reject) => {
+				const list = held.get(address.pathname) ?? [];
+				list.push((ok) => (ok ? resolve(bitmap) : reject(new Error('E1412: the image is broken'))));
+				held.set(address.pathname, list);
+			});
+		},
+		reloadsFrom: () => {},
+		rewrite: (at: URL) => at,
+	} as unknown as GltfContext;
+	/**
+	 * Loads a model whose texture uses read the given image files, as `makeTextures` does, with the
+	 * load's own address rewrite when one is given.
+	 */
+	const load = (
+		urls: string[],
+		uses = urls.map((_, k) => use(k)),
+		bitmaps: ImageBitmap[] = [],
+		rewrite?: (at: URL) => URL,
+	) =>
+		makeTextures(
+			rewrite
+				? {
+						...context,
+						rewrite,
+						download: (at: URL, call: string) => context.download(rewrite(at), call),
+					}
+				: context,
+			{
+				textures: uses,
+				images: urls.map((url) => (url ? { url: `https://example.com/${url}` } : {})),
+			} as unknown as GltfData,
+			bitmaps,
+			new URL('https://example.com/model.gltf'),
+			'assets.loadGltf',
+		);
+	return { share, made, downloads, freed, load, open, settle };
+}
+
+test('models that name one image file share one texture, which frees with the last of them', async () => {
+	const { share, made, downloads, freed, load } = sharingContext();
+	// Three levels load at once, each naming the one atlas; the third also names a map of its own.
+	const [a, b, c] = await Promise.all([
+		load(['atlas.ktx2']),
+		load(['atlas.ktx2']),
+		load(['atlas.ktx2', 'own.png']),
+	]);
+	expect(made.map((t) => t.name)).toEqual(['/atlas.ktx2 srgb', '/own.png srgb']);
+	expect(downloads.filter((d) => d === '/atlas.ktx2')).toHaveLength(1);
+	expect(a![0]).toBe(made[0] as unknown as Texture);
+	expect(b![0]).toBe(made[0] as unknown as Texture);
+	expect(c![0]).toBe(made[0] as unknown as Texture);
+	share.release(a![0]!);
+	share.release(b![0]!);
+	expect(freed).toEqual([]);
+	share.release(c![1]!);
+	expect(freed).toEqual(['/own.png srgb']);
+	share.release(c![0]!);
+	expect(freed).toEqual(['/own.png srgb', '/atlas.ktx2 srgb']);
+	// The key is free again: the next load makes the texture anew.
+	const [again] = await load(['atlas.ktx2']);
+	expect(again).not.toBe(made[0] as unknown as Texture);
+	expect(made).toHaveLength(3);
+});
+
+test('a file that a load reads with other options, and an image that a file holds, make their own textures', async () => {
+	const { made, load } = sharingContext();
+	const linear: TextureUse = { ...use(0), colorSpace: 'linear' };
+	await load(['atlas.png']);
+	await load(['atlas.png'], [linear]);
+	const held = { name: 'held', close: () => {} } as unknown as ImageBitmap;
+	await load([''], [use(0)], [held]);
+	await load([''], [use(0)], [held]);
+	expect(made.map((t) => t.name)).toEqual([
+		'/atlas.png srgb',
+		'/atlas.png linear',
+		'held srgb',
+		'held srgb',
+	]);
+	expect(made[2]).not.toBe(made[3]);
+});
+
+test('a load that waits for a shared texture whose maker fails makes its own, and a failed load gives back what it took', async () => {
+	const { made, freed, load } = sharingContext();
+	// The first load claims the atlas and then fails on its broken map, before it makes the atlas.
+	const first = load(['broken.png', 'atlas.png']);
+	const second = load(['atlas.png']);
+	await expect(first).rejects.toThrow('E1208');
+	const [own] = (await second) as Texture[];
+	expect(made.map((t) => t.name)).toEqual(['/atlas.png srgb']);
+	expect(own).toBe(made[0] as unknown as Texture);
+	// The waiting load shares the atlas that it made. A load that takes it and then fails gives
+	// back its hold, and the atlas stays.
+	await expect(load(['atlas.png', 'broken.png'])).rejects.toThrow('E1208');
+	expect(made).toHaveLength(1);
+	expect(freed).toEqual([]);
+	expect(made[0]!.live).toBe(true);
+});
+
+test('a load that waits for a shared texture does not wait for the other files of the load that makes it', async () => {
+	const { made, load, open } = sharingContext();
+	// The first load's other file stalls. The second load gets the atlas as soon as it is ready.
+	const first = load(['gate.png', 'atlas.png']);
+	const [atlas] = (await load(['atlas.png'])) as Texture[];
+	expect(made.map((t) => t.name)).toEqual(['/atlas.png srgb']);
+	open();
+	const textures = (await first) as Texture[];
+	expect(textures[1]).toBe(atlas);
+	expect(made.map((t) => t.name)).toEqual(['/atlas.png srgb', '/gate.png srgb']);
+});
+
+test('a load that starts waiting once the shared image is ready gets it without the stalled file', async () => {
+	const { made, load, open } = sharingContext();
+	const first = load(['gate.png', 'atlas.png']);
+	await new Promise((resolve) => setTimeout(resolve, 30));
+	expect(made).toEqual([]);
+	const [atlas] = (await load(['atlas.png'])) as Texture[];
+	expect(atlas).toBe(made[0] as unknown as Texture);
+	open();
+	expect(((await first) as Texture[])[1]).toBe(atlas);
+});
+
+test("a load that starts waiting just as the shared texture's maker fails leaves no texture behind", async () => {
+	// The waiting load claims the atlas a varying number of microtasks after the maker's other
+	// file fails, so that some claim lands while the maker's early make of the atlas is queued.
+	for (let hops = 0; hops < 25; hops++) {
+		const { share, made, load, settle } = sharingContext({ holdDecodes: true });
+		const first = load(['atlas.png', 'hero.png']);
+		await settle('/atlas.png', true);
+		let second: Promise<(Texture | undefined)[]> | undefined;
+		const later = (n: number): void => {
+			if (n === 0) second = load(['atlas.png']);
+			else queueMicrotask(() => later(n - 1));
+		};
+		await settle('/hero.png', false);
+		later(hops);
+		await expect(first).rejects.toThrow('E1412');
+		for (let k = 0; k < 60 && !second; k++) await Promise.resolve();
+		// The waiting load decodes its own atlas when the maker gave it nothing.
+		await settle('/atlas.png', true);
+		for (const texture of await second!) if (texture) share.release(texture);
+		const live = made.filter((t) => t.live).map((t) => t.name);
+		expect({ hops, live }).toEqual({ hops, live: [] });
+	}
+});
+
+test('a load that no other load waits for makes its textures in the file order', async () => {
+	const { made, load, open } = sharingContext();
+	const first = load(['gate.png', 'atlas.png']);
+	await new Promise((resolve) => setTimeout(resolve, 30));
+	open();
+	await first;
+	expect(made.map((t) => t.name)).toEqual(['/gate.png srgb', '/atlas.png srgb']);
+});
+
+test('a texture that a destroy freed leaves the share, and the next load makes it again', async () => {
+	const { share, made, freed, load } = sharingContext();
+	const [first] = (await load(['atlas.png'])) as Texture[];
+	const [other] = (await load(['atlas.png'])) as Texture[];
+	expect(other).toBe(first);
+	// A sketch destroys the shared texture while two models hold it. The models' own destroys then
+	// give back holds on a texture that is gone, which frees nothing again.
+	first!.destroy();
+	share.release(first!);
+	share.release(other!);
+	expect(freed).toEqual(['/atlas.png srgb']);
+	const [second] = (await load(['atlas.png'])) as Texture[];
+	expect(second).not.toBe(first);
+	expect(made).toHaveLength(2);
+});
+
+test('loads share by the address that they download, after their address rewrites', async () => {
+	const { made, downloads, load } = sharingContext();
+	const to = (folder: string) => (at: URL) => new URL(`/${folder}${at.pathname}`, at);
+	// One address that two loads rewrite to two places is two files, so each load makes its own.
+	const [a] = (await load(['atlas.png'], undefined, [], to('red'))) as Texture[];
+	const [b] = (await load(['atlas.png'], undefined, [], to('blue'))) as Texture[];
+	expect(b).not.toBe(a);
+	// Two addresses that rewrite to one place are one file, which the loads share.
+	const [c] = (await load(['blue/atlas.png'])) as Texture[];
+	expect(c).toBe(b);
+	expect(made).toHaveLength(2);
+	expect(downloads).toEqual(['/red/atlas.png', '/blue/atlas.png']);
+});
+
+test('an address that the rewrite refuses is not shared, and its failed load leaves no claim behind', async () => {
+	const { made, load } = sharingContext();
+	const refuse = (at: URL) => {
+		if (at.pathname.includes('refused')) throw new Error('E1416: the rewrite refused it');
+		return at;
+	};
+	await expect(load(['atlas.png', 'refused.png'], undefined, [], refuse)).rejects.toThrow('E1416');
+	// The failed load claimed the atlas and gave the claim back, so this load makes it.
+	const [atlas] = (await load(['atlas.png'])) as Texture[];
+	expect(atlas).toBe(made[0] as unknown as Texture);
+	expect(made).toHaveLength(1);
 });
 
 /** The accessors that a primitive of four vertices names, as the parser reads them. */
@@ -512,18 +774,142 @@ test('a band stage gives the patches and indices of one band of a tree', () => {
 	expect(readStageBand(bandStage([], [], list))).toBeUndefined();
 });
 
-test("a file's material gives the textures it samples by slot, and a shared occlusion texture once", () => {
+/**
+ * The file materials of the asset scene, whose four materials draw on primitives without tangents,
+ * and the options of each engine material that they make, in order.
+ */
+function assetSceneMaterials() {
 	const file = new Uint8Array(
 		readFileSync(join(import.meta.dir, '../../../../tests/pages/assets/models/asset-scene.glb')),
 	);
 	const url = 'https://example.com/models/asset-scene.glb';
 	const data = parseGltf(readContainer(file, url), new Map(), url);
 	const textures = data.textures.map((_, k) => ({ id: k }) as unknown as Texture);
+	const made: Record<string, unknown>[] = [];
 	const context = {
-		materials: { standard: (options: Record<string, unknown>) => ({ options }) },
+		materials: {
+			standard: (options: Record<string, unknown>) => {
+				made.push(options);
+				return { options };
+			},
+		},
 	} as unknown as GltfContext;
-	const materials = new FileMaterials(context, data, textures);
-	materials.makeBase();
+	return { data, made, materials: new FileMaterials(context, data, textures) };
+}
+
+test('a model whose parts all lack tangents takes one material for each file material', () => {
+	const { data, made, materials } = assetSceneMaterials();
+	const primitives = data.meshes.flatMap((mesh) => mesh.primitives);
+	expect(primitives.every((p) => p.tangents === undefined)).toBe(true);
+	const drawn = primitives.map((p) => materials.of(p));
+	// The list gives the material that each file material draws with, and makes none of its own.
+	const list = materials.list();
+	expect(made).toHaveLength(data.materials.length);
+	expect(new Set(drawn).size).toBe(data.materials.length);
+	expect(primitives.map((p) => list[p.material])).toEqual(drawn);
+	// The material with a normal map turns its green channel over, as a part without tangents
+	// needs.
+	const painted = data.materials.findIndex((m) => m.name === 'painted');
+	const { options } = list[painted] as unknown as { options: { normalScale: number[] } };
+	expect(Math.sign(options.normalScale[1] as number)).toBe(
+		-Math.sign(options.normalScale[0] as number),
+	);
+});
+
+test('a material without a normal map or a coat normal map draws on parts with and without tangents as one', () => {
+	const { data, made, materials } = assetSceneMaterials();
+	const stand = data.materials.findIndex((m) => m.name === 'stand');
+	expect(data.materials[stand]?.maps.normalMap).toBeUndefined();
+	expect(data.materials[stand]?.maps.clearcoatNormalMap).toBeUndefined();
+	const plain = primitive(ACCESSORS, { material: stand });
+	const withTangents = primitive(ACCESSORS, {
+		material: stand,
+		tangents: { array: new Float32Array(16), normalized: false },
+	});
+	expect(materials.of(plain)).toBe(materials.of(withTangents));
+	// A material with a normal map takes one material for each.
+	const painted = data.materials.findIndex((m) => m.name === 'painted');
+	const turned = materials.of(primitive(ACCESSORS, { material: painted }));
+	const kept = materials.of({ ...withTangents, material: painted });
+	expect(turned).not.toBe(kept);
+	expect(made).toHaveLength(3);
+	expect(materials.list()[painted]).toBe(kept);
+});
+
+test('a material that no part draws gets its plain material for an animation and the list', () => {
+	const { data, made, materials } = assetSceneMaterials();
+	const stand = data.materials.findIndex((m) => m.name === 'stand');
+	// The animation looks for the material's targets before the list is taken.
+	const targets = materials.variants(stand);
+	expect(targets).toHaveLength(1);
+	expect(materials.list()[stand]).toBe(targets[0] as Material);
+	// A material that the file does not have makes none.
+	expect(materials.variants(data.materials.length)).toEqual([]);
+	expect(made).toHaveLength(data.materials.length);
+});
+
+/**
+ * The materials that a node's file levels name, for a base primitive of the asset scene's painted
+ * material with tangents and one level for each primitive that `levels` gives, in order.
+ */
+function fileLevelMaterials(levels: (tangents: VertexData, painted: number) => PrimitiveData[]) {
+	const { data, materials } = assetSceneMaterials();
+	const painted = data.materials.findIndex((m) => m.name === 'painted');
+	const tangents = { array: new Float32Array(16), normalized: false };
+	const base = primitive(ACCESSORS, { material: painted, tangents });
+	const kinds = levels(tangents, painted);
+	const levelMeshes = kinds.map((_, k) => data.meshes.length + k);
+	data.meshes.push(...kinds.map((p) => ({ name: 'level', primitives: [p] }) as MeshData));
+	let given: { material?: Material }[] = [];
+	const mesh = {
+		setLevels: (set: { material?: Material }[]) => {
+			given = set;
+		},
+	} as unknown as MeshGeometry;
+	setFileLevels(
+		[mesh],
+		{ meshes: levelMeshes, errors: kinds.map((_, k) => 0.1 * (k + 1)) },
+		data,
+		() => [{} as MeshGeometry],
+		materials,
+		[base],
+		undefined,
+	);
+	return {
+		named: given.map((level) => level.material),
+		of: (p: PrimitiveData) => materials.of(p),
+		base,
+		kinds,
+	};
+}
+
+test("a file level draws its own copy where it draws the base part's material another way", () => {
+	const { named, of, base, kinds } = fileLevelMaterials((tangents, painted) => [
+		primitive(ACCESSORS, { material: painted, tangents }),
+		// Without tangents, the normal map's green turns over.
+		primitive(ACCESSORS, { material: painted }),
+		// Without normals, the level shades flat.
+		primitive(ACCESSORS, { material: painted, tangents, normals: undefined }),
+	]);
+	const [same, turned, flat] = named;
+	expect(same).toBeUndefined();
+	expect(turned).toBe(of(kinds[1] as PrimitiveData));
+	expect(flat).toBe(of(kinds[2] as PrimitiveData));
+	expect(new Set([of(base), turned, flat]).size).toBe(3);
+});
+
+test("a file level that matches the base after one with its own copy names the base's copy", () => {
+	const { named, of, base } = fileLevelMaterials((tangents, painted) => [
+		primitive(ACCESSORS, { material: painted, tangents, normals: undefined }),
+		primitive(ACCESSORS, { material: painted, tangents }),
+	]);
+	// A level without a material would draw the flat copy of the level before it.
+	expect(named[0]).not.toBe(of(base));
+	expect(named[1]).toBe(of(base));
+});
+
+test("a file's material gives the textures it samples by slot, and a shared occlusion texture once", () => {
+	const { data, materials } = assetSceneMaterials();
 	const painted = data.materials.findIndex((m) => m.name === 'painted');
 	const material = materials.list()[painted] as Material;
 	const { options } = material as unknown as { options: Record<string, unknown> };

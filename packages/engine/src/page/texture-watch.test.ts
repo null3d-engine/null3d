@@ -1,5 +1,4 @@
-import { afterEach, describe, expect, jest, test } from 'bun:test';
-import { TEXTURE_STALL_SECONDS } from '../shared/texture-progress';
+import { afterEach, describe, expect, jest, spyOn, test } from 'bun:test';
 import { createEngine } from './engine';
 import { TextureLoadWatch } from './texture-watch';
 
@@ -131,17 +130,20 @@ describe('texture load watch', () => {
 
 describe('the engine texture watch', () => {
 	test('arms the watch when a start begins and stops it when the scene is destroyed', async () => {
-		const realSetTimeout = globalThis.setTimeout;
 		const realClearTimeout = globalThis.clearTimeout;
 		const isolated = Object.getOwnPropertyDescriptor(globalThis, 'crossOriginIsolated');
-		/** The silence timers that the watch armed, and the timers that a stop cleared. */
+		// The silence timer that each start's watch armed, read from the watch itself: the engine
+		// starts other timers of the same length, such as the one that keeps a stopped core's
+		// memory for the next engine.
 		const armed: unknown[] = [];
 		const cleared: unknown[] = [];
-		globalThis.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
-			const timer = realSetTimeout(handler, delay, ...args);
-			if (delay === TEXTURE_STALL_SECONDS * 1000) armed.push(timer);
-			return timer;
-		}) as typeof setTimeout;
+		const begin = TextureLoadWatch.prototype.begin;
+		const spy = spyOn(TextureLoadWatch.prototype, 'begin').mockImplementation(function (
+			this: TextureLoadWatch,
+		) {
+			begin.call(this);
+			armed.push((this as unknown as { timer?: unknown }).timer);
+		});
 		globalThis.clearTimeout = ((timer?: ReturnType<typeof setTimeout>) => {
 			if (timer !== undefined) cleared.push(timer);
 			return realClearTimeout(timer);
@@ -159,9 +161,10 @@ describe('the engine texture watch', () => {
 			);
 			expect(error).toBeInstanceOf(Error);
 			expect(armed).toHaveLength(1);
+			expect(armed[0]).toBeDefined();
 			expect(cleared).toContain(armed[0]);
 		} finally {
-			globalThis.setTimeout = realSetTimeout;
+			spy.mockRestore();
 			globalThis.clearTimeout = realClearTimeout;
 			if (isolated) Object.defineProperty(globalThis, 'crossOriginIsolated', isolated);
 			else delete (globalThis as { crossOriginIsolated?: unknown }).crossOriginIsolated;

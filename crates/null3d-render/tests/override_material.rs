@@ -67,7 +67,8 @@ fn check<B: FrameBuilder>(mut world: World<B>, name: &str) {
         world
             .renderer
             .settings_mut()
-            .set_override_material(material),
+            .set_override_material(material)
+            .unwrap(),
         "{name}: the override is new"
     );
     assert_eq!(
@@ -98,7 +99,8 @@ fn check<B: FrameBuilder>(mut world: World<B>, name: &str) {
         world
             .renderer
             .settings_mut()
-            .set_override_material(NO_MATERIAL),
+            .set_override_material(NO_MATERIAL)
+            .unwrap(),
         "{name}: the override clears"
     );
     let draws = mock.draws;
@@ -112,7 +114,8 @@ fn check<B: FrameBuilder>(mut world: World<B>, name: &str) {
         !world
             .renderer
             .settings_mut()
-            .set_override_material(NO_MATERIAL),
+            .set_override_material(NO_MATERIAL)
+            .unwrap(),
         "{name}: clearing an unset override changes nothing"
     );
 }
@@ -170,7 +173,8 @@ fn check_shadow<B: FrameBuilder>(mut world: World<B>, name: &str) {
         world
             .renderer
             .settings_mut()
-            .set_override_material(material),
+            .set_override_material(material)
+            .unwrap(),
         "{name}"
     );
 
