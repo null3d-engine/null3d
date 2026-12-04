@@ -108,14 +108,18 @@ describe('the CDN build', () => {
 
 	it('carries each folder that the engine package ships, but its docs', () => {
 		// The package's files name each folder that a page of an installed engine can load, so the
-		// CDN build carries the same folders. The docs are for readers, and no page loads them.
+		// CDN build carries the same folders. The docs are for readers, and no page loads them. An
+		// entry that only a build or a pack writes, such as lib or the licence copies, is not in a
+		// fresh checkout, so the check reads the entries that are there.
 		const engine = join(import.meta.dirname, '../../packages/engine');
 		const { files } = JSON.parse(readFileSync(join(engine, 'package.json'), 'utf8')) as {
 			files: string[];
 		};
 		const folders = files.filter(
 			(entry) =>
-				!/[!*]/.test(entry) && entry !== 'docs' && statSync(join(engine, entry)).isDirectory(),
+				!/[!*]/.test(entry) &&
+				entry !== 'docs' &&
+				statSync(join(engine, entry), { throwIfNoEntry: false })?.isDirectory() === true,
 		);
 		expect(folders).toContain('quality');
 		for (const folder of folders) expect(CDN_FOLDERS).toContain(folder);
