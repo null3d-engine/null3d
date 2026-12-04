@@ -305,13 +305,14 @@ expect(textures.residentBytes).toBeLessThan(96 * 1024 * 1024);
 | `kinds.maps` | The 2D maps of `usedBytes`: images, data, KTX2 files and light maps |
 | `kinds.environment` | The cube textures of `usedBytes`: environment maps, cube backgrounds and the sky's light |
 | `kinds.volumes` | The 3D textures of `usedBytes`, such as color grading tables |
-| `gpuBytes` | Every texture on the GPU, as the overlay's `GPU textures` line counts it: the scene's textures, render targets, shadow maps and the textures of render passes |
+| `gpuBytes` | Every texture that the engine holds on the GPU, as the overlay's `GPU textures` line counts it: the scene's textures, render targets, shadow maps and the textures of render passes. The browser makes the canvas's own drawing buffer, so no figure counts it |
 
 The figures have these limits:
 
 - No figure splits the maps by material slot, such as base color or normal maps. One texture can fill several slots of several materials, so a texture has no slot of its own. Sum `texture.bytes` over the textures that you give each slot instead.
 - A texture counts once a frame gives it room on the GPU. This can come before its texels upload, so wait for `engine.texturesResident` before a measurement that judges a budget.
 - A texture whose largest levels the budget dropped counts at its smaller size ([GPU memory](textures.md#gpu-memory)).
+- While a texture loads levels again at another size, the GPU holds it at both sizes, and every figure counts both. The old size stops counting when the new levels take its place, a frame after they arrive. The budget sees the same bytes, so the figure that a test checks is the one that the budget compares.
 - `gpuBytes` comes from the thread that draws, a frame or two apart from the other figures. Compare it with them only while the scene's textures stay still.
 - `gpuBytes` also counts the engine's own short-lived textures, so it can move by a few tens of kilobytes between measurements of a still scene. On WebGL2 it also counts the spare texture through which the GPU makes mip levels. That texture is as large as the largest image of its format, and it stays after the textures that used it go.
 

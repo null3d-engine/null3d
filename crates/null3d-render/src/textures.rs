@@ -3233,6 +3233,13 @@ mod tests {
 
     #[test]
     fn used_bytes_count_the_layers_that_hold_textures_by_kind_and_leave_out_free_layers() {
+        // The sums by hand, at four bytes a texel. The 16 x 8 map's full chain holds 16 x 8, 8 x 4,
+        // 4 x 2, 2 x 1 and 1 x 1 texels: 171 texels. The cube holds six faces of 8 x 8 texels, the
+        // volume 4 x 4 x 4 texels, and the white texel one.
+        const MAP: u64 = 171 * 4;
+        const CUBE: u64 = 6 * 64 * 4;
+        const VOLUME: u64 = 64 * 4;
+        const WHITE: u64 = 4;
         let mut h = Harness::new();
         let map = h.texture(16, 8);
         h.image(map, 16, 8);
@@ -3245,28 +3252,23 @@ mod tests {
             "no GPU texture holds them before a frame sizes the arrays"
         );
         h.frame();
-        let cube_bytes = 6 * format::layer_bytes(format::RGBA8_UNORM_SRGB, 8, 8, 1);
-        let volume_bytes = 4 * format::layer_bytes(format::RGBA8_UNORM, 4, 4, 1);
         assert_eq!(
             h.store.used_bytes(),
             UsedBytes {
-                maps: layer_bytes(16, 8),
-                cubes: cube_bytes,
-                volumes: volume_bytes,
+                maps: MAP,
+                cubes: CUBE,
+                volumes: VOLUME,
             }
         );
-        // The map's array starts with free layers, which only the resident figure counts.
-        assert_eq!(
-            h.store.memory_bytes(),
-            u64::from(FIRST_LAYERS) * layer_bytes(16, 8) + cube_bytes + volume_bytes
-        );
+        // The map's array starts with four layers, three of them free, which only the resident
+        // figure counts.
+        assert_eq!(h.store.memory_bytes(), 4 * MAP + CUBE + VOLUME);
 
         // The target of a view is the render graph's, so neither figure counts it. The white texel
         // that its groups bind until the graph makes the target is a map of the store's.
         h.store.create_pass(0, 32, 32, format::RGBA8_UNORM).unwrap();
         h.frame();
-        let white = format::layer_bytes(format::RGBA8_UNORM, 1, 1, 1);
-        assert_eq!(h.store.used_bytes().maps, layer_bytes(16, 8) + white);
+        assert_eq!(h.store.used_bytes().maps, MAP + WHITE);
 
         // A destroyed map stops counting at once, and its array's GPU texture counts as resident
         // until the next list destroys it.
@@ -3274,7 +3276,7 @@ mod tests {
         h.store.destroy(cube, h.frame).unwrap();
         h.store.destroy(volume, h.frame).unwrap();
         let only_white = UsedBytes {
-            maps: white,
+            maps: WHITE,
             ..UsedBytes::default()
         };
         assert_eq!(h.store.used_bytes(), only_white);
@@ -3285,8 +3287,8 @@ mod tests {
         );
         h.frame();
         assert_eq!(h.store.used_bytes(), only_white);
-        // The white texel's array keeps its free layers, which only the resident figure counts.
-        assert_eq!(h.store.memory_bytes(), u64::from(FIRST_LAYERS) * white);
+        // The white texel's array keeps its four layers, three of them free.
+        assert_eq!(h.store.memory_bytes(), 4 * WHITE);
     }
 
     #[test]

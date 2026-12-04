@@ -97,6 +97,10 @@ The options look the same, because they change only what the engine reports.
   tens.
 - A texture counts once its array's GPU texture has room for it. A texture that moves to a smaller
   array, after a budget drop, counts in its new array alone.
+- A texture that loads its levels again at another size counts at both sizes until the new levels
+  take its place. The GPU holds both, and the budget's resident figure counts both. Leaving one
+  out would make the used bytes disagree with the figure that the budget compares.
+- The GPU-wide figure leaves out the canvas's own drawing buffer, which the browser makes.
 - The split follows the store's own kinds: 2D arrays, cube textures and 3D textures. A split by
   material slot was rejected. One texture can fill several slots of several materials, and the
   store learns no slot when it makes a texture.

@@ -27,6 +27,7 @@ interface TextureMemoryResult {
 	made: { data: Made; file: Made; light: Made };
 	before: Figures;
 	after: Figures;
+	paused: { frames: number; textures: Figures | null };
 	destroyed: Figures;
 }
 
@@ -124,6 +125,14 @@ for (const gpu of ['webgpu', 'webgl2'] as const)
 			kinds,
 		});
 		expect(store(destroyed)).toEqual(store(before));
+		// A measurement of the paused engine gives the figures of a frame that it saw, or null when
+		// it saw none: never zeros or another time's figures.
+		const { paused } = result;
+		if (paused.frames === 0) expect(paused.textures).toBeNull();
+		if (paused.textures) expect(store(paused.textures)).toEqual(store(after));
+		console.log(
+			`${gpu}: paused, the measurement saw ${paused.frames} frames, and textures ${paused.textures ? `used ${paused.textures.usedBytes} bytes` : 'is null'}`,
+		);
 		const freed = after.residentBytes - destroyed.residentBytes;
 		expect(after.gpuBytes - destroyed.gpuBytes).toBeGreaterThan(freed / 2);
 	});

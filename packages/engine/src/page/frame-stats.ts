@@ -285,8 +285,9 @@ export interface TextureMemoryStats {
 	/**
 	 * The bytes of the textures that the scene holds, with every mip level that the GPU holds. They
 	 * are images, data, files, light maps, environment maps and grading tables. A texture whose
-	 * largest levels the budget dropped counts at its smaller size. A texture counts once a frame
-	 * gives it room on the GPU, which can be before its texels upload.
+	 * largest levels the budget dropped counts at its smaller size, and at both sizes while it loads
+	 * levels again. A texture counts once a frame gives it room on the GPU, which can be before its
+	 * texels upload.
 	 */
 	usedBytes: number;
 	/**
@@ -315,7 +316,8 @@ export interface TextureMemoryStats {
 	 * Every texture that the thread that draws holds on the GPU: the textures above, and the
 	 * render targets, shadow maps and textures of render passes, which no budget counts. It also
 	 * counts the engine's short-lived textures, and on WebGL2 the spare texture through which the
-	 * GPU makes mip levels, which stays after the textures that used it go.
+	 * GPU makes mip levels, which stays after the textures that used it go. The browser makes the
+	 * canvas's own drawing buffer, so this figure leaves it out.
 	 */
 	gpuBytes: number;
 }
