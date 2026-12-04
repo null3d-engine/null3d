@@ -3464,37 +3464,28 @@ function setUniformCall(call: string): string {
 	return call.replace(/\.set$/, '.setUniform');
 }
 
-/**
- * Writes one standard value of material `id` by name, through the core's call values. It allocates
- * nothing: the value crosses the call, where `set` reads it from a field of an options object.
- * Throws E1216 for a name or a value that `setUniform` does not take, and, in a development build,
- * E1203 or E1108 for a number that the value does not take.
- */
-function writeOneValue(
-	core: CoreMemory,
-	id: number,
-	call: string,
-	name: string,
-	value: number | ColorInput,
-): void {
+/** The core's parameter of the standard value `name`, or E1216 for a name that `setUniform` does not take. */
+function oneValueParam(name: string, call: string): number {
 	const param = ONE_VALUE_PARAMS.get(name);
 	if (param === undefined)
 		throw new EngineError(
 			'E1216',
 			`${call}() got ${name}, which it does not take: a number or a color that set() takes on its own, such as roughness or color, or a uniform of a custom material's WGSL.`,
 		);
-	if (COLOR_VALUES.has(name)) {
-		sendColor(
-			core,
-			id,
-			param,
-			writeLinearColor(core.callValues(), value as ColorInput, call),
-			call,
-		);
-		return;
-	}
+	return param;
+}
+
+/**
+ * Sends material `id`'s standard number `name` from the first of the core's call values, where the
+ * setter wrote it in its own body. A fraction passed on to a call that the browser does not inline
+ * becomes an object of its own, so this takes none. Throws E1216 for a name that `setUniform` does
+ * not take, and, in a development build, E1203 or E1108 for a number that the value does not take.
+ */
+function sendOneNumber(core: CoreMemory, id: number, call: string, name: string): void {
+	const param = oneValueParam(name, call);
 	if (DEV) {
-		if (typeof value !== 'number' || !Number.isFinite(value))
+		const value = core.callValues()[0] as number;
+		if (!Number.isFinite(value))
 			throw new EngineError(
 				'E1203',
 				`${call}() got ${String(value)} for ${name}, which takes a finite number.`,
@@ -3514,6 +3505,38 @@ function writeOneValue(
 			break;
 		}
 	}
+	sendValue(core, id, param, call);
+}
+
+/**
+ * Writes one standard value of material `id` that is not a plain number, by name, through the core's
+ * call values: a color, which may be a hex number. It allocates nothing. Throws E1216 for a name that
+ * `setUniform` does not take, and, in a development build, E1203 for a value that is no number where
+ * the value takes one.
+ */
+function writeOneValue(
+	core: CoreMemory,
+	id: number,
+	call: string,
+	name: string,
+	value: number | ColorInput,
+): void {
+	const param = oneValueParam(name, call);
+	if (COLOR_VALUES.has(name)) {
+		sendColor(
+			core,
+			id,
+			param,
+			writeLinearColor(core.callValues(), value as ColorInput, call),
+			call,
+		);
+		return;
+	}
+	if (DEV)
+		throw new EngineError(
+			'E1203',
+			`${call}() got ${String(value)} for ${name}, which takes a finite number.`,
+		);
 	core.callValues()[0] = value as number;
 	sendValue(core, id, param, call);
 }
@@ -4002,29 +4025,56 @@ function checkUniforms(
 }
 
 /**
- * Writes the uniforms of `values`, which `checkUniforms` checked, into material `id`'s row of
- * custom values, through the core's call values. It allocates nothing: a color converts into the
- * call values too.
+ * True when the first `count` call values fit a uniform of `type`: each is finite, and an integer
+ * type's one number is whole. It reads them from the typed array and tests them with arithmetic,
+ * because a middle tier of the browser's compiler turns a fraction into an object of its own when it
+ * passes one to a call or reads one from an array of numbers.
  */
+function numbersFit(type: CompiledUniform['type'], numbers: Float64Array, count: number): boolean {
+	for (let k = 0; k < count; k++) {
+		const number = numbers[k] as number;
+		// A difference that is not 0 marks NaN and both infinities.
+		if (number - number !== 0) return false;
+	}
+	const first = numbers[0] as number;
+	return type === 'f32' || count > 1 || Math.floor(first) === first;
+}
+
 /**
- * Writes one uniform into material `id`'s row of custom values, through the core's call values,
- * which `checkUniform` checked. It allocates nothing: a color converts into the call values too.
+ * Writes a uniform value that is not a plain number into the core's call values: an array of as
+ * many numbers as `uniform`'s type holds, or a color for a `vec3f`. Returns false for a value that
+ * does not fit, which `checkUniform` then names. The array goes in through the typed array's own
+ * copy, so no number becomes an object. A development build checks each element first.
  */
-function writeUniform(
-	core: CoreMemory,
-	id: number,
+function readUniform(
+	numbers: Float64Array,
 	uniform: CompiledUniform,
 	value: UniformValue,
 	call: string,
-): void {
-	const numbers = core.callValues();
+): boolean {
+	const { type } = uniform;
+	if (!Array.isArray(value)) {
+		if (type !== 'vec3f') return false;
+		writeLinearColor(numbers, value as ColorInput, call);
+		return true;
+	}
+	const count = UNIFORM_FLOATS[type];
+	if (value.length !== count) return false;
+	if (DEV) checkUniform(uniform, value, call);
+	numbers.set(value);
+	return numbersFit(type, numbers, count);
+}
+
+/** Sends `uniform` of material `id` from the core's call values, where its numbers wait. */
+function sendUniform(core: CoreMemory, id: number, uniform: CompiledUniform, call: string): void {
 	const count = UNIFORM_FLOATS[uniform.type];
-	if (typeof value === 'number') numbers[0] = value;
-	else if (Array.isArray(value)) for (let k = 0; k < count; k++) numbers[k] = value[k] as number;
-	else writeLinearColor(numbers, value as ColorInput, call);
 	core.check(core.glue.setMaterialValues(id, uniform.offset, count), call, undefined, true);
 }
 
+/**
+ * Writes the uniforms of `values`, which `checkUniforms` checked, into material `id`'s row of
+ * custom values, through the core's call values. A color converts into the call values too.
+ */
 function writeUniforms(
 	core: CoreMemory,
 	id: number,
@@ -4038,11 +4088,10 @@ function writeUniforms(
 		const value = values[name];
 		if (value === undefined) continue;
 		const uniform = uniforms.get(name) as CompiledUniform;
-		const count = UNIFORM_FLOATS[uniform.type];
-		if (typeof value === 'number') numbers[0] = value;
-		else if (Array.isArray(value)) for (let k = 0; k < count; k++) numbers[k] = value[k] as number;
-		else writeLinearColor(numbers, value as ColorInput, call);
-		core.check(core.glue.setMaterialValues(id, uniform.offset, count), call, undefined, true);
+		if (Array.isArray(value)) numbers.set(value);
+		else if (uniform.type === 'vec3f') writeLinearColor(numbers, value as ColorInput, call);
+		else numbers[0] = value as number;
+		sendUniform(core, id, uniform, call);
 	}
 }
 
@@ -4363,15 +4412,41 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	 * Changes one value by name, and keeps the others: a number, such as `roughness`, `opacity` or
 	 * `emissiveIntensity`, or a color, such as `color`, `emissive` or `sheenColor`. It allocates
 	 * nothing, so a sketch can change a value in every frame. Every object that uses the material
-	 * changes with it. Throws E1101 once the material is destroyed, and E1216 for a name that it
-	 * does not take: a value that takes more than one parameter, as the texture transform, the
-	 * normal scales, the angle fade and the index of refraction do, goes through `set`.
+	 * changes with it. On a custom material it also changes one of the WGSL's uniforms, by its name
+	 * in `struct Uniforms`. Throws E1101 once the material is destroyed, and E1216 for a name that
+	 * it does not take, or a value of another kind than the uniform takes: a value that takes more
+	 * than one parameter, as the texture transform, the normal scales, the angle fade and the index
+	 * of refraction do, goes through `set`.
 	 */
 	setUniform<Name extends keyof Values & string>(
 		name: Name,
 		value: NonNullable<Values[Name]>,
 	): void {
-		writeOneValue(this.core, this.id, this.oneCall, name, value as unknown as number | ColorInput);
+		// A number goes into the call values in this small body, which the browser inlines into the
+		// caller even on its middle tier, where it inlines only small functions. A fraction that
+		// crosses a call that the browser does not inline becomes an object of its own.
+		if (typeof value === 'number') {
+			this.core.callValues()[0] = value;
+			this.sendNumber(name);
+			return;
+		}
+		this.writeValue(name, value);
+	}
+
+	/**
+	 * @internal Sends the number that `setUniform` wrote into the core's call values to the value
+	 * `name`. A number for a color value is a hex color.
+	 */
+	sendNumber(name: string): void {
+		const { core } = this;
+		if (COLOR_VALUES.has(name))
+			writeOneValue(core, this.id, this.oneCall, name, core.callValues()[0] as number);
+		else sendOneNumber(core, this.id, this.oneCall, name);
+	}
+
+	/** @internal Writes a value of `setUniform` that is not a number, such as a color, to the value `name`. */
+	writeValue(name: string, value: unknown): void {
+		writeOneValue(this.core, this.id, this.oneCall, name, value as ColorInput);
 	}
 
 	/**
@@ -4380,12 +4455,14 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	 * overshoot. It allocates nothing, so a track writes a value in every frame.
 	 */
 	writeUniform(name: string, value: number | readonly [number, number, number]): void {
+		const { core } = this;
 		if (typeof value === 'number') {
 			const most = ONE_VALUE_MAX.get(name) ?? Number.POSITIVE_INFINITY;
-			writeOneValue(this.core, this.id, this.oneCall, name, Math.max(0, Math.min(value, most)));
+			core.callValues()[0] = Math.max(0, Math.min(value, most));
+			sendOneNumber(core, this.id, this.oneCall, name);
 			return;
 		}
-		writeOneValue(this.core, this.id, this.oneCall, name, value);
+		writeOneValue(core, this.id, this.oneCall, name, value);
 	}
 
 	/**
@@ -4525,26 +4602,39 @@ class ShaderMaterial extends Material<ShaderValues> {
 	}
 
 	/**
-	 * Changes one of the material's uniforms, or one of the standard values, by name. It allocates
-	 * nothing, so a sketch can change a uniform in every frame. Throws E1216 for a name that is no
-	 * uniform of the WGSL and no standard value, and for a value of another kind than the uniform
-	 * takes.
+	 * @internal Sends the number that `setUniform` wrote into the core's call values to the uniform
+	 * `name`, or to the standard value of that name. A number for a `vec3f` is a hex color. Throws
+	 * E1216 for a number that the uniform does not take.
 	 */
-	override setUniform<Name extends keyof ShaderValues & string>(
-		name: Name,
-		value: NonNullable<ShaderValues[Name]>,
-	): void {
+	override sendNumber(name: string): void {
 		const uniform = this.uniforms.get(name);
-		if (uniform) {
-			// A number that the uniform takes goes straight through: its check is a length test and a
-			// whole-number test, and a number passed to a call that the browser does not inline becomes
-			// an object of its own. Every other value goes through the check, the rejected ones too.
-			if (typeof value !== 'number' || !Number.isFinite(value) || !numberFits(uniform.type, value))
-				checkUniform(uniform, value as unknown as UniformValue, this.oneCall);
-			writeUniform(this.core, this.id, uniform, value as unknown as UniformValue, this.oneCall);
+		if (!uniform) {
+			super.sendNumber(name);
 			return;
 		}
-		super.setUniform(name, value);
+		const { core, oneCall } = this;
+		const numbers = core.callValues();
+		if (uniform.type === 'vec3f') writeLinearColor(numbers, numbers[0] as number, oneCall);
+		else if (!(UNIFORM_FLOATS[uniform.type] === 1 && numbersFit(uniform.type, numbers, 1)))
+			checkUniform(uniform, numbers[0] as number, oneCall);
+		sendUniform(core, this.id, uniform, oneCall);
+	}
+
+	/**
+	 * @internal Writes a value of `setUniform` that is not a number to the uniform `name`, or to the
+	 * standard value of that name: an array, or a color for a `vec3f`. Throws E1216 for a value
+	 * that the uniform does not take.
+	 */
+	override writeValue(name: string, value: unknown): void {
+		const uniform = this.uniforms.get(name);
+		if (!uniform) {
+			super.writeValue(name, value);
+			return;
+		}
+		const { core, oneCall } = this;
+		if (!readUniform(core.callValues(), uniform, value as UniformValue, oneCall))
+			checkUniform(uniform, value as UniformValue, oneCall);
+		sendUniform(core, this.id, uniform, oneCall);
 	}
 }
 

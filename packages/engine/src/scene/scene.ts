@@ -2085,23 +2085,22 @@ export abstract class Camera extends Object3D {
 export class PerspectiveCamera extends Camera {
 	/** False: a perspective camera. */
 	readonly isOrthographic = false;
+	/**
+	 * The vertical field of view in degrees, in a typed array: a sketch may set it in every frame, and
+	 * a fraction stored in a field of a class instance becomes a new object at each store.
+	 */
+	private readonly verticalFov = new Float64Array(1);
 
 	/** @internal */
-	constructor(
-		scene: Scene,
-		handle: number,
-		name: string,
-		private verticalFov: number,
-		near: number,
-		far: number,
-	) {
+	constructor(scene: Scene, handle: number, name: string, fov: number, near: number, far: number) {
 		super(scene, handle, name, near, far);
+		this.verticalFov[0] = fov;
 		this.updateLens();
 	}
 
 	/** The vertical field of view in degrees. */
 	get fov(): number {
-		return this.verticalFov;
+		return this.verticalFov[0] as number;
 	}
 
 	/** Sets the vertical field of view in degrees. */
@@ -2110,7 +2109,7 @@ export class PerspectiveCamera extends Camera {
 			checkLive('setFov', this);
 			checkFov('setFov', degrees, this);
 		}
-		this.verticalFov = degrees;
+		this.verticalFov[0] = degrees;
 		this.scene.lensChanged(this);
 	}
 
@@ -2119,7 +2118,7 @@ export class PerspectiveCamera extends Camera {
 	 * mm tall. The default field of view of 50 degrees is about 25.7 mm.
 	 */
 	get focalLength(): number {
-		return HALF_SENSOR_MM / Math.tan((this.verticalFov * Math.PI) / 360);
+		return HALF_SENSOR_MM / Math.tan(((this.verticalFov[0] as number) * Math.PI) / 360);
 	}
 
 	/**
@@ -2136,7 +2135,7 @@ export class PerspectiveCamera extends Camera {
 	/** @internal */
 	protected writeLensShape(lens: Float64Array): void {
 		lens[LENS_ORTHO] = 0;
-		lens[LENS_HALF_HEIGHT] = Math.tan((this.verticalFov * Math.PI) / 360);
+		lens[LENS_HALF_HEIGHT] = Math.tan(((this.verticalFov[0] as number) * Math.PI) / 360);
 		lens[LENS_HALF_WIDTH] = 0;
 		lens[LENS_CENTER_X] = 0;
 		lens[LENS_CENTER_Y] = 0;
@@ -2148,7 +2147,7 @@ export class PerspectiveCamera extends Camera {
 			this.scene,
 			handle,
 			this.name,
-			this.verticalFov,
+			this.verticalFov[0] as number,
 			this.near,
 			this.far,
 		);
@@ -2159,7 +2158,7 @@ export class PerspectiveCamera extends Camera {
 	/** @internal */
 	sendLens(core: CoreMemory, target: number = C.CAMERA_TARGET_VIEW, layers = this.layers): void {
 		const values = core.callValues();
-		values[0] = this.verticalFov;
+		values[0] = this.verticalFov[0] as number;
 		values[1] = this.near;
 		values[2] = this.far;
 		values[3] = this.shift[0];
@@ -2331,8 +2330,19 @@ export class Light extends Object3D {
 
 	/** Sets the factor that scales the color, in the unit that the light was created with. */
 	setIntensity(intensity: number): void {
-		this.scene.core.callValues()[0] = intensity * (this.unitScale[0] as number);
-		this.write('setIntensity', C.LIGHT_VALUE_INTENSITY);
+		this.scene.core.callValues()[0] = intensity;
+		this.writeIntensity('setIntensity');
+	}
+
+	/**
+	 * @internal Sets the intensity from the first of the core's call values, in the unit that the
+	 * light was created with. The unit's scale applies here and not in the setter, so the setter
+	 * stays small enough for the browser to inline even on its middle tier.
+	 */
+	writeIntensity(call: string): void {
+		const numbers = this.scene.core.callValues();
+		numbers[0] = (numbers[0] as number) * (this.unitScale[0] as number);
+		this.write(call, C.LIGHT_VALUE_INTENSITY);
 	}
 
 	/** Removes the light at the next frame. Its children become roots. */
@@ -2381,12 +2391,15 @@ export class Light extends Object3D {
 	}
 
 	/**
-	 * @internal Sets one of the light's numbers, by its code in the light table, from the call
-	 * value: a per-frame setter writes the number into the call values in its own small body and
-	 * calls this with no number, so no fraction crosses a call that the browser may not inline.
+	 * @internal Sets one of the light's numbers, by its code in the light table, from the first of
+	 * the core's call values. A per-frame setter writes the number there in its own small body and
+	 * calls this with whole numbers only, so no fraction crosses a call that the browser may not
+	 * inline.
 	 */
 	write(call: string, which: number): void {
-		this.applyLightValue(call, which, this.scene.core.callValues()[0] as number);
+		const { core } = this.scene;
+		if (DEV) this.checkValue(call, which, core.callValues()[0] as number);
+		core.glue.setLightValue(this.id, which);
 	}
 
 	/**
@@ -2394,34 +2407,32 @@ export class Light extends Object3D {
 	 * and its copy pass the number itself.
 	 */
 	writeValue(call: string, which: number, value: number): void {
-		this.scene.core.callValues()[0] = value;
-		this.applyLightValue(call, which, value);
+		const { core } = this.scene;
+		core.callValues()[0] = value;
+		if (DEV) this.checkValue(call, which, value);
+		core.glue.setLightValue(this.id, which);
 	}
 
-	/** @internal Checks one of the light's numbers and passes it to the core. */
-	private applyLightValue(call: string, which: number, value: number): void {
-		const { core } = this.scene;
-		if (DEV) {
-			checkLive(call, this);
-			const limits = LIGHT_LIMITS[which] as (typeof LIGHT_LIMITS)[number];
-			// A required setting that the options left out arrives as undefined, which the range
-			// test below reports in the light's own terms.
-			if (typeof value === 'number') checkNumber(call, limits[0], value, this);
-			// The shadow distance 0 is 'auto', and it stands in for the default.
-			const auto = which === C.LIGHT_VALUE_SHADOW_DISTANCE && value === 0;
-			// Cascades are whole, and map and tile sizes are powers of two.
-			const whole =
-				which === C.LIGHT_VALUE_SHADOW_CASCADES
-					? Number.isInteger(value)
-					: (which !== C.LIGHT_VALUE_SHADOW_MAP_SIZE && which !== C.LIGHT_VALUE_HERO_SIZE) ||
-						(value & (value - 1)) === 0;
-			if (!auto && !(value !== undefined && value >= limits[1] && value <= limits[2] && whole))
-				throw new EngineError(
-					'E1108',
-					`${call}() got the ${limits[0]} ${value} on ${this.describe()}, which must be ${limits[3]}.`,
-				);
-		}
-		core.glue.setLightValue(this.id, which);
+	/** Development builds: checks one of the light's numbers against its limits in the light table. */
+	private checkValue(call: string, which: number, value: number): void {
+		checkLive(call, this);
+		const limits = LIGHT_LIMITS[which] as (typeof LIGHT_LIMITS)[number];
+		// A required setting that the options left out arrives as undefined, which the range
+		// test below reports in the light's own terms.
+		if (typeof value === 'number') checkNumber(call, limits[0], value, this);
+		// The shadow distance 0 is 'auto', and it stands in for the default.
+		const auto = which === C.LIGHT_VALUE_SHADOW_DISTANCE && value === 0;
+		// Cascades are whole, and map and tile sizes are powers of two.
+		const whole =
+			which === C.LIGHT_VALUE_SHADOW_CASCADES
+				? Number.isInteger(value)
+				: (which !== C.LIGHT_VALUE_SHADOW_MAP_SIZE && which !== C.LIGHT_VALUE_HERO_SIZE) ||
+					(value & (value - 1)) === 0;
+		if (!auto && !(value !== undefined && value >= limits[1] && value <= limits[2] && whole))
+			throw new EngineError(
+				'E1108',
+				`${call}() got the ${limits[0]} ${value} on ${this.describe()}, which must be ${limits[3]}.`,
+			);
 	}
 
 	/**
