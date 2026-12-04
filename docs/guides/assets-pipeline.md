@@ -253,7 +253,9 @@ The command reads islands from every kind of primitive: triangle lists, strips a
 
 The command places the islands as the engine samples them. For a map with a texture transform, the engine rotates the coordinates, then scales them, then offsets them, as three.js does. The glTF extension scales before it rotates. The two orders differ only for a rotated map whose scale differs between its two axes.
 
-`assets optimize` pads each texture as it encodes the texture to KTX2, and it rewrites the meshes too. For a model whose geometry must stay as another tool made it, run `bunx @null3d/cli assets pad <input> <output>` instead. It runs the same fill and writes only the images that change, each in its own format. Its report gives each image's share of pure black texels before and after. [assets pad](../cli/null3d.md#assets-pad) gives its options and limits.
+`assets optimize` pads each texture as it encodes the texture to KTX2, and it rewrites the meshes too. For a model whose geometry must stay as another tool made it, run `bunx @null3d/cli assets pad <input> <output>` instead.
+
+It runs the same fill, and it does not copy outward a pure black texel that the triangles cover only in part. It writes only the images that change, each in its own format. Its report gives each image's share of pure black texels before and after. [assets pad](../cli/null3d.md#assets-pad) gives its options and limits.
 
 ### The roughness bake
 

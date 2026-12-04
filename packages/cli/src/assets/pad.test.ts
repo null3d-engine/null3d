@@ -2,6 +2,7 @@ import { afterAll, afterEach, describe, expect, it, setDefaultTimeout, spyOn } f
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { crc32 } from 'node:zlib';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { EXTMeshoptCompression, KHRTextureBasisu } from '@gltf-transform/extensions';
 import { encode as encodePngData } from 'fast-png';
@@ -121,12 +122,23 @@ const png = (color: number[], scale = 1): ImageFile => ({
 	mimeType: 'image/png',
 });
 
+/** The shape of a model's first texture coordinate set. */
+interface Texcoords {
+	/** The rectangles of its quads, which may differ from the islands of the images. */
+	islands?: typeof ISLANDS;
+	/** True to store it as normalized 16-bit integers, as a quantizing tool does. */
+	quantized?: boolean;
+}
+
 /**
  * A model of two nodes, one quad for each island, whose material reads a base color map and a
  * normal map through the first texture coordinate set and an occlusion, roughness and metalness
  * map through the second. Its positions and normals are fractions that no rounding keeps.
  */
-function model(maps: { base: ImageFile; normal?: ImageFile; orm?: ImageFile }) {
+function model(
+	maps: { base: ImageFile; normal?: ImageFile; orm?: ImageFile },
+	{ islands = ISLANDS, quantized = false }: Texcoords = {},
+) {
 	const doc = new Document();
 	const buffer = doc.createBuffer();
 	if (Object.values(maps).some((map) => map.mimeType === 'image/ktx2'))
@@ -140,7 +152,7 @@ function model(maps: { base: ImageFile; normal?: ImageFile; orm?: ImageFile }) {
 		material.getMetallicRoughnessTextureInfo()?.setTexCoord(1);
 	}
 	const scene = doc.createScene();
-	ISLANDS.forEach(([u0, v0, u1, v1], k) => {
+	islands.forEach(([u0, v0, u1, v1], k) => {
 		const x = k * 1.7 + 0.1;
 		const positions = [x, 0.3, 0.7, x + 1.1, 0.3, 0.7, x, 1.3, 0.7, x + 1.1, 1.3, 0.7];
 		const normals = [0.6, 0, 0.8, 0.6, 0, 0.8, 0.6, 0, 0.8, 0.6, 0, 0.8];
@@ -153,7 +165,15 @@ function model(maps: { base: ImageFile; normal?: ImageFile; orm?: ImageFile }) {
 			.createPrimitive()
 			.setAttribute('POSITION', accessor('VEC3', Float32Array.from(positions)))
 			.setAttribute('NORMAL', accessor('VEC3', Float32Array.from(normals)))
-			.setAttribute('TEXCOORD_0', accessor('VEC2', Float32Array.from(uv0)))
+			.setAttribute(
+				'TEXCOORD_0',
+				quantized
+					? accessor(
+							'VEC2',
+							Uint16Array.from(uv0, (v) => Math.round(v * 0xffff)),
+						).setNormalized(true)
+					: accessor('VEC2', Float32Array.from(uv0)),
+			)
 			.setAttribute(
 				'TEXCOORD_1',
 				accessor(
@@ -170,8 +190,12 @@ function model(maps: { base: ImageFile; normal?: ImageFile; orm?: ImageFile }) {
 }
 
 /** Writes a model as a binary glTF file, with meshopt's compression of its buffers when asked. */
-async function writeGlb(name: string, maps: Parameters<typeof model>[0], { meshopt = false } = {}) {
-	const doc = model(maps);
+async function writeGlb(
+	name: string,
+	maps: Parameters<typeof model>[0],
+	{ meshopt = false, ...texcoords }: Texcoords & { meshopt?: boolean } = {},
+) {
+	const doc = model(maps, texcoords);
 	if (meshopt)
 		doc
 			.createExtension(EXTMeshoptCompression)
@@ -206,7 +230,7 @@ function imagesFirst(path: string) {
 	});
 	json.buffers[0]!.byteLength += at;
 	const out = path.replace(/\.glb$/, '-first.glb');
-	writeFileSync(out, glbBytes(json, Buffer.concat([...head, bin]), rest));
+	writeFileSync(out, glbBytes(JSON.stringify(json), Buffer.concat([...head, bin]), rest));
 	return out;
 }
 
@@ -301,6 +325,15 @@ function reportImage(path: string, name: string) {
 	const record = readReport(path).models[0]?.images.find((image) => image.name === name);
 	if (!record) throw new Error(`no record of ${name}`);
 	return record;
+}
+
+/** The four-character types of a PNG file's chunks, in order. */
+function pngChunkTypes(png: Uint8Array) {
+	const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+	const types: string[] = [];
+	for (let at = 8; at + 12 <= png.byteLength; at += 12 + view.getUint32(at))
+		types.push(Buffer.from(png.subarray(at + 4, at + 8)).toString('latin1'));
+	return types;
 }
 
 describe('assets pad', () => {
@@ -586,6 +619,164 @@ describe('assets pad', () => {
 		expect(readFileSync(join(root, 'textures', 'base.png'))).toEqual(source);
 		expect(existsSync(join(scratch, 'textures'))).toBe(false);
 		expect(existsSync(join(outFolder, 'chair.bin'))).toBe(true);
+	});
+
+	it('pads the black texels beside an island edge that falls inside a texel', async () => {
+		const mask = coverageMask([islandTriangles()], SIDE, SIDE);
+		const shapes: Record<string, Texcoords> = {
+			// Edges that 16-bit integers store a little off the texel edges of the image's islands.
+			quantized: { quantized: true },
+			// A band whose edge lies part way into the black texel row below it.
+			partial: { islands: [[0, 0, 1, 478.4 / SIDE], ISLANDS[1]!] },
+		};
+		for (const [name, shape] of Object.entries(shapes)) {
+			const input = await writeGlb(`edge-${name}`, { base: png(BASE) }, shape);
+			const output = join(scratch, `edge-${name}-out.glb`);
+			const report = join(scratch, `edge-${name}.json`);
+			expect((await pad(input, output, '--report', report)).code).toBe(0);
+			const { pixels } = imagePixels(output, 'base');
+			let black = 0;
+			for (let t = 0; t < mask.length; t++) {
+				const texel = [...pixels.data.subarray(t * 4, t * 4 + 4)];
+				if (mask[t] === 1) expect(texel).toEqual(BASE);
+				else if (texel[0] === 0 && texel[1] === 0 && texel[2] === 0) black++;
+			}
+			expect(black).toBe(0);
+			expect(reportImage(report, 'base').gutterBlack).toEqual({ before: 1, after: 0 });
+		}
+	});
+
+	it('keeps the transparency key, color type, depth and ancillary chunks of a PNG', async () => {
+		const mask = coverageMask([islandTriangles()], SIDE, SIDE);
+		const count = SIDE * SIDE;
+		const size = { width: SIDE, height: SIDE };
+		const chunk = (type: string, data: number[]) => {
+			const body = Buffer.concat([Buffer.from(type, 'latin1'), Buffer.from(data)]);
+			const out = Buffer.alloc(body.length + 8);
+			out.writeUInt32BE(data.length, 0);
+			body.copy(out, 4);
+			out.writeUInt32BE(crc32(body), body.length + 4);
+			return out;
+		};
+		const be16 = (values: number[]) => values.flatMap((v) => [v >> 8, v & 255]);
+		/** A PNG with a gamma chunk and a transparency key before its image data. */
+		const keyed = (
+			data: Uint8Array | Uint16Array,
+			depth: 8 | 16,
+			channels: number,
+			key: number[],
+		) => {
+			const bytes = Buffer.from(
+				encodePngData({ ...size, data, depth, channels, text: { Author: 'pad test' } }),
+			);
+			const at = bytes.indexOf(Buffer.from('IDAT', 'latin1')) - 4;
+			return new Uint8Array(
+				Buffer.concat([
+					bytes.subarray(0, at),
+					chunk('gAMA', [0, 0, 0xb1, 0x8f]),
+					chunk('tRNS', be16(key)),
+					bytes.subarray(at),
+				]),
+			);
+		};
+		const WIDE = [46261, 30841, 15421];
+		const cases = {
+			grey: { depth: 8, channels: 1, island: [97], key: [200] },
+			rgb: { depth: 8, channels: 3, island: [20, 140, 200], key: [255, 0, 255] },
+			wide: { depth: 16, channels: 3, island: WIDE, key: [1, 2, 3] },
+		} as const;
+		for (const [name, { depth, channels, island, key }] of Object.entries(cases)) {
+			const data =
+				depth === 16 ? new Uint16Array(count * channels) : new Uint8Array(count * channels);
+			for (let t = 0; t < count; t++) if (mask[t] === 1) data.set(island, t * channels);
+			const source = keyed(data, depth, channels, [...key]);
+			const input = await writeGlb(`keyed-${name}`, {
+				base: { bytes: source, mimeType: 'image/png' },
+			});
+			const output = join(scratch, `keyed-${name}-out.glb`);
+			expect((await pad(input, output)).code).toBe(0);
+			const bytes = imageBytes(output, 'base').bytes;
+			const written = decodePngFile(bytes);
+			expect([written.depth, written.channels]).toEqual([depth, channels]);
+			expect([...(written.transparency ?? [])]).toEqual([...key]);
+			expect(written.text).toEqual({ Author: 'pad test' });
+			const types = pngChunkTypes(bytes);
+			expect(types.indexOf('gAMA')).toBeLessThan(types.indexOf('IDAT'));
+			expect(types.indexOf('tRNS')).toBeLessThan(types.indexOf('IDAT'));
+			for (let t = 0; t < count; t++)
+				if (mask[t] === 1)
+					expect([...written.data.subarray(t * channels, t * channels + channels)]).toEqual([
+						...island,
+					]);
+			expect(pureBlackShare(pngPixels(written))).toBe(0);
+			expect(pngPixels(written).data.every((v, i) => i % 4 !== 3 || v === 255)).toBe(true);
+		}
+	});
+
+	it('keeps the JSON text of every value that it does not change, such as minus zero', async () => {
+		const { json, bin, rest } = readGltf(await writeGlb('zero', { base: png(BASE) }));
+		const text = JSON.stringify(json, null, 1).replace(
+			/"nodes": \[\n {2}\{/,
+			'"nodes": [\n  {\n   "translation": [-0, 0.1, 1e-7],',
+		);
+		expect(text).toContain('[-0, 0.1, 1e-7]');
+		const input = join(scratch, 'zero.glb');
+		writeFileSync(input, glbBytes(text, bin, rest));
+		const output = join(scratch, 'zero-out.glb');
+		expect((await pad(input, output)).code).toBe(0);
+		const after = readGltfFile(output).text;
+		expect(after).toContain('"translation": [-0, 0.1, 1e-7],');
+		const offsets = /"(byteOffset|byteLength)": \d+/g;
+		expect(after.replace(offsets, '')).toBe(text.replace(offsets, ''));
+	});
+
+	it('copies the files that a binary glTF file names beside it, and reads them back', async () => {
+		const folder = join(scratch, 'named');
+		mkdirSync(folder, { recursive: true });
+		const { json, bin, rest } = readGltf(await writeGlb('named', maps));
+		// Moves the first view of the geometry into a file of its own, and adds an image file.
+		const geometryView = json.bufferViews.findIndex((_, v) => !imageViews(json).has(v));
+		const view = json.bufferViews[geometryView]!;
+		const extra = viewBytes(json, bin, geometryView).slice();
+		json.buffers.push({ byteLength: extra.byteLength, uri: 'geometry%20data.bin' });
+		Object.assign(view, { buffer: 1, byteOffset: 0 });
+		json.images.push({ name: 'notes', mimeType: 'image/png', uri: 'notes.png' });
+		const notes = png(BASE).bytes;
+		writeFileSync(join(folder, 'geometry data.bin'), extra);
+		writeFileSync(join(folder, 'notes.png'), notes);
+		const input = join(folder, 'named.glb');
+		writeFileSync(input, glbBytes(JSON.stringify(json), bin, rest));
+		const outFolder = join(scratch, 'named-out');
+		expect((await pad(input, outFolder)).code).toBe(0);
+		expect(readFileSync(join(outFolder, 'geometry data.bin'))).toEqual(Buffer.from(extra));
+		expect(readFileSync(join(outFolder, 'notes.png'))).toEqual(Buffer.from(notes));
+		const doc = await (await glTFIO()).read(join(outFolder, 'named.glb'));
+		expect(doc.getRoot().listBuffers()).toHaveLength(2);
+		expect(pureBlackShare(imagePixels(join(outFolder, 'named.glb'), 'base').pixels)).toBe(0);
+	});
+
+	it('leaves the images of a .bin file outside the input folder, and writes nothing there', async () => {
+		const root = join(scratch, 'parent-bin');
+		const folder = join(root, 'sub');
+		mkdirSync(folder, { recursive: true });
+		const { json, bin } = readGltf(await writeGlb('parent-bin', maps));
+		json.buffers[0]!.uri = '../chair.bin';
+		writeFileSync(join(root, 'chair.bin'), bin);
+		const input = join(folder, 'chair.gltf');
+		writeFileSync(input, JSON.stringify(json));
+		const outFolder = join(scratch, 'parent-bin-out');
+		const report = join(scratch, 'parent-bin.json');
+		const { code, out } = await pad(input, outFolder, '--report', report);
+		expect(code).toBe(0);
+		for (const name of ['base', 'normal', 'orm']) {
+			expect(reportImage(report, name).padded).toBe(false);
+			expect(reportImage(report, name).kept).toContain('outside the input folder');
+		}
+		expect(readReport(report).models[0]?.notCopied).toEqual(['../chair.bin']);
+		expect(out).toContain('../chair.bin: not copied');
+		expect(readFileSync(join(root, 'chair.bin'))).toEqual(Buffer.from(bin));
+		expect(readFileSync(join(outFolder, 'chair.gltf'))).toEqual(readFileSync(input));
+		expect(existsSync(join(scratch, 'chair.bin'))).toBe(false);
 	});
 
 	it('goes through the assets command, which names its options on a mistake', async () => {

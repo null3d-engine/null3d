@@ -2,7 +2,8 @@
 // other byte kept. A binary glTF file keeps the bytes of each buffer view in their order, and only
 // the views of the new images change their contents; the views after them move by whole steps of
 // four bytes, so every accessor keeps its alignment. The JSON changes only in the offsets and
-// lengths that the moves change, and in the address of an image held as a data address. Node
+// lengths that the moves change, and in the address of an image held as a data address, and its
+// text keeps every other value as it was written, `-0` and the number formats included. Node
 // names, accessors, texture coordinate sets and vertex order stay as they are. Nothing passes
 // through a glTF library's writer, which would write the meshes, the extensions and the buffers
 // its own way.
@@ -16,6 +17,7 @@ import { dirname, extname, resolve } from 'node:path';
  * @property {string} path
  * @property {'glb' | 'gltf'} format
  * @property {any} json The parsed JSON.
+ * @property {string} text The JSON's text, without a binary file's padding after it.
  * @property {Uint8Array} source The file's bytes.
  * @property {Uint8Array | undefined} bin The data of a binary file's BIN chunk, padding included.
  * @property {Uint8Array} rest The bytes of a binary file's chunks after its BIN chunk.
@@ -70,23 +72,29 @@ const IMAGE_TYPES = new Map([
  */
 export function readGltfFile(path) {
 	const source = new Uint8Array(readFileSync(path));
-	if (extname(path).toLowerCase() === '.gltf')
+	if (extname(path).toLowerCase() === '.gltf') {
+		const text = new TextDecoder().decode(source);
 		return {
 			path,
 			format: 'gltf',
-			json: JSON.parse(new TextDecoder().decode(source)),
+			json: JSON.parse(text),
+			text,
 			source,
 			bin: undefined,
 			rest: new Uint8Array(0),
 			buffers: new Map(),
 		};
+	}
 	const view = new DataView(source.buffer, source.byteOffset, source.byteLength);
 	const damaged = 'its binary glTF chunks do not add up';
 	if (source.byteLength < 20 || view.getUint32(0, true) !== GLB_MAGIC) throw new Error(damaged);
 	const jsonLength = view.getUint32(12, true);
 	if (view.getUint32(16, true) !== CHUNK_JSON || 20 + jsonLength > source.byteLength)
 		throw new Error(damaged);
-	const json = JSON.parse(new TextDecoder().decode(source.subarray(20, 20 + jsonLength)));
+	const text = new TextDecoder()
+		.decode(source.subarray(20, 20 + jsonLength))
+		.replace(/[ \0]+$/, '');
+	const json = JSON.parse(text);
 	let at = 20 + jsonLength;
 	let bin;
 	if (at + 8 <= source.byteLength && view.getUint32(at + 4, true) === CHUNK_BIN) {
@@ -95,7 +103,16 @@ export function readGltfFile(path) {
 		bin = source.subarray(at + 8, at + 8 + length);
 		at += 8 + length;
 	}
-	return { path, format: 'glb', json, source, bin, rest: source.subarray(at), buffers: new Map() };
+	return {
+		path,
+		format: 'glb',
+		json,
+		text,
+		source,
+		bin,
+		rest: source.subarray(at),
+		buffers: new Map(),
+	};
 }
 
 /**
@@ -297,14 +314,14 @@ function padded(data, pad) {
 }
 
 /**
- * A binary glTF file of a JSON, a BIN chunk's data and the chunks that followed it.
+ * A binary glTF file of a JSON text, a BIN chunk's data and the chunks that followed it.
  *
- * @param {any} json
+ * @param {string} json
  * @param {Uint8Array | undefined} bin
  * @param {Uint8Array} rest
  */
 export function glbBytes(json, bin, rest) {
-	const text = padded(new TextEncoder().encode(JSON.stringify(json)), 0x20);
+	const text = padded(new TextEncoder().encode(json), 0x20);
 	const data = bin && padded(bin, 0);
 	const length = 12 + 8 + text.byteLength + (data ? 8 + data.byteLength : 0) + rest.byteLength;
 	const out = new Uint8Array(length);
@@ -327,14 +344,147 @@ export function glbBytes(json, bin, rest) {
 }
 
 /**
- * The indent of a JSON text's first indented line, so a `.gltf` file that changes keeps its
- * layout, or none for JSON on one line.
+ * Where a value lies in a JSON text, from its first character to the one after its last, with
+ * the places of an object's members by key and of an array's items.
  *
- * @param {Uint8Array} source
+ * @typedef {object} JsonPlace
+ * @property {number} start
+ * @property {number} end
+ * @property {Map<string, JsonPlace>} [members]
+ * @property {JsonPlace[]} [items]
  */
-function indentOf(source) {
-	const text = new TextDecoder().decode(source.subarray(0, 4096));
-	return /\n([ \t]+)\S/.exec(text)?.[1] ?? '';
+
+/** The characters that JSON allows between its tokens. */
+const JSON_SPACE = new Set([' ', '\t', '\n', '\r']);
+
+/**
+ * The places of every value of a JSON text that `JSON.parse` reads.
+ *
+ * @param {string} text
+ * @returns {JsonPlace}
+ */
+function jsonPlaces(text) {
+	let i = 0;
+	const space = () => {
+		while (JSON_SPACE.has(/** @type {string} */ (text[i]))) i++;
+	};
+	/** Moves past the string that starts at `i`, and returns its first character's index. */
+	const string = () => {
+		const start = i;
+		let end = i;
+		for (;;) {
+			end = text.indexOf('"', end + 1);
+			let slashes = 0;
+			while (text[end - 1 - slashes] === '\\') slashes++;
+			if (slashes % 2 === 0) break;
+		}
+		i = end + 1;
+		return start;
+	};
+	/** @returns {JsonPlace} */
+	const value = () => {
+		space();
+		const start = i;
+		const open = text[i];
+		if (open === '{' || open === '[') {
+			const close = open === '{' ? '}' : ']';
+			/** @type {Map<string, JsonPlace>} */
+			const members = new Map();
+			/** @type {JsonPlace[]} */
+			const items = [];
+			i++;
+			space();
+			if (text[i] === close) i++;
+			else
+				for (;;) {
+					if (open === '{') {
+						space();
+						const key = JSON.parse(text.slice(string(), i));
+						space();
+						i++;
+						members.set(key, value());
+					} else items.push(value());
+					space();
+					if (text[i++] === close) break;
+				}
+			return open === '{' ? { start, end: i, members } : { start, end: i, items };
+		}
+		if (open === '"') string();
+		else while (i < text.length && !',]} \t\n\r'.includes(/** @type {string} */ (text[i]))) i++;
+		return { start, end: i };
+	};
+	return value();
+}
+
+/**
+ * The changes that turn a JSON text of one value into the text of another: each value that
+ * differs is written again in its place, and each member that the new value adds goes first in
+ * its object. Every value that stays keeps its text.
+ *
+ * @param {JsonPlace} place
+ * @param {any} before
+ * @param {any} after
+ * @param {{ start: number, end: number, text: string }[]} out
+ */
+function jsonChanges(place, before, after, out) {
+	if (Object.is(before, after)) return;
+	const objects =
+		before !== null &&
+		after !== null &&
+		typeof before === 'object' &&
+		typeof after === 'object' &&
+		Array.isArray(before) === Array.isArray(after);
+	if (objects && Array.isArray(after) && after.length === before.length && place.items) {
+		const items = place.items;
+		for (let k = 0; k < after.length; k++)
+			jsonChanges(/** @type {JsonPlace} */ (items[k]), before[k], after[k], out);
+		return;
+	}
+	const members = place.members;
+	if (
+		objects &&
+		!Array.isArray(after) &&
+		members &&
+		Object.keys(before).every((key) => key in after)
+	) {
+		const added = [];
+		for (const [key, item] of Object.entries(after)) {
+			const at = members.get(key);
+			if (at) jsonChanges(at, before[key], item, out);
+			else added.push(`${JSON.stringify(key)}:${JSON.stringify(item)}`);
+		}
+		if (added.length > 0)
+			out.push({
+				start: place.start + 1,
+				end: place.start + 1,
+				text: added.join(',') + (members.size > 0 ? ',' : ''),
+			});
+		return;
+	}
+	out.push({ start: place.start, end: place.end, text: JSON.stringify(after) });
+}
+
+/**
+ * A JSON text with the changes from one parse of it to a new value, and every other character
+ * kept.
+ *
+ * @param {string} text
+ * @param {any} before The value that the text holds.
+ * @param {any} after
+ */
+function patchedJson(text, before, after) {
+	/** @type {{ start: number, end: number, text: string }[]} */
+	const changes = [];
+	jsonChanges(jsonPlaces(text), before, after, changes);
+	changes.sort((a, b) => a.start - b.start);
+	const parts = [];
+	let cursor = 0;
+	for (const change of changes) {
+		parts.push(text.slice(cursor, change.start), change.text);
+		cursor = change.end;
+	}
+	parts.push(text.slice(cursor));
+	return parts.join('');
 }
 
 /**
@@ -385,7 +535,7 @@ export function patchGltf(file, images) {
 		else files.set(decodeURIComponent(uri), data);
 	}
 	if (!changed) return { model: file.source, files };
-	if (file.format === 'glb') return { model: glbBytes(json, bin, file.rest), files };
-	const text = JSON.stringify(json, null, indentOf(file.source));
+	const text = patchedJson(file.text, file.json, json);
+	if (file.format === 'glb') return { model: glbBytes(text, bin, file.rest), files };
 	return { model: new TextEncoder().encode(text), files };
 }

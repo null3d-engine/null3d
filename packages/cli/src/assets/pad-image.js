@@ -1,10 +1,15 @@
 // One image of a model with the gutter between its UV islands filled, kept in its own format and
-// at its own size: a PNG stays a lossless PNG with its bit depth and channels, a JPEG stays a JPEG,
-// and a KTX2 file of Basis Universal data encodes again in its own format with its own level
-// count. The island texels of a PNG keep their values exactly, so a PNG is written again when the
-// fill changes any texel of its gutter. A JPEG or KTX2 file loses a little detail on its islands
-// in a second encode, so it is written again only when the fill changes its gutter by more than
-// encode noise, or leaves fewer pure black texels there.
+// at its own size: a PNG stays a lossless PNG with its color type, bit depth, transparency key and
+// ancillary chunks, a JPEG stays a JPEG, and a KTX2 file of Basis Universal data encodes again in
+// its own format with its own level count. The island texels of a PNG keep their values exactly,
+// so a PNG is written again when the fill changes any texel of its gutter. A JPEG or KTX2 file
+// loses a little detail on its islands in a second encode, so it is written again only when the
+// fill changes its gutter by more than encode noise, or leaves fewer pure black texels there.
+//
+// An island is the texels whose centers the triangles cover, and they keep their values. The fill
+// copies outward every texel that a triangle touches, except a pure black one that the triangles
+// cover only in part: that is the black space at an island's edge, which quantized texture
+// coordinates and edges inside texels mark, and the fill would carry it into the gutter.
 import { encode as encodePng } from 'fast-png';
 import jpeg from 'jpeg-js';
 import { decodePngFile } from '../png.js';
@@ -102,6 +107,36 @@ function sameShares(pixels, mask) {
 }
 
 /**
+ * The masks of an image's islands: the texels whose centers the triangles cover, which keep
+ * their values and which the report counts as island, and the texels that the fill copies
+ * outward. Those are every texel that a triangle touches, except a pure black one with a corner
+ * that no triangle covers.
+ *
+ * @param {CoverageGroup[]} coverage
+ * @param {Pixels} source
+ * @returns {{ islands: Uint8Array, mask: Uint8Array }}
+ */
+function islandMasks(coverage, source) {
+	const { width, height, data } = source;
+	const mask = coverageMask(coverage, width, height);
+	const islands = coverageMask(coverage, width, height, 0.5);
+	const corners = coverageMask(coverage, width, height, 0);
+	for (let y = 0; y < height; y++) {
+		const row = y * width;
+		const next = ((y + 1) % height) * width;
+		for (let x = 0; x < width; x++) {
+			const t = row + x;
+			const i = t * 4;
+			if (mask[t] !== 1 || data[i] !== 0 || data[i + 1] !== 0 || data[i + 2] !== 0) continue;
+			const right = (x + 1) % width;
+			if (!(corners[t] && corners[row + right] && corners[next + x] && corners[next + right]))
+				mask[t] = 0;
+		}
+	}
+	return { islands, mask };
+}
+
+/**
  * The share of a mask's texels that are gutter, or null when none is island.
  *
  * @param {Uint8Array} mask
@@ -133,23 +168,27 @@ function gutterDiffers(before, after, mask) {
 }
 
 /**
- * Fills the gutter of an image in place and says whether the image should be written again. A
- * lossless image is written for any change of its gutter. A lossy one is written when its gutter
- * changes by more than encode noise, or holds fewer pure black texels, as a dark island over a
- * black gutter does.
+ * Fills the gutter of an image in place, from the texels of the fill's mask, and puts back every
+ * island texel that the fill took as gutter. Then says whether the image should be written again.
+ * A lossless image is written for any change of its gutter. A lossy one is written when its
+ * gutter changes by more than encode noise, or holds fewer pure black texels, as a dark island
+ * over a black gutter does.
  *
  * @param {Pixels} pixels The image, which the fill changes.
  * @param {Pixels} source A copy of the image before the fill.
- * @param {Uint8Array} mask
+ * @param {{ islands: Uint8Array, mask: Uint8Array }} masks
  * @param {number} padding
  * @param {TextureKind} kind
  * @param {boolean} lossy True when a second encode loses detail.
  * @returns {string | undefined} Why the image keeps its bytes, or undefined when it changed.
  */
-function fill(pixels, source, mask, padding, kind, lossy) {
+function fill(pixels, source, { islands, mask }, padding, kind, lossy) {
 	const gutter = padImage(pixels, mask, padding, kind);
 	if (gutter === null) return 'no island texel lies in it';
 	if (gutter === 0) return 'its UV islands cover every texel';
+	for (let t = 0; t < mask.length; t++)
+		if (islands[t] === 1 && mask[t] === 0)
+			pixels.data.set(source.data.subarray(t * 4, t * 4 + 4), t * 4);
 	if (!lossy)
 		return gutterDiffers(source.data, pixels.data, mask) ? undefined : 'padding changes none of it';
 	const changed =
@@ -173,10 +212,93 @@ function shares(before, after, mask) {
 }
 
 /**
- * A PNG image with its gutter filled, written with the bit depth and channels of its source. A
- * palette image, or one of fewer than 8 bits a sample, takes 8 bits, since the fill makes colors
- * that its palette or depth may not hold. A 16-bit image keeps the full values of its islands, and
- * its gutter takes the fill's 8-bit values at 16 bits.
+ * The chunks of a PNG file: each one's four-character type, and its bytes from its length field
+ * to its check value.
+ *
+ * @param {Uint8Array} png
+ * @returns {{ type: string, start: number, end: number }[]}
+ */
+function pngChunks(png) {
+	const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+	const chunks = [];
+	for (let at = 8; at + 12 <= png.byteLength; ) {
+		const end = at + 12 + view.getUint32(at);
+		chunks.push({ type: String.fromCharCode(...png.subarray(at + 4, at + 8)), start: at, end });
+		at = end;
+	}
+	return chunks;
+}
+
+/**
+ * The ancillary chunks whose contents depend on a PNG's color type or bit depth, which an image
+ * that changes its layout cannot keep.
+ */
+const LAYOUT_CHUNKS = new Set(['tRNS', 'bKGD', 'sBIT', 'hIST', 'sPLT']);
+
+/**
+ * A new PNG file with the ancillary chunks of its source, in their places before or after the
+ * image data, such as its gamma, color profile, text and transparency key.
+ *
+ * @param {Uint8Array} written The new file, which holds critical chunks alone.
+ * @param {Uint8Array} source
+ * @param {boolean} sameLayout True when the new file keeps the source's color type and depth.
+ */
+function withSourceChunks(written, source, sameLayout) {
+	const kept = pngChunks(source);
+	const firstData = kept.findIndex((chunk) => chunk.type === 'IDAT');
+	const copied = kept
+		.map((chunk, k) => ({ ...chunk, before: k < firstData }))
+		.filter(({ type }) => type.charCodeAt(0) >= 0x61 && (sameLayout || !LAYOUT_CHUNKS.has(type)));
+	if (copied.length === 0) return written;
+	const own = pngChunks(written);
+	const data = /** @type {{ start: number }} */ (own.find((chunk) => chunk.type === 'IDAT')).start;
+	const end = /** @type {{ start: number }} */ (own.find((chunk) => chunk.type === 'IEND')).start;
+	/** @param {boolean} before */
+	const chunks = (before) =>
+		copied
+			.filter((chunk) => chunk.before === before)
+			.map((chunk) => source.subarray(chunk.start, chunk.end));
+	return new Uint8Array(
+		Buffer.concat([
+			written.subarray(0, data),
+			...chunks(true),
+			written.subarray(data, end),
+			...chunks(false),
+			written.subarray(end),
+		]),
+	);
+}
+
+/**
+ * True when the texel at an index holds a PNG's transparency key, whose samples match the
+ * texel's channels.
+ *
+ * @param {Uint8Array | Uint16Array} data
+ * @param {number} at
+ * @param {Uint16Array} key
+ */
+function holdsKey(data, at, key) {
+	for (let c = 0; c < key.length; c++) if (data[at + c] !== key[c]) return false;
+	return true;
+}
+
+/**
+ * True when any texel of RGBA pixels is not opaque.
+ *
+ * @param {Uint8Array} data
+ */
+function seeThrough(data) {
+	for (let i = 3; i < data.length; i += 4) if (data[i] !== 255) return true;
+	return false;
+}
+
+/**
+ * A PNG image with its gutter filled. An image of 8 or 16 bits a sample keeps its color type, bit
+ * depth and transparency key, and its island texels keep their stored values. A gutter texel that
+ * the fill gives the key's color moves one step off it, so it stays opaque. A palette image, or
+ * one of fewer than 8 bits a sample, takes 8 bits, since the fill makes colors that its palette
+ * or depth may not hold, and holds its transparency in an alpha channel. Every ancillary chunk
+ * that does not depend on the layout comes along.
  *
  * @param {PadJob} job
  * @returns {PaddedImage}
@@ -185,45 +307,43 @@ function padPng(job) {
 	const png = decodePngFile(job.bytes);
 	const pixels = pngPixels(png);
 	const source = { ...pixels, data: pixels.data.slice() };
-	const mask = coverageMask(job.coverage, pixels.width, pixels.height);
-	const kept = fill(pixels, source, mask, job.padding, job.kind, false);
-	if (kept) return keptImage(source, mask, kept);
-	const keyed = !png.palette && png.transparency !== undefined && png.transparency.length > 0;
-	const alpha = png.palette
-		? pixels.data.some((value, i) => i % 4 === 3 && value !== 255)
-		: keyed || png.channels === 2 || png.channels === 4;
+	const masks = islandMasks(job.coverage, source);
+	const { islands, mask } = masks;
+	const kept = fill(pixels, source, masks, job.padding, job.kind, false);
+	if (kept) return keptImage(source, islands, kept);
+	const sameLayout = !png.palette && png.depth >= 8;
 	const gray = !png.palette && png.channels < 3;
-	const channels = (gray ? 1 : 3) + (alpha ? 1 : 0);
-	const wide = !png.palette && png.depth === 16 && !keyed;
+	const channels = sameLayout ? png.channels : (gray ? 1 : 3) + (seeThrough(pixels.data) ? 1 : 0);
+	const wide = sameLayout && png.depth === 16;
+	const scale = wide ? 257 : 1;
+	const key = sameLayout && png.transparency?.length ? png.transparency : undefined;
+	const picks = [[0], [0, 3], [0, 1, 2], [0, 1, 2, 3]][channels - 1] ?? [];
 	const count = pixels.width * pixels.height;
 	const data = wide ? new Uint16Array(count * channels) : new Uint8Array(count * channels);
-	const sourceData = /** @type {Uint16Array} */ (png.data);
-	const picks = gray ? [0] : [0, 1, 2];
-	if (alpha) picks.push(3);
+	const stored = /** @type {Uint8Array | Uint16Array} */ (png.data);
 	for (let t = 0; t < count; t++) {
 		const at = t * channels;
-		if (wide && mask[t] === 1) {
-			for (let c = 0; c < channels; c++) data[at + c] = /** @type {number} */ (sourceData[at + c]);
+		if (sameLayout && (mask[t] === 1 || islands[t] === 1)) {
+			for (let c = 0; c < channels; c++) data[at + c] = /** @type {number} */ (stored[at + c]);
 			continue;
 		}
-		const scale = wide ? 257 : 1;
-		picks.forEach((channel, c) => {
-			data[at + c] = /** @type {number} */ (pixels.data[t * 4 + channel]) * scale;
-		});
+		for (let c = 0; c < channels; c++)
+			data[at + c] =
+				/** @type {number} */ (pixels.data[t * 4 + /** @type {number} */ (picks[c])]) * scale;
+		if (key && holdsKey(data, at, key))
+			data[at] = data[at] === 0 ? scale : /** @type {number} */ (data[at]) - scale;
 	}
-	const bytes = encodePng({
-		width: pixels.width,
-		height: pixels.height,
-		data,
-		depth: wide ? 16 : 8,
-		channels,
-	});
+	const bytes = withSourceChunks(
+		encodePng({ width: pixels.width, height: pixels.height, data, depth: wide ? 16 : 8, channels }),
+		job.bytes,
+		sameLayout,
+	);
 	return {
 		bytes,
 		width: pixels.width,
 		height: pixels.height,
-		gutter: gutterShare(mask),
-		...shares(source, pixels, mask),
+		gutter: gutterShare(islands),
+		...shares(source, pixels, islands),
 		islandChange: null,
 	};
 }
@@ -238,9 +358,10 @@ function padPng(job) {
 function padJpeg(job) {
 	const pixels = decodeImage(job.bytes, 'image/jpeg');
 	const source = { ...pixels, data: pixels.data.slice() };
-	const mask = coverageMask(job.coverage, pixels.width, pixels.height);
-	const kept = fill(pixels, source, mask, job.padding, job.kind, true);
-	if (kept) return keptImage(source, mask, kept);
+	const masks = islandMasks(job.coverage, source);
+	const { islands } = masks;
+	const kept = fill(pixels, source, masks, job.padding, job.kind, true);
+	if (kept) return keptImage(source, islands, kept);
 	const encoded = jpeg.encode(
 		{ width: pixels.width, height: pixels.height, data: pixels.data },
 		JPEG_QUALITY,
@@ -252,8 +373,8 @@ function padJpeg(job) {
 	let sum = 0;
 	let max = 0;
 	let values = 0;
-	for (let t = 0; t < mask.length; t++) {
-		if (mask[t] !== 1) continue;
+	for (let t = 0; t < islands.length; t++) {
+		if (islands[t] !== 1) continue;
 		for (let c = 0; c < 3; c++) {
 			const change = Math.abs(
 				/** @type {number} */ (written.data[t * 4 + c]) -
@@ -268,8 +389,8 @@ function padJpeg(job) {
 		bytes,
 		width: pixels.width,
 		height: pixels.height,
-		gutter: gutterShare(mask),
-		...shares(source, written, mask),
+		gutter: gutterShare(islands),
+		...shares(source, written, islands),
 		islandChange: { mean: values === 0 ? 0 : sum / values, max },
 	};
 }
@@ -306,21 +427,22 @@ async function padKtx2(job) {
 	const { width, height, srgb } = decoded;
 	const pixels = { width, height, data: decoded.data };
 	const source = { width, height, data: decoded.data.slice() };
-	const mask = coverageMask(job.coverage, width, height);
+	const masks = islandMasks(job.coverage, source);
+	const { islands } = masks;
 	const marked = paddingMark(job.bytes);
 	if (marked > 0 && marked >= job.padding)
-		return keptImage(source, mask, 'the tool padded it before');
+		return keptImage(source, islands, 'the tool padded it before');
 	if (keyValue(job.bytes, BAKE_KEY) === '1')
 		return keptImage(
 			source,
-			mask,
+			islands,
 			'its mip levels carry the roughness bake, which an encode from its top level would lose',
 		);
 	const [w, h] = textureSize(width, height, MAX_TEXTURE_SIDE);
 	if (w !== width || h !== height)
 		return keptImage(
 			source,
-			mask,
+			islands,
 			`the encoder would change its size of ${width} x ${height} texels to ${w} x ${h}`,
 		);
 	const levels = ktx2Levels(job.bytes);
@@ -328,12 +450,12 @@ async function padKtx2(job) {
 	if (levels !== 1 && levels !== full)
 		return keptImage(
 			source,
-			mask,
+			islands,
 			`it holds ${levels} of its ${full} mip levels, and the encoder makes one level or all of them`,
 		);
 	const kind = srgb ? 'color' : job.kind === 'normal' ? 'normal' : 'data';
-	const kept = fill(pixels, source, mask, job.padding, kind, true);
-	if (kept) return keptImage(source, mask, kept);
+	const kept = fill(pixels, source, masks, job.padding, kind, true);
+	if (kept) return keptImage(source, islands, kept);
 	const bytes = withKeyValue(
 		await encodePixels(pixels, kind, codec, levels !== 1),
 		PADDING_KEY,
@@ -344,8 +466,8 @@ async function padKtx2(job) {
 		bytes,
 		width,
 		height,
-		gutter: gutterShare(mask),
-		...shares(source, written, mask),
+		gutter: gutterShare(islands),
+		...shares(source, written, islands),
 		islandChange: null,
 	};
 }

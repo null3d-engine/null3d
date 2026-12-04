@@ -10,7 +10,7 @@ import { defaultJobs, workerPool } from './encoder-pool.js';
 import { imageOf, MESHOPT, patchGltf, readGltfFile } from './glb-patch.js';
 import { findModels, MODEL_FILE } from './optimize.js';
 import { DEFAULT_TEXTURE_PADDING } from './padding.js';
-import { DRACO, glTFIO, namedFiles, useDraco } from './pipeline.js';
+import { DRACO, glTFIO, namedUris, useDraco } from './pipeline.js';
 import { shownBytes } from './report.js';
 import { textureCoverage, textureKinds } from './textures.js';
 
@@ -124,7 +124,7 @@ function inside(folder, path) {
 	return rest !== '' && rest !== '..' && !rest.startsWith(`..${sep}`) && !isAbsolute(rest);
 }
 
-/** Why the command neither writes nor copies a file that a model names outside its folder. */
+/** Why the command neither writes nor copies a file that a model names outside the input folder. */
 const OUTSIDE =
 	'its file lies outside the input folder, and the command writes only inside the output';
 
@@ -240,11 +240,22 @@ async function planImages(io, path, root, works) {
 				: place.in === 'view'
 					? `${path} view ${place.view}`
 					: `${path} image ${index}`;
+		// The file that a new image would be written to: its own, or the buffer that holds it.
+		const bufferUri =
+			place.in === 'view'
+				? file.json.buffers?.[file.json.bufferViews[place.view].buffer]?.uri
+				: undefined;
+		const home =
+			place.in === 'file'
+				? key
+				: typeof bufferUri === 'string' && !bufferUri.startsWith('data:')
+					? resolve(dirname(path), decodeURIComponent(bufferUri))
+					: undefined;
 		const kept = !READ_TYPES.has(mimeType)
 			? `the tool reads PNG, JPEG and Basis Universal KTX2 images, not ${mimeType || 'an image of no type'}`
 			: !groups
 				? 'no triangle reads it'
-				: place.in === 'file' && !inside(root, key)
+				: home !== undefined && !inside(root, home)
 					? OUTSIDE
 					: fixed;
 		if (kept) return { ...entry, kept };
@@ -362,12 +373,19 @@ function imageLine(record) {
 function writeModel(path, out, root, images, written) {
 	const from = dirname(path);
 	const to = dirname(out);
-	const { model, files } = patchGltf(readGltfFile(path), images);
-	for (const name of files.keys())
-		if (resolve(to, name) === resolve(from, name))
+	const file = readGltfFile(path);
+	const { model, files } = patchGltf(file, images);
+	for (const name of files.keys()) {
+		const source = resolve(from, name);
+		if (!inside(root, source))
+			throw new Error(
+				`its file ${name} lies outside the input folder, where the command does not write`,
+			);
+		if (resolve(to, name) === source)
 			throw new Error(
 				`its file ${name} would be written over its own source; give an output folder other than the input's`,
 			);
+	}
 	let bytes = 0;
 	/**
 	 * @param {string} target
@@ -388,14 +406,14 @@ function writeModel(path, out, root, images, written) {
 	}
 	/** @type {string[]} */
 	const outside = [];
-	for (const source of namedFiles(path)) {
-		const name = relative(from, source);
+	for (const name of namedUris(file.json)) {
+		const source = resolve(from, name);
 		if (!inside(root, source)) {
 			outside.push(name);
 			continue;
 		}
 		const target = resolve(to, name);
-		if (target === source || files.has(name.split('\\').join('/'))) continue;
+		if (target === source || files.has(name)) continue;
 		once(target, () => copyFileSync(source, target), statSync(source).size);
 	}
 	return { bytes, outside };

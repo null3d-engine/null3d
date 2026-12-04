@@ -46,17 +46,23 @@ The command reads the model with glTF-Transform only to find each image's UV isl
 
 - A binary glTF file keeps each buffer view's bytes in their order, and only the views of new images change.
 - The data after a new image moves by a multiple of four bytes. So every accessor and compressed view keeps its alignment.
-- The JSON changes only in the moved offsets and lengths, under both names of meshopt's extension.
+- The JSON changes only in the moved offsets and lengths, under both names of meshopt's extension. The rest of its text stays as it is, so a value such as `-0` keeps its sign.
 - A `.gltf` file whose images are files of their own keeps its JSON and its `.bin` byte for byte. The new images replace their files beside the copy.
 - An image in a data address takes a new address, and nothing else in the JSON changes.
 
-A PNG stays a lossless PNG with its bit depth and channels. Its island texels keep their values, at 16 bits too. A palette PNG becomes 8-bit, since the fill makes colors that its palette lacks. The new PNG keeps no ancillary chunks, such as text, gamma or a color profile.
+An island is the texels whose centers the triangles cover. The fill copies outward every texel that a triangle touches, except a pure black one that the triangles cover only in part. Such a texel is the black space at an island's edge. Quantized texture coordinates put an edge a little inside it, and so does an edge that falls inside a texel.
+
+Copied outward, that black kept the gutter of a quantized model 16% black. The report counts pure black over the texels whose centers no triangle covers.
+
+A PNG stays a lossless PNG with its color type, bit depth, transparency key and ancillary chunks. Its island texels keep their values, at 16 bits too. A texel between islands that the fill gives the key's color moves one step off it. A palette PNG, or one of fewer than 8 bits a sample, becomes 8-bit, since the fill makes colors that its palette or depth lacks.
+
+That 8-bit PNG keeps the ancillary chunks that do not depend on its layout.
 
 A JPEG stays a JPEG at quality 95, and the report gives the change on its islands. A KTX2 file of Basis Universal data encodes again in its own format, color space and level count. It takes the padding mark, so a later run keeps it.
 
 A PNG is written again when the fill changes any texel between its islands, since its islands lose nothing. A JPEG or KTX2 file loses a little detail in each encode. So it is written again when the fill changes its gutter by more than encode noise, or leaves fewer pure black texels there. The noise rule alone misses a dark island over a black gutter, whose channels all lie below it.
 
-The command writes only inside the output. A file that a model names outside the input folder keeps its bytes and is not copied, and the report names it.
+The command writes only inside the output. A file that a model names outside the input folder is not copied, and the report names it. An image in that file keeps its bytes, whether the file is the image or a buffer that holds it. Every file that a `.gltf` or `.glb` file names inside the input folder is copied beside the output.
 
 Options rejected:
 

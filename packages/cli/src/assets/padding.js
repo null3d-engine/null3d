@@ -138,14 +138,17 @@ function bandSpan(xs, ys, lo, hi) {
  * triangle whose corners meet in a point or lie on a line, as faces that read one color of a
  * palette do, marks every texel whose square it touches, edges included, since bilinear filtering
  * reads them. A texel past the image's edge marks the edge texel that a clamping sampler reads.
+ * With a `sample` offset, a triangle with area marks only the texels whose point at that offset
+ * from the texel's corner it covers, edges included: 0.5 for its center, 0 for its corner.
  *
  * @param {Uint8Array} mask
  * @param {number} width
  * @param {number} height
  * @param {CoverageGroup} group
  * @param {number} t The triangle's index in the group.
+ * @param {number | undefined} sample
  */
-function drawTriangle(mask, width, height, group, t) {
+function drawTriangle(mask, width, height, group, t, sample) {
 	const { uvs, wrapS, wrapT } = group;
 	const xs = [at(uvs, t * 6) * width, at(uvs, t * 6 + 2) * width, at(uvs, t * 6 + 4) * width];
 	const ys = [
@@ -157,10 +160,12 @@ function drawTriangle(mask, width, height, group, t) {
 	const [ax, bx, cx] = /** @type {[number, number, number]} */ (xs);
 	const [ay, by, cy] = /** @type {[number, number, number]} */ (ys);
 	const closed = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) === 0;
+	const sampled = sample !== undefined && !closed;
+	const offset = sample ?? 0;
 	const minY = Math.min(ay, by, cy);
 	const maxY = Math.max(ay, by, cy);
-	let r0 = closed ? Math.ceil(minY) - 1 : Math.floor(minY);
-	let r1 = closed ? Math.floor(maxY) : Math.ceil(maxY) - 1;
+	let r0 = sampled ? Math.ceil(minY - offset) : closed ? Math.ceil(minY) - 1 : Math.floor(minY);
+	let r1 = sampled ? Math.floor(maxY - offset) : closed ? Math.floor(maxY) : Math.ceil(maxY) - 1;
 	const clampT = wrapT === WRAP.clamp;
 	if (clampT) [r0, r1] = [wrapped(r0, height, wrapT), wrapped(r1, height, wrapT)];
 	else if (r1 - r0 + 1 > TILED_SPAN * height) {
@@ -173,33 +178,44 @@ function drawTriangle(mask, width, height, group, t) {
 	}
 	for (let r = r0; r <= r1; r++) {
 		// A clamped edge row also stands for every height past it.
-		const lo = clampT && r === 0 ? Number.NEGATIVE_INFINITY : r;
-		const hi = clampT && r === height - 1 ? Number.POSITIVE_INFINITY : r + 1;
+		const lo = clampT && r === 0 ? Number.NEGATIVE_INFINITY : sampled ? r + offset : r;
+		const hi = clampT && r === height - 1 ? Number.POSITIVE_INFINITY : sampled ? r + offset : r + 1;
 		const span = bandSpan(xs, ys, lo, hi);
 		if (!span) continue;
-		const c0 = closed ? Math.ceil(span[0]) - 1 : Math.floor(span[0]);
-		const c1 = closed ? Math.floor(span[1]) : Math.ceil(span[1]) - 1;
+		const c0 = sampled
+			? Math.ceil(span[0] - offset)
+			: closed
+				? Math.ceil(span[0]) - 1
+				: Math.floor(span[0]);
+		const c1 = sampled
+			? Math.floor(span[1] - offset)
+			: closed
+				? Math.floor(span[1])
+				: Math.ceil(span[1]) - 1;
 		if (c1 >= c0) markRow(mask, wrapped(r, height, wrapT) * width, width, c0, c1, wrapS);
 	}
 }
 
 /**
- * The texels of an image that the triangles touch: 1 for an island texel, 0 for the gutter. It
- * stops as soon as every texel is island.
+ * The texels of an image that the triangles touch: 1 for an island texel, 0 for the gutter. With
+ * a `sample` offset, the texels whose point at that offset from their corner the triangles cover,
+ * 0.5 for their centers and 0 for their corners, and every texel that a triangle with no area
+ * touches. It stops as soon as every texel is island.
  *
  * @param {readonly CoverageGroup[]} groups
  * @param {number} width
  * @param {number} height
+ * @param {number} [sample]
  * @returns {Uint8Array}
  */
-export function coverageMask(groups, width, height) {
+export function coverageMask(groups, width, height, sample) {
 	const mask = new Uint8Array(width * height);
 	// The first texel that is still gutter only moves forward, so the search for it costs one pass
 	// over the image in all.
 	let gutter = 0;
 	for (const group of groups)
 		for (let t = 0; t < group.uvs.length / 6; t++) {
-			drawTriangle(mask, width, height, group, t);
+			drawTriangle(mask, width, height, group, t, sample);
 			gutter = mask.indexOf(0, gutter);
 			if (gutter < 0) return mask;
 		}

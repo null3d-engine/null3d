@@ -661,11 +661,13 @@ bunx @null3d/cli assets pad models/chair.glb public/models/chair.glb --report pa
 
 The input is a `.glb` or `.gltf` file, or a folder of them. With a file, the output is a file of the same kind, or a folder for it. With a folder, the output is a folder, and each model keeps its place in it. The output may not be the input.
 
-The command reads the triangles only to find the islands. Positions, normals, texture coordinates, indices, node names and vertex order stay bit for bit, with or without meshopt's compression. Extensions that the tool does not know stay too.
+The command reads the triangles only to find the islands. Positions, normals, texture coordinates, indices, node names and vertex order stay bit for bit, with or without meshopt's compression. Extensions that the tool does not know stay too. The JSON keeps its text, number for number, except for the offsets, lengths and image addresses that change.
+
+An island is the texels whose centers the triangles cover, and the rest of the image is the space between islands. The fill copies each island's edge outward, together with a colored texel that a triangle covers only in part. It does not copy a pure black texel that the triangles cover only in part. Such texels lie at an island's edge, where quantized texture coordinates or an edge inside a texel mark the black space.
 
 It writes an image again at its own size, and only when the fill changes its space between islands:
 
-- A PNG stays a lossless PNG, with its bit depth and channels. Its island texels keep their values. It is written again when the fill changes any texel between its islands.
+- A PNG stays a lossless PNG, with its color type, bit depth and transparency key. It keeps its ancillary chunks, such as text, gamma or a color profile. Its island texels keep their values. It is written again when the fill changes any texel between its islands.
 - A JPEG stays a JPEG, at quality 95. The encode moves the island texels a little, and the report gives the mean and the largest change.
 - A KTX2 file of Basis Universal data encodes again in its own format, ETC1S or UASTC, with its own color space and level count. It takes the padding mark, so a later run keeps it.
 
@@ -683,11 +685,13 @@ The command copies the buffers and images that a `.gltf` or `.glb` file names, b
 
 It has these limits:
 
-- A palette PNG, or a PNG of fewer than 8 bits a sample, becomes an 8-bit PNG. The fill makes colors that the source's palette or depth cannot hold.
-- A PNG that the command writes again keeps no ancillary chunks, such as text, gamma or a color profile.
+- A palette PNG, or a PNG of fewer than 8 bits a sample, becomes an 8-bit PNG. The fill makes colors that the source's palette or depth cannot hold. Its transparency goes into an alpha channel, and it loses the chunks that depend on its layout, such as its transparency key and background color.
+- In a PNG with a transparency key, the fill may give a texel between islands the key's color. That texel moves one step off it, so it stays opaque.
+- A KTX2 encode can put back a few pure black texels between islands, in a 4 x 4 block that also holds black island texels. The report counts them.
 - A KTX2 file keeps its bytes when it holds some but not all of its mip levels. It also keeps them when its levels carry the roughness bake, or when its sides are not whole 4 x 4 blocks.
 - The stage files that `assets optimize --stages` writes are not files that the model names, so copy them yourself.
-- The command writes only inside the output. An image file outside the input folder keeps its bytes, and a buffer or image file there is not copied. The input folder is the folder that the command reads, or the model's own folder for a model file. The report names each such file.
+- The command writes only inside the output. An image outside the input folder keeps its bytes, as an image file there or inside a buffer file there. A buffer or image file outside the input folder is not copied, and the report names it.
+- The input folder is the folder that the command reads, or the model's own folder for a model file.
 
 It exits with 1 when a model fails, after it writes the others. [Padding between UV islands](../guides/assets-pipeline.md#padding-between-uv-islands) says how the fill works.
 
