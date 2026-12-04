@@ -30,14 +30,12 @@ import {
 	type Entry,
 	entry,
 	extensionOf,
-	extensionsOf,
 	finite,
 	GltfError,
 	index,
 	list,
 	normalizedScale,
 	numbers,
-	optionalEntry,
 	type Reader,
 	text,
 	toFloats,
@@ -1371,7 +1369,7 @@ export function parseGltf(
 	 */
 	const dracoOf: DracoReader = (primitive, what) => {
 		const name = `${what}'s Draco data`;
-		const data = extensionOf(primitive, DRACO, what);
+		const data = extensionOf(primitive, DRACO, what, notes);
 		if (data === undefined) return undefined;
 		draco = true;
 		if (!decoders.draco) broken(`${what} holds Draco data, and the parser has no decoder`);
@@ -1444,7 +1442,7 @@ export function parseGltf(
 			const what = `mesh ${k}'s primitive ${j}`;
 			const definition = entry(p, what);
 			// A primitive that a handler reads draws only what the handler returns for it.
-			const claimed = parseExtensionPrimitive(definition, what, read, budget, handled);
+			const claimed = parseExtensionPrimitive(definition, what, read, budget, handled, notes);
 			if (claimed) {
 				extensionPrimitives.push(claimed);
 				return;
@@ -1473,7 +1471,7 @@ export function parseGltf(
 		const texture = textureDefs[t] as Entry;
 		let source = texture.source;
 		for (const name of IMAGE_EXTENSIONS) {
-			const given = extensionOf(texture, name, `texture ${t}`)?.source;
+			const given = extensionOf(texture, name, `texture ${t}`, notes)?.source;
 			if (given !== undefined) {
 				source = given;
 				break;
@@ -1481,7 +1479,7 @@ export function parseGltf(
 		}
 		if (source === undefined) broken(`texture ${t} has no image`);
 		const image = index(source, imageCount, `texture ${t}'s image`);
-		const transform = extensionOf(slot, 'KHR_texture_transform', what);
+		const transform = extensionOf(slot, 'KHR_texture_transform', what, notes);
 		const coordinates = Number(transform?.texCoord ?? slot.texCoord ?? 0);
 		if (coordinates !== 0 && coordinates !== 1)
 			broken(`${what} reads texture coordinates ${coordinates}, and the engine reads sets 0 and 1`);
@@ -1510,9 +1508,8 @@ export function parseGltf(
 	const materials = list(json.materials, 'materials').map((value, k): MaterialData => {
 		const what = `material ${k}`;
 		const material = entry(value, what);
-		const pbr =
-			optionalEntry(material.pbrMetallicRoughness, `${what}'s pbrMetallicRoughness`) ?? {};
-		const extension = (name: string) => extensionOf(material, name, what);
+		const pbr = (material.pbrMetallicRoughness ?? {}) as Entry;
+		const extension = (name: string) => extensionOf(material, name, what, notes);
 		const base = numbers(pbr.baseColorFactor, 4, [1, 1, 1, 1], `${what}'s baseColorFactor`);
 		const emissive = numbers(material.emissiveFactor, 3, [0, 0, 0], `${what}'s emissiveFactor`);
 		const strength = extension('KHR_materials_emissive_strength')?.emissiveStrength;
@@ -1764,10 +1761,13 @@ export function parseGltf(
 		return { bytes: bytes.slice(), mimeType, source };
 	});
 	// The Needle light maps add texture uses of their own, which the checks cover too.
-	const lightMaps = parseNeedleLightMaps(json, useTexture);
+	const lightMaps = parseNeedleLightMaps(json, useTexture, notes);
 	checkImages(images, textureUses, limits);
 
-	const lightDefs = list(extensionOf(json, 'KHR_lights_punctual', 'the file')?.lights, 'lights');
+	const lightDefs = list(
+		extensionOf(json, 'KHR_lights_punctual', 'the file', notes)?.lights,
+		'lights',
+	);
 	const lights = lightDefs.map((value, k): LightData => {
 		const what = `light ${k}`;
 		const light = entry(value, what);
@@ -1792,7 +1792,7 @@ export function parseGltf(
 		};
 	});
 
-	const { nodes, place } = parseNodes(json, meshes, lights.length, read, budget);
+	const { nodes, place } = parseNodes(json, meshes, lights.length, read, budget, notes);
 	const animation = parseAnimation(
 		json,
 		nodes,
@@ -1810,7 +1810,8 @@ export function parseGltf(
 		textures: textureUses,
 		images,
 		lights,
-		notes,
+		// A null extension object is noted at each read of an extension that it holds.
+		notes: [...new Set(notes)],
 		lightMaps,
 	};
 	if (unread) data.unread = unread;
@@ -2020,10 +2021,11 @@ function parseExtensionPrimitive(
 	read: Reader,
 	budget: FileBudget,
 	handled: readonly string[],
+	notes: string[],
 ): ExtensionPrimitiveData | undefined {
 	const held: ExtensionPrimitiveData['extensions'] = [];
 	for (const name of handled) {
-		const json = extensionOf(primitive, name, what);
+		const json = extensionOf(primitive, name, what, notes);
 		if (json !== undefined) held.push({ name, json });
 	}
 	if (held.length === 0) return undefined;
@@ -2154,13 +2156,13 @@ function parsePrimitive(
 		// Draco names its attributes by its own ids, which no other primitive shares.
 		...(draco ? {} : { accessors }),
 	};
-	const bvh = extensionOf(primitive, MESH_BVH, what);
+	const bvh = extensionOf(primitive, MESH_BVH, what, notes);
 	if (bvh) data.bvh = storedTree(bvh, what, read);
-	const occluder = extensionOf(primitive, OCCLUDER, what);
+	const occluder = extensionOf(primitive, OCCLUDER, what, notes);
 	if (occluder) data.occluder = blockerOf(occluder, what, read, budget);
-	const clusters = extensionOf(primitive, CLUSTERS, what);
+	const clusters = extensionOf(primitive, CLUSTERS, what, notes);
 	if (clusters) data.patches = patchesOf(clusters, what, read, vertices);
-	const held = extensionOf(primitive, PIECES, what);
+	const held = extensionOf(primitive, PIECES, what, notes);
 	if (held) {
 		const pieces = piecesOf(held, corners / 3, what, read);
 		if (pieces) data.pieces = pieces;
@@ -2392,8 +2394,9 @@ function toTriangles(
  * names: each entry of the light map kind points at a texture of the file, which the engine reads
  * in linear color, as Needle's viewer does before it decodes the RGBM texels. Entries of the
  * other kinds, the skybox's and a reflection's, pointers to a file rather than to a texture, and
- * indices that are not whole numbers below the count of entries are left out. Each light map has
- * an entry of its own, so the count bounds the list that the indices make.
+ * indices that are not whole numbers below the count of entries are left out, and `notes` names
+ * each light map entry that such an index leaves out. Each light map has an entry of its own, so
+ * the count bounds the list that the indices make.
  *
  * @internal
  */
@@ -2404,6 +2407,7 @@ export function parseNeedleLightMaps(
 		colorSpace: 'srgb' | 'linear',
 		what: string,
 	) => { use: number } | undefined,
+	notes: string[],
 ): number[] {
 	const extension = json.extensions?.NEEDLE_lightmaps as Entry | undefined;
 	const entries = extension?.textures;
@@ -2420,8 +2424,12 @@ export function parseNeedleLightMaps(
 			!Number.isInteger(index) ||
 			index < 0 ||
 			index >= entries.length
-		)
+		) {
+			notes.push(
+				`NEEDLE_lightmaps entry ${k}'s index ${index}, past its ${entries.length} entries`,
+			);
 			continue;
+		}
 		const pointer = lightMap.pointer;
 		const match = typeof pointer === 'string' ? /^\/?textures\/(\d+)$/.exec(pointer) : null;
 		if (!match) continue;
@@ -2438,14 +2446,14 @@ export function parseNeedleLightMaps(
 }
 
 /**
- * The light map that a node's Needle `MeshRenderer` names, from `NEEDLE_components`: its index
+ * The light map that a node's Needle `MeshRenderer` names, from its `NEEDLE_components`: its index
  * among the file's light maps, and the scale and offset of its coordinates. A renderer without a
  * light map, whose index is negative, gives none.
  *
  * @internal
  */
-export function needleLightMap(extensions: Entry): NodeData['lightMap'] {
-	const components = (extensions.NEEDLE_components as Entry | undefined)?.builtin_components;
+export function needleLightMap(extension: Entry | undefined): NodeData['lightMap'] {
+	const components = extension?.builtin_components;
 	if (!Array.isArray(components)) return undefined;
 	for (const value of components) {
 		const component = value as Entry;
@@ -2474,6 +2482,7 @@ function parseNodes(
 	lights: number,
 	read: Reader,
 	budget: FileBudget,
+	notes: string[],
 ): { nodes: NodeData[]; place: Int32Array } {
 	const skins = list(json.skins, 'skins').length;
 	const defs = list(json.nodes, 'nodes').map((value, k) => entry(value, `node ${k}`));
@@ -2535,7 +2544,7 @@ function parseNodes(
 	const nodes = order.map((k): NodeData => {
 		const node = defs[k] as Entry;
 		const what = `node ${k}`;
-		const extension = (name: string) => extensionOf(node, name, what);
+		const extension = (name: string) => extensionOf(node, name, what, notes);
 		const lightRef = extension('KHR_lights_punctual')?.light;
 		const data: NodeData = {
 			name: text(node.name),
@@ -2558,7 +2567,7 @@ function parseNodes(
 		if (lod && data.mesh >= 0) data.levels = parseLevels(lod, node, defs, meshes.length, what);
 		if (data.mesh >= 0) {
 			data.stages = parseStages((node.extras as Entry | undefined)?.NULL3D_stages);
-			const lightMap = needleLightMap(extensionsOf(node, what));
+			const lightMap = needleLightMap(extension('NEEDLE_components'));
 			if (lightMap) data.lightMap = lightMap;
 		}
 		return data;

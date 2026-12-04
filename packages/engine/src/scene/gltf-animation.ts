@@ -783,7 +783,7 @@ function parseClip(
 		const targetWhat = `${what}'s channel ${c}'s target`;
 		const target = entry(channel.target, targetWhat);
 		const path = text(target.path);
-		const extension = extensionOf(target, 'KHR_animation_pointer', targetWhat);
+		const extension = extensionOf(target, 'KHR_animation_pointer', targetWhat, notes);
 		const pointer = path === 'pointer' ? text(extension?.pointer) : '';
 		if (path === 'pointer' && pointer === '') {
 			notes.push(`${what}'s channel ${c} names a pointer that is not text, so it moves nothing`);

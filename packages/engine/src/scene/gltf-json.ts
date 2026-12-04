@@ -96,17 +96,14 @@ export function entry(value: unknown, what: string): Entry {
 	return value as Entry;
 }
 
-/** An object that the JSON may leave out: undefined when it is missing, and E1416 when it is not an object. */
-export function optionalEntry(value: unknown, what: string): Entry | undefined {
-	return value === undefined ? undefined : entry(value, what);
-}
+// glTF gives every extension, and the object that holds an object's extensions, as a JSON object.
+// A null one reads as missing, as three.js reads it, and the parser's notes name it. Any other
+// value that is not an object is E1416.
 
-// glTF gives every extension, and the object that holds an object's extensions, as a JSON object,
-// so any other value, null included, is E1416.
-
-/** The extensions of an object of the JSON `what`, or an empty object when it has none. */
-export function extensionsOf(owner: { extensions?: unknown }, what: string): Entry {
-	return optionalEntry(owner.extensions, `${what}'s extensions`) ?? {};
+/** An extension, or an object's extensions, that the JSON may leave out or set to null. */
+function present(value: unknown, what: string, notes: string[]): Entry | undefined {
+	if (value === null) notes.push(`${what}, which is null`);
+	return value == null ? undefined : entry(value, what);
 }
 
 /** One extension of an object of the JSON `what`, or undefined when it does not have it. */
@@ -114,8 +111,10 @@ export function extensionOf(
 	owner: { extensions?: unknown },
 	name: string,
 	what: string,
+	notes: string[],
 ): Entry | undefined {
-	return optionalEntry(extensionsOf(owner, what)[name], `${what}'s ${name}`);
+	const extensions = present(owner.extensions, `${what}'s extensions`, notes) ?? {};
+	return present(extensions[name], `${what}'s ${name}`, notes);
 }
 
 export function list(value: unknown, what: string): unknown[] {
