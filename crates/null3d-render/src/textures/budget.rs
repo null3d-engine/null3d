@@ -805,8 +805,13 @@ mod tests {
         let textures = loaded(&mut h, 4, 256);
         let (large, small) = (layer_bytes(256, 256), layer_bytes(128, 128));
         assert_eq!(h.store.memory_bytes(), 4 * large);
+        // The sums by hand, at four bytes a texel: a 256-texel full chain holds 87,381 texels, and
+        // a 128-texel one 21,845.
+        assert_eq!(h.store.used_bytes().maps, 4 * 349_524);
         h.store.set_memory_budget(1_000_000);
         let (commands, _) = h.frame();
+        // A moved texture counts once, in its new array, while its old layer waits to go.
+        assert_eq!(h.store.used_bytes().maps, 2 * 349_524 + 2 * 87_380);
         // Two drops bring 1,398,096 bytes under the band's bottom of 950,000.
         assert_eq!(dropped(&h, &textures), [1, 1, 0, 0], "lowest slots first");
         assert_eq!(h.store.dropped(), (2, 2));
@@ -832,6 +837,7 @@ mod tests {
         );
         h.frame();
         assert_eq!(h.store.memory_bytes(), 2 * large + 2 * small);
+        assert_eq!(h.store.used_bytes().maps, 2 * 349_524 + 2 * 87_380);
         assert!(h.store.memory_bytes() <= 1_000_000);
         // Inside the band, nothing changes.
         let epoch = h.store.budget_epoch();
@@ -990,6 +996,9 @@ mod tests {
         h.store.set_reloadable(texture).unwrap();
         h.frame();
         let full = h.store.bytes(texture).unwrap();
+        // The sums by hand, at sixteen bytes a block of 4 x 4 texels: the 256-texel chain holds
+        // 5,463 blocks, and the 128-texel chain that the load gives 1,367.
+        assert_eq!(h.store.used_bytes().maps, 5_463 * 16);
         let epoch = h.store.budget_epoch();
         h.store.set_memory_budget(1);
         h.frame();
@@ -1005,8 +1014,17 @@ mod tests {
         );
         fill(&mut h.store, hidden, 128, 128);
         h.frame();
+        // Until the swap, the texture holds its old levels and its hidden texture the new ones, so
+        // the used bytes count both, as the GPU holds them.
+        assert!(h.store.is_live(hidden));
+        assert_eq!(h.store.used_bytes().maps, 5_463 * 16 + 1_367 * 16);
         h.frame();
         assert_eq!(h.store.dropped_levels(texture), Ok(1));
+        assert_eq!(
+            h.store.used_bytes().maps,
+            1_367 * 16,
+            "after the swap, the smaller size alone"
+        );
         assert!(
             !h.store.is_live(hidden),
             "the hidden texture is gone after the swap"
