@@ -43,11 +43,11 @@ unit tests `the_material_table_holds_as_many_materials_on_every_webgl2_device` a
 | Free layers in that growth | 61,440 | 61,440 |
 | The format that the KTX2 file took | `etc2-rgb8unorm` | `bc7-rgba-unorm` |
 
-How the data was produced: `tests/image/texture-memory.spec.ts` makes a 1024 x 1024 data map with
-every level, a 512 x 512 KTX2 file of ten levels, a directional light map of 64 x 64 texels, a cube
-of 32 x 32 faces and an 8 x 8 x 8 grading table. It sums their bytes from size, format and levels,
-and compares the growth of each figure. The same figures came from Chrome on an Apple GPU and on
-SwiftShader.
+How the data was produced: `tests/image/texture-memory.spec.ts` makes five textures, sums their
+bytes from size, format and levels, and compares each figure's growth with the sum. The maps are a
+1024 x 1024 data map, a 512 x 512 KTX2 file and a 64 x 64 light map. The others are a cube of
+32 x 32 faces and an 8 x 8 x 8 grading table. The same figures came from Chrome on an Apple GPU
+and on SwiftShader.
 
 ## Look
 

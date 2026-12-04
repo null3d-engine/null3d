@@ -220,7 +220,7 @@ A texture counts every mip level of every layer, as the GPU stores it. A compres
 - With the overlay hidden and no call of `debug.frameStats()`, the figures cost the frame almost nothing. The engine's threads write them anyway, for `engine.measure`. The counts of triangles and objects add a few operations per draw call.
 - With the card closed, the overlay costs nothing more. Its header reads the frame rate from the frame intervals that the engine records anyway. It times nothing on the GPU, reads nothing back and measures no memory.
 - While the card is open, the engine times one frame in eleven on the GPU, as `engine.measure` does. On WebGPU it also copies the counts of the culled draws back on those frames. The sketch thread publishes the memory of textures and meshes in the first frame that samples, then every eighth frame. The thread that draws copies its two GPU memory totals each frame, and the page measures its own memory. Closing the card stops all of it.
-- While `engine.measure` runs, the sketch thread publishes the memory of textures and meshes in every frame, and the thread that draws copies its totals in every frame. That costs the frame a few calls into the engine core, and it stops when the measurement ends.
+- While `engine.measure` runs, the sketch thread publishes the memory of textures and meshes in every frame. The thread that draws copies its totals in every frame too. That costs the frame a few calls into the engine core, and it stops when the measurement ends.
 - The sketch's first call of `debug.frameStats()` turns the same sampling on for the rest of the engine's life. Reading the figures allocates nothing, so a sketch can call it every frame. The engine's allocation benchmark checks it in every frame.
 - The overlay's code downloads at its first showing, and the figures' code at the first call of `debug.frameStats()` or the overlay's first showing. Pages that never call them download neither.
 - Both work in every build, production builds included. A development build's figures include the cost of its development checks, so read frame times from a production build ([Measure fairly](../guides/performance.md#measure-fairly)).
@@ -312,7 +312,7 @@ The figures have these limits:
 - A texture counts once a frame gives it room on the GPU. This can come before its texels upload, so wait for `engine.texturesResident` before a measurement that judges a budget.
 - A texture whose largest levels the budget dropped counts at its smaller size ([GPU memory](textures.md#gpu-memory)).
 - `gpuBytes` comes from the thread that draws, a frame or two apart from the other figures. Compare it with them only while the scene's textures stay still.
-- `gpuBytes` also counts the engine's own short-lived textures, so it can move by a few tens of kilobytes between measurements of a still scene. On WebGL2 it keeps the spare texture through which the GPU makes mip levels, as large as the largest image of its format, after the textures that used it go.
+- `gpuBytes` also counts the engine's own short-lived textures, so it can move by a few tens of kilobytes between measurements of a still scene. On WebGL2 it also counts the spare texture through which the GPU makes mip levels. That texture is as large as the largest image of its format, and it stays after the textures that used it go.
 
 The figures are 64-bit numbers, so a total above 4 GiB keeps its value.
 
