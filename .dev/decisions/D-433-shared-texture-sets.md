@@ -72,7 +72,9 @@ The first claim makes the texture. While no other load waits for it, the texture
 
 In hold mode the sketch's loads run one at a time, so no load waits, and a held frame's textures keep the file's order.
 
-Each load holds a texture once. `prefab.destroy()` gives the hold back, and the texture frees with its last holder. The texture keeps one handle, so the memory budget and its reloads see one texture. If the load that was to make a texture fails, a waiting load makes its own and shares it. An image that a file holds, as a data address or in a buffer, is not shared.
+Each load holds a texture once. `prefab.destroy()` gives the hold back, and the texture frees with its last holder. The texture keeps one handle, so the memory budget and its reloads see one texture. An image that a file holds, as a data address or in a buffer, is not shared.
+
+If the load that was to make a texture fails, a waiting load makes its own and shares it. The failed load gives back each claim and forgets it, so an early texture that it had queued is never made. Before this rule, such a KTX2 texture went to a share entry that no longer existed. It stayed on the GPU until the scene's teardown.
 
 `texture.update()` throws E1208 for a texture that several models hold, since it would change them all. A texture that one model holds alone takes the update and leaves the share. The next load of the file then makes the file's texture again.
 
@@ -93,9 +95,15 @@ Options rejected:
 
 ## Demo
 
-No demo shows the share. Every showcase model holds its images inside its file, so no demo loads two models that name one image file. The one picture that two sample files hold is the Creek's leaf texture, in `creek/plants.glb` and `creek/trees.glb`. The Creek loads only the first.
+The shared textures demo (`examples/shared-textures/`) shows the share. One painted pot stands at three levels of detail, of 9,216, 1,024 and 144 triangles, each a GLB file that names one PNG file. The sketch makes the four files in code and loads them from addresses in memory. So the demo needs no change to the pinned sample set.
 
-A demo of the share needs sample models optimized in one run with their textures beside them. That changes the pinned sample set. The test page `tests/pages/shared-textures.html` shows the figure: three levels hold the GPU memory of one texture set.
+The labels give the textures that the three models hold, and the engine's texture memory. That is the figure that `engine.measure()` reports as `residentBytes`. With the share, the three pots hold one texture of 5.3 MiB, and the engine reports 5.3 MiB. The Textures button gives each level its own address for the same picture, so each model makes its own texture: 3 textures, 16.0 MiB.
+
+The engine keeps the room of the textures that a switch frees, for the next textures of their size. So after a switch its figure stays higher, and the label says how much of it is free.
+
+How the data was produced: each start had a cold browser profile, in the pinned Chrome for Testing on a Mac. The page came from this copy's dev server, at a load average of 14 to 16. The first frame came 2.7, 2.0 and 1.4 s after the page opened on WebGPU, and 3.1, 1.4 and 1.4 s on WebGL2. The label figures are the same on both GPU paths.
+
+The showcase scenes do not show the share. Every showcase model holds its images inside its file. The one picture that two sample files hold is the Creek's leaf texture, in `creek/plants.glb` and `creek/trees.glb`, and the Creek loads only the first.
 
 ## Consequences
 
@@ -106,3 +114,4 @@ A demo of the share needs sample models optimized in one run with their textures
 - Skill: `skills/null3d-develop/references/performance.md`.
 - Unit tests: the padding test (`padding-model.test.ts`) checks one file and no dark texel for three levels of one picture. The command test (`optimize.test.ts`) holds the test model's bytes and its shared lines. The load test (`gltf-load.test.ts`) checks the share's holders, options, failures and destroys.
 - Browser test: `tests/image/shared-textures.spec.ts` checks one set's bytes with three levels loaded, on both GPU paths.
+- Demo: `examples/shared-textures/`, with its pictures in both reference sets.

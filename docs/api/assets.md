@@ -138,7 +138,7 @@ A mesh with vertex colors turns them on, and a mesh without normals shades flat.
 
 ### Textures that models share
 
-Models that name one texture file share one texture. The levels of detail of one model are the usual case, when [the asset tool](../guides/assets-pipeline.md#models-that-share-a-picture) optimized them in one run. Three such levels then take the GPU memory of one texture set.
+Models that name one texture file share one texture. The levels of detail of one model are the usual case, when [the asset tool](../guides/assets-pipeline.md#models-that-share-a-picture) optimized them in one run. Three such levels then take the GPU memory of one texture set. The [shared textures demo](../../examples/shared-textures/sketch.ts) loads three levels of one pot and shows the texture memory with one shared texture and with one texture per level.
 
 The texture is shared when the address that the file downloads from and the texture's options match. The address is the one after `rewriteUrl`. The options are color space, texture coordinate set, wrap modes, filter and mip levels.
 
