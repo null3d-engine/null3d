@@ -85,7 +85,7 @@ In the sketch, `ctx.engine.resident(group)` reads the group as it is at the call
 
 The `texture-decode` and `texture-upload` stages of `onProgress` give their group in `group`, and each group counts its own loads. The first view's stages report while the setup runs. A later group's stages also report after the setup. So a page can show a bar for the group after the loading screen has gone ([Report the start's progress](#report-the-starts-progress)).
 
-A development build warns once of a wait for a group that no load or texture names. The warning comes 30 seconds of the scene's time after the first frame, for a wait on the page or in the sketch. Without it, a misspelled name would wait for ever.
+A development build warns once of a wait for a group that no load or texture names, on the page or in the sketch. The warning comes after 30 seconds of the scene's time. The count starts at the first frame, or at the wait when the wait comes later. Without the warning, a misspelled name would wait for ever.
 
 The loads and textures of one scene name at most 32 groups, the first view among them. A load or a texture that names a 33rd group throws [E1226](../errors/E1226.md). A call that gets a name that is not a non-empty string throws it too.
 

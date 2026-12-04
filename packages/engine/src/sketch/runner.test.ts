@@ -779,7 +779,7 @@ describe('SketchRunner', () => {
 		expect(settled).toEqual(['first-view', 'detail', 'detail']);
 	});
 
-	it('warns once in development of a wait whose group no load names for 30 seconds after the first frame', async () => {
+	it('warns once in development of a wait whose group no load names for 30 seconds from the later of the wait and the first frame', async () => {
 		const warnings: string[] = [];
 		const warn = console.warn;
 		console.warn = (text: string) => warnings.push(text);
@@ -841,6 +841,17 @@ describe('SketchRunner', () => {
 			]).toEqual([1, 1, 0, 0]);
 			steps(200);
 			expect(warnings).toHaveLength(2);
+			// A wait made long after the first frame counts its 30 seconds from the wait.
+			void ctx!.engine.resident('late typo');
+			runner.receive(RESIDENT_WAIT, 'late page typo');
+			steps(116);
+			expect(warnings).toHaveLength(2);
+			steps(8);
+			expect([
+				heard('ctx.engine.resident', 'late typo'),
+				heard('engine.resident', 'late page typo'),
+			]).toEqual([1, 1]);
+			expect(warnings).toHaveLength(4);
 			// A development build refuses an option that the wait does not take.
 			const options = { full: true } as ResidentOptions;
 			expect(() => ctx!.engine.resident('detail', options)).toThrow('E1213');

@@ -34,10 +34,11 @@ export const TEXTURE_STALL_SECONDS = 30;
 
 /**
  * The development warning of a wait, by `call`, for the residency group `group` that no load or
- * texture has named for the stall's seconds since the first frame.
+ * texture has named for the stall's seconds, counted from the first frame or from the wait when it
+ * came later.
  */
 export function unnamedGroupWarning(call: string, group: string): string {
-	return `null3D: ${call}('${group}') has waited ${TEXTURE_STALL_SECONDS} seconds since the first frame for a residency group that no load or texture names. Check the name against the group option of the loads: the wait resolves only once a load of that group has run and its textures are on the GPU.`;
+	return `null3D: ${call}('${group}') has waited ${TEXTURE_STALL_SECONDS} seconds of the scene's time for a residency group that no load or texture names. The count starts at the first frame, or at the wait when it came later. Check the name against the group option of the loads: the wait resolves only once a load of that group has run and its textures are on the GPU.`;
 }
 
 /** The options that a wait for a residency group takes. */

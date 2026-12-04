@@ -912,13 +912,13 @@ export interface Engine {
 	 * of the group that the setup calls, awaited or not. A group that no load has named yet waits
 	 * until a load names it and its textures arrive, so a group whose loads start after the first
 	 * frame resolves too. A development build warns of a wait whose group no load has named for 30
-	 * seconds of the scene's time after the first frame, since a misspelled name would wait for
-	 * ever. Each group resolves once, and a load of the group after that does not reopen it: the
-	 * sketch's `ctx.engine.resident(group)` waits for such loads. It describes the start, as
-	 * `texturesResident` does. It rejects as `texturesResident` does: when the engine stops drawing
-	 * first, and with E1109 when a texture waits to upload while every frame fails for engine
-	 * memory. Throws E1226 for a name that is not a non-empty string, and in a development build
-	 * E1213 for an option that it does not take.
+	 * seconds of the scene's time, counted from the first frame or from the wait when it comes
+	 * later, since a misspelled name would wait for ever. Each group resolves once, and a load of
+	 * the group after that does not reopen it: the sketch's `ctx.engine.resident(group)` waits for
+	 * such loads. It describes the start, as `texturesResident` does. It rejects as
+	 * `texturesResident` does: when the engine stops drawing first, and with E1109 when a texture
+	 * waits to upload while every frame fails for engine memory. Throws E1226 for a name that is
+	 * not a non-empty string, and in a development build E1213 for an option that it does not take.
 	 */
 	resident(group?: string, options?: ResidentOptions): Promise<void>;
 	/**

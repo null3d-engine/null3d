@@ -66,7 +66,7 @@ Rejected:
 - A priority number for each texture instead of named groups. The first frame needs a set of textures, not an order, and a number cannot be waited for by name. A priority within a group is a choice of its own.
 - Live waits on the page. The page's signals describe the start. A scene that loads during play starts its loads in the sketch, where the live wait is.
 - A group id for a wait's name at the call. The order of the waits then changed the upload order of the later groups. A wait for a group whose loads start at the first frame also looked empty. A wait keeps its name until a load names the group.
-- A warning of an unnamed wait as soon as every named group was resident. It fired for a correct name whose loads start at the first frame. It now waits for 30 seconds of the scene's time after the first frame, the texture stall's period.
+- A warning of an unnamed wait as soon as every named group was resident. It fired for a correct name whose loads start at the first frame. It now waits for the texture stall's period of 30 seconds. The count starts at the first frame, or at the wait when it comes later.
 - Later downloads that wait for any other download for the life of the scene. One long download after the start, such as a music file, held back every later group.
 - A shared texture in the group of the load that claimed it first. The first view could then wait for a later group's download.
 
