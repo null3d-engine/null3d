@@ -17,7 +17,7 @@ A game that bakes light for its venue rebuilds the venue's materials with light 
 
 ## Data
 
-A venue of 152 seats, each with its own material, got a light map in place, then a light map brightness of 3, then a second light map at a bake scale of 0.5, whose strength is then 1.5. Then the same scene was built as a game did before `setMaps`, with a new material for each file material, made with the second light map and the brightness. The results on Chrome with the Mac's GPU and on Chromium's software GPU:
+A venue of 152 seats, each with its own material, got a light map in place, then a light map brightness of 3, then a second light map at a bake scale of 0.5, whose strength is then 1.5. Then the same scene was built as a game did before `setMaps`, with a new material for each file material, made with the second light map and the brightness. The results on Chrome on a Mac with an Apple GPU and on Chromium's software GPU:
 
 | GPU path | Materials in use: loaded, first map, brightness, second map, new materials | Share of pixels where the in-place frame differs from the new materials' frame by more than 4 steps in a channel | Largest step in any channel | Pixels that the first map, the brightness and the second map move |
 | --- | --- | --- | --- | --- |
