@@ -3815,17 +3815,6 @@ const BLENDINGS: Readonly<Record<Blending, number>> = {
 function checkFeatures(options: StandardOptions, call: string): void {
 	const { alphaMode, blending, depthBias, transmission } = options;
 	const features = featureBits(options);
-	for (const [name, given] of [
-		['lightMapOffset', options.lightMapOffset !== undefined],
-		['lightMapRepeat', options.lightMapRepeat !== undefined],
-		['lightMapDecode', options.lightMapDecode !== undefined],
-	] as const) {
-		if (given && options.lightMap === undefined)
-			throw new EngineError(
-				'E1217',
-				`${call}() got ${name} without lightMap; it sets how the engine reads a light map that the material does not have. Give the material a lightMap.`,
-			);
-	}
 	checkMaps(options, features, hasLayers(options), call);
 	if (options.diffuseTransmission !== undefined && hasLayers(options))
 		throw new EngineError(
@@ -3895,7 +3884,7 @@ function checkMaps(
 	if (options.lightMapDirection !== undefined && options.lightMap === undefined)
 		throw new EngineError(
 			'E1217',
-			`${call}() got lightMapDirection without lightMap; it sets how the engine reads a light map that the material does not have. Give the material a lightMap.`,
+			`${call}() got lightMapDirection without lightMap; it bends the light of a light map that the material does not have. Give the material a lightMap.`,
 		);
 	for (const key of ['transmissionMap', 'thicknessMap'] as const) {
 		if (options[key] === undefined) continue;
@@ -4662,6 +4651,9 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			}
 			next[key] = map;
 		}
+		// A light map's direction goes with it, unless the call gives a direction too.
+		if (next.lightMap === undefined && changes.lightMapDirection === undefined)
+			next.lightMapDirection = undefined;
 		const { features, layered } = state;
 		if (DEV) checkMaps(next, features, layered, call);
 		const before = drawnMaps(held, features, layered);

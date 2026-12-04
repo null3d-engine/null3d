@@ -39,13 +39,17 @@ It applies the rules of a new material to the merged set of maps. Development bu
 - A normal map on a material created with a bump map, and the bump map, the displacement map and `parallax`. They set how the material bends its normals and moves its vertices, which the material fixes at creation.
 - The maps of an unlit material, a shadow catcher and a custom material. Their textures stay as created.
 
-Production builds keep the old map where development builds refuse one of these. A light map with another bake scale writes the light map strength again, as the intensity that the page set times the new scale. The material keeps that intensity on the script side for this.
+Production builds keep the old map where development builds refuse one of these. A light map that goes takes its direction with it, unless the call gives a direction. The drawing rules already leave out a direction without its light map.
+
+A light map with another bake scale writes the light map strength again, as the intensity that the page set times the new scale. The material keeps that intensity on the script side for this.
 
 The Needle RGBM decode of a light map is a flag in the material's row, which the shader reads at each pixel. It chose no shader build. So `set` changes `lightMapDecode`, and a swap between a plain and an RGBM light map gives both calls. The core's creation-only feature bit for it is gone.
 
-The light map's placement and the probe setting are row values or row flags too, so `set` takes `probeReflections`, `lightMapOffset` and `lightMapRepeat`.
+The light map's placement and the probe setting are row values or row flags too, so `set` takes `probeReflections`, `lightMapOffset` and `lightMapRepeat`. A new material takes the placement and the decode without a light map too, so one rule holds for creation and `set`. The values wait in the row for a light map that `setMaps` gives.
 
 The prefab keeps the record that the loader makes each file material from: its name, whether it is unlit, its values and its maps. The values leave out what depends on the part that draws the material. That is vertex colors, flat shading, the node's light map, and the normal map's green turned over for a part without tangents. The call `prefab.mapsOf(material)` replaces the private field that the game read, and its maps cover every texture slot.
+
+Each entry also lists the materials that draw it. A part draws a copy of the material where it has vertex colors, shades flat, has a node's light map or lacks tangents. One loop over the list reaches every copy.
 
 Options rejected:
 

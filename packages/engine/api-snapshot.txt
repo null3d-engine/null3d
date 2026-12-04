@@ -2023,6 +2023,7 @@ export interface PrefabMaps {
 
 export interface PrefabMaterialValues {
 	readonly maps: PrefabMaps;
+	readonly materials: readonly Material[];
 	readonly name: string;
 	readonly unlit: boolean;
 	readonly values: Readonly<StandardBaseOptions>;

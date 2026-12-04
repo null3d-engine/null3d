@@ -1770,7 +1770,7 @@ export class FileMaterials {
 	/** The textures of each material made so far, by the standard material's options. */
 	readonly maps = new Map<Material, PrefabMaps>();
 	/** Each of the file's materials as the loader reads it, made at its first use. */
-	private readonly read: (PrefabMaterialValues | undefined)[] = [];
+	private readonly read: (FileMaterialValues | undefined)[] = [];
 	/** The materials that the extension handlers made, which the model frees too. */
 	private readonly extra: Material[] = [];
 
@@ -1805,9 +1805,15 @@ export class FileMaterials {
 		return out;
 	}
 
-	/** Each of the file's materials, in its order, as the loader reads it: what `create` makes. */
+	/**
+	 * Each of the file's materials, in its order, as the loader reads it, with every material that
+	 * draws it. Call it once the model's primitives have their materials.
+	 */
 	values(): PrefabMaterialValues[] {
-		return this.data.materials.map((_, k) => this.valuesOf(k));
+		return this.data.materials.map((_, k) => ({
+			...this.valuesOf(k),
+			materials: this.variants(k),
+		}));
 	}
 
 	/** Every material made so far: the file's, the other ways that primitives draw them, and the
@@ -1870,7 +1876,7 @@ export class FileMaterials {
 	}
 
 	/** The file's material `k` as the loader reads it, made once. */
-	private valuesOf(k: number): PrefabMaterialValues {
+	private valuesOf(k: number): FileMaterialValues {
 		let read = this.read[k];
 		if (read === undefined) {
 			const m = this.data.materials[k];
@@ -1912,6 +1918,9 @@ export class FileMaterials {
 		return materials.standard(options);
 	}
 }
+
+/** A file's material as the loader reads it, before it knows the materials that draw it. */
+type FileMaterialValues = Omit<PrefabMaterialValues, 'materials'>;
 
 /**
  * The options and the textures that make a file's material, as `materials.standard` takes them, or

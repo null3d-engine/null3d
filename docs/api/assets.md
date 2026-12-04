@@ -138,21 +138,21 @@ A mesh with vertex colors turns them on, and a mesh without normals shades flat.
 
 ### The materials of a model
 
-`prefab.materials` holds the model's materials in the file's order. `prefab.materialValues` gives each of them as the loader read it, in the same order. Each entry has the material's `name`, whether it is `unlit`, the `values` that the loader gave `materials.standard`, and its textures in `maps`.
+`prefab.materials` holds the model's materials in the file's order. `prefab.materialValues` gives each of them as the loader read it, in the same order. Each entry has the material's `name`, whether it is `unlit`, the `values` that the loader gave `materials.standard`, and its textures in `maps`. Its `materials` lists every material that draws it.
 
 The values leave out what depends on the part that draws the material. That is vertex colors, flat shading and the light map that the part's node names. They keep the normal map's green as the file gives it, and the loader turns it over for a part without tangents.
 
-A part that draws the material another way, such as with vertex colors, draws a copy of it. The node that `prefab.find(name)` gives names that copy as its `material`. For any material that the load made, `prefab.mapsOf(material)` gives its textures.
+A part that draws the material another way, such as with vertex colors, draws a copy of it. The entry's `materials` holds the copies too, so one loop reaches every part. For any material that the load made, `prefab.mapsOf(material)` gives its textures.
 
 A game reads a model's materials here, and fetches no file again. It can add baked light to one of them with [`setMaps`](materials.md#changing-the-maps), or make another material from its values:
 
 ```ts
 const hall = await assets.loadGltf('/models/hall.glb');
 const light = await assets.loadLightMap('/light/hall.json', { uvSet: 1 });
-const k = hall.materialValues.findIndex((file) => file.name === 'floor');
-const floor = hall.materialValues[k];
+const floor = hall.materialValues.find((file) => file.name === 'floor');
 if (floor) {
-  hall.materials[k]?.setMaps({ lightMap: light.texture, lightMapDirection: light.directionTexture });
+  for (const material of floor.materials)
+    material.setMaps({ lightMap: light.texture, lightMapDirection: light.directionTexture });
   // Floor copies whose light map lies elsewhere in the texture need a material of their own.
   const { values, maps } = floor;
   const annex = materials.standard({ ...values, ...maps, lightMap: light.texture, lightMapOffset: [0.5, 0] });

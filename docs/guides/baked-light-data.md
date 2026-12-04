@@ -180,11 +180,12 @@ A model's own materials take a light map in place with [`setMaps`](../api/materi
 ```ts
 const hall = await assets.loadGltf('/models/hall.glb');
 const map = await assets.loadLightMap('/light/hall.json', { uvSet: 1 });
-hall.materialValues.forEach((file, k) => {
+for (const file of hall.materialValues) {
   // An unlit material takes no light map, and neither does one with a coat or a sheen.
-  if (file.unlit || file.values.clearcoat !== undefined) return;
-  hall.materials[k]?.setMaps({ lightMap: map.texture, lightMapDirection: map.directionTexture });
-});
+  if (file.unlit || file.values.clearcoat !== undefined) continue;
+  for (const material of file.materials)
+    material.setMaps({ lightMap: map.texture, lightMapDirection: map.directionTexture });
+}
 ```
 
 A later bake with another `scale` keeps each material's `lightMapIntensity`, as a new material with that map would.

@@ -175,10 +175,10 @@ export interface PrefabMaps {
 }
 
 /**
- * A material of a model's file, as the loader reads it: its name, its values and its textures. The
- * loader makes the model's material from them, so a material made again from them draws as the
- * model's does, such as `materials.standard({ ...values, ...maps, lightMap })`. The file is not
- * read again.
+ * A material of a model's file, as the loader reads it: its name, its values, its textures and the
+ * materials that draw it. The loader makes the model's materials from them, so a material made
+ * again from them draws as the model's does, such as
+ * `materials.standard({ ...values, ...maps, lightMap })`. The file is not read again.
  *
  * @category api/assets
  */
@@ -200,6 +200,13 @@ export interface PrefabMaterialValues {
 	readonly values: Readonly<StandardBaseOptions>;
 	/** The material's textures, by the standard material's options. */
 	readonly maps: PrefabMaps;
+	/**
+	 * Every material of the model that draws it: the one that `prefab.materials` holds, and a copy
+	 * for each other way that the model's parts draw it, such as with vertex colors or with the
+	 * normal map's green turned over. A change to all of them, such as a light map that `setMaps`
+	 * gives, reaches every part that draws the file's material.
+	 */
+	readonly materials: readonly Material[];
 }
 
 /**

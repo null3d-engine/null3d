@@ -676,18 +676,26 @@ describe('Material.set', () => {
 		}
 	});
 
-	test('a light map direction, transform or decode needs the light map', () => {
-		const { materials, maps } = fakeCore();
-		for (const options of [
-			{ lightMapDirection: texture(5) },
-			{ lightMapOffset: [0, 0] as const },
-			{ lightMapRepeat: [1, 1] as const },
-			{ lightMapDecode: 'rgbm' as const },
-		]) {
-			const error = thrown(() => materials.standard(options));
-			expect(error.message).toStartWith('E1217: materials.standard() got ');
-		}
+	test('a light map direction needs the light map, and its placement and decode wait for one', () => {
+		const { materials, maps, table, flags } = fakeCore();
+		const error = thrown(() => materials.standard({ lightMapDirection: texture(5) }));
+		expect(error.message).toStartWith('E1217: materials.standard() got lightMapDirection');
 		expect(maps).toEqual([]);
+		// The placement and the decode go into the row for a light map that setMaps gives later,
+		// as set writes them.
+		materials.standard({
+			lightMapOffset: [0.5, 0],
+			lightMapRepeat: [2, 2],
+			lightMapDecode: 'rgbm',
+		});
+		const row = table[0] as number[];
+		expect(row.slice(MATERIAL_PARAM_LIGHT_MAP_OFFSET, MATERIAL_PARAM_LIGHT_MAP_OFFSET + 2)).toEqual(
+			[0.5, 0],
+		);
+		expect(row.slice(MATERIAL_PARAM_LIGHT_MAP_SCALE, MATERIAL_PARAM_LIGHT_MAP_SCALE + 2)).toEqual([
+			2, 2,
+		]);
+		expect(flags).toEqual([[1, MATERIAL_FLAG_LIGHT_MAP_RGBM, 1]]);
 	});
 	test('maps go into their slots, on the coordinates of their texture', () => {
 		const { maps, shadings, materials } = fakeCore();
@@ -1550,6 +1558,27 @@ describe('Material.setMaps', () => {
 		expect(swapped.maps.at(-1)).toEqual(made.maps.at(-1));
 	});
 
+	test('takes the direction away with its light map, unless the call gives one', () => {
+		const { maps, materials } = fakeCore();
+		const light = lightMap(7);
+		const wall = materials.standard({ map: texture(3), lightMap: light, lightMapDirection: light });
+		maps.length = 0;
+		wall.setMaps({ lightMap: null });
+		// The maps that stay go in again after a removal, since some maps share a slot's texture.
+		expect(maps).toEqual([
+			[1, MAP_SLOT_LIGHT, 0, 0],
+			[1, MAP_SLOT_BASE_COLOR, 3, 0],
+			[1, MAP_SLOT_LIGHT_MAP_DIRECTION, 0, 0],
+		]);
+		// A light map that comes back draws without a direction until a call gives one.
+		maps.length = 0;
+		wall.setMaps({ lightMap: light });
+		expect(maps).toEqual([[1, MAP_SLOT_LIGHT, 7, 1]]);
+		// A direction given beside the removal is the caller's mistake, as at creation.
+		const error = thrown(() => wall.setMaps({ lightMap: null, lightMapDirection: light }));
+		expect(error.message).toContain('got lightMapDirection without lightMap');
+	});
+
 	test("writes the light map strength again with a new map's bake scale", () => {
 		const { table, materials } = fakeCore();
 		const strength = () => table[0]?.[MATERIAL_PARAM_LIGHT_MAP_INTENSITY];
@@ -1671,12 +1700,14 @@ describe('Material.setMaps', () => {
 });
 
 describe('values that set takes after creation', () => {
-	test('turns the reflection probes off and on', () => {
-		const { flags, materials } = fakeCore();
+	test("turns the reflection probes off and on, and sets the environment's light", () => {
+		const { flags, table, materials } = fakeCore();
 		const panel = materials.standard({ probeReflections: false });
 		expect(flags).toEqual([[1, MATERIAL_FLAG_NO_PROBES, 1]]);
-		panel.set({ probeReflections: true });
+		panel.set({ probeReflections: true, envIntensity: 0.25 });
+		expect(table[0]?.[MATERIAL_PARAM_ENV_INTENSITY]).toBe(0.25);
 		panel.set({ probeReflections: false, envIntensity: 0 });
+		expect(table[0]?.[MATERIAL_PARAM_ENV_INTENSITY]).toBe(0);
 		expect(flags).toEqual([
 			[1, MATERIAL_FLAG_NO_PROBES, 1],
 			[1, MATERIAL_FLAG_NO_PROBES, 0],

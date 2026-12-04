@@ -337,7 +337,9 @@ test("a prefab gives its file's material values and the textures of each materia
 	const other = new Material(5, core, 'materials.standard.set');
 	const texture = {} as Texture;
 	const maps = { map: texture };
-	const values = [{ name: 'iron', unlit: false, values: { metalness: 1 }, maps }];
+	const values = [
+		{ name: 'iron', unlit: false, values: { metalness: 1 }, maps, materials: [material] },
+	];
 	const prefab = new Prefab(
 		core,
 		chain.url,
