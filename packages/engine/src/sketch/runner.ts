@@ -685,8 +685,12 @@ export class SketchRunner {
 	private updateFailed = false;
 	/** True while a frame is open, so an error outside one does not mark the next frame. */
 	private frameOpen = false;
-	/** When the current phase of the frame started. */
-	private phaseStart = 0;
+	/**
+	 * When the current phase of the frame started, in a typed array: the frame stores it at each
+	 * phase, and a fraction stored in a field of a class instance becomes a new object at each store
+	 * where the browser's middle tier runs the frame.
+	 */
+	private readonly phaseStart = new Float64Array(1);
 	/** The last phase that the frame in progress ended, which names where a hold stopped. */
 	private lastPhase: string | undefined;
 	/** True while hold mode steps the sketch: the first failure then stops it. */
@@ -1762,8 +1766,8 @@ export class SketchRunner {
 		const now = performance.now();
 		const floats = this.record.phaseFloats();
 		const at = this.record.phaseIndex(phase);
-		floats[at] = (floats[at] as number) + (now - this.phaseStart);
-		this.phaseStart = now;
+		floats[at] = (floats[at] as number) + (now - (this.phaseStart[0] as number));
+		this.phaseStart[0] = now;
 		this.lastPhase = PHASE_NAMES[phase];
 	}
 
@@ -2750,7 +2754,7 @@ export class SketchRunner {
 		this.record.begin(frame);
 		this.updateFailed = false;
 		this.frameOpen = true;
-		this.phaseStart = start;
+		this.phaseStart[0] = start;
 		this.lastPhase = undefined;
 		this.readViewport();
 		// The governor judges the frames so far before the sketch's update, which then sees the

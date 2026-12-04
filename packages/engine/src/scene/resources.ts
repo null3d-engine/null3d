@@ -4101,7 +4101,7 @@ function numbersFit(type: CompiledUniform['type'], numbers: Float64Array, count:
  * Writes a uniform value that is not a plain number into the core's call values: an array of as
  * many numbers as `uniform`'s type holds, or a color for a `vec3f`. Returns false for a value that
  * does not fit, which `checkUniform` then names. The array goes in through the typed array's own
- * copy, so no number becomes an object. A development build checks each element first.
+ * copy, so no number becomes an object.
  */
 function readUniform(
 	numbers: Float64Array,
@@ -4117,7 +4117,9 @@ function readUniform(
 	}
 	const count = UNIFORM_FLOATS[type];
 	if (value.length !== count) return false;
-	if (DEV) checkUniform(uniform, value, call);
+	// The typed array's copy converts a part that is not a number, such as a string or null, so
+	// each part's kind is tested first, in every build.
+	for (let k = 0; k < count; k++) if (typeof value[k] !== 'number') return false;
 	numbers.set(value);
 	return numbersFit(type, numbers, count);
 }

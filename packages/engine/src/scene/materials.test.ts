@@ -1916,6 +1916,16 @@ describe('uniforms of materials.shader', () => {
 				[1, Number.NaN],
 				'got [1,null] for the vec2f uniform scale; it takes an array of 2 numbers.',
 			],
+			[
+				'scale',
+				['0.5', 1],
+				'got ["0.5",1] for the vec2f uniform scale; it takes an array of 2 numbers.',
+			],
+			[
+				'scale',
+				[null, 1],
+				'got [null,1] for the vec2f uniform scale; it takes an array of 2 numbers.',
+			],
 			['speeed', 2, 'got speeed, which it does not take'],
 		] as const) {
 			const error = thrown(() => water.setUniform(name as never, value as never));

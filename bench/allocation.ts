@@ -115,8 +115,12 @@
 // the build's functions through its source maps; `--dev` samples the dev server's pages, with the
 // engine's development checks. `--no-inline` turns the browser's inlining off, so each function's
 // objects count in its own place, not in its caller's; budgets then do not hold, so read the places,
-// not the verdict. `--warmup-frames 1200` sets the warm-up's frames, for a quick look whose code
-// the browser may not have optimized yet. With CI set, as on CI's machines, it runs Playwright's
+// not the verdict. `--middle-tier` keeps code that runs once a frame off the browser's top tier,
+// as a Mac's run keeps it. The middle tier inlines only small functions, so a fraction passed to
+// a larger one becomes an object. CI's lower compile counts take that code to the top tier and
+// hide such faults, so CI runs `--setters` with this switch. `--warmup-frames
+// 1200` sets the warm-up's frames, for a quick look whose code the browser may not have optimized
+// yet. With CI set, as on CI's machines, it runs Playwright's
 // Chromium without a window, on SwiftShader, and samples S1 with fewer boxes, a smaller splat cloud
 // and a smaller wind field. It then counts the frames that S1 steps, and judges a few places by
 // budgets of SwiftShader's own.
@@ -232,6 +236,15 @@ const SWIFTSHADER_PIXEL_RATIO = 0.5;
  */
 const SWIFTSHADER_JS_FLAGS =
 	'--invocation-count-for-maglev=100 --invocation-count-for-turbofan=500 --minimum-invocations-after-ic-update=100';
+/**
+ * The count of calls after which the browser takes a function to its top tier with
+ * `--middle-tier`: more than a run's frames, so code that runs once a frame stays on the middle
+ * tier, as a Mac's run keeps it, while code that runs several times a frame still reaches the top
+ * tier. Kept off the top tier for the whole run, the frame loop's phase timer allocates about 80
+ * bytes per frame, from its eight readings of the browser's clock, which on a Mac reach the top tier
+ * and allocate nothing.
+ */
+const MIDDLE_TIER_JS_FLAGS = '--invocation-count-for-turbofan=4000';
 /** The warm-up's frames on SwiftShader, with the lower counts of `SWIFTSHADER_JS_FLAGS`. */
 const SWIFTSHADER_WARMUP_FRAMES = 1200;
 /**
@@ -386,16 +399,23 @@ export const SETTER_BUDGETS: Record<(typeof WORKERS)[number], Record<string, num
 		// A line batch that the switch makes dashed draws a pass of its own, so the WebGL2 backend
 		// begins one more pass each frame and the browser makes its per-pass object, about 23 bytes.
 		'beginPass webgl2/backend.ts': 32,
-		// The owner's ruling: the WebGPU clear color may make one number object per part that
-		// changes, 12 bytes, for three parts, in frames where the background color changes, as it
-		// does in every frame of `--setters`. WebGPU takes the clear color as a dictionary of
-		// numbers, so a fraction that changes must exist as a number object: made when the engine
-		// stores a part that started as `null`, or when the browser reads a part that started as a
-		// number. The same color as an array of four numbers costs more, because the browser reads
-		// the array as a sequence. With the 4 that any place gets, the place may read 36. A run
-		// whose background stays the same keeps the 4.
-		'clearColor webgpu/reusable.ts': 32,
 	},
+};
+
+/**
+ * What `--setters` alone allocates on top of `SETTER_BUDGETS`: its background color changes in
+ * every frame. By the owner's ruling, the WebGPU clear color may make one number object per part
+ * that changes, 12 bytes, for three parts, in frames where the background color changes. WebGPU
+ * takes the clear color as a dictionary of numbers, so a fraction that changes must exist as a
+ * number object: made when the engine stores a part that started as `null`, or when the browser
+ * reads a part that started as a number. The same color as an array of four numbers costs more,
+ * because the browser reads the array as a sequence: the replay read 495.6 bytes per frame against
+ * 331.9, and 22.2 for the color, with the dictionary. With the 4 that any place gets, the place may
+ * read 36. A run whose background stays the same, `--hemisphere` among them, keeps the 4.
+ */
+export const BACKGROUND_BUDGETS: Record<(typeof WORKERS)[number], Record<string, number>> = {
+	'sketch-worker': {},
+	'render-worker': { 'clearColor webgpu/reusable.ts': 32 },
 };
 
 /**
@@ -754,8 +774,8 @@ interface PageSwitch {
 	swiftShaderQuery?: string;
 	/** The render passes and compute passes that it adds to each WebGPU frame, if any. */
 	passes?: number;
-	/** What it allocates on top of `BUDGETS` beyond its passes, by place. */
-	budgets?: WorkerBudgets;
+	/** What it allocates on top of `BUDGETS` beyond its passes, by place, in one table or more. */
+	budgets?: WorkerBudgets | readonly WorkerBudgets[];
 	/** The per-call budget that it gives a shared place in place of the tables' figure. */
 	callBudgets?: Readonly<Record<string, number>>;
 	/** True for a switch that any scene takes; the others change S1 alone. */
@@ -820,7 +840,7 @@ export const PAGE_SWITCHES: readonly PageSwitch[] = [
 	},
 	{ flag: '--hemisphere', query: '&hemisphere', budgets: SETTER_BUDGETS },
 	{ flag: '--area-lights', query: '&areaLights' },
-	{ flag: '--setters', query: '&setters', budgets: SETTER_BUDGETS },
+	{ flag: '--setters', query: '&setters', budgets: [SETTER_BUDGETS, BACKGROUND_BUDGETS] },
 	{ flag: '--effects', query: '&effects', passes: 2 },
 	{ flag: '--canvas', query: '&canvas', budgets: CANVAS_BUDGETS },
 	{ flag: '--sky', query: '&sky' },
@@ -1032,11 +1052,13 @@ async function main(): Promise<void> {
 	].join('');
 	const dev = args.includes(DEV_OPTION);
 	const noInline = args.includes('--no-inline');
+	const middleTier = args.includes('--middle-tier');
 	const server = await serveBenchPages({ dev });
 	// The browser takes one set of script engine flags, so these share one switch.
 	const jsFlags = [
 		...(noInline ? ['--no-turbo-inlining --no-maglev-inlining'] : []),
 		...(swiftShader ? [SWIFTSHADER_JS_FLAGS] : []),
+		...(middleTier ? [MIDDLE_TIER_JS_FLAGS] : []),
 	];
 	const browserArgs = [
 		`--remote-debugging-port=${DEBUG_PORT}`,
@@ -1187,7 +1209,7 @@ async function main(): Promise<void> {
 		);
 		devtools.close();
 		console.log(
-			`${scene.toUpperCase()} on ${gpu} with ${n} instances${animatedCount > 0 ? ` and ${animatedCount} animated characters` : ''}${morphedCount > 0 ? ` and ${morphedCount} morphed objects` : ''}${labelCount > 0 ? ` and ${labelCount} labels` : ''}${chosen.map(({ flag }) => ` ${flag}`).join('')}, ${pagesText(dev)}${noInline ? ', inlining off' : ''}, sampled ${SAMPLES} times for ${seconds} s after ${warmup} s: ${frames} frames, ${inputSteps} input steps`,
+			`${scene.toUpperCase()} on ${gpu} with ${n} instances${animatedCount > 0 ? ` and ${animatedCount} animated characters` : ''}${morphedCount > 0 ? ` and ${morphedCount} morphed objects` : ''}${labelCount > 0 ? ` and ${labelCount} labels` : ''}${chosen.map(({ flag }) => ` ${flag}`).join('')}, ${pagesText(dev)}${noInline ? ', inlining off' : ''}${middleTier ? ', middle tier only' : ''}, sampled ${SAMPLES} times for ${seconds} s after ${warmup} s: ${frames} frames, ${inputSteps} input steps`,
 		);
 		if (frames < FRAME_FLOOR)
 			throw new Error(
@@ -1202,7 +1224,9 @@ async function main(): Promise<void> {
 			chosen.reduce((sum, choice) => sum + (choice.passes ?? 0), 0) +
 			(has('--batch-shadows') && !has('--ao') ? CONTACT_PASSES : 0);
 		// Two switches that share a table of budgets, such as `--setters` and `--hemisphere`, count it once.
-		const switchBudgets = [...new Set(chosen.flatMap(({ budgets }) => (budgets ? [budgets] : [])))];
+		const switchBudgets = [
+			...new Set(chosen.flatMap(({ budgets }) => (budgets === undefined ? [] : [budgets].flat()))),
+		];
 		const over: string[] = [];
 		const unsampled: string[] = [];
 		for (const [worker, workerSamples] of samples) {

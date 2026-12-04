@@ -2023,7 +2023,7 @@ jobs:
     # calls, so the warm-up is 1,200 frames. Each GPU path has two jobs, so that no job holds the
     # run's end. The plain job samples S1, then samples it again with `--canvas`, so S1's own
     # places keep their own budgets and a canvas texture's refresh is judged by its budgets too,
-    # and then with `--setters`.
+    # and then with `--setters --middle-tier`.
     # The wind job runs `--wind`, whose field the check draws at 16 texels across on
     # SwiftShader, because the processor draws each run of the field's pass, and a run at the
     # page's own 64 texels covers 16 times the texels (.dev/benchmarks.md, "Allocation and
@@ -2090,13 +2090,14 @@ jobs:
         if: matrix.part == 'plain'
         run: bun run bench:allocation --canvas --gpu ${{ matrix.gpu }}
       # The setters that a sketch calls in every frame, with fractions and colors, and a
-      # background color that changes in every frame. CI's lower compile counts take the setter
-      # step to the browser's top tier, so this step guards the setters' own garbage and the
-      # clear color's budget; a setter too large for the middle tier to inline shows only in a
-      # run on a Mac (.dev/implementation-notes.md, "Hot paths without allocation").
+      # background color that changes in every frame. `--middle-tier` keeps code that runs once a
+      # frame off the browser's top tier, as a Mac's run keeps it, so a setter too large for the
+      # middle tier to inline boxes its fractions here as it does on a Mac. CI's lower compile
+      # counts would otherwise take the step to the top tier and hide that
+      # (.dev/implementation-notes.md, "Hot paths without allocation").
       - name: Per-frame allocation with the per-frame setters
         if: matrix.part == 'plain'
-        run: bun run bench:allocation --setters --gpu ${{ matrix.gpu }}
+        run: bun run bench:allocation --setters --middle-tier --gpu ${{ matrix.gpu }}
       # The wind add-on's field: its own budgets judge the per-frame calls of its sketch-side
       # field, and no other job runs this switch. Each GPU path runs it, as the plain job does.
       # The field slows a frame on a slow runner, so each sample lasts 7 s, and two samples reach
