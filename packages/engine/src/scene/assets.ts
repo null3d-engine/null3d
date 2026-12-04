@@ -732,7 +732,10 @@ export class Assets {
 	 * counts in `onProgress`. The call gives the radiance as a texture for a material's `lightMap`,
 	 * and the light's direction in that texture's second mip level at half the radiance's sides.
 	 * `directionTexture` is that texture, for the same material's `lightMapDirection`; a 1 x 1 map,
-	 * which has no second level, gives a texture of its own instead. The texture reads the set of
+	 * which has no second level, gives a texture of its own instead. An `rgb8` map loads as an
+	 * 8-bit sRGB texture whatever its `scale`. A material that takes it as `lightMap` multiplies its
+	 * `lightMapIntensity` by the scale where it samples the map. An `rgba16float` map stores its
+	 * values times the scale. The texture reads the set of
 	 * coordinates that `uvSet` names, which is the first set, 0, unless the options set 1. The
 	 * first light map loads the reader, about 2 KB after Brotli. Throws E1411 or E1413 as
 	 * `loadTexture` does, E1434 when a file is not a light map that this engine reads, and E1406
@@ -807,6 +810,8 @@ export class Assets {
 					);
 				}
 			}
+			// An 8-bit map keeps its sRGB bytes, so its scale applies where materials sample it.
+			if (map.encoding === 'rgb8') texture.lightMapScale = map.scale;
 			decoded++;
 			this.progress?.decodedTexture(texture, loadAddresses[0]!);
 			if (directionTexture && directionTexture !== texture) {
@@ -816,6 +821,7 @@ export class Assets {
 			return {
 				width: map.width,
 				height: map.height,
+				scale: map.scale,
 				texture,
 				direction: map.direction,
 				directionTexture,
@@ -1201,14 +1207,13 @@ async function decode(
 }
 
 /**
- * The radiance texture of a light map without a direction. A `scale` of 1 keeps the file's own
- * format, so an rgb8 file needs no per-texel work beyond the source's expansion. Another scale
- * multiplies each linear value and stores the map as `rgba16float`, so values above 1 keep their
- * range.
+ * The radiance texture of a light map without a direction. An rgb8 file keeps its sRGB bytes, so
+ * it needs no per-texel work beyond the source's expansion, and an rgba16float file stores its
+ * scaled half floats.
  */
 function radianceTexture(textures: Textures, map: BakedLightMapData, uvSet: 0 | 1): Texture {
-	const { width, height, encoding, scale, radiance } = map;
-	if (encoding === 'rgb8' && scale === 1)
+	const { width, height, encoding, radiance } = map;
+	if (encoding === 'rgb8')
 		return textures.fromData({
 			width,
 			height,
@@ -1230,15 +1235,14 @@ function radianceTexture(textures: Textures, map: BakedLightMapData, uvSet: 0 | 
 
 /**
  * The radiance's texels in the light map's storage, level 0 at the radiance's size: four sRGB
- * bytes for an rgb8 map, or four half floats for an rgba16float map. The bytes of a level that
- * the file already holds come back as a view of the file, so no copy is made.
+ * bytes for an rgb8 map, or four half floats for an rgba16float map, scaled by the file's scale.
+ * The bytes of a level that the file already holds come back as a view of the file, so no copy is
+ * made.
  */
 function radianceLevelBytes(map: BakedLightMapData): Uint8Array {
 	const { width, height, encoding, scale, radiance } = map;
 	const texels = width * height;
-	if (encoding === 'rgba16float' && scale === 1)
-		return new Uint8Array(radiance.buffer, radiance.byteOffset, radiance.byteLength);
-	if (encoding === 'rgb8' && scale === 1) {
+	if (encoding === 'rgb8') {
 		const out = new Uint8Array(texels * 4);
 		for (let from = 0, at = 0; at < out.length; at += 4, from += 3) {
 			out[at] = radiance[from] as number;
@@ -1248,24 +1252,15 @@ function radianceLevelBytes(map: BakedLightMapData): Uint8Array {
 		}
 		return out;
 	}
+	if (scale === 1) return new Uint8Array(radiance.buffer, radiance.byteOffset, radiance.byteLength);
 	const out = new Uint8Array(texels * 8);
 	const halves = new Uint16Array(out.buffer);
-	if (encoding === 'rgb8') {
-		const linear = sRGBLinear();
-		for (let from = 0, at = 0; at < texels * 4; at += 4, from += 3) {
-			halves[at] = toHalfFloat((linear[radiance[from] as number] as number) * scale);
-			halves[at + 1] = toHalfFloat((linear[radiance[from + 1] as number] as number) * scale);
-			halves[at + 2] = toHalfFloat((linear[radiance[from + 2] as number] as number) * scale);
-			halves[at + 3] = toHalfFloat(1);
-		}
-	} else {
-		const source = new Uint16Array(radiance.buffer, radiance.byteOffset, texels * 4);
-		for (let at = 0; at < texels * 4; at += 4) {
-			halves[at] = toHalfFloat(halfToFloat(source[at] as number) * scale);
-			halves[at + 1] = toHalfFloat(halfToFloat(source[at + 1] as number) * scale);
-			halves[at + 2] = toHalfFloat(halfToFloat(source[at + 2] as number) * scale);
-			halves[at + 3] = source[at + 3] as number;
-		}
+	const source = new Uint16Array(radiance.buffer, radiance.byteOffset, texels * 4);
+	for (let at = 0; at < texels * 4; at += 4) {
+		halves[at] = toHalfFloat(halfToFloat(source[at] as number) * scale);
+		halves[at + 1] = toHalfFloat(halfToFloat(source[at + 1] as number) * scale);
+		halves[at + 2] = toHalfFloat(halfToFloat(source[at + 2] as number) * scale);
+		halves[at + 3] = source[at + 3] as number;
 	}
 	return out;
 }
@@ -1289,7 +1284,7 @@ function lightMapWithDirection(
 	const texels = new Uint8Array(radiance.length + direction.length);
 	texels.set(radiance, 0);
 	texels.set(direction, radiance.length);
-	const srgb = map.encoding === 'rgb8' && map.scale === 1;
+	const srgb = map.encoding === 'rgb8';
 	return textures.fromDataLevels(
 		{
 			width: map.width,
@@ -1311,10 +1306,10 @@ function lightMapWithDirection(
  * and a linear texture keeps each axis at half precision.
  */
 function directionLevelBytes(map: BakedLightMapData, width: number, height: number): Uint8Array {
-	const { direction, encoding, scale } = map;
+	const { direction, encoding } = map;
 	if (!direction) throw new Error('the light map has no direction');
 	const texels = width * height;
-	if (encoding === 'rgb8' && scale === 1) {
+	if (encoding === 'rgb8') {
 		const closest = sRGBBytes();
 		const out = new Uint8Array(texels * 4);
 		for (let from = 0, at = 0; at < out.length; at += 4, from += 3) {
@@ -1349,7 +1344,7 @@ function separateDirectionTexture(
 	height: number,
 	uvSet: 0 | 1,
 ): Texture {
-	const srgb = map.encoding === 'rgb8' && map.scale === 1;
+	const srgb = map.encoding === 'rgb8';
 	const texels = directionLevelBytes(map, width, height);
 	return textures.fromData({
 		width,

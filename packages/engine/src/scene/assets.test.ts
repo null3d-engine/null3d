@@ -4,21 +4,29 @@ import { join } from 'node:path';
 import { jpegHeader, pngHeader } from '../../../../tests/pages/lib/image-headers';
 import { EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
-import { BACKGROUND_VALUE_COUNT, BACKGROUND_VALUE_SUN_POSITION } from '../generated/core';
+import {
+	BACKGROUND_VALUE_COUNT,
+	BACKGROUND_VALUE_SUN_POSITION,
+	TEXTURE_FORMAT_HALF_FLOAT,
+	TEXTURE_STAT_MAX_SIZE,
+	TEXTURE_STAT_TEXTURE_BYTES,
+} from '../generated/core';
+import type { CoreGlue } from '../shared/core';
 import { stopHelperWorkers } from '../shared/helper-workers';
 import { GENERATORS_PRELOAD } from '../shared/images';
 import { Assets, type ModelMakers } from './assets';
 import { SKY_MAP } from './builtin-environments';
 import { Environment } from './environment';
 import { LightProbeGridData } from './light-probes';
+import { CoreMemory } from './memory';
 import { ShaderPreloads } from './shader-preloads';
-import type {
-	DataTexels,
-	Texture,
-	TextureData,
-	TextureDataArray,
-	TextureOptions,
-	TextureReloader,
+import {
+	type DataTexels,
+	type Texture,
+	type TextureData,
+	type TextureDataArray,
+	type TextureOptions,
+	type TextureReloader,
 	Textures,
 } from './textures';
 
@@ -127,6 +135,47 @@ function fakeTextures() {
 		},
 	} as unknown as Textures;
 	return { textures, made, reloads, set, datas, dataLevels, volumes };
+}
+
+/**
+ * The engine's own textures over a core that stands in for the engine core, with room for one
+ * texture of `side` texels a side and its levels. The core counts each texture's bytes as the
+ * engine core does: every level that it holds, at four bytes a texel, or eight for half floats.
+ */
+function stubbedTextures(side: number) {
+	const bytes = new Map<number, number>();
+	const glue = {
+		createTexture: (
+			width: number,
+			height: number,
+			depth: number,
+			format: number,
+			_mips: boolean,
+			levels: number,
+		) => {
+			const handle = bytes.size + 1;
+			const texel = format === TEXTURE_FORMAT_HALF_FLOAT ? 8 : 4;
+			let total = 0;
+			for (let k = 0; k < levels; k++)
+				total += Math.max(1, width >> k) * Math.max(1, height >> k) * depth * texel;
+			bytes.set(handle, total);
+			return handle;
+		},
+		setTextureData: () => 1024,
+		textureStat: (field: number, texture: number) =>
+			field === TEXTURE_STAT_TEXTURE_BYTES
+				? (bytes.get(texture) ?? 0)
+				: field === TEXTURE_STAT_MAX_SIZE
+					? side
+					: 0,
+		lastErrorCode: () => 0,
+		lastErrorDetail: () => 0,
+	} as unknown as CoreGlue;
+	// Room for the largest level and the next at four bytes a texel, past the first kilobyte.
+	const pages = Math.ceil((1024 + side * side * 5) / 65536);
+	const memory = new WebAssembly.Memory({ initial: pages });
+	const textures = new Textures(new CoreMemory(glue, memory), () => {}, { frame: 0, now: 0 }, 0);
+	return { textures };
 }
 
 beforeEach(() => {
@@ -830,7 +879,7 @@ describe('baked light files', () => {
 		expect(last?.[0]).toBe(expected + 12 + 3);
 	});
 
-	test('scales a light map’s radiance into linear half floats', async () => {
+	test('keeps an 8-bit light map with a scale as sRGB bytes, and gives the texture its scale', async () => {
 		serve({
 			'https://game.example/light/scaled.json': fixture('light-map').replace(
 				'"scale": 1',
@@ -840,27 +889,96 @@ describe('baked light files', () => {
 			'https://game.example/light/direction.bin': bytesOf('direction.bin'),
 		});
 		const { textures, dataLevels } = fakeTextures();
-		await new Assets(textures, PAGE).loadLightMap('/light/scaled.json');
-		// A scale other than 1 stores the linear values as half floats, so values above 1 keep
-		// their range. The first fixture texel is red at 1, which becomes 2. The direction takes
-		// the same format and color space in the texture's second level.
+		const map = await new Assets(textures, PAGE).loadLightMap('/light/scaled.json');
+		// The scale applies where materials sample the map, so the texture keeps the file's sRGB
+		// bytes in both levels, as a map at scale 1 does.
+		expect(map.scale).toBe(2);
+		expect(map.texture.lightMapScale).toBe(2);
 		const texture = dataLevels[0];
 		if (!texture) throw new Error('the light map made no texture');
 		expect(texture).toMatchObject({
 			width: 2,
 			height: 2,
 			levels: 2,
-			format: 'rgba16float',
-			colorSpace: 'linear',
+			format: 'rgba8unorm',
+			colorSpace: 'srgb',
 		});
-		const halves = new Uint16Array(
-			texture.texels.buffer,
-			texture.texels.byteOffset,
-			texture.texels.length / 2,
-		);
-		expect(halves[0]).toBe(0x4000);
-		expect(halves[1]).toBe(0);
-		expect(halves[3]).toBe(0x3c00);
+		expect(Array.from(texture.texels.subarray(0, 16))).toEqual([
+			255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+		]);
+		expect(Array.from(texture.texels.subarray(16))).toEqual([188, 255, 188, 255]);
+	});
+
+	test('keeps an 8-bit light map without a direction as sRGB bytes at any scale', async () => {
+		serve({
+			'https://game.example/light/plain.json': fixture('light-map')
+				.replace('"scale": 1', '"scale": 0.261')
+				.replace(/,\s*"directionFile": "[^"]*"/, ''),
+			'https://game.example/light/radiance.bin': bytesOf('radiance.bin'),
+		});
+		const { textures, datas } = fakeTextures();
+		const map = await new Assets(textures, PAGE).loadLightMap('/light/plain.json');
+		expect(map.directionTexture).toBeUndefined();
+		expect(map.texture.lightMapScale).toBe(0.261);
+		expect(datas).toHaveLength(1);
+		expect(datas[0]).toMatchObject({ colorSpace: 'srgb', sourceFormat: 'rgb8' });
+		expect(datas[0]?.format).toBeUndefined();
+	});
+
+	test('scales an rgba16float light map’s half floats, and leaves the texture unscaled', async () => {
+		// Red at 1 and green at 0.5, in half floats.
+		const halves = new Uint16Array([0x3c00, 0x3800, 0, 0x3c00]);
+		serve({
+			'https://game.example/light/hdr.json': `{
+  "format": "null3d.baked-light",
+  "version": 2,
+  "kind": "light-map",
+  "width": 1,
+  "height": 1,
+  "encoding": "rgba16float",
+  "scale": 2,
+  "radianceFile": "hdr.bin"
+}
+`,
+			'https://game.example/light/hdr.bin': new Uint8Array(halves.buffer),
+		});
+		const { textures, datas } = fakeTextures();
+		const map = await new Assets(textures, PAGE).loadLightMap('/light/hdr.json');
+		expect(map.scale).toBe(2);
+		expect(map.texture.lightMapScale).toBeUndefined();
+		expect(Array.from(datas[0]?.data as Uint16Array)).toEqual([0x4000, 0x3c00, 0, 0x3c00]);
+	});
+
+	test('a 4096 x 4096 8-bit light map with a scale and a direction takes 80 MiB', async () => {
+		const side = 4096;
+		const level = side / 2;
+		serve({
+			'https://game.example/light/large.json': `{
+  "format": "null3d.baked-light",
+  "version": 2,
+  "kind": "light-map",
+  "width": ${side},
+  "height": ${side},
+  "encoding": "rgb8",
+  "scale": 0.261,
+  "directionWidth": ${level},
+  "directionHeight": ${level},
+  "radianceFile": "large.bin",
+  "directionFile": "large-direction.bin"
+}
+`,
+			'https://game.example/light/large.bin': new Uint8Array(side * side * 3).fill(128),
+			'https://game.example/light/large-direction.bin': new Uint8Array(level * level * 3),
+		});
+		const { textures } = stubbedTextures(side);
+		const map = await new Assets(textures, PAGE).loadLightMap('/light/large.json');
+		const mib = 1024 * 1024;
+		// Four bytes a texel at 4096 x 4096 and at 2048 x 2048: 64 MiB and 16 MiB.
+		expect([map.texture.format, map.texture.colorSpace]).toEqual(['rgba8unorm', 'srgb']);
+		expect(map.texture.bytes / mib).toBe(80);
+		expect(map.texture.decodedBytes / mib).toBe(80);
+		expect(map.texture.lightMapScale).toBe(0.261);
+		expect(map.directionTexture).toBe(map.texture);
 	});
 
 	test('loads an rgba16float light map as a linear texture of half floats', async () => {

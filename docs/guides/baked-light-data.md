@@ -101,7 +101,7 @@ A light map file is a small metadata file. It names two binary files beside it: 
 | --- | --- |
 | `width`, `height` | The radiance's texels across and down: whole numbers of 1 or more |
 | `encoding` | `rgb8`, three bytes per texel in sRGB, or `rgba16float`, eight bytes per texel as little-endian half floats in linear light |
-| `scale` | Optional. The factor of each radiance channel's linear value, a finite number of 0 or more. The default is 1 |
+| `scale` | Optional. The factor of each radiance channel's linear value, a finite number of 0 or more. The default is 1. An `rgb8` map applies it where materials sample the map. An `rgba16float` map stores its values times the factor |
 | `directionWidth`, `directionHeight` | Optional. The direction payload's texels across and down. The engine samples the payload to half the radiance's sides. The default is the radiance's `width` and `height` |
 | `radianceFile` | The radiance file's name, relative to the metadata file's address |
 | `directionFile` | Optional. The direction file's name, relative to the metadata file's address |
@@ -114,7 +114,9 @@ The direction file holds `directionWidth * directionHeight` texels of three sign
 
 `directionWidth` and `directionHeight` may differ from the radiance's size. The engine samples the direction to the light map texture's second mip level: half the radiance's sides, or 1 where a side is 1. It blends the axes bilinearly between the file's texels. The texture holds the radiance at level 0 and the direction at level 1. Both levels use the texture's one format and color space, so no second texture is needed.
 
-Use `rgba16float` for light above 1, such as a window or a lamp that the bake kept bright. It takes 8 bytes for each texel, against 3 for `rgb8`. A `direction` adds its own payload, which is 3 bytes for each direction texel at the size that the metadata names. A `scale` other than 1 also makes the engine store the radiance as `rgba16float`, after it multiplies each linear value, so values above 1 keep their range.
+Use `rgba16float` for light above 1, such as a window or a lamp that the bake kept bright. It takes 8 bytes for each texel, against 3 for `rgb8`. A `direction` adds its own payload, which is 3 bytes for each direction texel at the size that the metadata names.
+
+An `rgb8` map keeps its 8-bit sRGB texture at any `scale`. Each material that takes it as `lightMap` multiplies its `lightMapIntensity` by the scale where it samples the map. So a bake at any scale takes the memory of `rgb8`, and a scale above 1 holds light up to the scale in 8-bit steps. `LightMapData.scale` gives the file's scale, and the material keeps the intensity that the sketch gave.
 
 The direction is a unit vector in world space. The engine stores it in the light map's own texture at level 1, in the same format and color space as the radiance. The shader reads the radiance at level 0 and the direction at level 1 through the one binding. A directional map therefore needs no second texture, no second map binding and no second WebGL2 texture unit. A 1 x 1 light map holds its direction in a second texture instead, because a one-texel texture has no second level on either GPU path.
 
@@ -124,10 +126,8 @@ A directional map larger than one texel is one texture of two levels. The radian
 
 | Radiance, 4,096 x 4,096 | Radiance level | Direction level | Together |
 | --- | --- | --- | --- |
-| `rgb8`, `scale: 1` | 64 MiB | 16 MiB | 80 MiB |
+| `rgb8`, any `scale` | 64 MiB | 16 MiB | 80 MiB |
 | `rgba16float` | 128 MiB | 32 MiB | 160 MiB |
-
-A `rgb8` file with a `scale` other than 1 takes the `rgba16float` row.
 
 The loader holds the downloaded payloads and one combined level buffer on the page's JavaScript heap. It adds a resampled direction copy only when the file's size differs from the level size. A file already at half size is used in place. It then copies both levels into the engine's shared memory, so the map must fit [the memory maximum](../api/engine.md#memory) and the [texture memory budget](../concepts/quality-presets.md#texture-memory).
 
@@ -138,7 +138,7 @@ The engine frees its copy once the upload finishes. [`engine.texturesResident`](
 For a very large venue:
 
 - keep the radiance at 4,096 texels a side or less, and at `textures.maxSize` where a device allows less;
-- prefer `rgb8` with `scale: 1` when its light fits, because it takes half the memory of `rgba16float`;
+- prefer `rgb8` when its light fits at its `scale`, because it takes half the memory of `rgba16float`;
 - give surfaces that do not need 4,096 texels a smaller map or a tile of their own;
 - raise the memory maximum only after a measurement on the device, up to 4,096 MiB.
 
@@ -190,7 +190,7 @@ assets.onProgress((loaded, total, url) =>
 <details>
 <summary>Technical details: the textures that the loader makes</summary>
 
-The radiance texture is an `rgba8unorm` texture in sRGB, or an `rgba16float` texture in linear light. The `rgb8` file's three color bytes become three channels and an opaque fourth, because the engine has no three-channel texture format. A `scale` other than 1 multiplies each linear value and makes an `rgba16float` texture. A directional map is one texture of two mip levels: the radiance at level 0, and the direction at level 1. Level 1 holds half the radiance's sides. The engine makes the texture from data rather than from a file, so the texture memory budget keeps both levels. The weight costs one texture read and a few arithmetic operations for each pixel of a directional map. A plain map pays a branch.
+The radiance texture is an `rgba8unorm` texture in sRGB, or an `rgba16float` texture in linear light. The `rgb8` file's three color bytes become three channels and an opaque fourth, because the engine has no three-channel texture format. An `rgb8` texture keeps the file's bytes at any `scale`. The sampler decodes each texel to a linear value before it filters, and the shader multiplies the result by the material's light map intensity. The engine writes that intensity into the material's row times the scale, so the light matches a texture of scaled linear values. An `rgba16float` file's values are multiplied by the scale as the texture is made. A directional map is one texture of two mip levels: the radiance at level 0, and the direction at level 1. Level 1 holds half the radiance's sides. The engine makes the texture from data rather than from a file, so the texture memory budget keeps both levels. The weight costs one texture read and a few arithmetic operations for each pixel of a directional map. A plain map pays a branch.
 
 </details>
 
@@ -237,7 +237,8 @@ A download that fails, or a reader that does not load, throws one of the loader 
 - A grid takes at most 256 probes along x, 256 along y and 62 along z.
 - A light map's radiance side is at most 4,096 texels, and its direction file's sides are at most 4,096 too. One payload is at most 256 MiB, as every texture file is.
 - The grid's texture takes about 32 bytes of GPU memory for each probe. A grid of 24 x 8 x 24 probes takes about 157 KiB.
-- A light map's texture takes 4 bytes for each radiance texel from `rgb8`, and 8 from `rgba16float`. A direction adds a quarter as many texels, in the same format. A `scale` other than 1 makes the texture `rgba16float`.
+- A light map's texture takes 4 bytes for each radiance texel from `rgb8`, and 8 from `rgba16float`. A direction adds a quarter as many texels, in the same format. An `rgb8` map's `scale` does not change its format.
+- On WebGL2, a material's `lightMapIntensity` times its map's `scale` must stay at or above about 6.1e-5. Some drivers keep the shader's copy at half precision, and read a smaller value as 0, so the map adds no light. Development builds warn once per material. Raise the intensity, or bake the map with a larger scale.
 
 <details>
 <summary>Technical details: how the grid's texture is laid out</summary>

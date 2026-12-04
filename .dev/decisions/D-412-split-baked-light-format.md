@@ -13,7 +13,7 @@ A baked light map that covers a large room arrives as one JSON file. It holds a 
 - No start parses a multi-megabyte JSON file for a format that the engine documents. Large values travel as binary files beside a small metadata file.
 - Every download that a loading call makes feeds `assets.onProgress`, whatever the asset type. A page can draw the whole load as bytes.
 - The engine assembles a documented format's textures. A host does not run a per-texel loop to expand or flip data that the engine takes.
-- The engine's textures hold the same texels that the file gives. A direction of another size blends its axes at the radiance's texels.
+- The engine's textures hold the same texels that the file gives. A direction of another size blends its axes at the texels of the light map texture's second mip level.
 - Small assets keep their present behavior and their present cost.
 
 ## Data
@@ -24,7 +24,13 @@ No benchmark compares the two formats in the engine. The engine has no baked lig
 
 ## Look
 
-The two formats draw the same light, because the engine builds the same textures from the same texels. A direction payload smaller than the radiance is sampled with bilinear weights, which blends the axes between direction texels. It looks smoother than the nearest texel's direction. A `scale` other than 1 keeps light above 1 in `rgba16float`, so a bright window does not clip.
+The two formats draw the same light, because the engine builds the same textures from the same texels. A direction payload smaller than the radiance is sampled with bilinear weights, which blends the axes between direction texels. It looks smoother than the nearest texel's direction.
+
+An `rgb8` map at any `scale` keeps its 8-bit sRGB texture. Each material that maps it multiplies its light map intensity by the scale. The sampler decodes sRGB to linear before it filters, and the multiply is linear. So the light matches a texture of scaled linear values.
+
+`tests/image/lightmap-direction.spec.ts` measures it on WebGPU, compatibility mode and WebGL2. A map at scale 0.261 draws the same frame as the map at scale 1 with an intensity of 0.261. The mean and the largest channel difference are both 0. Against the same radiance in scaled half floats, the mean difference is 0.005 to 0.0065 of an 8-bit step, and the largest is 1 step.
+
+Neither option looks better, and the 8-bit texture takes half the memory. An `rgba16float` map stores its values times the scale, so a bright window does not clip.
 
 ## Decision
 
@@ -32,13 +38,19 @@ The two formats draw the same light, because the engine builds the same textures
 - The engine has no public release, so a version 1 light map never shipped and the reader keeps no legacy for it. The reader refuses any other version with E1434, and the message names the file's version and the version that the kind takes.
 - `textures.fromData` takes `sourceFormat: 'rgb8'` and `flipY`. An `rgb8` source expands into engine memory as it copies. The host therefore does not allocate a four-channel buffer for a large payload. `flipY` turns rows in the core, so the host does not copy or reverse them. The file's rows are in the engine's order. A bake that numbers rows from the bottom turns them over as it writes; the loader never flips.
 - `assets.loadJson` warns in development builds above 1 MiB. Production builds leave the warning out.
+- An `rgb8` light map loads as `rgba8unorm` in sRGB at any `scale`, and the texture keeps the scale. A 4096 x 4096 map with its direction takes 80 MiB at any scale. The game that asked for this bakes at scales of 0.261 and 0.203.
+- Every write of a material's light map intensity multiplies by the texture's scale: the creation, `set`, `setUniform` and a property animation. A material's light map is fixed at its creation, so no other write exists. `LightMapData.scale` gives the file's scale.
+- An `rgba16float` map multiplies its half floats by the scale as the texture is made. Its texels already hold light above 1, so the multiply costs no memory, and the material's intensity stays as the sketch gave it.
+- On WebGL2 some drivers keep a struct's floats at half precision (hard rule 23). The intensity times the scale must stay at or above about 6.1e-5, and development builds warn once per material when it falls below.
 
 Rejected:
 
 - Keeping version 1 light maps as well. It would keep the base64 decode and a second reader path for a format that never shipped.
 - Expanding RGB to RGBA in the host. That loop is the stall, and it belongs to the engine when the engine documents the format.
-- Storing the direction at its own size. A material reads the radiance and the direction through one texture array and one binding, so both textures share one size, format and color space. The engine samples the direction to the radiance's size instead.
+- Storing the direction at its own size. A material reads the radiance and the direction through one texture array and one binding, so both textures share one size, format and color space. The engine samples the direction to the light map texture's second mip level instead: half the radiance's sides, or 1 where a side is 1.
 - A nearest sample of a smaller direction. A direction is a smooth field, and bilinear blending looks better at the same cost in a start.
+- Storing an `rgb8` map at a scale other than 1 as `rgba16float`. It doubles the texture's memory: 160 MiB for a 4096 x 4096 map with its direction, against 80 MiB. The 8-bit texture and the material's intensity draw the same light to within one 8-bit step.
+- Applying an `rgba16float` map's scale in the material too. The half floats already hold the range, and a scale far below 1 in the material's row would meet the half-precision limit on WebGL2.
 
 ## Consequences
 

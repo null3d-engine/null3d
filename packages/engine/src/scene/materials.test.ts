@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { type EngineError, setErrorFixes } from '../errors/engine-error';
 import { ERROR_FIXES } from '../errors/fixes';
 import {
@@ -575,6 +575,61 @@ describe('Material.set', () => {
 		const { features, materials } = fakeCore();
 		materials.standard({ lightMap: texture(5), lightMapDecode: 'rgbm' });
 		expect(features).toEqual([MATERIAL_FEATURE_LIGHT_MAP_RGBM]);
+	});
+
+	test("an 8-bit light map's scale multiplies the light map intensity in every write", () => {
+		const { table, materials } = fakeCore();
+		const scaled = { handle: 5, uvSet: 0, lightMapScale: 0.25 } as unknown as Texture;
+		const intensity = (id: number) => table[id - 1]?.[MATERIAL_PARAM_LIGHT_MAP_INTENSITY];
+		// Created without an intensity, the row holds the default 1 times the scale.
+		const plain = materials.standard({ lightMap: scaled });
+		expect(intensity(1)).toBe(0.25);
+		const material = materials.standard({ lightMap: scaled, lightMapIntensity: 2 });
+		expect(intensity(2)).toBe(0.5);
+		material.set({ lightMapIntensity: 3 });
+		expect(intensity(2)).toBe(0.75);
+		material.setUniform('lightMapIntensity', 4);
+		expect(intensity(2)).toBe(1);
+		// A property animation writes through the same scale.
+		material.writeUniform('lightMapIntensity', 0.5);
+		expect(intensity(2)).toBe(0.125);
+		// Other values keep their own numbers.
+		material.setUniform('envIntensity', 0.5);
+		expect(table[1]?.[MATERIAL_PARAM_ENV_INTENSITY]).toBe(0.5);
+		// A light map at scale 1 writes the intensity as it is given, and none by default.
+		materials.standard({ lightMap: texture(6) });
+		expect(intensity(3)).toBe(0);
+		materials
+			.standard({ lightMap: texture(6), lightMapIntensity: 2 })
+			.set({ lightMapIntensity: 3 });
+		expect(intensity(4)).toBe(3);
+		plain.set({ lightMapIntensity: 0 });
+		expect(intensity(1)).toBe(0);
+	});
+
+	test('warns once per material of a light map strength that half precision cannot keep', () => {
+		const warnings: string[] = [];
+		const warn = spyOn(console, 'warn').mockImplementation((text: string) => {
+			warnings.push(text);
+		});
+		try {
+			const { materials } = fakeCore();
+			const scaled = { handle: 5, uvSet: 0, lightMapScale: 0.0001 } as unknown as Texture;
+			// 0.0001 times 1 keeps its value at half precision, and 0 turns the light map off.
+			const material = materials.standard({ lightMap: scaled });
+			material.setUniform('lightMapIntensity', 0);
+			expect(warnings).toEqual([]);
+			material.setUniform('lightMapIntensity', 0.5);
+			material.setUniform('lightMapIntensity', 0.25);
+			expect(warnings).toEqual([
+				"materials.standard.setUniform() gave a light map a strength of 0.00005: its lightMapIntensity times the light map's scale. Below about 6.1e-5, some WebGL2 drivers read the strength as 0 and draw no baked light. Raise lightMapIntensity, or bake the map with a larger scale.",
+			]);
+			materials.standard({ lightMap: scaled, lightMapIntensity: 0.1 });
+			expect(warnings).toHaveLength(2);
+			expect(warnings[1]).toStartWith('materials.standard() gave a light map a strength of ');
+		} finally {
+			warn.mockRestore();
+		}
 	});
 
 	test('a light map direction, transform or decode needs the light map', () => {

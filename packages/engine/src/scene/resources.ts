@@ -3093,7 +3093,8 @@ function checkValues(values: AnyValues, call: string): void {
 
 /**
  * Writes the numbers of `values` that are set, and the linear colors that are given, into the
- * core's row of material `id`. Every value was checked and every color converted before, so a
+ * core's row of material `id`. The light map intensity goes to the row times the light map's
+ * scale, which `scaled` holds. Every value was checked and every color converted before, so a
  * call that throws changes nothing. Each number option is read once, by its name, only from an
  * object that holds it, and goes to the core through its call values. A fraction read by a key
  * that changes, read where some objects lack it and the read gives `undefined`, or passed as an
@@ -3104,6 +3105,7 @@ function writeValues(
 	id: number,
 	call: string,
 	values: AnyValues,
+	scaled: LightMapScaled,
 	color: Float64Array | undefined,
 	emissive: Float64Array | undefined,
 	specular: Float64Array | undefined,
@@ -3166,7 +3168,9 @@ function writeValues(
 	if ('lightMapIntensity' in values) {
 		const value = values.lightMapIntensity;
 		if (value !== undefined) {
-			numbers[0] = value;
+			const strength = value * scaled.lightMapScale;
+			if (DEV) warnFaintLightMap(strength, id, call);
+			numbers[0] = strength;
 			sendValue(core, id, MATERIAL_PARAM_LIGHT_MAP_INTENSITY, call);
 		}
 	}
@@ -3465,8 +3469,9 @@ function setUniformCall(call: string): string {
 }
 
 /**
- * Writes one standard value of material `id` by name, through the core's call values. It allocates
- * nothing: the value crosses the call, where `set` reads it from a field of an options object.
+ * Writes one standard value of material `id` by name, through the core's call values, the light
+ * map intensity times the light map's scale that `scaled` holds. It allocates nothing: the value
+ * crosses the call, where `set` reads it from a field of an options object.
  * Throws E1216 for a name or a value that `setUniform` does not take, and, in a development build,
  * E1203 or E1108 for a number that the value does not take.
  */
@@ -3476,6 +3481,7 @@ function writeOneValue(
 	call: string,
 	name: string,
 	value: number | ColorInput,
+	scaled: LightMapScaled,
 ): void {
 	const param = ONE_VALUE_PARAMS.get(name);
 	if (param === undefined)
@@ -3514,8 +3520,42 @@ function writeOneValue(
 			break;
 		}
 	}
-	core.callValues()[0] = value as number;
+	let number = value as number;
+	if (param === MATERIAL_PARAM_LIGHT_MAP_INTENSITY) {
+		number *= scaled.lightMapScale;
+		if (DEV) warnFaintLightMap(number, id, call);
+	}
+	core.callValues()[0] = number;
 	sendValue(core, id, param, call);
+}
+
+/**
+ * Something that holds the scale of a material's light map: the material, or the light map
+ * texture while the material is created.
+ */
+interface LightMapScaled {
+	readonly lightMapScale: number;
+}
+
+/**
+ * The smallest value that half precision keeps: WebGL2 shaders on some drivers keep the floats of
+ * a struct at half precision, and read a smaller value as 0 (hard rule 23).
+ */
+const HALF_SMALLEST = 2 ** -14;
+
+/** The materials whose faint light map a development build warned of, by id. */
+const faintLightMaps = new Set<number>();
+
+/**
+ * Warns once per material, in a development build, of a light map strength above 0 that half
+ * precision cannot keep: the intensity times the light map's scale.
+ */
+function warnFaintLightMap(strength: number, id: number, call: string): void {
+	if (strength === 0 || strength >= HALF_SMALLEST || faintLightMaps.has(id)) return;
+	faintLightMaps.add(id);
+	console.warn(
+		`${call}() gave a light map a strength of ${strength}: its lightMapIntensity times the light map's scale. Below about 6.1e-5, some WebGL2 drivers read the strength as 0 and draw no baked light. Raise lightMapIntensity, or bake the map with a larger scale.`,
+	);
 }
 
 /** Sets material `id`'s color `param` to a linear color. */
@@ -4135,6 +4175,12 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	/** True when the normal map's slot holds a bump map, whose strength `bumpScale` sets. */
 	private bump = false;
 
+	/**
+	 * @internal The factor that the light map intensity takes in the material's row: the scale of
+	 * its 8-bit baked light map, or 1. The material's values keep the intensity that a sketch gave.
+	 */
+	lightMapScale = 1;
+
 	/** The displacement map's scale and bias, which `set` changes one at a time, where it has one. */
 	private displacement: [number, number] | undefined;
 
@@ -4294,6 +4340,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 			id,
 			call,
 			kept,
+			this,
 			color,
 			emissive,
 			specular,
@@ -4371,7 +4418,14 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		name: Name,
 		value: NonNullable<Values[Name]>,
 	): void {
-		writeOneValue(this.core, this.id, this.oneCall, name, value as unknown as number | ColorInput);
+		writeOneValue(
+			this.core,
+			this.id,
+			this.oneCall,
+			name,
+			value as unknown as number | ColorInput,
+			this,
+		);
 	}
 
 	/**
@@ -4382,10 +4436,17 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 	writeUniform(name: string, value: number | readonly [number, number, number]): void {
 		if (typeof value === 'number') {
 			const most = ONE_VALUE_MAX.get(name) ?? Number.POSITIVE_INFINITY;
-			writeOneValue(this.core, this.id, this.oneCall, name, Math.max(0, Math.min(value, most)));
+			writeOneValue(
+				this.core,
+				this.id,
+				this.oneCall,
+				name,
+				Math.max(0, Math.min(value, most)),
+				this,
+			);
 			return;
 		}
-		writeOneValue(this.core, this.id, this.oneCall, name, value);
+		writeOneValue(this.core, this.id, this.oneCall, name, value, this);
 	}
 
 	/**
@@ -4483,6 +4544,7 @@ export class Material<Values extends MaterialOptions = MaterialOptions> {
 		const { core } = this;
 		const call = `${this.call.replace(/\.set$/, '')}.destroy`;
 		core.check(core.glue.destroyMaterial(this.id), call, undefined, true);
+		if (DEV) faintLightMaps.delete(this.liveId);
 		this.liveId = 0;
 		this.maker?.forget(this);
 	}
@@ -4597,7 +4659,7 @@ export class Materials {
 		call: string,
 		features = 0,
 	): Material<Values> {
-		const { id, owners, wholeOnly, facesBoth } = this.createId(
+		const { id, owners, wholeOnly, facesBoth, lightMapScale } = this.createId(
 			shading,
 			options,
 			call,
@@ -4606,6 +4668,7 @@ export class Materials {
 		);
 		const material = new Material<Values>(id, this.core, `${call}.set`, shading, owners, this);
 		this.made.add(material);
+		material.lightMapScale = lightMapScale;
 		material.wholeOnly = wholeOnly;
 		material.facesBoth = facesBoth;
 		if (DEV) material.recordInspector(options as Values, true);
@@ -4629,7 +4692,13 @@ export class Materials {
 		extra = 0,
 		sway = 0,
 		singleLayer = false,
-	): { id: number; owners: SlotOwners; wholeOnly: boolean; facesBoth: boolean } {
+	): {
+		id: number;
+		owners: SlotOwners;
+		wholeOnly: boolean;
+		facesBoth: boolean;
+		lightMapScale: number;
+	} {
 		const [r, g, b] = linearColor(options.color ?? '#ffffff', call);
 		const emissive = linearOrNone(options.emissive, call, EMISSIVE);
 		const specular = specularOrNone(options.specularColor, call);
@@ -4683,9 +4752,16 @@ export class Materials {
 			),
 			call,
 		);
-		const values = { ...options, color: undefined, opacity: undefined };
+		// A scaled light map writes the intensity's default times its scale.
+		const lightMapScale = options.lightMap?.lightMapScale ?? 1;
+		const values = {
+			...options,
+			color: undefined,
+			opacity: undefined,
+			lightMapIntensity: options.lightMapIntensity ?? (lightMapScale === 1 ? undefined : 1),
+		};
 		const colors = [undefined, emissive, specular, attenuation, through, scatter, sheen] as const;
-		writeValues(core, id, call, values, ...colors);
+		writeValues(core, id, call, values, { lightMapScale }, ...colors);
 		if (options.probeReflections === false)
 			core.check(core.glue.setMaterialFlag(id, MATERIAL_FLAG_NO_PROBES, 1), call, undefined, true);
 		// A map whose file gives it a transform of its own keeps it over the material's, as three.js
@@ -4741,7 +4817,7 @@ export class Materials {
 		// Blended surfaces and surfaces that let light through draw their base level alone.
 		const wholeOnly = (features & (MATERIAL_FEATURE_BLEND | MATERIAL_FEATURE_TRANSMISSION)) !== 0;
 		const facesBoth = (features & MATERIAL_FEATURE_DOUBLE_SIDED) !== 0;
-		return { id, owners, wholeOnly, facesBoth };
+		return { id, owners, wholeOnly, facesBoth, lightMapScale };
 	}
 
 	/**
