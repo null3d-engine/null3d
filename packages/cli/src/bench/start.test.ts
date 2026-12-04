@@ -10,7 +10,7 @@ import {
 	startMedians,
 	startSummary,
 } from './start.js';
-import type { StartRun } from './start-run.js';
+import { openBrowser, type StartRun } from './start-run.js';
 
 /** What parsing `args` throws, as the message a person sees. */
 function mistake(args: string[]): string {
@@ -83,7 +83,7 @@ function started(first: number, overrides: Partial<StartRun> = {}): StartRun {
 		],
 		missing: [],
 		performanceMarks: {},
-		pipelines: 23,
+		pipelines: 25,
 		pipelineLists: [
 			{
 				key: 'null3d.pipelines:https://x.test/sketch.js',
@@ -93,6 +93,9 @@ function started(first: number, overrides: Partial<StartRun> = {}): StartRun {
 				compute: 2,
 			},
 		],
+		listedPipelines: 25,
+		pipelinesAgree: true,
+		mayReuseShaders: false,
 		navigation: { responseEnd: 40, domContentLoaded: 80, load: 90 },
 		device: {
 			coarsePointer: true,
@@ -100,6 +103,7 @@ function started(first: number, overrides: Partial<StartRun> = {}): StartRun {
 			devicePixelRatio: 2.625,
 			processors: 8,
 			memoryGB: 8,
+			textureCompression: ['astc', 'bc', 'etc2'],
 		},
 		workers: {
 			attached: 4,
@@ -194,12 +198,21 @@ describe('parseStartArgs', () => {
 });
 
 describe('startMedians', () => {
-	it('takes the median of each mark, the pipelines and the bytes over the runs that drew', () => {
-		const failed: StartRun = { ...started(1), ok: false, error: 'the engine drew no first frame' };
-		const medians = startMedians([started(3000), started(1000), started(2000), failed]);
+	const failed: StartRun = { ...started(1), ok: false, error: 'the engine drew no first frame' };
+
+	it('takes the median of each mark, the pipelines and the bytes over the runs after the first that drew', () => {
+		const medians = startMedians([
+			started(9000),
+			started(1000),
+			started(2000),
+			started(4000),
+			failed,
+		]);
 		expect(medians).toMatchObject({
 			runs: 3,
-			pipelines: 23,
+			withoutFirst: true,
+			pipelines: 25,
+			listedPipelines: 25,
 			firstFrameBytes: 1000,
 			transferBytes: 2_001_000,
 			decodedBytes: 2_004_000,
@@ -207,6 +220,14 @@ describe('startMedians', () => {
 		});
 		expect(medians.marks['first-frame']).toBe(2000);
 		expect(medians.marks['engine-start']).toBe(100);
+	});
+
+	it('takes the first run when no later run drew, and every run that drew when the first failed', () => {
+		expect(startMedians([started(9000), failed])).toMatchObject({ runs: 1, withoutFirst: false });
+		expect(startMedians([started(9000), failed]).marks['first-frame']).toBe(9000);
+		const afterFailure = startMedians([failed, started(1000), started(3000)]);
+		expect(afterFailure).toMatchObject({ runs: 2, withoutFirst: false });
+		expect(afterFailure.marks['first-frame']).toBe(2000);
 	});
 
 	it('leaves out a mark that no run reached', () => {
@@ -234,15 +255,50 @@ describe('budgetChecks', () => {
 		expect(checks).toEqual([
 			{ profile: 'phone-20', limit: 'maxMs.core-ready', value: null, max: 500, ok: false },
 			{ profile: 'phone-20', limit: 'maxMs.first-frame', value: 2000, max: 1500, ok: false },
-			{ profile: 'phone-20', limit: 'maxPipelines', value: 23, max: 23, ok: true },
+			{
+				profile: 'phone-20',
+				limit: 'maxPipelines',
+				value: 25,
+				max: 23,
+				ok: false,
+				pipelines: { canvas: 25, list: 25 },
+			},
 			{ profile: 'phone-20', limit: 'maxFirstFrameBytes', value: 1000, max: 999, ok: false },
 		]);
 		expect(budgetChecks('desktop', { maxMs: {} }, medians)).toEqual([]);
+	});
+
+	it('judges the pipeline limit on the larger of the canvas count and the stored list', () => {
+		const zero = startMedians([started(2000, { pipelines: 0, listedPipelines: 12 })]);
+		expect(budgetChecks('phone-20', { maxMs: {}, maxPipelines: 10 }, zero)).toEqual([
+			{
+				profile: 'phone-20',
+				limit: 'maxPipelines',
+				value: 12,
+				max: 10,
+				ok: false,
+				pipelines: { canvas: 0, list: 12 },
+			},
+		]);
+		const unlisted = startMedians([started(2000, { pipelines: 9, listedPipelines: null })]);
+		expect(budgetChecks('phone-20', { maxMs: {}, maxPipelines: 10 }, unlisted)[0]).toMatchObject({
+			value: 9,
+			ok: true,
+		});
 	});
 });
 
 describe('startSummary', () => {
 	const run = started(2000);
+	const first = started(3000);
+	first.marks['setup-end'] = 1500;
+	first.marks['pipelines-ready'] = 2900;
+	const miscounted = started(2000, { pipelines: 0, pipelinesAgree: false, mayReuseShaders: true });
+	const runs = [
+		first,
+		miscounted,
+		{ ...run, ok: false, error: 'the engine drew no first frame within 600 s' },
+	];
 	const report: StartReport = {
 		ok: false,
 		page: '/',
@@ -253,8 +309,8 @@ describe('startSummary', () => {
 				name: 'phone-20',
 				profile: PROFILES['phone-20'],
 				network: NETWORKS['mobile-20'].conditions,
-				medians: startMedians([run]),
-				runs: [run, { ...run, ok: false, error: 'the engine drew no first frame within 600 s' }],
+				medians: startMedians(runs),
+				runs,
 			},
 		],
 		budget: {
@@ -262,7 +318,14 @@ describe('startSummary', () => {
 			ok: false,
 			checks: [
 				{ profile: 'phone-20', limit: 'maxMs.first-frame', value: 2000, max: 20000, ok: true },
-				{ profile: 'phone-20', limit: 'maxPipelines', value: 23, max: 20, ok: false },
+				{
+					profile: 'phone-20',
+					limit: 'maxPipelines',
+					value: 25,
+					max: 20,
+					ok: false,
+					pipelines: { canvas: 0, list: 25 },
+				},
 				{ profile: 'phone-20', limit: 'maxFirstFrameBytes', value: 1000, max: 500_000, ok: true },
 			],
 		},
@@ -270,11 +333,11 @@ describe('startSummary', () => {
 		warnings: [],
 	};
 
-	it('prints the median of each mark in the order of the start, the pipelines, the requests and the limits', () => {
+	it('prints the median of each mark in the order of the start, the first start, the pipelines, the requests and the limits', () => {
 		expect(startSummary(report, 'bench-start.json')).toBe(
 			[
-				'/ under phone-20, a phone at 20 Mbit/s with its page thread 4x slower: 1 of 2 starts.',
-				'Median time of each mark from navigation:',
+				'/ under phone-20, a phone at 20 Mbit/s with its page thread 4x slower: 3 starts.',
+				'Median time of each mark from navigation, over 1 start after the first:',
 				'  engine-start        100.0 ms',
 				'  core-ready          400.0 ms',
 				'  setup-start         450.0 ms',
@@ -284,14 +347,16 @@ describe('startSummary', () => {
 				'  upload-done        1950.0 ms',
 				'  textures-resident  1950.0 ms',
 				'  first-frame        2000.0 ms',
-				'Pipelines of the first frame: 23 on the canvas; the stored list holds 23 render and 2 compute, on webgpu at low.',
+				"The first start, which can build its shaders cold: first frame at 3000.0 ms, 1400.0 ms from the setup's end to its pipelines.",
+				'Pipelines of the first frame: 0 on the canvas and 25 in the stored list: 23 render and 2 compute, on webgpu at low.',
+				'FAULT  start 2 under phone-20: the canvas counts 0 pipelines and the stored list 25. The engine counts the same pipelines in both, so report this to null3D.',
 				'Requests: 2, 2.0 MB over the network and 2.0 MB after decompression; 1.0 KB over the network before the first frame.',
 				'Protocols: h2 2. Compression: br 1, none 1.',
-				'Start 2 failed: the engine drew no first frame within 600 s',
+				'Start 3 failed: the engine drew no first frame within 600 s',
 				'',
 				'Budget budget.json:',
 				'PASS  maxMs.first-frame under phone-20: 2000.0 ms, at most 20000.0 ms',
-				'FAIL  maxPipelines under phone-20: 23, at most 20',
+				'FAIL  maxPipelines under phone-20: 25 (0 on the canvas, 25 in the stored list), at most 20',
 				'PASS  maxFirstFrameBytes under phone-20: 1.0 KB, at most 0.5 MB',
 				'',
 				"Saved every start's marks and requests in bench-start.json.",
@@ -328,5 +393,49 @@ describe('startSummary', () => {
 		expect(megabytes(99_999)).toBe('100.0 KB');
 		expect(megabytes(100_000)).toBe('0.1 MB');
 		expect(megabytes(551_000_000)).toBe('551.0 MB');
+	});
+});
+
+describe('openBrowser', () => {
+	/** A browser's debugging port that answers the version request and opens its socket. */
+	const answerOn = (port: number) =>
+		Bun.serve({
+			port,
+			hostname: '127.0.0.1',
+			fetch(request, server) {
+				if (new URL(request.url).pathname === '/json/version')
+					return Response.json({
+						webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/test`,
+					});
+				return server.upgrade(request) ? undefined : new Response('no', { status: 404 });
+			},
+			websocket: { message() {} },
+		});
+
+	it('closes a browser that does not answer, and connects to a second one on another port', async () => {
+		const ports: number[] = [];
+		let closed = 0;
+		let server: ReturnType<typeof answerOn> | undefined;
+		const launch = async (port: number) => {
+			ports.push(port);
+			if (ports.length === 2) server = answerOn(port);
+			return { close: async () => void closed++ };
+		};
+		try {
+			const { devtools } = await openBrowser(launch, 300);
+			devtools.close();
+			expect(ports).toHaveLength(2);
+			expect(ports[0]).not.toBe(ports[1]);
+			expect(closed).toBe(1);
+		} finally {
+			server?.stop(true);
+		}
+	});
+
+	it('gives up after the second browser, and closes both', async () => {
+		let closed = 0;
+		const launch = async () => ({ close: async () => void closed++ });
+		await expect(openBrowser(launch, 300)).rejects.toThrow('no browser answered on debugging port');
+		expect(closed).toBe(2);
 	});
 });

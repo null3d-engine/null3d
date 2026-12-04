@@ -15,7 +15,7 @@ import { readPage, writeJson } from '../shot.js';
 import { counted, listed, shownPath } from '../text.js';
 import { START_MARKS } from './marks.js';
 import { NETWORKS, PROFILE_NAMES, PROFILES } from './profiles.js';
-import { timeStart } from './start-run.js';
+import { listConditions, timeStart } from './start-run.js';
 
 /** @import { Environment } from '../browser.js' */
 /** @import { StartBudget, StartLimits } from '../assets/budget-file.js' */
@@ -52,7 +52,8 @@ textures. It builds the project for production with its own Vite config, as it s
 the build. Each run loads the page cold, in a new headless browser with an empty profile, under a
 named profile of a device and its network. The command reads the engine's readiness marks from the
 page's canvas, and records every request of the page and its workers: its bytes, its HTTP protocol
-and its compression. It prints the median of each mark, and saves every run in a JSON file.
+and its compression. It prints the median of each mark over the runs after the first, the first
+run apart, since it can build its shaders cold, and saves every run in a JSON file.
 
 Options:
   --page <path>             The page to open, from the server's root (/)
@@ -66,8 +67,8 @@ ${PROFILE_HELP}
   --timeout <seconds>       How long a start may take to its last mark (600)
 
 It times in Chrome for Testing on this computer's GPU, and downloads it on first use. When the CI
-variable is set, it times in Playwright's Chromium on SwiftShader. A profile slows this computer's
-CPU and network; the GPU stays this computer's own.`;
+variable is set, it times in Playwright's Chromium on SwiftShader. A profile slows the page's thread
+and the network. The workers and the GPU run at this computer's own speed.`;
 
 /**
  * @typedef {object} StartOptions
@@ -129,13 +130,16 @@ export function parseStartArgs(args) {
 }
 
 /**
- * The medians of a profile's runs that drew a first frame: each mark that one of them reached,
- * the pipeline count, and the bytes of the requests that ended before the first frame.
+ * The medians of a profile's runs that drew a first frame, apart from its first run when a later
+ * one drew: each mark that one of them reached, the pipeline counts, and the bytes of the requests
+ * that ended before the first frame.
  *
  * @typedef {object} StartMedians
  * @property {number} runs The runs that the medians take.
+ * @property {boolean} withoutFirst True when the medians leave out the profile's first run.
  * @property {Partial<Record<StartMark, number>>} marks
- * @property {number | null} pipelines
+ * @property {number | null} pipelines The canvas's count.
+ * @property {number | null} listedPipelines The stored list's count.
  * @property {number | null} firstFrameBytes
  * @property {number | null} transferBytes Every request's bytes over the network.
  * @property {number | null} decodedBytes Every request's bytes after decompression.
@@ -148,9 +152,12 @@ export function parseStartArgs(args) {
  * @typedef {object} BudgetCheck
  * @property {ProfileName} profile
  * @property {string} limit The limit, such as `maxMs.first-frame` or `maxPipelines`.
- * @property {number | null} value The median, or null when no run reached it.
+ * @property {number | null} value The median, or null when no run reached it. For `maxPipelines`,
+ *   the larger of the canvas's count and the stored list's.
  * @property {number} max
  * @property {boolean} ok
+ * @property {{ canvas: number | null, list: number | null }} [pipelines] For `maxPipelines`, the
+ *   two counts that the value takes the larger of.
  */
 
 /**
@@ -190,32 +197,40 @@ function knownMedian(values) {
 }
 
 /**
- * The medians of the runs that drew a first frame.
+ * The medians of the runs that drew a first frame. The first run can build its shaders cold, where
+ * the later ones can take them from the GPU driver's cache, so the medians leave it out when a
+ * later run drew.
  *
  * @param {readonly StartRun[]} runs
  * @returns {StartMedians}
  */
 export function startMedians(runs) {
 	const drawn = runs.filter((run) => run.ok);
+	const later = drawn.filter((run) => run !== runs[0]);
+	const taken = later.length > 0 ? later : drawn;
 	/** @type {Partial<Record<StartMark, number>>} */
 	const marks = {};
 	for (const name of START_MARKS) {
-		const value = knownMedian(drawn.map((run) => run.marks[name]));
+		const value = knownMedian(taken.map((run) => run.marks[name]));
 		if (value !== null) marks[name] = value;
 	}
 	return {
-		runs: drawn.length,
+		runs: taken.length,
+		withoutFirst: taken.length < drawn.length,
 		marks,
-		pipelines: knownMedian(drawn.map((run) => run.pipelines)),
-		firstFrameBytes: knownMedian(drawn.map((run) => run.totals.beforeFirstFrame?.transferBytes)),
-		transferBytes: knownMedian(drawn.map((run) => run.totals.all.transferBytes)),
-		decodedBytes: knownMedian(drawn.map((run) => run.totals.all.decodedBytes)),
-		requests: knownMedian(drawn.map((run) => run.totals.all.requests)),
+		pipelines: knownMedian(taken.map((run) => run.pipelines)),
+		listedPipelines: knownMedian(taken.map((run) => run.listedPipelines)),
+		firstFrameBytes: knownMedian(taken.map((run) => run.totals.beforeFirstFrame?.transferBytes)),
+		transferBytes: knownMedian(taken.map((run) => run.totals.all.transferBytes)),
+		decodedBytes: knownMedian(taken.map((run) => run.totals.all.decodedBytes)),
+		requests: knownMedian(taken.map((run) => run.totals.all.requests)),
 	};
 }
 
 /**
- * Each limit that a profile's limits set, against the profile's medians.
+ * Each limit that a profile's limits set, against the profile's medians. The pipeline limit judges
+ * the larger of the canvas's count and the stored list's, so a count that the engine gets wrong
+ * cannot pass it.
  *
  * @param {ProfileName} profile
  * @param {StartLimits} limits
@@ -223,22 +238,20 @@ export function startMedians(runs) {
  * @returns {BudgetCheck[]}
  */
 export function budgetChecks(profile, limits, medians) {
-	/** @type {[string, number | null, number | undefined][]} */
-	const rows = [
-		...START_MARKS.map(
-			(name) =>
-				/** @type {[string, number | null, number | undefined]} */ ([
-					`maxMs.${name}`,
-					medians.marks[name] ?? null,
-					limits.maxMs[name],
-				]),
+	/** @type {(limit: string, value: number | null, max: number | undefined) => BudgetCheck[]} */
+	const check = (limit, value, max) =>
+		max === undefined ? [] : [{ profile, limit, value, max, ok: value !== null && value <= max }];
+	const { pipelines: canvas, listedPipelines: list } = medians;
+	const known = [canvas, list].filter((count) => count !== null);
+	return [
+		...START_MARKS.flatMap((name) =>
+			check(`maxMs.${name}`, medians.marks[name] ?? null, limits.maxMs[name]),
 		),
-		['maxPipelines', medians.pipelines, limits.maxPipelines],
-		['maxFirstFrameBytes', medians.firstFrameBytes, limits.maxFirstFrameBytes],
+		...check('maxPipelines', known.length > 0 ? Math.max(...known) : null, limits.maxPipelines).map(
+			(row) => ({ ...row, pipelines: { canvas, list } }),
+		),
+		...check('maxFirstFrameBytes', medians.firstFrameBytes, limits.maxFirstFrameBytes),
 	];
-	return rows.flatMap(([limit, value, max]) =>
-		max === undefined ? [] : [{ profile, limit, value, max, ok: value !== null && value <= max }],
-	);
 }
 
 /** Bytes as a summary gives them, such as `2.1 MB`. */
@@ -255,19 +268,32 @@ const shownMs = (/** @type {number} */ ms) => `${ms.toFixed(1)} ms`;
  * What a run's stored pipeline list holds, as one text, such as `11 render and 1 compute, on webgpu
  * at low`, or null without a list.
  *
- * @param {StartRun | undefined} run
+ * @param {StartRun} run
  */
 function storedListOf(run) {
-	const list = run?.pipelineLists.find((stored) => stored.conditions !== null);
+	const list =
+		run.pipelineLists.find((stored) => stored.render + stored.compute === run.listedPipelines) ??
+		run.pipelineLists[0];
 	if (!list) return null;
-	let where = '';
-	try {
-		const [, tier, , preset] = JSON.parse(list.conditions ?? 'null') ?? [];
-		if (typeof tier === 'string' && typeof preset === 'string') where = `, on ${tier} at ${preset}`;
-	} catch {
-		// A list whose conditions do not parse still has its counts.
-	}
-	return `${list.render} render and ${list.compute} compute${where}`;
+	const where = listConditions(list.conditions);
+	return `${list.render} render and ${list.compute} compute${where ? `, on ${where.tier} at ${where.preset}` : ''}`;
+}
+
+/**
+ * The fault lines of a profile's runs: each run whose canvas counts other pipelines than its stored
+ * list. The engine counts the same pipelines in both.
+ *
+ * @param {ProfileName} name
+ * @param {readonly StartRun[]} runs
+ */
+export function pipelineFaults(name, runs) {
+	return runs.flatMap((run, index) =>
+		run.pipelinesAgree === false
+			? [
+					`FAULT  start ${index + 1} under ${name}: the canvas counts ${run.pipelines} pipelines and the stored list ${run.listedPipelines}. The engine counts the same pipelines in both, so report this to null3D.`,
+				]
+			: [],
+	);
 }
 
 /**
@@ -288,12 +314,12 @@ const countsText = (counts) =>
  * @param {string} page
  */
 function profileLines({ name, profile, medians, runs }, page) {
-	const all = counted(runs.length, 'start');
-	const count = medians.runs === runs.length ? all : `${medians.runs} of ${all}`;
-	const lines = [`${page} under ${name}, ${profile.label}: ${count}.`];
+	const lines = [`${page} under ${name}, ${profile.label}: ${counted(runs.length, 'start')}.`];
 	const last = runs.findLast((run) => run.ok);
+	const [first] = runs;
 	if (medians.runs > 0 && last) {
-		lines.push('Median time of each mark from navigation:');
+		const taken = `${counted(medians.runs, 'start')}${medians.withoutFirst ? ' after the first' : ''}`;
+		lines.push(`Median time of each mark from navigation, over ${taken}:`);
 		const rows = [...last.order, ...START_MARKS.filter((m) => !last.order.includes(m))].map(
 			(mark) => {
 				const value = medians.marks[mark];
@@ -304,11 +330,20 @@ function profileLines({ name, profile, medians, runs }, page) {
 		const values = Math.max(...rows.map(([, text = '']) => text.length));
 		for (const [mark = '', text = ''] of rows)
 			lines.push(`  ${mark.padEnd(names)}${text.padStart(values)}`);
-		// The canvas counts the pipelines that the first frame's own work built, and the stored list
-		// every pipeline that the start built for it, so the two differ when a warm-up built them before.
+		if (medians.withoutFirst && first?.ok) {
+			const { marks } = first;
+			const step =
+				marks['pipelines-ready'] !== undefined && marks['setup-end'] !== undefined
+					? `, ${shownMs(marks['pipelines-ready'] - marks['setup-end'])} from the setup's end to its pipelines`
+					: '';
+			lines.push(
+				`The first start, which can build its shaders cold: first frame at ${marks['first-frame'] === undefined ? 'n/a' : shownMs(marks['first-frame'])}${step}.`,
+			);
+		}
 		const stored = storedListOf(last);
 		lines.push(
-			`Pipelines of the first frame: ${medians.pipelines ?? 'none'} on the canvas${stored ? `; the stored list holds ${stored}` : ', and no stored list'}.`,
+			`Pipelines of the first frame: ${medians.pipelines ?? 'none'} on the canvas and ${medians.listedPipelines ?? 'none'} in the stored list${stored ? `: ${stored}` : ''}.`,
+			...pipelineFaults(name, runs),
 		);
 		const before = last.totals.beforeFirstFrame;
 		lines.push(
@@ -342,9 +377,12 @@ export function startSummary(report, json) {
 				? (/** @type {number | null} */ v) => (v === null ? 'not reached' : shownMs(v))
 				: check.limit === 'maxFirstFrameBytes'
 					? (/** @type {number | null} */ v) => (v === null ? 'no first frame' : megabytes(v))
-					: (/** @type {number | null} */ v) => (v === null ? 'not on the canvas' : String(v));
+					: (/** @type {number | null} */ v) => (v === null ? 'not counted' : String(v));
+			const counts = check.pipelines
+				? ` (${check.pipelines.canvas ?? 'none'} on the canvas, ${check.pipelines.list ?? 'none'} in the stored list)`
+				: '';
 			lines.push(
-				`${check.ok ? 'PASS' : 'FAIL'}  ${check.limit} under ${check.profile}: ${shown(check.value)}, at most ${shown(check.max)}`,
+				`${check.ok ? 'PASS' : 'FAIL'}  ${check.limit} under ${check.profile}: ${shown(check.value)}${counts}, at most ${shown(check.max)}`,
 			);
 		}
 	}
@@ -364,7 +402,7 @@ function runLine(run, label) {
 	if (!run.ok) return `${label} failed: ${run.error}`;
 	const first = run.marks['first-frame'];
 	const resident = run.marks['textures-resident'];
-	return `${label}: first frame at ${first === undefined ? 'n/a' : shownMs(first)}, textures resident ${resident === undefined ? 'not yet' : `at ${shownMs(resident)}`}, ${run.pipelines ?? 'no'} pipelines, ${counted(run.totals.all.requests, 'request')}, ${megabytes(run.totals.all.transferBytes)} over the network.`;
+	return `${label}: first frame at ${first === undefined ? 'n/a' : shownMs(first)}, textures resident ${resident === undefined ? 'not yet' : `at ${shownMs(resident)}`}, ${run.pipelines ?? 'no'} pipelines on the canvas and ${run.listedPipelines ?? 'none'} in the stored list, ${counted(run.totals.all.requests, 'request')}, ${megabytes(run.totals.all.transferBytes)} over the network.`;
 }
 
 /**
@@ -418,6 +456,7 @@ export async function run(args) {
 					url,
 					profile: PROFILES[name],
 					timeoutMs: options.timeoutMs,
+					mayReuseShaders: round > 1,
 				});
 				runs[index]?.push(timed.run);
 				for (const error of timed.errors) errors.add(error);

@@ -28,7 +28,17 @@ import { NETWORK_EVENTS, RequestLog, summarizeRequests } from './requests.js';
  */
 
 /**
- * What the page saw of the device, which the engine reads to choose its preset and job workers.
+ * A stored pipeline list as the page holds it, before the tool counts its pipelines.
+ *
+ * @typedef {object} StoredList
+ * @property {string} key
+ * @property {string | null} conditions
+ * @property {unknown[]} list
+ */
+
+/**
+ * What the page saw of the device, which the engine reads to choose its preset, its job workers and
+ * its texture formats.
  *
  * @typedef {object} DeviceFacts
  * @property {boolean} coarsePointer True when `(pointer: coarse)` matches.
@@ -36,6 +46,9 @@ import { NETWORK_EVENTS, RequestLog, summarizeRequests } from './requests.js';
  * @property {number} devicePixelRatio
  * @property {number} processors What `navigator.hardwareConcurrency` reports.
  * @property {number | null} memoryGB What `navigator.deviceMemory` reports.
+ * @property {string[] | null} textureCompression The compressed texture families that the GPU's
+ *   WebGPU adapter offers, such as `astc`, `bc` and `etc2`, which a profile cannot change. Null
+ *   without WebGPU.
  */
 
 /**
@@ -61,6 +74,14 @@ import { NETWORK_EVENTS, RequestLog, summarizeRequests } from './requests.js';
  *   performance timeline, at full precision: the marks after the newest engine-start mark.
  * @property {number | null} pipelines The first frame's pipeline count from the canvas, or null.
  * @property {PipelineList[]} pipelineLists
+ * @property {number | null} listedPipelines The pipelines of the stored list that the canvas's count
+ *   describes: the list whose count equals the canvas's, otherwise the largest list. Null without a
+ *   list.
+ * @property {boolean | null} pipelinesAgree True when the canvas's count equals a stored list's. The
+ *   engine counts the same pipelines in both, so false is a fault in it. Null without both.
+ * @property {boolean} mayReuseShaders True when an earlier run of the command under the same profile
+ *   built the same shaders. On a Mac, the GPU driver keeps them in a cache outside the browser's
+ *   profile, so such a run can build its pipelines faster than a first visit.
  * @property {NavigationTimes | null} navigation
  * @property {DeviceFacts | null} device
  * @property {WorkerLimits} workers How the profile's limits reached the workers.
@@ -76,7 +97,7 @@ const POLL_MS = 250;
 const SETTLE_MS = 2000;
 
 /** The pipeline list's storage key in localStorage, before the sketch's address. */
-const PIPELINE_KEY = 'null3d.pipelines:';
+export const PIPELINE_KEY = 'null3d.pipelines:';
 
 /** The ops of the commands of a pipeline list, and how many numbers each takes with its op. */
 export const PIPELINE_COMMANDS = /** @type {const} */ ({
@@ -108,6 +129,67 @@ export function countPipelines(list) {
 }
 
 /**
+ * The stored pipeline lists in `storage`: each entry whose key starts with `prefix`. The page runs
+ * this function's own text, so it names nothing outside itself.
+ *
+ * @param {Pick<Storage, 'length' | 'key' | 'getItem'>} storage
+ * @param {string} prefix
+ * @returns {StoredList[]}
+ */
+export function readStoredLists(storage, prefix) {
+	const lists = [];
+	for (let i = 0; i < storage.length; i++) {
+		const key = storage.key(i);
+		if (!key?.startsWith(prefix)) continue;
+		try {
+			const stored = JSON.parse(storage.getItem(key) ?? 'null');
+			lists.push({
+				key,
+				conditions: typeof stored?.conditions === 'string' ? stored.conditions : null,
+				list: Array.isArray(stored?.list) ? stored.list : [],
+			});
+		} catch {
+			lists.push({ key, conditions: null, list: [] });
+		}
+	}
+	return lists;
+}
+
+/**
+ * The GPU path and preset of a stored list's conditions, as the engine writes them: its version,
+ * GPU path, fixed shader bits, preset and canvas format. Null for conditions of another shape.
+ *
+ * @param {string | null} conditions
+ * @returns {{ tier: string, preset: string } | null}
+ */
+export function listConditions(conditions) {
+	try {
+		const [, tier, , preset] = JSON.parse(conditions ?? 'null') ?? [];
+		return typeof tier === 'string' && typeof preset === 'string' ? { tier, preset } : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * The stored list's pipelines that a canvas's count describes, and whether the two agree. With
+ * several lists, the list whose count equals the canvas's counts, otherwise the largest.
+ *
+ * @param {number | null} canvas
+ * @param {readonly { render: number, compute: number }[]} lists
+ * @returns {{ listedPipelines: number | null, pipelinesAgree: boolean | null }}
+ */
+export function comparePipelines(canvas, lists) {
+	const counts = lists.map((list) => list.render + list.compute);
+	if (counts.length === 0) return { listedPipelines: null, pipelinesAgree: null };
+	const agree = canvas !== null && counts.includes(canvas);
+	return {
+		listedPipelines: agree ? canvas : Math.max(...counts),
+		pipelinesAgree: canvas === null ? null : agree,
+	};
+}
+
+/**
  * The script that reads the canvas's marks: each `data-null3d-` attribute of the engine's canvas,
  * by its name after that prefix, as text. Null while no canvas holds the engine's first mark.
  */
@@ -120,24 +202,17 @@ const READ_MARKS = `(() => {
 	return marks;
 })()`;
 
-/** The script that reads the page's clock, navigation times, device and pipeline lists. */
-const READ_PAGE = `(() => {
+/**
+ * The script that reads the page's clock, navigation times, device and pipeline lists. It asks the
+ * GPU for a WebGPU adapter only after the start, to read which texture families it offers.
+ */
+const READ_PAGE = `(async () => {
 	const navigation = performance.getEntriesByType('navigation')[0];
-	const lists = [];
-	for (let i = 0; i < localStorage.length; i++) {
-		const key = localStorage.key(i);
-		if (!key || !key.startsWith('${PIPELINE_KEY}')) continue;
-		try {
-			const stored = JSON.parse(localStorage.getItem(key) ?? 'null');
-			lists.push({
-				key,
-				conditions: typeof stored?.conditions === 'string' ? stored.conditions : null,
-				list: Array.isArray(stored?.list) ? stored.list : [],
-			});
-		} catch {
-			lists.push({ key, conditions: null, list: [] });
-		}
-	}
+	const lists = (${readStoredLists})(localStorage, ${JSON.stringify(PIPELINE_KEY)});
+	const adapter = await navigator.gpu?.requestAdapter().catch(() => null);
+	const textureCompression = adapter
+		? ['astc', 'bc', 'etc2'].filter((family) => adapter.features.has('texture-compression-' + family))
+		: null;
 	const entries = performance.getEntriesByType('mark').filter((mark) => mark.name.startsWith('null3d-'));
 	const start = entries.findLastIndex((mark) => mark.name === 'null3d-${START_MARKS[0]}');
 	const performanceMarks = {};
@@ -156,6 +231,7 @@ const READ_PAGE = `(() => {
 			devicePixelRatio,
 			processors: navigator.hardwareConcurrency,
 			memoryGB: navigator.deviceMemory ?? null,
+			textureCompression,
 		},
 		lists,
 	};
@@ -202,27 +278,92 @@ function loggedText(params) {
 	return (params.args ?? []).map((arg) => String(arg.value ?? arg.description ?? '')).join(' ');
 }
 
+/** How many browsers a run starts before it gives up on one that does not answer. */
+const BROWSER_TRIES = 2;
+
+/**
+ * Starts a browser with `launch` on a free debugging port, and connects to it. A browser that does
+ * not answer on its port, as when another program took the port first, closes, and a second one
+ * starts on another port.
+ *
+ * @param {(debuggingPort: number) => Promise<Pick<Browser, 'close'>>} launch
+ * @param {number} [connectMs] How long each browser has to answer; the client's own wait when
+ *   left out.
+ * @returns {Promise<{ browser: Pick<Browser, 'close'>, devtools: DevTools }>}
+ */
+export async function openBrowser(launch, connectMs) {
+	for (let attempt = 1; ; attempt++) {
+		const port = await freePort();
+		const browser = await launch(port);
+		try {
+			return { browser, devtools: await DevTools.connect(port, connectMs) };
+		} catch (error) {
+			await browser.close();
+			if (attempt >= BROWSER_TRIES) throw error;
+		}
+	}
+}
+
+/**
+ * A run that never loaded its page.
+ *
+ * @param {string} error
+ * @param {boolean} mayReuseShaders
+ * @returns {StartRun}
+ */
+function unstartedRun(error, mayReuseShaders) {
+	return {
+		ok: false,
+		error,
+		...readMarks({}),
+		performanceMarks: {},
+		pipelineLists: [],
+		...comparePipelines(null, []),
+		mayReuseShaders,
+		navigation: null,
+		device: null,
+		workers: { attached: 0, cpuSlowed: 0, networkLimited: 0 },
+		totals: summarizeRequests([], null),
+		requests: [],
+		wallMs: 0,
+	};
+}
+
 /**
  * Times one cold start of `url` under `profile`, in a new browser that `launch` starts with the
  * debugging port it is given. The start ends when the canvas holds the first frame's and the
  * resident textures' marks, or when `timeoutMs` runs out. A page that throws before the engine's
- * first mark fails at once.
+ * first mark fails at once, and so does a run whose browser never answers.
  *
  * @param {object} options
  * @param {(debuggingPort: number) => Promise<Browser>} options.launch
  * @param {string} options.url
  * @param {StartProfile} options.profile
  * @param {number} options.timeoutMs
+ * @param {boolean} options.mayReuseShaders True when an earlier run under the profile built the
+ *   same shaders.
  * @returns {Promise<{ run: StartRun, errors: string[], warnings: string[] }>}
  */
-export async function timeStart({ launch, url, profile, timeoutMs }) {
-	const port = await freePort();
-	const browser = await launch(port);
+export async function timeStart({ launch, url, profile, timeoutMs, mayReuseShaders }) {
 	/** @type {Set<string>} */
 	const errors = new Set();
 	/** @type {Set<string>} */
 	const warnings = new Set();
-	const devtools = await DevTools.connect(port);
+	/** @type {Awaited<ReturnType<typeof openBrowser>>} */
+	let opened;
+	try {
+		opened = await openBrowser(launch);
+	} catch (error) {
+		return {
+			run: unstartedRun(
+				`the browser did not start: ${error instanceof Error ? error.message : String(error)}`,
+				mayReuseShaders,
+			),
+			errors: [],
+			warnings: [],
+		};
+	}
+	const { browser, devtools } = opened;
 	try {
 		// A project's preview can serve HTTPS with a local certificate, which the other commands
 		// accept too.
@@ -289,28 +430,34 @@ export async function timeStart({ launch, url, profile, timeoutMs }) {
 		const settle = Date.now() + SETTLE_MS;
 		while (log.running > 0 && Date.now() < settle) await sleep(100);
 		const wallMs = Date.now() - started;
-		const facts = await evaluate(devtools, page, READ_PAGE).catch(() => null);
+		const facts = await evaluate(devtools, page, READ_PAGE, { awaitPromise: true }).catch(
+			() => null,
+		);
 		const read = readMarks(attributes ?? {});
 		const requests = log.records(
 			/** @type {{ timeOrigin?: number } | null} */ (facts)?.timeOrigin ?? started,
 		);
 		const first = read.marks['first-frame'] ?? null;
 		const pageFacts =
-			/** @type {{ performanceMarks?: Partial<Record<StartMark, number>>, navigation?: NavigationTimes, device?: DeviceFacts, lists?: { key: string, conditions: string | null, list: unknown[] }[] } | null} */ (
+			/** @type {{ performanceMarks?: Partial<Record<StartMark, number>>, navigation?: NavigationTimes, device?: DeviceFacts, lists?: StoredList[] } | null} */ (
 				facts
 			);
+		/** @type {PipelineList[]} */
+		const pipelineLists = (pageFacts?.lists ?? []).map(({ key, conditions, list }) => ({
+			key,
+			conditions,
+			words: list.length,
+			...countPipelines(list),
+		}));
 		/** @type {StartRun} */
 		const run = {
 			ok: error === undefined,
 			...(error !== undefined && { error }),
 			...read,
 			performanceMarks: pageFacts?.performanceMarks ?? {},
-			pipelineLists: (pageFacts?.lists ?? []).map(({ key, conditions, list }) => ({
-				key,
-				conditions,
-				words: list.length,
-				...countPipelines(list),
-			})),
+			pipelineLists,
+			...comparePipelines(read.pipelines, pipelineLists),
+			mayReuseShaders,
 			navigation: pageFacts?.navigation ?? null,
 			device: pageFacts?.device ?? null,
 			workers,

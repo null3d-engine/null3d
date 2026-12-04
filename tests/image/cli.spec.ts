@@ -246,6 +246,8 @@ test('null3d bench start reads every mark of a cold start under a phone and a de
 		expect(at('upload-done')).toBeLessThanOrEqual(at('textures-resident'));
 		expect(start.pipelines).toBeGreaterThan(0);
 		expect(start.pipelineLists).toHaveLength(1);
+		// The canvas and the stored list count the same pipelines.
+		expect([start.listedPipelines, start.pipelinesAgree]).toEqual([start.pipelines, true]);
 		const [, tier, , preset] = JSON.parse(start.pipelineLists[0]?.conditions ?? '[]');
 		expect(Object.values(REPORTED_TIERS)).toContain(tier);
 		// A phone starts at the Low preset, and a desktop above it.
@@ -261,13 +263,32 @@ test('null3d bench start reads every mark of a cold start under a phone and a de
 		// The plugin's preview compresses the engine's scripts and core.
 		expect(start.totals.encodings.br).toBeGreaterThan(0);
 	}
-	expect(phone?.runs[0]?.device).toEqual({
+	expect(phone?.runs[0]?.device).toMatchObject({
 		coarsePointer: true,
 		screen: [412, 915],
 		devicePixelRatio: 2.625,
 		processors: 8,
 		memoryGB: expect.any(Number),
 	});
+	expect(phone?.runs[0]?.device).toHaveProperty('textureCompression');
+	// Under phone-20, the largest request, and the largest that a worker made, take at least their
+	// bytes at 20 Mbit/s and one round trip of 100 ms.
+	const requests = phone?.runs[0]?.requests ?? [];
+	const largest = (list: typeof requests) =>
+		list.reduce<(typeof requests)[number] | undefined>(
+			(most, request) => (request.transferBytes > (most?.transferBytes ?? -1) ? request : most),
+			undefined,
+		);
+	for (const request of [
+		largest(requests),
+		largest(requests.filter(({ thread }) => thread === 'worker')),
+	]) {
+		expect(request?.endMs, request?.url).not.toBeNull();
+		if (!request || request.endMs === null) continue;
+		expect(request.endMs - request.startMs, request.url).toBeGreaterThanOrEqual(
+			(request.transferBytes * 8) / 20_000 + 100,
+		);
+	}
 	// Chrome slows the page's thread alone, and refuses the slowdown in a worker. The docs state it,
 	// so a browser that slows workers fails here until they change. Every worker takes the network
 	// limits.

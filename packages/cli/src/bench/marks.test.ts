@@ -5,13 +5,48 @@ import {
 } from '../../../engine/src/generated/gpu.ts';
 import { operandsAfterId } from '../../../engine/src/gpu/early-builds.ts';
 import { markAttribute, PIPELINES_COUNT_ATTRIBUTE, START_MARKS } from './marks.js';
-import { countPipelines, PIPELINE_COMMANDS, readMarks } from './start-run.js';
+import {
+	comparePipelines,
+	countPipelines,
+	listConditions,
+	PIPELINE_COMMANDS,
+	PIPELINE_KEY,
+	readMarks,
+	readStoredLists,
+} from './start-run.js';
 
-// The engine's page module names the DOM's types, which the tool's type check lacks, so the test
-// loads it by a path that the check does not follow.
+// The engine's page modules name the DOM's types, which the tool's type check lacks, so the test
+// loads them by paths that the check does not follow.
 const READINESS_MODULE = '../../../engine/src/page/readiness-marks.ts';
 const engineMarks: { READINESS_MARKS: readonly string[]; PIPELINES_COUNT_ATTRIBUTE: string } =
 	await import(READINESS_MODULE);
+const PIPELINE_STORE_MODULE = '../../../engine/src/page/pipeline-store.ts';
+const engineStore: {
+	PipelineStore: new (
+		sketchUrl: string,
+		conditions: string,
+		storage: Storage,
+	) => { save(list: Uint32Array): void };
+	pipelineConditions(tier: string, bits: number, preset: string, format: string): string;
+} = await import(PIPELINE_STORE_MODULE);
+
+/** A page's localStorage, held in memory. */
+function memoryStorage(): Storage {
+	const items = new Map<string, string>();
+	return {
+		get length() {
+			return items.size;
+		},
+		key: (index) => [...items.keys()][index] ?? null,
+		getItem: (key) => items.get(key) ?? null,
+		setItem: (key, value) => void items.set(key, value),
+		removeItem: (key) => void items.delete(key),
+		clear: () => items.clear(),
+	};
+}
+
+/** A create command of `op`, with its operands. */
+const command = (op: number) => [op, ...Array<number>(operandsAfterId(op)).fill(1)];
 
 describe('the readiness marks that bench start reads', () => {
 	it("are the engine's own marks, in its order, on its attributes", () => {
@@ -90,5 +125,50 @@ describe("the engine's stored pipeline list", () => {
 		expect(countPipelines([...render, 99, ...compute])).toEqual({ render: 1, compute: 0 });
 		expect(countPipelines([...render, 7, 1])).toEqual({ render: 1, compute: 0 });
 		expect(countPipelines([])).toEqual({ render: 0, compute: 0 });
+	});
+
+	it('reads the list that the engine stores, under its key, with its GPU path and preset', () => {
+		const storage = memoryStorage();
+		storage.setItem('other', '1');
+		const conditions = engineStore.pipelineConditions('webgpu', 3, 'low', 'bgra8unorm');
+		new engineStore.PipelineStore('https://x.test/sketch.js', conditions, storage).save(
+			Uint32Array.from([
+				...command(OP_CREATE_RENDER_PIPELINE),
+				...command(OP_CREATE_RENDER_PIPELINE),
+				...command(OP_CREATE_COMPUTE_PIPELINE),
+			]),
+		);
+		const lists = readStoredLists(storage, PIPELINE_KEY);
+		expect(lists.map(({ key }) => key)).toEqual([`${PIPELINE_KEY}https://x.test/sketch.js`]);
+		expect(countPipelines(lists[0]?.list ?? [])).toEqual({ render: 2, compute: 1 });
+		expect(listConditions(lists[0]?.conditions ?? null)).toEqual({ tier: 'webgpu', preset: 'low' });
+		expect(listConditions('not json')).toBeNull();
+		storage.setItem(`${PIPELINE_KEY}broken`, '{');
+		expect(readStoredLists(storage, PIPELINE_KEY)[1]).toEqual({
+			key: `${PIPELINE_KEY}broken`,
+			conditions: null,
+			list: [],
+		});
+	});
+
+	it("compares the canvas's count with the stored list that matches it, or the largest", () => {
+		const list = (render: number, compute: number) => ({ render, compute });
+		expect(comparePipelines(12, [list(11, 1)])).toEqual({
+			listedPipelines: 12,
+			pipelinesAgree: true,
+		});
+		expect(comparePipelines(0, [list(11, 1)])).toEqual({
+			listedPipelines: 12,
+			pipelinesAgree: false,
+		});
+		expect(comparePipelines(4, [list(9, 1), list(3, 1)])).toEqual({
+			listedPipelines: 4,
+			pipelinesAgree: true,
+		});
+		expect(comparePipelines(null, [list(3, 0)])).toEqual({
+			listedPipelines: 3,
+			pipelinesAgree: null,
+		});
+		expect(comparePipelines(7, [])).toEqual({ listedPipelines: null, pipelinesAgree: null });
 	});
 });
