@@ -771,3 +771,37 @@ fn a_removed_mesh_gives_its_tree_to_the_next_mesh_with_its_id() {
     sync(&mut queries, &meshes);
     assert_eq!(queries.mesh_bvh(1).unwrap().to_bytes(), stored);
 }
+
+/// A ray of a batch costs far more than a row of an instance batch's update, so a batch on the
+/// job workers counts each ray as the rows that take as long.
+#[test]
+fn a_ray_batch_hands_out_each_ray_as_370_rows() {
+    const RAYS: u32 = 200;
+    let workers = Workers::start(2);
+    let jobs = workers.jobs();
+    let mut rng = Rng::new(6);
+    let meshes = meshes(&mut rng);
+    let mut scene = SceneStorage::with_capacity(4);
+    let batches = BatchTable::with_capacity(1);
+    let mut queries = SceneQueries::new();
+    let h = scene.reserve().unwrap();
+    scene.set_position(h, [0.0, 0.0, -10.0]).unwrap();
+    scene.set_local_radius(h, 2.0).unwrap();
+    scene
+        .apply_commands(&[Command::create(h, Handle::NONE, 3, flags::VISIBLE)], 1)
+        .unwrap();
+    scene.update_transforms(jobs);
+    let view = QueryScene {
+        scene: &scene,
+        batches: &batches,
+        meshes: &meshes,
+        rows: Default::default(),
+    };
+    queries.sync(&view, jobs).unwrap();
+    let ray = |_: u32| WorldRay::toward([0.0; 3], [0.0, 0.0, -1.0]);
+    jobs.take_handed_work();
+    queries
+        .raycast_batch(&view, jobs, RAYS, &ray, u32::MAX)
+        .unwrap();
+    assert_eq!(jobs.take_handed_work(), RAYS * 370);
+}

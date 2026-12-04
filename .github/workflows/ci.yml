@@ -17,8 +17,11 @@ name: CI
 on:
   push:
     branches: [main]
+  # A draft pull request runs no job: its work is not complete, so its run would test code that
+  # will change. Marking it ready for review starts the full run (D-446).
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   # A run started by hand can ask its picture shards to keep every image that they draw, including
   # the images of shards that pass, so a picture reference comes from CI's own drawing without
   # waiting for a failure to save it. An ordinary run saves nothing extra.
@@ -74,7 +77,9 @@ jobs:
     # Documentation here includes the docs tools, which the docs checks read.
     # The skills and the cookbook keep the full run, because their pages hold the sketches that the
     # picture tests draw. The diff is the merge commit against its first parent, which is main at
-    # the event. A push or a hand-started run always takes the full run.
+    # the event. A push or a hand-started run always takes the full run. On a draft pull request
+    # this job skips, and every other job follows it, as each needs it directly or through others.
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -320,8 +325,8 @@ jobs:
     # fixes. A run started by hand checks its branch the same way. A merge into main squashes the
     # pull request into one commit whose message holds the others' messages, so main's run has no
     # commit of its own to check: the pull request's run checked each one, and ci-passed lets this
-    # job skip on a push to main alone.
-    if: github.event_name != 'push'
+    # job skip on a push to main alone. A draft pull request's run checks nothing yet.
+    if: github.event_name != 'push' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -1623,9 +1628,10 @@ jobs:
     # otherwise pass unseen. A failing shard still records its split, so the check runs after a
     # failure too. It starts after the last shard, off the path of every other job. The records
     # last one day: a re-run of the failed jobs after that finds the other shards' records gone,
-    # and this check fails, so re-run every job of a run older than a day.
+    # and this check fails, so re-run every job of a run older than a day. It needs the changes job
+    # to have run, so a draft pull request, which skips it, starts no check.
     needs: [changes, browser, browser-heavy]
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -2021,8 +2027,9 @@ jobs:
     # frames that S1 steps, and judges them by CI's own budgets (bench/allocation.ts). The
     # gate on a Mac keeps the full count on a real GPU. On SwiftShader the browser optimizes after fewer
     # calls, so the warm-up is 1,200 frames. Each GPU path has two jobs, so that no job holds the
-    # run's end. The plain job samples S1, and then samples it again with `--canvas`, so S1's own
-    # places keep their own budgets and a canvas texture's refresh is judged by its budgets too.
+    # run's end. The plain job samples S1, then samples it again with `--canvas`, so S1's own
+    # places keep their own budgets and a canvas texture's refresh is judged by its budgets too,
+    # and then with `--setters --middle-tier`.
     # The wind job runs `--wind`, whose field the check draws at 16 texels across on
     # SwiftShader, because the processor draws each run of the field's pass, and a run at the
     # page's own 64 texels covers 16 times the texels (.dev/benchmarks.md, "Allocation and
@@ -2088,6 +2095,15 @@ jobs:
       - name: Per-frame allocation with a canvas texture's refresh
         if: matrix.part == 'plain'
         run: bun run bench:allocation --canvas --gpu ${{ matrix.gpu }}
+      # The setters that a sketch calls in every frame, with fractions and colors, and a
+      # background color that changes in every frame. `--middle-tier` keeps code that runs once a
+      # frame off the browser's top tier, as a Mac's run keeps it, so a setter too large for the
+      # middle tier to inline boxes its fractions here as it does on a Mac. CI's lower compile
+      # counts would otherwise take the step to the top tier and hide that
+      # (.dev/implementation-notes.md, "Hot paths without allocation").
+      - name: Per-frame allocation with the per-frame setters
+        if: matrix.part == 'plain'
+        run: bun run bench:allocation --setters --middle-tier --gpu ${{ matrix.gpu }}
       # The wind add-on's field: its own budgets judge the per-frame calls of its sketch-side
       # field, and no other job runs this switch. Each GPU path runs it, as the plain job does.
       # The field slows a frame on a slow runner, so each sample lasts 7 s, and two samples reach
@@ -2495,6 +2511,13 @@ jobs:
       actions: read
       checks: read
     steps:
+      # A draft pull request runs no other job, and this check fails, so a draft cannot merge on a
+      # run that tested nothing. Marking it ready starts the full run, whose result replaces this one.
+      - name: A draft pull request runs no checks
+        if: github.event.pull_request.draft
+        run: |
+          echo "::error title=Draft::a draft pull request runs no CI; mark it ready for review to start the full run"
+          exit 1
       # GitHub calls a job that hit its time limit "cancelled", as it calls a job that a newer push
       # cancelled. A time-out is a failure of the job, so this names it as one.
       - name: Which stopped jobs timed out

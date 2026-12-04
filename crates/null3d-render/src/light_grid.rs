@@ -653,7 +653,7 @@ impl LightGrid {
         let slices = self.shape.slices;
         let run = |pass: &(dyn Fn(u32) + Sync)| {
             if parallel {
-                jobs.parallel_for(slices, 1, &|range, _| range.for_each(pass));
+                jobs.parallel_for_work(slices, 1, work, &|range, _| range.for_each(pass));
             } else {
                 (0..slices).for_each(pass);
             }

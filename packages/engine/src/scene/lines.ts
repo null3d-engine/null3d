@@ -10,6 +10,7 @@
 // module the engine's geometry and materials, and the checks of later calls.
 
 import * as C from '../generated/core';
+import { DEV } from '../shared/dev';
 import type { CoreMemory, ViewHolder } from './memory';
 import type {
 	ObjectEventHandler,
@@ -365,7 +366,9 @@ export class LineBatch implements ViewHolder {
 	 */
 	setWidth(width: number): void {
 		const call = 'lines.setWidth';
-		this.checks.width(width, call);
+		// The check runs only in a development build: a production build makes no call that could
+		// turn the fraction into an object.
+		if (DEV) this.checks.width(width, call);
 		const { core } = this;
 		core.callValues()[0] = width;
 		core.check(core.glue.setLineWidth(this.id), call, undefined, true);

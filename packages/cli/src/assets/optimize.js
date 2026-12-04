@@ -193,15 +193,15 @@ const outputPlace = (place) => `${place.slice(0, -extname(place).length)}.glb`;
 export const MODEL_FILE = /\.(glb|gltf)$/i;
 
 /**
- * The models to optimize: the input file, or every model file in the input folder and its
- * subfolders, in name order, each with its path from the folder. Files in the output folder stay
- * out, so a second run into a folder inside the input does not take its own output.
+ * The files of an input: a model file itself, or each file of a folder and its subfolders, in
+ * name order, by its path from the folder. A linked folder's files come under each path that
+ * reaches them. Throws a UsageError for an input that does not exist or a file that is not a
+ * model.
  *
  * @param {string} input
- * @param {string} output
- * @returns {{ path: string, place: string }[]}
+ * @returns {{ folder: boolean, names: string[] }}
  */
-export function findModels(input, output) {
+export function inputFiles(input) {
 	let stats;
 	try {
 		stats = statSync(input);
@@ -213,13 +213,29 @@ export function findModels(input, output) {
 			throw new UsageError(
 				`its input must be a .glb or .gltf file, or a folder, not ${shownPath(input)}`,
 			);
-		return [{ path: input, place: basename(input) }];
+		return { folder: false, names: [basename(input)] };
 	}
-	const models = readdirSync(input, { recursive: true, encoding: 'utf8' })
+	const names = readdirSync(input, { recursive: true, encoding: 'utf8' });
+	return { folder: true, names: names.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
+}
+
+/**
+ * The models to optimize: the input file, or every model file in the input folder and its
+ * subfolders, in name order, each with its path from the folder. Files in the output folder, when
+ * there is one, stay out, so a second run into a folder inside the input does not take its own
+ * output.
+ *
+ * @param {string} input
+ * @param {string} [output]
+ * @returns {{ path: string, place: string }[]}
+ */
+export function findModels(input, output) {
+	const { folder, names } = inputFiles(input);
+	if (!folder) return [{ path: input, place: /** @type {string} */ (names[0]) }];
+	const models = names
 		.filter((name) => MODEL_FILE.test(name))
 		.map((name) => ({ path: join(input, name), place: name }))
-		.filter(({ path }) => !path.startsWith(output + sep))
-		.sort((a, b) => (a.place < b.place ? -1 : a.place > b.place ? 1 : 0));
+		.filter(({ path }) => output === undefined || !path.startsWith(output + sep));
 	if (models.length === 0)
 		throw new UsageError(`its input folder ${shownPath(input)} has no .glb or .gltf file`);
 	return models;

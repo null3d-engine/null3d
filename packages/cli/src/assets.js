@@ -23,6 +23,11 @@ const COMMANDS = {
 			"Fills the space between a model's UV islands in its textures, and keeps its geometry as it is",
 		load: () => import('./assets/pad.js'),
 	},
+	audit: {
+		summary:
+			"Lists the images of models, with their sizes and bytes, and checks them against a budget file's classes",
+		load: () => import('./assets/audit.js'),
+	},
 	'pack-orm': {
 		summary: 'Packs occlusion, roughness and metalness maps into one texture',
 		load: () => import('./assets/pack-orm.js'),
