@@ -50,6 +50,7 @@ import {
 	setJobTasks,
 	taskTakers,
 } from '../shared/task-host';
+import { RESIDENT_WAIT } from '../shared/texture-progress';
 import { checkAddonVersion, onAddonChecked, VERSION } from '../shared/version';
 import { defineSketch, type SketchContext, type SketchOptions } from './define-sketch';
 import { INPUT_OFF_NOTES } from './input-off';
@@ -773,17 +774,22 @@ describe('SketchRunner', () => {
 		expect(settled).toEqual(['first-view', 'detail', 'detail']);
 	});
 
-	it('warns once in development of a wait for a group that no load names while every named group is resident', async () => {
+	it('warns once in development of a wait for a group that no load names, two seconds after the first frame', async () => {
 		const warnings: string[] = [];
 		const warn = console.warn;
 		console.warn = (text: string) => warnings.push(text);
 		try {
 			let ctx: SketchContext | undefined;
 			let late: Promise<void> | undefined;
-			const { runner } = await start(
+			let lateLoad: { end(): void } | undefined;
+			const { runner, metrics } = await start(
 				(context) => {
 					ctx = context;
 					late = context.engine.resident('later');
+					// The later group's loads start at the first frame.
+					void context.engine.firstFrame.then(() => {
+						lateLoad = context.textures.residency.begin('later', 'assets.loadTexture');
+					});
 					return {};
 				},
 				undefined,
@@ -794,17 +800,38 @@ describe('SketchRunner', () => {
 				lateHeard = true;
 			});
 			void ctx!.engine.resident('detial');
-			runner.step(0);
-			runner.step(16);
-			const named = (name: string) =>
-				warnings.filter((text) => text.includes(`ctx.engine.resident('${name}')`)).length;
-			expect([named('detial'), named('later')]).toEqual([1, 1]);
-			// A load that names the group later still resolves the wait.
-			ctx!.textures.residency.begin('later', 'assets.loadTexture').end();
-			runner.step(32);
+			// The page waits for two groups, one of them misspelled.
+			runner.receive(RESIDENT_WAIT, 'later');
+			runner.receive(RESIDENT_WAIT, 'page typo');
+			let time = 0;
+			const steps = (count: number) => {
+				for (let k = 0; k < count; k++) {
+					time += 16;
+					runner.step(time);
+				}
+			};
+			steps(200);
+			expect(warnings).toEqual([]);
+			new FrameRecorder(metrics, Role.Render).markFirstFrameDone();
+			steps(1);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(lateLoad).toBeDefined();
+			lateLoad?.end();
+			steps(1);
 			await Promise.resolve();
 			expect(lateHeard).toBe(true);
-			expect(named('detial')).toBe(1);
+			steps(110);
+			expect(warnings).toEqual([]);
+			steps(100);
+			const heard = (call: string, name: string) =>
+				warnings.filter((text) => text.startsWith(`null3D: ${call}('${name}')`)).length;
+			expect([
+				heard('ctx.engine.resident', 'detial'),
+				heard('engine.resident', 'page typo'),
+				heard('engine.resident', 'later'),
+				heard('ctx.engine.resident', 'later'),
+			]).toEqual([1, 1, 0, 0]);
+			expect(warnings).toHaveLength(2);
 		} finally {
 			console.warn = warn;
 		}

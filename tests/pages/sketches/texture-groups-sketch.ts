@@ -3,9 +3,14 @@
 // four textures a frame, so the later group's textures wait for many frames after the first view's
 // are on the GPU. Each material has a magenta base color, which the map multiplies: a quad whose
 // map is not on the GPU draws magenta. The sketch tells the page the frame and the waiting uploads
-// at the first frame and as each group becomes resident. With `awaitAll`, the setup awaits every
-// load, so all 438 textures wait to upload as the setup returns. Otherwise it awaits the first view
-// alone, and the later group's loads land after the setup, each quad as its texture arrives.
+// at the first frame and as each group becomes resident. The start data's `mode` says when the
+// later group loads:
+// - 'all': the setup awaits every load, so all 438 textures wait to upload as the setup returns.
+// - 'first-view': the setup starts every load and awaits the first view's alone, so the later
+//   group's loads land after the setup, and each quad stands as its texture arrives.
+// - 'first-frame': the setup loads the first view alone, and the later group's loads start at the
+//   first frame. Once that group is resident, a second wave of loads into it starts, and the
+//   sketch's wait for the group, made after the wave started, must wait for the wave.
 import { defineSketch, type MeshArrays, type Texture } from '@null3d/engine';
 
 const MAP = new URL('../assets/textures/quarters.png', import.meta.url);
@@ -18,14 +23,21 @@ const QUAD: MeshArrays = {
 	indices: [0, 1, 2, 0, 2, 3],
 };
 
+/** When the later group's loads start, as the file's header describes. */
+export type GroupsMode = 'all' | 'first-view' | 'first-frame';
+
 /** The page's start data: the textures, the first view's share, and the grid that the page reads. */
 export interface GroupsData {
 	total: number;
 	firstView: number;
-	awaitAll: boolean;
+	mode: GroupsMode;
 	columns: number;
 	rows: number;
 }
+
+/** The loads of the second wave into the later group, at addresses that no quad's map has. */
+const WAVE = 40;
+const WAVE_FIRST = 1000;
 
 export default defineSketch<GroupsData>(
 	async ({
@@ -44,7 +56,7 @@ export default defineSketch<GroupsData>(
 		quality.set({ uploadBytesPerFrame: 64 * 1024, minRenderScale: 1, maxRenderScale: 1 });
 		post.set({ toneMapping: 'none' });
 		scene.setBackground('#000000');
-		const { total, firstView, awaitAll, columns, rows } = data as GroupsData;
+		const { total, firstView, mode, columns, rows } = data as GroupsData;
 		const camera = scene.createOrthographicCamera({
 			left: 0,
 			right: columns,
@@ -69,26 +81,53 @@ export default defineSketch<GroupsData>(
 			assets.loadTexture(new URL(`?texture=${k}`, MAP), k < firstView ? {} : { group: 'detail' });
 		/** The later group's loads that have landed. */
 		let landed = 0;
-		const loads = Array.from({ length: total }, (_, k) => {
+		/** Starts the load of cell `k`, which counts as it lands when it is the later group's. */
+		const start = (k: number) => {
 			const loading = load(k);
 			if (k >= firstView)
 				void loading.then(() => {
 					landed++;
 				});
 			return loading;
-		});
+		};
+		const loads = Array.from({ length: mode === 'first-frame' ? firstView : total }, (_, k) =>
+			start(k),
+		);
 		const report = (name: string) => () =>
 			page.post(name, { frame: time.frame, waiting: textures.pendingUploads });
 		void engine.firstFrame.then(report('first-frame'));
 		void engine.resident().then(report('first-view'));
 		void engine.resident('detail').then(report('detail'));
-		if (awaitAll) {
+		if (mode === 'all') {
 			for (const [k, map] of (await Promise.all(loads)).entries()) place(k, map);
 			return {};
 		}
+		if (mode === 'first-frame') {
+			void engine.firstFrame.then(() => {
+				page.post('detail-start', { frame: time.frame });
+				for (let k = firstView; k < total; k++) void start(k).then((map) => place(k, map));
+			});
+			void engine.resident('detail').then(() => {
+				let waveLanded = 0;
+				for (let k = 0; k < WAVE; k++)
+					void load(WAVE_FIRST + k).then(() => {
+						waveLanded++;
+					});
+				const from = time.frame;
+				void engine.resident('detail').then(() =>
+					page.post('wave', {
+						from,
+						frame: time.frame,
+						waiting: textures.pendingUploads,
+						landed: waveLanded,
+					}),
+				);
+			});
+		}
 		for (const [k, map] of (await Promise.all(loads.slice(0, firstView))).entries()) place(k, map);
-		for (const [k, map] of loads.entries())
-			if (k >= firstView) void map.then((texture) => place(k, texture));
+		if (mode === 'first-view')
+			for (const [k, map] of loads.entries())
+				if (k >= firstView) void map.then((texture) => place(k, texture));
 		page.post('setup', { landed });
 		return {};
 	},

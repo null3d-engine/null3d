@@ -135,8 +135,6 @@ export class ResidencyGroups {
 	private uploading = 0;
 	/** The groups with a load that runs, with bit `n` for group `n`. */
 	private loading = 0;
-	/** The groups that a load or a texture named, with bit `n` for group `n`. */
-	private naming = 1;
 	/** The calls that wait for the loader's code, which may load textures of any group. */
 	private waitingCalls = 0;
 	/** True while the setup runs, when the first view's progress takes new loads. */
@@ -145,27 +143,18 @@ export class ResidencyGroups {
 	scene = 0;
 	/** @internal Moves textures between groups in the core, once the textures exist. */
 	textures: GroupSetter | undefined;
+	/** @internal Hears of each group as a load or a texture first names it, with its id. */
+	onNamed: ((name: string, id: number) => void) | undefined;
 
 	constructor(private readonly report?: GroupProgressReporter) {}
 
 	/**
-	 * The id of the group that a load or a texture names, which then counts as named: the first
-	 * view's 0 for none. Throws E1226 as `reserve` does.
+	 * The id of the group that a load or a texture names, which the first name of a group gives it
+	 * in the order of the names: the first view's 0 for none. Throws E1226 for a name that is not a
+	 * non-empty string, and for a name that would make more groups than a scene takes.
 	 */
 	id(group: unknown, call: string): number {
 		if (group === undefined) return 0;
-		const id = this.reserve(group, call);
-		this.naming |= 1 << id;
-		return id;
-	}
-
-	/**
-	 * The id of the group that `group` names, which the first use of the name gives it, as a wait
-	 * for the group takes it: the group counts as named only once a load or a texture names it.
-	 * Throws E1226 for a name that is not a non-empty string, and for a name that would make more
-	 * groups than a scene takes.
-	 */
-	reserve(group: unknown, call: string): number {
 		const name = groupName(group, call);
 		const known = this.ids.get(name);
 		if (known !== undefined) return known;
@@ -178,7 +167,13 @@ export class ResidencyGroups {
 		this.names.push(name);
 		this.ids.set(name, id);
 		this.running.push(0);
+		this.onNamed?.(name, id);
 		return id;
+	}
+
+	/** The id of a group that a load or a texture has named, or undefined for a name that none has. */
+	known(name: string): number | undefined {
+		return this.ids.get(name);
 	}
 
 	/** The name of group `id`. */
@@ -188,7 +183,8 @@ export class ResidencyGroups {
 
 	/** Every group that a load or a texture of the scene named, with bit `n` for group `n`. */
 	get named(): number {
-		return this.naming >>> 0;
+		const count = this.names.length;
+		return count >= 32 ? 0xffffffff : ((1 << count) - 1) >>> 0;
 	}
 
 	/**
@@ -285,7 +281,6 @@ export class ResidencyGroups {
 		this.running[0] = 0;
 		this.uploading = 0;
 		this.loading = 0;
-		this.naming = 1;
 		this.waitingCalls = 0;
 		this.setupRunning = false;
 		this.scene++;

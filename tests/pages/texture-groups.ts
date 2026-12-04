@@ -2,10 +2,12 @@
 // what the host sees: when the first frame, the first view's residency, the later group's residency
 // and the whole scene's residency arrive, the textured cells of the first view and of the later
 // group in a capture at the first frame and at the end, the later group's texture counts as the
-// first view becomes resident, and the sketch's own reports. ?await=all makes the setup await every
-// load; otherwise it awaits the first view's alone.
+// first view becomes resident, and the sketch's own reports. ?mode= picks when the later group loads,
+// as the sketch's header describes: all, first-view (the default) or first-frame. The page notes when
+// each sketch report arrives, and in the first-frame mode it waits for the sketch's second wave.
 import { createEngine, type StartupProgress } from '@null3d/engine';
 import { run } from './lib/result';
+import type { GroupsMode } from './sketches/texture-groups-sketch';
 
 const params = new URLSearchParams(location.search);
 
@@ -53,15 +55,22 @@ function textured(capture: { width: number; height: number; pixels: Uint8Array }
 run('texture-groups', async () => {
 	const canvas = document.querySelector('canvas');
 	if (!canvas) throw new Error('the page has no canvas');
-	const awaitAll = params.get('await') === 'all';
+	const mode = (params.get('mode') ?? 'first-view') as GroupsMode;
 	const sketchReports: Record<string, unknown> = {};
+	/** When each sketch report arrived, in ms from the start. */
+	const arrived: Record<string, number> = {};
+	let waveDone: () => void = () => {};
+	const wave = new Promise<void>((resolve) => {
+		waveDone = resolve;
+	});
 	/** The last texture count of each stage and group, as `onProgress` reported it. */
 	const progress: Record<string, { done: number; total: number }> = {};
 	const started = performance.now();
+	const sinceStart = () => Math.round(performance.now() - started);
 	const engine = await createEngine({
 		canvas,
 		sketch: new URL('./sketches/texture-groups-sketch.ts', import.meta.url),
-		sketchData: { total: TOTAL, firstView: FIRST_VIEW, awaitAll, columns: COLUMNS, rows: ROWS },
+		sketchData: { total: TOTAL, firstView: FIRST_VIEW, mode, columns: COLUMNS, rows: ROWS },
 		maxPixelRatio: 1,
 		preset: 'low',
 		onProgress(stage, figures?: StartupProgress) {
@@ -70,11 +79,13 @@ run('texture-groups', async () => {
 		},
 		onSketchMessage(name, data) {
 			sketchReports[name] = data;
+			arrived[name] = sinceStart();
+			if (name === 'wave') waveDone();
 		},
 	});
 	const times: Record<string, number> = {};
 	const at = (name: string) => () => {
-		times[name] = Math.round(performance.now() - started);
+		times[name] = sinceStart();
 	};
 	/** The later group's counts as the first view became resident, before any later report. */
 	let detailAtFirstView: Record<string, { done: number; total: number }> = {};
@@ -90,14 +101,15 @@ run('texture-groups', async () => {
 	await engine.firstFrame;
 	at('firstFrame')();
 	const first = await engine.captureFrame();
-	await Promise.all([firstView, detail, all]);
+	await Promise.all([firstView, detail, all, mode === 'first-frame' ? wave : undefined]);
 	const last = await engine.captureFrame();
-	const { mode } = engine;
+	const engineMode = engine.mode;
 	await engine.destroy();
 	return {
-		mode,
-		awaitAll,
+		mode: engineMode,
+		groupsMode: mode,
 		times,
+		arrived,
 		atFirstFrame: { frame: first.frame, ...textured(first) },
 		atEnd: { frame: last.frame, ...textured(last) },
 		detailAtFirstView,

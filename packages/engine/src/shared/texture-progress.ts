@@ -24,11 +24,17 @@ export function groupName(group: unknown, call: string): string {
 }
 
 /**
+ * The name of the page's message to the sketch thread, in a development build, that the page waits
+ * for a residency group, so the thread can warn when no load names it.
+ */
+export const RESIDENT_WAIT = 'null3d:resident-wait';
+
+/**
  * The development warning of a wait, by `call`, for the residency group `group` that no load or
- * texture has named while every group that one named is resident.
+ * texture has named while every group that one named has been resident since the first frame.
  */
 export function unnamedGroupWarning(call: string, group: string): string {
-	return `null3D: ${call}('${group}') waits for a residency group that no load or texture has named, while every group that one named is resident. Check the name against the group option of the loads: the wait resolves only once a load of that group has run and its textures are on the GPU.`;
+	return `null3D: ${call}('${group}') waits for a residency group that no load or texture has named, while every group that one named has been resident since the first frame. Check the name against the group option of the loads: the wait resolves only once a load of that group has run and its textures are on the GPU.`;
 }
 
 /** The seconds without a change of counts after which a texture load is stalled. */

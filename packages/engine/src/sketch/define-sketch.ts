@@ -137,12 +137,12 @@ export interface SketchEngine {
 	 * frame waits for. Each call reads the group as it is then: the promise resolves at the first
 	 * frame after the call where the group is resident, so a call after a new load of a group waits
 	 * for that load too, as a scene that streams its content in waves needs. A group that no load
-	 * has named yet waits until one does and its textures arrive; a development build warns of such
-	 * a name once every named group is resident, since a misspelled name would wait for ever. The
-	 * check runs at each frame after the setup returns, so never await it in the setup. It never
-	 * resolves when the engine stops first, or for a scene that `engine.swapScene` replaced. The
-	 * page's `engine.resident(group)` resolves only once, for the start. Throws E1226 for a name
-	 * that is not a non-empty string, or for a 33rd group of the scene.
+	 * has named yet waits until one does and its textures arrive. A development build warns of such
+	 * a wait once every named group has stayed resident for about two seconds after the first
+	 * frame, since a misspelled name would wait for ever. The check runs at each frame after the
+	 * setup returns, so never await it in the setup. It never resolves when the engine stops first,
+	 * or for a scene that `engine.swapScene` replaced. The page's `engine.resident(group)` resolves
+	 * only once, for the start. Throws E1226 for a name that is not a non-empty string.
 	 */
 	resident(group?: string, options?: ResidentOptions): Promise<void>;
 }

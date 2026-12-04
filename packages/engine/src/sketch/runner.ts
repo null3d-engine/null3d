@@ -134,7 +134,12 @@ import {
 	releasePlans,
 	tasksPending,
 } from '../shared/task-pending';
-import { type TextureProgressFigures, unnamedGroupWarning } from '../shared/texture-progress';
+import {
+	groupName,
+	RESIDENT_WAIT,
+	type TextureProgressFigures,
+	unnamedGroupWarning,
+} from '../shared/texture-progress';
 import { VIDEO_FRAME, type VideoFrameMessage } from '../shared/videos';
 import { slotChange, slotChangeOrRecheck } from '../shared/wake';
 import type { WgslUpdate } from '../shared/wgsl-updates';
@@ -186,6 +191,17 @@ const PLAN_SETTLE_LIMIT_MS = 300_000;
 /** How often a held frame that waits for level plans says which meshes still plan. */
 const PLAN_PROGRESS_MS = 10_000;
 const COMMAND_CAPACITY = 1 << 16;
+/**
+ * In a development build, the checks of residency in a row, about two seconds of frames, after the
+ * first frame and with every named group resident, after which a wait for a group that no load
+ * named warns.
+ */
+const UNNAMED_GROUP_CHECKS = 120;
+/** A wait for a residency group, from `ctx.engine.resident`. */
+interface ResidentWait {
+	promise: Promise<void>;
+	resolve(): void;
+}
 /** The id of the pointer that a timed script drives, and the bit of its main button. */
 const MAIN_POINTER = 1;
 const MAIN_BUTTON = 1;
@@ -636,14 +652,26 @@ export class SketchRunner {
 	 */
 	private waitingGroups = 0;
 	/** The promises of `ctx.engine.resident` that wait, by group id. */
-	private readonly residentWaits: ({ promise: Promise<void>; resolve(): void } | undefined)[] = [];
+	private readonly residentWaits: (ResidentWait | undefined)[] = [];
+	/**
+	 * The promises of `ctx.engine.resident` that wait for a group that no load or texture has named,
+	 * by name. The group's first name moves its promise to `residentWaits`.
+	 */
+	private readonly unnamedWaits = new Map<string, ResidentWait>();
 	/** The groups that a promise of `ctx.engine.resident` waits for, with bit `n` for group `n`. */
 	private waitedGroups = 0;
 	/**
-	 * The groups that no load named, which a wait named and a development warning has called out,
-	 * with bit `n` for group `n`.
+	 * In a development build, the groups that the page's `engine.resident` waits for and that no
+	 * load or texture has named, by name.
 	 */
-	private unnamedWarned = 0;
+	private readonly pageUnnamed = new Set<string>();
+	/**
+	 * In a development build, the checks in a row after the first frame in which every named group
+	 * was resident while a wait named a group that none named.
+	 */
+	private unnamedChecks = 0;
+	/** In a development build, the unnamed groups whose waits a warning has called out. */
+	private readonly unnamedWarned = new Set<string>();
 	/**
 	 * True when a frame with a texture upload pending may run its resource commands without drawing.
 	 * The page's switch gives it, and without the switch the engine keeps it on for every device, so
@@ -991,6 +1019,7 @@ export class SketchRunner {
 				((phase, done, total, figures, group) =>
 					report.call(sketch, phase, done, total, figures, group)),
 		);
+		this.residency.onNamed = (name, id) => this.groupNamed(name, id);
 		const textures = new Textures(
 			this.core,
 			sketch.sendImage,
@@ -1664,8 +1693,22 @@ export class SketchRunner {
 	/** Forgets the waits of `ctx.engine.resident`, whose scene ended: they never resolve. */
 	private dropResidentWaits(): void {
 		this.residentWaits.length = 0;
+		this.unnamedWaits.clear();
 		this.waitedGroups = 0;
-		this.unnamedWarned = 0;
+		this.pageUnnamed.clear();
+		this.unnamedChecks = 0;
+		this.unnamedWarned.clear();
+	}
+
+	/** Moves the waits for a group that a load or a texture first named to the group's id. */
+	private groupNamed(name: string, id: number): void {
+		const wait = this.unnamedWaits.get(name);
+		if (wait) {
+			this.unnamedWaits.delete(name);
+			this.residentWaits[id] = wait;
+			this.waitedGroups |= 1 << id;
+		}
+		if (DEV) this.pageUnnamed.delete(name);
 	}
 
 	/**
@@ -1680,7 +1723,8 @@ export class SketchRunner {
 		if (!this.setUp) return;
 		const groups = this.residency;
 		const named = groups.named;
-		if (this.residentGroups === named && this.waitedGroups === 0) return;
+		const unnamed = DEV && (this.unnamedWaits.size > 0 || this.pageUnnamed.size > 0);
+		if (this.residentGroups === named && this.waitedGroups === 0 && !unnamed) return;
 		this.waitingGroups = this.textures.waitingGroups;
 		const idle = named & ~(groups.loads | this.waitingGroups);
 		let ready = this.waitedGroups & idle;
@@ -1693,7 +1737,7 @@ export class SketchRunner {
 			this.residentWaits[id] = undefined;
 			wait?.resolve();
 		}
-		if (DEV && idle >>> 0 === named) this.warnUnnamed(this.waitedGroups & ~named);
+		if (unnamed) this.watchUnnamed(idle >>> 0 === named);
 		let fresh = idle & ~this.residentGroups;
 		if (fresh === 0) return;
 		this.residentGroups = (this.residentGroups | fresh) >>> 0;
@@ -1710,42 +1754,49 @@ export class SketchRunner {
 	}
 
 	/**
-	 * In a development build, warns once of each group in `unnamed` that a wait names while no load
-	 * or texture names it and every group that one names is resident: a misspelled name would
-	 * otherwise wait for ever in silence.
+	 * In a development build, warns once of each wait, in the sketch or on the page, for a group that
+	 * no load or texture has named, once every named group has stayed resident from the first frame
+	 * on for `UNNAMED_GROUP_CHECKS` checks in a row. A misspelled name would otherwise wait for ever
+	 * in silence, while a group whose loads start at the first frame is named within one frame.
 	 */
-	private warnUnnamed(unnamed: number): void {
-		let fresh = unnamed & ~this.unnamedWarned;
-		this.unnamedWarned |= fresh;
-		while (fresh !== 0) {
-			const bit = fresh & -fresh;
-			fresh ^= bit;
-			console.warn(
-				unnamedGroupWarning('ctx.engine.resident', this.residency.nameOf(31 - Math.clz32(bit))),
-			);
+	private watchUnnamed(everyResident: boolean): void {
+		if (!everyResident || this.firstFramePending) {
+			this.unnamedChecks = 0;
+			return;
 		}
+		if (++this.unnamedChecks !== UNNAMED_GROUP_CHECKS) return;
+		const warn = (call: string, name: string): void => {
+			if (this.unnamedWarned.has(name)) return;
+			this.unnamedWarned.add(name);
+			console.warn(unnamedGroupWarning(call, name));
+		};
+		for (const name of this.unnamedWaits.keys()) warn('ctx.engine.resident', name);
+		for (const name of this.pageUnnamed) warn('engine.resident', name);
 	}
 
 	/**
 	 * The promise of `ctx.engine.resident`: it resolves at the first frame after the call, from the
 	 * first frame after the setup on, where the residency group that `group` names is resident, as
 	 * `checkResidency` reads it then. A wait after a group was resident therefore waits for the
-	 * loads that run at its call. Throws E1226 for a name that is not a non-empty string, or one
-	 * past the most groups that a scene takes.
+	 * loads that run at its call, and a wait for a group that no load has named waits until one
+	 * does. Throws E1226 for a name that is not a non-empty string.
 	 */
 	residentOf(group?: string, _options?: ResidentOptions): Promise<void> {
-		const id = this.residency.reserve(group, 'engine.resident');
-		let wait = this.residentWaits[id];
-		if (!wait) {
-			let resolve = () => {};
-			const promise = new Promise<void>((done) => {
-				resolve = done;
-			});
-			wait = { promise, resolve };
+		const name = groupName(group, 'engine.resident');
+		const id = this.residency.known(name);
+		let wait = id === undefined ? this.unnamedWaits.get(name) : this.residentWaits[id];
+		if (wait) return wait.promise;
+		let resolve = () => {};
+		const promise = new Promise<void>((done) => {
+			resolve = done;
+		});
+		wait = { promise, resolve };
+		if (id === undefined) this.unnamedWaits.set(name, wait);
+		else {
 			this.residentWaits[id] = wait;
 			this.waitedGroups |= 1 << id;
 		}
-		return wait.promise;
+		return promise;
 	}
 
 	/**
@@ -1874,6 +1925,11 @@ export class SketchRunner {
 	receive(type: string, data: unknown): void {
 		if (type === VIDEO_FRAME) {
 			this.context.textures.receiveVideoFrame(data as VideoFrameMessage);
+			return;
+		}
+		if (type === RESIDENT_WAIT) {
+			if (DEV && typeof data === 'string' && this.residency.known(data) === undefined)
+				this.pageUnnamed.add(data);
 			return;
 		}
 		for (const handler of this.messageHandlers) handler(type, data);

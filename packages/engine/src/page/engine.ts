@@ -72,6 +72,7 @@ import { sketchDataText } from '../shared/sketch-data';
 import { clearJobTasks, type JobTaskHost, jobAsker, setJobTasks } from '../shared/task-host';
 import {
 	groupName,
+	RESIDENT_WAIT,
 	type TextureProgressCurrent,
 	type TextureProgressFigures,
 } from '../shared/texture-progress';
@@ -909,8 +910,9 @@ export interface Engine {
 	 * textures upload after the first view's, over frames that draw. The promise covers every load
 	 * of the group that the setup calls, awaited or not. A group that no load has named yet waits
 	 * until a load names it and its textures arrive, so a group whose loads start after the first
-	 * frame resolves too. A development build warns of a wait for a group that no load named while
-	 * every named group is resident, since a misspelled name would wait for ever. Each group
+	 * frame resolves too. A development build warns of a wait for a group that no load named once
+	 * every named group has stayed resident for about two seconds after the first frame, since a
+	 * misspelled name would wait for ever. Each group
 	 * resolves once, and a load of the group after that does not reopen it: the sketch's
 	 * `ctx.engine.resident(group)` waits for such loads. It describes the start, as
 	 * `texturesResident` does. It rejects as `texturesResident` does: when the engine stops drawing
@@ -2548,7 +2550,11 @@ async function startEngine(
 	/** Resolves `engine.texturesResident`, once the scene's textures are on the GPU. */
 	const texturesResident = new TexturesResident();
 	/** Resolves `engine.resident`, once each residency group's textures are on the GPU. */
-	const residentGroups = new ResidentGroups();
+	// A development build tells the sketch thread of each group that the page waits for, so the
+	// thread warns when no load names it.
+	const residentGroups = new ResidentGroups(
+		DEV ? (group) => sendToSketch(RESIDENT_WAIT, group) : undefined,
+	);
 	/**
 	 * Warns when a setup's texture reports stop arriving: the sketch thread then misses the message
 	 * that a load is stalled, and the page still waits on a texture bar. A start or a swap arms it,
@@ -2683,7 +2689,6 @@ async function startEngine(
 		texturesResident: () => {
 			textureWatch.resident();
 			texturesResident.reached();
-			residentGroups.everyReached();
 		},
 		textureStall: (error) => {
 			console.error(error);

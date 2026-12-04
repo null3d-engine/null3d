@@ -85,28 +85,15 @@ describe('ResidentGroups', () => {
 		await expect(groups.of('first-view').promise).resolves.toBeUndefined();
 	});
 
-	it('warns in development of a wait for a group that no load named once every named group is resident', () => {
-		const warnings: string[] = [];
-		const warn = console.warn;
-		console.warn = (text: string) => warnings.push(text);
-		try {
-			const groups = new ResidentGroups();
-			void groups.of('detial');
-			void groups.of('late');
-			groups.reached('first-view');
-			groups.everyReached();
-			expect(warnings).toHaveLength(2);
-			expect(warnings[0]).toContain("engine.resident('detial') waits for a residency group");
-			// A group that a load names after the start reports as it is resident, with no warning.
-			groups.reached('late');
-			void groups.of('late');
-			void groups.of('first-view');
-			void groups.of('typo');
-			expect(warnings).toHaveLength(3);
-			expect(warnings[2]).toContain("engine.resident('typo')");
-		} finally {
-			console.warn = warn;
-		}
+	it('tells the sketch thread of each group that the page waits for before the thread reports it', () => {
+		const told: string[] = [];
+		const groups = new ResidentGroups((group) => told.push(group));
+		void groups.of('detail');
+		void groups.of('detail');
+		groups.reached('first-view');
+		void groups.of('first-view');
+		void groups.of('far');
+		expect(told).toEqual(['detail', 'far']);
 	});
 
 	it('fails every waiting group at a stop, and a group asked for after it at once', async () => {
