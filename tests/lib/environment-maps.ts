@@ -139,10 +139,11 @@ export function averageLight(sh: readonly number[]): number {
 }
 
 /**
- * The GGX roughness whose filtered light best matches three.js's PMREMGenerator at each material
- * roughness from 0 to 1, in steps of 0.05. three.js's PMREM blurs less than the GGX distribution
- * of its own materials: it reads a sharper level for each roughness. The figures come from the
- * parity test with NULL3D_ENV_PARITY_FIT=1, on two Poly Haven files, and D-19 records them.
+ * The GGX roughness whose filtered light best matched three.js 0.186.1's PMREMGenerator at each
+ * material roughness from 0 to 1, in steps of 0.05. That PMREM blurred less than the GGX
+ * distribution of its own materials: it read a sharper level for each roughness. three.js 0.187.0's
+ * PMREM reads each material's own roughness. The figures come from the parity test with
+ * NULL3D_ENV_PARITY_FIT=1, on two Poly Haven files, and D-19 records them.
  */
 export const THREE_PMREM_ROUGHNESS = [
 	0, 0, 0.07, 0.12, 0.19, 0.23, 0.255, 0.3, 0.345, 0.375, 0.41, 0.45, 0.5, 0.54, 0.61, 0.695, 0.775,
