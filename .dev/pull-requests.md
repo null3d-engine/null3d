@@ -366,6 +366,7 @@ CI's benchmark job has no GPU timer, so it cannot see a change that slows only t
 
 Each pull request to main runs every job, on GitHub's merge of the pull request into main ([D-379](decisions/D-379-one-pull-request-per-piece-of-work.md)), unless every changed file is documentation: that run takes the docs checks and the commit check alone ([D-413](decisions/D-413-docs-only-pull-request-run.md)). Each push to main, which a merge makes, runs every job again on the new commit. Main's jobs keep the caches that every run restores, and `wasm-checks` keeps the commit's sizes. A run started by hand runs every job on the branch that it names: `gh workflow run ci.yml --ref <branch>`.
 
+- A draft pull request runs no job, and `ci-passed` fails on it at once, so a draft cannot merge on a run that tested nothing ([D-446](decisions/D-446-draft-pull-requests-run-no-ci.md)). Keep a pull request a draft while its work is incomplete. Marking it ready with `gh pr ready <n>` starts the full run, and every later push runs again.
 - A newer push to a pull request cancels that pull request's run in progress, and a newer merge into main cancels main's. The newest push holds every change of the older one, so only its result counts. A run started by hand has a concurrency group of its own, so no push cancels it.
 - A newer push cancels the run before it, so a pull request's run checks the whole pull request, not only its own push. The commit check reads every commit after the merge base with main, and the size check compares with that merge base.
 - A pull request's run restores its own caches first, then main's, and saves its own. Its next push then reuses the shader entries, the Rust builds and the size memo that it saved. A part that passed is not run again.
@@ -375,6 +376,7 @@ Each pull request to main runs every job, on GitHub's merge of the pull request 
 
 | Event | Jobs |
 | --- | --- |
+| Draft pull request to main | No job. `ci-passed` fails at once, so the draft cannot merge. Marking it ready starts the full run |
 | Pull request to main | Every job, on GitHub's merge of the pull request into main. Its caches serve its later pushes |
 | Push to main | Every job, on the commit that the merge made, except `commits`: the pull request's run checked its commits. Main's jobs also keep the caches, `wasm-checks` keeps the commit's sizes, and `generated-branch` pushes the `generated` branch |
 | Started by hand | Every job, on the branch that the run names: `gh workflow run ci.yml --ref <branch>` |
