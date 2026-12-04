@@ -2308,6 +2308,14 @@ export class Light extends Object3D {
 	 */
 	readonly unitScale = new Float64Array(1).fill(1);
 	/**
+	 * @internal The intensity that `setIntensity` hands to its helper. The setter stores it in the
+	 * light's own typed array rather than in the core's call values, whose view takes calls to
+	 * reach, so its bytecode stays within the size that the browser's middle tier inlines at any
+	 * depth: a sketch's step that the browser inlines into a larger callback then still inlines
+	 * the setter, and the fraction never becomes a number object of its own.
+	 */
+	readonly intensityIn = new Float64Array(1);
+	/**
 	 * @internal The picture that `setImage` or `setMap` set and that is not written yet, if any, so
 	 * a task that writes it can tell whether a later call has replaced it, and a copy of the light
 	 * can write it too.
@@ -2355,19 +2363,19 @@ export class Light extends Object3D {
 
 	/** Sets the factor that scales the color, in the unit that the light was created with. */
 	setIntensity(intensity: number): void {
-		this.scene.core.callValues()[0] = intensity;
-		this.writeIntensity('setIntensity');
+		this.intensityIn[0] = intensity;
+		this.writeIntensity();
 	}
 
 	/**
-	 * @internal Sets the intensity from the first of the core's call values, in the unit that the
-	 * light was created with. The unit's scale applies here and not in the setter, so the setter
-	 * stays small enough for the browser to inline even on its middle tier.
+	 * @internal Sets the intensity that `setIntensity` stored, in the unit that the light was
+	 * created with. The unit's scale and the core's call values are reached here and not in the
+	 * setter, so the setter stays small enough for the browser to inline even on its middle tier.
 	 */
-	writeIntensity(call: string): void {
-		const numbers = this.scene.core.callValues();
-		numbers[0] = (numbers[0] as number) * (this.unitScale[0] as number);
-		this.write(call, C.LIGHT_VALUE_INTENSITY);
+	writeIntensity(): void {
+		this.scene.core.callValues()[0] =
+			(this.intensityIn[0] as number) * (this.unitScale[0] as number);
+		this.write('setIntensity', C.LIGHT_VALUE_INTENSITY);
 	}
 
 	/** Removes the light at the next frame. Its children become roots. */
