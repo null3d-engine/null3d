@@ -138,6 +138,7 @@ run('lightmap-direction', async () => {
 	engine.postToSketch('large');
 	await waitFor(() => largeBytes !== undefined, 60_000, 'the large light map’s bytes');
 	const scaledFromReference = difference(scaled, reference);
+	const scaledFromUnscaled = difference(scaled, directional);
 	await engine.destroy();
 	return {
 		tier: engine.capabilities.tier,
@@ -158,6 +159,12 @@ run('lightmap-direction', async () => {
 		/** The mean and largest channel difference of the scaled map from the reference. */
 		scaledMean: scaledFromReference.mean,
 		scaledMax: scaledFromReference.max,
+		/**
+		 * The share of the pixels, and the mean channel difference, by which the scaled map moves the
+		 * frame of the same map at scale 1 and intensity 1: the scale must change the picture.
+		 */
+		unscaledShare: changed(scaled, directional) / (plain.width * plain.height),
+		unscaledMean: scaledFromUnscaled.mean,
 		/** The share of the pixels that the scaled map lights apart from black. */
 		scaledLit:
 			changed(scaled, { ...scaled, pixels: new Uint8Array(scaled.pixels.length) }) /

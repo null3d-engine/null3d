@@ -8,7 +8,8 @@
 // image reference, because the page makes the light map in code. A dropped level is the texture
 // budget's concern, which its Rust test covers. The page also draws the same 8-bit map at a bake's
 // scale of 0.261 beside the map at scale 1 with an intensity of 0.261. The scaled map keeps its
-// 8-bit sRGB texture, and the two frames must match pixel for pixel. The scaled radiance must also
+// 8-bit sRGB texture, and the two frames must match pixel for pixel. Both must differ from the map
+// at scale 1 and intensity 1, so the match shows the scale applied. The scaled radiance must also
 // draw within rounding of the same light stored as scaled half floats. A 4096 x 4096 map at that
 // scale, with its direction in the second level, must take 80 MiB: 64 for the radiance and 16 for
 // the direction.
@@ -31,6 +32,8 @@ interface LightmapDirectionResult {
 	scaledMean: number;
 	scaledMax: number;
 	scaledLit: number;
+	unscaledShare: number;
+	unscaledMean: number;
 	halfMean: number;
 	halfMax: number;
 	largeBytes?: number;
@@ -86,12 +89,16 @@ for (const { gpu, tier } of PATHS)
 		// The scale in the material's row draws the same frame as the same intensity given by hand,
 		// and the frame is lit, so the comparison is not of two black frames.
 		expect(result.scaledLit).toBeGreaterThan(0.3);
+		// The scale darkens the picture: the map at scale 1 and intensity 1 draws another frame, so
+		// a difference of 0 from the reference shows the scale applied, not ignored.
+		expect(result.unscaledShare).toBeGreaterThan(0.3);
+		expect(result.unscaledMean).toBeGreaterThan(MOST_HALF_STEP);
 		expect(result.scaledMean).toBe(0);
 		expect(result.scaledMax).toBe(0);
 		expect(result.halfMean).toBeLessThan(MOST_HALF_MEAN);
 		expect(result.halfMax).toBeLessThanOrEqual(MOST_HALF_STEP);
 		expect(result.largeBytes).toBe(80 * 1024 * 1024);
 		console.log(
-			`LIGHTMAPDIRECTION ${result.tier}: direction ${(result.directionShare * 100).toFixed(2)}%, radiance-as-direction from directional ${(result.wrongShare * 100).toFixed(2)}%, from plain ${(result.wrongPlainShare * 100).toFixed(2)}%, return ${(result.returnShare * 100).toFixed(2)}%, scale 0.261 from intensity 0.261 mean ${result.scaledMean.toFixed(4)} max ${result.scaledMax} (lit ${(result.scaledLit * 100).toFixed(1)}%), from scaled half floats mean ${result.halfMean.toFixed(4)} max ${result.halfMax}, 4096 map ${(result.largeBytes ?? 0) / 1024 / 1024} MiB`,
+			`LIGHTMAPDIRECTION ${result.tier}: direction ${(result.directionShare * 100).toFixed(2)}%, radiance-as-direction from directional ${(result.wrongShare * 100).toFixed(2)}%, from plain ${(result.wrongPlainShare * 100).toFixed(2)}%, return ${(result.returnShare * 100).toFixed(2)}%, scale 0.261 from intensity 0.261 mean ${result.scaledMean.toFixed(4)} max ${result.scaledMax} (lit ${(result.scaledLit * 100).toFixed(1)}%), from scale 1 at intensity 1 ${(result.unscaledShare * 100).toFixed(1)}% of pixels, mean ${result.unscaledMean.toFixed(2)}, from scaled half floats mean ${result.halfMean.toFixed(4)} max ${result.halfMax}, 4096 map ${(result.largeBytes ?? 0) / 1024 / 1024} MiB`,
 		);
 	});

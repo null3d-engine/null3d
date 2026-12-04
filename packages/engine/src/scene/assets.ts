@@ -811,7 +811,7 @@ export class Assets {
 				}
 			}
 			// An 8-bit map keeps its sRGB bytes, so its scale applies where materials sample it.
-			if (map.encoding === 'rgb8') texture.lightMapScale = map.scale;
+			if (map.encoding === 'rgb8') texture.bakeScale = map.scale;
 			decoded++;
 			this.progress?.decodedTexture(texture, loadAddresses[0]!);
 			if (directionTexture && directionTexture !== texture) {

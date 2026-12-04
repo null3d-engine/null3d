@@ -41,7 +41,7 @@ Neither option looks better, and the 8-bit texture takes half the memory. An `rg
 - An `rgb8` light map loads as `rgba8unorm` in sRGB at any `scale`, and the texture keeps the scale. A 4096 x 4096 map with its direction takes 80 MiB at any scale. The game that asked for this bakes at scales of 0.261 and 0.203.
 - Every write of a material's light map intensity multiplies by the texture's scale: the creation, `set`, `setUniform` and a property animation. A material's light map is fixed at its creation, so no other write exists. `LightMapData.scale` gives the file's scale.
 - An `rgba16float` map multiplies its half floats by the scale as the texture is made. Its texels already hold light above 1, so the multiply costs no memory, and the material's intensity stays as the sketch gave it.
-- On WebGL2 some drivers keep a struct's floats at half precision (hard rule 23). The intensity times the scale must stay at or above about 6.1e-5, and development builds warn once per material when it falls below.
+- On WebGL2 some drivers keep a struct's floats at half precision (hard rule 23). The intensity times the scale must stay from about 6.1e-5 to 65504. Development builds warn once per material when it falls outside, in either direction.
 
 Rejected:
 

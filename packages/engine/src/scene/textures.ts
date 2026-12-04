@@ -441,9 +441,10 @@ export class Texture {
 	video?: VideoSource;
 	/**
 	 * @internal The factor that a material's light map intensity takes where the material maps
-	 * this texture as its light map: an 8-bit baked light map's scale, or 1.
+	 * this texture as its light map: an 8-bit baked light map's scale, or 1. It is not a light
+	 * map's repeat, which stretches its texture coordinates.
 	 */
-	lightMapScale = 1;
+	bakeScale = 1;
 
 	/** @internal */
 	constructor(

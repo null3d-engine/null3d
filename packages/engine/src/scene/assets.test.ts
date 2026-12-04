@@ -841,6 +841,38 @@ describe('baked light files', () => {
 		expect(Array.from(map.direction ?? [])).toEqual([0, 127, 0]);
 	});
 
+	test('a 1 x 1 8-bit light map with a scale keeps both textures in sRGB bytes', async () => {
+		serve({
+			'https://game.example/light/one.json': `{
+  "format": "null3d.baked-light",
+  "version": 2,
+  "kind": "light-map",
+  "width": 1,
+  "height": 1,
+  "encoding": "rgb8",
+  "scale": 0.203,
+  "directionWidth": 1,
+  "directionHeight": 1,
+  "radianceFile": "one.bin",
+  "directionFile": "one-direction.bin"
+}
+`,
+			'https://game.example/light/one.bin': new Uint8Array([255, 0, 0]),
+			'https://game.example/light/one-direction.bin': new Uint8Array([0, 127, 0]),
+		});
+		const { textures, datas } = fakeTextures();
+		const map = await new Assets(textures, PAGE).loadLightMap('/light/one.json');
+		expect(datas.map((data) => [data.colorSpace, data.format])).toEqual([
+			['srgb', undefined],
+			['srgb', 'rgba8unorm'],
+		]);
+		// The direction holds the bytes whose decoded values come closest to the axes 0, 1 and 0.
+		expect(Array.from(datas[1]?.data as Uint8Array)).toEqual([188, 255, 188, 255]);
+		// The scale goes with the radiance, which materials take as their light map.
+		expect(map.texture.bakeScale).toBe(0.203);
+		expect(map.directionTexture?.bakeScale).toBeUndefined();
+	});
+
 	test('reads a light map at the second texture coordinates', async () => {
 		serve(served());
 		const { textures, dataLevels } = fakeTextures();
@@ -893,7 +925,7 @@ describe('baked light files', () => {
 		// The scale applies where materials sample the map, so the texture keeps the file's sRGB
 		// bytes in both levels, as a map at scale 1 does.
 		expect(map.scale).toBe(2);
-		expect(map.texture.lightMapScale).toBe(2);
+		expect(map.texture.bakeScale).toBe(2);
 		const texture = dataLevels[0];
 		if (!texture) throw new Error('the light map made no texture');
 		expect(texture).toMatchObject({
@@ -919,7 +951,7 @@ describe('baked light files', () => {
 		const { textures, datas } = fakeTextures();
 		const map = await new Assets(textures, PAGE).loadLightMap('/light/plain.json');
 		expect(map.directionTexture).toBeUndefined();
-		expect(map.texture.lightMapScale).toBe(0.261);
+		expect(map.texture.bakeScale).toBe(0.261);
 		expect(datas).toHaveLength(1);
 		expect(datas[0]).toMatchObject({ colorSpace: 'srgb', sourceFormat: 'rgb8' });
 		expect(datas[0]?.format).toBeUndefined();
@@ -945,7 +977,7 @@ describe('baked light files', () => {
 		const { textures, datas } = fakeTextures();
 		const map = await new Assets(textures, PAGE).loadLightMap('/light/hdr.json');
 		expect(map.scale).toBe(2);
-		expect(map.texture.lightMapScale).toBeUndefined();
+		expect(map.texture.bakeScale).toBeUndefined();
 		expect(Array.from(datas[0]?.data as Uint16Array)).toEqual([0x4000, 0x3c00, 0, 0x3c00]);
 	});
 
@@ -977,7 +1009,7 @@ describe('baked light files', () => {
 		expect([map.texture.format, map.texture.colorSpace]).toEqual(['rgba8unorm', 'srgb']);
 		expect(map.texture.bytes / mib).toBe(80);
 		expect(map.texture.decodedBytes / mib).toBe(80);
-		expect(map.texture.lightMapScale).toBe(0.261);
+		expect(map.texture.bakeScale).toBe(0.261);
 		expect(map.directionTexture).toBe(map.texture);
 	});
 

@@ -579,7 +579,7 @@ describe('Material.set', () => {
 
 	test("an 8-bit light map's scale multiplies the light map intensity in every write", () => {
 		const { table, materials } = fakeCore();
-		const scaled = { handle: 5, uvSet: 0, lightMapScale: 0.25 } as unknown as Texture;
+		const scaled = { handle: 5, uvSet: 0, bakeScale: 0.25 } as unknown as Texture;
 		const intensity = (id: number) => table[id - 1]?.[MATERIAL_PARAM_LIGHT_MAP_INTENSITY];
 		// Created without an intensity, the row holds the default 1 times the scale.
 		const plain = materials.standard({ lightMap: scaled });
@@ -614,7 +614,7 @@ describe('Material.set', () => {
 		});
 		try {
 			const { materials } = fakeCore();
-			const scaled = { handle: 5, uvSet: 0, lightMapScale: 0.0001 } as unknown as Texture;
+			const scaled = { handle: 5, uvSet: 0, bakeScale: 0.0001 } as unknown as Texture;
 			// 0.0001 times 1 keeps its value at half precision, and 0 turns the light map off.
 			const material = materials.standard({ lightMap: scaled });
 			material.setUniform('lightMapIntensity', 0);
@@ -622,11 +622,19 @@ describe('Material.set', () => {
 			material.setUniform('lightMapIntensity', 0.5);
 			material.setUniform('lightMapIntensity', 0.25);
 			expect(warnings).toEqual([
-				"materials.standard.setUniform() gave a light map a strength of 0.00005: its lightMapIntensity times the light map's scale. Below about 6.1e-5, some WebGL2 drivers read the strength as 0 and draw no baked light. Raise lightMapIntensity, or bake the map with a larger scale.",
+				"materials.standard.setUniform() gave a light map a strength of 0.00005: its lightMapIntensity times the bake's scale. Below about 6.1e-5, some WebGL2 drivers read the strength as 0 and draw no baked light. Raise lightMapIntensity, or bake the map with a larger scale.",
 			]);
 			materials.standard({ lightMap: scaled, lightMapIntensity: 0.1 });
 			expect(warnings).toHaveLength(2);
 			expect(warnings[1]).toStartWith('materials.standard() gave a light map a strength of ');
+			// A strength above half precision's largest value reads as that value.
+			const bright = { handle: 6, uvSet: 0, bakeScale: 4 } as unknown as Texture;
+			materials.standard({ lightMap: bright, lightMapIntensity: 16000 });
+			expect(warnings).toHaveLength(2);
+			materials.standard({ lightMap: bright, lightMapIntensity: 20000 });
+			expect(warnings[2]).toBe(
+				"materials.standard() gave a light map a strength of 80000: its lightMapIntensity times the bake's scale. Above 65504, some WebGL2 drivers read the strength as 65504. Lower lightMapIntensity, or bake the map with a smaller scale.",
+			);
 		} finally {
 			warn.mockRestore();
 		}
