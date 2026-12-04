@@ -386,6 +386,15 @@ export const SETTER_BUDGETS: Record<(typeof WORKERS)[number], Record<string, num
 		// A line batch that the switch makes dashed draws a pass of its own, so the WebGL2 backend
 		// begins one more pass each frame and the browser makes its per-pass object, about 23 bytes.
 		'beginPass webgl2/backend.ts': 32,
+		// The owner's ruling: the WebGPU clear color may make one number object per part that
+		// changes, 12 bytes, for three parts, in frames where the background color changes, as it
+		// does in every frame of `--setters`. WebGPU takes the clear color as a dictionary of
+		// numbers, so a fraction that changes must exist as a number object: made when the engine
+		// stores a part that started as `null`, or when the browser reads a part that started as a
+		// number. The same color as an array of four numbers costs more, because the browser reads
+		// the array as a sequence. With the 4 that any place gets, the place may read 36. A run
+		// whose background stays the same keeps the 4.
+		'clearColor webgpu/reusable.ts': 32,
 	},
 };
 
