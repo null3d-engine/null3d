@@ -15,7 +15,14 @@ import { decodeKtx2, encodePixels, paddingMark } from './encoder.js';
 import { glbBytes, readGltfFile } from './glb-patch.js';
 import { decodeImage, pngPixels } from './images.js';
 import type { PadImageRecord } from './pad.js';
-import { type CoverageGroup, coverageMask, NEAR_BLACK, pureBlackShare, WRAP } from './padding.js';
+import {
+	type CoverageGroup,
+	centerMask,
+	coverageMask,
+	NEAR_BLACK,
+	pureBlackShare,
+	WRAP,
+} from './padding.js';
 import { glTFIO } from './pipeline.js';
 import { basisCodec } from './textures.js';
 
@@ -89,9 +96,9 @@ const imageViews = (json: GltfJson) =>
 	new Set(json.images.flatMap((image) => image.bufferView ?? []));
 
 /** The two triangles of each island, through a scale of the coordinates. */
-function islandTriangles(scale = 1): CoverageGroup {
+function islandTriangles(scale = 1, islands = ISLANDS): CoverageGroup {
 	const uvs: number[] = [];
-	for (const [u0, v0, u1, v1] of ISLANDS) uvs.push(u0, v0, u1, v0, u0, v1, u1, v0, u1, v1, u0, v1);
+	for (const [u0, v0, u1, v1] of islands) uvs.push(u0, v0, u1, v0, u0, v1, u1, v0, u1, v1, u0, v1);
 	return {
 		wrapS: WRAP.repeat,
 		wrapT: WRAP.repeat,
@@ -710,6 +717,31 @@ describe('assets pad', () => {
 			return sum / (491 * 3);
 		};
 		for (const x of [109, 110, 111, 112]) expect(column(x)).toBeLessThan(60);
+	});
+
+	it('drops the black beside a thin bright island, whose centers it does not cover', async () => {
+		// A white stripe 1.3 texels wide, whose edges fall inside texels, beside an orange island.
+		// The stripe has no texel with all four corners covered.
+		const islands: typeof ISLANDS = [
+			[8.3 / SIDE, 8.3 / SIDE, 100.7 / SIDE, 500.7 / SIDE],
+			[110.6 / SIDE, 8.3 / SIDE, 111.9 / SIDE, 500.7 / SIDE],
+		];
+		const centers = centerMask([islandTriangles(1, islands)], SIDE, SIDE);
+		const data = new Uint8Array(SIDE * SIDE * 4);
+		for (let t = 0; t < centers.length; t++)
+			data.set(
+				centers[t] !== 1 ? [0, 0, 0, 255] : t % SIDE > 105 ? [240, 240, 240, 255] : BASE,
+				t * 4,
+			);
+		const input = await writeGlb(
+			'bright-stripe',
+			{ base: { bytes: encodePng({ width: SIDE, height: SIDE, data }), mimeType: 'image/png' } },
+			{ islands },
+		);
+		const output = join(scratch, 'bright-stripe-out.glb');
+		expect((await pad(input, output)).code).toBe(0);
+		const written = imagePixels(output, 'base').pixels;
+		expect(pureBlackShare(written, centers, NEAR_BLACK)).toBe(0);
 	});
 
 	it('keeps the transparency key, color type, depth and ancillary chunks of a PNG', async () => {

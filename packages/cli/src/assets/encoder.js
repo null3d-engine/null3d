@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { decodeImage, hasAlpha, resizeImage, resizeIslands, textureSize } from './images.js';
-import { gutterChanged, gutterShare, islandMasks, padIslands } from './padding.js';
+import { centerMask, gutterChanged, gutterShare, islandMasks, padIslands } from './padding.js';
 import { bakeLevels } from './roughness.js';
 
 /** @import { Pixels } from './images.js' */
@@ -261,20 +261,17 @@ function paddedPixels(image, job, kind, width, height) {
 	if (!mask.includes(1)) return { pixels: resizeImage(image, width, height, srgb), gutter: null };
 	const shrunk = resizeIslands(image, mask, width, height, srgb);
 	// Island texels that the fill does not copy keep their colors: at the source's size from the
-	// source, and in a smaller texture from the island texels under them.
-	const sameSize = shrunk.image === image;
-	const leftOut = islands.some((island, t) => island === 1 && mask[t] === 0);
-	const whole =
-		sameSize || !leftOut
-			? { image: shrunk.image, mask: sameSize ? islands : shrunk.mask }
-			: resizeIslands(image, islands, width, height, srgb);
-	padIslands(
-		shrunk.image,
-		{ islands: whole.mask, mask: shrunk.mask },
-		job.padding,
-		kind,
-		whole.image,
-	);
+	// source, and at another size from the island texels under them. At another size, only the
+	// texels whose centers the triangles cover there count as island.
+	let keep = shrunk.image === image ? islands : shrunk.mask;
+	let from = shrunk.image;
+	if (shrunk.image !== image && islands.some((island, t) => island === 1 && mask[t] === 0)) {
+		const whole = resizeIslands(image, islands, width, height, srgb);
+		const centers = centerMask(job.coverage, width, height);
+		keep = whole.mask.map((island, t) => island & /** @type {number} */ (centers[t]));
+		from = whole.image;
+	}
+	padIslands(shrunk.image, { islands: keep, mask: shrunk.mask }, job.padding, kind, from);
 	return { pixels: shrunk.image, gutter: gutterShare(islands) ?? 1, mask: shrunk.mask };
 }
 

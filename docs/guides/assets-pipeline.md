@@ -233,7 +233,9 @@ Before the encoder makes the mip levels, the command fills that space. It reads 
 
 Faces that read one color of a palette often have all three corners on one point. Such a face keeps the texels it reads too, and so does a face whose corners lie on a line.
 
-An island is the texels whose centers the triangles cover, and the report counts the rest as space between islands. The fill copies outward every texel that a triangle touches, except a black texel at an island's edge beside a bright inside texel. Quantized texture coordinates and edges that fall inside a texel touch such texels, and their black would spread into the space. The island texels keep their colors, and a thin dark island stays a source of the fill.
+An island is the texels whose centers the triangles cover, and the report counts the rest as space between islands.
+
+The fill copies outward every texel that a triangle touches, with two exceptions. It skips a black texel whose center no triangle covers, and a black edge texel beside a bright inside texel. Quantized texture coordinates and edges that fall inside a texel touch such texels, and their black would spread into the space. The island texels keep their colors, and a thin dark island stays a source of the fill.
 
 A lossy encode renders black a little above 0. So in a JPEG or KTX2 source, a texel counts as black when each channel is at most 32 of 255, the encode noise.
 

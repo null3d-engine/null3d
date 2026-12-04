@@ -663,9 +663,11 @@ The input is a `.glb` or `.gltf` file, or a folder of them. With a file, the out
 
 The command reads the triangles only to find the islands. Positions, normals, texture coordinates, indices, node names and vertex order stay bit for bit, with or without meshopt's compression. Extensions that the tool does not know stay too. The JSON keeps its text, number for number, except for the offsets, lengths and image addresses that change.
 
-An island is the texels whose centers the triangles cover, and they keep their values. The rest of the image is the space between islands. The fill copies outward every texel that a triangle touches, except a black texel at an island's edge beside a bright inside texel. An edge texel has a corner that no triangle covers, and an inside texel has all four covered.
+An island is the texels whose centers the triangles cover, and they keep their values. The rest of the image is the space between islands.
 
-Quantized texture coordinates or an edge inside a texel mark such black space past an island's edge. A thin dark stripe has no bright inside texel, since all its texels lie on its edge. So the fill copies its color.
+The fill copies outward every texel that a triangle touches, except two kinds of black texel. The first is a black texel whose center no triangle covers. The second is a black texel at an island's edge beside a bright inside texel. An edge texel has a corner that no triangle covers, and an inside texel has all four covered.
+
+Quantized texture coordinates or an edge inside a texel mark such black space past an island's edge. A thin bright stripe has no inside texel, so the first kind keeps the black beside it out of the fill. A thin dark stripe has no bright inside texel, since all its texels lie on its edge. So the fill copies its color.
 
 A lossy encode renders black a little above 0. So in a JPEG or KTX2 source, a texel counts as black when each channel is at most 32 of 255, the encode noise.
 

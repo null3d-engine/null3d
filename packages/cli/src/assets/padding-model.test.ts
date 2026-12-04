@@ -11,6 +11,7 @@ import { encodePng } from '../png.js';
 import { encodePixels, keyValue, PADDING_KEY } from './encoder.js';
 import { encodeOnce, encoderPool } from './encoder-pool.js';
 import { srgbToLinear } from './images.js';
+import { centerMask, WRAP } from './padding.js';
 import { DEFAULT_OPTIONS, optimizeModel } from './pipeline.js';
 import { reportLines } from './report.js';
 
@@ -273,30 +274,58 @@ const unpadded = pngModel.then((path) =>
 );
 
 /** An island over texels `[x0, y0]` to `[x1, y1]`, with edges inside texels. */
-const rect = (x0: number, y0: number, x1: number, y1: number, color: number[]): Island => ({
-	u: x0 / SIDE,
-	v: y0 / SIDE,
-	wide: (x1 - x0) / SIDE,
-	size: (y1 - y0) / SIDE,
+const rect = (
+	x0: number,
+	y0: number,
+	x1: number,
+	y1: number,
+	color: number[],
+	side = SIDE,
+): Island => ({
+	u: x0 / side,
+	v: y0 / side,
+	wide: (x1 - x0) / side,
+	size: (y1 - y0) / side,
 	color,
 });
 
 /** The texels whose centers an island covers, each in its island's color, on black. */
-function centered(islands: Island[], paint = (_x: number, _y: number, c: number[]) => c) {
-	const data = new Uint8Array(SIDE * SIDE * 4);
-	for (let y = 0; y < SIDE; y++)
-		for (let x = 0; x < SIDE; x++) {
+function centered(
+	islands: Island[],
+	paint = (_x: number, _y: number, c: number[]) => c,
+	side = SIDE,
+) {
+	const data = new Uint8Array(side * side * 4);
+	for (let y = 0; y < side; y++)
+		for (let x = 0; x < side; x++) {
 			const island = islands.find(
 				({ u, v, size, wide = size }) =>
-					x + 0.5 > u * SIDE &&
-					x + 0.5 < (u + wide) * SIDE &&
-					y + 0.5 > v * SIDE &&
-					y + 0.5 < (v + size) * SIDE,
+					x + 0.5 > u * side &&
+					x + 0.5 < (u + wide) * side &&
+					y + 0.5 > v * side &&
+					y + 0.5 < (v + size) * side,
 			);
-			data.set(island ? [...paint(x, y, island.color), 255] : [0, 0, 0, 255], (y * SIDE + x) * 4);
+			data.set(island ? [...paint(x, y, island.color), 255] : [0, 0, 0, 255], (y * side + x) * 4);
 		}
-	return { width: SIDE, height: SIDE, data };
+	return { width: side, height: side, data };
 }
+
+/** The two triangles of each island's quad, as `writeModel` draws them, for the island masks. */
+const quadGroup = (islands: Island[]) => ({
+	wrapS: WRAP.repeat,
+	wrapT: WRAP.repeat,
+	uvs: Float32Array.from(
+		islands.flatMap(({ u, v, size, wide = size }) => {
+			const [c0, c1, c2, c3] = [
+				[u, v + size],
+				[u + wide, v + size],
+				[u, v],
+				[u + wide, v],
+			];
+			return [c0, c1, c2, c2, c1, c3].flat() as number[];
+		}),
+	),
+});
 
 /** The mean red, green and blue value of the top level's texels that `select` picks. */
 async function meanOver(ktx2: Uint8Array, select: (x: number, y: number) => boolean) {
@@ -379,6 +408,28 @@ describe('texture padding', () => {
 		});
 		const { ktx2 } = textureFile(await optimizeModel(path, DEFAULT_OPTIONS, encode), 'base');
 		expect(await meanOver(ktx2, onOutline)).toBeLessThan(40);
+	});
+
+	it('leaves no black between islands when the texture changes size', async () => {
+		// A 60 x 60 source, which the texture grows to 64 x 64, whose island edge texels a black
+		// outline paints. The outline's texels keep their colors, and none of them is put back
+		// where no triangle covers a texel's center at the new size.
+		const SOURCE = 60;
+		const grey = [rect(8.3, 8.3, 30.7, 50.7, [150, 150, 150], SOURCE)];
+		const outline = (x: number, y: number) => x === 8 || x === 30 || y === 8 || y === 50;
+		const pixels = centered(grey, (x, y, c) => (outline(x, y) ? [0, 0, 0] : c), SOURCE);
+		const path = await writeModel('grown-outline', grey, {
+			base: { bytes: encodePng(pixels), mimeType: 'image/png' },
+		});
+		const { ktx2 } = textureFile(await optimizeModel(path, DEFAULT_OPTIONS, encode), 'base');
+		const { out } = await transcodeLevel(ktx2, 0);
+		expect(out.length).toBe(64 * 64 * 4);
+		const centers = centerMask([quadGroup(grey)], 64, 64);
+		let black = 0;
+		for (let t = 0; t < 64 * 64; t++)
+			if (centers[t] === 0 && out[t * 4] === 0 && out[t * 4 + 1] === 0 && out[t * 4 + 2] === 0)
+				black++;
+		expect(black).toBe(0);
 	});
 
 	it('reports the padding and the share of the texture that is gutter', async () => {
