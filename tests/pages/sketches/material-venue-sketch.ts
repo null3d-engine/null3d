@@ -4,17 +4,25 @@
 // table though the model's and the new ones together would not. The page can then ask for more
 // rounds of the same replacement, to show that the places stay flat.
 import { defineSketch, type Material, type Mesh } from '@null3d/engine';
-import { boxPrimitive, GltfBuilder } from '../lib/gltf-files';
+import { boxArrays, boxPrimitive, GltfBuilder } from '../lib/gltf-files';
 
 /** The model's parts, each with a material of its own: more than half the material table. */
 const VENUE_PARTS = 600;
 /** Rounds of replacement that the setup runs after the first, with no frame between them. */
 const SETUP_ROUNDS = 20;
 
-/** A model of `parts` boxes in a row, each box a mesh with a material of its own. */
+/**
+ * A model of `parts` boxes in rows, each box a mesh with a material of its own. The boxes carry
+ * tangents, so each draws with its file material itself, not with a second copy that the loader
+ * would make for a mesh without them.
+ */
 function venueModel(parts: number): Uint8Array {
 	const b = new GltfBuilder();
 	const shared = boxPrimitive(b, undefined, 0.5);
+	const vertices = boxArrays().positions.length / 3;
+	const tangents = new Float32Array(vertices * 4);
+	for (let k = 0; k < vertices; k++) tangents.set([1, 0, 0, 1], k * 4);
+	shared.attributes.TANGENT = b.accessor(tangents, 4);
 	for (let k = 0; k < parts; k++) {
 		const material = b.material({
 			pbrMetallicRoughness: { baseColorFactor: [k / parts, 0.5, 0.5, 1], metallicFactor: 0 },
