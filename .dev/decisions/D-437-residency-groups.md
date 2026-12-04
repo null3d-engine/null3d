@@ -1,6 +1,6 @@
 # D-437: Residency groups, so the first frame waits for the first view's textures alone
 
-Status: decided and built. Every texture load and every texture made in code takes a `group`, and the core counts the waiting textures of each group. The first-frame hold and the upload-only frames wait for the first view's group alone, and `engine.resident(group)` waits for a group on the page and in the sketch. Pending: a priority within a group, a wait for full detail, and groups that a scene adds after its start.
+Status: decided and built. Every texture load and every texture made in code takes a `group`, and the core counts the waiting textures of each group. The first-frame hold and upload-only frames wait for the first view's group alone, and `engine.resident(group)` waits for a group on the page and in the sketch. Pending: a priority within a group, a wait for full detail, and groups that a scene adds after its start.
 
 Summary: A test scene has 438 textures, 60 of them in the first view's group. Its first view was on the GPU at sketch frame 16, while 374 of the other 378 textures still waited. The first frame drew at frame 19 with all 60 first-view maps, and the rest arrived by frame 111, on both GPU paths. The Creek showcase's models moved to a later group, and its median first frame stayed at 1,424 ms before and 1,433 ms after.
 
