@@ -2,7 +2,7 @@
 
 Status: decided by the owner and built into the size check (`tools/lib/size-report.ts`). Only the owner raises a budget, in writing. For the start's Brotli figure, the owner gives standing permission to raise it when a feature needs the room. The start's 256 KB is a figure for now: the owner placed its reduction, and the trims that pay it back, in M4. Tasks: M2-R5, M2-R14, M3-K9.
 
-Summary: The engine's JavaScript that a page downloads at its start may take 256 KB after Brotli, 448 KB after gzip and 3,328 KB uncompressed, in each thread mode on each GPU path. Each file that loads on first use or after the first frame may take 18 KB after Brotli, and each first-use shader file 128 KB. A feature that a page does not use loads its code on first use; Draco's decoder module and the area-light tables are recorded exceptions.
+Summary: The engine's JavaScript that a page downloads at its start may take 256 KB after Brotli, 448 KB after gzip and 3,328 KB uncompressed, in each thread mode on each GPU path. Each file that loads on first use or after the first frame may take 18.5 KB after Brotli, and each first-use shader file 128 KB. A feature that a page does not use loads its code on first use; Draco's decoder module and the area-light tables are recorded exceptions.
 
 ## Question
 
@@ -21,7 +21,7 @@ How much of the engine's JavaScript may a page download at its start, in each th
 | Budget | Uncompressed | gzip 9 | Brotli 11 |
 | --- | --- | --- | --- |
 | The start, in the thread mode and GPU path that download the most | 3,328 KB | 448 KB | 256 KB |
-| Each JavaScript file that loads later | 64 KB | 24 KB | 18 KB |
+| Each JavaScript file that loads later | 64 KB | 24 KB | 18.5 KB |
 | Each generated combination table, whose name holds `-combos` | 96 KB | 24 KB | 16 KB |
 | Each shader file that loads on a feature's first use | 8,192 KB | 1,536 KB | 128 KB |
 
@@ -41,7 +41,7 @@ The gzip and uncompressed figures stop a start that grows on a gzip host, or on 
 
 ### Files that load later
 
-Each file of engine code that no thread mode downloads at its start may take 18 KB after Brotli, 24 KB after gzip and 64 KB uncompressed. Such a file loads on a feature's first use, after the first frame, or at the first call that reads it. The size report lists each one apart from the start, with its share of the budget.
+Each file of engine code that no thread mode downloads at its start may take 18.5 KB after Brotli, 24 KB after gzip and 64 KB uncompressed. Such a file loads on a feature's first use, after the first frame, or at the first call that reads it. The owner raised the Brotli figure from 18 KB to 18.5 KB for the glTF worker: the parser's notes on the extensions and the light map entries that it leaves out take that worker to 18,442 bytes, against 18,397 without them. The size report lists each one apart from the start, with its share of the budget.
 
 The glTF worker is the only file near the line. It holds the thin film's and the stretched lobe's options of [D-215](D-215-iridescence-and-anisotropy.md), and the mapping of the texture-transform pointers that three.js moves. The only way under 17 KB is to drop the loader's checks for a malformed transform and for a material that moves two of them. So the owner set the figure a kilobyte higher. This is headroom, not a target: the first trim that wins bytes back takes them. The add-on check follows the same figure.
 
