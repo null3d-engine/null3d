@@ -43,6 +43,7 @@ function fakeScene() {
 		sceneArrays: (field: number) => block(scene.indexOf(field)),
 		commandRing: (field: number) =>
 			field === C.RING_FIELD_CAPACITY ? RING : block(scene.length + ring.indexOf(field)),
+		moveMaterialUser: () => 0,
 		reserveObject: () => ++slots,
 		createBatch: (count: number) => {
 			const id = ++batches;

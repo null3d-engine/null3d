@@ -125,9 +125,10 @@ export interface CoreGlue extends CoreErrors {
 	prepareJobs(): void;
 	/**
 	 * Starts a frame, with the sketch time in whole milliseconds and the step since the frame
-	 * before in whole microseconds, and applies every pending command.
+	 * before in whole microseconds, and applies every pending command. With `records` true, a
+	 * `recordFrame` follows, and material places that come free until its end wait for it.
 	 */
-	beginFrame(frame: number, timeMs: number, stepUs: number): number;
+	beginFrame(frame: number, timeMs: number, stepUs: number, records: boolean): number;
 	updateTransforms(): number;
 	/**
 	 * Updates the objects that the sketch moved after `updateTransforms`, and the objects below
@@ -601,14 +602,26 @@ export interface CoreGlue extends CoreErrors {
 	 * map's white, plus `bias` for every vertex, in the mesh's units.
 	 */
 	setMaterialDisplacement(material: number, scale: number, bias: number): number;
-	/** Destroys a material: objects that still use it draw nothing. */
+	/**
+	 * Destroys a material: objects that still use it draw nothing. Its place goes back at once
+	 * when nothing uses it, and otherwise when its last user leaves it.
+	 */
 	destroyMaterial(material: number): number;
 	/**
-	 * The places of the material table that materials hold: the live ones, and the destroyed ones
-	 * whose places no rebuild of the draw tables has given back yet.
+	 * Moves one object from material `from` to material `to`, both by id or 0 for none, in the
+	 * count of each material's users.
+	 */
+	moveMaterialUser(from: number, to: number): number;
+	/**
+	 * The places of the material table that materials hold: the live ones, the destroyed ones that
+	 * objects, batches, levels or the override material still use, and the ones that the frame
+	 * being recorded may still draw.
 	 */
 	materialsTaken(): number;
-	/** The destroyed materials that still hold their places in the material table. */
+	/**
+	 * The destroyed materials that still hold their places, because something still uses them or
+	 * the frame being recorded may still draw them.
+	 */
 	materialsWaiting(): number;
 	/**
 	 * A texture with no texels yet, in `depth` layers of a texture array. `format` is a `FORMAT_*` code.
@@ -1553,6 +1566,7 @@ const REQUIRED_FUNCTIONS: readonly (keyof CoreGlue)[] = [
 	'setMaterialMap',
 	'setMaterialDisplacement',
 	'destroyMaterial',
+	'moveMaterialUser',
 	'materialsTaken',
 	'materialsWaiting',
 	'createTexture',

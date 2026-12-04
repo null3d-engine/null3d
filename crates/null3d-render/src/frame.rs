@@ -50,12 +50,12 @@ use crate::fog_volume::{self, FogVolumeFrame, Volumetric};
 use crate::frame_data::{FrameUniform, normalized_direction};
 use crate::grading::{Grading, Lut, Vignette};
 use crate::graph::{GraphError, RenderScale};
-use crate::levels::{LevelError, Levels};
+use crate::levels::{LevelError, LevelSet, Levels};
 use crate::light_grid::DEFAULT_AREA_LIGHT_CAP;
 use crate::light_tables::LightTables;
 use crate::materials::{
-    MAP_SLOTS, MATERIAL_FLOATS, MATERIAL_TEXELS, MapSlot, MaterialTable, NO_UNIT, Shading,
-    blend_state, feature, param,
+    MAP_SLOTS, MATERIAL_FLOATS, MATERIAL_TEXELS, MapSlot, MaterialError, MaterialTable, NO_UNIT,
+    Shading, blend_state, feature, param,
 };
 use crate::meshes::{MAX_BUFFER_BYTES, MeshMoves, MeshStorage, Page, UpdateError};
 use crate::motion;
@@ -1191,9 +1191,6 @@ pub struct SceneSettings {
     /// The units that a standard material's maps share, or 0 where each map slot has a binding
     /// of its own (see [`SceneSettings::share_map_units`]).
     shared_map_units: usize,
-    /// Scratch marks of the material ids that objects and batches use, for the release of
-    /// destroyed materials' ids.
-    used_materials: Vec<bool>,
     /// What the camera's view draws behind every object, over the background color.
     background: Option<Background>,
     /// The layer that an add-on draws over the background, from the template the page sent.
@@ -1443,7 +1440,6 @@ impl SceneSettings {
             textures,
             map_groups: Vec::new(),
             shared_map_units: 0,
-            used_materials: Vec::new(),
             background: None,
             sky_layer: None,
             sky_light_buffers: 0,
@@ -1719,10 +1715,56 @@ impl SceneSettings {
     }
 
     /// Draws every mesh of the main pass with `material` in place of its own, or with its own
-    /// materials with [`NO_MATERIAL`], from the next rebuild of the draw tables on. Returns true
-    /// when the choice changed, so the caller rebuilds the draw tables.
-    pub fn set_override_material(&mut self, material: u32) -> bool {
-        std::mem::replace(&mut self.override_material, material) != material
+    /// materials with [`NO_MATERIAL`], from the next rebuild of the draw tables on. The override
+    /// counts as a user of its material. Returns true when the choice changed, so the caller
+    /// rebuilds the draw tables.
+    ///
+    /// # Errors
+    /// [`MaterialError::Unknown`] for an id that names no live material, which changes nothing.
+    pub fn set_override_material(&mut self, material: u32) -> Result<bool, MaterialError> {
+        if material == self.override_material {
+            return Ok(false);
+        }
+        self.add_material_user(material)?;
+        let old = std::mem::replace(&mut self.override_material, material);
+        self.remove_material_user(old)
+            .expect("the override holds its material");
+        Ok(true)
+    }
+
+    /// Counts one more user of a material by engine id, counting from 1, or of none for
+    /// [`NO_MATERIAL`].
+    ///
+    /// # Errors
+    /// [`MaterialError::Unknown`] for an id that names no live material.
+    pub fn add_material_user(&mut self, material: u32) -> Result<(), MaterialError> {
+        match material.checked_sub(1) {
+            Some(id) => self.materials.add_user(id),
+            None => Ok(()),
+        }
+    }
+
+    /// Moves one user from material `from` to material `to`, by engine ids counting from 1, either
+    /// [`NO_MATERIAL`] for none, as one step.
+    ///
+    /// # Errors
+    /// [`MaterialError::Unknown`] when `to` is not live or `from` has no user to lose, which
+    /// changes nothing.
+    pub fn move_material_user(&mut self, from: u32, to: u32) -> Result<(), MaterialError> {
+        self.materials
+            .move_user(from.checked_sub(1), to.checked_sub(1))
+    }
+
+    /// Counts one user fewer of a material by engine id, counting from 1, or of none for
+    /// [`NO_MATERIAL`]. A destroyed material whose last user leaves gives its place back.
+    ///
+    /// # Errors
+    /// [`MaterialError::Unknown`] for a material that has no user to lose.
+    pub fn remove_material_user(&mut self, material: u32) -> Result<(), MaterialError> {
+        match material.checked_sub(1) {
+            Some(id) => self.materials.remove_user(id),
+            None => Ok(()),
+        }
     }
 
     /// The material that a mesh draws with in the main pass: the override material while the scene
@@ -2706,8 +2748,21 @@ impl SceneSettings {
                 .is_some_and(|level| self.meshes.shares_vertices_with(level, base - 1))
         };
         let shared = !meshes.is_empty() && meshes.iter().all(|&mesh| shares(mesh));
-        self.levels
-            .set(base, meshes, values, switches, materials, flags, shared)
+        if materials
+            .iter()
+            .any(|&m| m != NO_MATERIAL && !self.materials.is_live(m - 1))
+        {
+            return Err(LevelError::Material);
+        }
+        let old = self
+            .levels
+            .set(base, meshes, values, switches, materials, flags, shared)?;
+        for &material in materials {
+            self.add_material_user(material)
+                .expect("a level's material is live");
+        }
+        remove_level_users(&mut self.materials, &old);
+        Ok(())
     }
 
     /// Takes the levels away from the meshes that are no longer live, and from the meshes whose
@@ -2715,7 +2770,9 @@ impl SceneSettings {
     pub(crate) fn forget_removed_levels(&mut self) {
         let meshes = &self.meshes;
         let live = |mesh: u32| mesh.checked_sub(1).and_then(|id| meshes.mesh(id)).is_some();
-        self.levels.forget_removed(live);
+        let materials = &mut self.materials;
+        self.levels
+            .forget_removed(live, |set| remove_level_users(materials, set));
         self.stage_watches.forget(live);
     }
 
@@ -3268,39 +3325,15 @@ impl SceneSettings {
         self.textures.is_live(self.materials.displacement_map(id))
     }
 
-    /// Gets the materials ready for a rebuild of the draw tables. Destroyed materials that no
-    /// object or batch names give their ids back, and the pipelines of custom templates that no
-    /// live material draws with are released. Then each material that samples maps finds its bind
-    /// group: a standard material with a live map, and a custom material with textures, whose
-    /// slots without a texture bind a white texel. A texture that moves to another array changes
-    /// its material's group, and such a move comes with a rebuild.
-    pub(crate) fn prepare_rebuild(
-        &mut self,
-        scene: &SceneStorage,
-        batches: &BatchTable,
-        pipelines: &mut PipelineCache,
-    ) {
+    /// Gets the materials ready for a rebuild of the draw tables. After a material was destroyed,
+    /// the pipelines of custom templates that no live material draws with are released. Then each
+    /// material that samples maps finds its bind group: a standard material with a live map, and a
+    /// custom material with textures, whose slots without a texture bind a white texel. A texture
+    /// that moves to another array changes its material's group, and such a move comes with a
+    /// rebuild.
+    pub(crate) fn prepare_rebuild(&mut self, pipelines: &mut PipelineCache) {
         let count = self.materials.len();
-        if self.materials.has_destroyed() {
-            let used = &mut self.used_materials;
-            used.clear();
-            used.resize(count as usize, false);
-            let named = scene
-                .materials()
-                .iter()
-                .copied()
-                .chain(batches.iter().map(|(_, batch)| batch.material()))
-                .chain([self.override_material]);
-            for material in named {
-                if let Some(mark) = material
-                    .checked_sub(1)
-                    .and_then(|id| used.get_mut(id as usize))
-                {
-                    *mark = true;
-                }
-            }
-            self.materials
-                .release_unused(|id| used.get(id as usize).copied().unwrap_or(false));
+        if self.materials.take_destroyed() {
             let (materials, post) = (&self.materials, &*self);
             // Effects, their joined shaders and the tone curve take templates of the same range
             // as custom materials, so a template that they use stays.
@@ -4901,6 +4934,17 @@ pub fn linear_to_srgb(c: f32) -> f32 {
         12.92 * c
     } else {
         1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// Counts one user fewer of each material that a set of levels names, past its base level.
+fn remove_level_users(materials: &mut MaterialTable, set: &LevelSet) {
+    for level in 1..set.len() {
+        if let Some(id) = set.material(level).checked_sub(1) {
+            materials
+                .remove_user(id)
+                .expect("a level holds its material");
+        }
     }
 }
 

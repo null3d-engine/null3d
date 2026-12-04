@@ -2,7 +2,8 @@
 // build. A sketch with a bug calls a light, an object and an instance batch after it destroyed
 // them, once a new one took each one's place. The fake core below hands out slots, light rows and
 // batch memory again as the engine core does: a light row at once, and an object's slot once the
-// slot comes back from its queue of freed slots.
+// slot comes back from its queue of freed slots. It also counts each material's users, which a
+// destroyed object leaves once, however often the sketch calls it.
 
 import * as C from '../generated/core';
 import type { CoreGlue } from '../shared/core';
@@ -22,6 +23,8 @@ export interface StaleCallsResult {
 	position: number[];
 	/** The first row of positions of the batch that took the destroyed batch's memory. */
 	batchRow: number[];
+	/** The objects that use each of the two materials, as the core counts them. */
+	materialUsers: number[];
 }
 
 /** Object slots in the fake core; its arrays have one more row, as the engine core's do. */
@@ -70,6 +73,8 @@ function fakeCore() {
 		const found = rows[light];
 		return found?.live ? found : undefined;
 	};
+	/** The objects that use each material, by id. */
+	const materialUsers = [0, 0, 0];
 	/** The live batch's id, whose generation rises each time a batch takes the memory. */
 	let batch = 0;
 	let batchGeneration = 0;
@@ -135,6 +140,13 @@ function fakeCore() {
 		batchArrays: (id: number, field: number) =>
 			id === batch ? AT.batch + field * 64 : fail(STALE_HANDLE) && 0,
 		setBatchActiveCount: (id: number) => (id === batch ? 0 : fail(STALE_HANDLE)),
+		moveMaterialUser: (from: number, to: number) => {
+			if (from !== 0 && materialUsers[from] === 0) return fail(INVALID_HANDLE);
+			materialUsers[to] = (materialUsers[to] as number) + 1;
+			materialUsers[from] = (materialUsers[from] as number) - 1;
+			materialUsers[0] = 0;
+			return 0;
+		},
 		lastErrorCode: () => failure,
 		lastErrorDetail: () => 0,
 	};
@@ -144,7 +156,7 @@ function fakeCore() {
 		reused = (((handle >>> SLOT_BITS) + 1) << SLOT_BITS) | (handle & SLOT_MASK);
 	};
 	const position = (handle: number) => [...core.f32(AT.positions + (handle & SLOT_MASK) * 12, 3)];
-	return { core, rows, reuseSlot, position };
+	return { core, rows, reuseSlot, position, materialUsers };
 }
 
 /**
@@ -152,10 +164,11 @@ function fakeCore() {
  * then calls the destroyed ones. Returns what the calls threw and what the new ones hold.
  */
 export function staleCalls(): StaleCallsResult {
-	const { core, rows, reuseSlot, position } = fakeCore();
+	const { core, rows, reuseSlot, position, materialUsers } = fakeCore();
 	const scene = new Scene(core, { frame: 5 }, false);
 	const box = new MeshGeometry(1, 0.87, core);
 	const paint = new Material(1, core, 'materials.standard.set');
+	const varnish = new Material(2, core, 'materials.standard.set');
 	const errors: Record<string, string> = {};
 	const attempt = (name: string, call: () => void) => {
 		try {
@@ -178,6 +191,7 @@ export function staleCalls(): StaleCallsResult {
 	const stone = scene.createMesh({ mesh: box, material: paint, position: [1, 2, 3] });
 	attempt('object.setPosition', () => rock.setPosition(9, 9, 9));
 	attempt('object.translate', () => rock.translate(9, 9, 9));
+	attempt('object.setMaterial', () => rock.setMaterial(varnish));
 	attempt('object.destroy', () => rock.destroy());
 
 	const flock = scene.createInstances(box, 4, { material: paint });
@@ -193,5 +207,6 @@ export function staleCalls(): StaleCallsResult {
 		light: { live: light.live, intensity: light.intensity, color: light.color },
 		position: position(stone.handle),
 		batchRow: [...herd.positions.subarray(0, 3)],
+		materialUsers: materialUsers.slice(1),
 	};
 }

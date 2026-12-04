@@ -395,11 +395,14 @@ fn check_destroy<B: FrameBuilder>(mut world: World<B>) {
     let table = world.renderer.settings_mut().materials_mut();
     let material = table.create(custom(0), 0, [1.0; 4]).unwrap();
     let object = add_object(&mut world, material + 1);
+    // The sketch counts each object that takes a material as a user of it.
+    let settings = world.renderer.settings_mut();
+    settings.add_material_user(material + 1).unwrap();
     let mut mock = MockBackend::default();
     let (created, _) = custom_pipelines(&world.step(&mut mock, true));
     assert!(!created.is_empty());
 
-    // Destroyed while the object still names it: it draws nothing, keeps its id, and its
+    // Destroyed while the object still uses it: it draws nothing, keeps its id, and its
     // template's pipelines go.
     let table = world.renderer.settings_mut().materials_mut();
     table.destroy(material).unwrap();
@@ -419,13 +422,14 @@ fn check_destroy<B: FrameBuilder>(mut world: World<B>) {
     );
     assert!(table.set(material, 0, &[0.0; 3]).is_err());
 
-    // Once no object names it, its id goes to the next material.
+    // Once its last user leaves it, its id goes to the next material at once.
     world
         .scene
         .apply_commands(&[Command::destroy(object)], world.frame)
         .unwrap();
-    world.step(&mut mock, true);
-    let table = world.renderer.settings_mut().materials_mut();
+    let settings = world.renderer.settings_mut();
+    settings.remove_material_user(material + 1).unwrap();
+    let table = settings.materials_mut();
     assert_eq!(table.create(custom(0), 0, [1.0; 4]), Ok(material));
     let (again, destroyed) = custom_pipelines(&{
         add_object(&mut world, material + 1);

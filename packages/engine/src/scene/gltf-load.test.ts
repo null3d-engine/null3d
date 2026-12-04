@@ -19,17 +19,20 @@ import {
 	makeTextures,
 	readStage,
 	readStageBand,
+	setFileLevels,
 	sharesVertices,
 } from './gltf';
 import {
 	type GltfData,
+	type MeshData,
 	type PrimitiveData,
 	parseGltf,
 	readContainer,
 	type TextureUse,
+	type VertexData,
 } from './gltf-parse';
 import type { CoreMemory } from './memory';
-import type { Material } from './resources';
+import type { Material, MeshGeometry } from './resources';
 import { TextureLoadProgress } from './texture-progress';
 import { type Texture, TextureShare, Textures } from './textures';
 
@@ -771,18 +774,142 @@ test('a band stage gives the patches and indices of one band of a tree', () => {
 	expect(readStageBand(bandStage([], [], list))).toBeUndefined();
 });
 
-test("a file's material gives the textures it samples by slot, and a shared occlusion texture once", () => {
+/**
+ * The file materials of the asset scene, whose four materials draw on primitives without tangents,
+ * and the options of each engine material that they make, in order.
+ */
+function assetSceneMaterials() {
 	const file = new Uint8Array(
 		readFileSync(join(import.meta.dir, '../../../../tests/pages/assets/models/asset-scene.glb')),
 	);
 	const url = 'https://example.com/models/asset-scene.glb';
 	const data = parseGltf(readContainer(file, url), new Map(), url);
 	const textures = data.textures.map((_, k) => ({ id: k }) as unknown as Texture);
+	const made: Record<string, unknown>[] = [];
 	const context = {
-		materials: { standard: (options: Record<string, unknown>) => ({ options }) },
+		materials: {
+			standard: (options: Record<string, unknown>) => {
+				made.push(options);
+				return { options };
+			},
+		},
 	} as unknown as GltfContext;
-	const materials = new FileMaterials(context, data, textures);
-	materials.makeBase();
+	return { data, made, materials: new FileMaterials(context, data, textures) };
+}
+
+test('a model whose parts all lack tangents takes one material for each file material', () => {
+	const { data, made, materials } = assetSceneMaterials();
+	const primitives = data.meshes.flatMap((mesh) => mesh.primitives);
+	expect(primitives.every((p) => p.tangents === undefined)).toBe(true);
+	const drawn = primitives.map((p) => materials.of(p));
+	// The list gives the material that each file material draws with, and makes none of its own.
+	const list = materials.list();
+	expect(made).toHaveLength(data.materials.length);
+	expect(new Set(drawn).size).toBe(data.materials.length);
+	expect(primitives.map((p) => list[p.material])).toEqual(drawn);
+	// The material with a normal map turns its green channel over, as a part without tangents
+	// needs.
+	const painted = data.materials.findIndex((m) => m.name === 'painted');
+	const { options } = list[painted] as unknown as { options: { normalScale: number[] } };
+	expect(Math.sign(options.normalScale[1] as number)).toBe(
+		-Math.sign(options.normalScale[0] as number),
+	);
+});
+
+test('a material without a normal map or a coat normal map draws on parts with and without tangents as one', () => {
+	const { data, made, materials } = assetSceneMaterials();
+	const stand = data.materials.findIndex((m) => m.name === 'stand');
+	expect(data.materials[stand]?.maps.normalMap).toBeUndefined();
+	expect(data.materials[stand]?.maps.clearcoatNormalMap).toBeUndefined();
+	const plain = primitive(ACCESSORS, { material: stand });
+	const withTangents = primitive(ACCESSORS, {
+		material: stand,
+		tangents: { array: new Float32Array(16), normalized: false },
+	});
+	expect(materials.of(plain)).toBe(materials.of(withTangents));
+	// A material with a normal map takes one material for each.
+	const painted = data.materials.findIndex((m) => m.name === 'painted');
+	const turned = materials.of(primitive(ACCESSORS, { material: painted }));
+	const kept = materials.of({ ...withTangents, material: painted });
+	expect(turned).not.toBe(kept);
+	expect(made).toHaveLength(3);
+	expect(materials.list()[painted]).toBe(kept);
+});
+
+test('a material that no part draws gets its plain material for an animation and the list', () => {
+	const { data, made, materials } = assetSceneMaterials();
+	const stand = data.materials.findIndex((m) => m.name === 'stand');
+	// The animation looks for the material's targets before the list is taken.
+	const targets = materials.variants(stand);
+	expect(targets).toHaveLength(1);
+	expect(materials.list()[stand]).toBe(targets[0] as Material);
+	// A material that the file does not have makes none.
+	expect(materials.variants(data.materials.length)).toEqual([]);
+	expect(made).toHaveLength(data.materials.length);
+});
+
+/**
+ * The materials that a node's file levels name, for a base primitive of the asset scene's painted
+ * material with tangents and one level for each primitive that `levels` gives, in order.
+ */
+function fileLevelMaterials(levels: (tangents: VertexData, painted: number) => PrimitiveData[]) {
+	const { data, materials } = assetSceneMaterials();
+	const painted = data.materials.findIndex((m) => m.name === 'painted');
+	const tangents = { array: new Float32Array(16), normalized: false };
+	const base = primitive(ACCESSORS, { material: painted, tangents });
+	const kinds = levels(tangents, painted);
+	const levelMeshes = kinds.map((_, k) => data.meshes.length + k);
+	data.meshes.push(...kinds.map((p) => ({ name: 'level', primitives: [p] }) as MeshData));
+	let given: { material?: Material }[] = [];
+	const mesh = {
+		setLevels: (set: { material?: Material }[]) => {
+			given = set;
+		},
+	} as unknown as MeshGeometry;
+	setFileLevels(
+		[mesh],
+		{ meshes: levelMeshes, errors: kinds.map((_, k) => 0.1 * (k + 1)) },
+		data,
+		() => [{} as MeshGeometry],
+		materials,
+		[base],
+		undefined,
+	);
+	return {
+		named: given.map((level) => level.material),
+		of: (p: PrimitiveData) => materials.of(p),
+		base,
+		kinds,
+	};
+}
+
+test("a file level draws its own copy where it draws the base part's material another way", () => {
+	const { named, of, base, kinds } = fileLevelMaterials((tangents, painted) => [
+		primitive(ACCESSORS, { material: painted, tangents }),
+		// Without tangents, the normal map's green turns over.
+		primitive(ACCESSORS, { material: painted }),
+		// Without normals, the level shades flat.
+		primitive(ACCESSORS, { material: painted, tangents, normals: undefined }),
+	]);
+	const [same, turned, flat] = named;
+	expect(same).toBeUndefined();
+	expect(turned).toBe(of(kinds[1] as PrimitiveData));
+	expect(flat).toBe(of(kinds[2] as PrimitiveData));
+	expect(new Set([of(base), turned, flat]).size).toBe(3);
+});
+
+test("a file level that matches the base after one with its own copy names the base's copy", () => {
+	const { named, of, base } = fileLevelMaterials((tangents, painted) => [
+		primitive(ACCESSORS, { material: painted, tangents, normals: undefined }),
+		primitive(ACCESSORS, { material: painted, tangents }),
+	]);
+	// A level without a material would draw the flat copy of the level before it.
+	expect(named[0]).not.toBe(of(base));
+	expect(named[1]).toBe(of(base));
+});
+
+test("a file's material gives the textures it samples by slot, and a shared occlusion texture once", () => {
+	const { data, materials } = assetSceneMaterials();
 	const painted = data.materials.findIndex((m) => m.name === 'painted');
 	const material = materials.list()[painted] as Material;
 	const { options } = material as unknown as { options: Record<string, unknown> };

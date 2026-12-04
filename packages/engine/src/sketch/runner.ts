@@ -1941,7 +1941,7 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Publishes the places of the material table that materials hold after the frame's rebuild, for
+	 * Publishes the places of the material table that materials hold after the frame, for
 	 * `engine.measure`. A development build warns once for each sketch whose materials pass the
 	 * warning's mark.
 	 */
@@ -2825,7 +2825,8 @@ export class SketchRunner {
 		// Whole milliseconds and microseconds cross into the core without a number object each.
 		const timeMs = Math.round(time.now * 1000);
 		const stepUs = Math.round(dt * 1_000_000);
-		if (glue.beginFrame(frame, timeMs, stepUs) !== 0) this.report(coreFailure(glue, QUEUED_CHANGE));
+		if (glue.beginFrame(frame, timeMs, stepUs, true) !== 0)
+			this.report(coreFailure(glue, QUEUED_CHANGE));
 		this.core.refresh();
 		this.endPhase(Phase.Commands);
 		this.animate(play ? stepUs : 0);

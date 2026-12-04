@@ -1204,16 +1204,25 @@ pub fn command_ring(field: u32) -> u32 {
 
 // --- The frame ---
 
+// The material places that came free while an earlier frame was open go back once the ring has
+// applied the changes that let them go, also when that frame's record never ended.
 /// Starts a frame and applies every pending command. Frames count from 1. The sketch time in
 /// milliseconds and the step since the frame before in microseconds come as whole numbers, which
 /// cross into WebAssembly without a new number object each frame; shaders read them as seconds.
+/// `records` is true when `recordFrame` follows: material places that come free from then on wait
+/// for the record's end, because the record may still draw objects that name them.
 #[wasm_bindgen(js_name = beginFrame)]
-pub fn begin_frame(frame: u32, time_ms: u32, step_us: u32) -> u32 {
+pub fn begin_frame(frame: u32, time_ms: u32, step_us: u32, records: bool) -> u32 {
     with_engine(|e| {
         let time = time_ms as f32 / 1000.0;
         let step = step_us as f32 / 1_000_000.0;
         e.renderer.settings_mut().set_clock(time, step, frame);
         let applied = e.scene.apply_ring(&e.ring, frame);
+        let materials = e.renderer.settings_mut().materials_mut();
+        materials.end_frame();
+        if records {
+            materials.begin_frame();
+        }
         grow_ahead(e);
         if !e.retired_matrices.is_empty() {
             e.retired_matrices
@@ -1320,6 +1329,10 @@ pub fn record_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32)
     if heap_reserve_spent() {
         let failed = reserve_spent_failure();
         take_back_reserve();
+        with_engine(|e| {
+            e.renderer.settings_mut().materials_mut().end_frame();
+            0
+        });
         return failed;
     }
     let Some(jobs) = JOBS.get() else {
@@ -1331,6 +1344,7 @@ pub fn record_frame(frame: u32, width: u32, height: u32, scale: u32, built: u32)
         let (renderer, input) = e.frame(frame, (width, height), scale, jobs, built);
         let picked = renderer.settings().picking();
         let recorded = renderer.record(&input);
+        renderer.settings_mut().materials_mut().end_frame();
         let pick_recorded = picked && !renderer.settings().picking();
         let pick_covered = pick_recorded && renderer.pick_covers_scene();
         e.lines.clear();
@@ -1545,7 +1559,7 @@ pub fn create_batch(
 ) -> u32 {
     value_with_engine(|e| {
         let margin = displacement_margin(e, material);
-        add_batch(e, capacity, mesh, |batches, center, radius| {
+        add_batch(e, capacity, mesh, material, |batches, center, radius| {
             let id = batches.create(
                 capacity,
                 dynamic,
@@ -1585,7 +1599,7 @@ pub fn create_batch_part(
         let n = part.len().min(matrix.len());
         matrix[..n].copy_from_slice(&part[..n]);
         let margin = displacement_margin(e, material);
-        add_batch(e, capacity, mesh, |batches, center, radius| {
+        add_batch(e, capacity, mesh, material, |batches, center, radius| {
             let id = batches.create_part(
                 source,
                 capacity,
@@ -1621,7 +1635,7 @@ pub fn create_sprite_batch(
     let look = SpriteLook::new(columns, rows, screen_size);
     let look = if points { look.as_points() } else { look };
     value_with_engine(|e| {
-        add_batch(e, capacity, mesh, |batches, _, radius| {
+        add_batch(e, capacity, mesh, material, |batches, _, radius| {
             batches.create_sprites(capacity, dynamic, mesh, material, radius, look)
         })
     })
@@ -1651,9 +1665,15 @@ pub fn create_line_batch(
             })
         })?;
         let look = LineLook::new(mode, width, world_units, dashed);
-        add_batch(e, mode.rows(points), mesh, |batches, _, radius| {
-            batches.create_lines(points, dynamic, mesh, material, radius, look)
-        })
+        add_batch(
+            e,
+            mode.rows(points),
+            mesh,
+            material,
+            |batches, _, radius| {
+                batches.create_lines(points, dynamic, mesh, material, radius, look)
+            },
+        )
     })
 }
 
@@ -1689,6 +1709,7 @@ fn add_batch(
     e: &mut Engine,
     capacity: u32,
     mesh: u32,
+    material: u32,
     make: impl FnOnce(&mut BatchTable, [f32; 3], f32) -> Result<Handle, CoreError>,
 ) -> Result<u32, u32> {
     let Some(slot) = mesh
@@ -1718,7 +1739,21 @@ fn add_batch(
             bytes: capacity.saturating_mul(BYTES_PER_SOURCE),
         })
     })?;
-    let id = make(&mut e.batches, center, radius).map_err(core_failure)?;
+    // The batch uses its material from now until its destroy.
+    let settings = e.renderer.settings_mut();
+    settings
+        .add_material_user(material)
+        .map_err(material_failure)?;
+    let id = match make(&mut e.batches, center, radius) {
+        Ok(id) => id,
+        Err(error) => {
+            e.renderer
+                .settings_mut()
+                .remove_material_user(material)
+                .expect("the material gained the user above");
+            return Err(core_failure(error));
+        }
+    };
     e.structure_changed = true;
     Ok(id.raw())
 }
@@ -1726,11 +1761,16 @@ fn add_batch(
 #[wasm_bindgen(js_name = destroyBatch)]
 pub fn destroy_batch(batch: u32, frame: u32) -> u32 {
     with_engine(|e| {
-        match e
-            .batches
-            .destroy(Handle::from_raw(batch), frame, e.scene.cell_table_mut())
-        {
+        let id = Handle::from_raw(batch);
+        let material = e.batches.get(id).map(|batch| batch.material());
+        match e.batches.destroy(id, frame, e.scene.cell_table_mut()) {
             Ok(()) => {
+                if let Ok(material) = material {
+                    e.renderer
+                        .settings_mut()
+                        .remove_material_user(material)
+                        .expect("a batch holds its material");
+                }
                 e.structure_changed = true;
                 0
             }
@@ -3105,9 +3145,9 @@ pub fn create_material(
     })
 }
 
-// Destroying a material changes which objects draw, as a new material does. Its id goes back to
-// the table once no object or batch names it, at a rebuild of the draw tables.
-/// Destroys a material: objects that still use it draw nothing.
+// Destroying a material changes which objects draw, as a new material does.
+/// Destroys a material: objects that still use it draw nothing. Its place in the material table
+/// goes back at once when nothing uses it, and otherwise when its last user leaves it.
 #[wasm_bindgen(js_name = destroyMaterial)]
 pub fn destroy_material(material: u32) -> u32 {
     with_engine(|e| {
@@ -3122,16 +3162,35 @@ pub fn destroy_material(material: u32) -> u32 {
     })
 }
 
-/// The places of the material table that materials hold: the live ones, and the destroyed ones
-/// whose places no rebuild of the draw tables has given back yet. A new material fails with E1501
-/// once every place is held.
+// An object's material changes in the command ring, which applies only at the next frame, so the
+// sketch reports the change here, at once, for the count of the materials' users.
+/// Moves one object from material `from` to material `to`, both by engine id counting from 1, or 0
+/// for none, as one step: a failure changes neither count. A destroyed material whose last user
+/// leaves gives its place back.
+#[wasm_bindgen(js_name = moveMaterialUser)]
+pub fn move_material_user(from: u32, to: u32) -> u32 {
+    with_engine(
+        |e| match e.renderer.settings_mut().move_material_user(from, to) {
+            Ok(()) => {
+                e.structure_changed = true;
+                0
+            }
+            Err(error) => material_failure(error),
+        },
+    )
+}
+
+/// The places of the material table that materials hold: the live ones, the destroyed ones that
+/// objects, batches, levels or the override material still use, and the ones that the frame being
+/// recorded may still draw. A new material fails with E1501 once every place is held.
 #[wasm_bindgen(js_name = materialsTaken)]
 pub fn materials_taken() -> u32 {
     value_with_engine(|e| Ok(e.renderer.settings().materials().taken()))
 }
 
-/// The destroyed materials that still hold their places in the material table, until a rebuild of
-/// the draw tables finds no object or batch that names them.
+/// The destroyed materials that still hold their places in the material table, because objects,
+/// batches, levels or the override material still use them, or the frame being recorded may still
+/// draw them.
 #[wasm_bindgen(js_name = materialsWaiting)]
 pub fn materials_waiting() -> u32 {
     value_with_engine(|e| Ok(e.renderer.settings().materials().waiting()))
@@ -5894,16 +5953,13 @@ pub fn set_debug_view(view: u32) -> u32 {
 #[wasm_bindgen(js_name = setOverrideMaterial)]
 pub fn set_override_material(material: u32) -> u32 {
     value_with_engine(|e| {
-        if material != 0 {
-            // An id that no live material has, as a material of another engine's table, is rejected
-            // before the override draws every mesh with nothing.
-            e.renderer
-                .settings()
-                .materials()
-                .shading(material - 1)
-                .map_err(material_failure)?;
-        }
-        if e.renderer.settings_mut().set_override_material(material) {
+        // An id that no live material has, as a material of another engine's table, is rejected
+        // before the override draws every mesh with nothing.
+        if e.renderer
+            .settings_mut()
+            .set_override_material(material)
+            .map_err(material_failure)?
+        {
             e.structure_changed = true;
         }
         Ok(0)

@@ -95,6 +95,8 @@ function fakeCore(largeWorld = false, growOnReserve = false) {
 	};
 	/** The origin that each batch was given, by id. */
 	const origins = new Map<number, number[]>();
+	/** The objects that use each material, by id, as the core counts them. */
+	const materialUsers = new Map<number, number>();
 	const glue = {
 		meshCenter: () => 0,
 		sceneCapacity: () => CAPACITY,
@@ -196,6 +198,21 @@ function fakeCore(largeWorld = false, growOnReserve = false) {
 			destroyed.materials.push(material);
 			return 0;
 		},
+		setFog: () => 0,
+		setFogVolume: () => 0,
+		setDecalLayers: () => 0,
+		moveMaterialUser: (from: number, to: number) => {
+			if (to !== 0) materialUsers.set(to, (materialUsers.get(to) ?? 0) + 1);
+			if (from === 0) return 0;
+			const users = materialUsers.get(from) ?? 0;
+			if (users === 0) {
+				failure.code = 1501;
+				failure.details = [5, from - 1];
+				return failure.code;
+			}
+			materialUsers.set(from, users - 1);
+			return 0;
+		},
 		destroySkeleton: (skeleton: number) => {
 			destroyed.skeletons.push(skeleton);
 			return 0;
@@ -218,6 +235,7 @@ function fakeCore(largeWorld = false, growOnReserve = false) {
 		batchLayers,
 		destroyedBatches,
 		destroyed,
+		materialUsers,
 		/** A batch's first rows of positions. */
 		batchPositions(count: number) {
 			return [...new Float32Array(memory.buffer, at.batch, count * 3)];
@@ -865,6 +883,60 @@ describe('animated prefabs', () => {
 		expect(animator.instance).toBe(2);
 		expect(animator.skinned).toEqual([twin.find('Leg') as Mesh]);
 		expect((twin.find('Leg') as Mesh).animation).toBeUndefined();
+	});
+});
+
+describe('material users', () => {
+	test('each object counts as a user of its material at the call, before its commands apply', () => {
+		const { core, scene, materialUsers } = fakeCore();
+		const prefab = chainPrefab(core, 3);
+		const copy = scene.instantiate(prefab);
+		const clone = scene.clone(copy);
+		expect(materialUsers.get(4)).toBe(6);
+		// A setup that rebuilds the copy's materials leaves the model's material with the clone's
+		// objects alone, before any frame applies the changes.
+		const rebuilt = new Material(9, core, 'materials.standard.set');
+		for (let k = 0; k < 3; k++) (copy.find(`link ${k}`) as Mesh).setMaterial(rebuilt);
+		expect([materialUsers.get(4), materialUsers.get(9)]).toEqual([3, 3]);
+		clone.destroy();
+		expect(materialUsers.get(4)).toBe(0);
+		const own = scene.createMesh({ mesh: new MeshGeometry(7, 0.5, core), material: rebuilt });
+		expect(materialUsers.get(9)).toBe(4);
+		// A destroyed material keeps the place that its users hold until they leave it.
+		rebuilt.destroy();
+		expect(rebuilt.place).toBe(9);
+		own.destroy();
+		copy.destroy();
+		expect(materialUsers.get(9)).toBe(0);
+	});
+
+	test('a copy whose mesh step throws still counts every object that it published', () => {
+		const { core, scene, take, materialUsers } = fakeCore();
+		const prefab = chainPrefab(core, 3);
+		const drawn = spyOn(MeshGeometry.prototype, 'drawnWith').mockImplementation(() => {
+			throw new Error('out of memory');
+		});
+		try {
+			expect(() => scene.instantiate(prefab)).toThrow('out of memory');
+		} finally {
+			drawn.mockRestore();
+		}
+		// The core applies the copy's commands at the next frame, so its three meshes name the
+		// material there.
+		const named = take().filter((r) => r[0] === C.COMMAND_SET_MATERIAL);
+		expect(named).toHaveLength(3);
+		expect(materialUsers.get(4)).toBe(3);
+	});
+
+	test('a swap leaves no object as a user of any material', () => {
+		const { core, scene, materialUsers } = fakeCore();
+		scene.instantiate(chainPrefab(core, 4));
+		scene.createMesh({
+			mesh: new MeshGeometry(7, 0.5, core),
+			material: new Material(6, core, 'materials.standard.set'),
+		});
+		scene.destroyContents();
+		expect([...materialUsers.values()].every((users) => users === 0)).toBe(true);
 	});
 });
 

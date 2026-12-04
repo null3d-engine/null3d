@@ -217,7 +217,11 @@ export class Prefab {
 		readonly instancing: readonly InstancingTemplate[],
 		/** The bounds of the whole model, around the origin of its copies. */
 		readonly bounds: PrefabBounds,
-		/** The model's materials, in the file's order. */
+		/**
+		 * The model's materials, in the file's order: for each, the one that its parts draw. Where no
+		 * part draws a material plainly, that is the one that draws it with vertex colors, a light
+		 * map or the normal map's green turned over, for a part without tangents.
+		 */
 		readonly materials: readonly Material[],
 		/**
 		 * The model's textures, in the order that its materials first sample them: each material's

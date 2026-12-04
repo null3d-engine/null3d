@@ -40,6 +40,7 @@ function growingCore() {
 		sceneCapacity: () => CAPACITY,
 		sceneArrays: (field: number) => AT.fields + field * 512,
 		commandRing: (field: number) => [AT.records, RING, AT.write, AT.read][field] as number,
+		moveMaterialUser: () => 0,
 		reserveObject: () => ++next,
 		createLight: () => grow(1),
 		setLightValue: () => 0,
@@ -172,6 +173,7 @@ function growingScene(start: number) {
 		sceneCapacity: () => capacity,
 		sceneArrays: (field: number) => base + field * 1024,
 		commandRing: (field: number) => [at.records, RING, at.write, at.read][field] as number,
+		moveMaterialUser: () => 0,
 		reserveObject: () => {
 			room(1);
 			return ++next;

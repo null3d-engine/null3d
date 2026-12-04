@@ -30,6 +30,7 @@ function fakeCore() {
 		sceneCapacity: () => CAPACITY,
 		sceneArrays: (field: number) => AT.fields + field * 256,
 		commandRing: (field: number) => [AT.records, RING, AT.write, AT.read][field] as number,
+		moveMaterialUser: () => 0,
 		reserveObject: () => ++slot,
 		createBatch: () => ++batch,
 		batchArrays: () => 0,
