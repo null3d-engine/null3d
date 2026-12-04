@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { jobWorkerCount, parseSwitches } from './switches';
+import {
+	ignoredSwitchesWarning,
+	jobWorkerCount,
+	parseSwitches,
+	startSwitches,
+	switchNames,
+} from './switches';
 
 describe('parseSwitches', () => {
 	it('leaves every choice to the engine when the address has no switch', () => {
@@ -365,5 +371,71 @@ describe('parseSwitches', () => {
 			expect(parseSwitches(`?preset=${preset}`).preset).toBe(preset);
 		for (const value of ['auto', 'Low', 'epic', ''])
 			expect(parseSwitches(`?preset=${value}`).preset).toBeUndefined();
+	});
+});
+
+describe('switchNames', () => {
+	it('names each engine switch in the address once, in the order that the reader reads them', () => {
+		expect(switchNames('?preset=low&gpu=webgl2&stats&gl-timing=sync&preset=high')).toEqual([
+			'gpu',
+			'preset',
+			'stats',
+			'gl-timing',
+		]);
+	});
+
+	it("names no word that the engine does not read, such as a game's own setting", () => {
+		expect(switchNames('?mode=practice&venue=falmouth&pixels=0.5')).toEqual([]);
+	});
+
+	it('names a switch that the engine reads by its presence alone, and a common word it reads', () => {
+		expect(switchNames('?record&bench')).toEqual(['record', 'bench']);
+		expect(switchNames('?view=levels&threads=off')).toEqual(['threads', 'view']);
+	});
+});
+
+describe('ignoredSwitchesWarning', () => {
+	it("stays silent for an address with only the page's own settings", () => {
+		expect(ignoredSwitchesWarning('?mode=practice')).toBeUndefined();
+		expect(ignoredSwitchesWarning('')).toBeUndefined();
+	});
+
+	it('names the ignored switches and the option that reads them', () => {
+		const warning = ignoredSwitchesWarning('?mode=practice&preset=low&builds=fresh');
+		expect(warning).toContain('(builds, preset)');
+		expect(warning).toContain('urlSwitches');
+		expect(warning).not.toContain('mode');
+	});
+});
+
+describe('startSwitches', () => {
+	const address = '?preset=low&fps=60';
+	const none = parseSwitches('');
+
+	it('ignores the switches of a production build without the option, and says so', () => {
+		const { switches, warning } = startSwitches(address, undefined, false);
+		expect(switches).toEqual(none);
+		expect(warning).toContain('(fps, preset)');
+		// A game's own setting that shares a switch's name counts as that switch.
+		expect(startSwitches('?fps=60', undefined, false).warning).toContain('(fps)');
+	});
+
+	it('ignores the switches without a word when the option is false, in every build', () => {
+		for (const dev of [false, true])
+			expect(startSwitches(address, false, dev)).toEqual({ switches: none, warning: undefined });
+	});
+
+	it('reads the switches without a word when the option is true, in every build', () => {
+		for (const dev of [false, true]) {
+			const { switches, warning } = startSwitches(address, true, dev);
+			expect(switches).toEqual({ ...none, preset: 'low', fps: 60 });
+			expect(warning).toBeUndefined();
+		}
+	});
+
+	it('reads the switches of a development build without the option, without a word', () => {
+		const { switches, warning } = startSwitches(address, undefined, true);
+		expect(switches.preset).toBe('low');
+		expect(warning).toBeUndefined();
 	});
 });

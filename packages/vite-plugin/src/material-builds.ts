@@ -23,7 +23,7 @@
 // full text of each build. An add-on package ships its shaders' sets beside its modules, built for
 // every word; a production build with a list keeps the listed builds of each such set alone, and
 // packs them again, so the text that only the dropped builds used goes too.
-import { createHash } from 'node:crypto';
+import { createHash, type Hash } from 'node:crypto';
 import { LOAD_BUILDS, ShaderPack, type TextLiteral, unpackShaderModule } from './pack.ts';
 import type { CompiledWgsl, EffectPieces, ShaderPiece, ShaderVariant } from './shader-types.ts';
 
@@ -140,6 +140,70 @@ function isBuildKind(kind: string): kind is BuildKind {
 	return kind === 'material' || kind === 'effect' || kind === 'toneCurve';
 }
 
+/** The content key of each compiled shader that this process gave one, by the shader. */
+const contentKeys = new WeakMap<CompiledWgsl, string>();
+
+/**
+ * The key of a compiled shader's content: a hash of its records and every build's text. WGSL that
+ * compiles to the same shader gets the same key, on the dev server and in a production build
+ * alike, and the engine shares templates by it. It hashes each shader once. A material's builds
+ * hold tens of megabytes, mostly the same few texts again and again, so the hash takes each text
+ * as it is, without joining them, and each long text once.
+ */
+export function shaderKey(shader: CompiledWgsl): string {
+	let key = contentKeys.get(shader);
+	if (key === undefined) {
+		const hash = createHash('sha256');
+		hashValue(hash, shader, new Map());
+		key = hash.digest('base64url').slice(0, 22);
+		contentKeys.set(shader, key);
+	}
+	return key;
+}
+
+/** The shortest text that a shader's hash takes once, and names by its number after that. */
+const REPEATED_TEXT = 1024;
+
+/**
+ * Gives `value` to `hash` in pieces that tell every value apart: a text with its length, an array
+ * with its length and items, an object with its members in order, and any other value as its JSON.
+ * A long text that `texts` numbered already goes as its number. A member that JSON leaves out, such
+ * as an undefined one, is left out here too, so a shader that the cache read and the same shader
+ * from the compiler hash alike.
+ */
+function hashValue(hash: Hash, value: unknown, texts: Map<string, number>): void {
+	if (typeof value === 'string') {
+		if (value.length >= REPEATED_TEXT) {
+			const seen = texts.get(value);
+			if (seen !== undefined) {
+				hash.update(`#${seen};`);
+				return;
+			}
+			texts.set(value, texts.size);
+		}
+		hash.update(`"${value.length}:`);
+		hash.update(value);
+	} else if (Array.isArray(value)) {
+		hash.update(`[${value.length}`);
+		for (const item of value) hashValue(hash, isLeftOut(item) ? null : item, texts);
+	} else if (typeof value === 'object' && value !== null) {
+		hash.update('{');
+		for (const [name, member] of Object.entries(value)) {
+			if (isLeftOut(member)) continue;
+			hashValue(hash, name, texts);
+			hashValue(hash, member, texts);
+		}
+		hash.update('}');
+	} else {
+		hash.update(`${JSON.stringify(value) ?? 'null'};`);
+	}
+}
+
+/** True for a value that JSON leaves out of an object. */
+function isLeftOut(value: unknown): boolean {
+	return value === undefined || typeof value === 'function' || typeof value === 'symbol';
+}
+
 /** The shaders of one module whose builds go to sets, in the order that the module holds them. */
 export class ModuleBuilds {
 	readonly sources: BuildSource[] = [];
@@ -154,16 +218,18 @@ export class ModuleBuilds {
 
 	/**
 	 * The JavaScript expression of `shader` in a module that `pack` packs, as `ShaderPack.value`
-	 * gives it. The value of a shader whose builds load on first use keeps none: it gets a
-	 * function that imports a set.
+	 * gives it, with the key of its content. The value of a shader whose builds load on first use
+	 * keeps none: it gets a function that imports a set.
 	 */
 	value(pack: ShaderPack, shader: CompiledWgsl, hot?: string): string {
 		const kept = this.glsl ? shader : withoutGlsl(shader);
+		const key = shaderKey(kept);
 		const kind = kept.kind;
 		const variants = isBuildKind(kind)
 			? (kept as { readonly variants?: Builds }).variants
 			: undefined;
-		if (variants === undefined || Object.keys(variants).length === 0) return pack.value(kept, hot);
+		if (variants === undefined || Object.keys(variants).length === 0)
+			return pack.value({ ...kept, key }, hot);
 		const index = this.counts.get(kind as BuildKind) ?? 0;
 		this.counts.set(kind as BuildKind, index + 1);
 		this.sources.push({ kind: kind as BuildKind, variants });
@@ -172,7 +238,7 @@ export class ModuleBuilds {
 		// pieces to an effect that declares textures or reads bloom's chain, which draws its own pass.
 		const permutations =
 			(kept as { readonly permutations?: number }).permutations ?? permutationsOf(variants);
-		return pack.value({ ...kept, variants: {}, permutations }, hot, index, kind as BuildKind);
+		return pack.value({ ...kept, key, variants: {}, permutations }, hot, index, kind as BuildKind);
 	}
 }
 

@@ -68,7 +68,7 @@ describe('the templates of compiled WGSL', () => {
 				imports.push([path, set]);
 				return { [`build_${set}`]: wgsl(set) } as unknown as ShaderVariants;
 			};
-			const template = templates.of({}, () => [shader(true)], undefined, later);
+			const template = templates.of({}, () => [shader(true)], later);
 			expect(template).toBe(SHADING_CUSTOM_FIRST);
 			expect(sent[0]?.[1].builds).toBe(true);
 			expect(imports).toEqual([[target, TONE_MAP]]);
@@ -95,7 +95,7 @@ describe('the templates of compiled WGSL', () => {
 			return { build: wgsl(0) } as unknown as ShaderVariants;
 		};
 		const shaderSet = { ...shader(true), buildsSet: 0 };
-		templates.of({}, () => [shaderSet], undefined, later);
+		templates.of({}, () => [shaderSet], later);
 		expect(imports).toEqual([['wgsl', 0]]);
 	});
 
@@ -107,7 +107,7 @@ describe('the templates of compiled WGSL', () => {
 			return { build: glsl(0) } as unknown as ShaderVariants;
 		};
 		const shaderOfCurve = (): CustomShader => ({ ...shader(true), buildsSet: 0 });
-		const first = templates.of({}, () => [shaderOfCurve(), shaderOfCurve()], undefined, later);
+		const first = templates.of({}, () => [shaderOfCurve(), shaderOfCurve()], later);
 		expect(imports).toEqual([
 			['glsl', 0],
 			['glsl', 0],
@@ -120,11 +120,54 @@ describe('the templates of compiled WGSL', () => {
 		const template = templates.of(
 			{},
 			() => [shader(true)],
-			undefined,
 			() => Promise.reject(new Error('the network failed')),
 		);
 		await settle();
 		expect(builds).toEqual([[template, TONE_MAP, 'the network failed']]);
+	});
+
+	test('give compiled WGSL of one content key one template, however many values carry it', () => {
+		const { templates, sent } = recording('wgsl');
+		// A literal in a function that runs twice unpacks two values of the same compiled WGSL.
+		const first = templates.of({ key: 'a' }, () => [shader()]);
+		const again = templates.of({ key: 'a' }, () => [shader()]);
+		const other = templates.of({ key: 'b' }, () => [shader()]);
+		expect(again).toBe(first);
+		expect(other).toBe(first + 1);
+		expect(sent.map(([template]) => template)).toEqual([first, other]);
+	});
+
+	test('give each value of compiled WGSL without a content key a template of its own', () => {
+		const { templates } = recording('wgsl');
+		const value = {};
+		const first = templates.of(value, () => [shader()]);
+		expect(templates.of(value, () => [shader()])).toBe(first);
+		expect(templates.of({}, () => [shader()])).toBe(first + 1);
+	});
+
+	test("give new WGSL under a hot update key the key's templates only once a hot update reached it", () => {
+		const { templates } = recording('wgsl');
+		// A compute pass's or effect's WGSL never takes a hot update: an edit of it reloads the page.
+		const pass = templates.of({ key: 'a', hot: 'pass.ts#0' }, () => [shader()]);
+		expect(templates.of({ key: 'b', hot: 'pass.ts#0' }, () => [shader()])).toBe(pass + 1);
+		// A material's WGSL takes one, and the module that runs again keeps the key's template.
+		const material = templates.of({ key: 'c', hot: 'glow.ts#0' }, () => [shader()]);
+		templates.update('glow.ts#0', [shader()]);
+		expect(templates.of({ key: 'd', hot: 'glow.ts#0' }, () => [shader()])).toBe(material);
+	});
+
+	test('give WGSL of the content that a hot update replaced templates of its own', () => {
+		const { templates, sent } = recording('wgsl');
+		const before = (): CustomShader[] => [{ ...shader(), locations: [0] }];
+		const material = templates.of({ key: 'before', hot: 'glow.wgsl' }, before);
+		templates.update('glow.wgsl', [{ ...shader(), locations: [0, 1] }]);
+		// A module that loads after the update, such as a lazy import, with the WGSL of before.
+		const later = templates.of({ key: 'before', hot: 'later.ts#0' }, before);
+		expect(later).not.toBe(material);
+		const locationsOf = (template: number) =>
+			sent.filter(([sentTo]) => sentTo === template).map(([, sentShader]) => sentShader.locations);
+		expect(locationsOf(material)).toEqual([[0], [0, 1]]);
+		expect(locationsOf(later)).toEqual([[0]]);
 	});
 
 	test('answer an ask for a template without such builds with a reason', () => {
