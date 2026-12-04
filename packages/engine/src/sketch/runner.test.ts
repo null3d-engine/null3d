@@ -38,6 +38,7 @@ import {
 	MemoryFigure,
 	MetricsReader,
 	memoryFigures,
+	PHASE_NAMES,
 	Role,
 	sampleFrames,
 } from '../shared/metrics';
@@ -2181,6 +2182,39 @@ describe('SketchRunner and quality presets', () => {
 		sampleFrames(metrics, true);
 		step();
 		expect(meshBytes()).toBe(MESH_BYTES);
+	});
+
+	it("times the frame's phases only while a reader collects them, and reads no clock for them otherwise", async () => {
+		const { runner, metrics } = await start(() => ({ onUpdate: () => {}, onLateUpdate: () => {} }));
+		let time = 0;
+		const step = () => {
+			time += 16;
+			return runner.step(time);
+		};
+		step();
+		let now = 0;
+		const clock = spyOn(performance, 'now').mockImplementation(() => ++now);
+		try {
+			step();
+			const untimed = clock.mock.calls.length;
+			const measurement = new MetricsReader(metrics);
+			measurement.begin();
+			clock.mockClear();
+			step();
+			const timed = clock.mock.calls.length;
+			measurement.end();
+			// One reading more for each phase that the frame ends: the update, the commands, the
+			// transforms, the late update and its transforms, the batches, the cull and the record.
+			expect(timed - untimed).toBe(8);
+			const phases = (measurement.records[Role.Sketch]?.phases ?? []).map((values) =>
+				values.at(-1),
+			);
+			expect(phases).toHaveLength(PHASE_NAMES.length);
+			for (const name of ['update', 'commands', 'transforms', 'batches', 'cull', 'record'] as const)
+				expect(phases[PHASE_NAMES.indexOf(name)]).toBeGreaterThan(0);
+		} finally {
+			clock.mockRestore();
+		}
 	});
 
 	it('publishes the texture figures in every frame while a measurement runs, with the overlay closed', async () => {

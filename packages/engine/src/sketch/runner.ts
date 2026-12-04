@@ -691,6 +691,13 @@ export class SketchRunner {
 	 * where the browser's middle tier runs the frame.
 	 */
 	private readonly phaseStart = new Float64Array(1);
+	/**
+	 * True while the frame in progress times its phases: only while a reader collects the frame
+	 * figures, such as `engine.measure` or the stats overlay, and in hold mode, whose report gives
+	 * the frames' figures. Each phase's time costs a reading of the browser's clock, which makes a
+	 * number object wherever the browser's middle tier runs the code that reads it.
+	 */
+	private timingPhases = false;
 	/** The last phase that the frame in progress ended, which names where a hold stopped. */
 	private lastPhase: string | undefined;
 	/** True while hold mode steps the sketch: the first failure then stops it. */
@@ -1758,17 +1765,19 @@ export class SketchRunner {
 	}
 
 	/**
-	 * Records the time since the previous phase ended as a phase of the frame. The time is added
-	 * here rather than passed to the recorder: a double handed to a call costs an allocation that
-	 * the allocation check counts, and a frame ends eight phases.
+	 * Ends a phase of the frame, and while the frame times its phases, records the time since the
+	 * previous phase ended. The time is added here rather than passed to the recorder: a double
+	 * handed to a call costs an allocation that the allocation check counts, and a frame ends eight
+	 * phases.
 	 */
 	private endPhase(phase: number): void {
+		this.lastPhase = PHASE_NAMES[phase];
+		if (!this.timingPhases) return;
 		const now = performance.now();
 		const floats = this.record.phaseFloats();
 		const at = this.record.phaseIndex(phase);
 		floats[at] = (floats[at] as number) + (now - (this.phaseStart[0] as number));
 		this.phaseStart[0] = now;
-		this.lastPhase = PHASE_NAMES[phase];
 	}
 
 	/**
@@ -2754,6 +2763,7 @@ export class SketchRunner {
 		this.record.begin(frame);
 		this.updateFailed = false;
 		this.frameOpen = true;
+		this.timingPhases = this.holding || this.record.measuring;
 		this.phaseStart[0] = start;
 		this.lastPhase = undefined;
 		this.readViewport();
