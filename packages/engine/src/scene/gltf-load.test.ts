@@ -352,6 +352,11 @@ function sharingContext() {
 	const downloads: string[] = [];
 	const freed: string[] = [];
 	const share = new TextureShare();
+	/** Holds every download of a file named `gate` until `open` runs. */
+	let open: () => void = () => {};
+	const gate = new Promise<void>((done) => {
+		open = done;
+	});
 	const context = {
 		textures: {
 			share,
@@ -372,6 +377,7 @@ function sharingContext() {
 		},
 		download: async (address: URL) => {
 			if (address.pathname.includes('refused')) throw new Error('E1416: the rewrite refused it');
+			if (address.pathname.includes('gate')) await gate;
 			downloads.push(address.pathname);
 			return new Blob([new Uint8Array(16)]);
 		},
@@ -408,7 +414,7 @@ function sharingContext() {
 			new URL('https://example.com/model.gltf'),
 			'assets.loadGltf',
 		);
-	return { share, made, downloads, freed, load };
+	return { share, made, downloads, freed, load, open };
 }
 
 test('models that name one image file share one texture, which frees with the last of them', async () => {
@@ -469,6 +475,38 @@ test('a load that waits for a shared texture whose maker fails makes its own, an
 	expect(made).toHaveLength(1);
 	expect(freed).toEqual([]);
 	expect(made[0]!.live).toBe(true);
+});
+
+test('a load that waits for a shared texture does not wait for the other files of the load that makes it', async () => {
+	const { made, load, open } = sharingContext();
+	// The first load's other file stalls. The second load gets the atlas as soon as it is ready.
+	const first = load(['gate.png', 'atlas.png']);
+	const [atlas] = (await load(['atlas.png'])) as Texture[];
+	expect(made.map((t) => t.name)).toEqual(['/atlas.png srgb']);
+	open();
+	const textures = (await first) as Texture[];
+	expect(textures[1]).toBe(atlas);
+	expect(made.map((t) => t.name)).toEqual(['/atlas.png srgb', '/gate.png srgb']);
+});
+
+test('a load that starts waiting once the shared image is ready gets it without the stalled file', async () => {
+	const { made, load, open } = sharingContext();
+	const first = load(['gate.png', 'atlas.png']);
+	await new Promise((resolve) => setTimeout(resolve, 30));
+	expect(made).toEqual([]);
+	const [atlas] = (await load(['atlas.png'])) as Texture[];
+	expect(atlas).toBe(made[0] as unknown as Texture);
+	open();
+	expect(((await first) as Texture[])[1]).toBe(atlas);
+});
+
+test('a load that no other load waits for makes its textures in the file order', async () => {
+	const { made, load, open } = sharingContext();
+	const first = load(['gate.png', 'atlas.png']);
+	await new Promise((resolve) => setTimeout(resolve, 30));
+	open();
+	await first;
+	expect(made.map((t) => t.name)).toEqual(['/gate.png srgb', '/atlas.png srgb']);
 });
 
 test('a texture that a destroy freed leaves the share, and the next load makes it again', async () => {

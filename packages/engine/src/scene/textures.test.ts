@@ -749,6 +749,26 @@ describe('texture.update and destroy', () => {
 		expect(destroyed).toEqual([7]);
 	});
 
+	test('a texture that several models share takes no update; one that a model holds alone leaves the share', () => {
+		const { textures } = fakeCore();
+		const texture = textures.fromImage(image(), {}, 0, 'assets.loadGltf');
+		const first = textures.share.claim('atlas');
+		first.give?.(texture);
+		const second = textures.share.claim('atlas');
+		expect(() => texture.update(image())).toThrow(
+			'texture.update() got a texture that 2 models share, because each names its image file',
+		);
+		textures.share.release(texture);
+		texture.update(image(8, 4));
+		expect([texture.width, texture.height]).toEqual([8, 4]);
+		// The next load of the file makes the file's texture again, and the model's destroy frees
+		// the changed one.
+		expect(textures.share.claim('atlas').give).toBeDefined();
+		expect(second.made).toBeDefined();
+		textures.share.release(texture);
+		expect(texture.live).toBe(false);
+	});
+
 	test('an image from loadTexture keeps its premultiplied flag', () => {
 		const { textures, images } = fakeCore();
 		textures.fromImage(image(), {}, 1, 'assets.loadTexture');

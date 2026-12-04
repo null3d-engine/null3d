@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { BAKE_KEY, keyValue, ktx2Size, paddingMark } from './encoder.js';
 import { encodeOnce, groupHash } from './encoder-pool.js';
-import { decodeImage } from './images.js';
+import { pixelsKey } from './images.js';
 import { WRAP } from './padding.js';
 
 /** @import { Document, Material, Primitive, Property, Texture, TextureInfo } from '@gltf-transform/core' */
@@ -409,7 +409,10 @@ export async function encodeTextures(
  * that read it in every model.
  *
  * @typedef {object} RunImages
- * @property {(doc: Document) => void} add Takes a model's images and the triangles that read them.
+ * @property {(doc: Document) => void} add Takes a model's images and the triangles that read them,
+ *   and starts the key of each image that no model added before.
+ * @property {() => Promise<void>} ready Waits for the keys, and joins the triangles of each
+ *   picture. The keys and the triangles below hold once it resolves.
  * @property {(image: Uint8Array) => string} keyOf The key of an image's content: equal pictures
  *   that a model added share one.
  * @property {(image: Uint8Array) => CoverageGroup[] | undefined} coverageOf The triangles that read
@@ -421,75 +424,72 @@ export async function encodeTextures(
  * them, so they share one texture file: a model's own islands keep their texels, and only texels
  * that no model reads take the fill. A PNG's key is the hash of its decoded pixels, so models that
  * each hold their own PNG file of one picture share it too. A JPEG or KTX2 image's key is the hash
- * of its file, since two encodes of a lossy picture differ in their pixels as well.
+ * of its file, since two encodes of a lossy picture differ in their pixels as well. A PNG that
+ * does not decode keys by its file too, and the model's own encode reports it.
  *
+ * @param {(png: Uint8Array) => Promise<string>} [pngKey] Gives a PNG file's picture key, as
+ *   `pixelsKey` does, such as on the encoder's threads. It runs on this thread by default.
  * @returns {RunImages}
  */
-export function runImages() {
+export function runImages(pngKey = async (png) => pixelsKey(png)) {
 	/** @type {Map<string, string>} The content key of each file's hash. */
 	const keys = new Map();
 	/** @type {Map<string, CoverageGroup[]>} */
 	const coverage = new Map();
-	/** @type {Map<string, Set<string>>} The groups that each image's triangles hold already. */
-	const held = new Map();
+	/**
+	 * Each file's key as it comes, and the triangles that read the file, in the order that the
+	 * models added them.
+	 *
+	 * @type {Map<string, { key: Promise<string>, groups: CoverageGroup[] }>}
+	 */
+	const files = new Map();
 	/** @param {Uint8Array} image */
 	const keyOf = (image) => {
 		const hash = bytesHash(image);
 		return keys.get(hash) ?? hash;
-	};
-	/**
-	 * @param {Uint8Array} image
-	 * @param {string} mimeType
-	 */
-	const contentKey = (image, mimeType) => {
-		const hash = bytesHash(image);
-		let key = keys.get(hash);
-		if (key === undefined) {
-			key = mimeType === 'image/png' ? pixelsHash(image) : hash;
-			keys.set(hash, key);
-		}
-		return key;
 	};
 	return {
 		add(doc) {
 			for (const [texture, groups] of textureCoverage(doc)) {
 				const image = texture.getImage();
 				if (!image) continue;
-				const key = contentKey(image, texture.getMimeType());
+				const hash = bytesHash(image);
+				let file = files.get(hash);
+				if (!file) {
+					const key =
+						texture.getMimeType() === 'image/png'
+							? pngKey(image).catch(() => hash)
+							: Promise.resolve(hash);
+					file = { key, groups: [] };
+					files.set(hash, file);
+				}
+				file.groups.push(...groups);
+			}
+		},
+		async ready() {
+			const found = await Promise.all([...files.values()].map((file) => file.key));
+			/** @type {Map<string, Set<string>>} The groups that each picture holds already. */
+			const held = new Map();
+			let k = 0;
+			for (const [hash, file] of files) {
+				const key = /** @type {string} */ (found[k++]);
+				keys.set(hash, key);
 				const all = coverage.get(key) ?? [];
 				const seen = held.get(key) ?? new Set();
 				coverage.set(key, all);
 				held.set(key, seen);
-				for (const group of groups) {
-					const hash = groupHash(group);
-					if (seen.has(hash)) continue;
-					seen.add(hash);
+				for (const group of file.groups) {
+					const id = groupHash(group);
+					if (seen.has(id)) continue;
+					seen.add(id);
 					all.push(group);
 				}
 			}
+			files.clear();
 		},
 		keyOf,
 		coverageOf: (image) => coverage.get(keyOf(image)),
 	};
-}
-
-/**
- * The hash of a PNG file's decoded pixels, or of the file itself when it does not decode, which the
- * model's own encode then reports.
- *
- * @param {Uint8Array} png
- */
-function pixelsHash(png) {
-	let pixels;
-	try {
-		pixels = decodeImage(png, 'image/png');
-	} catch {
-		return bytesHash(png);
-	}
-	return createHash('sha256')
-		.update(`${pixels.width} ${pixels.height} `)
-		.update(pixels.data)
-		.digest('hex');
 }
 
 /** The bytes of a KTX2 file's header, up to its supercompression scheme. */

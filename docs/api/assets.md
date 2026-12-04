@@ -142,11 +142,13 @@ Models that name one texture file share one texture. The levels of detail of one
 
 The texture is shared when the address that the file downloads from and the texture's options match. The address is the one after `rewriteUrl`. The options are color space, texture coordinate set, wrap modes, filter and mip levels.
 
-The first load makes the texture. A load that starts meanwhile waits for it, so the file downloads once.
+The first load makes the texture. A load that starts meanwhile waits for that texture alone, so the file downloads once. It does not wait for the first load's other files. The first load then makes the shared texture as soon as its image is ready, before its other textures.
 
 Each model holds the texture once. `prefab.destroy()` gives the hold back, and the texture frees with the last model that holds it.
 
 An image that the file holds, in its buffer or as a data address, belongs to that model alone. A call to `texture.destroy()` frees a shared texture for every model that holds it. The next load of the file makes it again.
+
+A texture that several models hold takes no `texture.update()`: the call throws E1208. To change one model's look, make a texture of your own with `textures.fromImageBitmap` or `textures.fromData`, and set it on that model's material. A texture that one model holds alone takes the update and leaves the share. The next load of the file then makes the file's texture again.
 
 ### Material extensions
 

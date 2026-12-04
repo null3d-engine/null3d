@@ -1372,6 +1372,43 @@ export async function makeTextures(
 	const uses = data.textures.length;
 	const labels = data.textures.map((use) => labelOf(use));
 	for (let k = 0; k < uses; k++) progress?.expect(labels[k]!);
+	/** The texture of one use, from its decoded image or its transcoded texels. */
+	const make = (use: TextureUse, source: { image: ImageBitmap } | { texels: Ktx2Texels }) => {
+		const options = textureOptions(use);
+		return 'image' in source
+			? context.textures.fromImage(source.image, { ...options, mipmaps: use.mipmaps }, 0, call)
+			: context.textures.fromTexels(source.texels, options, call);
+	};
+	/** The textures that this load made before its other uses settled, for loads that wait. */
+	const early = new Map<number, Texture | { failed: unknown }>();
+	/**
+	 * Settles the claim of a use whose source is ready. A use without a texture gives the waiting
+	 * loads nothing at once, so they make their own. A use with one makes it as soon as another
+	 * load waits for it, so that load does not wait for this load's other files. Otherwise the
+	 * texture comes in the file's order, with the rest.
+	 */
+	const publish = (use: TextureUse, k: number, source: UseSource | undefined) => {
+		const claim = claims[k];
+		const key = keys[k];
+		if (!claim?.give || key === undefined) return;
+		if (!source || 'same' in source || 'shared' in source) {
+			claim.give(undefined);
+			claims[k] = undefined;
+			return;
+		}
+		share.whenWaited(key, () => {
+			if (claims[k] !== claim) return;
+			claims[k] = undefined;
+			try {
+				const texture = make(use, source);
+				early.set(k, texture);
+				claim.give(texture);
+			} catch (error) {
+				early.set(k, { failed: error });
+				claim.give(undefined);
+			}
+		});
+	};
 	const sources = await Promise.allSettled(
 		data.textures.map((use, k) => {
 			const label = labels[k]!;
@@ -1379,21 +1416,32 @@ export async function makeTextures(
 				(source) => {
 					if (source === undefined) progress?.failedTexture(label);
 					else progress?.decodeFinished(label);
+					publish(use, k, source);
 					return source;
 				},
 				(reason) => {
 					progress?.failedTexture(label);
+					publish(use, k, undefined);
 					throw reason;
 				},
 			);
 		}),
 	);
-	/** Closes the decoded images of the uses from `first` on, and the bitmaps of those that failed. */
+	/** The textures that this load made early, which a failed load gives back with the rest. */
+	const madeEarly = () =>
+		[...early.values()].filter((made): made is Texture => !('failed' in made));
+	/**
+	 * Closes the decoded images of the uses from `first` on that no texture took, and the bitmaps
+	 * of those that failed.
+	 */
 	const closeFrom = (first: number) => {
 		for (let k = first; k < sources.length; k++) {
 			const result = sources[k] as PromiseSettledResult<UseSource>;
 			if (result.status === 'rejected') bitmaps[k]?.close();
-			else if (result.value && 'image' in result.value) result.value.image.close();
+			else if (result.value && 'image' in result.value) {
+				const made = early.get(k);
+				if (!made || 'failed' in made) result.value.image.close();
+			}
 		}
 	};
 	/**
@@ -1412,7 +1460,7 @@ export async function makeTextures(
 	const failed = sources.find((r): r is PromiseRejectedResult => r.status === 'rejected');
 	if (failed) {
 		closeFrom(0);
-		giveBack([]);
+		giveBack(madeEarly());
 		throw failed.reason;
 	}
 	const textures: (Texture | undefined)[] = [];
@@ -1425,18 +1473,9 @@ export async function makeTextures(
 				if (held) progress?.trackUpload(held, labels[k]!);
 				continue;
 			}
-			const options = textureOptions(use);
-			const texture =
-				source === undefined
-					? undefined
-					: 'image' in source
-						? context.textures.fromImage(
-								source.image,
-								{ ...options, mipmaps: use.mipmaps },
-								0,
-								call,
-							)
-						: context.textures.fromTexels(source.texels, options, call);
+			const before = early.get(k);
+			if (before && 'failed' in before) throw before.failed;
+			const texture = before ?? (source === undefined ? undefined : make(use, source));
 			textures.push(texture);
 			claims[k]?.give?.(texture);
 			claims[k] = undefined;
@@ -1452,7 +1491,7 @@ export async function makeTextures(
 			if (texture && file) context.reloadsFrom(texture, file, use.colorSpace, call);
 		}
 	} catch (error) {
-		giveBack(textures);
+		giveBack([...textures, ...madeEarly()]);
 		closeFrom(textures.length);
 		throw error;
 	}

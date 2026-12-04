@@ -242,11 +242,16 @@ export async function run(args) {
 	const textures = join(output, TEXTURE_FOLDER);
 	// With padding, every model's islands are known before any texture encodes, so models that
 	// read one picture pad it once, around the islands of them all.
+	// The encoder's threads decode the PNG files for their picture keys, while this thread reads
+	// the next models.
+	const pool = encoderPool(jobs);
 	const images =
 		options.texturePadding > 0 && models.length > 1
-			? await readRunImages(models.map((model) => model.path))
+			? await readRunImages(
+					models.map((model) => model.path),
+					(png) => pool.pixelsKey(png),
+				)
 			: undefined;
-	const pool = encoderPool(jobs);
 	const encode = encodeOnce((job) => pool.encode(job));
 	/** @type {(ModelReport | undefined)[]} */
 	const reports = [];

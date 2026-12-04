@@ -45,6 +45,10 @@ How the data was produced:
 - The tool's figures come from `bunx @null3d/cli assets optimize` on each input folder, with main's asset tool (commit 5f6147a1b) and with this change.
 - The GPU figures are `textures.memoryBytes` in `tests/image/shared-textures.spec.ts`. The figures without the share come from the same test, with the share's key made unique for each load.
 - The pixel key decodes each PNG once. A 2048 x 2048 PNG of random texels, which compresses worst, took 0.34 to 0.58 s to decode. That was three runs of `decodeImage` on a Mac at a load of about 40, with other builds running beside it.
+- The first pass ran on 12 models that each hold their own 2048 x 2048 PNG of random texels (166 MB). The pass (`readRunImages`) ran three times each way, in turn, at a load of 20 to 21. With the decodes on this thread, one after another, it took 9.34, 8.66 and 6.01 s. With the decodes on the encoder's 18 threads, it took 2.78, 0.71 and 0.79 s.
+- A whole run of `bunx @null3d/cli assets optimize` with the decodes on one thread took 64.0 s, at a load of 22 to 24.
+- Two whole runs with the decodes on the threads took 90.4 s and 113.8 s, at loads of 20 to 32 and 30 to 71.
+- Other builds ran beside every whole run, so the load decides a whole run's time here. The first pass is the figure to compare. Both ways wrote the same bytes.
 
 ## Look
 
@@ -54,7 +58,7 @@ The finest level reads every texel that the coarser levels read, so the shared s
 
 ## Decision
 
-**The asset tool.** A run of several models with padding reads each model once before any texture encodes (`readRunImages`). For each picture, it keeps the triangle groups of every model that reads it, each group once. Each model then pads the picture around all of them, so the encode keys match and the run writes one file.
+**The asset tool.** A run of several models with padding reads each model once before any texture encodes (`readRunImages`), while the encoder's threads decode its PNG files. For each picture, the pass keeps the triangle groups of every model that reads it, each group once. Each model then pads the picture around all of them, so the encode keys match and the run writes one file.
 
 A PNG's key is the hash of its decoded pixels, so models that each hold their own PNG file of one picture share it too. A JPEG's or a KTX2 image's key is its file's hash, since two encodes of one lossy picture rarely give equal pixels. A bake keys its normal map the same way, so the levels' metal-rough maps encode once.
 
@@ -62,9 +66,15 @@ After the models, the report prints `texture <file> shared by N models: ...` for
 
 **The engine.** `Textures.share` keys a texture by the address that its image file downloads from, after the load's `rewriteUrl`. The key also holds the options: color space, texture coordinate set, wrap modes, filter and mip levels.
 
-Each load claims the keys of all its uses before it waits for any. The first claim makes the texture in the load's file order and gives it to the loads that wait. A load waits only on loads that claimed before it, so no two loads wait on each other.
+Each load claims the keys of all its uses before it waits for any. A load waits only on loads that claimed before it, so no two loads wait on each other.
+
+The first claim makes the texture. While no other load waits for it, the texture comes in the load's file order, with the rest. Once another load waits, the first load makes it as soon as its image is ready and gives it at once. So a waiting load waits for that one file alone.
+
+In hold mode the sketch's loads run one at a time, so no load waits, and a held frame's textures keep the file's order.
 
 Each load holds a texture once. `prefab.destroy()` gives the hold back, and the texture frees with its last holder. The texture keeps one handle, so the memory budget and its reloads see one texture. If the load that was to make a texture fails, a waiting load makes its own and shares it. An image that a file holds, as a data address or in a buffer, is not shared.
+
+`texture.update()` throws E1208 for a texture that several models hold, since it would change them all. A texture that one model holds alone takes the update and leaves the share. The next load of the file then makes the file's texture again.
 
 A texture that a sketch destroys leaves the share at once, and so does every texture of a scene's teardown. The models that held it then free nothing more.
 
@@ -76,8 +86,16 @@ Options rejected:
 - **A coverage key of the triangle set's content.** The levels' triangles differ, so the key still differs.
 - **Waiting inside the model loop until every model has its islands.** The loop optimizes as many models at once as the encoder has threads. A run of more models than threads would wait for ever. The first pass reads each model a second time, which costs far less than the encodes.
 - **Decoding every image for its key.** Two files of one JPEG picture rarely match in pixels, and a KTX2 image needs the transcoder. Only PNGs pay the decode, once per distinct file.
-- **Making a shared texture as soon as its image decodes.** Its handle, and so the order of the draws that use it, would then follow the order in which images finish decoding.
+- **Making every shared texture as soon as its image decodes.** Its handle, and so the order of the draws that use it, would then follow the order in which images finish decoding, in every load. Only a texture that another load waits for comes early.
+- **Making a waiting load wait for every file of the first load.** A slow or stalled file of the first load then held up the waiting load, which needed none of it. A load of one 1 ms file took 308 ms beside a 300 ms file.
+- **Copying a shared texture on `texture.update()`.** The copy would double the memory that the share saves, at a call that most likely meant one model. A coded error names the texture's holders and the way to a texture of one's own.
 - **Sharing textures by the hash of their texels.** The engine would have to download and decode each file before it could tell. The tool already names each file by its contents, so the address names the content.
+
+## Demo
+
+No demo shows the share. Every showcase model holds its images inside its file, so no demo loads two models that name one image file. The one picture that two sample files hold is the Creek's leaf texture, in `creek/plants.glb` and `creek/trees.glb`. The Creek loads only the first.
+
+A demo of the share needs sample models optimized in one run with their textures beside them. That changes the pinned sample set. The test page `tests/pages/shared-textures.html` shows the figure: three levels hold the GPU memory of one texture set.
 
 ## Consequences
 

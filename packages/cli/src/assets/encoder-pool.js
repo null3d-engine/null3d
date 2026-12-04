@@ -1,5 +1,6 @@
-// Worker threads that encode textures, one texture on each thread at a time. The encoder is
-// single-threaded, so a texture's bytes do not depend on how many threads run.
+// Worker threads that encode textures, one texture on each thread at a time, and that give the
+// picture keys of PNG files. The encoder is single-threaded, so a texture's bytes do not depend on
+// how many threads run.
 import { createHash } from 'node:crypto';
 import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
@@ -10,10 +11,10 @@ import { Worker } from 'node:worker_threads';
 export const defaultJobs = () => availableParallelism();
 
 /**
- * @typedef {object} Task
- * @property {TextureJob} job
- * @property {(texture: EncodedTexture) => void} resolve
- * @property {(error: Error) => void} reject
+ * A texture to encode, or a PNG file whose picture key to give.
+ *
+ * @typedef {{ job: TextureJob, resolve: (texture: EncodedTexture) => void, reject: (error: Error) => void }
+ *   | { png: Uint8Array, resolve: (key: string) => void, reject: (error: Error) => void }} Task
  */
 
 /**
@@ -45,13 +46,14 @@ export function encoderPool(size) {
 			return;
 		}
 		const id = next++;
-		/** @param {{ id: number, texture?: EncodedTexture, error?: string }} message */
+		/** @param {{ id: number, texture?: EncodedTexture, key?: string, error?: string }} message */
 		const done = (message) => {
 			if (message.id !== id) return;
 			worker.off('message', done);
 			worker.off('error', failed);
-			if (message.texture) task.resolve(message.texture);
-			else task.reject(new Error(message.error));
+			if (message.error !== undefined) task.reject(new Error(message.error));
+			else if ('png' in task) task.resolve(/** @type {string} */ (message.key));
+			else task.resolve(/** @type {EncodedTexture} */ (message.texture));
 			serve(worker);
 		};
 		/** @param {Error} error */
@@ -63,8 +65,21 @@ export function encoderPool(size) {
 		};
 		worker.on('message', done);
 		worker.once('error', failed);
+		if ('png' in task) {
+			const png = task.png.slice();
+			worker.postMessage({ id, png }, [png.buffer]);
+			return;
+		}
 		const bytes = task.job.bytes.slice();
 		worker.postMessage({ id, job: { ...task.job, bytes } }, [bytes.buffer]);
+	}
+
+	/** @param {Task} task */
+	function add(task) {
+		queue.push(task);
+		const worker = idle.pop();
+		if (worker) serve(worker);
+		else if (all.size < size) start();
 	}
 
 	return {
@@ -75,12 +90,16 @@ export function encoderPool(size) {
 		 * @returns {Promise<EncodedTexture>}
 		 */
 		encode(job) {
-			return new Promise((resolve, reject) => {
-				queue.push({ job, resolve, reject });
-				const worker = idle.pop();
-				if (worker) serve(worker);
-				else if (all.size < size) start();
-			});
+			return new Promise((resolve, reject) => add({ job, resolve, reject }));
+		},
+		/**
+		 * The picture key of a PNG file, as `pixelsKey` gives it, on the first free thread.
+		 *
+		 * @param {Uint8Array} png
+		 * @returns {Promise<string>}
+		 */
+		pixelsKey(png) {
+			return new Promise((resolve, reject) => add({ png, resolve, reject }));
 		},
 		/** Stops every thread. */
 		async close() {

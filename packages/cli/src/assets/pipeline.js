@@ -366,11 +366,13 @@ function chunk(data, type) {
  * optimizes. A model that the tool cannot read adds nothing, and its own optimize names the fault.
  *
  * @param {readonly string[]} paths
+ * @param {(png: Uint8Array) => Promise<string>} [pngKey] Gives a PNG file's picture key, such as
+ *   on the encoder's threads. It runs on this thread by default.
  * @returns {Promise<RunImages>}
  */
-export async function readRunImages(paths) {
+export async function readRunImages(paths, pngKey) {
 	const io = await glTFIO();
-	const images = runImages();
+	const images = runImages(pngKey);
 	for (const path of paths) {
 		let doc;
 		try {
@@ -380,6 +382,7 @@ export async function readRunImages(paths) {
 		}
 		images.add(doc);
 	}
+	await images.ready();
 	return images;
 }
 
