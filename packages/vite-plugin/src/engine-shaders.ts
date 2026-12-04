@@ -13,6 +13,7 @@ import {
 	createWriteStream,
 	existsSync,
 	mkdirSync,
+	readdirSync,
 	readFileSync,
 	renameSync,
 	rmSync,
@@ -132,8 +133,10 @@ export async function ensureEngineShaders(
 	artifact: ShaderArtifact,
 	report: (message: string) => void,
 ): Promise<string | undefined> {
-	const folder = join(engineShadersRoot(), artifact.sha256);
+	const root = engineShadersRoot();
+	const folder = join(root, artifact.sha256);
 	if (existsSync(join(folder, MARKER))) return folder;
+	removeStalePartials(root);
 	const archive = `${folder}.download-${process.pid}`;
 	try {
 		report(`null3D: fetching the engine's shaders from ${artifact.url}`);
@@ -171,6 +174,39 @@ export async function ensureEngineShaders(
 		return undefined;
 	} finally {
 		rmSync(archive, { force: true });
+	}
+}
+
+/** A fetch's partial files in the cache, the download and the unpacking folder, each named with the id of its process. */
+const PARTIAL = /\.(?:download|incoming)-(\d+)$/;
+
+/** True while the process with `pid` runs, as far as this user can see. */
+function running(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		// A process of another user refuses the signal, but it runs.
+		return (error as NodeJS.ErrnoException).code === 'EPERM';
+	}
+}
+
+/**
+ * Removes the partial files in `root` whose process has ended, such as a build that was killed
+ * while it fetched: a download of tens of megabytes and a folder of up to a few gigabytes. Builds
+ * on this machine share the cache, so the files of a fetch whose process still runs stay.
+ */
+export function removeStalePartials(root: string): void {
+	let names: string[];
+	try {
+		names = readdirSync(root);
+	} catch {
+		return;
+	}
+	for (const name of names) {
+		const pid = PARTIAL.exec(name)?.[1];
+		if (pid !== undefined && !running(Number(pid)))
+			rmSync(join(root, name), { recursive: true, force: true });
 	}
 }
 

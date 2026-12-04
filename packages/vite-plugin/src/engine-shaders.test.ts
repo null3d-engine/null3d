@@ -2,7 +2,15 @@
 // project with the wrong shaders or none. These tests build archives by hand and read them back.
 import { afterEach, describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brotliCompressSync } from 'node:zlib';
@@ -224,6 +232,27 @@ describe('ensureEngineShaders', () => {
 		expect(folder).toBeUndefined();
 		expect(reports.at(-1)).toContain(createHash('sha256').update(archive).digest('hex'));
 		expect(readdirSync(engineShadersRoot())).toEqual([]);
+	});
+
+	it("removes the partial files of a fetch whose process ended, and keeps a running fetch's", async () => {
+		const archive = brotliCompressSync(tarOf({ 'shaders.ts': 'main' }));
+		const sha256 = createHash('sha256').update(archive).digest('hex');
+		const artifact = served(archive, sha256);
+		const root = engineShadersRoot();
+		// A process that has ended stands for a killed build, and this test's parent for a build that
+		// still fetches.
+		const ended = Bun.spawnSync(['true']).pid;
+		const live = process.ppid;
+		const other = 'b'.repeat(64);
+		mkdirSync(join(root, `${other}.incoming-${ended}`, 'nested'), { recursive: true });
+		writeFileSync(join(root, `${other}.incoming-${ended}`, 'nested', 'shaders.ts'), 'part');
+		writeFileSync(join(root, `${other}.download-${ended}`), 'part');
+		mkdirSync(join(root, `${other}.incoming-${live}`));
+		writeFileSync(join(root, `${other}.download-${live}`), 'part');
+		expect(await ensureEngineShaders(artifact, () => {})).toBe(join(root, sha256));
+		expect(readdirSync(root).sort()).toEqual(
+			[sha256, `${other}.download-${live}`, `${other}.incoming-${live}`].sort(),
+		);
 	});
 });
 

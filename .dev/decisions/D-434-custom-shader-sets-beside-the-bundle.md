@@ -71,9 +71,9 @@ The module's text is a template literal, the form that the minifier gave it befo
 
 The fetch writes the archive to a file beside the cache and hashes it as it arrives. Once the hash matches, it streams the file through the decompressor into a tar reader, which writes each file in turn. It holds one piece of the archive at a time. It prints how long the download and the unpack each took.
 
-The website reported that the fetch took 747 s on a Mac. Here it took 3.8 s before the change and 5.3 s after it, as one call.
+The website reported that the fetch took 747 s on a Mac. Nobody reproduced it, and its cause is not known. Here the fetch took 3.7 to 5.0 s on an idle machine. At a load average of about 90 it took 9.6 s to download and 10.8 s to unpack.
 
-The bundler that the website uses lists calls that overlap without a time, so the figure is not a sum of waits. A slow network or a swap of the 8.6 GB that the old fetch held could explain it. The fetch now holds 0.2 GB, and its message shows the download and the unpack apart.
+The build log now prints the download time and the unpack time apart. A slow fetch then shows which stage was slow.
 
 Options rejected:
 
@@ -86,6 +86,6 @@ Options rejected:
 
 - `packages/vite-plugin/src/index.ts` writes the sets in production builds through the copied shader files, holds their words for the list's check, and reports them. The dev server keeps serving the sets from memory.
 - `material-builds.ts` gives each set its words, and `pack.ts` writes a pack's text as a template literal for files that the bundle never minifies.
-- `engine-shaders.ts` streams the archive to a file, checks it, and unpacks it through `TarReader`.
+- `engine-shaders.ts` streams the archive to a file, checks it, and unpacks it through `TarReader`. A fetch first removes the download files and unpacking folders that a killed build left in the shared cache. Each name holds its process's id, so a fetch keeps the files of a build that still runs.
 - `source-map-edits.ts` gives the edits of each rewritten address. The build moves the columns of the chunk's map and of the map file beside each file by them.
 - The guides `guides/shader-builds` and `getting-started/network-use` describe the files and the fetch, and D-400 points here.

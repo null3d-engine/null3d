@@ -133,11 +133,15 @@ null3D: wrote 484 files of custom shader builds, 361 MB: the builds of the 285 p
 
 An add-on package can ship its custom materials, effects and tone curves already compiled, with every variant, as the null3D add-ons do. A build with a list keeps only the listed variants of each, too. An add-on that ships `.wgsl` files is compiled with your own shaders, for the listed words alone.
 
-The null3D website has about 40 modules of custom materials and a list of 285 words. Narrowing its custom materials to the list cuts its build without a shader cache from 282 s to 117 s. It cuts the build's peak memory from 9.2 GB to 6.0 GB. The list also cuts its add-ons' compiled materials from 118 MB to 64 MB.
+The null3D website has about 40 modules of custom materials and a list of 285 words.
 
-The build writes the sets beside the bundle and streams the engine's shader set to disk. These cut the peak memory of the same build from 10.6 GB to 4.3 GB.
+At release 0.1.8, its build peaks at 10.6 GB of memory with no shader cache. With the engine's shader set already cached, it peaks at 7.7 GB. With the list and these files beside the bundle, the peaks are 4.3 GB and 4.4 GB. Each part saves its own share:
 
-It takes the engine's set from the same place as before: the release asset, or the folder that `NULL3D_ENGINE_SHADERS` names.
+- The list builds only the listed variants of the custom materials. That cuts the build without a shader cache from 282 s to 117 s, and the add-ons' compiled materials from 118 MB to 64 MB.
+- The sets beside the bundle keep the custom shaders' text out of the bundler's memory.
+- The engine's shader set streams to disk one file at a time, so the build never holds the whole set. That is most of the difference between the two cases.
+
+The build takes the engine's set from the release asset, or from the folder that `NULL3D_ENGINE_SHADERS` names.
 
 The dev server serves the whole set, so a recording sees every word. It compares each word that a page draws with against the list, as [When the list lacks a word](#when-the-list-lacks-a-word) says.
 
