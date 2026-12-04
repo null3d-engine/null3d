@@ -401,8 +401,12 @@ export class TarReader {
 		if (this.entry !== undefined) throw new Error(`the archive ends inside ${this.entry.name}`);
 	}
 
-	/** The next `count` bytes, which the caller has checked are waiting. */
+	/**
+	 * The next `count` bytes, which the caller has checked are waiting. An empty file or a folder
+	 * asks for none, and when its header ended a piece, no piece waits.
+	 */
 	private take(count: number): Buffer {
+		if (count === 0) return Buffer.alloc(0);
 		const first = this.waiting[0] as Buffer;
 		let taken: Buffer;
 		if (first.length >= count) {

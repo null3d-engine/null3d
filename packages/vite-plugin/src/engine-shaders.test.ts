@@ -16,6 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brotliCompressSync } from 'node:zlib';
+import { scaledBudget } from '../../../tests/lib/run-budget.ts';
 import {
 	engineShadersRoot,
 	ensureEngineShaders,
@@ -131,6 +132,26 @@ describe('tarEntries', () => {
 });
 
 describe('TarReader', () => {
+	it('reads an empty file and a folder whose headers each end a piece', () => {
+		const pieces = [
+			header('empty.ts', 0, '0'),
+			header('folder/', 0, '5'),
+			Buffer.concat([...entry('folder/a.ts', Buffer.from('one'), '0'), Buffer.alloc(1024)]),
+		];
+		const reader = new TarReader();
+		const read = pieces.flatMap((piece) =>
+			reader
+				.push(piece)
+				.map((found) => [found.name, found.directory, found.bytes.toString('utf8')]),
+		);
+		reader.end();
+		expect(read).toEqual([
+			['empty.ts', false, ''],
+			['folder', true, ''],
+			['folder/a.ts', false, 'one'],
+		]);
+	});
+
 	it('reads the same entries from pieces of any size as from the whole archive', () => {
 		const long = `shaders-${'area-lights-and-'.repeat(8)}glsl.js`;
 		const tar = tarOf({ [long]: 'y'.repeat(1300), 'a.ts': 'one', 'b.js': 'z'.repeat(511) });
@@ -301,28 +322,32 @@ describe('ensureEngineShaders', () => {
 		for (const path of old) expect(existsSync(path)).toBe(false);
 	});
 
-	it('fails a download that stalls without a byte, and keeps no download file', async () => {
-		const archive = brotliCompressSync(tarOf({ 'shaders.ts': 'main' }));
-		const sha256 = createHash('sha256').update(archive).digest('hex');
-		const artifact = served(archive, sha256);
-		// The server sends a first piece and then nothing, until the fetch gives up.
-		globalThis.fetch = (async (_url: string, init?: RequestInit) =>
-			new Response(
-				new ReadableStream({
-					start(controller) {
-						controller.enqueue(archive.subarray(0, 10));
-						init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
-					},
-				}),
-			)) as unknown as typeof fetch;
-		const reports: string[] = [];
-		const started = performance.now();
-		const folder = await ensureEngineShaders(artifact, (message) => reports.push(message), 100);
-		expect(folder).toBeUndefined();
-		expect(performance.now() - started).toBeLessThan(1000);
-		expect(reports.at(-1)).toContain('no bytes arrived');
-		expect(readdirSync(engineShadersRoot())).toEqual([]);
-	}, 3000);
+	it(
+		'fails a download that stalls without a byte, and keeps no download file',
+		async () => {
+			const archive = brotliCompressSync(tarOf({ 'shaders.ts': 'main' }));
+			const sha256 = createHash('sha256').update(archive).digest('hex');
+			const artifact = served(archive, sha256);
+			// The server sends a first piece and then nothing, until the fetch gives up.
+			globalThis.fetch = (async (_url: string, init?: RequestInit) =>
+				new Response(
+					new ReadableStream({
+						start(controller) {
+							controller.enqueue(archive.subarray(0, 10));
+							init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+						},
+					}),
+				)) as unknown as typeof fetch;
+			const reports: string[] = [];
+			const started = performance.now();
+			const folder = await ensureEngineShaders(artifact, (message) => reports.push(message), 100);
+			expect(folder).toBeUndefined();
+			expect(performance.now() - started).toBeLessThan(scaledBudget(1000));
+			expect(reports.at(-1)).toContain('no bytes arrived');
+			expect(readdirSync(engineShadersRoot())).toEqual([]);
+		},
+		scaledBudget(3000),
+	);
 
 	it('gives two builds with the same host name and process id their own partial files', () => {
 		const folder = join(scratch(), 'a'.repeat(64));
