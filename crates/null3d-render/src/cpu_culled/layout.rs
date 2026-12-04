@@ -1246,6 +1246,13 @@ impl Clusters {
             self.sets.try_reserve(slots - self.sets.len())?;
             self.sets.resize_with(slots, ClusterSet::default);
         }
+        // A slot whose batch is gone gives its clusters back, so a destroyed batch's rows hold no
+        // memory while its slot waits for another batch.
+        for set in &mut self.sets {
+            if !set.id.is_none() && batches.get(set.id).is_err() {
+                *set = ClusterSet::default();
+            }
+        }
         for (id, batch) in batches.iter().filter(|(_, batch)| !batch.is_dynamic()) {
             let set = &mut self.sets[id.slot() as usize];
             if set.id != id {

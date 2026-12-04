@@ -185,7 +185,10 @@ for (const tier of TIERS) {
 			);
 			expect(message).toContain('null3D could not compile the WGSL:\ntint.wgsl:6:');
 			expect(await columns(page)).toEqual(['green', 'red', 'blue']);
-			// The fix closes the overlay and shows.
+			// The fix closes the overlay and shows. It is saved as soon as the overlay shows, which can
+			// come within the window after the broken save in which Vite's watcher drops a change, as
+			// an editor's format on save does. The plugin reads the file again past that window, so
+			// the fix still reaches the page.
 			edit(tint, 'vec3f(0.0, 1.0, 0.0) 2.0', 'vec3f(0.0, 0.0, 1.0)');
 			await shows(page, ['blue', 'red', 'blue']);
 			await expect(overlay).not.toBeAttached();
