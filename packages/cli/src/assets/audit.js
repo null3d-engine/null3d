@@ -9,6 +9,7 @@ import { imageHeader } from './audit-image.js';
 import {
 	classOf,
 	exceptionFor,
+	MAP_ROLES,
 	maxBlackShareOf,
 	maxSizeOf,
 	readBudgetFile,
@@ -163,7 +164,12 @@ export function parseAuditArgs(args) {
  * @property {number} textures The stored images: each file once, and each image inside a model.
  * @property {number} bytes The stored images' bytes.
  * @property {Tally} embedded The images inside the models.
- * @property {Tally} unreferenced The images that no material reads.
+ * @property {Tally} unreferenced The images that no material of their model reads.
+ * @property {Tally} extensionOnly The images that only extensions' slots read, none of glTF's five:
+ *   base color, metal-rough, normal, occlusion and emissive. A tool that reads those five alone
+ *   counts them as unreferenced too.
+ * @property {Record<string, Tally>} roles The stored images by each map role that reads them. An
+ *   image that two roles read counts under both.
  * @property {Record<string, Tally>} types The stored images by type.
  * @property {Partial<Record<Codec, Tally>>} codecs The stored KTX2 images by Basis Universal
  *   format.
@@ -184,7 +190,23 @@ export function parseAuditArgs(args) {
  * @property {Omit<ClassFigures, 'name' | 'rules'>} totals Every model, each stored image once.
  * @property {Failure[]} failures
  * @property {Failure[]} waived
+ * @property {string} blackRule What the black share counts.
  */
+
+/** The texels that the black share counts, as the report states it. */
+export const BLACK_RULE =
+	"a base color map's texels on its first level whose red, green and blue are 0 and whose alpha is not 0, as a share of all its texels";
+
+/** The map roles of glTF's own material slots, which every glTF reader knows. */
+const CORE_ROLES = new Set(['baseColor', 'metallicRoughness', 'normal', 'occlusion', 'emissive']);
+
+/** The order of the map roles in the report: glTF's own first, then the extensions' known ones. */
+const ROLE_ORDER = new Map([...MAP_ROLES].map((role, k) => [role, k]));
+
+/** Sorts map roles into the report's order, with roles that no known slot has last by name. */
+const byRoleOrder = (/** @type {string} */ a, /** @type {string} */ b) =>
+	(ROLE_ORDER.get(a) ?? ROLE_ORDER.size) - (ROLE_ORDER.get(b) ?? ROLE_ORDER.size) ||
+	(a < b ? -1 : a > b ? 1 : 0);
 
 /**
  * The material slots that read each image of a model: each slot of each material, glTF's own and
@@ -505,29 +527,39 @@ function checkImages(model, budget, budgetClass, tally, report) {
  * @returns {Omit<ClassFigures, 'name' | 'rules'>}
  */
 function figuresOf(models) {
-	/** @type {Map<string, ImageRecord>} */
+	/** @type {Map<string, { image: ImageRecord, roles: Set<string> }>} */
 	const stored = new Map();
 	const embedded = { count: 0, bytes: 0 };
 	const unreferenced = { count: 0, bytes: 0 };
+	const extensionOnly = { count: 0, bytes: 0 };
+	/** @param {Tally} tally @param {number} size */
+	const count = (tally, size) => {
+		tally.count++;
+		tally.bytes += size;
+	};
 	let images = 0;
 	for (const { record, keys } of models)
 		record.images.forEach((image, k) => {
 			images++;
-			stored.set(/** @type {string} */ (keys[k]), image);
-			if (image.place !== 'file') {
-				embedded.count++;
-				embedded.bytes += image.bytes;
-			}
-			if (image.uses.length === 0) {
-				unreferenced.count++;
-				unreferenced.bytes += image.bytes;
-			}
+			const key = /** @type {string} */ (keys[k]);
+			const entry = stored.get(key) ?? { image, roles: new Set() };
+			stored.set(key, entry);
+			for (const use of image.uses) entry.roles.add(use.role);
+			if (image.place !== 'file') count(embedded, image.bytes);
+			if (image.uses.length === 0) count(unreferenced, image.bytes);
+			else if (!image.uses.some((use) => CORE_ROLES.has(use.role)))
+				count(extensionOnly, image.bytes);
 		});
+	/** @type {Record<string, Tally>} */
+	const roles = {};
+	for (const role of [
+		...new Set([...stored.values()].flatMap(({ roles: read }) => [...read])),
+	].sort(byRoleOrder))
+		roles[role] = { count: 0, bytes: 0 };
 	/** @type {Record<string, Tally>} */
 	const types = {};
 	/** @type {Partial<Record<Codec, Tally>>} */
 	const codecs = {};
-	let bytes = 0;
 	/**
 	 * Adds an image to the tally under a key of a table.
 	 *
@@ -538,12 +570,13 @@ function figuresOf(models) {
 	 */
 	const add = (table, key, size) => {
 		const tally = table[key] ?? { count: 0, bytes: 0 };
-		tally.count++;
-		tally.bytes += size;
+		count(tally, size);
 		table[key] = tally;
 	};
-	for (const image of stored.values()) {
+	let bytes = 0;
+	for (const { image, roles: read } of stored.values()) {
 		bytes += image.bytes;
+		for (const role of read) add(roles, role, image.bytes);
 		add(types, image.mimeType, image.bytes);
 		if (image.codec) add(codecs, image.codec, image.bytes);
 	}
@@ -554,6 +587,8 @@ function figuresOf(models) {
 		bytes,
 		embedded,
 		unreferenced,
+		extensionOnly,
+		roles,
 		types,
 		codecs,
 	};
@@ -633,6 +668,7 @@ export async function auditModels(input, budget) {
 		classes,
 		totals: figuresOf(models),
 		...outcome,
+		blackRule: BLACK_RULE,
 	};
 }
 
@@ -703,11 +739,18 @@ export function auditLines(report) {
 			`${counted(figures.models, 'model')}, ${counted(figures.images, 'image')} in ${counted(figures.textures, 'stored image')}, ${shownBytes(figures.bytes)}`,
 			`${figures.embedded.count} inside the models (${shownBytes(figures.embedded.bytes)})`,
 			`${figures.unreferenced.count} that no material reads (${shownBytes(figures.unreferenced.bytes)})`,
+			`${figures.extensionOnly.count} that only extensions' slots read (${shownBytes(figures.extensionOnly.bytes)})`,
 		].join('; ');
+	/** @param {Omit<ClassFigures, 'name' | 'rules'>} figures */
+	const byRole = (figures) =>
+		`  stored images by map role: ${Object.entries(figures.roles)
+			.map(([role, tally]) => `${role} ${tally.count} (${shownBytes(tally.bytes)})`)
+			.join(', ')}`;
 	for (const figures of report.classes) {
 		lines.push(
 			`${figures.name === null ? 'models that no class takes' : `class ${figures.name}`}: ${summary(figures)}`,
 		);
+		if (Object.keys(figures.roles).length > 0) lines.push(byRole(figures));
 		for (const { rule, checked, failed, waived } of figures.rules)
 			lines.push(
 				`  ${rule}: ${failed > 0 ? `fails, ${failed} of ${checked}` : `passes, ${checked} checked`}${waived > 0 ? `, ${waived} waived` : ''}`,
@@ -728,6 +771,8 @@ export function auditLines(report) {
 				.filter(Boolean)
 				.join(' and ');
 	lines.push(`${summary(report.totals)}: ${verdict}`);
+	if (report.models.some((model) => model.images.some((image) => image.black !== null)))
+		lines.push(`The black share counts ${report.blackRule}.`);
 	return lines;
 }
 

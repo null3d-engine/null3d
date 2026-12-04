@@ -43,6 +43,10 @@ The command's runs took 2 to 4 s and peaked at 1.8 to 2.4 GB. The game's took 1 
 
 The values compared are each size failure's width, height and limit, and each black share at the game's two decimals. Each model's count of images inside it is compared too.
 
+A second comparison takes every base color map, not only the ones that fail. It runs the game's own decode on each map file, and compares its black share with the command's at full precision. All 111 distinct maps of the first three states and all 103 map files of the oldest are equal.
+
+No map in any state has a fully transparent texel. So a rule that counted transparent black would give the same shares on this venue, and a unit test covers a cut-out map.
+
 The budget files differ where the game's code differed. In the current state, two more models are hero props. In the two oldest states, the room's stone and floor rule matched no material. Its pattern needed a word boundary, and an underscore joins the material names.
 
 The differences, each with its cause:
@@ -50,7 +54,7 @@ The differences, each with its cause:
 - The game also caps the sizes of its two light map pages, which a JSON document gives. They are not model images, and the command does not read them. No page failed in any state.
 - The game reports a model's images inside it as one finding with a count. The command reports each image, and the count matches for each of the 8 models.
 - The game checks the type of image files alone. The command checks every image, so the 25 PNG images inside models also fail its type rule. The comparison counts those apart.
-- The game reads the five core material slots. The command reads every slot that names a texture, extensions' slots too. The venue's models have no texture in another slot.
+- The game reads the five core material slots. The command reads every slot that names a texture, extensions' slots too. The report counts the images that only extensions' slots read apart, and that count is 0 in every state.
 - The game warns when a header gives no size. The command fails the size rule, since the limit cannot be checked. No image lacked a size.
 - The game measures black in PNG and KTX2 base color maps. The command also decodes JPEG. No base color map was a JPEG.
 - The game lists its models from its scene registry. The command takes every model in a folder. The game's curated folders of links hold exactly its 92 shipped models, and the command reads through the links. Its raw asset repository holds 442 models, with sources and build steps.
@@ -81,6 +85,8 @@ The choices, each with its reason and the options it rejects:
 - A waiver names its images and its reason, and the report prints the reason. The game kept a list of allowed black shares with reasons. A flag on a whole class was rejected, since it would waive images that nobody looked at.
 - No waiver for `maxImageBytes`. A waiver on a class's total would remove its limit, so the class's limit is raised instead.
 - The black share is measured on base color maps alone. Black in a normal or packed map is data. In a base color map, black between UV islands blends into the surface as dark seams at a distance.
+- A fully transparent texel is not black for the audit, as in the game's rule, and the report states the rule. The black figures of `assets pad` still count it, since the fill must replace its color.
+- The report counts the stored images by the map role that reads them. It names apart the images that only extensions' slots read. A tool that reads glTF's five slots alone calls those unread, and the command calls them read.
 - A base color map that the tool cannot decode fails the black share. A pass would hide a map that nobody measured.
 - The type rule reads every image, not image files alone. A type rule that skipped images inside a model would pass a PNG wherever `embeddedImages` is allowed.
 

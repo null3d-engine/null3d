@@ -20,7 +20,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
-import { KHRTextureBasisu } from '@gltf-transform/extensions';
+import { KHRMaterialsClearcoat, KHRTextureBasisu } from '@gltf-transform/extensions';
 import jpeg from 'jpeg-js';
 import { scaledBudget } from '../../../../tests/lib/run-budget.ts';
 import {
@@ -32,11 +32,12 @@ import {
 import { imageSize } from '../../../engine/src/scene/file-limits.ts';
 import { run as assets } from '../assets.js';
 import { encodePng } from '../png.js';
-import { type AuditReport, auditModels } from './audit.js';
+import { type AuditReport, auditLines, auditModels, BLACK_RULE } from './audit.js';
 import { headerSize, imageHeader, measureImage } from './audit-image.js';
 import { budgetOf } from './budget-file.js';
 import { encodePixels } from './encoder.js';
 import { type CoverageGroup, coverageMask, WRAP } from './padding.js';
+import { shownBytes } from './report.js';
 
 // Each run starts worker threads and decodes images, which takes seconds on a busy machine or a CI
 // runner of four cores.
@@ -126,7 +127,7 @@ const FILE_ENDINGS: Record<string, string> = {
  */
 async function writeModel(
 	path: string,
-	maps: { base: ImageFile; normal?: ImageFile; spare?: ImageFile },
+	maps: { base: ImageFile; normal?: ImageFile; spare?: ImageFile; clearcoat?: ImageFile },
 	material = 'chair',
 ) {
 	const doc = new Document();
@@ -142,6 +143,14 @@ async function writeModel(
 	const surface = doc.createMaterial(material).setBaseColorTexture(texture('base', maps.base));
 	if (maps.normal) surface.setNormalTexture(texture('normal', maps.normal));
 	if (maps.spare) texture('spare', maps.spare);
+	if (maps.clearcoat) {
+		const coat = doc
+			.createExtension(KHRMaterialsClearcoat)
+			.createClearcoat()
+			.setClearcoatFactor(1)
+			.setClearcoatTexture(texture('coat', maps.clearcoat));
+		surface.setExtension('KHR_materials_clearcoat', coat);
+	}
 	const positions: number[] = [];
 	const uvs: number[] = [];
 	const indices: number[] = [];
@@ -164,7 +173,7 @@ async function writeModel(
 	doc
 		.createScene()
 		.addChild(doc.createNode('part').setMesh(doc.createMesh('part').addPrimitive(primitive)));
-	const io = new NodeIO().registerExtensions([KHRTextureBasisu]);
+	const io = new NodeIO().registerExtensions([KHRTextureBasisu, KHRMaterialsClearcoat]);
 	mkdirSync(join(path, '..'), { recursive: true });
 	if (path.endsWith('.glb')) writeFileSync(path, await io.writeBinary(doc));
 	else await io.write(path, doc);
@@ -294,6 +303,30 @@ describe('the images of a model', () => {
 			unreferenced: { count: 1, bytes: imageIn(all, 'props/chair.glb', 'spare').bytes },
 		});
 		expect(all.classes).toEqual([expect.objectContaining({ name: null, models: 2, images: 5 })]);
+	});
+
+	it("counts the stored images by map role, and names the images that only extensions' slots read", async () => {
+		const coated = join(scratch, 'coated');
+		await writeModel(join(coated, 'lacquer.glb'), {
+			base: png(plainPixels(64, 64, BASE)),
+			normal: png(plainPixels(32, 32, NORMAL)),
+			clearcoat: png(plainPixels(16, 16, [200, 200, 200, 255])),
+		});
+		const report = await auditModels(coated);
+		const coat = imageIn(report, 'lacquer.glb', 'coat');
+		expect(coat.uses).toEqual([{ role: 'clearcoat', material: 'chair' }]);
+		expect(report.totals).toMatchObject({
+			unreferenced: { count: 0, bytes: 0 },
+			extensionOnly: { count: 1, bytes: coat.bytes },
+			roles: {
+				baseColor: { count: 1 },
+				normal: { count: 1 },
+				clearcoat: { count: 1, bytes: coat.bytes },
+			},
+		});
+		expect(auditLines(report)).toContain(
+			`  stored images by map role: baseColor 1 (${shownBytes(imageIn(report, 'lacquer.glb', 'base').bytes)}), normal 1 (${shownBytes(imageIn(report, 'lacquer.glb', 'normal').bytes)}), clearcoat 1 (${shownBytes(coat.bytes)})`,
+		);
 	});
 
 	it('does not count fully transparent texels as black', async () => {
@@ -493,6 +526,7 @@ describe('the command', () => {
 		);
 		expect(out).toContain('  maxSize: fails, 2 of 5');
 		expect(out).toContain(': 2 failures');
+		expect(out).toContain(`The black share counts ${BLACK_RULE}.`);
 		const written = JSON.parse(readFileSync(report, 'utf8'));
 		expect(written.failures).toHaveLength(2);
 		expect(written.budget).toBe(budget);

@@ -725,11 +725,15 @@ The input is a `.glb` or `.gltf` file, or a folder. In a folder, the command rea
 - For a KTX2 file, its mip levels and its Basis Universal format, ETC1S or UASTC.
 - The material slots that read it. An image that no material reads is named.
 - For a base color map, the share of its texels between UV islands, as `assets pad` measures it.
-- For a base color map, the share of its texels that are pure black: red, green and blue 0, and not fully transparent.
+- For a base color map, the share of its texels that are pure black: red, green and blue 0, and alpha not 0.
 
-The black share decodes a PNG or JPEG image, and a KTX2 file through the engine's Basis Universal transcoder. It reads the first mip level. The tool cannot decode a WebP or AVIF image, so it gives no black share for one, and says why.
+The black share decodes a PNG or JPEG image, and a KTX2 file through the engine's Basis Universal transcoder. It reads the first mip level, and divides by all its texels. The tool cannot decode a WebP or AVIF image, so it gives no black share for one, and says why.
 
-After the models it totals each class and every model. Each stored image counts once: a file that several models name, or one image that several materials read. The totals give the image types, the KTX2 formats, the images inside the models and the images that no material reads.
+A fully transparent texel never counts as black here, as an alpha-tested map hides it. The black figures of `assets pad` count it, since the fill must still replace its color. So the two commands can give a cut-out map different shares.
+
+After the models it totals each class and every model. Each stored image counts once: a file that several models name, or one image that several materials read. The totals give the image types, the KTX2 formats and the images inside the models. They count the stored images by the map role that reads them, such as `baseColor` or `clearcoat`.
+
+The totals also give the images that no material of their model reads. An image that only an extension's slot reads, such as a clearcoat map, counts as read. The totals name those images apart, since a tool that reads glTF's five own slots alone calls them unread.
 
 A budget file is JSON. This one gives the tables 2,048 texels a side, and the room 1,024 with 512 for normal maps. The room's stone and floor materials take 2,048, and every other model takes 512. It allows KTX2 files only:
 
@@ -774,7 +778,7 @@ An image that several slots read takes the largest limit of those slots. An imag
 
 Each exception waives one limit of an image for the models that its globs match. Its `images` globs match image names, and without them it waives every image of the models. It needs a `reason`, which the report prints. An exception cannot waive `maxImageBytes`: raise the class's limit instead.
 
-The report prints one line for each model and each image, with each failure under its image. It then prints each class's totals and how each limit fared. The JSON file holds the same records, with every failure and waived failure, for a script to read.
+The report prints one line for each model and each image, with each failure under its image. It then prints each class's totals and how each limit fared. It ends with the rule of the black share. The JSON file holds the same records, with every failure and waived failure, for a script to read.
 
 The command exits with 1 when a limit fails, or a model or image cannot be read. A mistake in the budget file names its key and what the key takes.
 
