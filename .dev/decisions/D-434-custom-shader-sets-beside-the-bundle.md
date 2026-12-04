@@ -61,6 +61,10 @@ The compiler itself takes about 50 MB on each worker. Two other costs held the m
 
 So a production build writes each set as a file of its own. The plugin packs a set's builds as before and writes the module to a temporary folder. Then it copies the module to the output with the engine's shader copies. Its name holds a hash of its bytes. The importing module names it by its place in the output, and the offline list names it.
 
+The build writes that address into each finished file that imports a set, as it does for the engine's copies. The new address has another length than the mark it replaces, and a finished file is mostly one line. So the build moves the columns of the file's source map by the same edits.
+
+Without this, a profile of the build charges a function's work to its neighbour on the line. The allocation check then fails a function whose budget it does not know.
+
 The module's text is a template literal, the form that the minifier gave it before, so the files keep their size. The build adds each set's words to the words that the list checks, so a listed word that only a custom shader holds still counts. The build prints what it wrote.
 
 The fetch writes the archive to a file beside the cache and hashes it as it arrives. Once the hash matches, it streams the file through the decompressor into a tar reader, which writes each file in turn. It holds one piece of the archive at a time. It prints how long the download and the unpack each took.
@@ -81,4 +85,5 @@ Options rejected:
 - `packages/vite-plugin/src/index.ts` writes the sets in production builds through the copied shader files, holds their words for the list's check, and reports them. The dev server keeps serving the sets from memory.
 - `material-builds.ts` gives each set its words, and `pack.ts` writes a pack's text as a template literal for files that the bundle never minifies.
 - `engine-shaders.ts` streams the archive to a file, checks it, and unpacks it through `TarReader`.
+- `source-map-edits.ts` gives the edits of each rewritten address. The build moves the columns of the chunk's map and of the map file beside each file by them.
 - The guides `guides/shader-builds` and `getting-started/network-use` describe the files and the fetch, and D-400 points here.

@@ -102,6 +102,7 @@ import {
 	UnlistedWords,
 	wordText,
 } from './shader-list.ts';
+import { replaceOnLines, shiftedMappings } from './source-map-edits.ts';
 import {
 	compileLiteral,
 	compileTaggedWgsl,
@@ -1269,16 +1270,31 @@ export default function null3d(options: Null3dPluginOptions = {}): Plugin[] {
 					if (listing) for (const word of builtWords(text)) holdWord(heldWords, word);
 					if (!text.includes(SHADER_URL_MARK)) continue;
 					const from = posix.dirname(file.fileName);
-					const rewritten = text.replaceAll(
+					const { text: rewritten, edits } = replaceOnLines(
+						text,
 						/__null3d_shader__([^"'`\s)]+)/g,
-						(_match, name: string) => {
+						([, name = '']) => {
 							const final = renamedCopies.get(name) ?? name;
 							const address = posix.relative(from, assetPath(final));
 							return address.startsWith('.') ? address : `./${address}`;
 						},
 					);
-					if (file.type === 'chunk') file.code = rewritten;
-					else file.source = rewritten;
+					if (file.type === 'chunk') {
+						file.code = rewritten;
+						if (file.map) file.map.mappings = shiftedMappings(file.map.mappings, edits);
+					} else file.source = rewritten;
+					// The map file beside the file, which the bundler writes from the map it held
+					// before, takes the same edits.
+					const mapFile = bundle[`${file.fileName}.map`];
+					if (mapFile?.type === 'asset') {
+						const map = JSON.parse(
+							typeof mapFile.source === 'string'
+								? mapFile.source
+								: new TextDecoder().decode(mapFile.source),
+						) as { mappings: string };
+						map.mappings = shiftedMappings(map.mappings, edits);
+						mapFile.source = JSON.stringify(map);
+					}
 				}
 				// A listed word that no build answers, a copied one or one that the bundle holds,
 				// would fail its pipeline on a device, so the build fails first and names it.

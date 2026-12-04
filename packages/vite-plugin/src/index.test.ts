@@ -7,6 +7,7 @@ import type { Plugin, ResolvedConfig, Rollup, UserConfig } from 'vite';
 import { build, createLogger, createServer } from 'vite';
 import { DRACO_RELEASE } from '../../../tools/lib/draco-vendor';
 import { fixture } from '../../../tools/lib/fixture';
+import { decodeMappings } from '../../cli/src/source-names.js';
 import { HOT_CLIENT_ID, PERMUTATION_WORD_EVENT, UNLISTED_WORD_EVENT } from './hot';
 import null3d, {
 	CORE_FILES,
@@ -622,6 +623,48 @@ describe('the streamed shader files', () => {
 		const listed = [...list.start, ...Object.values(list.features).flat()];
 		expect(listed).toContain(`assets/${copy as string}`);
 		expect(listed).toContain(`assets/${table}`);
+	});
+
+	it('keeps the source maps of the files whose shader addresses it rewrites', async () => {
+		const root = fixture({
+			'package.json': '{"name":"demo","private":true}',
+			'index.html': '<script type="module" src="/main.js"></script>',
+			'shaders.ts': "export const glsl = () => new URL('./shaders-glsl.js', import.meta.url);\n",
+			'shaders-glsl.js': 'export const value = 1;\n',
+			'worker.ts':
+				"import { glsl } from './shaders.ts';\nconsole.log(glsl());\nconsole.log('after in the worker');\n",
+			'main.js':
+				"import { glsl } from './shaders.ts';\nnew Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });\nconsole.log(glsl());\nconsole.log('after in the page');\n",
+		});
+		await build({
+			root,
+			logLevel: 'silent',
+			configFile: false,
+			build: { sourcemap: true },
+			worker: { rollupOptions: { output: { sourcemap: true } } },
+			plugins: [null3d()],
+		});
+		const out = join(root, 'dist');
+		/** The source file and line, from 1, that the map of the script holding `text` gives it. */
+		const sourceOf = (text: string) => {
+			const script = filesIn(out).find(
+				(path) => path.endsWith('.js') && readFileSync(path, 'utf8').includes(text),
+			) as string;
+			const code = readFileSync(script, 'utf8');
+			// The address was rewritten in this script.
+			expect(code).not.toContain('__null3d_shader__');
+			expect(code).toMatch(/shaders-glsl-[0-9a-f]{8}\.js/);
+			const at = code.indexOf(text) - 1;
+			const line = code.slice(0, at).split('\n').length - 1;
+			const column = at - (code.lastIndexOf('\n', at) + 1);
+			const map = JSON.parse(readFileSync(`${script}.map`, 'utf8'));
+			const segment = decodeMappings(map.mappings)
+				[line]?.filter((found) => found[0] <= column)
+				.at(-1);
+			return `${map.sources[segment?.[1] ?? -1]}:${(segment?.[2] ?? -1) + 1}`;
+		};
+		expect(sourceOf('after in the page')).toMatch(/main\.js:4$/);
+		expect(sourceOf('after in the worker')).toMatch(/worker\.ts:3$/);
 	});
 
 	it('writes the copies and their tables in a library build, at an address that resolves', async () => {
