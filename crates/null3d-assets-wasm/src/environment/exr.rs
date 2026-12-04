@@ -7,8 +7,9 @@
 //! expands its data. A small file that names a vast image is refused before it allocates.
 //!
 //! A DWAA or DWAB block starts with counters of its own: the bytes that each of its sections
-//! decodes to. The crate sizes its buffers from them too, so each DWA block's counters are checked
-//! against the block's compressed sections and its texels before the crate decodes any block.
+//! decodes to. The crate sizes its buffers from them too, so the block headers are checked as well,
+//! before the crate decodes any block. Each counter is held to what the block's texels can need,
+//! and to what its compressed section can decode to.
 
 use std::io::Cursor;
 
@@ -174,7 +175,13 @@ fn check_dwa_blocks(bytes: &[u8]) -> Result<(), String> {
             .size
             .area()
             .saturating_mul(header.channels.bytes_per_pixel);
-        check_dwa_block(data, texel_bytes)?;
+        let tiles = block
+            .size
+            .width()
+            .div_ceil(8)
+            .saturating_mul(block.size.height().div_ceil(8))
+            .saturating_mul(header.channels.list.len());
+        check_dwa_block(data, texel_bytes, tiles)?;
     }
     Ok(())
 }
@@ -184,11 +191,17 @@ fn check_dwa_blocks(bytes: &[u8]) -> Result<(), String> {
 /// section's coder.
 const DWA_COUNTERS: usize = 11;
 
-/// Refuses a DWA block of `data` whose counters give a section more decoded bytes than
-/// [`MOST_EXPANSION`] times its compressed bytes, or more raw bytes than the block's
-/// `texel_bytes`. The RLE section's raw bytes expand twice, by deflate and then by run lengths, so
-/// the block's texels bound them instead.
-fn check_dwa_block(data: &[u8], texel_bytes: usize) -> Result<(), String> {
+/// Refuses a DWA block of `data` whose counters ask for more than the block can need. Its texels
+/// take `texel_bytes`, and `tiles` counts their 8 x 8 tiles over all channels. The bounds:
+///
+/// - the unknown section and the RLE section's raw bytes: the texels' bytes;
+/// - the RLE section's tokens: twice the texels' bytes, since a token takes at most two bytes for
+///   each raw byte;
+/// - the AC section: 64 values of 2 bytes for each tile, its 63 coefficients and an end mark;
+/// - the DC section: one value of 2 bytes for each tile.
+///
+/// Each section also decodes to at most [`MOST_EXPANSION`] times its compressed bytes.
+fn check_dwa_block(data: &[u8], texel_bytes: usize, tiles: usize) -> Result<(), String> {
     // The crate takes a block of no bytes, or of the texels' own size, as it stands, and refuses a
     // block too short for its counters before it reads them.
     if data.is_empty() || data.len() == texel_bytes {
@@ -214,27 +227,40 @@ fn check_dwa_block(data: &[u8], texel_bytes: usize) -> Result<(), String> {
         dc_count,
         _ac_coder,
     ] = counters;
+    let (texel_bytes, tiles) = (texel_bytes as u64, tiles as u64);
     let block_bytes = data.len() as u64;
-    let sections = [
-        ("unknown", unknown_decoded, unknown_compressed),
-        ("AC", ac_count.saturating_mul(2), ac_compressed),
-        ("DC", dc_count.saturating_mul(2), dc_compressed),
-        ("RLE", rle_decoded, rle_compressed),
-    ];
-    for (name, decoded, compressed) in sections {
-        let most = compressed
+    let expanded = |compressed: u64| {
+        compressed
             .min(block_bytes)
-            .saturating_mul(MOST_EXPANSION as u64);
-        if decoded > most {
+            .saturating_mul(MOST_EXPANSION as u64)
+    };
+    let sizes = [
+        (
+            "unknown section",
+            unknown_decoded,
+            expanded(unknown_compressed).min(texel_bytes),
+        ),
+        (
+            "AC section",
+            ac_count.saturating_mul(2),
+            expanded(ac_compressed).min(tiles.saturating_mul(128)),
+        ),
+        (
+            "DC section",
+            dc_count.saturating_mul(2),
+            expanded(dc_compressed).min(tiles.saturating_mul(2)),
+        ),
+        (
+            "RLE section",
+            rle_decoded,
+            expanded(rle_compressed).min(texel_bytes.saturating_mul(2)),
+        ),
+        ("RLE section's raw data", rle_raw, texel_bytes),
+    ];
+    for (name, size, most) in sizes {
+        if size > most {
             return Err(format!(
-                "the OpenEXR file has a DWA block whose {name} section decodes to {decoded} bytes from {compressed}, more than any compression gives"
-            ));
-        }
-    }
-    for (name, raw) in [("unknown", unknown_decoded), ("RLE", rle_raw)] {
-        if raw > texel_bytes as u64 {
-            return Err(format!(
-                "the OpenEXR file has a DWA block whose {name} section holds {raw} bytes, and the block's texels take {texel_bytes}"
+                "the OpenEXR file has a DWA block whose {name} takes {size} bytes, and the block's texels and compressed bytes allow at most {most}"
             ));
         }
     }
@@ -296,48 +322,153 @@ mod tests {
         );
         let message = read_exr(file).err().expect("a refusal");
         assert!(
-            message.contains("DWA block whose RLE section decodes to"),
+            message.contains("DWA block whose RLE section takes"),
             "{message}"
         );
     }
 
-    /// A DWA block's counters give each section at most the bytes that its compressed bytes
-    /// decode to, and raw bytes within the block's texels. A block of no bytes, or of the texels'
-    /// own size, holds no counters.
+    /// A DWA block's counters give each section at most what the block's texels need and what
+    /// its compressed bytes decode to. A block of no bytes, or of the texels' own size, holds no
+    /// counters.
     #[test]
-    fn a_dwa_block_is_held_to_its_compressed_bytes_and_its_texels() {
-        let block = |counters: [u64; DWA_COUNTERS]| -> Vec<u8> {
+    fn a_dwa_block_is_held_to_its_texels_and_its_compressed_bytes() {
+        let block = |counters: [u64; DWA_COUNTERS], sections: usize| -> Vec<u8> {
             let mut data: Vec<u8> = counters.iter().flat_map(|c| c.to_le_bytes()).collect();
-            data.resize(data.len() + 64, 0);
+            data.resize(data.len() + sections, 0);
             data
         };
-        // A DWA block of 64 bytes of sections: 16 of them unknown, 16 AC, 16 DC and 16 RLE.
-        let counters = |unknown: u64, ac: u64, dc: u64, rle: u64, raw: u64| {
+        // 16 compressed bytes in each of the four sections.
+        let small = |unknown: u64, ac: u64, dc: u64, rle: u64, raw: u64| {
             [2, unknown, 16, 16, 16, 16, rle, raw, ac, dc, 1]
         };
-        let most = 16 * MOST_EXPANSION as u64;
-        let texels = 1 << 20;
+        let expanded = 16 * MOST_EXPANSION as u64;
+        // Texels that need more than the compressed sections can give.
+        let (texels, tiles) = (1 << 20, 1 << 16);
         assert!(
             check_dwa_block(
-                &block(counters(most, most / 2, most / 2, most, 4096)),
-                texels
+                &block(
+                    small(expanded, expanded / 2, expanded / 2, expanded, 4096),
+                    64
+                ),
+                texels,
+                tiles
             )
             .is_ok()
         );
         for (counters, words) in [
-            (counters(most + 1, 0, 0, 0, 0), "unknown section decodes to"),
-            (counters(0, most / 2 + 1, 0, 0, 0), "AC section decodes to"),
-            (counters(0, 0, u64::MAX, 0, 0), "DC section decodes to"),
-            (counters(0, 0, 0, most + 1, 0), "RLE section decodes to"),
-            (counters(0, 0, 0, 0, texels as u64 + 1), "RLE section holds"),
+            (small(expanded + 1, 0, 0, 0, 0), "unknown section takes"),
+            (small(0, expanded / 2 + 1, 0, 0, 0), "AC section takes"),
+            (small(0, 0, u64::MAX, 0, 0), "DC section takes"),
+            (small(0, 0, 0, expanded + 1, 0), "RLE section takes"),
+            (
+                small(0, 0, 0, 0, texels as u64 + 1),
+                "RLE section's raw data takes",
+            ),
         ] {
-            let message = check_dwa_block(&block(counters), texels).expect_err(words);
+            let message = check_dwa_block(&block(counters, 64), texels, tiles).expect_err(words);
             assert!(message.contains(words), "{message}");
         }
-        let raw = block(counters(u64::MAX, 0, 0, 0, 0));
-        assert!(check_dwa_block(&raw, raw.len()).is_ok());
-        assert!(check_dwa_block(&[], texels).is_ok());
-        assert!(check_dwa_block(&[0; DWA_COUNTERS * 8 - 1], texels).is_ok());
+        // A 255 x 255 block of four half channels, with 60,000 compressed bytes in each section:
+        // its texels bound each counter well below what its compressed bytes could decode to.
+        let (texels, tiles) = (255 * 255 * 8, 32 * 32 * 4);
+        let large = |unknown: u64, ac: u64, dc: u64, rle: u64| {
+            [
+                2, unknown, 60_000, 60_000, 60_000, 60_000, rle, 1, ac, dc, 1,
+            ]
+        };
+        let fits = large(
+            texels as u64,
+            64 * tiles as u64,
+            tiles as u64,
+            2 * texels as u64,
+        );
+        assert!(check_dwa_block(&block(fits, 240_000), texels, tiles).is_ok());
+        for (counters, words) in [
+            (large(texels as u64 + 1, 0, 0, 0), "unknown section takes"),
+            (large(0, 64 * tiles as u64 + 1, 0, 0), "AC section takes"),
+            (large(0, 0, tiles as u64 + 1, 0), "DC section takes"),
+            (
+                large(0, 0, 0, 245_760_000),
+                "RLE section takes 245760000 bytes",
+            ),
+        ] {
+            let message =
+                check_dwa_block(&block(counters, 240_000), texels, tiles).expect_err(words);
+            assert!(message.contains(words), "{message}");
+        }
+        let raw = block(small(u64::MAX, 0, 0, 0, 0), 64);
+        assert!(check_dwa_block(&raw, raw.len(), tiles).is_ok());
+        assert!(check_dwa_block(&[], texels, tiles).is_ok());
+        assert!(check_dwa_block(&[0; DWA_COUNTERS * 8 - 1], texels, tiles).is_ok());
+    }
+
+    /// A DWAB seed whose first block's RLE counter asks for one byte more than twice the block's
+    /// texels, which its compressed bytes could still decode to, is refused before the crate
+    /// decodes it.
+    #[test]
+    fn a_dwa_file_whose_rle_counter_passes_its_texels_is_refused() {
+        let mut bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/fuzz/environment-source/exr-dwab-half.exr"
+        ))
+        .expect("the DWAB seed");
+        // The first offset of the block table, which follows the header.
+        let mut cursor = Cursor::new(bytes.as_slice());
+        let meta = MetaData::read_from_buffered(&mut cursor, false).expect("a header");
+        let header = &meta.headers[0];
+        let table = cursor.position() as usize;
+        let at = |k: usize, bytes: &[u8]| {
+            u64::from_le_bytes(bytes[k..k + 8].try_into().expect("8 bytes")) as usize
+        };
+        // A scan line block holds its row and its size, then the DWA counters.
+        let counters = at(table, &bytes) + 8;
+        assert_eq!(at(counters, &bytes), 2, "the block's DWA version");
+        let lines = header
+            .compression
+            .scan_lines_per_block()
+            .min(header.layer_size.height());
+        let texel_bytes = header.layer_size.width() * lines * header.channels.bytes_per_pixel;
+        let rle = counters + 6 * 8;
+        let rle_compressed = at(counters + 5 * 8, &bytes);
+        assert!(rle_compressed * MOST_EXPANSION > 2 * texel_bytes + 1);
+        bytes[rle..rle + 8].copy_from_slice(&(2 * texel_bytes as u64 + 1).to_le_bytes());
+        let message = read_exr(&bytes).err().expect("a refusal");
+        assert!(message.contains("RLE section takes"), "{message}");
+    }
+
+    /// Noise fills every coefficient of every 8 x 8 tile, and odd sides leave part tiles, so its
+    /// DWA blocks need the most that the counters' bounds allow. Each reads.
+    #[test]
+    fn dwa_blocks_of_noise_read() {
+        use exr::prelude::{Blocks, Compression, LineOrder, f16};
+        let mut state = 0x2545_f491_u32;
+        let mut noise = Vec::new();
+        let (width, height) = (61, 45);
+        for _ in 0..width * height * 4 {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            noise.push(f16::from_f32((state >> 8) as f32 / 4096.0));
+        }
+        for compression in [Compression::DWAA(Some(45.0)), Compression::DWAB(Some(45.0))] {
+            let encoding = Encoding {
+                compression,
+                blocks: Blocks::ScanLines,
+                line_order: LineOrder::Increasing,
+            };
+            let texels = SpecificChannels::rgba(|at: Vec2<usize>| {
+                let k = (at.y() * width + at.x()) * 4;
+                (noise[k], noise[k + 1], noise[k + 2], noise[k + 3])
+            });
+            let mut file = Cursor::new(Vec::new());
+            exr::prelude::Image::from_encoded_channels((width, height), encoding, texels)
+                .write()
+                .non_parallel()
+                .to_buffered(&mut file)
+                .expect("a DWA file");
+            let image = read_exr(&file.into_inner()).expect("an image");
+            assert_eq!((image.width, image.height), (width, height));
+        }
     }
 
     /// The fuzz harness's DWA seeds hold DWAA and DWAB data, as the asset tool's reader takes,
