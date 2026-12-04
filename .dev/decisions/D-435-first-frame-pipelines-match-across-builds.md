@@ -97,4 +97,5 @@ Options rejected:
 - `render/draw.ts` gives a restarted renderer the listing only while the start has stored no list.
 - `page/switches.ts` names the switches that an address holds, and `page/engine.ts` warns once when the build ignores them.
 - `tests/image/pipeline-parity.spec.ts` runs in the production build project and in CI's first production part.
-- The docs pages `guides/start-time`, `api/engine` and `guides/testing`, and the skill's quick reference, describe the count, the list's end and the warning.
+- The readiness marks (D-436) write `load.firstFramePipelines` as the canvas's `data-null3d-pipelines-count`, so that attribute carries the same count.
+- The docs pages `guides/start-time`, `api/engine` and `guides/testing`, and the skill's quick reference, describe the count, the list's end and the warning. The testing guide's table of readiness marks gives the count's meaning.
